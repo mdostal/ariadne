@@ -395,7 +395,7 @@ export class Crawler {
           const m = s.src.match(/\\/_next\\/static\\/([^/]+)\\/_(build|ssg)Manifest\\.js/);
           if (m) return 'next:' + m[1];
         }
-        const dpl = document.documentElement.outerHTML.match(/[?&]dpl=(dpl_[A-Za-z0-9]+)/);
+        const dpl = document.documentElement.outerHTML.match(/[?&;]dpl=(dpl_[A-Za-z0-9]+)/);
         if (dpl) return 'vercel:' + dpl[1];
         return null;
       })()`)) as string | null;
@@ -404,9 +404,9 @@ export class Crawler {
     }
   }
 
-  private async findControl(key: string, css?: string): Promise<ElementHandle<Element> | null> {
+  private async findControl(key: string, css?: string, href?: string | null): Promise<ElementHandle<Element> | null> {
     const findBase = key.slice(0, key.lastIndexOf('|'));
-    const h = await this.page.evaluateHandle(`(${COLLECT_SRC})(${JSON.stringify({ findKey: key, findBase, findCss: css ?? null })})`);
+    const h = await this.page.evaluateHandle(`(${COLLECT_SRC})(${JSON.stringify({ findKey: key, findBase, findCss: css ?? null, findHref: href ?? null })})`);
     const el = h.asElement();
     if (!el) {
       await h.dispose();
@@ -512,8 +512,8 @@ export class Crawler {
       await this.goto(a.value!);
       return true;
     }
-    const css = from?.controls.find((c) => c.key === a.controlKey)?.selector.css;
-    const el = a.controlKey ? await this.findControl(a.controlKey, css) : null;
+    const known = from?.controls.find((c) => c.key === a.controlKey);
+    const el = a.controlKey ? await this.findControl(a.controlKey, known?.selector.css, known?.href) : null;
     if (!el) {
       this.lastError = 'control not found';
       return false;
