@@ -301,10 +301,15 @@ export class Crawler {
       if (this.stopRequested) {
         s.status = 'interrupted';
         s.stopReason = 'stop requested';
-      } else if (this.queue.length === 0) {
-        s.status = 'complete';
-      } else {
+      } else if (this.queue.length > 0) {
         s.status = 'budget-exhausted';
+        s.stopReason ??= `${this.queue.length} states left unexplored`;
+      } else if (s.stats.budgetSkips > 0 || this.graph.states.some((st) => st.actionsCapped > 0)) {
+        // Everything queued was explored, but caps kept some states/actions out of the graph.
+        s.status = 'budget-exhausted';
+        s.stopReason ??= `caps hit: ${s.stats.budgetSkips} new states skipped, ${this.graph.states.reduce((n, st) => n + st.actionsCapped, 0)} actions capped`;
+      } else {
+        s.status = 'complete';
       }
     }
     if (s.status !== 'interrupted') s.finishedAt = new Date().toISOString();
