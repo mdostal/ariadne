@@ -1,0 +1,28 @@
+{
+  "target": "flayr",
+  "startUrl": "https://flayr.social/",
+  "role": { "name": "signed-out" },
+  "budget": {
+    "maxStates": 150,
+    "maxDepth": 5,
+    "timeLimitSec": 2700,
+    "perRouteCap": 6,
+    "maxActionsPerState": 60,
+    "maxSelectOptions": 2
+  },
+  "politeness": {
+    "actionDelayMs": 1000,
+    "settleTimeoutMs": 5000,
+    "navigationTimeoutMs": 30000,
+    "maxLoadAvg": 30,
+    "loadWaitSec": 60
+  },
+  "safety": {
+    "allowedOrigins": [],
+    "blockMutatingRequests": true,
+    "mutatingAllowPatterns": []
+  },
+  "typing": [],
+  "excludeRoutes": ["^/api/", "^/sign-out"],
+  "outDir": "runs"
+}
