@@ -27,6 +27,11 @@ test('destructive and outbound controls are flagged; ordinary navigation is not'
     [rawControl({ name: 'Open menu' }), null],
     [rawControl({ role: 'tab', name: 'Monthly' }), null],
     [rawControl({ name: 'Likely winners' }), null],
+    [rawControl({ name: 'Facebook' }), null],
+    [rawControl({ name: 'Book a demo' }), 'destructive'],
+    [rawControl({ role: 'link', name: 'Read the case study: a channel that publishes itself', href: 'https://flayr.social/case-studies/x' }), null],
+    [rawControl({ role: 'link', name: 'Account', href: 'https://flayr.social/settings/delete-account' }), 'destructive'],
+    [rawControl({ role: 'link', name: 'Delete my data', href: 'https://flayr.social/privacy' }), 'destructive'],
   ];
   for (const [c, want] of cases) {
     assert.equal(safety.classify(c)?.kind ?? null, want, `${c.role} "${c.name}" ${c.href ?? ''}`);

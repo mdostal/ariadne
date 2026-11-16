@@ -12,7 +12,7 @@ import { summaryMarkdown } from './summary.ts';
 
 const USAGE = `Usage:
   ariadne crawl --config <file> --viewport <desktop|phone|...> [--resume <runDir>] [--app-version <v>]
-                [--max-states N] [--max-depth N] [--time-limit SEC] [--per-route-cap N]
+                [--max-states N] [--max-depth N] [--time-limit SEC] [--per-route-cap N] [--session-limit SEC]
   ariadne summarize <graph.json> [--out <file.md>] [--top N]`;
 
 async function main(argv: string[]): Promise<number> {
@@ -29,6 +29,7 @@ async function main(argv: string[]): Promise<number> {
         'max-depth': { type: 'string' },
         'time-limit': { type: 'string' },
         'per-route-cap': { type: 'string' },
+        'session-limit': { type: 'string' },
       },
     });
     if (!values.config) {
@@ -48,6 +49,7 @@ async function main(argv: string[]): Promise<number> {
         viewport: values.viewport!,
         resumeDir: values.resume,
         appVersion: values['app-version'],
+        sessionLimitSec: values['session-limit'] ? Number(values['session-limit']) : undefined,
       });
       console.log(`graph: ${runDir}/graph.json, ${runDir}/graph.sqlite (${graph.snapshot.status})`);
     } finally {

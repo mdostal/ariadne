@@ -141,7 +141,7 @@
   var vw = window.innerWidth, vh = window.innerHeight;
   var counts = {};
   var controls = [];
-  var found = null;
+  var found = null, byBase = null, byCss = null;
   elems.forEach(function (el) {
     var r = role(el);
     var name = accessibleName(el);
@@ -151,6 +151,8 @@
     var key = base + '|' + nth;
     if (opts.findKey) {
       if (key === opts.findKey) found = el;
+      if (!byBase && opts.findBase && base === opts.findBase && !isHidden(el)) byBase = el;
+      if (!byCss && opts.findCss && r === opts.findBase.split('|')[0] && cssPath(el) === opts.findCss) byCss = el;
       return;
     }
     var rect = el.getBoundingClientRect();
@@ -191,7 +193,9 @@
     });
   });
 
-  if (opts.findKey) return found;
+  // Fallbacks when the exact key moved (content above it changed): same CSS path and role, then the
+  // first visible control with the same role and name.
+  if (opts.findKey) return found || byCss || byBase;
 
   var dialogs = Array.prototype.slice.call(document.querySelectorAll('dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"]'))
     .filter(function (d) { return !isHidden(d); })

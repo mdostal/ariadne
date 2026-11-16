@@ -127,7 +127,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     actionPatterns: [
       '\\bpost\\b', 'subscribe', 'upgrade', 'start (free )?trial', 'discard', 'archive', 'invite',
       '\\bsend\\b', 'submit', 'confirm', 'schedule', 'share', 'boost', 'report', 'save', 'create',
-      'add to cart', 'book', 'reserve', 'apply', '\\bjoin\\b', '\\bfollow\\b', '\\blike\\b', '\\bvote\\b', 'claim', 'redeem',
+      'add to cart', '\\bbook\\b', 'reserve', 'apply', '\\bjoin\\b', '\\bfollow\\b', '\\blike\\b', '\\bvote\\b', 'claim', 'redeem',
     ],
     outboundPatterns: [
       'continue with', 'sign (in|up) with', 'log ?in with', 'connect (to|with)?\\s*(google|facebook|meta|instagram|tiktok|x|twitter|linkedin|apple|github|microsoft|stripe|shopify)',

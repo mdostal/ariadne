@@ -20,6 +20,19 @@ function firstMatch(res: RegExp[], text: string): RegExp | undefined {
   return res.find((r) => r.test(text));
 }
 
+function leadingWords(text: string, n: number): string {
+  return text.trim().split(/\s+/).slice(0, n).join(' ');
+}
+
+function pathOf(href: string): string {
+  try {
+    const u = new URL(href);
+    return decodeURIComponent(u.pathname + u.search).replace(/[/_-]+/g, ' ');
+  } catch {
+    return href;
+  }
+}
+
 export function makeSafety(cfg: SafetyConfig, startUrl: string): SafetyRules {
   const origins = new Set([new URL(startUrl).origin, ...cfg.allowedOrigins.map((o) => new URL(o).origin)]);
   const destructive = compile(cfg.destructivePatterns);
@@ -64,12 +77,15 @@ export function makeSafety(cfg: SafetyConfig, startUrl: string): SafetyRules {
     m = firstMatch(outbound, label);
     if (m) return { kind: 'outbound', reason: `name matches outbound pattern /${m.source}/` };
 
-    m = firstMatch(destructive, label);
+    const navigatesSafely = isLink && c.href !== null && !c.href.startsWith('javascript:');
+    // A same-origin GET link is judged by its leading words and its path ("Delete account" or
+    // /settings/delete), not by every word of a long teaser ("Read the case study: ... publish ...").
+    const destructiveText = navigatesSafely ? `${leadingWords(c.name, 3)} ${c.testId ?? ''} ${pathOf(c.href!)}` : label;
+    m = firstMatch(destructive, destructiveText);
     if (m) return { kind: 'destructive', reason: `name matches destructive pattern /${m.source}/` };
 
     if (cfg.blockFormSubmit && c.isSubmit) return { kind: 'form-submit', reason: 'submit control inside a form' };
 
-    const navigatesSafely = isLink && c.href !== null && !c.href.startsWith('javascript:');
     if (!navigatesSafely) {
       m = firstMatch(action, label);
       if (m) return { kind: 'destructive', reason: `button name matches action pattern /${m.source}/` };

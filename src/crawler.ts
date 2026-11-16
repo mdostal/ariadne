@@ -29,6 +29,8 @@ export interface CrawlOptions {
   resumeDir?: string;
   appVersion?: string;
   log?: (msg: string) => void;
+  /** Stop this invocation (resumably) after this many seconds; the total budget is budget.timeLimitSec. */
+  sessionLimitSec?: number;
   /** Override the clock (tests). */
   now?: () => number;
 }
@@ -145,6 +147,8 @@ export class Crawler {
   private runDir = '';
   private startMs = 0;
   private elapsedBefore = 0;
+  /** Time spent waiting for the host load to drop: excluded from the crawl's time budget. */
+  private pausedMs = 0;
   private edgeKeys = new Set<string>();
   private routeCounts = new Map<string, number>();
 
@@ -162,20 +166,31 @@ export class Crawler {
     return this.graph.snapshot.stats;
   }
 
+  private async politeLoadWait(): Promise<void> {
+    const t0 = this.now();
+    await waitForLoad(this.cfg.politeness, this.log);
+    this.pausedMs += this.now() - t0;
+  }
+
   private elapsedSec(): number {
-    return this.elapsedBefore + (this.now() - this.startMs) / 1000;
+    return this.elapsedBefore + (this.now() - this.startMs - this.pausedMs) / 1000;
   }
 
   private timeUp(): boolean {
+    if (this.opts.sessionLimitSec && (this.now() - this.startMs) / 1000 >= this.opts.sessionLimitSec) {
+      this.stopRequested = true;
+      this.stopNote = `session limit ${this.opts.sessionLimitSec}s (resume to continue)`;
+    }
     return this.elapsedSec() >= this.cfg.budget.timeLimitSec;
   }
+  private stopNote = 'stop requested';
 
   // ---------- lifecycle ----------
 
   async run(): Promise<CrawlResult> {
     this.startMs = this.now();
     if (this.opts.resumeDir) this.loadCheckpoint(this.opts.resumeDir);
-    await waitForLoad(this.cfg.politeness, this.log);
+    await this.politeLoadWait();
     await this.launch();
     try {
       if (!this.opts.resumeDir) await this.initRoot();
@@ -300,7 +315,7 @@ export class Crawler {
     if (s.status === 'running') {
       if (this.stopRequested) {
         s.status = 'interrupted';
-        s.stopReason = 'stop requested';
+        s.stopReason = this.stopNote;
       } else if (this.queue.length > 0) {
         s.status = 'budget-exhausted';
         s.stopReason ??= `${this.queue.length} states left unexplored`;
@@ -380,8 +395,8 @@ export class Crawler {
           const m = s.src.match(/\\/_next\\/static\\/([^/]+)\\/_(build|ssg)Manifest\\.js/);
           if (m) return 'next:' + m[1];
         }
-        const dpl = [...document.querySelectorAll('script[src],link[href]')].map(e => e.src || e.href).map(u => (u.match(/[?&]dpl=([^&]+)/) || [])[1]).find(Boolean);
-        if (dpl) return 'vercel:' + dpl;
+        const dpl = document.documentElement.outerHTML.match(/[?&]dpl=(dpl_[A-Za-z0-9]+)/);
+        if (dpl) return 'vercel:' + dpl[1];
         return null;
       })()`)) as string | null;
     } catch {
@@ -389,8 +404,9 @@ export class Crawler {
     }
   }
 
-  private async findControl(key: string): Promise<ElementHandle<Element> | null> {
-    const h = await this.page.evaluateHandle(`(${COLLECT_SRC})(${JSON.stringify({ findKey: key })})`);
+  private async findControl(key: string, css?: string): Promise<ElementHandle<Element> | null> {
+    const findBase = key.slice(0, key.lastIndexOf('|'));
+    const h = await this.page.evaluateHandle(`(${COLLECT_SRC})(${JSON.stringify({ findKey: key, findBase, findCss: css ?? null })})`);
     const el = h.asElement();
     if (!el) {
       await h.dispose();
@@ -483,19 +499,25 @@ export class Crawler {
     const praw = await this.reach(parent, depthGuard + 1);
     if (!praw) return null;
     this.stats.replays++;
-    const ok = await this.perform(st.via);
+    const ok = await this.perform(st.via, parent);
     if (!ok) return null;
     const raw = await this.settle();
     return this.isOn(st, raw) ? raw : null;
   }
 
-  private async perform(a: ActionRef): Promise<boolean> {
+  private lastError = '';
+
+  private async perform(a: ActionRef, from?: State): Promise<boolean> {
     if (a.type === 'navigate') {
       await this.goto(a.value!);
       return true;
     }
-    const el = a.controlKey ? await this.findControl(a.controlKey) : null;
-    if (!el) return false;
+    const css = from?.controls.find((c) => c.key === a.controlKey)?.selector.css;
+    const el = a.controlKey ? await this.findControl(a.controlKey, css) : null;
+    if (!el) {
+      this.lastError = 'control not found';
+      return false;
+    }
     try {
       await el.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
       if (a.type === 'click') {
@@ -507,7 +529,8 @@ export class Crawler {
         await el.fill(a.value ?? '', { timeout: 5000 });
       }
       return true;
-    } catch {
+    } catch (e) {
+      this.lastError = (e as Error).message.split('\n')[0];
       return false;
     } finally {
       await el.dispose().catch(() => {});
@@ -520,12 +543,13 @@ export class Crawler {
     const b = this.cfg.budget;
     process.once('SIGINT', () => this.requestStop());
     while (this.queue.length) {
+      const out = this.timeUp();
       if (this.stopRequested) return;
-      if (this.timeUp()) {
+      if (out) {
         this.graph.snapshot.stopReason = `time limit ${b.timeLimitSec}s`;
         return;
       }
-      await waitForLoad(this.cfg.politeness, this.log);
+      await this.politeLoadWait();
       const id = this.queue[0];
       const st = this.states.get(id)!;
       const finished = await this.explore(st);
@@ -574,7 +598,7 @@ export class Crawler {
     let onState = true;
 
     for (const { action, control } of candidates) {
-      if (this.stopRequested || this.timeUp()) return false;
+      if (this.timeUp() || this.stopRequested) return false;
       const label = actionLabel(action, control);
 
       // A link to a URL that is already a known entry point needs no click.
@@ -599,9 +623,12 @@ export class Crawler {
       }
 
       const pagesBefore = this.context.pages().length;
-      const ok = await this.perform(action);
+      const ok = await this.perform(action, st);
       if (!ok) {
         this.stats.actionsFailed++;
+        this.log(`  x ${label}: ${this.lastError}`);
+        // A failed click can still have changed the page; re-check before the next action.
+        onState = false;
         continue;
       }
       this.stats.actionsPerformed++;
