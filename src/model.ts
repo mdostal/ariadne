@@ -1,0 +1,152 @@
+// Graph model. docs/graph-schema.md documents these shapes; keep the two in sync.
+
+export const SCHEMA_VERSION = 1;
+
+export type Visibility = 'visible' | 'folded' | 'hidden';
+
+/** Why a control is mapped but never activated. */
+export type RiskKind = 'destructive' | 'outbound' | 'form-submit' | 'session' | 'download';
+
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Raw control as returned by src/browser/collect.js. */
+export interface RawControl {
+  key: string;
+  role: string;
+  name: string;
+  nth: number;
+  tag: string;
+  type: string | null;
+  href: string | null;
+  target: string | null;
+  download: boolean;
+  testId: string | null;
+  css: string;
+  inForm: boolean;
+  isSubmit: boolean;
+  disabled: boolean;
+  expanded: boolean | null;
+  selected: boolean;
+  options: { value: string; label: string }[] | null;
+  inDialog: boolean;
+  box: Box;
+  visibility: Visibility;
+}
+
+export interface RawPage {
+  url: string;
+  title: string;
+  headings: string[];
+  dialogs: string[];
+  selectedTabs: string[];
+  textLength: number;
+  pageHeight: number;
+  controls: RawControl[];
+}
+
+/** How to find a control again. Ordered by preference: role+name first. */
+export interface SelectorStrategy {
+  role: string;
+  name: string;
+  nth: number;
+  testId: string | null;
+  css: string;
+}
+
+export interface Control {
+  key: string;
+  role: string;
+  name: string;
+  tag: string;
+  selector: SelectorStrategy;
+  box: Box;
+  visibility: Visibility;
+  disabled: boolean;
+  inDialog: boolean;
+  href: string | null;
+  /** Set when the control is mapped but must never be pressed. */
+  risk: RiskKind | null;
+  riskReason: string | null;
+}
+
+export interface State {
+  /** Stable signature (hex). Same screen state => same id across runs. */
+  id: string;
+  url: string;
+  /** Normalized route, e.g. /u/:id?tab=posts */
+  route: string;
+  title: string;
+  headings: string[];
+  dialogs: string[];
+  selectedTabs: string[];
+  depth: number;
+  /** URL that reproduces this state on a fresh load, or null if it needs a replay. */
+  entryUrl: string | null;
+  /** Actions from the parent entry state that reach this state. */
+  path: ActionRef[];
+  textLength: number;
+  pageHeight: number;
+  controls: Control[];
+  discoveredAt: string;
+  /** True once every candidate action on this state has been tried (or capped). */
+  explored: boolean;
+  /** Number of candidate actions skipped because of per-state caps. */
+  actionsCapped: number;
+}
+
+export type ActionType = 'click' | 'select' | 'type' | 'navigate';
+
+export interface ActionRef {
+  type: ActionType;
+  controlKey: string | null;
+  /** select: option value; type: text; navigate: url */
+  value: string | null;
+}
+
+export interface Edge {
+  from: string;
+  /** Target state id, or null for a blocked edge (control mapped, never activated) or an exit. */
+  to: string | null;
+  action: ActionRef;
+  label: string;
+  /** True when the action was really performed. */
+  activated: boolean;
+  risk: RiskKind | null;
+  /** For blocked/outbound edges: where it would go, if known. */
+  targetUrl: string | null;
+}
+
+export interface Viewport {
+  name: string;
+  width: number;
+  height: number;
+  isMobile?: boolean;
+  hasTouch?: boolean;
+}
+
+export interface SnapshotMeta {
+  id: string;
+  schemaVersion: number;
+  target: string;
+  startUrl: string;
+  appVersion: string | null;
+  role: string;
+  viewport: Viewport;
+  startedAt: string;
+  finishedAt: string | null;
+  status: 'running' | 'complete' | 'budget-exhausted' | 'interrupted';
+  stopReason: string | null;
+  ariadneVersion: string;
+  budget: Record<string, number>;
+}
+
+export interface Graph {
+  snapshot: SnapshotMeta;
+  states: State[];
+  edges: Edge[];
+}

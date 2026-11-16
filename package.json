@@ -1,0 +1,23 @@
+{
+  "name": "ariadne",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Map every UI flow of an app, measure each screen, chart it, and guide users through it.",
+  "type": "module",
+  "engines": { "node": ">=22.5" },
+  "bin": { "ariadne": "./bin/ariadne.js" },
+  "scripts": {
+    "crawl": "tsx src/cli.ts crawl",
+    "summarize": "tsx src/cli.ts summarize",
+    "test": "node --import tsx --test --test-concurrency=1 'test/**/*.test.ts'",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "playwright": "1.64.1",
+    "tsx": "^4.20.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  }
+}

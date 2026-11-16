@@ -1,0 +1,216 @@
+// In-page collector. Plain JavaScript on purpose: it is injected into the page as a
+// string, so it must not depend on any transpiler helpers.
+//
+// Called as `(collect)(opts)`. Returns a page snapshot:
+//   { url, title, headings[], dialogs[], selectedTabs[], controls[] }
+// or, when opts.findKey is set, the DOM element whose control key matches (for clicking).
+(function collect(opts) {
+  opts = opts || {};
+  var INTERACTIVE = [
+    'a[href]', 'button', 'input:not([type="hidden"])', 'select', 'textarea', 'summary',
+    '[contenteditable=""]', '[contenteditable="true"]', '[tabindex]:not([tabindex="-1"])',
+    '[role="button"]', '[role="link"]', '[role="tab"]', '[role="menuitem"]',
+    '[role="menuitemcheckbox"]', '[role="menuitemradio"]', '[role="checkbox"]', '[role="radio"]',
+    '[role="switch"]', '[role="combobox"]', '[role="option"]', '[role="textbox"]',
+    '[role="searchbox"]', '[role="slider"]', '[role="treeitem"]'
+  ].join(',');
+
+  function implicitRole(el) {
+    var tag = el.tagName.toLowerCase();
+    var type = (el.getAttribute('type') || '').toLowerCase();
+    if (tag === 'a') return 'link';
+    if (tag === 'button' || tag === 'summary') return 'button';
+    if (tag === 'select') return el.multiple || el.size > 1 ? 'listbox' : 'combobox';
+    if (tag === 'textarea') return 'textbox';
+    if (tag === 'input') {
+      if (['button', 'submit', 'reset', 'image'].indexOf(type) >= 0) return 'button';
+      if (type === 'checkbox') return 'checkbox';
+      if (type === 'radio') return 'radio';
+      if (type === 'range') return 'slider';
+      if (type === 'search') return 'searchbox';
+      if (type === 'number') return 'spinbutton';
+      return 'textbox';
+    }
+    if (el.isContentEditable) return 'textbox';
+    return 'generic';
+  }
+
+  function role(el) {
+    var r = (el.getAttribute('role') || '').trim().split(/\s+/)[0];
+    return r || implicitRole(el);
+  }
+
+  function clean(s) {
+    return (s || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  }
+
+  function textOf(el) {
+    // Text content, but include alt text of images and skip hidden descendants.
+    var out = '';
+    el.childNodes.forEach(function (n) {
+      if (n.nodeType === 3) out += n.textContent;
+      else if (n.nodeType === 1) {
+        var c = n;
+        var cs = getComputedStyle(c);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || c.getAttribute('aria-hidden') === 'true') return;
+        if (c.tagName === 'IMG') out += ' ' + (c.getAttribute('alt') || '') + ' ';
+        else if (c.tagName === 'svg' || c.tagName === 'SVG') {
+          var t = c.querySelector('title');
+          out += ' ' + (c.getAttribute('aria-label') || (t && t.textContent) || '') + ' ';
+        } else out += ' ' + textOf(c) + ' ';
+      }
+    });
+    return out;
+  }
+
+  function accessibleName(el) {
+    var lb = el.getAttribute('aria-labelledby');
+    if (lb) {
+      var parts = lb.split(/\s+/).map(function (id) {
+        var t = document.getElementById(id);
+        return t ? textOf(t) : '';
+      });
+      var joined = clean(parts.join(' '));
+      if (joined) return joined;
+    }
+    var al = clean(el.getAttribute('aria-label'));
+    if (al) return al;
+    var tag = el.tagName.toLowerCase();
+    if (tag === 'input' || tag === 'select' || tag === 'textarea') {
+      if (el.id) {
+        var lab = document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
+        if (lab) { var lt = clean(textOf(lab)); if (lt) return lt; }
+      }
+      var wrap = el.closest('label');
+      if (wrap) { var wt = clean(textOf(wrap)); if (wt) return wt; }
+      var type = (el.getAttribute('type') || '').toLowerCase();
+      if (['button', 'submit', 'reset'].indexOf(type) >= 0) {
+        return clean(el.value) || (type === 'submit' ? 'Submit' : type === 'reset' ? 'Reset' : '');
+      }
+      if (type === 'image') return clean(el.getAttribute('alt'));
+      var ph = clean(el.getAttribute('placeholder'));
+      if (ph) return ph;
+    }
+    var tx = clean(textOf(el));
+    if (tx) return tx;
+    return clean(el.getAttribute('title')) || clean(el.getAttribute('name')) || '';
+  }
+
+  function isHidden(el) {
+    if (!el.isConnected) return true;
+    if (el.closest('[aria-hidden="true"],[inert]')) return true;
+    var cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') return true;
+    if (parseFloat(cs.opacity) === 0) return true;
+    var r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return true;
+    // A closed <details> hides everything but its summary.
+    var d = el.parentElement && el.parentElement.closest('details:not([open])');
+    if (d && el.tagName !== 'SUMMARY' && !(el.closest('summary') && el.closest('summary').parentElement === d)) return true;
+    return false;
+  }
+
+  function cssPath(el) {
+    var parts = [];
+    var cur = el;
+    while (cur && cur.nodeType === 1 && parts.length < 8) {
+      if (cur.id && /^[A-Za-z][\w-]*$/.test(cur.id) && !/\d{3,}/.test(cur.id)) {
+        parts.unshift('#' + cur.id);
+        break;
+      }
+      var tag = cur.tagName.toLowerCase();
+      var parent = cur.parentElement;
+      if (!parent) { parts.unshift(tag); break; }
+      var same = Array.prototype.filter.call(parent.children, function (c) { return c.tagName === cur.tagName; });
+      parts.unshift(same.length > 1 ? tag + ':nth-of-type(' + (same.indexOf(cur) + 1) + ')' : tag);
+      cur = parent;
+    }
+    return parts.join(' > ');
+  }
+
+  // Nested interactive elements (e.g. a <button> inside an <a>) count once: keep the outermost.
+  var all = Array.prototype.slice.call(document.querySelectorAll(INTERACTIVE));
+  var set = new Set(all);
+  var elems = all.filter(function (el) {
+    var p = el.parentElement;
+    while (p) { if (set.has(p)) return false; p = p.parentElement; }
+    return true;
+  });
+
+  var vw = window.innerWidth, vh = window.innerHeight;
+  var counts = {};
+  var controls = [];
+  var found = null;
+  elems.forEach(function (el) {
+    var r = role(el);
+    var name = accessibleName(el);
+    var base = r + '|' + name;
+    var nth = counts[base] || 0;
+    counts[base] = nth + 1;
+    var key = base + '|' + nth;
+    if (opts.findKey) {
+      if (key === opts.findKey) found = el;
+      return;
+    }
+    var rect = el.getBoundingClientRect();
+    var hidden = isHidden(el);
+    var visibility = hidden ? 'hidden'
+      : (rect.top + window.scrollY) >= vh || rect.left + window.scrollX >= vw ? 'folded' : 'visible';
+    var tag = el.tagName.toLowerCase();
+    var hrefAttr = tag === 'a' ? el.getAttribute('href') : null;
+    var form = el.form || el.closest('form');
+    var type = (el.getAttribute('type') || '').toLowerCase();
+    controls.push({
+      key: key,
+      role: r,
+      name: name,
+      nth: nth,
+      tag: tag,
+      type: type || null,
+      href: hrefAttr ? el.href : null,
+      target: el.getAttribute('target') || null,
+      download: el.hasAttribute('download'),
+      testId: el.getAttribute('data-testid') || el.getAttribute('data-test') || null,
+      css: cssPath(el),
+      inForm: !!form,
+      isSubmit: !!form && (type === 'submit' || (tag === 'button' && (type === '' || type === 'submit')) || type === 'image'),
+      disabled: el.disabled === true || el.getAttribute('aria-disabled') === 'true',
+      expanded: el.hasAttribute('aria-expanded') ? el.getAttribute('aria-expanded') === 'true' : null,
+      selected: el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-checked') === 'true' || el.checked === true,
+      options: tag === 'select' ? Array.prototype.map.call(el.options, function (o) { return { value: o.value, label: clean(o.label || o.text) }; }).slice(0, 50) : null,
+      inDialog: !!el.closest('dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"]'),
+      box: {
+        x: Math.round(rect.left + window.scrollX),
+        y: Math.round(rect.top + window.scrollY),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height)
+      },
+      visibility: visibility
+    });
+  });
+
+  if (opts.findKey) return found;
+
+  var dialogs = Array.prototype.slice.call(document.querySelectorAll('dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"]'))
+    .filter(function (d) { return !isHidden(d); })
+    .map(function (d) { return clean(d.getAttribute('aria-label') || (d.querySelector('h1,h2,h3') || {}).textContent || d.getAttribute('role') || 'dialog'); });
+  var selectedTabs = Array.prototype.slice.call(document.querySelectorAll('[role="tab"][aria-selected="true"]'))
+    .filter(function (t) { return !isHidden(t); })
+    .map(function (t) { return accessibleName(t); });
+  var headings = Array.prototype.slice.call(document.querySelectorAll('h1,h2'))
+    .filter(function (h) { return !isHidden(h); })
+    .map(function (h) { return clean(h.textContent); })
+    .filter(Boolean)
+    .slice(0, 10);
+
+  return {
+    url: location.href,
+    title: document.title,
+    headings: headings,
+    dialogs: dialogs,
+    selectedTabs: selectedTabs,
+    textLength: document.body ? document.body.innerText.length : 0,
+    pageHeight: Math.round(document.documentElement.scrollHeight),
+    controls: controls
+  };
+})
