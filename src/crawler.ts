@@ -1,0 +1,657 @@
+// Breadth-first UI crawler. One browser, one page, one action at a time, with a pause after each.
+import { readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { chromium, devices, type Browser, type BrowserContext, type ElementHandle, type Page } from 'playwright';
+import type { CrawlConfig } from './config.ts';
+import {
+  SCHEMA_VERSION,
+  type ActionRef, type Control, type CrawlStats, type Edge, type Graph, type RawControl, type RawPage,
+  type SnapshotMeta, type State, type Viewport,
+} from './model.ts';
+import { makeSafety, type SafetyRules } from './safety.ts';
+import { isNearDuplicate, signatureOf, signatureParts, type SignatureParts } from './signature.ts';
+import { writeFileAtomic, writeGraphJson, writeGraphSqlite } from './store.ts';
+import { waitForLoad } from './lock.ts';
+
+const COLLECT_SRC = readFileSync(new URL('./browser/collect.js', import.meta.url), 'utf8').trim();
+const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+
+export interface Checkpoint {
+  graph: Graph;
+  queue: string[];
+  sigParts: Record<string, SignatureParts>;
+}
+
+export interface CrawlOptions {
+  config: CrawlConfig;
+  viewport: string;
+  /** Resume from this run directory's checkpoint.json. */
+  resumeDir?: string;
+  appVersion?: string;
+  log?: (msg: string) => void;
+  /** Override the clock (tests). */
+  now?: () => number;
+}
+
+export interface CrawlResult {
+  graph: Graph;
+  runDir: string;
+}
+
+function stamp(d = new Date()): string {
+  return d.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function stripHash(url: string): string {
+  const i = url.indexOf('#');
+  return i < 0 ? url : url.slice(0, i);
+}
+
+export function actionLabel(a: ActionRef, c?: Pick<Control, 'role' | 'name'>): string {
+  const who = c ? `${c.role} "${c.name || '(unnamed)'}"` : a.controlKey ?? '';
+  switch (a.type) {
+    case 'click': return `click ${who}`;
+    case 'select': return `select "${a.value}" in ${who}`;
+    case 'type': return `type "${a.value}" into ${who}`;
+    case 'navigate': return `navigate ${a.value}`;
+  }
+}
+
+export function toControl(raw: RawControl, safety: SafetyRules): Control {
+  const risk = safety.classify(raw);
+  return {
+    key: raw.key,
+    role: raw.role,
+    name: raw.name,
+    tag: raw.tag,
+    selector: { role: raw.role, name: raw.name, nth: raw.nth, testId: raw.testId, css: raw.css },
+    box: raw.box,
+    visibility: raw.visibility,
+    disabled: raw.disabled,
+    inDialog: raw.inDialog,
+    href: raw.href,
+    risk: risk?.kind ?? null,
+    riskReason: risk?.reason ?? null,
+  };
+}
+
+const CLICKABLE_ROLES = new Set([
+  'link', 'button', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'checkbox', 'radio', 'switch',
+  'option', 'treeitem', 'combobox',
+]);
+
+/** Candidate actions for a state, in a stable order (page order). Risky controls are never candidates. */
+export function candidateActions(
+  raws: RawControl[],
+  controls: Control[],
+  pageUrl: string,
+  cfg: CrawlConfig,
+): { action: ActionRef; control: Control; raw: RawControl }[] {
+  const out: { action: ActionRef; control: Control; raw: RawControl }[] = [];
+  const typing = cfg.typing.map((t) => ({ re: new RegExp(t.match, 'i'), value: t.value }));
+  const exclude = cfg.excludeRoutes.map((p) => new RegExp(p, 'i'));
+  const here = stripHash(pageUrl);
+  raws.forEach((raw, i) => {
+    const control = controls[i];
+    if (control.risk || raw.disabled || raw.visibility === 'hidden') return;
+    if (raw.href) {
+      if (raw.href.startsWith('javascript:')) {
+        out.push({ action: { type: 'click', controlKey: raw.key, value: null }, control, raw });
+        return;
+      }
+      // In-page anchors only scroll.
+      if (stripHash(raw.href) === here) return;
+      const path = new URL(raw.href).pathname;
+      if (exclude.some((r) => r.test(path))) return;
+      out.push({ action: { type: 'click', controlKey: raw.key, value: raw.href }, control, raw });
+      return;
+    }
+    if (raw.tag === 'select' && raw.options) {
+      raw.options
+        .filter((o) => o.value !== '')
+        .slice(0, cfg.budget.maxSelectOptions)
+        .forEach((o) => out.push({ action: { type: 'select', controlKey: raw.key, value: o.value }, control, raw }));
+      return;
+    }
+    if (raw.role === 'textbox' || raw.role === 'searchbox') {
+      const rule = typing.find((t) => t.re.test(raw.name) || t.re.test(raw.type ?? ''));
+      if (rule) out.push({ action: { type: 'type', controlKey: raw.key, value: rule.value }, control, raw });
+      return;
+    }
+    if (CLICKABLE_ROLES.has(raw.role) || raw.tag === 'summary' || raw.tag === 'button') {
+      out.push({ action: { type: 'click', controlKey: raw.key, value: null }, control, raw });
+    }
+  });
+  return out;
+}
+
+export class Crawler {
+  private cfg: CrawlConfig;
+  private vp: Viewport;
+  private safety: SafetyRules;
+  private log: (m: string) => void;
+  private now: () => number;
+  private browser!: Browser;
+  private context!: BrowserContext;
+  private page!: Page;
+  private graph!: Graph;
+  private states = new Map<string, State>();
+  private sigParts: Record<string, SignatureParts> = {};
+  private queue: string[] = [];
+  private runDir = '';
+  private startMs = 0;
+  private elapsedBefore = 0;
+  private edgeKeys = new Set<string>();
+  private routeCounts = new Map<string, number>();
+
+  constructor(private opts: CrawlOptions) {
+    this.cfg = opts.config;
+    const vp = this.cfg.viewports[opts.viewport];
+    if (!vp) throw new Error(`Unknown viewport "${opts.viewport}". Known: ${Object.keys(this.cfg.viewports).join(', ')}`);
+    this.vp = { ...vp, name: vp.name ?? opts.viewport };
+    this.safety = makeSafety(this.cfg.safety, this.cfg.startUrl);
+    this.log = opts.log ?? ((m) => console.log(m));
+    this.now = opts.now ?? Date.now;
+  }
+
+  get stats(): CrawlStats {
+    return this.graph.snapshot.stats;
+  }
+
+  private elapsedSec(): number {
+    return this.elapsedBefore + (this.now() - this.startMs) / 1000;
+  }
+
+  private timeUp(): boolean {
+    return this.elapsedSec() >= this.cfg.budget.timeLimitSec;
+  }
+
+  // ---------- lifecycle ----------
+
+  async run(): Promise<CrawlResult> {
+    this.startMs = this.now();
+    if (this.opts.resumeDir) this.loadCheckpoint(this.opts.resumeDir);
+    await waitForLoad(this.cfg.politeness, this.log);
+    await this.launch();
+    try {
+      if (!this.opts.resumeDir) await this.initRoot();
+      await this.loop();
+    } catch (err) {
+      this.graph.snapshot.status = 'interrupted';
+      this.graph.snapshot.stopReason = `error: ${(err as Error).message}`;
+      this.checkpoint();
+      throw err;
+    } finally {
+      await this.browser?.close().catch(() => {});
+    }
+    this.finish();
+    return { graph: this.graph, runDir: this.runDir };
+  }
+
+  /** Stop at the next safe point (SIGINT). The checkpoint stays resumable. */
+  private stopRequested = false;
+  requestStop(): void {
+    this.stopRequested = true;
+  }
+
+  private async launch(): Promise<void> {
+    this.browser = await chromium.launch({ headless: this.cfg.headless });
+    const base = this.vp.isMobile ? devices['iPhone 13'] : devices['Desktop Chrome'];
+    this.context = await this.browser.newContext({
+      viewport: { width: this.vp.width, height: this.vp.height },
+      isMobile: this.vp.isMobile ?? false,
+      hasTouch: this.vp.hasTouch ?? false,
+      deviceScaleFactor: 1,
+      userAgent: `${base.userAgent} ${this.cfg.userAgentSuffix}`.trim(),
+      acceptDownloads: false,
+      storageState: this.cfg.role.storageState ?? undefined,
+      serviceWorkers: 'block',
+    });
+    this.context.setDefaultNavigationTimeout(this.cfg.politeness.navigationTimeoutMs);
+    this.context.setDefaultTimeout(this.cfg.politeness.settleTimeoutMs + 2000);
+    const blockRes = this.cfg.safety.blockRequestPatterns.map((p) => new RegExp(p, 'i'));
+    const mutAllow = this.cfg.safety.mutatingAllowPatterns.map((p) => new RegExp(p, 'i'));
+    await this.context.route('**/*', (route) => {
+      const req = route.request();
+      const url = req.url();
+      const method = req.method().toUpperCase();
+      const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(method);
+      if (blockRes.some((r) => r.test(url)) || (this.cfg.safety.blockMutatingRequests && mutating && !mutAllow.some((r) => r.test(url)))) {
+        if (this.graph) this.stats.blockedRequests++;
+        return route.abort('blockedbyclient');
+      }
+      return route.continue();
+    });
+    this.page = await this.context.newPage();
+    // Never accept a native confirm()/prompt(): dismiss is the safe answer.
+    this.page.on('dialog', (d) => d.dismiss().catch(() => {}));
+  }
+
+  private newSnapshot(): SnapshotMeta {
+    const id = `${this.cfg.target}-${this.cfg.role.name}-${this.vp.name}-${stamp()}`;
+    return {
+      id,
+      schemaVersion: SCHEMA_VERSION,
+      target: this.cfg.target,
+      startUrl: this.cfg.startUrl,
+      appVersion: this.opts.appVersion ?? null,
+      role: this.cfg.role.name,
+      viewport: this.vp,
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+      status: 'running',
+      stopReason: null,
+      ariadneVersion: PKG.version,
+      budget: { ...this.cfg.budget },
+      stats: {
+        actionsPerformed: 0, actionsFailed: 0, replays: 0, unreachableStates: 0, blockedRequests: 0,
+        nearDuplicateMerges: 0, budgetSkips: 0, elapsedSec: 0,
+      },
+    };
+  }
+
+  private async initRoot(): Promise<void> {
+    this.graph = { snapshot: this.newSnapshot(), states: [], edges: [] };
+    this.runDir = join(this.cfg.outDir, this.graph.snapshot.id);
+    this.log(`snapshot ${this.graph.snapshot.id}`);
+    await this.goto(this.cfg.startUrl);
+    const raw = await this.settle();
+    if (!this.graph.snapshot.appVersion) this.graph.snapshot.appVersion = await this.detectAppVersion();
+    const root = this.addState(raw, 0, null, null, raw.url);
+    this.queue.push(root.id);
+    this.checkpoint();
+  }
+
+  private loadCheckpoint(dir: string): void {
+    const file = join(dir, 'checkpoint.json');
+    if (!existsSync(file)) throw new Error(`No checkpoint at ${file}`);
+    const cp = JSON.parse(readFileSync(file, 'utf8')) as Checkpoint;
+    if (cp.graph.snapshot.viewport.name !== this.vp.name || cp.graph.snapshot.role !== this.cfg.role.name) {
+      throw new Error(`Checkpoint is for ${cp.graph.snapshot.role}/${cp.graph.snapshot.viewport.name}, not ${this.cfg.role.name}/${this.vp.name}`);
+    }
+    this.graph = cp.graph;
+    this.graph.snapshot.status = 'running';
+    this.graph.snapshot.stopReason = null;
+    this.graph.snapshot.budget = { ...this.cfg.budget };
+    this.elapsedBefore = this.graph.snapshot.stats.elapsedSec;
+    this.queue = cp.queue;
+    this.sigParts = cp.sigParts;
+    this.runDir = dir;
+    for (const s of this.graph.states) {
+      this.states.set(s.id, s);
+      this.routeCounts.set(s.route, (this.routeCounts.get(s.route) ?? 0) + 1);
+    }
+    for (const e of this.graph.edges) this.edgeKeys.add(this.edgeKey(e));
+    this.log(`resuming ${this.graph.snapshot.id}: ${this.states.size} states, ${this.queue.length} queued, ${Math.round(this.elapsedBefore)}s used`);
+  }
+
+  private checkpoint(): void {
+    this.stats.elapsedSec = Math.round(this.elapsedSec());
+    const cp: Checkpoint = { graph: this.graph, queue: this.queue, sigParts: this.sigParts };
+    writeFileAtomic(join(this.runDir, 'checkpoint.json'), JSON.stringify(cp));
+  }
+
+  private finish(): void {
+    const s = this.graph.snapshot;
+    if (s.status === 'running') {
+      if (this.stopRequested) {
+        s.status = 'interrupted';
+        s.stopReason = 'stop requested';
+      } else if (this.queue.length === 0) {
+        s.status = 'complete';
+      } else {
+        s.status = 'budget-exhausted';
+      }
+    }
+    if (s.status !== 'interrupted') s.finishedAt = new Date().toISOString();
+    this.checkpoint();
+    writeGraphJson(this.graph, join(this.runDir, 'graph.json'));
+    writeGraphSqlite(this.graph, join(this.runDir, 'graph.sqlite'));
+    this.log(`done: ${s.status}${s.stopReason ? ` (${s.stopReason})` : ''}; ${this.graph.states.length} states, ${this.graph.edges.length} edges -> ${this.runDir}`);
+  }
+
+  // ---------- page helpers ----------
+
+  private async goto(url: string): Promise<void> {
+    await this.page.goto(url, { waitUntil: 'domcontentloaded' });
+  }
+
+  private async collect(): Promise<RawPage> {
+    const opts = { ignoreSelectors: this.cfg.signature.ignoreSelectors };
+    return (await this.page.evaluate(`(${COLLECT_SRC})(${JSON.stringify(opts)})`)) as RawPage;
+  }
+
+  private sig(raw: RawPage): { id: string; parts: SignatureParts } {
+    const parts = signatureParts(raw, this.cfg.signature);
+    return { id: signatureOf(parts), parts };
+  }
+
+  /**
+   * Wait until the page stops changing: network quiet (bounded) and two consecutive identical
+   * signatures. Then the polite delay. Returns the final collected page.
+   */
+  private async settle(): Promise<RawPage> {
+    const deadline = this.now() + this.cfg.politeness.settleTimeoutMs;
+    await this.page.waitForLoadState('domcontentloaded').catch(() => {});
+    await this.page.waitForLoadState('networkidle', { timeout: this.cfg.politeness.settleTimeoutMs }).catch(() => {});
+    let raw = await this.collectSafe();
+    let last = this.sig(raw).id;
+    while (this.now() < deadline) {
+      await sleep(250);
+      const next = await this.collectSafe();
+      const id = this.sig(next).id;
+      raw = next;
+      if (id === last) break;
+      last = id;
+    }
+    await sleep(this.cfg.politeness.actionDelayMs);
+    return raw;
+  }
+
+  private async collectSafe(): Promise<RawPage> {
+    for (let i = 0; i < 3; i++) {
+      try {
+        return await this.collect();
+      } catch {
+        // Execution context destroyed by a navigation: wait and retry.
+        await this.page.waitForLoadState('domcontentloaded').catch(() => {});
+        await sleep(300);
+      }
+    }
+    return await this.collect();
+  }
+
+  private async detectAppVersion(): Promise<string | null> {
+    try {
+      return (await this.page.evaluate(`(() => {
+        const meta = document.querySelector('meta[name="app-version"],meta[name="version"],meta[name="build-id"]');
+        if (meta && meta.content) return meta.content;
+        if (window.__NEXT_DATA__ && window.__NEXT_DATA__.buildId) return 'next:' + window.__NEXT_DATA__.buildId;
+        for (const s of document.querySelectorAll('script[src]')) {
+          const m = s.src.match(/\\/_next\\/static\\/([^/]+)\\/_(build|ssg)Manifest\\.js/);
+          if (m) return 'next:' + m[1];
+        }
+        const dpl = [...document.querySelectorAll('script[src],link[href]')].map(e => e.src || e.href).map(u => (u.match(/[?&]dpl=([^&]+)/) || [])[1]).find(Boolean);
+        if (dpl) return 'vercel:' + dpl;
+        return null;
+      })()`)) as string | null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async findControl(key: string): Promise<ElementHandle<Element> | null> {
+    const h = await this.page.evaluateHandle(`(${COLLECT_SRC})(${JSON.stringify({ findKey: key })})`);
+    const el = h.asElement();
+    if (!el) {
+      await h.dispose();
+      return null;
+    }
+    return el as ElementHandle<Element>;
+  }
+
+  // ---------- graph helpers ----------
+
+  private edgeKey(e: Edge): string {
+    return `${e.from}|${e.to}|${e.action.type}|${e.action.controlKey}|${e.action.value}|${e.activated}`;
+  }
+
+  private addEdge(e: Edge): void {
+    const k = this.edgeKey(e);
+    if (this.edgeKeys.has(k)) return;
+    this.edgeKeys.add(k);
+    this.graph.edges.push(e);
+  }
+
+  /** Exact signature match, else a near-duplicate on the same route. */
+  private match(id: string, parts: SignatureParts): State | null {
+    const exact = this.states.get(id);
+    if (exact) return exact;
+    for (const s of this.states.values()) {
+      if (s.route !== parts.route) continue;
+      const other = this.sigParts[s.id];
+      if (other && isNearDuplicate(parts, other, this.cfg.signature.similarityThreshold)) {
+        this.stats.nearDuplicateMerges++;
+        return s;
+      }
+    }
+    return null;
+  }
+
+  private addState(raw: RawPage, depth: number, parent: string | null, via: ActionRef | null, entryUrl: string | null): State {
+    const { id, parts } = this.sig(raw);
+    const st: State = {
+      id,
+      url: raw.url,
+      route: parts.route,
+      title: raw.title,
+      headings: raw.headings,
+      dialogs: raw.dialogs,
+      selectedTabs: raw.selectedTabs,
+      depth,
+      entryUrl,
+      parent,
+      via,
+      textLength: raw.textLength,
+      pageHeight: raw.pageHeight,
+      controls: raw.controls.map((c) => toControl(c, this.safety)),
+      discoveredAt: new Date().toISOString(),
+      explored: false,
+      actionsCapped: 0,
+    };
+    this.states.set(id, st);
+    this.sigParts[id] = parts;
+    this.graph.states.push(st);
+    this.routeCounts.set(st.route, (this.routeCounts.get(st.route) ?? 0) + 1);
+    this.log(`  + state ${id} d${depth} ${parts.route}${raw.dialogs.length ? ` [dialog: ${raw.dialogs.join(', ')}]` : ''} (${st.controls.length} controls)`);
+    return st;
+  }
+
+  private isOn(st: State, raw: RawPage): boolean {
+    const { id, parts } = this.sig(raw);
+    if (id === st.id) return true;
+    const other = this.sigParts[st.id];
+    return !!other && isNearDuplicate(parts, other, this.cfg.signature.similarityThreshold);
+  }
+
+  /**
+   * Bring the browser to state `st`: load its entry URL if it has one, else reach its parent and
+   * replay the action that first led here. Returns the collected page, or null if unreachable.
+   */
+  private async reach(st: State, depthGuard = 0): Promise<RawPage | null> {
+    if (depthGuard > this.cfg.budget.maxDepth + 2) return null;
+    if (st.entryUrl) {
+      await this.goto(st.entryUrl);
+      const raw = await this.settle();
+      if (this.isOn(st, raw)) return raw;
+      if (!st.parent || !st.via) return null;
+      // The URL alone does not reproduce this state; fall back to replay from now on.
+      st.entryUrl = null;
+    }
+    if (!st.parent || !st.via) return null;
+    const parent = this.states.get(st.parent);
+    if (!parent) return null;
+    const praw = await this.reach(parent, depthGuard + 1);
+    if (!praw) return null;
+    this.stats.replays++;
+    const ok = await this.perform(st.via);
+    if (!ok) return null;
+    const raw = await this.settle();
+    return this.isOn(st, raw) ? raw : null;
+  }
+
+  private async perform(a: ActionRef): Promise<boolean> {
+    if (a.type === 'navigate') {
+      await this.goto(a.value!);
+      return true;
+    }
+    const el = a.controlKey ? await this.findControl(a.controlKey) : null;
+    if (!el) return false;
+    try {
+      await el.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
+      if (a.type === 'click') {
+        await el.click({ timeout: 5000 });
+      } else if (a.type === 'select') {
+        await el.selectOption(a.value!, { timeout: 5000 });
+      } else if (a.type === 'type') {
+        // Fill only. Never press Enter: typing must not submit anything.
+        await el.fill(a.value ?? '', { timeout: 5000 });
+      }
+      return true;
+    } catch {
+      return false;
+    } finally {
+      await el.dispose().catch(() => {});
+    }
+  }
+
+  // ---------- main loop ----------
+
+  private async loop(): Promise<void> {
+    const b = this.cfg.budget;
+    process.once('SIGINT', () => this.requestStop());
+    while (this.queue.length) {
+      if (this.stopRequested) return;
+      if (this.timeUp()) {
+        this.graph.snapshot.stopReason = `time limit ${b.timeLimitSec}s`;
+        return;
+      }
+      await waitForLoad(this.cfg.politeness, this.log);
+      const id = this.queue[0];
+      const st = this.states.get(id)!;
+      const finished = await this.explore(st);
+      if (!finished) {
+        // Time ran out mid-state: leave it at the head of the queue for --resume.
+        this.checkpoint();
+        continue;
+      }
+      this.queue.shift();
+      st.explored = true;
+      this.checkpoint();
+    }
+  }
+
+  /** Try every candidate action on `st`. Returns false if interrupted before the end. */
+  private async explore(st: State): Promise<boolean> {
+    const b = this.cfg.budget;
+    this.log(`explore ${st.id} d${st.depth} ${st.route} (${this.states.size} states, ${this.queue.length} queued, ${Math.round(this.elapsedSec())}s)`);
+    let raw = await this.reach(st);
+    if (!raw) {
+      this.stats.unreachableStates++;
+      this.log(`  ! unreachable, skipping`);
+      return true;
+    }
+
+    // Risky controls become blocked edges: mapped, never pressed.
+    for (const c of st.controls) {
+      if (!c.risk || c.visibility === 'hidden') continue;
+      this.addEdge({
+        from: st.id, to: null, action: { type: 'click', controlKey: c.key, value: c.href }, label: actionLabel({ type: 'click', controlKey: c.key, value: null }, c),
+        activated: false, risk: c.risk, targetUrl: c.href, note: c.riskReason,
+      });
+    }
+    if (st.depth >= b.maxDepth) {
+      this.log(`  depth cap ${b.maxDepth}: not expanding`);
+      return true;
+    }
+
+    const controls = raw.controls.map((c) => toControl(c, this.safety));
+    let candidates = candidateActions(raw.controls, controls, raw.url, this.cfg);
+    if (candidates.length > b.maxActionsPerState) {
+      st.actionsCapped = candidates.length - b.maxActionsPerState;
+      candidates = candidates.slice(0, b.maxActionsPerState);
+    }
+    const hrefResult = new Map<string, string | null>();
+    let onState = true;
+
+    for (const { action, control } of candidates) {
+      if (this.stopRequested || this.timeUp()) return false;
+      const label = actionLabel(action, control);
+
+      // A link to a URL that is already a known entry point needs no click.
+      if (action.value && action.type === 'click') {
+        const target = stripHash(action.value);
+        const known = hrefResult.has(target) ? hrefResult.get(target)! : this.stateByEntryUrl(target);
+        if (known) {
+          if (known !== st.id) {
+            this.addEdge({ from: st.id, to: known, action, label, activated: false, risk: null, targetUrl: action.value, note: 'inferred-from-href' });
+          }
+          continue;
+        }
+      }
+
+      if (!onState) {
+        raw = await this.reach(st);
+        if (!raw) {
+          this.log(`  ! lost state ${st.id}; stopping its exploration`);
+          return true;
+        }
+        onState = true;
+      }
+
+      const pagesBefore = this.context.pages().length;
+      const ok = await this.perform(action);
+      if (!ok) {
+        this.stats.actionsFailed++;
+        continue;
+      }
+      this.stats.actionsPerformed++;
+      // New tab: record and close it; the action left this page.
+      const pages = this.context.pages();
+      if (pages.length > pagesBefore) {
+        for (const p of pages.slice(pagesBefore)) {
+          const url = p.url();
+          await p.close().catch(() => {});
+          this.addEdge({ from: st.id, to: null, action, label, activated: true, risk: 'outbound', targetUrl: url, note: 'new-tab' });
+        }
+      }
+      const after = await this.settle();
+      if (!this.safety.isAllowedUrl(after.url)) {
+        this.addEdge({ from: st.id, to: null, action, label, activated: true, risk: 'outbound', targetUrl: after.url, note: 'left-app' });
+        onState = false;
+        continue;
+      }
+      if (this.isOn(st, after)) continue;
+      onState = false;
+
+      const { id: newId, parts } = this.sig(after);
+      const existing = this.match(newId, parts);
+      let toId: string | null = existing?.id ?? null;
+      if (!existing) {
+        const route = parts.route;
+        const tooMany = this.states.size >= b.maxStates;
+        const routeFull = (this.routeCounts.get(route) ?? 0) >= b.perRouteCap;
+        if (tooMany || routeFull) {
+          this.stats.budgetSkips++;
+          this.addEdge({ from: st.id, to: null, action, label, activated: true, risk: null, targetUrl: after.url, note: tooMany ? 'budget:max-states' : 'budget:per-route' });
+          continue;
+        }
+        // A new URL is probably addressable; reach() verifies and falls back to replay if not.
+        const entryUrl = stripHash(after.url) !== stripHash(st.url) || !st.entryUrl ? after.url : null;
+        const ns = this.addState(after, st.depth + 1, st.id, action, entryUrl);
+        this.queue.push(ns.id);
+        toId = ns.id;
+      }
+      if (action.value && action.type === 'click') hrefResult.set(stripHash(action.value), toId);
+      if (toId && toId !== st.id) {
+        this.addEdge({ from: st.id, to: toId, action, label, activated: true, risk: null, targetUrl: null, note: null });
+      }
+    }
+    return true;
+  }
+
+  private stateByEntryUrl(url: string): string | null {
+    for (const s of this.states.values()) {
+      if (s.entryUrl && stripHash(s.entryUrl) === url && s.dialogs.length === 0) return s.id;
+    }
+    return null;
+  }
+}
+
+export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
+  return new Crawler(opts).run();
+}

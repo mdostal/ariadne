@@ -48,6 +48,12 @@ export interface SafetyConfig {
   sessionPatterns: string[];
   /** Never press a submit control inside a <form>. */
   blockFormSubmit: boolean;
+  /** Requests whose URL matches any of these (regex source) are aborted: third-party analytics and
+   * ad pixels, so the crawler never pollutes the target's analytics. */
+  blockRequestPatterns: string[];
+  /** Abort every non-GET/HEAD/OPTIONS HTTP request unless its URL matches mutatingAllowPatterns. */
+  blockMutatingRequests: boolean;
+  mutatingAllowPatterns: string[];
   /** Extra name patterns that are always allowed even if another rule matches (use sparingly). */
   allowPatterns: string[];
 }
@@ -63,6 +69,8 @@ export interface SignatureConfig {
   ignoreQueryParams: string[];
   /** CSS selectors whose contents never affect the signature (feeds, tickers, ads). */
   ignoreSelectors: string[];
+  /** Jaccard overlap above which two same-route states with churned controls merge. 1 disables. */
+  similarityThreshold: number;
 }
 
 export interface CrawlConfig {
@@ -119,18 +127,30 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     actionPatterns: [
       '\\bpost\\b', 'subscribe', 'upgrade', 'start (free )?trial', 'discard', 'archive', 'invite',
       '\\bsend\\b', 'submit', 'confirm', 'schedule', 'share', 'boost', 'report', 'save', 'create',
-      'add to cart', 'book', 'reserve', 'apply', 'join', 'follow', 'like', 'vote', 'claim', 'redeem',
+      'add to cart', 'book', 'reserve', 'apply', '\\bjoin\\b', '\\bfollow\\b', '\\blike\\b', '\\bvote\\b', 'claim', 'redeem',
     ],
     outboundPatterns: [
       'continue with', 'sign (in|up) with', 'log ?in with', 'connect (to|with)?\\s*(google|facebook|meta|instagram|tiktok|x|twitter|linkedin|apple|github|microsoft|stripe|shopify)',
     ],
     sessionPatterns: ['sign ?out', 'log ?out'],
     blockFormSubmit: true,
+    blockRequestPatterns: [
+      'posthog\\.com', 'google-analytics\\.com', 'analytics\\.google\\.com', 'googletagmanager\\.com',
+      'doubleclick\\.net', 'googleadservices\\.com', 'facebook\\.(com|net)/(tr|signals)', 'connect\\.facebook\\.net',
+      'analytics\\.tiktok\\.com', 'redditstatic\\.com', 'alb\\.reddit\\.com', 'pixel-config\\.reddit\\.com',
+      'snap\\.licdn\\.com', 'px\\.ads\\.linkedin\\.com', 'ads-twitter\\.com', 'analytics\\.twitter\\.com',
+      'ct\\.pinterest\\.com', 's\\.pinimg\\.com', 'sc-static\\.net', 'tr\\.snapchat\\.com', 'r\\.wdfl\\.co',
+      'partnerstack\\.com', 'getrewardful\\.com', 'sentry\\.io', '/api/csp-report', 'vercel-insights', '/_vercel/insights',
+      '/_vercel/speed-insights',
+    ],
+    blockMutatingRequests: true,
+    mutatingAllowPatterns: [],
     allowPatterns: [],
   },
   signature: {
     ignoreQueryParams: ['^utm_', '^ref$', '^fbclid$', '^gclid$', '^_rsc$', '^redirect_url$', '^__clerk'],
     ignoreSelectors: [],
+    similarityThreshold: 0.85,
   },
   typing: [],
   excludeRoutes: [],
@@ -178,7 +198,7 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
   }
   const patterns = [
     ...cfg.safety.destructivePatterns, ...cfg.safety.actionPatterns, ...cfg.safety.outboundPatterns, ...cfg.safety.sessionPatterns,
-    ...cfg.safety.allowPatterns, ...cfg.signature.ignoreQueryParams, ...cfg.excludeRoutes,
+    ...cfg.safety.allowPatterns, ...cfg.safety.blockRequestPatterns, ...cfg.safety.mutatingAllowPatterns, ...cfg.signature.ignoreQueryParams, ...cfg.excludeRoutes,
     ...cfg.typing.map((t) => t.match),
   ];
   for (const p of patterns) {

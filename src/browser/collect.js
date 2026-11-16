@@ -137,6 +137,7 @@
     return true;
   });
 
+  var ignoreSel = (opts.ignoreSelectors || []).join(',');
   var vw = window.innerWidth, vh = window.innerHeight;
   var counts = {};
   var controls = [];
@@ -178,6 +179,7 @@
       expanded: el.hasAttribute('aria-expanded') ? el.getAttribute('aria-expanded') === 'true' : null,
       selected: el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-checked') === 'true' || el.checked === true,
       options: tag === 'select' ? Array.prototype.map.call(el.options, function (o) { return { value: o.value, label: clean(o.label || o.text) }; }).slice(0, 50) : null,
+      ignored: !!(ignoreSel && el.closest(ignoreSel)),
       inDialog: !!el.closest('dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"]'),
       box: {
         x: Math.round(rect.left + window.scrollX),

@@ -34,6 +34,8 @@ export interface RawControl {
   selected: boolean;
   options: { value: string; label: string }[] | null;
   inDialog: boolean;
+  /** Inside a signature.ignoreSelectors region: mapped, but does not affect the state signature. */
+  ignored: boolean;
   box: Box;
   visibility: Visibility;
 }
@@ -85,10 +87,12 @@ export interface State {
   dialogs: string[];
   selectedTabs: string[];
   depth: number;
-  /** URL that reproduces this state on a fresh load, or null if it needs a replay. */
+  /** URL that reproduces this state on a fresh load, or null if it can only be reached by replay. */
   entryUrl: string | null;
-  /** Actions from the parent entry state that reach this state. */
-  path: ActionRef[];
+  /** State this one was first reached from (null for the start state). */
+  parent: string | null;
+  /** The action on `parent` that first reached this state. Replay = reach(parent) + via. */
+  via: ActionRef | null;
   textLength: number;
   pageHeight: number;
   controls: Control[];
@@ -119,6 +123,8 @@ export interface Edge {
   risk: RiskKind | null;
   /** For blocked/outbound edges: where it would go, if known. */
   targetUrl: string | null;
+  /** Why this edge is special: "inferred-from-href", "budget", "new-tab", "left-app", ... */
+  note: string | null;
 }
 
 export interface Viewport {
@@ -143,6 +149,18 @@ export interface SnapshotMeta {
   stopReason: string | null;
   ariadneVersion: string;
   budget: Record<string, number>;
+  stats: CrawlStats;
+}
+
+export interface CrawlStats {
+  actionsPerformed: number;
+  actionsFailed: number;
+  replays: number;
+  unreachableStates: number;
+  blockedRequests: number;
+  nearDuplicateMerges: number;
+  budgetSkips: number;
+  elapsedSec: number;
 }
 
 export interface Graph {
