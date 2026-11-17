@@ -14,15 +14,31 @@ Ariadne gave Theseus the thread that maps the labyrinth and leads you through it
 
 flayr (https://flayr.social and dev.flayr.social), using our own test accounts only.
 
-## Prior art (checked 2026-11-16)
+## Prior art and build-vs-buy (checked 2026-11-16, PANT-1393)
 
-- Crawljax: open-source crawler that outputs a state-flow graph of DOM states and transitions; no complexity metrics. A possible base.
-- TestMu AI "Kane CLI Exploration": hosted agent that explores an app and maps screens and flows; complexity metrics not confirmed.
-- "Screen Map" (MCP skill): deterministic graph of screens, modals and interactions.
-- arXiv 2410.17258: web apps as knowledge graphs of states and actions, with complexity metrics; research prototype.
-- Digital adoption platforms (WalkMe, Pendo, Appcues, Userpilot) do guided walkthroughs from hand-built tours, not from a crawled map.
+Full research: [docs/research/](docs/research/README.md). Decision: [docs/decisions.md](docs/decisions.md) (D0).
 
-None does map + measure + guide together; that is the gap.
+**Closest existing work:**
+- **Crawljax** (Apache-2.0): open-source crawler that outputs a state-flow graph of DOM states and transitions. It has no complexity metrics and has not been maintained since 2023, so we take ideas from it, not code.
+- **Screen Map** (MIT agent skill, `555cider/agent-skills`): a CDP crawler writing a `map.json` of screens and actions, with `route --to` and Mermaid output. It is the closest design, but it stores no role, viewport or control geometry, and it has one author.
+- **TestMu AI Kane Exploration** (hosted, Max plan): explores an app and keeps a map of screens, states and flows. The map lives only in their cloud with no export, and it has no complexity metrics.
+- **Frigade** (SaaS, ELv2 SDK): a browser agent maps the app and generates on-demand tours. The map is internal and it cannot be self-hosted.
+- **arXiv 2410.17258**, "Representing Web Applications As Knowledge Graphs": states as nodes and actions as edges. A research concept with no code.
+- **Digital adoption platforms** (WalkMe, Pendo, Appcues, Userpilot, Chameleon, Whatfix): mostly hand-built or prompt-built tours. Their APIs only start pre-authored tours by ID.
+
+**What we wrap:**
+
+| Part | Tool |
+|---|---|
+| Browser driver and accessibility tree with boxes | Playwright |
+| Accessibility checks | axe-core, IBM accessibility-checker |
+| Contrast (WCAG 2 and APCA) | colorjs.io |
+| Chart | Cytoscape.js + ELK |
+| On-page highlight | Driver.js |
+| Agent sessions | Playwright MCP |
+| Real-traffic weights (later) | PostHog |
+
+**The gap we own:** an open, queryable UI state graph per role and viewport, with every control's role, name, selector and geometry. On top of it: complexity measures per screen and flow, a whole-app chart coloured by them, agent guide routing over the graph, and a release-to-release graph diff. No product does map + measure + chart + guide + diff, or exposes its map as data.
 
 ## Status
 
