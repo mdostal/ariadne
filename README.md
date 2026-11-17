@@ -42,9 +42,11 @@ Full research: [docs/research/](docs/research/README.md). Decision: [docs/decisi
 
 ## Status
 
-**Map** (the crawler and graph model) is built: see [docs/decisions.md](docs/decisions.md) for why
-it is Playwright from scratch with Crawljax's ideas, and [docs/graph-schema.md](docs/graph-schema.md)
-for the snapshot format. Measure, Chart, Guide and Diff come next and read the same snapshots.
+**Map** (the crawler and graph model) is built on the D0 base: Playwright from scratch, with
+Crawljax's ideas. [docs/decisions.md](docs/decisions.md) D1–D6 cover the crawler design. D5 is the
+`ariaSnapshot` spike on flayr.social: the in-page collector stays the capture source, and
+`ariaSnapshot` agrees with it. [docs/graph-schema.md](docs/graph-schema.md) is the snapshot
+format. Measure, Chart, Guide and Diff come next and read the same snapshots.
 
 Run summaries live in [docs/runs/](docs/runs/).
 

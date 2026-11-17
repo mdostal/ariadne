@@ -1,0 +1,322 @@
+{
+  "playwright": "1.64.1",
+  "date": "2026-11-17T04:31:39.875Z",
+  "results": [
+    {
+      "url": "https://flayr.social/",
+      "viewport": "desktop",
+      "collector": {
+        "ms": 294,
+        "controls": 98,
+        "visibleOrFolded": 97,
+        "folded": 70,
+        "submits": 0,
+        "inForm": 0,
+        "withHref": 59,
+        "withTestId": 17
+      },
+      "aria": {
+        "yamlMs": 690,
+        "jsonMs": 324,
+        "yamlBytes": 69882,
+        "nodes": 718,
+        "interactive": 97,
+        "withRef": 97,
+        "withBox": 97,
+        "belowFold": 70,
+        "zeroBox": 0,
+        "links": 59,
+        "linksWithUrl": 59,
+        "pointerNonInteractive": 0,
+        "refResolvesOf10": 10
+      },
+      "overlap": {
+        "rawKeys": 72,
+        "ariaKeys": 72,
+        "both": 72,
+        "onlyCollector": [],
+        "onlyCollectorCount": 0,
+        "onlyAria": [],
+        "onlyAriaCount": 0
+      },
+      "yamlSample": "- generic [active] [ref=e1] [box=0,0,1280,10157]:\n  - generic [ref=e2] [box=0,0,1280,10157]:\n    - link \"Skip to main content\" [ref=e3] [cursor=pointer] [box=-1,-1,1,1]:\n      - /url: \"#main-content\"\n    - navigation [ref=e4] [box=0,0,1280,89]:\n      - link \"Flare Flayr\" [ref=e5] [cursor=pointer] [box=32,8,128,72]:\n        - /url: /\n        - img \"Flare\" [ref=e7] [box=32,8,72,72]\n        - generic [ref=e8] [box=116,30,44,28]: Flayr\n      - generic [ref=e9] [box=184,22,835,44]:\n        - link \"Features\" [ref=e10] [cursor=pointer] [box=184,22,90,44]:\n          - /url: /#features"
+    },
+    {
+      "url": "https://flayr.social/help/features",
+      "viewport": "desktop",
+      "collector": {
+        "ms": 496,
+        "controls": 221,
+        "visibleOrFolded": 220,
+        "folded": 185,
+        "submits": 0,
+        "inForm": 0,
+        "withHref": 198,
+        "withTestId": 5
+      },
+      "aria": {
+        "yamlMs": 811,
+        "jsonMs": 497,
+        "yamlBytes": 82177,
+        "nodes": 724,
+        "interactive": 220,
+        "withRef": 220,
+        "withBox": 220,
+        "belowFold": 185,
+        "zeroBox": 0,
+        "links": 198,
+        "linksWithUrl": 198,
+        "pointerNonInteractive": 0,
+        "refResolvesOf10": 10
+      },
+      "overlap": {
+        "rawKeys": 144,
+        "ariaKeys": 144,
+        "both": 144,
+        "onlyCollector": [],
+        "onlyCollectorCount": 0,
+        "onlyAria": [],
+        "onlyAriaCount": 0
+      },
+      "yamlSample": "- generic [active] [ref=f1e1] [box=0,0,1280,8367]:\n  - generic [ref=f1e2] [box=0,0,1280,8367]:\n    - link \"Skip to main content\" [ref=f1e3] [cursor=pointer] [box=-1,-1,1,1]:\n      - /url: \"#main-content\"\n    - navigation [ref=f1e4] [box=0,0,1280,89]:\n      - link \"Flare Flayr\" [ref=f1e5] [cursor=pointer] [box=32,8,128,72]:\n        - /url: /\n        - img \"Flare\" [ref=f1e7] [box=32,8,72,72]\n        - generic [ref=f1e8] [box=116,30,44,28]: Flayr\n      - generic [ref=f1e9] [box=184,22,835,44]:\n        - link \"Features\" [ref=f1e10] [cursor=pointer] [box=184,22,90,44]:\n          - /url: /#features"
+    },
+    {
+      "url": "https://flayr.social/help/features/connect-accounts",
+      "viewport": "desktop",
+      "collector": {
+        "ms": 512,
+        "controls": 277,
+        "visibleOrFolded": 114,
+        "folded": 79,
+        "submits": 0,
+        "inForm": 0,
+        "withHref": 152,
+        "withTestId": 237
+      },
+      "aria": {
+        "yamlMs": 589,
+        "jsonMs": 304,
+        "yamlBytes": 38818,
+        "nodes": 420,
+        "interactive": 113,
+        "withRef": 113,
+        "withBox": 113,
+        "belowFold": 72,
+        "zeroBox": 0,
+        "links": 64,
+        "linksWithUrl": 64,
+        "pointerNonInteractive": 1,
+        "refResolvesOf10": 10
+      },
+      "overlap": {
+        "rawKeys": 100,
+        "ariaKeys": 99,
+        "both": 99,
+        "onlyCollector": [
+          "button|read the full guide"
+        ],
+        "onlyCollectorCount": 1,
+        "onlyAria": [],
+        "onlyAriaCount": 0
+      },
+      "yamlSample": "- generic [active] [ref=f2e1] [box=0,0,1280,4356]:\n  - generic [ref=f2e2] [box=0,0,1280,4356]:\n    - link \"Skip to main content\" [ref=f2e3] [cursor=pointer] [box=-1,-1,1,1]:\n      - /url: \"#main-content\"\n    - navigation [ref=f2e4] [box=0,0,1280,89]:\n      - link \"Flare Flayr\" [ref=f2e5] [cursor=pointer] [box=32,8,128,72]:\n        - /url: /\n        - img \"Flare\" [ref=f2e7] [box=32,8,72,72]\n        - generic [ref=f2e8] [box=116,30,44,28]: Flayr\n      - generic [ref=f2e9] [box=184,22,835,44]:\n        - link \"Features\" [ref=f2e10] [cursor=pointer] [box=184,22,90,44]:\n          - /url: /#features"
+    },
+    {
+      "url": "https://flayr.social/pricing",
+      "viewport": "desktop",
+      "collector": {
+        "ms": 501,
+        "controls": 58,
+        "visibleOrFolded": 57,
+        "folded": 39,
+        "submits": 0,
+        "inForm": 0,
+        "withHref": 36,
+        "withTestId": 21
+      },
+      "aria": {
+        "yamlMs": 2299,
+        "jsonMs": 988,
+        "yamlBytes": 74627,
+        "nodes": 893,
+        "interactive": 57,
+        "withRef": 57,
+        "withBox": 57,
+        "belowFold": 39,
+        "zeroBox": 0,
+        "links": 36,
+        "linksWithUrl": 36,
+        "pointerNonInteractive": 0,
+        "refResolvesOf10": 10
+      },
+      "overlap": {
+        "rawKeys": 44,
+        "ariaKeys": 44,
+        "both": 44,
+        "onlyCollector": [],
+        "onlyCollectorCount": 0,
+        "onlyAria": [],
+        "onlyAriaCount": 0
+      },
+      "yamlSample": "- generic [active] [ref=f3e1] [box=0,0,1280,10693]:\n  - generic [ref=f3e2] [box=0,0,1280,10693]:\n    - link \"Skip to main content\" [ref=f3e3] [cursor=pointer] [box=-1,-1,1,1]:\n      - /url: \"#main-content\"\n    - navigation [ref=f3e4] [box=0,0,1280,89]:\n      - link \"Flare Flayr\" [ref=f3e5] [cursor=pointer] [box=32,8,128,72]:\n        - /url: /\n        - img \"Flare\" [ref=f3e7] [box=32,8,72,72]\n        - generic [ref=f3e8] [box=116,30,44,28]: Flayr\n      - generic [ref=f3e9] [box=184,22,835,44]:\n        - link \"Features\" [ref=f3e10] [cursor=pointer] [box=184,22,90,44]:\n          - /url: /#features"
+    },
+    {
+      "url": "https://flayr.social/",
+      "viewport": "phone",
+      "collector": {
+        "ms": 1199,
+        "controls": 98,
+        "visibleOrFolded": 82,
+        "folded": 77,
+        "submits": 0,
+        "inForm": 0,
+        "withHref": 59,
+        "withTestId": 17
+      },
+      "aria": {
+        "yamlMs": 1996,
+        "jsonMs": 1307,
+        "yamlBytes": 67865,
+        "nodes": 699,
+        "interactive": 82,
+        "withRef": 82,
+        "withBox": 82,
+        "belowFold": 77,
+        "zeroBox": 0,
+        "links": 45,
+        "linksWithUrl": 45,
+        "pointerNonInteractive": 0,
+        "refResolvesOf10": 10
+      },
+      "overlap": {
+        "rawKeys": 63,
+        "ariaKeys": 63,
+        "both": 63,
+        "onlyCollector": [],
+        "onlyCollectorCount": 0,
+        "onlyAria": [],
+        "onlyAriaCount": 0
+      },
+      "yamlSample": "- generic [active] [ref=e1] [box=0,0,390,12532]:\n  - generic [ref=e2] [box=0,0,390,12532]:\n    - link \"Skip to main content\" [ref=e3] [cursor=pointer] [box=-1,-1,1,1]:\n      - /url: \"#main-content\"\n    - navigation [ref=e4] [box=0,0,390,73]:\n      - link \"Flare Flayr\" [ref=e5] [cursor=pointer] [box=20,8,112,56]:\n        - /url: /\n        - img \"Flare\" [ref=e7] [box=20,8,56,56]\n        - generic [ref=e8] [box=88,22,44,28]: Flayr\n      - button \"Open menu\" [ref=e9] [box=326,14,44,44]\n    - main [ref=e11] [box=0,73,390,12042]:\n      - generic [ref=e12] [box=0,73,390,12042]:"
+    },
+    {
+      "url": "https://flayr.social/help/features",
+      "viewport": "phone",
+      "collector": {
+        "ms": 406,
+        "controls": 221,
+        "visibleOrFolded": 212,
+        "folded": 192,
+        "submits": 0,
+        "inForm": 0,
+        "withHref": 198,
+        "withTestId": 5
+      },
+      "aria": {
+        "yamlMs": 604,
+        "jsonMs": 404,
+        "yamlBytes": 80675,
+        "nodes": 714,
+        "interactive": 212,
+        "withRef": 212,
+        "withBox": 212,
+        "belowFold": 185,
+        "zeroBox": 0,
+        "links": 189,
+        "linksWithUrl": 189,
+        "pointerNonInteractive": 0,
+        "refResolvesOf10": 10
+      },
+      "overlap": {
+        "rawKeys": 143,
+        "ariaKeys": 143,
+        "both": 143,
+        "onlyCollector": [],
+        "onlyCollectorCount": 0,
+        "onlyAria": [],
+        "onlyAriaCount": 0
+      },
+      "yamlSample": "- generic [active] [ref=f1e1] [box=0,0,390,11731]:\n  - generic [ref=f1e2] [box=0,0,390,11731]:\n    - link \"Skip to main content\" [ref=f1e3] [cursor=pointer] [box=-1,-1,1,1]:\n      - /url: \"#main-content\"\n    - navigation [ref=f1e4] [box=0,0,390,73]:\n      - link \"Flare Flayr\" [ref=f1e5] [cursor=pointer] [box=20,8,112,56]:\n        - /url: /\n        - img \"Flare\" [ref=f1e7] [box=20,8,56,56]\n        - generic [ref=f1e8] [box=88,22,44,28]: Flayr\n      - button \"Open menu\" [ref=f1e9] [box=326,14,44,44]\n    - main [ref=f1e11] [box=0,73,390,11241]:\n      - generic [ref=f1e12] [box=0,73,390,11241]:"
+    },
+    {
+      "url": "https://flayr.social/help/features/connect-accounts",
+      "viewport": "phone",
+      "collector": {
+        "ms": 599,
+        "controls": 277,
+        "visibleOrFolded": 104,
+        "folded": 86,
+        "submits": 0,
+        "inForm": 0,
+        "withHref": 152,
+        "withTestId": 237
+      },
+      "aria": {
+        "yamlMs": 506,
+        "jsonMs": 290,
+        "yamlBytes": 37324,
+        "nodes": 407,
+        "interactive": 103,
+        "withRef": 103,
+        "withBox": 103,
+        "belowFold": 71,
+        "zeroBox": 0,
+        "links": 55,
+        "linksWithUrl": 55,
+        "pointerNonInteractive": 1,
+        "refResolvesOf10": 10
+      },
+      "overlap": {
+        "rawKeys": 97,
+        "ariaKeys": 96,
+        "both": 96,
+        "onlyCollector": [
+          "button|read the full guide"
+        ],
+        "onlyCollectorCount": 1,
+        "onlyAria": [],
+        "onlyAriaCount": 0
+      },
+      "yamlSample": "- generic [active] [ref=f2e1] [box=0,0,390,5732]:\n  - generic [ref=f2e2] [box=0,0,390,5732]:\n    - link \"Skip to main content\" [ref=f2e3] [cursor=pointer] [box=-1,-1,1,1]:\n      - /url: \"#main-content\"\n    - navigation [ref=f2e4] [box=0,0,390,73]:\n      - link \"Flare Flayr\" [ref=f2e5] [cursor=pointer] [box=20,8,112,56]:\n        - /url: /\n        - img \"Flare\" [ref=f2e7] [box=20,8,56,56]\n        - generic [ref=f2e8] [box=88,22,44,28]: Flayr\n      - button \"Open menu\" [ref=f2e9] [box=326,14,44,44]\n    - main [ref=f2e11] [box=0,73,390,5242]:\n      - generic [ref=f2e12] [box=0,73,390,5242]:"
+    },
+    {
+      "url": "https://flayr.social/pricing",
+      "viewport": "phone",
+      "collector": {
+        "ms": 116,
+        "controls": 58,
+        "visibleOrFolded": 49,
+        "folded": 41,
+        "submits": 0,
+        "inForm": 0,
+        "withHref": 36,
+        "withTestId": 21
+      },
+      "aria": {
+        "yamlMs": 682,
+        "jsonMs": 503,
+        "yamlBytes": 72343,
+        "nodes": 871,
+        "interactive": 49,
+        "withRef": 49,
+        "withBox": 49,
+        "belowFold": 41,
+        "zeroBox": 0,
+        "links": 27,
+        "linksWithUrl": 27,
+        "pointerNonInteractive": 0,
+        "refResolvesOf10": 10
+      },
+      "overlap": {
+        "rawKeys": 41,
+        "ariaKeys": 41,
+        "both": 41,
+        "onlyCollector": [],
+        "onlyCollectorCount": 0,
+        "onlyAria": [],
+        "onlyAriaCount": 0
+      },
+      "yamlSample": "- generic [active] [ref=f3e1] [box=0,0,390,16965]:\n  - generic [ref=f3e2] [box=0,0,390,16965]:\n    - link \"Skip to main content\" [ref=f3e3] [cursor=pointer] [box=-1,-1,1,1]:\n      - /url: \"#main-content\"\n    - navigation [ref=f3e4] [box=0,0,390,73]:\n      - link \"Flare Flayr\" [ref=f3e5] [cursor=pointer] [box=20,8,112,56]:\n        - /url: /\n        - img \"Flare\" [ref=f3e7] [box=20,8,56,56]\n        - generic [ref=f3e8] [box=88,22,44,28]: Flayr\n      - button \"Open menu\" [ref=f3e9] [box=326,14,44,44]\n    - main [ref=f3e11] [box=0,73,390,16475]:\n      - generic [ref=f3e13] [box=0,73,390,16475]:"
+    }
+  ]
+}

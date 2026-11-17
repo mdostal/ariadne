@@ -38,52 +38,31 @@
 - Mermaid as the main chart: limit of 500 edges.
 
 **Still open:**
-- No trial installs ran (no dragon access from this run; load above 30). PANT-1387 must confirm the Playwright `ariaSnapshot` + `boxes` approach on flayr.social with a short spike before building on it.
+- No trial installs ran (no dragon access from this run; load above 30). PANT-1387 must confirm the Playwright `ariaSnapshot` + `boxes` approach on flayr.social with a short spike before building on it. *Resolved 2026-11-17 by the spike in D5.*
 - A paid benchmark of TestMu Kane Exploration or Frigade needs the founder.
 
-## D1. Crawler base: Playwright from scratch, with Crawljax's ideas (2026-11-16, PANT-1387)
+## D1. Crawler design on the D0 base (2026-11-16, PANT-1387)
 
-**Spike question.** Should Ariadne build its crawler on Crawljax, or write its own on Playwright
-and borrow the ideas?
+D0 settled the base: **Playwright from scratch, Crawljax for ideas only** (it has been unmaintained
+since 2023 and is Java/WebDriver). D1 does not reopen that question. It records how the crawler
+applies D0, in TypeScript run with `tsx` (no build step).
 
-**Crawljax** (Java, Selenium/WebDriver) is the reference design for crawling dynamic web apps into
-a state-flow graph. What we borrow:
-
-- the state-flow graph itself (states = DOM states, edges = events that change state);
-- DOM-state comparison with "oracle comparators" that strip noise before comparing;
-- candidate clickables, chosen by element rules, with include/exclude conditions;
-- crawl conditions and budgets (max states, max depth, max runtime);
-- going back to a state by reloading the index and replaying the event path.
-
-**Why not use Crawljax itself:**
-
-- It is Java plus Selenium. Ariadne's stack, Pantheon's agents and the later Measure, Chart and
-  Guide stages are TypeScript/Node. Embedding a JVM crawler means two runtimes and a
-  cross-language data handoff for every run.
-- It has no accessibility-tree selectors. Ariadne's spec wants role and accessible name first,
-  because the Guide stage needs selectors that survive markup changes. Playwright has these
-  natively (`getByRole`), plus touch and phone emulation, request interception (needed to block
-  analytics and every mutating request) and storage-state sign-in (needed for Clerk test users on
-  dev.flayr.social).
-- Its comparators hash DOM strings. On modern React and Next.js apps, class names, rotating
-  carousels and counters make DOM strings unstable. A control-based signature (below) is both
-  cheaper and more stable.
-- The project is mostly dormant, and its plugins target older Selenium versions.
-
-**Choice.** Playwright (Chromium) from scratch, in TypeScript, run with `tsx` (no build step).
-Crawljax's model is kept and adapted:
+**Ideas taken from Crawljax and adapted:**
 
 | Crawljax idea | Ariadne |
 |---|---|
-| DOM state + comparators | State = normalized route + dialogs + selected tabs + the set of (role, normalized accessible name) of visible controls; sha256 → 16 hex chars. Near-duplicates on the same route merge (Jaccard ≥ 0.85, both sides changed); a strict superset (an opened menu) stays its own state. |
-| Candidate clickables | Every interactive element from an in-page collector (native controls plus ARIA roles), outermost only. |
+| DOM state + comparators | State = normalized route + dialogs + selected tabs + the set of (role, normalized accessible name) of visible controls; sha256 → 16 hex chars. Near-duplicates on the same route merge (Jaccard ≥ 0.85, both sides changed); a strict superset (an opened menu) stays its own state. We do not hash DOM strings: on React/Next.js, class names, carousels and counters make them unstable. |
+| Candidate clickables | Every interactive element from the in-page collector (native controls plus ARIA roles), outermost only. See D5 for why the collector, not `ariaSnapshot`, does the capture. |
 | Crawl conditions | `excludeRoutes`, safety classification (risky controls become edges but are never pressed), and per-route and per-state caps. |
 | Back-tracking via index reload | `reach(state)`: go to the state's entry URL; if that does not reproduce the signature, reach the parent and replay the action that first led there. |
 | Budgets | `maxStates`, `maxDepth`, `timeLimitSec`, `perRouteCap`, `maxActionsPerState`, plus a resumable checkpoint after every state. |
 
-**Other options looked at:** Kane CLI and other LLM-driven explorers. They are good for
-goal-directed tests, but they are non-deterministic and cost tokens per step, which is wrong for a
-repeatable map that we diff over time. LLMs may later label the map; they do not build it.
+Playwright supplies what D0 asked for: role+name locators (`getByRole`), phone and touch
+emulation, request interception (to block analytics and every mutating request), and
+`storageState` for the Clerk test roles on dev.flayr.social.
+
+As D0 says, an LLM may later label states or fill forms. It never drives the crawl, because the
+map must be repeatable so that we can diff it over time.
 
 ## D2. Storage: one JSON file plus one SQLite file per snapshot
 
@@ -108,3 +87,68 @@ crawl. A delay of at least 250 ms between actions is enforced by validation (fla
 The crawler pauses while the host's 1-minute load average is above `maxLoadAvg` (30 on dragon);
 pause time does not count against the time budget. `--session-limit` lets a long crawl run as
 several short, resumable invocations.
+
+## D5. State capture: keep the in-page collector; `ariaSnapshot` agrees with it (2026-11-17, PANT-1387)
+
+**Open item from D0.** Confirm `page.ariaSnapshot({ mode: 'ai', boxes: true })` on flayr.social
+before building on it.
+
+**Spike.** `spikes/aria-snapshot.ts` (Playwright 1.64.1, run on dragon 2026-11-17, load < 30, one
+browser, mutating requests blocked, nothing clicked) loads four flayr.social signed-out pages at
+both viewports. On each page it runs the collector, `ariaSnapshot` (YAML) and `ariaSnapshotJSON`
+(same tree as JSON), then compares the sets of (role, normalized name). Raw output:
+`spikes/aria-snapshot-result.json`.
+
+| Page | Viewport | Collector visible+folded | `ariaSnapshot` interactive | Same (role, name) keys | Collector ms | ariaSnapshot JSON ms / YAML ms |
+|---|---|---|---|---|---|---|
+| `/` | desktop | 97 | 97 | 72 / 72 | 294 | 324 / 690 |
+| `/help/features` | desktop | 220 | 220 | 144 / 144 | 496 | 497 / 811 |
+| `/help/features/connect-accounts` | desktop | 114 | 113 | 99 / 100 | 512 | 304 / 589 |
+| `/pricing` | desktop | 57 | 57 | 44 / 44 | 501 | 988 / 2299 |
+| `/` | phone | 82 | 82 | 63 / 63 | 1199 | 1307 / 1996 |
+| `/help/features` | phone | 212 | 212 | 143 / 143 | 406 | 404 / 604 |
+| `/help/features/connect-accounts` | phone | 104 | 103 | 96 / 97 | 599 | 290 / 506 |
+| `/pricing` | phone | 49 | 49 | 41 / 41 | 116 | 503 / 682 |
+
+**What the spike confirmed.** `ariaSnapshot` works on flayr. Every interactive node had a `ref` and
+a `box`, every link had its `url`, and all 10 sampled refs resolved through
+`page.locator('aria-ref=…')`. Its control set matches the collector's: same counts, and the same
+(role, name) keys on 7 of 8 pages. The one difference is a "Read the full guide" disclosure
+(`<summary>`). The collector records it as a button. `ariaSnapshot` shows it only as a pointer
+`generic`, so it is not a candidate action there. Because the two agree, the collector's accessible
+names are the ones Playwright itself computes, and the role+name selectors are sound.
+
+**Why the collector stays the capture source:**
+
+- **Safety needs DOM facts that `ariaSnapshot` does not expose.** These are `inForm`, `isSubmit`,
+  input `type`, link `target` and `download` (D3). Fail-closed classification would need a second
+  DOM pass anyway.
+- **Hidden controls.** `/help/features/connect-accounts` has 277 controls, and 163 of them are
+  hidden (collapsed sections). `ariaSnapshot` leaves those out. The map records them as
+  `visibility: hidden`, which Measure will need.
+- **Fallback selectors and signature tuning.** `data-testid` (237 on connect-accounts) and the CSS
+  path are fallbacks after role+name. `ignoreSelectors` regions (carousels) need DOM ancestry.
+- **Cost.** `settle()` collects several times per state until two signatures match. Against
+  `ariaSnapshotJSON`, the collector was faster on 5 of 8 pages, tied on 1 and slower on 2. YAML
+  `ariaSnapshot` was slower than the collector on 7 of 8 pages, up to 4.6× (desktop `/pricing`).
+  Running both on every settle would roughly double capture time.
+
+**Where `ariaSnapshot` comes in.** The Guide stage, through Playwright MCP refs, which D0 already
+lists. Per-screen structural diffs, through `toMatchAriaSnapshot`, in the Diff stage. To revisit:
+if a later Playwright adds the DOM facts above, switch the capture to `ariaSnapshotJSON` and keep
+the collector only for safety facts. Re-run `npx tsx spikes/aria-snapshot.ts <urls>` to check
+that the two still agree.
+
+## D6. Screen Map and FragGen: what was taken (2026-11-17, PANT-1387)
+
+- **Screen Map** (MIT, `555cider/agent-skills`). We took the ideas and no code. Taken: a route
+  template plus a structural signature (`normalizeRoute` turns id segments into `:id`), overlays
+  (dialogs, menus, tabs) as their own states, and fail-closed safety classes (D3). We did not
+  adopt its `map.json` schema: it has no role, viewport or box, which are core to Ariadne.
+  `docs/graph-schema.md` adds them and keeps a similar states/edges shape, so an exporter to
+  `map.json` stays cheap if we ever want one.
+- **FragGen** (fragment-based state equivalence). Not adopted yet. Ariadne gets a similar effect
+  in two cheaper ways. The signature is a set of controls rather than a DOM tree, so shared
+  Next.js layout chrome adds the same keys to every state on a route. Near-duplicate merging
+  (Jaccard ≥ 0.85) and `ignoreSelectors` absorb regions that rotate. Revisit if the signed-in
+  dev.flayr.social crawl shows state blow-up from shared layouts.
