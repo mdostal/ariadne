@@ -213,7 +213,7 @@ export class Crawler {
     return { graph: this.graph, runDir: this.runDir };
   }
 
-  /** Stop at the next safe point (SIGINT). The checkpoint stays resumable. */
+  /** Stop at the next safe point (SIGINT/SIGTERM). The checkpoint stays resumable. */
   private stopRequested = false;
   requestStop(): void {
     this.stopRequested = true;
@@ -548,6 +548,7 @@ export class Crawler {
   private async loop(): Promise<void> {
     const b = this.cfg.budget;
     process.once('SIGINT', () => this.requestStop());
+    process.once('SIGTERM', () => this.requestStop());
     while (this.queue.length) {
       const out = this.timeUp();
       if (this.stopRequested) return;
