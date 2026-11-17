@@ -492,12 +492,12 @@ export class Crawler {
   private async reach(st: State, depthGuard = 0): Promise<RawPage | null> {
     if (depthGuard > this.cfg.budget.maxDepth + 2) return null;
     if (st.entryUrl) {
-      await this.goto(st.entryUrl);
-      const raw = await this.settle();
-      if (this.isOn(st, raw)) return raw;
-      if (!st.parent || !st.via) return null;
-      // The URL alone does not reproduce this state; fall back to replay from now on.
-      st.entryUrl = null;
+      // Two tries: a slow or half-hydrated load must not cost the state its entry URL.
+      for (let i = 0; i < 2; i++) {
+        await this.goto(st.entryUrl);
+        const raw = await this.settle();
+        if (this.isOn(st, raw)) return raw;
+      }
     }
     if (!st.parent || !st.via) return null;
     const parent = this.states.get(st.parent);
@@ -508,7 +508,10 @@ export class Crawler {
     const ok = await this.perform(st.via, parent);
     if (!ok) return null;
     const raw = await this.settle();
-    return this.isOn(st, raw) ? raw : null;
+    if (!this.isOn(st, raw)) return null;
+    // The URL alone does not reproduce this state but the replay does: replay from now on.
+    st.entryUrl = null;
+    return raw;
   }
 
   private lastError = '';
@@ -519,7 +522,12 @@ export class Crawler {
       return true;
     }
     const known = from?.controls.find((c) => c.key === a.controlKey);
-    const el = a.controlKey ? await this.findControl(a.controlKey, known?.selector.css, known?.href) : null;
+    let el = a.controlKey ? await this.findControl(a.controlKey, known?.selector.css, known?.href) : null;
+    if (!el && a.controlKey) {
+      // Client-rendered pages may re-render right after a load; look once more after a beat.
+      await this.page.waitForTimeout(1000);
+      el = await this.findControl(a.controlKey, known?.selector.css, known?.href);
+    }
     if (!el) {
       this.lastError = 'control not found';
       return false;
@@ -574,7 +582,7 @@ export class Crawler {
   /** Try every candidate action on `st`. Returns false if interrupted before the end. */
   private async explore(st: State): Promise<boolean> {
     const b = this.cfg.budget;
-    this.log(`explore ${st.id} d${st.depth} ${st.route} (${this.states.size} states, ${this.queue.length} queued, ${Math.round(this.elapsedSec())}s)`);
+    this.log(`explore ${st.id} d${st.depth} ${st.route} (${this.states.size} states, ${this.queue.length} queued, ${Math.round(this.elapsedSec())}s, wall ${Math.round((this.now() - this.startMs) / 1000)}s, paused ${Math.round(this.pausedMs / 1000)}s)`);
     let raw = await this.reach(st);
     if (!raw) {
       this.stats.unreachableStates++;

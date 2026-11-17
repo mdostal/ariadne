@@ -5,7 +5,7 @@
   "budget": {
     "maxStates": 150,
     "maxDepth": 5,
-    "timeLimitSec": 2700,
+    "timeLimitSec": 1800,
     "perRouteCap": 6,
     "maxActionsPerState": 60,
     "maxSelectOptions": 2
