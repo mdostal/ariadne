@@ -166,10 +166,16 @@ export class Crawler {
     return this.graph.snapshot.stats;
   }
 
-  private async politeLoadWait(): Promise<void> {
+  /** Waits while the host is overloaded. Returns false if the session ended during the wait. */
+  private async politeLoadWait(): Promise<boolean> {
     const t0 = this.now();
-    await waitForLoad(this.cfg.politeness, this.log);
+    const ok = await waitForLoad(this.cfg.politeness, this.log, undefined, () => this.sessionOver() || this.stopRequested);
     this.pausedMs += this.now() - t0;
+    return ok;
+  }
+
+  private sessionOver(): boolean {
+    return !!this.opts.sessionLimitSec && (this.now() - this.startMs) / 1000 >= this.opts.sessionLimitSec;
   }
 
   private elapsedSec(): number {
@@ -177,7 +183,7 @@ export class Crawler {
   }
 
   private timeUp(): boolean {
-    if (this.opts.sessionLimitSec && (this.now() - this.startMs) / 1000 >= this.opts.sessionLimitSec) {
+    if (this.sessionOver()) {
       this.stopRequested = true;
       this.stopNote = `session limit ${this.opts.sessionLimitSec}s (resume to continue)`;
     }
@@ -190,7 +196,7 @@ export class Crawler {
   async run(): Promise<CrawlResult> {
     this.startMs = this.now();
     if (this.opts.resumeDir) this.loadCheckpoint(this.opts.resumeDir);
-    await this.politeLoadWait();
+    if (!(await this.politeLoadWait())) this.requestStop();
     await this.launch();
     try {
       if (!this.opts.resumeDir) await this.initRoot();
@@ -549,7 +555,7 @@ export class Crawler {
         this.graph.snapshot.stopReason = `time limit ${b.timeLimitSec}s`;
         return;
       }
-      await this.politeLoadWait();
+      if (!(await this.politeLoadWait())) continue; // session ended while waiting; top of loop stops
       const id = this.queue[0];
       const st = this.states.get(id)!;
       const finished = await this.explore(st);

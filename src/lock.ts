@@ -58,13 +58,22 @@ export async function waitForLoad(
   p: Pick<PolitenessConfig, 'maxLoadAvg' | 'loadWaitSec'>,
   log: (m: string) => void = console.log,
   load: () => number = () => loadavg()[0],
-): Promise<void> {
-  if (!p.maxLoadAvg) return;
+  /** Returns true when the caller must stop waiting (e.g. its session limit is up). */
+  giveUp: () => boolean = () => false,
+): Promise<boolean> {
+  if (!p.maxLoadAvg) return true;
   let warned = false;
   while (load() > p.maxLoadAvg) {
+    if (giveUp()) {
+      log(`load still ${load().toFixed(1)}; giving up the wait`);
+      return false;
+    }
     if (!warned) log(`load ${load().toFixed(1)} > ${p.maxLoadAvg}; waiting`);
     warned = true;
-    await new Promise((r) => setTimeout(r, p.loadWaitSec * 1000));
+    // Poll in short steps so giveUp() is honoured promptly.
+    const until = Date.now() + p.loadWaitSec * 1000;
+    while (Date.now() < until && !giveUp()) await new Promise((r) => setTimeout(r, Math.min(5000, until - Date.now())));
   }
   if (warned) log(`load ${load().toFixed(1)}; continuing`);
+  return true;
 }
