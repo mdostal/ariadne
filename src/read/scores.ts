@@ -1,19 +1,26 @@
-// Reading a run directory's scores.json (C2) and checking it against its snapshot (staleness).
+// Reading a run directory's scores.json (C2), checking it against its snapshot (staleness), and
+// scoring it at read time (C3 loadScores).
 //
-// Like everything under src/read, this has no path to node:sqlite: from src/measure it imports only
-// scores.ts (types, versions, staleness) and leaves/registry.ts (registryVersion), never
-// src/measure/index.ts, which writes scores.sqlite.
+// Like everything under src/read, this has no path to node:sqlite: from src/measure it imports
+// scores.ts (types, versions, staleness), leaves/registry.ts (registryVersion), curves.ts (types),
+// curves-store.ts (the curves store) and tree.ts (the pure roll-up), never src/measure/index.ts,
+// which writes scores.sqlite.
 //
 // The *AtPath functions take a run directory, not a snapshot id: their caller is the CLI, whose
-// run-dir argument comes from the person running it. They are deliberately NOT re-exported from
-// src/read/index.ts (the read library's front door takes ids only). Files inside the directory are
-// still read through openIn(), so a symlinked scores.json or graph.json is refused (NotFoundError).
-// The UI's loadScores (C3) will reach the same files by validated id under the runs root.
+// run-dir argument comes from the person running it. loadScoresIn and curvesReaderIn take a root
+// too: src/read/index.ts calls them with the roots createReadApi() was given. None of them is
+// re-exported from src/read/index.ts (the read library's front door takes ids only). Files are
+// read through openIn(), so a symlinked scores.json, graph.json or curves file is refused
+// (NotFoundError).
+import { createHash } from 'node:crypto';
+import { curvesStoreAt } from '../measure/curves-store.ts';
+import type { CurvesFile, CurvesSelection } from '../measure/curves.ts';
 import { MEASURE_VERSION, measureConfigHash, resolvedMeasureConfig, SCORES_VERSION, staleness } from '../measure/scores.ts';
 import type { LeafId, LeafScope, ScoresFile, StaleReason } from '../measure/scores.ts';
 import { REGISTRY } from '../measure/leaves/registry.ts';
+import { scoreSnapshot, type ScoredSnapshot } from '../measure/tree.ts';
 import { PathEscapeError } from '../paths.ts';
-import { NotFoundError, readBytesIn, readTextIn } from './validate.ts';
+import { isCurvesName, isSnapshotId, NotFoundError, readBytesIn, readTextIn, resolveIn } from './validate.ts';
 
 /** scores.json has a scoresVersion this code does not read: a re-measure rewrites it. */
 export class UnsupportedScoresError extends Error {}
@@ -33,12 +40,27 @@ function inRunDir<T>(runDir: string, file: string, read: (dir: string, f: string
  */
 export function readScoresFileAtPath(runDir: string): ScoresFile | null {
   const text = inRunDir(runDir, 'scores.json', readTextIn);
-  if (text === null) return null;
+  return text === null ? null : parseScores(text);
+}
+
+/** Parses scores.json text; throws UnsupportedScoresError for another scoresVersion and the parser's error for a corrupt file. */
+function parseScores(text: string): ScoresFile {
   const scores = JSON.parse(text) as ScoresFile | null;
   if (scores?.scoresVersion !== SCORES_VERSION) {
     throw new UnsupportedScoresError(`Unsupported scoresVersion ${scores?.scoresVersion} (expected ${SCORES_VERSION}); re-measure needed`);
   }
   return scores;
+}
+
+/**
+ * Why `scores` no longer matches the graph whose bytes are `graphBytes` (null: there is no
+ * graph.json, which reads as 'graph-changed'), or null when it does. The current measure config is
+ * the one in force for the scores' target.
+ */
+function stalenessOf(scores: ScoresFile, graphBytes: Uint8Array | null): StaleReason | null {
+  if (graphBytes === null) return 'graph-changed';
+  const current = measureConfigHash(resolvedMeasureConfig(scores.measureConfig.target));
+  return staleness(scores, graphBytes, current, MEASURE_VERSION, REGISTRY.registryVersion);
 }
 
 /**
@@ -51,8 +73,7 @@ export function scoresStalenessAtPath(runDir: string, scores: ScoresFile | null 
   if (scores === null) throw new NotFoundError(`No scores.json in ${runDir}`);
   const graphBytes = inRunDir(runDir, 'graph.json', readBytesIn);
   if (graphBytes === null) throw new NotFoundError(`No graph.json in ${runDir}`);
-  const current = measureConfigHash(resolvedMeasureConfig(scores.measureConfig.target));
-  return staleness(scores, graphBytes, current, MEASURE_VERSION, REGISTRY.registryVersion);
+  return stalenessOf(scores, graphBytes);
 }
 
 export interface RankedState {
@@ -87,4 +108,135 @@ export function rankStates(scores: ScoresFile, leaf: LeafId = 'items.controls', 
     a === b ? 0 : a === null ? 1 : b === null ? -1 : b - a;
   rows.sort((a, b) => byValue(a.key, b.key) || cmp(a.row.route, b.row.route) || cmp(a.row.stateId, b.row.stateId));
   return rows.map((r) => r.row);
+}
+
+// ---------- C3 / C11: read-time scoring ----------
+
+/** What loadScores returns: the scored snapshot under the selected curves, and whether scores.json is stale. */
+export type LoadedScores = ScoredSnapshot & { stale: StaleReason | null };
+
+/** A short form of a caller's value for an error message. The value can be anything, so it is never converted. */
+function shown(v: unknown): string {
+  return typeof v === 'string' ? JSON.stringify(v.slice(0, 80)) : `(a ${v === null ? 'null' : typeof v})`;
+}
+
+/** Runs `fn`, turning a path that resolves outside its root (or through a symlink) into NotFoundError(`message`). */
+function confined<T>(message: string, fn: () => T): T {
+  try {
+    return fn();
+  } catch (e) {
+    if (e instanceof PathEscapeError) throw new NotFoundError(message);
+    throw e;
+  }
+}
+
+/** A small least-recently-used map: get() refreshes an entry, set() evicts the oldest past `max`. */
+export class LruCache<K, V> {
+  readonly #map = new Map<K, V>();
+  constructor(readonly max: number) {}
+  get(key: K): V | undefined {
+    if (!this.#map.has(key)) return undefined;
+    const v = this.#map.get(key) as V;
+    this.#map.delete(key);
+    this.#map.set(key, v);
+    return v;
+  }
+  set(key: K, value: V): void {
+    this.#map.delete(key);
+    this.#map.set(key, value);
+    while (this.#map.size > this.max) this.#map.delete(this.#map.keys().next().value as K);
+  }
+  /** Keys, least recently used first. */
+  keys(): K[] {
+    return [...this.#map.keys()];
+  }
+  get size(): number {
+    return this.#map.size;
+  }
+  clear(): void {
+    this.#map.clear();
+  }
+}
+
+/** How many scored snapshots loadScores keeps (outline Part 3b: a flayr-sized table re-reads the same members). */
+export const SCORED_CACHE_MAX = 32;
+
+/**
+ * Scored snapshots by `${sha256(scores.json bytes)}|${curves name}|${curves contentHash}` ('none' for
+ * no curves). The key is the content, so it needs no invalidation: a re-measure changes the bytes, a
+ * curves switch changes the name. Entries are deep-frozen because callers share them. Staleness is
+ * not cached. @internal Exported for tests.
+ */
+export const scoredCache = new LruCache<string, ScoredSnapshot>(SCORED_CACHE_MAX);
+
+function deepFreeze<T>(v: T): T {
+  if (typeof v === 'object' && v !== null && !Object.isFrozen(v)) {
+    Object.freeze(v);
+    for (const x of Object.values(v)) deepFreeze(x);
+  }
+  return v;
+}
+
+const sha256 = (data: Uint8Array): string => createHash('sha256').update(data).digest('hex');
+
+/** The curves store as the read library sees it: names validated, and every refusal a NotFoundError. */
+export interface CurvesReader {
+  listCurves(): { name: string; current: boolean }[];
+  loadCurves(name: string): CurvesFile;
+  /** 'none' -> null; 'current' -> the pointed-to file, or null while the pointer is null; a name -> that file. */
+  resolve(sel: CurvesSelection): CurvesFile | null;
+}
+
+/**
+ * The curves store over `home`/curves and the repo's curves/ (`repo`; undefined or null: no repo
+ * source; the caller supplies it, it is never derived from this code's location). Throws NotFoundError when `home`/curves resolves outside `home` (a symlinked
+ * directory), and turns a curves file reached through a symlink into NotFoundError. A malformed
+ * name is NotFoundError before any path is built (isCurvesName). @internal src/read/index.ts only.
+ */
+export function curvesReaderIn(home: string, repo?: string | null): CurvesReader {
+  const store = (): ReturnType<typeof curvesStoreAt> => {
+    const dir = confined('No curves directory under ARIADNE_HOME', () => resolveIn(home, 'curves'));
+    return curvesStoreAt({ home: dir, repo: repo ?? null });
+  };
+  const loadCurves = (name: string): CurvesFile => {
+    if (!isCurvesName(name)) throw new NotFoundError(`No curves named ${shown(name)}`);
+    return confined(`No curves named ${shown(name)}`, () => store().loadCurves(name));
+  };
+  const listCurves = (): { name: string; current: boolean }[] =>
+    confined('A curves file or directory resolves outside its root', () => store().listCurves());
+  const resolveSelection = (sel: CurvesSelection): CurvesFile | null => {
+    if (sel === 'none') return null;
+    if (sel !== 'current') return loadCurves(sel);
+    const { current } = confined('No curves pointer under ARIADNE_HOME', () => store().readCurrent());
+    return current === null ? null : loadCurves(current);
+  };
+  return { listCurves, loadCurves, resolve: resolveSelection };
+}
+
+/**
+ * C11 loadScores for snapshot `id` under `runsRoot`: scores.json scored at read time with the curves
+ * `o.curves` selects ('current' by default, which is no curves while the pointer is null), plus
+ * the staleness of scores.json against graph.json, recomputed on every call. Throws NotFoundError for
+ * a malformed or unknown id or curves name, a snapshot with no scores.json, or a file or directory
+ * that resolves outside its root; UnsupportedScoresError for another scoresVersion. Writes nothing.
+ * @internal src/read/index.ts only (takes a root).
+ */
+export function loadScoresIn(runsRoot: string, curves: CurvesReader, id: string, o?: { curves?: CurvesSelection }): LoadedScores {
+  const notFound = `No scores for snapshot ${shown(id)}`;
+  if (!isSnapshotId(id)) throw new NotFoundError(notFound);
+  const sel: unknown = o?.curves ?? 'current';
+  if (typeof sel !== 'string' || !(sel === 'current' || sel === 'none' || isCurvesName(sel))) {
+    throw new NotFoundError(`No curves named ${shown(sel)}`);
+  }
+  const bytes = confined(notFound, () => readBytesIn(runsRoot, id, 'scores.json'));
+  if (bytes === null) throw new NotFoundError(notFound);
+  const file = curves.resolve(sel);
+  const key = `${sha256(bytes)}|${file ? `${file.name}|${file.contentHash}` : 'none'}`;
+  let scored = scoredCache.get(key);
+  if (scored === undefined) {
+    scored = deepFreeze(scoreSnapshot(parseScores(bytes.toString('utf8')), file, sel));
+    scoredCache.set(key, scored);
+  }
+  const graphBytes = confined(notFound, () => readBytesIn(runsRoot, id, 'graph.json'));
+  return { ...scored, selection: sel, stale: stalenessOf(scored.raw, graphBytes) };
 }

@@ -183,13 +183,26 @@ validates it and throws, naming the file and the field, `AnchorKey` or hash at f
 ARIADNE_HOME/curves/          searched first; Epic 2's derive and accept write here
   scoring-curves@N.json
   current.json                { "current": name | null, "history": [{ name, acceptedAt, acceptedBy }] }
-<repo>/curves/                searched second; read-only; Epic 2's `ariadne curves export` commits here
+<repo>/curves/                searched second; read-only; Epic 2's `ariadne curves export` commits here;
+                              located by ARIADNE_CURVES_REPO (absolute path), read at run time
 ```
 
 `current.json` is read only from `ARIADNE_HOME/curves/`, and a missing file means
 `{ current: null, history: [] }`. A name found in both sources must have the same `contentHash`.
 Otherwise every read of it (`listCurves`, `loadCurves`, `resolve`) throws a duplicate-name error.
 With the same hash, the name is listed once. Nothing in Ariadne writes the repo's `curves/`.
+
+The repo source is a root the caller supplies, never a path derived from the code's location (the
+UI bundles this code into its standalone build). `defaultCurvesDirs()` and `createReadApi()` with no
+arguments read `ARIADNE_CURVES_REPO` at call time: an absolute path to an existing directory, else no
+repo source. `ariadne ui` sets it to `<repo>/curves` for the UI server unless an absolute path is
+already set.
+
+**Errors.** A file that fails validation throws `CurvesFileError` (`code: 'corrupt-curves'`); one
+name in both sources with different content throws `DuplicateCurvesError`
+(`code: 'duplicate-curves'`). Their `message` names files by base name and sources by role, with no
+directory, so a UI may show it; the full paths are in `path` (CurvesFileError) and `paths`
+(DuplicateCurvesError), for logs.
 
 | Function | Returns |
 |---|---|
@@ -224,3 +237,76 @@ used only by tests and the UI e2e, and is never a production curve. It anchors 2
 
 Every other leaf, `items.inputs` included, is deliberately left unanchored, so the tests can show
 that an uncalibrated leaf is excluded from its family.
+
+## Metric tree
+
+The tree turns raw leaf values plus a selected curves version into leaf, family and complexity
+scores, at read time. Nothing is written: `scores.json` stays raw, and a curves switch re-grades
+with no re-measure. Code: `src/measure/tree.ts` (pure: no I/O, no clock) and `loadScores` in
+`src/read/scores.ts`. Decision: D7 part 2.
+
+```ts
+scoreSubject(input: ScoredInput, curves: CurvesFile | null, registry = REGISTRY): ScoredSubject
+scoreSnapshot(raw: ScoresFile, curves: CurvesFile | null, sel: CurvesSelection, registry = REGISTRY): ScoredSnapshot
+familiesCounted(subject): { k, n }        // "k of n families"
+createReadApi().loadScores(id, { curves?: 'current' | 'none' | name }): ScoredSnapshot & { stale: StaleReason | null }
+createReadApi().listCurves(); createReadApi().loadCurves(name)
+```
+
+### Subjects and scope joining
+
+| Subject | Level | Scope | Leaves |
+|---|---|---|---|
+| state × fold | `state` | `fold` | the state's `fold` leaves and its `whole` leaves |
+| state × page | `state` | `page` | the state's `page` leaves and its `whole` leaves |
+| flow | `flow` | `whole` | the flow's `path.*` leaves |
+| app | `app` | `whole` | the app leaves |
+
+A leaf's anchor is looked up at `` `${leafId}@${level}|${viewportClass}|${leaf.scope}` ``, so a
+`whole` leaf uses scope `whole` in both the fold and the page subject.
+
+### Roll-up rules (Decision 2)
+
+| Leaf | `calibration` | `score` |
+|---|---|---|
+| status `n/a` | `n/a` | null |
+| an anchor exists in the selected curves | `calibrated` | the curve value when status `ok`; null when `failed` |
+| no anchor (or no curves) | `uncalibrated` | null |
+
+- **Family** score: the unweighted mean of its applicable (not `n/a`), non-informational, calibrated
+  leaves, labelled `basic-average`. An uncalibrated applicable leaf is listed in `excludedLeaves`
+  and does not null the family.
+- **Family reason**, first that applies:
+
+  | Reason | When |
+  |---|---|
+  | `failed-leaf` | any non-informational leaf failed, anchored or not |
+  | `no-applicable-leaves` | every non-informational leaf is `n/a` (or there is none) |
+  | `uncalibrated` | no applicable leaf is calibrated |
+  | null | the family has a score |
+
+- **Informational** leaves (`LeafDef.informational`, e.g. `levels.discoveryDepth`) are listed with
+  their raw value and never enter a mean, and a failed one does not null its family.
+- **Complexity**: the unweighted mean of the families that score (`included`, in family order:
+  items, groupings, levels, connectivity, path, accessibility, consistency, visual); the rest are
+  in `excluded` with their reason. Shown as "k of n families", where n counts the families with a
+  leaf in that subject. Null when no family scores.
+
+### Selection values and loadScores
+
+| Selection | Curves |
+|---|---|
+| `'current'` (default) | the file `current.json` points to; none while the pointer is null or absent |
+| `'none'` | none: every leaf uncalibrated, every family and complexity null |
+| `'scoring-curves@N[-suffix]'` | that version; not-found (naming it) when it does not exist |
+
+`loadScores` returns the scored snapshot with `curves` (the version name or null), `selection`,
+`raw` (scores.json as parsed) and `stale` (the C2 staleness against graph.json, recomputed on every
+call; no graph.json reads as `graph-changed`). It throws `NotFoundError` for a malformed or unknown
+snapshot id or curves name, a snapshot with no `scores.json`, or a file or directory that resolves
+outside its root (runs root, `ARIADNE_HOME/curves`, the repo `curves/`), and
+`UnsupportedScoresError` for another `scoresVersion`.
+
+The scored result is cached in-process (LRU, 32 entries) by
+`sha256(scores.json bytes)|curves name|contentHash`. Cached results are shared, so they are
+deep-frozen; `selection` and `stale` are set per call.

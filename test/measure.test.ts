@@ -480,7 +480,7 @@ function walk(entry: string): Map<string, string[]> {
   return seen;
 }
 
-test('AC8: src/read reaches src/measure only through scores.ts and leaves/registry.ts, never node:sqlite', () => {
+test('AC8: src/read reaches src/measure only through scores.ts, leaves/registry.ts, curves.ts, curves-store.ts and tree.ts, never node:sqlite', () => {
   const mods = walk(src('read', 'index.ts'));
   const files = [...mods.keys()];
   for (const f of [src('read', 'scores.ts'), src('measure', 'scores.ts'), src('measure', 'leaves', 'registry.ts')]) {
@@ -491,7 +491,10 @@ test('AC8: src/read reaches src/measure only through scores.ts and leaves/regist
   }
   assert.deepEqual([...mods.values()].flat().filter((s) => /sqlite/.test(s)), []);
   const fromReadScores = mods.get(src('read', 'scores.ts'))!.filter((s) => s.includes('measure'));
-  assert.deepEqual([...new Set(fromReadScores)].sort(), ['../measure/leaves/registry.ts', '../measure/scores.ts']);
+  // metric-tree-rollup: loadScores also reads the curves store and applies the pure read-time tree.
+  assert.deepEqual([...new Set(fromReadScores)].sort(), [
+    '../measure/curves-store.ts', '../measure/curves.ts', '../measure/leaves/registry.ts', '../measure/scores.ts', '../measure/tree.ts',
+  ]);
   // node:sqlite is imported by exactly one module under src/measure.
   const measureFiles = readdirSync(src('measure'), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'));
   assert.deepEqual(measureFiles.filter((f) => readFileSync(src('measure', f), 'utf8').includes("'node:sqlite'")), ['index.ts']);

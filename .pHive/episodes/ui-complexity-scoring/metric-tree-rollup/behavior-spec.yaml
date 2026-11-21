@@ -1,0 +1,4 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-11-21T19:55:24Z"
+artifacts: [.pHive/epics/ui-complexity-scoring/specs/metric-tree-rollup.feature]

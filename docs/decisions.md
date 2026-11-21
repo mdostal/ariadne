@@ -209,7 +209,7 @@ that the two still agree.
 ## D7. Metric tree, part 1: scoring curves, the curves store and the `current` pointer (2026-11-21)
 
 Part 1 covers the curves and their store (story `curves-lognormal`). The read-time tree and its
-roll-up rules are part 2 (`metric-tree-rollup`). Format: `docs/measure.md` "Scoring curves".
+roll-up rules are part 2 (`metric-tree-rollup`, below). Format: `docs/measure.md` "Scoring curves".
 
 - **Calibration is continuous, so scores are read-time.** `scores.json` holds raw values only (C2).
   A leaf score is computed when the snapshot is read, from the raw value plus a selected curves
@@ -235,7 +235,8 @@ roll-up rules are part 2 (`metric-tree-rollup`). Format: `docs/measure.md` "Scor
   left out). A file whose hash does not match was edited, and it is refused.
 - **Where they live (Decision 1).** `ARIADNE_HOME/curves/` holds the versions and `current.json`
   (`{ current, history }`). The repo's `curves/` is a second, read-only source, filled by Epic 2's
-  `ariadne curves export` for committing. Lookup tries `ARIADNE_HOME` first, then `curves/`. One name
+  `ariadne curves export` for committing; its location is supplied at run time
+  (`ARIADNE_CURVES_REPO`, D7 part 2). Lookup tries `ARIADNE_HOME` first, then `curves/`. One name
   in both places with different content is refused (a duplicate-name error), and with the same
   content it is listed once. The UI never writes tracked files. The pointer is global, not per
   target.
@@ -246,6 +247,65 @@ roll-up rules are part 2 (`metric-tree-rollup`). Format: `docs/measure.md` "Scor
   mechanism and is never a production curve. `setCurrent()` exists for tests only. Epic 2 adds
   derive, then the re-grade diff, then accept (which moves the pointer and appends `history`),
   then export.
+
+## D7. Metric tree, part 2: read-time scoring and the D2 roll-up (2026-11-21, metric-tree-rollup)
+
+Part 2 covers the read-time tree (`src/measure/tree.ts`) and `loadScores` (`src/read/scores.ts`).
+Format: `docs/measure.md` "Metric tree".
+
+- **Scoring happens when scores are read.** `loadScores(id, { curves })` reads the raw
+  `scores.json`, resolves the selection (`'current'` by default, `'none'`, or a version name)
+  through the curves store, and applies the tree. Nothing is written: switching curves re-grades
+  with no re-measure, and the result carries `raw` (the file as parsed) for drill-down.
+- **The tree is pure.** `scoreSubject(input, curves)` and `scoreSnapshot(raw, curves, sel)` do no I/O
+  and read no clock, so Epic 2's re-grade diff can score one snapshot under two versions and
+  compare. Both take an optional registry (default `REGISTRY`) for the informational flag and
+  `LeafDef.bounds`.
+- **Roll-up (Decision 2, as the founder set it).** A family's score is the unweighted mean of its
+  applicable, non-informational, calibrated leaves (`n/a` weighs 0). A leaf with no anchor in the
+  selected version is `uncalibrated`: it is listed in `excludedLeaves` and does **not** null its
+  family. A failed non-informational leaf nulls its family (`failed-leaf`), anchored or not. Reason
+  precedence: `failed-leaf` > `no-applicable-leaves` > `uncalibrated`. Informational leaves
+  (e.g. `levels.discoveryDepth`) are shown and never averaged. Everything is labelled
+  `basic-average`; there are no weights.
+- **Complexity is "k of n families".** It is the unweighted mean of the families that score
+  (`included`); the others are in `excluded` with their reason. n counts only the families that
+  have a leaf in that subject, so a family with no registered leaf at that level is not shown as
+  missing, and Epic 2 families appear once their leaves are registered.
+- **Scopes.** A state has a fold and a page subject; its `whole` leaves join both and are anchored
+  at scope `whole`. Flows and the app are scope `whole`.
+- **No curves.** With `'none'`, or `'current'` while the pointer is null, every leaf is
+  uncalibrated and every family and complexity is null. Because the default is `'current'`, every
+  view becomes calibrated the moment Epic 2 accepts a version, with no code change.
+- **Cache.** The scored result is cached in-process, LRU of 32, keyed by
+  `sha256(scores.json bytes)|curves name|contentHash` (`none` without curves). The key is the content,
+  so nothing invalidates it; cached results are deep-frozen because callers share them. Staleness is
+  recomputed on every call (a graph.json hash compare) and is never cached. A missing graph.json reads
+  as `graph-changed`.
+- **The repo `curves/` is a runtime root, never a build-time path (fix-loop 1).** Code reachable from
+  `src/read/index.ts` never derives a path from `import.meta.url`: the UI's Turbopack build treats
+  `new URL('../../curves', import.meta.url)` as an asset to bundle (the build failed with "Can't
+  resolve '../../curves'"), and even when it builds it rewrites the URL into the standalone tree,
+  where the repo's `curves/` is never shipped. So the repo source is a root the caller supplies:
+  `ReadRoots.curvesRepo`, omitted or null meaning no repo source. The default roots of
+  `createReadApi()` (what the UI facade calls, with no arguments) read `ARIADNE_CURVES_REPO` at run
+  time through `curvesRepoDir()` in `src/paths.ts`, with the same `turbopackIgnore` pattern as
+  `ARIADNE_RUNS` (D8, packaging half). Only an absolute path to an existing directory counts;
+  unset, relative, missing or not a directory means no repo source: fail closed, never a crash.
+  `ariadne ui` (the CLI, which is never bundled) computes `<repo>/curves` from its own location and
+  passes it to the standalone server as `ARIADNE_CURVES_REPO`, unless an absolute path is already set
+  (`src/cli/ui-env.ts`). Epic 2's CLI curves commands pass `curvesRepo` the same way. Request input
+  still never selects a root.
+- **Curves errors are UI-safe.** `CurvesFileError` (`code: 'corrupt-curves'`) and
+  `DuplicateCurvesError` (`code: 'duplicate-curves'`) carry no directory in `message` (a file is
+  named by its base name, a source as "ARIADNE_HOME/curves" or "the repo curves/"); the full paths are
+  in `path` / `paths`, for logs. The home page shows a curves or scores read failure as
+  "unavailable", never an error page.
+- **Read-library rules hold.** `loadScores`, `listCurves` and `loadCurves` are `createReadApi()`
+  methods: the snapshot id and curves name are checked with the shared validators (`isCurvesName`
+  now lives in `src/read/validate.ts`; `curves-store.ts` re-exports it), files are read
+  through `openIn()`/`confine()`, and a symlink out of the runs root, `ARIADNE_HOME/curves` (file or
+  directory) or the repo `curves/` is not-found. Nothing under `src/read` reaches `node:sqlite`.
 
 ## D8. The UI: loopback only, guarded, writes only through the CLI (2026-11-21, ui-scaffold-guards)
 

@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
 /** The one rule for names that become path segments: target, role name, viewport name. */
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -21,7 +21,7 @@ export function isSlug(v: unknown): v is string {
 
 export class PathEscapeError extends Error {}
 
-// The two roots are runtime data directories, read at request time, never code. The
+// The roots are runtime data directories, read at request time, never code. The
 // `turbopackIgnore` comments tell the UI's Next build (which bundles src/read, and so this file) not
 // to trace them: without them Turbopack cannot scope a path built from the environment and copies
 // the whole project into the standalone output (D8, packaging half). They change nothing at run time.
@@ -34,6 +34,23 @@ export function ariadneHome(): string {
 /** The directory that holds one sub-directory per snapshot: ARIADNE_RUNS, else the config's outDir, else ./runs. */
 export function runsRoot(cfgOutDir?: string): string {
   return resolve(/*turbopackIgnore: true*/ process.env.ARIADNE_RUNS || cfgOutDir || 'runs');
+}
+
+/**
+ * ARIADNE_CURVES_REPO: the repo's committed curves/ directory, the read-only second curves source
+ * (D7 part 2). Read at run time, never derived from the code's own location: the UI's standalone
+ * build is copied elsewhere, and a path resolved at build time would point inside it. Only an
+ * absolute path to an existing directory counts; anything else (unset, relative, missing, not a
+ * directory) is null: no repo source. `ariadne ui` sets it for the UI server; the CLI computes it.
+ */
+export function curvesRepoDir(): string | null {
+  const v = /*turbopackIgnore: true*/ process.env.ARIADNE_CURVES_REPO;
+  if (!v || !isAbsolute(v) || v.includes('\0')) return null;
+  try {
+    return statSync(/*turbopackIgnore: true*/ v).isDirectory() ? resolve(/*turbopackIgnore: true*/ v) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Real path of `abs`, where the part that does not exist yet is taken as written. */

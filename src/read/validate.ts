@@ -20,6 +20,8 @@ const SNAPSHOT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/;
 const STATE_ID_RE = /^[0-9a-f]{16}$/;
 /** A job id (C9): `${UTC stamp}-${rand4}`, e.g. 20261120T000000Z-ab12. src/jobs.ts re-exports it. */
 export const JOB_ID_RE = /^\d{8}T\d{6}Z-[a-z0-9]{4}$/;
+/** A curves version name (C3): 'scoring-curves@N', optionally with a lower-case suffix ('scoring-curves@0-test'). */
+export const CURVES_NAME_RE = /^scoring-curves@(\d+)(-[a-z0-9]+)?$/;
 const SCREENSHOT_PATH_RE = /^screens\/[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.(webp|png)$/;
 
 /** A snapshot id is the name of its run directory: it starts with an alphanumeric character and never contains '..'. */
@@ -40,6 +42,11 @@ export function isTargetSlug(v: unknown): v is string {
 /** A job id, by JOB_ID_RE (SEC MOD-4). */
 export function isJobId(v: unknown): v is string {
   return typeof v === 'string' && JOB_ID_RE.test(v);
+}
+
+/** A curves version name, by CURVES_NAME_RE (SEC MOD-4). src/measure/curves-store.ts re-exports it. */
+export function isCurvesName(v: unknown): v is string {
+  return typeof v === 'string' && CURVES_NAME_RE.test(v);
 }
 
 /** A stored State.screenshot.path: one file directly in screens/, in a format the crawler writes (webp or png). */

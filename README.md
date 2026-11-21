@@ -120,6 +120,10 @@ scripts/env.sh npm --prefix ui run test:bind   # proves every start command bind
 scripts/env.sh npm --prefix ui run test:audit  # npm audit --omit=dev --audit-level=high
 ```
 
+`ariadne ui` hands the server its roots: `ARIADNE_HOME`, `ARIADNE_RUNS` and `ARIADNE_CURVES_REPO`
+(the repo's committed `curves/`, or an absolute path you set). Started any other way, the server
+has no repo curves source unless `ARIADNE_CURVES_REPO` is set (docs/decisions.md D7 part 2).
+
 Long actions run as jobs under `ARIADNE_HOME/jobs/` (docs/graph-schema.md, "Jobs registry"). The
 UI polls them at `/jobs/<id>`. From the shell:
 

@@ -21,7 +21,7 @@ Ariadne crawls a running app as each user role at each viewport, maps every scre
 - **Session limit**: `--session-limit` splits a long crawl into short, resumable runs. A run stopped this way is `interrupted`.
 - **Politeness**: the pause before each action and each navigation (`actionDelayMs`), one crawl per machine (the lock) and pausing while load is high (D4).
 - **Leaf metric**: one raw measurement in its own unit (e.g. interactive controls above the fold, required inputs, predicted seconds for a flow). Kept forever; the raw value is canonical.
-- **Leaf score**: a leaf mapped to 0–1 complexity with fixed, versioned anchors (`simple` → 0.1, `typical` → 0.5), set per leaf × viewport class × scope. The curve is Lighthouse's log-normal. See `scoring-curves@N`.
+- **Leaf score**: a leaf mapped to 0–1 complexity with fixed, versioned anchors (`simple` → 0.1, `typical` → 0.5), set per leaf × viewport class × scope. The curve is Lighthouse's log-normal. See `scoring-curves@N`. Selected at read time: `scores.json` keeps raw values only, and the scores come from the curves version the reader picks (`current` pointer by default; `none` = uncalibrated), so switching versions re-grades with no re-measure.
 - **Family**: a group of leaves. The eight are Items, Groupings, Levels, Connectivity, Path cost, Visual, Design consistency and Accessibility. A family's score is the unweighted mean of its applicable leaf scores, labelled "basic average".
 - **Complexity**: the unweighted mean of family scores (per state, per flow, per app), labelled "basic average" and drillable to every leaf. A weighted combined heuristic comes later.
 - **Scope**: `fold` (first viewport, no scrolling) or `page` (the whole page). Every per-state leaf is measured for both.

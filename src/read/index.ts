@@ -9,28 +9,36 @@
 //   select a file. test/read.test.ts checks the export list against an allowlist.
 // - Modules under src/read also hold path-taking helpers for trusted local callers (the CLI,
 //   src/store.ts, src/measure): resolveIn/openIn/readTextIn/readBytesIn (validate.ts),
-//   readGraphJson (graph-json.ts) and readScoresFileAtPath/scoresStalenessAtPath (scores.ts). They
+//   readGraphJson (graph-json.ts) and readScoresFileAtPath/scoresStalenessAtPath/loadScoresIn/
+//   curvesReaderIn (scores.ts). They
 //   are imported from their own modules and never re-exported here, so the UI server, which imports
 //   only this file, cannot reach them.
 // - Every id, name or path a caller passes is checked by its validator in validate.ts, every file
 //   path is built with resolveIn(), and every file is read through openIn(), which checks the
 //   descriptor it opened. Nothing below the runs root is reached through a symlink. A refusal is a
 //   NotFoundError, whatever the reason.
-// - Nothing is cached: each call reads the files again.
+// - Every call reads the files again. The one cache is loadScores' scored result, keyed by the
+//   content of scores.json and the curves version (src/read/scores.ts), so it can never be out of date.
 import { readdirSync } from 'node:fs';
 import type { CoverageCounts, SetScoresFile, StaleReason } from '../measure/scores.ts';
 import { stateCoverage } from '../measure/scores.ts';
 import type { CrawlMode, Graph, SnapshotMeta, ViewportClass } from '../model.ts';
-import { ariadneHome, PathEscapeError, runsRoot } from '../paths.ts';
+import { ariadneHome, curvesRepoDir, PathEscapeError, runsRoot } from '../paths.ts';
 import type { JobStatus } from '../jobs.ts';
 import { parseCheckpointGraph, parseGraphJson } from './graph-json.ts';
 import { listJobsIn, loadJobIn } from './queue.ts';
+import { curvesReaderIn, loadScoresIn, type LoadedScores } from './scores.ts';
 import { isFileIn, isScreenshotPath, isSnapshotId, isStateId, NotFoundError, readTextIn, resolveIn } from './validate.ts';
+import type { CurvesFile, CurvesSelection } from '../measure/curves.ts';
+import type { ScoredSnapshot } from '../measure/tree.ts';
 
 export { rankStates, UnsupportedScoresError, type RankedState } from './scores.ts';
-export { isJobId, isScreenshotPath, isSnapshotId, isStateId, isTargetSlug, JOB_ID_RE, NotFoundError } from './validate.ts';
+export { isCurvesName, isJobId, isScreenshotPath, isSnapshotId, isStateId, isTargetSlug, JOB_ID_RE, NotFoundError } from './validate.ts';
 export { CorruptJobError } from './queue.ts';
 export type { CliEnvelope, JobErrorCode, JobKind, JobStatus } from '../jobs.ts';
+export type { LoadedScores } from './scores.ts';
+export type { Anchor, AnchorKey, CurvesFile, CurvesSelection } from '../measure/curves.ts';
+export type { FamilyReason, ScoredFamily, ScoredLeaf, ScoredSnapshot, ScoredSubject } from '../measure/tree.ts';
 
 /**
  * The version of this front door. ui/scripts/check-trace.mjs looks for this name in the UI's
@@ -48,14 +56,11 @@ export type { CoverageCounts, SetScoresFile, StaleReason };
 // Shapes pinned by C3, C6, C7, C9 and C10 whose modules have not landed yet. They are opaque
 // and not exported, so nothing can depend on them. The story that creates the owning module
 // replaces its alias here with an import of the real type.
-type CurvesSelection = 'current' | 'none' | string;
-type ScoredSnapshot = unknown;
 type FeaturesFile = unknown;
 type WalkthroughsFile = unknown;
 type Suggestion = unknown;
 type Overlay = unknown;
 type QueueJob = unknown;
-type CurvesFile = unknown;
 /** CrawlSetManifest['status'] (C10). */
 type CrawlSetStatus = 'pending' | 'running' | 'complete' | 'unfinished';
 
@@ -115,14 +120,20 @@ export interface SnapshotSummary {
 }
 
 /** The ReadApi functions that exist today. */
-export type AvailableReadApi = Pick<ReadApi, 'listSnapshots' | 'loadGraph' | 'screenshotPath' | 'loadJob' | 'listJobs'>;
+export type AvailableReadApi = Pick<ReadApi,
+  'listSnapshots' | 'loadGraph' | 'screenshotPath' | 'loadJob' | 'listJobs' | 'loadScores' | 'listCurves' | 'loadCurves'>;
 
 /** Where the library reads from. Set by code or by the environment (src/paths.ts), never by a request. */
 export interface ReadRoots {
   /** Holds one directory per snapshot, plus sets/. */
   runsRoot: string;
-  /** ARIADNE_HOME: targets, queue, jobs and curves (read by later stories). */
+  /** ARIADNE_HOME: targets, queue, jobs and curves (ARIADNE_HOME/curves). */
   home: string;
+  /**
+   * The repo's committed curves/, the read-only second curves source. Omitted or null: no repo source.
+   * The default roots take it from ARIADNE_CURVES_REPO at run time (curvesRepoDir() in src/paths.ts).
+   */
+  curvesRepo?: string | null;
 }
 
 // ---------- helpers ----------
@@ -181,7 +192,9 @@ function summarize(root: string, id: string, g: Graph): SnapshotSummary {
 
 // ---------- the API ----------
 
-export function createReadApi(roots: ReadRoots = { runsRoot: runsRoot(), home: ariadneHome() }): AvailableReadApi {
+export function createReadApi(
+  roots: ReadRoots = { runsRoot: runsRoot(), home: ariadneHome(), curvesRepo: curvesRepoDir() },
+): AvailableReadApi {
   const root = resolveIn(roots.runsRoot);
 
   function loadGraph(id: string): Graph {
@@ -246,5 +259,28 @@ export function createReadApi(roots: ReadRoots = { runsRoot: runsRoot(), home: a
     return listJobsIn(roots.home, o);
   }
 
-  return { listSnapshots, loadGraph, screenshotPath, loadJob, listJobs };
+  /** Read per call, so a symlink swapped in for ARIADNE_HOME/curves later is still refused. */
+  const curves = () => curvesReaderIn(roots.home, roots.curvesRepo);
+
+  /**
+   * scores.json of snapshot `id`, scored at read time under the curves `o.curves` selects ('current'
+   * by default; while the pointer is null that is no curves, so every leaf is uncalibrated), with
+   * its staleness against graph.json. Throws NotFoundError for a malformed or unknown id or curves
+   * name, a snapshot with no scores.json, or a file or directory outside its root (src/read/scores.ts).
+   */
+  function loadScores(id: string, o?: { curves?: CurvesSelection }): LoadedScores {
+    return loadScoresIn(root, curves(), id, o);
+  }
+
+  /** Every curves version in ARIADNE_HOME/curves and the repo's curves/, with which one is current. */
+  function listCurves(): { name: string; current: boolean }[] {
+    return curves().listCurves();
+  }
+
+  /** The validated curves file `name`; NotFoundError for a malformed, unknown or symlinked one. */
+  function loadCurves(name: string): CurvesFile {
+    return curves().loadCurves(name);
+  }
+
+  return { listSnapshots, loadGraph, screenshotPath, loadJob, listJobs, loadScores, listCurves, loadCurves };
 }

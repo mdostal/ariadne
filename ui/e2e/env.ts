@@ -9,6 +9,10 @@ export const E2E_PORT = 3301;
 /** The second local origin that tries to frame the UI (headers.spec.ts). */
 export const FRAMER_PORT = 3302;
 export const BASE_URL = `http://127.0.0.1:${E2E_PORT}`;
+/** A second standalone server started by scores-curves.spec.ts without ARIADNE_CURVES_REPO (fail closed). */
+export const NO_REPO_CURVES_PORT = 3303;
+/** The repo curves source the main e2e server gets (ARIADNE_CURVES_REPO): the test curves file only. */
+export const E2E_CURVES_REPO = path.resolve(__dirname, "..", "..", "test", "fixtures", "curves");
 
 export const E2E_ROOT = path.join(os.tmpdir(), "ariadne-ui-e2e");
 export const E2E_HOME = path.join(E2E_ROOT, "home");

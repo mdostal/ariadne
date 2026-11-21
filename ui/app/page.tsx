@@ -1,9 +1,11 @@
 // The home view (`/`). The "Crawl sets" heading stays a placeholder until ui-crawl-sets-list
 // replaces this page with the crawl sets list (G1 brief, view 1a). Until then a plain Snapshots
 // section lists every snapshot under the runs root, read through the server-only facade
-// (listSnapshots(), C11): id, target and role, viewport, crawl status and state count. No scores
-// and no colour (ui-read-lib-bridge). Every crawled value is rendered as a React text node.
-import { listSnapshots, type SnapshotSummary } from "@/lib/read";
+// (listSnapshots(), C11): id, target and role, viewport, crawl status and state count
+// (ui-read-lib-bridge). The Scores column and the curves line say only whether a snapshot is measured
+// and which curves version grades it (loadScores/listCurves, metric-tree-rollup); no score values and
+// no colour until ui-states-table. Every crawled value is rendered as a React text node.
+import { listCurves, listSnapshots, loadScores, type SnapshotSummary } from "@/lib/read";
 
 type Loaded = { kind: "ok"; snapshots: SnapshotSummary[] } | { kind: "unreadable" };
 
@@ -13,6 +15,32 @@ function load(): Loaded {
   } catch {
     // The runs root itself could not be read (listSnapshots skips bad snapshot directories).
     return { kind: "unreadable" };
+  }
+}
+
+/**
+ * The Scores cell: "not measured", "uncalibrated" (no curves selected), or the curves version that
+ * grades it, plus "stale" when scores.json no longer matches the graph. A scores.json or curves file
+ * that cannot be read shows "unavailable", never an error page.
+ */
+function scoresLabel(s: SnapshotSummary): string {
+  if (!s.scores.present) return "not measured";
+  try {
+    const scored = loadScores(s.id);
+    return `${scored.curves ?? "uncalibrated"}${scored.stale ? " · stale" : ""}`;
+  } catch {
+    return "unavailable";
+  }
+}
+
+/** The curves line: the versions there are, the current one marked; "none (uncalibrated)" without any. */
+function curvesLabel(): string {
+  try {
+    const all = listCurves();
+    if (all.length === 0) return "none (uncalibrated)";
+    return all.map((c) => (c.current ? `${c.name} (current)` : c.name)).join(", ");
+  } catch {
+    return "unavailable";
   }
 }
 
@@ -52,6 +80,7 @@ function Snapshots({ loaded }: { loaded: Loaded }) {
             <th scope="col" className="num">
               States
             </th>
+            <th scope="col">Scores</th>
           </tr>
         </thead>
         <tbody>
@@ -66,6 +95,7 @@ function Snapshots({ loaded }: { loaded: Loaded }) {
               </td>
               <td>{s.status}</td>
               <td className="num">{s.states}</td>
+              <td data-scores>{scoresLabel(s)}</td>
             </tr>
           ))}
         </tbody>
@@ -88,6 +118,9 @@ export default function Home() {
           Snapshots{count !== null && count > 0 && <span className="count"> {count}</span>}
         </h2>
         <Snapshots loaded={loaded} />
+        <p className="muted" data-curves>
+          Scoring curves: {curvesLabel()}
+        </p>
       </section>
     </>
   );

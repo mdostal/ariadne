@@ -13,6 +13,7 @@ import { loadConfig, validate } from './config.ts';
 import { crawl, resumeDirFor } from './crawler.ts';
 import { acquireLock } from './lock.ts';
 import { CliError, printEnvelope, type CliEnvelope } from './cli/json.ts';
+import { uiServerEnv } from './cli/ui-env.ts';
 import { measureRun } from './measure/index.ts';
 import { requiresRemeasure } from './measure/scores.ts';
 import { rankStates, readScoresFileAtPath, scoresStalenessAtPath, UnsupportedScoresError, type RankedState } from './read/scores.ts';
@@ -20,7 +21,6 @@ import { NotFoundError } from './read/validate.ts';
 import { readGraphJson } from './store.ts';
 import { summaryMarkdown } from './summary.ts';
 import { cancelJob, isCrashed, markCrashed, type JobStatus } from './jobs.ts';
-import { ariadneHome, runsRoot } from './paths.ts';
 import { createReadApi, isJobId } from './read/index.ts';
 
 const USAGE = `Usage:
@@ -142,7 +142,8 @@ function jobsCommand(rest: string[]): number {
  * `ariadne ui`: the standalone UI server on 127.0.0.1 only (SEC MAJ-2). There is no host option
  * (--host and --hostname are unknown options), HOST, HOSTNAME and ARIADNE_UI_HOST from this
  * process's environment are ignored, and the child gets HOSTNAME=127.0.0.1 explicitly, because
- * Next's standalone server binds every interface when HOSTNAME is unset.
+ * Next's standalone server binds every interface when HOSTNAME is unset. The child also gets the
+ * roots, ARIADNE_CURVES_REPO included (src/cli/ui-env.ts).
  */
 async function uiCommand(rest: string[]): Promise<number> {
   const { values } = parseArgs({ args: rest, options: { port: { type: 'string' } } });
@@ -155,19 +156,7 @@ async function uiCommand(rest: string[]): Promise<number> {
     console.error(`The UI is not built. Build it first: scripts/env.sh npm --prefix ui run build`);
     return 1;
   }
-  const env: NodeJS.ProcessEnv = { ...process.env };
-  delete env.HOST;
-  delete env.HOSTNAME;
-  delete env.ARIADNE_UI_HOST;
-  Object.assign(env, {
-    HOSTNAME: '127.0.0.1',
-    PORT: String(port),
-    ARIADNE_HOME: ariadneHome(),
-    ARIADNE_RUNS: runsRoot(),
-    ARIADNE_BIN: CLI_ENTRY,
-    NEXT_TELEMETRY_DISABLED: '1',
-    NODE_ENV: 'production',
-  });
+  const env = uiServerEnv(process.env, { port, repoRoot: REPO_ROOT, cliEntry: CLI_ENTRY });
   console.error(`ariadne ui: http://127.0.0.1:${port} (loopback only)`);
   const child = spawn(process.execPath, [UI_SERVER], { env, stdio: 'inherit', shell: false });
   const forward = (sig: NodeJS.Signals) => () => child.kill(sig);

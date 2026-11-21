@@ -4,6 +4,10 @@
 // Two sources, searched in this order:
 //   1. ARIADNE_HOME/curves/   scoring-curves@N.json and current.json; Epic 2's derive/accept write here.
 //   2. <repo>/curves/         read-only; Epic 2's `ariadne curves export` commits accepted versions here.
+//                             Its location is a root the caller supplies (ARIADNE_CURVES_REPO, read at
+//                             run time by src/paths.ts curvesRepoDir()); with none there is no repo
+//                             source. It is never derived from import.meta.url: the UI bundles this
+//                             module, and a build-time path would point inside the standalone output.
 // current.json is read only from ARIADNE_HOME/curves/. A name found in both sources must have the same
 // contentHash, or every read of it is refused. The UI never writes tracked files, so nothing here
 // writes the repo's curves/; the only write is setCurrent(), which tests use.
@@ -20,15 +24,14 @@
 //   its messages), and setCurrent(name, by) (a write; test-only).
 import { createHash } from 'node:crypto';
 import { readdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, join } from 'node:path';
 import { canonicalJson } from '../config.ts';
-import { confine, ensurePrivateDir, homePath, writePrivateAtomic } from '../paths.ts';
-import { NotFoundError, readBytesIn } from '../read/validate.ts';
+import { confine, curvesRepoDir, ensurePrivateDir, homePath, writePrivateAtomic } from '../paths.ts';
+import { CURVES_NAME_RE, isCurvesName, NotFoundError, readBytesIn } from '../read/validate.ts';
 import type { Anchor, CurrentPointer, CurvesFile, CurvesSelection } from './curves.ts';
 
-/** A curves version name: 'scoring-curves@N', optionally with a lower-case suffix ('scoring-curves@0-test'). */
-export const CURVES_NAME_RE = /^scoring-curves@(\d+)(-[a-z0-9]+)?$/;
+// The curves name validator lives with the read library's other validators (SEC MOD-4).
+export { CURVES_NAME_RE, isCurvesName } from '../read/validate.ts';
 
 /** The pointer file, in ARIADNE_HOME/curves/ only. */
 export const CURRENT_FILE = 'current.json';
@@ -42,14 +45,27 @@ const ANCHOR_KEY_RE = new RegExp(
   + '@(state|flow|app)\\|(desktop|tablet|mobile|custom)\\|(fold|page|whole)$',
 );
 
-/** A curves file or current.json that fails validation. The message names the file and what is wrong. */
-export class CurvesFileError extends Error {}
+/**
+ * A curves file or current.json that fails validation. `message` names the file by its base name and
+ * says what is wrong, with no directory, so a UI may show it; `path` is the full path, for logs.
+ */
+export class CurvesFileError extends Error {
+  readonly code = 'corrupt-curves';
+  constructor(readonly path: string, why: string) {
+    super(`${basename(path)}: ${why}`);
+  }
+}
 
-/** The same curves name in both sources with different content. */
-export class DuplicateCurvesError extends Error {}
-
-export function isCurvesName(v: unknown): v is string {
-  return typeof v === 'string' && CURVES_NAME_RE.test(v);
+/**
+ * The same curves name in both sources with different content. `message` names the sources, not
+ * their directories; `paths` holds the two full paths, for logs.
+ */
+export class DuplicateCurvesError extends Error {
+  readonly code = 'duplicate-curves';
+  constructor(readonly name: string, readonly paths: [string, string], hashes: [string, string]) {
+    super(`Two different curves files are named "${name}": one in ARIADNE_HOME/curves (contentHash ${hashes[0]})`
+      + ` and one in the repo curves/ (contentHash ${hashes[1]})`);
+  }
 }
 
 /** N in 'scoring-curves@N[-suffix]'. */
@@ -90,12 +106,12 @@ function validateAnchor(a: unknown, fail: (why: string) => never): asserts a is 
 }
 
 /**
- * Throws CurvesFileError (naming `file` and the field, AnchorKey or hash at fault) unless `v` is a
- * valid CurvesFile stored under the name `fileName` (its file is `${fileName}.json`).
+ * Throws CurvesFileError (naming the file and the field, AnchorKey or hash at fault; `path` = `file`)
+ * unless `v` is a valid CurvesFile stored under the name `fileName` (its file is `${fileName}.json`).
  */
 export function validateCurvesFile(v: unknown, file: string, fileName: string): asserts v is CurvesFile {
   const fail = (why: string): never => {
-    throw new CurvesFileError(`${file}: ${why}`);
+    throw new CurvesFileError(file, why);
   };
   if (!isObj(v)) fail('is not a JSON object');
   const f = v as Record<string, unknown>;
@@ -126,7 +142,7 @@ function validatePointer(v: unknown, file: string): asserts v is CurrentPointer 
     && (v.current === null || isCurvesName(v.current))
     && Array.isArray(v.history)
     && v.history.every((h) => isObj(h) && isCurvesName(h.name) && typeof h.acceptedAt === 'string' && typeof h.acceptedBy === 'string');
-  if (!ok) throw new CurvesFileError(`${file}: not a curves pointer {current: name | null, history: {name, acceptedAt, acceptedBy}[]}`);
+  if (!ok) throw new CurvesFileError(file, 'not a curves pointer {current: name | null, history: {name, acceptedAt, acceptedBy}[]}');
 }
 
 // ---------- the store ----------
@@ -134,12 +150,12 @@ function validatePointer(v: unknown, file: string): asserts v is CurrentPointer 
 /** Where the two sources are. `repo` null: no committed curves. */
 export interface CurvesDirs { home: string; repo: string | null }
 
-/** The repo's committed curves/ directory, next to src/. */
-const REPO_CURVES_DIR = fileURLToPath(new URL('../../curves', import.meta.url));
-
-/** ARIADNE_HOME/curves (resolved at call time, so ARIADNE_HOME may change) and the repo's curves/. */
+/**
+ * ARIADNE_HOME/curves and ARIADNE_CURVES_REPO (null when unset or not an absolute path to a
+ * directory), both read at call time from the environment, so either may change.
+ */
 export function defaultCurvesDirs(): CurvesDirs {
-  return { home: homePath('curves'), repo: REPO_CURVES_DIR };
+  return { home: homePath('curves'), repo: curvesRepoDir() };
 }
 
 /** The names of the curves files directly in `dir` (regular files only; symlinks and other files are ignored). */
@@ -164,7 +180,7 @@ function parseIn(dir: string, fileName: string): { file: string; value: unknown 
   try {
     return { file, value: JSON.parse(bytes.toString('utf8')) };
   } catch (e) {
-    throw new CurvesFileError(`${file}: not valid JSON (${(e as Error).message})`);
+    throw new CurvesFileError(file, `not valid JSON (${(e as Error).message})`);
   }
 }
 
@@ -185,8 +201,9 @@ export function curvesStoreAt(dirs: CurvesDirs) {
     const repo = readCurvesIn(dirs.repo, name);
     if (home && repo && home.contentHash !== repo.contentHash) {
       throw new DuplicateCurvesError(
-        `Two different curves files are named "${name}": ${join(dirs.home, `${name}.json`)} (contentHash ${home.contentHash})`
-        + ` and ${join(dirs.repo!, `${name}.json`)} (contentHash ${repo.contentHash})`,
+        name,
+        [join(dirs.home, `${name}.json`), join(dirs.repo!, `${name}.json`)],
+        [home.contentHash, repo.contentHash],
       );
     }
     const found = home ?? repo;

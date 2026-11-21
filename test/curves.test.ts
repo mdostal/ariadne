@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve as resolvePath } from 'node:path';
+import { basename, dirname, join, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { canonicalJson } from '../src/config.ts';
 import { complexityScore, getLogNormalScore, linearClampedScore, type CurvesFile } from '../src/measure/curves.ts';
@@ -61,6 +61,14 @@ function edited(edit: (f: CurvesFile) => void): CurvesFile {
   edit(f);
   f.contentHash = contentHashOf(f);
   return f;
+}
+
+/** A CurvesFileError names the file by its base name, carries no directory in `message`, and keeps the full path in `path`. */
+function assertNamesFile(e: CurvesFileError, path: string, label = ''): void {
+  assert.equal(e.code, 'corrupt-curves', label);
+  assert.equal(e.path, path, label);
+  assert.ok(e.message.startsWith(`${basename(path)}: `), `${label}: names the file: ${e.message}`);
+  assert.ok(!e.message.includes(dirname(path)), `${label}: no directory in the message: ${e.message}`);
 }
 
 /** Jest's toBeCloseTo(expected, digits): |expected - actual| < 10^-digits / 2. */
@@ -266,7 +274,7 @@ test('AC4: loadCurves refuses bad anchors, naming the file and the AnchorKey', (
     const path = put(home, edited(edit));
     assert.throws(() => curvesStoreAt({ home, repo: null }).loadCurves(FIXTURE_NAME), (e: Error) => {
       assert.ok(e instanceof CurvesFileError, label);
-      assert.ok(e.message.includes(path), `${label}: names the file: ${e.message}`);
+      assertNamesFile(e, path, label);
       assert.ok(e.message.includes(named), `${label}: names ${named}: ${e.message}`);
       return true;
     });
@@ -277,7 +285,7 @@ test('AC4: loadCurves refuses bad anchors, naming the file and the AnchorKey', (
     (f.anchors as Record<string, unknown>)['items.controls@state|desktop|everything'] = f.anchors[key];
   }));
   assert.throws(() => curvesStoreAt({ home, repo: null }).loadCurves(FIXTURE_NAME),
-    (e: Error) => e.message.includes(path) && e.message.includes('items.controls@state|desktop|everything'));
+    (e: Error) => e instanceof CurvesFileError && e.path === path && e.message.includes('items.controls@state|desktop|everything'));
 });
 
 test('AC4: loadCurves refuses a contentHash that is not the canonical hash, naming the file and both hashes', () => {
@@ -288,7 +296,8 @@ test('AC4: loadCurves refuses a contentHash that is not the canonical hash, nami
   const expected = contentHashOf(f);
   assert.throws(() => curvesStoreAt({ home, repo: null }).loadCurves(FIXTURE_NAME), (e: Error) => {
     assert.ok(e instanceof CurvesFileError);
-    assert.ok(e.message.includes(path) && e.message.includes(f.contentHash) && e.message.includes(expected), e.message);
+    assertNamesFile(e, path);
+    assert.ok(e.message.includes(f.contentHash) && e.message.includes(expected), e.message);
     return true;
   });
 });
@@ -298,7 +307,8 @@ test('AC4: loadCurves refuses a file whose name is not `${name}.json`', () => {
   const path = put(home, fixture(), 'scoring-curves@7');
   assert.throws(() => curvesStoreAt({ home, repo: null }).loadCurves('scoring-curves@7'), (e: Error) => {
     assert.ok(e instanceof CurvesFileError);
-    assert.ok(e.message.includes(path) && e.message.includes(`"${FIXTURE_NAME}.json"`), e.message);
+    assertNamesFile(e, path);
+    assert.ok(e.message.includes(`"${FIXTURE_NAME}.json"`), e.message);
     return true;
   });
   // listCurves validates every file it lists, so it refuses it too.
@@ -342,7 +352,11 @@ test('AC4: a malformed current.json is refused', () => {
   const home = tmp('pointer');
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'current.json'), JSON.stringify({ current: '../etc', history: [] }));
-  assert.throws(() => curvesStoreAt({ home, repo: null }).readCurrent(), (e: Error) => e instanceof CurvesFileError && e.message.includes(join(home, 'current.json')));
+  assert.throws(() => curvesStoreAt({ home, repo: null }).readCurrent(), (e: Error) => {
+    assert.ok(e instanceof CurvesFileError);
+    assertNamesFile(e, join(home, 'current.json'));
+    return true;
+  });
 });
 
 // ---------- AC5: store resolution and the current pointer ----------
@@ -411,6 +425,10 @@ test('AC6: the same name with a different contentHash in both sources is refused
     assert.throws(fn, (e: Error) => {
       assert.ok(e instanceof DuplicateCurvesError);
       assert.ok(e.message.includes(FIXTURE_NAME) && e.message.includes(fixture().contentHash) && e.message.includes(other.contentHash), e.message);
+      // metric-tree-rollup: a stable code and a message with no directory (UI-safe); the paths are kept apart.
+      assert.equal(e.code, 'duplicate-curves');
+      assert.ok(!e.message.includes(home) && !e.message.includes(repo) && !e.message.includes(tmpdir()), e.message);
+      assert.deepEqual(e.paths, [join(home, `${FIXTURE_NAME}.json`), join(repo, `${FIXTURE_NAME}.json`)]);
       return true;
     });
   }
@@ -434,8 +452,33 @@ test('AC6: the same name with an identical contentHash is listed once; a repo-on
   assert.deepEqual(s.listCurves().find((c) => c.current), { name: 'scoring-curves@1', current: true });
 });
 
-test('AC6: the default repo source is <repo>/curves', () => {
-  assert.equal(defaultCurvesDirs().repo, join(REPO, 'curves'));
+test('AC6: the default repo source is ARIADNE_CURVES_REPO, read at call time; unset, relative or missing is no repo source', () => {
+  // metric-tree-rollup: never derived from import.meta.url (the UI bundles this module).
+  const code = readFileSync(src('measure', 'curves-store.ts'), 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(code, /import\.meta\.url/);
+  const saved = process.env.ARIADNE_CURVES_REPO;
+  const repoDir = tmp('env-repo');
+  const file = join(tmp('env-file'), 'f');
+  writeFileSync(file, '');
+  try {
+    const cases: [string | undefined, string | null][] = [
+      [undefined, null], ['', null], ['curves', null], ['./curves', null], [join(repoDir, 'missing'), null], [file, null],
+      [repoDir, repoDir], [join(REPO, 'test', 'fixtures', 'curves'), FIXTURE_DIR],
+    ];
+    for (const [v, want] of cases) {
+      if (v === undefined) delete process.env.ARIADNE_CURVES_REPO;
+      else process.env.ARIADNE_CURVES_REPO = v;
+      assert.equal(defaultCurvesDirs().repo, want, String(v));
+    }
+    // The default store reads the repo source from it.
+    process.env.ARIADNE_CURVES_REPO = FIXTURE_DIR;
+    withHome(tmp('env-home'), () => assert.deepEqual(listCurves(), [{ name: FIXTURE_NAME, current: false }]));
+    delete process.env.ARIADNE_CURVES_REPO;
+    withHome(tmp('env-home2'), () => assert.deepEqual(listCurves(), []));
+  } finally {
+    if (saved === undefined) delete process.env.ARIADNE_CURVES_REPO;
+    else process.env.ARIADNE_CURVES_REPO = saved;
+  }
 });
 
 // ---------- AC7: the test fixture ----------

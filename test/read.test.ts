@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { SCHEMA_VERSION, type Graph, type Screenshot, type SnapshotMeta, type State } from '../src/model.ts';
 import { ariadneHome, PathEscapeError, runsRoot } from '../src/paths.ts';
+import { contentHashOf, isCurvesName as isCurvesNameFromStore } from '../src/measure/curves-store.ts';
 import { readGraphJson as readGraphJsonFromStore, writeGraphJson } from '../src/store.ts';
 import { readGraphJson } from '../src/read/graph-json.ts';
 import * as readLib from '../src/read/index.ts';
@@ -150,6 +151,7 @@ const FRONT_DOOR: Record<string, string> = {
   isTargetSlug: 'validator: takes a value, reads nothing',
   isScreenshotPath: 'validator: takes a value, reads nothing',
   isJobId: 'validator: takes a value, reads nothing',
+  isCurvesName: 'validator: takes a value, reads nothing (curves names, SEC MOD-4)',
   JOB_ID_RE: 'constant: the job id pattern isJobId tests with, not a function',
   READ_API_VERSION: 'constant: the trace sentinel check-trace.mjs looks for (ui-read-lib-bridge), not a function',
   rankStates: 'pure: takes a ScoresFile already read, reads nothing',
@@ -164,6 +166,9 @@ const READ_API_METHODS: Record<string, string> = {
   screenshotPath: 'snapshot id, state id',
   loadJob: 'job id',
   listJobs: 'only { active?: boolean }',
+  loadScores: 'snapshot id, { curves: a validated curves name | current | none }',
+  listCurves: 'no arguments',
+  loadCurves: 'curves name (isCurvesName)',
 };
 
 test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root: its exports are exactly the allowlist', () => {
@@ -182,7 +187,7 @@ test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root:
   }
   // The validators accept no path, and rankStates is given a value, not a file.
   for (const p of ['/etc/passwd', '../x', 'a/b']) {
-    assert.equal(readLib.isSnapshotId(p) || readLib.isStateId(p) || readLib.isTargetSlug(p) || readLib.isJobId(p), false, p);
+    assert.equal(readLib.isSnapshotId(p) || readLib.isStateId(p) || readLib.isTargetSlug(p) || readLib.isJobId(p) || readLib.isCurvesName(p), false, p);
   }
   assert.equal(readLib.isScreenshotPath('/etc/passwd'), false);
 });
@@ -474,8 +479,10 @@ test('request input never selects the root: no function takes one, and a path pa
   const elsewhere = join(base, 'elsewhere');
   finished(elsewhere, graph('snap-b'));
   const a = api(root);
-  assert.deepEqual(Object.keys(a).sort(), ['listJobs', 'listSnapshots', 'loadGraph', 'loadJob', 'screenshotPath']);
+  assert.deepEqual(Object.keys(a).sort(), ['listCurves', 'listJobs', 'listSnapshots', 'loadCurves', 'loadGraph', 'loadJob', 'loadScores', 'screenshotPath']);
   assert.equal(a.listSnapshots.length, 0);
+  // The curves functions take a name or nothing; ARIADNE_HOME/curves comes from createReadApi().
+  assert.deepEqual([a.listCurves.length, a.loadCurves.length, a.loadScores.length], [0, 1, 2]);
   // The jobs functions take an id or options, never a root: ARIADNE_HOME comes from createReadApi().
   assert.equal(a.loadJob.length, 1);
   assert.equal(a.listJobs.length, 1);
@@ -508,6 +515,12 @@ test('[SEC MOD-4] one validator per kind: isSnapshotId, isStateId, isScreenshotP
   }
   for (const ok of ['flayr', 'my-app-2', '0']) assert.ok(isTargetSlug(ok), ok);
   for (const bad of ['Flayr', '-x', 'a_b', 'a/b', 'a.b', '..', '', 'x'.repeat(65), undefined, 1]) assert.ok(!isTargetSlug(bad), JSON.stringify(bad));
+  // Curves names (metric-tree-rollup): one validator, shared by the read library and the curves store.
+  assert.equal(readLib.isCurvesName, isCurvesNameFromStore, 'curves-store re-exports the same validator');
+  for (const ok of ['scoring-curves@0', 'scoring-curves@12', 'scoring-curves@0-test']) assert.ok(readLib.isCurvesName(ok), ok);
+  for (const bad of ['../x', 'scoring-curves@', 'scoring-curves@1-', 'scoring-curves@1-Test', 'scoring-curves@1/x', '/etc/passwd', 'current', 'none', 'scoring-curves@1\n', '', undefined, 1]) {
+    assert.ok(!readLib.isCurvesName(bad), JSON.stringify(bad));
+  }
 });
 
 test('[SEC MOD-4] resolveIn confines what it joins', () => {
@@ -753,6 +766,27 @@ test("[SEC MOD-4] snapshot ids start with an alphanumeric character: '.hidden', 
  */
 const JOB_LINK_ID = '20261120T000000Z-link';
 const JOB_OK_ID = '20261120T000000Z-ok01';
+const CURVES_LINK = 'scoring-curves@9-link';
+const CURVES_FIXTURE = join(REPO, 'test', 'fixtures', 'curves', 'scoring-curves@0-test.json');
+
+/** A minimal valid scores.json for `snapshotId` (one state, one items.controls value). */
+function minimalScores(snapshotId: string): string {
+  return JSON.stringify({
+    scoresVersion: 1, snapshotId, crawlSet: null, viewportClass: 'desktop', graphHash: 'x', measureConfigHash: 'x',
+    measureConfig: {}, measureVersion: 'measure@1', registryVersion: 1, measuredAt: '2026-11-21T00:00:00.000Z',
+    states: { [hex(1)]: { route: '/', title: snapshotId, coverage: 'complete', leaves: { 'items.controls': { fold: { value: 9, status: 'ok', coverage: null, error: null } } } } },
+    flows: {}, app: { leaves: {}, completenessByFeature: {} },
+  });
+}
+
+/** The test curves fixture renamed to `name` (rehashed), so that a refusal is never about the content. */
+function curvesNamed(name: string): string {
+  const f = JSON.parse(readFileSync(CURVES_FIXTURE, 'utf8'));
+  f.name = name;
+  f.version = Number(/@(\d+)/.exec(name)![1]);
+  f.contentHash = contentHashOf(f);
+  return JSON.stringify(f);
+}
 const READ_INPUT_CASES: { fn: string; why: string; args: unknown[]; refusal?: 'null' }[] = [
   { fn: 'loadJob', why: "'..' out of ARIADNE_HOME/jobs", args: ['../x'], refusal: 'null' },
   { fn: 'loadJob', why: "an encoded '..'", args: ['..%2Fx'], refusal: 'null' },
@@ -767,6 +801,17 @@ const READ_INPUT_CASES: { fn: string; why: string; args: unknown[]; refusal?: 'n
   { fn: 'screenshotPath', why: 'a symlinked snapshot directory', args: ['snap-link', hex(1)] },
   { fn: 'screenshotPath', why: 'a state id that is a path', args: ['snap-a', `../../outside/screens/${hex(1)}.webp`] },
   { fn: 'screenshotPath', why: 'a state whose stored path leaves the snapshot', args: ['snap-a', hex(2)] },
+  { fn: 'loadScores', why: "'..' out of the runs root, to a valid scores.json", args: ['../outside'] },
+  { fn: 'loadScores', why: 'an absolute path to a valid scores.json', args: ['<outside>'] },
+  { fn: 'loadScores', why: 'a symlinked directory that leaves the runs root', args: ['snap-link'] },
+  { fn: 'loadScores', why: 'a scores.json that is a symlink out of the runs root', args: ['snap-scores-link'] },
+  { fn: 'loadScores', why: "a curves name with '..'", args: ['snap-a', { curves: '../x' }] },
+  { fn: 'loadScores', why: 'an absolute path as the curves name', args: ['snap-a', { curves: '<outside-curves>' }] },
+  { fn: 'loadScores', why: 'a curves file that is a symlink out of ARIADNE_HOME/curves', args: ['snap-a', { curves: CURVES_LINK }] },
+  { fn: 'loadCurves', why: "'..' out of ARIADNE_HOME/curves", args: ['../x'] },
+  { fn: 'loadCurves', why: 'an absolute path to a valid curves file', args: ['<outside-curves>'] },
+  { fn: 'loadCurves', why: 'a curves file that is a symlink out of ARIADNE_HOME/curves', args: [CURVES_LINK] },
+  { fn: 'loadCurves', why: 'a 300-character name', args: ['scoring-curves@1-' + 'a'.repeat(300)] },
 ];
 /** ReadApi functions that take a parameter which is not an id, a name or a path (an options object). Each entry says why. */
 const NO_ID_INPUT: Record<string, string> = { listJobs: 'takes only { active?: boolean }; every file it reads is a jobs directory entry checked with isJobId' };
@@ -827,11 +872,27 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   writeFileSync(join(base, 'outside-jobs', `${JOB_LINK_ID}.json`), jobJson(JOB_LINK_ID));
   symlinkSync(join(base, 'outside-jobs', `${JOB_LINK_ID}.json`), join(base, 'home', 'jobs', `${JOB_LINK_ID}.json`));
   writeFileSync(join(base, 'home', 'jobs', `${JOB_OK_ID}.json`), jobJson(JOB_OK_ID));
+  // Scores: valid files in snap-a and outside (reached by '..', an absolute path and snap-link), and a
+  // snapshot whose scores.json is a symlink to the outside one.
+  writeFileSync(join(root, 'snap-a', 'scores.json'), minimalScores('snap-a'));
+  writeFileSync(join(base, 'outside', 'scores.json'), minimalScores('outside'));
+  finished(root, graph('snap-scores-link'));
+  symlinkSync(join(base, 'outside', 'scores.json'), join(root, 'snap-scores-link', 'scores.json'));
+  // Curves: the fixture in ARIADNE_HOME/curves, and a valid file outside it reached through a symlink.
+  mkdirSync(join(base, 'home', 'curves'));
+  writeFileSync(join(base, 'home', 'curves', 'scoring-curves@0-test.json'), readFileSync(CURVES_FIXTURE));
+  mkdirSync(join(base, 'outside-curves'));
+  writeFileSync(join(base, 'outside-curves', `${CURVES_LINK}.json`), curvesNamed(CURVES_LINK));
+  symlinkSync(join(base, 'outside-curves', `${CURVES_LINK}.json`), join(base, 'home', 'curves', `${CURVES_LINK}.json`));
 
   const a = api(root) as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const outsideCurves = join(base, 'outside-curves', CURVES_LINK);
   for (const row of READ_INPUT_CASES) {
+    const token = (x: unknown): unknown =>
+      x === '<outside>' ? join(base, 'outside') : x === '<outside-job>' ? join(base, 'outside-jobs', JOB_LINK_ID)
+        : x === '<outside-curves>' ? outsideCurves : x;
     const args = row.args.map((x) =>
-      x === '<outside>' ? join(base, 'outside') : x === '<outside-job>' ? join(base, 'outside-jobs', JOB_LINK_ID) : x);
+      typeof x === 'object' && x !== null ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, token(v)])) : token(x));
     assert.equal(typeof a[row.fn], 'function', `${row.fn} is a function of createReadApi()`);
     if (row.refusal === 'null') assert.equal(a[row.fn](...args), null, `${row.fn}: ${row.why}`);
     else assert.throws(() => a[row.fn](...args), isNotFound, `${row.fn}: ${row.why}`);
@@ -842,6 +903,41 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   // The control: the well-formed call of each function works on the same root.
   assert.equal((a.loadGraph('snap-a') as Graph).snapshot.id, 'snap-a');
   assert.equal(a.screenshotPath('snap-a', hex(1)), join(root, 'snap-a', 'screens', `${hex(1)}.webp`));
+  assert.equal((a.loadScores('snap-a', { curves: 'none' }) as { raw: { snapshotId: string } }).raw.snapshotId, 'snap-a');
+  assert.equal((a.loadScores('snap-a', { curves: 'scoring-curves@0-test' }) as { curves: string }).curves, 'scoring-curves@0-test');
+  assert.equal((a.loadCurves('scoring-curves@0-test') as { name: string }).name, 'scoring-curves@0-test');
+  // listCurves does not list the symlinked file.
+  assert.deepEqual((a.listCurves() as { name: string }[]).map((c) => c.name), ['scoring-curves@0-test']);
+});
+
+test('[SEC MOD-4] a symlinked ARIADNE_HOME/curves leaving ARIADNE_HOME, or a symlinked file in the repo curves/, is not found', () => {
+  const base = tmp('curves-links');
+  const root = join(base, 'runs');
+  const dir = finished(root, graph('snap-a'));
+  writeFileSync(join(dir, 'scores.json'), minimalScores('snap-a'));
+  // ARIADNE_HOME/curves -> <base>/elsewhere, which holds a valid curves file and a pointer to it.
+  mkdirSync(join(base, 'elsewhere'));
+  writeFileSync(join(base, 'elsewhere', 'scoring-curves@0-test.json'), readFileSync(CURVES_FIXTURE));
+  writeFileSync(join(base, 'elsewhere', 'current.json'), JSON.stringify({ current: 'scoring-curves@0-test', history: [] }));
+  mkdirSync(join(base, 'home'));
+  symlinkSync(join(base, 'elsewhere'), join(base, 'home', 'curves'));
+  const linked = createReadApi({ runsRoot: root, home: join(base, 'home'), curvesRepo: null });
+  assert.throws(() => linked.listCurves(), isNotFound);
+  assert.throws(() => linked.loadCurves('scoring-curves@0-test'), isNotFound);
+  assert.throws(() => linked.loadScores('snap-a', { curves: 'scoring-curves@0-test' }), isNotFound);
+  assert.throws(() => linked.loadScores('snap-a'), isNotFound, "'current' reads current.json, which is outside");
+  assert.equal(linked.loadScores('snap-a', { curves: 'none' }).curves, null, "'none' reads no curves");
+  // The repo curves/ (read-only second source): a symlinked file in it is neither listed nor loaded.
+  const repo = join(base, 'repo-curves');
+  mkdirSync(repo);
+  writeFileSync(join(base, 'outside-repo.json'), curvesNamed('scoring-curves@5'));
+  symlinkSync(join(base, 'outside-repo.json'), join(repo, 'scoring-curves@5.json'));
+  writeFileSync(join(repo, 'scoring-curves@0-test.json'), readFileSync(CURVES_FIXTURE));
+  const withRepo = createReadApi({ runsRoot: root, home: join(base, 'home2'), curvesRepo: repo });
+  assert.deepEqual(withRepo.listCurves(), [{ name: 'scoring-curves@0-test', current: false }]);
+  assert.throws(() => withRepo.loadCurves('scoring-curves@5'), isNotFound);
+  assert.throws(() => withRepo.loadScores('snap-a', { curves: 'scoring-curves@5' }), isNotFound);
+  assert.equal(withRepo.loadScores('snap-a', { curves: 'scoring-curves@0-test' }).curves, 'scoring-curves@0-test');
 });
 
 test('[SEC MOD-4] guard: a ReadApi function that declares a parameter and has no READ_INPUT_CASES row fails here', () => {

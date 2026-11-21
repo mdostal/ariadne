@@ -5,11 +5,12 @@ import "server-only";
 // above makes `next build` fail when a client component imports this file, so node-only code (node:fs
 // reads of the runs root) can never reach a browser bundle.
 //
-// Roots come from the environment through src/paths.ts (ARIADNE_HOME, ARIADNE_RUNS, set by
-// `ariadne ui` or the e2e), never from a request: nothing here takes a root or a path. Nothing is
-// cached: each call reads the files again.
+// Roots come from the environment through src/paths.ts (ARIADNE_HOME, ARIADNE_RUNS and
+// ARIADNE_CURVES_REPO, set by `ariadne ui` or the e2e, read at run time), never from a request:
+// nothing here takes a root or a path. Each call reads the files again (loadScores keeps a scored
+// result keyed by file content, src/read/scores.ts).
 import * as readLibrary from "@ariadne/read";
-import type { AvailableReadApi, SnapshotSummary } from "@ariadne/read";
+import type { AvailableReadApi, CurvesSelection, LoadedScores, SnapshotSummary } from "@ariadne/read";
 
 export {
   CorruptJobError,
@@ -17,7 +18,9 @@ export {
   isSnapshotId,
   isStateId,
   NotFoundError,
+  type CurvesSelection,
   type JobStatus,
+  type LoadedScores,
   type SnapshotSummary,
 } from "@ariadne/read";
 
@@ -44,4 +47,14 @@ export function readApi(): AvailableReadApi {
 /** Every v2 snapshot under the runs root, newest first (C11 listSnapshots). */
 export function listSnapshots(): SnapshotSummary[] {
   return readApi().listSnapshots();
+}
+
+/** Every curves version (ARIADNE_HOME/curves and ARIADNE_CURVES_REPO), with which one is current (C11 listCurves). */
+export function listCurves(): { name: string; current: boolean }[] {
+  return readApi().listCurves();
+}
+
+/** A snapshot's scores, scored at read time under `curves` ('current' by default; C11 loadScores). */
+export function loadScores(id: string, o?: { curves?: CurvesSelection }): LoadedScores {
+  return readApi().loadScores(id, o);
 }

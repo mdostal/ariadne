@@ -1,7 +1,7 @@
 id: metric-tree-rollup
 epic: ui-complexity-scoring
 title: Pure read-time metric tree (scoreSubject/scoreSnapshot) with D2 roll-up and loadScores curves selection
-status: pending
+status: complete
 complexity: high
 methodology: bdd
 step: 3a

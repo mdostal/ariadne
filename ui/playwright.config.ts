@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
-import { BASE_URL, E2E_HOME, E2E_PORT, E2E_ROOT, E2E_RUNS, SERVER_LOG, STUB_BIN, STUB_LOG } from "./e2e/env";
+import { BASE_URL, E2E_CURVES_REPO, E2E_HOME, E2E_PORT, E2E_ROOT, E2E_RUNS, SERVER_LOG, STUB_BIN, STUB_LOG } from "./e2e/env";
 
 // The e2e runs only on the production standalone build (never the dev server), with ARIADNE_BIN
 // set to the absolute path of the stub CLI (PATH is not modified; SEC MOD-2) and ARIADNE_HOME /
@@ -43,6 +43,8 @@ export default defineConfig({
       PORT: String(E2E_PORT),
       ARIADNE_HOME: E2E_HOME,
       ARIADNE_RUNS: E2E_RUNS,
+      // The repo curves source, read by the server at run time (D7 part 2): the test curves file only.
+      ARIADNE_CURVES_REPO: E2E_CURVES_REPO,
       ARIADNE_BIN: STUB_BIN,
       ARIADNE_STUB_LOG: STUB_LOG,
       NEXT_TELEMETRY_DISABLED: "1",
