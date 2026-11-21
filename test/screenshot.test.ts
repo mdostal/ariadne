@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { buildConfig, ConfigError, type CrawlConfig, type CrawlConfigInput } from '../src/config.ts';
-import { ALWAYS_MASK, captureState, framesChanged, imageSize, MASK_COLOR, notPlainCss, unreachableRoots, type DomNode } from '../src/crawl/screenshot.ts';
+import { ALWAYS_MASK, captureState, framesChanged, imageSize, MASK_COLOR, unreachableRoots, type DomNode } from '../src/crawl/screenshot.ts';
+import { notPlainCss } from '../src/css-selector.ts';
 import { Crawler, crawl } from '../src/crawler.ts';
 import { readGraphJson } from '../src/store.ts';
 import type { Control, Graph, State } from '../src/model.ts';
@@ -63,10 +64,10 @@ interface Run {
   pausedMs: number;
 }
 
-async function run(config: CrawlConfig): Promise<Run> {
+async function run(config: CrawlConfig, now?: () => number): Promise<Run> {
   const log: string[] = [];
   fx.hits.length = 0;
-  const c = new Crawler({ config, viewport: 'desktop', log: (m) => log.push(m) });
+  const c = new Crawler({ config, viewport: 'desktop', log: (m) => log.push(m), now });
   const { graph, runDir } = await c.run();
   return { graph, runDir, hits: fx.hits.slice(), log, pausedMs: (c as unknown as { pausedMs: number }).pausedMs };
 }
@@ -124,9 +125,20 @@ const pageHits = (hits: Fixture['hits']): Fixture['hits'] => hits.filter((h) => 
 const mainCrawl = once(async () => {
   const old = process.umask(0o022);
   try {
+    // The crawler's own clock, recorded. Its first read is startMs (the top of run(), before the
+    // browser launches) and its last is the final checkpoint's elapsedSec stamp, so clockSec is
+    // exactly the span elapsedSec measures. wallSec, read around run(), also counts the
+    // checkpoint.json, graph.json and graph.sqlite writes that follow that stamp.
+    let first: number | undefined;
+    let last = 0;
+    const now = (): number => {
+      last = Date.now();
+      first ??= last;
+      return last;
+    };
     const t0 = Date.now();
-    const r = await run(cfgFor());
-    return { ...r, wallSec: (Date.now() - t0) / 1000 };
+    const r = await run(cfgFor(), now);
+    return { ...r, wallSec: (Date.now() - t0) / 1000, clockSec: (last - first!) / 1000 };
   } finally {
     process.umask(old);
   }
@@ -326,7 +338,7 @@ test('[SEC MOD-6] a field the crawler typed into is masked until its document is
 
 // ---------- AC5: timers and the off switch ----------
 
-test('AC5: screenshotSec and checkpointSec are recorded and count as crawl time', async () => {
+test('AC5: screenshotSec and checkpointSec are recorded and count as crawl time', async (t) => {
   const r = await mainCrawl();
   const s = r.graph.snapshot.stats;
   assert.ok(s.screenshotSec > 0, `screenshotSec ${s.screenshotSec}`);
@@ -336,7 +348,11 @@ test('AC5: screenshotSec and checkpointSec are recorded and count as crawl time'
   // (rounded to a second) and covers both timers.
   assert.ok(r.pausedMs < 50, `paused ${r.pausedMs} ms`);
   assert.ok(s.elapsedSec + 0.5 >= s.screenshotSec + s.checkpointSec, JSON.stringify(s));
-  assert.ok(Math.abs(r.wallSec - s.elapsedSec) <= 1.5, `wall ${r.wallSec} s, elapsed ${s.elapsedSec} s`);
+  // elapsedSec is the crawler's clock span less pausedMs, rounded to a second: it may differ from
+  // the span by the rounding (0.5 s) and the pause (under 50 ms), never by any timer's time.
+  assert.ok(r.clockSec <= r.wallSec, `clock ${r.clockSec} s, wall ${r.wallSec} s`);
+  assert.ok(Math.abs(r.clockSec - s.elapsedSec) <= 0.55, `clock ${r.clockSec} s, elapsed ${s.elapsedSec} s, paused ${r.pausedMs} ms`);
+  t.diagnostic(`wall ${r.wallSec} s, crawler clock ${r.clockSec} s, elapsed ${s.elapsedSec} s (wall - clock = store writes after the last stamp)`);
   assert.deepEqual(readGraphJson(join(r.runDir, 'graph.json')).snapshot.stats, s);
 });
 

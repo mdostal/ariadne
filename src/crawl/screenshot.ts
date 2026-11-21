@@ -8,6 +8,7 @@
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CDPSession, ElementHandle, Frame, Locator, Page } from 'playwright';
+import { notPlainCss } from '../css-selector.ts';
 import type { Screenshot } from '../model.ts';
 import { confine, ensurePrivateDir, writePrivateAtomic } from '../paths.ts';
 
@@ -107,24 +108,6 @@ export async function typedField(el: ElementHandle<Element>): Promise<TypedField
     selectors.push(path.join(' > '));
     return { doc: performance.timeOrigin, selectors };
   });
-}
-
-/**
- * Why `selector` may not be used as a mask, or null when it has no Playwright selector syntax.
- *
- * Playwright reads more than CSS in a selector string: `a >> b` chains two selectors, `text=…`,
- * `xpath=…`, `css=…` and `internal:…=` pick an engine, a leading `//` or `..` is XPath and a
- * leading quote is a text match. A mask selector with any of these would be read as something
- * other than the CSS it was written as, so it is refused. The browser's own CSS parser then has
- * the last word (see captureState).
- */
-export function notPlainCss(selector: string): string | null {
-  if (typeof selector !== 'string' || !selector.trim()) return 'it is empty';
-  if (selector.includes('>>')) return 'it contains ">>" (a Playwright selector chain)';
-  if (/^\s*[a-zA-Z_0-9+:*-]+\s*=/.test(selector)) return 'it starts with a selector engine prefix';
-  if (/^\s*(\(*\/\/|\.\.)/.test(selector)) return 'it is XPath';
-  if (/^\s*["']/.test(selector)) return 'it starts with a quote (a text selector)';
-  return null;
 }
 
 /**

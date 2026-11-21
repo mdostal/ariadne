@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { Viewport } from './model.ts';
-import { notPlainCss } from './crawl/screenshot.ts';
+// Keep this module free of browser and node:sqlite imports: src/read (bundled by the UI server) depends on it.
+import { notPlainCss } from './css-selector.ts';
 import { isSlug, SLUG_RE } from './paths.ts';
 
 export interface RoleConfig {
