@@ -1,0 +1,471 @@
+ARIADNE UI · GATE G1 · WIREFRAMES · RENDITION 1 (ASCII fallback; Frame0 needs a display)
+=========================================================================================
+Companion files: brief.md (the spec), wireframes.html (the same views as low-fi HTML),
+v1.png (full sheet render of wireframes.html), v1-views/NN-<id>.png (one image per frame).
+
+Legend for this file
+  [ Button ]   ( ) radio   [x] checkbox   [value v] select   <text> input   {tag} text tag
+  ● complete   ◐ partial   ○ unexplored / not measured
+  [Q4 42]      relative chip: square, blue ramp, quintile tag + raw value
+  (0.58)       score pill: round, orange ramp, 0–1 number
+  :n/a:        no value: dotted outline, no fill
+  //////       placeholder for crawled pixels or a canvas
+  Sample numbers are invented for layout.
+
+
+SHELL · App shell · every route · fidelity: full
+-----------------------------------------------------------------------------------------
++---------------------------------------------------------------------------------------+
+| [skip to content]                                                                     |
+| PANTHEON                                                                              |
+| ARIADNE     [Crawl sets] [Progress · 1 running]      (▶ 1 job running) {loopback only}|
++---------------------------------------------------------------------------------------+
+| Crawl sets › flayr · signed-out · 20 Nov 2026 › desktop 1440×900 › States  (breadcrumb)|
+| PAGE TITLE (h1)   (↻ Stale scores: graph changed)                      [ Page action ]|
+| [Section tab] [Section tab] [Section tab]                                             |
+| +- context bar ---------------------------------------------------------------------+ |
+| | [desktop 1440×900][tablet 768×1024][mobile 390×844]  Scope (•)Above the fold       | |
+| | ( )Whole page   Curves [none (uncalibrated) v]   [ Columns v ]      legend →       | |
+| +-----------------------------------------------------------------------------------+ |
+| +- main ------------------------------------------------+ +- right panel (optional) -+ |
+| |                                                       | | details / metric tree    | |
+| +-------------------------------------------------------+ +--------------------------+ |
++---------------------------------------------------------------------------------------+
+
+
+SHELL · Job progress page · /jobs/[id] · fidelity: full
+-----------------------------------------------------------------------------------------
+| Progress › Job 20261120T101502Z-ab12                                                  |
+| CRAWL CHUNK · FLAYR SIGNED-OUT   (▶ Running)                                          |
+| +-----------------------------------------------------------------------------------+ |
+| | Phase full   Member tablet 768×1024   Cycle 4                                      | |
+| | [#########.....................] 3 of 10                              [ Cancel ]   | |
+| | frontier 48 · states 212 · ● 150 ◐ 40 ○ 22 · last heartbeat 4 s ago                | |
+| +-----------------------------------------------------------------------------------+ |
+| Kind             Queued     Started    Finished   Last run                            |
+| crawl-set-chunk  10:15:02   10:15:04   —          flayr-signed-out-tablet-… (link)    |
+| States shown here: every state in the next frame. Unknown id → 404 page.              |
+
+
+ITEM 5 · Measure / re-measure action states (JobProgress, inline) · fidelity: full
+-----------------------------------------------------------------------------------------
+ idle            (○ Not measured)        Measure this snapshot to fill the table.  [ Measure ]
+ idle, stale     (↻ Re-measure needed)   Reason: graph changed.                    [ Re-measure ]
+ queued          (… Queued)              Waiting to start.                         [ Cancel ]
+ running         (▶ Running)             [#####...........] 120 of 480 states      [ Cancel ]
+                                         Phase: measure · started 14 s ago
+ cancel requested(◌ Cancel requested)    Stopping after the current step.          [ Cancel requested ] (disabled)
+ cancelled       (■ Cancelled)           You cancelled this job. Nothing partial   [ Run again ]
+                                         was saved.
+ done            (✓ Done)                Finished in 42 s. The table has been refreshed.
+ failed: stale-graph    (⚠ Snapshot changed during the run)        [ Run again ]
+ failed: lock-held      (⚠ Another crawl holds the lock)           [ See Crawl progress ]
+ failed: invalid-config (⚠ Config or snapshot failed validation)   [ Copy log path ]
+ failed: not-found      (⚠ Not found)                              [ Back to Crawl sets ]
+ failed: running        (⚠ Already running)                        [ Open the running job ]
+ failed: crashed        (⚠ Job stopped unexpectedly)               [ Run again ]
+ failed: internal       (⚠ Something went wrong in Ariadne)        [ Copy log path ]
+ Full message text per code: brief.md, cross-view rule (f). Never raw stderr.
+
+
+ITEM 1 · Crawl sets list · / · fidelity: full
+-----------------------------------------------------------------------------------------
+| CRAWL SETS   2 sets · newest first                                                    |
+| +-----------------------------------------------------------------------------------+ |
+| | flayr · signed-out  {mode full}  20 Nov 2026 09:12  (▶ Running)(↻ Stale scores)    | |
+| |                                                                       Open set →   | |
+| | Viewport              Crawl             States  Coverage        Chunks  Scores     | |
+| | desktop 1440×900      complete             283  ● 212 ◐ 40 ○ 31      5  Measured   | |
+| | tablet 768×1024 touch interrupted          190  ● 150 ◐ 18 ○ 22      4  (↻ Stale:  | |
+| |                                                                       graph changed)| |
+| | mobile 390×844 touch  budget-exhausted     204  ● 160 ◐ 30 ○ 14      4  (○ Not     | |
+| |                                                                       measured)    | |
+| |                                           each row ends with a "States" link       | |
+| +-----------------------------------------------------------------------------------+ |
+| +-----------------------------------------------------------------------------------+ |
+| | fixture · signed-out {mode bounded} 19 Nov 2026 16:40 (◐ Unfinished crawl)         | |
+| | desktop 1440×900      complete              14  ● 14 ◐ 0 ○ 0         0  Measured   | |
+| | mobile 390×844 touch  pending                —  —                    —  —          | |
+| +-----------------------------------------------------------------------------------+ |
+| EMPTY: No crawl sets yet. Run `ariadne crawl --config configs/<target>.json           |
+|        --viewports desktop,tablet,mobile`, then reload.                               |
+
+
+ITEM 1 · Crawl set page · /sets/[setId] · fidelity: full
+-----------------------------------------------------------------------------------------
+| Crawl sets › flayr · signed-out · 20 Nov 2026                                         |
+| FLAYR · SIGNED-OUT  (↻ Stale scores)              [ Re-measure set ] [ Resume crawl ] |
+| [Members] [Features] [Flows] [Suggestions · 12 new] [Priorities (flayr)]              |
+| Mode: full · flows first | Config: configs/flayr-signed-out.json | Breakpoints: auto  |
+| Viewport          Crawl        States  Coverage         Scores      Open              |
+| desktop 1440×900  complete        283  ● 212 ◐ 40 ○ 31  Measured    States · App      |
+|                                                                     overview · Graph  |
+| tablet 768×1024   interrupted     190  ● 150 ◐ 18 ○ 22  (↻ Stale)   States · App …    |
+
+
+ITEM 1 · Minimal states index (interim until item 5 lands) · /snapshots/[id]/states
+-----------------------------------------------------------------------------------------
+| Route          Title               Dialogs  Discovery depth  Controls  Coverage       |
+| /pricing       Plans and pricing   —                      2        38  ● complete     |
+| /compose       New post            Media                  2        61  ◐ partial      |
+| No scores, no colour, no sorting. Route links to State detail.                        |
+
+
+ITEM 2 · State detail · /snapshots/[id]/states/[stateId] · fidelity: full
+-----------------------------------------------------------------------------------------
+| Crawl sets › flayr › desktop 1440×900 › States › /pricing                             |
+| /PRICING · "PLANS AND PRICING"  (● complete) {a3f09c1d22e47b10}  [ Compare viewports ]|
+| +- layers + legend ------------------------------------+ +- Same route in other ----+ |
+| | [x] C Controls (38) [ ] A Accessibility [ ] K Contrast| |  viewports               | |
+| | legend: ─── link  - - action  ··· input  ═/// risky  | | [desktop · this view]    | |
+| |                 [Fit width][100 %][Jump to fold]     | | tablet 768×1024 →        | |
+| +------------------------------------------------------+ | ∅ no same-route state    | |
+| +- screenshot (scroll region) -------------------------+ |   in mobile              | |
+| | C1┌────┐                    C2┌───┐ C3┌───┐ C4┌╌╌╌╌┐ | +--------------------------+ |
+| |   └────┘                      └───┘   └───┘   └╌╌╌╌┘ | +- Items in layer:        + |
+| |  ////////// full-page screenshot 1440×1452 ///////// | |  Controls (38)           | |
+| |       C5┌················┐ C6┌╌╌╌╌╌┐                 | | C1 link   link "Home"    | |
+| |         └················┘   └╌╌╌╌╌┘                 | | C4 action button "Start  | |
+| |       C7╔═══════╗                                    | |    free trial" {selected}| |
+| |         ║///////║                                    | | C5 input  textbox "Work  | |
+| |         ╚═══════╝                                    | |    email"                | |
+| |- - - - - - - - - - - - - - fold · 900 px (viewport) -| | C7 risky  button "Buy    | |
+| |       C8┌─────┐   C9┌╌╌╌╌╌┐                          | |    now" · form-submit    | |
+| |         └─────┘     └╌╌╌╌╌┘                          | | —  action button "Close  | |
+| +------------------------------------------------------+ |    menu" {hidden}        | |
+| NO SCREENSHOT: "No screenshot for this state." Facts    | +--------------------------+ |
+| and the item list still render.                         | +- Facts -----------------+ |
+|                                                         | | route, title, headings, | |
+|                                                         | | dialogs, tabs, depth,   | |
+|                                                         | | page height, controls   | |
+|                                                         | | by kind, landmarks,     | |
+|                                                         | | step markers            | |
+|                                                         | +--------------------------+ |
+|                                                         | +- Metric tree (item 4) --+ |
+|                                                         | | see item 4              | |
+|                                                         | +--------------------------+ |
+
+
+ITEM 3 · Viewport switcher (ViewportSwitcher) · on State detail · fidelity: full
+-----------------------------------------------------------------------------------------
+ Heading: "Same route in other viewports"
+ current          [desktop 1440×900 · this view]            aria-current, not a link
+ match            tablet 768×1024 →                          one link to that member's state
+ no match         ∅ no same-route state in mobile            text, no link
+ several matches  [ tablet 768×1024 · 2 same-route states v ]
+                    +---------------------------------------------------+
+                    | "Plans and pricing" · tabs: Monthly · a3f09c1d    |
+                    | "Plans and pricing" · dialog: Menu · 77be02aa     |
+                    +---------------------------------------------------+
+ not crawled      ○ mobile: not crawled
+ no crawl set     switcher not rendered
+ Helper: "Same route, not the same state: a route can render differently per viewport."
+
+
+ITEM 3 · Viewport compare · /sets/[setId]/compare?snapshot=&state= · fidelity: full
+-----------------------------------------------------------------------------------------
+| SAME ROUTE · /PRICING   Scope (•)Above the fold ( )Whole page   [ Columns v Overview ] |
+| Leaf                 | desktop 1440×900     | tablet 768×1024       | mobile 390×844   |
+|                      | {from here}          | [2 same-route states v]|                 |
+|                      | ///thumbnail///      | ///thumbnail (picked)//| ∅ no same-route |
+|                      |                      |                        | state in mobile |
+| items.controls {rel} | [Q4 22]              | [Q5 19]                | —               |
+| items.inputs {rel}   | [Q2 1]               | [Q2 1]                 | —               |
+| groupings.landmarks  | [Q3 4]               | [Q1 3]                 | —               |
+| Complexity           | {not yet calibrated} | {not yet calibrated}   | —               |
+| Legend: Relative {relative within each viewport}. No deltas, no cross-viewport scale.  |
+
+
+ITEM 4 · Metric tree panel (MetricTree) · right panel of State detail · fidelity: full
+-----------------------------------------------------------------------------------------
+ Uncalibrated (curves: none)
+ | Metric tree   (•)Above the fold ( )Whole page                                        |
+ | Complexity {not yet calibrated} {basic average} {0 of 4 families}                    |
+ | v Items {not yet calibrated}                                                         |
+ |     items.controls        22 controls   fold    {uncalibrated}                       |
+ |     items.requiredInputs   2 inputs     fold    {uncalibrated}                       |
+ | > Groupings {not yet calibrated}   > Levels {…}   > Connectivity {…}                 |
+
+ With the test curves selected
+ | Complexity (0.34) {basic average} {2 of 4 families} left out: Levels, Connectivity   |
+ | v Items (0.41) {basic average} of 2 calibrated leaves                                |
+ |     Leaf              Raw           Scope  Anchor                          Score     |
+ |     items.controls    22 controls   fold   log-normal · simple 8 · typ 25  (0.44)    |
+ |     items.actions      9 actions    fold   log-normal · simple 3 · typ 10  (0.38)    |
+ |     items.inputs       5 inputs     fold   no anchor in this version       {uncalibrated}{excluded}
+ |     items.openDialogs  —            fold   —                               :n/a (not counted):
+ | v Groupings {failed leaf}                                                            |
+ |     groupings.clusters —            fold   :failed: designed text, no raw error      |
+ | v Levels {not yet calibrated}                                                        |
+ |     levels.minSteps        2 steps  {whole}  ◐ partial coverage           {uncalibrated}
+ |     levels.discoveryDepth  2 hops   {whole}  informational                {not averaged}
+
+
+ITEM 5 · States table · /snapshots/[id]/states · fidelity: full
+-----------------------------------------------------------------------------------------
+| STATES · 283  (↻ Re-measure needed: graph changed) [ Re-measure ]  [States][App overview][Graph]
+| [desktop][tablet][mobile]  Scope (•)Above the fold ( )Whole page  Curves [none (uncalibrated) v]
+| [ Columns v Overview ]  [ ] Group by route      Relative {relative} within-set quantile, not a score [Q1][Q2][Q3][Q4][Q5]
+| ◐ Partial crawl. 212 complete · 40 partial · 31 unexplored. Levels and Connectivity are provisional.
+| STATE                        | ITEMS                                   | GROUPINGS          | SCORES
+| Route · title      Coverage  | controls v actions  inputs   links      | clusters landmarks | Items                Complexity
+|                              | {relative} {relative}{relative}{relative}| {relative}{relative}|
+| /compose · New post ● complete| [Q5 61]  [Q5 14]   [Q4 6]   [Q5 33]    | [Q4 7]   [Q3 5]    | {not yet calibrated} {not yet calibrated}  Compare viewports
+| /settings/profile   ◐ partial | [Q4 44]  [Q4 9]    [Q5 12]  [Q3 18]    | [Q3 5]   [Q4 6]    | {not yet calibrated} {not yet calibrated}  Compare viewports
+| /pricing            ● complete| [Q3 22]  [Q3 6]    [Q2 1]   [Q4 21]    | [Q2 3]   [Q3 4]    | …
+| /compose · dlg Media● complete| :failed: [Q2 4]    :n/a:    [Q1 2]     | :not measured: [Q1 1]| {failed leaf}      {not yet calibrated}
+|
+| Column picker (open)
+|   Presets [Overview] [Items] [Structure] [Flows: disabled, "open the Flows table"]
+|   State {always shown}
+|   v Items 4 of 13      [x] controls [x] actions [x] inputs [x] links [ ] navigation …
+|   v Groupings 2 of 5   [x] clusters [x] landmarks [ ] headingsPerSection …
+|   > Levels 0 of 2      > Connectivity 0 of 4
+|   Scores [x] families [x] complexity
+|   "4 of 7 groups shown."   at the cap: "7 groups shown. Remove a group to add another."
+
+
+ITEM 6 · App overview · /snapshots/[id]/overview · fidelity: full
+-----------------------------------------------------------------------------------------
+| APP OVERVIEW · FLAYR DESKTOP        Curves [none (uncalibrated) v]                    |
+| ◐ Partial crawl. 212 complete · 40 partial · 31 unexplored. Structure figures are provisional.
+| +- App complexity -----+ +- Compactness ----+ +- Stratum --------+ +- Share of states -+
+| | {not yet calibrated} | | 0.42             | | 0.18             | | at levels >= 3    |
+| | basic average        | | 0–1 · ◐ partial  | | 0–1 · ◐ partial  | | 37 %              |
+| | 0 of 2 families      | | uncalibrated     | | uncalibrated     | | ◐ · uncalibrated  |
+| +----------------------+ +------------------+ +------------------+ +-------------------+
+| Coverage · 283 states   ● complete 212 · ◐ partial 40 · ○ unexplored 31               |
+| Completeness by feature   [ ] Per viewport   (lowest first)                           |
+| Feature                Complete  Partial  Unexplored  Ratio                           |
+| Settings /settings            4        6           9   21 %                           |
+| Publish  /compose            11        3           1   73 %                           |
+| /legal| {unnamed feature}     5        0           0  100 %                           |
+| EMPTY: "No feature inventory for this snapshot." (app figures still render)           |
+
+
+ITEM 7 · Crawl progress and queue · /progress · fidelity: full
+-----------------------------------------------------------------------------------------
+| CRAWL PROGRESS                                                                        |
+| +- Running now ---------------------------------------------------------------------+ |
+| | (▶ Running) flayr · signed-out  job …-ab12 · tablet · cycle 4 · phase full [Cancel]| |
+| | [~~~~~~~~ no fixed total ~~~~~~~~] 212 states explored · frontier 48               | |
+| +-----------------------------------------------------------------------------------+ |
+| Member             Chunks completed   Coverage           Crawl                        |
+| desktop 1440×900                  5   ● 212 ◐ 40 ○ 31    interrupted                  |
+| tablet 768×1024                   4   ● 150 ◐ 18 ○ 22    running                      |
+| mobile 390×844                    4   ● 160 ◐ 30 ○ 14    interrupted                  |
+| +- Queue · first in, first out -----------------+ +- Start or resume --------------+ |
+| | # Set                 Repeat          Queued  | | Set [flayr · signed-out v]     | |
+| | 1 fixture · signed-out until empty·20 10:21 [Cancel]| (•) Resume this set         | |
+| | Recent                                        | | ( ) Start a new set from this  | |
+| | (✓ Done)   flayr · mobile · cycle 3    09:58  | |     set's config               | |
+| | (⚠ Failed) fixture · desktop · Another crawl  | | Session limit <900> s (60–14400)| |
+| |            holds the lock              09:40  | | Stop after <20> chunks (1–100) | |
+| +-----------------------------------------------+ | [ Add to queue ]               | |
+|                                                   +--------------------------------+ |
+| IDLE: "Nothing is running and the queue is empty."                                    |
+| QUEUED, NOTHING RUNNING: "Queued jobs wait for the worker. Start it with              |
+|   `ariadne queue run --watch`."                                                       |
+
+
+ITEM 8 · Priorities editor · /targets/[target]/priorities · fidelity: full
+-----------------------------------------------------------------------------------------
+| PRIORITIES · FLAYR                                                                    |
+| Higher weight is explored sooner. Changes apply to a running crawl at its next checkpoint.
+| Match    Pattern or feature   Weight   Source  Set at         Actions                 |
+| route    /compose*            ▲ +10    cli     19 Nov 16:02   [Edit weight] [Remove]  |
+| feature  Settings             ▲ +5     ui      20 Nov 09:30   [Edit weight] [Remove]  |
+| route    /help*               ▼ −20    ui      20 Nov 09:31   Remove this rule? [Remove] [Keep]
+| +- Add a rule ----------------------------------------------------------------------+ |
+| | (•) Route pattern ( ) Feature   </help*>   Weight <-20>   [ Add rule ]             | |
+| | ⚠ Weight must be a number between −1000 and 1000.   (field error, linked to field) | |
+| +-----------------------------------------------------------------------------------+ |
+| EMPTY: "No priority rules for flayr yet." + note that baseline config rules are not shown.
+| SAVING: form disabled, "Saving…".  ERROR: designed message for the code, under the form.
+
+
+ITEM 9 · Features table with flows-mode results · /sets/[setId]/features?member= · fidelity: full
+-----------------------------------------------------------------------------------------
+| FEATURES · 9   [desktop][tablet][mobile]                      unassigned states: 12   |
+| Feature   Route prefix  Nav label  States v  Coverage        Ratio  Flows             |
+| Publish   /compose      New post         15  ● 11 ◐ 3 ○ 1     73 %  (✓ Reached) publish-post →
+| Settings  /settings     Settings         19  ● 4 ◐ 6 ○ 9      21 %  (… Pending) change-email
+| Flows not tied to a feature                                                           |
+|   (✕ Not found) export-data    explored 64 states · fallback used                     |
+| EMPTY: "No feature inventory yet: run `ariadne features <run-dir>`."                  |
+| NO WALKTHROUGHS: "No walkthroughs: crawl with `--mode flows`."                        |
+| VERSION MISMATCH: "Re-derive needed: the feature file is from another version."       |
+
+
+ITEM 10 · Flows table · /sets/[setId]/flows · fidelity: full
+-----------------------------------------------------------------------------------------
+| FLOWS · 6  Curves [none v] [ Columns v Flows ] [ ] Include auto flows (283) [x] Group by kind
+|                              Relative {relative} within each viewport, not a score     |
+| Flow                 Kind    | desktop 1440×900            | tablet 768×1024 | mobile | Scores
+|                              | Status   Steps  A seconds B seconds | (same columns)   | Path cost · Complexity
+| Sign up and publish  config  | ✓ resolved [Q4 7] [Q5 18.4] [Q5 21.0] | ✓ [Q4 8] [Q4 19.9] :engine B not measured: | {not yet calibrated}
+|  publish-post                |
+| Invite then accept   joined  | ✓ resolved [Q3 5] [Q3 11.2] [Q2 10.1] | ✕ not found    | ✕ not found | {not yet calibrated}
+| Open billing         accepted| ✓ resolved [Q1 2] [Q1 3.6]  [Q1 3.9]  | …              |
+|  sugg-4be1a09c       suggestion
+| Seconds are "relative/predicted (A klm@1, <preset>)". Never a bare "s".               |
+
+
+ITEM 10 · Flow detail incl. joined-flow seam · /sets/[setId]/flows/[flowId] · fidelity: full
+-----------------------------------------------------------------------------------------
+| INVITE THEN ACCEPT  {joined} (✓ resolved)  invite-accept                              |
+| [desktop 1440×900] [tablet · not found] [mobile · not found]                          |
+| Total 13.1 relative/predicted (A klm@1, desktop-mouse)   Steps 3 · clicks 2 · typing 22|
+| Segment 1 · role admin                                                                |
+| #  From state       Action                          Operators (rel. seconds) Subtotal |
+| 1  ///thumb///      click button "Invite"           M 1.35 · P 1.10 · B 0.20     2.65 |
+| 2  ///thumb///      type textbox "Email" (22 keys)  M 1.35 · H 0.40 · K 6.16     7.91 |
+| ====== ⇄ role switch: declared seam, not crawled =====================================|
+| Segment 2 · role member                                                               |
+| 3  ///thumb ╔══╗    click button "Accept invite"    M 1.35 · P 0.95 · B 0.20     2.50 |
+|             ║//║    Blocked: never pressed (form-submit)                              |
+| NOT FOUND: (✕ Not found) "No path matched this flow at tablet." No thumbnails, no timings.
+
+
+ITEM 10 · Engine A/B columns (stretch S1) · Flow detail + Flows table · fidelity: full
+-----------------------------------------------------------------------------------------
+| Engine A  18.4 relative/predicted (A klm@1, desktop-mouse)                            |
+| Engine B  21.0 relative/predicted (B cogulator@3f9c2ab, desktop-mouse)                |
+| Difference  B − A = +2.6    B / A = 1.14    (same path, two engines)                  |
+| #  Action                  A operators                 A     B operators          B   |
+| 1  click link "Sign up"    M 1.35 · P 1.10 · B 0.20    2.65  look · think · point 3.12|
+| 2  type textbox "Email"    M 1.35 · H 0.40 · K 5.04    6.79  —                    —   |
+| B MISSING: "engine B not measured" in the B column; no error.                         |
+| Flows table: optional column "B seconds {relative}" in the Path cost group.           |
+
+
+ITEM 11 · Suggestions panel incl. rejected · /sets/[setId]/suggestions · fidelity: full
+-----------------------------------------------------------------------------------------
+| SUGGESTED FLOWS   12 new · 3 accepted · 2 rejected                                    |
+| New · ranked by score · feature: Publish (link to Features)                           |
+| +-----------------------------------------------------------------------------------+ |
+| | Publish a post {score 8.2} {desktop}{tablet}{mobile}  Priority <3> [Accept][Reject]| |
+| | from start state → to control button "Publish"                                     | |
+| | · wizard · "Step 3 of 3" on /compose/review · state 51c0… →                        | |
+| | · form-submit · button "Publish" · state 51c0… →                                   | |
+| +-----------------------------------------------------------------------------------+ |
+| | Open billing {score 5.1} {desktop}  ⚠ Not found. This suggestion no longer exists. | |
+| [ Show all (12) ]                                                                     |
+| Accepted   (✓ Accepted) Open billing   sugg-4be1a09c →   priority 3                   |
+| v Rejected (2)                                                                        |
+|            (✕ Rejected) Log out   verb · link "Log out"   20 Nov 09:44 [Accept instead]|
+| EMPTY: "No suggestions yet. The crawler writes them as it explores."                  |
+
+
+ITEM 12 · Control-box overlay layer (ScreenshotOverlay "Controls") · fidelity: full
+-----------------------------------------------------------------------------------------
+ Kind     Outline        Fill          Drawn             List label
+ link     solid 2 px     none          yes               link: link "Home"
+ action   dashed 2 px    none          yes               action: button "Start free trial"
+ input    dotted 2 px    none          yes               input: textbox "Work email"
+ risky    double 4 px    hatched 45°   yes               risky: button "Buy now"
+ hidden   —              —             no, listed only   action: button "Close menu" · hidden
+ Stroke: ink + 1 px white halo inside and out. Box states: rest, focus (brass ring),
+ selected (thick brass ring; list row aria-current). Fold line: dashed ink + halo + text tag.
+
+
+ITEM 18 · App graph view with colour-by and filters (stretch S3) · /graph/[id] · fidelity: full
+-----------------------------------------------------------------------------------------
+| APP GRAPH · FLAYR DESKTOP   283 states, 1,104 edges · showing 71 of 283               |
+| Colour by [items.controls v] Scope (•)fold ( )page Curves [none v]                    |
+| Filters [coverage: complete v] <route prefix: /compose> [band: top 25 % v]            |
+| [x] Show inferred edges   (•)1 hop ( )2 hops   [ Fit ]                                |
+| +- States (71) --------+ +- canvas ----------------------------+ +- Selected state --+ |
+| | <search /compose>    | | +route /compose----+ +route /compose/review+ | /compose ·    | |
+| | /compose · New post  | | |  (61)────────────────(38)- - - -◆12     | | New post       | |
+| |            [Q5 61]   | | |    \             | +---------------------+ | depth 2 · ●   | |
+| | /compose/review      | | |     (:—:)        |                         | items.controls| |
+| |            [Q4 38]   | | +------------------+                         | 61 · Q5 rel.  | |
+| | /compose · dlg Media | | ////// Cytoscape canvas, elk layout //////   | Blocked edges | |
+| |            :no value:| |                                              | [ Open state ]| |
+| +----------------------+ +----------------------------------------------+ | Legend       | |
+| Legend: shape ◆ start, octagon dead end, ● other · border solid/dashed/dotted = coverage
+|         edge solid performed, dashed inferred · fill relative Q1–Q5 · dotted = no value
+
+
+=========================================================================================
+EPIC 2 VIEWS · WIREFRAME FIDELITY ONLY · re-reviewed at Epic 2's planning gate
+=========================================================================================
+
+ITEM 12 · Accessibility overlay layer (ScreenshotOverlay layer "A") · fidelity: wireframe
+-----------------------------------------------------------------------------------------
+| [x] C Controls  [x] A Accessibility (5)  [ ] K Contrast                               |
+| screenshot: A1╔═══╗ (critical)      A2┌╌╌╌╌┐ (moderate)                               |
+| Legend · impact: critical double+hatch · serious solid · moderate dashed · minor dotted|
+| Items: A1 critical · axe: button-name · 3 elements                                    |
+|        A2 moderate · ibm: label_ref_valid · 1 element                                 |
+
+
+ITEM 12 · Contrast overlay layer (ScreenshotOverlay layer "K") · fidelity: wireframe
+-----------------------------------------------------------------------------------------
+| [ ] C Controls  [ ] A Accessibility  [x] K Contrast (2)                               |
+| screenshot: K1┌────┐ fails WCAG 2    K2┌····┐ fails APCA only                         |
+| Items: K1 #8a8f94 on #ffffff · 14 px 400 · WCAG 3.3:1 · APCA Lc 52                    |
+|        K2 #6b7580 on #f4f5f5 · 12 px 400 · WCAG 4.3:1 · APCA Lc 58                    |
+
+
+ITEM 13 · Calibration-set inspector · proposed /calibration/sets · fidelity: wireframe
+-----------------------------------------------------------------------------------------
+| CALIBRATION SET   batch: 34 done · 3 failed · 2 robots-skipped                        |
+| Filters [status v] [category v] [exemplar: good v] [viewport v]                       |
+| Site                 Category  Tag             Status              Viewports  States  |
+| example-a.com        docs      exemplar: good  ✓ done              3 of 3          6  |
+| example-b.com        shop      exemplar: good  ∅ robots-skipped    0 of 3          —  |
+| portunus (dev vault) Pantheon  broad set       ⚠ failed (designed  1 of 3         12  |
+|                                                message per code)                      |
+
+
+ITEM 14 · Calibration review with derive and accept · proposed /calibration/review · fidelity: wireframe
+-----------------------------------------------------------------------------------------
+| CALIBRATION REVIEW   current: none                       [ Derive a new version ]     |
+| [1 Derive] [2 Review anchors] [3 Re-grade diff] [4 Accept]                            |
+| Leaf · viewport · scope                Simple          Typical         n       Flags  |
+| items.controls@state · desktop · fold  8 (exemplar     25 (broad       31/412  —      |
+|                                        median)         median)                        |
+| levels.minSteps@state · desktop · whole 1              3               4/380   exemplar-thin
+| ///distribution per anchor///   Re-grade diff · candidate against current:            |
+|                                 212 states re-ranked · 14 move more than one band     |
+| [ Accept scoring-curves@1 as current ]   long action → JobProgress (curves-derive, curves-accept)
+
+
+ITEM 15 · SEQ rating prompt · component on Flow detail, Features, State detail · fidelity: wireframe
+-----------------------------------------------------------------------------------------
+| Overall, how easy was this flow?      (Sign up and publish a first post · desktop)    |
+| very difficult ( )1 ( )2 ( )3 ( )4 (•)5 ( )6 ( )7 very easy                           |
+| Comment (optional) <                                         >                        |
+| Your name <Mat>  remembered in this browser                                           |
+| [ Save rating ]   so far: mean 5.3 · n 4                                              |
+
+
+ITEM 16 · People's-ease columns · column group on States, Flows, Features tables · fidelity: wireframe
+-----------------------------------------------------------------------------------------
+| Flow          | Path cost   | Scores               | People                           |
+|               | A seconds   | Complexity           | Ease (SEQ mean)   n              |
+| publish-post  | 18.4        | 0.62 basic average   | 3.5 of 7          4              |
+| open-billing  | 3.6         | 0.21 basic average   | not rated         0              |
+
+
+ITEM 17 · Ratings and comments list incl. orphaned · proposed /ratings?target= · fidelity: wireframe
+-----------------------------------------------------------------------------------------
+| RATINGS · FLAYR   [subject: all v] [rater v]                                          |
+| Subject             SEQ  Comment                   Rater  When    Attached by         |
+| flow publish-post     3  "Lost at the media step"  Mat    21 Nov  id                  |
+| state /pricing        6  —                         Ana    21 Nov  route + title       |
+|                                                                   (re-attached)       |
+| Orphaned ratings (1)                                                                  |
+| state /old-settings   2  "Too many toggles"        Mat    12 Nov  no match in the     |
+|                                                                   latest snapshot     |
+
+
+ITEM 18 · Visual A/B (stretch S2b) · proposed tab on State detail · fidelity: wireframe
+-----------------------------------------------------------------------------------------
+| Crop (•)Above the fold ( )Whole page                                                  |
+| ///screenshot crop///   Visual leaf              A (AIM port)  B (visual-clutter)  B − A
+|                         feature congestion (m7)  4.12          4.40                +0.28
+|                         subband entropy (m8)     3.05          engine B not measured  —
+|                         colourfulness            41.7          —                      —
