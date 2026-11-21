@@ -358,3 +358,60 @@ the pre-exec security verdict
   create `~/.config/nextjs-nodejs` even with telemetry off, so `XDG_CONFIG_HOME` points into
   `ui/.next/cache/config`. The e2e keeps `ARIADNE_HOME`, `ARIADNE_RUNS`, its logs and the stub log
   under `$TMPDIR`, and the sandbox HOME stays empty.
+
+### D8, packaging half: the read library in the standalone build (2026-11-21, ui-read-lib-bridge)
+
+- **Path taken: Turbopack tracing config. No `packages/read` workspace.** The UI imports the read
+  library (`src/read/index.ts`, contract C11) as `@ariadne/read`, a tsconfig path to
+  `../src/read/index.ts`. `ui/next.config.mjs` sets `output: 'standalone'`,
+  `outputFileTracingRoot` and `turbopack.root` at the repo root, and `experimental.externalDir:
+  true`. Turbopack compiles `src/read` (`.ts` import specifiers, no build step of its own)
+  straight into the server chunks, so nothing under `src/` has to be copied into
+  `.next/standalone` at all. The pinned fallback was never needed: `next build` resolved and
+  compiled `@ariadne/read`, and `check-trace.mjs` passed.
+- **Only what the server needs is traced.** `src/paths.ts` builds the two roots from the
+  environment (`resolve(process.env.ARIADNE_HOME || …)`, `resolve(process.env.ARIADNE_RUNS || …)`).
+  Turbopack cannot scope those paths, warned "Dynamic filesystem access causes tracing of the
+  whole project", and copied all of `ui/` (sources, e2e, scripts) into the standalone output. The
+  two calls now carry `/*turbopackIgnore: true*/`: they are runtime data roots, never code. The
+  comment changes nothing for tsx or the CLI. The build prints no warning, and the standalone
+  output holds Next's server, the chunks and the traced `node_modules` only.
+- **One server-only door.** `ui/lib/read.ts` starts with `import "server-only"`, so `next build`
+  fails when a client component imports it (the e2e proves this with a planted `'use client'`
+  page in a scratch copy). Every server component and route imports the read library through it;
+  nothing else under `ui/` imports `@ariadne/read` or `src/read`. The facade hands the whole module
+  namespace to its version check (`READ_API_VERSION`, expected 1), which keeps the library's export
+  table, sentinel included, in the minified chunks.
+- **Roots come only from `src/paths.ts`.** The facade calls `createReadApi()` with no arguments,
+  so the roots are `ARIADNE_RUNS` and `ARIADNE_HOME` from the server's environment (`ariadne ui` or
+  the e2e sets them). No root, path or file name ever comes from request input; requests carry ids
+  only, checked by the validators in `src/read/validate.ts`.
+- **The trace check** (`ui/scripts/check-trace.mjs`, run by `postbuild` after the static assets
+  are copied, so a failure fails the build). It fails unless:
+  1. the read library is in the output: `"READ_API_VERSION"` (quoted, an export-table entry) is in
+     a server chunk, or `READ_API_VERSION` is in a traced `src/read` file;
+  2. no file anywhere under `.next/standalone` contains `node:sqlite` (symlinks followed);
+  3. none of `ui/app`, `ui/lib`, `ui/e2e`, `ui/scripts`, `ui/proxy.ts`, `src/store.ts`,
+     `src/crawler.ts`, `src/cli.ts` or `test` is in the output (a whole-project trace);
+  4. the facade is server-only and the only door (a static check of the UI sources).
+  `test/ui-read-bridge.test.ts` and `ui/e2e/read-bridge.spec.ts` plant each fault in a scratch
+  copy and see it fail.
+- **Commands.**
+
+  ```
+  scripts/env.sh npm --prefix ui run build        # next build, copy-standalone-assets, check-trace
+  node ui/scripts/check-trace.mjs                 # the trace check on its own
+  scripts/env.sh npm --prefix ui run test:e2e     # production standalone build only, never next dev
+  ```
+- **The e2e data.** Playwright's global setup (`ui/e2e/global-setup.ts`) wipes
+  `$TMPDIR/ariadne-ui-e2e/runs` and runs `ui/e2e/fixtures/make-runs.ts` with `node --import tsx`.
+  That crawls the fixture app (`test/fixtures/server.ts`) at desktop with `maxStates` 5, then
+  writes a separate synthetic snapshot, target `xss-fixture`, that holds the SEC MOD-1 hostile
+  strings (`ui/e2e/fixtures/hostile.ts`). The production server reads that root from
+  `ARIADNE_RUNS`. Later UI stories extend `make-runs.ts`, and every view spec ends with
+  `expectNoXss(page)`. `ui/app/components/CrawledLink.tsx` is the only component that turns a
+  crawled URL into a link: http: and https: only, with `rel="noopener noreferrer"`.
+- **Fallback trigger (unchanged, still pinned).** Switch to a `packages/read` npm workspace
+  compiled by tsc, with `@ariadne/read` resolving to its build output, only if `next build`
+  cannot resolve or compile `@ariadne/read` with this config, or `check-trace.mjs` fails. The
+  fallback changes no C11 signature. If it happens, record the failure that triggered it here.

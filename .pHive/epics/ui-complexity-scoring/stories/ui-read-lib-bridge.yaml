@@ -1,7 +1,7 @@
 id: ui-read-lib-bridge
 epic: ui-complexity-scoring
 title: Package src/read into the Next standalone build (tracing proof, no node:sqlite, server-only facade, packages/read fallback, D8)
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 1d

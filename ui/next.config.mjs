@@ -4,8 +4,11 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-// The repository root: the jobs route imports the read library (../src/read) through @ariadne/read,
-// so tracing and Turbopack both start there. ui-read-lib-bridge proves and hardens this.
+// The repository root: ui/lib/read.ts imports the read library (../src/read) through @ariadne/read,
+// so tracing and Turbopack both start there. Turbopack bundles src/read into the server chunks; the
+// standalone output then carries only what the server needs (src/paths.ts marks its env-built roots
+// `turbopackIgnore`, so they are not traced). postbuild's scripts/check-trace.mjs proves the read
+// library is in .next/standalone and node:sqlite is not (D8, packaging half).
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /** @type {import('next').NextConfig} */
@@ -17,6 +20,8 @@ const nextConfig = {
   output: "standalone",
   outputFileTracingRoot: repoRoot,
   turbopack: { root: repoRoot },
+  // Compile modules outside ui/ (../src/read, imported as .ts with no build step of its own).
+  experimental: { externalDir: true },
   // SEC MIN-4: no image optimizer endpoint (/_next/image fetches and re-encodes on request).
   images: { unoptimized: true },
   // Next answers trailing-slash and `//` requests with its own 308 before proxy.ts runs, so those

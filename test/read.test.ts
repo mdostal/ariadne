@@ -151,6 +151,7 @@ const FRONT_DOOR: Record<string, string> = {
   isScreenshotPath: 'validator: takes a value, reads nothing',
   isJobId: 'validator: takes a value, reads nothing',
   JOB_ID_RE: 'constant: the job id pattern isJobId tests with, not a function',
+  READ_API_VERSION: 'constant: the trace sentinel check-trace.mjs looks for (ui-read-lib-bridge), not a function',
   rankStates: 'pure: takes a ScoresFile already read, reads nothing',
   NotFoundError: 'error class',
   UnsupportedScoresError: 'error class',

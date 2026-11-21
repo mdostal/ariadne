@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "XDG_CONFIG_HOME=\"$PWD/.next/cache/config\" NEXT_TELEMETRY_DISABLED=1 next dev -H 127.0.0.1",
     "build": "XDG_CONFIG_HOME=\"$PWD/.next/cache/config\" NEXT_TELEMETRY_DISABLED=1 next build",
-    "postbuild": "node scripts/copy-standalone-assets.mjs",
+    "postbuild": "node scripts/copy-standalone-assets.mjs && node scripts/check-trace.mjs",
     "start": "XDG_CONFIG_HOME=\"$PWD/.next/cache/config\" NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1",
     "start:standalone": "HOSTNAME=127.0.0.1 NEXT_TELEMETRY_DISABLED=1 node .next/standalone/ui/server.js",
     "typecheck": "tsc --noEmit",

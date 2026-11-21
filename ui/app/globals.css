@@ -323,3 +323,21 @@ main:focus { outline: none; }
 .facts td { padding: 0.45rem 0.6rem; font-size: 0.9rem; border-bottom: 1px solid var(--hair); }
 .facts td.mono { font-family: var(--font-mono); font-size: 0.85rem; }
 .table-scroll { overflow-x: auto; }
+
+/* ---------- sections and lists (ui-read-lib-bridge) ---------- */
+
+.section-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin: 0 0 0.6rem;
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  font-size: 1rem;
+}
+.section-heading .count { font-family: var(--font-mono); font-size: 0.8rem; color: var(--steel-text); letter-spacing: 0; }
+.facts .num { text-align: right; font-variant-numeric: tabular-nums; }
+.muted { color: var(--steel-text); font-family: var(--font-mono); font-size: 0.8rem; }
+/* A crawled URL that is not http(s): plain text, never a link (CrawledLink). */
+.crawled-url { overflow-wrap: anywhere; }

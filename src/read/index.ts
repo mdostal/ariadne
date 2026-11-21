@@ -32,6 +32,13 @@ export { isJobId, isScreenshotPath, isSnapshotId, isStateId, isTargetSlug, JOB_I
 export { CorruptJobError } from './queue.ts';
 export type { CliEnvelope, JobErrorCode, JobKind, JobStatus } from '../jobs.ts';
 
+/**
+ * The version of this front door. ui/scripts/check-trace.mjs looks for this name in the UI's
+ * standalone server output to prove the read library was bundled (D8, packaging half); the UI's
+ * facade (ui/lib/read.ts) checks the value it was written against.
+ */
+export const READ_API_VERSION = 1;
+
 // ---------- C11 types ----------
 
 // C2 types (CoverageCounts, StaleReason, SetScoresFile) are declared once, in src/measure/scores.ts,

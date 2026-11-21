@@ -2,10 +2,9 @@
 // POST /api/jobs/<id>  {"action":"cancel"} -> spawns `ariadne jobs cancel --json -- <id>`.
 // proxy.ts has already checked Host (every method) and, for the POST, Origin and Content-Type.
 import { NextResponse } from "next/server";
-import { isJobId, type JobStatus } from "@ariadne/read";
 import { runAriadne } from "@/lib/ariadne";
 import { toPublicJob } from "@/lib/public-job";
-import { readApi } from "@/lib/read";
+import { isJobId, readApi, type JobStatus } from "@/lib/read";
 
 export const dynamic = "force-dynamic";
 

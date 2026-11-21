@@ -5,10 +5,9 @@
 // path never leave the server (SEC MIN-3).
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { CorruptJobError, isJobId } from "@ariadne/read";
 import { jobLabel } from "@/lib/job-view";
 import { toPublicJob, type PublicJob } from "@/lib/public-job";
-import { readApi } from "@/lib/read";
+import { CorruptJobError, isJobId, readApi } from "@/lib/read";
 import { JobPageView } from "./JobPageView";
 
 export const dynamic = "force-dynamic";

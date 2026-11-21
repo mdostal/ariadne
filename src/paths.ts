@@ -21,14 +21,19 @@ export function isSlug(v: unknown): v is string {
 
 export class PathEscapeError extends Error {}
 
+// The two roots are runtime data directories, read at request time, never code. The
+// `turbopackIgnore` comments tell the UI's Next build (which bundles src/read, and so this file) not
+// to trace them: without them Turbopack cannot scope a path built from the environment and copies
+// the whole project into the standalone output (D8, packaging half). They change nothing at run time.
+
 /** ARIADNE_HOME, else ~/.ariadne. Holds the crawl lock and, later, targets, queue, jobs, curves, ratings and secrets. */
 export function ariadneHome(): string {
-  return resolve(process.env.ARIADNE_HOME || join(homedir(), '.ariadne'));
+  return resolve(/*turbopackIgnore: true*/ process.env.ARIADNE_HOME || join(homedir(), '.ariadne'));
 }
 
 /** The directory that holds one sub-directory per snapshot: ARIADNE_RUNS, else the config's outDir, else ./runs. */
 export function runsRoot(cfgOutDir?: string): string {
-  return resolve(process.env.ARIADNE_RUNS || cfgOutDir || 'runs');
+  return resolve(/*turbopackIgnore: true*/ process.env.ARIADNE_RUNS || cfgOutDir || 'runs');
 }
 
 /** Real path of `abs`, where the part that does not exist yet is taken as written. */

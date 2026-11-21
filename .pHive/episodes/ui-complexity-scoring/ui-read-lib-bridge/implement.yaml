@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-21T20:06:59Z"
+artifacts: [ui/lib/read.ts, ui/scripts/check-trace.mjs, ui/e2e/fixtures/make-runs.ts, ui/app/page.tsx, src/paths.ts, docs/decisions.md]

@@ -17,6 +17,8 @@ if (!process.env.TEST_WORKER_INDEX) {
 
 export default defineConfig({
   testDir: "./e2e",
+  // Wipes and regenerates E2E_RUNS (the fixture crawl and the synthetic xss-fixture snapshot).
+  globalSetup: "./e2e/global-setup.ts",
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,
