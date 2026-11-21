@@ -1,0 +1,170 @@
+id: crawl-mode-flows
+epic: ui-complexity-scoring
+title: --mode flows and --flows-first goal-directed walkthroughs with not-found reporting (C7 walkthroughs)
+status: pending
+complexity: high
+methodology: bdd
+step: 2c
+core: true
+depends_on: [depth-semantics-best-first, crawl-mode-full, feature-inventory]
+metric:
+  applies: true
+  name: crawl.flows_mode_states_saved_to_goal
+  direction: up
+  unit: count
+  baseline: 0
+  target: 1
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "test/flows-mode.test.ts on the fixture: the explored count at which a --mode full crawl first records the wizard final step, minus walkthroughs.json publish-post.statesExplored from the --mode flows crawl"
+  verify_at: test
+  owner: tester
+description: |
+  Add goal-directed walkthroughs in `src/crawl/walkthrough.ts`. `--mode flows` runs best-first
+  towards each declared FlowDecl's `to` and stops when every flow is reached or the budget
+  (bounded-style overall caps, soft maxDepth) runs out. `--mode full --flows-first` runs a `flows`
+  phase, then `full` (CheckpointV2.phase 'flows' -> 'full').
+  The goal heuristic fills the frontier's goal part (0 until now): matcher-term overlap with the
+  state's route, title, headings and discovering control, plus route-prefix progress. On a plateau,
+  the fallback expands the goal's live route-prefix feature (featureIdFor) in full-mode order.
+  A flow is reached when a new state matches `to` via matches(). A risky `to.control` counts as
+  reached when it is present: it is never pressed. Results go to `runs/<id>/walkthroughs.json` and
+  CheckpointV2.walkthroughs. An unreached flow becomes `not-found` with statesExplored (R7 stays visible).
+  Also wired here: post-crawl writes of walkthroughs.json and features.json, live {feature}
+  priority rules, and `loadWalkthroughs`. This is the 10th crawler-chain link. Contracts:
+  implements C7 (Walkthrough, WalkthroughsFile); fills C8 (parts.goal, phase, walkthroughs);
+  consumes C4 (matches, FlowDecl) and C11 (loadWalkthroughs).
+acceptance_criteria:
+  - "Given configs/fixture.measure.json declaring flow 'publish-post' whose `to` is {control: {role: 'button', name: 'Publish'}} on the wizard's last step, when `--mode flows` runs, then walkthroughs.json lists publish-post with status 'reached', reachedState = the wizard's final step state, a path of ActionRefs from the start, and statesExplored lower than the explored count at which a `--mode full` crawl of the same fixture first records that state."
+  - "Given the same run, when the fixture request log and graph are checked, then Publish was never pressed (a blocked activated:false edge exists for it), only GET requests reached the server, the other risky controls are unpressed, and test/crawler.test.ts lines 47-54 still pass."
+  - "Given a declared flow whose `to` matches nothing in the fixture, when `--mode flows` ends on its budget, then that flow is written with status 'not-found', reachedState null, path [], statesExplored = the explored count at the end, and fallbackUsed true."
+  - "Given a declared flow whose terms do not overlap any control name but whose to.route lies under a nav feature's prefix, when the goal score shows no improvement for frontier.plateau expansions (default 25; set to 3 in the test), then the fallback raises the goal part of that feature's queued entries, the flow is reached, and fallbackUsed is true."
+  - "Given `--mode full --flows-first --session-limit S`, when the crawl runs, then the checkpoint phase is 'flows' until every flow is reached or every unreached flow's fallback has been exhausted, then 'full'. Flows still unreached keep status 'pending' while the frontier is non-empty and become 'not-found' only when the full phase ends with an empty frontier or a total cap."
+  - "Given a flows-mode run interrupted after its 3rd explore and resumed, when it finishes, then walkthroughs.json and the explore order equal an uninterrupted run (CheckpointV2.walkthroughs and phase restored). Two identical flows-mode crawls give identical explore orders, and with no declared flows `--mode flows` orders like bounded (goal parts 0)."
+  - "Given any crawl that finishes (any mode), when the run dir is listed, then features.json (from writeFeatures, with Feature.flows from walkthroughs) and, for flows or --flows-first, walkthroughs.json (walkthroughsVersion 1) exist; loadWalkthroughs(id) returns it, or null when it is absent. A JoinedFlowDecl in the measure config is never walked or written to walkthroughs.json (joined flows are measured in 4a), and the log says so once."
+  - "Given a flows-mode or --flows-first crawl of the fixture with budget.maxDepth 1, when it finishes, then no state has depthCapped true (maxDepth is only a priority penalty in these modes), and Feature.coverage in the features.json written at finish follows the one rule: unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped."
+  - "Given a priorities rule {feature: '<fixture nav feature id>', weight: 10}, when a bounded crawl runs, then states whose live featureIdFor(routePrefixOf(route), navLabel) equals that id get parts.user += 10."
+  - "Given `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`, when run, then both pass, and test/host-rule.test.ts still finds the sandbox HOME empty."
+steps:
+  - id: research
+    agent: researcher
+    description: "Read src/crawler.ts as left by crawl-mode-full (mode branches, finish(), the goalHits hook from statematcher-flow-config, the frontier goal scorer hook), src/crawl/frontier.ts, src/measure/features.ts (featureIdFor, routePrefixOf, writeFeatures), src/measure/matcher.ts, and the fixture-app-v2 wizard pages. Note how live nav labels can be captured from depth <= 1 states for the live feature map."
+  - id: behavior-spec
+    agent: tester
+    depends_on: [research]
+    description: "Gherkin specs from the ACs before implementing: reached-cheaper-than-full, Publish never pressed, not-found, plateau fallback, flows-first phases, resume equivalence, determinism, post-crawl artifacts, feature priorities, joined flows skipped."
+  - id: implement
+    agent: developer
+    depends_on: [behavior-spec]
+    description: "Create src/crawl/walkthrough.ts (goal terms, goalScore, plateau tracking, fallback feature, Walkthrough bookkeeping, WalkthroughsFile write). Wire it into src/crawler.ts as the frontier goal scorer, with 'flows' mode and flowsFirst phases and walkthroughs in CheckpointV2. Write features.json and walkthroughs.json in finish(). Add the live feature map for {feature} priority rules. Add --mode flows and --flows-first to the CLI and set runner. Add loadWalkthroughs to src/read. Update the docs."
+  - id: test
+    agent: tester
+    depends_on: [implement]
+    description: "Derive tests from the behavior specs into test/flows-mode.test.ts (fixture crawls) and test/read.test.ts (loadWalkthroughs). Run via scripts/env.sh: `scripts/env.sh node --import tsx --test --test-concurrency=1 test/flows-mode.test.ts test/crawler.test.ts test/modes.test.ts test/read.test.ts`, then `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`."
+  - id: review
+    agent: reviewer
+    depends_on: [test]
+    description: "Check that the goal is reached by observation, never by pressing a risky control. Check the C7 shapes are verbatim, determinism and resume equivalence hold, not-found is always written, the crawl-safety checklist passes, and the D10/flows docs are written."
+  - id: integrate
+    agent: developer
+    depends_on: [review]
+    description: "Commit to feat/ui-complexity-scoring"
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/crawler.ts, purpose: "addState goal hook (statematcher-flow-config), frontier push and goal scorer (priority-frontier), mode branches and finish() (crawl-mode-full)"}
+    - {path: src/crawl/frontier.ts, purpose: "GoalScorer hook, rescore(fn), CheckpointV2.phase/walkthroughs"}
+    - {path: src/measure/features.ts, purpose: "featureIdFor, routePrefixOf, writeFeatures (feature-inventory)"}
+    - {path: src/measure/matcher.ts, purpose: "matches(), matchablePageFromState (statematcher-flow-config)"}
+    - {path: src/crawl/crawl-set.ts, purpose: "CrawlSetOptions.flowsFirst plumbing"}
+    - {path: src/read/artifacts.ts, purpose: "add loadWalkthroughs beside loadFeatures"}
+files_to_modify:
+  - {file: src/crawl/walkthrough.ts, change: "NEW. Walkthrough, WalkthroughsFile (C7 verbatim); termsOf(matcher); goalScore(state, flows); PlateauTracker; fallbackFeature(flow, liveFeatures); pathTo(state); writeWalkthroughs(runDir)"}
+  - {file: src/crawler.ts, change: "Mode 'flows' (bounded caps, soft depth, so st.depthCapped is never set) and flowsFirst phases; the goal scorer feeds parts.goal; reached detection in addState; risky to.control counted as reached without pressing; walkthroughs persisted in CheckpointV2; finish() writes features.json and walkthroughs.json; live feature map for {feature} rules; snapshot.measureConfigHash kept"}
+  - {file: src/crawl/crawl-set.ts, change: "Pass flowsFirst and mode 'flows' to members"}
+  - {file: src/cli/crawl.ts, change: "--mode flows; --flows-first (valid only with --mode full)"}
+  - {file: src/config.ts, change: "frontier.plateau (default 25) in FrontierWeights config section (config only; the C8 FrontierWeights type is unchanged)"}
+  - {file: src/read/artifacts.ts, change: "loadWalkthroughs(id): WalkthroughsFile | null (version check)"}
+  - {file: src/read/index.ts, change: "Export loadWalkthroughs"}
+  - {file: test/fixtures/pages/, change: "Only if missing: a nav feature whose subtree holds a page reachable only through a control with no term overlap (for the fallback test). Unlinked from the main fixture unless fixture-app-v2 already planted it"}
+  - {file: test/flows-mode.test.ts, change: "NEW. Every crawl AC above"}
+  - {file: test/read.test.ts, change: "loadWalkthroughs null / parse / version"}
+  - {file: docs/decisions.md, change: "D10: flows mode row, --flows-first, goal heuristic formula, plateau fallback, not-found rule"}
+  - {file: docs/flows.md, change: "Walkthroughs section: reached/not-found/pending semantics, joined flows not walked"}
+  - {file: docs/graph-schema.md, change: "walkthroughs.json sibling artifact; checkpoint phase/walkthroughs"}
+  - {file: README.md, change: "Document --mode flows and --flows-first"}
+code_examples:
+  - title: The risky-control loop that keeps Publish an unpressed edge
+    file: src/crawler.ts
+    snippet: |
+      // Risky controls become blocked edges: mapped, never pressed.
+      for (const c of st.controls) {
+        if (!c.risk || c.visibility === 'hidden') continue;
+        this.addEdge({
+          from: st.id, to: null, action: { type: 'click', controlKey: c.key, value: c.href }, label: actionLabel({ type: 'click', controlKey: c.key, value: null }, c),
+          activated: false, risk: c.risk, targetUrl: c.href, note: c.riskReason,
+        });
+      }
+  - title: Walkthrough contract (C7)
+    file: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    snippet: |
+      export interface Walkthrough {
+        flowId: FlowId; status: 'reached' | 'not-found' | 'pending';
+        reachedState: string | null; path: ActionRef[]; statesExplored: number;
+        fallbackUsed: boolean; featureId: FeatureId | null;
+      }
+design_decisions:
+  - decision: "termsOf(flow) = tokens from every string TextPattern in flow.to and flow.via (route, title, heading, dialog, control.name): '*' stripped, normalizeName, split on non-alphanumerics, tokens shorter than 3 dropped, deduped. Regex patterns contribute no terms. stateTokens = the same tokenisation of route segments, title, headings and the discovering control's name (State.via -> parent control)."
+    rationale: "Pins 'matcher-term overlap with control names and routes' (Phase 2c) as a deterministic function."
+  - decision: "goalScore(state) = max over unreached FlowDecls of |terms ∩ stateTokens| / |terms| (0 when terms is empty) + 0.5 if to.route is a string pattern and routePrefixOf(state.route) equals routePrefixOf(the literal part of to.route). parts.goal = weights.goal × goalScore, computed at push and recomputed with frontier.rescore when a flow becomes reached."
+    rationale: "Term overlap plus route-prefix progress, scaled by the configurable goal weight (C8 FrontierWeights.goal)."
+  - decision: "Plateau: after frontier.plateau consecutive explores without a new maximum goalScore for an unreached flow, that flow enters fallback. Its goal feature = featureIdFor of routePrefixOf(to.route literal) if to.route is given, else the live feature of its best-scoring state so far. Entries in that live feature get parts.goal = weights.goal (others unchanged), then normal (priority, seq) order applies. fallbackUsed = true."
+    rationale: "R7: 'the fallback expands the goal's feature in full-mode order once the goal heuristic plateaus'."
+  - decision: "Reached: a new state s with matches(flow.to, matchablePageFromState(s)) (via, if given, must have been matched by an ancestor on s's parent chain). A risky control satisfying to.control counts as present: it is never pressed, and the blocked edge already records it."
+    rationale: "C4: 'in to: the last step presses it (may be blocked)'. D3 forbids pressing it."
+  - decision: "Status: 'pending' while the crawl can still reach the flow. 'not-found' when --mode flows ends on budget, or when --flows-first's full phase ends with an empty frontier or a total cap. statesExplored is recorded at reach time, or at the end for not-found."
+    rationale: "Phase 2c: an unreachable declared flow is reported not-found and shown; the full phase may still find a missed walkthrough (R7)."
+  - decision: "Flows mode treats maxDepth as soft (a priority penalty), so State.depthCapped is never set in flows mode or in either phase of --flows-first; only bounded mode's hard prune sets it. The features.json written in finish() takes Feature.coverage from feature-inventory's writeFeatures unchanged, i.e. the one rule: unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped."
+    rationale: "Planner decision B: depth-capped states are not complete, and the flag exists only where maxDepth actually stops expansion. One coverage definition; this story adds no second one."
+  - decision: "JoinedFlowDecl entries are skipped by walkthroughs and logged once."
+    rationale: "Joined flows are measured by joining two crawl sets in 4a; the seam is never crawled (§3b #4)."
+  - decision: "Live feature map: during the crawl, nav entries seen on depth <= 1 states (feature-inventory's rule) give routePrefix -> navLabel. liveFeatureOf(state) = featureIdFor(routePrefixOf(state.route), navLabel or null). {feature} priority rules add their weight when liveFeatureOf(state) equals the rule's id."
+    rationale: "§3b #9 live route-prefix approximation, with the one featureIdFor (R13)."
+  - decision: "DO: flows mode, --flows-first, goal heuristic, fallback, walkthroughs, post-crawl features/walkthroughs writes, live feature priorities, loadWalkthroughs, docs. DO NOT: read the overlay (target-overlay-cli), add suggestions (flow-suggester), resolve or time flows (4a), or build UI."
+    rationale: "Scope boundary along the chain."
+cross_cutting:
+  - {concern: crawl-safety, action: "Goal-directed search changes only frontier order. A goal on a risky control (Publish) is satisfied by observation; the control stays an activated:false edge. The fixture request log must show Publish's endpoint never requested, only GETs, and all other risky controls unpressed in flows and --flows-first modes. perRouteCap, excludeRoutes, robots and politeness are unchanged. Run the crawl-safety checklist in review."}
+  - {concern: documentation, action: "Append the flows mode, --flows-first, goal formula, plateau fallback and not-found rule to D10 in docs/decisions.md. Add the Walkthroughs section to docs/flows.md. Document walkthroughs.json and checkpoint phase/walkthroughs in docs/graph-schema.md, and --mode flows / --flows-first in README.md."}
+  - {concern: snapshot-schema-sync, action: "No graph field added. walkthroughs.json (walkthroughsVersion 1) is a new versioned sibling artifact documented in docs/graph-schema.md. Snapshot.mode may now be 'flows'; confirm the round-trip test covers it."}
+risks:
+  - {severity: high, description: "R7: goal-directed search misses flows whose labels don't match.", mitigation: "Plateau fallback into the goal's feature; not-found always written with statesExplored; --flows-first keeps mapping."}
+  - {severity: high, description: "R2: rescoring on reach events breaks determinism.", mitigation: "Rescore is a pure function of state and walkthrough status; resume-equivalence and determinism tests."}
+  - {severity: medium, description: "R13: live feature ids drift from features.json.", mitigation: "Shared featureIdFor/routePrefixOf; features.json written at finish is authoritative."}
+references:
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface Walkthrough {
+        flowId: FlowId; status: 'reached' | 'not-found' | 'pending';
+        reachedState: string | null; path: ActionRef[]; statesExplored: number;
+        fallbackUsed: boolean; featureId: FeatureId | null;
+      }
+      export interface WalkthroughsFile { walkthroughsVersion: 1; snapshotId: string; walkthroughs: Walkthrough[] }
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      src/crawl/walkthrough.ts (new): The goal heuristic scores matcher-term overlap with control names and routes,
+      plus route-prefix progress. The fallback expands the goal's live route-prefix feature. --flows-first runs the
+      flows phase, then full. Results go to walkthroughs.json.
+      Validation: features equal a hand list, with stable ids across two crawls; flows mode reaches the wizard's
+      Publish in fewer explored states than full mode; an unreachable declared flow is reported not-found and shown.
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/horizontal-plan.md
+    relevant_excerpt: |
+      | `flows` | overall caps as in `bounded` (sized per run) | soft penalty | every declared flow reached, or budget exhausted |
+      | `full --flows-first` | `flows` phase, then `full` semantics | soft penalty | as `full` |
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      mode: CrawlMode; phase: 'flows' | 'full' | null;          // --flows-first progress
+      walkthroughs: Walkthrough[] | null;
+      R7: A flow not reached when the budget ends is written not-found with statesExplored, and the Features view
+      shows it. The failure is visible, never silent.

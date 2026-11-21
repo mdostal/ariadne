@@ -1,0 +1,129 @@
+name: ui-complexity-scoring
+title: "Ariadne: capture, crawl modes, metric tree, flows and the UI app"
+description: >-
+  Takes Ariadne from Map to Map + Measure + Chart with a UI:
+  - schema v2 with full-page screenshots
+  - configurable viewports (desktop/tablet/mobile/auto) grouped in crawl sets
+  - robots.txt
+  - full / flows crawl modes on a priority frontier, plus a run queue
+  - a feature inventory
+  - a read-time metric tree (Items, Groupings, Levels, Connectivity) on Lighthouse-style curves
+  - flows with path-cost engine A
+  - flow suggestions with an accept loop
+  - the Pantheon-pattern Next.js UI that shows all of it
+  Calibration, accessibility, design consistency, ratings and signed-in flayr are in Epic 2
+  (ariadne-calibration).
+target_codebase: /pantheon/code/ariadne
+methodology: bdd
+version_bump: minor
+sidecar_retention: committed
+
+git_flow:
+  base_branch: main
+  branch_strategy: per-epic
+
+planning_team:
+  matched_tags: [architecture, ui, data, accessibility]
+  roster: [researcher, technical-writer, tpm, architect, ui-designer, accessibility-specialist]
+  per_tag_reasoning:
+    architecture: "New Measure stage, new UI app, crawl modes and a run queue: significant structural change across subsystems."
+    ui: "A new Next.js UI app with more than 18 views (tables, state detail with overlays, flows, features, suggestions, graph)."
+    data: "Snapshot schema v1 to v2, new scores.json/curves/overlay/queue/jobs contracts."
+    accessibility: "Contrast and tap-target metrics, and Ariadne's own UI must pass axe (the a11y engines themselves are in Epic 2)."
+  confidence: matched
+  gate_decisions:
+    architecture: included
+    ui: included          # has_ui: true
+    data: included
+    accessibility: included
+
+founder_decisions:
+  # Structured-outline Part 8, affirmed 2026-11-20.
+  - "D1 curves + current pointer in ARIADNE_HOME/curves; `curves export` commits"
+  - "D2 failed leaf -> null family; leaf with no anchor excluded as uncalibrated; complexity = mean of scored families, 'k of n'"
+  - "D3 Epic 1 done = raw rankings; family/complexity 'not yet calibrated'"
+  - "D4 G1 before 1d; D5 graph/flow leaves scope 'whole'; D6 stable ids; D7 one hand-started worker, single lock owner; D8 >=5 chunks per viewport member"
+  - "Calibration is continuous (derive -> re-grade diff -> accept) - Epic 2"
+
+docs:
+  research_brief: docs/research-brief.md
+  design_discussion: docs/design-discussion.md
+  grill_record: docs/grill-record.md
+  horizontal_plan: docs/horizontal-plan.md
+  vertical_plan: docs/vertical-plan.md
+  structured_outline: docs/structured-outline.md
+
+related_epics:
+  - id: ariadne-calibration
+    relation: successor
+  - id: ariadne-distribution
+    relation: follow-up (Tauri, install.sh, MCP, agent init; Portunus/Mnemosyne installer pattern)
+
+stories:
+  # step 1a
+  - {id: host-rule-env, step: 1a, complexity: medium, depends_on: [], title: "Host-rule environment (scripts/env.sh, src/paths.ts, ARIADNE_HOME lock path) and the Playwright 1.64.1 API check"}
+  - {id: schema-v2-contract, step: 1a, complexity: high, depends_on: [host-rule-env], title: "Schema v2 - the full C1 field list in src/model.ts, SQL_SCHEMA and docs/graph-schema.md, nullable, v1 rejected"}
+  - {id: screenshot-capture, step: 1a, complexity: high, depends_on: [schema-v2-contract], title: "Full-page screenshot per new state (WebP, PNG above 16,383 px), masks, settle-sleep move, screenshotSec and checkpointSec"}
+  - {id: read-lib-core, step: 1a, complexity: medium, depends_on: [schema-v2-contract], title: "src/read core - JSON-only readGraphJson, listSnapshots, loadGraph, screenshotPath with runs-root confinement"}
+  - {id: measure-skeleton, step: 1a, complexity: high, depends_on: [read-lib-core], title: "Measure skeleton - raw member scores.json + scores.sqlite, staleness, leaf registry, items.controls (fold, page), `ariadne measure`"}
+  # step 1b
+  - {id: fixture-app-v2, step: 1b, complexity: medium, depends_on: [schema-v2-contract, screenshot-capture], title: "Fixture app v2 - split test/fixtures/server.ts into pages/*.ts and plant every Epic 1 and Epic 2 test feature up front"}
+  - {id: collector-structure-facts, step: 1b, complexity: medium, depends_on: [schema-v2-contract, fixture-app-v2, screenshot-capture], title: "Collector structure facts - required, landmarks with boxes, groupId, landmark/navLandmark indices, step markers"}
+  - {id: robots-txt-respect, step: 1b, complexity: high, depends_on: [schema-v2-contract, fixture-app-v2, collector-structure-facts], title: "robots.txt for every target - RFC 9309 parser (path+query), interceptor abort, ERR_BLOCKED_BY_CLIENT mapping, soft-navigation check, robots blocked edges"}
+  - {id: excluded-route-edges, step: 1b, complexity: low, depends_on: [schema-v2-contract, fixture-app-v2, robots-txt-respect], title: "Record links to excludeRoutes as 'excluded' blocked edges instead of dropping them"}
+  # step 1c
+  - {id: viewport-presets-crawl-sets, step: 1c, complexity: high, depends_on: [screenshot-capture, excluded-route-edges], title: "Viewport presets (desktop/tablet/mobile, WxH) and a crawl-set runner holding one lock via LockHandle"}
+  - {id: breakpoints-auto, step: 1c, complexity: medium, depends_on: [viewport-presets-crawl-sets, fixture-app-v2], title: "Detect CSS breakpoints (`ariadne breakpoints <url>`) and resolve the `auto` viewport spec into crawl-set members"}
+  - {id: measure-crawl-set-input, step: 1c, complexity: medium, depends_on: [measure-skeleton, viewport-presets-crawl-sets], title: "`ariadne measure <crawl-set>` measures every member and writes scores-set.json with the same-route index"}
+  - {id: flayr-signed-out-recrawl, step: 1c, complexity: low, depends_on: [viewport-presets-crawl-sets, collector-structure-facts, robots-txt-respect, excluded-route-edges], title: "Re-crawl flayr.social signed-out as a 3-viewport crawl set on dragon in polite scheduled sessions; commit summaries to docs/runs/"}
+  # gate G1
+  - {id: ui-design-pass, step: G1, complexity: high, depends_on: [], title: "Gate G1: one /design pass over every Ariadne UI view (both epics) plus the security:plan-audit UI-scope sign-off"}
+  # step 1d
+  - {id: ui-scaffold-guards, step: 1d, complexity: high, depends_on: [read-lib-core, ui-design-pass], title: "Loopback Next.js UI scaffold with Host check on all methods, write guard, CLI spawn, job polling (/api/jobs/[id], useJob, JobProgress) and axe-clean e2e"}
+  - {id: ui-read-lib-bridge, step: 1d, complexity: medium, depends_on: [ui-scaffold-guards, read-lib-core], title: "Package src/read into the Next standalone build (tracing proof, no node:sqlite, server-only facade, packages/read fallback, D8)"}
+  - {id: ui-crawl-sets-list, step: 1d, complexity: medium, depends_on: [ui-read-lib-bridge, measure-crawl-set-input], title: "Crawl sets list (home page) with unfinished-crawl, running and stale-scores badges, plus a minimal states index per snapshot"}
+  - {id: ui-state-detail, step: 1d, complexity: high, depends_on: [ui-crawl-sets-list, screenshot-capture], title: "State detail view with the screenshot, a keyboard-accessible control-box overlay (ScreenshotOverlay layer API), fold line and a traversal-safe screenshot route"}
+  - {id: ui-viewport-switcher, step: 1d, complexity: medium, depends_on: [ui-state-detail, viewport-presets-crawl-sets], title: "Viewport switcher on state detail - jump to the 'same route' in other viewports, with match, no-match and several-matches states"}
+  # step 2a
+  - {id: statematcher-flow-config, step: 2a, complexity: medium, depends_on: [viewport-presets-crawl-sets], title: "StateMatcher, measure/priorities config validation, and the crawler's live matching hook (C4)"}
+  - {id: priority-frontier, step: 2a, complexity: high, depends_on: [statematcher-flow-config], title: "Deterministic priority frontier and checkpoint v2 replace the FIFO queue (C8)"}
+  - {id: depth-semantics-best-first, step: 2a, complexity: medium, depends_on: [priority-frontier], title: "State.depth becomes min hops found so far, with frontier re-keying and a separate replay-chain limit (D10)"}
+  - {id: crawl-mode-full, step: 2a, complexity: high, depends_on: [depth-semantics-best-first], title: "--mode bounded|full with per-chunk and overall budgets, soft maxDepth and the one chunk counter (D10)"}
+  - {id: crawl-run-queue, step: 2a, complexity: high, depends_on: [viewport-presets-crawl-sets, crawl-mode-full], title: "Jobs registry and run queue with a single lock owner and round-robin member chunks (C9)"}
+  - {id: flayr-signed-out-full-chunks, step: 2a, complexity: medium, depends_on: [crawl-run-queue, flayr-signed-out-recrawl], title: "Run flayr signed-out full-mode chunks unattended from the queue until 5 completed chunks on every viewport member"}
+  # step 2b
+  - {id: target-overlay-cli, step: 2b, complexity: high, depends_on: [crawl-mode-flows, priority-frontier], title: "Uncommitted target overlay, priorities CLI, and frontier re-scoring at each checkpoint (C6 overlay)"}
+  - {id: ui-priorities-editor, step: 2b, complexity: medium, depends_on: [ui-crawl-sets-list, target-overlay-cli], title: "Priorities editor view writing the target overlay through the CLI"}
+  - {id: ui-crawl-progress, step: 2b, complexity: high, depends_on: [ui-crawl-sets-list, crawl-run-queue], title: "Crawl progress and queue view with start/resume enqueue, polled through the jobs registry"}
+  # step 2c
+  - {id: feature-inventory, step: 2c, complexity: medium, depends_on: [read-lib-core, collector-structure-facts], title: "Derive features.json from nav membership and route-prefix subtrees with stable featureIdFor ids (C7)"}
+  - {id: crawl-mode-flows, step: 2c, complexity: high, depends_on: [depth-semantics-best-first, crawl-mode-full, feature-inventory], title: "--mode flows and --flows-first goal-directed walkthroughs with not-found reporting (C7 walkthroughs)"}
+  - {id: ui-features-view, step: 2c, complexity: medium, depends_on: [ui-crawl-sets-list, feature-inventory, crawl-mode-flows], title: "Features view ranking features with flows-mode walkthrough results, including not-found"}
+  # step 3a
+  - {id: curves-lognormal, step: 3a, complexity: medium, depends_on: [measure-skeleton], title: "Port Lighthouse getLogNormalScore (inverted) and the C3 curves store with the current pointer"}
+  - {id: metric-tree-rollup, step: 3a, complexity: high, depends_on: [read-lib-core, curves-lognormal], title: "Pure read-time metric tree (scoreSubject/scoreSnapshot) with D2 roll-up and loadScores curves selection"}
+  - {id: leaves-items, step: 3a, complexity: medium, depends_on: [fixture-app-v2, collector-structure-facts, metric-tree-rollup], title: "Measure every Items leaf (fold and page) as raw values in scores.json"}
+  - {id: leaves-groupings, step: 3a, complexity: medium, depends_on: [collector-structure-facts, metric-tree-rollup], title: "Measure every Groupings leaf (landmarks, geometric clusters, list/table groups) as raw values"}
+  - {id: ui-states-table, step: 3a, complexity: high, depends_on: [ui-crawl-sets-list, metric-tree-rollup], title: "States table with family-grouped column picker, presets, relative quantile colour and curves selector"}
+  - {id: ui-measure-action, step: 3a, complexity: medium, depends_on: [ui-states-table], title: "Measure / re-measure action from the UI as a registered job polled with useJob/JobProgress"}
+  # step 3b
+  - {id: coverage-flags, step: 3b, complexity: low, depends_on: [measure-skeleton, feature-inventory, measure-crawl-set-input], title: "Per-state coverage (complete/partial/unexplored) from explored, actionsCapped and depthCapped, plus completeness by feature"}
+  - {id: leaves-levels-connectivity, step: 3b, complexity: high, depends_on: [excluded-route-edges, metric-tree-rollup, coverage-flags], title: "Levels and Connectivity leaves (state and app) on a traversable graphology graph, with coverage"}
+  - {id: ui-metric-tree-panel, step: 3b, complexity: medium, depends_on: [ui-state-detail, metric-tree-rollup], title: "Drillable metric-tree panel on State detail (complexity -> families -> leaves with raw, unit, anchor, score)"}
+  - {id: ui-viewport-compare, step: 3b, complexity: medium, depends_on: [ui-states-table, ui-viewport-switcher], title: "Viewport compare - the same route side by side at every set member, with no-match and several-matches states"}
+  - {id: ui-app-overview, step: 3b, complexity: medium, depends_on: [ui-crawl-sets-list, coverage-flags, leaves-levels-connectivity], title: "App overview - compactness, stratum, share at levels >= k, coverage and completeness by feature"}
+  # step 4a
+  - {id: flows-resolve, step: 4a, complexity: high, depends_on: [statematcher-flow-config, leaves-levels-connectivity], title: "Resolve auto, config and joined flows to one cheapest FlowPath each (C4 matching, C5 FlowPath)"}
+  - {id: path-cost-engine-a, step: 4a, complexity: high, depends_on: [flows-resolve, leaves-items], title: "Engine A (KLM / touch-KLM, Fitts from boxes, scroll, M, choice) behind the C5 PathCostEngine"}
+  - {id: path-selection-leaves, step: 4a, complexity: medium, depends_on: [path-cost-engine-a], title: "Path cost family - re-time resolved flows with every engine and store FlowRecords and path.* leaves in scores.json"}
+  - {id: ui-flows, step: 4a, complexity: high, depends_on: [path-selection-leaves, ui-states-table], title: "Flows table across viewports and Flow detail (step thumbnails, relative operator breakdown, blocked last control, seam)"}
+  # step 4b
+  - {id: flow-suggester, step: 4b, complexity: high, depends_on: [target-overlay-cli, statematcher-flow-config, feature-inventory, leaves-levels-connectivity, collector-structure-facts], title: "Rule-based flow suggester run per new state; the crawler is the single writer of suggestions.json"}
+  - {id: flows-accept-cli, step: 4b, complexity: medium, depends_on: [flow-suggester, target-overlay-cli], title: "ariadne flows list|accept|reject|rename|export - overlay-backed accept loop and loadSuggestions"}
+  - {id: ui-suggestions-panel, step: 4b, complexity: medium, depends_on: [flows-accept-cli, ui-features-view], title: "Suggestions panel - ranked, deduped across viewports, Accept / Reject / Priority through the CLI, rejected list"}
+  # stretch S1
+  - {id: cogulator-engine-b-spike, step: S1, core: false, complexity: medium, depends_on: [path-cost-engine-a], title: "Spike (2-day timebox, droppable): Cogulator as engine B timing the same FlowPath behind C5; record go/no-go"}
+  - {id: ui-engine-ab, step: S1, core: false, complexity: low, depends_on: [cogulator-engine-b-spike, ui-flows], title: "Engine A/B in Flow detail and an engine B column in the Flows table"}
+  # stretch S3
+  - {id: ui-graph-view, step: S3, core: false, complexity: high, depends_on: [ui-read-lib-bridge, leaves-levels-connectivity], title: "App graph view - Cytoscape with elkjs layout in a Web Worker, route compound nodes, inferred-edge toggle, focus+neighbourhood"}
+  - {id: ui-graph-color-filter, step: S3, core: false, complexity: medium, depends_on: [ui-graph-view, metric-tree-rollup], title: "Colour graph nodes by any raw leaf ('relative' quantiles) or, once calibrated, by family/complexity; node filters"}

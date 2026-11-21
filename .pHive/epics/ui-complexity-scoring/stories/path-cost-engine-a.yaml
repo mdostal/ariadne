@@ -1,0 +1,116 @@
+id: path-cost-engine-a
+epic: ui-complexity-scoring
+title: Engine A (KLM / touch-KLM, Fitts from boxes, scroll, M, choice) behind the C5 PathCostEngine
+status: pending
+complexity: high
+methodology: bdd
+step: 4a
+core: true
+depends_on: [flows-resolve, leaves-items]
+metric:
+  applies: false
+  justification: "Engine A's timings are checked against hand-computed operator sequences to 1e-9; its seconds are relative model output and are not compared with people until Epic 2's ratings, so no target applies here."
+description: |
+  Objective: implement engine A, a pure C5 PathCostEngine (id 'A', version 'klm@1') that turns a
+  resolved FlowPath plus an EnginePreset into a PathTiming with a per-step Operator breakdown.
+  Implements C5 PathCostEngine against src/measure/engines/types.ts (created verbatim by flows-resolve).
+  Operators: KLM (K, B, H, M, R) on mouse presets and touch-KLM (TAP replaces P+B+B, no H) on touch
+  presets; Fitts pointing time from control boxes (Shannon form, smaller box side as width); a SCROLL
+  operator when the target lies outside the current viewport under the pinned fold rule; M placed by
+  pinned KLM rules; CHOICE time per step from the `from` state's `items.choiceCostSec` page-scope leaf
+  (leaves-items, Cockburn 2007), supplied through a factory context because time(path, preset) has no
+  leaf access. Ships the built-in presets `mouse@1` and `touch@1`.
+  All seconds are relative predictions: every human-facing label reads
+  "relative/predicted (A klm@1, <preset name>)", never as real time (research brief §5, R18).
+  DO: src/measure/engines/klm.ts, test/engine-a.test.ts, docs/flows.md engine section.
+  DO NOT: select or alter paths, change C5 types, write scores.json, register leaves (path-selection-leaves),
+  or add engine B.
+acceptance_criteria:
+  - "Given a hand-built 2-step mouse FlowPath (click then type 'abc') with known boxes at desktop 1440x900 and preset mouse@1, when engineA.time runs, then the operator list equals the hand-computed sequence [M, CHOICE, P, B, B, R, M, CHOICE, P, B, B, H, K, K, K] and seconds equals their sum to within 1e-9."
+  - "Given a target control whose box.y is 2000 at a 900 px tall viewport, when timed, then a SCROLL operator precedes its P with seconds = preset.scroll.perViewportSec * ceil((box.y + box.height - 900) / 900), and Fitts distance is measured to the viewport's vertical centre."
+  - "Given the same path timed with preset touch@1 at mobile 390x844, when timed, then no P, B or H operators appear, each press is one TAP with seconds = tap.a + tap.b * log2(D / W + 1), and K operators remain for typed characters."
+  - "Given a path whose last step is blocked (to null), when timed, then the press operators for that step are present and no R operator follows it."
+  - "Given choiceSec(stateId) returns 1.7 for a step's `from` state and null for another, when timed, then the first step has CHOICE 1.7 and the second has no CHOICE operator but its M carries note 'choice n/a'."
+  - "Given a joined FlowPath with seams [3], when timed, then the pointer position resets to the viewport centre at step 3 and no operator is emitted for the seam itself."
+  - "Given the same FlowPath and preset timed twice, when compared, then both PathTiming objects are deepStrictEqual and engine === 'A' and version === 'klm@1'."
+  - "Given the change, when `. scripts/env.sh && npm test && npm run typecheck` runs, then all suites pass, src/measure/engines/types.ts is unchanged from flows-resolve, and nothing is written outside /pantheon."
+steps:
+  - {id: research, description: "Read src/measure/engines/types.ts, src/measure/flows.ts, src/measure/leaves/fold.ts (pinned fold rule) and leaves/items.ts (items.choiceCostSec); collect a citation for each preset constant (Card, Moran and Newell 1980 for K/B/H/M; a Fitts and a touch-target source for a/b) for docs/flows.md", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing: hand-computed operator sequences for click, type, select, navigate, scroll, touch, blocked last step, missing choice, seam reset", agent: tester, depends_on: [research]}
+  - {id: implement, description: "Create src/measure/engines/klm.ts: createKlmEngine(ctx) returning a PathCostEngine, DEFAULT_PRESETS (mouse@1, touch@1), DEFAULT_PRESET_FOR, fittsSeconds(), scrollViewports(); document the operator rules and constants in docs/flows.md", agent: developer, depends_on: [behavior-spec]}
+  - {id: test, description: "Derive test/engine-a.test.ts from the behavior specs with hand-computed expected numbers; run via `. scripts/env.sh && npm test && npm run typecheck`", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Check the engine is pure and deterministic, never changes the path, matches the pinned rules exactly, and that docs label seconds as relative predictions", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/measure/engines/types.ts, purpose: "C5 contract (read-only for this story)"}
+    - {path: src/measure/flows.ts, purpose: "produces the FlowPath this engine times (flows-resolve)"}
+    - {path: src/measure/leaves/fold.ts, purpose: "the pinned fold rule; reuse it to decide whether a target needs a SCROLL"}
+    - {path: src/measure/leaves/items.ts, purpose: "items.choiceCostSec (Cockburn 2007) per state and scope; engine reads the page-scope value via ctx.choiceSec"}
+    - {path: src/model.ts, purpose: "Box (page coordinates), Control, ActionRef (type click|select|type|navigate, value)"}
+files_to_modify:
+  - {file: src/measure/engines/klm.ts, change: "CREATE: createKlmEngine(ctx: { choiceSec(stateId: string): number | null }): PathCostEngine (id 'A', version 'klm@1'); DEFAULT_PRESETS; DEFAULT_PRESET_FOR; operator rules below"}
+  - {file: test/engine-a.test.ts, change: "CREATE: hand-computed paths for every action type, scroll, touch, blocked last step, choice null, seam reset, determinism"}
+  - {file: docs/flows.md, change: "ADD 'Engine A' section: operator rules, preset constants with sources, the 'relative/predicted' labelling rule"}
+code_examples:
+  - title: C5 engine contract this story implements (outline type sketch)
+    file: src/measure/engines/types.ts
+    snippet: |
+      export interface PathTiming { seconds: number; operators: Operator[]; engine: string; version: string }
+      export interface PathCostEngine {          // id: 'A' (klm) | 'B' (cogulator)
+        readonly id: string; readonly version: string;
+        time(path: FlowPath, preset: EnginePreset): Promise<PathTiming>;
+      }
+  - title: Box is in page coordinates (scroll is derived from it)
+    file: src/model.ts
+    snippet: |
+      export interface Box {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+      }
+design_decisions:
+  - {decision: "Factory: `createKlmEngine(ctx: { choiceSec(stateId: string): number | null })` returns the PathCostEngine. ctx.choiceSec returns the `from` state's items.choiceCostSec page-scope raw value, or null when that leaf is not 'ok'.", rationale: "C5 time(path, preset) has no access to leaves; a factory keeps the pinned interface unchanged."}
+  - {decision: "Per-step operator order (mouse): M, CHOICE (if available), SCROLL (if needed), then by action: click = P, B, B; type = P, B, B, H, K x length(value ?? ''), and an H back to the mouse before the next P; select = P, B, B (open), P, B, B (option; option pointing uses D = 2 * box.height, W = box.height); navigate = no human operators. Then R (preset.klm.R) when the step changes screen (to !== null && to !== from). Touch presets: each P, B, B becomes one TAP and H is never emitted.", rationale: "Pinned simplification of the KLM placement rules: one M per step (each step is one decision), none inside a step."}
+  - {decision: "Fitts (Shannon): seconds = a + b * log2(D / W + 1), D = distance from the current pointer to the target box centre in viewport coordinates, W = min(box.width, box.height) clamped to >= 1. The pointer starts at the viewport centre, stays at the last target's viewport position across steps, and resets to the centre at each seam.", rationale: "Deterministic and computable from stored boxes only."}
+  - {decision: "Scroll: a target needs a SCROLL when it is outside the fold under the pinned rule (src/measure/leaves/fold.ts). viewports = ceil((box.y + box.height - viewport.height) / viewport.height); seconds = viewports * preset.scroll.perViewportSec; after scrolling the target sits at the viewport's vertical centre for the Fitts distance.", rationale: "Single fold rule across measure; scroll cost proportional to distance."}
+  - {decision: "Built-in presets. mouse@1: touch false, klm {K 0.28, B 0.1, H 0.4, M 1.35, R 0}, fitts {a 0.1, b 0.15}, tap {a 0.1, b 0.15}, scroll {perViewportSec 1.0}, choice cockburn-2007. touch@1: touch true, same klm with H unused, fitts {a 0.1, b 0.15}, tap {a 0.15, b 0.2}, scroll {perViewportSec 1.0}. DEFAULT_PRESET_FOR = {desktop: mouse@1, tablet: touch@1, mobile: touch@1, custom: mouse@1}. A constant without a found citation stays as pinned and is marked 'unsourced default' in docs/flows.md; changing any value means a new preset name (@2).", rationale: "Constants are borrowed and relative only (research brief §5); the preset name carries its version so labels can read 'preset@ver'."}
+  - {decision: "Blocked last step: press operators are emitted, no R. Seams emit no operator. Operator.step is the PathStep index; Operator.note carries 'scroll N viewports', 'choice n/a', 'blocked', or null.", rationale: "The user still performs the press; nothing happens after it."}
+cross_cutting:
+  - {concern: documentation, action: "docs/flows.md gains an 'Engine A' section: operator table per action type, mouse vs touch, M/CHOICE/SCROLL/R rules, preset constants with sources (or 'unsourced default'), and the rule that seconds are shown as 'relative/predicted (engine, preset@ver)'. docs/decisions.md is not changed."}
+risks:
+  - {severity: low, description: "KLM/Fitts constants read as real seconds (R18).", mitigation: "Labelling rule pinned here and enforced in ui-flows; docs state the constants are borrowed."}
+  - {severity: medium, description: "Engine B (S1) needs the same path and a comparable operator list.", mitigation: "Engine is a pure function of FlowPath + preset; the C5 interface is untouched so cogulator-engine-b-spike plugs in beside it."}
+  - {severity: low, description: "Options of a select are not stored as boxes.", mitigation: "Fixed option-pointing geometry pinned (D = 2 * box.height, W = box.height) and documented."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C5: export interface Operator { op: 'K' | 'P' | 'B' | 'H' | 'M' | 'TAP' | 'SCROLL' | 'CHOICE' | 'R';
+        seconds: number; step: number; note: string | null }
+      export interface EnginePreset {
+        name: string; touch: boolean; klm: { K: number; B: number; H: number; M: number; R: number };
+        fitts: { a: number; b: number }; tap: { a: number; b: number };
+        scroll: { perViewportSec: number }; choice: { model: 'cockburn-2007' };
+      }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C5: export interface PathStep {
+        from: string; to: string | null;         // to null = blocked last step
+        action: ActionRef; control: Control | null; blocked: boolean; segment: number; }
+      export interface FlowPath { flowId: FlowId; steps: PathStep[]; seams: number[];
+        viewport: Viewport & { class: ViewportClass } }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Phase 4a: engines/klm.ts is engine A: KLM (touch-KLM on touch viewports), Fitts from boxes, a scroll
+      operator for targets outside the current viewport, M placed by KLM rules, and choice time from
+      items.choiceCostSec.
+      Fold rule: a control is in the fold when visibility !== 'hidden' && box.y < viewport.height
+      && box.x < viewport.width (boxes are page coordinates).
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Part 3, not verified: Absolute predicted seconds. KLM and Fitts constants are borrowed; flow times
+      are relative (research brief §5).
+      R18: KLM/Fitts constants read as real seconds | low | med | "Relative" labelling; operator breakdown visible

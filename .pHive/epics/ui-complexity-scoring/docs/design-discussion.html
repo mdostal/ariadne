@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Design Discussion: ui-complexity-scoring (rev 4 + gate notes)</title>
+  <style>*, *::before, *::after { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 15px;
+    line-height: 1.65;
+    color: #1a1a1a;
+    background: #f3f4f6;
+    margin: 0;
+    padding: 0;
+  }
+  .page-wrap {
+    max-width: 1140px;
+    margin: 0 auto;
+    padding: 2rem;
+    display: flex;
+    gap: 2rem;
+    align-items: flex-start;
+  }
+  .content {
+    flex: 1;
+    min-width: 0;
+    background: #fff;
+    border: 1px solid #e5e5e5;
+    border-radius: 6px;
+    padding: 2.5rem 3rem;
+  }
+  h1, h2, h3, h4 { margin-top: 2rem; margin-bottom: 0.5rem; font-weight: 600; }
+  h1 { font-size: 1.75rem; border-bottom: 2px solid #e5e5e5; padding-bottom: 0.5rem; }
+  h2 { font-size: 1.35rem; border-bottom: 1px solid #f0f0f0; padding-bottom: 0.25rem; }
+  p { margin: 0.75rem 0; }
+  pre {
+    background: #f6f6f6;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    padding: 1rem;
+    overflow-x: auto;
+    font-size: 0.875em;
+  }
+  code { font-family: 'SFMono-Regular', Consolas, monospace; font-size: 0.875em; background: #f0f0f0; padding: 0.1em 0.3em; border-radius: 3px; }
+  pre code { background: none; padding: 0; font-size: 1em; }
+  blockquote { border-left: 3px solid #ccc; margin: 1rem 0; padding: 0.5rem 1rem; color: #555; }
+  ul, ol { padding-left: 1.5rem; }
+  li { margin: 0.25rem 0; }
+  figure {
+    margin: 1.5rem 0;
+    padding: 1rem;
+    border: 1px dashed #ccc;
+    border-radius: 4px;
+    background: #f9f9f9;
+    text-align: center;
+  }
+  figure img { max-width: 100%; height: auto; border-radius: 3px; }
+  figure figcaption { font-size: 0.85em; color: #666; margin-top: 0.5rem; }
+  figure[data-placeholder]::before {
+    content: attr(data-placeholder);
+    display: block;
+    font-style: italic;
+    color: #888;
+    padding: 2rem;
+  }
+  .mermaid { margin: 1.5rem 0; }
+  hr { border: none; border-top: 1px solid #e5e5e5; margin: 2rem 0; }
+  a { color: #0066cc; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { border: 1px solid #ddd; padding: 0.5rem 0.75rem; text-align: left; }
+  th { background: #f5f5f5; font-weight: 600; }
+
+  /* ── Story cards ─────────────────────────────────────────── */
+  .story-card {
+    border: 1px solid #e0e7ef;
+    border-radius: 8px;
+    padding: 1.25rem 1.5rem 1rem;
+    margin: 1.5rem 0;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,.07);
+  }
+  .story-card > h2:first-child { margin-top: 0; }
+  .complexity-low    { border-left: 4px solid #10b981; }
+  .complexity-medium { border-left: 4px solid #f59e0b; }
+  .complexity-high   { border-left: 4px solid #ef4444; }
+
+  /* ── Status badges ───────────────────────────────────────── */
+  .badge {
+    display: inline-block;
+    font-size: 0.7em;
+    font-weight: 700;
+    padding: 0.2em 0.65em;
+    border-radius: 12px;
+    vertical-align: middle;
+    margin-left: 0.6rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .badge-pending     { background: #fef3c7; color: #92400e; }
+  .badge-in-progress { background: #dbeafe; color: #1e40af; }
+  .badge-done        { background: #d1fae5; color: #065f46; }
+  .badge-blocked     { background: #fee2e2; color: #991b1b; }
+  .badge-todo        { background: #f3f4f6; color: #374151; }
+
+  /* ── Collapsible details ─────────────────────────────────── */
+  details {
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    margin: 0.75rem 0;
+    overflow: hidden;
+  }
+  details > summary {
+    padding: 0.55rem 1rem;
+    cursor: pointer;
+    font-weight: 600;
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: #f9fafb;
+  }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before {
+    content: 'B6';
+    font-size: 0.6em;
+    transition: transform 0.15s;
+    flex-shrink: 0;
+    color: #9ca3af;
+  }
+  details[open] > summary::before { transform: rotate(90deg); }
+  details[open] > summary { border-bottom: 1px solid #e5e7eb; }
+  .details-body { padding: 0.75rem 1rem; }
+
+  /* ── Sticky TOC ──────────────────────────────────────────── */
+  .toc-nav {
+    position: sticky;
+    top: 1rem;
+    width: 210px;
+    flex-shrink: 0;
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 1rem;
+    font-size: 0.82em;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    line-height: 1.45;
+  }
+  .toc-nav h4 {
+    margin: 0 0 0.6rem;
+    font-size: 0.78em;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: #6b7280;
+  }
+  .toc-nav ol { padding-left: 1rem; margin: 0; list-style: none; padding-left: 0; }
+  .toc-nav li { margin: 0.25rem 0; }
+  .toc-nav li.toc-h3 { padding-left: 0.9rem; }
+  .toc-nav a { color: #374151; text-decoration: none; }
+  .toc-nav a:hover { color: #0066cc; text-decoration: underline; }
+
+  /* ── Syntax highlight ────────────────────────────────────── */
+  .hl-k { color: #7c3aed; font-weight: 600; }
+  .hl-s { color: #059669; }
+  .hl-c { color: #9ca3af; font-style: italic; }
+  .hl-n { color: #d97706; }
+
+  /* ── Dark mode ───────────────────────────────────────────── */
+  @media (prefers-color-scheme: dark) {
+    body { color: #e5e7eb; background: #0f172a; }
+    .content { background: #1e293b; border-color: #334155; }
+    h1 { border-bottom-color: #334155; }
+    h2 { border-bottom-color: #263045; }
+    pre { background: #0f172a; border-color: #334155; }
+    code { background: #334155; color: #e2e8f0; }
+    blockquote { border-color: #4b5563; color: #9ca3af; }
+    th { background: #334155; }
+    th, td { border-color: #4b5563; }
+    figure { border-color: #4b5563; background: #0f172a; }
+    figure figcaption { color: #9ca3af; }
+    a { color: #60a5fa; }
+    hr { border-color: #334155; }
+    .story-card { background: #1e293b; border-color: #334155; box-shadow: none; }
+    .toc-nav { background: #0f172a; border-color: #334155; }
+    .toc-nav h4 { color: #9ca3af; }
+    .toc-nav a { color: #d1d5db; }
+    .toc-nav a:hover { color: #60a5fa; }
+    details { border-color: #334155; }
+    details > summary { background: #0f172a; }
+    details[open] > summary { border-color: #334155; }
+    .badge-pending     { background: #451a03; color: #fde68a; }
+    .badge-in-progress { background: #1e3a5f; color: #93c5fd; }
+    .badge-done        { background: #064e3b; color: #6ee7b7; }
+    .badge-blocked     { background: #450a0a; color: #fca5a5; }
+    .badge-todo        { background: #1e293b; color: #9ca3af; }
+    .hl-k { color: #a78bfa; }
+    .hl-s { color: #34d399; }
+    .hl-c { color: #6b7280; }
+    .hl-n { color: #fbbf24; }
+  }
+
+  /* ── Print ───────────────────────────────────────────────── */
+  @media print {
+    body { background: #fff; color: #000; }
+    .page-wrap { display: block; padding: 0; max-width: 100%; }
+    .toc-nav { display: none; }
+    .content { border: none; box-shadow: none; border-radius: 0; padding: 0.5rem 0; }
+    .story-card { box-shadow: none; break-inside: avoid; border: 1px solid #ccc; }
+    details > :not(summary) { display: block !important; }
+    details { border: none; }
+    details > summary { background: none; border: none; cursor: default; }
+    details > summary::before { display: none; }
+    a { color: #000; text-decoration: underline; }
+    pre { white-space: pre-wrap; word-break: break-word; }
+  }</style>
+  
+</head>
+<body>
+  <div class="page-wrap">
+    <nav class="toc-nav"><h4>Contents</h4><ol><li><a href="#0-prelude">0. Prelude</a></li><li><a href="#1-what-are-we-doing">1. What Are We Doing?</a></li><li><a href="#2-what-i-found">2. What I Found</a></li><li><a href="#3-my-proposed-approach">3. My Proposed Approach</a></li><li><a href="#3a-rev-4-crawl-modes-suggestions-features-ratings-calibration-supersedes-slice-numbering">3a. Rev 4: crawl modes, suggestions, features, ratings, calibration (supersedes slice numbering)</a></li><li><a href="#3b-planner-resolutions-hv-round-2026-11-20">3b. Planner resolutions (H/V round, 2026-11-20)</a></li><li><a href="#4-what-could-go-wrong">4. What Could Go Wrong</a></li><li><a href="#5-dependencies-and-constraints">5. Dependencies and Constraints</a></li><li><a href="#6-open-questions">6. Open Questions</a></li><li><a href="#7-verification-strategy">7. Verification Strategy</a></li><li><a href="#8-scale-assessment">8. Scale Assessment</a></li><li><a href="#9-revision-notes">9. Revision notes</a></li></ol></nav>
+    <div class="content">
+      <h1 id="design-discussion-ui-complexity-scoring-rev-4-gate-notes">Design Discussion: ui-complexity-scoring (rev 4 + gate notes)</h1>
+<section class="story-card"><h2 id="0-prelude">0. Prelude</h2>
+<p><strong>NORTH STAR</strong></p>
+<ul>
+<li>Goal: crawl a fully functional app at every viewport, screenshot every page, and score many complexity metrics, each one separately: items, groupings, levels, interactions between pages, the path and clicks to get there, visual clutter, design consistency and accessibility. Roll them up transparently and combine them only after we learn which ones matter.</li>
+<li>Purpose: judge and help clean designs. Take a complex cluster like flayr to a simple product that keeps all its features: an easy average flow, an advanced mode for the complexity, and guidance (possibly chat driving the UI) that walks users there.</li>
+<li>Audience: builders of any app (flayr first). Scale: internal, tiny.</li>
+</ul>
+<p><strong>PRIOR DECISIONS:</strong> none in the KG. Repo decisions D0–D6 apply. <strong>git_flow:</strong> <code>main</code> → <code>feat/ui-complexity-scoring</code>.</p>
+<p><strong>Rev 3</strong> reflects the founder's answers at the design gate (2026-11-20):</p>
+<ul>
+<li>Flows are config matchers now, with recorded runs and code-derived routes later.</li>
+<li>No weighted heuristic yet; the basic average comes first.</li>
+<li>Many metrics, rolled up.</li>
+<li>Viewports are fully configurable (desktop, tablet and mobile by default) and can be detected from the app's breakpoints.</li>
+<li>Visual clutter and accessibility come in now.</li>
+<li>The signed-in flayr crawl is in scope.</li>
+<li>Distribution moves to a follow-up epic.</li>
+</ul>
+<p>Rev 2's grill and review resolutions still hold (§9) except where rev 3 changes them; those rows are marked.</p>
+<p><strong>Rev 4</strong> (founder, 2026-11-20, after the design gate) adds:</p>
+<ul>
+<li><strong>Crawl modes.</strong> <code>full</code> maps every feature in the site and may run for a very long time, so it's resumable forever. <code>flows</code> is goal-directed walkthroughs of the declared flows.</li>
+<li><strong>Prioritisation.</strong> User-set priorities order the crawl frontier.</li>
+<li><strong>Flow suggestions.</strong> Ariadne proposes new flows during the crawl and offers to crawl them.</li>
+<li><strong>Feature inventory.</strong> Every feature found can be ranked and rated.</li>
+<li><strong>People's ease ratings.</strong> A Single Ease Question (SEQ) score per flow and feature, kept next to the computed metrics.</li>
+<li><strong>Anchors derived from the first crawls,</strong> not hand-seeded.</li>
+<li><strong>Fixed answers:</strong> the flayr key flows are sign up → first post, connect an ad account, build a campaign and invite a teammate. Slices 3b, visual and graph view are stretch goals. Default theme only.</li>
+</ul>
+<p>See §3a, which supersedes the slice numbering in §3.</p>
+</section><section class="story-card"><h2 id="1-what-are-we-doing">1. What Are We Doing?<span class="badge badge-done">done</span></h2>
+<p>We're taking Ariadne from &quot;Map&quot; to &quot;Map + Measure + Chart, with a UI&quot;, built around a <strong>metric tree</strong>.</p>
+<ul>
+<li><strong>Leaves:</strong> many raw metrics, per state, per flow and per app. Each is measured in its own unit and kept forever.</li>
+<li><strong>Leaf scores:</strong> each leaf is turned into a 0–1 complexity score using fixed reference points. These are set per metric, per viewport class and per scope (above the fold vs the full page), and versioned as <code>scoring-curves@N</code>.</li>
+<li><strong>Families:</strong> Items, Groupings, Levels, Connectivity, Path cost, Visual, Design consistency and Accessibility. Each family's score is a <strong>plain unweighted mean</strong> of its leaf scores, labelled &quot;basic average&quot;, with every leaf visible beneath it.</li>
+<li><strong>Complexity</strong> (per state, per flow, per app): the basic average of its family scores, labelled the same way and drillable to every leaf.</li>
+<li><strong>No weights now.</strong> Once 5–10 metrics prove consistent across apps and viewports, a later epic designs the real combined heuristic from what we've learned.</li>
+</ul>
+<p><strong>Viewports are fully configurable.</strong></p>
+<ul>
+<li><code>--viewports desktop,tablet,mobile</code> is the default set.</li>
+<li>Any <code>WxH[,touch]</code> is accepted.</li>
+<li><code>auto</code> reads the app's CSS media-query breakpoints at run time and picks one viewport per breakpoint band.</li>
+<li>Each viewport is its own snapshot. A <strong>crawl set</strong> groups the snapshots of one run, so the UI can compare viewports side by side.</li>
+<li>Every per-state metric is measured for both scopes: <strong>fold</strong> (first viewport) and <strong>page</strong> (whole page).</li>
+</ul>
+<p><strong>Done</strong> means:</p>
+<ul>
+<li>Fixture app: crawl the set, measure, and in the UI rank states and flows by any leaf, family or complexity, per viewport and scope. Every number drills down to its inputs. Tests cover all of it.</li>
+<li>flayr, signed-out <strong>and signed-in</strong> (dev.flayr.social test users), desktop, tablet and mobile: the same, with the real key flows declared. The founder judges whether the rankings match his sense of flayr's complexity.</li>
+</ul>
+<p><strong>Explicitly later:</strong></p>
+<ul>
+<li>the combined weighted heuristic</li>
+<li>recorded-run flows</li>
+<li>code-derived routes (reading the target's source)</li>
+<li>PostHog real-traffic weighting</li>
+<li>information-scent embeddings</li>
+<li>LLM/UIClip judges</li>
+<li>Guide (walk users through, chat drives the UI)</li>
+<li>Diff</li>
+<li>Distribution (Tauri, <code>install.sh</code>, MCP, <code>agent init</code>): the follow-up epic &quot;ariadne-distribution&quot;</li>
+<li>Theme variants beyond the crawled theme (as a config dimension, like viewports)</li>
+</ul>
+</section><section class="story-card"><h2 id="2-what-i-found">2. What I Found</h2>
+<ul>
+<li><strong>Codebase facts from rev 2 still hold:</strong></li>
+</ul>
+<p>  - <code>addState()</code> is the screenshot hook.   - The trailing <code>sleep</code> in <code>settle()</code> delays the shot.   - Boxes are in page coordinates.   - Partial crawls fake structure.   - Edge traversability is <code>to != null</code> plus <code>note</code>.   - <code>graph.sqlite</code> is rebuilt on every finish.   - Readers reject other versions.   - Tests take the real lock and write to <code>os.tmpdir()</code>.</p>
+<ul>
+<li><strong>Viewports today</strong> are a fixed map in <code>src/config.ts:97-100</code> (desktop 1280x800, phone 390x844 touch), and <code>--viewport</code> picks exactly one per crawl. A crawl set just runs the crawler once per viewport, in sequence, under one lock and one group id.</li>
+<li><strong>Breakpoints are discoverable in page.</strong> <code>document.styleSheets</code> → <code>CSSMediaRule.media</code> gives <code>min-width</code>/<code>max-width</code> values for same-origin sheets. Cross-origin sheets throw on <code>cssRules</code>, so we fall back to <code>matchMedia</code> probes at common widths.</li>
+<li><strong>Lighthouse is the roll-up precedent.</strong></li>
+</ul>
+<p>  - <code>shared/statistics.js</code> <code>getLogNormalScore({p10, median}, value)</code> (Apache-2.0, no dependencies, about 100 lines) maps a raw value to 0–1 with two fixed control points.   - Control points are set separately for mobile and desktop in each audit's <code>defaultOptions</code>, and versioned through major releases and the scorecalc <code>curves</code> table.   - Its Best Practices category is a plain equal-weight mean.</p>
+<ul>
+<li><strong>SUM</strong> (Sauro) is the UX precedent: spec-limit normalisation, an equal-weight average, parts always visible.</li>
+<li><strong>SonarQube</strong> (worst issue sets the grade) and <strong>CodeScene</strong> (opaque formula) are the patterns <em>not</em> to copy.</li>
+<li><strong>Nobody scores above-the-fold against the full page as separate scores.</strong> Ariadne would be first.</li>
+<li><strong>Accessibility runs in page, during the crawl.</strong></li>
+</ul>
+<p>  - <code>@axe-core/playwright</code> (MPL-2.0) and IBM <code>accessibility-checker</code> (Apache-2.0) are two engines to A/B.   - colorjs.io (MIT) does WCAG 2 and APCA contrast from computed styles.   - Tap-target size comes free from our control boxes (mobile/touch viewports).   - They need the live page, so they run at state capture, not in <code>measure</code>.</p>
+<ul>
+<li><strong>Visual clutter runs offline over screenshots.</strong> AIM metric modules (MIT; m4 contour density, m7 subband entropy, m8 feature congestion, m21 visual blocks/alignment, m22 white space) against <code>visual-clutter</code> (MIT; feature congestion and subband entropy) gives a natural A/B on m7/m8. Both are Python. <code>uv</code> 0.13.8 is on dragon, Python 3.14 is system, and AIM targeted 3.7, so the modules will be ported or pinned in a <code>uv</code> project.</li>
+<li><strong>Design consistency</strong> can come from computed styles sampled in the collector: distinct font sizes, font families, text colours and spacing values per state and per app. <code>@projectwallace/css-analyzer</code> (MIT) gives stylesheet-level token drift. The research notes it as maintained.</li>
+<li><strong>Signed-in flayr</strong> is dev.flayr.social with Clerk test users via <code>storageState</code> (D1, README). The credential comes from the founder through a secure prompt and is never committed.</li>
+</ul>
+</section><section class="story-card"><h2 id="3-my-proposed-approach">3. My Proposed Approach<span class="badge badge-blocked">blocked</span></h2>
+<p>The slices are vertical. Each one leaves a working, demoable Ariadne and grows the UI with it.</p>
+<p><strong>Slice 0: host rule.</strong> Unchanged from rev 2.</p>
+<ul>
+<li><code>ARIADNE_LOCK</code> → <code>ARIADNE_HOME</code> → <code>~</code> lock resolution (machine-wide, D4 amended).</li>
+<li><code>scripts/env.sh</code> (<code>TMPDIR</code>, <code>ARIADNE_HOME</code>, <code>PLAYWRIGHT_BROWSERS_PATH</code>, <code>npm_config_cache</code>, <code>UV_CACHE_DIR</code>, a sandbox <code>HOME</code>).</li>
+<li>A guard test that the sandbox <code>HOME</code> stays empty.</li>
+</ul>
+<p><strong>Slice 1: capture foundation.</strong></p>
+<ul>
+<li><strong>Schema v2</strong>, one bump:</li>
+</ul>
+<p>  - <code>State.screenshot { path, kind, width, height, scrollX, scrollY, format }</code>   - <code>Control.required</code>   - <code>State.fold { controlCount… }</code> is not stored; it's derived from the boxes. Only raw facts are stored.   - <code>Snapshot.viewport</code> adds <code>class</code> (desktop | tablet | mobile | custom)   - <code>Snapshot.crawlSet</code> (group id)   - <code>Snapshot.theme</code>   - <code>stats.screenshotSec</code></p>
+<ul>
+<li><strong>Viewports.</strong></li>
+</ul>
+<p>  - <code>--viewports</code> accepts a list, presets, <code>WxH[,touch]</code> or <code>auto</code>.   - The default presets are desktop 1440x900, tablet 768x1024 (touch) and mobile 390x844 (touch). They're configurable, and the old <code>phone</code> name is an alias.   - <code>ariadne breakpoints &lt;url&gt;</code> prints the detected bands; <code>auto</code> uses them.   - A crawl set runs the viewports in sequence.</p>
+<ul>
+<li><strong>Screenshots.</strong></li>
+</ul>
+<p>  - Full-page WebP (PNG above 16,383 px), taken right after the final collect. The politeness sleep moves to before each action.   - <code>animations: 'disabled'</code>.   - Masks: <code>ignoreSelectors</code>, configured selectors, and password fields always.   - <code>excludeRoutes</code>.   - Screenshot time counts against the budget.</p>
+<ul>
+<li><strong>Fixture app:</strong> required-field form, a 3-step flow ending on a risky Publish, a dead end, a hub, a tall page, a low-contrast block, small tap targets, and a CSS breakpoint at 900px.</li>
+<li><strong>UI shell:</strong> <code>ui/</code> on Next.js 16 standalone, following portunus/ui.</li>
+</ul>
+<p>  - Loopback bind and a bind test; <code>proxy.ts</code> checks Host on all methods; path-traversal guard.   - Views: Crawl sets/snapshots list, and State detail with the screenshot and a box overlay, plus a fold line drawn at the viewport height.   - A viewport switcher that jumps to the same state in another viewport, matched by route + dialogs + tabs.   - <code>ariadne ui</code> launcher. Playwright e2e.</p>
+<ul>
+<li><strong>Data access:</strong> a shared read-only <code>src/read/</code>; compute and write go through the CLI (D8).</li>
+<li><strong>Re-crawl:</strong> book flayr signed-out on dragon (desktop, tablet, mobile).</li>
+</ul>
+<p><strong>Slice 2: metric tree core + Items/Groupings/Levels/Connectivity + tables.</strong></p>
+<ul>
+<li><strong><code>src/measure/curves.ts</code>.</strong> Port <code>getLogNormalScore</code>, keep the Apache-2.0 header, and invert it so that higher means more complex.</li>
+</ul>
+<p>  - Anchors are <code>simple</code> (score 0.1) and <code>typical</code> (0.5) in the leaf's own unit. Bounded ratios use a clamped linear map instead.   - Anchors are keyed by leaf × viewport class × scope.   - <code>curves/scoring-curves@1.json</code> gives every anchor a <code>rationale</code>, initially hand-seeded from guidance and judgement. They're recalibrated only in a new version, with a changelog entry.</p>
+<ul>
+<li><strong><code>src/measure/tree.ts</code>.</strong> Families are unweighted means of applicable leaves. A leaf that doesn't apply gets weight 0, and a leaf that fails makes the family <code>null</code> rather than a partial mean. Complexity is the unweighted mean of families. Everything is labelled <code>basic-average</code>.</li>
+<li><strong>Leaves</strong> (per state, for both fold and page scopes):</li>
+</ul>
+<p>  - <strong>Items:</strong> interactive controls; by group (actions, inputs, links, navigation); required inputs; risky actions; hidden controls (progressive disclosure); headings; text length; text density; open dialogs; choice cost (Cockburn 2007 model, seconds).   - <strong>Groupings:</strong> landmark regions; distinct control clusters (geometric clustering of boxes); headings-to-sections ratio; list/table groups; maximum controls in any one group.   - <strong>Levels:</strong> fewest steps from the start (graphology <code>MultiDirectedGraph</code> over traversable edges); discovery depth (informational).   - <strong>Connectivity:</strong> out- and in-degree (traversable); dead end; betweenness. At app level: compactness, stratum, share of states at levels ≥ k.</p>
+<ul>
+<li><strong>Coverage flags</strong> (complete / partial / unexplored) on every structural leaf, and app-level ratios on partial crawls.</li>
+<li><strong>Output and config.</strong></li>
+</ul>
+<p>  - Outputs: <code>runs/&lt;id&gt;/scores.json</code> and <code>scores.sqlite</code>, separate files, atomic writes. They record the graph hash, the <code>scoring-curves</code> version and the resolved measure config, and refuse to run against a stale graph.   - <code>configs/&lt;target&gt;.measure.json</code> holds flows and presets. The curves version is picked when scores are read, never in the measure config (outline Decision 1).   - <code>ariadne measure &lt;run-dir | crawl-set&gt;</code>.</p>
+<ul>
+<li><strong>UI.</strong></li>
+</ul>
+<p>  - <strong>States</strong> table: sortable by any leaf, family or complexity; viewport and scope toggles; group-by-route toggle; coverage badges.   - <strong>Metric tree</strong> panel on State detail: complexity → families → leaves, with the raw value, unit, anchor and score.   - Viewports side by side: the same route across desktop, tablet and mobile.</p>
+<p><strong>Slice 3: flows + path cost.</strong></p>
+<ul>
+<li><strong>Automatic flows:</strong> one to every state, the cheapest path from the start (&quot;how do I get here&quot;). <strong>Config flows</strong> use StateMatchers <code>{route, title, heading, dialog, control:{role,name}}</code> as <code>from</code>, <code>to</code> and <code>via</code>. When several states match, use the cheapest, and the last step may be a blocked control.</li>
+<li><strong>Engine A</strong>, behind <code>PathCostEngine.time(path, preset) → {seconds, operators[], engine, version}</code>:</li>
+</ul>
+<p>  - KLM, with touch-KLM for touch viewports   - Fitts from boxes   - a scroll operator for targets outside the current viewport   - M placed by KLM rules   - choice time per screen on the path</p>
+<ul>
+<li><strong>Path selection:</strong> Dijkstra with an approximate cost, then the chosen path is re-timed exactly. Fewest hops is also reported.</li>
+<li><strong>Path cost leaves:</strong> steps, clicks, typing, selects, scrolls, screens, branches, predicted seconds.</li>
+<li><strong>UI:</strong> a Flows table and Flow detail (step thumbnails, operator breakdown, blocked last control highlighted), compared across viewports.</li>
+</ul>
+<p><strong>Slice 3b: engine B spike (timeboxed, droppable).</strong> Cogulator's modeling engine re-times the same paths behind <code>PathCostEngine</code>. The A/B shows both engines side by side.</p>
+<p><strong>Slice 4: accessibility + design consistency (in-crawl, JS).</strong></p>
+<ul>
+<li>At state capture, run <strong>axe-core</strong> and <strong>IBM checker</strong>, two engines, A/B. Store their violation counts by impact and rule, element boxes included, in v2 <code>State.audits</code>.</li>
+</ul>
+<p>  - This is a v2 field, so it ships with Slice 1's bump as <code>null</code> until enabled. That avoids a v3.</p>
+<ul>
+<li><strong>Contrast</strong> from computed styles via colorjs.io: WCAG 2 and APCA failures per state.</li>
+<li><strong>Tap targets</strong> below 24/44 px on touch viewports, from boxes.</li>
+<li><strong>Design consistency:</strong> the collector samples computed styles for distinct font sizes, families, text colours and spacing values per state; <code>css-analyzer</code> gives the app-wide token counts.</li>
+<li>New families: <strong>Accessibility</strong> and <strong>Design consistency</strong>. UI overlays draw violation and contrast boxes on the screenshot.</li>
+<li><code>crawl-safety</code> applies: the audits are read-only in page, and the time they add counts against the budget.</li>
+</ul>
+<p><strong>Slice 5: visual clutter (offline, Python, A/B).</strong></p>
+<ul>
+<li><code>measure-visual/</code> is a <code>uv</code> project (pinned, with its venv and cache under <code>/pantheon</code> via <code>env.sh</code>). It contains:</li>
+</ul>
+<p>  - the ported AIM m4/m7/m8/m21/m22 metrics plus colourfulness   - the <code>visual-clutter</code> package (feature congestion and subband entropy) as engine B for m7/m8</p>
+<ul>
+<li><code>ariadne measure --visual</code> runs it over screenshots, cropping to the fold and page scopes.</li>
+<li>New family <strong>Visual</strong>, with an A/B view of AIM against visual-clutter.</li>
+<li>Port fidelity is checked on AIM's own sample images, where they're available.</li>
+</ul>
+<p><strong>Slice 6: signed-in flayr.</strong></p>
+<ul>
+<li><code>configs/flayr-dev-signed-in.json</code> points at dev.flayr.social. The test-user <code>storageState</code> lives under <code>ARIADNE_HOME/secrets/</code>, obtained through the founder's secure prompt, git-ignored and never logged.</li>
+<li>Declare the four real key flows in <code>flayr.measure.json</code>: sign up → first post (two joined segments, §3b #4), connect an ad account, build a campaign, invite a teammate.</li>
+<li>Crawl desktop, tablet and mobile in resumable chunks on dragon, then measure everything.</li>
+<li>Gated by <code>security:plan-audit</code>.</li>
+</ul>
+<p><strong>Slice 7: app graph view.</strong></p>
+<ul>
+<li>Cytoscape + elkjs in a worker: route compound nodes, a toggle for inferred edges, focus+neighbourhood.</li>
+<li>Colour by any leaf, family or complexity on a colourblind-safe scale with a legend; filters.</li>
+<li>Last, because nothing depends on it.</li>
+</ul>
+</section><section class="story-card"><h2 id="3a-rev-4-crawl-modes-suggestions-features-ratings-calibration-supersedes-slice-numbering">3a. Rev 4: crawl modes, suggestions, features, ratings, calibration (supersedes slice numbering)<span class="badge badge-blocked">blocked</span></h2>
+<p><strong>Slice map (rev 4):</strong></p>
+<p>| # | Slice | Core/stretch | |---|---|---| | 0 | Host rule | core | | 1 | Capture foundation: v2 schema, viewports, crawl sets, <code>auto</code> breakpoints, screenshots, fixture app, UI shell | core | | 2 | <strong>Crawl modes + priority frontier + feature inventory</strong> (new) | core | | 3 | Metric tree core: Items, Groupings, Levels, Connectivity, raw-value tables (old S2) | core | | 4 | Flows: config + auto, engine A path cost, <strong>flow suggestions + accept loop</strong> (old S3, extended) | core | | 5 | Accessibility + design consistency (old S4) | core | | 6 | <strong>Calibration + people's ratings</strong>: derive <code>scoring-curves@1</code>, SEQ ratings in the UI (new) | core | | 7 | Signed-in flayr: 4 key flows, <code>flows</code> then <code>full</code> at 3 viewports (old S6) | core | | S1 | Cogulator engine B (old 3b) | stretch | | S2 | Visual clutter, Python (old S5) | stretch | | S3 | App graph view (old S7) | stretch |</p>
+<p><strong>Slice 2: crawl modes, priority frontier, feature inventory.</strong></p>
+<ul>
+<li><strong>Modes:</strong></li>
+</ul>
+<p>  - <code>--mode full</code> explores every reachable state. The budget is unlimited by default, run as <code>--session-limit</code> chunks and resumed until the queue is empty.   - <code>--mode flows</code> runs a goal-directed best-first search towards each declared flow's <code>to</code> matcher. It stops when every flow is reached or the budget runs out.   - <code>--mode full --flows-first</code> runs the walkthroughs first, then keeps mapping everything.</p>
+<ul>
+<li><strong>Priority frontier.</strong> The FIFO <code>queue: string[]</code> becomes a deterministic priority queue that is stored in the checkpoint. A state's priority is the sum of:</li>
+</ul>
+<p>  - (a) user priorities: route or feature patterns with weights, from <code>configs/&lt;target&gt;.priorities.json</code> or <code>--priority</code>   - (b) the flow-goal heuristic: how well a control name or route matches the goal's matcher terms, plus whether the route prefix leads towards the goal   - (c) a depth penalty   - (d) a novelty bonus for unseen route templates</p>
+<p>  Ties are broken by discovery order, so the same inputs give the same crawl. No LLM is involved (D1). This is recorded as D10, amending D1's BFS.</p>
+<ul>
+<li><strong>Feature inventory.</strong></li>
+</ul>
+<p>  - A <em>feature</em> is a navigable area: the top-level navigation entries (landmark <code>navigation</code> links and buttons), their route-prefix subtrees, and any dialog or wizard reached from them.   - It's derived after the crawl and refined as suggestions are accepted.   - Written to <code>features.json</code> per snapshot as <code>{id (stable: route prefix + nav label), name, states[], flows[], coverage}</code>. Every feature is rankable.</p>
+<ul>
+<li><strong>Never-ending crawls stay safe.</strong> Politeness and safety are unchanged (D3, D4): the per-route cap still applies, <code>excludeRoutes</code> still applies, and the run stops cleanly at every chunk boundary.</li>
+</ul>
+<p><strong>Slice 4 additions: flow suggestions and the accept loop.</strong></p>
+<ul>
+<li><strong>Suggester</strong> (deterministic rules, run on each new state). It proposes a flow when it sees:</li>
+</ul>
+<p>  - controls named with creation or connection verbs (create, new, add, invite, connect, build, set up, upload)   - a form with a submit (blocked or not)   - a wizard or stepper (&quot;Step n of m&quot;, <code>aria-current=&quot;step&quot;</code>)   - a dialog titled &quot;Create …&quot; / &quot;New …&quot;   - a high-betweenness entry into an unexplored subtree</p>
+<p>  Each suggestion is <code>{id, name, from, to (StateMatcher), evidence, featureId, score}</code> and is written incrementally to <code>runs/&lt;id&gt;/suggestions.json</code>.</p>
+<ul>
+<li><strong>Offer:</strong></li>
+</ul>
+<p>  - The CLI prints new suggestions as they appear, and <code>ariadne flows list|accept|reject &lt;id&gt; [--priority n]</code> manages them.   - The UI has a Suggestions panel with Accept and Priority actions. Writes go through the CLI (D8).   - Accepted flows go into <code>configs/&lt;target&gt;.measure.json</code>, which is shared with the crawl. A running crawl re-reads accepted flows and priorities at each checkpoint and re-prioritises its frontier. Chunked crawls pick them up on the next chunk.</p>
+<p><strong>Slice 6: calibration and people's ratings.</strong></p>
+<ul>
+<li><strong>Calibration.</strong></li>
+</ul>
+<p>  - Until calibrated, every leaf shows <strong>raw values only</strong> and leaf scores are <code>uncalibrated</code>. Raw tables and rankings work from Slice 3 on.   - <code>ariadne curves derive --from &lt;crawl-sets…&gt; --name scoring-curves@1</code> sets each anchor (leaf × viewport class × scope) from the observed distribution across the chosen crawls: <code>simple</code> = p10, <code>typical</code> = median. The sources and n are recorded with each anchor.   - The founder reviews the re-grade diff in the UI and accepts the version once it's reasonable. Calibration is continuous: derive, diff, accept, repeat (see the H/V-gate notes in §3b).</p>
+<ul>
+<li><strong>Caveat.</strong> Deriving anchors only from flayr would make flayr &quot;typical&quot; by definition. The derivation set must include the fixture app and at least two other UIs: sibling Pantheon gods first (portunus against its dev vault, mnemosyne, heimdall) and public sites later.</li>
+<li><strong>People's ratings.</strong></li>
+</ul>
+<p>  - The UI asks the Single Ease Question (&quot;Overall, this task was…&quot;, 1 very difficult to 7 very easy), with an optional comment, per flow, feature or state.   - Stored as <code>ratings/&lt;target&gt;.jsonl</code> under the runs root: <code>{subject: flow|feature|state, subjectId (stable ids: flow name, feature id, state signature), viewport, rater, seq, comment, at, snapshotId}</code>. Written through <code>ariadne rate</code>.   - Tables show &quot;people's ease&quot; (mean SEQ, n) next to the computed complexity, so disagreements stand out. This is the ground truth the later combined heuristic will be fitted to.</p>
+<p><strong>Slice 7 (signed-in flayr).</strong> Run <code>--mode flows</code> for the four key flows at desktop, tablet and mobile. Then <code>--mode full --flows-first</code> in resumable chunks on dragon, scheduled under load limits. Accept suggested flows as they appear, and collect people's SEQ ratings on the four flows.</p>
+</section><section class="story-card"><h2 id="3b-planner-resolutions-hv-round-2026-11-20">3b. Planner resolutions (H/V round, 2026-11-20)<span class="badge badge-blocked">blocked</span></h2>
+<p>These answer the TPM's PLANNER QUESTIONs (vertical-plan §5). Where this section conflicts with §3, §3a or §4, this section wins.</p>
+<ol>
+<li><strong>v2 carries every field the epic needs</strong>, nullable until filled:</li>
+</ol>
+<p>   - <strong>Snapshot:</strong> <code>State.screenshot</code>, <code>Control.required</code>, landmark/group membership and nav membership on controls, step markers (<code>aria-current=&quot;step&quot;</code>, &quot;Step n of m&quot;), <code>State.styles</code> (sampled computed styles), contrast samples, <code>State.audits</code>, and <code>Snapshot.{viewport.class, crawlSet, theme, mode, configHash, measureConfigHash, exemplar, robots}</code>.    - <strong>Stats:</strong> <code>stats.{screenshotSec, auditSec, styleSec}</code>.</p>
+<p>   <code>schema-v2-contract</code> pins the full list. No v3 in this epic.</p>
+<ol>
+<li><strong><code>scoring-curves@1</code> is derived, never hand-seeded.</strong> Every &quot;hand-seed&quot; mention in §3 and §4 is superseded by §3a and §6. Until 6b, leaves are raw-only and <code>uncalibrated</code>. Ranking by raw leaf works from 3a; ranking by family or complexity works after 6b. The UI says so plainly.</li>
+<li><strong>Families added after the freeze</strong> (S2 Visual) stay <code>uncalibrated</code> until a deliberate <code>scoring-curves@2</code>.</li>
+<li><strong>Four key flows.</strong> &quot;Sign up → first post&quot; is measured as two joined segments: signed-out sign-up, then signed-in first post ending at the blocked Publish. The role switch is a declared seam, not a crawl step.</li>
+<li><strong>Anchors.</strong> <code>simple</code> = the <strong>median</strong> of the exemplar (&quot;good&quot;) distribution; <code>typical</code> = the median of the broad set. Each anchor records its sources and n, and anchors with few exemplars are flagged <code>exemplar-thin</code>.</li>
+<li><strong>The fixture app is for tests only</strong>, never part of the calibration set (it's synthetic).</li>
+<li><strong>Third-party crawling:</strong></li>
+</ol>
+<p>   - robots.txt is honoured for <strong>every</strong> target, with an explicit per-config opt-out for our own targets (flayr, Pantheon UIs).    - The third-party politeness floor is 3000 ms.    - &quot;Large&quot; exemplar set means ≥ 30 sites.    - In-page axe/IBM audits on third-party pages are read-only and allowed.    - Third-party screenshots stay local under the runs root and are never committed.    - All of this is under gate G2.</p>
+<ol>
+<li><strong>Accepted flows and priorities</strong> go into an overlay at <code>ARIADNE_HOME/targets/&lt;target&gt;/overlay.json</code>, not into the git-tracked config. A running crawl re-reads the overlay at checkpoints. <code>ariadne flows export</code> writes accepted flows into <code>configs/&lt;target&gt;.measure.json</code> for committing. The UI never writes tracked files. The same pattern applies to curves: versions and the <code>current</code> pointer live in <code>ARIADNE_HOME/curves/</code>, and <code>ariadne curves export</code> commits them (outline Decision 1, founder-affirmed).</li>
+<li><strong>Features during a crawl</strong> use a live route-prefix approximation. The final <code>features.json</code> is derived after the crawl.</li>
+<li><strong>Ratings live at <code>ARIADNE_HOME/ratings/&lt;target&gt;.jsonl</code></strong>, not in the git-ignored runs root. <code>ariadne ratings export</code> produces a committable copy under <code>data/ratings/</code>, holding rater names only (no other personal data).</li>
+<li><strong>Escalations</strong> are merged in cycle state:</li>
+</ol>
+<p>    - <code>security:plan-audit</code> (now <strong>major</strong>) covers the UI shell, UI write paths, third-party and Pantheon crawls, and credentials, through gates G1, G2 and G3.     - <code>ui:major</code> covers every UI story through a single <code>/design</code> pass before Step 1c.     - <code>performance:audit</code> adds checkpoint rewrite cost on endless crawls.</p>
+<p><strong>H/V gate (founder, 2026-11-20).</strong> Approved as planned, with two changes:</p>
+<ul>
+<li><strong>Split into two epics.</strong> <code>ui-complexity-scoring</code> (this epic) covers steps 1a–4b plus stretch S1 (Cogulator) and S3 (graph view). <code>ariadne-calibration</code> (<code>.pHive/epics/ariadne-calibration/</code>) covers steps 5a, 5b, G2, 6a–6c, G3, 7 and stretch S2 (visual clutter). The shared docs stay here.</li>
+<li><strong>Calibration exit rule:</strong> calibration crawls may start after <strong>5 completed flayr chunks</strong>, or earlier if the crawl completes. This supersedes the TPM's 80% / 10 chunks.</li>
+</ul>
+<p><strong>Calibration is continuous</strong> (founder, 2026-11-20): &quot;create it to enable re-evaluation, then actively and consistently update, re-grade and rebalance; get to a point we deem reasonable, and keep crawling and upgrading as we go.&quot;</p>
+<ul>
+<li>Curves are routine, versioned artifacts, not a one-time freeze. <code>ariadne curves derive</code> can be re-run whenever new crawls land. It proposes <code>scoring-curves@N+1</code> with a <strong>re-grade diff</strong>: which states, flows and features move, and by how much.</li>
+<li>The founder accepts a version once it is &quot;reasonable&quot;. Accepting makes it the <code>current</code> pointer. Older versions stay selectable for comparison.</li>
+<li><strong>Re-grading is free.</strong> <code>scores.json</code> stores raw values only, and the tree is applied at read time with the selected curves version, so a new version re-grades every snapshot with no re-crawl and no re-measure.</li>
+<li><strong>Rebalancing</strong> covers new anchors, new leaves, new families and, later, weights. Each is a new curves or tree version recorded with its derivation sources.</li>
+<li><strong>Epic 1</strong> needs only the contract: read-time scoring with a selectable curves version, raw-only storage, and a <code>current</code> pointer. <strong>Epic 2</strong> turns 6b into this loop (derive → diff → accept), replacing &quot;freeze v1&quot;.</li>
+</ul>
+</section><section class="story-card"><h2 id="4-what-could-go-wrong">4. What Could Go Wrong</h2>
+<ul>
+<li><strong>High (rev 4): a full crawl never finishes, and every structural score stays partial.</strong></li>
+</ul>
+<p>  - Mitigation: coverage flags, priorities so the important areas finish first, chunked resumable runs, and reporting &quot;complete by feature&quot; rather than all or nothing.</p>
+<ul>
+<li><strong>High (rev 4): goal-directed search misses flows whose labels don't match their goals.</strong></li>
+</ul>
+<p>  - Mitigation: the walkthrough falls back to full-mode expansion within the goal's feature, and flows that weren't found are reported as such, never silently dropped.</p>
+<ul>
+<li><strong>Medium (rev 4): a suggestion flood.</strong> Rank suggestions by score, dedupe them by <code>to</code> matcher and feature, and cap how many are shown.</li>
+<li><strong>Medium (rev 4): too few ratings to mean anything.</strong> Show n; SEQ is meaningful from about 5 raters per task. This epic only collects them; using them comes later.</li>
+</ul>
+<ul>
+<li><strong>High: scope.</strong> Eight metric families, three viewports, signed-in crawling and a UI in one epic.</li>
+</ul>
+<p>  - Mitigation: each slice is shippable. Slices 3b, 5 and 7 can move to a follow-up without breaking the tree. The tree is designed for families arriving later.</p>
+<ul>
+<li><strong>High: anchors make scores look objective.</strong> Superseded wording: anchors are now derived (exemplar median / broad median) and re-derived continuously, never hand-seeded.</li>
+</ul>
+<p>  - Mitigation: every anchor has a rationale; the version is stamped on every score; raw values are canonical; the UI shows &quot;basic average&quot; and the anchors.   - Recalibrate from the flayr and fixture crawls in <code>scoring-curves@2</code>, and do it deliberately.</p>
+<ul>
+<li><strong>High: partial crawls distort structure.</strong> Coverage flags, plus resumable chunks to get flayr crawls complete.</li>
+<li><strong>High: crawl time.</strong> Three viewports × (screenshot + axe + IBM + contrast + styles) per state.</li>
+</ul>
+<p>  - Mitigation: measure per-step time in <code>stats</code>, make audits toggleable per run, and use resumable chunks scheduled on dragon. Budgets are sized from the first re-crawl.</p>
+<ul>
+<li><strong>Medium: credential and screenshot exposure.</strong> Signed-in pages and test-user storageState. Masks, git-ignored secrets under <code>ARIADNE_HOME</code>, a loopback Host check on GET, and the <code>security:plan-audit</code> escalation.</li>
+<li><strong>Medium: AIM port fidelity.</strong> Python 3.7-era code on 3.14 with current numpy/scipy/opencv. Mitigation: a pinned <code>uv</code> project, sample-image checks, and visual-clutter as a cross-check.</li>
+<li><strong>Medium: breakpoint detection.</strong> Cross-origin sheets can't be read. Fall back to <code>matchMedia</code> probes; <code>auto</code> is an assist, and explicit viewports always work.</li>
+<li><strong>Medium: two a11y engines disagree.</strong> That's the point of an A/B. Show both and don't merge them.</li>
+<li><strong>Medium: the same state across viewports.</strong> Matching by route + dialogs + tabs is approximate (mobile menus differ). Show it as &quot;same route&quot;, not &quot;same state&quot;.</li>
+<li><strong>Low:</strong> Botafogo formulas from memory (check them, hand-computed tests); Cogulator (spike).</li>
+</ul>
+</section><section class="story-card"><h2 id="5-dependencies-and-constraints">5. Dependencies and Constraints</h2>
+<ul>
+<li><strong>CLI</strong> (pure JS, Node ≥ 22.5): Playwright 1.64.1, <code>graphology</code> family, <code>@axe-core/playwright</code>, <code>accessibility-checker</code>, <code>colorjs.io</code>, <code>@projectwallace/css-analyzer</code>.</li>
+<li><strong>Python:</strong> <code>measure-visual/</code> via <code>uv</code> only.</li>
+<li><strong><code>ui/</code>:</strong> <code>next</code>, <code>react</code>, <code>cytoscape</code>, <code>elkjs</code>.</li>
+<li><strong>Cross-cutting concerns:</strong></li>
+</ul>
+<p>  - <code>crawl-safety</code>: Slices 0, 1, 4 and 6   - <code>snapshot-schema-sync</code>: Slice 1, with all v2 fields up front including <code>audits</code>   - <code>documentation</code>: every slice (D4 amended; D7 metric tree and curves; D8 UI data access; D9 viewports and crawl sets)</p>
+<ul>
+<li><strong>Escalations:</strong> <code>ui:major</code> (pre-exec), <code>security:plan-audit</code> (pre-exec, now including Slice 6 credentials), <code>performance:audit</code> (post-exec).</li>
+<li><strong>Founder inputs:</strong> the Clerk test-user credential (Slice 6), the flayr key-flow list (Slice 6), and acceptance of each <code>scoring-curves@N</code> (Epic 2 step 6b; continuous, a review, not a blocker).</li>
+</ul>
+</section><section class="story-card"><h2 id="6-open-questions">6. Open Questions</h2>
+<p>Answered 2026-11-20:</p>
+<ol>
+<li><strong>flayr flows:</strong> sign up → first post, connect an ad account, build a campaign, invite a teammate.</li>
+<li><strong>Anchors:</strong> derived from the first crawls (§3a, Slice 6).</li>
+<li><strong>Stretch:</strong> Cogulator, visual and graph view may slip.</li>
+<li><strong>Theme:</strong> default only.</li>
+</ol>
+<ol>
+<li><strong>Rater identity:</strong> a free-text name per rating, remembered in the browser.</li>
+<li><strong>Calibration set:</strong> &quot;all of the above&quot;. flayr, the Pantheon UIs (portunus against its dev vault with masks, mnemosyne, heimdall), plus <strong>a large set of public examples of good design</strong>, because the founder considers our own UIs poorly designed.</li>
+</ol>
+<p>Consequences for Slice 6:</p>
+<ul>
+<li><strong>Exemplar set.</strong> Curated in <code>configs/exemplars/*.json</code>, tagged <code>exemplar: good</code>.</li>
+<li><strong>Crawl rules for third-party sites:</strong></li>
+</ul>
+<p>  - signed-out only   - <code>robots.txt</code> respected (new: the crawler doesn't check it today, so this is a safety addition for third-party targets)   - small budgets (a few pages each)   - nothing pressed (D3 unchanged)   - the slowest politeness setting   - never more than one site at a time</p>
+<ul>
+<li><strong>Anchor rule.</strong> <code>simple</code> comes from the exemplar (&quot;good&quot;) distribution and <code>typical</code> from the broad set's median. That way a score reads &quot;how far from good design&quot;, not &quot;how far from average&quot;. Each anchor records which sets it came from.</li>
+<li><strong>Limitation.</strong> Public exemplars are mostly signed-out marketing and docs pages. App-interior anchors (dashboards, editors) will lean on the Pantheon UIs and flayr until signed-in exemplars exist. This is flagged on those anchors.</li>
+</ul>
+</section><section class="story-card"><h2 id="7-verification-strategy">7. Verification Strategy<span class="badge badge-blocked">blocked</span></h2>
+<pre><code>VERIFICATION PLAN:
+  Tools: node:test via tsx + Playwright Chromium (fixture app); Playwright Test for ui/ e2e (prod build,
+         stub `ariadne`); pytest via `uv run` for measure-visual; tsc; scripts/env.sh sandbox
+  Platforms: Chromium at desktop 1440x900, tablet 768x1024 touch, mobile 390x844 touch, plus a custom
+             WxH and `auto` (fixture breakpoint at 900px); Chromium for UI
+  Automated:
+    - host rule guard (sandbox HOME untouched)
+    - v2 round-trip; v1 rejected; crawl set groups 3 snapshots; breakpoint detection finds 900px
+    - screenshot per new state; sampled boxes align; fold line at viewport height; masks applied
+    - crawl-safety: risky fixture controls unpressed, mutating requests aborted, audits read-only
+    - curves: getLogNormalScore parity with Lighthouse on its own examples; anchors versioned
+    - tree: unweighted means, non-applicable leaves excluded, a failing leaf gives null family
+    - each leaf on hand-built graphs/pages with hand-computed answers (levels, dead ends on complete
+      states, compactness/stratum, clusters, choice cost, KLM/Fitts/scroll, tap targets, contrast)
+    - flows: matcher precedence, cheapest-of-many, blocked last step, auto-flow to every state
+    - axe + IBM both report the fixture's planted violations; visual metrics on AIM sample images
+    - scores.json staleness refusal; UI bind/Host/path-traversal; every view renders fixture data
+  Manual:
+    - flayr signed-out + signed-in, 3 viewports, on dragon; founder reviews rankings per viewport and scope
+  Not verifying: the later combined heuristic, absolute predicted seconds, human-rating validity,
+    distribution</code></pre>
+</section><section class="story-card"><h2 id="8-scale-assessment">8. Scale Assessment</h2>
+<pre><code>SCALE ASSESSMENT:
+  Files affected: ~80 (src crawler/collector/config/model/store/cli; src/measure ~20; src/read;
+                  measure-visual ~10 py; ui ~30; tests/fixtures ~12; configs, curves, docs)
+  Subsystems: crawler + collector (viewports, screenshots, audits, styles), schema/store, measure stage
+              (metric tree + 8 families + curves + flows/engines), Python visual step, UI app,
+              signed-in config/secrets, tests/fixtures, decisions D4/D7/D8/D9
+  Migration required: yes (schema v1 → v2; nothing on disk)
+  Cross-team coordination: no (founder supplies credentials, flows, anchor review)
+  Unknowns: 6 (AIM port, breakpoint detection on real sites, crawl time at 3 viewports with audits,
+            flayr crawl completeness, Botafogo check, Cogulator)
+
+  RECOMMENDATION: Needs structured outline (Large)
+  RATIONALE: Many families over one metric-tree contract, a schema bump that must carry every field,
+  3 viewports, a Python step and a UI; contracts (v2 schema, scores.json, curves, StateMatcher,
+  PathCostEngine, crawl set) must be pinned before stories.</code></pre>
+</section><section class="story-card"><h2 id="9-revision-notes">9. Revision notes</h2>
+<p>Rev 2 resolutions (grill round 1 and team review) all still stand, except where rev 3 supersedes them:</p>
+<p>| Item | Rev 3 change | |---|---| | U1/U2: composite per state/flow, frozen percentile corpus, weight sets, trust badge | <strong>Superseded.</strong> Founder: no weights now. Fixed versioned anchors (Lighthouse-style) replace the corpus, so scores no longer depend on a growing corpus (this is what U2 needed). Basic averages replace weight sets. The combined heuristic moves to a later epic. Choice cost stays only in Items. | | P2: a11y/contrast deferred | <strong>Reversed.</strong> Founder: add accessibility and visual now (Slices 4 and 5). | | Q3: distribution | Confirmed as the follow-up epic &quot;ariadne-distribution&quot;. | | Q4: signed-in flayr | Confirmed: Slice 6, with credentials via a secure prompt. | | V3: dimension names | Now 8 families: Items, Groupings, Levels, Connectivity, Path cost, Visual, Design consistency, Accessibility. CONTEXT.md updated to match. | | Screenshots | Full-page WebP by default (founder). | | Viewports | Configurable; default desktop, tablet and mobile; <code>auto</code> from breakpoints; crawl sets; fold vs page scope (founder). | | Flows | Config matchers plus automatic flows to every state now; recorded runs and code-derived routes later (founder). | | Rev 4: crawl modes / priorities | <code>full</code>, <code>flows</code> and <code>--flows-first</code>; deterministic priority frontier (D10 amends D1 BFS) (founder). | | Rev 4: suggestions | Rule-based suggester with an accept loop through CLI and UI; a running crawl re-reads accepted flows at checkpoints (founder). | | Rev 4: features + ratings | Feature inventory; SEQ ratings per flow, feature or state, shown next to computed complexity (founder). | | Rev 4: anchors | Derived from crawls across a broad set: <code>simple</code> = exemplar median, <code>typical</code> = broad median (§3b #5). Continuous derive → diff → accept, not frozen (founder). |</p></section>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,137 @@
+id: ui-graph-view
+epic: ui-complexity-scoring
+title: App graph view - Cytoscape with elkjs layout in a Web Worker, route compound nodes, inferred-edge toggle, focus+neighbourhood
+status: pending
+complexity: high
+methodology: bdd
+step: S3
+core: false
+depends_on: [ui-read-lib-bridge, leaves-levels-connectivity]
+metric:
+  applies: true
+  name: ui.axe_violations.graph_view
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/graph.spec.ts on the production standalone build through scripts/env.sh and sum the @axe-core/playwright violations over every page and state the spec scans (loaded, focused and inferred-off states)"
+  verify_at: test
+  owner: tester
+description: |
+  Objective: add a read-only app graph page for one snapshot that draws states and traversable edges (inferred-from-href included)
+  with Cytoscape, laid out by elkjs running in a Web Worker, usable by keyboard and screen reader.
+  Consumes C11 loadGraph(id) (C1 Graph: states, edges) and, when present, scores.json state coverage
+  (C2 Coverage) via loadScores. Implements no contract; it is the first Chart-stage view.
+  Nodes are states nested in one compound parent node per State.route. Edges: every traversable edge
+  is drawn (`to != null` and note null, 'inferred-from-href' or 'new-tab'; `activated` is not
+  required, planner decision A). Performed edges are solid; inferred-from-href edges are dashed
+  ("link seen, not clicked by the crawler") and can be hidden with the "Show inferred edges" toggle,
+  which is on by default. Blocked (risky, robots, excluded), `budget:*` and `left-app` edges have no
+  target state; they are not drawn and are listed in the node details panel. Focus+neighbourhood: selecting a node dims everything outside its 1-hop
+  in/out neighbourhood (2-hop toggle); Escape clears. A parallel, searchable node list mirrors the
+  canvas and drives selection, so the view works without the canvas.
+  Encodings are colourblind-safe and never colour-only: node shape marks start state and dead end,
+  border style marks coverage (solid complete, dashed partial, dotted unexplored), each with a legend.
+  Colouring by leaf values is ui-graph-color-filter's job; this story uses one neutral node fill.
+  DO: ui/app/graph/[id]/page.tsx, AppGraph and layout worker, ui/package.json deps, e2e, a flayr timing note.
+  DO NOT: colour by leaf/family (ui-graph-color-filter), add write actions, change src/read contracts, or run layout on the main thread.
+acceptance_criteria:
+  - "Given the e2e fixture snapshot, when /graph/<snapshotId> loads on the production standalone build, then one node per state and one compound parent per distinct route render, the summary text reads '<N> states, <M> edges', and Playwright observes a Web Worker created for the elk layout (page.on('worker'))."
+  - "Given the fixture graph, when the page loads, then every traversable edge is drawn (`to != null` and note null, 'inferred-from-href' or 'new-tab'): performed edges solid and inferred-from-href edges dashed, with 'Show inferred edges' on by default; toggling it off hides the inferred edges and toggling it on shows them again; no blocked, `budget:*` or `left-app` edge is ever drawn."
+  - "Given a node selected by click or by Enter in the node list, when focus applies, then nodes outside its 1-hop in/out neighbourhood (over traversable edges, inferred-from-href included even while the toggle hides them) are dimmed, the details panel lists its route, title, depth, coverage and blocked edges with risk kinds, and Escape restores the full view."
+  - "Given keyboard-only use, when the user tabs into the node list, searches by route and presses Enter, then the same node is focused in the canvas and its details panel opens; pressing Enter on 'Open state' navigates to /snapshots/<id>/states/<stateId>."
+  - "Given the graph page in its loaded, focused and inferred-off states, when the Playwright e2e runs the axe scan, then there are zero violations, and shape and border-style legends are present."
+  - "Given a GET to /graph/<id> with a non-loopback Host, when sent, then the proxy returns 403; and an id containing '../' returns 404."
+  - "Given the flayr signed-out desktop snapshot (about 500 nodes, 1.1k edges), when the page is opened manually on dragon, then layout time and time to interactive are recorded in docs/runs/<date>-flayr-graph-view.md (manual, performance:audit input)."
+  - "Given the change, when `. scripts/env.sh && npm run typecheck` and `cd ui && npm run build && npx playwright test e2e/graph.spec.ts` (under scripts/env.sh) run, then all pass, cytoscape and elkjs appear only in ui/package.json at exact versions, and `git status` shows no tracked file changed by the e2e run."
+  - "[SEC MOD-1] Given the hostile synthetic state (ui-read-lib-bridge's make-runs.ts), when this view renders it on the production build, then `window.__xss` is undefined, no dialog event fired, and the payload is visible as literal text; a crawled URL is a link only when its protocol is http: or https: (otherwise plain text) and carries `rel=\"noopener noreferrer\"`."
+  - "[SEC MAJ-1] Given the graph page on the production build, when its response headers are read, then the CSP from ui-scaffold-guards is unchanged except for `worker-src 'self' blob:`; if elkjs or cytoscape needs `'unsafe-eval'` or `'unsafe-inline'` scripts, the story stops and asks for a security re-audit."
+steps:
+  - {id: research, description: "Read ui-read-lib-bridge's loadGraph usage, ui/app/snapshots/[id]/states/[stateId]/page.tsx route shape, ui/e2e helpers, src/model.ts Edge notes; check the elkjs worker entry (elkjs/lib/elk-worker.min.js) and Cytoscape compound-node and preset-layout APIs; pick exact current stable versions", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing: nodes and compounds, worker layout, inferred toggle, focus+neighbourhood, keyboard list parity, details panel, axe, guards", agent: tester, depends_on: [research]}
+  - {id: ui-design, description: "Consume the G1 /design handoff for G1 view 18 (App graph, stretch); do not start implement until the .pHive/design/index.yaml entry exists", agent: ui-designer, delegates_to: design, depends_on: [behavior-spec]}
+  - {id: implement, description: "Add cytoscape and elkjs to ui/package.json (exact versions); build ui/app/graph/[id]/page.tsx (server: loadGraph + optional loadScores), ui/app/components/AppGraph.tsx (client), ui/lib/graph-layout.ts (ELK with workerFactory), GraphNodeList with search and details panel", agent: developer, depends_on: [ui-design]}
+  - {id: test, description: "Derive ui/e2e/graph.spec.ts from the behavior specs; run via scripts/env.sh on the production standalone build; record the manual flayr timing", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Check the worker really runs the layout, all traversable edges drawn by default (inferred-from-href included, dashed), non-colour encodings with legends, keyboard parity, read-only data path, axe results", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: ui/package.json, purpose: "UI-only dependencies; cytoscape and elkjs go here, never in the root package.json"}
+    - {path: src/read/index.ts, purpose: "loadGraph(id), loadScores(id) (C11)"}
+    - {path: src/model.ts, purpose: "Edge.activated / to / note ('inferred-from-href') / risk; State.route, depth, explored"}
+    - {path: "ui/app/snapshots/[id]/states/[stateId]/page.tsx", purpose: "State detail route the graph links to (ui-state-detail)"}
+    - {path: ui/e2e/, purpose: "stub CLI, fixture runs root, axe helper"}
+    - {path: /pantheon/code/portunus/ui/app/components/VaultMap.tsx, purpose: "Pantheon map-view component conventions (client component, useMemo summaries)"}
+files_to_modify:
+  - {file: ui/package.json, change: "ADD cytoscape and elkjs at exact versions (no caret); lockfile"}
+  - {file: "ui/app/graph/[id]/page.tsx", change: "CREATE: server page; loads graph (+ coverage when scores exist) and passes plain JSON to AppGraph"}
+  - {file: ui/app/components/AppGraph.tsx, change: "CREATE: client Cytoscape canvas, compound route nodes, inferred toggle, focus+neighbourhood, legends, details panel, searchable node list"}
+  - {file: ui/lib/graph-layout.ts, change: "CREATE: new ELK({ workerFactory: () => new Worker(new URL('elkjs/lib/elk-worker.min.js', import.meta.url)) }); layered, direction DOWN, hierarchyHandling INCLUDE_CHILDREN; returns positions applied with Cytoscape's preset layout"}
+  - {file: ui/e2e/graph.spec.ts, change: "CREATE: nodes/compounds, worker, inferred toggle, focus, keyboard, axe, Host 403, traversal 404. SEC MOD-1: the hostile-state case, using ui/e2e/fixtures/hostile.ts and expectNoXss(page)"}
+  - {file: docs/runs/<date>-flayr-graph-view.md, change: "CREATE (manual): flayr node/edge counts, layout seconds, time to interactive"}
+  - {file: ui/lib/security-headers.ts, change: "SEC MAJ-1: add `worker-src 'self' blob:` for the elk layout worker (reason recorded in D8); no other directive changes"}
+code_examples:
+  - title: "Inferred edges carry note 'inferred-from-href' and activated false; they are traversable and drawn dashed (the toggle filters on the note)"
+    file: src/crawler.ts
+    snippet: |
+      if (known) {
+        if (known !== st.id) {
+          this.addEdge({ from: st.id, to: known, action, label, activated: false, risk: null, targetUrl: action.value, note: 'inferred-from-href' });
+        }
+        continue;
+      }
+  - title: Edge shape in the snapshot
+    file: src/model.ts
+    snippet: |
+      export interface Edge {
+        from: string;
+        /** Target state id, or null for a blocked edge (control mapped, never activated) or an exit. */
+        to: string | null;
+        action: ActionRef;
+        label: string;
+        /** True when the action was really performed. */
+        activated: boolean;
+        risk: RiskKind | null;
+design_decisions:
+  - {decision: "Layout = elkjs 'layered', direction DOWN, hierarchyHandling INCLUDE_CHILDREN, computed in a Web Worker via ELK's workerFactory; Cytoscape renders with the 'preset' layout from those positions. No cytoscape-elk plugin.", rationale: "Keeps the expensive layout off the main thread (R20) with one known worker entry."}
+  - {decision: "Compound parents = one per distinct State.route; children are that route's states (dialogs, tabs).", rationale: "'Route compound nodes' per the outline; matches the 'same route' language used elsewhere."}
+  - {decision: "Edge visibility follows the one traversable rule from src/measure/graph.ts (planner decision A): `to != null` and note null, 'inferred-from-href' or 'new-tab'; `activated: true` is not required. Performed edges solid; inferred-from-href edges dashed and shown by default, with a 'Show inferred edges' toggle (on by default) to hide them; blocked (risky, robots, excluded), `budget:*` and `left-app` edges never drawn as edges, listed per node in the details panel with RiskKind or note. Neighbourhood and the dead-end node shape use the traversable graph, inferred edges included.", rationale: "An inferred edge is a link a user can click, so the graph must not exclude it; the dash only marks that the crawler did not click it. Blocked, budget and left-app edges have no target state."}
+  - {decision: "Focus+neighbourhood: 1-hop in and out by default, 2-hop toggle; non-neighbours get reduced opacity plus a dashed outline (not colour alone).", rationale: "Readable at ~1.1k edges (R20)."}
+  - {decision: "Encodings: Okabe-Ito categorical colours only for edge kind, always paired with line style; node shape: start = diamond, dead end = octagon, other = ellipse; border style for coverage when scores exist.", rationale: "Colourblind-safe, never colour-only, legends for each layer."}
+  - {decision: "Graph page id = snapshot id, resolved only through src/read (traversal-safe); no new API route.", rationale: "Read-only view; runs-root confinement stays in the read lib."}
+  - {decision: "[SEC MAJ-1] The graph view may extend the CSP by exactly one directive, `worker-src 'self' blob:`, for the elk Web Worker. Node labels are drawn on the Cytoscape canvas and the details panel and node list are React text, so hostile crawled text never becomes HTML. If elkjs or cytoscape cannot run without 'unsafe-eval' or 'unsafe-inline' in script-src, the story stops and requests a security re-audit instead of loosening the policy.", rationale: "Verdict MAJ-1: the CSP is the backstop for crawled-content XSS, and a graph library is the usual reason it gets weakened."}
+cross_cutting:
+  - {concern: documentation, action: "README.md UI section: App graph view (what is drawn: all traversable edges, inferred ones dashed; inferred toggle, focus, keyboard list); docs/runs/<date>-flayr-graph-view.md records the flayr render timing and is indexed in docs/runs/README.md."}
+  - {concern: security, action: "Verdict MAJ-1 and MOD-1: CSP unchanged except worker-src 'self' blob:; stop and re-audit if a library needs unsafe-eval or unsafe-inline; hostile-state e2e on the node list and details panel."}
+risks:
+  - {severity: low, description: "Graph render slow at ~1.1k edges (R20).", mitigation: "elkjs in a worker, focus+neighbourhood, the inferred-edge toggle to thin the canvas on demand; manual flayr timing recorded with inferred edges on (the default) for performance:audit."}
+  - {severity: medium, description: "Canvas content is invisible to assistive tech.", mitigation: "Parallel searchable node list and details panel with full keyboard parity; axe AC."}
+  - {severity: low, description: "Worker URL bundling differs between dev and the standalone build.", mitigation: "e2e runs only on the production standalone build and asserts the worker was created."}
+  - {severity: medium, description: "[SEC MAJ-1] elkjs's worker (compiled from Java) or cytoscape needs dynamic code evaluation, which the CSP blocks.", mitigation: "e2e on the production build asserts the worker runs with no CSP violation; on failure the story stops for a security re-audit (options such as computing the layout server-side are decided there)."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Phase S3 (stretch): App graph view. Depends on: 3b, 1d. Stories: ui-graph-view, ui-graph-color-filter.
+      Cytoscape and elkjs (in a Web Worker) draw route compound nodes, an inferred-edge toggle and
+      focus+neighbourhood. Nodes are coloured by any raw leaf now, and by family or complexity once Epic 2
+      accepts curves, on the colourblind-safe scale. Test sizes: the fixture, and manually flayr at about
+      500 nodes / 1.1k edges.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C11: listCrawlSets(): CrawlSetSummary[]; listSnapshots(): SnapshotSummary[]; loadGraph(id: string): Graph;
+      loadScores(id: string, o?: { curves?: CurvesSelection }): ScoredSnapshot & { stale: StaleReason | null };
+      C2: export type Coverage = 'complete' | 'partial' | 'unexplored';
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      R20: Graph render slow at ~1.1k edges | low | med | elkjs in a worker, focus+neighbourhood, filters
+      Part 3: S3. Automated: e2e on fixture graph (axe 0). Manual: flayr ~500 nodes render time.
+      Part 4: cytoscape/elkjs only in ui/package.json; ui/app/graph/[id]/page.tsx (S3)
+  - path: docs/graph-schema.md
+    relevant_excerpt: |
+      | `inferred-from-href` | false | A link to the entry URL of a known state. The target is certain, so it was not clicked again. |
+      [Planner decision A: this edge is traversable although activated is false; the view draws it dashed.]

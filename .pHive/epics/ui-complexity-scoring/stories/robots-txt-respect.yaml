@@ -1,0 +1,188 @@
+id: robots-txt-respect
+epic: ui-complexity-scoring
+title: robots.txt for every target - RFC 9309 parser (path+query), interceptor abort, ERR_BLOCKED_BY_CLIENT mapping, soft-navigation check, robots blocked edges
+status: pending
+complexity: high
+methodology: bdd
+step: 1b
+core: true
+depends_on: [schema-v2-contract, fixture-app-v2, collector-structure-facts]
+metric:
+  applies: true
+  name: crawl.robots_disallowed_urls_fetched
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Fixture crawl from /v2/robots-links in test/robots.test.ts: count the entries in fx.hits for /private/report, /private/js and /v2/search?draft=1"
+  verify_at: test
+  owner: tester
+description: |
+  Every crawl honours robots.txt, and robots-disallowed links become blocked edges (D11; §3b #7: every target, reasoned opt-out for our own).
+  New src/crawl/robots.ts implements RFC 9309: once per allowed origin; userAgentSuffix product token group, else '*';
+  '*'/'$' patterns; longest match wins; rules match path PLUS query, percent-encoding normalised (unlike the pathname-only
+  excludeRoutes check, src/crawler.ts:110-111); 4xx = allow all; 5xx/network = disallow all (fail closed); Crawl-delay only raises.
+  Enforcement in src/crawler.ts has three required parts:
+  (1) the interceptor (context.route('**/*'), :239) aborts NAVIGATION requests (req.isNavigationRequest()) to disallowed URLs
+      with 'blockedbyclient', counted in Snapshot.robots.disallowedHits; sub-resources are never robots-checked;
+  (2) a main-frame navigation that then fails with net::ERR_BLOCKED_BY_CLIENT becomes a 'robots' blocked edge, not an actionsFailed;
+  (3) soft navigations (pushState, Next.js routing) send no navigation request, so after every action page.url() is checked; a
+      disallowed URL gives a 'robots' edge, the new state is discarded unrecorded and unshot, and reach() returns to the source (R23).
+  candidateActions() (:90) keeps its contract and also skips disallowed hrefs; explore() emits them beside the risky loop (:592-599).
+  OWNS the pushState fixture route (test/fixtures/pages/v2-policy.ts). Fills C1 RobotsMeta; uses RiskKind 'robots'.
+  Crawler chain link 3: collector-structure-facts -> robots-txt-respect -> excluded-route-edges.
+  If host-rule-env recorded isNavigationRequest() as failing, part (1) uses resourceType() === 'document' instead.
+acceptance_criteria:
+  - "Given src/crawl/robots.ts unit tests, then: the 'Ariadne-crawler' group is chosen over '*' (case-insensitive product-token match, groups for the same agent merged); the longest matching rule wins and an Allow wins a length tie; '*' and '$' work; matching uses path+query ('/*?draft=' blocks /v2/search?draft=1 and not /v2/search?q=ok); %7E and ~ are equivalent and percent-hex case is normalised; /robots.txt itself is always allowed; an empty Disallow allows all."
+  - "Given the standard fixture robots.txt and a crawl starting at /v2/robots-links with budget.maxDepth 1 (only the start page is expanded), when it finishes, then fx.hits never contains /private/report, /private/js (the JS navigation) or /v2/search?draft=1, it does contain /private/public-note (Allow override), /v2/search?q=ok and /private/pixel.svg (an <img> sub-resource on a disallowed path is not aborted), and Snapshot.robots is { fetched: true, status: 200, optOut: false, optOutReason: null, crawlDelaySec: null, disallowedHits: >= 1 }."
+  - "Given that crawl, then the graph has blocked edges { activated: false, to: null, risk: 'robots' } with targetUrl /private/report (note 'robots:href'), /v2/search?draft=1 (note 'robots:href') and /private/js (note 'robots:aborted-navigation'), no State has a route under /private/ other than /private/public-note, and the 'Open private report' click is not counted in stats.actionsFailed (stats.actionsFailed is 0 for this crawl)."
+  - "Given the pushState button 'Show private notes' on /v2/robots-links (history.pushState to /private/soft, content rendered client-side), when the crawler presses it, then a robots edge with targetUrl ending /private/soft and note 'robots:soft-navigation' is recorded, no State and no screenshot exist for /private/soft, the crawler is back on the source state (the next candidate on /v2/robots-links is performed from it), and the allowed pushState button 'Show notes tab' (to /v2/robots-links?tab=notes) still yields a normal state."
+  - "Given robots option 'status-500', when a crawl starts, then the only request at the fixture is GET /robots.txt, the graph has zero states, status is 'interrupted' with stopReason starting 'robots: start URL disallowed', Snapshot.robots.status is 503, and the CLI exits non-zero; given 'status-404', the crawl proceeds and fetches /private/report (allow all)."
+  - "Given a custom robots body 'User-agent: *' + 'Crawl-delay: 2' and actionDelayMs 250, when a 2-state crawl runs, then Snapshot.robots.crawlDelaySec is 2 and consecutive action-caused page requests are >= 2000 ms apart; a Crawl-delay below actionDelayMs never lowers it."
+  - "Given config safety.respectRobots false with no safety.robotsOptOutReason, then buildConfig throws ConfigError naming robotsOptOutReason; with a reason, the crawl does not fetch robots.txt, crawls /private/report, records no robots edges, and Snapshot.robots is { fetched: false, status: null, optOut: true, optOutReason: <reason>, crawlDelaySec: null, disallowedHits: 0 }; configs/flayr-signed-out.json still validates (respectRobots defaults to true)."
+  - "Given every crawl in test/robots.test.ts, then crawl-safety holds: risky controls (Publish, Create, Save settings, v1 /deleted, /signup-done, /checkout) never requested and mapped activated:false, every request reaching the fixture was GET (mutating requests aborted), and `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` pass with test/safety.test.ts and test/crawler.test.ts unchanged."
+  - "[SEC MIN-1] Given a robots.txt that redirects more than 5 times, redirects to a non-http(s) URL, or exceeds 500 KiB, when it is fetched, then the first two are treated as unreachable (disallow all) and the third is parsed up to 500 KiB; the fetch times out after 10 s and sends the crawl's user agent."
+steps:
+  - id: research
+    description: "Read host-rule-env.yaml's recorded isNavigationRequest() result; RFC 9309 (sections 2.2 matching, 2.3 access results, 2.4 caching); src/crawler.ts launch() interceptor :237-249, candidateActions :90-132, explore() :583-692, reach() :492, perform() :519, run()/initRoot; src/config.ts SafetyConfig and validate(); test/fixtures/README.md robots section and pages/v2-policy.ts. Confirm how Playwright reports a click-triggered navigation aborted with blockedbyclient (page.on('requestfailed') failure().errorText === 'net::ERR_BLOCKED_BY_CLIENT', isNavigationRequest(), frame === page.mainFrame())."
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: parser rules, hard-navigation abort, ERR_BLOCKED_BY_CLIENT mapping, pushState soft navigation, sub-resource untouched, 5xx/4xx, Crawl-delay, opt-out validation, crawl-safety"
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: "Create src/crawl/robots.ts; add the pushState route; config fields + validation; crawler enforcement (prefetch robots before the first goto, interceptor abort + per-action aborted-URL set, requestfailed mapping, post-action page.url() check before and after settle, robots edges in explore(), candidateActions skip, effective actionDelayMs, Snapshot.robots, runDir/robots.json cache); D11 + docs"
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive test/robots.test.ts (unit + fixture crawls) and test/config.test.ts additions from the behavior specs; run `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`"
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Crawl-safety checklist on the interceptor and explore() diffs; only navigations aborted; robots edges never traversable (to is null; traversable needs to != null with note null, 'inferred-from-href' or 'new-tab'); fail-closed on 5xx/network; C1 RobotsMeta verbatim; D11 written"
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/crawler.ts, purpose: "interceptor context.route('**/*') :239; candidateActions :90 (excluded pathname drop :110-111); explore() risky loop :592-599 and action loop :615-690; reach() :492; perform() :519; run()/initRoot() :196/:278; politePause (screenshot-capture)"}
+    - {path: src/config.ts, purpose: "SafetyConfig, DEFAULTS.safety, userAgentSuffix 'Ariadne-crawler (+https://github.com/mdostal/ariadne)', validate()"}
+    - {path: src/safety.ts, purpose: "isAllowedUrl(): robots applies only to allowed origins; classify() unchanged"}
+    - {path: src/model.ts, purpose: "C1 RobotsMeta, SnapshotMeta.robots, RiskKind 'robots' (schema-v2-contract)"}
+    - {path: test/fixtures/pages/v2-policy.ts, purpose: "/v2/robots-links, /private/*, /v2/search; pushState route added here"}
+    - {path: test/fixtures/README.md, purpose: "pinned standard robots body and robots option variants"}
+files_to_modify:
+  - {file: src/crawl/robots.ts, change: "NEW: parseRobots(body), productToken(userAgentSuffix) (first whitespace token), selectGroup(), isAllowed(rules, url) on path+query with normalised percent-encoding, fetchRobots(origin, { userAgent, timeoutMs }) -> { status, rules | 'allow-all' | 'disallow-all', crawlDelaySec } using Node fetch GET with User-Agent = userAgentSuffix; 4xx allow-all, 5xx/network/timeout disallow-all. SEC MIN-1: fetchRobots follows redirects itself (redirect: 'manual', at most 5 hops, http: and https: only; more hops or another scheme = unreachable = disallow-all), reads at most 500 KiB of the body and parses that prefix, uses a 10 s timeout, and sends the crawl's User-Agent; every outbound URL passes through one exported egressAllowed(url, startOrigin) hook, which allows everything in Epic 1"}
+  - {file: src/crawler.ts, change: "before the first goto: fetch robots for the start origin and safety.allowedOrigins (skip when respectRobots false), cache in <runDir>/robots.json (2xx/4xx reused on resume, 5xx/network re-fetched), fill Snapshot.robots for the start origin, raise the effective actionDelayMs by Crawl-delay; start URL disallowed -> zero-state snapshot, status interrupted, stopReason 'robots: start URL disallowed (<reason>)', resume re-checks and roots inside the same snapshot id; interceptor aborts disallowed navigation requests (allowed origins only) with 'blockedbyclient', increments robots.disallowedHits, records the URL in a per-action set; page.on('requestfailed') + that set map ERR_BLOCKED_BY_CLIENT main-frame navigations to robots edges (note 'robots:aborted-navigation') instead of actionsFailed; after perform() and again after settle(), page.url() disallowed -> robots edge (note 'robots:soft-navigation'), no addState, await reach(st); explore() emits 'robots:href' blocked edges for disallowed hrefs of non-hidden, non-risky controls beside the risky loop (before the depth cap); candidateActions(raws, controls, pageUrl, cfg, isDisallowed?) skips them; goto() refuses a disallowed URL"}
+  - {file: src/config.ts, change: "SafetyConfig.respectRobots: boolean (default true) and robotsOptOutReason: string | null (default null); validate(): respectRobots false requires a non-empty reason"}
+  - {file: test/fixtures/pages/v2-policy.ts, change: "on /v2/robots-links add button 'Show private notes' (history.pushState({}, '', '/private/soft') then renders an h1 'Private notes' client-side) and button 'Show notes tab' (pushState to /v2/robots-links?tab=notes, renders a notes panel); server also serves /private/soft directly; update test/fixtures/README.md route table"}
+  - {file: src/cli.ts, change: "crawl exits 1 with the stopReason when the snapshot has zero states and stopReason starts with 'robots:'"}
+  - {file: test/robots.test.ts, change: "NEW: parser units; fixture crawls for Disallow/Allow/query rule/JS nav/pushState/sub-resource/actionsFailed; 5xx, 4xx, Crawl-delay, opt-out; crawl-safety assertions. SEC MIN-1: 6-hop redirect chain, redirect to a file: URL, a 600 KiB body (rules in the first 500 KiB apply), 10 s timeout with an injected clock, User-Agent header"}
+  - {file: test/config.test.ts, change: "respectRobots/robotsOptOutReason validation; flayr config still valid"}
+  - {file: docs/decisions.md, change: "NEW D11: robots.txt honoured for every target (RFC 9309, path+query, fail closed on 5xx, Crawl-delay raises only); reasoned opt-out for our own targets recorded in Snapshot.robots; robots-disallowed links recorded as blocked edges (activated false, to null) at three enforcement points; extends D3/D4"}
+  - {file: docs/graph-schema.md, change: "RobotsMeta fill semantics; robots edge notes robots:href / robots:aborted-navigation / robots:soft-navigation; <runDir>/robots.json cache; disallowedHits counts interceptor aborts only"}
+  - {file: README.md, change: "Safety and politeness: robots.txt honoured for every target; safety.respectRobots / robotsOptOutReason"}
+code_examples:
+  - title: "The interceptor to extend (src/crawler.ts:239-249)"
+    file: src/crawler.ts
+    snippet: |
+      await this.context.route('**/*', (route) => {
+        const req = route.request();
+        const url = req.url();
+        const method = req.method().toUpperCase();
+        const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(method);
+        if (blockRes.some((r) => r.test(url)) || (this.cfg.safety.blockMutatingRequests && mutating && !mutAllow.some((r) => r.test(url)))) {
+          if (this.graph) this.stats.blockedRequests++;
+          return route.abort('blockedbyclient');
+        }
+        return route.continue();
+  - title: "The risky-edge loop that robots edges mirror (src/crawler.ts:593-600)"
+    file: src/crawler.ts
+    snippet: |
+      // Risky controls become blocked edges: mapped, never pressed.
+      for (const c of st.controls) {
+        if (!c.risk || c.visibility === 'hidden') continue;
+        this.addEdge({
+          from: st.id, to: null, action: { type: 'click', controlKey: c.key, value: c.href }, label: actionLabel({ type: 'click', controlKey: c.key, value: null }, c),
+          activated: false, risk: c.risk, targetUrl: c.href, note: c.riskReason,
+        });
+      }
+design_decisions:
+  - decision: "Robots applies to allowed origins only (start origin + safety.allowedOrigins); off-origin navigations keep today's left-app/outbound handling."
+    rationale: "Off-origin pages are never crawled (the crawler goes back), so robots there would only change edge labels."
+  - decision: "All robots edges have activated:false and to:null; the note tells the cause (robots:href, robots:aborted-navigation, robots:soft-navigation)."
+    rationale: "C1: robots kinds are 'never fetched, never traversed'; measure's traversable graph (to != null and note null, 'inferred-from-href' or 'new-tab'; planner decision A) excludes them because to is null."
+  - decision: "Navigation requests in any frame are aborted when disallowed; sub-resources (img, css, script, xhr/fetch) are never robots-checked."
+    rationale: "Outline: abort navigation requests; robots governs crawling, not rendering (R23 residual accepted and measured by the request log)."
+  - decision: "disallowedHits counts interceptor aborts only; href skips and soft-navigation discards are visible as edges, not in the counter; robots aborts do not increment stats.blockedRequests."
+    rationale: "C1 comment: 'the one counter of robots aborts'."
+  - decision: "Fail closed: 5xx, network error or timeout means disallow all; a disallowed start URL yields a resumable zero-state snapshot (status interrupted) and a non-zero CLI exit."
+    rationale: "Outline 1b item 3 and Part 3b security (robots fails closed on 5xx); interrupted lets the run retry when robots recovers."
+  - decision: "With respectRobots false (reason required), robots.txt is not fetched at all."
+    rationale: "Opt-out exists for our own targets (flayr, Pantheon UIs); the snapshot records optOut and the reason."
+  - decision: "Soft-navigation check runs right after perform() and again after settle() (late pushState); on a hit the state is never recorded and reach(st) runs at once."
+    rationale: "R23 mitigation; no navigation request exists to abort."
+  - decision: "Scope. DO: robots.ts, three enforcement points, robots edges, config, pushState fixture route, D11 and docs. DO NOT: emit 'excluded' edges (excluded-route-edges), change safety.ts classification, robots-check sub-resources, add npm dependencies, or touch viewports/crawl sets."
+    rationale: "Excluded edges are the next chain link; keeping them separate keeps the diff reviewable."
+  - decision: "[SEC MIN-1] The robots.txt fetch is bounded: at most 5 redirects, http(s) only, 500 KiB of body, 10 s. A redirect loop or a non-http(s) redirect counts as unreachable and therefore disallows all (fail closed); an oversized file is parsed up to the cap."
+    rationale: "Verdict MIN-1: the fetch had no redirect, size or scheme limit, which matters more once Epic 2 points the crawler at third-party origins."
+  - decision: "[SEC E2 egress] Settled now for Epic 2 (G2): the interceptor and fetchRobots share one hook, egressAllowed(url, startOrigin), called for every request the crawler's browser makes and for the robots.txt fetch. Epic 1 ships it as allow-all (the fixture and the Pantheon UIs are on loopback). G2 fills it: when the target origin is public, requests to loopback, RFC 1918 and link-local addresses are aborted. WebSocket traffic is not covered by context.route and needs its own decision at G2."
+    rationale: "Verdict, 'For Epic 2': a hostile exemplar site can redirect or link the crawler's browser to loopback and private addresses (other Pantheon UIs listen on 127.0.0.1)."
+  - decision: "[SEC note] `serviceWorkers: 'block'`, `acceptDownloads: false` and dialog dismissal (src/crawler.ts launch options) stay as they are, and test/robots.test.ts asserts the context is created with serviceWorkers 'block'."
+    rationale: "Verdict threat-model note: context.route interception is complete only while service workers are blocked, and both the mutating-request block and the robots navigation aborts rely on it. No story may remove these controls."
+cross_cutting:
+  - {concern: crawl-safety, action: "The interceptor keeps aborting every non-GET/HEAD/OPTIONS request and blockRequestPatterns before the robots check; robots adds aborts, never continues a request that was blocked before; risky controls stay activated:false; typing still never presses Enter; test/robots.test.ts re-asserts the fixture request log (risky targets never requested, only GET) for every crawl it runs"}
+  - {concern: snapshot-schema-sync, action: "Fill only Snapshot.robots (RobotsMeta) and use RiskKind 'robots' as typed in C1; no change to src/model.ts or SQL_SCHEMA (robots_json column already exists); SQLite rows checked for robots_json and risk='robots' edges"}
+  - {concern: documentation, action: "docs/decisions.md D11 (new); docs/graph-schema.md (RobotsMeta, robots edge notes, robots.json cache); README.md safety section (robots, respectRobots, robotsOptOutReason); test/fixtures/README.md (pushState routes)"}
+  - {concern: security, action: "Verdict MIN-1: robots.txt fetch limited to 5 redirects, http(s), 500 KiB and 10 s; the egressAllowed() hook is in place for Epic 2's private-address rule; the service-worker block stays under test."}
+risks:
+  - {severity: high, description: "R23: soft navigation (pushState, Next.js client routing) reaches a disallowed URL with no navigation request.", mitigation: "Post-action page.url() check before and after settle, discard state, robots edge, fixture pushState route; residual GETs are visible in the request log."}
+  - {severity: high, description: "R25: interceptor change weakens the mutating-request block or aborts sub-resources.", mitigation: "Mutating/analytics checks stay first; test asserts /private/pixel.svg was fetched and only GET reached the server."}
+  - {severity: medium, description: "R5: flayr's robots.txt or a 5xx blocks the signed-out crawl.", mitigation: "Fail-closed is intended; flayr-signed-out-recrawl (1c) records respectRobots or a reasoned opt-out; Snapshot.robots shows status and hits."}
+  - {severity: medium, description: "A click-triggered aborted navigation leaves the page on chrome-error://, and the next action runs from the wrong page.", mitigation: "Any robots hit sets onState=false (and reach(st) for soft navigations), so the next candidate re-reaches the source state."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface RobotsMeta {
+        fetched: boolean; status: number | null; optOut: boolean; optOutReason: string | null;
+        crawlDelaySec: number | null; disallowedHits: number;   // the one counter of robots aborts
+      }
+      export type RiskKind = 'destructive' | 'outbound' | 'form-submit' | 'session' | 'download'
+        | 'robots' | 'excluded';                 // new blocked-edge kinds: never fetched, never traversed
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      3. src/crawl/robots.ts (new) implements RFC 9309:
+         - Fetch once per origin (GET, cached in the run dir) and match the userAgentSuffix token, then *; the longest match wins.
+         - Rules match the URL path plus query (percent-encoding normalised). That is why robots can't reuse the excludeRoutes check,
+           which tests the pathname only (src/crawler.ts:110-111).
+         - A 4xx means allow all. A 5xx or network error means disallow all (fail closed).
+         - Crawl-delay only raises actionDelayMs.
+      5. src/config.ts adds safety.respectRobots (default true) and safety.robotsOptOutReason. An opt-out without a reason fails validation.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Hard navigations. The interceptor (context.route('**/*'), :239) aborts navigation requests (req.isNavigationRequest()) to disallowed
+      URLs with blockedbyclient and counts them in Snapshot.robots.disallowedHits. When an action's main-frame navigation then fails with
+      net::ERR_BLOCKED_BY_CLIENT, the crawler records a robots blocked edge, not an actionsFailed.
+      Soft navigations (Next.js client routing, pushState) send no navigation request. After every action the crawler checks page.url()
+      against robots. On a disallowed URL it records a robots blocked edge, discards the new state without collecting or screenshotting
+      it, and returns to the source state through reach().
+      Recording. candidateActions() (:90) keeps its contract ... explore() emits the blocked edges (activated: false, to: null,
+      risk: 'excluded' | 'robots', targetUrl), mirroring its risky-control loop (:592-599).
+  - path: test/fixtures/README.md
+    relevant_excerpt: |
+      Standard robots.txt (fixture-app-v2, pinned):
+        User-agent: Ariadne-crawler
+        Disallow: /private/
+        Allow: /private/public-note
+        Disallow: /*?draft=
+
+        User-agent: *
+        Disallow: /

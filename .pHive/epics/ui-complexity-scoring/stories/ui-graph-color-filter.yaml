@@ -1,0 +1,108 @@
+id: ui-graph-color-filter
+epic: ui-complexity-scoring
+title: Colour graph nodes by any raw leaf ('relative' quantiles) or, once calibrated, by family/complexity; node filters
+status: pending
+complexity: medium
+methodology: bdd
+step: S3
+core: false
+depends_on: [ui-graph-view, metric-tree-rollup]
+metric:
+  applies: true
+  name: ui.axe_violations.graph_color_filter
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/graph.spec.ts on the production standalone build through scripts/env.sh and sum the @axe-core/playwright violations over every page and state the spec scans (the colour-mode and filter cases this story adds)"
+  verify_at: test
+  owner: tester
+description: |
+  Objective: let the user colour the app graph's nodes by any state-level raw leaf, or by family or
+  complexity once a curves version is selected, and filter which nodes are shown.
+  Consumes C11 loadScores(id, { curves }) (C3 ScoredSnapshot: per-state fold/page ScoredSubject plus
+  raw values) and the within-set quantile helper in src/read/scores.ts, and reuses ScoreScale's two
+  palettes and legends from ui-states-table. Implements no new contract.
+  Before calibration (selection 'none', or 'current' with a null pointer) every raw-leaf colour is the
+  within-set quantile for that leaf at the snapshot's viewport class and the chosen scope, drawn in the
+  "relative" palette, which is visibly distinct from the score palette; the family and complexity options
+  are disabled and read "not yet calibrated". With a curves version selected (the test curves file in
+  e2e), family and complexity use the score palette, and uncalibrated leaves stay "relative".
+  Missing values (n/a, failed, not measured) get a neutral fill plus a dotted outline and a legend entry.
+  Filters hide non-matching nodes and their edges and show "showing k of n": coverage, route prefix,
+  and leaf quantile band (top 10 %, top 25 %, all).
+  DO: extend AppGraph with colour-by, scope and curves controls, filters, legend; extend the e2e.
+  DO NOT: add palettes or new read-lib contracts, compute scores in the browser, or add write actions.
+acceptance_criteria:
+  - "Given the e2e fixture snapshot with scores and curves selection 'none', when the user picks 'items.controls' (scope page) in 'Colour by', then each node's fill equals the relative-palette step for its within-set quantile computed by src/read/scores.ts, and the legend reads 'relative'."
+  - "Given curves 'none', when the 'Colour by' menu opens, then family and complexity options are disabled with the text 'not yet calibrated'."
+  - "Given the test curves file (test/fixtures/curves/scoring-curves@0-test.json) selected, when colouring by the Items family, then nodes use the score palette with the score legend, and colouring by a leaf missing from that file stays 'relative'."
+  - "Given a state whose chosen leaf is n/a, failed or not measured, when coloured, then it gets the neutral fill with a dotted outline and the legend lists 'no value'."
+  - "Given filter 'coverage = complete' and 'top 25 %' on items.controls, when applied, then only matching nodes and edges between them remain, the text reads 'showing k of n' with the hand-computed k, and the node list shows the same k nodes with their values."
+  - "Given fold vs page scope toggled for a fold/page leaf, when recoloured, then values switch to that scope's raw values and quantiles; whole-scope leaves (e.g. connectivity.betweenness) ignore the toggle."
+  - "Given the graph page in each colour mode and with filters applied, when the Playwright e2e runs the axe scan, then there are zero violations and every colour mode shows a legend; the selected node's value is also shown as text in the details panel."
+  - "Given the change, when `. scripts/env.sh && npm test && npm run typecheck` and `cd ui && npm run build && npx playwright test e2e/graph.spec.ts` (under scripts/env.sh) run, then all pass and `git status` shows no tracked file changed by the e2e run."
+steps:
+  - {id: research, description: "Read ui/app/components/AppGraph.tsx (ui-graph-view), ScoreScale and the curves selector in the States table (ui-states-table), src/read/scores.ts quantile helper and loadScores, and test/fixtures/curves/scoring-curves@0-test.json", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing: relative leaf colouring, disabled family options, calibrated switch, missing values, filters with counts, scope toggle, axe and legends", agent: tester, depends_on: [research]}
+  - {id: ui-design, description: "Consume the G1 /design handoff for G1 view 18 (App graph colour and filter controls) and the G1 colour brief; do not start implement until the .pHive/design/index.yaml entry exists", agent: ui-designer, delegates_to: design, depends_on: [behavior-spec]}
+  - {id: implement, description: "Add GraphColorControls (colour-by grouped by family, scope toggle, curves selector reused from the States table) and GraphFilters to AppGraph; pass loadScores data from the graph page; legend via ScoreScale", agent: developer, depends_on: [ui-design]}
+  - {id: test, description: "Extend ui/e2e/graph.spec.ts from the behavior specs with hand-computed quantiles and filter counts; run via scripts/env.sh on the production standalone build", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Check palette separation (relative vs score), 'not yet calibrated' wording, no client-side scoring, filters correct, axe results", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: ui/app/components/AppGraph.tsx, purpose: "graph canvas and node list (ui-graph-view) to extend"}
+    - {path: "ui/app/graph/[id]/page.tsx", purpose: "server page; add loadScores with the curves selection"}
+    - {path: ui/app/components/ScoreScale.tsx, purpose: "relative and score palettes plus legend (ui-states-table); reuse only"}
+    - {path: src/read/scores.ts, purpose: "read-time scoring and within-set quantiles (metric-tree-rollup, ui-states-table)"}
+    - {path: test/fixtures/curves/scoring-curves@0-test.json, purpose: "test-only curves file for the calibrated case"}
+files_to_modify:
+  - {file: ui/app/components/GraphColorControls.tsx, change: "CREATE: colour-by menu grouped by family, scope toggle, curves selector, disabled 'not yet calibrated' options"}
+  - {file: ui/app/components/GraphFilters.tsx, change: "CREATE: coverage, route prefix, quantile band filters with 'showing k of n'"}
+  - {file: ui/app/components/AppGraph.tsx, change: "Apply node fills from the chosen encoding, missing-value style, filter visibility, legend"}
+  - {file: "ui/app/graph/[id]/page.tsx", change: "Load scores with the selected curves and pass per-state raw values, quantiles and scored families"}
+  - {file: ui/e2e/graph.spec.ts, change: "ADD colour-mode, calibrated switch, missing values, filter count, scope and axe cases"}
+code_examples:
+  - title: C3 scored subject per state and scope (what family/complexity colours read; outline type sketch)
+    file: src/measure/tree.ts
+    snippet: |
+      export interface ScoredSubject {           // one state x scope, one flow, or the app
+        complexity: number | null; label: 'basic-average';
+        families: ScoredFamily[];
+        included: FamilyId[]; excluded: { family: FamilyId; reason: string }[];
+        curves: string | null; treeVersion: 'basic-average@1';
+      }
+design_decisions:
+  - {decision: "Quantiles come from src/read/scores.ts (within-set, per leaf, at the snapshot's viewport class and chosen scope), passed from the server page; the browser never computes quantiles or scores.", rationale: "One quantile rule across States table and graph (outline 3a); read-time scoring stays in the read lib."}
+  - {decision: "Family and complexity colour options are enabled only when the selected curves resolve to a version (not 'none', not a null 'current'); otherwise disabled with 'not yet calibrated'.", rationale: "Decision 3: Epic 1 ranks by raw leaves; no rank may read as a score (R26)."}
+  - {decision: "Missing value style: neutral fill, dotted outline, legend entry 'no value'; families with a null score show the same style with the null reason in the details panel.", rationale: "Never encode missing data as a low value."}
+  - {decision: "Filters hide (not dim) non-matching nodes and their edges; focus+neighbourhood from ui-graph-view still applies within the filtered set.", rationale: "Dimming is already used for focus; two dimming meanings would confuse."}
+cross_cutting:
+  - {concern: documentation, action: "README.md UI section: graph colour modes ('relative' before calibration, score palette after), filters; .pHive/CONTEXT.md wording check that 'relative' and 'score' match the glossary."}
+risks:
+  - {severity: medium, description: "'Relative' quantile colour read as a complexity score (R26).", mitigation: "Reuse the distinct relative palette and legend; family/complexity disabled until calibrated."}
+  - {severity: low, description: "Scores missing or stale for the snapshot.", mitigation: "Colour-by shows only 'none' with a 'measure first' note; stale reason shown as a badge."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Phase 3a: Pre-calibration colour. Each raw-leaf cell gets its within-set quantile for that leaf
+      (computed in src/read/scores.ts across the set's members at the selected viewport class and scope).
+      It is labelled "relative" and drawn in a palette distinct from the score palette. Once a curves
+      version is selected, calibrated cells switch to the score palette and uncalibrated ones stay "relative".
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C3 roll-up - No curves. With selection none, or current while the pointer is null, every leaf is
+      uncalibrated and every family is null.
+      export type CurvesSelection = 'current' | 'none' | string;   // a version name
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Phase S3: Nodes are coloured by any raw leaf now, and by family or complexity once Epic 2 accepts
+      curves, on the colourblind-safe scale.
+      Decision 3 (affirmed): family and complexity columns read "not yet calibrated"; read-time scoring is
+      proven with the test curves file.

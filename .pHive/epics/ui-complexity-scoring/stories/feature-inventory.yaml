@@ -1,0 +1,148 @@
+id: feature-inventory
+epic: ui-complexity-scoring
+title: Derive features.json from nav membership and route-prefix subtrees with stable featureIdFor ids (C7)
+status: pending
+complexity: medium
+methodology: bdd
+step: 2c
+core: true
+depends_on: [read-lib-core, collector-structure-facts]
+metric:
+  applies: false
+  justification: "features.json is derived data whose ids, state assignments and coverage counts are asserted exactly on the fixture; those counts describe a crawl and are not a target this story must hit."
+description: |
+  Implement the feature half of contract C7 in `src/measure/features.ts`. A feature is a navigable
+  area: a top-level navigation entry (a control inside a `navigation` landmark), its route-prefix
+  subtree, and any dialog or wizard reached from it (design §3a, §3b #9).
+  `featureIdFor(routePrefix, navLabel)` is the ONE id function, shared with the live approximation
+  that crawl-mode-flows uses during a crawl (R13).
+  `deriveFeatures(graph, walkthroughs | null)` is pure and deterministic. It assigns every state to
+  one feature or to `unassigned`, and computes coverage counts per feature.
+  `writeFeatures(runDir)` writes `runs/<id>/features.json` atomically. A no-lock CLI,
+  `ariadne features <run-dir|set-id> [--json]`, (re)derives it. The read lib gains `loadFeatures(id)`
+  (null when absent).
+  Feature ids are stable across two crawls of an unchanged fixture, because Epic 2 ratings key on
+  them (Decision 6). This story does not edit src/crawler.ts. The post-crawl write hook is wired by
+  crawl-mode-flows, which is on the crawler chain. Contracts: implements C7 (FeatureId, featureIdFor,
+  Feature, FeaturesFile) and part of C11 (loadFeatures); consumes C1 (Control.navLandmark, State.landmarks).
+acceptance_criteria:
+  - "Given featureIdFor('/pricing', 'Pricing & Plans 2026'), when called, then it returns '/pricing|pricing & plans #', and featureIdFor('/pricing', null) returns '/pricing|'."
+  - "Given the fixture-app-v2 crawl (desktop), when deriveFeatures runs, then the feature list (id, name, routePrefix, navLabel) equals a hand-written list in test/features.test.ts covering every top-level nav entry, including the nav with feature subtrees."
+  - "Given a 'Create …' dialog state and the 3 wizard step states, when features are derived, then each belongs to the feature of the state it was reached from (via the parent chain), not to unassigned."
+  - "Given a state whose route matches no feature prefix and whose parent chain reaches no assigned state, when features are derived, then its id is listed in FeaturesFile.unassigned."
+  - "Given two crawls of the unchanged fixture, when features are derived for each, then the feature id sets are identical, and so is each feature's state set (by state id)."
+  - "Given each feature, when coverage is computed, then each state is classed by the one rule (unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped), a depth-capped state counts as partial, and ratio = complete / states.length (0 when there are no states)."
+  - "Given `scripts/env.sh ariadne features <run-dir> --json`, when it runs while another process holds the crawl lock, then it succeeds, writes <run-dir>/features.json with featuresVersion 1 and graphHash = sha256(graph.json bytes), and prints {ok: true, data: {features: N}}."
+  - "Given loadFeatures(id) from src/read, when features.json is absent it returns null, when present it returns the parsed FeaturesFile, and when featuresVersion is not 1 it throws a version error. test/read.test.ts still proves src/read imports no node:sqlite."
+  - "Given `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`, when run, then both pass, and test/host-rule.test.ts still finds the sandbox HOME empty."
+  - "[SEC MOD-4] Given loadFeatures(id), when it is called, then the snapshot id is validated with the exported validator (src/read/validate.ts) and features.json is resolved through confine(); an id of '../x', or a features.json or snapshot directory that is a symlink resolving outside the runs root, is not-found and nothing outside the runs root is read (its row is added to READ_INPUT_CASES in test/read.test.ts)."
+steps:
+  - id: research
+    agent: researcher
+    description: "Read how collector-structure-facts fills Control.navLandmark / landmark and State.landmarks (src/browser/collect.js, src/crawler.ts toControl), the fixture-app-v2 nav pages in test/fixtures/pages/, src/read/index.ts and the src/read artifact conventions from read-lib-core, and src/measure/config.ts. FeatureId placeholders (measure-skeleton's copy in src/measure/scores.ts, and any import of it in src/measure/config.ts) get replaced with imports from features.ts."
+  - id: behavior-spec
+    agent: tester
+    depends_on: [research]
+    description: "Gherkin specs from the ACs before implementing: id function, hand list, dialog/wizard inheritance, unassigned, stable ids across crawls, the coverage rule, CLI without lock, loadFeatures null/parse/version."
+  - id: implement
+    agent: developer
+    depends_on: [behavior-spec]
+    description: "Create src/measure/features.ts (FeatureId, featureIdFor, routePrefixOf, Feature, FeaturesFile, deriveFeatures, writeFeatures). Add src/cli/features.ts and dispatch it. Add loadFeatures to src/read (artifacts.ts) and export it from src/read/index.ts. Replace the FeatureId placeholder in src/measure/scores.ts (and its use in src/measure/config.ts) with imports from features.ts. Write the docs."
+  - id: test
+    agent: tester
+    depends_on: [implement]
+    description: "Derive tests from the behavior specs into test/features.test.ts (unit on stored graphs plus two fixture crawls) and test/read.test.ts (loadFeatures). Run via scripts/env.sh: `scripts/env.sh node --import tsx --test --test-concurrency=1 test/features.test.ts test/read.test.ts`, then `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`."
+  - id: review
+    agent: reviewer
+    depends_on: [test]
+    description: "Check that the C7 shapes are verbatim, featureIdFor is the only id function, ids exclude anything unstable (state ids, seq, timestamps), src/read stays sqlite-free, crawler.ts is untouched, and the docs are written."
+  - id: integrate
+    agent: developer
+    depends_on: [review]
+    description: "Commit to feat/ui-complexity-scoring"
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/signature.ts, purpose: "normalizeName (:40) used by featureIdFor; normalizeRoute (:22) output is State.route"}
+    - {path: src/model.ts, purpose: "Control.navLandmark / landmark, State.landmarks (C1), State.parent, explored, actionsCapped, depthCapped"}
+    - {path: src/read/index.ts, purpose: "ReadApi (C11); add loadFeatures"}
+    - {path: src/store.ts, purpose: "writeFileAtomic (:9)"}
+    - {path: test/fixtures/pages/, purpose: "fixture-app-v2 nav with feature subtrees, Create dialog, wizard"}
+files_to_modify:
+  - {file: src/measure/features.ts, change: "NEW. FeatureId, featureIdFor, routePrefixOf(route), Feature, FeaturesFile (C7 verbatim), deriveFeatures(graph, walkthroughs|null), writeFeatures(runDir)"}
+  - {file: src/cli/features.ts, change: "NEW. `features <run-dir|set-id> [--json]`; for a set, derives every member; never takes the lock"}
+  - {file: src/cli.ts, change: "Dispatch `features`"}
+  - {file: src/read/artifacts.ts, change: "NEW or extend. loadFeatures(id): FeaturesFile | null (version check)"}
+  - {file: src/read/index.ts, change: "Export loadFeatures"}
+  - {file: src/measure/config.ts, change: "Import FeatureId from ./features.ts if it currently imports measure-skeleton's placeholder"}
+  - {file: src/measure/scores.ts, change: "Replace measure-skeleton's FeatureId placeholder copy with an import from ./features.ts (no shape change)"}
+  - {file: test/features.test.ts, change: "NEW. Id function, hand list, inheritance, unassigned, stable ids across two crawls, coverage rule, CLI"}
+  - {file: test/read.test.ts, change: "loadFeatures null / parse / version mismatch"}
+  - {file: docs/measure.md, change: "Features section: definition, id rule, assignment rules, coverage rule (create the file if 3a has not yet)"}
+  - {file: docs/graph-schema.md, change: "features.json sibling artifact (FeaturesFile shape)"}
+  - {file: README.md, change: "Document `ariadne features`"}
+code_examples:
+  - title: normalizeName, the nav-label normaliser inside featureIdFor
+    file: src/signature.ts
+    snippet: |
+      export function normalizeName(name: string): string {
+        return name
+          .toLowerCase()
+          .replace(/\d+([.,:]\d+)*/g, '#')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 80);
+      }
+  - title: Atomic writes for every artifact
+    file: src/store.ts
+    snippet: |
+      import { writeFileAtomic, writeGraphJson, writeGraphSqlite } from './store.ts';
+      ...
+      writeFileAtomic(join(this.runDir, 'checkpoint.json'), JSON.stringify(cp));
+design_decisions:
+  - decision: "featureIdFor(routePrefix, navLabel) = `${routePrefix}|${navLabel === null ? '' : normalizeName(navLabel)}`. routePrefixOf(route) = '/' + the first path segment of the route (query and hash dropped), or '/' for the root."
+    rationale: "C7 pins the id as route prefix + normalized nav label. normalizeName folds counters, so labels like 'Inbox (3)' stay stable."
+  - decision: "Nav entries are taken from states with depth <= 1: non-hidden controls whose navLandmark is not null and that are same-origin links (routePrefix from routePrefixOf(normalizeRoute(href))) or buttons with an activated edge to a state (routePrefix from that state's route). One feature per routePrefix: the first entry by (state discovery order, navLandmark index, control order) supplies navLabel and name."
+    rationale: "Deterministic, and it covers mobile hamburger menus (the menu-open state is depth 1)."
+  - decision: "Assignment: (1) the longest feature routePrefix matching the state's route at a segment boundary, where prefix '/' matches only route '/' (with any query); else (2) the feature of the nearest assigned ancestor via State.parent; else (3) unassigned."
+    rationale: "Dialogs and wizards belong to the feature they were reached from (Phase 2c)."
+  - decision: "Coverage per state: unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped. Feature.coverage = counts plus ratio = complete / states.length."
+    rationale: "The same snapshot-facts-only rule coverage-flags (3b) pins. When coverage.ts lands, it must reproduce these counts exactly."
+  - decision: "Feature.flows is filled from walkthroughs (flowIds whose Walkthrough.featureId equals the feature id) when walkthroughs are passed, else []."
+    rationale: "crawl-mode-flows produces walkthroughs and wires the post-crawl write, which keeps this story off the crawler chain."
+  - decision: "DO: features.ts, the features CLI, loadFeatures, docs. DO NOT: edit src/crawler.ts or collect.js, write features.json from the crawl (crawl-mode-flows), build the Features view (ui-features-view), or change signatures."
+    rationale: "Scope boundary; crawler edits stay serialized."
+cross_cutting:
+  - {concern: documentation, action: "Add the Features section to docs/measure.md (definition, featureIdFor, assignment, coverage). Document the features.json shape in docs/graph-schema.md's sibling-artifacts section. Add `ariadne features` to README.md."}
+  - {concern: snapshot-schema-sync, action: "No graph.json/SQLite change. features.json is a new versioned sibling artifact (featuresVersion 1) documented beside the schema. loadFeatures rejects other versions."}
+  - {concern: security, action: "Verdict MOD-4 (inherited from read-lib-core): loadFeatures validates its id with the shared validator and resolves features.json through confine(); hostile-input and symlink row in test/read.test.ts."}
+risks:
+  - {severity: medium, description: "R13: the live feature approximation drifts from the post-crawl inventory.", mitigation: "One featureIdFor() and routePrefixOf() for both; the final features.json is authoritative."}
+  - {severity: medium, description: "flayr's nav landmarks are poorly marked, so features degrade.", mitigation: "Features degrade to route prefixes (navLabel null), which are still stable and useful (Part 7 assumption)."}
+  - {severity: low, description: "Ids change when a nav label's wording changes.", mitigation: "Expected and documented. Signature churn is a known Epic 2 concern, and ratings have a route+title fallback."}
+references:
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export type FeatureId = string;            // `${routePrefix}|${normalizeName(navLabel) ?? ''}`
+      export function featureIdFor(routePrefix: string, navLabel: string | null): FeatureId;  // shared with the live approximation
+      export interface Feature {
+        id: FeatureId; name: string; routePrefix: string; navLabel: string | null;
+        states: string[]; flows: FlowId[];
+        coverage: CoverageCounts & { ratio: number };
+      }
+      export interface FeaturesFile { featuresVersion: 1; snapshotId: string; graphHash: string;
+        derivedAt: string; features: Feature[]; unassigned: string[] }
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      src/measure/features.ts (new): C7 plus featureIdFor(), from nav membership (navLandmark) and route-prefix
+      subtrees; dialogs and wizards belong to the feature they were reached from.
+      loadFeatures(id: string): FeaturesFile | null;   (C11 ReadApi)
+      Read-lib functions return null for missing optional artifacts (features.json before 2c) and throw only on
+      corruption or a version mismatch.
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/design-discussion.md
+    relevant_excerpt: |
+      A feature is a navigable area: the top-level navigation entries (landmark navigation links and buttons), their
+      route-prefix subtrees, and any dialog or wizard reached from them. It's derived after the crawl and refined as
+      suggestions are accepted. Written to features.json per snapshot. Every feature is rankable.
+      9. Features during a crawl use a live route-prefix approximation. The final features.json is derived after the crawl.

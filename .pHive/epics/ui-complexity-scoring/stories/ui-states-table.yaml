@@ -1,0 +1,174 @@
+id: ui-states-table
+epic: ui-complexity-scoring
+title: States table with family-grouped column picker, presets, relative quantile colour and curves selector
+status: pending
+complexity: high
+methodology: bdd
+step: 3a
+core: true
+depends_on: [ui-crawl-sets-list, metric-tree-rollup]
+metric:
+  applies: true
+  name: ui.axe_violations.states_table
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/states-table.spec.ts on the production standalone build through scripts/env.sh and sum the @axe-core/playwright violations over every page and state the spec scans (default, curves-selected and picker-open states)"
+  verify_at: test
+  owner: tester
+description: |
+  Replaces the minimal states index that ui-crawl-sets-list created at ui/app/snapshots/[id]/states/page.tsx
+  with the States table view (G1 item 5); the file already exists, so this is a replace, not a new page. It ranks a crawl-set
+  member's states by any raw leaf, with viewport (set member) and scope (fold/page) toggles, group-by-route,
+  coverage and stale badges, and a curves selector. It reads only through @ariadne/read: loadScores (C3/C11,
+  from metric-tree-rollup) plus one new read helper, leafQuantiles, in src/read/scores.ts.
+  Columns come from a ColumnPicker grouped by family, with presets; at most 7 information groups show at once.
+  Before calibration (D3), each raw-leaf cell is coloured by its within-set quantile for that leaf, labelled
+  "relative", in a palette visibly distinct from the calibrated-score palette. Family and complexity columns
+  read "not yet calibrated". Selecting the test curves switches calibrated cells to the score palette with no
+  re-measure. ScoreScale renders both palettes and their legends from the `--relative-q1..q5` and
+  `--score-1..5` tokens that ui-scaffold-guards defines in ui/app/globals.css; it defines no palette
+  constants of its own.
+  DO: the page, ColumnPicker, ScoreScale, leafQuantiles, the e2e spec and fixture scores.
+  DO NOT: define new palette constants or hex colours (use the globals.css tokens); add the Measure button (ui-measure-action); the metric-tree panel (ui-metric-tree-panel); viewport
+  compare (ui-viewport-compare); write any file from the UI; compute scores in the UI (always loadScores).
+acceptance_criteria:
+  - "Given the e2e fixture set (3 states at desktop) and selection 'none', when the States table renders, then each raw-leaf cell shows its raw value with unit, is coloured by quintile bin of its within-set quantile, carries the 'relative' label in the column header, and the legend reads 'relative (within-set quantile, not a score)'."
+  - "Given that 3-state set with items.controls page values 4, 9 and 9, when leafQuantiles runs, then the mid-rank quantiles are 1/6, 2/3 and 2/3 (hand-checked in a node:test) and the rendered bins match."
+  - "Given the curves selector with no versions in ARIADNE_HOME/curves, when the page renders, then the selector shows the single option 'none (uncalibrated)', and every family and complexity cell reads 'not yet calibrated'."
+  - "Given the test curves file copied into the e2e ARIADNE_HOME and selected, when the table re-renders, then items.controls, items.actions and groupings.landmarks cells switch to the score palette with the 'score' legend, items.inputs stays 'relative', the Items family column shows a basic-average score with 'k of n', and the fixture scores.json is byte-identical before and after (no re-measure)."
+  - "Given the ColumnPicker, when opened, then leaves are grouped by family (from the leaf registry), presets 'Overview', 'Items' and 'Structure' apply in one click, and adding an 8th information group is disabled with a visible reason."
+  - "Given a click on any raw-leaf column header, when sorting, then rows order by raw value (ascending, then descending), with 'n/a', 'failed' and 'not measured' cells always last; the scope toggle switches fold/page values and the viewport toggle switches set members (quantiles recomputed per viewport class)."
+  - "Given ui/app/components/ScoreScale.tsx and the States table components, when their sources are searched, then every palette colour is a reference to `var(--relative-q1)`..`var(--relative-q5)` or `var(--score-1)`..`var(--score-5)` from ui/app/globals.css (ui-scaffold-guards), no hex or rgb colour literal and no palette constant array is defined, and ui/app/globals.css gains no new palette token."
+  - "Given the minimal states index from ui-crawl-sets-list at /snapshots/<id>/states, when this story lands, then the same route serves the States table (the page file is replaced, not duplicated), every row still links to /snapshots/<id>/states/<stateId>, an unknown or '..' id still returns 404, and ui/e2e/crawl-sets.spec.ts still passes (its states-index assertions updated only where the table's markup differs)."
+  - "Given group-by-route on, when the table renders, then rows are grouped under their route with a count; each row shows its coverage badge, and a stale scores.json shows the 're-measure needed' badge."
+  - "Given the States table in the Playwright e2e on the production standalone build, when @axe-core/playwright scans it (default, curves-selected and picker-open states), then there are zero violations, and no cell relies on colour alone (value text always present)."
+  - "Given the e2e run, when it finishes, then `git status --porcelain` is unchanged (the UI wrote no tracked file); `scripts/env.sh npm run test:ui`, `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` exit 0, with every cache and artifact under /pantheon."
+  - "[SEC MOD-1] Given the hostile synthetic state (ui-read-lib-bridge's make-runs.ts), when this view renders it on the production build, then `window.__xss` is undefined, no dialog event fired, and the payload is visible as literal text; a crawled URL is a link only when its protocol is http: or https: (otherwise plain text) and carries `rel=\"noopener noreferrer\"`."
+  - "[SEC MOD-4] Given leafQuantiles(setId, {viewportClass, scope}), when it is called, then the set id is validated with the exported validator (src/read/validate.ts) and every file is resolved through confine(); a set id of '../x' or a set directory that is a symlink resolving outside the runs root is not-found and nothing outside the runs root is read (its row is added to READ_INPUT_CASES in test/read.test.ts)."
+steps:
+  - id: research
+    description: >-
+      Read ui/ as built by ui-scaffold-guards, ui-read-lib-bridge and ui-crawl-sets-list (layout, Badges, the existing
+      minimal states index at ui/app/snapshots/[id]/states/page.tsx that this story replaces, the `--relative-*` and
+      `--score-*` tokens in ui/app/globals.css, e2e fixture runs root and stub bin, playwright config), @ariadne/read exports, src/measure/leaves/registry.ts for families, and the
+      portunus/ui component conventions.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: relative colouring and legend, quantile hand-check, curves switch, picker groups/presets/7-group cap, sort and toggles, badges, axe, git status clean."
+    agent: tester
+    depends_on: [research]
+  - id: ui-design
+    description: "Consume the G1 /design handoff for the States table (G1 item 5: picker, presets, both palettes and legends, curves selector, badges); do not start implement until the .pHive/design/index.yaml entry exists"
+    agent: ui-designer
+    delegates_to: design
+    depends_on: [behavior-spec]
+  - id: implement
+    description: >-
+      Add leafQuantiles to src/read/scores.ts and export it; build ui/app/components/ColumnPicker.tsx and
+      ScoreScale.tsx (legends plus a bin -> token mapping onto the existing `--relative-q1..q5` and `--score-1..5`
+      tokens from globals.css; no new palette constants) and replace the minimal index in
+      ui/app/snapshots/[id]/states/page.tsx with the States table
+      (server component reading @ariadne/read; selection from the `curves` search param validated against listCurves);
+      extend the e2e fixture runs with a 3-state scores.json.
+    agent: developer
+    depends_on: [ui-design]
+  - id: test
+    description: "Derive tests from the behavior specs: test/read-quantiles.test.ts (node:test) and ui/e2e/states-table.spec.ts (Playwright + axe on the prod build); run via scripts/env.sh."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check palettes are distinct and colourblind-safe (G1 tokens) and come only from the globals.css `--relative-*` / `--score-*` tokens (no palette constant or hex literal in ScoreScale.tsx or the table), the states page was replaced rather than added beside the old index, 'relative' label everywhere a quantile colour appears, no scoring logic in ui/, curves param validated, at most 7 groups, axe clean, no tracked-file writes."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite, ui: "Next.js 16 standalone (ui/), @playwright/test + @axe-core/playwright"}
+  key_files:
+    - {path: src/read/scores.ts, purpose: "loadScores from metric-tree-rollup; add leafQuantiles here"}
+    - {path: src/read/index.ts, purpose: "C11 exports consumed by the UI via @ariadne/read"}
+    - {path: src/measure/leaves/registry.ts, purpose: "families and LeafDefs for the column picker (unit, scopes, informational)"}
+    - {path: ui/app/components/Badges.tsx, purpose: "coverage and stale badges from 1d; reuse"}
+    - {path: "ui/app/snapshots/[id]/states/page.tsx", purpose: "exists already: the minimal states index created by ui-crawl-sets-list; this story replaces its body with the States table"}
+    - {path: ui/app/globals.css, purpose: "`--relative-q1..q5` and `--score-1..5` palette tokens defined by ui-scaffold-guards from the G1 brief; consume, do not add to"}
+    - {path: ui/e2e/, purpose: "stub ariadne + fixture runs root from ui-scaffold-guards/ui-crawl-sets-list; add states-table.spec.ts"}
+    - {path: /pantheon/code/portunus/ui/app/components/CompletenessBadge.tsx, purpose: "reference pattern for a self-clearing derived badge"}
+files_to_modify:
+  - {file: src/read/scores.ts, change: "add leafQuantiles(setId, {viewportClass, scope}) (shape in design_decisions)"}
+  - {file: src/read/index.ts, change: "export leafQuantiles"}
+  - {file: "ui/app/snapshots/[id]/states/page.tsx", change: "replace: the minimal states index from ui-crawl-sets-list becomes the States table view (same route; keep the per-state links and the 404 behaviour)"}
+  - {file: ui/app/components/ColumnPicker.tsx, change: "new: family-grouped picker with presets and the 7-group cap"}
+  - {file: ui/app/components/ScoreScale.tsx, change: "new: legends and the bin -> token mapping for the relative and score palettes, using only the `--relative-q1..q5` and `--score-1..5` custom properties from ui/app/globals.css (ui-scaffold-guards); defines no palette constants"}
+  - {file: ui/e2e/crawl-sets.spec.ts, change: "update the states-index assertions only where the replaced page's markup differs"}
+  - {file: ui/e2e/states-table.spec.ts, change: "new: e2e + axe. SEC MOD-1: the hostile-state case, using ui/e2e/fixtures/hostile.ts and expectNoXss(page)"}
+  - {file: test/read-quantiles.test.ts, change: "new: hand-checked quantiles on a 3-state set"}
+code_examples:
+  - title: "Self-clearing badge pattern from the Pantheon reference UI (portunus/ui CompletenessBadge.tsx)"
+    file: /pantheon/code/portunus/ui/app/components/CompletenessBadge.tsx
+    snippet: |
+      export default function CompletenessBadge({
+        reference,
+        prominent = false,
+      }: {
+        reference: PortunusReference;
+        prominent?: boolean;
+      }) {
+        const completeness = checkMetadataCompleteness(reference);
+        if (completeness.isComplete) return null;
+  - title: "Scored state shape the table renders (structured-outline C3)"
+    file: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    snippet: |
+      states: Record<string, { route: string; title: string; coverage: Coverage;
+                               fold: ScoredSubject; page: ScoredSubject }>;
+      raw: ScoresFile;                         // unchanged raw values, for drill-down
+design_decisions:
+  - decision: "leafQuantiles(setId: string, o: { viewportClass: ViewportClass; scope: 'fold' | 'page' }): Record<QualifiedLeafId, Record<string, number>>, inner key `${snapshotId}:${stateId}`, value in [0, 1] = (count below + 0.5 * count equal) / n over members of that class, ok values only. Whole leaves are included under both scopes."
+    rationale: "Outline 3a computes the quantile in src/read/scores.ts across the set's members at the selected class and scope; C11 does not name the function, so this adds one export without changing any pinned field (flagged as a contract gap)."
+  - decision: "Colour bins: 5 quintile bins (0-0.2, ... 0.8-1.0). The relative palette and the score palette are the two token sets `--relative-q1..q5` and `--score-1..5` that ui-scaffold-guards defines in ui/app/globals.css from the G1 brief (no shared hue); ScoreScale.tsx maps bins to those tokens and defines no palette constants or hex values of its own; every cell also shows its value text."
+    rationale: "G1 brief: the relative palette must be visibly distinct so nobody reads a rank as a score (R26), and encoding never relies on colour alone. One definition of each palette (globals.css) keeps every later view (flows, graph, compare, tree panel) on the same colours."
+  - decision: "Cell palette rule: score palette only when ScoredLeaf.calibration is 'calibrated'; otherwise relative. Family/complexity cells: score with 'basic average' and 'k of n' when non-null; 'not yet calibrated' when reason is 'uncalibrated'; 'failed leaf' or 'n/a' for the other reasons."
+    rationale: "Outline 3a: once a curves version is selected, calibrated cells switch to the score palette and uncalibrated ones stay relative. D2/D3 labelling."
+  - decision: "ui/app/snapshots/[id]/states/page.tsx is replaced, not created: ui-crawl-sets-list (1d) shipped a minimal index at that path. The table keeps its route, its per-state links and its 404 behaviour, so State detail links and the crawl-sets e2e keep working."
+    rationale: "Two stories listed the same file as new; the earlier one creates it and this one replaces it."
+  - decision: "Curves selection lives in the `curves` search param (default 'current'), validated against listCurves() plus 'current' and 'none'; invalid values fall back to 'current'. While no versions exist the selector shows the single option 'none (uncalibrated)'."
+    rationale: "Shareable URL state; ui-metric-tree-panel and ui-viewport-compare reuse the same param."
+  - decision: "Default presets, used unless the G1 design entry specifies others: Overview = items.controls, items.actions, items.inputs, items.links, groupings.clusters, groupings.landmarks + family and complexity columns; Items = all Items leaves; Structure = Groupings + Levels + Connectivity leaves that are registered. An information group = one family's columns, plus the fixed State group (route, title, coverage) and the Scores group (family + complexity); max 7."
+    rationale: "G1 brief: picker grouped by family with presets, at most 7 information groups. A 'Flows' preset belongs to the flows table (ui-flows, 4a)."
+cross_cutting:
+  - {concern: documentation, action: "README: 'UI' section gains the States table, curves selector and the 'relative' colouring explanation. docs/measure.md: a short 'Reading the States table' note (relative vs score). docs/decisions.md D8: note leafQuantiles as a read-lib addition."}
+  - {concern: security, action: "Verdict MOD-1 and MOD-4: hostile-state e2e for the States table (routes and titles render as literal text); crawled URLs only through CrawledLink; leafQuantiles validates its set id and resolves through confine()."}
+risks:
+  - {severity: medium, description: "R26: 'relative' quantile colour is read as a complexity score.", mitigation: "Distinct palettes, 'relative' header label and legend, value text in every cell; reviewed against the G1 tokens."}
+  - {severity: medium, description: "R9: raw-only rankings mislead across units.", mitigation: "Sort is per leaf only; unit shown in every header; family/complexity read 'not yet calibrated'."}
+  - {severity: low, description: "Quantiles on tiny sets (n < 5) make bins jumpy.", mitigation: "Mid-rank definition is stable for ties; legend states the n used."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Pre-calibration colour. Each raw-leaf cell gets its within-set quantile for that leaf (computed in src/read/scores.ts
+      across the set's members at the selected viewport class and scope). It is labelled "relative" and drawn in a palette
+      distinct from the score palette. Once a curves version is selected, calibrated cells switch to the score palette and
+      uncalibrated ones stay "relative".
+      The UI gets the States table, a curves selector showing "none (uncalibrated)" while no versions exist.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      G1 brief: Pre-calibration colour. Until a curves version is selected, cells are coloured by a within-set quantile per
+      leaf, labelled "relative". The palette is visibly distinct from the calibrated-score palette. Both palettes are
+      colourblind-safe and carry a legend.
+      Columns. A column picker grouped by family, with presets (e.g. "Overview", "Items", "Structure", "Flows"). Views show
+      at most 7 information groups at once.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface SnapshotSummary {
+        id: string; target: string; role: string; viewportName: string; viewportClass: ViewportClass;
+        crawlSet: string | null; status: SnapshotMeta['status']; states: number; edges: number;
+        coverage: CoverageCounts; chunksCompleted: number;
+        scores: { present: boolean; stale: StaleReason | null };
+      }

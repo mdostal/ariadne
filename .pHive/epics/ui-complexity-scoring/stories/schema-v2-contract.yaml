@@ -1,0 +1,189 @@
+id: schema-v2-contract
+epic: ui-complexity-scoring
+title: Schema v2 - the full C1 field list in src/model.ts, SQL_SCHEMA and docs/graph-schema.md, nullable, v1 rejected
+status: pending
+complexity: high
+methodology: bdd
+step: 1a
+core: true
+depends_on: [host-rule-env]
+metric:
+  applies: false
+  justification: "The schema bump pins field shapes, verified by JSON and SQLite round-trips of every new field including State.depthCapped; it is contract substrate for both epics and has no observable number to move."
+description: |
+  Bump the snapshot schema to v2 in one story, carrying every field both epics need (design §3b #1),
+  present and nullable until the story that fills it. Implements contract C1 in full: SCHEMA_VERSION 2,
+  RiskKind + 'robots' | 'excluded', ViewportClass, CrawlMode, Screenshot, Landmark, StepMarkers,
+  StyleSample, ContrastSample, AuditViolation, AuditEngineResult, StateAudits, the new RawControl /
+  RawPage / Control / State fields, RobotsMeta, the new SnapshotMeta fields and the new CrawlStats fields.
+  It also adds `State.depthCapped: boolean` to the v2 contract and SQL (planner decision B, an addition
+  to C1): true when bounded mode's `maxDepth` stopped expansion of the state, false otherwise. In full
+  and flows modes maxDepth is only a priority penalty, so it is never set there. Depth-capped states
+  are not complete: coverage everywhere is
+  unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped.
+  This is the only story that changes src/model.ts, SQL_SCHEMA (src/store.ts) and docs/graph-schema.md
+  together; later stories fill fields and never add them (snapshot-schema-sync). There is no v3 in this
+  programme, so R1's half-day check runs axe and IBM once against a fixture page in a throwaway probe and
+  records how their output maps to AuditEngineResult (detail goes to the `rawPath` sibling file).
+  The crawler is touched minimally so it writes valid v2 snapshots (nulls, defaults, configHash) and
+  sets `depthCapped` in `explore()` at the depth-cap return (depth-semantics-best-first keeps it
+  correct per mode); this runs before the serialized crawler chain starts at screenshot-capture.
+  Readers keep rejecting other versions (readGraphJson, src/store.ts:20). runs/ is empty, so the break is free.
+acceptance_criteria:
+  - "Given src/model.ts, when compared with C1 (references), then every pinned type and field exists with the exact name and type (SCHEMA_VERSION = 2; RiskKind includes 'robots' and 'excluded'; Screenshot, Landmark, StepMarkers, StyleSample, ContrastSample, AuditViolation, AuditEngineResult incl. rawPath, StateAudits, RobotsMeta; Control.required/groupId/landmark/navLandmark; State.screenshot/landmarks/stepMarkers/styles/contrastSamples/audits, plus State.depthCapped: boolean (non-nullable, planner decision B); SnapshotMeta.viewport.class/crawlSet/mode/theme/configHash/measureConfigHash/exemplar/robots; CrawlStats.screenshotSec/auditSec/styleSec/checkpointSec) and `scripts/env.sh npm run typecheck` exits 0."
+  - "Given a v2 sample graph in which every new field is populated with a non-null value, and a second sample in which every nullable new field is null, when each is written with writeGraphJson and read with readGraphJson, then deepEqual holds for both (test/schema-v2.test.ts)."
+  - "Given the same two samples written with writeGraphSqlite, when the test reads snapshots, states, controls and edges back and parses the *_json columns, then every new field equals its input, NULL columns map to null, and the new columns exist: states.screenshot_json, landmarks_json, step_markers_json, styles_json, contrast_samples_json, audits_json, depth_capped (INTEGER NOT NULL, 1 for true and 0 for false, round-tripped for both values); controls.required, group_id, landmark, nav_landmark; snapshots.viewport_class, crawl_set, theme, mode, config_hash, measure_config_hash, exemplar, robots_json."
+  - "Given a graph.json with schemaVersion 1 (or 999), when readGraphJson reads it, then it throws an error matching /schemaVersion/ and naming expected 2."
+  - "Given a fixture crawl (`crawl()` on test/fixtures/server.ts), when it finishes, then graph.snapshot.schemaVersion is 2, mode is 'bounded', theme is 'default', crawlSet null, measureConfigHash null, exemplar null, robots null, viewport.class is 'desktop' for the desktop viewport and 'mobile' for phone, configHash is a 64-hex string equal across two runs of the same config and different when budget.maxStates changes, every State has screenshot/landmarks/stepMarkers/styles/contrastSamples/audits === null and a boolean depthCapped, every Control has the four new fields === null, and stats has screenshotSec 0, auditSec null, styleSec null, checkpointSec 0."
+  - "Given a bounded fixture crawl with budget.maxDepth 1, when it finishes, then every state whose expansion explore() stopped at the depth cap (st.depth >= maxDepth) has depthCapped true (and explored true, actionsCapped 0), every other state has depthCapped false, a state created by addState() starts with depthCapped false, and graph.sqlite states.depth_capped holds the same values as 1/0."
+  - "Given that crawl, when its request log is checked, then the risky controls are still unpressed (/deleted, /signup-done, /checkout never requested) and every request reaching the fixture was GET (mutating requests aborted)."
+  - "Given the R1 probe (axe-core and accessibility-checker-engine injected into one fixture page, run once in /pantheon/scratch/ariadne/schema-v2-probe/), when its outputs are mapped, then each engine's result fits AuditEngineResult (engine, version, sec, violations[{rule, impact, count, boxes}], rawPath, error) with nothing the Accessibility family needs lost, and docs/graph-schema.md contains the mapping table; if anything does not fit, the story stops and escalates to the founder instead of changing C1."
+  - "Given docs/graph-schema.md, when read, then its title says schemaVersion 2, every C1 field has a row with its meaning and 'filled by' story, State.depthCapped has a row (true when bounded mode's maxDepth stopped expansion of the state; never set in full or flows mode; filled by this story) next to the one coverage rule (unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped), the pinned fold rule is documented (Control.visibility 'folded' is the collector's legacy flag; no leaf reads it), robots/excluded are documented as blocked-edge RiskKinds that are never fetched or traversed, and test/safety.test.ts and test/signature.test.ts pass unchanged under `scripts/env.sh npm test`."
+steps:
+  - id: research
+    description: "Read src/model.ts, src/store.ts (readGraphJson :20, SQL_SCHEMA :28, writeGraphSqlite :113), src/crawler.ts (newSnapshot :255, addState :452, toControl :66), test/store.test.ts sampleGraph, test/helpers.ts and docs/graph-schema.md. Run the R1 probe: in /pantheon/scratch/ariadne/schema-v2-probe/ (own package.json, never committed) install axe-core and accessibility-checker-engine under scripts/env.sh, inject each into a fixture page with the repo's Playwright, save both raw outputs, and draft the AuditEngineResult mapping."
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: C1 type parity incl. State.depthCapped, JSON round-trip (all populated / all null), SQLite round-trip per new column, v1 rejected, crawler writes v2 defaults + configHash, depthCapped true only on depth-capped states in a bounded crawl, crawl-safety unchanged, docs completeness"
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: "Apply C1 verbatim to src/model.ts; extend SQL_SCHEMA and writeGraphSqlite; add canonicalJson() and configHash() to src/config.ts; make newSnapshot/addState/toControl emit the new fields with null/default values and the interim viewport class rule; add State.depthCapped (addState() sets false; explore() sets `st.depthCapped = true` in the `st.depth >= b.maxDepth` branch just before its `return true`); update test/helpers.ts and sampleGraph; rewrite docs/graph-schema.md for v2 incl. the probe mapping"
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive test/schema-v2.test.ts and the store/crawler test updates from the behavior specs; run `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`"
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Diff model.ts against the C1 excerpt field by field; check model.ts, SQL_SCHEMA and graph-schema.md agree (snapshot-schema-sync); confirm the crawler change adds no behaviour beyond default values and the depthCapped flag (set only in explore()'s depth-cap branch; crawl order, actions and requests unchanged); crawl-safety checklist"
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/model.ts, purpose: "v1 types; SCHEMA_VERSION = 1 at :3; RiskKind at :8"}
+    - {path: src/store.ts, purpose: "readGraphJson version check (:20), SQL_SCHEMA (:28), writeGraphSqlite positional INSERTs (:113)"}
+    - {path: src/crawler.ts, purpose: "newSnapshot() (:255) builds SnapshotMeta and stats; addState() (:452) builds State; toControl() (:66) builds Control; explore() depth-cap branch (:601-604) is where depthCapped is set"}
+    - {path: src/config.ts, purpose: "CrawlConfig (outDir, role.storageState excluded from configHash)"}
+    - {path: test/store.test.ts, purpose: "sampleGraph() (exported) and the round-trip pattern to extend"}
+    - {path: test/helpers.ts, purpose: "rawControl()/rawPage() builders used by safety and signature tests"}
+    - {path: docs/graph-schema.md, purpose: "v1 field tables, edge notes, signature and SQLite sections"}
+files_to_modify:
+  - {file: src/model.ts, change: "C1 verbatim: SCHEMA_VERSION = 2; RiskKind + 'robots' | 'excluded'; ViewportClass; CrawlMode; Screenshot; Landmark; StepMarkers; StyleSample; ContrastSample; AuditViolation; AuditEngineResult; StateAudits; RawControl/RawPage/Control/State additions; State.depthCapped: boolean (planner decision B; doc comment: true when bounded mode's maxDepth stopped expansion of this state); RobotsMeta; SnapshotMeta additions (viewport: Viewport & { class: ViewportClass }); CrawlStats additions"}
+  - {file: src/store.ts, change: "SQL_SCHEMA v2 columns (JSON text for nested shapes; required INTEGER 0/1/NULL; landmark/nav_landmark INTEGER; group_id TEXT; states.depth_capped INTEGER NOT NULL (0/1, beside explored and actions_capped); snapshot columns viewport_class, crawl_set, theme, mode, config_hash, measure_config_hash, exemplar, robots_json); writeGraphSqlite writes them; readGraphJson unchanged apart from expecting 2"}
+  - {file: src/config.ts, change: "export canonicalJson(v) (recursively sorted keys, arrays in order) and configHash(cfg) = sha256 hex of canonicalJson(cfg minus outDir and role.storageState)"}
+  - {file: src/crawler.ts, change: "newSnapshot(): viewport.class by name (desktop->'desktop', tablet->'tablet', phone|mobile->'mobile', else 'custom'; viewport-presets-crawl-sets replaces this), crawlSet null, mode 'bounded', theme 'default', configHash(cfg), measureConfigHash null, exemplar null, robots null, stats screenshotSec 0 / auditSec null / styleSec null / checkpointSec 0; addState(): the six State fields from raw ?? null and depthCapped false; explore(): `st.depthCapped = true` inside the `if (st.depth >= b.maxDepth)` branch, before `return true` (the only write; full and flows modes never reach that branch once crawl-mode-full makes maxDepth soft); toControl(): the four Control fields from raw ?? null. No other behaviour change."}
+  - {file: test/schema-v2.test.ts, change: "NEW: JSON and SQLite round-trips (populated and all-null samples), v1/999 rejected, crawler v2 defaults + configHash stability, depthCapped on a maxDepth 1 bounded crawl (JSON and SQLite), crawl-safety request-log assertions"}
+  - {file: test/store.test.ts, change: "sampleGraph() gains the v2 fields (nulls, depthCapped false) so existing tests keep passing"}
+  - {file: test/helpers.ts, change: "rawControl()/rawPage() gain the v2 fields set to null"}
+  - {file: docs/graph-schema.md, change: "schemaVersion 2: every C1 field with meaning and 'filled by' story; State.depthCapped and the one coverage rule; fold rule; robots/excluded RiskKinds; AuditEngineResult mapping table for axe and IBM; SQLite column list"}
+code_examples:
+  - title: "Version check that stays (src/store.ts:20-26)"
+    file: src/store.ts
+    snippet: |
+      export function readGraphJson(path: string): Graph {
+        const g = JSON.parse(readFileSync(path, 'utf8')) as Graph;
+        if (g.snapshot?.schemaVersion !== SCHEMA_VERSION) {
+          throw new Error(`Unsupported graph schemaVersion ${g.snapshot?.schemaVersion} (expected ${SCHEMA_VERSION})`);
+        }
+        return g;
+      }
+  - title: "The depth-cap return in explore() (src/crawler.ts:601-604); set st.depthCapped = true here"
+    file: src/crawler.ts
+    snippet: |
+      if (st.depth >= b.maxDepth) {
+        this.log(`  depth cap ${b.maxDepth}: not expanding`);
+        return true;
+      }
+  - title: "Where a Control is built (src/crawler.ts:66-81); add the four C1 fields here"
+    file: src/crawler.ts
+    snippet: |
+      export function toControl(raw: RawControl, safety: SafetyRules): Control {
+        const risk = safety.classify(raw);
+        return {
+          key: raw.key,
+          role: raw.role,
+          name: raw.name,
+          tag: raw.tag,
+          selector: { role: raw.role, name: raw.name, nth: raw.nth, testId: raw.testId, css: raw.css },
+          box: raw.box,
+design_decisions:
+  - decision: "All C1 fields land now, nullable, in one bump (State.depthCapped lands with them as a non-null boolean); no field is added by any later Epic 1 or Epic 2 story."
+    rationale: "Design §3b #1 and Part 8a: one schema bump to v2, no v3. A missing field found later is a founder decision (R1), not a quiet bump."
+  - decision: "State.depthCapped: boolean joins the v2 contract and SQL (states.depth_capped INTEGER NOT NULL). It is true when bounded mode's maxDepth stopped expansion of the state and false otherwise; in full and flows modes maxDepth is only a priority penalty, so it is never set there. This story adds the field and the single crawler write in explore(); depth-semantics-best-first keeps it correct per mode."
+    rationale: "Planner decision B: a depth-capped state is explored: true with actionsCapped 0 and only blocked edges, so without the flag it read as 'complete' and could count as a dead end (grill H1). The one coverage rule is unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped. It is non-nullable because the crawler always knows it; it lands here because this is the only story allowed to change model.ts, SQL_SCHEMA and graph-schema.md together."
+  - decision: "Nested shapes are stored as JSON text columns in SQLite; scalar control facts get real columns."
+    rationale: "Matches the existing *_json convention (docs/graph-schema.md SQLite section) and keeps per-control queries possible."
+  - decision: "configHash = sha256 of canonicalJson(resolved CrawlConfig minus outDir and role.storageState), implemented once in src/config.ts and reused by later stories."
+    rationale: "C1 pins the content; one helper avoids two hash definitions (viewport-presets-crawl-sets and measure reuse it)."
+  - decision: "viewport.class is filled now by an interim name rule; viewport-presets-crawl-sets (1c) replaces it with preset resolution."
+    rationale: "SnapshotMeta.viewport.class is non-nullable in C1, so every v2 snapshot needs a value from 1a on."
+  - decision: "The axe/IBM probe lives in /pantheon/scratch/ariadne/schema-v2-probe/ with its own package.json and is deleted after; only the mapping table is committed."
+    rationale: "Epic 1 does not ship audits (Epic 2 5a does); the probe is insurance for the no-v3 rule, not a dependency."
+  - decision: "Scope. DO: C1 types plus State.depthCapped, SQL columns, minimal crawler defaults and the depthCapped write in explore(), docs, round-trip tests, the probe. DO NOT: capture screenshots, collect landmarks or step markers, fetch robots, move readGraphJson (read-lib-core does), redocument State.depth (2a does), or add any field not in C1 other than State.depthCapped (planner decision B)."
+    rationale: "Later stories fill the fields; this story pins shapes only."
+  - decision: "[SEC E2 typed values] Settled now for Epic 2 (G2/G3), no C1 change: Edge.action.value (string | null) only ever holds values from the tracked config's typing rules. Sign-in values come from the secret store (ARIADNE_HOME/secrets/), never from config, and are never written to graph.json, SQLite or checkpoints: an action that typed a secret is stored with value null. docs/graph-schema.md states this on the Edge.action row."
+    rationale: "Verdict, 'For Epic 2': typing[].value lives in tracked config and is stored on edges, so the rule for secret values has to be fixed before signed-in crawls exist; null is already a legal value, so no field is added."
+  - decision: "[SEC E2 screenshots] Settled now for Epic 2, no C1 change: Screenshot gets no 'masked' or 'truncated' field. Truncation is derivable (Screenshot.height < State.pageHeight after screenshot-capture's maxHeightPx clip) and a mask failure stores screenshot null, so a non-null screenshot always had the full mask set applied. If the founder wants an explicit flag, it must be added to C1 in this story before it starts, because there is no v3."
+    rationale: "Verdict, 'For Epic 2': C1 has no such flag and the plan forbids a later schema bump, so the decision is recorded while the schema is still open."
+cross_cutting:
+  - {concern: snapshot-schema-sync, action: "Change src/model.ts, SQL_SCHEMA in src/store.ts and docs/graph-schema.md in this one commit; bump SCHEMA_VERSION to 2; round-trip test covers every new field populated and null in JSON and SQLite (State.depthCapped / states.depth_capped true and false); readers keep rejecting other versions"}
+  - {concern: crawl-safety, action: "The crawler edit only adds default values and the depthCapped flag at the existing depth-cap return (no new action, control or request; the cap itself is unchanged); the fixture crawl in test/schema-v2.test.ts re-asserts risky controls unpressed (activated:false edges) and only GET requests reaching the fixture; test/safety.test.ts passes unchanged"}
+  - {concern: documentation, action: "docs/graph-schema.md rewritten for v2 (field tables with 'filled by', fold rule, blocked-edge RiskKinds, axe/IBM mapping, SQLite columns); README.md mention of schemaVersion 1, if any, updated"}
+  - {concern: security, action: "Epic 2 contracts settled by the security:plan-audit verdict: secret typed values are stored as value null on Edge.action; no masked/truncated field on Screenshot (derivable); both documented in docs/graph-schema.md."}
+risks:
+  - {severity: high, description: "R1: v2 misses a field Epic 2 needs, forcing a forbidden v3.", mitigation: "Run the axe/IBM probe before freezing; engine detail goes to rawPath files; a gap stops the story and goes to the founder as a nullable additive field decision."}
+  - {severity: high, description: "Schema v2 cannot be rolled back alone; everything after it depends on it (outline Part 3b Rollback).", mitigation: "Most heavily tested story: populated and null round-trips in both stores, field-by-field review against C1."}
+  - {severity: medium, description: "Positional INSERT placeholders drift from the column list.", mitigation: "SQLite round-trip asserts every new column by name, not by position."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export const SCHEMA_VERSION = 2;
+      export type RiskKind = 'destructive' | 'outbound' | 'form-submit' | 'session' | 'download'
+        | 'robots' | 'excluded';                 // new blocked-edge kinds: never fetched, never traversed
+      export type ViewportClass = 'desktop' | 'tablet' | 'mobile' | 'custom'; export type CrawlMode = 'bounded' | 'full' | 'flows';
+      export interface Screenshot { path: string; kind: 'full-page'; format: 'webp' | 'png';
+        width: number; height: number; scrollX: number; scrollY: number; }
+      export interface Landmark { role: 'banner' | 'navigation' | 'main' | 'complementary' | 'contentinfo' | 'search' | 'form' | 'region'; name: string | null; box: Box; }
+      export interface StepMarkers { ariaCurrentStep: boolean; text: string | null; current: number | null; total: number | null; }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface StyleSample { sampled: number; fontSizes: Record<string, number>; fontFamilies: Record<string, number>;
+        textColors: Record<string, number>; spacing: Record<string, number>; }
+      export interface ContrastSample { fg: string; bg: string; fontSizePx: number; fontWeight: number; box: Box; controlKey: string | null; }
+      export interface AuditViolation { rule: string; impact: 'minor' | 'moderate' | 'serious' | 'critical' | null; count: number; boxes: Box[]; }
+      export interface AuditEngineResult { engine: 'axe' | 'ibm'; version: string; sec: number; violations: AuditViolation[];
+        rawPath: string | null; error: string | null; }
+      export interface StateAudits { engines: { axe: AuditEngineResult | null; ibm: AuditEngineResult | null };
+        contrast: { wcag2Failures: number; apcaFailures: number; failing: { sample: number; wcag2Ratio: number; apcaLc: number }[] } | null; }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface RawControl { required: boolean | null; groupId: string | null; landmark: number | null; navLandmark: number | null; }
+      export interface RawPage { landmarks: Landmark[] | null; stepMarkers: StepMarkers | null;
+        styles: StyleSample | null; contrastSamples: ContrastSample[] | null; }
+      export interface Control { required: boolean | null; groupId: string | null; landmark: number | null; navLandmark: number | null; }
+      export interface State { screenshot: Screenshot | null; landmarks: Landmark[] | null; stepMarkers: StepMarkers | null;
+        styles: StyleSample | null; contrastSamples: ContrastSample[] | null; audits: StateAudits | null; }
+      [Planner decision B adds to State: depthCapped: boolean;  // true when bounded mode's maxDepth stopped expansion]
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface RobotsMeta { fetched: boolean; status: number | null; optOut: boolean; optOutReason: string | null;
+        crawlDelaySec: number | null; disallowedHits: number; }
+      export interface SnapshotMeta { viewport: Viewport & { class: ViewportClass }; crawlSet: string | null; mode: CrawlMode;
+        theme: string; configHash: string; measureConfigHash: string | null; exemplar: 'good' | null; robots: RobotsMeta | null; }
+      export interface CrawlStats { screenshotSec: number; auditSec: number | null; styleSec: number | null; checkpointSec: number; }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Fold rule (one rule, pinned). Fold facts are never captured or stored. Measure derives every fold-scope leaf from the stored boxes
+      and Snapshot.viewport: a control is in the fold when visibility !== 'hidden' && box.y < viewport.height && box.x < viewport.width.
+      The stored Control.visibility: 'folded' stays as it is (collect.js:161-162). It is documented in docs/graph-schema.md as the
+      collector's legacy flag, and no leaf reads it.
+      New SQL columns are JSON text for nested shapes (screenshot_json, landmarks_json, step_markers_json, styles_json,
+      contrast_samples_json, audits_json). [Planner decision B adds states.depth_capped INTEGER NOT NULL.] Controls get required, group_id, landmark, nav_landmark. Snapshots get viewport_class,
+      crawl_set, theme, mode, config_hash, measure_config_hash, exemplar and robots_json.

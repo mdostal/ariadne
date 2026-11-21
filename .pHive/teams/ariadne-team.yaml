@@ -1,0 +1,58 @@
+name: ariadne-team
+description: Builds Ariadne's crawler, measures, scoring heuristic, UI app, MCP and installer
+lead: team-lead
+methodology: bdd   # from hive.config.yaml → execution.default_methodology
+
+members:
+  - agent: backend-developer
+    role: Crawler, collector, snapshot store, measures and scoring heuristic, CLI and MCP server
+    domain:
+      - { path: "src/**", read: true, write: true, delete: false }
+      - { path: "configs/**", read: true, write: true, delete: false }
+      - { path: "spikes/**", read: true, write: true, delete: false }
+      - { path: "bin/**", read: true, write: true, delete: false }
+
+  - agent: frontend-developer
+    role: UI app (graph chart, screenshots, scores, diffs) and desktop shell, following the portunus/ui pattern
+    tool_access: [frame0]
+    domain:
+      - { path: "ui/**", read: true, write: true, delete: false }
+
+  - agent: ui-designer
+    role: Screens and flows for the Ariadne UI app; how scores and graphs read to a human
+    tool_access: [frame0]
+
+  - agent: tester
+    role: node:test unit and fixture-app integration tests; Playwright e2e for the UI app
+    domain:
+      - { path: "test/**", read: true, write: true, delete: false }
+      - { path: "ui/e2e/**", read: true, write: true, delete: false }
+
+  - agent: technical-writer
+    role: Keep README, docs/decisions.md and docs/graph-schema.md current
+    domain:
+      - { path: "docs/**", read: true, write: true, delete: false }
+      - { path: "README.md", read: true, write: true, delete: false }
+
+  - agent: reviewer
+    role: Code review, with extra attention to crawl safety (D3) and schema sync
+
+context:
+  tech_stack:
+    language: typescript (tsx, no build step)
+    browser: playwright 1.64.1
+    storage: graph.json + node:sqlite
+    ui_planned: next.js + tauri (Pantheon pattern)
+  lint_commands:
+    - "npm run typecheck"
+  test_commands:
+    - "TMPDIR=/pantheon/scratch/tmp npm test"
+  commit_granularity: medium
+  pr_style: single-commit
+  review_depth: standard
+  notes: |
+    Generated at kickoff 2026-11-19. No linter or formatter is configured; typecheck is the only static gate.
+    Every Pantheon god has a full UI app, so plan UI work alongside every backend stage.
+    Crawls must stay fail-closed and repeatable (D1, D3). Nothing agent-made outside /pantheon on dragon.
+
+team_memory_path: .pHive/team-memories/ariadne-team/

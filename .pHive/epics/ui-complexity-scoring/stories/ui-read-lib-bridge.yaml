@@ -1,0 +1,125 @@
+id: ui-read-lib-bridge
+epic: ui-complexity-scoring
+title: Package src/read into the Next standalone build (tracing proof, no node:sqlite, server-only facade, packages/read fallback, D8)
+status: pending
+complexity: medium
+methodology: bdd
+step: 1d
+core: true
+depends_on: [ui-scaffold-guards, read-lib-core]
+metric:
+  applies: true
+  name: ui.axe_violations.snapshots_home
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/read-bridge.spec.ts on the production standalone build through scripts/env.sh and sum the @axe-core/playwright violations over every page and state the spec scans"
+  verify_at: test
+  owner: tester
+description: |
+  Prove and harden how the UI consumes the read library (contract C11, `src/read/index.ts`) in a
+  production standalone build, so every later view can import `@ariadne/read` safely.
+  `ui-scaffold-guards` shipped the baseline config (`outputFileTracingRoot`/`turbopack.root` at the repo
+  root, the `@ariadne/read` tsconfig path). This story adds the server-only facade `ui/lib/read.ts`,
+  `experimental.externalDir`, a post-build trace check that the read library is in the standalone
+  output and `node:sqlite` is not (R6), an e2e that renders real fixture snapshot data from the prod
+  build, and the e2e data generator later UI stories extend.
+  portunus's config sets only `output: 'standalone'`, so this is new ground (outline F3). If the
+  configured tracing cannot build or the trace check fails, the pinned fallback is a `packages/read`
+  npm workspace compiled by tsc. C11 stays the API either way. The outcome is recorded in
+  docs/decisions.md D8 (packaging half).
+acceptance_criteria:
+  - "Given `scripts/env.sh npm --prefix ui run build`, when `node ui/scripts/check-trace.mjs` runs, then it passes only if the standalone output contains the read library (the READ_API_VERSION sentinel string is found in a server chunk or a traced src/read file) and no file under the standalone server output contains the string 'node:sqlite'; a planted `import 'node:sqlite'` in a scratch copy makes it fail (negative test in the spec)."
+  - "Given the e2e global setup, when it runs, then ui/e2e/fixtures/make-runs.ts crawls the fixture app (test/fixtures/server.ts) at desktop with maxStates 5 into $TMPDIR/ariadne-ui-e2e/runs, and the prod standalone server started by Playwright reads that runs root from ARIADNE_RUNS."
+  - "Given that runs root, when '/' is loaded from the prod standalone build, then its Snapshots section lists the fixture snapshot id with viewport and state count read via listSnapshots() from @ariadne/read."
+  - "Given '/' in that state, when scanned with @axe-core/playwright (wcag2a, wcag2aa, wcag21a, wcag21aa), then there are zero violations."
+  - "Given any client component, when it imports ui/lib/read.ts, then the build fails (the facade starts with `import 'server-only'`), shown by a type/build test in the spec or a documented check in check-trace.mjs."
+  - "Given docs/decisions.md, when read, then D8 states the packaging path taken (tracing config, or the packages/read fallback with the failure that triggered it), the build and check-trace commands, and that roots come only from src/paths.ts env, never request input."
+  - "Given `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck` and `scripts/env.sh npm --prefix ui run test:e2e`, then all pass and the sandbox HOME stays empty (host rule)."
+  - "[SEC MOD-1] Given make-runs.ts, when it writes the e2e runs root, then one synthetic state has a title, a heading, a dialog name, a control name and a route containing `<img src=x onerror=window.__xss=1>` and `\"><script>window.__xss=1</script>`, one control href and one edge targetUrl equal to `javascript:window.__xss=1`, and the same strings appear in one suggestion name and one feature name once those artifacts exist."
+steps:
+  - {id: research, description: "Read ui/next.config.mjs, ui/tsconfig.json and ui/playwright.config.ts (from ui-scaffold-guards), src/read/index.ts and src/paths.ts (from read-lib-core / host-rule-env), test/fixtures/server.ts startFixture(), and Next 16 docs for outputFileTracingRoot, turbopack.root and experimental.externalDir", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing: trace check positive/negative, fixture runs generation, '/' renders snapshot data from the prod build, axe, server-only facade, D8 content", agent: tester, depends_on: [research]}
+  - {id: ui-design, description: "Consume the G1 /design handoff for the home page's snapshot listing area (it becomes the crawl sets list in ui-crawl-sets-list); do not start implement until the .pHive/design/index.yaml entry 'ariadne-ui-g1' exists", agent: ui-designer, delegates_to: design, depends_on: [behavior-spec]}
+  - {id: implement, description: "Facade, config hardening, READ_API_VERSION sentinel, check-trace script, make-runs generator + global setup, Snapshots section on '/', D8; switch to packages/read only under the pinned fallback trigger", agent: developer, depends_on: [ui-design]}
+  - {id: test, description: "Derive tests from the behavior specs (ui/e2e/read-bridge.spec.ts, check-trace negative case); run `scripts/env.sh npm --prefix ui run build`, `node ui/scripts/check-trace.mjs`, `scripts/env.sh npm --prefix ui run test:e2e`, `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck`", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Check no node:sqlite in the bundle, prod-build-only e2e (never dev), facade is server-only, C11 untouched, D8 accurate", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite, ui: "next 16.3.0 standalone, react 19"}
+  key_files:
+    - {path: ui/next.config.mjs, purpose: "baseline tracing config (from ui-scaffold-guards)"}
+    - {path: ui/tsconfig.json, purpose: "@ariadne/read path + allowImportingTsExtensions (from ui-scaffold-guards)"}
+    - {path: ui/playwright.config.ts, purpose: "prod standalone webServer, env (from ui-scaffold-guards); gains globalSetup"}
+    - {path: src/read/index.ts, purpose: "C11 read API (from read-lib-core): listSnapshots, loadGraph, screenshotPath"}
+    - {path: src/read/graph-json.ts, purpose: "JSON-only readGraphJson (from read-lib-core); must stay free of node:sqlite"}
+    - {path: src/paths.ts, purpose: "ARIADNE_HOME / ARIADNE_RUNS resolution (from host-rule-env)"}
+    - {path: test/fixtures/server.ts, purpose: "startFixture() used by the e2e data generator"}
+    - {path: /pantheon/code/portunus/ui/next.config.mjs, purpose: "reference: sets only output 'standalone'; documents copying .next/static beside server.js"}
+files_to_modify:
+  - {file: ui/lib/read.ts, change: "NEW: `import 'server-only'`; re-exports the C11 functions the pages use from '@ariadne/read'"}
+  - {file: ui/next.config.mjs, change: "add experimental.externalDir: true; keep output, outputFileTracingRoot, turbopack.root"}
+  - {file: src/read/index.ts, change: "add `export const READ_API_VERSION = 1` (trace sentinel); no other change"}
+  - {file: ui/scripts/check-trace.mjs, change: "NEW: post-build assertions (read lib present, no 'node:sqlite' in standalone server output); wired as part of `npm --prefix ui run build` via postbuild"}
+  - {file: ui/e2e/fixtures/make-runs.ts, change: "NEW: run with `node --import tsx` from the repo root; crawls the fixture at desktop, maxStates 5, into the given runs dir (ui-crawl-sets-list extends it to a 3-viewport set). SEC MOD-1: also writes one synthetic snapshot (target 'xss-fixture', written with writeGraphJson; the crawled fixture snapshot and its counts are untouched) holding the hostile state and edge from ui/e2e/fixtures/hostile.ts; stories that later add sets, features or suggestions to the e2e data add the same strings to one feature name and one suggestion name"}
+  - {file: ui/e2e/global-setup.ts, change: "NEW: wipes and regenerates $TMPDIR/ariadne-ui-e2e/runs via make-runs.ts; ui/playwright.config.ts gains globalSetup and ARIADNE_RUNS pointing there"}
+  - {file: ui/app/page.tsx, change: "Snapshots section listing listSnapshots() (id, viewport, states) via ui/lib/read.ts"}
+  - {file: ui/e2e/read-bridge.spec.ts, change: "NEW: '/' renders the fixture snapshot from the prod build; axe scan. SEC MOD-1: '/' lists the synthetic 'xss-fixture' snapshot and expectNoXss(page) passes"}
+  - {file: docs/decisions.md, change: "D8 packaging half: path taken, commands, roots only from src/paths.ts, fallback criteria"}
+  - {file: ui/e2e/fixtures/hostile.ts, change: "NEW (SEC MOD-1): the payload constants (`<img src=x onerror=window.__xss=1>`, `\"><script>window.__xss=1</script>`, `javascript:window.__xss=1`), the synthetic snapshot and state ids, and expectNoXss(page): window.__xss is undefined, no dialog event fired, the payload is visible as literal text. Every later view spec imports it"}
+  - {file: ui/app/components/CrawledLink.tsx, change: "NEW (SEC MOD-1): the only way a crawled URL is rendered. With ui/lib/safe-url.ts isHttpUrl(): an <a rel=\"noopener noreferrer\"> when the parsed protocol is http: or https:, otherwise plain text. Every later view uses it"}
+code_examples:
+  - title: "portunus config (the only line Ariadne inherits; the rest is new ground)"
+    file: /pantheon/code/portunus/ui/next.config.mjs
+    snippet: |
+      const nextConfig = {
+        reactStrictMode: true,
+        // .pHive/epics/portunus-l2-plugin-lifecycle/. Standalone output does NOT
+        // auto-include public/ or .next/static/; both must be copied alongside
+        // the standalone server manually (Next.js's own documented requirement).
+        output: "standalone",
+      };
+      export default nextConfig;
+design_decisions:
+  - {decision: "Every server component and route imports the read library only through ui/lib/read.ts (server-only).", rationale: "One choke point keeps node-only code out of client bundles."}
+  - {decision: "Fallback trigger (pre-decided): switch to a `packages/read` npm workspace compiled by tsc, with @ariadne/read resolving to its build output, only if `next build` cannot resolve/compile @ariadne/read with the configured tracing, or check-trace.mjs fails. The fallback changes no C11 signature.", rationale: "Outline F3/R6: the fallback is boring, about a day, and recorded in D8."}
+  - {decision: "e2e always runs against the production standalone build; there is no dev-mode e2e.", rationale: "A dev-mode pass can hide a tracing failure (outline 1d 'what could silently break')."}
+  - {decision: "No score or quantile colouring in this story; the Snapshots section is a plain list.", rationale: "Scores enter the UI in 3a with the G1 'relative' palette."}
+  - {decision: "DO NOT add new read-lib functions (listCrawlSets, sameRoute belong to ui-crawl-sets-list and ui-viewport-switcher) or change C11 shapes.", rationale: "Scope boundary."}
+  - {decision: "[SEC MOD-1] The hostile test data and the two shared helpers live in this story because it is the common ancestor of every view: make-runs.ts plants the payloads in a separate synthetic snapshot, ui/e2e/fixtures/hostile.ts exports them with expectNoXss(), and CrawledLink is the single component allowed to turn a crawled URL into a link (http: and https: only, rel=\"noopener noreferrer\"). Crawled text is rendered only as React text nodes.", rationale: "Verdict MOD-1 and recommended change 5: titles, headings, dialog and control names, routes, targetUrl and suggestion text are attacker-influenced, and `javascript:` hrefs are a known input (src/safety.ts:71); planting the strings once lets every later view inherit the XSS check."}
+cross_cutting:
+  - {concern: documentation, action: "docs/decisions.md D8 packaging half: tracing config or packages/read fallback (with the triggering failure), build + check-trace commands, roots from src/paths.ts only."}
+  - {concern: security, action: "Verdict MOD-1: hostile strings in the e2e data generator, expectNoXss() helper and the CrawledLink component (http/https only, rel noopener noreferrer) that every later view story reuses."}
+risks:
+  - {severity: medium, description: "R6/F3: Next 16 standalone does not trace out-of-root .ts specifiers, or pulls node:sqlite through a stray import of src/store.ts.", mitigation: "check-trace.mjs negative test; JSON-only src/read/graph-json.ts; pinned packages/read fallback."}
+  - {severity: low, description: "The e2e fixture crawl adds a minute to every e2e run.", mitigation: "maxStates 5 at one viewport; regenerated once per run in globalSetup."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      ui/next.config.mjs. portunus's config sets only output: 'standalone', so this part is new ground, not
+      modelled on portunus: outputFileTracingRoot at the repo root, external-dir support and turbopack.root.
+      ui/tsconfig.json maps @ariadne/read to ../src/read/index.ts with allowImportingTsExtensions. If tracing
+      fails, the fallback is a packages/read workspace, recorded in D8.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      src/read/ never imports node:sqlite. readGraphJson moves from src/store.ts:20 into a JSON-only
+      src/read/graph-json.ts, which src/store.ts re-exports for existing callers, so the Next bundle never pulls
+      in node:sqlite (R6). Roots come from src/paths.ts ... They never come from request input.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface ReadApi {
+        listCrawlSets(): CrawlSetSummary[]; listSnapshots(): SnapshotSummary[]; loadGraph(id: string): Graph;
+        ...
+        screenshotPath(snapshotId: string, stateId: string): string;   // throws outside the runs root
+        sameRoute(setId: string, snapshotId: string, stateId: string): Record<string, string[]>;
+      }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Validation (1d): e2e on a production standalone build, which proves src/read was traced and that
+      node:sqlite isn't bundled. What could silently break: a dev-mode pass that hides a tracing failure.
+      Only the prod build is tested.

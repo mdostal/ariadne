@@ -1,0 +1,153 @@
+id: flows-resolve
+epic: ui-complexity-scoring
+title: Resolve auto, config and joined flows to one cheapest FlowPath each (C4 matching, C5 FlowPath)
+status: pending
+complexity: high
+methodology: bdd
+step: 4a
+core: true
+depends_on: [statematcher-flow-config, leaves-levels-connectivity]
+metric:
+  applies: false
+  justification: "Flow resolution is verified for exact, deterministic FlowPaths on hand-built graphs and the fixture wizard; it produces the paths other stories time and has no before-and-after quantity of its own."
+description: |
+  Objective: given a measured snapshot graph and its ResolvedMeasureConfig, resolve every flow to a
+  single deterministic C5 FlowPath (or `not-found`), ready for engines to time.
+  Consumes C4 (StateMatcher, matches(), FlowDecl, JoinedFlowDecl, match precedence) and the traversable
+  graph from src/measure/graph.ts (leaves-levels-connectivity). Produces the C5 FlowPath / PathStep
+  shapes and creates src/measure/engines/types.ts holding C5 verbatim, because FlowPath lives there and
+  this story is the first producer (path-cost-engine-a then implements PathCostEngine against it).
+  Three flow kinds: one `auto:<stateId>` flow per non-start state; config flows (from/to/via matchers,
+  last step may press a blocked control); joined flows (segments resolved in their own crawl sets,
+  concatenated, seam indices recorded, never crawled).
+  Path selection is Dijkstra over traversable edges on an engine-independent approximate step cost,
+  plus an unweighted fewest-hops count. Engines never pick paths (grill H5).
+  DO: src/measure/flows.ts, src/measure/engines/types.ts, test/flows.test.ts, two fixture configs, docs/flows.md.
+  DO NOT: time paths (path-cost-engine-a), write scores.json or register path.* leaves
+  (path-selection-leaves), touch src/crawler.ts, or change any C4/C5 field.
+acceptance_criteria:
+  - "Given a fixture graph where two states match a config flow's `to`, when resolveFlows runs, then the state with the lowest approximate cost wins, ties go to fewer hops, and remaining ties go to the lower discovery order (index in graph.states)."
+  - "Given a config flow whose `to` has `control: {role: 'button', name: 'Publish'}` on the fixture wizard's last step, when resolved, then the path ends with a PathStep where `to` is null, `blocked` is true and `control.risk` is 'form-submit', and status is 'resolved'."
+  - "Given a measured fixture graph with N states, when resolveFlows runs, then exactly N-1 flows with id `auto:<stateId>` exist (none for the start state), each resolved, and each auto flow's fewestHops equals that state's `levels.minSteps@state` raw value."
+  - "Given a config flow with `via: [m1, m2]`, when resolved, then the path visits a state matching m1 before a state matching m2 before the `to` state, each leg chosen by the same precedence."
+  - "Given a JoinedFlowDecl with two segments pointing at test/fixtures/configs/joined-segment-a.json and joined-segment-b.json, both crawled as crawl sets at desktop, when resolved, then the FlowPath concatenates both segments, every PathStep carries its segment index (0 or 1), `seams` equals [index of the first segment-1 step], and status is 'resolved'."
+  - "Given a config flow whose `to` matches no state (or a joined segment whose crawl set is missing), when resolved, then status is 'not-found', path and fewestHops are null, and the error names the unmatched matcher or the missing segment config."
+  - "Given a graph with robots, excluded, risky-blocked, `budget:*`, `left-app` and inferred-from-href edges, when paths are searched, then exactly the traversable edges are used: `to !== null` and `note` is null, 'inferred-from-href' or 'new-tab'. `activated` is not consulted, so an inferred-from-href edge to a known state is traversed like a performed one. robots, excluded, risky-blocked, `budget:*` and `left-app` edges are never traversed (the final pressed blocked control is the only exception, and only as the last step)."
+  - "Given the same graph and config resolved twice, when the outputs are compared with deepStrictEqual, then they are identical (determinism)."
+  - "Given the change, when `. scripts/env.sh && npm test && npm run typecheck` runs, then all suites pass and nothing is written outside /pantheon (the sandbox HOME guard test from host-rule-env still passes)."
+steps:
+  - {id: research, description: "Read src/measure/matcher.ts and config.ts (statematcher-flow-config), src/measure/graph.ts and leaves/levels.ts (leaves-levels-connectivity), src/model.ts Edge/State/Control, and the fixture wizard and form pages; confirm the State-to-MatchablePage builder that matcher.ts exports and the graph builder's traversable rule (inferred-from-href edges are traversable)", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing: precedence, blocked last step, auto flows, via legs, joined segments with seams, not-found, traversable-only (inferred-from-href edges included), determinism", agent: tester, depends_on: [research]}
+  - {id: implement, description: "Create src/measure/engines/types.ts (C5 verbatim) and src/measure/flows.ts (resolveFlows, approxStepCost, cheapestPath, fewestHops, autoFlows, resolveJoined, segmentGraphLookup); add the two joined-segment fixture configs; write docs/flows.md sections", agent: developer, depends_on: [behavior-spec]}
+  - {id: test, description: "Derive test/flows.test.ts from the behavior specs (hand-built graphs plus one fixture crawl for the wizard and joined flow); run via `. scripts/env.sh && npm test && npm run typecheck`", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Check C4/C5 shapes are verbatim, precedence order is exact, engines never choose paths, only traversable edges are used (inferred-from-href included; blocked, budget and left-app excluded), and no crawler file changed", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/measure/matcher.ts, purpose: "C4 matches() and the State -> MatchablePage builder (from statematcher-flow-config); reuse, never re-implement"}
+    - {path: src/measure/config.ts, purpose: "C4 MeasureConfig validation; FlowDecl ids are unique slugs; `auto:` prefix is reserved"}
+    - {path: src/measure/graph.ts, purpose: "graphology MultiDirectedGraph over traversable edges only (leaves-levels-connectivity)"}
+    - {path: src/measure/leaves/levels.ts, purpose: "levels.minSteps@state; auto-flow fewestHops must agree with it"}
+    - {path: src/model.ts, purpose: "Edge (activated, to, risk, note), State (id, route, parent, via), Control (box, risk), ActionRef"}
+    - {path: src/read/index.ts, purpose: "listCrawlSets/loadGraph used by segmentGraphLookup to find a joined segment's crawl set"}
+    - {path: test/fixtures/pages/, purpose: "fixture wizard (Step n of 3, risky Publish) and required-field form used by the tests (fixture-app-v2)"}
+files_to_modify:
+  - {file: src/measure/engines/types.ts, change: "CREATE: C5 types verbatim (PathStep, FlowPath, Operator, EnginePreset, PathTiming, PathCostEngine)"}
+  - {file: src/measure/flows.ts, change: "CREATE: resolveFlows(graph, cfg, opts) -> ResolvedFlow[]; approxStepCost; cheapestPath (Dijkstra, multi-source/multi-target, C4 precedence); fewestHops (BFS); autoFlows; resolveJoined; segmentGraphLookup(read, viewportClass)"}
+  - {file: test/flows.test.ts, change: "CREATE: hand-built graphs for precedence, via, traversable-only, determinism; fixture crawl for wizard blocked last step and the joined two-segment flow"}
+  - {file: test/fixtures/configs/joined-segment-a.json, change: "CREATE: fixture crawl config, role 'anon', start at the fixture start page (segment 0 ends at the required-field form submit)"}
+  - {file: test/fixtures/configs/joined-segment-b.json, change: "CREATE: fixture crawl config, role 'member', start URL = the wizard's first page (segment 1 ends at Publish)"}
+  - {file: docs/flows.md, change: "CREATE: StateMatcher semantics, match precedence, auto/config/joined flows, approximate step cost formula, traversable-edge rule, not-found reporting"}
+code_examples:
+  - title: "Inferred edges are activated false but traversable: a user can click that link (planner decision A)"
+    file: src/crawler.ts
+    snippet: |
+      if (known) {
+        if (known !== st.id) {
+          this.addEdge({ from: st.id, to: known, action, label, activated: false, risk: null, targetUrl: action.value, note: 'inferred-from-href' });
+        }
+        continue;
+      }
+  - title: Risky controls become blocked edges (the blocked last step comes from these)
+    file: src/crawler.ts
+    snippet: |
+      for (const c of st.controls) {
+        if (!c.risk || c.visibility === 'hidden') continue;
+        this.addEdge({
+          from: st.id, to: null, action: { type: 'click', controlKey: c.key, value: c.href }, label: actionLabel({ type: 'click', controlKey: c.key, value: null }, c),
+          activated: false, risk: c.risk, targetUrl: c.href, note: c.riskReason,
+        });
+      }
+design_decisions:
+  - {decision: "Dijkstra and the approximate step cost live in src/measure/flows.ts (this story), not in leaves/path-cost.ts", rationale: "C4 precedence ('lowest approximate cost wins') is needed to resolve which matching state a flow targets, which happens here; path-selection-leaves calls flows.ts and only re-times and extracts leaves. Engines never pick paths (grill H5)."}
+  - {decision: "approxStepCost is engine-independent and uses only the viewport class's preset constants: Pbar = fitts.a + fitts.b * 2 (touch: tap.a + tap.b * 2); click or blocked press = M + Pbar + 2B (touch: M + Pbar); type = click + K * length(action.value ?? ''); select = M + 2 * (Pbar + 2B); navigate = M. Preset = cfg.presets[cfg.presetFor[viewport.class]].", rationale: "A fixed 2-bit pointing estimate keeps path choice independent of boxes and of any engine, so engine A and B re-time the same path."}
+  - {decision: "Traversable = `to !== null` and `note` is null, 'inferred-from-href' or 'new-tab' (planner decision A; the same rule and the same helper as src/measure/graph.ts). `activated: true` is not required: an inferred-from-href edge is a link a user can click, so path search traverses it. Blocked edges (`to: null` with a risk set, including robots and excluded) and `budget:*` / `left-app` edges are never traversed. A `to.control` matcher may append one final step pressing a control that has a blocked edge or a non-null risk (to: null, blocked: true).", rationale: "Keeps auto-flow fewestHops equal to levels.minSteps and honours the blocked-last-step rule (C4)."}
+  - {decision: "If the `to.control` control has neither a recorded edge nor a risk, the flow is not-found with error 'control never pressed'.", rationale: "Never fabricate an outcome for an action the crawler did not take."}
+  - {decision: "`from` defaults to the start state (graph.states[0], parent null). `via` legs resolve greedily in order, each leg choosing its target by the C4 precedence.", rationale: "Deterministic and matches C4's 'the same order applies to via'."}
+  - {decision: "Auto flows: one per non-start state, id `auto:${state.id}`, name `Reach ${state.title || state.route}`, target matched by state id (not by matcher).", rationale: "Stable ids per Decision 6; the start state has no path."}
+  - {decision: "fewestHops counts steps including a final blocked step, computed by unweighted BFS between the same from and to sets.", rationale: "Same unit as path.steps, so fewestHops <= steps always holds."}
+  - {decision: "Joined flows: each segment resolves in the graph of the most recent crawl-set member whose manifest configPath resolves to the same absolute path as segment.config and whose viewport class equals the current member's; the joined record is resolved on members whose config equals segments[0].config. Seam = index of each segment's first step (segments 1..n).", rationale: "§3b #4: the role switch is declared and shown, never crawled."}
+cross_cutting:
+  - {concern: documentation, action: "Create docs/flows.md with: StateMatcher semantics (glob/regex, AND), match precedence, auto/config/joined flows, the approximate step cost formula, the traversable-edge rule, not-found. Link it from README.md's docs list."}
+risks:
+  - {severity: medium, description: "Auto flows on a partial crawl (R8) give paths that are only 'shortest found so far'.", mitigation: "Paths use only recorded edges; coverage is shown by the UI (ui-flows) from the state coverage flags; documented in docs/flows.md."}
+  - {severity: low, description: "An inferred-from-href step was never performed by the crawler, so a path through it rests on the link's href matching the known state's entry URL.", mitigation: "The crawler records the edge only when the href equals a known state's entry URL (the target is certain); the PathStep carries the edge's action and control like any other step; flows.ts reuses graph.ts's traversable rule, so auto-flow fewestHops stays equal to levels.minSteps (planner decision A)."}
+  - {severity: low, description: "Joined-flow segment lookup picks the wrong crawl set when several exist.", mitigation: "Pinned rule (latest by createdAt, same viewport class, same resolved configPath); the error names the config when nothing matches."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C4: export interface FlowDecl {
+        id: FlowId;                              // slug, unique per target, never reused (ratings key on it)
+        name: string;
+        from?: StateMatcher;                     // default: the start state
+        to: StateMatcher; via?: StateMatcher[];
+      }
+      export interface JoinedFlowDecl { id: FlowId; name: string;
+        segments: { role: string; config: string; from?: StateMatcher; to: StateMatcher; via?: StateMatcher[] }[];
+        seam: 'role-switch'; }                   // declared, shown, never crawled (§3b #4)
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C4: control?: { role?: string; name: TextPattern };   // in `to`: the last step presses it (may be blocked)
+      export function matches(m: StateMatcher, p: MatchablePage): boolean;
+      export type FlowId = string;               // config: declared id; auto: `auto:${stateId}`
+      Match precedence when several states satisfy `from` or `to`: the lowest approximate cost wins,
+      then fewer hops, then the lower discovery order. The same order applies to `via`.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C5: export interface PathStep {
+        from: string; to: string | null;         // to null = blocked last step
+        action: ActionRef; control: Control | null; blocked: boolean; segment: number;
+      }
+      export interface FlowPath { flowId: FlowId; steps: PathStep[]; seams: number[];
+        viewport: Viewport & { class: ViewportClass } }
+      Path selection is Dijkstra over traversable edges with an approximate per-step cost, then an exact
+      re-time of the chosen path by every engine. Engines never pick their own paths (grill H5).
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C5: export interface Operator { op: 'K' | 'P' | 'B' | 'H' | 'M' | 'TAP' | 'SCROLL' | 'CHOICE' | 'R';
+        seconds: number; step: number; note: string | null }
+      export interface EnginePreset {
+        name: string; touch: boolean; klm: { K: number; B: number; H: number; M: number; R: number };
+        fitts: { a: number; b: number }; tap: { a: number; b: number };
+        scroll: { perViewportSec: number }; choice: { model: 'cockburn-2007' }; }
+      export interface PathTiming { seconds: number; operators: Operator[]; engine: string; version: string }
+      export interface PathCostEngine { readonly id: string; readonly version: string;
+        time(path: FlowPath, preset: EnginePreset): Promise<PathTiming>; }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C2: export interface FlowRecord {
+        id: FlowId; name: string; kind: 'auto' | 'config' | 'joined'; status: 'resolved' | 'not-found';
+        path: FlowPath | null; fewestHops: number | null;
+        leaves: Record<LeafId, LeafValue>;       // path.* leaves (scope 'whole')
+        timings: Record<string, PathTiming>; }   // engine id -> timing (A always; B when S1 lands)
+      (this story produces id/name/kind/status/path/fewestHops; path-selection-leaves fills leaves/timings)
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Phase 3b: src/measure/graph.ts builds a graphology MultiDirectedGraph over traversable edges only
+      (`activated` and `to != null`). `robots` and `excluded` edges are never traversable.
+      [Planner decision A supersedes the parenthesis above: traversable = `to != null` and note null,
+      'inferred-from-href' or 'new-tab'. `activated` is not required.]
+      Phase 4a validation: matcher precedence, cheapest of many, blocked last step, auto flows to every
+      state, and a joined two-segment fixture flow summed with its seam.

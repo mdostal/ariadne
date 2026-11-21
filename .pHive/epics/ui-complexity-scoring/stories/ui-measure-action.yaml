@@ -1,0 +1,168 @@
+id: ui-measure-action
+epic: ui-complexity-scoring
+title: Measure / re-measure action from the UI as a registered job polled with useJob/JobProgress
+status: pending
+complexity: medium
+methodology: bdd
+step: 3a
+core: true
+depends_on: [ui-states-table]
+metric:
+  applies: true
+  name: ui.axe_violations.measure_action
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/measure.spec.ts on the production standalone build through scripts/env.sh and sum the @axe-core/playwright violations over every page and state the spec scans (the queued, running, cancelled and error states of the Measure action)"
+  verify_at: test
+  owner: tester
+description: |
+  Adds the Measure / re-measure action (a UI write path) to the States table and the crawl-set page. A POST to
+  ui/app/api/measure/route.ts passes the 1d write guard (loopback Host, same-origin JSON), validates the
+  snapshot or set id, and spawns `ariadne measure --background --json -- <id>` with an argument array (no shell).
+  The CLI registers a C9 JobStatus of kind 'measure' (no queue, no lock), starts a detached worker
+  (`ariadne measure --job=<jobId> -- <id>`) and returns the C11 envelope {ok, jobId} at once. The UI then polls
+  that job with the useJob(id) hook and JobProgress component that ui-scaffold-guards owns. It builds no
+  polling of its own. On 'done' the page refreshes and the stale badge clears. Cancel goes through the
+  existing jobs/[id] route (`ariadne jobs cancel`). Every JobErrorCode maps to its designed error state, and
+  raw stderr is never shown.
+  DO: the API route, MeasureButton, CLI --background/--job on measure, job progress/cancel hooks in measure, e2e + node tests.
+  DO NOT: build another polling hook or progress component; take the crawl lock; enqueue measure on the run
+  queue; write tracked files; change the JobStatus/QueueJob shapes.
+acceptance_criteria:
+  - "Given a stale fixture snapshot in the e2e runs root, when the user presses 'Re-measure' on the States table, then the UI POSTs /api/measure, receives {ok: true, jobId}, renders JobProgress through queued -> running -> done via useJob(jobId), refreshes, and the 're-measure needed' badge is gone."
+  - "Given `ariadne measure <runDir> --json --background` run by node:test against a fixture run in TMPDIR, when it returns, then stdout is one C11 envelope {ok: true, jobId}, ARIADNE_HOME/jobs/<jobId>.json exists with kind 'measure' and state 'queued' or 'running', and the job later reaches 'done' with exitCode 0 and progress {phase: 'measure', done == total}."
+  - "Given a measure job while another process holds the crawl lock, when it runs, then it completes 'done' (measure never takes the lock)."
+  - "Given the jobs/<id>.cancel sentinel written via `ariadne jobs cancel <id>` mid-run, when the measure worker next checks shouldStop (between members and between states), then the job ends 'cancelled' with error code 'cancelled' and no partial scores.json replaces the previous one (atomic write only at the end)."
+  - "Given a missing run id, a corrupt graph.json, or an unexpected throw, when the job runs, then JobStatus.error.code is 'not-found', 'invalid-config' or 'internal' respectively, and the UI shows the designed error state for that code with no stderr text."
+  - "Given a POST to /api/measure with a non-loopback Host, a cross-origin Origin, a non-JSON content type, or an id containing '../' or not matching an existing snapshot/set, when it reaches the route, then the response is 403 (guard) or 404 (id) and no process is spawned (stub CLI call log empty)."
+  - "Given the States table with a running measure job, when @axe-core/playwright scans it in the queued, running, cancelled and error states, then there are zero violations."
+  - "Given the e2e run, when it finishes, then `git status --porcelain` is unchanged, and `scripts/env.sh npm run test:ui`, `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` exit 0 with all job files under the /pantheon ARIADNE_HOME."
+  - "[SEC MOD-2] Given a POST /api/measure for an existing snapshot or set, when the route spawns, then the stub receives exactly ['measure','--background','--json','--','<id>'] (the pinned argv uses `--name=value` tokens and `--` before positionals); the id regex is `^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$` (no leading '-' or '.'), so '--json' and '.hidden' get 404 without a spawn."
+  - "[SEC MOD-7] Given an active measure job for the same snapshot or set, when POST /api/measure arrives, then it returns the 'running' error without a spawn; at most two measure jobs run at once."
+  - "[SEC MIN-3] Given a measure job, when it runs, then ARIADNE_HOME/jobs/<id>.log is created 0600 and never exceeds 1 MiB."
+steps:
+  - id: research
+    description: >-
+      Read ui-scaffold-guards' ui/lib/use-job.ts, ui/app/components/JobProgress.tsx, ui/app/api/jobs/[id]/route.ts,
+      ui/lib/host-guard.ts, ui/lib/ariadne.ts and the stub ui/e2e/fixtures/bin/ariadne; read src/jobs.ts and the measure
+      CLI entry (src/cli/measure.ts or src/cli.ts) and src/measure/index.ts. src/jobs.ts is first created by ui-scaffold-guards (an ancestor); record whether it already has
+      JobStatus create/update/heartbeat helpers (crawl-run-queue, which adds the writer side, is not an ancestor of this story).
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: happy path, background envelope, lock independence, cancel, each error code, guard and id rejection, axe, git status clean."
+    agent: tester
+    depends_on: [research]
+  - id: ui-design
+    description: "Consume the G1 /design handoff for the Measure action and the long-action states (queued, progress, cancel, each JobErrorCode) on the States table; do not start implement until the .pHive/design/index.yaml entry exists"
+    agent: ui-designer
+    delegates_to: design
+    depends_on: [behavior-spec]
+  - id: implement
+    description: >-
+      Add --background and --job to the measure subcommand (register JobStatus kind 'measure', detached self-spawn with
+      stdio to ARIADNE_HOME/jobs/<id>.log, heartbeat every 5 s, progress per member/state, shouldStop via the cancel
+      sentinel); extend src/jobs.ts if it exists (ui-scaffold-guards created it): if it lacks JobStatus write helpers, add
+      registerJob/updateJob/heartbeat there exactly per C9 and nothing else, never redeclaring the C9 types; add ui/app/api/measure/route.ts and ui/app/components/MeasureButton.tsx; mount the button on
+      the States table and the crawl-set page; teach the stub CLI the measure --background reply.
+    agent: developer
+    depends_on: [ui-design]
+  - id: test
+    description: "Derive tests from the behavior specs: test/measure-job.test.ts (node:test) and ui/e2e/measure.spec.ts (Playwright + axe, prod build, stub CLI); run via scripts/env.sh."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Security pass on the write path (R15): guard order, id validation via the read lib's runs-root confinement, argv array spawn, no shell, length-bounded args; reuse of useJob/JobProgress (no new polling); measure takes no lock; error codes match C9."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite, ui: "Next.js 16 standalone (ui/), @playwright/test + @axe-core/playwright"}
+  key_files:
+    - {path: ui/lib/use-job.ts, purpose: "useJob(id) polling hook from ui-scaffold-guards; reuse"}
+    - {path: ui/app/components/JobProgress.tsx, purpose: "every designed long-action state from ui-scaffold-guards; reuse"}
+    - {path: "ui/app/api/jobs/[id]/route.ts", purpose: "GET status via loadJob, POST cancel via `ariadne jobs cancel`; reuse for cancel"}
+    - {path: ui/lib/host-guard.ts, purpose: "same-origin JSON + loopback write guard"}
+    - {path: ui/lib/ariadne.ts, purpose: "argv-array CLI spawn helper (portunus/ui/lib/portunus.ts pattern)"}
+    - {path: src/jobs.ts, purpose: "C9 jobs registry (JobStatus files, cancel sentinel), first created by ui-scaffold-guards; extend if it exists"}
+    - {path: src/measure/index.ts, purpose: "measure orchestration; add progress and shouldStop hooks"}
+files_to_modify:
+  - {file: src/cli/measure.ts, change: "--background (register job, detached self-spawn, print envelope) and --job <id> (run as that job); use src/cli.ts if the CLI has not been split yet. SEC MOD-2: strict parser; `--job=<id>` and the run id after `--` are accepted; the self-spawn uses `measure --job=<jobId> -- <id>`. SEC MOD-7: `--background` refuses with {ok: false, error: {code: 'running'}} when a measure job for the same id is queued or running, or two measure jobs are running. SEC MIN-3: the job worker opens ARIADNE_HOME/jobs/<id>.log itself with mode 0600 and stops appending at 1 MiB (last line 'log truncated')"}
+  - {file: src/measure/index.ts, change: "optional {onProgress, shouldStop} hooks; atomic scores write only at the end"}
+  - {file: src/jobs.ts, change: "extend if it exists (first created by ui-scaffold-guards): add registerJob/updateJob/heartbeat per C9 JobStatus only where crawl-run-queue has not already added equivalent writer helpers; reuse them if present; never redeclare the C9 types"}
+  - {file: ui/app/api/measure/route.ts, change: "new: guarded POST -> validate id -> spawn measure --json --background -> envelope. SEC MOD-2/MOD-7: id must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$; before spawning, listJobs({ active: true }) is checked for a measure job on the same id or two running measure jobs ('running' error, no spawn); calls runAriadne(['measure', null], {background: true}, [id])"}
+  - {file: ui/app/components/MeasureButton.tsx, change: "new: button + useJob/JobProgress wiring + refresh on done"}
+  - {file: "ui/app/snapshots/[id]/states/page.tsx", change: "mount MeasureButton (snapshot id)"}
+  - {file: "ui/app/sets/[setId]/page.tsx", change: "mount MeasureButton (set id) on the crawl-set page from ui-crawl-sets-list"}
+  - {file: ui/e2e/fixtures/bin/ariadne, change: "stub: measure --background reply and job file progression"}
+  - {file: ui/e2e/measure.spec.ts, change: "new: e2e + axe + guard cases. SEC MOD-2/MOD-7: pinned argv; ids '--json' and '.hidden' get 404 with an empty stub log; a second POST for the same id while a job is active returns the 'running' state with no new stub log line"}
+  - {file: test/measure-job.test.ts, change: "new: background envelope, lock independence, cancel, error codes. SEC MOD-7/MIN-3: duplicate and third concurrent --background refused with 'running'; job log mode 0600 and capped at 1 MiB"}
+  - {file: ui/lib/ariadne.ts, change: "SEC MOD-2: append exactly the entry ['measure', null] (a subcommand with no verb) to ALLOWED_COMMANDS"}
+code_examples:
+  - title: "Thin route over the CLI, the Pantheon pattern (portunus/ui/app/api/crawl/route.ts)"
+    file: /pantheon/code/portunus/ui/app/api/crawl/route.ts
+    snippet: |
+      const args = ["crawl", "--json"];
+      if (org) args.push("--org", org);
+      if (project) args.push("--project", project);
+      const result = await runPortunus(args);
+      if (result.code !== 0) {
+        return NextResponse.json(
+          { error: cleanError(result.stderr, "crawl failed") },
+          { status: 502 },
+        );
+      }
+  - title: "C9 JobStatus fields this story writes (structured-outline Part 2)"
+    file: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    snippet: |
+      state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'; cycle: number;
+      queuedAt: string; startedAt: string | null; finishedAt: string | null;
+      pid: number | null; heartbeatAt: string | null;   // a dead pid + stale heartbeat => 'failed'/'crashed'
+      cancelRequested: boolean;                // set via the jobs/<id>.cancel sentinel; the owner honours it
+      lastRunDir: string | null; exitCode: number | null; error: { code: JobErrorCode; message: string } | null;
+      progress: { phase: string; done: number; total: number | null; ... } | null;
+design_decisions:
+  - decision: "Background model: `measure <id> --json --background` writes JobStatus {kind: 'measure', state: 'queued', cycle: 0, pid: null}, spawns `process.execPath` with the same tsx entry and `measure --job=<jobId> -- <id>` (detached, unref, stdio ignored; the child itself writes ARIADNE_HOME/jobs/<jobId>.log, created 0600 and capped at 1 MiB, SEC MIN-3), prints {ok: true, jobId} and exits 0. The child sets state 'running', pid and heartbeatAt, and finishes 'done' / 'failed' / 'cancelled'."
+    rationale: "The UI needs a jobId before the work ends; C9 says measure registers a job with no queue and no lock. Self-spawn keeps one code path for CLI and UI."
+  - decision: "Job id = `${UTC stamp}-${rand4}` (same format as QueueJob ids). Progress: phase 'measure', total = member count x state count, done incremented per state."
+    rationale: "C9 id format; per-state progress gives the UI a moving bar on flayr-sized sets."
+  - decision: "Error mapping: missing run/set -> 'not-found'; graph/version/config validation failure -> 'invalid-config'; cancel -> 'cancelled'; any other throw -> 'internal'. A dead pid with a stale heartbeat is already turned into 'crashed' by the next registry writer (C9 rule)."
+    rationale: "Stable JobErrorCode values (outline Part 3b); the UI maps codes to designed states, never stderr."
+  - decision: "Route validation: body {id: string} matching ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$ (at most 200 chars, no leading '-' or '.'; SEC MOD-2); it must equal a listSnapshots() or listCrawlSets() id; the CLI receives the resolved run dir or set id from the read lib, never request text as a path."
+    rationale: "R15 mitigation: validated, length-bounded arguments; roots come from src/paths.ts, never from request input (C11)."
+  - decision: "[SEC MOD-7] Measure jobs are bounded: one active job per snapshot or set, and at most two running at once. The route checks before spawning and the CLI's --background checks again (the CLI is the trust boundary); both answer with JobErrorCode 'running'. The measure worker heartbeats on a 30 s timer for its whole run, which crawl-run-queue's 10-minute stale-heartbeat rule (SEC MIN-2) relies on."
+    rationale: "Verdict MOD-7: nothing limited concurrent measure jobs, so repeated or clickjacked clicks could pile up work."
+cross_cutting:
+  - {concern: documentation, action: "README: `ariadne measure <run-dir|crawl-set> [--json] [--background]` and the UI Measure action. docs/graph-schema.md: ARIADNE_HOME/jobs/<id>.json now also written by measure (kind 'measure') and <id>.log. docs/decisions.md D4 amended note: measure registers a job and never locks."}
+  - {concern: security, action: "Verdict MOD-2, MOD-7 and MIN-3: pinned argv with `--` before the id and a leading-character rule in the id regex; one active measure job per id and two overall; job log 0600 and capped at 1 MiB."}
+risks:
+  - {severity: high, description: "R15: UI write path injection.", mitigation: "Guard -> schema validation -> id resolved through the read lib -> argv spawn without shell; e2e covers cross-origin 403, bad Host 403, traversal 404."}
+  - {severity: medium, description: "Contract gap: no story before this one is named as owner of 'measure registers a job', and crawl-run-queue (which extends src/jobs.ts with the writer side) is not an ancestor.", mitigation: "src/jobs.ts itself comes from ui-scaffold-guards (an ancestor). The research step checks for writer helpers; this story extends the file with only the C9-shaped helpers that are missing, so whichever of the two stories lands second reuses them."}
+  - {severity: low, description: "Orphaned detached child on UI server shutdown.", mitigation: "The child is independent of the UI process; heartbeat + crashed detection covers real crashes."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      ui-scaffold-guards also owns job polling: ui/app/api/jobs/[id]/route.ts (GET status via loadJob; POST cancel spawns
+      `ariadne jobs cancel <id>`), a useJob(id) polling hook and a JobProgress component covering every designed state.
+      ui-measure-action (3a) and ui-crawl-progress (2b) reuse them; they don't build their own.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export type JobKind = 'measure' | 'crawl-set-chunk' | 'exemplar-batch' | 'curves-derive' | 'curves-accept';
+      export type JobErrorCode = 'stale-graph' | 'lock-held' | 'invalid-config' | 'not-found'
+        | 'running' | 'cancelled' | 'crashed' | 'internal';
+      Kinds. measure registers a job (no queue, no lock) so the UI can poll its progress.
+      export interface CliEnvelope<T> { ok: boolean; data?: T; jobId?: string;
+        error?: { code: JobErrorCode; message: string } }               // every subcommand's --json output
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      R15 (UI write injection). Every write goes fetch -> API route -> host-guard (same origin, JSON content type, loopback
+      Host) -> schema validation -> spawn('ariadne', [...args]) with no shell. Free text is one argument, length-bounded,
+      with control characters rejected. The CLI validates again, because it is the trust boundary for both UI and humans.

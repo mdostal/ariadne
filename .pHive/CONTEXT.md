@@ -1,0 +1,66 @@
+# Project CONTEXT
+
+Ariadne crawls a running app as each user role at each viewport, maps every screen state and the actions between them, and scores the UI's complexity. Measure, Chart, Guide and Diff all read the same snapshots. Like every Pantheon god, it ships a UI app, a CLI, an MCP server and an installer.
+
+## Terminology
+
+- **Stage**: one of the five steps: **Map** (crawl → snapshot), **Measure** (score screens and flows), **Chart** (whole-app graph coloured by score), **Guide** (agents route users through flows over the graph), **Diff** (release-to-release graph comparison). See README.md.
+- **Snapshot**: one crawl of one target, role and viewport at one app version. Its id is `<target>-<role>-<viewport>-<UTC stamp>`. It is written to `runs/<id>/` as `graph.json`, `graph.sqlite` and `checkpoint.json`. See docs/graph-schema.md.
+- **Target**: the app being crawled (e.g. `flayr`). It is defined entirely by a config in `configs/`.
+- **Role**: the user identity a crawl runs as (`signed-out`, trial, paid, admin), supplied through Playwright `storageState` for test accounts.
+- **Viewport**: the window size a crawl runs at. Fully configurable: presets `desktop` (1440×900), `tablet` (768×1024, touch) and `mobile` (390×844, touch; `phone` is an alias), any `WxH[,touch]`, or `auto` from the app's CSS breakpoints. Today's code has only `desktop` 1280×800 and `phone`; the new set lands in this epic. Each viewport is a separate snapshot.
+- **State**: one distinct screen condition: route plus open dialogs, selected tabs and the set of visible controls. Its id is the **signature**.
+- **Signature**: sha256 (first 16 hex chars) of the normalized route, dialogs, tabs and the set of `role:name` controls. The same screen gets the same id across runs. See src/signature.ts.
+- **Near-duplicate**: a new signature on the same route whose control set has Jaccard similarity ≥ 0.85 with a known state, where both sides differ. It is merged into that state (rotating content). A strict superset, such as an opened menu, is a new state.
+- **Control**: an interactive element with role, accessible name, selector, box (geometry) and visibility (`visible` / `folded` / `hidden`).
+- **Edge**: an action from one state to another (`click`, `select`, `type`, `navigate`). `activated: false` means it was mapped but never pressed.
+- **Risk**: why a control is never pressed: `destructive`, `outbound`, `form-submit`, `session` or `download`. Classification is fail-closed (D3).
+- **Collector**: the in-page script `src/browser/collect.js` that extracts controls and DOM safety facts. It is the capture source, chosen over `ariaSnapshot` in D5.
+- **reach(state)**: how the crawler returns to a state. It loads the state's `entryUrl`, or else reaches the parent state and replays the `via` action.
+- **Budget**: crawl limits (`maxStates`, `maxDepth`, `timeLimitSec`, `perRouteCap`, `maxActionsPerState`). When one cuts the crawl short, the status is `budget-exhausted`.
+- **Session limit**: `--session-limit` splits a long crawl into short, resumable runs. A run stopped this way is `interrupted`.
+- **Politeness**: the action delay, one crawl per machine (the lock) and pausing while load is high (D4).
+- **Leaf metric**: one raw measurement in its own unit (e.g. interactive controls above the fold, required inputs, predicted seconds for a flow). Kept forever; the raw value is canonical.
+- **Leaf score**: a leaf mapped to 0–1 complexity with fixed, versioned anchors (`simple` → 0.1, `typical` → 0.5), set per leaf × viewport class × scope. The curve is Lighthouse's log-normal. See `scoring-curves@N`.
+- **Family**: a group of leaves. The eight are Items, Groupings, Levels, Connectivity, Path cost, Visual, Design consistency and Accessibility. A family's score is the unweighted mean of its applicable leaf scores, labelled "basic average".
+- **Complexity**: the unweighted mean of family scores (per state, per flow, per app), labelled "basic average" and drillable to every leaf. A weighted combined heuristic comes later.
+- **Scope**: `fold` (first viewport, no scrolling) or `page` (the whole page). Every per-state leaf is measured for both.
+- **Viewport class / crawl set**: each viewport (desktop, tablet, mobile, custom, or `auto` from CSS breakpoints) is its own snapshot. A crawl set groups one run's snapshots across viewports.
+- **Depth vs Levels**: `State.depth` is the discovery depth (BFS at first discovery, under budget caps). **Levels** is the recomputed shortest path, the one used for scoring.
+- **Coverage**: whether a state was fully explored (`complete`), capped (`partial`) or never explored (`unexplored`). Structural scores on partial crawls are flagged.
+- **Path-cost engine**: a timing model that turns a flow's steps into predicted seconds (engine A: KLM + Fitts + choice cost; engine B: Cogulator). Engines are compared on the same paths.
+- **StateMatcher**: a config predicate (route, title, heading, dialog, or control role+name) that picks the states a flow starts at, passes through or ends at.
+- **Key flow**: a named user goal (e.g. "sign up and publish a first post"). It is measured as steps, clicks, typing, screens and branches along a path in the graph.
+- **D0–D6**: numbered decisions in docs/decisions.md.
+- **PANT-nnnn**: Linear issue ids (PANT-1387 crawler, PANT-1393 build-vs-buy).
+
+## Key paths
+
+- `src/cli.ts`: CLI entry (`crawl`, `summarize`).
+- `src/crawler.ts`: the BFS crawl loop, `reach`, settle, checkpoints and resume.
+- `src/safety.ts`: risk classification of controls and URLs.
+- `src/signature.ts`: route normalization, state signature, near-duplicate test.
+- `src/model.ts`: snapshot types and `SCHEMA_VERSION`. Keep it in sync with docs/graph-schema.md.
+- `src/store.ts`: JSON and SQLite writers and readers (`SQL_SCHEMA`).
+- `src/config.ts`: defaults that `configs/*.json` merges over.
+- `src/lock.ts`: the machine-wide crawl lock (`ARIADNE_LOCK` overrides the path).
+- `test/`: node:test suites. `test/fixtures/server.ts` is the local fixture app for integration crawls.
+- `spikes/`: experiments behind decisions (D5).
+- `docs/runs/`: committed run summaries. `runs/` itself is git-ignored.
+
+## Conventions
+
+- Target-specific values go in config, never in code.
+- When in doubt, block: a missed edge is cheap; a real post or payment is not.
+- An LLM may label states or fill forms, but it never drives the crawl. The map must be repeatable to diff.
+- Signed-in crawls use our own test accounts on dev only.
+- Wrap commodity open-source parts and build the core. No hosted product as the graph source.
+- On dragon, everything agent-made lives under `/pantheon`. Set `TMPDIR=/pantheon/scratch/tmp` and `ARIADNE_LOCK` under `/pantheon`.
+
+## Canonical references
+
+- README.md: purpose, prior art, usage, safety.
+- docs/decisions.md: D0–D6.
+- docs/graph-schema.md: snapshot format v1.
+- docs/research/README.md: build-vs-buy evidence (PANT-1393).
+- .pHive/project-profile.yaml: Hive profile, north star and scoring model.

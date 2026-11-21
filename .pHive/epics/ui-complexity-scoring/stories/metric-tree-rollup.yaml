@@ -1,0 +1,166 @@
+id: metric-tree-rollup
+epic: ui-complexity-scoring
+title: Pure read-time metric tree (scoreSubject/scoreSnapshot) with D2 roll-up and loadScores curves selection
+status: pending
+complexity: high
+methodology: bdd
+step: 3a
+core: true
+depends_on: [read-lib-core, curves-lognormal]
+metric:
+  applies: false
+  justification: "The read-time roll-up is a pure function verified on hand-built families (for example leaves at 0.2 and 0.6 giving 0.4); real family and complexity scores need accepted curves, which Epic 2 derives, so no observable number exists when this story closes."
+description: |
+  Implements the read-time half of contract C3 and the C11 scores reads. scores.json stays raw (C2), with no
+  curves name and no scores. Scores are computed when they are read, from the raw LeafValues plus the selected
+  curves version, so a curves switch re-grades with no re-measure.
+  (1) src/measure/tree.ts: pure scoreSubject(input, curves) and scoreSnapshot(raw, curves, sel) with the
+  Decision D2 roll-up: an uncalibrated leaf is excluded from its family, a failed leaf nulls its family, and
+  complexity is the mean of the families that score, shown as "k of n".
+  (2) src/read/scores.ts: loadScores(id, { curves }) resolves the selection through curves-store, applies the
+  tree, attaches StaleReason, and caches by (scoresHash, curves name). Also listCurves()/loadCurves() in
+  src/read/index.ts.
+  Epic 2's re-grade diff calls scoreSnapshot twice, so tree.ts must stay pure (no I/O, no clock).
+  DO: tree.ts, src/read/scores.ts, src/read/index.ts exports, test/tree.test.ts, D7 (roll-up part), docs/measure.md tree section.
+  DO NOT: add leaves (leaves-* stories); compute quantiles or colour (ui-states-table); write any file;
+  add weights; change C2/C3 field names; import node:sqlite anywhere under the src/read import graph.
+acceptance_criteria:
+  - "Given a family with calibrated ok leaves scoring 0.2 and 0.6 and one 'n/a' leaf, when scoreSubject runs, then the family score is 0.4 (unweighted mean, n/a weight 0) with label 'basic-average' and reason null."
+  - "Given a family where one applicable ok leaf has no anchor in the selected curves, when scoreSubject runs, then that leaf has calibration 'uncalibrated' and score null, appears in excludedLeaves, and the family score is the mean of the remaining calibrated leaves (not null)."
+  - "Given a family with any non-informational leaf whose status is 'failed' (anchored or not), when scoreSubject runs, then the family score is null with reason 'failed-leaf'; given a family whose applicable leaves are all unanchored, then score null with reason 'uncalibrated'; given only n/a leaves, then reason 'no-applicable-leaves'."
+  - "Given an informational leaf (registry informational: true, e.g. levels.discoveryDepth), when scoreSubject runs, then the leaf is listed with its raw value and never enters any mean."
+  - "Given families items = 0.3 and groupings = 0.5 scored and levels null, when scoreSubject runs, then complexity = 0.4, included = ['items','groupings'], excluded lists levels with its reason, and the k-of-n figures are 2 of 3."
+  - "Given a state with fold, page and whole leaves, when scoreSnapshot runs, then the fold subject contains the fold and whole leaves, the page subject contains the page and whole leaves, and the anchor looked up for a whole leaf is `${id}@state|${viewportClass}|whole`."
+  - "Given selection 'none', or 'current' while current.json is absent or null, when loadScores runs, then every leaf is 'uncalibrated' (or 'n/a'), every family and complexity is null, curves is null, and raw equals the scores.json content byte-for-byte after JSON parse."
+  - "Given a fixture scores.json and the test curves file in a temp ARIADNE_HOME, when loadScores(id, {curves: 'none'}) then loadScores(id, {curves: 'scoring-curves@0-test'}) run, then items.controls fold scores change from null to the curve value, scores.json mtime and bytes are unchanged (no re-measure), and items.inputs stays 'uncalibrated' in excludedLeaves."
+  - "Given an unknown curves name, when loadScores runs, then it throws a not-found error naming the selection; given a scores.json whose graphHash no longer matches graph.json, then the result carries stale 'graph-changed'; given an older registryVersion, then stale 'leaves-added'."
+  - "Given src/read/scores.ts, when the no-sqlite import-graph test walks it transitively, then node:sqlite is never reached; `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck` and `scripts/env.sh node --import tsx --test test/tree.test.ts` exit 0, and the host-rule guard test still passes."
+  - "[SEC MOD-4] Given loadScores(id, { curves }), listCurves() and loadCurves(name), when they are called, then the snapshot id and the curves name are validated with the exported validators (src/read/validate.ts) and scores.json and the curves file are resolved through confine(); an id or name of '../x', or a scores.json, curves file or directory that is a symlink resolving outside its root (the runs root, ARIADNE_HOME/curves or the repo curves/ dir), is not-found and nothing outside those roots is read (rows added to READ_INPUT_CASES in test/read.test.ts)."
+steps:
+  - id: research
+    description: >-
+      Read src/measure/scores.ts (C2 types, staleness) and src/measure/leaves/registry.ts from measure-skeleton,
+      src/measure/curves.ts and curves-store.ts from curves-lognormal, and src/read/index.ts from read-lib-core.
+      Confirm which module holds the staleness check and whether it imports node:sqlite (if it does, move the
+      pure check into a sqlite-free module and re-export it from the old path).
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: each D2 rule, scope joining, no-curves path, curves switch without re-measure, staleness, cache hit and miss."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write src/measure/tree.ts (pure), src/read/scores.ts (loadScores with selection, staleness, cache), export
+      loadScores/listCurves/loadCurves from src/read/index.ts, D7 roll-up rules in docs/decisions.md, and the
+      'Metric tree' section of docs/measure.md.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive tests from the behavior specs into test/tree.test.ts (synthetic ScoresFile inputs plus the curves fixture); run via scripts/env.sh."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Verify every D2 rule against the outline text, purity of tree.ts (no fs, no Date), no node:sqlite reachable from src/read, cache key includes both scoresHash and curves name, and no C2/C3 rename."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/measure/curves.ts, purpose: "complexityScore(anchor, value, def) from curves-lognormal"}
+    - {path: src/measure/curves-store.ts, purpose: "resolve(selection), listCurves, loadCurves from curves-lognormal"}
+    - {path: src/measure/scores.ts, purpose: "C2 types, StaleReason and the staleness check from measure-skeleton"}
+    - {path: src/measure/leaves/registry.ts, purpose: "LeafDef lookup: family, informational, curve, bounds"}
+    - {path: src/read/index.ts, purpose: "C11 ReadApi from read-lib-core; add loadScores/listCurves/loadCurves exports"}
+    - {path: test/fixtures/curves/scoring-curves@0-test.json, purpose: "test curves file (21 anchors; items.inputs unanchored)"}
+files_to_modify:
+  - {file: src/measure/tree.ts, change: "new: pure scoreSubject and scoreSnapshot per C3 and D2"}
+  - {file: src/read/scores.ts, change: "new: loadScores(id, {curves}) with staleness and an in-process cache keyed (scoresHash, curves name), max 32 entries, LRU"}
+  - {file: src/read/index.ts, change: "export loadScores, listCurves, loadCurves"}
+  - {file: test/tree.test.ts, change: "new: D2 rules, scopes, no curves, curves switch, staleness, cache"}
+  - {file: docs/decisions.md, change: "D7 part 2: read-time scoring, D2 roll-up rules, k of n, cache"}
+  - {file: docs/measure.md, change: "'Metric tree' section: roll-up rules, reasons, scope joining, selection values"}
+code_examples:
+  - title: "C3 scoring functions and subject shape to implement (structured-outline Part 2)"
+    file: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    snippet: |
+      export interface ScoredSubject {           // one state x scope, one flow, or the app
+        complexity: number | null; label: 'basic-average';
+        families: ScoredFamily[];
+        included: FamilyId[]; excluded: { family: FamilyId; reason: string }[];
+        curves: string | null; treeVersion: 'basic-average@1';
+      }
+      export function scoreSubject(input: ScoredInput, curves: CurvesFile | null): ScoredSubject;
+      export function scoreSnapshot(raw: ScoresFile, curves: CurvesFile | null, sel: CurvesSelection): ScoredSnapshot;
+  - title: "Version-checking read pattern to follow for scores.json (src/store.ts readGraphJson)"
+    file: src/store.ts
+    snippet: |
+      export function readGraphJson(path: string): Graph {
+        const g = JSON.parse(readFileSync(path, 'utf8')) as Graph;
+        if (g.snapshot?.schemaVersion !== SCHEMA_VERSION) {
+          throw new Error(`Unsupported graph schemaVersion ${g.snapshot?.schemaVersion} (expected ${SCHEMA_VERSION})`);
+        }
+        return g;
+      }
+design_decisions:
+  - decision: "Family reason precedence: 'failed-leaf' (any applicable non-informational leaf failed) > 'no-applicable-leaves' (all n/a or none) > 'uncalibrated' (no calibrated ok leaf). ScoredLeaf.calibration is 'n/a' for status n/a, 'calibrated' when an anchor exists in the selected curves, else 'uncalibrated'."
+    rationale: "D2: a failed leaf nulls the family unconditionally; a missing anchor only excludes. A fixed precedence keeps the reason deterministic for the UI."
+  - decision: "The n in 'k of n' is the set of distinct families present in ScoredInput.leaves (state: items, groupings, levels, connectivity as registered; flow: path; app: levels, connectivity). included = families with a score; excluded = the rest with their reason."
+    rationale: "Families with no registered leaf at that level are not shown as missing; Epic 2 families appear automatically once their leaves are registered."
+  - decision: "Anchor key = `${leafId}@${level}|${viewportClass}|${leaf.scope}`; whole leaves use scope 'whole' in both the fold and the page subject. Flow and app subjects have scope 'whole'."
+    rationale: "C3 AnchorKey and the scope rule ('whole leaves join both the fold and the page roll-up', Decision D5)."
+  - decision: "loadScores(id, { curves = 'current' }): resolve via curves-store; unknown name -> throw not-found; cache Map keyed `${sha256(scores.json bytes)}|${curves?.name ?? 'none'}`, LRU of 32; staleness is recomputed on every call (cheap hash compare), not cached."
+    rationale: "Outline Part 3b performance: about 90k leaf scorings per flayr table request, where the JSON parse dominates. Staleness must reflect graph changes immediately."
+  - decision: "Default selection is 'current'. While the pointer is null this equals 'none'."
+    rationale: "F4: the moment Epic 2 accepts a version, every Epic 1 view lights up with no code change."
+cross_cutting:
+  - {concern: documentation, action: "docs/decisions.md D7 part 2 (read-time scoring, D2 roll-up, k of n, cache key). docs/measure.md 'Metric tree' section. .pHive/CONTEXT.md 'Leaf score' entry gains 'selected at read time; current pointer'."}
+  - {concern: security, action: "Verdict MOD-4 (inherited from read-lib-core): loadScores, listCurves and loadCurves validate ids and names with the shared validators and resolve files through confine(); hostile-input and symlink rows in test/read.test.ts."}
+risks:
+  - {severity: medium, description: "R10: read-time scoring too slow for flayr-sized sets in tables.", mitigation: "Parsed and scored cache by (scoresHash, curves name); flagged for the post-exec performance:audit with a timing test on a synthetic 500-state scores.json (assert under 2 s cold, logged not gated)."}
+  - {severity: medium, description: "R6: the staleness helper or a shared util drags node:sqlite into src/read and the Next bundle.", mitigation: "Research step checks; the no-sqlite import-graph AC is transitive."}
+  - {severity: low, description: "Ambiguity whether a failed but unanchored leaf nulls its family.", mitigation: "Pinned: it does (D2 says a failed leaf nulls its family, without qualification); test covers it."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface ScoredInput {             // one subject's raw leaves, as read from scores.json
+        level: LeafLevel; subjectId: string;     // state id | flow id | 'app'
+        viewportClass: ViewportClass; scope: LeafScope;          // 'whole' for flow and app subjects
+        leaves: { id: QualifiedLeafId; scope: LeafScope; value: LeafValue }[];  // fold/page + the state's whole leaves
+      }
+      export interface ScoredLeaf {
+        id: QualifiedLeafId; scope: LeafScope; raw: LeafValue; score: number | null;
+        calibration: 'calibrated' | 'uncalibrated' | 'n/a'; anchor: Anchor | null;
+      }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface ScoredFamily {
+        family: FamilyId; score: number | null; label: 'basic-average';
+        reason: null | 'uncalibrated' | 'failed-leaf' | 'no-applicable-leaves';
+        leaves: ScoredLeaf[]; excludedLeaves: QualifiedLeafId[];  // applicable but uncalibrated
+      }
+      export interface ScoredSnapshot {          // what loadScores returns; Epic 2's re-grade diff compares two of these
+        snapshotId: string; viewportClass: ViewportClass;
+        curves: string | null; selection: CurvesSelection; treeVersion: 'basic-average@1';
+        states: Record<string, { route: string; title: string; coverage: Coverage; fold: ScoredSubject; page: ScoredSubject }>;
+        flows: Record<FlowId, ScoredSubject>; app: ScoredSubject; raw: ScoresFile;
+      }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Roll-up rules (Decision 2).
+      - Leaves. A family's score is the unweighted mean of its applicable, non-informational, calibrated leaf scores.
+        An n/a leaf has weight 0. A leaf with no anchor in the selected version is excluded from its family.
+      - Families. A failed leaf makes its family null (failed-leaf). A family with no calibrated leaves is null (uncalibrated).
+      - Complexity. The unweighted mean of the families that have a score. The families left out are listed in excluded.
+      - Scopes. whole leaves join both the fold and the page roll-up of their state.
+      - No curves. With selection none, or current while the pointer is null, every leaf is uncalibrated and every family is null.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      loadScores(id: string, o?: { curves?: CurvesSelection }): ScoredSnapshot & { stale: StaleReason | null };
+      listCurves(): { name: string; current: boolean }[]; loadCurves(name: string): CurvesFile;
+      export type StaleReason = 'graph-changed' | 'measure-config-changed' | 'measure-version-changed' | 'leaves-added';
+      src/read/ never imports node:sqlite.

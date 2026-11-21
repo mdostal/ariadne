@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Horizontal Plan: ui-complexity-scoring</title>
+  <style>*, *::before, *::after { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 15px;
+    line-height: 1.65;
+    color: #1a1a1a;
+    background: #f3f4f6;
+    margin: 0;
+    padding: 0;
+  }
+  .page-wrap {
+    max-width: 1140px;
+    margin: 0 auto;
+    padding: 2rem;
+    display: flex;
+    gap: 2rem;
+    align-items: flex-start;
+  }
+  .content {
+    flex: 1;
+    min-width: 0;
+    background: #fff;
+    border: 1px solid #e5e5e5;
+    border-radius: 6px;
+    padding: 2.5rem 3rem;
+  }
+  h1, h2, h3, h4 { margin-top: 2rem; margin-bottom: 0.5rem; font-weight: 600; }
+  h1 { font-size: 1.75rem; border-bottom: 2px solid #e5e5e5; padding-bottom: 0.5rem; }
+  h2 { font-size: 1.35rem; border-bottom: 1px solid #f0f0f0; padding-bottom: 0.25rem; }
+  p { margin: 0.75rem 0; }
+  pre {
+    background: #f6f6f6;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    padding: 1rem;
+    overflow-x: auto;
+    font-size: 0.875em;
+  }
+  code { font-family: 'SFMono-Regular', Consolas, monospace; font-size: 0.875em; background: #f0f0f0; padding: 0.1em 0.3em; border-radius: 3px; }
+  pre code { background: none; padding: 0; font-size: 1em; }
+  blockquote { border-left: 3px solid #ccc; margin: 1rem 0; padding: 0.5rem 1rem; color: #555; }
+  ul, ol { padding-left: 1.5rem; }
+  li { margin: 0.25rem 0; }
+  figure {
+    margin: 1.5rem 0;
+    padding: 1rem;
+    border: 1px dashed #ccc;
+    border-radius: 4px;
+    background: #f9f9f9;
+    text-align: center;
+  }
+  figure img { max-width: 100%; height: auto; border-radius: 3px; }
+  figure figcaption { font-size: 0.85em; color: #666; margin-top: 0.5rem; }
+  figure[data-placeholder]::before {
+    content: attr(data-placeholder);
+    display: block;
+    font-style: italic;
+    color: #888;
+    padding: 2rem;
+  }
+  .mermaid { margin: 1.5rem 0; }
+  hr { border: none; border-top: 1px solid #e5e5e5; margin: 2rem 0; }
+  a { color: #0066cc; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { border: 1px solid #ddd; padding: 0.5rem 0.75rem; text-align: left; }
+  th { background: #f5f5f5; font-weight: 600; }
+
+  /* ── Story cards ─────────────────────────────────────────── */
+  .story-card {
+    border: 1px solid #e0e7ef;
+    border-radius: 8px;
+    padding: 1.25rem 1.5rem 1rem;
+    margin: 1.5rem 0;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,.07);
+  }
+  .story-card > h2:first-child { margin-top: 0; }
+  .complexity-low    { border-left: 4px solid #10b981; }
+  .complexity-medium { border-left: 4px solid #f59e0b; }
+  .complexity-high   { border-left: 4px solid #ef4444; }
+
+  /* ── Status badges ───────────────────────────────────────── */
+  .badge {
+    display: inline-block;
+    font-size: 0.7em;
+    font-weight: 700;
+    padding: 0.2em 0.65em;
+    border-radius: 12px;
+    vertical-align: middle;
+    margin-left: 0.6rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .badge-pending     { background: #fef3c7; color: #92400e; }
+  .badge-in-progress { background: #dbeafe; color: #1e40af; }
+  .badge-done        { background: #d1fae5; color: #065f46; }
+  .badge-blocked     { background: #fee2e2; color: #991b1b; }
+  .badge-todo        { background: #f3f4f6; color: #374151; }
+
+  /* ── Collapsible details ─────────────────────────────────── */
+  details {
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    margin: 0.75rem 0;
+    overflow: hidden;
+  }
+  details > summary {
+    padding: 0.55rem 1rem;
+    cursor: pointer;
+    font-weight: 600;
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: #f9fafb;
+  }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before {
+    content: 'B6';
+    font-size: 0.6em;
+    transition: transform 0.15s;
+    flex-shrink: 0;
+    color: #9ca3af;
+  }
+  details[open] > summary::before { transform: rotate(90deg); }
+  details[open] > summary { border-bottom: 1px solid #e5e7eb; }
+  .details-body { padding: 0.75rem 1rem; }
+
+  /* ── Sticky TOC ──────────────────────────────────────────── */
+  .toc-nav {
+    position: sticky;
+    top: 1rem;
+    width: 210px;
+    flex-shrink: 0;
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 1rem;
+    font-size: 0.82em;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    line-height: 1.45;
+  }
+  .toc-nav h4 {
+    margin: 0 0 0.6rem;
+    font-size: 0.78em;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: #6b7280;
+  }
+  .toc-nav ol { padding-left: 1rem; margin: 0; list-style: none; padding-left: 0; }
+  .toc-nav li { margin: 0.25rem 0; }
+  .toc-nav li.toc-h3 { padding-left: 0.9rem; }
+  .toc-nav a { color: #374151; text-decoration: none; }
+  .toc-nav a:hover { color: #0066cc; text-decoration: underline; }
+
+  /* ── Syntax highlight ────────────────────────────────────── */
+  .hl-k { color: #7c3aed; font-weight: 600; }
+  .hl-s { color: #059669; }
+  .hl-c { color: #9ca3af; font-style: italic; }
+  .hl-n { color: #d97706; }
+
+  /* ── Dark mode ───────────────────────────────────────────── */
+  @media (prefers-color-scheme: dark) {
+    body { color: #e5e7eb; background: #0f172a; }
+    .content { background: #1e293b; border-color: #334155; }
+    h1 { border-bottom-color: #334155; }
+    h2 { border-bottom-color: #263045; }
+    pre { background: #0f172a; border-color: #334155; }
+    code { background: #334155; color: #e2e8f0; }
+    blockquote { border-color: #4b5563; color: #9ca3af; }
+    th { background: #334155; }
+    th, td { border-color: #4b5563; }
+    figure { border-color: #4b5563; background: #0f172a; }
+    figure figcaption { color: #9ca3af; }
+    a { color: #60a5fa; }
+    hr { border-color: #334155; }
+    .story-card { background: #1e293b; border-color: #334155; box-shadow: none; }
+    .toc-nav { background: #0f172a; border-color: #334155; }
+    .toc-nav h4 { color: #9ca3af; }
+    .toc-nav a { color: #d1d5db; }
+    .toc-nav a:hover { color: #60a5fa; }
+    details { border-color: #334155; }
+    details > summary { background: #0f172a; }
+    details[open] > summary { border-color: #334155; }
+    .badge-pending     { background: #451a03; color: #fde68a; }
+    .badge-in-progress { background: #1e3a5f; color: #93c5fd; }
+    .badge-done        { background: #064e3b; color: #6ee7b7; }
+    .badge-blocked     { background: #450a0a; color: #fca5a5; }
+    .badge-todo        { background: #1e293b; color: #9ca3af; }
+    .hl-k { color: #a78bfa; }
+    .hl-s { color: #34d399; }
+    .hl-c { color: #6b7280; }
+    .hl-n { color: #fbbf24; }
+  }
+
+  /* ── Print ───────────────────────────────────────────────── */
+  @media print {
+    body { background: #fff; color: #000; }
+    .page-wrap { display: block; padding: 0; max-width: 100%; }
+    .toc-nav { display: none; }
+    .content { border: none; box-shadow: none; border-radius: 0; padding: 0.5rem 0; }
+    .story-card { box-shadow: none; break-inside: avoid; border: 1px solid #ccc; }
+    details > :not(summary) { display: block !important; }
+    details { border: none; }
+    details > summary { background: none; border: none; cursor: default; }
+    details > summary::before { display: none; }
+    a { color: #000; text-decoration: underline; }
+    pre { white-space: pre-wrap; word-break: break-word; }
+  }</style>
+  
+</head>
+<body>
+  <div class="page-wrap">
+    <nav class="toc-nav"><h4>Contents</h4><ol><li><a href="#1-layer-inventory">1. Layer Inventory</a></li><li><a href="#2-per-layer-requirements">2. Per-Layer Requirements</a></li><li class="toc-h3"><a href="#layer-l1-crawler-collector">Layer L1: Crawler / collector</a></li><li class="toc-h3"><a href="#layer-l2-snapshot-schema-store">Layer L2: Snapshot schema / store</a></li><li class="toc-h3"><a href="#layer-l3-crawl-orchestration">Layer L3: Crawl orchestration</a></li><li class="toc-h3"><a href="#layer-l4-measure">Layer L4: Measure</a></li><li class="toc-h3"><a href="#layer-l5-ratings">Layer L5: Ratings</a></li><li class="toc-h3"><a href="#layer-l6-cli">Layer L6: CLI</a></li><li class="toc-h3"><a href="#layer-l7-read-library">Layer L7: Read library</a></li><li class="toc-h3"><a href="#layer-l8-ui-app">Layer L8: UI app</a></li><li class="toc-h3"><a href="#layer-l9-python-visual-step-stretch">Layer L9: Python visual step (stretch)</a></li><li class="toc-h3"><a href="#layer-l10-test-fixtures-host-rule-environment">Layer L10: Test fixtures + host-rule environment</a></li><li class="toc-h3"><a href="#layer-l11-docs-decisions">Layer L11: Docs / decisions</a></li><li class="toc-h3"><a href="#layer-l12-target-configs-overlay-secrets">Layer L12: Target configs, overlay + secrets</a></li><li><a href="#3-cross-layer-dependencies">3. Cross-Layer Dependencies</a></li><li class="toc-h3"><a href="#contracts-pinned-shapes-many-layers-share">Contracts (pinned shapes many layers share)</a></li><li class="toc-h3"><a href="#point-dependencies">Point dependencies</a></li><li><a href="#4-layer-map-diagram">4. Layer Map Diagram</a></li><li><a href="#5-scope-summary">5. Scope Summary</a></li></ol></nav>
+    <div class="content">
+      <h1 id="horizontal-plan-ui-complexity-scoring">Horizontal Plan: ui-complexity-scoring</h1>
+<blockquote><p><strong>Post-gate notes (2026-11-20). These win over the body below.</strong><br>- <strong>Epic split.</strong> Steps 1a–4b plus S1 and S3 are Epic 1 (<code>ui-complexity-scoring</code>). Steps 5a–7, G2, G3 and S2 are Epic 2 (<code>ariadne-calibration</code>).<br>- <strong>Calibration is continuous.</strong> It runs as derive → re-grade diff → accept, with a <code>current</code> pointer. Wherever this doc says &quot;freeze&quot; (<code>curves freeze</code>, <code>curves-freeze-v1</code>, &quot;frozen scoring-curves@1&quot;), read &quot;accept the current version&quot;. Epic 2's own /plan replans step 6b.<br>- <strong><code>simple</code> anchor</strong> = the exemplar median (design §3b #5).<br>- <strong>Calibration exit rule:</strong> 5 completed flayr chunks (founder), not 80% / 10.<br>- <strong>Gate G1</strong> clears before step 1d.</p></blockquote>
+<p><strong>Epic:</strong> ui-complexity-scoring · <strong>Branch:</strong> <code>feat/ui-complexity-scoring</code> (from <code>main</code>) <strong>Inputs:</strong> design-discussion.md (rev 4; §3a slice map; <strong>§3b planner resolutions win over §3, §3a and §4</strong>; §6 Q5/Q6 founder answers), research-brief.md, grill-record.md (round 1), the H/V collaborative review (researcher, architect, UI designer), <code>.pHive/CONTEXT.md</code>, <code>.pHive/project-profile.yaml</code>, <code>.pHive/cycle-state/ui-complexity-scoring.yaml</code>, code under <code>src/</code>, <code>test/</code>, <code>docs/</code>, and <code>/pantheon/code/portunus/ui</code> as the UI reference.</p>
+<p>This is the breadth map: what each layer needs overall to take Ariadne from &quot;Map&quot; to &quot;Map + Measure + Chart, with a UI&quot;. It sets no order; the vertical plan does that. Paths marked <em>(new)</em> are proposed locations; every other path exists today.</p>
+<hr>
+<section class="story-card"><h2 id="1-layer-inventory">1. Layer Inventory<span class="badge badge-blocked">blocked</span></h2>
+<p>| # | Layer | Today | How this epic affects it | |---|---|---|---| | L1 | <strong>Crawler / collector</strong> | <code>src/crawler.ts</code> (704 lines: <code>candidateActions()</code> :90, request interceptor <code>context.route('<strong>/<em>')</code> :239, <code>settle()</code> :363, <code>addState()</code> :452, <code>loop()</code> :556, <code>explore()</code> :583), <code>src/browser/collect.js</code>, <code>src/safety.ts</code>, <code>src/signature.ts</code> | Screenshots at state capture, moved politeness sleep, masks; new collector facts (required, landmarks, group and nav membership, step markers, styles, contrast samples); in-page audits; live suggester hook; </strong>robots.txt for every target</em>*, enforced in the interceptor; excluded and robots-disallowed links recorded as blocked edges. Crawl-safety applies throughout. | | L2 | <strong>Snapshot schema / store</strong> | <code>src/model.ts</code> (<code>SCHEMA_VERSION = 1</code>, <code>RiskKind</code>), <code>src/store.ts</code> (<code>SQL_SCHEMA</code>, atomic writes, strict version check), <code>docs/graph-schema.md</code> | One bump to v2 that carries every field the epic needs (§3b #1), nullable until filled; no v3 in this epic. Sibling artifacts: screenshots, <code>features.json</code>, <code>walkthroughs.json</code>, <code>suggestions.json</code>, raw-only <code>scores.json</code> / <code>scores.sqlite</code> per member plus a set-level file. | | L3 | <strong>Crawl orchestration</strong> | FIFO <code>queue: string[]</code> (:146) and <code>Checkpoint</code> (:19-23); hard budgets (<code>maxStates</code> 200, <code>maxDepth</code> 6, <code>timeLimitSec</code> 1800) counted across resumes (<code>elapsedBefore</code> :149, <code>timeUp()</code> :190); one <code>--viewport</code> per crawl; <code>DEFAULT_VIEWPORTS</code> at <code>src/config.ts:97-100</code> | Viewport presets / <code>WxH[,touch]</code> / <code>auto</code>; crawl sets; <code>bounded</code> (today) / <code>full</code> / <code>flows</code> / <code>--flows-first</code> modes with defined per-mode budget and depth semantics; a deterministic priority frontier in the checkpoint; overlay re-read at checkpoints; a file-based <strong>run queue</strong>; a sequential <strong>exemplar batch</strong>. | | L4 | <strong>Measure</strong> | Only the proto-measure <code>src/summary.ts</code> | All new <code>src/measure/</code>: curves, metric tree (applied <strong>at read time</strong>), eight families, coverage, flows, StateMatcher, PathCostEngine, suggester, feature inventory, calibration. | | L5 | <strong>Ratings</strong> | None | SEQ ratings store at <code>ARIADNE_HOME/ratings/&lt;target&gt;.jsonl</code> (§3b #10), free-text rater name, route + title fallback key, orphan detection, <code>ratings export</code> to <code>data/ratings/</code>. | | L6 | <strong>CLI</strong> | <code>src/cli.ts</code> (<code>crawl</code>, <code>summarize</code>), <code>bin/ariadne.js</code> | New: <code>breakpoints</code>, <code>measure</code>, <code>queue</code>, <code>priorities</code>, <code>flows list/accept/reject/export</code>, <code>exemplars list/crawl</code>, <code>curves derive/freeze</code>, <code>rate</code>, <code>ratings export</code>, <code>ui</code>. The CLI is the only write path (D8). <strong>Only crawls take the lock.</strong> | | L7 | <strong>Read library</strong> | None (<code>readGraphJson</code> in <code>src/store.ts</code> only) | New read-only <code>src/read/</code>: crawl sets, snapshots, read-time scoring (raw + selected curves), features, walkthroughs, suggestions merged with overlay status and deduped across viewports, ratings (with orphans), queue and progress, screenshot paths with runs-root confinement. Imported by the UI via <code>next.config</code> (no package split). | | L8 | <strong>UI app</strong> | None | New <code>ui/</code>: Next.js 16 standalone after <code>portunus/ui</code>; about 16 views and panels; actions (measure, enqueue crawl, derive curves, priorities, accept/reject, rate); stale-score and unfinished-crawl badges; axe-clean in e2e; colourblind-safe score encoding. | | L9 | <strong>Python visual step</strong> <em>(stretch)</em> | None | New <code>measure-visual/</code> <code>uv</code> project: AIM ports + <code>visual-clutter</code> A/B over screenshots. | | L10 | <strong>Test fixtures + host-rule environment</strong> | <code>test/fixtures/server.ts</code> (3 pages), <code>test/helpers.ts</code>, node:test suites, <code>src/lock.ts:8</code> defaulting to <code>~/.ariadne/crawl.lock</code> | Fixture app grows to cover every leaf, flow, audit, suggester rule and robots case; a second small exemplar fixture site; <code>scripts/env.sh</code>; lock resolution <code>ARIADNE_LOCK → ARIADNE_HOME → ~</code>; sandbox-HOME guard test; UI e2e with a stub CLI and axe. | | L11 | <strong>Docs / decisions</strong> | <code>docs/decisions.md</code> (D0–D6), <code>docs/graph-schema.md</code> (v1), <code>README.md</code>, <code>docs/runs/</code> | D4 amended (lock resolution, lock policy, run queue); D7 metric tree + curves + read-time scoring; D8 UI data access; D9 viewports + crawl sets; D10 frontier, modes, depth and budget semantics (amends D1 BFS); D11 robots.txt + third-party crawling (extends D3/D4). Schema v2, measure, flows and calibration docs; run summaries. | | L12 | <strong>Target configs, overlay + secrets</strong> | <code>configs/flayr-signed-out.json</code> (git-tracked); <code>role.storageState</code> path support in <code>loadConfig</code> | Committed: <code>configs/&lt;target&gt;.measure.json</code>, <code>configs/&lt;target&gt;.priorities.json</code>, <code>configs/flayr-dev-signed-in.json</code>, <code>configs/exemplars/*.json</code> (≥ 30 sites), Pantheon-UI calibration configs, <code>curves/scoring-curves@N.json</code>, <code>data/ratings/</code>. Uncommitted: <code>ARIADNE_HOME/targets/&lt;target&gt;/overlay.json</code> (accepted flows, priorities, suggestion status, §3b #8), <code>ARIADNE_HOME/secrets/</code> storageState, <code>ARIADNE_HOME/queue/</code>. |</p>
+<hr>
+</section><section class="story-card"><h2 id="2-per-layer-requirements">2. Per-Layer Requirements<span class="badge badge-blocked">blocked</span></h2>
+<details open><summary id="layer-l1-crawler-collector">Layer L1: Crawler / collector</summary><div class="details-body">
+<p>CAPTURE HOOK AND TIMING (<code>src/crawler.ts</code>):</p>
+<ul>
+<li>Screenshot in <code>addState()</code> (:452), called from <code>initRoot()</code> (:285) and <code>explore()</code> (:682). <code>addState</code> is synchronous today, so it must become async, or capture moves to its two call sites.</li>
+<li>Move the trailing <code>sleep(actionDelayMs)</code> in <code>settle()</code> (:377) to before each action, so the shot follows the final collect (grill H2).</li>
+<li>Full-page WebP quality 100 (lossless); PNG when the page is taller than 16,383 px; <code>animations: 'disabled'</code>, <code>scale: 'css'</code>.</li>
+<li>Masks: <code>signature.ignoreSelectors</code> regions, configured mask selectors, every <code>input[type=password]</code>.</li>
+<li>Screenshot, audit and style-sampling time count against the budget: <code>stats.{screenshotSec, auditSec, styleSec}</code> (grill U3).</li>
+</ul>
+<p>COLLECTOR FACTS (<code>src/browser/collect.js</code>, raw only, nothing derived):</p>
+<ul>
+<li>Structure facts: <code>Control.required</code> (<code>required</code>, <code>aria-required</code>); landmark regions with boxes; control → list/table/grid group membership; nav-landmark membership on each control; step markers (<code>aria-current=&quot;step&quot;</code>, &quot;Step n of m&quot; text).</li>
+<li>Style facts: sampled computed styles (font sizes, families, text colours, spacing values); contrast samples (foreground/background pairs with boxes).</li>
+</ul>
+<p>IN-PAGE AUDITS (at state capture, read-only, allowed on third-party pages, §3b #7):</p>
+<ul>
+<li><code>@axe-core/playwright</code> and IBM <code>accessibility-checker</code>, kept apart (A/B): violations by impact and rule, with element boxes.</li>
+<li>Contrast via <code>colorjs.io</code>: WCAG 2 and APCA failures from the contrast samples.</li>
+<li>Toggleable per run (<code>--audits</code> / config).</li>
+</ul>
+<p>LIVE HOOKS:</p>
+<ul>
+<li>Suggester rules run on each new state. L4 owns the rules; the crawler is the <strong>single writer</strong> of <code>suggestions.json</code>.</li>
+<li>Flow-goal matching on each new state for <code>--mode flows</code> (StateMatcher from L4); results go to <code>walkthroughs.json</code>.</li>
+<li>Live feature-id approximation (route prefix) for the flows-mode fallback (§3b #9).</li>
+</ul>
+<p>ROBOTS.TXT (new; for <strong>every</strong> target, §3b #7):</p>
+<ul>
+<li><code>src/crawl/robots.ts</code> <em>(new)</em>: fetch <code>robots.txt</code> once per origin at crawl start (GET, cached in the run dir); match the user-agent token from <code>userAgentSuffix</code> and <code>*</code> groups; <code>Allow</code>/<code>Disallow</code> longest match (RFC 9309); <code>Crawl-delay</code> raises <code>actionDelayMs</code>, never lowers it. A 4xx means allow all; a 5xx or network failure means disallow all (fail closed).</li>
+<li><strong>Enforcement point:</strong> the <code>context.route('<em>*/</em>')</code> interceptor (:239) aborts any navigation request (<code>req.isNavigationRequest()</code>) to a disallowed URL, so the start URL, <code>reach()</code> via <code>entryUrl</code>, <code>navigate</code> actions, link clicks and JS-driven navigations are all covered at one choke point. Aborts are counted in <code>stats</code> and <code>Snapshot.robots</code>.</li>
+<li><strong>Recording:</strong> <code>candidateActions()</code> (:90) pre-checks hrefs. A disallowed href becomes a blocked edge (<code>activated: false</code>, <code>to: null</code>, <code>risk: 'robots'</code>, <code>targetUrl</code>) instead of a candidate. A JS navigation the interceptor aborts is recorded the same way after the fact.</li>
+<li><code>safety.respectRobots</code> defaults to <code>true</code> for every config. An own-target config (flayr, Pantheon UIs) may set <code>false</code> explicitly, with a required <code>robotsOptOutReason</code>. It is forced <code>true</code> for any config tagged <code>exemplar</code>.</li>
+</ul>
+<p>EXCLUDED ROUTES (decision):</p>
+<ul>
+<li>Today <code>candidateActions()</code> drops excluded hrefs with no edge (<code>exclude.some(...)</code> → <code>return</code>, :110). That makes a link to an excluded route vanish, and a state whose only exits are excluded looks like a dead end.</li>
+<li><strong>Decision:</strong> excluded hrefs are also recorded as blocked edges with <code>risk: 'excluded'</code>. They are traversal-blocked like any risky edge, so Levels and Connectivity are unchanged, but coverage and dead-end leaves can tell &quot;nothing here&quot; from &quot;we chose not to go&quot;.</li>
+</ul>
+<p>SAFETY (crawl-safety concern):</p>
+<ul>
+<li>Risky controls stay <code>activated: false</code>; non-GET/HEAD/OPTIONS are still aborted; typing never presses Enter.</li>
+<li>Audits, style sampling and robots handling add no mutating requests and press nothing (fixture request log).</li>
+<li>Signed-in runs use dev test accounts only. Third-party runs are signed-out only.</li>
+</ul>
+<hr>
+</div></details><details open><summary id="layer-l2-snapshot-schema-store">Layer L2: Snapshot schema / store</summary><div class="details-body">
+<p>SCHEMA v2 (<code>src/model.ts</code>, <code>SQL_SCHEMA</code> in <code>src/store.ts</code>, <code>docs/graph-schema.md</code>; one bump, the full §3b #1 list, nullable until filled):</p>
+<ul>
+<li>State: <code>screenshot { path, kind, width, height, scrollX, scrollY, format }</code>, <code>landmarks[]</code>, <code>stepMarkers</code>, <code>styles</code> (sampled computed styles), <code>contrastSamples</code>, <code>audits</code> (<code>{ engines: { axe, ibm }, contrast }</code>).</li>
+<li>Control: <code>required</code>, <code>groupId</code> (list/table/grid membership), <code>navLandmark</code> (nav membership).</li>
+<li>Snapshot: <code>viewport.class</code> (<code>desktop | tablet | mobile | custom</code>), <code>crawlSet</code>, <code>theme</code>, <code>mode</code>, <code>configHash</code>, <code>measureConfigHash</code>, <code>exemplar</code> (<code>good</code> | null), <code>robots</code> (<code>{ fetched, status, optOut, disallowedHits }</code>).</li>
+<li>Stats: <code>screenshotSec</code>, <code>auditSec</code>, <code>styleSec</code>.</li>
+<li><code>RiskKind</code> gains <code>'robots'</code> and <code>'excluded'</code> (blocked-edge kinds; see L1).</li>
+<li><code>State.depth</code> semantics change to &quot;min hops found so far&quot; (see L3); documented in graph-schema and D10.</li>
+<li>Fold metrics are not stored; they are derived from boxes and viewport height.</li>
+</ul>
+<p>READERS / WRITERS:</p>
+<ul>
+<li><code>readGraphJson</code> keeps rejecting other versions (v1 rejected; nothing is on disk).</li>
+<li>JSON and SQLite round-trip tests cover every new field, including nulls.</li>
+<li><code>writeFileAtomic</code> (temp + rename) for every JSON artifact; SQLite built fresh and renamed (D2).</li>
+</ul>
+<p>SIBLING ARTIFACTS:</p>
+<ul>
+<li>Per member run (<code>runs/&lt;id&gt;/</code>): <code>screens/&lt;stateId&gt;.webp|png</code>; <code>features.json</code> (<code>{ id, name, states[], flows[], coverage }</code>); <code>walkthroughs.json</code> (flows-mode results: reached / not-found per declared flow, path, states explored); <code>suggestions.json</code> (crawler is the single writer; <code>{ id, name, from, to, evidence, featureId, score }</code>; <code>id</code> = hash of normalized <code>to</code> matcher + featureId, so the same suggestion has the same id in every viewport).</li>
+<li>Per member <code>scores.json</code> + <code>scores.sqlite</code> (<strong>raw values only</strong>): per-state leaves (fold, page), per-flow leaves, and an <code>app</code> block holding app-level leaves for that viewport's graph (compactness, stratum, share at levels ≥ k, token drift, completeness by feature). It records the graph hash, <code>measureConfigHash</code> and measure version. It has no curves version and no leaf scores, so freezing curves never makes it stale.</li>
+<li>Per set (<code>runs/sets/&lt;setId&gt;/</code>): <code>set.json</code> manifest (members, viewport classes, status) and <code>scores-set.json</code> (member score hashes, cross-viewport same-route index, set-level feature completeness).</li>
+<li><code>graph.sqlite</code> stays crawl-owned and is rewritten on every finish (grill H3); scores never go into it.</li>
+</ul>
+<p>CHECKPOINT (<code>checkpoint.json</code>):</p>
+<ul>
+<li><code>{ graph, queue, sigParts }</code> becomes <code>{ graph, frontier, sigParts, mode, configHash, overlayHash, chunk }</code>: the serialized priority queue with a discovery counter for tie-breaks, the chunk counter, and per-chunk budget usage.</li>
+</ul>
+<hr>
+</div></details><details open><summary id="layer-l3-crawl-orchestration">Layer L3: Crawl orchestration</summary><div class="details-body">
+<p>VIEWPORTS (<code>src/config.ts</code>, <code>src/cli.ts</code>):</p>
+<ul>
+<li>Presets: desktop 1440x900, tablet 768x1024 touch, mobile 390x844 touch, <code>phone</code> as an alias for mobile; they replace <code>DEFAULT_VIEWPORTS</code> (:97-100).</li>
+<li><code>--viewports</code> takes a list, presets, <code>WxH[,touch]</code> or <code>auto</code>. <code>auto</code> uses <code>src/crawl/breakpoints.ts</code> <em>(new)</em>: <code>CSSMediaRule.media</code> from same-origin sheets, with <code>matchMedia</code> probes as the fallback.</li>
+</ul>
+<p>CRAWL SETS (<code>src/crawl/crawl-set.ts</code> <em>(new)</em>):</p>
+<ul>
+<li>One lock, one group id; viewports run in sequence; each is its own snapshot; <code>crawlSet</code> is stamped into each member; manifest at <code>runs/sets/&lt;setId&gt;/set.json</code>.</li>
+</ul>
+<p>MODES, BUDGETS AND DEPTH (D10):</p>
+<p>| Mode | Budgets | <code>maxDepth</code> | Stops when | |---|---|---|---| | <code>bounded</code> (default; today's behaviour) | <code>maxStates</code>, <code>timeLimitSec</code> as overall hard caps, counted across resumes as today | hard prune | budget exhausted or frontier empty | | <code>full</code> | DEFAULTS <code>maxStates</code> 200 / <code>maxDepth</code> 6 / <code>timeLimitSec</code> 1800 are <strong>ignored</strong>. Per-chunk budgets <code>chunk.timeSec</code> (= <code>--session-limit</code>, required) and optional <code>chunk.maxNewStates</code>. Optional overall caps <code>total.maxStates</code> / <code>total.timeSec</code>, unset by default (unlimited). | soft: a priority penalty, not a prune | frontier empty, or an optional overall cap is reached | | <code>flows</code> | overall caps as in <code>bounded</code> (sized per run) | soft penalty | every declared flow reached, or budget exhausted | | <code>full --flows-first</code> | <code>flows</code> phase, then <code>full</code> semantics | soft penalty | as <code>full</code> |</p>
+<ul>
+<li><code>perRouteCap</code>, <code>maxActionsPerState</code>, <code>excludeRoutes</code>, robots and every D3/D4 rule apply in every mode.</li>
+<li><strong>Depth under best-first:</strong> <code>State.depth</code> = min hops from the start found so far over traversable edges. It is updated when a shorter path appears; queued entries are re-keyed and explored states are not re-explored. <strong>Levels</strong> (L4) is still recomputed post-crawl from the whole graph and is the scoring measure.</li>
+<li><code>reach()</code>'s replay guard (<code>depthGuard &gt; maxDepth + 2</code>, :493) becomes its own replay-chain limit, independent of <code>maxDepth</code>.</li>
+</ul>
+<p>PRIORITY FRONTIER (<code>src/crawl/frontier.ts</code> <em>(new)</em>):</p>
+<ul>
+<li>Priority = user priorities (route/feature patterns × weight from <code>configs/&lt;target&gt;.priorities.json</code>, the overlay, or <code>--priority</code>) + flow-goal heuristic (matcher term overlap, route-prefix progress) − depth penalty + novelty bonus (unseen route template).</li>
+<li>Ties are broken by discovery order: the same inputs give the same crawl, with no LLM (D1). <code>bounded</code> with no priorities reproduces today's BFS order.</li>
+<li>Persisted in the checkpoint; the run stops cleanly at every chunk boundary.</li>
+</ul>
+<p>OVERLAY RE-READ:</p>
+<ul>
+<li>At each checkpoint, the crawler re-reads <code>ARIADNE_HOME/targets/&lt;target&gt;/overlay.json</code> (priorities, accepted flows). If <code>overlayHash</code> changed, it re-scores the frontier. Chunked runs pick up changes at the next chunk at the latest.</li>
+</ul>
+<p>RUN QUEUE AND LOCK POLICY (<code>src/crawl/queue.ts</code> <em>(new)</em>, D4 amended):</p>
+<ul>
+<li><strong>Only crawls take the machine-wide lock.</strong> <code>measure</code>, <code>rate</code>, <code>flows accept/reject/export</code>, <code>priorities</code>, <code>curves</code>, <code>ratings export</code> and the UI never take it. They write their own files atomically.</li>
+<li><code>ariadne queue add|list|rm|run</code>: a file-based FIFO under <code>ARIADNE_HOME/queue/</code>. Jobs are a crawl-set chunk, an exemplar batch, or a signed-in chunk. One worker (<code>queue run</code>, started by hand or by a scheduled task on dragon) takes the lock per job, respects load limits, and writes a status file per job for the progress view.</li>
+</ul>
+<p>EXEMPLAR BATCH (<code>src/crawl/exemplars.ts</code> <em>(new)</em>):</p>
+<ul>
+<li>Validates <code>configs/exemplars/*.json</code> (each tagged <code>exemplar: good</code>), then crawls one site at a time as a crawl set at the calibration viewports; enqueued as one queue job.</li>
+<li>Third-party profile enforced in code: signed-out only (a <code>storageState</code> is rejected), robots forced on, small budgets (a few pages), politeness floor of 3000 ms (raised by <code>Crawl-delay</code>), nothing pressed; per-file overrides of these are ignored.</li>
+<li>Batch manifest: done / failed / robots-skipped per site; a failing site never stops the batch; resumable.</li>
+</ul>
+<hr>
+</div></details><details open><summary id="layer-l4-measure">Layer L4: Measure</summary><div class="details-body">
+<p>CURVES (<code>src/measure/curves.ts</code> <em>(new)</em>):</p>
+<ul>
+<li>Port Lighthouse <code>getLogNormalScore</code> with its Apache-2.0 header, inverted (higher = more complex); <code>simple</code> → 0.1, <code>typical</code> → 0.5; clamped linear map for bounded ratios.</li>
+<li>Anchors keyed by leaf × viewport class × scope in <code>curves/scoring-curves@N.json</code>, with <code>sources</code>, <code>n</code>, <code>statistic</code>, <code>exemplar-thin</code>; versions immutable. Parity test against Lighthouse's own examples.</li>
+</ul>
+<p>METRIC TREE, APPLIED AT READ TIME (<code>src/measure/tree.ts</code> <em>(new)</em>, a pure function used by <code>src/read</code>):</p>
+<ul>
+<li>Inputs: raw leaves from <code>scores.json</code> + the selected curves version (default: the latest frozen; none → <code>uncalibrated</code>).</li>
+<li>Family = unweighted mean of applicable leaf scores; a non-applicable leaf has weight 0; a failing leaf makes the family <code>null</code>. Complexity = unweighted mean of families per state, flow and app. Labelled <code>basic-average</code>.</li>
+<li>Before 6b (no frozen curves) every leaf is raw-only and <code>uncalibrated</code>. Ranking by raw leaf works; family and complexity show &quot;not yet calibrated&quot; (§3b #2). Leaves added after a freeze stay <code>uncalibrated</code> until a new version (§3b #3).</li>
+</ul>
+<p>LEAF FAMILIES (<code>src/measure/leaves/<em>.ts</code> </em>(new)*, fold and page scope for every per-state leaf):</p>
+<ul>
+<li><strong>Items:</strong> interactive controls; by group (actions, inputs, links, navigation); inputs; required inputs; risky actions; hidden controls; headings; text length; text density; open dialogs; choice cost (Cockburn 2007).</li>
+<li><strong>Groupings:</strong> landmark regions; geometric control clusters; headings-to-sections ratio; list/table groups; max controls in one group.</li>
+<li><strong>Levels:</strong> fewest traversable steps from the start (graphology <code>MultiDirectedGraph</code>); discovery depth (informational, grill V1).</li>
+<li><strong>Connectivity:</strong> out/in-degree (traversable); dead end (only on complete states, excluding <code>excluded</code>/<code>robots</code> exits); betweenness; app-level compactness, stratum, share at levels ≥ k.</li>
+<li><strong>Path cost</strong> (per flow): steps, clicks, typing, selects, scrolls, screens, branches, predicted seconds.</li>
+<li><strong>Accessibility:</strong> violations by impact per engine; contrast failures (WCAG 2, APCA); tap targets below 24 / 44 px on touch viewports.</li>
+<li><strong>Design consistency:</strong> distinct font sizes, families, text colours and spacing per state and per app; <code>@projectwallace/css-analyzer</code> token drift app-wide.</li>
+<li><strong>Visual</strong> <em>(stretch, via L9)</em>: AIM m4/m7/m8/m21/m22 + colourfulness; visual-clutter FC/SE.</li>
+</ul>
+<p>COVERAGE (<code>src/measure/coverage.ts</code> <em>(new)</em>):</p>
+<ul>
+<li><code>complete | partial | unexplored</code> per structural leaf; app-level ratios; &quot;complete by feature&quot;. The calibration exit criterion uses these.</li>
+</ul>
+<p>FLOWS (<code>src/measure/flows.ts</code>, <code>src/measure/matcher.ts</code> <em>(new)</em>):</p>
+<ul>
+<li>StateMatcher <code>{route, title, heading, dialog, control:{role,name}}</code> for <code>from</code> / <code>to</code> / <code>via</code>, evaluated on a live <code>RawPage</code> and a stored <code>State</code>; cheapest of several matches; the last step may be a blocked control.</li>
+<li>Automatic flows to every state; Dijkstra on approximate cost, then exact re-time; fewest hops also reported.</li>
+<li><strong>Joined flows:</strong> a flow may be declared as segments across roles with a declared seam (§3b #4: signed-out sign-up + signed-in first post). Path cost sums the segments, and the seam is shown, never crawled.</li>
+</ul>
+<p>PATH-COST ENGINES (<code>src/measure/engines/</code> <em>(new)</em>):</p>
+<ul>
+<li><code>PathCostEngine.time(path, preset) → {seconds, operators[], engine, version}</code>. Engine A: KLM / touch-KLM, Fitts from boxes, scroll operator, M by KLM rules, choice time. Engine B <em>(stretch)</em>: Cogulator on the same paths.</li>
+</ul>
+<p>SUGGESTER (<code>src/measure/suggest.ts</code> <em>(new)</em>):</p>
+<ul>
+<li>Rules: creation/connection verbs; form with submit; wizard/stepper (step markers); &quot;Create …&quot;/&quot;New …&quot; dialog; high-betweenness entry into an unexplored subtree.</li>
+<li>Rank, cap and dedupe within a run. Across a set's viewports, suggestions dedupe at read time by id (<code>to</code> matcher + feature). Status (accepted/rejected/priority) is never written to <code>suggestions.json</code>; it lives in the overlay, keyed by suggestion id.</li>
+</ul>
+<p>FEATURE INVENTORY (<code>src/measure/features.ts</code> <em>(new)</em>):</p>
+<ul>
+<li>Top-level nav entries (from nav membership), route-prefix subtrees, and dialogs/wizards reached from them; stable id = route prefix + nav label. A live approximation during crawls; the final <code>features.json</code> is derived after the crawl (§3b #9).</li>
+</ul>
+<p>OUTPUTS:</p>
+<ul>
+<li><code>ariadne measure &lt;run-dir | crawl-set&gt;</code> writes the member <code>scores.json</code>/<code>scores.sqlite</code> (raw) and the set-level <code>scores-set.json</code>; it refuses a stale graph.</li>
+</ul>
+<p>CALIBRATION (<code>src/measure/calibrate.ts</code> <em>(new)</em>):</p>
+<ul>
+<li><code>ariadne curves derive --from &lt;crawl-sets…&gt; --name scoring-curves@1</code>: <code>simple</code> = <strong>median of the exemplar distribution</strong>, <code>typical</code> = <strong>median of the broad set</strong> (flayr + Pantheon UIs + exemplars) (§3b #5). Sources, n and statistic are recorded per anchor; anchors with few exemplars are flagged <code>exemplar-thin</code>. Derivation refuses inverted anchors (<code>simple</code> ≥ <code>typical</code>) and reports them. The <strong>fixture app is never in the set</strong> (§3b #6).</li>
+<li><code>curves freeze &lt;name&gt;</code> after the founder's review; recalibration is only ever a new version.</li>
+</ul>
+<hr>
+</div></details><details open><summary id="layer-l5-ratings">Layer L5: Ratings</summary><div class="details-body">
+<p>STORE (<code>src/ratings/</code> <em>(new)</em>):</p>
+<ul>
+<li><code>ARIADNE_HOME/ratings/&lt;target&gt;.jsonl</code>, append-only (§3b #10): <code>{subject: flow|feature|state, subjectId, route, title, viewport, rater, seq (1–7), comment, at, snapshotId}</code>.</li>
+<li><code>subjectId</code> (flow name, feature id, state signature) is <strong>stable while the screen is unchanged</strong>. <code>route</code> + <code>title</code> are stored as a fallback key, so a rating whose signature has changed can be re-attached by route + title.</li>
+<li>A rating that matches neither in the selected snapshot is <strong>orphaned</strong>: kept, listed separately, never silently dropped.</li>
+<li><code>rater</code> is a free-text name per rating (§6 Q5): trimmed and length-bounded. The UI remembers it in the browser; the CLI takes <code>--rater</code>.</li>
+<li><code>ariadne ratings export</code> writes a committable copy under <code>data/ratings/&lt;target&gt;.jsonl</code> (rater names only, no other personal data).</li>
+</ul>
+<p>AGGREGATION:</p>
+<ul>
+<li>Mean SEQ and n per subject × viewport, joined to computed complexity; n always shown (meaningful from about 5 raters).</li>
+</ul>
+<hr>
+</div></details><details open><summary id="layer-l6-cli">Layer L6: CLI</summary><div class="details-body">
+<p>SUBCOMMANDS (<code>src/cli.ts</code>, split into <code>src/cli/<em>.ts</code> </em>(new)* as it grows; every subcommand has <code>--json</code>):</p>
+<ul>
+<li><code>crawl</code> (lock): <code>--viewports</code>, <code>--mode bounded|full|flows</code>, <code>--flows-first</code>, <code>--priority &lt;pattern=weight&gt;</code>, <code>--audits on|off</code>, <code>--session-limit</code>, <code>--total-states</code>, <code>--total-time</code>, plus the existing flags.</li>
+<li><code>queue add|list|rm|run</code> (only <code>run</code> takes the lock, per job).</li>
+<li><code>breakpoints &lt;url&gt;</code>; <code>measure &lt;run-dir | crawl-set&gt; [--visual]</code>.</li>
+<li><code>priorities list|set|rm --target &lt;t&gt;</code> → overlay.</li>
+<li><code>flows list|accept|reject &lt;id&gt; [--priority n]</code> → overlay; <code>flows export --target &lt;t&gt;</code> → <code>configs/&lt;target&gt;.measure.json</code> (the only path to the tracked file, run by a person).</li>
+<li><code>exemplars list|crawl</code> (crawl enqueues the batch).</li>
+<li><code>curves derive|freeze</code>; <code>rate …</code>; <code>ratings export</code>; <code>ui</code>; <code>summarize</code> (reads v2).</li>
+</ul>
+<p>CONTRACT:</p>
+<ul>
+<li>The UI spawns the CLI with an argument array (no shell). Free text (rater, comment, flow names) is passed as single validated, length-bounded arguments. Exit codes and <code>--json</code> output are stable.</li>
+<li>Lock policy as in L3: only <code>crawl</code> and <code>queue run</code> take the lock.</li>
+</ul>
+<hr>
+</div></details><details open><summary id="layer-l7-read-library">Layer L7: Read library</summary><div class="details-body">
+<p><code>src/read/</code> <em>(new)</em>, read-only, no lock:</p>
+<ul>
+<li><code>listCrawlSets()</code> with status (complete / unfinished / running), <code>listSnapshots()</code>, <code>loadGraph(id)</code>.</li>
+<li><code>loadScores(id, { curves })</code>: raw leaves + the tree applied at read time with the selected or latest frozen curves; reports staleness against the graph hash and measure config hash.</li>
+<li><code>loadSetScores(setId)</code>, <code>loadFeatures(id)</code>, <code>loadWalkthroughs(id)</code>.</li>
+<li><code>loadSuggestions(setId)</code>: merges members' <code>suggestions.json</code>, dedupes by id across viewports, and joins status from the overlay; rejected suggestions included with their status.</li>
+<li><code>loadOverlay(target)</code>, <code>loadQueue()</code>, <code>loadProgress(runDir)</code> (running chunk, frontier size, coverage).</li>
+<li><code>loadRatings(target, snapshot)</code>: aggregates, with re-attached and orphaned lists; <code>loadCurves(name)</code>; <code>loadBatchManifest()</code>.</li>
+<li><code>screenshotPath(snapshotId, stateId)</code> resolves only inside the runs root; <code>sameRoute()</code> for the viewport switcher; roots come from <code>ARIADNE_HOME</code>, never from request input.</li>
+</ul>
+<p>PACKAGING FOR THE UI (decision): <code>ui/</code> imports <code>src/read/</code> directly through Next.js config, not a workspace package. The config:</p>
+<ul>
+<li><code>ui/next.config.mjs</code> sets <code>outputFileTracingRoot</code> to the repo root and allows the external directory (<code>experimental.externalDir</code>, <code>turbopack.root</code>).</li>
+<li><code>ui/tsconfig.json</code> sets <code>paths</code> (<code>@ariadne/read</code> → <code>../src/read/index.ts</code>) and <code>allowImportingTsExtensions</code> (src uses <code>.ts</code> specifiers).</li>
+</ul>
+<p>The standalone build must contain the traced <code>src/read</code> and <code>src/measure/tree.ts</code> files. If the bundler rejects the <code>.ts</code> specifiers, the fallback is a small <code>packages/read</code> workspace, recorded in D8.</p>
+<hr>
+</div></details><details open><summary id="layer-l8-ui-app">Layer L8: UI app</summary><div class="details-body">
+<p>SCAFFOLD (<code>ui/</code> <em>(new)</em>, after <code>portunus/ui</code>):</p>
+<ul>
+<li>Next.js 16 standalone; loopback bind plus a bind test (<code>portunus/ui/scripts/check-bind.mjs</code>).</li>
+<li><code>proxy.ts</code> checks Host on <strong>all</strong> methods. portunus passes GET/HEAD through; Ariadne serves screenshots over GET (grill H6).</li>
+<li>Writes need a same-origin request with a JSON content type; <code>lib/host-guard.ts</code>.</li>
+<li>API routes import <code>src/read</code> for reads and spawn <code>ariadne</code> for writes (D8).</li>
+<li><code>ariadne ui</code> launcher; Playwright e2e on a production build with a stub <code>ariadne</code> on PATH (<code>portunus/ui/e2e/</code>, <code>ui/playwright.config.ts</code>).</li>
+<li><strong>Every e2e page runs an axe scan and must have no violations.</strong></li>
+</ul>
+<p>VIEWS AND PANELS (all designed in one <code>/design</code> pass, G1):</p>
+<ol>
+<li>Crawl sets / snapshots list, with <strong>unfinished-crawl</strong> and <strong>stale-scores</strong> badges.</li>
+<li>State detail: screenshot, box overlay, fold line, viewport switcher; then the metric-tree panel, then a11y/contrast overlays.</li>
+<li>States table: sort by any leaf (raw), family or complexity (after calibration); viewport/scope toggles; group-by-route; coverage badges; viewports side by side.</li>
+<li>App overview: per-app complexity, compactness/stratum, share at levels ≥ k, completeness by feature, then token drift.</li>
+<li>Crawl progress: running chunk, frontier size, coverage, queue; &quot;start / resume crawl set&quot; (enqueue).</li>
+<li>Priorities editor (overlay via CLI).</li>
+<li>Features table, with flows-mode results (reached / not found) per feature.</li>
+<li>Flows table and Flow detail: step thumbnails, operator breakdown, blocked last control, joined-flow seam, across viewports; engine A/B <em>(stretch)</em>.</li>
+<li>Suggestions panel: Accept / Reject / Priority, plus a rejected-suggestions list.</li>
+<li>Calibration-set inspector: batch manifest (done / failed / robots-skipped), exemplar list with filters.</li>
+<li>Calibration review: exemplar vs broad distributions, sources, n, <code>exemplar-thin</code>; derive and freeze actions.</li>
+<li>SEQ rating prompt (per flow / feature / state; free-text rater name remembered in the browser).</li>
+<li>People's-ease columns.</li>
+<li>Ratings and comments list, including orphaned ratings.</li>
+<li>Visual A/B <em>(stretch)</em>.</li>
+<li>App graph <em>(stretch)</em>: Cytoscape + elkjs in a worker.</li>
+</ol>
+<p>ACTIONS (all through the CLI): Measure / re-measure; enqueue crawl set; set priorities; accept/reject suggestions; derive and freeze curves; rate. A long-running spawn returns a job id, and its status is polled.</p>
+<p>ENCODING: scores use a colourblind-safe sequential scale with a legend from the first score view (3a); &quot;basic average&quot; and &quot;uncalibrated&quot; labels wherever a score shows; default theme only.</p>
+<hr>
+</div></details><details open><summary id="layer-l9-python-visual-step-stretch">Layer L9: Python visual step (stretch)</summary><div class="details-body">
+<p><code>measure-visual/</code> <em>(new)</em>, <code>uv</code> only, pinned, venv and cache under <code>/pantheon</code> via <code>scripts/env.sh</code>:</p>
+<ul>
+<li>Ported AIM m4, m7, m8, m21, m22 and colourfulness (Python 3.14); <code>visual-clutter</code> as engine B for m7/m8.</li>
+<li>Fold and page crops; JSON per state; pytest via <code>uv run</code>; fidelity on AIM sample images.</li>
+<li><code>ariadne measure --visual</code> merges the raw Visual leaves into <code>scores.json</code>; they stay <code>uncalibrated</code> under <code>@1</code> (§3b #3).</li>
+</ul>
+<hr>
+</div></details><details open><summary id="layer-l10-test-fixtures-host-rule-environment">Layer L10: Test fixtures + host-rule environment</summary><div class="details-body">
+<p>HOST RULE:</p>
+<ul>
+<li><code>src/lock.ts:8</code>: <code>ARIADNE_LOCK → ARIADNE_HOME/crawl.lock → ~/.ariadne/crawl.lock</code> (D4 amended; grill C1).</li>
+<li><code>scripts/env.sh</code> <em>(new)</em>: <code>TMPDIR</code>, <code>ARIADNE_HOME</code>, <code>PLAYWRIGHT_BROWSERS_PATH</code>, <code>npm_config_cache</code>, <code>UV_CACHE_DIR</code>, sandbox <code>HOME</code>, all under <code>/pantheon</code>.</li>
+<li>Guard test: the sandbox <code>HOME</code> stays empty after a full test run (grill C4).</li>
+</ul>
+<p>FIXTURE APP (<code>test/fixtures/server.ts</code>, split into <code>test/fixtures/pages/</code> <em>(new)</em>):</p>
+<ul>
+<li>Required-field form; 3-step wizard (&quot;Step n of m&quot;, <code>aria-current=&quot;step&quot;</code>) ending on a risky Publish; dead end; hub; tall page (&gt; 16,383 px).</li>
+<li>Low-contrast block; small tap targets; CSS breakpoint at 900 px; landmarks; lists/tables; a nav with feature subtrees; a &quot;Create …&quot; dialog.</li>
+<li>Planted axe/IBM violations; an inconsistent-styles page and its consistent twin.</li>
+<li><code>robots.txt</code> with a Disallow route, a JS navigation into it, and a 5xx variant; an excluded route linked from a page with no other exits.</li>
+<li>A second small exemplar fixture site for the batch runner.</li>
+</ul>
+<p>TEST SUITES: node:test via tsx (crawler, schema, curves, tree, every leaf with hand-computed answers, flows, engines, suggester, features, ratings, calibration, queue); Playwright Test + axe for <code>ui/</code>; pytest for <code>measure-visual/</code>.</p>
+<hr>
+</div></details><details open><summary id="layer-l11-docs-decisions">Layer L11: Docs / decisions</summary><div class="details-body">
+<ul>
+<li><code>docs/decisions.md</code>:</li>
+</ul>
+<p>  - D4 amended: lock resolution, only crawls lock, run queue.   - D7: metric tree, curves, read-time scoring.   - D8: UI data access and read-lib packaging.   - D9: viewports and crawl sets.   - D10: frontier, modes, per-mode budgets, depth semantics; amends D1 BFS.   - D11: robots.txt for every target, third-party profile, excluded/robots blocked edges; extends D3/D4.</p>
+<ul>
+<li><code>docs/graph-schema.md</code> v2 plus sibling artifacts, checkpoint and overlay formats.</li>
+<li><code>docs/measure.md</code> (leaf catalogue, tree, coverage, scores files); <code>docs/flows.md</code> (StateMatcher, joined flows, engines, suggester); <code>docs/calibration.md</code> (set composition, ≥ 30 exemplars, anchor rule, <code>exemplar-thin</code>); <code>curves/CHANGELOG.md</code>.</li>
+<li><code>README.md</code> usage for every subcommand; <code>docs/runs/</code> summaries for every flayr, Pantheon and exemplar batch run. (<code>.pHive/CONTEXT.md</code> is already current.)</li>
+</ul>
+<hr>
+</div></details><details open><summary id="layer-l12-target-configs-overlay-secrets">Layer L12: Target configs, overlay + secrets</summary><div class="details-body">
+<ul>
+<li>Committed configs:</li>
+</ul>
+<p>  - <code>configs/&lt;target&gt;.measure.json</code>: flows (StateMatchers, joined segments), presets. Changed only by people or by <code>flows export</code>.   - <code>configs/&lt;target&gt;.priorities.json</code>: baseline priorities.   - <code>configs/flayr-dev-signed-in.json</code>.   - <code>configs/flayr.measure.json</code>: the four key flows.   - Pantheon-UI calibration configs: portunus against its dev vault with masks on secret values, mnemosyne, heimdall. Own targets, robots on unless opted out with a reason.   - <code>configs/exemplars/*.json</code>: at least 30 sites tagged <code>exemplar: good</code>, each with a category (marketing, docs, app-interior) and a rationale.</p>
+<ul>
+<li>Overlay (<code>ARIADNE_HOME/targets/&lt;target&gt;/overlay.json</code>, §3b #8): accepted flows, priorities, suggestion statuses keyed by suggestion id. Atomic writes; hashed into the checkpoint. The UI never writes tracked files.</li>
+<li>Secrets: the storageState from the founder's secure prompt, under <code>ARIADNE_HOME/secrets/</code>. It is never committed, never logged, and never in an error.</li>
+<li>Third-party screenshots stay local under the runs root and are never committed (§3b #7).</li>
+</ul>
+<hr>
+</div></details></section><section class="story-card"><h2 id="3-cross-layer-dependencies">3. Cross-Layer Dependencies<span class="badge badge-blocked">blocked</span></h2>
+<details open><summary id="contracts-pinned-shapes-many-layers-share">Contracts (pinned shapes many layers share)</summary><div class="details-body">
+<p>| Contract | Producer | Consumers | Must pin | |---|---|---|---| | <strong>Schema v2</strong> | L2 (types), L1 (writes) | L3, L4, L7, L8, L9, L11 | The full §3b #1 list, nullable; <code>RiskKind</code> + <code>robots</code>, <code>excluded</code>; depth semantics; v1 rejected | | <strong>Crawl set</strong> (<code>set.json</code>, <code>Snapshot.crawlSet</code>) | L3 | L4, L7, L8 | Group id, members, viewport classes, status | | <strong>Checkpoint v2</strong> | L3 | L3 (resume), L7 (progress) | Frontier serialization, tie-break counter, chunk counter, config/overlay hashes | | <strong>Mode / budget semantics</strong> | L3 | L1, L6, L8 (progress) | Per-mode table (L3); per-chunk vs overall caps; soft vs hard <code>maxDepth</code> | | <strong>StateMatcher</strong> | L4 | L3, L4, L12, L8 | Fields, precedence, live vs stored evaluation, joined-flow segments | | <strong>Overlay</strong> (<code>ARIADNE_HOME/targets/&lt;t&gt;/overlay.json</code>) | L6 (<code>priorities</code>, <code>flows accept/reject</code>) | L3 (re-read at checkpoint), L7, L8 | Priorities, accepted flows, suggestion status by id; atomic writes; hash | | <strong><code>configs/&lt;target&gt;.measure.json</code></strong> | People / <code>flows export</code> | L3, L4 | Flows, presets; never written by the UI | | <strong><code>scoring-curves@N</code></strong> | L4 (<code>curves derive</code>) | L7 (read-time scoring), L8 | Key leaf × class × scope; simple = exemplar median, typical = broad median; sources, n, statistic, <code>exemplar-thin</code>; immutable | | <strong><code>scores.json</code> (member) / <code>scores-set.json</code> (set)</strong> | L4 | L7, L5 (join), L9 (Visual merge) | Raw only; per-state, per-flow, <code>app</code> block; graph hash + measure config hash; no curves; staleness refusal | | <strong>Read-time scoring</strong> (<code>tree.ts</code>) | L4 | L7, L6 (<code>measure --table</code>) | Pure function of raw + curves; <code>uncalibrated</code> behaviour | | <strong>PathCostEngine</strong> | L4 | L4, L8 | <code>time(path, preset) → {seconds, operators[], engine, version}</code> | | <strong><code>suggestions.json</code></strong> | L1 (single writer) using L4 rules | L7 (merge + dedupe + overlay status), L6, L8 | Stable id = hash(<code>to</code> matcher + featureId); append-only; no status field | | <strong><code>walkthroughs.json</code></strong> | L3 (flows mode) | L7, L8 (Features view) | Per flow: reached / not-found, path, states explored | | <strong><code>features.json</code></strong> | L4 | L3 (live approximation shares the id function), L5, L8 | Stable id = route prefix + nav label; coverage | | <strong>robots policy</strong> | L1 | L1 (interceptor + candidates), L2 (<code>Snapshot.robots</code>), L3 (batch skips) | RFC 9309 match, 4xx/5xx semantics, <code>Crawl-delay</code>, opt-out reason, blocked-edge <code>risk: 'robots'</code> | | <strong>Run queue</strong> (<code>ARIADNE_HOME/queue/</code>) | L6 (<code>queue add</code>, <code>exemplars crawl</code>, UI enqueue) | L3 (<code>queue run</code> worker), L7, L8 | Job kinds, status file, one lock per job | | <strong>Exemplar config</strong> | L12 | L3, L4, L8 | <code>exemplar: good</code>, category, rationale; profile not overridable | | <strong>Ratings jsonl</strong> | L5 via L6 | L7, L8 | Stable-while-unchanged subject id + route/title fallback; orphans kept; export copy | | <strong>Read library API + UI packaging</strong> | L7 | L6, L8 | Read-only, runs-root confinement, next.config tracing of <code>src/read</code> | | <strong>CLI write surface</strong> | L6 | L8 | Argument arrays, validation, <code>--json</code>, exit codes, job ids for long runs |</p>
+</div></details><details open><summary id="point-dependencies">Point dependencies</summary><div class="details-body">
+<pre><code>L1 screenshot capture        → L2 State.screenshot, L10 env
+L1 structure facts           → L2 landmarks/groupId/navLandmark/stepMarkers
+L1 style + contrast facts    → L2 styles/contrastSamples
+L1 audits                    → L2 State.audits, L10 planted violations
+L1 robots / excluded edges   → L2 RiskKind robots/excluded, L10 fixture robots.txt + excluded route
+L1 live suggester            → L4 suggest.ts, L4 feature-id function, L2 suggestions.json
+L3 viewports / auto          → L1 per-viewport context, L2 viewport.class
+L3 crawl sets / queue        → L2 crawlSet, L10 lock (only crawls lock)
+L3 frontier + modes          → L4 StateMatcher, L12 priorities + overlay, L4 feature-id function
+L3 overlay re-read           → L6 priorities / flows accept (atomic overlay writes)
+L3 exemplar batch            → L12 exemplars, L1 robots, L3 queue
+L4 Items                     → L1 required, boxes, visibility, viewport height
+L4 Groupings                 → L1 landmarks + groupId
+L4 Levels / Connectivity     → L2 traversable edges (excluding robots/excluded), L4 coverage
+L4 features                  → L1 navLandmark
+L4 suggester                 → L1 stepMarkers, L4 features, L4 betweenness
+L4 flows / path cost         → L4 Levels graph, StateMatcher, engines, L1 boxes
+L4 Accessibility             → L1 audits + contrast samples + boxes
+L4 Design consistency        → L1 styles, css-analyzer
+L4 calibration               → L3 sets of flayr + Pantheon UIs + exemplars (coverage threshold), all leaves
+L4 Visual (stretch)          → L9 over L2 screenshots
+L5 ratings                   → L4 flow names, feature ids; L2 signatures + route/title; L8 rater name
+L7 read lib                  → L2 schema, sibling artifacts, L4 tree.ts + curves, L12 overlay, L3 queue
+L8 every view                → L7 (reads), L6 (writes); next.config tracing of src/read
+L8 progress / priorities     → L3 queue + checkpoint, L6 priorities
+L8 features view             → L4 features, L3 walkthroughs.json
+L8 app overview              → L4 app block (structure; token drift after consistency)
+L8 calibration inspector     → L3 batch manifest, L12 exemplars
+L12 signed-in config         → L10 secrets dir; security:plan-audit G3
+L11 docs                     → every layer</code></pre>
+<hr>
+</div></details></section><section class="story-card"><h2 id="4-layer-map-diagram">4. Layer Map Diagram</h2>
+<p>Use standard fenced <code> </code>`<code>mermaid </code>`<code> </code> blocks per <code>hive/references/planning-format-contract.md §3</code>. <code>A --&gt; B</code> means B depends on A.</p>
+<figure class="diagram">
+<pre class="mermaid-fallback">graph TD
+accTitle: Layer Map Diagram
+accDescr: The twelve layers this epic touches and their dependencies; an arrow from A to B means B depends on A. Schema v2 and the read library are the hubs; the UI reads through the read library and writes only through the CLI; the CLI writes the overlay that the crawl re-reads.
+  L10[&quot;L10 Fixtures + host rule&lt;br/&gt;env.sh, lock, fixture app, guard test&quot;]
+  L2[&quot;L2 Schema v2 + store&lt;br/&gt;model.ts, SQL_SCHEMA, sibling artifacts&quot;]
+  L12[&quot;L12 Configs, overlay, secrets&lt;br/&gt;measure.json, overlay.json, exemplars/*.json,&lt;br/&gt;storageState&quot;]
+  L1[&quot;L1 Crawler / collector&lt;br/&gt;screenshots, facts, audits, robots.txt, live hooks&quot;]
+  L3[&quot;L3 Crawl orchestration&lt;br/&gt;viewports, sets, modes, frontier,&lt;br/&gt;run queue, exemplar batch&quot;]
+  L4[&quot;L4 Measure&lt;br/&gt;curves, read-time tree, 8 families, flows,&lt;br/&gt;engines, suggester, features, calibration&quot;]
+  L5[&quot;L5 Ratings&lt;br/&gt;ARIADNE_HOME jsonl, orphans, export&quot;]
+  L6[&quot;L6 CLI&lt;br/&gt;crawl, queue, measure, priorities, flows,&lt;br/&gt;curves, rate, ui&quot;]
+  L7[&quot;L7 Read library&lt;br/&gt;src/read, read-time scoring, confinement&quot;]
+  L8[&quot;L8 UI app&lt;br/&gt;Next.js 16, ~16 views, axe-clean&quot;]
+  L9[&quot;L9 Python visual (stretch)&lt;br/&gt;measure-visual uv project&quot;]
+  L11[&quot;L11 Docs / decisions&lt;br/&gt;D4 amended, D7-D11, schema v2&quot;]
+
+  L10 --&gt; L1
+  L10 --&gt; L6
+  L10 --&gt; L9
+  L2 --&gt; L1
+  L2 --&gt; L7
+  L2 --&gt; L4
+  L12 --&gt; L3
+  L12 --&gt; L4
+  L12 --&gt; L7
+  L1 --&gt; L3
+  L4 --&gt; L3
+  L3 --&gt; L6
+  L4 --&gt; L6
+  L5 --&gt; L6
+  L2 --&gt; L9
+  L9 --&gt; L4
+  L4 --&gt; L7
+  L3 --&gt; L7
+  L7 --&gt; L5
+  L7 --&gt; L8
+  L6 --&gt; L8
+  L6 --&gt; L12
+  L1 --&gt; L11
+  L4 --&gt; L11
+  L8 --&gt; L11</pre>
+<figcaption><span class="diagram-title">4. Layer Map Diagram</span></figcaption>
+</figure>
+<p>Three edges look circular but are not:</p>
+<ul>
+<li><strong>L4 → L3</strong> is the pure functions the crawl calls: StateMatcher, the feature-id function and the suggester rules. It is not measure output.</li>
+<li><strong>L4 → L7</strong> is <code>tree.ts</code> and the curves, applied at read time.</li>
+<li><strong>L6 → L12</strong> is the CLI writing the uncommitted overlay, which L3 re-reads at checkpoints.</li>
+</ul>
+<p>Area grid (the canvas the vertical plan overlays):</p>
+<pre><code>Layer        | Capture        | Viewports/sets | Modes/frontier | Structure       | Flows           | A11y/consistency | Calibration/ratings | Visual (S)   | Graph (S)
+-------------+----------------+----------------+----------------+-----------------+-----------------+------------------+---------------------+--------------+-----------
+L1 crawler   | screenshot,mask| per-vp context,| depth=min hops | landmarks,groups| live suggester, | axe/IBM/contrast,|                     |              |
+             | required       | robots, excl.  |                | nav, step marks | goal match      | style samples    |                     |              |
+L2 schema    | v2 all fields  | crawlSet,class | checkpoint v2  | raw scores,     | suggestions,    | audits, styles   |                     |              |
+             |                | set files      |                | app block       | walkthroughs    |                  |                     |              |
+L3 orchestr. |                | presets, auto, | modes/budgets, |                 | overlay re-read |                  | exemplar batch      |              |
+             |                | crawl sets     | frontier, queue|                 |                 |                  |                     |              |
+L4 measure   | 1 raw leaf     | set input      | matcher,       | curves, tree,   | flows, engine A,| 2 families       | curves derive       | Visual family| colour by
+             |                |                | features       | 4 families      | suggester       |                  |                     |              | metric
+L5 ratings   |                |                |                |                 |                 |                  | jsonl, orphans,     |              |
+             |                |                |                |                 |                 |                  | export              |              |
+L6 CLI       | measure        | breakpoints    | --mode, queue, |                 | flows accept/   | --audits         | exemplars, curves,  | --visual     |
+             |                |                | priorities     |                 | export          |                  | rate                |              |
+L7 read lib  | graph, shots   | crawl sets     | progress, queue| read-time score | sugg. merge     |                  | ratings, curves,    |              |
+             |                |                | overlay        |                 |                 |                  | batch manifest      |              |
+L8 UI        |                | list, detail,  | progress,      | states table,   | flows, sugg.,   | overlays, token  | inspector, review,  | A/B view     | graph view
+             |                | switcher,badges| priorities,    | tree, overview, | rejected list   | drift            | SEQ, ease, ratings  |              |
+             |                |                | features       | measure action  |                 |                  | list                |              |
+L9 python    |                |                |                |                 |                 |                  |                     | AIM + vc     |
+L10 fixtures | env.sh, lock   | 900px, robots  | wizard, nav    | hub, dead end   | 3-step flow     | planted issues   | exemplar site       | sample imgs  |
+L11 docs     | D4, schema v2  | D9, D11        | D10            | D7              | flows doc       | leaf catalogue   | calibration doc     |              |
+L12 configs  |                |                | priorities,    | measure.json    | flayr flows,    |                  | exemplars/*.json,   |              |
+             |                |                | overlay        |                 | signed-in+secret|                  | Pantheon targets    |              |</code></pre>
+<hr>
+</section><section class="story-card"><h2 id="5-scope-summary">5. Scope Summary</h2>
+<pre><code>HORIZONTAL SCOPE:
+  Layers affected: 12 (L9 stretch only)
+  Total items: ~150
+    L1 ~18 | L2 ~18 | L3 ~20 | L4 ~42 (≈45 leaves counted as 8 families) | L5 ~6 | L6 ~14
+    L7 ~14 | L8 ~22 | L9 ~6 | L10 ~14 | L11 ~12 | L12 ~10
+  New vs modified: ~95 new (src/measure, src/read, src/crawl incl. robots/queue/frontier, src/ratings,
+                   ui/, measure-visual/, scripts/env.sh, configs, curves, data/ratings), ~35 modified
+                   (crawler.ts, collect.js, model.ts, store.ts, config.ts, cli.ts, lock.ts, fixtures, docs)
+  Files: ~90-100
+  Estimated total effort: xlarge (core 69 stories of 0.5-2 days; stretch 9), plus long wall-clock
+                          crawl time on dragon (flayr chunks, ≥ 30 exemplar sites at 3 viewports
+                          one at a time, signed-in chunks), serialized through the run queue
+
+  LARGEST LAYER: L4 Measure (curves, read-time tree, 6 core families + Path cost, flows, engine A,
+                 suggester, features, calibration)
+  RISKIEST LAYER: L3 Crawl orchestration (frontier replaces BFS; per-mode budget and depth
+                  semantics; endless chunked crawls; overlay re-read; run queue), closely followed
+                  by L1 (screenshot timing, audits, robots enforcement in the interceptor,
+                  crawl-safety on every change)
+  CONTRACT HUB:  L2 schema v2 (§3b #1: every field now, no v3) and L7 read lib (read-time scoring,
+                 overlay joins, UI packaging)</code></pre></section>
+    </div>
+  </div>
+</body>
+</html>

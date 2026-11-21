@@ -1,0 +1,126 @@
+id: excluded-route-edges
+epic: ui-complexity-scoring
+title: Record links to excludeRoutes as 'excluded' blocked edges instead of dropping them
+status: pending
+complexity: low
+methodology: bdd
+step: 1b
+core: true
+depends_on: [schema-v2-contract, fixture-app-v2, robots-txt-respect]
+metric:
+  applies: false
+  justification: "Recording excluded links as blocked edges is verified by the exact edge shape on the /v2/legacy fixture page; the story makes the graph honest about exits and moves no measurable rate."
+description: |
+  Links whose pathname matches `excludeRoutes` are still never visited, but they now appear in the graph
+  as blocked edges (`activated: false`, `to: null`, `risk: 'excluded'`, `targetUrl`) instead of vanishing
+  (decision: record, don't drop; D11). Today candidateActions() drops them silently (src/crawler.ts:110-111),
+  so a page whose only exit is an excluded link looks like an unexplained dead end, which would distort
+  Connectivity's dead-end leaf (3b) and the traversable graph.
+  candidateActions() keeps its contract (it still returns only pressable candidates and still skips excluded
+  hrefs); explore() emits the excluded edges beside the risky-control loop (:592-599) and the robots-href
+  loop added by robots-txt-respect, before the depth cap, so even depth-capped states record them.
+  Uses C1 RiskKind 'excluded' (added by schema-v2-contract). No new field.
+  Fourth link of the serialized crawler chain: robots-txt-respect -> excluded-route-edges ->
+  viewport-presets-crawl-sets.
+acceptance_criteria:
+  - "Given a crawl starting at fx.v2Url with excludeRoutes ['^/v2/admin/'], when it finishes, then fx.hits never contains /v2/admin/old, and the /v2/legacy state has exactly one out-edge: { activated: false, to: null, risk: 'excluded', targetUrl: <origin>/v2/admin/old, note: 'excluded: matches excludeRoutes /^/v2/admin//' }."
+  - "Given that crawl, then the /v2/dead-end state (no links at all) has zero out-edges, while /v2/legacy has one excluded edge, so a later dead-end leaf can tell 'no exits' from 'only blocked exits'."
+  - "Given a link that matches excludeRoutes AND is robots-disallowed, then exactly one blocked edge is recorded for it, with risk 'excluded' (config wins); given a risky control whose href matches excludeRoutes, then only its risky edge is recorded (risk classification first, no duplicate)."
+  - "Given a state at the depth cap that links to an excluded route, then the excluded edge is still recorded (emitted before the depth-cap return, like risky edges)."
+  - "Given candidateActions() called directly with a raw control whose href matches excludeRoutes, then it returns no candidate for it (contract unchanged), and given the same edge on a resumed crawl, then it is not duplicated (addEdge dedupe)."
+  - "Given graph.sqlite of that crawl, then the excluded edge row has risk 'excluded', activated 0 and to_state NULL; and summarize() counts it under blockedByRisk.excluded."
+  - "Given the crawl, then crawl-safety holds: the planted risky targets (POST /v2/api/publish, /v2/campaigns/create, /v2/settings/save) were never requested, every request at the fixture was GET, robots edges from robots-txt-respect are unchanged, and `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` pass with test/crawler.test.ts and test/robots.test.ts unchanged."
+steps:
+  - id: research
+    description: "Read src/crawler.ts candidateActions() :90-132 (excluded drop :110-111), explore() risky loop :592-599 and the robots-href loop from robots-txt-respect, addEdge()/edgeKey() dedupe, src/summary.ts blockedByRisk, test/fixtures/README.md (/v2/legacy, /v2/admin/old, /v2/dead-end)"
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: excluded edge on /v2/legacy, dead end vs only-blocked exits, excluded-vs-robots and excluded-vs-risky precedence, depth cap, candidateActions contract, SQLite + summary, crawl-safety"
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: "In explore(), before the robots-href loop and the depth-cap return, emit one excluded blocked edge per non-hidden, non-risky control whose href pathname matches excludeRoutes; make the robots-href loop skip hrefs already recorded as excluded; extend D11 and the schema doc"
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive test/excluded-edges.test.ts from the behavior specs; run `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`"
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Crawl-safety checklist; candidateActions unchanged; excluded edges never traversable (to is null, and traversable needs to != null with note null, 'inferred-from-href' or 'new-tab'); one edge per link; the depth-cap branch still sets st.depthCapped (schema-v2-contract) after the excluded loop; docs updated"
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/crawler.ts, purpose: "candidateActions() excluded drop :110-111; explore() risky-edge loop :592-599 and robots-href loop (robots-txt-respect); addEdge() dedupe :430"}
+    - {path: src/summary.ts, purpose: "blockedByRisk counts every !activated edge with a risk (picks up 'excluded' automatically)"}
+    - {path: src/model.ts, purpose: "RiskKind includes 'excluded' (schema-v2-contract)"}
+    - {path: test/fixtures/README.md, purpose: "/v2/legacy (single link to /v2/admin/old, no nav), /v2/dead-end (no links)"}
+    - {path: test/robots.test.ts, purpose: "pattern for edge assertions and request-log safety checks (robots-txt-respect)"}
+files_to_modify:
+  - {file: src/crawler.ts, change: "explore(): excluded-edge loop over st.controls (non-hidden, risk null, href set, new URL(href).pathname matches any excludeRoutes regex, case-insensitive like candidateActions) emitting { from, to: null, action: { type: 'click', controlKey, value: href }, label, activated: false, risk: 'excluded', targetUrl: href, note: 'excluded: matches excludeRoutes /<pattern>/' }, placed after the risky loop and before the robots-href loop and the depth-cap return; the robots-href loop skips hrefs that matched excludeRoutes; candidateActions unchanged"}
+  - {file: test/excluded-edges.test.ts, change: "NEW: all ACs"}
+  - {file: docs/decisions.md, change: "D11 gains: excluded routes are recorded as blocked edges (risk 'excluded'), never fetched or traversed; config wins over robots for the same link"}
+  - {file: docs/graph-schema.md, change: "edge notes table: 'excluded: matches excludeRoutes /p/' (activated false); RiskKind 'excluded' row marked filled"}
+code_examples:
+  - title: "Today's silent drop (src/crawler.ts:108-113)"
+    file: src/crawler.ts
+    snippet: |
+      // In-page anchors only scroll.
+      if (stripHash(raw.href) === here) return;
+      const path = new URL(raw.href).pathname;
+      if (exclude.some((r) => r.test(path))) return;
+      out.push({ action: { type: 'click', controlKey: raw.key, value: raw.href }, control, raw });
+      return;
+  - title: "Risky-edge loop to mirror, followed by the depth cap (src/crawler.ts:594-604 on main; schema-v2-contract adds `st.depthCapped = true;` inside the cap branch, keep it)"
+    file: src/crawler.ts
+    snippet: |
+      for (const c of st.controls) {
+        if (!c.risk || c.visibility === 'hidden') continue;
+        this.addEdge({
+          from: st.id, to: null, action: { type: 'click', controlKey: c.key, value: c.href }, label: actionLabel({ type: 'click', controlKey: c.key, value: null }, c),
+          activated: false, risk: c.risk, targetUrl: c.href, note: c.riskReason,
+        });
+      }
+      if (st.depth >= b.maxDepth) {
+        this.log(`  depth cap ${b.maxDepth}: not expanding`);
+        return true;
+design_decisions:
+  - decision: "Record, don't drop: excluded links become blocked edges; candidateActions() still skips them."
+    rationale: "Locked decision (Part 8a); keeps candidateActions' contract while making the graph honest about exits."
+  - decision: "Precedence for one link: risky classification first (its risky edge only), then excluded, then robots."
+    rationale: "One edge per link avoids double-counting blocked exits; excludeRoutes is explicit target config, robots is the site's policy."
+  - decision: "Excluded edges are emitted before the depth-cap return."
+    rationale: "Same as risky edges, so depth-capped states (State.depthCapped true, coverage 'partial') still show their blocked exits."
+  - decision: "Scope. DO: the explore() loop, robots-loop skip, test, D11 + schema doc. DO NOT: change candidateActions, abort JS navigations into excluded routes in the interceptor, change excludeRoutes semantics (still pathname-only regex), or touch dead-end measurement (3b)."
+    rationale: "Smallest change that makes excluded exits visible; JS navigation into excluded routes is unchanged behaviour (see risks)."
+cross_cutting:
+  - {concern: crawl-safety, action: "No new action or request: excluded edges are recorded from already-collected controls; excluded routes are still never visited (request-log assertion); risky controls stay activated:false; only GET reaches the fixture"}
+  - {concern: snapshot-schema-sync, action: "Uses RiskKind 'excluded' as typed in C1; no change to src/model.ts or SQL_SCHEMA; SQLite edge row verified"}
+  - {concern: documentation, action: "docs/decisions.md D11 (excluded paragraph); docs/graph-schema.md edge notes and RiskKind row"}
+risks:
+  - {severity: medium, description: "R25: crawler-chain edit collides with robots enforcement or weakens safety.", mitigation: "Serialized after robots-txt-respect; test/robots.test.ts must pass unchanged; request-log safety assertions."}
+  - {severity: low, description: "A JS (non-href) navigation into an excluded route is still followed, as today.", mitigation: "Out of scope and unchanged; noted for planning; flayr's excludeRoutes (^/api/, ^/sign-out) are href-reached."}
+  - {severity: low, description: "Duplicate edges on resume.", mitigation: "addEdge() dedupes by edgeKey (from|to|type|controlKey|value|activated)."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export type RiskKind = 'destructive' | 'outbound' | 'form-submit' | 'session' | 'download'
+        | 'robots' | 'excluded';                 // new blocked-edge kinds: never fetched, never traversed
+      Recording. candidateActions() (:90) keeps its contract: it still returns only pressable candidates and skips excluded hrefs (the
+      drop at :111) and robots-disallowed hrefs. explore() emits the blocked edges (activated: false, to: null,
+      risk: 'excluded' | 'robots', targetUrl), mirroring its risky-control loop (:592-599).
+      Validation: The excluded route shows as a blocked edge, and its page is not an unexplained dead end.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      A dead end is counted only on complete states, with excluded and robots exits not counted. (Phase 3b)
+      src/measure/graph.ts builds a graphology MultiDirectedGraph over traversable edges only (activated and to != null).
+      robots and excluded edges are never traversable.
+      [Planner decision A supersedes the parenthesis above: traversable = to != null and note null, 'inferred-from-href'
+      or 'new-tab'; activated is not required. Excluded and robots edges have to: null, so they stay non-traversable.]

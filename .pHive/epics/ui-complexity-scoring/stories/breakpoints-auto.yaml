@@ -1,0 +1,109 @@
+id: breakpoints-auto
+epic: ui-complexity-scoring
+title: Detect CSS breakpoints (`ariadne breakpoints <url>`) and resolve the `auto` viewport spec into crawl-set members
+status: pending
+complexity: medium
+methodology: bdd
+step: 1c
+core: true
+depends_on: [viewport-presets-crawl-sets, fixture-app-v2]
+metric:
+  applies: false
+  justification: "Breakpoint detection is checked for exact agreement with the fixture's planted 900 px breakpoint and the resolved auto members in test/breakpoints.test.ts; that is a pass/fail correctness check on synthetic pages, and the story moves no ongoing number."
+description: |
+  Add `src/crawl/breakpoints.ts`, which loads one URL read-only and reports the app's responsive
+  breakpoints as a C10 `BreakpointReport`, plus `ariadne breakpoints <url>` and the resolver behind
+  the `auto` viewport spec, so `ariadne crawl --viewports auto` crawls one member per breakpoint band
+  and records the report in `set.json.breakpoints`.
+  Detection reads `CSSMediaRule.media` (min-width / max-width) from same-origin stylesheets. Cross-origin
+  sheets throw on `cssRules`; they are counted in `unreadableSheets` and trigger the probe fallback,
+  which resizes the viewport across common widths and bisects where the layout fingerprint changes.
+  Contract consumed: C10 (`ViewportSpec 'auto'`, `ResolvedViewport.source 'auto'`, `BreakpointReport`)
+  and `resolveViewports(specs, cfg, auto?)` from `viewport-presets-crawl-sets`, which throws for
+  `auto` until this story injects the resolver.
+  It does not edit src/crawler.ts or collect.js, so it is not on the crawler chain, but it loads target
+  pages, so it carries crawl-safety. Droppable (R17): explicit viewports always work.
+acceptance_criteria:
+  - "Given the fixture page with the planted 900 px CSS breakpoint served same-origin, when `detectBreakpoints(url)` runs, then the report has source 'stylesheets', unreadableSheets 0, widths containing 900, and bands that split at 900."
+  - "Given a test page whose only 900 px rule lives in a stylesheet served from a second local origin (a second http server started inside test/breakpoints.test.ts), when detection runs, then unreadableSheets is at least 1, source is 'matchMedia', and widths contain 900 (exact to 1 px) found by the resize-probe bisection."
+  - "Given a page with both a readable 600 px rule and the cross-origin 900 px rule, when detection runs, then source is 'mixed' and widths equal [600, 900]."
+  - "Given widths [600, 900], when bands are built, then they are {min 0, max 599, pick 390}, {min 600, max 899, pick 768}, {min 900, max null, pick 1440}, and the resolved auto members are auto-390 (class mobile, touch), auto-768 (class tablet, touch) and auto-1440 (class desktop), all with source 'auto'."
+  - "Given `ariadne crawl --config <fixture cfg> --viewports auto`, when the set runs, then detection runs once inside the set's single lock acquisition before the first member, set.json.breakpoints equals the report, and one member per band is crawled."
+  - "Given `ariadne breakpoints <fixture url> --json`, when it runs, then stdout is a CliEnvelope { ok: true, data: BreakpointReport }, and on an unreachable URL it is { ok: false, error: { code: 'not-found', ... } } with a non-zero exit."
+  - "Given detection against the fixture, when the fixture request log is read, then only GET requests reached the server, nothing was clicked or typed, risky controls (the wizard's Publish) were never requested, and a URL that robots.txt disallows is refused before any page load."
+  - "Given `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`, then both pass and the sandbox HOME stays empty (host rule)."
+  - "[SEC MIN-1] Given `ariadne breakpoints` with a `file:`, `data:`, `chrome:` or `javascript:` URL, when it runs, then it exits 2 with 'invalid-config' before any browser launches."
+steps:
+  - {id: research, description: "Read src/crawl/crawl-set.ts and resolveViewports in src/config.ts (from viewport-presets-crawl-sets), the fixture's 900 px breakpoint page in test/fixtures/pages/, src/crawl/robots.ts (robots check API from robots-txt-respect) and the interceptor rule at src/crawler.ts launch()", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing: same-origin sheets, cross-origin probe, mixed, band building, auto members, CLI envelope, read-only safety", agent: tester, depends_on: [research]}
+  - {id: implement, description: "src/crawl/breakpoints.ts (detectBreakpoints, buildBands, autoViewports), wire the auto resolver into the crawl path and set.json.breakpoints, add the `breakpoints` CLI subcommand", agent: developer, depends_on: [behavior-spec]}
+  - {id: test, description: "Derive tests from the behavior specs in test/breakpoints.test.ts; run via `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Check BreakpointReport fields verbatim, read-only browsing (no clicks, mutating requests aborted, robots honoured), band/pick rules as pinned, docs updated", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/crawl/crawl-set.ts, purpose: "runCrawlSet and set.json writer (from viewport-presets-crawl-sets); gains the auto resolver call"}
+    - {path: src/config.ts, purpose: "resolveViewports(specs, cfg, auto?) and presets (from viewport-presets-crawl-sets)"}
+    - {path: src/crawl/robots.ts, purpose: "robots allow check for the URL (from robots-txt-respect)"}
+    - {path: src/crawler.ts, purpose: "READ ONLY reference: launch() context options and the context.route interceptor rule to mirror"}
+    - {path: test/fixtures/pages/, purpose: "fixture-app-v2 pages including the 900 px CSS breakpoint"}
+    - {path: test/crawler.test.ts, purpose: "pattern: startFixture(), fx.hits request log assertions"}
+files_to_modify:
+  - {file: src/crawl/breakpoints.ts, change: "NEW: detectBreakpoints(url, cfg): Promise<BreakpointReport>; buildBands(widths); autoViewports(report): ResolvedViewport[]"}
+  - {file: src/crawl/crawl-set.ts, change: "when specs include 'auto', call detectBreakpoints once after the lock is taken, pass autoViewports into resolveViewports, store the report in set.json.breakpoints"}
+  - {file: src/cli.ts, change: "add `breakpoints <url> [--config <file>] [--json]` (or src/cli/breakpoints.ts if the CLI is already split). SEC MIN-1: the URL must parse and have protocol http: or https:, checked before any browser launches (exit 2, 'invalid-config')"}
+  - {file: test/breakpoints.test.ts, change: "NEW: same-origin, cross-origin probe (second local server), mixed, bands, auto members, CLI envelope, request-log safety. SEC MIN-1: file:, data:, chrome: and javascript: URLs exit 2 with no browser launch"}
+  - {file: docs/decisions.md, change: "D9: `auto` section (sheet reading, probe fallback, band picks, class by width)"}
+  - {file: docs/graph-schema.md, change: "set.json.breakpoints (BreakpointReport) documented"}
+  - {file: README.md, change: "`ariadne breakpoints <url>` and `--viewports auto`"}
+code_examples:
+  - title: "Interceptor rule to mirror in the detection browser context (src/crawler.ts launch())"
+    file: src/crawler.ts
+    snippet: |
+      await this.context.route('**/*', (route) => {
+        const req = route.request();
+        const url = req.url();
+        const method = req.method().toUpperCase();
+        const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(method);
+        if (blockRes.some((r) => r.test(url)) || (this.cfg.safety.blockMutatingRequests && mutating && !mutAllow.some((r) => r.test(url)))) {
+          if (this.graph) this.stats.blockedRequests++;
+          return route.abort('blockedbyclient');
+        }
+        return route.continue();
+design_decisions:
+  - {decision: "Sheet pass: in-page, iterate document.styleSheets recursively (including @import and nested @media); a sheet whose cssRules access throws counts as unreadable. Parse min-width/max-width in px and em/rem (x16); a max-width:W rule contributes W+1 (the first width of the next band).", rationale: "Every breakpoint expressed as a min-width boundary keeps bands unambiguous."}
+  - {decision: "Probe fallback runs only when unreadableSheets > 0. Probe widths: 320, 360, 390, 414, 480, 600, 640, 720, 768, 820, 900, 960, 1024, 1180, 1280, 1366, 1440, 1600, 1920. At each width take a layout fingerprint: for every element whose computed display/visibility differs from 'none'/'hidden' among nav, header, main, aside, button, a, input, select, [role] elements, record tag, display and the box's left/width as a fraction of the viewport rounded to 0.05. Adjacent widths with different fingerprints are bisected to 1 px (at most 10 extra resizes per bracket). The source label for probe-found widths is 'matchMedia' (the C10 enum value).", rationale: "matchMedia alone cannot discover unknown queries; resize + fingerprint finds them without reading cross-origin CSS or fetching it."}
+  - {decision: "source = 'stylesheets' when no sheet was unreadable, 'matchMedia' when only probe widths were found, 'mixed' when both passes contributed. widths are de-duplicated, sorted, and limited to 200..2560.", rationale: "C10 enum semantics."}
+  - {decision: "Bands from sorted widths w1..wn: [0, w1-1], [w1, w2-1], ..., [wn, null]. pick = the largest preset width (390, 768, 1440) inside the band, else floor((min+max)/2); the open band picks max(min, 1440). If more than 6 bands, keep the 6 widest (open band counts as widest).", rationale: "Presets stay comparable with explicit runs; the member cap keeps auto sets bounded."}
+  - {decision: "Auto member class by pick width: < 600 mobile (isMobile, hasTouch, height 844), 600-1023 tablet (isMobile, hasTouch, height 1024), >= 1024 desktop (height 900); name `auto-<pick>`; source 'auto'.", rationale: "Curves are keyed by ViewportClass; heights reuse the preset heights."}
+  - {decision: "Detection uses its own short-lived Chromium context with the crawler's interceptor rule (abort non-GET/HEAD/OPTIONS and blockRequestPatterns), the config's userAgentSuffix, one page load of the URL, waits politeness.settleTimeoutMs after load, and never clicks, types or follows links. The URL must pass the robots check when respectRobots is on.", rationale: "Read-only, polite, and outside the crawler chain."}
+  - {decision: "DO NOT: edit src/crawler.ts or src/browser/collect.js, fetch cross-origin CSS text, add schema fields, or change explicit-viewport behaviour.", rationale: "Scope boundary; crawler edits are serialized on the chain."}
+  - {decision: "[SEC MIN-1] `ariadne breakpoints <url>` and detectBreakpoints() accept http: and https: URLs only; the check runs before Chromium starts and before the robots check.", rationale: "Verdict MIN-1: the command did not restrict the scheme."}
+cross_cutting:
+  - {concern: crawl-safety, action: "Detection loads target pages: abort non-GET/HEAD/OPTIONS and blockRequestPatterns, press nothing, type nothing, honour robots for the URL; fixture request-log test asserts only GETs reached the server and the wizard Publish was never requested."}
+  - {concern: documentation, action: "docs/decisions.md D9 auto section; docs/graph-schema.md set.json.breakpoints; README breakpoints subcommand and --viewports auto."}
+  - {concern: security, action: "Verdict MIN-1: http(s)-only URL check before any browser launch."}
+risks:
+  - {severity: low, description: "R17: real cross-origin sheets defeat the sheet pass.", mitigation: "Probe fallback; `auto` is an assist and explicit viewports always work; story is droppable."}
+  - {severity: low, description: "Animated or lazily loaded layouts make the fingerprint flicker and invent breakpoints.", mitigation: "Fingerprint after settle; bisection requires the change to persist at the upper bracket; fraction rounding to 0.05."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface BreakpointReport {
+        url: string; source: 'stylesheets' | 'matchMedia' | 'mixed'; unreadableSheets: number;
+        widths: number[]; bands: { min: number; max: number | null; pick: number }[];
+      }
+      export interface ResolvedViewport extends Viewport { class: ViewportClass; source: 'preset' | 'custom' | 'auto' }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      src/crawl/breakpoints.ts (new) reads CSSMediaRule.media from same-origin sheets and falls back to
+      matchMedia probes at common widths for cross-origin ones. src/cli.ts adds breakpoints <url>.
+      Validation: `auto` finds 900 px both from sheets and from probes.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface CliEnvelope<T> { ok: boolean; data?: T; jobId?: string;
+        error?: { code: JobErrorCode; message: string } }               // every subcommand's --json output
+      export type JobErrorCode = 'stale-graph' | 'lock-held' | 'invalid-config' | 'not-found'
+        | 'running' | 'cancelled' | 'crashed' | 'internal';

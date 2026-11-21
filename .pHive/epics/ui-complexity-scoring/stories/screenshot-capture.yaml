@@ -1,0 +1,170 @@
+id: screenshot-capture
+epic: ui-complexity-scoring
+title: Full-page screenshot per new state (WebP, PNG above 16,383 px), masks, settle-sleep move, screenshotSec and checkpointSec
+status: pending
+complexity: high
+methodology: bdd
+step: 1a
+core: true
+depends_on: [schema-v2-contract]
+metric:
+  applies: true
+  name: crawl.screenshot_sec_per_state
+  direction: down
+  unit: seconds
+  baseline: null   # first measurement: captured on the fixture crawl in the test step and recorded in the test output
+  target: 2.0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Fixture crawl in test/screenshot.test.ts: graph.snapshot.stats.screenshotSec divided by the number of states whose screenshot is not null"
+  verify_at: test
+  owner: tester
+description: |
+  Capture one full-page screenshot for every new state, aligned with the control boxes that were recorded
+  for it, and fill C1 `State.screenshot`, `stats.screenshotSec` and `stats.checkpointSec`.
+  `addState()` (src/crawler.ts:452, called from initRoot :285 and explore :682) becomes async and captures
+  inside it, straight after the final collect. To keep the shot at the same moment as that collect (grill H2),
+  the trailing `sleep(actionDelayMs)` in `settle()` (:377) moves to before each action and navigation.
+  Shots are WebP quality 100 with `scale: 'css'`, `animations: 'disabled'`, `fullPage: true`, or PNG when
+  `pageHeight > 16383` (WebP's limit). Masks cover `signature.ignoreSelectors`, the new
+  `screenshots.maskSelectors` and the always-on mask set (password, one-time-code and card fields in every frame, plus every field the crawler typed into; SEC MOD-6). Capture time counts against the budget (grill U3).
+  `screenshots: boolean` in src/config.ts becomes `{ enabled, maskSelectors, maxHeightPx }`, default enabled, with the bare
+  boolean accepted and normalised (grill V4).
+  This story OWNS the minimal fixture change of outline 1a: one page taller than 16,383 px and a password field
+  on an existing page (plus one high-contrast button for the pixel check). fixture-app-v2 later extends it.
+  First link of the serialized crawler chain: screenshot-capture -> collector-structure-facts.
+  Read host-rule-env's recorded Playwright check first: if WebP failed there, every shot is PNG.
+acceptance_criteria:
+  - "Given a fixture crawl at desktop with default config, when it finishes, then every state has a non-null screenshot whose file exists at <runDir>/screens/<stateId>.webp (or .png), with kind 'full-page', format matching the file extension, width/height equal to the decoded image's natural size, and the number of files in screens/ equals the number of states (no shot for a matched or near-duplicate state)."
+  - "Given the fixture page /tall (taller than 16,383 px), when it is captured, then its screenshot format is 'png', the file starts with the PNG signature, and its height equals the state's pageHeight."
+  - "Given each fixture state, when up to five non-hidden control boxes are sampled, then each box lies inside [0, width] x [0, height] of the image, and the recorded scrollX/scrollY are the page scroll at capture time; for the planted high-contrast button on /about, the decoded pixel at its box centre differs from the page background colour (decode via an <img> + canvas in Chromium, no new dependency)."
+  - "Given /about with its password field, when it is captured, then the pixel at the password field's box centre equals the mask colour (#FF00FF) in the decoded image; a selector listed in screenshots.maskSelectors is masked the same way."
+  - "Given the crawl, then stats.screenshotSec > 0 and stats.checkpointSec > 0, and both are included in elapsedSec (capture is crawler work, not a pause); given screenshots { enabled: false }, no screens/ directory is created and every State.screenshot is null."
+  - "Given config { screenshots: true }, { screenshots: false } and { screenshots: { maskSelectors: ['.secret'] } }, when buildConfig runs, then the result is { enabled: true, maskSelectors: [], maxHeightPx: 32000 }, { enabled: false, maskSelectors: [], maxHeightPx: 32000 } and { enabled: true, maskSelectors: ['.secret'], maxHeightPx: 32000 }; and configs/flayr-signed-out.json still validates."
+  - "Given the fixture hits log (now with a timestamp per request), when two consecutive page requests caused by crawler actions are compared, then they are at least politeness.actionDelayMs apart (the pause now precedes each action/navigation instead of following settle)."
+  - "Given the fixture crawl, then the risky controls are still unpressed (/deleted, /signup-done, /checkout never requested; their edges activated:false), every request that reached the fixture was GET (mutating requests aborted), and the existing test/crawler.test.ts and resume test pass unchanged under `scripts/env.sh npm test`."
+  - "[SEC MOD-5] Given a fixture crawl under umask 022, when it finishes, then screens/ is 0700 and every image in it is 0600."
+  - "[SEC MOD-6] Given the default config, when a state is captured, then the always-on mask set is `input[type=password]`, `[autocomplete~=current-password]`, `[autocomplete~=new-password]`, `[autocomplete~=one-time-code]`, `[autocomplete^=cc-]`, plus every element the crawler filled through a `typing` rule in that state; on the fixture, a password field switched to `type=text` with `autocomplete=current-password` and a password field inside a same-origin iframe both show the mask colour at their box centre."
+  - "[SEC MOD-6] Given a `screenshots.maskSelectors` entry that is not a valid selector, or a mask locator that throws, when a state is captured, then State.screenshot is null and no image file exists for that state."
+  - "[SEC MOD-6] Given a page taller than `screenshots.maxHeightPx` (default 32000), when it is captured, then the image is clipped to that height, Screenshot.height equals the clipped height, and the crawl continues."
+steps:
+  - id: research
+    description: "Read host-rule-env.yaml's recorded Playwright result (WebP ok or PNG-only). Read src/crawler.ts settle() :363-379, addState() :452, initRoot() :278-288, explore() :659-685, checkpoint() :313, src/config.ts screenshots :91-92/:158, test/fixtures/server.ts. Confirm page.screenshot mask/maskColor options in the installed playwright typings."
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: one shot per new state, PNG fallback, box-in-image + scroll, password and selector masks, timing stats, config normalisation, pause-before-action spacing, crawl-safety"
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: "Add src/crawl/screenshot.ts (capture + imageSize); make addState async with capture and await both call sites; move the politeness sleep into goto()/perform(); time checkpoint(); normalise screenshots config; minimal fixture change; docs"
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive test/screenshot.test.ts and test/config.test.ts additions from the behavior specs; run `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`; open the /tall PNG once by hand"
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Crawl-safety checklist on the crawler diff; confirm the shot happens with no page interaction between the final collect and capture; C1 Screenshot fields verbatim; no new runtime dependency"
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/crawler.ts, purpose: "settle() :363-379 (trailing sleep :377), addState() :452, initRoot() :285, explore() :682, goto() :345, perform() :519, checkpoint() :313, newSnapshot() stats"}
+    - {path: src/config.ts, purpose: "screenshots: boolean (:91-92), default false (:158), validate()"}
+    - {path: src/model.ts, purpose: "C1 Screenshot, State.screenshot, CrawlStats.screenshotSec/checkpointSec (added by schema-v2-contract)"}
+    - {path: test/fixtures/server.ts, purpose: "fixture pages '/', '/pricing', '/about'; hits log"}
+    - {path: test/crawler.test.ts, purpose: "cfgFor() and request-log safety assertions to reuse"}
+    - {path: .pHive/epics/ui-complexity-scoring/stories/host-rule-env.yaml, purpose: "recorded Playwright 1.64.1 API result"}
+files_to_modify:
+  - {file: src/crawl/screenshot.ts, change: "NEW private helper: captureState(page, opts:{dir, stateId, pageHeight, masks}) -> Screenshot (reads scrollX/scrollY, picks webp or png at pageHeight > 16383, calls page.screenshot({ type, quality: 100 for webp, scale: 'css', animations: 'disabled', fullPage: true, mask, maskColor: '#FF00FF' }), writes atomically, returns width/height from imageSize(buf)); imageSize() parses PNG IHDR and WebP VP8/VP8L/VP8X headers. SEC MOD-6: ALWAYS_MASK = ['input[type=password]', '[autocomplete~=current-password]', '[autocomplete~=new-password]', '[autocomplete~=one-time-code]', '[autocomplete^=cc-]']; mask locators are built for every frame (page.frames()), from ALWAYS_MASK, ignoreSelectors, maskSelectors and the crawler's typed-field selectors; any mask locator or selector error throws before an image is written (no unmasked fallback); the capture is clipped to maxHeightPx and returns the clipped height. SEC MOD-5: screens/ is created with ensurePrivateDir (0700) and each image with writePrivateAtomic (0600) from src/paths.ts"}
+  - {file: src/crawler.ts, change: "addState() async, capturing when screenshots.enabled and accumulating stats.screenshotSec (try/catch: on error log it and store screenshot null, crawl continues); await at both call sites; remove the trailing sleep from settle(); add a politePause() (sleep actionDelayMs) at the start of goto() and perform(); time writeFileAtomic in checkpoint() into stats.checkpointSec. SEC MOD-6: perform() records the selector of every element it fills through a typing rule (cleared on navigation) and passes the list to captureState; a mask failure stores screenshot null and leaves no image file"}
+  - {file: src/config.ts, change: "CrawlConfig.screenshots: { enabled: boolean; maskSelectors: string[]; maxHeightPx: number }; DEFAULTS { enabled: true, maskSelectors: [], maxHeightPx: 32000 } (maxHeightPx is a positive integer and cannot be switched off, SEC MOD-6); buildConfig/merge path normalises a bare boolean before merge"}
+  - {file: test/fixtures/server.ts, change: "add page '/tall' (h1, nav, a 20000px block, a bottom link) linked from '/'; on '/about' add <label>Password <input type=password name=pw></label> and a high-contrast button 'Contrast check' (black background, white text, 48px padding); hits entries gain at: Date.now(). SEC MOD-6: on '/about' also a 'Show password' field (type=text, autocomplete=current-password) and a same-origin iframe (/about-frame) holding a password field"}
+  - {file: test/screenshot.test.ts, change: "NEW: one shot per state, PNG fallback on /tall, box-in-image + scroll, mask pixels, timing stats, disabled screenshots, request spacing, crawl-safety. SEC MOD-5/MOD-6: file modes under umask 022; mask pixels for the type=text password field and the iframe field; an invalid maskSelectors entry gives screenshot null and no file; /tall with maxHeightPx 18000 is clipped to 18000 and the crawl continues"}
+  - {file: test/config.test.ts, change: "screenshots normalisation cases; flayr config still valid"}
+  - {file: docs/graph-schema.md, change: "run-files table gains screens/<stateId>.webp|png; Screenshot section: capture moment, page coordinates, masks, PNG fallback; stats.screenshotSec / checkpointSec meanings"}
+  - {file: README.md, change: "Configs section: screenshots { enabled, maskSelectors } and the password mask; politeness line says the pause precedes each action"}
+code_examples:
+  - title: "The sleep that moves (src/crawler.ts:369-378)"
+    file: src/crawler.ts
+    snippet: |
+      while (this.now() < deadline) {
+        await sleep(250);
+        const next = await this.collectSafe();
+        const id = this.sig(next).id;
+        raw = next;
+        if (id === last) break;
+        last = id;
+      }
+      await sleep(this.cfg.politeness.actionDelayMs);
+      return raw;
+  - title: "The second addState call site (src/crawler.ts:680-684)"
+    file: src/crawler.ts
+    snippet: |
+      // A new URL is probably addressable; reach() verifies and falls back to replay if not.
+      const entryUrl = stripHash(after.url) !== stripHash(st.url) || !st.entryUrl ? after.url : null;
+      const ns = this.addState(after, st.depth + 1, st.id, action, entryUrl);
+      this.queue.push(ns.id);
+      toId = ns.id;
+design_decisions:
+  - decision: "addState() becomes async and captures inside it (one capture point); both call sites await it."
+    rationale: "The outline lets the story pick; one point means no state can be added without its shot, and the test covers initRoot and explore paths."
+  - decision: "The politeness pause runs at the start of goto() and perform() (politePause()), never after settle()."
+    rationale: "Grill H2: the old trailing sleep put >= 1 s between the recorded RawPage and any later shot. Pausing before each action keeps D4's spacing between actions."
+  - decision: "Between settle()'s final collect and capture there is no page interaction (only signature, match and budget checks, and detectAppVersion's read-only evaluate on the root)."
+    rationale: "R4: boxes are page coordinates and a full-page shot is page coordinates, so alignment holds only if nothing scrolls or re-renders in between."
+  - decision: "Format: WebP quality 100 unless pageHeight > 16383, then PNG; if host-rule-env recorded a WebP failure, always PNG."
+    rationale: "WebP's maximum dimension is 16383 px; quality 100 is lossless per the D0/research check."
+  - decision: "Mask colour #FF00FF (Playwright's default) on ignoreSelectors, maskSelectors and the always-on mask set (SEC MOD-6: password, one-time-code and card fields by type and autocomplete, in every frame, plus fields the crawler typed into)."
+    rationale: "Screens now hold pixels (outline Security); a fixed colour makes the mask testable."
+  - decision: "A capture error stores screenshot null and logs; it never fails the crawl."
+    rationale: "Mapping is the primary product; a missing image is visible (null) and cheap, an aborted crawl is not."
+  - decision: "Scope. DO: capture, masks, config shape, sleep move, timing stats, the minimal fixture change, docs. DO NOT: split test/fixtures/server.ts (fixture-app-v2 does), add viewport presets, collect structure facts, add image dependencies, or re-shoot states on revisit."
+    rationale: "Keeps this chain link small and leaves the fixture split to 1b."
+  - decision: "[SEC MOD-6] Masking fails closed. If a mask selector is invalid or a mask locator throws, the state gets screenshot null and no image is written; there is no retry without masks. The capture height is capped at screenshots.maxHeightPx (default 32000, cannot be disabled): taller pages are clipped from the top and Screenshot.height is the clipped height. The research step confirms the clip mechanism against Playwright 1.64.1 (clip with fullPage, or a viewport-sized capture loop) before implementing."
+    rationale: "Verdict MOD-6: the old mask covered only input[type=password], and above 16,383 px the PNG path had no ceiling, so one very tall page cost unbounded memory and disk."
+  - decision: "[SEC E2 screenshots] Settled now for Epic 2 (G2/G3): the mask set and the height cap of this story are the defaults that signed-in pages inherit; Epic 2 may add selectors but may not remove any always-on entry. No 'masked' or 'truncated' field is needed on C1 Screenshot (see schema-v2-contract): truncation is Screenshot.height < State.pageHeight, and a non-null screenshot always had every mask applied."
+    rationale: "Verdict, 'For Epic 2': decide before the schema lands whether Screenshot needs a flag, because the plan forbids a v3."
+cross_cutting:
+  - {concern: crawl-safety, action: "Screenshots never interact with the page (no clicks, no focus); animations:'disabled' only finishes CSS animations. The politeness pause still separates every action and navigation by >= actionDelayMs (request-spacing test). test/screenshot.test.ts re-asserts risky controls unpressed (activated:false), only GET requests at the fixture, and typing never pressing Enter is untouched."}
+  - {concern: snapshot-schema-sync, action: "Fill only: State.screenshot, stats.screenshotSec, stats.checkpointSec as typed in C1; add no field. If a needed field is missing, stop and escalate (no v3)."}
+  - {concern: documentation, action: "docs/graph-schema.md (screens/ directory, Screenshot capture semantics, timing stats); README.md (screenshots config, masks, pause-before-action wording)"}
+  - {concern: security, action: "Verdict MOD-5 and MOD-6: screens/ 0700 and images 0600; wider always-on mask set in every frame plus crawler-typed fields; masking fails closed (screenshot null, no file); capture height capped by screenshots.maxHeightPx. These defaults are what Epic 2's signed-in pages inherit."}
+risks:
+  - {severity: high, description: "R4: screenshot and boxes misaligned after moving the settle sleep (scroll from scrollIntoViewIfNeeded, late re-render).", mitigation: "Capture right after the final collect, record scrollX/scrollY, sampled box-in-image and high-contrast pixel test, tall-page fixture."}
+  - {severity: medium, description: "R16: a masked field leaks (mask selector misses).", mitigation: "Always-on mask set keyed on type and autocomplete, applied in every frame and to crawler-typed fields (SEC MOD-6); a mask failure stores screenshot null; fixture pixel checks on the password, type=text and iframe fields; maskSelectors test."}
+  - {severity: medium, description: "R3: full-page encode and checkpoint rewrite slow long crawls.", mitigation: "stats.screenshotSec and stats.checkpointSec recorded per snapshot for performance:audit."}
+  - {severity: low, description: "R24 outcome: WebP unsupported in the installed Playwright.", mitigation: "PNG-only path decided by host-rule-env's recorded check before this story starts."}
+  - {severity: medium, description: "[SEC MOD-6] One very tall or endlessly growing page exhausts memory or disk during capture.", mitigation: "screenshots.maxHeightPx clips the capture (default 32000, cannot be disabled); clipped-height test on /tall."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface Screenshot {              // filled 1a; path relative to the run dir: screens/<stateId>.webp|png
+        path: string; kind: 'full-page'; format: 'webp' | 'png';   // png when pageHeight > 16383
+        width: number; height: number;           // CSS px (scale: 'css')
+        scrollX: number; scrollY: number;        // scroll at capture; boxes stay in page coordinates
+      }
+      export interface CrawlStats { screenshotSec: number; auditSec: number | null; styleSec: number | null;
+        checkpointSec: number; }                 // time spent writing checkpoint.json (R3)
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      4. src/crawler.ts. addState() (:452) is synchronous and called from initRoot() (:285) and explore() (:682); it becomes async, or
+      capture moves to both call sites (story writers pick one; the test covers both paths). The trailing sleep(actionDelayMs) in
+      settle() (:377) moves to before each action (grill H2). Shots are full-page WebP at quality 100 with animations: 'disabled' and
+      scale: 'css', or PNG when pageHeight > 16383. Masks cover signature.ignoreSelectors regions, screenshots.maskSelectors and every
+      input[type=password]. Capture time goes to stats.screenshotSec and counts against the budget (grill U3).
+      Minimal fixture change, owned by screenshot-capture: test/fixtures/server.ts gains one page taller than 16,383 px (the PNG
+      fallback) and a password field on an existing page (the mask). fixture-app-v2 (1b) later extends this, never replaces it.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      5. src/config.ts. screenshots: boolean (:91-92, default false at :158, never read) becomes
+      screenshots: { enabled: boolean; maskSelectors: string[] }, default enabled. A bare boolean is accepted and normalised (grill V4).
+      R4 mitigation: The test samples five control boxes per fixture state and asserts that each lies inside the image, and that the
+      pixel at the box centre differs from the page background on a planted high-contrast button.

@@ -1,0 +1,176 @@
+id: priority-frontier
+epic: ui-complexity-scoring
+title: Deterministic priority frontier and checkpoint v2 replace the FIFO queue (C8)
+status: pending
+complexity: high
+methodology: bdd
+step: 2a
+core: true
+depends_on: [statematcher-flow-config]
+metric:
+  applies: false
+  justification: "The frontier is verified by exact order equality with the BFS golden file and across two identical runs, which is pass/fail; the checkpoint cost it starts recording (stats.checkpointSec) is evaluated on real chunks by flayr-signed-out-full-chunks."
+description: |
+  Replace the crawler's FIFO `queue: string[]` (src/crawler.ts:146) and the `loop()` head/shift
+  (:556-579) with a deterministic priority frontier in `src/crawl/frontier.ts`. The checkpoint
+  becomes CheckpointV2 (contract C8). Entries order by (priority desc, seq asc). Priority = matched
+  user weights + goal + novelty − depthPenalty × depth (D10).
+  In this story only the user part is live: route rules from `configs/<target>.priorities.json`
+  and repeatable `--priority <pattern=weight>` flags. The goal part is a pluggable scorer that
+  returns 0 until crawl-mode-flows. Novelty and depthPenalty are computed but forced to 0 in
+  `bounded` mode, so bounded with no priorities is exactly today's BFS order.
+  The checkpoint persists the frontier, nextSeq and seenRouteTemplates, so a resumed run equals an
+  uninterrupted one. This story also fills `CheckpointV2.configHash` and `Snapshot.configHash`.
+  A v1 checkpoint is rejected on --resume with a clear message.
+  This is the 7th link of the crawler serialization chain. Contracts: implements C8 (FrontierEntry,
+  CheckpointV2, FrontierWeights); consumes C4 (PrioritiesFile, matchText) and C1 (SnapshotMeta.configHash, stats.checkpointSec).
+acceptance_criteria:
+  - "Given a golden file test/fixtures/golden/bfs-order.json, captured from the UNCHANGED crawler on the fixture before any edit (state ids in discovery order and explore order), when the new crawler runs `bounded` with no priorities and no flows, then both orders are identical to the golden."
+  - "Given two identical fixture crawls (same config, same priorities), when both finish, then their state discovery order and explore order are identical."
+  - "Given `--priority '/about*=10'`, when the fixture crawl runs, then every /about state is explored before any lower-priority state queued at the same time, and FrontierEntry.parts.user is 10 for those entries."
+  - "Given configs/fixture.priorities.json with a negative-weight route rule, when the crawl runs, then matching states are explored after all zero-priority states, and a rule `{feature: ...}` is accepted by validation but contributes 0 (feature rules are wired in crawl-mode-flows)."
+  - "Given a crawl interrupted after its 3rd explore and then resumed with --resume, when it finishes, then its graph (minus timestamps) and explore order equal an uninterrupted run, and checkpoint.json carries checkpointVersion 2, frontier.entries, frontier.nextSeq and frontier.seenRouteTemplates."
+  - "Given a run directory whose checkpoint.json has no checkpointVersion (v1 shape {graph, queue, sigParts}), when `ariadne crawl --resume <dir>` runs, then it exits non-zero with 'checkpoint v1 is not resumable; re-crawl' and writes nothing."
+  - "Given any crawl, when it checkpoints, then CheckpointV2.configHash and Snapshot.configHash equal configHash(cfg) from src/config.ts (schema-v2-contract: canonical resolved config minus outDir and role.storageState), which now covers cfg.priorityRules and cfg.measureConfig, so changing a priority rule changes the hash, and stats.checkpointSec grows by the measured write time."
+  - "Given a resume whose configHash differs from the checkpoint's, when the crawl starts, then it logs 'config changed since checkpoint', records the new hash and continues."
+  - "Given the fixture crawl under the new frontier, when it finishes, then the risky controls are still activated:false edges and never pressed, the fixture request log shows only GET requests, and test/crawler.test.ts lines 47-54 still pass."
+  - "Given `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`, when run, then both pass, and test/host-rule.test.ts still finds the sandbox HOME empty."
+steps:
+  - id: research
+    agent: researcher
+    description: |
+      FIRST, before any edit, run the current crawler on the fixture (desktop, cfgFor() from
+      test/crawler.test.ts) and write test/fixtures/golden/bfs-order.json with
+      {discovery: string[], explore: string[]} (state ids). Commit-worthy, it is the BFS regression
+      golden. Then map every use of `this.queue` in src/crawler.ts (initRoot push, loadCheckpoint,
+      checkpoint, finish, loop, explore push, the explore log line), check whether
+      confirm configHash()/canonicalJson() in src/config.ts (schema-v2-contract), and record where
+      stats.checkpointSec is measured.
+  - id: behavior-spec
+    agent: tester
+    depends_on: [research]
+    description: "Gherkin specs from the ACs before implementing: BFS golden equality, determinism, user-priority reordering, negative weights, resume equivalence, v1 rejection, configHash, crawl-safety."
+  - id: implement
+    agent: developer
+    depends_on: [behavior-spec]
+    description: |
+      Create src/crawl/frontier.ts: a Frontier class (push, pop, peek, size, has, rekey(stateId,
+      depth), rescore(fn), toJSON/fromJSON) holding entries sorted by (priority desc, seq asc), plus
+      effectiveWeights(mode, weights) and the pluggable goal scorer (default () => 0). Replace the
+      queue in src/crawler.ts. Write CheckpointV2 at every checkpoint. Reject v1 on resume. Add
+      `frontier` weights and `priorityRules` to src/config.ts, and `--priority` (repeatable) to the
+      crawl CLI. Use the existing configHash() unchanged.
+  - id: test
+    agent: tester
+    depends_on: [implement]
+    description: "Derive tests from the behavior specs into test/frontier.test.ts (Frontier unit tests: ordering, ties by seq, rekey, rescore, JSON round-trip) and test/crawler.test.ts (golden, determinism, priority, resume, v1 rejection, crawl-safety). Run via scripts/env.sh: `scripts/env.sh node --import tsx --test --test-concurrency=1 test/frontier.test.ts test/crawler.test.ts`, then `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`."
+  - id: review
+    agent: reviewer
+    depends_on: [test]
+    description: "Verify that ordering depends only on (priority, seq), with no Map iteration order and no wall clock (R2). Check that C8 fields are verbatim, the golden was captured before the edit, the crawl-safety checklist passes, and D10 and graph-schema docs are written."
+  - id: integrate
+    agent: developer
+    depends_on: [review]
+    description: "Commit to feat/ui-complexity-scoring"
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/crawler.ts, purpose: "Checkpoint (:19-23), queue (:146), initRoot push (:286), loadCheckpoint (:290-311), checkpoint() (:313-317), finish() queue check (:325), loop() (:556-579), explore() push (:683). Line numbers are main@6c8d554; earlier chain stories shifted them, so locate by symbol"}
+    - {path: src/config.ts, purpose: "CrawlConfig, DEFAULTS (:102), validate() (:182), loadConfig() (:219)"}
+    - {path: src/measure/matcher.ts, purpose: "matchText(pattern, subject) for route rules (from statematcher-flow-config)"}
+    - {path: src/measure/config.ts, purpose: "PrioritiesFile, loadPriorities, validatePriorities (from statematcher-flow-config)"}
+    - {path: test/crawler.test.ts, purpose: "cfgFor() fixture config; crawl-safety assertions (:47-54); resume test (:81-97) to extend"}
+    - {path: src/store.ts, purpose: "writeFileAtomic (:9) for checkpoint.json"}
+files_to_modify:
+  - {file: src/crawl/frontier.ts, change: "NEW. FrontierEntry, CheckpointV2, FrontierWeights (C8 verbatim); Frontier class; effectiveWeights(mode, w); priorityOf(parts); GoalScorer type with a zero default"}
+  - {file: src/crawler.ts, change: "Frontier replaces queue: string[]; push computes parts {user, goal: scorer(), novelty, depthPenalty}; loop pops the head; checkpoint writes CheckpointV2; loadCheckpoint rejects v1 and restores frontier; finish() uses frontier.size; configHash on the snapshot"}
+  - {file: src/config.ts, change: "CrawlConfig.frontier: FrontierWeights (default {goal: 1, novelty: 0.5, depthPenalty: 0.1}); CrawlConfig.priorityRules: PrioritiesFile['rules'] (file rules then CLI rules, set by loadConfig/the CLI before hashing); validate weights are finite; configHash() itself unchanged"}
+  - {file: src/cli/crawl.ts, change: "--priority <pattern=weight> (multiple; split at the last '='); load <configDir>/<target>.priorities.json or --priorities <file> into cfg.priorityRules"}
+  - {file: test/fixtures/golden/bfs-order.json, change: "NEW. Captured from the unchanged crawler in the research step"}
+  - {file: test/frontier.test.ts, change: "NEW. Frontier unit tests"}
+  - {file: test/crawler.test.ts, change: "Golden, determinism, priority, resume-equivalence, v1-rejection and crawl-safety tests; the resume test reads cp.frontier.entries instead of cp.queue"}
+  - {file: docs/decisions.md, change: "Add D10 (frontier and priority formula, tie-break, bounded == BFS; amends D1 BFS). Modes and depth are appended by later 2a stories"}
+  - {file: docs/graph-schema.md, change: "Checkpoint v2 section (C8 shape, v1 rejected on resume); Snapshot.configHash now filled"}
+  - {file: README.md, change: "Document --priority and configs/<target>.priorities.json"}
+code_examples:
+  - title: The FIFO being replaced (loop head, shift, checkpoint)
+    file: src/crawler.ts
+    snippet: |
+      while (this.queue.length) {
+        ...
+        const id = this.queue[0];
+        const st = this.states.get(id)!;
+        const finished = await this.explore(st);
+        if (!finished) { this.checkpoint(); continue; }
+        this.queue.shift();
+        st.explored = true;
+        this.checkpoint();
+      }
+  - title: The v1 checkpoint shape that must be rejected on resume
+    file: src/crawler.ts
+    snippet: |
+      export interface Checkpoint {
+        graph: Graph;
+        queue: string[];
+        sigParts: Record<string, SignatureParts>;
+      }
+design_decisions:
+  - decision: "Order is exactly (priority desc, seq asc). seq is a per-snapshot counter (frontier.nextSeq) persisted in the checkpoint and assigned at push. Entries are stored as a sorted array with binary-search insertion. No heap, Map iteration or clock enters the order."
+    rationale: "R2 determinism. A sorted array serializes in order and resumes byte-identically."
+  - decision: "effectiveWeights('bounded', w) = {goal: w.goal, novelty: 0, depthPenalty: 0}. Every other mode uses w as configured. Only 'bounded' exists until crawl-mode-full adds the mode option."
+    rationale: "C8: in bounded mode with no priorities and no flows every part is 0, so the order is pure seq, which is today's FIFO."
+  - decision: "parts.user = the sum of weights of every cfg.priorityRules route rule whose pattern matches the state's route via matchText. parts.novelty = weights.novelty when the state's route (normalizeRoute output, already templated with ':id') is not yet in seenRouteTemplates at push time; the route is then added. parts.depthPenalty = weights.depthPenalty × depth. priority = user + goal + novelty − depthPenalty."
+    rationale: "Pins the D10 formula so the goal and overlay stories plug in without reinterpreting it."
+  - decision: "Feature rules ({feature}) validate but score 0 here. crawl-mode-flows wires them through the live featureIdFor approximation."
+    rationale: "FeatureId has no live source until 2c (C7)."
+  - decision: "configHash is schema-v2-contract's configHash(cfg) in src/config.ts, used unchanged. Priority rules (cfg.priorityRules) and the measure config (cfg.measureConfig, statematcher-flow-config) live inside CrawlConfig, so the hash covers them by content. A configHash mismatch on resume warns and records the new hash; it does not reject."
+    rationale: "C1 defines configHash as the canonical resolved config minus outDir and storageState. Priority rules change order, so they belong in it. Legit politeness tweaks between chunks must not strand a long crawl."
+  - decision: "CheckpointV2 fields not owned here are written with neutral values: mode 'bounded', phase null, overlayHash null, chunk {index: 0, completed: 0, startedAt: <session start ISO>, usage: {timeSec, newStates} for this session}, totals {states, timeSec}, walkthroughs null."
+    rationale: "The C8 shape is complete from the first write. crawl-mode-full owns chunk counting, crawl-mode-flows owns phase and walkthroughs, target-overlay-cli owns overlayHash."
+  - decision: "DO: frontier.ts, the queue replacement, CheckpointV2, user priorities, configHash, the --priority flag. DO NOT: change depth semantics or the reach() replay guard (depth-semantics-best-first), add modes or budgets (crawl-mode-full), add a goal heuristic (crawl-mode-flows), read the overlay (target-overlay-cli), or edit src/browser/collect.js."
+    rationale: "Scope boundary along the crawler chain."
+cross_cutting:
+  - {concern: crawl-safety, action: "The frontier only reorders which known state is explored next. candidateActions(), the risky-control loop in explore(), the interceptor and robots are untouched. Re-run the fixture request-log test: risky controls unpressed, only GETs reach the server, and no blocked edge is activated. Run the crawl-safety checklist in review."}
+  - {concern: documentation, action: "Write docs/decisions.md D10, part 1: priority formula, tie-break, weights in config, bounded == BFS, amends D1 BFS. Add the Checkpoint v2 section to docs/graph-schema.md. Document --priority and the priorities file in README.md."}
+  - {concern: snapshot-schema-sync, action: "No graph field is added. Snapshot.configHash is filled. Confirm the store round-trip test covers it. Checkpoint v2 is documented in docs/graph-schema.md beside the v2 schema."}
+risks:
+  - {severity: high, description: "R2: the frontier breaks determinism or resume equivalence.", mitigation: "(priority, seq) only; seq persisted; golden BFS test; resume-equals-uninterrupted test."}
+  - {severity: high, description: "R3: checkpoint rewrite cost grows with graph size on endless crawls.", mitigation: "stats.checkpointSec is measured on every write. crawl-mode-full exposes it per chunk, and the frontier-only checkpoint is pre-planned if the cost exceeds 10%."}
+  - {severity: medium, description: "The golden is captured after an edit and so proves nothing.", mitigation: "The research step captures it first. Review checks that its commit precedes the crawler edit in the episode log."}
+references:
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface FrontierEntry {
+        stateId: string; priority: number;       // higher first
+        seq: number;                             // discovery counter; ties broken by lower seq
+        depth: number;
+        parts: { user: number; goal: number; novelty: number; depthPenalty: number };
+      }
+      export interface FrontierWeights { goal: number; novelty: number; depthPenalty: number }  // config: frontier.*
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface CheckpointV2 {
+        checkpointVersion: 2;
+        graph: Graph; sigParts: Record<string, SignatureParts>;
+        frontier: { entries: FrontierEntry[]; nextSeq: number; seenRouteTemplates: string[] };
+        mode: CrawlMode; phase: 'flows' | 'full' | null;          // --flows-first progress
+        configHash: string; overlayHash: string | null;
+        chunk: { index: number; completed: number; startedAt: string;   // completed: the ONE chunk counter
+                 usage: { timeSec: number; newStates: number } };       // (per member snapshot)
+        totals: { states: number; timeSec: number };
+        walkthroughs: Walkthrough[] | null;
+      }
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      The priority is the sum of matched user weights, the goal heuristic and the novelty bonus, minus
+      `depthPenalty × depth`. In `bounded` mode with no priorities and no flows, every part is 0 and the order
+      is pure `seq`, which is today's FIFO (`src/crawler.ts:146`). A v1 checkpoint is rejected on `--resume`
+      with a clear message.
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      R2 (determinism). The frontier orders only by (priority desc, seq asc). seq is a counter persisted in the
+      checkpoint. Weights come from the resolved config plus an overlay snapshot whose hash is recorded, so two
+      runs with the same config and overlay hash must produce the same order. BFS equivalence (bounded with no
+      priorities) is a regression test against the current FIFO. Resume equivalence runs one crawl uninterrupted
+      and one forced into three chunks, then compares graphs minus timestamps.

@@ -3,3 +3,11 @@ node_modules/
 *.sqlite-journal
 .ariadne.lock
 .scratch/
+
+# Hive runtime state (same rules as portunus). The `**/` prefix also catches stray nested
+# copies created when a tool runs with a subdirectory as cwd.
+**/.pHive/agent-complete/
+**/.pHive/interrupts/
+**/.pHive/metrics/
+**/.pHive/session-effort.txt
+**/.pHive/respawn-summaries/

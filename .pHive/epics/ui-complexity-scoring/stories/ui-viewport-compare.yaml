@@ -1,0 +1,127 @@
+id: ui-viewport-compare
+epic: ui-complexity-scoring
+title: Viewport compare - the same route side by side at every set member, with no-match and several-matches states
+status: pending
+complexity: medium
+methodology: bdd
+step: 3b
+core: true
+depends_on: [ui-states-table, ui-viewport-switcher]
+metric:
+  applies: true
+  name: ui.axe_violations.viewport_compare
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/viewport-compare.spec.ts on the production standalone build through scripts/env.sh and sum the @axe-core/playwright violations over every page and state the spec scans"
+  verify_at: test
+  owner: tester
+description: |
+  Adds the side-by-side viewport compare view (G1 item 3) at ui/app/sets/[setId]/compare/page.tsx. Given a set,
+  a snapshot and a state, it uses sameRoute(setId, snapshotId, stateId) (C11, keyed by route + dialogs + tabs)
+  to show one column per crawl-set member (desktop, tablet, mobile, custom). Each column has the member's
+  screenshot thumbnail and its leaf values for the chosen columns. The view is labelled "same route",
+  never "same state". It reuses ViewportSwitcher's three designed states: one match; no match ("no same-route
+  state in tablet"); several matches (a chooser). It also reuses the States table's ColumnPicker presets, its
+  `curves` param and its ScoreScale. Relative colouring is per viewport class, because quantiles are within
+  class, and the legend says so. Entry points: a "Compare viewports" link on the States table rows and on
+  State detail.
+  DO: the compare page, the entry links, e2e + axe.
+  DO NOT: new read-lib functions (sameRoute, loadScores, leafQuantiles and screenshotPath exist); cross-viewport
+  maths (no deltas or scores across classes); write actions; change ViewportSwitcher behaviour.
+acceptance_criteria:
+  - "Given the e2e fixture set with desktop, tablet and mobile members where the chosen state has exactly one same-route state in each member, when /sets/<setId>/compare?snapshot=<id>&state=<stateId> renders, then three columns show each member's viewport name and size, screenshot thumbnail (via the existing screenshot route), and the selected leaf values with units, under the heading 'same route'."
+  - "Given a member with no same-route state, when the view renders, then that column shows the designed no-match state with the text 'no same-route state in <viewportName>' and no values."
+  - "Given a member with two same-route states, when the view renders, then that column shows the designed chooser listing both (title + state id short form); picking one updates the column and the URL (`pick.<snapshotId>=<stateId>`) so the view is shareable."
+  - "Given raw-leaf cells, when coloured, then each column uses leafQuantiles for its own viewport class with the 'relative' label, and the legend states 'relative within each viewport'; with the test curves selected, calibrated cells use the score palette."
+  - "Given the ColumnPicker on the compare view, when a preset is applied, then the same leaves show in every column, and at most 7 information groups show."
+  - "Given a States table row or State detail, when the user activates 'Compare viewports', then the compare view opens for that snapshot and state."
+  - "Given the compare view in the Playwright e2e on the production standalone build, when @axe-core/playwright scans the match, no-match and several-matches states, then there are zero violations, and each screenshot has alt text naming viewport and state title."
+  - "Given an unknown setId or a '../' state id, when requested, then the page returns 404; after the e2e run `git status --porcelain` is unchanged, and `scripts/env.sh npm run test:ui` and `scripts/env.sh npm run typecheck` exit 0."
+  - "[SEC MOD-1] Given the hostile synthetic state (ui-read-lib-bridge's make-runs.ts), when this view renders it on the production build, then `window.__xss` is undefined, no dialog event fired, and the payload is visible as literal text; a crawled URL is a link only when its protocol is http: or https: (otherwise plain text) and carries `rel=\"noopener noreferrer\"`."
+steps:
+  - id: research
+    description: "Read ui-viewport-switcher's component (match / no-match / several-matches states), ui-states-table's ColumnPicker, ScoreScale and curves param, the screenshot route from ui-state-detail, and @ariadne/read sameRoute + leafQuantiles."
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: three column states, chooser + URL, per-class relative colour, presets, entry links, axe, 404s."
+    agent: tester
+    depends_on: [research]
+  - id: ui-design
+    description: "Consume the G1 /design handoff for Viewport switcher and side-by-side compare (G1 item 3); do not start implement until the .pHive/design/index.yaml entry exists"
+    agent: ui-designer
+    delegates_to: design
+    depends_on: [behavior-spec]
+  - id: implement
+    description: "Build ui/app/sets/[setId]/compare/page.tsx reusing ViewportSwitcher's state components, ColumnPicker and ScoreScale; add the 'Compare viewports' links; extend the e2e fixture set with one no-match and one several-matches case."
+    agent: developer
+    depends_on: [ui-design]
+  - id: test
+    description: "Derive tests from the behavior specs into ui/e2e/viewport-compare.spec.ts (Playwright + axe, prod build); run via scripts/env.sh."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check 'same route' wording everywhere, per-class quantiles (no cross-class colour), reuse of switcher states (no duplicate implementation), id validation through the read lib, axe clean."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite, ui: "Next.js 16 standalone (ui/), @playwright/test + @axe-core/playwright"}
+  key_files:
+    - {path: ui/app/components/ViewportSwitcher.tsx, purpose: "match / no-match / several-matches states from ui-viewport-switcher; reuse"}
+    - {path: ui/app/components/ColumnPicker.tsx, purpose: "family-grouped picker with presets from ui-states-table"}
+    - {path: ui/app/components/ScoreScale.tsx, purpose: "relative and score palettes + legends"}
+    - {path: "ui/app/snapshots/[id]/states/page.tsx", purpose: "States table; add the row link"}
+    - {path: "ui/app/snapshots/[id]/states/[stateId]/page.tsx", purpose: "State detail; add the link"}
+    - {path: src/read/index.ts, purpose: "sameRoute, loadScores, leafQuantiles, screenshotPath"}
+files_to_modify:
+  - {file: "ui/app/sets/[setId]/compare/page.tsx", change: "new: side-by-side compare"}
+  - {file: "ui/app/snapshots/[id]/states/page.tsx", change: "'Compare viewports' row link"}
+  - {file: "ui/app/snapshots/[id]/states/[stateId]/page.tsx", change: "'Compare viewports' link"}
+  - {file: ui/e2e/viewport-compare.spec.ts, change: "new: e2e + axe. SEC MOD-1: the hostile-state case, using ui/e2e/fixtures/hostile.ts and expectNoXss(page)"}
+code_examples:
+  - title: "Read functions the view composes (structured-outline C11)"
+    file: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    snippet: |
+      sameRoute(setId: string, snapshotId: string, stateId: string): Record<string, string[]>;
+      screenshotPath(snapshotId: string, stateId: string): string;   // throws outside the runs root
+      loadScores(id: string, o?: { curves?: CurvesSelection }): ScoredSnapshot & { stale: StaleReason | null };
+      loadSetScores(setId: string): SetScoresFile;
+  - title: "Set-level same-route index (structured-outline C2 SetScoresFile)"
+    file: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    snippet: |
+      members: { snapshotId: string; viewportName: string; viewportClass: ViewportClass;
+                 scoresHash: string; graphHash: string }[];
+      sameRoute: Record<string, Record<string, string[]>>;      // route+dialogs+tabs key -> snapshotId -> state ids
+design_decisions:
+  - decision: "Route: /sets/[setId]/compare?snapshot=<snapshotId>&state=<stateId>[&pick.<snapshotId>=<stateId>][&curves=...]; the route name follows the G1 design index entry if it names another path."
+    rationale: "Part 4 leaves route names final after G1; query state keeps the view shareable and bookmarkable."
+  - decision: "Columns ordered by set member order in set.json; the origin member is marked 'from here'."
+    rationale: "Stable, predictable layout across sets."
+  - decision: "No cross-viewport arithmetic (no deltas, no combined colour scale)."
+    rationale: "Curves and quantiles are per viewport class; outline Part 7 warns cross-viewport raw comparisons need care, hence 'same route' labelling."
+cross_cutting:
+  - {concern: documentation, action: "README UI section: viewport compare and the 'same route, not same state' meaning. docs/decisions.md D9 (viewports, crawl sets): one line on how the UI pairs states across viewports (sameRoute key)."}
+  - {concern: security, action: "Verdict MOD-1: hostile-state e2e for this view (titles, routes and control names in both panes render as literal text, no script runs); crawled URLs only through CrawledLink; no dangerouslySetInnerHTML (ui-scaffold-guards source guard); CSP unchanged."}
+risks:
+  - {severity: medium, description: "Users read same-route columns as the same state and compare raw numbers across classes.", mitigation: "'same route' heading, per-class relative legend, no cross-class deltas."}
+  - {severity: low, description: "Full-page thumbnails of tall pages are unreadably thin.", mitigation: "Thumbnail crops to the fold height with a 'full page' link to State detail (per the G1 design)."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Viewport compare: the same route side by side at desktop, tablet and mobile, with per-viewport leaf values,
+      'same route' (not 'same state') labelling, and the no-match and several-matches states.
+      Viewport switcher. Designed states for a match, no match ("no same-route state in tablet") and several matches (a chooser).
+  - path: .pHive/epics/ui-complexity-scoring/docs/vertical-plan.md
+    relevant_excerpt: |
+      | ui-viewport-compare | 1d | [ui-states-table, ui-viewport-switcher] | |
+      | ui-viewport-switcher | 1d | [ui-state-detail, viewport-presets-crawl-sets] | "same route", not "same state" |
+      VERIFIED BY: e2e (axe-clean): tree drill-down; overview figures equal app block values; side-by-side views

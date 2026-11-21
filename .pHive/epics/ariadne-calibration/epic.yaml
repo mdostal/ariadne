@@ -1,0 +1,31 @@
+name: ariadne-calibration
+title: "Ariadne: accessibility, design consistency, calibration, ratings, signed-in flayr"
+status: planned   # split from ui-complexity-scoring at the H/V gate, 2026-11-20; run /plan for stories
+target_codebase: /pantheon/code/ariadne
+methodology: bdd
+depends_on_epic: ui-complexity-scoring
+scope:
+  steps: [5a, 5b, G2, 6a, 6b, 6c, G3, 7]
+  stretch: [S2a, S2b]
+  exit_rule: "calibration crawls may start after 5 completed flayr chunks (or completion)"
+planning_docs:
+  # Shared with the parent epic; the vertical plan holds the candidate story ids and depends_on.
+  design_discussion: .pHive/epics/ui-complexity-scoring/docs/design-discussion.md
+  horizontal_plan: .pHive/epics/ui-complexity-scoring/docs/horizontal-plan.md
+  vertical_plan: .pHive/epics/ui-complexity-scoring/docs/vertical-plan.md
+calibration_model: >-
+  Continuous, not a one-time freeze (founder 2026-11-20). Repeatable loop: crawl more ->
+  `ariadne curves derive` proposes scoring-curves@N+1 with a re-grade diff -> founder accepts
+  when reasonable -> `current` pointer moves -> everything re-grades at read time (raw values stored).
+  Step 6b becomes derive/diff/accept, replacing "freeze v1".
+security_carryover:
+  # From the Epic 1 pre-exec security:plan-audit, section "For Epic 2 (gates G2 and G3)": .pHive/specialist-phases/security:plan-audit/ui-complexity-scoring/verdict.md
+  # Each item is anchored in Epic 1 by a design_decisions entry tagged [SEC <tag>] in the named story.
+  - {id: auth, gate: G2, item: "Before signed-in screenshots exist the UI needs a per-launch token: a one-time URL from `ariadne ui` exchanged for an HttpOnly, SameSite=Strict cookie, checked in ui/proxy.ts directly after the Host check. Loopback is not per-user (any local process can reach 127.0.0.1:3200).", epic1_story: "ui-scaffold-guards", epic1_tag: "[SEC E2 auth]"}
+  - {id: secrets, gate: G2, item: "ARIADNE_HOME/secrets/ is 0700 with files 0600. A storageState path or its contents never appears in QueueJob.args, JobStatus, set.json or logs; configHash keeps excluding it.", epic1_story: "host-rule-env, crawl-run-queue", epic1_tag: "[SEC E2 secrets]"}
+  - {id: typed-values, gate: G2, item: "Sign-in values come from the secret store, never from tracked config, and are never written to graph.json, SQLite or checkpoints: Edge.action.value is null for a secret (no schema change).", epic1_story: "schema-v2-contract", epic1_tag: "[SEC E2 typed values]"}
+  - {id: screenshots, gate: G3, item: "Signed-in pages inherit Epic 1's always-on mask set and the screenshots.maxHeightPx cap; selectors may be added, none removed. Screenshot has no masked/truncated field (truncation = height < pageHeight; a mask failure stores null). If the founder wants an explicit flag it must go into C1 before schema-v2-contract starts.", epic1_story: "screenshot-capture, schema-v2-contract", epic1_tag: "[SEC E2 screenshots]"}
+  - {id: egress, gate: G2, item: "When the target origin is public, the interceptor and the robots.txt fetch abort requests to loopback, RFC 1918 and link-local addresses (fill the egressAllowed() hook Epic 1 leaves as allow-all). WebSocket traffic is not covered by context.route and needs its own decision.", epic1_story: "robots-txt-respect", epic1_tag: "[SEC E2 egress]"}
+  - {id: ui-write-paths, gate: G2, item: "`curves derive`, `curves accept` and ratings inherit MAJ-1 (headers, no framing), MOD-2 (`--name=value` argv, `--`, ARIADNE_BIN, ARIADNE_CALLER) and MOD-3 (no Server Actions); each is added to the (subcommand, verb) allowlist as its own pair, never by widening an entry.", epic1_story: "ui-scaffold-guards", epic1_tag: "[SEC E2 auth]"}
+  - {id: ceilings, gate: G2, item: "On third-party sites the MOD-7 ceilings (budget.hardMaxStates, queue.minFreeBytes, finite --max-chunks, queue bound) are safety controls against crawler traps: Epic 2 may lower them per target but not remove them.", epic1_story: "crawl-mode-full, crawl-run-queue, ui-crawl-progress", epic1_tag: "[SEC MOD-7]"}
+  - {id: disk-floor-code, gate: planning, item: "Epic 1 reports a disk-floor stop as JobErrorCode 'internal' with message 'disk floor' (C9 unchanged). The exemplar batch needs the same signal: decide at Epic 2 planning whether to add a dedicated code to C9 (verdict recommended change 7).", epic1_story: "crawl-run-queue", epic1_tag: "[SEC MOD-7]"}

@@ -1,0 +1,164 @@
+id: host-rule-env
+epic: ui-complexity-scoring
+title: Host-rule environment (scripts/env.sh, src/paths.ts, ARIADNE_HOME lock path) and the Playwright 1.64.1 API check
+status: pending
+complexity: medium
+methodology: bdd
+step: 1a
+core: true
+depends_on: []
+metric:
+  applies: true
+  name: host_rule.files_outside_allowed_roots
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "After `scripts/env.sh npm test`, count the entries `node scripts/check-sandbox-home.mjs` finds in the sandbox HOME, plus new files under /home/mdostal, /root, /tmp and /var/tmp since the run started"
+  verify_at: test
+  owner: tester
+description: |
+  Make every agent-run Ariadne command write only under /pantheon, and verify the Playwright
+  APIs that the rest of step 1a builds on.
+  The repo has no node_modules today, so Playwright 1.64.1 has never run locally. The FIRST task
+  is therefore: create scripts/env.sh, run `npm install` and `npx playwright install chromium`
+  under it, and confirm that the installed types and runtime accept
+  `screenshot({ type: 'webp', quality: 100, scale: 'css', animations: 'disabled', fullPage: true })`
+  and `Request.isNavigationRequest()`. The result decides screenshot-capture's format plan
+  (WebP+PNG, or PNG only) and robots-txt-respect's enforcement point, so it is recorded in this
+  file before either story starts.
+  The rest of the story is the host rule (outline Phase 1a changes 1-2): `scripts/env.sh`,
+  `src/paths.ts` (ARIADNE_HOME and runs-root resolution plus path confinement, consumed by C11
+  `screenshotPath` in read-lib-core), the lock path resolution `ARIADNE_LOCK -> ARIADNE_HOME/crawl.lock
+  -> ~/.ariadne/crawl.lock` (D4 amended, grill C1), and a guard test proving the sandbox HOME stays empty.
+  Contracts consumed: C11 root rule ("Roots come from src/paths.ts ... never from request input").
+acceptance_criteria:
+  - "Given a clean checkout, when `scripts/env.sh npm install` and `scripts/env.sh npx playwright install chromium` run, then node_modules and package-lock.json exist in the repo, Chromium is under PLAYWRIGHT_BROWSERS_PATH (/pantheon/scratch/ms-playwright by default), and nothing new appears under /home/mdostal, /root, /tmp or /var/tmp."
+  - "Given the installed playwright 1.64.1, when test/host-rule.test.ts 'playwright api' runs, then page.screenshot({ type: 'webp', quality: 100, scale: 'css', animations: 'disabled', fullPage: true }) returns a buffer starting with 'RIFF' and containing 'WEBP' at byte 8, and a context.route handler sees isNavigationRequest() === true for page.goto and === false for an <img> sub-resource; the outcome (pass, or the exact failure) is recorded as a design_decisions entry in this story file."
+  - "Given `scripts/env.sh` is executed with a command (e.g. `scripts/env.sh env`), then TMPDIR, ARIADNE_HOME, PLAYWRIGHT_BROWSERS_PATH, npm_config_cache, UV_CACHE_DIR and HOME are exported, each resolves under /pantheon/, the directories exist, and the command's exit code is passed through; when any of them is pre-set to a path outside /pantheon/, env.sh exits 1 with a message naming the variable and runs nothing."
+  - "Given ARIADNE_LOCK unset and ARIADNE_HOME=/pantheon/scratch/x, when defaultLockPath() is called, then it returns /pantheon/scratch/x/crawl.lock; with ARIADNE_LOCK set it returns ARIADNE_LOCK; with both unset it returns join(homedir(), '.ariadne', 'crawl.lock') (test/lock.test.ts)."
+  - "Given src/paths.ts, when confine(root, p) is called with a path that resolves (after realpath of existing parents) outside root, including via '..' or a symlink, then it throws; inside root it returns the absolute path; ariadneHome() and runsRoot(cfgOutDir) follow ARIADNE_HOME / ARIADNE_RUNS first."
+  - "Given test/host-rule.test.ts spawns `node --import tsx src/cli.ts crawl` against the fixture app with HOME set to a fresh empty directory under TMPDIR and ARIADNE_HOME set to another temp directory, when the crawl finishes, then the HOME directory is still empty (allow-list starts empty), the lock was created and removed under ARIADNE_HOME, and the fixture request log shows the risky controls (/deleted, /signup-done, /checkout) were never requested and every request was GET."
+  - "Given `scripts/env.sh npm test`, when the full suite finishes, then the posttest guard `node scripts/check-sandbox-home.mjs` exits 0 (the env.sh sandbox HOME has no entries); and when `npm test` is run without env.sh (HOME or TMPDIR outside /pantheon), the first host-rule test fails with the message 'run tests via scripts/env.sh'."
+  - "Given `scripts/env.sh npm run typecheck`, then it exits 0, and the existing suites (safety, signature, store, crawler, config, lock) pass unchanged."
+  - "[SEC MOD-4] Given a crawl config whose target, role.name or any resolved viewport name does not match ^[a-z0-9][a-z0-9-]{0,63}$ (cases '../x', 'a/b', 'My App', '--json' and the empty string), when buildConfig runs, then it throws ConfigError naming the field before any directory is created or any browser is launched; configs/flayr-signed-out.json still validates; and the crawler creates its run directory through confine(runsRoot, id)."
+  - "[SEC MOD-5] Given src/paths.ts, when its exports are read, then it has a directory helper that creates directories 0700 and a private atomic write that creates files 0600 regardless of umask, and `scripts/env.sh` creates ARIADNE_HOME 0700; given the spawned fixture crawl of test/host-rule.test.ts run under umask 022, when it finishes, then ARIADNE_HOME, the run directory and every file in them have no group or other permission bits."
+steps:
+  - id: research
+    description: "FIRST TASK. Write a minimal scripts/env.sh (exports only), then run `scripts/env.sh npm install` and `scripts/env.sh npx playwright install chromium`. In /pantheon/scratch/ariadne/host-rule-env/ write a throwaway probe that launches chromium, takes the exact webp screenshot call and a context.route isNavigationRequest() check against a data: page with an <img>. Record the outcome (pass, or which option failed and the error text) as a new design_decisions entry in THIS file. If webp/scale/animations fail, also add a line saying screenshot-capture goes PNG-only; if isNavigationRequest fails, say robots-txt-respect must enforce via page.on('request') + resourceType()==='document'. Delete the scratch probe afterwards."
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: env.sh exports + refusal, lock path resolution order, confine() traversal/symlink cases, sandbox-HOME guard (per-test fresh HOME and posttest), 'run tests via scripts/env.sh' failure, playwright api check"
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: "Finish scripts/env.sh (source-or-exec, defaults, /pantheon check, mkdir -p); create src/paths.ts; amend defaultLockPath() in src/lock.ts; add scripts/check-sandbox-home.mjs and the posttest script; commit package-lock.json; amend D4 and README"
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive test/host-rule.test.ts and the test/lock.test.ts additions from the behavior specs; run `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`"
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Verify nothing writes outside /pantheon (env.sh defaults, test temp dirs via os.tmpdir() under TMPDIR), lock semantics unchanged apart from the default path (still not re-entrant), the Playwright check is recorded here, D4 and README updated"
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/lock.ts, purpose: "defaultLockPath() at :8 (only ARIADNE_LOCK honoured today); acquireLock (wx open + live-pid check, not re-entrant)"}
+    - {path: package.json, purpose: "playwright pinned 1.64.1; scripts.test runs node --test --test-concurrency=1; no lockfile yet"}
+    - {path: test/crawler.test.ts, purpose: "pattern for fixture crawls and fx.hits request-log safety assertions"}
+    - {path: test/fixtures/server.ts, purpose: "fixture app with risky controls (/deleted, /signup-done, /checkout) and the hits log"}
+    - {path: test/lock.test.ts, purpose: "pattern for temp lock paths and LockError assertions"}
+    - {path: src/cli.ts, purpose: "crawl subcommand that calls acquireLock(undefined, ...) at :45, so the default path applies"}
+    - {path: .pHive/CONTEXT.md, purpose: "convention: 'Set TMPDIR=/pantheon/scratch/tmp and ARIADNE_LOCK under /pantheon'"}
+files_to_modify:
+  - {file: scripts/env.sh, change: "NEW, executable. Defaults (each overridable via ${VAR:-default}): TMPDIR=/pantheon/scratch/tmp, ARIADNE_HOME=/pantheon/shared/ariadne/home, PLAYWRIGHT_BROWSERS_PATH=/pantheon/scratch/ms-playwright, npm_config_cache=/pantheon/cache/npm, UV_CACHE_DIR=/pantheon/cache/uv, HOME=/pantheon/scratch/ariadne/sandbox-home (ARIADNE_REAL_HOME keeps the caller's HOME for reference). Refuses any value not under /pantheon/. mkdir -p all. When sourced: exports only. When executed with args: exports then exec \"$@\". SEC MOD-5: after mkdir -p, chmod 700 ARIADNE_HOME and the sandbox HOME; never relies on the caller's umask"}
+  - {file: src/paths.ts, change: "NEW: ariadneHome() = ARIADNE_HOME ?? join(homedir(), '.ariadne'); runsRoot(cfgOutDir?: string) = resolve(ARIADNE_RUNS ?? cfgOutDir ?? 'runs'); confine(root, p) resolving realpath of the nearest existing ancestor and throwing PathEscapeError when outside root; homePath(...parts) helper for ARIADNE_HOME/targets, queue, jobs, curves, ratings, secrets. SEC MOD-4/MOD-5: also exports SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/ with isSlug(); ensurePrivateDir(path) (mkdir recursive with mode 0700, then chmod 0700 when the directory is owned by the current uid and wider); writePrivateAtomic(path, data) (temp file opened with mode 0600, fchmod 0600, rename); homePath('secrets') is created 0700 on first use"}
+  - {file: src/lock.ts, change: "defaultLockPath(): ARIADNE_LOCK ?? (ARIADNE_HOME ? join(ARIADNE_HOME, 'crawl.lock') : join(homedir(), '.ariadne', 'crawl.lock')); nothing else changes. SEC MOD-5: the lock file is created 0600 through the src/paths.ts helper"}
+  - {file: scripts/check-sandbox-home.mjs, change: "NEW: exits 1 listing entries if $HOME (when under /pantheon/scratch/ariadne/sandbox-home) is not empty; allow-list array starts empty"}
+  - {file: package.json, change: "scripts.posttest = 'node scripts/check-sandbox-home.mjs'; no dependency changes"}
+  - {file: package-lock.json, change: "NEW: generated by `scripts/env.sh npm install`, committed"}
+  - {file: test/host-rule.test.ts, change: "NEW: env guard ('run tests via scripts/env.sh'), playwright api check, confine() cases, spawned CLI crawl with fresh HOME + ARIADNE_HOME asserting empty HOME and request-log safety. SEC MOD-4/MOD-5: the spawned crawl runs under umask 022 and the test asserts no group or other bits on ARIADNE_HOME, the run directory and every file in them; unit cases for ensurePrivateDir and writePrivateAtomic under process.umask(0o022)"}
+  - {file: test/lock.test.ts, change: "defaultLockPath resolution order (save/restore process.env)"}
+  - {file: docs/decisions.md, change: "D4 amended: lock resolution ARIADNE_LOCK -> ARIADNE_HOME/crawl.lock -> ~/.ariadne/crawl.lock; only crawls take the lock (measure, read lib and UI never do); env.sh is how agents run Ariadne on dragon"}
+  - {file: README.md, change: "'Using the crawler' gains a 'Host rule' paragraph: run everything as `scripts/env.sh <cmd>` (npm install, playwright install, npm test, crawls); the lock line says ARIADNE_HOME/crawl.lock"}
+  - {file: src/config.ts, change: "SEC MOD-4: validate() requires target, role.name and every resolved viewport name to match SLUG_RE from src/paths.ts and throws ConfigError naming the field; runs before any directory is created"}
+  - {file: src/crawler.ts, change: "SEC MOD-4/MOD-5, the only crawler edit in this story: the run directory is resolved with confine(runsRoot, snapshot.id) and created with ensurePrivateDir (0700); nothing else changes"}
+  - {file: src/store.ts, change: "SEC MOD-5: writeFileAtomic delegates to writePrivateAtomic (file 0600, parent directories 0700); the SQLite file is chmod 0600 right after it is created"}
+  - {file: test/config.test.ts, change: "SEC MOD-4: slug cases ('../x', 'a/b', 'My App', '--json', '') for target, role.name and a viewport name; configs/flayr-signed-out.json still valid"}
+code_examples:
+  - title: "Lock path today (src/lock.ts:7-9); only the default changes"
+    file: src/lock.ts
+    snippet: |
+      export function defaultLockPath(): string {
+        return process.env.ARIADNE_LOCK ?? join(homedir(), '.ariadne', 'crawl.lock');
+      }
+  - title: "Request-log safety assertions to reuse in the spawned-crawl test (test/crawler.test.ts:32-35)"
+    file: test/crawler.test.ts
+    snippet: |
+      // Safety: none of these were ever requested.
+      const paths = fx.hits.map((h) => h.path);
+      for (const p of ['/deleted', '/signup-done', '/checkout']) assert.ok(!paths.includes(p), `${p} was requested`);
+      assert.ok(fx.hits.every((h) => h.method === 'GET'), 'only GET requests reached the server');
+design_decisions:
+  - decision: "env.sh works both sourced and as an exec wrapper; the documented form is `scripts/env.sh <cmd>`."
+    rationale: "npm writes its cache and logs before any npm script runs, so the environment must be set by the caller, not inside package.json scripts."
+  - decision: "Tests run only under env.sh; the first host-rule test fails with 'run tests via scripts/env.sh' when HOME or TMPDIR are outside /pantheon."
+    rationale: "Founder hard rule: nothing agent-made outside /pantheon. A loud failure beats a silent spill; existing tests use os.tmpdir(), which follows TMPDIR."
+  - decision: "Two guards: a per-test spawned crawl with a fresh empty HOME (precise, catches the crawler itself), and a posttest check of the env.sh sandbox HOME (catches anything in the full suite). The allow-list starts empty; any addition (for example Chromium's $HOME/.pki/nssdb) must be justified in a code comment and here."
+    rationale: "node:test cannot run a test 'after all files', and the grill (C4) asked for a stated mechanism."
+  - decision: "ARIADNE_HOME default is /pantheon/shared/ariadne/home (durable); the sandbox HOME and TMPDIR live under /pantheon/scratch."
+    rationale: "ARIADNE_HOME later holds the overlay, queue, jobs and curves (C6, C9, Decision 1), which must survive scratch cleanup."
+  - decision: "Lock semantics are unchanged: acquireLock stays non-re-entrant; only the default path moves."
+    rationale: "R22 and Decision 7 rely on a non-re-entrant lock with a single owner; re-entrancy would hide double-acquire bugs."
+  - decision: "Scope. DO: env.sh, src/paths.ts, defaultLockPath, the guards, the Playwright check, lockfile, slug validation and private file modes (SEC MOD-4, MOD-5), D4 and README. DO NOT: change crawler behaviour (the one allowed crawler edit is creating the run directory through confine() and ensurePrivateDir), add LockHandle (viewport-presets-crawl-sets owns it), split src/cli.ts, add runtime dependencies, or touch ui/."
+    rationale: "Keeps the first story small so the API check result lands before screenshot-capture and robots-txt-respect start."
+  - decision: "[SEC MOD-4] One slug rule, SLUG_RE = ^[a-z0-9][a-z0-9-]{0,63}$, exported from src/paths.ts, validates target, role.name and viewport names at config load. Every later story that turns a name into a path (overlay target, set id parts, read-library validators) imports it instead of declaring its own regex."
+    rationale: "Verdict MOD-4: the three names are joined into the run directory, the set id and ARIADNE_HOME/targets/<target>/, and `target: \"../../x\"` escaped the runs root."
+  - decision: "[SEC MOD-5] Everything Ariadne creates under ARIADNE_HOME and the runs root is private: directories 0700 through ensurePrivateDir, files 0600 through writePrivateAtomic, with the mode set explicitly (mode argument plus chmod) so the result does not depend on umask. Later stories (screens/, queue, jobs, overlay, job logs) write only through these two helpers."
+    rationale: "Verdict MOD-5: under umask 022 every screenshot, overlay, queue file, job status and log was world-readable below /pantheon/shared/."
+  - decision: "[SEC E2 secrets] Settled now for Epic 2 (G2/G3): ARIADNE_HOME/secrets/ (homePath('secrets')) is 0700 from this first version of src/paths.ts, with files 0600, although Epic 1 stores nothing in it. storageState files and sign-in values will live only there."
+    rationale: "Verdict, 'For Epic 2': the same resolver creates the secrets directory later, and getting the mode right now avoids a migration."
+cross_cutting:
+  - {concern: documentation, action: "docs/decisions.md D4 amended (lock resolution order; only crawls take the lock; env.sh on dragon); README.md 'Host rule' paragraph and lock path; nothing else references ~/.ariadne/crawl.lock afterwards (grep README.md docs/)"}
+  - {concern: crawl-safety, action: "Politeness: the lock still enforces one crawl per machine when ARIADNE_HOME is shared by all checkouts (env.sh default is one fixed path, never per-cwd, grill C1); the spawned-crawl test re-asserts risky controls unpressed and only GET requests reached the fixture"}
+  - {concern: security, action: "Verdict MOD-4 and MOD-5: slug validation of target, role.name and viewport names at config load; run directory through confine(); 0700/0600 helpers in src/paths.ts that every later writer uses; ARIADNE_HOME/secrets 0700 for Epic 2."}
+risks:
+  - {severity: medium, description: "R24: Playwright 1.64.1 APIs (webp, scale, animations, isNavigationRequest) are unverified locally.", mitigation: "They are this story's first task; the recorded result switches screenshot-capture to PNG-only or robots-txt-respect to a page.on('request') document check before those stories start."}
+  - {severity: medium, description: "Chromium writes into $HOME (for example ~/.pki/nssdb) even with a temp profile, failing the empty-HOME guard.", mitigation: "The sandbox HOME is under /pantheon, so this is not a host-rule breach; record the exact path, add it to the allow-list with a comment, and note it here."}
+  - {severity: low, description: "A developer runs plain `npm test` and the suite fails on the env guard.", mitigation: "The failure message names the fix (`scripts/env.sh npm test`); README documents it."}
+  - {severity: medium, description: "[SEC MOD-5] Directories that already exist with mode 0755 (an ARIADNE_HOME or runs root from before this story) stay readable by others.", mitigation: "ensurePrivateDir chmods directories owned by the current uid; the mode test runs under umask 022; dragon has one human account."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      1. src/lock.ts. defaultLockPath() (:8) resolves ARIADNE_LOCK -> ARIADNE_HOME/crawl.lock -> ~/.ariadne/crawl.lock (D4 amended; grill C1).
+      2. scripts/env.sh (new) exports TMPDIR, ARIADNE_HOME, PLAYWRIGHT_BROWSERS_PATH, npm_config_cache, UV_CACHE_DIR and a sandbox HOME,
+         all under /pantheon. src/paths.ts (new) resolves the roots and confines paths.
+         Early check, first task of host-rule-env: ... run npm install and npx playwright install chromium, then confirm that the
+         installed types and runtime accept screenshot({ type: 'webp', quality: 100, scale: 'css', animations: 'disabled', fullPage: true })
+         and Request.isNavigationRequest(). Record the result in the story.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C11: Roots come from src/paths.ts: ARIADNE_HOME (default ~/.ariadne, set under /pantheon by scripts/env.sh) and the runs root
+      (ARIADNE_RUNS, else the config outDir, default runs). They never come from request input.
+      screenshotPath(snapshotId: string, stateId: string): string;   // throws outside the runs root
+  - path: .pHive/epics/ui-complexity-scoring/docs/grill-record.md
+    relevant_excerpt: |
+      C4: Slice 0's host-rule fix covers the lock and the tests only. Other agent-run writes would land outside /pantheon:
+      npx playwright install chromium installs into ~/.cache/ms-playwright by default; Chromium's temporary profile follows
+      os.tmpdir(); ... The single test that "asserts nothing is written outside the configured roots" has no stated mechanism.
+  - path: /home/mdostal/.claude/CLAUDE.md
+    relevant_excerpt: |
+      Everything an agent creates lives under /pantheon: scratch, logs, worktrees, checkouts, datasets, stores ...
+      Never write to ~ (/home/mdostal), /root, /, /tmp or /var/tmp for work files.
+      Set TMPDIR=/pantheon/scratch/tmp for anything that makes temp files.

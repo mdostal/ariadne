@@ -1,0 +1,210 @@
+id: ui-scaffold-guards
+epic: ui-complexity-scoring
+title: "Loopback Next.js UI scaffold with Host check on all methods, write guard, CLI spawn, job polling (/api/jobs/[id], useJob, JobProgress) and axe-clean e2e"
+status: pending
+complexity: high
+methodology: bdd
+step: 1d
+core: true
+depends_on: [read-lib-core, ui-design-pass]
+metric:
+  applies: true
+  name: ui.axe_violations.shell_and_jobs
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/jobs.spec.ts on the production standalone build through scripts/env.sh and sum the @axe-core/playwright violations over every page and state the spec scans (the shell and every /jobs/<id> state)"
+  verify_at: test
+  owner: tester
+description: |
+  Create the Ariadne UI app under `ui/` (Next.js 16 standalone, modelled on /pantheon/code/portunus/ui)
+  with its security guards and the one job-polling surface every long UI action reuses.
+  Guards: `ui/proxy.ts` checks the Host header on ALL methods and paths (departing from portunus on
+  purpose, because GET will serve screenshots; grill H6); writes also need same-origin + JSON
+  (`ui/lib/host-guard.ts`); `ui/scripts/check-bind.mjs` proves 127.0.0.1-only binding; `ui/lib/ariadne.ts`
+  spawns the CLI with an argv array and validated args (R15).
+  Job polling (C9 over the `ARIADNE_HOME/jobs/` registry): `GET /api/jobs/[id]` reads `loadJob` from the
+  read library, `POST /api/jobs/[id]` with `{action:'cancel'}` spawns `ariadne jobs cancel --json -- <id>`,
+  `useJob(id)` polls, and `JobProgress` renders every state designed in G1. `ui-crawl-progress` (2b) and
+  `ui-measure-action` (3a) reuse these and build no polling of their own.
+  It adds the read side `loadJob`/`listJobs` (C11), the C9 job types, `ariadne jobs list|cancel` and
+  `ariadne ui`. This story is the first creator of `src/jobs.ts` and of `jobs list|cancel`; crawl-run-queue
+  and ui-measure-action extend them. Playwright e2e runs on a production standalone build with ARIADNE_BIN pointing at a stub `ariadne` and an
+  axe scan of every page. Consumes the G1 handoff (`.pHive/design/index.yaml`, topic `ariadne-ui-g1`) and
+  must satisfy every acceptance criterion that the pre-exec security:plan-audit verdict
+  (.pHive/specialist-phases/security:plan-audit/ui-complexity-scoring/verdict.md) assigns to this story:
+  the ACs below prefixed [SEC ...]. Step 1d does not start until the [SEC MAJ-1] and [SEC MAJ-2] ACs are in this file.
+acceptance_criteria:
+  - "Given the production standalone build started on 127.0.0.1:3201 by Playwright, when a GET for '/' and for '/api/jobs/20261120T000000Z-ab12' carries Host 'evil.example', then both get 403; with Host '127.0.0.1:3201' or 'localhost:3201' they get 200/404 as normal."
+  - "Given a POST to /api/jobs/<id> with Origin 'http://evil.example', or with a non-loopback Host, or with Content-Type text/plain, when sent with raw node:http, then the responses are 403, 403 and 415 and the stub CLI log stays empty (the CLI was never spawned)."
+  - "Given job ids '../x', '..%2Fx', 'abc' and a 300-character id, when GET /api/jobs/<id> is requested, then each returns 404 without touching the filesystem outside ARIADNE_HOME/jobs (ids must match /^\\d{8}T\\d{6}Z-[a-z0-9]{4}$/)."
+  - "Given a job status file written by the e2e into the test ARIADNE_HOME/jobs/, when /jobs/<id> is open and the file moves queued -> running (progress phase 'crawl', done 3, total 10) -> the user presses Cancel -> the stub CLI marks it cancelled, then the page shows each designed state in turn, the progressbar has aria-valuenow 3 and aria-valuemax 10, Cancel sends one POST spawning exactly the argv ['jobs', 'cancel', '--json', '--', '<id>'], and polling stops once the state is terminal."
+  - "Given a failed job status for each JobErrorCode (stale-graph, lock-held, invalid-config, not-found, running, cancelled, crashed, internal), when /jobs/<id> renders, then it shows that code's designed message from the G1 brief and never the raw error.message or stderr text."
+  - "Given every page in the app ('/', '/jobs/<id>' in each state), when scanned with @axe-core/playwright (tags wcag2a, wcag2aa, wcag21a, wcag21aa), then there are zero violations."
+  - "Given `npm --prefix ui run build && npm --prefix ui run test:bind` through scripts/env.sh with HOSTNAME=0.0.0.0 in the ambient env, when check-bind runs `npm start`, `npm run dev` and `npm run start:standalone`, then each listens on 127.0.0.1 only."
+  - "Given `ariadne jobs cancel <id> --json`, then it always writes ARIADNE_HOME/jobs/<id>.cancel; on a queued job the status also becomes 'cancelled'; on a running job cancelRequested becomes true; on an unknown id it returns { ok: false, error: { code: 'not-found' } }; `ariadne jobs list --json` marks a running job whose pid is dead and heartbeatAt is older than 120 s as state 'failed' with error code 'crashed'."
+  - "Given `ariadne ui` after a build, when started, then it serves the standalone server on 127.0.0.1 (default port 3200, --port overrides) with ARIADNE_HOME and the runs root passed through; without a build it exits non-zero with a message naming `scripts/env.sh npm --prefix ui run build`."
+  - "Given `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck` and `scripts/env.sh npm --prefix ui run test:e2e`, then all pass, npm/Next/Playwright caches and ARIADNE_HOME are under /pantheon, NEXT_TELEMETRY_DISABLED=1 is set, and the sandbox HOME stays empty (host rule)."
+  - "[SEC MAJ-1] Given the production standalone build, when GET '/', GET /api/jobs/<id>, a proxy 403, a proxy 415 and a 404 are fetched with raw node:http, then every response carries `Content-Security-Policy` with `default-src 'self'`, `script-src 'self' 'nonce-<per-request value>'` and neither `'unsafe-inline'` nor `'unsafe-eval'` in script-src, `object-src 'none'`, `base-uri 'none'`, `form-action 'self'` and `frame-ancestors 'none'`; plus `X-Frame-Options: DENY`, `Cross-Origin-Resource-Policy: same-origin`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`; and no response carries any `Access-Control-Allow-*` header."
+  - "[SEC MAJ-1] Given a page served by the e2e from a second local origin that embeds the UI's '/' and '/jobs/<id>' in an iframe, when it loads in Chromium, then the frame does not render the UI, and the stub CLI log stays empty."
+  - "[SEC MAJ-2] Given `ui/scripts/check-bind.mjs`, when it runs, then its cases include `ariadne ui --port $PORT` once with ambient `HOSTNAME=0.0.0.0` and `HOST=0.0.0.0` and once with `HOSTNAME` unset, and in both the kernel's listening sockets for that port (read from /proc/net/tcp and /proc/net/tcp6) are exactly 127.0.0.1: not 0.0.0.0, not ::, not an interface address."
+  - "[SEC MAJ-2] Given `ariadne ui --host 0.0.0.0` or `ariadne ui --hostname x`, when it runs, then it exits 2 as an unknown option; and no environment variable (HOST, HOSTNAME, ARIADNE_UI_HOST) changes the bind address."
+  - "[SEC MOD-1] Given the sources under ui/app and ui/lib, when the guard test scans them, then it fails on any use of `dangerouslySetInnerHTML`, any assignment to `innerHTML` or `outerHTML`, any call to `eval`, and any use of the `Function` constructor."
+  - "[SEC MOD-2] Given runAriadne, when it is called, then its allowlist is a table of (subcommand, verb) pairs (`jobs cancel` in this story; later stories add `measure`, `priorities set`, `priorities rm`, `flows accept`, `flows reject`, `queue add`); a unit test asserts that `flows export`, `flows rename`, `queue run`, `queue rm`, `crawl` and `ui` are rejected before any spawn; every option value is passed as one `--name=value` token and every positional follows a `--` token; the executable is the absolute path in ARIADNE_BIN, which `ariadne ui` sets to its own CLI entry (the e2e sets it to the stub), and every spawn sets ARIADNE_CALLER=ui."
+  - "[SEC MOD-3] Given the sources under ui/, when the guard test scans them, then it fails on any `'use server'` directive; given a POST to '/' with header `Next-Action: x` and Content-Type `text/plain;charset=UTF-8` or `multipart/form-data`, when it is sent, then the response is 415 and nothing runs."
+  - "[SEC MOD-4] Given loadJob(id) and listJobs(), when they are called, then the job id is validated with the exported validator (JOB_ID_RE, src/read/validate.ts) and every file is resolved under ARIADNE_HOME/jobs through confine(); a jobs directory entry or status file that is a symlink resolving outside ARIADNE_HOME is skipped by listJobs and null for loadJob (rows added to READ_INPUT_CASES in test/read.test.ts)."
+  - "[SEC MOD-8] Given ui/package.json, when it is read, then next, react and react-dom are exact versions and ui/package-lock.json is committed; every scripted install (README, playwright webServer, check-bind) uses `npm ci`; `npm --prefix ui run test:audit` runs `npm audit --omit=dev --audit-level=high`, passes, and is part of this story's test step; and D8 states that a Next.js or React security release is applied before the next UI story starts."
+  - "[SEC MIN-3] Given a request the proxy rejects, when it is answered, then the server writes one stderr line with time, method, path, Host, Origin and reason, and never the body; and GET /api/jobs/<id> returns the JobStatus without `error.message` and with `lastRunDir` reduced to the run id."
+  - "[SEC MIN-4] Given the story's key_files and review step, when they are read, then they name `.pHive/specialist-phases/security:plan-audit/ui-complexity-scoring/verdict.md`, and the review step checks every AC that verdict assigns to this story."
+  - "[SEC MIN-4] Given a request carrying `X-Forwarded-Host` or `Forwarded`, when the proxy sees it, then it returns 403; `next.config.mjs` sets `images.unoptimized: true` and GET /_next/image returns 400 or 404."
+steps:
+  - {id: research, description: "Read /pantheon/code/portunus/ui (proxy.ts, lib/host-guard.ts, lib/portunus.ts, scripts/check-bind.mjs, playwright.config.ts, e2e/api-guard.spec.ts, e2e/fixtures/bin/portunus, package.json), src/read/ and src/paths.ts (from read-lib-core / host-rule-env), the CLI dispatch in src/cli.ts, and every AC that .pHive/specialist-phases/security:plan-audit/ui-complexity-scoring/verdict.md assigns to this story (resolution.md beside it maps finding to AC)", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing: Host 403 on GET and POST, cross-origin and content-type rejections with no spawn, id validation 404, job state walk + cancel, error-code messages, axe on every page, bind cases, jobs CLI, ariadne ui", agent: tester, depends_on: [research]}
+  - {id: ui-design, description: "Consume the G1 /design handoff for the app shell (layout, nav landmarks, tokens) and the JobProgress / long-action states; do not start implement until the .pHive/design/index.yaml entry 'ariadne-ui-g1' exists and .pHive/design/ariadne-ui-g1/security-recheck.md (from ui-design-pass) records the [SEC MAJ-1] and [SEC MAJ-2] ACs as present in this story", agent: ui-designer, delegates_to: design, depends_on: [behavior-spec]}
+  - {id: implement, description: "Scaffold ui/ per files_to_modify; create src/jobs.ts with the C9 types (this story is its first creator), src/read/queue.ts loadJob/listJobs, `ariadne jobs list|cancel` and `ariadne ui`", agent: developer, depends_on: [ui-design]}
+  - {id: test, description: "Derive tests from the behavior specs: ui/e2e/guards.spec.ts, ui/e2e/headers.spec.ts (CSP and isolation headers, framing), ui/e2e/jobs.spec.ts (axe on every page), test/jobs-cli.test.ts, test/read-jobs.test.ts, test/ui-source-guards.test.ts, test/ui-ariadne-argv.test.ts; run `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck`, `scripts/env.sh npm --prefix ui run test:e2e`, `scripts/env.sh npm --prefix ui run test:bind`, `scripts/env.sh npm --prefix ui run test:audit`", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Security-focused review against .pHive/specialist-phases/security:plan-audit/ui-complexity-scoring/verdict.md: check every AC that verdict assigns to this story (each [SEC ...] AC here: MAJ-1, MAJ-2, MOD-1, MOD-2, MOD-3, MOD-4, MOD-8, MIN-3, MIN-4), and also Host on all methods and paths, write guard before any spawn, argv-only spawn with allowlist, id validation, no shell, no raw stderr in the UI; C9/C11 names verbatim; docs D8", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite, ui: "next 16.3.0 standalone, react 19, @playwright/test, @axe-core/playwright"}
+  key_files:
+    - {path: /pantheon/code/portunus/ui/proxy.ts, purpose: "reference write guard (Origin, Host, Content-Type); Ariadne applies the Host check to GET/HEAD too"}
+    - {path: /pantheon/code/portunus/ui/lib/host-guard.ts, purpose: "reference loopback hostname set"}
+    - {path: /pantheon/code/portunus/ui/lib/portunus.ts, purpose: "reference spawn with argv array and AbortSignal"}
+    - {path: /pantheon/code/portunus/ui/scripts/check-bind.mjs, purpose: "reference bind assertion script (drop the PORTUNUS_UI_HOST override cases)"}
+    - {path: /pantheon/code/portunus/ui/playwright.config.ts, purpose: "reference webServer with stub CLI on PATH"}
+    - {path: /pantheon/code/portunus/ui/e2e/api-guard.spec.ts, purpose: "reference raw node:http guard tests and stub log assertion"}
+    - {path: src/read/index.ts, purpose: "read library entry (from read-lib-core); gains loadJob/listJobs exports"}
+    - {path: src/paths.ts, purpose: "ARIADNE_HOME and runs root (from host-rule-env); never from request input"}
+    - {path: src/cli.ts, purpose: "CLI dispatch (or src/cli/*.ts if already split); gains jobs and ui"}
+    - {path: .pHive/design/ariadne-ui-g1/brief.md, purpose: "G1 design: shell, tokens, JobProgress states and error-code messages"}
+    - {path: ".pHive/specialist-phases/security:plan-audit/ui-complexity-scoring/verdict.md", purpose: "pre-exec security:plan-audit verdict; every AC it assigns to this story is an AC here prefixed [SEC ...], and the review step checks each one (resolution.md beside it maps finding to AC)"}
+    - {path: .pHive/design/ariadne-ui-g1/security-recheck.md, purpose: "ui-design-pass's UI-scope re-check that the [SEC MAJ-1] and [SEC MAJ-2] ACs are present in this story"}
+files_to_modify:
+  - {file: ui/package.json, change: "NEW: next 16.3.0, react and react-dom at exact versions (no caret or tilde; SEC MOD-8), devDeps @playwright/test, @axe-core/playwright, typescript, @types/*; scripts dev/start/start:standalone hard-bound to 127.0.0.1 (no override), build + postbuild copying .next/static beside the standalone server.js, test:e2e, test:bind, test:audit (`npm audit --omit=dev --audit-level=high`; SEC MOD-8)"}
+  - {file: ui/next.config.mjs, change: "NEW: output 'standalone', outputFileTracingRoot and turbopack.root = repo root (baseline so the jobs route can import @ariadne/read; ui-read-lib-bridge proves and hardens it). SEC MIN-4: images.unoptimized: true (no image optimizer endpoint); no headers() block that could differ from proxy.ts"}
+  - {file: ui/tsconfig.json, change: "NEW: paths { '@ariadne/read': ['../src/read/index.ts'] }, allowImportingTsExtensions, noEmit"}
+  - {file: ui/proxy.ts, change: "NEW: matcher '/:path*'; every method: non-loopback Host -> 403; non-GET/HEAD: cross-origin Origin -> 403, Content-Type not application/json -> 415. SEC MAJ-1: written as an ordered list of checks followed by one applyHeaders(res, nonce) step that runs on EVERY response, including the proxy's own 403 and 415: the CSP and isolation headers from ui/lib/security-headers.ts with a fresh per-request nonce (forwarded to the app in the `x-nonce` request header), and never an Access-Control-Allow-* header. SEC MIN-4: a request with X-Forwarded-Host or Forwarded gets 403. SEC MOD-3: no special case for Next-Action; such a POST gets the same 415 as any non-JSON write. SEC MIN-3: each rejection writes one stderr line (ISO time, method, path, Host, Origin, reason; never the body)"}
+  - {file: ui/lib/host-guard.ts, change: "NEW: isLoopbackHost(host) for localhost, 127.0.0.1, [::1] with any port; no env override"}
+  - {file: ui/lib/ariadne.ts, change: "NEW: runAriadne(pair, options, positionals, signal) -> CliEnvelope; the argv is built only by buildArgv(): [subcommand, verb, one `--name=value` token per option (a boolean flag as bare `--name`), '--json', then '--' and the positionals when there are any] (SEC MOD-2); spawn(ARIADNE_BIN, argv, { shell: false, env: { ...process.env, ARIADNE_CALLER: 'ui' } }), where ARIADNE_BIN must be set and absolute (else no spawn, 'internal'), never a PATH lookup; the (subcommand, verb) pair must be in ALLOWED_COMMANDS ([['jobs', 'cancel']] here; each later story appends exactly its own pairs), every arg <= 512 chars, /[\\x00-\\x1f\\x7f]/ rejected"}
+  - {file: ui/lib/use-job.ts, change: "NEW: useJob(id) polls GET /api/jobs/[id] every 1000 ms while queued/running, stops on done/failed/cancelled, exposes cancel()"}
+  - {file: "ui/app/api/jobs/[id]/route.ts", change: "NEW: GET -> toPublicJob(loadJob(id)) (404 on bad id or missing; SEC MIN-3: the projection drops error.message and reduces lastRunDir to the run id); POST {action:'cancel'} -> runAriadne(['jobs','cancel'], {}, [id]), i.e. argv ['jobs','cancel','--json','--',id]"}
+  - {file: ui/app/components/JobProgress.tsx, change: "NEW: queued, running (role=progressbar), cancel requested, cancelled, done, failed per JobErrorCode with G1 messages"}
+  - {file: "ui/app/jobs/[id]/page.tsx", change: "NEW: job page rendering JobProgress for one job id"}
+  - {file: ui/app/layout.tsx, change: "NEW: shell with banner/nav/main landmarks per G1; ui/app/globals.css tokens from the G1 brief; ui/app/page.tsx placeholder 'Crawl sets' heading (replaced by ui-crawl-sets-list)"}
+  - {file: ui/scripts/check-bind.mjs, change: "NEW: adapted from portunus; cases npm start, npm run dev, npm run start:standalone, all expect 127.0.0.1 with HOSTNAME=0.0.0.0 ambient. SEC MAJ-2: two more cases, `ariadne ui --port $PORT` with ambient HOSTNAME=0.0.0.0 and HOST=0.0.0.0, and with HOSTNAME unset; every case asserts from /proc/net/tcp and /proc/net/tcp6 that the LISTEN sockets on the port are exactly 127.0.0.1 (a successful connect to 127.0.0.1 is not accepted as proof); installs with `npm ci`"}
+  - {file: ui/playwright.config.ts, change: "NEW: build + start:standalone on 127.0.0.1:3201; ARIADNE_BIN = the absolute path of ui/e2e/fixtures/bin/ariadne (PATH is not modified; SEC MOD-2); the webServer command installs with `npm ci`; ARIADNE_HOME and ARIADNE_RUNS set to dirs under $TMPDIR; ARIADNE_STUB_LOG"}
+  - {file: ui/e2e/fixtures/bin/ariadne, change: "NEW: executable stub; appends argv to ARIADNE_STUB_LOG; `jobs cancel --json -- <id>` rewrites ARIADNE_HOME/jobs/<id>.json to cancelled and prints a CliEnvelope"}
+  - {file: ui/e2e/guards.spec.ts, change: "NEW: Host 403 on GET and POST, cross-origin 403, text/plain 415, stub log empty, id traversal 404. SEC MOD-3/MIN-3/MIN-4: POST '/' with Next-Action and text/plain or multipart gets 415; X-Forwarded-Host and Forwarded get 403; each rejection leaves one stderr line without the body; GET /_next/image is 400 or 404; GET /api/jobs/<id> has no error.message and a run-id-only lastRunDir"}
+  - {file: ui/e2e/jobs.spec.ts, change: "NEW: job state walk, cancel spawn argv, every error code, axe scan on every page"}
+  - {file: src/jobs.ts, change: "NEW (first created here): the C9 type block verbatim (JobKind, JobErrorCode, JobStatus) plus jobsDir(), jobStatusPath(id), JOB_ID_RE. JobErrorCode was first typed in src/cli/json.ts by measure-skeleton: move that declaration here and re-export it from src/cli/json.ts so it is declared once. crawl-run-queue (2a) and ui-measure-action (3a) extend this file; they do not recreate it or change the types"}
+  - {file: src/read/queue.ts, change: "NEW: loadJob(id): JobStatus | null and listJobs({ active? }) reading ARIADNE_HOME/jobs/*.json (JSON only, no node:sqlite); re-exported from src/read/index.ts. SEC MOD-4: the job id validator joins src/read/validate.ts (isJobId = JOB_ID_RE) and paths go through resolveIn()"}
+  - {file: src/cli.ts, change: "add `jobs list [--active] [--json]`, `jobs cancel <id> [--json]` (first created here; crawl-run-queue extends them) and `ui [--port N]` (src/cli/jobs.ts and src/cli/ui.ts if the CLI is already split). SEC MAJ-2/MOD-2: `ui` uses a strict parser (--host and --hostname are unknown options, exit 2); it starts the standalone server with HOSTNAME=127.0.0.1 and PORT set explicitly in the child environment, removes HOST and ARIADNE_UI_HOST from it, ignores its own HOST/HOSTNAME, and sets ARIADNE_BIN to the absolute path of its own CLI entry; `jobs cancel` accepts `--json -- <id>`"}
+  - {file: test/jobs-cli.test.ts, change: "NEW: cancel queued/running/unknown, crashed marking in jobs list, JSON envelopes"}
+  - {file: tsconfig.json, change: "exclude ui/ (own tsconfig); .gitignore adds ui/.next, ui/node_modules, ui/test-results, ui/playwright-report; package.json adds scripts ui and test:ui"}
+  - {file: docs/decisions.md, change: "D8 (security half): loopback-only, Host check on all methods, write guard, argv spawn with allowlist, no rebind override. SEC additions to D8: CSP and isolation headers on every response and frame-ancestors 'none'; the bind proof for `ariadne ui`; no Server Actions; the argv convention (`--name=value`, `--`, ARIADNE_BIN, ARIADNE_CALLER, (subcommand, verb) allowlist); the dependency policy (exact pins, lockfile, npm ci, audit gate, a Next.js or React security release is applied before the next UI story starts); rejection logging"}
+  - {file: docs/graph-schema.md, change: "ARIADNE_HOME/jobs/<id>.json (JobStatus) and <id>.cancel sentinel format"}
+  - {file: README.md, change: "UI section: build and `ariadne ui` via scripts/env.sh; `ariadne jobs list|cancel`. SEC MOD-8: install with `scripts/env.sh npm --prefix ui ci`"}
+  - {file: ui/package-lock.json, change: "NEW, committed (SEC MOD-8): generated once under scripts/env.sh; every scripted install afterwards is `npm ci`"}
+  - {file: ui/lib/security-headers.ts, change: "NEW (SEC MAJ-1): buildCsp(nonce) = default-src 'self'; script-src 'self' 'nonce-<nonce>'; style-src 'self' 'nonce-<nonce>'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; plus the constant headers X-Frame-Options DENY, Cross-Origin-Resource-Policy same-origin, X-Content-Type-Options nosniff, Referrer-Policy no-referrer. The one place the policy is defined; later stories extend it only here, with the reason in D8"}
+  - {file: ui/e2e/headers.spec.ts, change: "NEW (SEC MAJ-1): raw node:http header assertions on '/', /api/jobs/<id>, a proxy 403, a proxy 415 and a 404; a second node:http origin serving a page that iframes '/' and '/jobs/<id>', asserting the frames do not render the UI and the stub log stays empty; no CSP violation is reported in the console on '/' and '/jobs/<id>'"}
+  - {file: test/ui-source-guards.test.ts, change: "NEW (SEC MOD-1/MOD-3; node:test, runs in `npm test`): scans ui/app and ui/lib for dangerouslySetInnerHTML, assignments to innerHTML or outerHTML, calls to `eval` and the Function constructor, and all of ui/ (outside node_modules and .next) for a 'use server' directive; a planted violation in a temp copy makes it fail"}
+  - {file: test/ui-ariadne-argv.test.ts, change: "NEW (SEC MOD-2; node:test): buildArgv token shapes; `flows export`, `flows rename`, `queue run`, `queue rm`, `crawl` and `ui` rejected before any spawn; no spawn when ARIADNE_BIN is unset or relative; ARIADNE_CALLER=ui in the child env; the `jobs cancel` argv runs against the real CLI (node --import tsx src/cli.ts) in a temp ARIADNE_HOME"}
+code_examples:
+  - title: "portunus guard to extend: Ariadne must NOT pass GET/HEAD through"
+    file: /pantheon/code/portunus/ui/proxy.ts
+    snippet: |
+      export function proxy(req: NextRequest) {
+        if (SAFE_METHODS.has(req.method)) {
+          return NextResponse.next();
+        }
+        const host = req.headers.get("host") ?? "";
+        const origin = req.headers.get("origin");
+        if (origin !== null && !isSameOrigin(origin, host)) {
+          return reject(403, "cross-origin request rejected");
+        }
+        if (!writeHostAllowed(host)) {
+  - title: "portunus e2e webServer with the stub CLI on PATH"
+    file: /pantheon/code/portunus/ui/playwright.config.ts
+    snippet: |
+      webServer: {
+        command: "npm run build && npm run start -- --port 3100",
+        url: "http://127.0.0.1:3100",
+        reuseExistingServer: !process.env.CI,
+        timeout: 120000,
+        env: {
+          PATH: `${path.join(__dirname, "e2e", "fixtures", "bin")}${path.delimiter}${process.env.PATH}`,
+          PORTUNUS_STUB_LOG: STUB_LOG,
+        },
+      },
+design_decisions:
+  - {decision: "The Host check runs on every method and every path (pages, API, screenshots); only localhost, 127.0.0.1 and [::1] (any port) pass; there is no ARIADNE_UI_HOST override in Epic 1.", rationale: "Grill H6: GET serves screenshots; loopback-only by design until the distribution epic."}
+  - {decision: "Job status reads go through the read library (`loadJob` via @ariadne/read); only writes (cancel) spawn the CLI.", rationale: "C11/D8: the UI reads through src/read and writes only through the CLI."}
+  - {decision: "The scaffold ships the baseline tracing config (outputFileTracingRoot, turbopack.root, the @ariadne/read path) that its own jobs route needs; ui-read-lib-bridge owns the proof that src/read is traced without node:sqlite, the server-only facade, the packages/read fallback and D8's packaging half.", rationale: "The jobs route imports the read library before the bridge story runs; this split avoids a broken prod build."}
+  - {decision: "C9 types are declared once in src/jobs.ts, which this story creates first together with `jobs list|cancel`; crawl-run-queue (2a) extends them with the writer, heartbeat and worker, and ui-measure-action (3a) extends them for the measure job. LockHandle and acquireLockHandle() stay in src/lock.ts (owned by viewport-presets-crawl-sets) and are not declared here.", rationale: "No duplicate contract shapes: one first creator per file, every later story says 'extend if it exists'."}
+  - {decision: "`jobs cancel` always writes the ARIADNE_HOME/jobs/<id>.cancel sentinel; queued -> also sets state cancelled directly (no owner yet); running -> also sets cancelRequested (the owner honours it; same semantics as crawl-run-queue); terminal -> ok:true with the unchanged status (idempotent); unknown -> not-found. `jobs list` marks dead-pid + heartbeat older than 120 s as failed/crashed with an atomic rewrite.", rationale: "Outline Part 3b: the next reader that writes marks ghosts so the UI never polls forever."}
+  - {decision: "useJob polls every 1000 ms only while queued/running; JobProgress maps each JobErrorCode to the G1 message table and never renders error.message.", rationale: "Outline: the UI maps codes to designed error states, never raw stderr."}
+  - {decision: "Ports: `ariadne ui` defaults to 3200; e2e uses 3201.", rationale: "Avoid portunus' 3100 on the same host."}
+  - {decision: "Colour: globals.css defines both G1 palettes as CSS custom properties, `--relative-q1..q5` (the pre-calibration within-set quantile palette, labelled 'relative') and `--score-1..5` (calibrated scores), with the hex values from the G1 brief; no view in this story uses them. Job states and badges use text plus icon, never colour alone.", rationale: "Outline G1 brief: the 'relative' palette is distinct from the score palette; later views (3a) consume the tokens instead of inventing colours."}
+  - {decision: "DO NOT build crawl-set, state, table or screenshot views; DO NOT add write routes other than job cancel; DO NOT add a host-rebind option.", rationale: "Scope boundary: later 1d stories and 2b/3a own those."}
+  - {decision: "[SEC MAJ-1] Every response carries the same CSP and isolation headers, set in ui/proxy.ts from ui/lib/security-headers.ts, including the proxy's own 403 and 415 and Next's 404: frame-ancestors 'none' plus X-Frame-Options DENY stop framing (the write guard's only bypass), the nonce-based script-src is the backstop for crawled-content XSS, and Cross-Origin-Resource-Policy same-origin stops other origins embedding screenshots. script-src never gets 'unsafe-inline' or 'unsafe-eval' in the production build (the dev server may add 'unsafe-eval' for React Refresh only; e2e runs on the production build only). Pages render dynamically so each response has its own nonce. No CORS header is ever sent.", rationale: "Verdict MAJ-1: Origin, Host and Content-Type checks pass for a click inside a framed copy of the UI, so without these headers another site can drive Resume, Cancel, Re-measure, Accept and Reject."}
+  - {decision: "[SEC MAJ-2] The bind address is the only network boundary, so it is proven for every way of starting the server, `ariadne ui` included. `ariadne ui` has no host option, forces HOSTNAME=127.0.0.1 in the child environment (Next's standalone server binds HOSTNAME and uses all interfaces when it is unset) and ignores HOST, HOSTNAME and ARIADNE_UI_HOST from its own environment. check-bind.mjs reads the kernel's listening sockets from /proc/net/tcp and /proc/net/tcp6; a successful connect to 127.0.0.1 proves nothing, because a 0.0.0.0 bind passes it too.", rationale: "Verdict MAJ-2: a LAN or tailnet client that connects directly sends `Host: localhost:3200` with no Origin and passes every guard; there is no authentication behind the bind."}
+  - {decision: "[SEC MOD-2] One argv convention for every UI write, built only by buildArgv() in ui/lib/ariadne.ts: [subcommand, verb, `--name=value` per option, '--json', then '--' and the positionals when there are any]. The allowlist is a table of (subcommand, verb) pairs, extended one pair at a time by the story that owns the route. The executable is the absolute ARIADNE_BIN (set by `ariadne ui`; the stub in e2e), and ARIADNE_CALLER=ui is set on every spawn so the CLI can refuse person-only verbs. Each write route's argv is also run against the real CLI in a node:test, so the e2e stub is never its only consumer.", rationale: "Verdict MOD-2: separate option and value tokens fail under the CLI's strict parseArgs for values that start with '-', a first-argument allowlist lets `flows export` share an entry with `flows accept`, and a PATH lookup can run another binary."}
+  - {decision: "[SEC MOD-3] No Server Actions anywhere under ui/. Writes are fetch() calls to route handlers; refreshes are GET re-renders (router.refresh()). The proxy never treats a Next-Action request specially.", rationale: "Verdict MOD-3: a Server Action POST is text/plain or multipart, so the proxy answers 415, and exempting it would reopen no-preflight CSRF and expose React's Flight request decoder to any POST."}
+  - {decision: "[SEC MOD-8] Dependency policy for ui/: next, react and react-dom pinned to exact versions, ui/package-lock.json committed, `npm ci` for every scripted install, and `npm audit --omit=dev --audit-level=high` as a test gate (test:audit). A Next.js or React security release is applied before the next UI story starts (recorded in D8).", rationale: "Verdict MOD-8: Next.js is the whole trust boundary of the UI and has a history of middleware-bypass and RSC bugs."}
+  - {decision: "[SEC MIN-3] Guard rejections are logged (one stderr line: time, method, path, Host, Origin, reason; never the body), and the jobs API returns a projection (toPublicJob) without error.message and with lastRunDir reduced to the run id.", rationale: "Verdict MIN-3: a rebinding or CSRF attempt left no trace, and the API over-shared fields the page never renders."}
+  - {decision: "[SEC E2 auth] Settled now for Epic 2 (G2/G3): ui/proxy.ts is an ordered list of independent checks (forwarding headers, Host, then for writes Origin and Content-Type), so Epic 2's per-launch token check (a one-time URL printed by `ariadne ui`, exchanged for an HttpOnly, SameSite=Strict cookie) slots in directly after the Host check, before signed-in screenshots exist, without restructuring. Epic 2's write paths (`curves derive`, `curves accept`, ratings) inherit MAJ-1, MOD-2 and MOD-3 and are added to the (subcommand, verb) allowlist one pair at a time, never by widening an entry.", rationale: "Verdict, 'For Epic 2': loopback is not per-user, and signed-in screenshots need authentication in front of them; the proxy's structure is the contract Epic 1 has to get right now."}
+cross_cutting:
+  - {concern: documentation, action: "docs/decisions.md D8 security half (loopback, Host on all methods, write guard, argv spawn + allowlist); docs/graph-schema.md jobs registry and cancel sentinel; README UI build/run via scripts/env.sh and jobs subcommands."}
+  - {concern: security, action: "Every [SEC ...] AC in this story comes from .pHive/specialist-phases/security:plan-audit/ui-complexity-scoring/verdict.md (MAJ-1 headers and framing, MAJ-2 bind proof for `ariadne ui`, MOD-1 source guard, MOD-2 argv convention and allowlist, MOD-3 no Server Actions, MOD-4 job id validation, MOD-8 dependency controls, MIN-3 logging and jobs projection, MIN-4 gate path, forwarding headers and image optimizer). The review step checks each one; this story sets the pattern every later UI story copies."}
+risks:
+  - {severity: high, description: "R15: a write path reaches the CLI with attacker-controlled args.", mitigation: "proxy before any route, (subcommand, verb) allowlist, option values as single `--name=value` tokens with `--` before positionals, an absolute ARIADNE_BIN, length and control-character checks, argv only; e2e asserts the stub log stays empty on rejected requests."}
+  - {severity: medium, description: "R6/F3: the baseline tracing config fails in the prod build.", mitigation: "e2e runs only on the prod standalone build; ui-read-lib-bridge carries the packages/read fallback."}
+  - {severity: medium, description: "Story size: about 20 files, though most are portunus templates.", mitigation: "Follow portunus file-for-file; views beyond the job page are out of scope."}
+  - {severity: low, description: "A crashed job keeps the UI spinning.", mitigation: "Crashed marking in `jobs list`; useJob stops on terminal states."}
+  - {severity: high, description: "[SEC MAJ-1] Another site frames the UI and gets the user to click a write action (clickjacking), or a LAN or tailnet host reaches the write API because the server bound all interfaces.", mitigation: "frame-ancestors 'none' and X-Frame-Options DENY on every response with a cross-origin framing e2e (MAJ-1); `ariadne ui` forces HOSTNAME=127.0.0.1 and check-bind proves the listening address from /proc/net (MAJ-2)."}
+  - {severity: medium, description: "[SEC MAJ-1] The strict CSP breaks the app: Next's inline bootstrap scripts need the nonce (so pages must render dynamically), and server-rendered inline style attributes (progress bars, later overlay boxes) are blocked by style-src.", mitigation: "Nonce passed through the x-nonce request header and dynamic rendering; e2e on the production build asserts no CSP violation in the console; if a view needs inline style attributes, add `style-src-attr 'unsafe-inline'` (styles only, never scripts) in ui/lib/security-headers.ts with the reason in D8."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export type JobKind = 'measure' | 'crawl-set-chunk'
+        | 'exemplar-batch' | 'curves-derive' | 'curves-accept';  // last three: Epic 2 registers handlers
+      export type JobErrorCode = 'stale-graph' | 'lock-held' | 'invalid-config' | 'not-found'
+        | 'running' | 'cancelled' | 'crashed' | 'internal';
+      export interface JobStatus {               // ARIADNE_HOME/jobs/<id>.json, MUTABLE, rewritten atomically
+        id: string; kind: JobKind;               // queued jobs share the QueueJob id
+        state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'; cycle: number;  // +1 per re-queue
+        queuedAt: string; startedAt: string | null; finishedAt: string | null;
+        pid: number | null; heartbeatAt: string | null;   // a dead pid + stale heartbeat => 'failed'/'crashed'
+        cancelRequested: boolean;                // set via the jobs/<id>.cancel sentinel; the owner honours it
+        member: string | null;
+        lastRunDir: string | null; exitCode: number | null; error: { code: JobErrorCode; message: string } | null;
+        progress: { phase: string; done: number; total: number | null;
+                    frontier?: number; states?: number; coverage?: CoverageCounts } | null;
+        checkpointSec: number | null;
+      }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface ReadApi { ... loadJob(id: string): JobStatus | null; listJobs(o?: { active?: boolean }): JobStatus[]; ... }
+      export interface CliEnvelope<T> { ok: boolean; data?: T; jobId?: string;
+        error?: { code: JobErrorCode; message: string } }               // every subcommand's --json output
+      src/read/ never imports node:sqlite. Roots come from src/paths.ts ... They never come from request input.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      ui/proxy.ts checks Host on all methods, departing from portunus on purpose because GET serves screenshots
+      (grill H6). ui/lib/host-guard.ts requires a same-origin JSON request for writes. ui/scripts/check-bind.mjs
+      enforces 127.0.0.1. ui/lib/ariadne.ts spawns the CLI with an argument array. ui/e2e/ puts a stub ariadne
+      in ui/e2e/fixtures/bin/ and runs an axe scan on every page.
+      ui-scaffold-guards also owns job polling: ui/app/api/jobs/[id]/route.ts (GET status via loadJob; POST cancel
+      spawns `ariadne jobs cancel <id>`), a useJob(id) polling hook and a JobProgress component covering every
+      designed state. ui-measure-action (3a) and ui-crawl-progress (2b) reuse them.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      R15: Every write goes fetch -> API route -> host-guard (same origin, JSON content type, loopback Host) ->
+      schema validation -> spawn('ariadne', [...args]) with no shell. Free text is one argument, length-bounded,
+      with control characters rejected. The CLI validates again, because it is the trust boundary.

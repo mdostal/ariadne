@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Grill Record — ui-complexity-scoring</title>
+  <style>*, *::before, *::after { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 15px;
+    line-height: 1.65;
+    color: #1a1a1a;
+    background: #f3f4f6;
+    margin: 0;
+    padding: 0;
+  }
+  .page-wrap {
+    max-width: 1140px;
+    margin: 0 auto;
+    padding: 2rem;
+    display: flex;
+    gap: 2rem;
+    align-items: flex-start;
+  }
+  .content {
+    flex: 1;
+    min-width: 0;
+    background: #fff;
+    border: 1px solid #e5e5e5;
+    border-radius: 6px;
+    padding: 2.5rem 3rem;
+  }
+  h1, h2, h3, h4 { margin-top: 2rem; margin-bottom: 0.5rem; font-weight: 600; }
+  h1 { font-size: 1.75rem; border-bottom: 2px solid #e5e5e5; padding-bottom: 0.5rem; }
+  h2 { font-size: 1.35rem; border-bottom: 1px solid #f0f0f0; padding-bottom: 0.25rem; }
+  p { margin: 0.75rem 0; }
+  pre {
+    background: #f6f6f6;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    padding: 1rem;
+    overflow-x: auto;
+    font-size: 0.875em;
+  }
+  code { font-family: 'SFMono-Regular', Consolas, monospace; font-size: 0.875em; background: #f0f0f0; padding: 0.1em 0.3em; border-radius: 3px; }
+  pre code { background: none; padding: 0; font-size: 1em; }
+  blockquote { border-left: 3px solid #ccc; margin: 1rem 0; padding: 0.5rem 1rem; color: #555; }
+  ul, ol { padding-left: 1.5rem; }
+  li { margin: 0.25rem 0; }
+  figure {
+    margin: 1.5rem 0;
+    padding: 1rem;
+    border: 1px dashed #ccc;
+    border-radius: 4px;
+    background: #f9f9f9;
+    text-align: center;
+  }
+  figure img { max-width: 100%; height: auto; border-radius: 3px; }
+  figure figcaption { font-size: 0.85em; color: #666; margin-top: 0.5rem; }
+  figure[data-placeholder]::before {
+    content: attr(data-placeholder);
+    display: block;
+    font-style: italic;
+    color: #888;
+    padding: 2rem;
+  }
+  .mermaid { margin: 1.5rem 0; }
+  hr { border: none; border-top: 1px solid #e5e5e5; margin: 2rem 0; }
+  a { color: #0066cc; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { border: 1px solid #ddd; padding: 0.5rem 0.75rem; text-align: left; }
+  th { background: #f5f5f5; font-weight: 600; }
+
+  /* ── Story cards ─────────────────────────────────────────── */
+  .story-card {
+    border: 1px solid #e0e7ef;
+    border-radius: 8px;
+    padding: 1.25rem 1.5rem 1rem;
+    margin: 1.5rem 0;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,.07);
+  }
+  .story-card > h2:first-child { margin-top: 0; }
+  .complexity-low    { border-left: 4px solid #10b981; }
+  .complexity-medium { border-left: 4px solid #f59e0b; }
+  .complexity-high   { border-left: 4px solid #ef4444; }
+
+  /* ── Status badges ───────────────────────────────────────── */
+  .badge {
+    display: inline-block;
+    font-size: 0.7em;
+    font-weight: 700;
+    padding: 0.2em 0.65em;
+    border-radius: 12px;
+    vertical-align: middle;
+    margin-left: 0.6rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .badge-pending     { background: #fef3c7; color: #92400e; }
+  .badge-in-progress { background: #dbeafe; color: #1e40af; }
+  .badge-done        { background: #d1fae5; color: #065f46; }
+  .badge-blocked     { background: #fee2e2; color: #991b1b; }
+  .badge-todo        { background: #f3f4f6; color: #374151; }
+
+  /* ── Collapsible details ─────────────────────────────────── */
+  details {
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    margin: 0.75rem 0;
+    overflow: hidden;
+  }
+  details > summary {
+    padding: 0.55rem 1rem;
+    cursor: pointer;
+    font-weight: 600;
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: #f9fafb;
+  }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before {
+    content: 'B6';
+    font-size: 0.6em;
+    transition: transform 0.15s;
+    flex-shrink: 0;
+    color: #9ca3af;
+  }
+  details[open] > summary::before { transform: rotate(90deg); }
+  details[open] > summary { border-bottom: 1px solid #e5e7eb; }
+  .details-body { padding: 0.75rem 1rem; }
+
+  /* ── Sticky TOC ──────────────────────────────────────────── */
+  .toc-nav {
+    position: sticky;
+    top: 1rem;
+    width: 210px;
+    flex-shrink: 0;
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 1rem;
+    font-size: 0.82em;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    line-height: 1.45;
+  }
+  .toc-nav h4 {
+    margin: 0 0 0.6rem;
+    font-size: 0.78em;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: #6b7280;
+  }
+  .toc-nav ol { padding-left: 1rem; margin: 0; list-style: none; padding-left: 0; }
+  .toc-nav li { margin: 0.25rem 0; }
+  .toc-nav li.toc-h3 { padding-left: 0.9rem; }
+  .toc-nav a { color: #374151; text-decoration: none; }
+  .toc-nav a:hover { color: #0066cc; text-decoration: underline; }
+
+  /* ── Syntax highlight ────────────────────────────────────── */
+  .hl-k { color: #7c3aed; font-weight: 600; }
+  .hl-s { color: #059669; }
+  .hl-c { color: #9ca3af; font-style: italic; }
+  .hl-n { color: #d97706; }
+
+  /* ── Dark mode ───────────────────────────────────────────── */
+  @media (prefers-color-scheme: dark) {
+    body { color: #e5e7eb; background: #0f172a; }
+    .content { background: #1e293b; border-color: #334155; }
+    h1 { border-bottom-color: #334155; }
+    h2 { border-bottom-color: #263045; }
+    pre { background: #0f172a; border-color: #334155; }
+    code { background: #334155; color: #e2e8f0; }
+    blockquote { border-color: #4b5563; color: #9ca3af; }
+    th { background: #334155; }
+    th, td { border-color: #4b5563; }
+    figure { border-color: #4b5563; background: #0f172a; }
+    figure figcaption { color: #9ca3af; }
+    a { color: #60a5fa; }
+    hr { border-color: #334155; }
+    .story-card { background: #1e293b; border-color: #334155; box-shadow: none; }
+    .toc-nav { background: #0f172a; border-color: #334155; }
+    .toc-nav h4 { color: #9ca3af; }
+    .toc-nav a { color: #d1d5db; }
+    .toc-nav a:hover { color: #60a5fa; }
+    details { border-color: #334155; }
+    details > summary { background: #0f172a; }
+    details[open] > summary { border-color: #334155; }
+    .badge-pending     { background: #451a03; color: #fde68a; }
+    .badge-in-progress { background: #1e3a5f; color: #93c5fd; }
+    .badge-done        { background: #064e3b; color: #6ee7b7; }
+    .badge-blocked     { background: #450a0a; color: #fca5a5; }
+    .badge-todo        { background: #1e293b; color: #9ca3af; }
+    .hl-k { color: #a78bfa; }
+    .hl-s { color: #34d399; }
+    .hl-c { color: #6b7280; }
+    .hl-n { color: #fbbf24; }
+  }
+
+  /* ── Print ───────────────────────────────────────────────── */
+  @media print {
+    body { background: #fff; color: #000; }
+    .page-wrap { display: block; padding: 0; max-width: 100%; }
+    .toc-nav { display: none; }
+    .content { border: none; box-shadow: none; border-radius: 0; padding: 0.5rem 0; }
+    .story-card { box-shadow: none; break-inside: avoid; border: 1px solid #ccc; }
+    details > :not(summary) { display: block !important; }
+    details { border: none; }
+    details > summary { background: none; border: none; cursor: default; }
+    details > summary::before { display: none; }
+    a { color: #000; text-decoration: underline; }
+    pre { white-space: pre-wrap; word-break: break-word; }
+  }</style>
+  
+</head>
+<body>
+  <div class="page-wrap">
+    <nav class="toc-nav"><h4>Contents</h4><ol><li><a href="#summary">Summary</a></li><li><a href="#vocabulary-mismatches">Vocabulary mismatches</a></li><li><a href="#hidden-assumptions">Hidden assumptions</a></li><li><a href="#unresolved-tensions">Unresolved tensions</a></li><li><a href="#convention-violations">Convention violations</a></li><li><a href="#posture-mismatches">Posture mismatches</a></li><li><a href="#notes">Notes</a></li><li><a href="#out-of-scope-this-pass">Out of scope (this pass)</a></li></ol></nav>
+    <div class="content">
+      <h1 id="grill-record-ui-complexity-scoring">Grill Record — ui-complexity-scoring</h1>
+<p><strong>Source draft:</strong> <code>.pHive/epics/ui-complexity-scoring/docs/design-discussion.md</code> <strong>CONTEXT.md substrate:</strong> present (<code>.pHive/CONTEXT.md</code>) <strong>inconsistency_risk_signals:</strong> absent (heuristic pass). The research brief has no <code>inconsistency_risk_signals</code> field, so its §5 Risks and §6 Open questions were used as the focus instead. <strong>round_number:</strong> 1 <strong>unresolved_count:</strong> 21 <strong>Generated:</strong> 2026-11-20T19:13:41Z</p>
+<p>Ground truth checked: <code>README.md</code>, <code>docs/decisions.md</code> (D0–D6), <code>docs/graph-schema.md</code>, <code>docs/runs/<em>.md</code>, <code>src/{crawler,config,lock,model,store,summary,cli}.ts</code>, <code>src/browser/collect.js</code>, <code>test/</em>.ts</code>, <code>.pHive/cross-cutting-concerns.yaml</code>, <code>.pHive/project-profile.yaml</code>, <code>/pantheon/code/portunus/ui/proxy.ts</code>, and the Playwright 1.64.1 type definitions. The draft's cited locations are accurate. <code>addState()</code> is at <code>src/crawler.ts:452</code>, <code>screenshots: boolean</code> at <code>src/config.ts:91-92</code> (default <code>false</code> at <code>:158</code>, never read), and the lock default at <code>src/lock.ts:8</code>. The 776-of-1171 inferred-edge count matches <code>docs/runs/2026-11-17-flayr-signed-out-desktop.md</code>. Playwright 1.64.1 types include <code>type: &quot;webp&quot;</code> (quality 100 is lossless), <code>scale: &quot;css&quot;</code> and <code>animations: &quot;disabled&quot;</code>. The findings below are about what the draft builds on those facts.</p>
+<section class="story-card"><h2 id="summary">Summary</h2>
+<ul>
+<li>Vocabulary mismatches: 4 findings</li>
+<li>Hidden assumptions: 7 findings</li>
+<li>Unresolved tensions: 4 findings</li>
+<li>Convention violations: 4 findings</li>
+<li>Posture mismatches: 2 findings</li>
+</ul>
+</section><section class="story-card"><h2 id="vocabulary-mismatches">Vocabulary mismatches</h2>
+<ul>
+<li><strong>V1</strong>: &quot;Depth&quot; means two things. <code>State.depth</code> is the BFS depth at first discovery: <code>docs/graph-schema.md:62</code> (&quot;BFS depth from the start state&quot;), the <code>states.depth</code> SQLite column, <code>summary.ts</code>, the committed <code>docs/runs</code> tables, and CONTEXT (&quot;depth: levels from the start state&quot;). The draft keeps that field and introduces a recomputed shortest-path <strong>Depth</strong> dimension under the same name.</li>
+</ul>
+<p>  - Draft location: line 21 (&quot;<strong>Depth:</strong> how many levels down it is&quot;), line 33 (&quot;<code>depth</code> is the wrong depth for scoring&quot;), line 63 (<code>depth.ts</code>)   - Reference: <code>docs/graph-schema.md:62</code>, <code>src/summary.ts</code> (<code>maxDepth</code>, <code>heaviest[].depth</code>), <code>.pHive/CONTEXT.md</code> (Dimension score)   - Question for planner: After this epic, which &quot;depth&quot; do the UI, <code>summarize</code> and <code>graph.sqlite</code> show, and should one of the two be renamed or redocumented so readers can't confuse them?</p>
+<ul>
+<li><strong>V2</strong>: &quot;Screen&quot; is used where the data unit is a <strong>State</strong>. CONTEXT defines a State as a route <em>plus</em> open dialogs, selected tabs and the visible control set. A menu, modal or tab is its own state, and rotating carousels already produce extra home-page states (<code>docs/runs/README.md</code>: 2 on desktop, 3 on phone). The draft says &quot;per screen&quot;, <code>screen_scores</code>, &quot;which screens are the heaviest&quot; and &quot;Screen detail&quot;, but the scores are keyed by state.</li>
+</ul>
+<p>  - Draft location: line 19 (&quot;per screen, per flow and per app&quot;), line 27 (&quot;which screens are the heaviest&quot;), line 65 (<code>screen_scores</code>), line 88 (&quot;Screen detail&quot;)   - Reference: <code>.pHive/CONTEXT.md</code> (State, Near-duplicate), <code>docs/runs/README.md</code>   - Question for planner: Is the scoring unit the state or a route-level screen? If it's the state, how is &quot;heaviest screen&quot; kept from listing the same route several times (menu-open variants, carousel variants)?</p>
+<ul>
+<li><strong>V3</strong>: The dimension list and its names shift between documents. Section 1 names four dimensions: Items, Depth, Connectivity and Path cost. CONTEXT's &quot;Dimension score&quot; names six: items, depth, navigation path and clicks, interaction graph, visual load and real-traffic weight. The profile's <code>scoring_model</code> adds &quot;back-tracking&quot; to the interaction graph. Section 8 says &quot;5 dimensions + composite&quot;. The combined layer is called &quot;combined complexity score&quot; and &quot;composite&quot; in the draft but &quot;Complexity heuristic&quot; in CONTEXT.</li>
+</ul>
+<p>  - Draft location: lines 20–24, line 77 (&quot;Slice 4: composite&quot;), line 159 (&quot;5 dimensions + composite&quot;)   - Reference: <code>.pHive/CONTEXT.md</code> (Dimension score, Complexity heuristic), <code>.pHive/project-profile.yaml</code> <code>north_star.scoring_model.dimensions</code>   - Question for planner: What are the canonical dimension names and count for this epic, which CONTEXT dimensions (visual, real-traffic, back-tracking) are explicitly out, and will CONTEXT or the draft be updated so they agree?</p>
+<ul>
+<li><strong>V4</strong>: <code>screenshots</code> changes meaning and shape. The existing doc comment says &quot;Record a <strong>full-page</strong> screenshot per state&quot; and the type is <code>boolean</code>. The draft makes viewport capture the default and then refers to <code>screenshots.fullPage: 'never' | 'on-demand' | 'always'</code>, which can't hang off a boolean key. &quot;on-demand&quot; is not defined either: there is no later moment when the page is still on that state.</li>
+</ul>
+<p>  - Draft location: line 31 (&quot;<code>screenshots: boolean</code> already exists&quot;), lines 55–56   - Reference: <code>src/config.ts:91-92</code>   - Question for planner: What is the config shape (a boolean plus a sibling key, or an object), what does &quot;on-demand&quot; mean after a crawl has finished, and how do existing <code>configs/*.json</code> files that omit or set the key keep validating?</p>
+</section><section class="story-card"><h2 id="hidden-assumptions">Hidden assumptions<span class="badge badge-blocked">blocked</span></h2>
+<ul>
+<li><strong>H1</strong>: The draft treats an unexplored state as app structure. On the flayr runs only 37 of 104 desktop states and 44 of 113 phone states were explored (<code>docs/runs/*.md</code>; &quot;No depth-3 state was explored&quot;). <code>explore()</code> is the only place that adds a state's out-edges: performed, <code>inferred-from-href</code> and blocked risky edges (<code>src/crawler.ts:583-700</code>). Every unexplored state therefore has <strong>zero</strong> out-edges, and a state at the depth cap has only blocked edges.</li>
+</ul>
+<p>  - Draft location: line 64 (&quot;dead ends (no non-blocked out-edges), betweenness …, Botafogo compactness and stratum&quot;), line 70 (&quot;branches (the out-degree along the path)&quot;), line 63 (shortest-path depth)   - Why this matters: About two thirds of flayr's states would score as dead ends. Betweenness, compactness, stratum and branch counts would measure crawl coverage rather than the app, and shortest-path depth is only an upper bound where unexplored states hide links. Every flayr run so far is <code>budget-exhausted</code>.   - Question for planner: How does Measure tell budget artefacts (<code>explored: false</code>, <code>actionsCapped &gt; 0</code>, <code>status: budget-exhausted</code>, <code>budget:*</code> edges) apart from real structure? Does it score incomplete snapshots, flag them, or refuse them?</p>
+<ul>
+<li><strong>H2</strong>: The draft assumes the screenshot shows the same moment and frame as the recorded state. <code>settle()</code> ends with <code>sleep(actionDelayMs)</code> <em>after</em> its final collect (<code>src/crawler.ts:363-379</code>; 1000 ms on flayr), so &quot;shoot right after settle&quot; happens at least 1 s after the RawPage that became the State. Control boxes are in <strong>page</strong> coordinates and <code>folded</code> is relative to the <em>first</em> viewport (<code>docs/graph-schema.md:80-81</code>, <code>collect.js:159-189</code>). A viewport screenshot shows whatever the scroll position is at that moment, and Playwright scrolls a clicked control into view, so menus or dialogs opened from folded controls are shot mid-page. <code>addState()</code> is also synchronous and has two call sites (<code>:285</code>, <code>:682</code>).</li>
+</ul>
+<p>  - Draft location: line 31 (&quot;The page is settled on that state right then&quot;), line 55 (viewport capture), line 88 (control boxes overlaid), line 102 (mitigation), Q7 line 128   - Why this matters: The Screen detail overlay can misalign, and with viewport-only capture by default, folded controls (most of flayr's help-center weight) can't be shown at all.   - Question for planner: At what scroll position and moment is the screenshot taken, how are page-coordinate boxes mapped onto a viewport image, and how does Screen detail show folded controls when full-page capture is off?</p>
+<ul>
+<li><strong>H3</strong>: The draft assumes Measure can own tables inside <code>graph.sqlite</code> and that a multi-snapshot database exists. <code>writeGraphSqlite</code> builds a fresh temp file and renames it over the target (<code>src/store.ts</code>; graph-schema: &quot;Each run writes a fresh file&quot;), and <code>finish()</code> rewrites it on every crawl completion, including after <code>--resume</code>. No SQLite reader and no loader that merges several snapshots into one DB exist in <code>src/</code>.</li>
+</ul>
+<p>  - Draft location: line 35 (&quot;Measure output should follow suit … score tables in the same SQLite&quot;), line 65 (<code>screen_scores</code> / <code>app_scores</code> in <code>graph.sqlite</code>), line 78 (&quot;the snapshots loaded in the DB&quot;)   - Why this matters: A resume or re-crawl after <code>measure</code> silently drops the score tables. Writing into the file in place departs from D2's temp-plus-rename atomic writes. The reference corpus depends on a combined DB that nothing builds.   - Question for planner: Which file owns the score tables, what builds the corpus DB and where does it live, and how does <code>scores.json</code> record which <code>graph.json</code> it was computed from, so stale scores can be detected?</p>
+<ul>
+<li><strong>H4</strong>: The draft assumes <code>ariadne measure runs/&lt;id&gt;</code> has the inputs it needs. Flows are in the target config, device presets are &quot;in config&quot; and weight sets are in <code>weights/*.json</code>. But <code>SnapshotMeta</code> records only <code>budget</code>, not the config (<code>src/model.ts</code>), and the proposed CLI takes only a run directory. The target configs are also per role (<code>configs/flayr-signed-out.json</code>), so flows would be repeated in each role's config.</li>
+</ul>
+<p>  - Draft location: line 66 (<code>ariadne measure runs/&lt;id&gt;</code>), line 69 (flows in the target config), line 75 (presets), line 79 (weight sets)   - Why this matters: A measure re-run months later, or the UI's &quot;run measure&quot; button, can't reproduce the flows and presets that were used unless they are passed in and recorded.   - Question for planner: Where does <code>measure</code> get its flows, presets and weights from, and are they written into <code>scores.json</code> so a score can be reproduced?</p>
+<ul>
+<li><strong>H5</strong>: The draft says <code>flows.ts</code> &quot;finds the cheapest path&quot; but never defines the cost. The options are hops, clicks, or engine A's predicted seconds. If engine A's seconds choose the path, engine B (Cogulator) only re-times A's path, so the A/B shows different constants rather than two independent engines.</li>
+</ul>
+<p>  - Draft location: line 70, lines 71–74 (&quot;Showing A and B side by side is the first real 'A/B the implementations' feature&quot;)   - Why this matters: Flow length rankings and the headline A/B feature both depend on this unstated choice.   - Question for planner: What cost function picks the path, and does each engine pick its own path or time a shared one?</p>
+<ul>
+<li><strong>H6</strong>: The draft assumes screenshots add no new exposure (&quot;Safety (D3) is untouched: screenshots and measure are read-only&quot;). Today a snapshot stores control names and geometry. Screenshots will store the pixels of every state, including signed-in dev.flayr test-user screens (Q4) and the proposed reference-corpus crawls of other Pantheon UIs (Q5), one of which is Portunus, a secrets UI. The new UI serves them over GET, and the Portunus <code>proxy.ts</code> pattern passes GET/HEAD through without a Host check.</li>
+</ul>
+<p>  - Draft location: line 117, line 126 (Q5: &quot;portunus, mnemosyne, heimdall&quot;), line 84 (API routes read <code>runs/</code>)   - Why this matters: D3 covers side effects on the target. It says nothing about the sensitivity of what Ariadne now stores and serves.   - Question for planner: Which targets or states may be screenshotted, is masking or retention part of the screenshot contract, and should this go to a security plan review before Slice 1?</p>
+<ul>
+<li><strong>H7</strong>: The draft assumes the whole UI depends on the <code>scores.json</code> contract and therefore schedules it last (Slice 5). Of the five views, the snapshots list, the app graph coloured by structural data, Screen detail (screenshot plus boxes) and snapshot Compare need only v2 snapshots. Only score colouring and Flow detail need Measure output.</li>
+</ul>
+<p>  - Draft location: line 167 (&quot;the UI depends on the scores.json contract&quot;), lines 83–91   - Why this matters: The UI, which every Pantheon god must have, carries the most scope-creep risk (line 106) and is scheduled where schedule pressure hits first.   - Question for planner: Is the dependency real for every view, or can some UI views be verified earlier, before the scoring contracts settle?</p>
+</section><section class="story-card"><h2 id="unresolved-tensions">Unresolved tensions<span class="badge badge-done">done</span></h2>
+<ul>
+<li><strong>U1</strong>: The draft never says what the composite is a score <em>of</em>, and choice cost is counted twice. Items, Depth and Connectivity are per state, and Path cost is per flow. Yet the combined score is &quot;a sortable column&quot; without saying which table it belongs to. Choice cost is part of <strong>Items</strong> (line 62), feeds engine A's <strong>Path cost</strong> (line 72, &quot;choice cost from <code>items</code>&quot;), and line 81 then adds path cost and choice cost &quot;without weights&quot;.</li>
+</ul>
+<p>  - Draft location: lines 24, 27, 62, 72, 78–81   - Tension: Per-screen and per-flow dimensions are combined into one score without a shared unit of analysis, and one quantity enters it through two dimensions.   - Question for planner: Is the composite computed per state, per flow or per app (or one of each), and does choice cost belong to Items or to Path cost but not both?</p>
+<ul>
+<li><strong>U2</strong>: Percentile normalisation competes with reproducibility and Diff. Percentile ranks against a corpus that grows as snapshots are added (line 78) change a screen's score when nothing about the screen changed. The within-snapshot fallback makes every app's distribution uniform, so app-level scores can't separate apps or releases. Meanwhile CONTEXT (&quot;Complexity heuristic … so A/B comparisons stay reproducible&quot;), D1 (&quot;the map must be repeatable so that we can diff it&quot;) and README Diff (&quot;show what got simpler or more complex&quot;) all assume comparable scores over time.</li>
+</ul>
+<p>  - Draft location: lines 78–80, Q5 line 126   - Tension: Robust normalisation, on one side, against stable, comparable scores across releases on the other.   - Question for planner: Is the corpus pinned and versioned in <code>scores.json</code>, like the weight sets? How does a release-to-release comparison read percentile-based scores, and are the raw values the ones that get diffed?</p>
+<ul>
+<li><strong>U3</strong>: Screenshot time is treated as both a budget cost and an exempt pause. Line 101 says WebP encode plus disk I/O &quot;cuts into the 30-minute flayr budget&quot;, then mitigates by keeping it out of <code>elapsedSec</code> &quot;the way load pauses are&quot;. D4 exempts pause time because the host is busy; screenshot time is the crawler's own work. <code>--session-limit</code> uses wall time (<code>src/crawler.ts:177-178</code>), so the two clocks would drift further apart.</li>
+</ul>
+<p>  - Draft location: line 101   - Tension: Exempting screenshot time keeps state coverage the same but quietly lengthens every crawl's wall time and time on the target, which changes what <code>timeLimitSec</code> means.   - Question for planner: Does screenshot time count against <code>timeLimitSec</code> or not? If not, what bounds total wall time on flayr?</p>
+<ul>
+<li><strong>U4</strong>: The &quot;done&quot; bar includes flayr flows that the draft itself says don't exist yet. &quot;Done&quot; asks which flows are longest on flayr (signed-out at least). The risks section says signed-out flayr &quot;has few meaningful flows&quot; and that the flows that matter need Clerk test credentials (Q4), which may not arrive.</li>
+</ul>
+<p>  - Draft location: line 27, line 100, line 116, Q4 line 125   - Tension: The acceptance bar depends on an external input the plan treats as optional.   - Question for planner: If Q4 isn't answered, what flayr flows (if any) satisfy &quot;done&quot;, or is flow acceptance on the fixture app alone?</p>
+</section><section class="story-card"><h2 id="convention-violations">Convention violations</h2>
+<ul>
+<li><strong>C1</strong>: The proposed lock path breaks D4's &quot;one crawl per machine&quot;. <code>&lt;outDir&gt;/../.ariadne.lock</code> sits beside each checkout's <code>runs/</code> (<code>outDir</code> defaults to the relative <code>runs</code>, and tests use a <code>mkdtemp</code> outDir), so two worktrees or cwds get two locks and can crawl at the same time. D4 names a machine-wide lock file. <code>src/lock.ts:8</code> already honours <code>ARIADNE_LOCK</code>, and CONTEXT's convention is to set it under <code>/pantheon</code>. Only the default breaks the host rule.</li>
+</ul>
+<p>  - Draft location: line 52 (Slice 0), line 46   - Convention: <code>docs/decisions.md</code> D4; <code>.pHive/CONTEXT.md</code> (Politeness; &quot;Set … <code>ARIADNE_LOCK</code> under <code>/pantheon</code>&quot;)   - Question for planner: Should the default be a fixed machine-wide path under <code>/pantheon</code>, or is D4 being amended to allow per-checkout locks? If so, where is that recorded?</p>
+<ul>
+<li><strong>C2</strong>: The draft's schema-versioning policy contradicts the schema contract and itself, and leaves one change out. Line 58 says readers accept v1 while writers emit v2. <code>docs/graph-schema.md:14</code> says &quot;Readers reject other versions&quot;, and <code>readGraphJson</code> enforces that strictly. Line 104 says nothing on disk is v1, so there is nothing to accept. Separately, <code>required</code> on controls (lines 62, 108) is a model and SQL change that isn't in Slice 1's v2 field list (lines 57–58), so v2 would ship without it and need another change in Slice 2.</li>
+</ul>
+<p>  - Draft location: lines 57–58, 62, 104, 108   - Convention: <code>docs/graph-schema.md:14</code>; <code>.pHive/cross-cutting-concerns.yaml</code> <code>snapshot-schema-sync</code>   - Question for planner: Do readers accept v1 or reject it as the contract says, and does v2 include <code>Control.required</code> from the start (and any other planned field)?</p>
+<ul>
+<li><strong>C3</strong>: The draft changes files that trigger the <code>crawl-safety</code> concern but claims safety is untouched. Slice 1 changes <code>src/crawler.ts</code> (screenshot capture, <code>animations: 'disabled'</code>, masks on <code>ignoreSelectors</code> regions), and the Items work changes <code>src/browser/collect.js</code> (<code>required</code>). Both paths are in the concern's <code>applies_when</code>.</li>
+</ul>
+<p>  - Draft location: line 55, line 102, line 108, line 117 (&quot;Safety (D3) is untouched&quot;)   - Convention: <code>.pHive/cross-cutting-concerns.yaml</code> <code>crawl-safety</code>   - Question for planner: Will the stories that touch these files carry the crawl-safety checklist (fixture test that risky controls stay unpressed, mutating requests still aborted), or is there a reason the concern doesn't apply?</p>
+<ul>
+<li><strong>C4</strong>: Slice 0's host-rule fix covers the lock and the tests only. Other agent-run writes would land outside <code>/pantheon</code>: <code>npx playwright install chromium</code> (the profile's prerequisite) installs into <code>~/.cache/ms-playwright</code> by default; Chromium's temporary profile follows <code>os.tmpdir()</code>; and the new <code>ui/</code> brings <code>next build</code>, npm and Playwright Test caches. The single test that &quot;asserts nothing is written outside the configured roots&quot; has no stated mechanism.</li>
+</ul>
+<p>  - Draft location: line 52, line 118 (&quot;all outputs under <code>/pantheon</code>, enforced by Slice 0&quot;)   - Convention: global host rule (everything agent-made under <code>/pantheon</code>); <code>.pHive/project-profile.yaml</code> <code>claude_md_summary</code> host-rule note   - Question for planner: What is the full inventory of writers this epic adds or relies on (browsers, caches, Next.js, UI e2e), and how does the test actually detect a write outside the allowed roots?</p>
+</section><section class="story-card"><h2 id="posture-mismatches">Posture mismatches</h2>
+<ul>
+<li><strong>P1</strong>: The UI reads <code>runs/</code> directly instead of going through the CLI. The Pantheon UI pattern the draft cites says API routes spawn the real CLI, with no second privileged path (research brief §3; draft line 45 describes it the same way). Line 84 instead has API routes read <code>runs/</code> directly and spawn <code>ariadne</code> only for actions.</li>
+</ul>
+<p>  - Draft location: line 84 (vs line 45)   - Posture reference: <code>.pHive/epics/ui-complexity-scoring/docs/research-brief.md</code> §3 (&quot;API routes spawn the real CLI (no second privileged path)&quot;); <code>/pantheon/code/portunus/ui/proxy.ts</code>   - Question for planner: Is reading <code>runs/</code> directly a deliberate departure (for example, to serve screenshots and large graphs)? If so, where is that justified, or should the CLI gain read commands the UI calls?</p>
+<ul>
+<li><strong>P2</strong>: Accessibility and contrast measurement is neither included nor deferred. D0 already names a two-engine pair for Measure: <code>@axe-core/playwright</code> plus IBM <code>accessibility-checker</code>, with colorjs.io for contrast. The README's Measure stage lists &quot;contrast problems (light and dark)&quot; per screen. That is the clearest existing &quot;wrap existing tools and A/B the implementations&quot; case the north star asks for. The draft defers AIM visual metrics explicitly (Q2) but never mentions accessibility or contrast.</li>
+</ul>
+<p>  - Draft location: §1 lines 19–24, §3 (absent), Q2 line 123   - Posture reference: <code>docs/decisions.md</code> D0 (&quot;We use and wrap&quot; table); <code>README.md:8</code>; <code>.pHive/project-profile.yaml</code> <code>north_star.goal</code>   - Question for planner: Is the accessibility/contrast dimension in this epic or deliberately deferred? If deferred, can it be listed with the other deferrals so it doesn't silently fall off?</p>
+</section><section class="story-card"><h2 id="notes">Notes</h2>
+<ul>
+<li><strong>Distribution deferral is explicit.</strong> Slice 6 and Q3 defer Tauri, the installer, MCP and <code>agent init</code>. The founder memo (&quot;Pantheon gods always have a UI&quot;: assume a UI app plus an installer) and CONTEXT (&quot;ships a UI app, a CLI, an MCP server and an installer&quot;) both point the other way, but the draft names the deferral and gives a reason, so it isn't counted as a finding. The founder's answer to Q3 settles it.</li>
+<li><strong>Cogulator embedding</strong> is already listed as unknown #4 (line 163) and engine B is marked optional (line 105). The plan still has no fallback scope for Slice 3 if Cogulator can't run headless under tsx with no build step. Line 42 calls it &quot;Apache-2.0, maintained&quot; and line 105 calls it &quot;private&quot;, which describe different things (licence versus npm publication) and could confuse readers.</li>
+<li><strong>Signal for the gate.</strong> H6 (stored screenshots of signed-in and secrets UIs, served over GET) would justify a <code>security:plan-audit</code> escalation flag at the design-discussion gate. It is recorded here as a signal, not a finding.</li>
+<li><strong>Overall coherence.</strong> The draft's code citations are accurate. Most findings come from the gap between what the Map stage records under budget caps (partial exploration, page-coordinate boxes, per-run SQLite files) and what the Measure and Chart layers assume about a complete, comparable graph.</li>
+</ul>
+</section><section class="story-card"><h2 id="out-of-scope-this-pass">Out of scope (this pass)</h2>
+<p>Grill does NOT propose solutions, score quality, gate work, or prioritize findings. Each finding ends with a question for the planner; the planner's job is to revise the draft (or document accepted deviations) before stories are written.</p></section>
+    </div>
+  </div>
+</body>
+</html>

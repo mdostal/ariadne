@@ -1,0 +1,54 @@
+# Cross-cutting concerns for Ariadne.
+# No Hive template matches a TypeScript/Playwright stack, so this starts from the
+# 'documentation' default. The two concerns after it come from docs/decisions.md (D3)
+# and docs/graph-schema.md. Edit freely: kickoff never overwrites existing entries.
+concerns:
+  - id: documentation
+    name: Documentation Updates
+    description: >
+      When a story changes user-facing behavior, workflow steps, or configuration,
+      corresponding documentation must be updated.
+    applies_when: >
+      Story modifies workflows, schemas, directory structure, configuration files,
+      or adds/removes/renames reference documents
+    planning_prompt: >
+      Which documentation files reference the behavior this story changes?
+      List each doc and what section needs updating.
+    implementation_checklist:
+      - "All docs referencing changed behavior identified"
+      - "Affected sections updated to reflect new behavior"
+      - "No stale references to old behavior remain"
+
+  - id: crawl-safety
+    name: Fail-closed crawl safety
+    description: >
+      The crawler must never cause a real side effect on the target app (post, payment,
+      invite, delete, sign-out). Safety is a classification before every action plus a
+      network-level block on mutating requests (docs/decisions.md D3, D4).
+    applies_when: >
+      Story touches src/safety.ts, src/crawler.ts, src/browser/collect.js, typing rules,
+      request interception, role/storageState handling or politeness settings
+    planning_prompt: >
+      Which new actions, controls or requests can this change cause on the target?
+      How does each stay blocked or mapped as activated:false?
+    implementation_checklist:
+      - "Risky controls are still mapped as activated:false edges and never pressed"
+      - "Non-GET/HEAD/OPTIONS requests are still aborted"
+      - "Typing never presses Enter"
+      - "Signed-in runs use test accounts on dev only, never a real person's login"
+      - "Fixture test covers the new action type or control"
+
+  - id: snapshot-schema-sync
+    name: Snapshot schema stays in sync
+    description: >
+      Every stage (Map, Measure, Chart, Guide, Diff) reads the same snapshot.
+      src/model.ts, SQL_SCHEMA in src/store.ts and docs/graph-schema.md must agree.
+    applies_when: >
+      Story adds, removes or changes fields in graph.json or graph.sqlite (e.g. screenshots, scores)
+    planning_prompt: >
+      Is this change breaking for existing snapshots? Does SCHEMA_VERSION need a bump,
+      and which readers must change?
+    implementation_checklist:
+      - "src/model.ts, src/store.ts SQL_SCHEMA and docs/graph-schema.md updated together"
+      - "SCHEMA_VERSION bumped on breaking changes"
+      - "store round-trip test covers the new fields"

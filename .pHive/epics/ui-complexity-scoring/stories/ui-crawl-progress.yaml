@@ -1,0 +1,156 @@
+id: ui-crawl-progress
+epic: ui-complexity-scoring
+title: Crawl progress and queue view with start/resume enqueue, polled through the jobs registry
+status: pending
+complexity: high
+methodology: bdd
+step: 2b
+core: true
+depends_on: [ui-crawl-sets-list, crawl-run-queue]
+metric:
+  applies: true
+  name: ui.axe_violations.crawl_progress
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/progress.spec.ts on the production standalone build through scripts/env.sh and sum the @axe-core/playwright violations over every page and state the spec scans"
+  verify_at: test
+  owner: tester
+description: |
+  Add the Crawl progress view (G1 view 7) at `/progress`. It shows:
+  - the running chunk: job id, kind, member viewport, cycle, phase, done/total, frontier size, states
+  - coverage counts per member (complete / partial / unexplored)
+  - chunks completed per member, read from CheckpointV2.chunk.completed via SnapshotSummary.chunksCompleted, never counted by the UI
+  - the queue in FIFO order, and recent finished or failed jobs with their JobErrorCode
+  It can start a new crawl set from an existing set's config, or resume an existing set, by
+  enqueueing: POST `/api/queue` -> host-guard -> validation -> spawn `ariadne queue add ...
+  --json`. The returned jobId is polled with 1d's `useJob(id)` / `JobProgress`, including cancel
+  through 1d's `/api/jobs/[id]`. This story builds no polling code of its own.
+  The read lib gains `loadQueue()` and `loadProgress(runDir)` (C11) in `src/read/queue.ts`, beside 1d's loadJob/listJobs.
+  Contracts: implements C11 loadQueue/loadProgress; consumes C9 (QueueJob, JobStatus, progress,
+  JobErrorCode), C10 (CrawlSetManifest), C8 (chunk.completed, frontier) and C11 (listCrawlSets, listJobs, CliEnvelope).
+acceptance_criteria:
+  - "Given loadQueue() over an ARIADNE_HOME with 2 queued jobs and 1 running job, when called, then it returns {jobs: QueueJob[], status: JobStatus[]} with status ordered running first, then queued by queuedAt then id, and it never writes a file (crash marking stays with the CLI and worker)."
+  - "Given loadProgress(runDir) on a member run dir mid-crawl, when called, then it returns {phase: CheckpointV2.phase ?? mode, done: explored states, total: null, frontier: frontier.entries.length, states: graph.states.length, coverage: {complete, partial, unexplored}} using the one rule: unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped. It returns null when checkpoint.json is absent."
+  - "Given the stub registry with one running crawl-set-chunk job, when /progress loads in the production standalone build, then the running card shows member, cycle, phase, frontier, states and coverage, and the per-member table shows chunksCompleted exactly as listCrawlSets() reports it."
+  - "[SEC MOD-2] Given an existing set, when 'Resume' is pressed, then the API spawns the stub CLI exactly as ['queue','add','--set=<setId>','--mode=full','--session-limit=<n>','--repeat=until-empty','--max-chunks=<n>','--source=ui','--json'] (argv log; the pinned argv uses `--name=value` tokens), and the returned jobId is rendered by JobProgress through useJob from queued to running."
+  - "[SEC MOD-2] Given 'Start new set from this set's config', when submitted, then the argv uses the single tokens `--config=<CrawlSetManifest.configPath>` and `--viewports=<the set's viewport names>` taken server-side from set.json, never from request input, together with `--max-chunks=<n>` and `--source=ui`. A request carrying any path or a setId not found by listCrawlSets() gets 400 without spawning."
+  - "Given a running job in the view, when Cancel is pressed, then 1d's /api/jobs/[id] spawns `ariadne jobs cancel <id>` and JobProgress shows the cancelled state. Stub jobs ending in 'lock-held', 'invalid-config', 'crashed' and 'cancelled' each render their designed error state, never raw stderr."
+  - "Given a cross-origin POST, a non-JSON content type, or a non-loopback Host to /api/queue, when sent, then it gets 403 / 415 / 403 and the stub CLI is never spawned. After the full e2e run `git status --porcelain` is empty."
+  - "Given the progress page in each designed state (idle with empty queue, running, queued backlog, finished, each error code), when the Playwright e2e runs @axe-core/playwright, then there are zero violations and every action is keyboard-operable."
+  - "Given coverage and chunk counts, when they are rendered, then they use text, numbers and patterns. Any colour on these numeric facts uses only the 'relative' within-set palette with its 'relative' label and legend, never the calibrated-score palette."
+  - "Given `scripts/env.sh npm test` (read-lib unit tests, including the no-node:sqlite assertion for src/read), `scripts/env.sh npm run test:ui` and `scripts/env.sh npm run typecheck`, when run, then all pass."
+  - "[SEC MOD-3] Given the progress page, when the queue list refreshes, then it does so through a GET re-render (`router.refresh()`) only: the e2e sees no request carrying a `Next-Action` header, and no file under ui/ has a 'use server' directive."
+  - "[SEC MOD-7] Given Resume or Start, when the route builds the argv, then it always contains `--max-chunks=<n>` (body field maxChunks, integer 1–100, default 20; out of range gets 400 without a spawn); given a queued or running job already targets the set, or 10 jobs are queued, when the request arrives, then the route returns the 'running' error state without a spawn; and a body with any extra key (url, config, startUrl, args) gets 400."
+  - "[SEC MOD-4] Given loadQueue() and loadProgress(runDir), when they are called, then job and queue files are resolved under ARIADNE_HOME through confine() and runDir is validated and confined to the runs root; a runDir of '../x', or a queue entry, run directory or checkpoint.json that is a symlink resolving outside its root, is skipped or returns null and nothing outside those roots is read (rows added to READ_INPUT_CASES in test/read.test.ts)."
+steps:
+  - id: research
+    agent: researcher
+    description: "Read the 1d shell (ui/lib/use-job.ts, ui/app/components/JobProgress.tsx, ui/app/api/jobs/[id]/route.ts, ui/lib/ariadne.ts, the e2e stub CLI), src/read (listCrawlSets, listJobs, loadJob, SnapshotSummary.chunksCompleted), src/jobs.ts (first created by ui-scaffold-guards, extended by crawl-run-queue) and src/crawl/queue.ts from crawl-run-queue (file layout, queue add flags), and the CheckpointV2 shape in src/crawl/frontier.ts."
+  - id: behavior-spec
+    agent: tester
+    depends_on: [research]
+    description: "Gherkin specs from the ACs before implementing: loadQueue ordering and read-only, loadProgress fields and coverage rule, the running card, resume and new-set argv, server-side config selection, cancel and error codes, guards, axe, encoding."
+  - id: ui-design
+    agent: ui-designer
+    delegates_to: design
+    depends_on: [behavior-spec]
+    description: "Consume the G1 /design handoff for Crawl progress and queue with start/resume (view 7) and the long-action states; do not start implement until the .pHive/design/index.yaml entry exists"
+  - id: implement
+    agent: developer
+    depends_on: [ui-design]
+    description: "Add src/read/queue.ts (loadQueue, loadProgress) and export it from src/read/index.ts. Build ui/app/progress/page.tsx (server reads plus client polling via useJob), ui/app/api/queue/route.ts (POST enqueue with server-side argv construction), and stub CLI support for `queue add|list`. Reuse JobProgress and /api/jobs/[id] unchanged."
+  - id: test
+    agent: tester
+    depends_on: [implement]
+    description: "Derive tests from the behavior specs into test/read.test.ts (loadQueue, loadProgress) and ui/e2e/progress.spec.ts (prod standalone build, stub argv log, axe per state, guards, git status). Run via scripts/env.sh: `scripts/env.sh node --import tsx --test --test-concurrency=1 test/read.test.ts`, `scripts/env.sh npm run test:ui`, `scripts/env.sh npm run typecheck`."
+  - id: review
+    agent: reviewer
+    depends_on: [test]
+    description: "Security review of the enqueue path: no client-supplied paths, argv array, no shell, guard on all methods. Check that no UI-side chunk counter exists, src/read stays read-only and sqlite-free, the view is faithful to the G1 handoff, all states are axe-clean, and the docs are written."
+  - id: integrate
+    agent: developer
+    depends_on: [review]
+    description: "Commit to feat/ui-complexity-scoring"
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite, ui: next 16 standalone + react 19 + @axe-core/playwright}
+  key_files:
+    - {path: ui/lib/use-job.ts, purpose: "useJob(id) polling hook (1d ui-scaffold-guards)"}
+    - {path: ui/app/components/JobProgress.tsx, purpose: "every designed long-action state (1d)"}
+    - {path: "ui/app/api/jobs/[id]/route.ts", purpose: "GET status via loadJob; POST cancel spawns `ariadne jobs cancel <id>` (1d)"}
+    - {path: src/read/index.ts, purpose: "ReadApi: listCrawlSets, listJobs, loadJob; add loadQueue, loadProgress"}
+    - {path: src/crawl/queue.ts, purpose: "QueueJob files and `queue add` flags (crawl-run-queue)"}
+    - {path: src/crawl/frontier.ts, purpose: "CheckpointV2 shape read by loadProgress"}
+files_to_modify:
+  - {file: src/read/queue.ts, change: "Extend (ui-scaffold-guards created it with loadJob/listJobs): loadQueue(): {jobs, status} (read-only, ordered); loadProgress(runDir): JobStatus['progress'] from checkpoint.json; runDir confined to the runs root. SEC MOD-4: queue and job files through resolveIn() under ARIADNE_HOME; runDir through the snapshot-id validator and resolveIn() under the runs root; symlinks resolving outside are skipped"}
+  - {file: src/read/index.ts, change: "Export loadQueue, loadProgress"}
+  - {file: ui/app/progress/page.tsx, change: "NEW. Running card, per-member table (chunksCompleted, frontier, coverage), queue, recent jobs, start/resume actions"}
+  - {file: ui/app/api/queue/route.ts, change: "NEW. POST {action: 'resume' | 'new', setId, sessionLimitSec, maxChunks}: reject any other body key with 400; validate setId against listCrawlSets() and maxChunks as an integer 1-100 (default 20); return the 'running' error without a spawn when loadQueue() shows a queued or running job for the set or 10 queued jobs (SEC MOD-7); build the options server-side from set.json and call runAriadne(['queue','add'], options, []) so every value is one `--name=value` token, always with `--max-chunks=<n>` and `--source=ui` (SEC MOD-2); return {jobId}"}
+  - {file: ui/e2e/fixtures/bin/ariadne, change: "Handle `queue add|list` and stub job state transitions, including each error code"}
+  - {file: ui/e2e/progress.spec.ts, change: "NEW. Every UI AC above, with an axe scan per state. SEC MOD-2/MOD-3/MOD-7: pinned `--name=value` argv with --max-chunks and --source=ui; maxChunks 0 and 101 get 400; an extra body key gets 400; a second Resume for a set with an active job, and an 11th queued job, return 'running' with no new stub log line; no Next-Action request during refresh"}
+  - {file: test/read.test.ts, change: "loadQueue ordering and read-only; loadProgress fields and coverage rule; null when absent"}
+  - {file: README.md, change: "UI section: Crawl progress, enqueue/resume, and that the worker must be running (`ariadne queue run --watch`)"}
+  - {file: docs/graph-schema.md, change: "Note which C9 fields the progress view reads (no format change)"}
+  - {file: ui/lib/ariadne.ts, change: "SEC MOD-2: append exactly the pair ['queue','add'] to ALLOWED_COMMANDS; `queue run`, `queue rm` and `queue list` stay rejected"}
+code_examples:
+  - title: The progress shape loadProgress returns (C9)
+    file: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    snippet: |
+      progress: { phase: string; done: number; total: number | null;
+                  frontier?: number; states?: number; coverage?: CoverageCounts } | null;
+  - title: Reference CLI spawn with an argument array (portunus)
+    file: /pantheon/code/portunus/ui/lib/portunus.ts
+    snippet: |
+      export function runPortunus(args: string[], stdin?: string, signal?: AbortSignal): Promise<RunResult> {
+        return new Promise((resolve, reject) => {
+          const child = spawn("portunus", args, {
+            signal,
+            env: process.env,
+            stdio: ["pipe", "pipe", "pipe"],
+design_decisions:
+  - decision: "The enqueue API accepts only {action, setId, sessionLimitSec (integer 60-14400), maxChunks (integer 1-100, default 20)}; any other key is a 400 (SEC MOD-7). configPath and viewports come from runs/sets/<setId>/set.json, read server-side, and setId must appear in listCrawlSets(). No path or free text reaches the argv from the client."
+    rationale: "R15. It also avoids adding a configs listing to the pinned ReadApi."
+  - decision: "loadProgress coverage uses unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped, the same snapshot-facts rule that coverage-flags (3b) and feature-inventory pin, through the one exported coverage function (never a second copy)."
+    rationale: "C9 progress.coverage is optional, but Phase 2b's goal shows coverage now. One rule keeps the numbers consistent."
+  - decision: "Chunks completed come only from SnapshotSummary.chunksCompleted (CheckpointV2.chunk.completed). The UI never derives a count from JobStatus.cycle."
+    rationale: "C9: one chunk counter."
+  - decision: "The view polls the running job via useJob, and refreshes the queue list on the same interval through a GET re-render (`router.refresh()`) only, never via a Server Action and never via a second polling hook (SEC MOD-3)."
+    rationale: "1d owns job polling; 2b reuses it (Phase 1d change 1)."
+  - decision: "loadQueue is read-only. Stale running statuses are shown as reported; crash marking is done by `ariadne jobs list` and the worker."
+    rationale: "src/read never writes (C11, D8)."
+  - decision: "DO: loadQueue/loadProgress, the progress page, the enqueue route, stub extension, e2e, docs. DO NOT: start or stop the worker from the UI, add a scheduled start, add job priorities, or build new polling or cancel code."
+    rationale: "Scope boundary; Decision 7 keeps the worker hand-started."
+  - decision: "[SEC MOD-7] Every UI-created crawl job is finite: the route always sends --max-chunks (1-100, default 20) with --source=ui, refuses to enqueue while the set already has a queued or running job, and refuses when 10 jobs are queued. The CLI enforces the --max-chunks rule again for --source=ui (crawl-run-queue), and the worker's disk floor is the last line of defence."
+    rationale: "Verdict MOD-7: Resume sent `--repeat until-empty` with no --max-chunks, so one click (or one clickjacked click) started a crawl that ran until the disk was full."
+cross_cutting:
+  - {concern: documentation, action: "Add the Crawl progress section to README.md's UI docs: enqueue/resume semantics, and that a hand-started worker (`scripts/env.sh ariadne queue run --watch`) must be running. Note in docs/graph-schema.md which JobStatus/checkpoint fields the view reads."}
+  - {concern: security, action: "Verdict MOD-2, MOD-3, MOD-4 and MOD-7: pinned `--name=value` argv; no Server Actions (GET re-render only); finite --max-chunks, one active job per set and a 10-job queue bound; strict body keys; loadQueue and loadProgress through confine()."}
+risks:
+  - {severity: high, description: "R15: enqueue path injection.", mitigation: "Server-side argv from set.json, setId allow-listed by listCrawlSets, numeric bounds, no shell; cross-origin 403 e2e."}
+  - {severity: medium, description: "A ghost job spins forever when the worker crashed.", mitigation: "The CLI and worker mark crashed statuses (crawl-run-queue). JobProgress renders 'crashed'; e2e covers it."}
+  - {severity: low, description: "Users expect Start to start the worker.", mitigation: "The designed empty and backlog states say the worker is hand-started on dragon, with the command."}
+references:
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      loadOverlay(target: string): Overlay | null; loadQueue(): { jobs: QueueJob[]; status: JobStatus[] };
+      loadJob(id: string): JobStatus | null; listJobs(o?: { active?: boolean }): JobStatus[];
+      loadProgress(runDir: string): JobStatus['progress'];
+      export interface SnapshotSummary { ... coverage: CoverageCounts; chunksCompleted: number;   // from CheckpointV2.chunk.completed
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      The UI gains the Priorities editor and Crawl progress (enqueue through queue add; the returned job id is
+      polled with 1d's useJob/JobProgress, including cancel). ui-scaffold-guards also owns job polling:
+      ui/app/api/jobs/[id]/route.ts (GET status via loadJob; POST cancel spawns `ariadne jobs cancel <id>`), a
+      useJob(id) polling hook and a JobProgress component covering every designed state. ui-measure-action (3a)
+      and ui-crawl-progress (2b) reuse them; they don't build their own.
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Long actions (Measure, enqueue, and Epic 2's derive/accept). Designed states for queued, progress, cancel,
+      and each JobErrorCode, all driven by the jobs registry (C9).
+      export type JobErrorCode = 'stale-graph' | 'lock-held' | 'invalid-config' | 'not-found'
+        | 'running' | 'cancelled' | 'crashed' | 'internal';

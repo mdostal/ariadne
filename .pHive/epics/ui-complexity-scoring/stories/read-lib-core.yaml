@@ -1,0 +1,143 @@
+id: read-lib-core
+epic: ui-complexity-scoring
+title: src/read core - JSON-only readGraphJson, listSnapshots, loadGraph, screenshotPath with runs-root confinement
+status: pending
+complexity: medium
+methodology: bdd
+step: 1a
+core: true
+depends_on: [schema-v2-contract]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: false
+  justification: "The read library is plumbing verified by pass/fail tests (the import graph never reaches node:sqlite, and ids stay confined to the runs root); it exposes existing data and changes no measurable quantity."
+description: |
+  Create the read library that the CLI ranking (measure-skeleton) and later the Next.js UI read through,
+  with no path to node:sqlite. Implements the C11 subset for 1a: `listSnapshots()`, `loadGraph(id)`,
+  `screenshotPath(snapshotId, stateId)` and the `SnapshotSummary` shape, plus the move of `readGraphJson`
+  from src/store.ts:20 into a JSON-only `src/read/graph-json.ts` that src/store.ts re-exports for existing
+  callers (R6). Roots come only from src/paths.ts (created by host-rule-env): the runs root is
+  ARIADNE_RUNS, else the config outDir, default `runs`; ids from callers are validated and confined,
+  never joined blindly. `screenshotPath` throws for anything that resolves outside the runs root.
+  A test walks the import graph from src/read/index.ts and fails if node:sqlite is reachable.
+  Later stories add the rest of C11 (listCrawlSets, loadScores, sameRoute, jobs, overlay ...) to this module.
+  Runs alongside the crawler chain: it touches no crawler, collector or fixture file.
+acceptance_criteria:
+  - "Given src/read/index.ts, when test/read.test.ts walks every static and dynamic import reachable from it (relative .ts imports followed recursively), then no module imports 'node:sqlite' and none imports src/store.ts."
+  - "Given existing callers (src/cli.ts summarize, test/store.test.ts, test/crawler.test.ts), when they import readGraphJson from src/store.ts, then it is the same function as src/read/graph-json.ts's export and still rejects any schemaVersion other than 2 with an error matching /schemaVersion/."
+  - "Given a runs root containing three v2 snapshot dirs (two finished with graph.json, one running with only checkpoint.json), one v1 dir, one dir without either file, and a sets/ dir, when listSnapshots() runs, then it returns exactly the three v2 snapshots sorted by startedAt descending, each matching the C11 SnapshotSummary shape: viewportName and viewportClass from snapshot.viewport, crawlSet, status, states and edges counts, coverage counts (unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped), chunksCompleted 0, scores { present: scores.json exists, stale: null }."
+  - "Given loadGraph(id) with a known id, then it returns the Graph from graph.json (or from checkpoint.json's graph while running); given an unknown id, an id containing '/', '..', or characters outside [A-Za-z0-9._-], then it throws a not-found error and reads no file outside the runs root."
+  - "Given a state whose screenshot.path is 'screens/<id>.webp', when screenshotPath(snapshotId, stateId) is called, then it returns the absolute path under <runsRoot>/<snapshotId>/; when the stored path contains '../' or is absolute, or the screens entry is a symlink pointing outside the runs root, or the state has no screenshot, then it throws."
+  - "Given ARIADNE_RUNS set to a temp dir, when createReadApi() is called with no arguments, then it reads from that dir; when unset, it uses src/paths.ts runsRoot() (config outDir default 'runs'); request input never selects the root."
+  - "Given `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`, then both pass, all fixtures are written under os.tmpdir() (TMPDIR under /pantheon), and the posttest sandbox-HOME guard passes."
+  - "[SEC MOD-4] Given any ReadApi function that takes an id, a name or a path, when it is called, then it validates the value with one exported validator per kind (src/read/validate.ts) and resolves the file through confine(); given a snapshot directory, set directory, graph.json or checkpoint.json that is a symlink resolving outside the runs root, when listSnapshots and loadGraph run, then listSnapshots skips it and loadGraph throws not-found; and snapshot ids must start with an alphanumeric character ('.hidden', '-x' and '..' are rejected)."
+steps:
+  - id: research
+    description: "Read src/store.ts (readGraphJson :20 and its imports), src/paths.ts (runsRoot, confine), src/model.ts (v2 Graph/SnapshotMeta/State.screenshot), every importer of readGraphJson (grep), and the C11 excerpt below"
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: no node:sqlite reachable, re-export identity + version rule, listing rules incl. running/v1/empty dirs, id validation, screenshotPath confinement incl. symlink, root resolution"
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: "Create src/read/graph-json.ts and src/read/index.ts (createReadApi + the three functions); make src/store.ts re-export readGraphJson; add the D2 note"
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive test/read.test.ts from the behavior specs (temp runs roots built with writeGraphJson; symlink case via fs.symlinkSync); run `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`"
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check C11 names/shapes verbatim, confinement uses realpath, no node:sqlite path, files touched stay within files_to_modify (parallel bounded slice)"
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/store.ts, purpose: "readGraphJson (:20) to move; imports DatabaseSync from node:sqlite at the top, which is why src/read must never import store.ts"}
+    - {path: src/paths.ts, purpose: "runsRoot(cfgOutDir?), confine(root, p), ariadneHome() (host-rule-env)"}
+    - {path: src/model.ts, purpose: "Graph, SnapshotMeta (viewport.class, crawlSet), State.screenshot, SCHEMA_VERSION (no imports, safe to import)"}
+    - {path: src/crawler.ts, purpose: "run-dir layout: <outDir>/<snapshotId>/{graph.json, graph.sqlite, checkpoint.json, screens/}"}
+    - {path: test/store.test.ts, purpose: "sampleGraph() to build fixture runs roots"}
+files_to_modify:
+  - {file: src/read/graph-json.ts, change: "NEW: readGraphJson(path) moved verbatim from src/store.ts (imports only node:fs and ../model.ts)"}
+  - {file: src/read/index.ts, change: "NEW: C11 types ReadApi (declared in full; methods not yet implemented are absent from the returned object until their stories land, typed via Pick), SnapshotSummary, CrawlSetSummary (type only); createReadApi(roots = { runsRoot: runsRoot(), home: ariadneHome() }) implementing listSnapshots, loadGraph, screenshotPath; isSnapshotId() validator. SEC MOD-4: isSnapshotId moves to src/read/validate.ts and is re-exported; every path is built with resolveIn(), never with a bare join"}
+  - {file: src/store.ts, change: "remove the readGraphJson body; `export { readGraphJson } from './read/graph-json.ts';`"}
+  - {file: test/read.test.ts, change: "NEW: import-graph scan, re-export identity, listing, loadGraph id validation, screenshotPath confinement incl. symlink, root resolution. SEC MOD-4: symlinked snapshot dir, set dir, graph.json and checkpoint.json cases; leading-character cases; a table READ_INPUT_CASES with one hostile-input row per ReadApi function and a guard that fails when createReadApi() exposes a function that takes an id, name or path and has no row"}
+  - {file: docs/decisions.md, change: "D2 gains one paragraph: JSON readers live in src/read (graph-json.ts), which never imports node:sqlite so the UI bundle stays free of it; SQLite stays the queryable copy written by store.ts"}
+  - {file: src/read/validate.ts, change: "NEW (SEC MOD-4): one exported validator per kind, isSnapshotId (^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$ and no '..'), isStateId (^[0-9a-f]{16}$) and isTargetSlug (SLUG_RE from src/paths.ts), plus resolveIn(root, ...parts) = confine(root, join(root, ...parts)). Later stories add their validator here (set id, job id, curves name), never inline in a loader"}
+code_examples:
+  - title: "Function that moves (src/store.ts:20-26)"
+    file: src/store.ts
+    snippet: |
+      export function readGraphJson(path: string): Graph {
+        const g = JSON.parse(readFileSync(path, 'utf8')) as Graph;
+        if (g.snapshot?.schemaVersion !== SCHEMA_VERSION) {
+          throw new Error(`Unsupported graph schemaVersion ${g.snapshot?.schemaVersion} (expected ${SCHEMA_VERSION})`);
+        }
+        return g;
+      }
+  - title: "The import that must never reach src/read (src/store.ts:1-5)"
+    file: src/store.ts
+    snippet: |
+      import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+      import { dirname } from 'node:path';
+      import { DatabaseSync } from 'node:sqlite';
+      import type { Graph } from './model.ts';
+      import { SCHEMA_VERSION } from './model.ts';
+design_decisions:
+  - decision: "The API is a factory, createReadApi(roots?), whose default roots come from src/paths.ts; tests pass explicit temp roots from code."
+    rationale: "C11: roots never come from request input; a factory keeps tests hermetic without env juggling."
+  - decision: "listSnapshots() lists v2 runs only; a dir with another schemaVersion or no graph is skipped; loadGraph on such an id throws the version error."
+    rationale: "Part 3b: read-lib functions throw only on corruption or version mismatch, and one stale dir must not break the list."
+  - decision: "A running crawl (no graph.json yet) is listed from checkpoint.json's graph."
+    rationale: "The crawler writes graph.json only in finish(); the UI must show in-progress runs."
+  - decision: "SnapshotSummary.coverage uses the one coverage rule (unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped); chunksCompleted is 0; scores.stale is null."
+    rationale: "C11 pins the shape now. The coverage rule is already the final one (planner decision B); coverage-flags (3b) only moves it into src/measure/coverage.ts. chunksCompleted is completed by ui-crawl-sets-list (1d) from CheckpointV2.chunk.completed, which priority-frontier defines and crawl-mode-full makes live (2a). Staleness is a fact the read lib returns (SnapshotSummary.scores.stale: StaleReason | null, and loadScores().stale): this story pins the field, ui-crawl-sets-list (1d) fills it in src/read/sets.ts from the C2 staleness check and owns the UI surface for it (the stale-scores badge). ui-read-lib-bridge only wires the UI to src/read and replaces no interim value."
+  - decision: "screenshotPath confines with realpath against the runs root and also rejects absolute or '..' stored paths."
+    rationale: "GET serves screenshots in 1d (grill H6); traversal must fail in the library, not only in the route."
+  - decision: "Scope. DO: graph-json.ts, index.ts with three functions, store.ts re-export, test, D2 note. DO NOT: implement listCrawlSets, loadScores or any other C11 method, touch src/crawler.ts, the fixture, docs/graph-schema.md or README.md (parallel-slice disjointness), or add caching."
+    rationale: "Bounded slice that runs alongside screenshot-capture and fixture-app-v2."
+  - decision: "[SEC MOD-4] Validation and confinement are one mechanism for the whole read library: src/read/validate.ts holds one validator per kind and resolveIn(), and every ReadApi function that takes an id, a name or a path uses both. test/read.test.ts keeps a table (READ_INPUT_CASES) with a hostile-input row per function, and fails when a function has no row, so each later story that adds a loader (loadScores, loadFeatures, loadSetScores, loadSuggestions, loadProgress, loadCurves, loadOverlay, loadJob and any other) must add its row and carries the same acceptance criterion with its own files."
+    rationale: "Verdict MOD-4: only screenshotPath had a realpath and symlink rule; the other read functions relied on regexes alone."
+cross_cutting:
+  - {concern: snapshot-schema-sync, action: "graph-json.ts keeps the exact reject-other-versions rule against SCHEMA_VERSION from src/model.ts; no shape is added or changed"}
+  - {concern: documentation, action: "docs/decisions.md D2: readers in src/read never import node:sqlite (R6); D8 (UI packaging) is written later by ui-read-lib-bridge"}
+  - {concern: security, action: "Verdict MOD-4: per-kind validators plus confine() for every ReadApi input; symlinked snapshot or set directories and graph files outside the runs root are skipped or not-found; the READ_INPUT_CASES guard makes later loaders inherit the rule."}
+risks:
+  - {severity: medium, description: "R6: node:sqlite gets pulled into the Next bundle through readGraphJson in src/store.ts.", mitigation: "JSON-only src/read/graph-json.ts, store.ts re-exports it, and a recursive import-graph test fails on any path to node:sqlite or store.ts."}
+  - {severity: medium, description: "Path traversal through snapshot or state ids, or a planted symlink in screens/.", mitigation: "Id allow-list regex, realpath confinement, symlink test case."}
+  - {severity: low, description: "Interim SnapshotSummary values (coverage, chunksCompleted, stale) are mistaken for final semantics.", mitigation: "Documented in code comments naming the owning story: coverage-flags moves the (already final) coverage rule; ui-crawl-sets-list completes chunksCompleted (from CheckpointV2.chunk.completed) and scores.stale in src/read/sets.ts and owns the staleness display. ui-read-lib-bridge replaces none of them."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface ReadApi {
+        listCrawlSets(): CrawlSetSummary[]; listSnapshots(): SnapshotSummary[]; loadGraph(id: string): Graph;
+        loadScores(id: string, o?: { curves?: CurvesSelection }): ScoredSnapshot & { stale: StaleReason | null };
+        ...
+        screenshotPath(snapshotId: string, stateId: string): string;   // throws outside the runs root
+        sameRoute(setId: string, snapshotId: string, stateId: string): Record<string, string[]>;
+      }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface SnapshotSummary {
+        id: string; target: string; role: string; viewportName: string; viewportClass: ViewportClass;
+        crawlSet: string | null; status: SnapshotMeta['status']; states: number; edges: number;
+        coverage: CoverageCounts; chunksCompleted: number;                // from CheckpointV2.chunk.completed
+        scores: { present: boolean; stale: StaleReason | null };
+      }
+      export interface CoverageCounts { complete: number; partial: number; unexplored: number }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      src/read/ never imports node:sqlite. readGraphJson moves from src/store.ts:20 into a JSON-only src/read/graph-json.ts, which
+      src/store.ts re-exports for existing callers, so the Next bundle never pulls in node:sqlite (R6). Roots come from src/paths.ts:
+      ARIADNE_HOME (default ~/.ariadne, set under /pantheon by scripts/env.sh) and the runs root (ARIADNE_RUNS, else the config outDir,
+      default runs). They never come from request input.
+      6. src/read/ (new): listSnapshots, loadGraph, screenshotPath (C11), and graph-json.ts ... No module under src/read/ imports
+      node:sqlite, and a test asserts it.

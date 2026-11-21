@@ -1,0 +1,125 @@
+id: leaves-groupings
+epic: ui-complexity-scoring
+title: Measure every Groupings leaf (landmarks, geometric clusters, list/table groups) as raw values
+status: pending
+complexity: medium
+methodology: bdd
+step: 3a
+core: true
+depends_on: [collector-structure-facts, metric-tree-rollup]
+metric:
+  applies: false
+  justification: "Each Groupings leaf is compared with a hand-written value per fixture page, which is a pass/fail equality; the leaves are raw measurements of the target app, not a number this story aims to move."
+description: |
+  Fills the Groupings family of the Epic 1 leaf registry (contract C2) with raw per-state values:
+  groupings.landmarks, groupings.clusters, groupings.headingsPerSection, groupings.listTableGroups and
+  groupings.maxGroupSize. They are computed from the v2 structure facts that collector-structure-facts
+  captured (State.landmarks with boxes, Control.groupId) and from a deterministic geometric clustering of
+  control boxes. New file src/measure/leaves/groupings.ts; LeafDefs go in src/measure/leaves/registry.ts
+  with one registryVersion bump. Fold membership uses the pinned fold rule (src/measure/leaves/fold.ts).
+  Values are raw; the read-time tree (metric-tree-rollup) scores them. Failures are isolated per leaf.
+  DO: groupings.ts, registry entries, test/leaves-groupings.test.ts, the docs/measure.md Groupings catalogue.
+  DO NOT: edit src/crawler.ts, src/browser/collect.js or the fixture pages; add C1/C2 fields; change Items
+  leaves; make the cluster gap configurable per target (it is an algorithm constant).
+acceptance_criteria:
+  - "Given fixture-app-v2's landmarks/lists/tables page, wizard step page, hub and Create dialog crawled at desktop into a TMPDIR run dir and measured, when scores.json is read, then every Groupings leaf equals the hand-written table in test/leaves-groupings.test.ts for both fold and page scopes."
+  - "Given synthetic boxes A(0,0,10,10), B(30,0,10,10) and C(100,0,10,10) with CLUSTER_GAP_PX = 24, when clusters are computed, then A and B are one cluster (gap 20) and C is another, groupings.clusters = 2, groupings.maxGroupSize = 2; reversing the control order gives identical results."
+  - "Given a state with 3 landmarks of which one has box.y >= viewport.height, when groupings.landmarks is computed, then fold = 2 and page = 3."
+  - "Given controls with groupId values ['list:0','list:0','table:1', null] in scope, when groupings.listTableGroups is computed, then the value is 2 (distinct non-null groupIds among in-scope, non-hidden controls)."
+  - "Given a state with 4 headings and 2 landmarks, when groupings.headingsPerSection is computed, then page = 2.0; with 0 landmarks the divisor is 1; the leaf has no fold key (page-only)."
+  - "Given a state whose landmarks or groupId facts are null, when measure runs, then the dependent leaves are 'failed' with error 'missing structure facts: re-crawl', clusters and maxGroupSize still have values, and measure exits 0."
+  - "Given the test crawl used for the hand counts, when its fixture request log is inspected, then risky controls were never pressed (activated: false edges) and every mutating request was aborted."
+  - "Given an older scores.json, when loadScores reads it, then stale is 'leaves-added'."
+  - "Given the change, when `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck` and `scripts/env.sh node --import tsx --test test/leaves-groupings.test.ts` run, then all exit 0 and the host-rule guard test still passes."
+steps:
+  - id: research
+    description: >-
+      Read the collector-structure-facts output (State.landmarks shape, Control.groupId/landmark values on the
+      fixture), src/measure/leaves/fold.ts and registry.ts, and the leaves-items pattern if it has merged. Write the
+      hand-count table per fixture page and scope, including the expected clusters at CLUSTER_GAP_PX = 24.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: each leaf per scope, clustering determinism and order independence, missing facts, crawl safety of the test crawl."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: "Write src/measure/leaves/groupings.ts (exported CLUSTER_GAP_PX and a pure clusterBoxes()), register the five LeafDefs (registryVersion + 1), and add the Groupings catalogue to docs/measure.md."
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive tests from the behavior specs into test/leaves-groupings.test.ts; run via scripts/env.sh."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check definitions, fold rule reuse, cluster determinism (no dependence on array order or floating hash order), single registryVersion bump, no crawler/collector edits."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/measure/leaves/fold.ts, purpose: "pinned fold rule"}
+    - {path: src/measure/leaves/registry.ts, purpose: "LeafDef entries + registryVersion"}
+    - {path: src/measure/leaves/items.ts, purpose: "sibling leaf module pattern (failure isolation, scope handling)"}
+    - {path: src/model.ts, purpose: "v2 Landmark {role, name, box}, Control.groupId, State.headings"}
+    - {path: test/crawler.test.ts, purpose: "fixture crawl pattern"}
+files_to_modify:
+  - {file: src/measure/leaves/groupings.ts, change: "new: five Groupings leaves; export CLUSTER_GAP_PX = 24 and clusterBoxes(boxes)"}
+  - {file: src/measure/leaves/registry.ts, change: "5 LeafDefs; registryVersion + 1"}
+  - {file: src/measure/index.ts, change: "wire groupings leaves into the per-state measure loop (same pattern as items)"}
+  - {file: test/leaves-groupings.test.ts, change: "new: synthetic + fixture hand counts + crawl-safety assertions"}
+  - {file: docs/measure.md, change: "Groupings catalogue rows; clustering algorithm and gap constant"}
+code_examples:
+  - title: "v2 Landmark and group facts this story reads (structured-outline C1)"
+    file: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    snippet: |
+      export interface Landmark {                // filled 1b
+        role: 'banner' | 'navigation' | 'main' | 'complementary' | 'contentinfo' | 'search' | 'form' | 'region';
+        name: string | null; box: Box;
+      }
+      groupId: string | null;                  // 'list:3' | 'table:0' | 'grid:1'
+  - title: "Box type used for the gap computation (src/model.ts)"
+    file: src/model.ts
+    snippet: |
+      export interface Box {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+      }
+design_decisions:
+  - decision: "Clustering: single linkage over in-scope non-hidden controls; two boxes link when gap <= CLUSTER_GAP_PX (24 CSS px), where gap = max(dx, dy), dx = max(0, b.x - (a.x + a.width), a.x - (b.x + b.width)) and dy likewise. Clusters = connected components (union-find), O(n^2)."
+    rationale: "Deterministic and order-independent; boxes are page coordinates so fold and page share one algorithm. The gap is an algorithm constant (changing it bumps measureVersion), not target config."
+  - decision: "Leaf definitions: landmarks = State.landmarks in scope (fold: landmark box by the fold rule's box test), count, [fold, page], log-normal; clusters = component count, [fold, page], log-normal; headingsPerSection = headings.length / max(1, landmarks.length), ratio, [page], log-normal; listTableGroups = distinct non-null groupId among in-scope controls, count, [fold, page], log-normal; maxGroupSize = size of the largest geometric cluster (0 when no controls), count, [fold, page], log-normal."
+    rationale: "Design §3 Slice 2 Groupings list. Headings have no boxes, so headingsPerSection is page-only, as in leaves-items."
+  - decision: "Null State.landmarks fails landmarks and headingsPerSection; all-null groupId (facts absent) fails listTableGroups. Error text 'missing structure facts: re-crawl'."
+    rationale: "Visible failure nulls the family at read time (D2)."
+  - decision: "registryVersion + 1 (from the value current at merge); measureVersion unchanged."
+    rationale: "C2 staleness: new leaves read as leaves-added."
+cross_cutting:
+  - {concern: documentation, action: "docs/measure.md Groupings catalogue (definition, unit, scopes, curve, inputs) plus the clustering algorithm and CLUSTER_GAP_PX. No graph-schema change."}
+  - {concern: crawl-safety, action: "No edits to src/crawler.ts or collect.js. The fixture crawl in the test asserts risky controls stay activated: false and the request log shows no mutating request reached the server."}
+  - {concern: snapshot-schema-sync, action: "Fills existing C2 slots only; no change to src/model.ts, SQL_SCHEMA, scores types or docs/graph-schema.md. scores.sqlite rows come from the existing writer."}
+risks:
+  - {severity: medium, description: "Geometric clusters are unstable across viewports (outline Part 7 assumption).", mitigation: "Single leaf; if noisy on flayr it can be marked informational in a later registry version without a schema change."}
+  - {severity: low, description: "Collector caps headings at 10 h1/h2, which bounds headingsPerSection.", mitigation: "Documented in docs/measure.md."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Groupings @state: groupings.landmarks, groupings.clusters, groupings.headingsPerSection, groupings.listTableGroups, groupings.maxGroupSize
+      src/measure/leaves/items.ts and groupings.ts use geometric clustering of control boxes.
+      Validation: every Items and Groupings leaf matches hand counts on fixture pages for both scopes, with fold
+      membership from the pinned box rule.
+  - path: .pHive/epics/ui-complexity-scoring/docs/design-discussion.md
+    relevant_excerpt: |
+      Groupings: landmark regions; distinct control clusters (geometric clustering of boxes); headings-to-sections ratio;
+      list/table groups; maximum controls in any one group.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Fold rule (one rule, pinned). Fold facts are never captured or stored. Measure derives every fold-scope leaf from the
+      stored boxes and Snapshot.viewport: a control is in the fold when visibility !== 'hidden' && box.y < viewport.height
+      && box.x < viewport.width (boxes are page coordinates).

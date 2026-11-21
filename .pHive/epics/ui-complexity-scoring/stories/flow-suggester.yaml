@@ -1,0 +1,139 @@
+id: flow-suggester
+epic: ui-complexity-scoring
+title: Rule-based flow suggester run per new state; the crawler is the single writer of suggestions.json
+status: pending
+complexity: high
+methodology: bdd
+step: 4b
+core: true
+depends_on: [target-overlay-cli, statematcher-flow-config, feature-inventory, leaves-levels-connectivity, collector-structure-facts]
+metric:
+  applies: false
+  justification: "Suggestions are rule-based and deterministic, checked by which rule fires on which planted fixture page; whether they are useful is judged by the founder through accept and reject in flows-accept-cli and ui-suggestions-panel, not by a number available when this story closes."
+description: |
+  Objective: during every crawl, propose candidate flows from five deterministic rules and keep
+  runs/<id>/suggestions.json current, with ids stable across viewports and re-crawls.
+  Implements C6 Suggestion / SuggestionsFile and SuggestRule in src/measure/suggest.ts (pure rules,
+  id, score) and a crawler hook in src/crawler.ts that runs on each newly recorded state.
+  The crawler is the single writer of suggestions.json: entries are never removed, there is no status
+  field, the file is rewritten atomically. Status (accepted / rejected / priority) lives only in the
+  ARIADNE_HOME overlay (ARIADNE_HOME/targets/<target>/overlay.json), written by the CLI (flows-accept-cli).
+  Ids hash the canonical `to` matcher plus the evidence state's route prefix, never navLandmark or the
+  feature id, so a nav change cannot re-key suggestions and orphan overlay status (R27).
+  Last link of the crawler serialization chain (outline Part 6): it re-runs the crawl-safety fixture suite.
+  The suggester only reads captured data; it never presses, types or navigates.
+  DO: src/measure/suggest.ts, the hook and suggest config in src/crawler.ts / src/config.ts, tests, docs.
+  DO NOT: write the overlay, add CLI accept/reject (flows-accept-cli), add loadSuggestions or UI,
+  change C6 shapes, or change the signature algorithm.
+acceptance_criteria:
+  - "Given the fixture app, when a bounded crawl runs, then each rule fires on its planted page: verb on the 'Create ...'/'Add ...' controls, form-submit on the required-field form, wizard on the last 'Step 3 of 3' step, create-dialog on the 'Create ...' dialog, and betweenness-entry on the hub's entry into an unexplored subtree."
+  - "Given the wizard's last-step submit is found by both the wizard and form-submit rules, when suggestions are merged, then they collapse into one suggestion (same id) with both evidence entries, and evidence never exceeds 5 entries."
+  - "Given the fixture crawled at desktop and at mobile, when both suggestions.json files are compared, then every suggestion produced in both has the same id in both files."
+  - "Given two State inputs that differ only in the nav landmark's label and navLandmark index, when suggestForState runs on each, then the suggestion ids are identical (unit test)."
+  - "Given a crawl interrupted and resumed with --resume, when it finishes, then suggestions.json still holds every earlier suggestion with its original firstSeenAt, and nothing was removed."
+  - "Given a crawl with the suggester enabled and one with suggest.enabled false, when their fixture request logs are compared, then they contain the same requests, the wizard's risky Publish is never pressed, every non-GET/HEAD/OPTIONS request is still aborted, and no robots-disallowed or excluded URL is fetched (crawl-safety)."
+  - "Given a pushState soft navigation into a robots-disallowed route, when the crawler discards that state, then no suggestion has that state as evidence."
+  - "Given a fixture crawl, when the run directory is inspected, then suggestions.json validates as a C6 SuggestionsFile (suggestionsVersion 1, snapshotId, crawlSet) and no Suggestion has a status field."
+  - "Given a crawl of more than 25 states, when timings are logged, then betweenness was computed once per 25 new states plus once at crawl end (not per state), and stats/logs show the suggester time."
+  - "Given the change, when `. scripts/env.sh && npm test && npm run typecheck` runs, then the full crawl-safety fixture suite and all other suites pass and nothing is written outside /pantheon."
+  - "[SEC MOD-9] Given a fixture control named `Save * all`, when a suggestion is emitted for it, then no matcher is of the `{ re }` form and the '*' is replaced by a space, so crawled text never acts as a wildcard; and matches(suggestion.to, <the evidence state>) is still true."
+steps:
+  - {id: research, description: "Read src/crawler.ts addState/explore/loop and the overlay re-read added by target-overlay-cli; src/measure/features.ts (route-prefix and live feature functions); src/measure/graph.ts; src/browser/collect.js stepMarkers/landmarks output; test/crawler.test.ts crawl-safety assertions", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing: each rule on its page, merge and evidence cap, cross-viewport ids, nav-label stability, resume, crawl-safety parity, soft-nav exclusion, file shape, betweenness cadence", agent: tester, depends_on: [research]}
+  - {id: implement, description: "Create src/measure/suggest.ts (rules, canonical, suggestionId, score, merge); add the per-new-state hook, the every-25-states betweenness pass and the atomic suggestions.json writer to src/crawler.ts; add `suggest` config to src/config.ts; log new suggestions", agent: developer, depends_on: [behavior-spec]}
+  - {id: test, description: "Derive test/suggest.test.ts (unit rules, ids) and fixture crawl tests (rules fire, viewports, resume, crawl-safety request log) from the behavior specs; run via `. scripts/env.sh && npm test && npm run typecheck`", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Crawl-safety checklist on the diff to src/crawler.ts; confirm single writer, no status field, ids exclude navLandmark and featureId, nothing pressed by the suggester", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/crawler.ts, purpose: "addState() records each new state (hook point); explore()/loop() and checkpoint(); crawler chain file"}
+    - {path: src/config.ts, purpose: "CrawlConfig defaults and validate(); add suggest.{enabled, betweennessEvery}"}
+    - {path: src/measure/features.ts, purpose: "route-prefix function and live feature approximation (featureIdFor); reuse, never duplicate"}
+    - {path: src/measure/graph.ts, purpose: "traversable graph for betweenness (graphology-metrics)"}
+    - {path: src/measure/matcher.ts, purpose: "C4 StateMatcher / TextPattern types used for from and to"}
+    - {path: src/signature.ts, purpose: "normalizeName (:40) used in the canonical form; signature algorithm unchanged"}
+    - {path: src/store.ts, purpose: "writeFileAtomic for suggestions.json"}
+    - {path: test/crawler.test.ts, purpose: "crawl-safety fixture request-log assertions to extend"}
+files_to_modify:
+  - {file: src/measure/suggest.ts, change: "CREATE: suggestForState(input) -> Suggestion[]; betweennessEntries(graph, frontier); canonical(to); suggestionId(to, routePrefix); scoreOf(evidence); mergeSuggestion(existing, incoming). SEC MOD-9: every crawled string placed in a matcher goes through literalText() from src/measure/matcher.ts; the suggester never emits a `{ re }` matcher; a betweenness-entry whose route contains '*' is skipped with a log line"}
+  - {file: src/crawler.ts, change: "Hook after addState for each new recorded state; betweenness pass every suggest.betweennessEvery new states and at crawl end; load suggestions.json on --resume; rewrite it atomically when it changes; log 'suggest <id> <name>' for new ids"}
+  - {file: src/config.ts, change: "ADD suggest: { enabled: boolean (default true); betweennessEvery: number (default 25) } with validation"}
+  - {file: test/suggest.test.ts, change: "CREATE: unit tests per rule, merge, evidence cap, ids (nav-label stability), score ordering. SEC MOD-9: control 'Save * all' gives a matcher with no '*' and no `{ re }`, and matches() of that matcher against the evidence state is true; a route containing '*' yields no suggestion"}
+  - {file: test/crawler.test.ts, change: "ADD fixture crawl assertions: rules fire, cross-viewport ids, resume, request-log parity with suggester off, Publish unpressed"}
+  - {file: docs/flows.md, change: "ADD 'Suggester' section: rules, ids, score, single writer"}
+code_examples:
+  - title: Atomic write - the only way suggestions.json is written
+    file: src/store.ts
+    snippet: |
+      export function writeFileAtomic(path: string, data: string): void {
+        mkdirSync(dirname(path), { recursive: true });
+        const tmp = `${path}.tmp-${process.pid}`;
+        writeFileSync(tmp, data);
+        renameSync(tmp, path);
+      }
+  - title: normalizeName - used to canonicalise string patterns before hashing
+    file: src/signature.ts
+    snippet: |
+      export function normalizeName(name: string): string {
+        return name
+          .toLowerCase()
+          .replace(/\d+([.,:]\d+)*/g, '#')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 80);
+      }
+design_decisions:
+  - {decision: "Rules (input: the recorded State plus its RawPage). verb: a visible control whose normalized name contains a whole word in [create, new, add, invite, connect, build, set up, upload] -> to {control: {role, name}}. form-submit: a RawControl with isSubmit && inForm (blocked or not) -> to {control: {role, name}}. wizard: stepMarkers with current === total (total >= 2), or ariaCurrentStep with no later step, -> to {control} of the first submit on that state. create-dialog: an open dialog whose name matches /^(create|new)\\b/i -> to {dialog: name}. betweenness-entry: a state with betweenness >= p90 (only when >= 10 states) and a traversable out-edge to a still-unexplored state whose route prefix differs -> to {route: that state's route}.", rationale: "§3a Slice 4 rules made deterministic; same target from two rules collapses by id."}
+  - {decision: "from = {route: start state's route} for every suggestion; name = control name, dialog name, or 'Explore <route>'.", rationale: "C6 requires a from matcher; flows default to the start state."}
+  - {decision: "id = sha256(canonical(to) + '|' + routePrefix).slice(0, 16). canonical = JSON with keys sorted recursively; string TextPatterns pass through normalizeName; regex objects kept verbatim. routePrefix = the route-prefix function exported by src/measure/features.ts applied to the evidence state's route. navLandmark and featureId never enter the id.", rationale: "C6 pinned id; stable across viewports and nav changes (R27)."}
+  - {decision: "featureId = the live feature approximation from src/measure/features.ts (display and grouping only).", rationale: "§3b #9; never part of the id."}
+  - {decision: "score = sum over distinct rules in evidence of {wizard 5, create-dialog 4, form-submit 3, verb 3, betweenness-entry 2} + (evidence count - 1). Merge appends evidence (cap 5, first-seen order) and keeps firstSeenAt. Ranking and the display cap happen at read time only.", rationale: "Deterministic ranking (R12) without deleting entries."}
+  - {decision: "Write suggestions.json (atomic) immediately whenever a new id or new evidence appears; on --resume load the existing file first. Betweenness runs every suggest.betweennessEvery (default 25) new states and once at crawl end.", rationale: "Single writer, crash-safe, bounded per-state cost (performance:audit)."}
+  - {decision: "[SEC MOD-9] Crawled text never becomes pattern syntax. Control and dialog names pass through literalText() (statematcher-flow-config) before they are stored in a `to` matcher, the suggester emits string patterns only (never `{ re }`), and a betweenness-entry suggestion is skipped when its route contains '*', because routes are compared without the name fold. The fixture gains one control named 'Save * all' on a page a verb or form-submit rule already covers.", rationale: "Verdict MOD-9: accepted suggestions carry matchers built from crawled control names, so a control literally named with '*' became a wildcard matcher nobody wrote."}
+cross_cutting:
+  - {concern: crawl-safety, action: "The suggester is a pure function over captured State/RawPage data called after addState; it never calls perform(), reach() or page APIs. Fixture request-log test: identical requests with suggest on and off; the wizard's risky Publish stays an activated:false edge and is never pressed; non-GET/HEAD/OPTIONS requests are still aborted; robots-disallowed and excluded URLs are never fetched; robots-discarded soft-nav states produce no suggestions."}
+  - {concern: snapshot-schema-sync, action: "suggestions.json is a sibling artifact: src/model.ts, SQL_SCHEMA and SCHEMA_VERSION 2 stay unchanged (existing round-trip test still passes); document the C6 SuggestionsFile under 'Sibling artifacts' in docs/graph-schema.md."}
+  - {concern: documentation, action: "docs/flows.md 'Suggester' section (rules, id formula, score, single writer, status in the overlay); docs/graph-schema.md sibling artifact suggestions.json; README.md: crawl prints new suggestions and the `suggest` config keys."}
+  - {concern: security, action: "Verdict MOD-9: suggestion matchers are built only from literalText()-sanitised crawled strings and never use `{ re }`; test with a control named 'Save * all'."}
+risks:
+  - {severity: medium, description: "Suggestion flood on flayr (R12).", mitigation: "Dedupe by id, evidence capped at 5, deterministic score; read-time display cap in loadSuggestions/UI."}
+  - {severity: medium, description: "Suggestion ids drift and orphan overlay status (R27).", mitigation: "Id excludes navLandmark and featureId; unit test for nav-label stability; cross-viewport id test."}
+  - {severity: medium, description: "Concurrent crawler edits weaken a safety guarantee (R25).", mitigation: "Last link of the serialized chain; re-runs the full crawl-safety suite."}
+  - {severity: low, description: "Betweenness cost per state on large graphs.", mitigation: "Every 25 states plus at end; time logged for performance:audit."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C6: export type SuggestRule = 'verb' | 'form-submit' | 'wizard' | 'create-dialog' | 'betweenness-entry';
+      export interface Suggestion {
+        id: string;                              // sha256(canonical(to) + '|' + routePrefix).slice(0, 16)
+        routePrefix: string;                     // route prefix of the evidence state; part of the id
+        name: string; from: StateMatcher; to: StateMatcher;
+        evidence: { rule: SuggestRule; stateId: string; detail: string }[];   // capped at 5
+        featureId: FeatureId | null;             // display and grouping only; never part of the id
+        score: number; firstSeenAt: string; snapshotId: string; }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C6: export interface SuggestionsFile {     // runs/<id>/suggestions.json; single writer: the crawler
+        suggestionsVersion: 1; snapshotId: string; crawlSet: string | null;
+        suggestions: Suggestion[];               // never removed; no status field; rewritten atomically
+      }
+      Suggestion ids hash the `to` matcher plus the route prefix and never navLandmark or the feature id.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Phase 4b: src/measure/suggest.ts has the five rules, the C6 ids and scoring. Betweenness for the
+      betweenness-entry rule is computed incrementally or every N states. The crawler hook runs on each
+      new state and rewrites suggestions.json atomically; the CLI prints new ones.
+      Crawler chain: ... crawl-mode-flows -> target-overlay-cli -> flow-suggester.
+  - path: .pHive/epics/ui-complexity-scoring/docs/design-discussion.md
+    relevant_excerpt: |
+      §3a Suggester (deterministic rules, run on each new state): controls named with creation or
+      connection verbs (create, new, add, invite, connect, build, set up, upload); a form with a submit
+      (blocked or not); a wizard or stepper ("Step n of m", aria-current="step"); a dialog titled
+      "Create ..." / "New ..."; a high-betweenness entry into an unexplored subtree.
+  - path: .pHive/cross-cutting-concerns.yaml
+    relevant_excerpt: |
+      crawl-safety checklist: Risky controls are still mapped as activated:false edges and never pressed;
+      Non-GET/HEAD/OPTIONS requests are still aborted; Typing never presses Enter;
+      Fixture test covers the new action type or control.

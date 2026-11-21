@@ -1,0 +1,135 @@
+id: ui-state-detail
+epic: ui-complexity-scoring
+title: State detail view with the screenshot, a keyboard-accessible control-box overlay (ScreenshotOverlay layer API), fold line and a traversal-safe screenshot route
+status: pending
+complexity: high
+methodology: bdd
+step: 1d
+core: true
+depends_on: [ui-crawl-sets-list, screenshot-capture]
+metric:
+  applies: true
+  name: ui.axe_violations.state_detail
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/state-detail.spec.ts on the production standalone build through scripts/env.sh and sum the @axe-core/playwright violations over every page and state the spec scans"
+  verify_at: test
+  owner: tester
+description: |
+  Build G1 item 2: `/snapshots/[id]/states/[stateId]` shows one state's facts and its full-page
+  screenshot with a control-box overlay and a fold line at the viewport height.
+  The screenshot is served by `GET /api/screenshot/[snapshot]/[state]`, which validates both ids and
+  resolves the file only through the read library's `screenshotPath()` (C11; throws outside the runs
+  root), so `../` ids get 404.
+  `ScreenshotOverlay` follows the G1 brief: every layer uses a pattern or outline style (never colour
+  alone), boxes are keyboard-focusable, a parallel text list holds the same items, and each layer has
+  its own legend. Its layer API (`{box, kind, label}[]` per layer) is what Epic 2 extends with a11y and
+  contrast layers, so it must be a public, documented prop shape.
+  Boxes are page coordinates and the screenshot is full-page in CSS px (C1 `Screenshot`), so positions
+  are plain fractions of `Screenshot.width/height`. The fold line uses the pinned fold rule's
+  `Snapshot.viewport.height`; the collector's legacy `visibility: 'folded'` flag is not used.
+  The viewport switcher slot is left for `ui-viewport-switcher`. Consumes the G1 handoff for item 2.
+acceptance_criteria:
+  - "Given the e2e set A desktop member and its start state, when /snapshots/<id>/states/<stateId> loads from the prod standalone build, then it shows route, title, headings, dialogs, selected tabs, 'discovery depth', page height, control counts by kind, coverage, landmarks and step markers (when non-null), and the screenshot image; a state whose screenshot is null shows a 'No screenshot' placeholder while the facts and the controls text list still render."
+  - "Given GET /api/screenshot/<snapshot>/<state> for a real state, then it returns 200 with Content-Type image/webp or image/png and X-Content-Type-Options nosniff; for ids '..', '..%2F..', 'a/../b', a state id that is not 16 lowercase hex, a valid-looking unknown id, or a state whose screenshot is null, it returns 404; with a non-loopback Host it returns 403 (proxy)."
+  - "Given the overlay on the fixture start state, when five visible controls are sampled, then each overlay box's rect relative to the rendered image equals control.box scaled by renderedWidth / Screenshot.width within 2 px, and the fold line's offset equals viewport.height scaled the same way within 1 px."
+  - "Given keyboard-only use, when the user tabs into the overlay, then every drawn box is reachable in reading order (y, then x), its accessible name is the label (role, name, kind), Enter/Space marks it selected and the matching text-list row gets aria-current; activating a text-list row focuses and selects its box."
+  - "Given the controls layer, when rendered, then link, action, input and risky kinds each use a distinct outline style (solid, dashed, dotted, double) and risky boxes also carry a hatched fill; the legend lists each kind with its style sample and text; hidden controls are not drawn but appear in the text list marked 'hidden'."
+  - "Given ScreenshotOverlay, when given an extra layer `{ id: 'test', name: 'Test layer', legend: [...], items: [{ box, kind: 'x', label: 'X' }] }` in a component test or e2e harness, then it draws that layer with its own legend and text-list section without code changes (layer API contract for Epic 2)."
+  - "Given the state detail page with the overlay, legend and text list, when scanned with @axe-core/playwright (wcag2a, wcag2aa, wcag21a, wcag21aa), then there are zero violations."
+  - "Given `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck`, `scripts/env.sh npm --prefix ui run build` and `scripts/env.sh npm --prefix ui run test:e2e`, then all pass and the sandbox HOME stays empty (host rule)."
+  - "[SEC MOD-1] Given the hostile synthetic state (ui-read-lib-bridge's make-runs.ts), when this view renders it on the production build, then `window.__xss` is undefined, no dialog event fired, and the payload is visible as literal text; a crawled URL is a link only when its protocol is http: or https: (otherwise plain text) and carries `rel=\"noopener noreferrer\"`."
+  - "[SEC MAJ-1] Given GET /api/screenshot/<snapshot>/<state> for a real state, when the response arrives, then it also carries `Cross-Origin-Resource-Policy: same-origin` and the CSP header."
+steps:
+  - {id: research, description: "Read src/read/index.ts screenshotPath/loadGraph (read-lib-core), the C1 Screenshot, Landmark, StepMarkers and Control fields in src/model.ts, ui/proxy.ts and ui/lib/read.ts, ui/app/snapshots/[id]/states/page.tsx (from ui-crawl-sets-list), and the G1 brief's item 2 and ScreenshotOverlay rules", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing: facts panel, screenshot route 200/404/403, box and fold alignment, keyboard path, layer encodings and legend, extra-layer API, axe", agent: tester, depends_on: [research]}
+  - {id: ui-design, description: "Consume the G1 /design handoff for item 2 (state detail, ScreenshotOverlay encodings, legends, text list, fold line); do not start implement until the .pHive/design/index.yaml entry 'ariadne-ui-g1' exists", agent: ui-designer, delegates_to: design, depends_on: [behavior-spec]}
+  - {id: implement, description: "Screenshot route, ScreenshotOverlay with the layer API, controls layer builder, fold line, state detail page with a switcher slot", agent: developer, depends_on: [ui-design]}
+  - {id: test, description: "Derive tests from the behavior specs: ui/e2e/state-detail.spec.ts (alignment, keyboard, 404/403, axe) and a node:test for the controls-layer builder (test/ui-overlay-layer.test.ts if it lives outside ui/, else a Playwright component harness page); run via scripts/env.sh", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Check traversal safety (ids validated, only screenshotPath resolves files), never colour alone, keyboard path, layer API documented, fold rule from viewport.height, axe-clean", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite, ui: "next 16.3.0 standalone, react 19"}
+  key_files:
+    - {path: src/read/index.ts, purpose: "screenshotPath(snapshotId, stateId) throws outside the runs root; loadGraph(id) (read-lib-core)"}
+    - {path: src/model.ts, purpose: "Control (box, role, visibility, risk), State (screenshot, landmarks, stepMarkers), SnapshotMeta.viewport"}
+    - {path: ui/lib/read.ts, purpose: "server-only read facade (ui-read-lib-bridge)"}
+    - {path: ui/proxy.ts, purpose: "Host check on every method (ui-scaffold-guards)"}
+    - {path: "ui/app/snapshots/[id]/states/page.tsx", purpose: "states index linking here (ui-crawl-sets-list)"}
+    - {path: ui/e2e/fixtures/make-runs.ts, purpose: "e2e set A with screenshots (ui-crawl-sets-list)"}
+    - {path: .pHive/design/ariadne-ui-g1/brief.md, purpose: "G1 item 2 design, overlay encodings, legend, text list"}
+files_to_modify:
+  - {file: "ui/app/api/screenshot/[snapshot]/[state]/route.ts", change: "NEW: validate ids, resolve via screenshotPath(), stream the file with the right image type and nosniff; 404 on any failure. SEC MAJ-1: the response keeps the headers ui/proxy.ts applies (CSP, Cross-Origin-Resource-Policy same-origin, X-Frame-Options, nosniff) and sets no Access-Control-* header; 404 responses carry them too"}
+  - {file: ui/app/components/ScreenshotOverlay.tsx, change: "NEW: props { src, width, height, foldY, layers: OverlayLayer[] }; focusable boxes, per-layer legend, parallel text list, fold line"}
+  - {file: ui/lib/overlay-layers.ts, change: "NEW: OverlayItem/OverlayLayer types and controlsLayer(state) builder (kind from role and risk)"}
+  - {file: "ui/app/snapshots/[id]/states/[stateId]/page.tsx", change: "NEW: state facts + ScreenshotOverlay + an empty ViewportSwitcher slot"}
+  - {file: ui/e2e/state-detail.spec.ts, change: "NEW: facts, route 200/404/403, alignment, keyboard, layers, extra layer, axe. SEC MOD-1: the hostile-state case, using ui/e2e/fixtures/hostile.ts and expectNoXss(page)"}
+  - {file: README.md, change: "UI: state detail, overlay layers and the fold line"}
+  - {file: docs/graph-schema.md, change: "note that the UI fold line uses Snapshot.viewport.height (pinned fold rule) and never Control.visibility 'folded'"}
+code_examples:
+  - title: "Control fields the overlay draws (src/model.ts)"
+    file: src/model.ts
+    snippet: |
+      export interface Control {
+        key: string;
+        role: string;
+        name: string;
+        tag: string;
+        selector: SelectorStrategy;
+        box: Box;
+        visibility: Visibility;
+        disabled: boolean;
+  - title: "C1 Screenshot (outline sketch, filled by screenshot-capture)"
+    file: src/model.ts
+    snippet: |
+      export interface Screenshot {              // filled 1a; path relative to the run dir: screens/<stateId>.webp|png
+        path: string; kind: 'full-page'; format: 'webp' | 'png';   // png when pageHeight > 16383
+        width: number; height: number;           // CSS px (scale: 'css')
+        scrollX: number; scrollY: number;        // scroll at capture; boxes stay in page coordinates
+      }
+design_decisions:
+  - {decision: "Layer API (public, documented in the component file): `type OverlayItem = { box: Box; kind: string; label: string }`; `type OverlayLayer = { id: string; name: string; legend: { kind: string; label: string; style: 'solid' | 'dashed' | 'dotted' | 'double' | 'hatched' }[]; items: OverlayItem[] }`.", rationale: "Outline 1d/Part 9: Epic 2's a11y and contrast overlays are a new layer kind, not a new component."}
+  - {decision: "Controls layer kinds: risky = risk != null; input = role in textbox, searchbox, combobox, checkbox, radio, switch, slider, spinbutton, listbox or tag select/textarea/input; link = role link; action = everything else. Styles: link solid, action dashed, input dotted, risky double outline + hatched fill. Hidden controls (visibility 'hidden') are listed, not drawn. Label = `${kind}: ${role} \"${name || '(unnamed)'}\"`.", rationale: "G1: encoding never relies on colour alone; risky controls must stand out."}
+  - {decision: "Position boxes as percentages: left = box.x / width, top = box.y / height, sized likewise, where width/height are Screenshot.width/height; scrollX/scrollY are not applied (full-page shot and boxes share page coordinates). Fold line at viewport.height / Screenshot.height.", rationale: "C1 Screenshot is CSS px, full-page; pinned fold rule uses Snapshot.viewport."}
+  - {decision: "Screenshot route id rules: snapshot id /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/ and no '..'; state id /^[0-9a-f]{16}$/; anything else, any screenshotPath throw, a null State.screenshot or a missing file -> 404. Responses set Cache-Control 'private, no-store'.", rationale: "Path traversal sign-off from G1; the read lib is the only path resolver."}
+  - {decision: "Boxes are `<button type=\"button\">` elements inside a labelled region; reading order sorts by y then x; selection state is shared between box and text-list row.", rationale: "Keyboard-focusable boxes with a parallel text list (G1)."}
+  - {decision: "No score, quantile or score-palette colour in this view; layer colours, if any, come from the G1 brief tokens and are redundant with the outline styles.", rationale: "Scores enter the UI in 3a; colour never carries meaning alone."}
+  - {decision: "DO NOT build the viewport switcher, metric tree, scores or a11y layers; DO NOT read files outside the read library.", rationale: "ui-viewport-switcher, 3a/3b and Epic 2 own those."}
+  - {decision: "[SEC MAJ-1] The screenshot route adds no header policy of its own: it inherits the CSP and Cross-Origin-Resource-Policy same-origin from ui/proxy.ts (ui-scaffold-guards), and the e2e asserts both on a real image response, so another origin cannot embed a screenshot.", rationale: "Verdict MAJ-1: without CORP other origins can embed screenshot responses."}
+  - {decision: "[SEC MOD-1] Every crawled string on this page (route, title, headings, dialog and tab names, control labels in the overlay and the text list) is a React text node or an attribute value set by React; overlay box labels are never built as HTML; crawled URLs go through CrawledLink (ui-read-lib-bridge).", rationale: "Verdict MOD-1: crawled text and URLs were rendered with no stated XSS rules and no hostile test data."}
+cross_cutting:
+  - {concern: documentation, action: "README UI section: state detail, overlay layer kinds and styles, fold line meaning; docs/graph-schema.md note that the UI fold line uses Snapshot.viewport.height (pinned fold rule), not Control.visibility 'folded'."}
+  - {concern: security, action: "Verdict MAJ-1 and MOD-1: screenshot responses carry CORP same-origin and the CSP; hostile-state e2e (no script runs, payload shown as text); crawled URLs only through CrawledLink."}
+risks:
+  - {severity: high, description: "Path traversal through the screenshot route exposes files outside the runs root (H6).", mitigation: "Strict id regexes, screenshotPath confinement, e2e 404 cases including encoded '..'."}
+  - {severity: medium, description: "R4: boxes misalign with the image (scroll, scaling, PNG fallback).", mitigation: "Percentage positioning from CSS-px dimensions; e2e alignment check within 2 px on five controls."}
+  - {severity: medium, description: "Heavy states (flayr help pages, 277 controls) make the overlay and tab order unwieldy.", mitigation: "Hidden controls are not drawn; the text list is the fast path; the G1 design may group or filter by kind."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      ScreenshotOverlay follows the G1 brief: pattern or outline encoding per layer, keyboard-focusable boxes,
+      a parallel text list, a legend per layer, and a layer API ({box, kind, label}[]) that Epic 2 extends.
+      Validation: overlay boxes align and are reachable by keyboard; the fold line sits at the viewport height;
+      zero axe violations; a non-loopback Host on GET gets 403; ../ ids get 404.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Fold rule (one rule, pinned). Fold facts are never captured or stored. Measure derives every fold-scope leaf
+      from the stored boxes and Snapshot.viewport: a control is in the fold when visibility !== 'hidden' &&
+      box.y < viewport.height && box.x < viewport.width (boxes are page coordinates). The stored
+      Control.visibility: 'folded' stays as it is ... the collector's legacy flag, and no leaf reads it.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface Landmark {                // filled 1b
+        role: 'banner' | 'navigation' | 'main' | 'complementary' | 'contentinfo' | 'search' | 'form' | 'region';
+        name: string | null; box: Box;
+      }
+      export interface StepMarkers {             // filled 1b; text e.g. "Step 2 of 3"
+        ariaCurrentStep: boolean; text: string | null; current: number | null; total: number | null;
+      }
+      screenshotPath(snapshotId: string, stateId: string): string;   // throws outside the runs root
