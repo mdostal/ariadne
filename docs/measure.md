@@ -122,3 +122,105 @@ other consumer in Epic 1. Only `src/measure/index.ts` imports `node:sqlite`; not
 |---|---|---|
 | `leaf_values` | `snapshot_id, level, subject_id, leaf_id, scope, value, status, coverage, error` | one per (subject, leaf, scope): `level` `'state'` with the state id, `'flow'` with the flow id (scope `whole`), `'app'` with the snapshot id (scope `whole`) |
 | `flows` | `snapshot_id, flow_id, name, kind, status, fewest_hops, path_json, timings_json` | one per flow; empty until flows are measured |
+
+## Scoring curves
+
+A curve turns a raw leaf value into a **leaf score** in [0, 1], where higher means more complex.
+Scores are computed at read time from `scores.json` and a selected curves version (C3); nothing in
+`scores.json` changes when the curves do. The curves are in `src/measure/curves.ts` and the store
+in `src/measure/curves-store.ts`. Neither module reaches `node:sqlite`, because `src/read` will import
+them. Decision: D7.
+
+### Anchors
+
+A curves file holds one **anchor** per `AnchorKey` = `` `${QualifiedLeafId}|${ViewportClass}|${LeafScope}` ``,
+e.g. `items.controls@state|desktop|fold`. An anchor gives two values in the leaf's own unit:
+
+- `simple`: the value that scores **0.1**;
+- `typical`: the value that scores **0.5**.
+
+It also records where they came from (`sources`, `n`, `statistic`, `flags`). A leaf with no anchor
+in the selected version is uncalibrated: the read-time tree excludes it from its family (Decision 2).
+
+| Curve | Formula | Anchor rule | Use |
+|---|---|---|---|
+| `log-normal` | `1 - getLogNormalScore({ median: typical, p10: simple }, value)` | `0 < simple < typical` | counts and other unbounded leaves |
+| `linear-clamped` | `x = bounds ? clamp(value, bounds) : value`; `clamp(0.1 + 0.4 * (x - simple) / (typical - simple), 0, 1)` | `simple !== typical` | bounded ratios (`LeafDef.bounds`), and leaves where fewer is more complex (`simple > typical`) |
+
+`getLogNormalScore` is Lighthouse's (v13.6.0 `shared/statistics.js`, Apache-2.0), ported unchanged
+apart from TypeScript types and with its licence header kept. Lighthouse maps `p10` to 0.9 and the
+median to 0.5, so the inversion maps `simple` to 0.1 and `typical` to 0.5, and keeps Lighthouse's
+clamping bands: at or below `simple` the score is at most 0.1, up to `typical` it is in [0.1, 0.5],
+and above `typical` it is over 0.5. A value of 0 or less scores 0. A leaf whose `simple` value
+would be 0 (for example `items.riskyActions`, where most screens have none) cannot use
+`log-normal` and needs a `linear-clamped` anchor.
+
+### Curves files
+
+```ts
+interface CurvesFile {                     // immutable once written; name is the identity
+  name: string;                            // 'scoring-curves@N', optionally '-suffix': scoring-curves@0-test
+  version: number; basedOn: string | null; // version = N
+  treeVersion: 'basic-average@1';
+  createdAt: string; createdBy: 'ariadne curves derive' | 'test';
+  derivation: { from: string[]; rule: string; fixtureExcluded: boolean } | null;
+  anchors: Partial<Record<AnchorKey, Anchor>>;
+  contentHash: string;                     // sha256 hex of the canonical JSON without contentHash
+}
+```
+
+A file is stored as `${name}.json`. `contentHash` is `contentHashOf(file)`: the sha256 of the file
+without `contentHash`, serialised with keys sorted recursively and no whitespace. Reading a file
+validates it and throws, naming the file and the field, `AnchorKey` or hash at fault, when:
+
+- its name does not match `^scoring-curves@\d+(-[a-z0-9]+)?$`, its file name is not `${name}.json`, or `version` is not N;
+- an anchor key is not an `AnchorKey`, or an anchor breaks its curve's rule (above);
+- `contentHash` is not the canonical hash (the file was edited after it was written).
+
+### The store and the `current` pointer
+
+```text
+ARIADNE_HOME/curves/          searched first; Epic 2's derive and accept write here
+  scoring-curves@N.json
+  current.json                { "current": name | null, "history": [{ name, acceptedAt, acceptedBy }] }
+<repo>/curves/                searched second; read-only; Epic 2's `ariadne curves export` commits here
+```
+
+`current.json` is read only from `ARIADNE_HOME/curves/`, and a missing file means
+`{ current: null, history: [] }`. A name found in both sources must have the same `contentHash`.
+Otherwise every read of it (`listCurves`, `loadCurves`, `resolve`) throws a duplicate-name error.
+With the same hash, the name is listed once. Nothing in Ariadne writes the repo's `curves/`.
+
+| Function | Returns |
+|---|---|
+| `listCurves()` | `{ name, current }[]` for every version in both sources, each validated, in version order. Fail-closed: one corrupt or duplicate file makes the whole call throw |
+| `loadCurves(name)` | the validated `CurvesFile`; throws `NotFoundError` for a malformed or unknown name |
+| `readCurrent()` | the `CurrentPointer` |
+| `resolve(selection)` | `'none'` → null; `'current'` → the pointed-to file, or null while the pointer is null; a name → that file |
+| `setCurrent(name, by)` | test-only: moves the pointer and appends a history entry (Epic 2's `curves accept` replaces it) |
+
+**`listCurves` is fail-closed in Epic 1.** It validates every file it lists, so a single corrupt
+file or duplicate name makes it throw, and nothing is listed. That is acceptable while the only
+version is the test fixture. Epic 2's curves picker should change it to return
+`{ name, current, error? }` per file, so one bad file is shown as broken and the rest stay
+selectable. `loadCurves` and `resolve` keep throwing for the bad file itself.
+
+**Selection values** (`CurvesSelection`): `'current'`, `'none'`, or a version name. Epic 1 ships no
+production curves, so outside tests the pointer stays null, `'current'` resolves to no curves, and
+every leaf is uncalibrated.
+
+**The test curves file.** `test/fixtures/curves/scoring-curves@0-test.json` (`createdBy: 'test'`) is
+used only by tests and the UI e2e, and is never a production curve. It anchors 21 keys, the same
+7 for each of desktop, tablet and mobile:
+
+| Leaf @ scope | Curve | simple | typical |
+|---|---|---|---|
+| `items.controls@state` fold | log-normal | 8 | 25 |
+| `items.controls@state` page | log-normal | 15 | 60 |
+| `items.actions@state` fold | log-normal | 3 | 10 |
+| `items.actions@state` page | log-normal | 6 | 25 |
+| `groupings.landmarks@state` fold and page | linear-clamped | 2 | 6 |
+| `connectivity.outDegree@state` whole | log-normal | 3 | 10 |
+
+Every other leaf, `items.inputs` included, is deliberately left unanchored, so the tests can show
+that an uncalibrated leaf is excluded from its family.

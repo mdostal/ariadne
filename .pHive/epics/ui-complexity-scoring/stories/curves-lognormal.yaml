@@ -1,7 +1,7 @@
 id: curves-lognormal
 epic: ui-complexity-scoring
 title: Port Lighthouse getLogNormalScore (inverted) and the C3 curves store with the current pointer
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 3a

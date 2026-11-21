@@ -206,6 +206,47 @@ that the two still agree.
   (Jaccard ≥ 0.85) and `ignoreSelectors` absorb regions that rotate. Revisit if the signed-in
   dev.flayr.social crawl shows state blow-up from shared layouts.
 
+## D7. Metric tree, part 1: scoring curves, the curves store and the `current` pointer (2026-11-21)
+
+Part 1 covers the curves and their store (story `curves-lognormal`). The read-time tree and its
+roll-up rules are part 2 (`metric-tree-rollup`). Format: `docs/measure.md` "Scoring curves".
+
+- **Calibration is continuous, so scores are read-time.** `scores.json` holds raw values only (C2).
+  A leaf score is computed when the snapshot is read, from the raw value plus a selected curves
+  version, so a new curves version re-grades every snapshot without a re-measure and never makes
+  `scores.json` stale.
+- **Log-normal curve: Lighthouse's, inverted.** `src/measure/curves.ts` ports `getLogNormalScore`
+  and `erf` from Lighthouse v13.6.0 `shared/statistics.js` (Apache-2.0). The licence header and an
+  attribution are kept, and the ported block is unchanged apart from TypeScript types. Ariadne
+  uses `1 - getLogNormalScore({ median: typical, p10: simple }, value)`, so higher means more
+  complex, an anchor's `simple` value scores 0.1, its `typical` value scores 0.5, and Lighthouse's
+  clamping bands carry over. A parity table in `test/curves.test.ts` checks the port against
+  Lighthouse's own test examples.
+- **Linear curve for bounded ratios.** `linear-clamped` is the line through (simple, 0.1) and
+  (typical, 0.5): the input is clamped to `LeafDef.bounds` and the result to [0, 1]. It also handles
+  leaves where fewer is more complex (`simple > typical`), which log-normal cannot.
+- **Bad anchors fail at load time.** A log-normal anchor needs `0 < simple < typical` (Lighthouse
+  throws otherwise), and a linear anchor needs `simple !== typical`. `loadCurves` refuses a file
+  that breaks either rule, naming the file and the `AnchorKey`, so a bad derive never yields silent
+  NaN scores. A leaf whose exemplar `simple` statistic is 0 (e.g. `items.riskyActions`) must be
+  anchored `linear-clamped`. Epic 2's derive has to choose the curve accordingly.
+- **Curves files are immutable, and the name is their identity.** `scoring-curves@N[-suffix].json`
+  holds `contentHash`, the sha256 of its canonical JSON (keys sorted, no whitespace, `contentHash`
+  left out). A file whose hash does not match was edited, and it is refused.
+- **Where they live (Decision 1).** `ARIADNE_HOME/curves/` holds the versions and `current.json`
+  (`{ current, history }`). The repo's `curves/` is a second, read-only source, filled by Epic 2's
+  `ariadne curves export` for committing. Lookup tries `ARIADNE_HOME` first, then `curves/`. One name
+  in both places with different content is refused (a duplicate-name error), and with the same
+  content it is listed once. The UI never writes tracked files. The pointer is global, not per
+  target.
+- **Selection.** `resolve('current' | 'none' | name)` returns a `CurvesFile` or null. `'current'` while
+  the pointer is null is null, so every leaf is uncalibrated.
+- **No production curves in Epic 1.** Anchors are derived, never hand-seeded. The only curves file
+  is `test/fixtures/curves/scoring-curves@0-test.json` (`createdBy: 'test'`), which proves the
+  mechanism and is never a production curve. `setCurrent()` exists for tests only. Epic 2 adds
+  derive, then the re-grade diff, then accept (which moves the pointer and appends `history`),
+  then export.
+
 ## D8. The UI: loopback only, guarded, writes only through the CLI (2026-11-21, ui-scaffold-guards)
 
 This is the security half of D8. `ui-read-lib-bridge` adds the packaging half (tracing, the
