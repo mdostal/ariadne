@@ -11,3 +11,6 @@ node_modules/
 **/.pHive/metrics/
 **/.pHive/session-effort.txt
 **/.pHive/respawn-summaries/
+
+# Hive per-agent completion marker
+.hive-task-status.json

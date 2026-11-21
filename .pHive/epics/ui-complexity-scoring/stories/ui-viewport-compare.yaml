@@ -125,3 +125,12 @@ references:
       | ui-viewport-compare | 1d | [ui-states-table, ui-viewport-switcher] | |
       | ui-viewport-switcher | 1d | [ui-state-detail, viewport-presets-crawl-sets] | "same route", not "same state" |
       VERIFIED BY: e2e (axe-clean): tree drill-down; overview figures equal app block values; side-by-side views
+
+design_handoff:
+  # Added after gate G1 (founder approved wireframes v1 and signed off the brief, 2026-11-21).
+  brief: .pHive/design/ariadne-ui-g1/brief.md
+  wireframes: .pHive/design/ariadne-ui-g1/v1-views/
+  index_entry: ".pHive/design/index.yaml (topic ariadne-ui-g1)"
+  rule: "Build to this story's view section(s) in the brief and its cross-view rules. The brief wins over this story on layout; report any conflict."
+  additional_routes:
+    - "/sets/[setId]/compare is the signed-off route for viewport compare"

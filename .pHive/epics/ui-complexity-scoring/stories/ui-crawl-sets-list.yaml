@@ -122,3 +122,12 @@ references:
         target: string; setId: string | null; createdAt: string; createdBy: 'cli' | 'ui'; ... }
       export interface CheckpointV2 { checkpointVersion: 2; ...
         chunk: { index: number; completed: number; ... } ... }
+
+design_handoff:
+  # Added after gate G1 (founder approved wireframes v1 and signed off the brief, 2026-11-21).
+  brief: .pHive/design/ariadne-ui-g1/brief.md
+  wireframes: .pHive/design/ariadne-ui-g1/v1-views/
+  index_entry: ".pHive/design/index.yaml (topic ariadne-ui-g1)"
+  rule: "Build to this story's view section(s) in the brief and its cross-view rules. The brief wins over this story on layout; report any conflict."
+  additional_files:
+    - {file: "ui/app/sets/[setId]/page.tsx", change: "new: the crawl set hub page (brief view 1b). ui-measure-action and ui-features-view extend it later."}

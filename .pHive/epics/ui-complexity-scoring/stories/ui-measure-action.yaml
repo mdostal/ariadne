@@ -166,3 +166,10 @@ references:
       R15 (UI write injection). Every write goes fetch -> API route -> host-guard (same origin, JSON content type, loopback
       Host) -> schema validation -> spawn('ariadne', [...args]) with no shell. Free text is one argument, length-bounded,
       with control characters rejected. The CLI validates again, because it is the trust boundary for both UI and humans.
+
+design_handoff:
+  # Added after gate G1 (founder approved wireframes v1 and signed off the brief, 2026-11-21).
+  brief: .pHive/design/ariadne-ui-g1/brief.md
+  wireframes: .pHive/design/ariadne-ui-g1/v1-views/
+  index_entry: ".pHive/design/index.yaml (topic ariadne-ui-g1)"
+  rule: "Build to this story's view section(s) in the brief and its cross-view rules. The brief wins over this story on layout; report any conflict."

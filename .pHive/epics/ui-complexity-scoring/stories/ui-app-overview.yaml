@@ -127,3 +127,10 @@ references:
     relevant_excerpt: |
       | ui-app-overview | 1.5d | [coverage-flags, ui-crawl-sets-list] | extended in 5b with token drift |
       The App overview shows per-app structure and completeness by feature.
+
+design_handoff:
+  # Added after gate G1 (founder approved wireframes v1 and signed off the brief, 2026-11-21).
+  brief: .pHive/design/ariadne-ui-g1/brief.md
+  wireframes: .pHive/design/ariadne-ui-g1/v1-views/
+  index_entry: ".pHive/design/index.yaml (topic ariadne-ui-g1)"
+  rule: "Build to this story's view section(s) in the brief and its cross-view rules. The brief wins over this story on layout; report any conflict."

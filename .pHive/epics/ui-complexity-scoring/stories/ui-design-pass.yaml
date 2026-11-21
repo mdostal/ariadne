@@ -1,7 +1,7 @@
 id: ui-design-pass
 epic: ui-complexity-scoring
 title: "Gate G1: one /design pass over every Ariadne UI view (both epics) plus the security:plan-audit UI-scope sign-off"
-status: pending
+status: complete
 complexity: high
 methodology: bdd
 step: G1
