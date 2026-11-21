@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { Viewport } from './model.ts';
@@ -232,4 +233,26 @@ export function loadConfig(path: string): CrawlConfig {
   const cfg = buildConfig(raw);
   if (cfg.role.storageState) cfg.role.storageState = resolve(dirname(path), cfg.role.storageState);
   return cfg;
+}
+
+/**
+ * JSON with object keys sorted recursively and arrays kept in order, so equal values always give
+ * the same text. Undefined properties are dropped, as JSON.stringify drops them.
+ */
+export function canonicalJson(v: unknown): string {
+  return JSON.stringify(v, (_key, val: unknown) => {
+    if (!isPlainObject(val)) return val;
+    const sorted: Record<string, unknown> = {};
+    for (const k of Object.keys(val).sort()) sorted[k] = val[k];
+    return sorted;
+  });
+}
+
+/**
+ * SnapshotMeta.configHash: sha256 (hex) of the canonical resolved crawl config, minus `outDir` and
+ * `role.storageState`. Those two say where a run reads and writes on this machine, not what it crawls.
+ */
+export function configHash(cfg: CrawlConfig): string {
+  const { outDir: _outDir, role: { storageState: _storageState, ...role }, ...rest } = cfg;
+  return createHash('sha256').update(canonicalJson({ ...rest, role })).digest('hex');
 }

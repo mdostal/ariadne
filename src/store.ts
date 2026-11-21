@@ -33,13 +33,21 @@ CREATE TABLE IF NOT EXISTS snapshots (
   viewport_name TEXT NOT NULL,
   viewport_width INTEGER NOT NULL,
   viewport_height INTEGER NOT NULL,
+  viewport_class TEXT NOT NULL,
+  crawl_set TEXT,
+  mode TEXT NOT NULL,
+  theme TEXT NOT NULL,
+  config_hash TEXT NOT NULL,
+  measure_config_hash TEXT,
+  exemplar TEXT,
   started_at TEXT NOT NULL,
   finished_at TEXT,
   status TEXT NOT NULL,
   stop_reason TEXT,
   ariadne_version TEXT NOT NULL,
   budget_json TEXT NOT NULL,
-  stats_json TEXT NOT NULL
+  stats_json TEXT NOT NULL,
+  robots_json TEXT
 );
 CREATE TABLE IF NOT EXISTS states (
   snapshot_id TEXT NOT NULL REFERENCES snapshots(id),
@@ -61,6 +69,13 @@ CREATE TABLE IF NOT EXISTS states (
   discovered_at TEXT NOT NULL,
   explored INTEGER NOT NULL,
   actions_capped INTEGER NOT NULL,
+  depth_capped INTEGER NOT NULL,
+  screenshot_json TEXT,
+  landmarks_json TEXT,
+  step_markers_json TEXT,
+  styles_json TEXT,
+  contrast_samples_json TEXT,
+  audits_json TEXT,
   PRIMARY KEY (snapshot_id, id)
 );
 CREATE TABLE IF NOT EXISTS controls (
@@ -83,6 +98,10 @@ CREATE TABLE IF NOT EXISTS controls (
   href TEXT,
   risk TEXT,
   risk_reason TEXT,
+  required INTEGER,
+  group_id TEXT,
+  landmark INTEGER,
+  nav_landmark INTEGER,
   PRIMARY KEY (snapshot_id, state_id, key)
 );
 CREATE TABLE IF NOT EXISTS edges (
@@ -106,6 +125,16 @@ CREATE INDEX IF NOT EXISTS idx_edges_to ON edges(snapshot_id, to_state);
 CREATE INDEX IF NOT EXISTS idx_controls_risk ON controls(snapshot_id, risk);
 `;
 
+/** A nullable nested value as a *_json column: JSON text, or NULL. */
+function jsonOrNull(v: object | null): string | null {
+  return v === null ? null : JSON.stringify(v);
+}
+
+/** A nullable boolean as an INTEGER column: 1, 0 or NULL. */
+function boolOrNull(v: boolean | null): number | null {
+  return v === null ? null : v ? 1 : 0;
+}
+
 /** Writes the graph to a fresh SQLite file (replacing any previous file at `path`). */
 export function writeGraphSqlite(graph: Graph, path: string): void {
   const tmp = `${path}.tmp-${process.pid}`;
@@ -118,26 +147,33 @@ export function writeGraphSqlite(graph: Graph, path: string): void {
     db.exec('BEGIN');
     const s = graph.snapshot;
     db.prepare(
-      `INSERT INTO snapshots VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO snapshots VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     ).run(
       s.id, s.schemaVersion, s.target, s.startUrl, s.appVersion, s.role, s.viewport.name,
-      s.viewport.width, s.viewport.height, s.startedAt, s.finishedAt, s.status, s.stopReason,
+      s.viewport.width, s.viewport.height,
+      s.viewport.class, s.crawlSet, s.mode, s.theme, s.configHash, s.measureConfigHash, s.exemplar,
+      s.startedAt, s.finishedAt, s.status, s.stopReason,
       s.ariadneVersion, JSON.stringify(s.budget), JSON.stringify(s.stats),
+      jsonOrNull(s.robots),
     );
-    const insState = db.prepare(`INSERT INTO states VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
-    const insControl = db.prepare(`INSERT OR IGNORE INTO controls VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    const insState = db.prepare(`INSERT INTO states VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    const insControl = db.prepare(`INSERT OR IGNORE INTO controls VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
     for (const st of graph.states) {
       insState.run(
         s.id, st.id, st.url, st.route, st.title, JSON.stringify(st.headings), JSON.stringify(st.dialogs),
         JSON.stringify(st.selectedTabs), st.depth, st.entryUrl, st.parent, st.via ? JSON.stringify(st.via) : null, st.textLength,
         st.pageHeight, st.controls.length, st.controls.filter((c) => c.visibility !== 'hidden').length,
         st.discoveredAt, st.explored ? 1 : 0, st.actionsCapped,
+        st.depthCapped ? 1 : 0,
+        jsonOrNull(st.screenshot), jsonOrNull(st.landmarks), jsonOrNull(st.stepMarkers), jsonOrNull(st.styles),
+        jsonOrNull(st.contrastSamples), jsonOrNull(st.audits),
       );
       for (const c of st.controls) {
         insControl.run(
           s.id, st.id, c.key, c.role, c.name, c.tag, c.selector.nth, c.selector.testId, c.selector.css,
           c.box.x, c.box.y, c.box.width, c.box.height, c.visibility, c.disabled ? 1 : 0, c.inDialog ? 1 : 0,
           c.href, c.risk, c.riskReason,
+          boolOrNull(c.required), c.groupId, c.landmark, c.navLandmark,
         );
       }
     }

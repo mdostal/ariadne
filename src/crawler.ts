@@ -2,11 +2,11 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { chromium, devices, type Browser, type BrowserContext, type ElementHandle, type Page } from 'playwright';
-import type { CrawlConfig } from './config.ts';
+import { configHash, type CrawlConfig } from './config.ts';
 import {
   SCHEMA_VERSION,
   type ActionRef, type Control, type CrawlStats, type Edge, type Graph, type RawControl, type RawPage,
-  type SnapshotMeta, type State, type Viewport,
+  type SnapshotMeta, type State, type Viewport, type ViewportClass,
 } from './model.ts';
 import { makeSafety, type SafetyRules } from './safety.ts';
 import { isNearDuplicate, signatureOf, signatureParts, type SignatureParts } from './signature.ts';
@@ -79,7 +79,19 @@ export function toControl(raw: RawControl, safety: SafetyRules): Control {
     href: raw.href,
     risk: risk?.kind ?? null,
     riskReason: risk?.reason ?? null,
+    // Null until the collector reports them.
+    required: raw.required ?? null,
+    groupId: raw.groupId ?? null,
+    landmark: raw.landmark ?? null,
+    navLandmark: raw.navLandmark ?? null,
   };
+}
+
+/** Interim rule, by viewport name. viewport-presets-crawl-sets replaces it with preset resolution. */
+export function viewportClassFor(name: string): ViewportClass {
+  if (name === 'desktop' || name === 'tablet') return name;
+  if (name === 'phone' || name === 'mobile') return 'mobile';
+  return 'custom';
 }
 
 const CLICKABLE_ROLES = new Set([
@@ -270,7 +282,14 @@ export class Crawler {
       startUrl: this.cfg.startUrl,
       appVersion: this.opts.appVersion ?? null,
       role: this.cfg.role.name,
-      viewport: this.vp,
+      viewport: { ...this.vp, class: viewportClassFor(this.vp.name) },
+      crawlSet: null,
+      mode: 'bounded',
+      theme: 'default',
+      configHash: configHash(this.cfg),
+      measureConfigHash: null,
+      exemplar: null,
+      robots: null,
       startedAt: new Date().toISOString(),
       finishedAt: null,
       status: 'running',
@@ -280,6 +299,7 @@ export class Crawler {
       stats: {
         actionsPerformed: 0, actionsFailed: 0, replays: 0, unreachableStates: 0, blockedRequests: 0,
         nearDuplicateMerges: 0, budgetSkips: 0, elapsedSec: 0,
+        screenshotSec: 0, auditSec: null, styleSec: null, checkpointSec: 0,
       },
     };
   }
@@ -479,6 +499,14 @@ export class Crawler {
       discoveredAt: new Date().toISOString(),
       explored: false,
       actionsCapped: 0,
+      depthCapped: false,
+      // Null until something collects them.
+      screenshot: null,
+      landmarks: raw.landmarks ?? null,
+      stepMarkers: raw.stepMarkers ?? null,
+      styles: raw.styles ?? null,
+      contrastSamples: raw.contrastSamples ?? null,
+      audits: null,
     };
     this.states.set(id, st);
     this.sigParts[id] = parts;
@@ -610,6 +638,7 @@ export class Crawler {
     }
     if (st.depth >= b.maxDepth) {
       this.log(`  depth cap ${b.maxDepth}: not expanding`);
+      st.depthCapped = true;
       return true;
     }
 

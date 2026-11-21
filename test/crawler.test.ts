@@ -35,6 +35,10 @@ test('crawls states (pages, menus, dialogs, tabs, selects) and never presses ris
   assert.equal(graph.snapshot.status, 'complete');
   assert.equal(graph.snapshot.appVersion, 'fixture-1');
   assert.equal(graph.snapshot.viewport.width, 1280);
+  assert.equal(graph.snapshot.schemaVersion, 2);
+  assert.equal(graph.snapshot.viewport.class, 'desktop');
+  // Schema v2: only a state at the depth cap (maxDepth 4 here) can be depth-capped.
+  assert.ok(graph.states.every((s) => !s.depthCapped || s.depth >= 4), 'no state below the depth cap is depth-capped');
   assert.ok(existsSync(join(runDir, 'graph.json')) && existsSync(join(runDir, 'graph.sqlite')));
 
   const routes = new Set(graph.states.map((s) => s.route));
@@ -73,6 +77,7 @@ test('a phone crawl records the phone viewport', async () => {
   const out = mkdtempSync(join(tmpdir(), 'ariadne-crawl-'));
   const { graph } = await crawl({ config: cfgFor(out, { budget: { maxStates: 3 } }), viewport: 'phone', log: quiet });
   assert.deepEqual([graph.snapshot.viewport.width, graph.snapshot.viewport.height], [390, 844]);
+  assert.equal(graph.snapshot.viewport.class, 'mobile');
   assert.equal(graph.states.length, 3);
   assert.equal(graph.snapshot.status, 'budget-exhausted');
   assert.ok(graph.edges.some((e) => e.note === 'budget:max-states'));
@@ -100,6 +105,9 @@ test('depth and per-route caps bound the crawl', async () => {
   const out = mkdtempSync(join(tmpdir(), 'ariadne-crawl-'));
   const { graph } = await crawl({ config: cfgFor(out, { budget: { maxDepth: 1, perRouteCap: 1 } }), viewport: 'desktop', log: quiet });
   assert.ok(graph.states.every((s) => s.depth <= 1));
+  // Schema v2: the depth cap marks the states it stopped, and only those.
+  assert.ok(graph.states.some((s) => s.depthCapped), 'the depth cap stopped at least one state');
+  assert.ok(graph.states.every((s) => !s.depthCapped || (s.depth >= 1 && s.explored && s.actionsCapped === 0)));
   const perRoute = new Map<string, number>();
   for (const s of graph.states) perRoute.set(s.route, (perRoute.get(s.route) ?? 0) + 1);
   assert.ok([...perRoute.values()].every((n) => n <= 1));

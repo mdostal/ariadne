@@ -1,4 +1,4 @@
-import type { RawControl, RawPage } from '../src/model.ts';
+import { SCHEMA_VERSION, type Graph, type RawControl, type RawPage } from '../src/model.ts';
 
 export function rawControl(over: Partial<RawControl> = {}): RawControl {
   const role = over.role ?? 'button';
@@ -8,6 +8,7 @@ export function rawControl(over: Partial<RawControl> = {}): RawControl {
     target: null, download: false, testId: null, css: 'body > button', inForm: false, isSubmit: false,
     disabled: false, expanded: null, selected: false, options: null, inDialog: false, ignored: false,
     box: { x: 0, y: 0, width: 10, height: 10 }, visibility: 'visible',
+    required: null, groupId: null, landmark: null, navLandmark: null,
     ...over,
   };
 }
@@ -15,6 +16,39 @@ export function rawControl(over: Partial<RawControl> = {}): RawControl {
 export function rawPage(over: Partial<RawPage> = {}): RawPage {
   return {
     url: 'https://app.test/', title: 'T', headings: [], dialogs: [], selectedTabs: [], textLength: 0,
-    pageHeight: 800, controls: [], ...over,
+    pageHeight: 800, controls: [], landmarks: null, stepMarkers: null, styles: null, contrastSamples: null,
+    ...over,
+  };
+}
+
+/** A small v2 graph: two states, a blocked edge, and every v2 field null (depthCapped false). */
+export function sampleGraph(): Graph {
+  const control = (key: string, risk: Graph['states'][0]['controls'][0]['risk'] = null) => ({
+    key, role: 'button', name: key, tag: 'button',
+    selector: { role: 'button', name: key, nth: 0, testId: null, css: 'button' },
+    box: { x: 1, y: 2, width: 3, height: 4 }, visibility: 'visible' as const, disabled: false, inDialog: false,
+    href: null, risk, riskReason: risk ? 'test' : null,
+    required: null, groupId: null, landmark: null, navLandmark: null,
+  });
+  // The v2 State fields: nothing collected, not depth-capped.
+  const v2 = { depthCapped: false, screenshot: null, landmarks: null, stepMarkers: null, styles: null, contrastSamples: null, audits: null };
+  return {
+    snapshot: {
+      id: 'snap-1', schemaVersion: SCHEMA_VERSION, target: 't', startUrl: 'https://x.test/', appVersion: 'v1',
+      role: 'signed-out', viewport: { name: 'desktop', width: 1280, height: 800, class: 'desktop' },
+      crawlSet: null, mode: 'bounded', theme: 'default', configHash: 'c'.repeat(64), measureConfigHash: null, exemplar: null, robots: null,
+      startedAt: '2026-11-16T00:00:00Z',
+      finishedAt: '2026-11-16T00:01:00Z', status: 'complete', stopReason: null, ariadneVersion: '0.1.0',
+      budget: { maxStates: 10 },
+      stats: { actionsPerformed: 1, actionsFailed: 0, replays: 0, unreachableStates: 0, blockedRequests: 2, nearDuplicateMerges: 0, budgetSkips: 0, elapsedSec: 60, screenshotSec: 0, auditSec: null, styleSec: null, checkpointSec: 0 },
+    },
+    states: [
+      { id: 'a', url: 'https://x.test/', route: '/', title: 'Home', headings: ['Hi'], dialogs: [], selectedTabs: [], depth: 0, entryUrl: 'https://x.test/', parent: null, via: null, textLength: 10, pageHeight: 900, controls: [control('Open'), control('Delete', 'destructive')], discoveredAt: 'x', explored: true, actionsCapped: 0, ...v2 },
+      { id: 'b', url: 'https://x.test/', route: '/', title: 'Home', headings: [], dialogs: ['Menu'], selectedTabs: [], depth: 1, entryUrl: null, parent: 'a', via: { type: 'click', controlKey: 'Open', value: null }, textLength: 10, pageHeight: 900, controls: [control('Open'), control('Close'), control('Pricing')], discoveredAt: 'x', explored: true, actionsCapped: 0, ...v2 },
+    ],
+    edges: [
+      { from: 'a', to: 'b', action: { type: 'click', controlKey: 'Open', value: null }, label: 'click Open', activated: true, risk: null, targetUrl: null, note: null },
+      { from: 'a', to: null, action: { type: 'click', controlKey: 'Delete', value: null }, label: 'click Delete', activated: false, risk: 'destructive', targetUrl: null, note: 'test' },
+    ],
   };
 }

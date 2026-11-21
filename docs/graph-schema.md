@@ -1,4 +1,4 @@
-# Graph schema (schemaVersion 1)
+# Graph schema (schemaVersion 2)
 
 One crawl run is one **snapshot**: a single target, role and viewport, at one app version and
 time. A run writes these files to `runs/<snapshot-id>/`:
@@ -7,11 +7,18 @@ time. A run writes these files to `runs/<snapshot-id>/`:
 |---|---|
 | `graph.json` | The canonical snapshot (shape below). |
 | `graph.sqlite` | The same data as SQLite, for queries. |
-| `checkpoint.json` | `{ graph, queue, sigParts }`: everything needed to `--resume`. |
+| `checkpoint.json` | `{ graph, queue, sigParts }`: everything needed to `--resume`. `graph` is a v2 graph. |
 
 The snapshot id is `<target>-<role>-<viewport>-<UTC yyyymmddThhmmssZ>`, e.g.
-`flayr-signed-out-desktop-20261117T004608Z`. Types live in `src/model.ts`; keep that file and this
-document in sync. Bump `SCHEMA_VERSION` on any breaking change. Readers reject other versions.
+`flayr-signed-out-desktop-20261117T004608Z`. Types live in `src/model.ts`; keep that file,
+`SQL_SCHEMA` in `src/store.ts` and this document in sync. Readers reject every other version:
+`readGraphJson` throws on a `schemaVersion` that is not 2.
+
+**Version 2 is one bump.** It carries every field that the crawler, the measures and the audits
+need. A field that nothing collects yet is present and `null` until the story that fills it, named
+in the "Filled by" columns below. Later stories fill fields. They never add, rename or retype one,
+and there is no version 3 planned: a missing field is a founder decision, not a quiet bump.
+`null` always means "not collected", never "collected and empty".
 
 ## JSON
 
@@ -19,12 +26,19 @@ document in sync. Bump `SCHEMA_VERSION` on any breaking change. Readers reject o
 {
   "snapshot": {
     "id": "flayr-signed-out-desktop-20261117T004608Z",
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "target": "flayr",
     "startUrl": "https://flayr.social/",
     "appVersion": "vercel:dpl_99yM7Wv796UTnSXoMqimhbS9CGE4", // null if not detectable
     "role": "signed-out",
-    "viewport": { "name": "desktop", "width": 1280, "height": 800 },
+    "viewport": { "name": "desktop", "width": 1280, "height": 800, "class": "desktop" },
+    "crawlSet": null,               // id of the crawl set this snapshot belongs to
+    "mode": "bounded",              // bounded | full | flows
+    "theme": "default",
+    "configHash": "9f2c…",          // 64 hex chars: sha256 of the canonical crawl config
+    "measureConfigHash": null,
+    "exemplar": null,               // "good" | null
+    "robots": null,                 // RobotsMeta
     "startedAt": "2026-11-17T00:46:08.000Z",
     "finishedAt": "…",              // null while running
     "status": "complete",           // running | complete | budget-exhausted | interrupted
@@ -34,7 +48,8 @@ document in sync. Bump `SCHEMA_VERSION` on any breaking change. Readers reject o
     "stats": {
       "actionsPerformed": 0, "actionsFailed": 0, "replays": 0, "unreachableStates": 0,
       "blockedRequests": 0, "nearDuplicateMerges": 0, "budgetSkips": 0,
-      "elapsedSec": 0               // crawl time, summed across resumes, excluding host-load pauses
+      "elapsedSec": 0,              // crawl time, summed across resumes, excluding host-load pauses
+      "screenshotSec": 0, "auditSec": null, "styleSec": null, "checkpointSec": 0
     }
   },
   "states": [ /* State */ ],
@@ -49,40 +64,199 @@ document in sync. Bump `SCHEMA_VERSION` on any breaking change. Readers reject o
   actions.
 - `interrupted`: stopped by `--session-limit`, SIGINT/SIGTERM or an error. It can be resumed.
 
+### Snapshot
+
+The version 1 fields (`id`, `schemaVersion`, `target`, `startUrl`, `appVersion`, `role`,
+`startedAt`, `finishedAt`, `status`, `stopReason`, `ariadneVersion`, `budget`, `stats`) are
+unchanged and shown in the example above. Version 2 adds:
+
+| Field | Type | Meaning | Filled by |
+|---|---|---|---|
+| `viewport` | `Viewport & { class }` | `{ name, width, height, isMobile?, hasTouch?, class }`. `class` is `desktop`, `tablet`, `mobile` or `custom`: the kind of device, so that measures compare like with like. | `schema-v2-contract` (1a) with an interim rule by viewport name: `desktop` → `desktop`, `tablet` → `tablet`, `phone` or `mobile` → `mobile`, anything else → `custom`. `viewport-presets-crawl-sets` (1c) replaces the rule with preset resolution. |
+| `crawlSet` | `string \| null` | Id of the crawl set (one target and role across several viewports) this snapshot is a member of. `null` for a single crawl. | `viewport-presets-crawl-sets` (1c) |
+| `mode` | `'bounded' \| 'full' \| 'flows'` | How the crawl was budgeted. `bounded` is the capped crawl described here. | `schema-v2-contract` (1a) writes `bounded`. `crawl-mode-full` (2a) and `crawl-mode-flows` (2c) add the other two. |
+| `theme` | `string` | Colour theme the crawl ran in. Only `default` for now. | `schema-v2-contract` (1a) |
+| `configHash` | `string` | sha256 (64 hex chars) of the canonical resolved crawl config, minus `outDir` and `role.storageState`. Canonical means JSON with object keys sorted at every level and arrays kept in order (`canonicalJson()` and `configHash()` in `src/config.ts`). Two snapshots with the same hash were crawled with the same rules. | `schema-v2-contract` (1a) |
+| `measureConfigHash` | `string \| null` | Hash of the measure config whose flow goals steered a `flows`-mode crawl. | `crawl-mode-flows` (2c) |
+| `exemplar` | `'good' \| null` | Set by the exemplar batch on a snapshot of a site chosen as a good example. | Epic 2 (6a, exemplar batch) |
+| `robots` | `RobotsMeta \| null` | What the crawler learned from the target's robots.txt. `null`: robots.txt was not consulted. | `robots-txt-respect` (1b) |
+
+On `--resume`, `budget` is refreshed from the current config while `configHash` keeps its original value, until the `priority-frontier` (2a) story records the new hash on resume.
+
+**RobotsMeta**
+
+| Field | Type | Meaning | Filled by |
+|---|---|---|---|
+| `fetched` | `boolean` | robots.txt was requested. | `robots-txt-respect` (1b) |
+| `status` | `number \| null` | HTTP status of that request. | `robots-txt-respect` (1b) |
+| `optOut` | `boolean` | The site opts out of this crawler. | `robots-txt-respect` (1b) |
+| `optOutReason` | `string \| null` | Why, e.g. the matching rule. | `robots-txt-respect` (1b) |
+| `crawlDelaySec` | `number \| null` | `Crawl-delay`, if the file sets one. | `robots-txt-respect` (1b) |
+| `disallowedHits` | `number` | The one counter of requests aborted because robots.txt disallows them. | `robots-txt-respect` (1b) |
+
+**CrawlStats** (`stats`). The version 1 counters are unchanged. Version 2 adds four timers, in
+seconds, summed across resumes:
+
+| Field | Type | Meaning | Filled by |
+|---|---|---|---|
+| `screenshotSec` | `number` | Time spent capturing screenshots. `0` until then. | `screenshot-capture` (1a) |
+| `auditSec` | `number \| null` | Time spent on accessibility audits. | Epic 2 (5a) |
+| `styleSec` | `number \| null` | Time spent sampling computed styles. | Epic 2 (5b) |
+| `checkpointSec` | `number` | Time spent writing `checkpoint.json`. `0` until then. | `screenshot-capture` (1a) |
+
 ### State
 
-| Field | Meaning |
-|---|---|
-| `id` | Signature (16 hex chars). The same screen state gets the same id across runs. |
-| `url` | URL when first seen. |
-| `route` | Normalized route (see Signature), e.g. `/u/:id/posts?tab=media`. |
-| `title`, `headings` | Document title and up to 10 h1/h2 texts. |
-| `dialogs` | Accessible names of open modal dialogs. A modal is its own state. |
-| `selectedTabs` | Names of selected `role=tab` elements. Each tab is its own state. |
-| `depth` | BFS depth from the start state. |
-| `entryUrl` | URL that reproduces the state on a fresh load, or `null` if it is reachable only by replay. |
-| `parent`, `via` | The state and action (`ActionRef`) that first reached this state. Replay = reach(parent) + via. |
-| `textLength`, `pageHeight` | Body text length and document height (px). Rough "weight" measures. |
-| `controls` | Every interactive control on the screen (Control, below). |
-| `discoveredAt` | ISO time. |
-| `explored` | All candidate actions were tried (or capped). |
-| `actionsCapped` | Candidate actions skipped by `maxActionsPerState`. |
+| Field | Meaning | Filled by |
+|---|---|---|
+| `id` | Signature (16 hex chars). The same screen state gets the same id across runs. | v1 |
+| `url` | URL when first seen. | v1 |
+| `route` | Normalized route (see Signature), e.g. `/u/:id/posts?tab=media`. | v1 |
+| `title`, `headings` | Document title and up to 10 h1/h2 texts. | v1 |
+| `dialogs` | Accessible names of open modal dialogs. A modal is its own state. | v1 |
+| `selectedTabs` | Names of selected `role=tab` elements. Each tab is its own state. | v1 |
+| `depth` | BFS depth from the start state. | v1 |
+| `entryUrl` | URL that reproduces the state on a fresh load, or `null` if it is reachable only by replay. | v1 |
+| `parent`, `via` | The state and action (`ActionRef`) that first reached this state. Replay = reach(parent) + via. | v1 |
+| `textLength`, `pageHeight` | Body text length and document height (px). Rough "weight" measures. | v1 |
+| `controls` | Every interactive control on the screen (Control, below). | v1 |
+| `discoveredAt` | ISO time. | v1 |
+| `explored` | The crawler finished with this state: every candidate action was tried, capped by `maxActionsPerState`, or cut off by the depth cap. | v1 |
+| `actionsCapped` | Candidate actions skipped by `maxActionsPerState`. | v1 |
+| `depthCapped` | `boolean`, never null. True when bounded mode's `maxDepth` stopped expansion of the state: the crawler reached it and recorded its controls and blocked edges, but tried none of its actions. False otherwise, and false on a state that is new or was unreachable. Never set in `full` or `flows` mode, where `maxDepth` is only a priority penalty. | `schema-v2-contract` (1a). `depth-semantics-best-first` (2a) keeps it correct per mode. |
+| `screenshot` | `Screenshot \| null`: the full-page shot of the state. | `screenshot-capture` (1a) |
+| `landmarks` | `Landmark[] \| null`: the ARIA landmarks on the screen. `Control.landmark` and `Control.navLandmark` index into this array. | `collector-structure-facts` (1b) |
+| `stepMarkers` | `StepMarkers \| null`: signs that the screen is one step of a sequence. | `collector-structure-facts` (1b) |
+| `styles` | `StyleSample \| null`: computed style values in use. | Epic 2 (5b) |
+| `contrastSamples` | `ContrastSample[] \| null`: text colour pairs to check for contrast. | Epic 2 (5a) |
+| `audits` | `StateAudits \| null`: accessibility engine results and contrast failures. | Epic 2 (5a) |
+
+**Coverage (the one rule).** Every reader that asks "how much of this state did the crawl see?"
+uses these three cases and no other:
+
+```
+unexplored = !explored
+partial    = explored && (actionsCapped > 0 || depthCapped)
+complete   = explored && actionsCapped == 0 && !depthCapped
+```
+
+A depth-capped state has `explored: true`, `actionsCapped: 0` and only blocked outgoing edges.
+Without `depthCapped` it would read as complete and could be counted as a dead end. It is partial.
+
+**Screenshot.** `path` is relative to the run directory.
+
+| Field | Type | Meaning | Filled by |
+|---|---|---|---|
+| `path` | `string` | `screens/<stateId>.webp` or `screens/<stateId>.png`. | `screenshot-capture` (1a) |
+| `kind` | `'full-page'` | The whole document, not only the first viewport. | `screenshot-capture` (1a) |
+| `format` | `'webp' \| 'png'` | `png` when `pageHeight` is above 16383 px, the WebP size limit. | `screenshot-capture` (1a) |
+| `width`, `height` | `number` | Image size in CSS px (`scale: 'css'`), so boxes map onto the image 1:1. | `screenshot-capture` (1a) |
+| `scrollX`, `scrollY` | `number` | Scroll position at capture. Boxes stay in page coordinates. | `screenshot-capture` (1a) |
+
+There is no `masked` or `truncated` field, on purpose. Truncation is derivable: a shot is cut short
+when `Screenshot.height < State.pageHeight`. A mask failure stores `screenshot: null`, so a non-null
+screenshot always had the full mask set applied (password fields, `signature.ignoreSelectors`
+regions and the configured mask selectors).
+
+**Landmark**
+
+| Field | Type | Meaning | Filled by |
+|---|---|---|---|
+| `role` | `'banner' \| 'navigation' \| 'main' \| 'complementary' \| 'contentinfo' \| 'search' \| 'form' \| 'region'` | The landmark role, explicit or implied by the tag. | `collector-structure-facts` (1b) |
+| `name` | `string \| null` | Its accessible name, if it has one. | `collector-structure-facts` (1b) |
+| `box` | `Box` | `{ x, y, width, height }` in page coordinates. | `collector-structure-facts` (1b) |
+
+**StepMarkers**
+
+| Field | Type | Meaning | Filled by |
+|---|---|---|---|
+| `ariaCurrentStep` | `boolean` | An element with `aria-current="step"` is on the screen. | `collector-structure-facts` (1b) |
+| `text` | `string \| null` | The step text as shown, e.g. `Step 2 of 3`. | `collector-structure-facts` (1b) |
+| `current`, `total` | `number \| null` | The numbers parsed from that text. | `collector-structure-facts` (1b) |
+
+**StyleSample.** Each record maps a computed value to the number of elements that use it.
+
+| Field | Type | Meaning | Filled by |
+|---|---|---|---|
+| `sampled` | `number` | Elements sampled. | Epic 2 (5b) |
+| `fontSizes` | `Record<string, number>` | e.g. `{ "16px": 30 }`. | Epic 2 (5b) |
+| `fontFamilies` | `Record<string, number>` | Font family stacks. | Epic 2 (5b) |
+| `textColors` | `Record<string, number>` | Text colours. | Epic 2 (5b) |
+| `spacing` | `Record<string, number>` | Margin, padding and gap values. | Epic 2 (5b) |
+
+**ContrastSample**
+
+| Field | Type | Meaning | Filled by |
+|---|---|---|---|
+| `fg`, `bg` | `string` | Text colour and effective background colour. | Epic 2 (5a) |
+| `fontSizePx`, `fontWeight` | `number` | Needed for the large-text thresholds. | Epic 2 (5a) |
+| `box` | `Box` | Where the text is, in page coordinates. | Epic 2 (5a) |
+| `controlKey` | `string \| null` | `Control.key` when the text belongs to a control. | Epic 2 (5a) |
+
+**StateAudits**
+
+| Field | Type | Meaning | Filled by |
+|---|---|---|---|
+| `engines` | `{ axe: AuditEngineResult \| null; ibm: AuditEngineResult \| null }` | One result per accessibility engine. `null`: that engine did not run. | Epic 2 (5a) |
+| `contrast` | `{ wcag2Failures, apcaFailures, failing } \| null` | The crawler's own contrast pass over `contrastSamples`. `wcag2Failures` and `apcaFailures` are counts. `failing` lists `{ sample, wcag2Ratio, apcaLc }`, where `sample` is an index into `State.contrastSamples`. | Epic 2 (5a) |
+
+**AuditEngineResult** and **AuditViolation**. How each engine's output maps to these is in
+[Audit engine mapping](#audit-engine-mapping).
+
+| Field | Type | Meaning | Filled by |
+|---|---|---|---|
+| `engine` | `'axe' \| 'ibm'` | Which engine. | Epic 2 (5a) |
+| `version` | `string` | Engine version. | Epic 2 (5a) |
+| `sec` | `number` | Seconds the engine took on this state. | Epic 2 (5a) |
+| `violations` | `AuditViolation[]` | One entry per failed rule. | Epic 2 (5a) |
+| `rawPath` | `string \| null` | The engine's full output, relative to the run directory: `audits/<stateId>.<engine>.json`. That file is not schema: readers may ignore fields in it. | Epic 2 (5a) |
+| `error` | `string \| null` | Set when the engine failed or timed out. | Epic 2 (5a) |
+| `rule` | `string` | The engine's rule id. | Epic 2 (5a) |
+| `impact` | `'minor' \| 'moderate' \| 'serious' \| 'critical' \| null` | Severity, when the engine gives one. | Epic 2 (5a) |
+| `count` | `number` | Elements that fail the rule. | Epic 2 (5a) |
+| `boxes` | `Box[]` | Page-coordinate boxes of those elements. May be shorter than `count`. | Epic 2 (5a) |
 
 ### Control
 
-| Field | Meaning |
-|---|---|
-| `key` | `role|name|nth`: unique within the state. `nth` is the index among same role+name controls in DOM order. |
-| `role` | ARIA role (explicit, or implicit from the tag). |
-| `name` | Accessible name (approximation of the accname algorithm: aria-labelledby, aria-label, label, text, alt, title, placeholder). |
-| `tag` | Lower-case tag name. |
-| `selector` | `{ role, name, nth, testId, css }`, in order of preference: `getByRole(role, { name, exact: true }).nth(nth)` first, then `data-testid`, then the CSS path as a last resort. |
-| `box` | `{ x, y, width, height }` in page coordinates (CSS px, scroll-independent). |
-| `visibility` | `visible` (in the first viewport), `folded` (rendered, but below or right of the first viewport), or `hidden` (not rendered, zero size, or `display:none`, `visibility:hidden` or `aria-hidden`). |
-| `disabled`, `inDialog` | Flags. |
-| `href` | Resolved link target, if any. |
-| `risk` | `null`, or why it is mapped but never pressed: `destructive`, `outbound`, `form-submit`, `session`, `download`. |
-| `riskReason` | Human-readable reason, e.g. `name matches destructive pattern /publish/`. |
+| Field | Meaning | Filled by |
+|---|---|---|
+| `key` | `role\|name\|nth`: unique within the state. `nth` is the index among same role+name controls in DOM order. | v1 |
+| `role` | ARIA role (explicit, or implicit from the tag). | v1 |
+| `name` | Accessible name (approximation of the accname algorithm: aria-labelledby, aria-label, label, text, alt, title, placeholder). | v1 |
+| `tag` | Lower-case tag name. | v1 |
+| `selector` | `{ role, name, nth, testId, css }`, in order of preference: `getByRole(role, { name, exact: true }).nth(nth)` first, then `data-testid`, then the CSS path as a last resort. | v1 |
+| `box` | `{ x, y, width, height }` in page coordinates (CSS px, scroll-independent). | v1 |
+| `visibility` | `visible`, `folded` or `hidden` (not rendered, zero size, or `display:none`, `visibility:hidden` or `aria-hidden`). `folded` is the collector's legacy flag: see the fold rule below. | v1 |
+| `disabled`, `inDialog` | Flags. | v1 |
+| `href` | Resolved link target, if any. | v1 |
+| `risk` | `null`, or why it is mapped but never pressed: a RiskKind (below). | v1 |
+| `riskReason` | Human-readable reason, e.g. `name matches destructive pattern /publish/`. | v1 |
+| `required` | `boolean \| null`: the control is `required` or `aria-required`. | `collector-structure-facts` (1b) |
+| `groupId` | `string \| null`: the repeating group the control sits in, e.g. `list:3`, `table:0`, `grid:1`. | `collector-structure-facts` (1b) |
+| `landmark` | `number \| null`: index into `State.landmarks` of the innermost landmark that contains the control. | `collector-structure-facts` (1b) |
+| `navLandmark` | `number \| null`: index into `State.landmarks` of the enclosing `navigation` landmark. | `collector-structure-facts` (1b) |
+
+**Fold rule (one rule, pinned).** Fold facts are never captured or stored. Measure derives every
+fold-scope leaf from the stored boxes and the snapshot's viewport. A control is in the fold when
+
+```
+visibility !== 'hidden' && box.y < viewport.height && box.x < viewport.width
+```
+
+(boxes are page coordinates). The stored `Control.visibility: 'folded'` stays as the collector
+writes it (rendered, but starting below or right of the first viewport). It is the collector's
+legacy flag, and no leaf reads it.
+
+**RiskKind.** Why a control or edge is mapped but never activated:
+
+| Kind | Meaning | Filled by |
+|---|---|---|
+| `destructive` | The name or target matches a destructive or action pattern (publish, pay, delete, …). | v1 |
+| `outbound` | It leaves the app or starts third-party sign-in. | v1 |
+| `form-submit` | A submit control inside a form. | v1 |
+| `session` | It ends the session (sign out). | v1 |
+| `download` | It downloads a file. | v1 |
+| `robots` | A blocked-edge kind: robots.txt disallows the target. Never fetched and never traversed. | `robots-txt-respect` (1b) |
+| `excluded` | A blocked-edge kind: the target matches `excludeRoutes`. Never fetched and never traversed. | `excluded-route-edges` (1b) |
 
 ### Edge
 
@@ -90,10 +264,10 @@ document in sync. Bump `SCHEMA_VERSION` on any breaking change. Readers reject o
 |---|---|
 | `from` | Source state id. |
 | `to` | Target state id, or `null` for blocked, outbound and budget edges. |
-| `action` | `{ type: click|select|type|navigate, controlKey, value }`. `value` is the option for select, the text for type, the URL for navigate, and the link href for a link click. |
+| `action` | `{ type: click\|select\|type\|navigate, controlKey, value }`. `value` is the option for select, the text for type, the URL for navigate, and the link href for a link click. It only ever holds a value from the tracked config's typing rules. A sign-in value comes from the secret store (`ARIADNE_HOME/secrets/`), never from config, and is never written to `graph.json`, SQLite or a checkpoint: an action that typed a secret is stored with `value: null`. |
 | `label` | e.g. `click button "Open menu"`, `select combobox "Region" = "eu"`. |
 | `activated` | `true` if the crawler really performed the action. |
-| `risk` | As for Control. Also `outbound` for activated actions that left the app. |
+| `risk` | A RiskKind, as for Control. Also `outbound` for activated actions that left the app. |
 | `targetUrl` | Where a blocked, outbound or budget edge goes, if known. |
 | `note` | See below. |
 
@@ -109,6 +283,65 @@ document in sync. Bump `SCHEMA_VERSION` on any breaking change. Readers reject o
 | `budget:max-states` / `budget:per-route` | true | It led to a new state that was not recorded because of a cap. |
 
 Actions that do not change the state (no-ops, and toggles that reverted) produce no edge.
+
+### Collector output (RawPage, RawControl)
+
+`src/browser/collect.js` runs in the page and returns a `RawPage`. It is not stored: the crawler
+copies it into a State and its Controls. `RawPage` has `url`, `title`, `headings`, `dialogs`,
+`selectedTabs`, `textLength`, `pageHeight` and `controls` (`RawControl[]`), and in version 2 also
+`landmarks`, `stepMarkers`, `styles` and `contrastSamples`, copied to the State fields of the same
+name.
+
+A `RawControl` has the Control facts (`key`, `role`, `name`, `nth`, `tag`, `href`, `testId`, `css`,
+`box`, `visibility`, `disabled`, `inDialog`) plus what the safety rules and the action picker read:
+`type` (input type), `target` and `download` (link attributes), `inForm`, `isSubmit`, `expanded`,
+`selected`, `options` (`{ value, label }[]` of a select) and `ignored` (inside a
+`signature.ignoreSelectors` region). In version 2 it also has `required`, `groupId`, `landmark`
+and `navLandmark`, copied to the Control fields of the same name.
+
+Until `collector-structure-facts` (1b) and Epic 2 make the collector report the version 2 facts,
+the crawler stores `null` for each.
+
+### Audit engine mapping
+
+Epic 2 fills `State.audits` and cannot change the schema, so both engines were run once against the
+fixture app's home page (1280×800, scrolled 300 px) to check that their output fits
+`AuditEngineResult`: axe-core 4.14.1 (`axe.run()` with tags `wcag2a`, `wcag2aa`, `wcag22aa`,
+`best-practice`) and IBM accessibility-checker-engine 4.0.35 (`new ace.Checker().check(document,
+['IBM_Accessibility'])`), each injected into the page. Both fit. What the Accessibility measures
+need (failed rules, how many elements, how severe, and where) is kept; everything else stays in the
+`rawPath` file.
+
+| Field | axe-core | IBM accessibility-checker-engine |
+|---|---|---|
+| `engine` | `'axe'` | `'ibm'` |
+| `version` | `testEngine.version` in the results. | Not in the report. Use the installed package's version. |
+| `sec` | Wall-clock time around `axe.run()`, measured by the caller. | Wall-clock time around `check()`, measured by the caller. The report's own `totalTime` (ms) stays in the raw file. |
+| `violations` | One entry per item of `violations[]`. | The `results[]` whose `value` is `["VIOLATION", "FAIL"]`, grouped by `ruleId`: one entry per rule. |
+| `rule` | `id`, e.g. `target-size`. | `ruleId`, e.g. `html_lang_exists`. |
+| `impact` | The rule's `impact` (`minor`, `moderate`, `serious` or `critical`): the highest among its nodes. | `null`. IBM has no severity scale. |
+| `count` | `nodes.length`. | Number of FAIL results for the rule (IBM reports one result per element). |
+| `boxes` | Not in axe's output. Resolve each `nodes[].target` selector in the page, straight after the run: `getBoundingClientRect()` plus the scroll offset. A node whose target is an iframe or shadow-DOM path, or is gone, has no box, so `boxes` can be shorter than `count`. | Each result's `bounds` `{ left, top, width, height }`. They are already page coordinates (checked on the scrolled page; within 1 px of `getBoundingClientRect()` plus scroll). Zero-size bounds are dropped. |
+| `rawPath` | `audits/<stateId>.axe.json`: the whole results object. | `audits/<stateId>.ibm.json`: the whole report. |
+| `error` | The thrown error or timeout message. Then `violations` is `[]` and `rawPath` is `null`. | The same. |
+
+**What stays only in the raw file:**
+
+- **axe:** the `incomplete` bucket (rules that need a human check; same shape as `violations`, and
+  empty on the fixture page), `passes` and `inapplicable`, and per node the `html`, `target`,
+  `failureSummary`, per-node impact and the `any`/`all`/`none` check data (e.g. the measured size
+  behind a `target-size` failure). Also the rule `tags` (the WCAG success criterion) and `helpUrl`.
+- **IBM:** every result that is not a hard failure, namely `VIOLATION`/`POTENTIAL`,
+  `VIOLATION`/`MANUAL`, `RECOMMENDATION`/… and `INFORMATION`/… (IBM's "needs review" and advisory
+  levels) and all `PASS` results. Per result also the `reasonId`, `message`, `messageArgs`,
+  `path.dom` (XPath), `path.aria`, `snippet` and `category`, plus the report's `nls` message table.
+
+On the fixture home page axe reported 4 failed rules over 12 elements (`html-has-lang` serious,
+`landmark-one-main` moderate, `region` moderate ×4, `target-size` serious ×6) and nothing
+incomplete. IBM returned 202 results: 2 hard failures (`html_lang_exists`,
+`aria_content_in_landmark`), 2 potential violations, 1 manual check, 3 potential recommendations
+and 194 passes. The two engines agree on the missing `lang` and on content outside a landmark, and
+their boxes for the same element match to within 1 px.
 
 ## Signature
 
@@ -134,6 +367,8 @@ state is merged into that state (`stats.nearDuplicateMerges`), but only if **bot
 controls the other lacks (rotating content). A strict superset or subset is always a different
 state.
 
+The version 2 fields do not enter the signature: a state keeps its id from version 1.
+
 ## SQLite
 
 The tables mirror the JSON. Every row carries `snapshot_id`, so several snapshots can be loaded
@@ -141,14 +376,17 @@ into one database for diffing. Each run writes a fresh file. JSON-valued columns
 
 ```sql
 snapshots(id PK, schema_version, target, start_url, app_version, role, viewport_name,
-          viewport_width, viewport_height, started_at, finished_at, status, stop_reason,
-          ariadne_version, budget_json, stats_json)
+          viewport_width, viewport_height, viewport_class, crawl_set, mode, theme, config_hash,
+          measure_config_hash, exemplar, started_at, finished_at, status, stop_reason,
+          ariadne_version, budget_json, stats_json, robots_json)
 states(snapshot_id, id, url, route, title, headings_json, dialogs_json, selected_tabs_json, depth,
        entry_url, parent, via_json, text_length, page_height, control_count,
-       visible_control_count, discovered_at, explored, actions_capped,  PK(snapshot_id, id))
+       visible_control_count, discovered_at, explored, actions_capped, depth_capped,
+       screenshot_json, landmarks_json, step_markers_json, styles_json, contrast_samples_json,
+       audits_json,  PK(snapshot_id, id))
 controls(snapshot_id, state_id, key, role, name, tag, selector_nth, test_id, css, x, y, width,
-         height, visibility, disabled, in_dialog, href, risk, risk_reason,
-         PK(snapshot_id, state_id, key))
+         height, visibility, disabled, in_dialog, href, risk, risk_reason, required, group_id,
+         landmark, nav_landmark,  PK(snapshot_id, state_id, key))
 edges(snapshot_id, seq, from_state, to_state, action_type, control_key, action_value, label,
       activated, risk, target_url, note,  PK(snapshot_id, seq))
 -- indexes: states(snapshot_id, route), edges(snapshot_id, from_state), edges(snapshot_id, to_state),
@@ -158,8 +396,43 @@ edges(snapshot_id, seq, from_state, to_state, action_type, control_key, action_v
 `visible_control_count` counts non-hidden controls (visible plus folded). Booleans are 0 or 1.
 The exact DDL is `SQL_SCHEMA` in `src/store.ts`.
 
+**Version 2 columns:**
+
+| Table | Column | Type | Holds |
+|---|---|---|---|
+| `snapshots` | `viewport_class` | TEXT NOT NULL | `viewport.class` |
+| `snapshots` | `crawl_set` | TEXT | `crawlSet` |
+| `snapshots` | `mode` | TEXT NOT NULL | `mode` |
+| `snapshots` | `theme` | TEXT NOT NULL | `theme` |
+| `snapshots` | `config_hash` | TEXT NOT NULL | `configHash` |
+| `snapshots` | `measure_config_hash` | TEXT | `measureConfigHash` |
+| `snapshots` | `exemplar` | TEXT | `exemplar` |
+| `snapshots` | `robots_json` | TEXT | `robots` as JSON |
+| `snapshots` | `stats_json` | TEXT NOT NULL | `stats`, now with `screenshotSec`, `auditSec`, `styleSec` and `checkpointSec` |
+| `states` | `depth_capped` | INTEGER NOT NULL | `depthCapped`: 1 for true, 0 for false |
+| `states` | `screenshot_json` | TEXT | `screenshot` as JSON |
+| `states` | `landmarks_json` | TEXT | `landmarks` as JSON |
+| `states` | `step_markers_json` | TEXT | `stepMarkers` as JSON |
+| `states` | `styles_json` | TEXT | `styles` as JSON |
+| `states` | `contrast_samples_json` | TEXT | `contrastSamples` as JSON |
+| `states` | `audits_json` | TEXT | `audits` as JSON |
+| `controls` | `required` | INTEGER | `required`: 1, 0 or NULL |
+| `controls` | `group_id` | TEXT | `groupId` |
+| `controls` | `landmark` | INTEGER | `landmark` |
+| `controls` | `nav_landmark` | INTEGER | `navLandmark` |
+
+A JSON `null` is stored as SQL `NULL`, in the `_json` columns too. Nested shapes are JSON text;
+scalar control facts get real columns so that controls can be queried directly. `edges.risk` holds
+the two new RiskKinds, `robots` and `excluded`, like any other.
+
 Example: the heaviest screens.
 
 ```sql
 SELECT route, title, control_count FROM states WHERE snapshot_id = ? ORDER BY control_count DESC LIMIT 20;
+```
+
+Example: states the depth cap cut off.
+
+```sql
+SELECT route, title, depth FROM states WHERE snapshot_id = ? AND depth_capped = 1;
 ```

@@ -1,7 +1,7 @@
 id: schema-v2-contract
 epic: ui-complexity-scoring
 title: Schema v2 - the full C1 field list in src/model.ts, SQL_SCHEMA and docs/graph-schema.md, nullable, v1 rejected
-status: pending
+status: complete
 complexity: high
 methodology: bdd
 step: 1a
