@@ -46,7 +46,9 @@ Full research: [docs/research/](docs/research/README.md). Decision: [docs/decisi
 Crawljax's ideas. [docs/decisions.md](docs/decisions.md) D1–D6 cover the crawler design. D5 is the
 `ariaSnapshot` spike on flayr.social: the in-page collector stays the capture source, and
 `ariaSnapshot` agrees with it. [docs/graph-schema.md](docs/graph-schema.md) is the snapshot
-format. Measure, Chart, Guide and Diff come next and read the same snapshots.
+format. **Measure** has its skeleton: `ariadne measure` writes raw leaf values (`items.controls` so
+far) to `scores.json` ([docs/measure.md](docs/measure.md)). Chart, Guide and Diff come next and read
+the same snapshots.
 
 Run summaries live in [docs/runs/](docs/runs/).
 
@@ -81,6 +83,17 @@ npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport deskt
 # Summary: counts + top 20 heaviest screens by control count
 npx tsx src/cli.ts summarize runs/<snapshot-id>/graph.json --out docs/runs/<date>-<target>-<role>-<viewport>.md
 ```
+
+Measure a finished snapshot (raw leaf values; see [docs/measure.md](docs/measure.md)):
+
+```sh
+npx tsx src/cli.ts measure runs/<snapshot-id>          # writes scores.json + scores.sqlite, prints states ranked by controls
+npx tsx src/cli.ts measure runs/<snapshot-id> --show   # ranking from the existing scores.json; refused when stale
+npx tsx src/cli.ts measure runs/<snapshot-id> --json   # { ok, data | error } envelope on stdout
+```
+
+Measure never takes the crawl lock, so it runs alongside a crawl. `--top N` limits the ranking
+(default 20).
 
 Budget flags override the config for one run: `--max-states`, `--max-depth`, `--time-limit`,
 `--per-route-cap`. `--app-version` sets the version when it cannot be detected (Ariadne reads

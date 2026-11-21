@@ -108,15 +108,20 @@ export function openIn(root: string, ...parts: string[]): number | null {
   return fd;
 }
 
-/** The text of the regular file at `parts` under `root`, read through openIn(); null when there is no such file. */
-export function readTextIn(root: string, ...parts: string[]): string | null {
+/** The bytes of the regular file at `parts` under `root`, read through openIn(); null when there is no such file. */
+export function readBytesIn(root: string, ...parts: string[]): Buffer | null {
   const fd = openIn(root, ...parts);
   if (fd === null) return null;
   try {
-    return readFileSync(fd, 'utf8');
+    return readFileSync(fd);
   } finally {
     closeSync(fd);
   }
+}
+
+/** The text of the regular file at `parts` under `root`, read through openIn(); null when there is no such file. */
+export function readTextIn(root: string, ...parts: string[]): string | null {
+  return readBytesIn(root, ...parts)?.toString('utf8') ?? null;
 }
 
 /** Whether `parts` under `root` is a regular file, by the same rule as openIn(). */

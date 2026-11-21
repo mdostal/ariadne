@@ -4,39 +4,41 @@
 // - No path to node:sqlite, and no import of src/store.ts (which imports it). test/read.test.ts
 //   walks the import graph from this file and fails otherwise (D2).
 // - Roots come from src/paths.ts (ARIADNE_RUNS, ARIADNE_HOME) or from the code that calls
-//   createReadApi(). No function takes a root, so request input can never select one.
+//   createReadApi(). Nothing this file exports takes a root or a path: its functions take ids
+//   (snapshot, state), values already read (a ScoresFile), or nothing, so request input can never
+//   select a file. test/read.test.ts checks the export list against an allowlist.
+// - Modules under src/read also hold path-taking helpers for trusted local callers (the CLI,
+//   src/store.ts, src/measure): resolveIn/openIn/readTextIn/readBytesIn (validate.ts),
+//   readGraphJson (graph-json.ts) and readScoresFileAtPath/scoresStalenessAtPath (scores.ts). They
+//   are imported from their own modules and never re-exported here, so the UI server, which imports
+//   only this file, cannot reach them.
 // - Every id, name or path a caller passes is checked by its validator in validate.ts, every file
 //   path is built with resolveIn(), and every file is read through openIn(), which checks the
 //   descriptor it opened. Nothing below the runs root is reached through a symlink. A refusal is a
 //   NotFoundError, whatever the reason.
 // - Nothing is cached: each call reads the files again.
 import { readdirSync } from 'node:fs';
-import type { CrawlMode, Graph, SnapshotMeta, State, ViewportClass } from '../model.ts';
+import type { CoverageCounts, SetScoresFile, StaleReason } from '../measure/scores.ts';
+import { stateCoverage } from '../measure/scores.ts';
+import type { CrawlMode, Graph, SnapshotMeta, ViewportClass } from '../model.ts';
 import { ariadneHome, PathEscapeError, runsRoot } from '../paths.ts';
 import { parseCheckpointGraph, parseGraphJson } from './graph-json.ts';
 import { isFileIn, isScreenshotPath, isSnapshotId, isStateId, NotFoundError, readTextIn, resolveIn } from './validate.ts';
 
-export { readGraphJson } from './graph-json.ts';
-export { isScreenshotPath, isSnapshotId, isStateId, isTargetSlug, NotFoundError, resolveIn } from './validate.ts';
+export { rankStates, UnsupportedScoresError, type RankedState } from './scores.ts';
+export { isScreenshotPath, isSnapshotId, isStateId, isTargetSlug, NotFoundError } from './validate.ts';
 
 // ---------- C11 types ----------
 
-/** C2. How many states of a snapshot are fully explored, capped, or never explored. */
-export interface CoverageCounts { complete: number; partial: number; unexplored: number }
+// C2 types (CoverageCounts, StaleReason, SetScoresFile) are declared once, in src/measure/scores.ts,
+// which has no path to node:sqlite; they are re-exported here for the read library's callers.
+export type { CoverageCounts, SetScoresFile, StaleReason };
 
-/** C2. Why a scores.json no longer matches its snapshot; null means it does. */
-export type StaleReason =
-  | 'graph-changed'
-  | 'measure-config-changed'
-  | 'measure-version-changed'
-  | 'leaves-added';
-
-// Shapes pinned by C2, C3, C6, C7, C9 and C10 whose modules have not landed yet. They are opaque
+// Shapes pinned by C3, C6, C7, C9 and C10 whose modules have not landed yet. They are opaque
 // and not exported, so nothing can depend on them. The story that creates the owning module
 // replaces its alias here with an import of the real type.
 type CurvesSelection = 'current' | 'none' | string;
 type ScoredSnapshot = unknown;
-type SetScoresFile = unknown;
 type FeaturesFile = unknown;
 type WalkthroughsFile = unknown;
 type Suggestion = unknown;
@@ -120,12 +122,6 @@ function shown(v: unknown): string {
   return typeof v === 'string' ? JSON.stringify(v.slice(0, 80)) : `(a ${v === null ? 'null' : typeof v})`;
 }
 
-/** The one coverage rule. coverage-flags moves it, unchanged, to src/measure/coverage.ts. */
-function coverageOf(s: State): keyof CoverageCounts {
-  if (!s.explored) return 'unexplored';
-  return s.actionsCapped > 0 || s.depthCapped ? 'partial' : 'complete';
-}
-
 /**
  * The graph of the run directory `id`: graph.json when there is one, else checkpoint.json's graph
  * (a crawl writes graph.json only when it finishes or stops, so a resumed crawl shows its last
@@ -149,7 +145,7 @@ function readRunGraph(root: string, id: string): Graph {
 
 function summarize(root: string, id: string, g: Graph): SnapshotSummary {
   const coverage: CoverageCounts = { complete: 0, partial: 0, unexplored: 0 };
-  for (const s of g.states) coverage[coverageOf(s)]++;
+  for (const s of g.states) coverage[stateCoverage(s)]++;
   let scoresPresent = false;
   try {
     scoresPresent = isFileIn(root, id, 'scores.json');

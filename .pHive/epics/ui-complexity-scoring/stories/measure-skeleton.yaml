@@ -1,7 +1,7 @@
 id: measure-skeleton
 epic: ui-complexity-scoring
 title: Measure skeleton - raw member scores.json + scores.sqlite, staleness, leaf registry, items.controls (fold, page), `ariadne measure`
-status: pending
+status: complete
 complexity: high
 methodology: bdd
 step: 1a

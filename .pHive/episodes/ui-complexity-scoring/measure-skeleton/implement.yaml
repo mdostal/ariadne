@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-21T18:23:43Z"
+artifacts: [src/measure/, src/read/, src/cli/json.ts, src/cli.ts, src/summary.ts, docs/measure.md, README.md]

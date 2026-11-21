@@ -16,6 +16,7 @@ import { SCHEMA_VERSION, type Graph, type Screenshot, type SnapshotMeta, type St
 import { ariadneHome, PathEscapeError, runsRoot } from '../src/paths.ts';
 import { readGraphJson as readGraphJsonFromStore, writeGraphJson } from '../src/store.ts';
 import { readGraphJson } from '../src/read/graph-json.ts';
+import * as readLib from '../src/read/index.ts';
 import {
   createReadApi, isSnapshotId as isSnapshotIdFromIndex, NotFoundError, type AvailableReadApi, type ReadApi,
   type SnapshotSummary,
@@ -192,6 +193,49 @@ test('[SEC MOD-4] only validate.ts builds paths: no other module under src/read 
     const names = importsOf(src('read', f)).fromNodePath;
     assert.deepEqual(names.filter((n) => ['join', 'resolve', '*'].includes(n)), [], `src/read/${f}`);
   }
+});
+
+/**
+ * Every runtime value src/read/index.ts exports, and why it cannot select a file. The UI server
+ * imports only that file, so a path- or root-taking function there would let request input pick a
+ * file. Adding an export means adding it here with its reason; a path-taking reader (readGraphJson,
+ * readScoresFileAtPath, resolveIn, openIn, ...) belongs in its own module, not in this list.
+ */
+const FRONT_DOOR: Record<string, string> = {
+  createReadApi: 'factory: roots come from src/paths.ts or the trusted caller; every method takes ids',
+  isSnapshotId: 'validator: takes a value, reads nothing',
+  isStateId: 'validator: takes a value, reads nothing',
+  isTargetSlug: 'validator: takes a value, reads nothing',
+  isScreenshotPath: 'validator: takes a value, reads nothing',
+  rankStates: 'pure: takes a ScoresFile already read, reads nothing',
+  NotFoundError: 'error class',
+  UnsupportedScoresError: 'error class',
+};
+/** The createReadApi() methods and the ids they take. */
+const READ_API_METHODS: Record<string, string> = {
+  listSnapshots: 'no arguments',
+  loadGraph: 'snapshot id',
+  screenshotPath: 'snapshot id, state id',
+};
+
+test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root: its exports are exactly the allowlist', () => {
+  assert.deepEqual(Object.keys(readLib).sort(), Object.keys(FRONT_DOOR).sort());
+  for (const name of ['readGraphJson', 'readScoresFileAtPath', 'scoresStalenessAtPath', 'resolveIn', 'openIn', 'readTextIn', 'readBytesIn']) {
+    assert.ok(!(name in readLib), `${name} is not exported from src/read/index.ts`);
+  }
+  const root = join(tmp('front-door'), 'runs');
+  const methods = createReadApi({ runsRoot: root, home: join(root, '..', 'home') });
+  assert.deepEqual(Object.keys(methods).sort(), Object.keys(READ_API_METHODS).sort());
+  // The id-taking methods refuse a path where an id goes.
+  for (const p of ['/etc/passwd', '../x', REPO]) {
+    assert.throws(() => methods.loadGraph(p), isNotFound, p);
+    assert.throws(() => methods.screenshotPath(p, hex(1)), isNotFound, p);
+  }
+  // The validators accept no path, and rankStates is given a value, not a file.
+  for (const p of ['/etc/passwd', '../x', 'a/b']) {
+    assert.equal(readLib.isSnapshotId(p) || readLib.isStateId(p) || readLib.isTargetSlug(p), false, p);
+  }
+  assert.equal(readLib.isScreenshotPath('/etc/passwd'), false);
 });
 
 // ---------- AC2: the function moved ----------
