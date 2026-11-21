@@ -1,0 +1,136 @@
+// The UI's only write path (R15, SEC MOD-2): spawn the `ariadne` CLI with an argv array, never a
+// shell, and only for an allowlisted (subcommand, verb) pair. The CLI validates again: it is the
+// trust boundary. proxy.ts has already checked Host, Origin and Content-Type before a route gets here.
+//
+// The argv is built only by buildArgv():
+//   [subcommand, verb, `--name=value` per option (a boolean flag as bare `--name`), '--json',
+//    then '--' and the positionals when there are any]
+// so an option value that starts with '-' can never be read as another option, and a positional
+// can never be read as an option at all.
+//
+// The executable is the absolute path in ARIADNE_BIN (`ariadne ui` sets it to its own CLI entry;
+// the e2e sets it to the stub). There is no PATH lookup. Every spawn sets ARIADNE_CALLER=ui so the
+// CLI can refuse person-only verbs.
+import { spawn } from "node:child_process";
+import path from "node:path";
+import type { CliEnvelope, JobErrorCode } from "../../src/jobs.ts";
+
+export type { CliEnvelope };
+
+/**
+ * The (subcommand, verb) pairs the UI may run. Each later story appends exactly its own pairs
+ * (`measure`, `priorities set`, `priorities rm`, `flows accept`, `flows reject`, `queue add`), never
+ * by widening an entry.
+ */
+export const ALLOWED_COMMANDS: readonly (readonly [string, string])[] = [["jobs", "cancel"]];
+
+export const MAX_ARG_LENGTH = 512;
+const CONTROL_RE = /[\x00-\x1f\x7f]/;
+const OPTION_NAME_RE = /^[a-z][a-z0-9-]{0,40}$/;
+
+export type CommandPair = readonly [string, string];
+export type CliOptions = Record<string, string | boolean>;
+
+export class ArgvError extends Error {}
+
+function isAllowed(pair: readonly string[]): boolean {
+  return pair.length === 2 && ALLOWED_COMMANDS.some(([s, v]) => s === pair[0] && v === pair[1]);
+}
+
+function checkArg(v: string, what: string): string {
+  if (typeof v !== "string") throw new ArgvError(`${what} is not a string`);
+  if (v.length > MAX_ARG_LENGTH) throw new ArgvError(`${what} is longer than ${MAX_ARG_LENGTH} characters`);
+  if (CONTROL_RE.test(v)) throw new ArgvError(`${what} contains a control character`);
+  return v;
+}
+
+/** The argv for one allowlisted CLI call. Throws ArgvError for anything else, before any spawn. */
+export function buildArgv(pair: readonly string[], options: CliOptions = {}, positionals: readonly string[] = []): string[] {
+  if (!Array.isArray(pair) || !isAllowed(pair)) {
+    throw new ArgvError(`command not allowed: ${JSON.stringify(Array.isArray(pair) ? pair.join(" ").slice(0, 80) : pair)}`);
+  }
+  const argv: string[] = [pair[0], pair[1]];
+  for (const [name, value] of Object.entries(options)) {
+    if (!OPTION_NAME_RE.test(name) || name === "json") throw new ArgvError(`bad option name ${JSON.stringify(name.slice(0, 40))}`);
+    if (value === true) argv.push(checkArg(`--${name}`, `option ${name}`));
+    else if (value === false) continue;
+    else argv.push(checkArg(`--${name}=${checkArg(value, `option ${name}`)}`, `option ${name}`));
+  }
+  argv.push("--json");
+  if (positionals.length > 0) {
+    argv.push("--");
+    for (const [i, p] of positionals.entries()) argv.push(checkArg(p, `argument ${i + 1}`));
+  }
+  return argv;
+}
+
+function failure(code: JobErrorCode, message: string): CliEnvelope<never> {
+  return { ok: false, error: { code, message } };
+}
+
+/** Collected output beyond this is dropped; an envelope is small. */
+const MAX_OUTPUT = 1024 * 1024;
+
+/**
+ * Runs one allowlisted CLI call and returns its --json envelope. Never throws for a CLI failure:
+ * a refused argv, a missing or relative ARIADNE_BIN, a spawn error or unparseable output come back
+ * as { ok: false, error: { code: 'internal' } }. The caller never shows error.message to the user.
+ */
+export function runAriadne<T>(
+  pair: readonly string[],
+  options: CliOptions = {},
+  positionals: readonly string[] = [],
+  signal?: AbortSignal,
+): Promise<CliEnvelope<T>> {
+  let argv: string[];
+  try {
+    argv = buildArgv(pair, options, positionals);
+  } catch (e) {
+    return Promise.resolve(failure("internal", (e as Error).message));
+  }
+  const bin = process.env.ARIADNE_BIN;
+  if (!bin || !path.isAbsolute(bin)) {
+    return Promise.resolve(failure("internal", "ARIADNE_BIN is not set to an absolute path"));
+  }
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn(bin, argv, {
+        shell: false,
+        signal,
+        env: { ...process.env, ARIADNE_CALLER: "ui" },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch (e) {
+      resolve(failure("internal", `cannot start the CLI: ${(e as Error).message}`));
+      return;
+    }
+    let stdout = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      if (stdout.length < MAX_OUTPUT) stdout += chunk.toString("utf8");
+    });
+    // stderr is drained and dropped: it never reaches the UI.
+    child.stderr.on("data", () => {});
+    let settled = false;
+    const settle = (env: CliEnvelope<T>) => {
+      if (!settled) {
+        settled = true;
+        resolve(env);
+      }
+    };
+    child.on("error", (e: Error) => settle(failure("internal", `cannot start the CLI: ${e.message}`)));
+    child.on("close", () => {
+      const line = stdout.trim().split("\n").pop() ?? "";
+      try {
+        const env = JSON.parse(line) as CliEnvelope<T>;
+        if (env && typeof env === "object" && typeof env.ok === "boolean") {
+          settle(env);
+          return;
+        }
+      } catch {
+        // fall through
+      }
+      settle(failure("internal", "the CLI did not print a JSON envelope"));
+    });
+  });
+}

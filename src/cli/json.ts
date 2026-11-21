@@ -1,11 +1,10 @@
 // The --json output of every CLI subcommand (C11 CliEnvelope) and the stable error codes (C9).
 // One JSON object on stdout, newline-terminated; nothing else is printed there.
+// JobErrorCode and CliEnvelope are declared once, in src/jobs.ts (with the rest of C9); this file
+// re-exports them for the subcommands.
+import type { CliEnvelope, JobErrorCode } from '../jobs.ts';
 
-export type JobErrorCode = 'stale-graph' | 'lock-held' | 'invalid-config' | 'not-found'
-  | 'running' | 'cancelled' | 'crashed' | 'internal';
-
-export interface CliEnvelope<T> { ok: boolean; data?: T; jobId?: string;
-  error?: { code: JobErrorCode; message: string } }               // every subcommand's --json output
+export type { CliEnvelope, JobErrorCode };
 
 /** An error a subcommand reports with a stable code (non-zero exit; the envelope's `error`). */
 export class CliError extends Error {

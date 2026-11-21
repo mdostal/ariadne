@@ -18,6 +18,8 @@ export class NotFoundError extends Error {
 
 const SNAPSHOT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/;
 const STATE_ID_RE = /^[0-9a-f]{16}$/;
+/** A job id (C9): `${UTC stamp}-${rand4}`, e.g. 20261120T000000Z-ab12. src/jobs.ts re-exports it. */
+export const JOB_ID_RE = /^\d{8}T\d{6}Z-[a-z0-9]{4}$/;
 const SCREENSHOT_PATH_RE = /^screens\/[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.(webp|png)$/;
 
 /** A snapshot id is the name of its run directory: it starts with an alphanumeric character and never contains '..'. */
@@ -33,6 +35,11 @@ export function isStateId(v: unknown): v is string {
 /** A target name, by the one slug rule (SLUG_RE in src/paths.ts). */
 export function isTargetSlug(v: unknown): v is string {
   return isSlug(v);
+}
+
+/** A job id, by JOB_ID_RE (SEC MOD-4). */
+export function isJobId(v: unknown): v is string {
+  return typeof v === 'string' && JOB_ID_RE.test(v);
 }
 
 /** A stored State.screenshot.path: one file directly in screens/, in a format the crawler writes (webp or png). */

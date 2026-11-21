@@ -5,7 +5,7 @@
 //   walks the import graph from this file and fails otherwise (D2).
 // - Roots come from src/paths.ts (ARIADNE_RUNS, ARIADNE_HOME) or from the code that calls
 //   createReadApi(). Nothing this file exports takes a root or a path: its functions take ids
-//   (snapshot, state), values already read (a ScoresFile), or nothing, so request input can never
+//   (snapshot, state, job), values already read (a ScoresFile), or nothing, so request input can never
 //   select a file. test/read.test.ts checks the export list against an allowlist.
 // - Modules under src/read also hold path-taking helpers for trusted local callers (the CLI,
 //   src/store.ts, src/measure): resolveIn/openIn/readTextIn/readBytesIn (validate.ts),
@@ -22,11 +22,15 @@ import type { CoverageCounts, SetScoresFile, StaleReason } from '../measure/scor
 import { stateCoverage } from '../measure/scores.ts';
 import type { CrawlMode, Graph, SnapshotMeta, ViewportClass } from '../model.ts';
 import { ariadneHome, PathEscapeError, runsRoot } from '../paths.ts';
+import type { JobStatus } from '../jobs.ts';
 import { parseCheckpointGraph, parseGraphJson } from './graph-json.ts';
+import { listJobsIn, loadJobIn } from './queue.ts';
 import { isFileIn, isScreenshotPath, isSnapshotId, isStateId, NotFoundError, readTextIn, resolveIn } from './validate.ts';
 
 export { rankStates, UnsupportedScoresError, type RankedState } from './scores.ts';
-export { isScreenshotPath, isSnapshotId, isStateId, isTargetSlug, NotFoundError } from './validate.ts';
+export { isJobId, isScreenshotPath, isSnapshotId, isStateId, isTargetSlug, JOB_ID_RE, NotFoundError } from './validate.ts';
+export { CorruptJobError } from './queue.ts';
+export type { CliEnvelope, JobErrorCode, JobKind, JobStatus } from '../jobs.ts';
 
 // ---------- C11 types ----------
 
@@ -44,7 +48,6 @@ type WalkthroughsFile = unknown;
 type Suggestion = unknown;
 type Overlay = unknown;
 type QueueJob = unknown;
-type JobStatus = { progress: unknown };
 type CurvesFile = unknown;
 /** CrawlSetManifest['status'] (C10). */
 type CrawlSetStatus = 'pending' | 'running' | 'complete' | 'unfinished';
@@ -105,7 +108,7 @@ export interface SnapshotSummary {
 }
 
 /** The ReadApi functions that exist today. */
-export type AvailableReadApi = Pick<ReadApi, 'listSnapshots' | 'loadGraph' | 'screenshotPath'>;
+export type AvailableReadApi = Pick<ReadApi, 'listSnapshots' | 'loadGraph' | 'screenshotPath' | 'loadJob' | 'listJobs'>;
 
 /** Where the library reads from. Set by code or by the environment (src/paths.ts), never by a request. */
 export interface ReadRoots {
@@ -226,5 +229,15 @@ export function createReadApi(roots: ReadRoots = { runsRoot: runsRoot(), home: a
     throw refused();
   }
 
-  return { listSnapshots, loadGraph, screenshotPath };
+  /** The status of job `id` (ARIADNE_HOME/jobs/<id>.json), or null for a malformed, unknown or symlinked id (src/read/queue.ts). */
+  function loadJob(id: string): JobStatus | null {
+    return loadJobIn(roots.home, id);
+  }
+
+  /** Every job, in queue order; `active` keeps queued and running ones (src/read/queue.ts). */
+  function listJobs(o?: { active?: boolean }): JobStatus[] {
+    return listJobsIn(roots.home, o);
+  }
+
+  return { listSnapshots, loadGraph, screenshotPath, loadJob, listJobs };
 }

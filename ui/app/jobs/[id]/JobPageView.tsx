@@ -1,0 +1,80 @@
+"use client";
+// The live part of /jobs/[id]: title row, JobProgress (full) and the facts table, all driven by
+// useJob(), which polls once a second while the job is queued or running and stops at a terminal state.
+import { useEffect } from "react";
+import { JobBadge, JobProgress } from "@/app/components/JobProgress";
+import { jobLabel } from "@/lib/job-view";
+import { KIND_LABEL } from "@/lib/job-messages";
+import type { PublicJob } from "@/lib/public-job";
+import { useJob } from "@/lib/use-job";
+
+/** A UTC time of day, the same on the server and in the browser. */
+function time(iso: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "—" : `${d.toISOString().slice(11, 19)} UTC`;
+}
+
+export function jobTitle(job: PublicJob): string {
+  const kind = KIND_LABEL[job.kind] ?? job.kind;
+  return job.member ? `${kind} · ${job.member}` : kind;
+}
+
+export function JobPageView({ initial }: { initial: PublicJob }) {
+  const { job: polled, missing, cancelling, cancelError, cancel } = useJob(initial.id, initial);
+  const job = polled ?? initial;
+
+  // The page title includes the state, so a tab switch tells the user what happened.
+  const label = jobLabel(job);
+  useEffect(() => {
+    document.title = missing ? "Not found · Ariadne" : `${label} · Job ${job.id} · Ariadne`;
+  }, [label, job.id, missing]);
+
+  if (missing) {
+    return (
+      <>
+        <h1>Not found</h1>
+        <p>
+          Nothing here: no job with this id in ARIADNE_HOME. <a href="/">Back to Crawl sets</a>
+        </p>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div className="title-row">
+        <h1>{jobTitle(job)}</h1>
+        <JobBadge job={job} />
+      </div>
+      <JobProgress job={job} size="full" cancelling={cancelling} cancelError={cancelError} onCancel={cancel} />
+      <div className="table-scroll" tabIndex={0} role="region" aria-label="Job facts">
+        <table className="facts">
+          <caption className="sr-only">Job facts</caption>
+          <thead>
+            <tr>
+              <th scope="col">Kind</th>
+              <th scope="col">Queued</th>
+              <th scope="col">Started</th>
+              <th scope="col">Finished</th>
+              <th scope="col">Exit code</th>
+              <th scope="col">Last run</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="mono">{job.kind}</td>
+              <td className="mono">{time(job.queuedAt)}</td>
+              <td className="mono">{time(job.startedAt)}</td>
+              <td className="mono">{time(job.finishedAt)}</td>
+              <td className="mono">{job.exitCode ?? "—"}</td>
+              <td className="mono">
+                {job.lastRunDir ? <a href={`/snapshots/${encodeURIComponent(job.lastRunDir)}/states`}>{job.lastRunDir}</a> : "—"}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}

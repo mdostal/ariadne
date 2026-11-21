@@ -484,3 +484,43 @@ Example: states the depth cap cut off.
 ```sql
 SELECT route, title, depth FROM states WHERE snapshot_id = ? AND depth_capped = 1;
 ```
+
+## Jobs registry (`ARIADNE_HOME/jobs/`, C9)
+
+Long actions (measure, crawl-set chunks, and Epic 2's derive and accept) are jobs. Each has a
+mutable status file. The UI polls it through the read library (`loadJob`, `listJobs` in
+`src/read/queue.ts`). Types: `src/jobs.ts`.
+
+- `ARIADNE_HOME/jobs/<id>.json` holds one `JobStatus`. Whichever process owns the job rewrites it
+  atomically (temp file + rename, mode 0600, directory 0700).
+- `ARIADNE_HOME/jobs/<id>.cancel` is the cancel sentinel. Its content is the ISO time of the
+  request, and its existence is what counts. `ariadne jobs cancel <id>` always writes it for a
+  known job. A queued job has no owner yet, so its status also becomes `cancelled`. A running job
+  gets `cancelRequested: true`, and its owner stops after the current step. A terminal job is
+  returned unchanged.
+- The id is `${UTC stamp}-${rand4}` and matches `^\d{8}T\d{6}Z-[a-z0-9]{4}$` (`JOB_ID_RE`). Any
+  other name in the directory is ignored. A status file or jobs directory that is a symlink is
+  never read.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | the job id (also the file name) |
+| `kind` | `measure` \| `crawl-set-chunk` \| `exemplar-batch` \| `curves-derive` \| `curves-accept` | what runs |
+| `state` | `queued` \| `running` \| `done` \| `failed` \| `cancelled` | |
+| `cycle` | number | +1 per re-queue of a repeating job |
+| `queuedAt`, `startedAt`, `finishedAt` | ISO string or null | |
+| `pid`, `heartbeatAt` | number / ISO string or null | the owner process and its last heartbeat |
+| `cancelRequested` | boolean | set through the sentinel |
+| `member` | string or null | the crawl-set member (viewport) this cycle runs |
+| `lastRunDir`, `exitCode` | string / number or null | the UI shows only the run id of `lastRunDir` |
+| `error` | `{ code: JobErrorCode, message }` or null | the UI shows only the designed text for `code`, never `message` |
+| `progress` | `{ phase, done, total \| null, frontier?, states?, coverage? }` or null | |
+| `checkpointSec` | number or null | last chunk's checkpoint time |
+
+`JobErrorCode` is one of `stale-graph`, `lock-held`, `invalid-config`, `not-found`, `running`,
+`cancelled`, `crashed` and `internal`.
+
+A running job whose pid is dead and whose `heartbeatAt` (or else `startedAt`) is older than
+120 s is a ghost. The next reader that writes rewrites it as `state: 'failed'`,
+`error.code: 'crashed'`. Today that reader is `ariadne jobs list`; crawl-run-queue's worker adds
+another. The read library itself never writes.

@@ -2,9 +2,13 @@
 // ariadne crawl --config <file> --viewport <name> [--resume <runDir>] [--app-version <v>] [--max-states N] ...
 // ariadne summarize <graph.json> [--out <file.md>] [--top N]
 // ariadne measure <run-dir> [--show] [--json] [--top N]
+// ariadne jobs list [--active] [--json] | ariadne jobs cancel [--json] [--] <id>
+// ariadne ui [--port N]
+import { spawn } from 'node:child_process';
+import { existsSync, writeFileSync, mkdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { writeFileSync, mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { loadConfig, validate } from './config.ts';
 import { crawl, resumeDirFor } from './crawler.ts';
 import { acquireLock } from './lock.ts';
@@ -15,12 +19,18 @@ import { rankStates, readScoresFileAtPath, scoresStalenessAtPath, UnsupportedSco
 import { NotFoundError } from './read/validate.ts';
 import { readGraphJson } from './store.ts';
 import { summaryMarkdown } from './summary.ts';
+import { cancelJob, isCrashed, markCrashed, type JobStatus } from './jobs.ts';
+import { ariadneHome, runsRoot } from './paths.ts';
+import { createReadApi, isJobId } from './read/index.ts';
 
 const USAGE = `Usage:
   ariadne crawl --config <file> --viewport <desktop|phone|...> [--resume <runDir>] [--app-version <v>]
                 [--max-states N] [--max-depth N] [--time-limit SEC] [--per-route-cap N] [--session-limit SEC]
   ariadne summarize <graph.json> [--out <file.md>] [--top N]
-  ariadne measure <run-dir> [--show] [--json] [--top N]`;
+  ariadne measure <run-dir> [--show] [--json] [--top N]
+  ariadne jobs list [--active] [--json]
+  ariadne jobs cancel [--json] [--] <job id>
+  ariadne ui [--port N]          (127.0.0.1 only; build first: scripts/env.sh npm --prefix ui run build)`;
 
 interface MeasureData {
   snapshotId: string;
@@ -85,6 +95,93 @@ function measureCommand(rest: string[]): number {
   }
 }
 
+/** The repository root (this file is src/cli.ts). */
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+/** The CLI entry `ariadne ui` hands to the UI as ARIADNE_BIN. */
+const CLI_ENTRY = resolve(REPO_ROOT, 'bin', 'ariadne.js');
+/** Next's standalone server; with outputFileTracingRoot at the repo root it sits under ui/. */
+const UI_SERVER = resolve(REPO_ROOT, 'ui', '.next', 'standalone', 'ui', 'server.js');
+const UI_DEFAULT_PORT = 3200;
+
+/** `ariadne jobs list|cancel`. crawl-run-queue extends this subcommand. */
+function jobsCommand(rest: string[]): number {
+  const [verb, ...args] = rest;
+  if (verb === 'list') {
+    const { values } = parseArgs({ args, options: { active: { type: 'boolean' }, json: { type: 'boolean' } } });
+    // The next reader that writes marks ghosts (dead pid, stale heartbeat), so the UI never polls one forever.
+    const jobs = createReadApi().listJobs().map((j) => (isCrashed(j) ? markCrashed(j) : j))
+      .filter((j) => !values.active || j.state === 'queued' || j.state === 'running');
+    if (values.json) printEnvelope({ ok: true, data: jobs } satisfies CliEnvelope<JobStatus[]>);
+    else for (const j of jobs) console.log(`${j.id}  ${j.kind}  ${j.state}${j.cancelRequested ? ' (cancel requested)' : ''}${j.error ? `  ${j.error.code}` : ''}`);
+    return 0;
+  }
+  if (verb === 'cancel') {
+    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { json: { type: 'boolean' } } });
+    if (positionals.length !== 1) {
+      console.error(USAGE);
+      return 2;
+    }
+    const id = positionals[0];
+    const job = isJobId(id) ? createReadApi().loadJob(id) : null;
+    if (!job) {
+      const env: CliEnvelope<never> = { ok: false, error: { code: 'not-found', message: `No job ${JSON.stringify(id.slice(0, 80))}` } };
+      if (values.json) printEnvelope(env);
+      else console.error(env.error!.message);
+      return 1;
+    }
+    const next = cancelJob(job);
+    if (values.json) printEnvelope({ ok: true, data: next, jobId: next.id } satisfies CliEnvelope<JobStatus>);
+    else console.log(`${next.id}: ${next.state}${next.cancelRequested ? ' (cancel requested)' : ''}`);
+    return 0;
+  }
+  console.error(USAGE);
+  return 2;
+}
+
+/**
+ * `ariadne ui`: the standalone UI server on 127.0.0.1 only (SEC MAJ-2). There is no host option
+ * (--host and --hostname are unknown options), HOST, HOSTNAME and ARIADNE_UI_HOST from this
+ * process's environment are ignored, and the child gets HOSTNAME=127.0.0.1 explicitly, because
+ * Next's standalone server binds every interface when HOSTNAME is unset.
+ */
+async function uiCommand(rest: string[]): Promise<number> {
+  const { values } = parseArgs({ args: rest, options: { port: { type: 'string' } } });
+  const port = values.port === undefined ? UI_DEFAULT_PORT : Number(values.port);
+  if (!/^\d{1,5}$/.test(values.port ?? '0') || !Number.isInteger(port) || port < 1 || port > 65535) {
+    console.error(`--port must be a port number (1-65535), got ${JSON.stringify(values.port)}`);
+    return 2;
+  }
+  if (!existsSync(UI_SERVER)) {
+    console.error(`The UI is not built. Build it first: scripts/env.sh npm --prefix ui run build`);
+    return 1;
+  }
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.HOST;
+  delete env.HOSTNAME;
+  delete env.ARIADNE_UI_HOST;
+  Object.assign(env, {
+    HOSTNAME: '127.0.0.1',
+    PORT: String(port),
+    ARIADNE_HOME: ariadneHome(),
+    ARIADNE_RUNS: runsRoot(),
+    ARIADNE_BIN: CLI_ENTRY,
+    NEXT_TELEMETRY_DISABLED: '1',
+    NODE_ENV: 'production',
+  });
+  console.error(`ariadne ui: http://127.0.0.1:${port} (loopback only)`);
+  const child = spawn(process.execPath, [UI_SERVER], { env, stdio: 'inherit', shell: false });
+  const forward = (sig: NodeJS.Signals) => () => child.kill(sig);
+  process.on('SIGINT', forward('SIGINT'));
+  process.on('SIGTERM', forward('SIGTERM'));
+  return new Promise((done) => {
+    child.on('error', (e) => {
+      console.error(`ariadne ui: cannot start the UI server: ${e.message}`);
+      done(1);
+    });
+    child.on('exit', (code, signal) => done(code ?? (signal ? 0 : 1)));
+  });
+}
+
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   if (cmd === 'crawl') {
@@ -147,6 +244,8 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (cmd === 'measure') return measureCommand(rest);
+  if (cmd === 'jobs') return jobsCommand(rest);
+  if (cmd === 'ui') return uiCommand(rest);
   console.error(USAGE);
   return cmd ? 2 : 0;
 }
@@ -155,6 +254,8 @@ main(process.argv.slice(2)).then(
   (code) => process.exit(code),
   (err) => {
     console.error(err instanceof Error ? err.message : err);
-    process.exit(1);
+    // A strict parseArgs refusal (unknown option, missing value) is a usage error: exit 2.
+    const code = (err as { code?: unknown })?.code;
+    process.exit(typeof code === 'string' && code.startsWith('ERR_PARSE_ARGS') ? 2 : 1);
   },
 );

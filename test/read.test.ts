@@ -207,15 +207,20 @@ const FRONT_DOOR: Record<string, string> = {
   isStateId: 'validator: takes a value, reads nothing',
   isTargetSlug: 'validator: takes a value, reads nothing',
   isScreenshotPath: 'validator: takes a value, reads nothing',
+  isJobId: 'validator: takes a value, reads nothing',
+  JOB_ID_RE: 'constant: the job id pattern isJobId tests with, not a function',
   rankStates: 'pure: takes a ScoresFile already read, reads nothing',
   NotFoundError: 'error class',
   UnsupportedScoresError: 'error class',
+  CorruptJobError: 'error class',
 };
 /** The createReadApi() methods and the ids they take. */
 const READ_API_METHODS: Record<string, string> = {
   listSnapshots: 'no arguments',
   loadGraph: 'snapshot id',
   screenshotPath: 'snapshot id, state id',
+  loadJob: 'job id',
+  listJobs: 'only { active?: boolean }',
 };
 
 test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root: its exports are exactly the allowlist', () => {
@@ -230,10 +235,11 @@ test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root:
   for (const p of ['/etc/passwd', '../x', REPO]) {
     assert.throws(() => methods.loadGraph(p), isNotFound, p);
     assert.throws(() => methods.screenshotPath(p, hex(1)), isNotFound, p);
+    assert.equal(methods.loadJob(p), null, p);
   }
   // The validators accept no path, and rankStates is given a value, not a file.
   for (const p of ['/etc/passwd', '../x', 'a/b']) {
-    assert.equal(readLib.isSnapshotId(p) || readLib.isStateId(p) || readLib.isTargetSlug(p), false, p);
+    assert.equal(readLib.isSnapshotId(p) || readLib.isStateId(p) || readLib.isTargetSlug(p) || readLib.isJobId(p), false, p);
   }
   assert.equal(readLib.isScreenshotPath('/etc/passwd'), false);
 });
@@ -525,8 +531,11 @@ test('request input never selects the root: no function takes one, and a path pa
   const elsewhere = join(base, 'elsewhere');
   finished(elsewhere, graph('snap-b'));
   const a = api(root);
-  assert.deepEqual(Object.keys(a).sort(), ['listSnapshots', 'loadGraph', 'screenshotPath']);
+  assert.deepEqual(Object.keys(a).sort(), ['listJobs', 'listSnapshots', 'loadGraph', 'loadJob', 'screenshotPath']);
   assert.equal(a.listSnapshots.length, 0);
+  // The jobs functions take an id or options, never a root: ARIADNE_HOME comes from createReadApi().
+  assert.equal(a.loadJob.length, 1);
+  assert.equal(a.listJobs.length, 1);
   // Arguments beyond the declared ones are ignored, so a root cannot be slipped in.
   assert.deepEqual((a.listSnapshots as (...x: unknown[]) => SnapshotSummary[])(elsewhere).map((s) => s.id), ['snap-a']);
   for (const id of [join(elsewhere, 'snap-b'), '../elsewhere/snap-b', 'elsewhere/snap-b']) {
@@ -795,10 +804,18 @@ test("[SEC MOD-4] snapshot ids start with an alphanumeric character: '.hidden', 
 
 /**
  * One hostile-input row (at least) per ReadApi function that takes an id, a name or a path. Each
- * row runs against HOSTILE_ROOT below and must throw not-found. A story that adds a loader adds its
- * rows here; the guard test fails until it does.
+ * row runs against HOSTILE_ROOT below and must throw not-found, or return null when the row says
+ * `refusal: 'null'` (loaders whose contract returns null for a missing item, such as loadJob). A
+ * story that adds a loader adds its rows here; the guard test fails until it does.
  */
-const READ_INPUT_CASES: { fn: string; why: string; args: unknown[] }[] = [
+const JOB_LINK_ID = '20261120T000000Z-link';
+const JOB_OK_ID = '20261120T000000Z-ok01';
+const READ_INPUT_CASES: { fn: string; why: string; args: unknown[]; refusal?: 'null' }[] = [
+  { fn: 'loadJob', why: "'..' out of ARIADNE_HOME/jobs", args: ['../x'], refusal: 'null' },
+  { fn: 'loadJob', why: "an encoded '..'", args: ['..%2Fx'], refusal: 'null' },
+  { fn: 'loadJob', why: 'an absolute path to a valid status file', args: ['<outside-job>'], refusal: 'null' },
+  { fn: 'loadJob', why: 'a status file that is a symlink resolving outside ARIADNE_HOME', args: [JOB_LINK_ID], refusal: 'null' },
+  { fn: 'loadJob', why: 'a 300-character id', args: ['a'.repeat(300)], refusal: 'null' },
   { fn: 'loadGraph', why: "'..' out of the runs root, to a valid graph", args: ['../outside'] },
   { fn: 'loadGraph', why: 'an absolute path to a valid graph', args: ['<outside>'] },
   { fn: 'loadGraph', why: 'a symlinked directory that leaves the runs root', args: ['snap-link'] },
@@ -809,7 +826,7 @@ const READ_INPUT_CASES: { fn: string; why: string; args: unknown[] }[] = [
   { fn: 'screenshotPath', why: 'a state whose stored path leaves the snapshot', args: ['snap-a', hex(2)] },
 ];
 /** ReadApi functions that take a parameter which is not an id, a name or a path (an options object). Each entry says why. */
-const NO_ID_INPUT: Record<string, string> = {};
+const NO_ID_INPUT: Record<string, string> = { listJobs: 'takes only { active?: boolean }; every file it reads is a jobs directory entry checked with isJobId' };
 
 /**
  * How many parameters each member of `interface <name>` declares in `source`: optional and rest
@@ -860,13 +877,25 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
     writeFileSync(join(dir, 'screens', `${hex(1)}.webp`), id);
   }
   symlinkSync(join(base, 'outside'), join(root, 'snap-link'));
+  // Jobs: ARIADNE_HOME is <base>/home (api()). A valid status outside it, reached through a symlink.
+  const jobJson = (id: string): string => JSON.stringify({ id, kind: 'measure', state: 'queued', queuedAt: '2026-11-20T00:00:00Z' });
+  mkdirSync(join(base, 'home', 'jobs'), { recursive: true });
+  mkdirSync(join(base, 'outside-jobs'));
+  writeFileSync(join(base, 'outside-jobs', `${JOB_LINK_ID}.json`), jobJson(JOB_LINK_ID));
+  symlinkSync(join(base, 'outside-jobs', `${JOB_LINK_ID}.json`), join(base, 'home', 'jobs', `${JOB_LINK_ID}.json`));
+  writeFileSync(join(base, 'home', 'jobs', `${JOB_OK_ID}.json`), jobJson(JOB_OK_ID));
 
   const a = api(root) as unknown as Record<string, (...args: unknown[]) => unknown>;
   for (const row of READ_INPUT_CASES) {
-    const args = row.args.map((x) => (x === '<outside>' ? join(base, 'outside') : x));
+    const args = row.args.map((x) =>
+      x === '<outside>' ? join(base, 'outside') : x === '<outside-job>' ? join(base, 'outside-jobs', JOB_LINK_ID) : x);
     assert.equal(typeof a[row.fn], 'function', `${row.fn} is a function of createReadApi()`);
-    assert.throws(() => a[row.fn](...args), isNotFound, `${row.fn}: ${row.why}`);
+    if (row.refusal === 'null') assert.equal(a[row.fn](...args), null, `${row.fn}: ${row.why}`);
+    else assert.throws(() => a[row.fn](...args), isNotFound, `${row.fn}: ${row.why}`);
   }
+  // listJobs skips the symlinked status file and lists the real one.
+  assert.deepEqual((a.listJobs() as { id: string }[]).map((j) => j.id), [JOB_OK_ID]);
+  assert.equal((a.loadJob(JOB_OK_ID) as { id: string }).id, JOB_OK_ID);
   // The control: the well-formed call of each function works on the same root.
   assert.equal((a.loadGraph('snap-a') as Graph).snapshot.id, 'snap-a');
   assert.equal(a.screenshotPath('snap-a', hex(1)), join(root, 'snap-a', 'screens', `${hex(1)}.webp`));

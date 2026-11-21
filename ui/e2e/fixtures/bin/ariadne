@@ -1,0 +1,34 @@
+#!/usr/bin/env node
+// Stand-in for the real `ariadne` CLI in the e2e (playwright.config.ts points ARIADNE_BIN here by
+// absolute path; PATH is not modified). It appends one JSON line per invocation to ARIADNE_STUB_LOG,
+// { argv, caller }, so a spec can assert exactly what the UI spawned, or that it spawned nothing.
+// `jobs cancel --json -- <id>` marks ARIADNE_HOME/jobs/<id>.json cancelled and prints a CliEnvelope.
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+
+const argv = process.argv.slice(2);
+if (process.env.ARIADNE_STUB_LOG) {
+  fs.appendFileSync(process.env.ARIADNE_STUB_LOG, `${JSON.stringify({ argv, caller: process.env.ARIADNE_CALLER ?? null })}\n`);
+}
+
+function out(env, code) {
+  process.stdout.write(`${JSON.stringify(env)}\n`);
+  process.exit(code);
+}
+
+const JOB_ID_RE = /^\d{8}T\d{6}Z-[a-z0-9]{4}$/;
+if (argv.length === 5 && argv[0] === "jobs" && argv[1] === "cancel" && argv[2] === "--json" && argv[3] === "--" && JOB_ID_RE.test(argv[4])) {
+  const file = path.join(process.env.ARIADNE_HOME || "", "jobs", `${argv[4]}.json`);
+  let job;
+  try {
+    job = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    out({ ok: false, error: { code: "not-found", message: "stub: no such job" } }, 1);
+  }
+  job = { ...job, state: "cancelled", cancelRequested: true, finishedAt: new Date().toISOString(), pid: null };
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify(job));
+  fs.renameSync(`${file}.tmp`, file);
+  out({ ok: true, data: job, jobId: job.id }, 0);
+}
+out({ ok: false, error: { code: "internal", message: "stub: unexpected argv" } }, 2);

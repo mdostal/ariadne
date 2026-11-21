@@ -14,3 +14,13 @@ node_modules/
 
 # Hive per-agent completion marker
 .hive-task-status.json
+
+# Ariadne UI (ui/): build output, dependencies and test artifacts. ui/package-lock.json IS committed.
+ui/.next/
+ui/node_modules/
+ui/test-results/
+ui/playwright-report/
+ui/next-env.d.ts
+ui/tsconfig.tsbuildinfo
+ui/AGENTS.md
+ui/CLAUDE.md

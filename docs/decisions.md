@@ -205,3 +205,115 @@ that the two still agree.
   Next.js layout chrome adds the same keys to every state on a route. Near-duplicate merging
   (Jaccard ≥ 0.85) and `ignoreSelectors` absorb regions that rotate. Revisit if the signed-in
   dev.flayr.social crawl shows state blow-up from shared layouts.
+
+## D8. The UI: loopback only, guarded, writes only through the CLI (2026-11-21, ui-scaffold-guards)
+
+This is the security half of D8. `ui-read-lib-bridge` adds the packaging half (tracing, the
+server-only facade, the `packages/read` fallback). The UI (`ui/`, Next.js standalone) reads
+through `src/read` and writes only by spawning the `ariadne` CLI. Every rule below has a test;
+the pre-exec security verdict
+(`.pHive/specialist-phases/security:plan-audit/ui-complexity-scoring/verdict.md`) assigned them.
+
+- **Loopback only, with no rebind option.** Every way of starting the UI binds 127.0.0.1:
+  `npm start` and `npm run dev` pass `-H 127.0.0.1`, `start:standalone` sets `HOSTNAME=127.0.0.1`,
+  and `ariadne ui [--port N]` (default 3200) starts the standalone server with
+  `HOSTNAME=127.0.0.1` and `PORT` set in the child's environment. It removes `HOST` and
+  `ARIADNE_UI_HOST` from that environment and ignores its own `HOST`/`HOSTNAME`, because Next's
+  standalone server binds every interface when `HOSTNAME` is unset. `--host` and `--hostname`
+  are unknown options (exit 2). No option or environment variable changes the bind address
+  (there is no `ARIADNE_UI_HOST` in Epic 1). `ui/scripts/check-bind.mjs` proves this for
+  `npm start`, `npm run dev`, `npm run start:standalone` and `ariadne ui`, once with ambient
+  `HOSTNAME`/`HOST`/`ARIADNE_UI_HOST=0.0.0.0` and once with them unset. It reads the kernel's
+  LISTEN sockets from `/proc/net/tcp` and `/proc/net/tcp6` and requires exactly 127.0.0.1. A
+  successful connect to 127.0.0.1 proves nothing, because a wildcard bind passes it too.
+- **Host check on every method and path** (`ui/proxy.ts`, matcher `/:path*`). This departs from
+  Portunus on purpose: GET serves screenshots, so a DNS-rebinding page must not read them (grill
+  H6). Only `localhost`, `127.0.0.1` and `[::1]` pass, with any port. The proxy is an ordered list
+  of independent checks, and the first failure answers:
+  1. A `Forwarded` header, or an `X-Forwarded-Host` other than the Host itself, gets 403. Nothing
+     proxies this UI. Next's own server sets `X-Forwarded-Host` to the Host before the proxy runs
+     (when the request has none), so a client-sent one is visible only when it differs; one equal
+     to the Host changes nothing. A duplicated `X-Forwarded-Host` arrives joined (`a, b`), never
+     equals the Host, and is refused.
+  2. A non-loopback Host gets 403.
+  3. For writes (anything but GET/HEAD), a missing `Origin`, an `Origin` that is not this origin,
+     or a `Sec-Fetch-Site` other than `same-origin` (when the header is present) gets 403. The
+     app's own `fetch()` calls always send both, so only non-browser clients ever lacked them.
+  4. For writes, a `Content-Type` other than `application/json` gets 415.
+  Epic 2's per-launch token check (a one-time URL exchanged for an HttpOnly, SameSite=Strict
+  cookie) slots in after check 2 without restructuring.
+- **Headers on every response, the proxy's own 403 and 415 included** (`ui/lib/security-headers.ts`,
+  the one place they are defined; `next.config.mjs` has no `headers()` block). The CSP is
+  `default-src 'self'; script-src 'self' 'nonce-<per request>'; style-src 'self' 'nonce-<…>';
+  img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none';
+  form-action 'self'; frame-ancestors 'none'`. The other headers are `X-Frame-Options: DENY`,
+  `Cross-Origin-Resource-Policy: same-origin`, `X-Content-Type-Options: nosniff` and
+  `Referrer-Policy: no-referrer`. No `Access-Control-Allow-*` header is ever sent. script-src
+  never gets `'unsafe-inline'` or `'unsafe-eval'`. The nonce reaches Next through the request's
+  `Content-Security-Policy` header (and `x-nonce`), and Next puts it on its own scripts. So every
+  page renders dynamically. Framing is the write guard's only bypass: a click inside a framed
+  copy passes the Origin, Host and JSON checks. That is why `frame-ancestors 'none'` and
+  `X-Frame-Options: DENY` are required, and an e2e frames the UI from a second local origin.
+  Views draw bars with SVG attributes rather than inline `style` attributes, so `style-src` needs
+  no `'unsafe-inline'`. A later story that needs `style-src-attr 'unsafe-inline'` (styles only,
+  never scripts) adds it in `security-headers.ts` with its reason here.
+- **Requests Next answers before the proxy.** `next.config.mjs` sets
+  `skipTrailingSlashRedirect: true`, so a trailing slash (`/jobs/`, `/api/jobs/<id>/`) reaches
+  the proxy and gets its checks and the full header set (a 404, never a redirect). One shape
+  still does not: a request target containing `//` or `\` (for example `//`, `//evil.example`,
+  `/jobs//x`, `/\x`) and an absolute-form request line (`GET http://evil.example/ HTTP/1.1`).
+  Next 16.4 answers these with an unconditional 308 in `base-server.js` and
+  `router-utils/resolve-routes.js` (`normalizeRepeatedSlashes`), before the proxy and before the
+  Host check, and no config option turns that off (`skipProxyUrlNormalize` covers only
+  `/_next/data` normalization). These 308s carry no CSP, X-Frame-Options or CORP. That is
+  acceptable for three reasons:
+  - Their body is the normalized URL as plain text: no app content, script or data, so nothing to
+    frame, embed or read.
+  - For every shape a browser can send, the `Location` is a path on the same origin (repeated
+    slashes collapse to one, so it is never scheme-relative). Following it goes through the proxy,
+    which applies the Host check and every header. A framed or rebound request therefore ends at a
+    403 or at a response with `frame-ancestors 'none'`.
+  - Only the absolute-form request line produces an off-origin `Location` (it echoes the request
+    target's host). Browsers send absolute-form only to a configured forward proxy, never to an
+    origin server, so only a raw client already on this machine can get it, and all it gets is
+    that header.
+  `ui/e2e/headers.spec.ts` checks all of this: the trailing slash, the `//` and `\` Locations, and
+  the absolute-form case serving no app content. A Next upgrade that changes it fails there.
+- **No Server Actions.** There is no `'use server'` anywhere under `ui/`. Writes are `fetch()`
+  calls to route handlers; refreshes are GET re-renders. The proxy never treats a `Next-Action`
+  request specially: such a POST is `text/plain` or multipart, so it gets 415.
+  `test/ui-source-guards.test.ts` also fails on `dangerouslySetInnerHTML`, on assignments to
+  `innerHTML`/`outerHTML`, and on calls to `eval` or the `Function` constructor in `ui/app` and
+  `ui/lib`.
+- **The argv convention** (`ui/lib/ariadne.ts`, R15). `buildArgv()` alone builds the argv:
+  `[subcommand, verb, --name=value per option (a boolean as bare --name), --json, then -- and the
+  positionals]`. A value that starts with `-` is never read as another option, and a positional is
+  never read as an option at all. The allowlist is a table of (subcommand, verb) pairs. This
+  story adds `jobs cancel`. Each later story appends exactly its own pairs (`measure`,
+  `priorities set|rm`, `flows accept|reject`, `queue add`, and in Epic 2 `curves derive|accept`)
+  and never widens an entry. Every argument is at most 512 characters, with no control
+  characters. The executable is the absolute path in `ARIADNE_BIN`: `ariadne ui` sets it to its
+  own entry (`bin/ariadne.js`), and the e2e sets it to the stub. There is no PATH lookup, and
+  when `ARIADNE_BIN` is unset or relative nothing is spawned. The spawn uses `shell: false`.
+  Every spawn sets `ARIADNE_CALLER=ui`, so the CLI can refuse person-only verbs. stderr is
+  dropped; the UI shows only the designed text for an error code. Each write route's argv also
+  runs against the real CLI in a node:test (`test/ui-ariadne-argv.test.ts`).
+- **Read projections.** `GET /api/jobs/<id>` (and the job page) send `toPublicJob(status)`:
+  `error.message` is dropped and `lastRunDir` is reduced to the run id. Job ids must match
+  `JOB_ID_RE` (`src/read/validate.ts`) before any read; a malformed id is a 404.
+- **Rejection logging.** Each proxy rejection writes one stderr line with the ISO time, status,
+  method, path, Host, Origin and reason (values quoted, at most 200 characters each). The request
+  body is never logged.
+- **No image optimizer.** `next.config.mjs` sets `images.unoptimized: true`, so `/_next/image`
+  is a 404.
+- **Dependency policy.** `next`, `react` and `react-dom` are pinned to exact versions (as are the
+  dev dependencies; `playwright-core` is held at the `@playwright/test` version through
+  `overrides`). `ui/package-lock.json` is committed. Every scripted install (README, the Playwright
+  `webServer`, `check-bind`) uses `npm ci`. `npm --prefix ui run test:audit`
+  (`npm audit --omit=dev --audit-level=high`) is a test gate. **A Next.js or React security
+  release is applied before the next UI story starts.** Next.js is the whole trust boundary of
+  the UI and has a history of middleware-bypass and RSC bugs.
+- **Host rule.** `NEXT_TELEMETRY_DISABLED=1` in every script. Next's `conf` store would otherwise
+  create `~/.config/nextjs-nodejs` even with telemetry off, so `XDG_CONFIG_HOME` points into
+  `ui/.next/cache/config`. The e2e keeps `ARIADNE_HOME`, `ARIADNE_RUNS`, its logs and the stub log
+  under `$TMPDIR`, and the sandbox HOME stays empty.

@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-21T18:46:54Z"
+artifacts: [ui/, src/jobs.ts, src/read/queue.ts, src/read/index.ts, src/read/validate.ts, src/cli.ts, docs/decisions.md]

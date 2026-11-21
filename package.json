@@ -12,7 +12,9 @@
     "pretest": "node scripts/check-test-env.mjs",
     "test": "node --import tsx --test --test-concurrency=1 'test/**/*.test.ts'",
     "posttest": "node scripts/check-sandbox-home.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "ui": "tsx src/cli.ts ui",
+    "test:ui": "npm --prefix ui run test:e2e"
   },
   "dependencies": {
     "playwright": "1.64.1",

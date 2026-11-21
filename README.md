@@ -104,6 +104,30 @@ Each run writes `graph.json` (canonical), `graph.sqlite` (queryable), `checkpoin
 `ARIADNE_RUNS` if set, else the config's `outDir` (default `runs`). Run directories are created
 0700 and their files 0600. `--resume` takes only a directory inside the runs root.
 
+### The UI (loopback only)
+
+`ui/` is a Next.js app that reads snapshots through `src/read` and writes only by running the
+`ariadne` CLI. It listens on 127.0.0.1 and nowhere else, and it has no option to change that
+(docs/decisions.md D8).
+
+```sh
+scripts/env.sh npm --prefix ui ci              # install exactly what ui/package-lock.json pins
+scripts/env.sh npm --prefix ui run build       # production standalone build
+scripts/env.sh npx ariadne ui                  # http://127.0.0.1:3200 (--port N to change the port)
+
+scripts/env.sh npm --prefix ui run test:e2e    # Playwright on the standalone build (port 3301, stub CLI)
+scripts/env.sh npm --prefix ui run test:bind   # proves every start command binds 127.0.0.1 only
+scripts/env.sh npm --prefix ui run test:audit  # npm audit --omit=dev --audit-level=high
+```
+
+Long actions run as jobs under `ARIADNE_HOME/jobs/` (docs/graph-schema.md, "Jobs registry"). The
+UI polls them at `/jobs/<id>`. From the shell:
+
+```sh
+scripts/env.sh npx ariadne jobs list [--active] [--json]   # also marks crashed jobs failed
+scripts/env.sh npx ariadne jobs cancel [--json] -- <id>
+```
+
 ### Configs, not constants
 
 Everything target-specific is in a JSON config (`configs/*.json`), merged over the defaults in
