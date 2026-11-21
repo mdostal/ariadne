@@ -1,7 +1,7 @@
 id: host-rule-env
 epic: ui-complexity-scoring
 title: Host-rule environment (scripts/env.sh, src/paths.ts, ARIADNE_HOME lock path) and the Playwright 1.64.1 API check
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 1a
@@ -129,6 +129,8 @@ design_decisions:
     rationale: "Verdict MOD-5: under umask 022 every screenshot, overlay, queue file, job status and log was world-readable below /pantheon/shared/."
   - decision: "[SEC E2 secrets] Settled now for Epic 2 (G2/G3): ARIADNE_HOME/secrets/ (homePath('secrets')) is 0700 from this first version of src/paths.ts, with files 0600, although Epic 1 stores nothing in it. storageState files and sign-in values will live only there."
     rationale: "Verdict, 'For Epic 2': the same resolver creates the secrets directory later, and getting the mode right now avoids a migration."
+  - decision: "[R24 result, 2026-11-20] Playwright 1.64.1 API check: PASS on dragon (Chromium 156.0.8078.4, revision 1248, installed by `scripts/env.sh npx playwright install chromium` into /pantheon/scratch/ms-playwright). (1) `page.screenshot({ type: 'webp', quality: 100, scale: 'css', animations: 'disabled', fullPage: true })` typechecks against the installed types and returns a RIFF buffer with 'WEBP' at byte 8; at quality 100 the image chunk is VP8L (lossless), and scale 'css' gives CSS-pixel dimensions at deviceScaleFactor 2. (2) `Request.isNavigationRequest()` typechecks and, inside a `context.route('**/*')` handler, is true for the page.goto document request and false for an <img> sub-resource. screenshot-capture keeps the WebP+PNG plan; robots-txt-respect enforces in the context.route handler with isNavigationRequest()."
+    rationale: "Risk R24. Scratch probe run under scripts/env.sh, then deleted; the check is kept as test/host-rule.test.ts 'playwright api'. Two things later stories must know: a `data:` navigation never reaches context.route (only its http sub-resources do), so the test uses a local http page; and the type option rejects anything but png|jpeg|webp and quality outside 0-100 at runtime."
 cross_cutting:
   - {concern: documentation, action: "docs/decisions.md D4 amended (lock resolution order; only crawls take the lock; env.sh on dragon); README.md 'Host rule' paragraph and lock path; nothing else references ~/.ariadne/crawl.lock afterwards (grep README.md docs/)"}
   - {concern: crawl-safety, action: "Politeness: the lock still enforces one crawl per machine when ARIADNE_HOME is shared by all checkouts (env.sh default is one fixed path, never per-cwd, grill C1); the spawned-crawl test re-asserts risky controls unpressed and only GET requests reached the fixture"}

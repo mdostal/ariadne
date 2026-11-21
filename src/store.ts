@@ -1,16 +1,13 @@
 // Persists a snapshot graph as JSON and as SQLite. Schema: docs/graph-schema.md.
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, existsSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { closeSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { Graph } from './model.ts';
 import { SCHEMA_VERSION } from './model.ts';
+import { openPrivateExclusive, writePrivateAtomic } from './paths.ts';
 
-/** Atomic write: a crash mid-write never leaves a half-written file behind. */
+/** Atomic write: a crash mid-write never leaves a half-written file behind. The file is private (0600). */
 export function writeFileAtomic(path: string, data: string): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp-${process.pid}`;
-  writeFileSync(tmp, data);
-  renameSync(tmp, path);
+  writePrivateAtomic(path, data);
 }
 
 export function writeGraphJson(graph: Graph, path: string): void {
@@ -111,9 +108,10 @@ CREATE INDEX IF NOT EXISTS idx_controls_risk ON controls(snapshot_id, risk);
 
 /** Writes the graph to a fresh SQLite file (replacing any previous file at `path`). */
 export function writeGraphSqlite(graph: Graph, path: string): void {
-  mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.tmp-${process.pid}`;
-  if (existsSync(tmp)) rmSync(tmp);
+  rmSync(tmp, { force: true });
+  // Create the file 0600 before SQLite opens it, so it is never readable by anyone else.
+  closeSync(openPrivateExclusive(tmp));
   const db = new DatabaseSync(tmp);
   try {
     db.exec(SQL_SCHEMA);

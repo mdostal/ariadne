@@ -82,11 +82,40 @@ edge is cheap, while a real post or payment is not.
 
 ## D4. Politeness is enforced in code
 
-There is one crawl per machine (a lock file, `~/.ariadne/crawl.lock`) and one browser and page per
-crawl. A delay of at least 250 ms between actions is enforced by validation (flayr uses 1000 ms).
-The crawler pauses while the host's 1-minute load average is above `maxLoadAvg` (30 on dragon);
-pause time does not count against the time budget. `--session-limit` lets a long crawl run as
-several short, resumable invocations.
+There is one crawl per machine (a lock file) and one browser and page per crawl. A delay of at
+least 250 ms between actions is enforced by validation (flayr uses 1000 ms). The crawler pauses
+while the host's 1-minute load average is above `maxLoadAvg` (30 on dragon); pause time does not
+count against the time budget. `--session-limit` lets a long crawl run as several short, resumable
+invocations.
+
+**Amended 2026-11-20 (host rule).** The lock path resolves in this order: `ARIADNE_LOCK`, then
+`ARIADNE_HOME/crawl.lock`, then `~/.ariadne/crawl.lock` (`defaultLockPath()` in `src/lock.ts`).
+The lock is still not re-entrant; only its default path moved. Only crawls take it: Measure, the
+read library and the UI never do. The lock is machine-wide only among crawls that resolve the same
+lock path: a crawl started without `scripts/env.sh` (or without `ARIADNE_HOME`) falls back to
+`~/.ariadne/crawl.lock` and would not exclude one that uses the `/pantheon` path, so on dragon
+always run through `scripts/env.sh`.
+
+On dragon, agents run Ariadne only through `scripts/env.sh <command>`. It exports `TMPDIR`,
+`ARIADNE_HOME`, `PLAYWRIGHT_BROWSERS_PATH`, `npm_config_cache`, `UV_CACHE_DIR` and a sandbox `HOME`,
+all under `/pantheon`, and refuses any of them, and `ARIADNE_LOCK` or `ARIADNE_RUNS`, pre-set to a
+path outside `/pantheon/`.
+`ARIADNE_HOME` is one fixed path (`/pantheon/shared/ariadne/home`), never per checkout, so every
+checkout shares one lock and the one-crawl-per-machine rule holds. When `HOME` or `TMPDIR` is
+outside `/pantheon`, `npm test` stops before any test file runs with "run tests via scripts/env.sh"
+(`scripts/check-test-env.mjs` as `pretest`; the first host-rule test makes the same check). It ends
+by checking that the sandbox `HOME` is still empty (`scripts/check-sandbox-home.mjs`).
+
+`src/paths.ts` resolves the roots (`ARIADNE_HOME`; the runs root is `ARIADNE_RUNS`, else the
+config's `outDir`, else `runs`) and is the only place that creates Ariadne's files:
+
+- `target`, `role.name` and viewport names must match `^[a-z0-9][a-z0-9-]{0,63}$` (`SLUG_RE`),
+  checked when the config loads. Paths built from them go through `confine(root, path)`, which
+  follows `..` and symlinks and throws when the result is outside the root. A `--resume` directory
+  is confined to the runs root the same way, before the lock is taken.
+- Directories are created 0700 (`ensurePrivateDir`) and files 0600 (`writePrivateAtomic`), with the
+  mode set explicitly so the umask does not matter. This covers `ARIADNE_HOME`, the lock, each run
+  directory and the files in it. `ARIADNE_HOME/secrets/` is 0700 from its first use.
 
 ## D5. State capture: keep the in-page collector; `ariaSnapshot` agrees with it (2026-11-17, PANT-1387)
 

@@ -52,14 +52,24 @@ Run summaries live in [docs/runs/](docs/runs/).
 
 ## Using the crawler
 
-Needs Node 22+ and Playwright's Chromium (`npx playwright install chromium`).
+Needs Node 22+ and Playwright's Chromium.
+
+**Host rule.** On dragon, run everything as `scripts/env.sh <command>`: `npm install`, the
+Playwright install, the tests and every crawl. It exports `TMPDIR`, `ARIADNE_HOME`,
+`PLAYWRIGHT_BROWSERS_PATH`, `npm_config_cache`, `UV_CACHE_DIR` and a sandbox `HOME`, all under
+`/pantheon`, so nothing lands in `~` or `/tmp`. It refuses any of them, and `ARIADNE_LOCK` or
+`ARIADNE_RUNS`, pre-set to a path outside `/pantheon/`. `. scripts/env.sh` exports the same
+variables into the current shell. Plain `npm test` stops before any test runs with "run tests via
+scripts/env.sh".
 
 ```sh
-npm install
-npm test                 # unit + integration tests (local fixture app, no network)
-npm run typecheck
+scripts/env.sh npm install
+scripts/env.sh npx playwright install chromium
+scripts/env.sh npm test           # unit + integration tests (local fixture app, no network)
+scripts/env.sh npm run typecheck
 
 # Crawl: one target, one role, one viewport -> one snapshot in runs/<snapshot-id>/
+# (on dragon, put scripts/env.sh in front of each command below)
 npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport desktop
 npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport phone
 
@@ -77,7 +87,9 @@ Budget flags override the config for one run: `--max-states`, `--max-depth`, `--
 `<meta name="app-version">`, a Next.js build id, or the Vercel deployment id).
 
 Each run writes `graph.json` (canonical), `graph.sqlite` (queryable) and `checkpoint.json`
-(resume state). `runs/` is git-ignored; commit only summaries under `docs/runs/`.
+(resume state). `runs/` is git-ignored; commit only summaries under `docs/runs/`. The runs root is
+`ARIADNE_RUNS` if set, else the config's `outDir` (default `runs`). Run directories are created
+0700 and their files 0600. `--resume` takes only a directory inside the runs root.
 
 ### Configs, not constants
 
@@ -86,6 +98,8 @@ Everything target-specific is in a JSON config (`configs/*.json`), merged over t
 safety patterns, routes to skip, typing rules (which text fields to fill, and with what), and
 signature tuning (`ignoreQueryParams`, `ignoreSelectors` for carousels or tickers,
 `similarityThreshold`). Viewports default to desktop 1280x800 and phone 390x844 (touch, mobile).
+`target`, the role name and viewport names become part of file paths, so each must match
+`^[a-z0-9][a-z0-9-]{0,63}$`.
 
 ### Safety and politeness (enforced in code)
 
@@ -94,7 +108,8 @@ signature tuning (`ignoreQueryParams`, `ignoreSelectors` for carousels or ticker
   leave the app. They appear as edges with `activated: false`.
 - Every non-GET/HEAD/OPTIONS request is aborted, and so are third-party analytics and ad pixels.
   Typing never presses Enter.
-- One crawl per machine (`~/.ariadne/crawl.lock`), one browser, a delay of at least 250 ms
+- One crawl per machine (the lock is `ARIADNE_HOME/crawl.lock`; without `ARIADNE_HOME` it is
+  `~/.ariadne/crawl.lock`, and `ARIADNE_LOCK` overrides both), one browser, a delay of at least 250 ms
   between actions (flayr: 1 s), and a pause while the 1-minute load average is above `maxLoadAvg`
   (30 on dragon).
 - Signed-in crawls use our own test accounts only (Clerk testing tokens / the dev test users in

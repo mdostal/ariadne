@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { Viewport } from './model.ts';
+import { isSlug, SLUG_RE } from './paths.ts';
 
 export interface RoleConfig {
   /** Label stored on the snapshot, e.g. "signed-out" or "trial-user". */
@@ -182,6 +183,16 @@ export class ConfigError extends Error {}
 export function validate(cfg: CrawlConfig): CrawlConfig {
   const errs: string[] = [];
   if (!cfg.target) errs.push('target is required');
+  // These three names are joined into the run directory, the set id and ARIADNE_HOME/targets/<target>/,
+  // so each must be a slug (SEC MOD-4). A viewport without a name takes its key (see Crawler).
+  const slugs: [string, unknown][] = [
+    ['target', cfg.target],
+    ['role.name', cfg.role?.name],
+    ...Object.entries(cfg.viewports).map(([k, vp]): [string, unknown] => (vp?.name === undefined ? [`viewports.${k}`, k] : [`viewports.${k}.name`, vp.name])),
+  ];
+  for (const [field, v] of slugs) {
+    if (!isSlug(v)) errs.push(`${field} must match ${SLUG_RE.source} (got ${JSON.stringify(v)})`);
+  }
   try {
     const u = new URL(cfg.startUrl);
     if (!/^https?:$/.test(u.protocol)) errs.push('startUrl must be http(s)');

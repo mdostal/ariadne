@@ -1,6 +1,6 @@
 // Breadth-first UI crawler. One browser, one page, one action at a time, with a pause after each.
 import { readFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { chromium, devices, type Browser, type BrowserContext, type ElementHandle, type Page } from 'playwright';
 import type { CrawlConfig } from './config.ts';
 import {
@@ -12,6 +12,7 @@ import { makeSafety, type SafetyRules } from './safety.ts';
 import { isNearDuplicate, signatureOf, signatureParts, type SignatureParts } from './signature.ts';
 import { writeFileAtomic, writeGraphJson, writeGraphSqlite } from './store.ts';
 import { waitForLoad } from './lock.ts';
+import { confine, ensurePrivateDir, runsRoot } from './paths.ts';
 
 const COLLECT_SRC = readFileSync(new URL('./browser/collect.js', import.meta.url), 'utf8').trim();
 const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
@@ -129,6 +130,14 @@ export function candidateActions(
     }
   });
   return out;
+}
+
+/**
+ * A `--resume` directory must be a run directory inside the runs root (ARIADNE_RUNS, else the
+ * config's outDir). Returns its absolute path, or throws PathEscapeError.
+ */
+export function resumeDirFor(cfg: Pick<CrawlConfig, 'outDir'>, dir: string): string {
+  return confine(runsRoot(cfg.outDir), resolve(dir));
 }
 
 export class Crawler {
@@ -277,7 +286,7 @@ export class Crawler {
 
   private async initRoot(): Promise<void> {
     this.graph = { snapshot: this.newSnapshot(), states: [], edges: [] };
-    this.runDir = join(this.cfg.outDir, this.graph.snapshot.id);
+    this.runDir = ensurePrivateDir(confine(runsRoot(this.cfg.outDir), this.graph.snapshot.id));
     this.log(`snapshot ${this.graph.snapshot.id}`);
     await this.goto(this.cfg.startUrl);
     const raw = await this.settle();
@@ -287,7 +296,8 @@ export class Crawler {
     this.checkpoint();
   }
 
-  private loadCheckpoint(dir: string): void {
+  private loadCheckpoint(resumeDir: string): void {
+    const dir = resumeDirFor(this.cfg, resumeDir);
     const file = join(dir, 'checkpoint.json');
     if (!existsSync(file)) throw new Error(`No checkpoint at ${file}`);
     const cp = JSON.parse(readFileSync(file, 'utf8')) as Checkpoint;

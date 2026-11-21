@@ -1,11 +1,13 @@
 // Politeness guards: one crawl at a time per machine, and no crawling while the host is busy.
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs';
-import { homedir, loadavg } from 'node:os';
-import { dirname, join } from 'node:path';
+import { closeSync, readFileSync, rmSync, writeSync } from 'node:fs';
+import { loadavg } from 'node:os';
+import { dirname, resolve } from 'node:path';
 import type { PolitenessConfig } from './config.ts';
+import { ariadneHome, ensurePrivateDir, homePath, openPrivateExclusive } from './paths.ts';
 
+/** ARIADNE_LOCK, else ARIADNE_HOME/crawl.lock, else ~/.ariadne/crawl.lock (D4). */
 export function defaultLockPath(): string {
-  return process.env.ARIADNE_LOCK ?? join(homedir(), '.ariadne', 'crawl.lock');
+  return process.env.ARIADNE_LOCK || homePath('crawl.lock');
 }
 
 function alive(pid: number): boolean {
@@ -24,10 +26,12 @@ export class LockError extends Error {}
  * is taken over. Returns a release function.
  */
 export function acquireLock(path = defaultLockPath(), info = ''): () => void {
-  mkdirSync(dirname(path), { recursive: true });
+  // ARIADNE_HOME is Ariadne's own directory, so it is made private (0700). A lock placed elsewhere
+  // through ARIADNE_LOCK may sit in a shared directory, whose mode is left alone.
+  if (resolve(dirname(path)) === ariadneHome()) ensurePrivateDir(ariadneHome());
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const fd = openSync(path, 'wx');
+      const fd = openPrivateExclusive(path); // 0600; creates a missing directory 0700
       writeSync(fd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), info }));
       closeSync(fd);
       let released = false;

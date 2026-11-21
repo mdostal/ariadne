@@ -24,6 +24,26 @@ test('validation rejects impolite or broken configs', () => {
   assert.throws(() => buildConfig({ target: 't', startUrl: 'https://x.test', budget: { maxStates: 0 } }), /maxStates/);
 });
 
+test('[SEC MOD-4] target, role.name and viewport names must be slugs; the error names the field', () => {
+  const base = { target: 'fixture', startUrl: 'https://x.test/' };
+  for (const bad of ['../x', 'a/b', 'My App', '--json', '']) {
+    assert.throws(() => buildConfig({ ...base, target: bad }), (e: unknown) => e instanceof ConfigError && /- target (must match|is required)/.test(e.message), `target ${JSON.stringify(bad)}`);
+    assert.throws(() => buildConfig({ ...base, role: { name: bad } }), (e: unknown) => e instanceof ConfigError && /- role\.name must match/.test(e.message), `role.name ${JSON.stringify(bad)}`);
+    assert.throws(
+      () => buildConfig({ ...base, viewports: { wide: { name: bad, width: 1600, height: 900 } } }),
+      (e: unknown) => e instanceof ConfigError && /- viewports\.wide\.name must match/.test(e.message),
+      `viewport name ${JSON.stringify(bad)}`,
+    );
+  }
+  // A viewport without a name resolves to its key, so the key must be a slug.
+  const noName = JSON.parse('{"My App":{"width":100,"height":100}}');
+  assert.throws(() => buildConfig({ ...base, viewports: noName }), (e: unknown) => e instanceof ConfigError && /- viewports\.My App must match/.test(e.message));
+  // Every bad field is reported at once, and the built-in names pass.
+  assert.throws(() => buildConfig({ ...base, target: '../x', role: { name: 'a/b' } }), /target must match[\s\S]*role\.name must match/);
+  const ok = buildConfig({ ...base, target: 'my-app-2', role: { name: 'trial-user' }, viewports: { wide: { name: '1600x900', width: 1600, height: 900 } } });
+  assert.deepEqual(Object.keys(ok.viewports).sort(), ['desktop', 'phone', 'wide']);
+});
+
 test('loadConfig resolves storageState relative to the config file', () => {
   const d = mkdtempSync(join(tmpdir(), 'ariadne-cfg-'));
   const f = join(d, 'c.json');

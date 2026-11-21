@@ -9,7 +9,9 @@
   "scripts": {
     "crawl": "tsx src/cli.ts crawl",
     "summarize": "tsx src/cli.ts summarize",
+    "pretest": "node scripts/check-test-env.mjs",
     "test": "node --import tsx --test --test-concurrency=1 'test/**/*.test.ts'",
+    "posttest": "node scripts/check-sandbox-home.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

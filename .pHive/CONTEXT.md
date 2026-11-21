@@ -43,7 +43,9 @@ Ariadne crawls a running app as each user role at each viewport, maps every scre
 - `src/model.ts`: snapshot types and `SCHEMA_VERSION`. Keep it in sync with docs/graph-schema.md.
 - `src/store.ts`: JSON and SQLite writers and readers (`SQL_SCHEMA`).
 - `src/config.ts`: defaults that `configs/*.json` merges over.
-- `src/lock.ts`: the machine-wide crawl lock (`ARIADNE_LOCK` overrides the path).
+- `src/lock.ts`: the machine-wide crawl lock (`ARIADNE_LOCK`, else `ARIADNE_HOME/crawl.lock`, else `~/.ariadne/crawl.lock`).
+- `src/paths.ts`: `ARIADNE_HOME` and runs-root resolution, `confine()`, the slug rule (`SLUG_RE`) and the private-file helpers (`ensurePrivateDir` 0700, `writePrivateAtomic` 0600). Every writer goes through it.
+- `scripts/env.sh`: the host-rule environment. Run every install, test and crawl as `scripts/env.sh <command>`.
 - `test/`: node:test suites. `test/fixtures/server.ts` is the local fixture app for integration crawls.
 - `spikes/`: experiments behind decisions (D5).
 - `docs/runs/`: committed run summaries. `runs/` itself is git-ignored.
@@ -55,7 +57,7 @@ Ariadne crawls a running app as each user role at each viewport, maps every scre
 - An LLM may label states or fill forms, but it never drives the crawl. The map must be repeatable to diff.
 - Signed-in crawls use our own test accounts on dev only.
 - Wrap commodity open-source parts and build the core. No hosted product as the graph source.
-- On dragon, everything agent-made lives under `/pantheon`. Set `TMPDIR=/pantheon/scratch/tmp` and `ARIADNE_LOCK` under `/pantheon`.
+- On dragon, everything agent-made lives under `/pantheon`. Run Ariadne through `scripts/env.sh <command>`, which sets `TMPDIR`, `ARIADNE_HOME`, the Playwright and npm caches and a sandbox `HOME` there.
 
 ## Canonical references
 
