@@ -1,8 +1,7 @@
 // Persists a snapshot graph as JSON and as SQLite. Schema: docs/graph-schema.md.
-import { closeSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { closeSync, renameSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { Graph } from './model.ts';
-import { SCHEMA_VERSION } from './model.ts';
 import { openPrivateExclusive, writePrivateAtomic } from './paths.ts';
 
 /** Atomic write: a crash mid-write never leaves a half-written file behind. The file is private (0600). */
@@ -14,13 +13,8 @@ export function writeGraphJson(graph: Graph, path: string): void {
   writeFileAtomic(path, JSON.stringify(graph, null, 2));
 }
 
-export function readGraphJson(path: string): Graph {
-  const g = JSON.parse(readFileSync(path, 'utf8')) as Graph;
-  if (g.snapshot?.schemaVersion !== SCHEMA_VERSION) {
-    throw new Error(`Unsupported graph schemaVersion ${g.snapshot?.schemaVersion} (expected ${SCHEMA_VERSION})`);
-  }
-  return g;
-}
+// The reader lives in src/read (JSON only, no node:sqlite) so the UI can import it; see D2.
+export { readGraphJson } from './read/graph-json.ts';
 
 export const SQL_SCHEMA = `
 CREATE TABLE IF NOT EXISTS snapshots (

@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-21T17:26:29Z"
+artifacts: [src/read/graph-json.ts, src/read/validate.ts, src/read/index.ts, src/store.ts, docs/decisions.md]

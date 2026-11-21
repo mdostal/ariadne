@@ -1,0 +1,234 @@
+// The read library (contract C11): the one way the CLI and the UI read what Ariadne has written.
+//
+// Rules for every module under src/read:
+// - No path to node:sqlite, and no import of src/store.ts (which imports it). test/read.test.ts
+//   walks the import graph from this file and fails otherwise (D2).
+// - Roots come from src/paths.ts (ARIADNE_RUNS, ARIADNE_HOME) or from the code that calls
+//   createReadApi(). No function takes a root, so request input can never select one.
+// - Every id, name or path a caller passes is checked by its validator in validate.ts, every file
+//   path is built with resolveIn(), and every file is read through openIn(), which checks the
+//   descriptor it opened. Nothing below the runs root is reached through a symlink. A refusal is a
+//   NotFoundError, whatever the reason.
+// - Nothing is cached: each call reads the files again.
+import { readdirSync } from 'node:fs';
+import type { CrawlMode, Graph, SnapshotMeta, State, ViewportClass } from '../model.ts';
+import { ariadneHome, PathEscapeError, runsRoot } from '../paths.ts';
+import { parseCheckpointGraph, parseGraphJson } from './graph-json.ts';
+import { isFileIn, isScreenshotPath, isSnapshotId, isStateId, NotFoundError, readTextIn, resolveIn } from './validate.ts';
+
+export { readGraphJson } from './graph-json.ts';
+export { isScreenshotPath, isSnapshotId, isStateId, isTargetSlug, NotFoundError, resolveIn } from './validate.ts';
+
+// ---------- C11 types ----------
+
+/** C2. How many states of a snapshot are fully explored, capped, or never explored. */
+export interface CoverageCounts { complete: number; partial: number; unexplored: number }
+
+/** C2. Why a scores.json no longer matches its snapshot; null means it does. */
+export type StaleReason =
+  | 'graph-changed'
+  | 'measure-config-changed'
+  | 'measure-version-changed'
+  | 'leaves-added';
+
+// Shapes pinned by C2, C3, C6, C7, C9 and C10 whose modules have not landed yet. They are opaque
+// and not exported, so nothing can depend on them. The story that creates the owning module
+// replaces its alias here with an import of the real type.
+type CurvesSelection = 'current' | 'none' | string;
+type ScoredSnapshot = unknown;
+type SetScoresFile = unknown;
+type FeaturesFile = unknown;
+type WalkthroughsFile = unknown;
+type Suggestion = unknown;
+type Overlay = unknown;
+type QueueJob = unknown;
+type JobStatus = { progress: unknown };
+type CurvesFile = unknown;
+/** CrawlSetManifest['status'] (C10). */
+type CrawlSetStatus = 'pending' | 'running' | 'complete' | 'unfinished';
+
+/**
+ * The whole read API, as C11 pins it. createReadApi() returns the part that exists today
+ * (AvailableReadApi); a story that implements a function adds its name there.
+ */
+export interface ReadApi {
+  listCrawlSets(): CrawlSetSummary[];
+  listSnapshots(): SnapshotSummary[];
+  loadGraph(id: string): Graph;
+  loadScores(id: string, o?: { curves?: CurvesSelection }): ScoredSnapshot & { stale: StaleReason | null };
+  loadSetScores(setId: string): SetScoresFile;
+  loadFeatures(id: string): FeaturesFile | null;
+  loadWalkthroughs(id: string): WalkthroughsFile | null;
+  loadSuggestions(setId: string): (Suggestion & { status: 'new' | 'accepted' | 'rejected'; viewports: string[] })[];
+  loadOverlay(target: string): Overlay | null;
+  loadQueue(): { jobs: QueueJob[]; status: JobStatus[] };
+  loadJob(id: string): JobStatus | null;
+  listJobs(o?: { active?: boolean }): JobStatus[];
+  loadProgress(runDir: string): JobStatus['progress'];
+  listCurves(): { name: string; current: boolean }[];
+  loadCurves(name: string): CurvesFile;
+  /** Throws for anything that resolves outside the runs root. */
+  screenshotPath(snapshotId: string, stateId: string): string;
+  sameRoute(setId: string, snapshotId: string, stateId: string): Record<string, string[]>;
+}
+
+export interface CrawlSetSummary {
+  id: string;
+  target: string;
+  role: string;
+  mode: CrawlMode;
+  createdAt: string;
+  status: CrawlSetStatus;
+  /** An active job targets it. */
+  running: boolean;
+  members: SnapshotSummary[];
+}
+
+export interface SnapshotSummary {
+  /** The name of the run directory, which is the id every ReadApi function takes. The crawler names the directory after snapshot.id. */
+  id: string;
+  target: string;
+  role: string;
+  viewportName: string;
+  viewportClass: ViewportClass;
+  crawlSet: string | null;
+  status: SnapshotMeta['status'];
+  states: number;
+  edges: number;
+  coverage: CoverageCounts;
+  /** Always 0 for now: ui-crawl-sets-list fills it from CheckpointV2.chunk.completed. */
+  chunksCompleted: number;
+  /** `stale` is always null for now: ui-crawl-sets-list fills it (src/read/sets.ts) from the C2 staleness check. */
+  scores: { present: boolean; stale: StaleReason | null };
+}
+
+/** The ReadApi functions that exist today. */
+export type AvailableReadApi = Pick<ReadApi, 'listSnapshots' | 'loadGraph' | 'screenshotPath'>;
+
+/** Where the library reads from. Set by code or by the environment (src/paths.ts), never by a request. */
+export interface ReadRoots {
+  /** Holds one directory per snapshot, plus sets/. */
+  runsRoot: string;
+  /** ARIADNE_HOME: targets, queue, jobs and curves (read by later stories). */
+  home: string;
+}
+
+// ---------- helpers ----------
+
+/** A short form of a caller's value for an error message. The value can be anything, so it is never converted. */
+function shown(v: unknown): string {
+  return typeof v === 'string' ? JSON.stringify(v.slice(0, 80)) : `(a ${v === null ? 'null' : typeof v})`;
+}
+
+/** The one coverage rule. coverage-flags moves it, unchanged, to src/measure/coverage.ts. */
+function coverageOf(s: State): keyof CoverageCounts {
+  if (!s.explored) return 'unexplored';
+  return s.actionsCapped > 0 || s.depthCapped ? 'partial' : 'complete';
+}
+
+/**
+ * The graph of the run directory `id`: graph.json when there is one, else checkpoint.json's graph
+ * (a crawl writes graph.json only when it finishes or stops, so a resumed crawl shows its last
+ * finished graph until it stops again). Throws NotFoundError for an id that is malformed or
+ * unknown, or whose directory or graph file is a symlink or resolves outside the runs root, and
+ * the reader's own error for another schemaVersion or a corrupt file.
+ */
+function readRunGraph(root: string, id: string): Graph {
+  if (!isSnapshotId(id)) throw new NotFoundError(`No snapshot ${shown(id)}`);
+  try {
+    const finished = readTextIn(root, id, 'graph.json');
+    if (finished !== null) return parseGraphJson(finished);
+    const running = readTextIn(root, id, 'checkpoint.json');
+    if (running !== null) return parseCheckpointGraph(running);
+  } catch (e) {
+    if (e instanceof PathEscapeError) throw new NotFoundError(`No snapshot ${shown(id)}`);
+    throw e;
+  }
+  throw new NotFoundError(`No snapshot ${shown(id)}`);
+}
+
+function summarize(root: string, id: string, g: Graph): SnapshotSummary {
+  const coverage: CoverageCounts = { complete: 0, partial: 0, unexplored: 0 };
+  for (const s of g.states) coverage[coverageOf(s)]++;
+  let scoresPresent = false;
+  try {
+    scoresPresent = isFileIn(root, id, 'scores.json');
+  } catch {
+    // scores.json is a symlink or resolves outside the runs root: not ours, so not present.
+  }
+  const s = g.snapshot;
+  return {
+    id,
+    target: s.target,
+    role: s.role,
+    viewportName: s.viewport.name,
+    viewportClass: s.viewport.class,
+    crawlSet: s.crawlSet,
+    status: s.status,
+    states: g.states.length,
+    edges: g.edges.length,
+    coverage,
+    chunksCompleted: 0,
+    scores: { present: scoresPresent, stale: null },
+  };
+}
+
+// ---------- the API ----------
+
+export function createReadApi(roots: ReadRoots = { runsRoot: runsRoot(), home: ariadneHome() }): AvailableReadApi {
+  const root = resolveIn(roots.runsRoot);
+
+  function loadGraph(id: string): Graph {
+    return readRunGraph(root, id);
+  }
+
+  /**
+   * Every v2 snapshot under the runs root, newest first. A directory is skipped when its name is
+   * not a snapshot id, it has no graph, its graph has another schemaVersion or cannot be read, or
+   * it (or its graph file) is a symlink or resolves outside the runs root: one bad directory never
+   * breaks the list, and a snapshot is never listed twice under an alias.
+   */
+  function listSnapshots(): SnapshotSummary[] {
+    let names: string[];
+    try {
+      names = readdirSync(root);
+    } catch {
+      return [];
+    }
+    const found: { startedAt: number; summary: SnapshotSummary }[] = [];
+    for (const name of names) {
+      try {
+        const g = readRunGraph(root, name);
+        found.push({ startedAt: Date.parse(g.snapshot.startedAt) || 0, summary: summarize(root, name, g) });
+      } catch {
+        // Not a readable v2 snapshot of this runs root: skipped.
+      }
+    }
+    found.sort((a, b) => b.startedAt - a.startedAt || (a.summary.id < b.summary.id ? -1 : 1));
+    return found.map((f) => f.summary);
+  }
+
+  /**
+   * The absolute path of a state's screenshot file. The stored path comes from graph.json, so it is
+   * not trusted: it must be one webp or png file directly in screens/ (isScreenshotPath), and that
+   * file must be a regular file of this snapshot, reached through no symlink. A state with no
+   * screenshot or no file is refused too. The caller opens the returned path later, so it must not
+   * hand it to anything that can change the runs root in between (D2).
+   */
+  function screenshotPath(snapshotId: string, stateId: string): string {
+    if (!isStateId(stateId)) throw new NotFoundError(`No state ${shown(stateId)}`);
+    const state = loadGraph(snapshotId).states.find((s) => s.id === stateId);
+    if (!state) throw new NotFoundError(`No state ${shown(stateId)} in snapshot ${shown(snapshotId)}`);
+    const refused = (): NotFoundError => new NotFoundError(`No screenshot for state ${stateId} in snapshot ${snapshotId}`);
+    const stored = state.screenshot?.path;
+    if (!isScreenshotPath(stored)) throw refused();
+    try {
+      if (isFileIn(root, snapshotId, stored)) return resolveIn(root, snapshotId, stored);
+    } catch (e) {
+      if (!(e instanceof PathEscapeError)) throw e;
+    }
+    throw refused();
+  }
+
+  return { listSnapshots, loadGraph, screenshotPath };
+}

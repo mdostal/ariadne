@@ -1,7 +1,7 @@
 id: read-lib-core
 epic: ui-complexity-scoring
 title: src/read core - JSON-only readGraphJson, listSnapshots, loadGraph, screenshotPath with runs-root confinement
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 1a

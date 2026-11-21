@@ -70,6 +70,24 @@ JSON is the canonical, diffable artifact, and it is what the crawler resumes fro
 `node:sqlite`, no native dependency) is the queryable copy for the Measure and Chart stages. Both
 are written atomically (temp file plus rename). Schema: [graph-schema.md](graph-schema.md).
 
+The JSON readers live in `src/read` (`readGraphJson` is in `src/read/graph-json.ts`, and
+`src/store.ts` re-exports it for existing callers). Nothing under `src/read` imports `node:sqlite`
+or `src/store.ts`, so the UI, which reads only through `src/read`, never pulls `node:sqlite` into
+its bundle; `test/read.test.ts` walks the import graph and fails if it becomes reachable. SQLite
+stays the queryable copy, written by `src/store.ts`.
+
+`src/read` trusts its roots and nothing a caller passes. Ids are validated (`src/read/validate.ts`),
+paths are confined to the runs root, and nothing below the root is reached through a symlink: a
+symlinked run directory or graph file is not found, whether it points outside or inside the root.
+Each file is read through one descriptor that is checked after the open (same device and inode as
+the expected path, and on Linux the path `/proc/self/fd` reports), so a link swapped in between the
+path check and the open is refused. The trust assumption that remains is write access to the runs
+root as the same user: whoever has it can change what a snapshot says (edit `graph.json`, replace a
+screenshot file), but cannot make the library return a file from outside the root. Two limits are
+known. `screenshotPath()` returns a path, not a descriptor, so its caller opens the file later and
+the same assumption covers the time in between. On a platform without `/proc`, only the device and
+inode comparison runs, and a second swap timed inside that comparison could defeat it.
+
 ## D3. Safety is a classification, not a hope
 
 Before acting, every control is classified (`src/safety.ts`): session, download, outbound link,

@@ -1,0 +1,879 @@
+// The read library (src/read): no path to node:sqlite, and every caller-supplied id validated and
+// confined to the runs root. Specs: .pHive/epics/ui-complexity-scoring/specs/read-lib-core.feature.
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs, {
+  closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { SCHEMA_VERSION, type Graph, type Screenshot, type SnapshotMeta, type State } from '../src/model.ts';
+import { ariadneHome, PathEscapeError, runsRoot } from '../src/paths.ts';
+import { readGraphJson as readGraphJsonFromStore, writeGraphJson } from '../src/store.ts';
+import { readGraphJson } from '../src/read/graph-json.ts';
+import {
+  createReadApi, isSnapshotId as isSnapshotIdFromIndex, NotFoundError, type AvailableReadApi, type ReadApi,
+  type SnapshotSummary,
+} from '../src/read/index.ts';
+import {
+  assertOpenedIn, isFileIn, isScreenshotPath, isSnapshotId, isStateId, isTargetSlug, openIn, readTextIn, resolveIn,
+} from '../src/read/validate.ts';
+import { sampleGraph } from './helpers.ts';
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const src = (...parts: string[]): string => join(REPO, 'src', ...parts);
+
+/** A fresh temp directory under TMPDIR, removed when this file's tests are done. */
+const made: string[] = [];
+function tmp(prefix: string): string {
+  const d = mkdtempSync(join(tmpdir(), `ariadne-read-${prefix}-`));
+  made.push(d);
+  return d;
+}
+after(() => {
+  for (const d of made) rmSync(d, { recursive: true, force: true });
+});
+
+function withEnv<T>(vars: Record<string, string | undefined>, fn: () => T): T {
+  const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  const set = (all: Record<string, string | undefined>): void => {
+    for (const [k, v] of Object.entries(all)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  };
+  try {
+    set(vars);
+    return fn();
+  } finally {
+    set(saved);
+  }
+}
+
+// ---------- fixtures ----------
+
+/** State ids are signatures: 16 lower-case hex characters. */
+const hex = (n: number): string => n.toString(16).padStart(16, '0');
+
+function state(id: string, over: Partial<State> = {}): State {
+  return { ...sampleGraph().states[0], id, ...over };
+}
+
+/** A v2 graph with the given snapshot id; `over` replaces snapshot fields. */
+function graph(id: string, over: Partial<SnapshotMeta> = {}, states?: State[]): Graph {
+  const g = sampleGraph();
+  return { ...g, snapshot: { ...g.snapshot, id, ...over }, states: states ?? g.states };
+}
+
+/** A finished snapshot: <root>/<dir>/graph.json. */
+function finished(root: string, g: Graph, dir = g.snapshot.id): string {
+  mkdirSync(join(root, dir), { recursive: true });
+  writeGraphJson(g, join(root, dir, 'graph.json'));
+  return join(root, dir);
+}
+
+/** A running snapshot: only <root>/<dir>/checkpoint.json, in the crawler's Checkpoint shape. */
+function running(root: string, g: Graph, dir = g.snapshot.id): string {
+  mkdirSync(join(root, dir), { recursive: true });
+  writeFileSync(join(root, dir, 'checkpoint.json'), JSON.stringify({ graph: g, queue: [], sigParts: {} }));
+  return join(root, dir);
+}
+
+const api = (root: string): AvailableReadApi => createReadApi({ runsRoot: root, home: join(root, '..', 'home') });
+const isNotFound = (e: unknown): boolean => e instanceof NotFoundError && e.code === 'not-found';
+
+function shot(stateId: string, path = `screens/${stateId}.webp`): Screenshot {
+  return { path, kind: 'full-page', format: 'webp', width: 1280, height: 900, scrollX: 0, scrollY: 0 };
+}
+
+// ---------- AC1: the import graph ----------
+
+interface Imports {
+  /** Every module specifier: import and export declarations, import(), require(), import types. */
+  specifiers: string[];
+  /** import() or require() whose argument is not a string literal, and other ways to load a module. */
+  opaque: string[];
+  /** Names imported from node:path. */
+  fromNodePath: string[];
+}
+
+function importsOf(file: string): Imports {
+  const text = readFileSync(file, 'utf8');
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const out: Imports = { specifiers: [], opaque: [], fromNodePath: [] };
+  const visit = (n: ts.Node): void => {
+    if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier && ts.isStringLiteralLike(n.moduleSpecifier)) {
+      const spec = n.moduleSpecifier.text;
+      out.specifiers.push(spec);
+      if (ts.isImportDeclaration(n) && (spec === 'node:path' || spec === 'path')) {
+        const named = n.importClause?.namedBindings;
+        if (named && ts.isNamedImports(named)) out.fromNodePath.push(...named.elements.map((e) => (e.propertyName ?? e.name).text));
+        else out.fromNodePath.push('*');
+      }
+    } else if (ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === 'require'))) {
+      const arg = n.arguments[0];
+      if (arg && ts.isStringLiteralLike(arg)) out.specifiers.push(arg.text);
+      else out.opaque.push(`${file}: ${n.getText(sf)}`);
+    } else if (ts.isImportTypeNode(n) && ts.isLiteralTypeNode(n.argument) && ts.isStringLiteralLike(n.argument.literal)) {
+      out.specifiers.push(n.argument.literal.text);
+    } else if (ts.isImportEqualsDeclaration(n) && ts.isExternalModuleReference(n.moduleReference) && ts.isStringLiteralLike(n.moduleReference.expression)) {
+      out.specifiers.push(n.moduleReference.expression.text);
+    } else if (ts.isIdentifier(n) && ['createRequire', 'getBuiltinModule'].includes(n.text)) {
+      out.opaque.push(`${file}: ${n.text}`);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+/** Every module reachable from `entry` through relative specifiers, with what each one imports. */
+function walkImports(entry: string): Map<string, Imports> {
+  const seen = new Map<string, Imports>();
+  const todo = [entry];
+  while (todo.length > 0) {
+    const file = todo.pop() as string;
+    if (seen.has(file)) continue;
+    assert.ok(existsSync(file), `${file} is imported but does not exist`);
+    const imports = importsOf(file);
+    seen.set(file, imports);
+    for (const spec of imports.specifiers) {
+      if (spec.startsWith('.')) todo.push(resolve(dirname(file), spec));
+    }
+  }
+  return seen;
+}
+
+const bareSpecifiers = (mods: Map<string, Imports>): string[] =>
+  [...new Set([...mods.values()].flatMap((m) => m.specifiers.filter((s) => !s.startsWith('.'))))].sort();
+
+test('import graph: nothing reachable from src/read/index.ts imports node:sqlite or src/store.ts', () => {
+  const mods = walkImports(src('read', 'index.ts'));
+  const files = [...mods.keys()];
+  for (const expected of [src('read', 'graph-json.ts'), src('read', 'validate.ts'), src('model.ts'), src('paths.ts')]) {
+    assert.ok(files.includes(expected), `the walk reaches ${expected}`);
+  }
+  assert.ok(!files.includes(src('store.ts')), 'src/store.ts is not reachable');
+  const bare = bareSpecifiers(mods);
+  assert.deepEqual(bare.filter((s) => /sqlite/i.test(s)), [], 'no sqlite module is imported');
+  // Every other specifier is a node: builtin, so no package is left unwalked.
+  assert.deepEqual(bare.filter((s) => !s.startsWith('node:')), [], 'only node: builtins besides relative modules');
+  assert.deepEqual([...mods.values()].flatMap((m) => m.opaque), [], 'no import() or require() that the walk cannot read');
+});
+
+test('import graph: the walk sees node:sqlite in src/store.ts and reaches src/store.ts from src/cli.ts', () => {
+  assert.ok(importsOf(src('store.ts')).specifiers.includes('node:sqlite'));
+  assert.ok([...walkImports(src('cli.ts')).keys()].includes(src('store.ts')));
+  // It also reads the forms the modules under src/read do not use today.
+  const d = tmp('imports');
+  writeFileSync(join(d, 'a.ts'), [
+    "export * from './b.ts';",
+    "const c = await import('./c.ts');",
+    "const d = require('node:sqlite');",
+    "type E = import('./e.ts').E;",
+    'const f = await import(name);',
+  ].join('\n'));
+  for (const f of ['b.ts', 'c.ts', 'e.ts']) writeFileSync(join(d, f), 'export {};\n');
+  const mods = walkImports(join(d, 'a.ts'));
+  assert.deepEqual([...mods.keys()].sort(), ['a.ts', 'b.ts', 'c.ts', 'e.ts'].map((f) => join(d, f)));
+  assert.deepEqual(bareSpecifiers(mods), ['node:sqlite']);
+  assert.equal(mods.get(join(d, 'a.ts'))?.opaque.length, 1);
+});
+
+test('[SEC MOD-4] only validate.ts builds paths: no other module under src/read imports join or resolve', () => {
+  const files = readdirSync(src('read'), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'));
+  assert.ok(files.includes('index.ts') && files.includes('validate.ts'));
+  for (const f of files.filter((x) => x !== 'validate.ts')) {
+    const names = importsOf(src('read', f)).fromNodePath;
+    assert.deepEqual(names.filter((n) => ['join', 'resolve', '*'].includes(n)), [], `src/read/${f}`);
+  }
+});
+
+// ---------- AC2: the function moved ----------
+
+test('src/store.ts re-exports the same readGraphJson, and graph-json.ts imports only node:fs and ../model.ts', () => {
+  assert.equal(readGraphJsonFromStore, readGraphJson);
+  assert.deepEqual([...new Set(importsOf(src('read', 'graph-json.ts')).specifiers)].sort(), ['../model.ts', 'node:fs']);
+  assert.doesNotMatch(readFileSync(src('store.ts'), 'utf8'), /function readGraphJson/);
+});
+
+test('readGraphJson from src/store.ts still rejects every schemaVersion other than 2', () => {
+  const d = tmp('version');
+  const g = sampleGraph();
+  writeGraphJson(g, join(d, 'ok.json'));
+  assert.deepEqual(readGraphJsonFromStore(join(d, 'ok.json')), g);
+  assert.equal(SCHEMA_VERSION, 2);
+  for (const v of [1, 999]) {
+    writeGraphJson(graph('x', { schemaVersion: v }), join(d, `v${v}.json`));
+    assert.throws(() => readGraphJsonFromStore(join(d, `v${v}.json`)), /schemaVersion/, `version ${v}`);
+  }
+});
+
+// ---------- AC3: listSnapshots ----------
+
+test('listSnapshots returns exactly the v2 snapshots, newest first', () => {
+  const root = join(tmp('list'), 'runs');
+  finished(root, graph('snap-old', { startedAt: '2026-11-10T00:00:00Z' }));
+  finished(root, graph('snap-new', { startedAt: '2026-11-18T00:00:00Z' }));
+  running(root, graph('snap-run', { startedAt: '2026-11-15T00:00:00Z', status: 'running', finishedAt: null }));
+  finished(root, graph('snap-v1', { schemaVersion: 1, startedAt: '2026-11-19T00:00:00Z' }));
+  mkdirSync(join(root, 'snap-empty'));
+  mkdirSync(join(root, 'sets', 'set-1'), { recursive: true });
+  writeFileSync(join(root, 'sets', 'set-1', 'set.json'), '{}');
+  writeFileSync(join(root, 'notes.txt'), 'a file, not a run directory');
+  mkdirSync(join(root, 'snap-corrupt'));
+  writeFileSync(join(root, 'snap-corrupt', 'graph.json'), '{ not json');
+
+  const list = api(root).listSnapshots();
+  assert.deepEqual(list.map((s) => s.id), ['snap-new', 'snap-run', 'snap-old']);
+  assert.deepEqual(list.map((s) => s.status), ['complete', 'running', 'complete']);
+  // Corruption is skipped by the list and thrown, as itself, by loadGraph.
+  assert.throws(() => api(root).loadGraph('snap-corrupt'), (e: unknown) => e instanceof SyntaxError);
+});
+
+/** Compile-time: SnapshotSummary has exactly the C11 keys (a missing or extra key fails the typecheck). */
+const SNAPSHOT_SUMMARY_KEYS: Record<keyof SnapshotSummary, true> = {
+  id: true, target: true, role: true, viewportName: true, viewportClass: true, crawlSet: true, status: true,
+  states: true, edges: true, coverage: true, chunksCompleted: true, scores: true,
+};
+/** Compile-time: what createReadApi() returns is part of ReadApi, with ReadApi's signatures. */
+const FACTORY_RETURNS_READ_API: () => Pick<ReadApi, 'listSnapshots' | 'loadGraph' | 'screenshotPath'> = createReadApi;
+
+test('a SnapshotSummary has the C11 shape, with the one coverage rule', () => {
+  const root = join(tmp('shape'), 'runs');
+  const states = [
+    state(hex(1), { explored: false }),
+    state(hex(2), { explored: true, actionsCapped: 3 }),
+    state(hex(3), { explored: true, depthCapped: true }),
+    state(hex(4), { explored: true }),
+    state(hex(5), { explored: true }),
+    // Not explored wins over the caps: unexplored, not partial.
+    state(hex(6), { explored: false, actionsCapped: 2, depthCapped: true }),
+  ];
+  const g = graph('snap-shape', {
+    target: 'flayr', role: 'trial', crawlSet: 'set-1', status: 'budget-exhausted',
+    viewport: { name: 'phone', width: 390, height: 844, isMobile: true, hasTouch: true, class: 'mobile' },
+  }, states);
+  finished(root, g);
+
+  const expected: SnapshotSummary = {
+    id: 'snap-shape', target: 'flayr', role: 'trial', viewportName: 'phone', viewportClass: 'mobile', crawlSet: 'set-1',
+    status: 'budget-exhausted', states: 6, edges: 2, coverage: { complete: 2, partial: 2, unexplored: 2 },
+    chunksCompleted: 0, scores: { present: false, stale: null },
+  };
+  const [summary] = api(root).listSnapshots();
+  assert.deepEqual(summary, expected);
+  assert.deepEqual(Object.keys(summary).sort(), Object.keys(SNAPSHOT_SUMMARY_KEYS).sort());
+  assert.equal(FACTORY_RETURNS_READ_API, createReadApi);
+});
+
+test('scores.present follows scores.json, and a running snapshot is summarised from its checkpoint', () => {
+  const root = join(tmp('scores'), 'runs');
+  const done = finished(root, graph('snap-scored', { startedAt: '2026-11-18T00:00:00Z' }));
+  writeFileSync(join(done, 'scores.json'), '{}');
+  running(root, graph('snap-run', { startedAt: '2026-11-17T00:00:00Z', status: 'running', finishedAt: null, crawlSet: null }));
+
+  const [scored, run] = api(root).listSnapshots();
+  assert.deepEqual(scored.scores, { present: true, stale: null });
+  assert.deepEqual(
+    { id: run.id, status: run.status, states: run.states, edges: run.edges, crawlSet: run.crawlSet, scores: run.scores },
+    { id: 'snap-run', status: 'running', states: 2, edges: 2, crawlSet: null, scores: { present: false, stale: null } },
+  );
+});
+
+test('a runs root that does not exist lists nothing', () => {
+  assert.deepEqual(api(join(tmp('none'), 'runs')).listSnapshots(), []);
+});
+
+// ---------- AC4: loadGraph ----------
+
+test('loadGraph returns graph.json for a finished snapshot and the checkpoint graph for a running one', () => {
+  const root = join(tmp('load'), 'runs');
+  const done = graph('snap-a');
+  const run = graph('snap-run', { status: 'running', finishedAt: null });
+  finished(root, done);
+  running(root, run);
+  assert.deepEqual(api(root).loadGraph('snap-a'), done);
+  assert.deepEqual(api(root).loadGraph('snap-run'), run);
+});
+
+test('graph.json wins over checkpoint.json: a resumed crawl shows its last finished graph until it stops again', () => {
+  // A crawl writes graph.json only when it finishes or stops. After --resume the checkpoint moves
+  // ahead of it, and the read library keeps serving graph.json: the graph of a snapshot is its last
+  // finished one. The live state of a running crawl is the job and checkpoint view, which a later
+  // story owns (loadProgress and loadJob in C11, filled by ui-crawl-sets-list); it is not loadGraph.
+  const root = join(tmp('precedence'), 'runs');
+  const stopped = graph('snap-resumed', { status: 'interrupted', stopReason: 'session-limit' });
+  const dir = finished(root, stopped);
+  const ahead = graph('snap-resumed', { status: 'running', finishedAt: null }, [state(hex(1)), state(hex(2)), state(hex(3))]);
+  running(root, ahead);
+  assert.deepEqual(readdirSync(dir).sort(), ['checkpoint.json', 'graph.json']);
+
+  assert.deepEqual(api(root).loadGraph('snap-resumed'), stopped);
+  const [summary] = api(root).listSnapshots();
+  assert.deepEqual({ status: summary.status, states: summary.states }, { status: 'interrupted', states: 2 });
+});
+
+test('loadGraph on another schema version throws the version error, from graph.json or from a checkpoint', () => {
+  const root = join(tmp('load-v1'), 'runs');
+  finished(root, graph('snap-v1', { schemaVersion: 1 }));
+  running(root, graph('snap-run-v1', { schemaVersion: 1 }));
+  for (const id of ['snap-v1', 'snap-run-v1']) {
+    assert.throws(() => api(root).loadGraph(id), (e: unknown) => e instanceof Error && !isNotFound(e) && /schemaVersion/.test(e.message), id);
+  }
+});
+
+test('loadGraph throws not-found for an unknown or malformed id and never reads outside the runs root', () => {
+  const base = tmp('load-bad');
+  const root = join(base, 'runs');
+  finished(root, graph('snap-a'));
+  mkdirSync(join(root, 'snap-empty'));
+  // A valid graph beside the runs root: reachable only if an id is joined blindly.
+  const planted = finished(base, graph('outside'));
+  const ids: unknown[] = [
+    'nope', 'snap-empty', '../outside', 'snap-a/../../outside', 'a/b', '..', '.', 'a..b', 'snap a', 'snap%2Fa', 'snap-a\0',
+    'snap-a/graph.json', planted, '/etc', '', 'x'.repeat(202), undefined, null, 7, ['snap-a'],
+    // Values that cannot be turned into a string still get not-found, not a TypeError.
+    Object.create(null), Symbol('snap-a'), { toString() { throw new Error('toString was called'); } },
+  ];
+  ids.forEach((id, i) => {
+    assert.throws(() => api(root).loadGraph(id as string), isNotFound, `id #${i}`);
+  });
+  assert.equal(api(root).loadGraph('snap-a').snapshot.id, 'snap-a');
+});
+
+// ---------- AC5: screenshotPath ----------
+
+test('screenshotPath returns the absolute path of a stored screenshot under the snapshot directory', () => {
+  const root = join(tmp('shot-ok'), 'runs');
+  const dir = finished(root, graph('snap-a', {}, [state(hex(1), { screenshot: shot(hex(1)) }), state(hex(2), { screenshot: { ...shot(hex(2), `screens/${hex(2)}.png`), format: 'png' } })]));
+  mkdirSync(join(dir, 'screens'));
+  writeFileSync(join(dir, 'screens', `${hex(1)}.webp`), 'webp');
+  writeFileSync(join(dir, 'screens', `${hex(2)}.png`), 'png');
+
+  const p = api(root).screenshotPath('snap-a', hex(1));
+  assert.equal(p, join(root, 'snap-a', 'screens', `${hex(1)}.webp`));
+  assert.ok(isAbsolute(p));
+  assert.equal(api(root).screenshotPath('snap-a', hex(2)), join(root, 'snap-a', 'screens', `${hex(2)}.png`));
+});
+
+test('screenshotPath throws for a stored path, a symlink or a state it cannot confine', () => {
+  const base = tmp('shot-bad');
+  const root = join(base, 'runs');
+  const secret = join(base, 'outside.webp');
+  writeFileSync(secret, 'outside the runs root');
+  mkdirSync(join(base, 'outside-screens'));
+  writeFileSync(join(base, 'outside-screens', `${hex(1)}.webp`), 'outside the runs root');
+
+  const other = finished(root, graph('snap-b', {}, [state(hex(1), { screenshot: shot(hex(1)) })]));
+  mkdirSync(join(other, 'screens'));
+  writeFileSync(join(other, 'screens', `${hex(1)}.webp`), 'another snapshot');
+
+  const cases: [string, Screenshot | null][] = [
+    ["'../' into another snapshot of the same runs root", shot(hex(1), `../snap-b/screens/${hex(1)}.webp`)],
+    ["'..' segments that leave the runs root", shot(hex(2), 'screens/../../../outside.webp')],
+    ['an absolute path outside the runs root', shot(hex(3), secret)],
+    ['an absolute path inside the runs root', shot(hex(4), join(other, 'screens', `${hex(1)}.webp`))],
+    ['a screens entry that is a symlink to a file outside the runs root', shot(hex(5))],
+    ['a screens entry that is a symlink into another snapshot', shot(hex(6))],
+    ['no screenshot', null],
+    ['a stored file that does not exist', shot(hex(8))],
+    ['a stored path that is a directory', shot(hex(9), 'screens')],
+    ['an empty stored path', shot(hex(10), '')],
+    ["a '..' segment that stays inside the snapshot, to a file that exists", shot(hex(11), `screens/../screens/${hex(100)}.webp`)],
+    // Files of the snapshot that exist but are not screenshots.
+    ['graph.json', shot(hex(12), 'graph.json')],
+    ['checkpoint.json', shot(hex(13), 'checkpoint.json')],
+    ['a file in screens/ that is not an image', shot(hex(14), 'screens/notes.txt')],
+    ['an image outside screens/', shot(hex(15), 'other/shot.webp')],
+    ['an image in a directory below screens/', shot(hex(16), 'screens/deep/shot.webp')],
+    ['an image at the top of the snapshot', shot(hex(17), 'shot.png')],
+  ];
+  const states = cases.map(([, screenshot], i) => state(hex(i + 1), { screenshot }));
+  const dir = finished(root, graph('snap-a', {}, [...states, state(hex(100), { screenshot: shot(hex(100)) })]));
+  mkdirSync(join(dir, 'screens'));
+  symlinkSync(secret, join(dir, 'screens', `${hex(5)}.webp`));
+  symlinkSync(join(other, 'screens', `${hex(1)}.webp`), join(dir, 'screens', `${hex(6)}.webp`));
+  writeFileSync(join(dir, 'screens', `${hex(100)}.webp`), 'webp');
+  writeFileSync(join(dir, 'checkpoint.json'), JSON.stringify({ graph: graph('snap-a'), queue: [], sigParts: {} }));
+  for (const f of ['screens/notes.txt', 'other/shot.webp', 'screens/deep/shot.webp', 'shot.png']) {
+    mkdirSync(dirname(join(dir, f)), { recursive: true });
+    writeFileSync(join(dir, f), 'exists');
+  }
+
+  cases.forEach(([name], i) => {
+    assert.throws(() => api(root).screenshotPath('snap-a', hex(i + 1)), isNotFound, name);
+  });
+  // The control: the same snapshot serves a well-formed one.
+  assert.equal(api(root).screenshotPath('snap-a', hex(100)), join(dir, 'screens', `${hex(100)}.webp`));
+
+  // The whole screens directory is a symlink that leaves the runs root.
+  const linked = finished(root, graph('snap-linkdir', {}, [state(hex(1), { screenshot: shot(hex(1)) })]));
+  symlinkSync(join(base, 'outside-screens'), join(linked, 'screens'));
+  assert.throws(() => api(root).screenshotPath('snap-linkdir', hex(1)), isNotFound, 'symlinked screens directory');
+});
+
+test('screenshotPath validates both ids', () => {
+  const base = tmp('shot-ids');
+  const root = join(base, 'runs');
+  // 'home' and the upper-case id are states of the graph with a screenshot file that exists: only
+  // the state-id rule refuses them.
+  const notHex = ['home', 'ABCDEF0123456789'];
+  const dir = finished(root, graph('snap-a', {}, [hex(1), ...notHex].map((id) => state(id, { screenshot: shot(id) }))));
+  mkdirSync(join(dir, 'screens'));
+  for (const id of [hex(1), ...notHex]) writeFileSync(join(dir, 'screens', `${id}.webp`), 'webp');
+  assert.equal(api(root).screenshotPath('snap-a', hex(1)), join(dir, 'screens', `${hex(1)}.webp`));
+  const outside = finished(base, graph('outside', {}, [state(hex(1), { screenshot: shot(hex(1)) })]));
+  mkdirSync(join(outside, 'screens'));
+  writeFileSync(join(outside, 'screens', `${hex(1)}.webp`), 'outside');
+
+  const bad: [unknown, unknown][] = [
+    ['../outside', hex(1)], [outside, hex(1)], ['nope', hex(1)], ['', hex(1)],
+    ['snap-a', '../../outside/screens/x'], ['snap-a', 'home'], ['snap-a', 'ABCDEF0123456789'], ['snap-a', hex(2)], ['snap-a', ''],
+    ['snap-a', undefined], ['snap-a', Object.create(null)], [Object.create(null), hex(1)],
+  ];
+  bad.forEach(([snapshotId, stateId], i) => {
+    assert.throws(() => api(root).screenshotPath(snapshotId as string, stateId as string), isNotFound, `pair #${i}`);
+  });
+});
+
+// ---------- AC6: roots ----------
+
+test('createReadApi() with no arguments reads ARIADNE_RUNS', () => {
+  const root = join(tmp('env'), 'runs');
+  finished(root, graph('snap-env'));
+  withEnv({ ARIADNE_RUNS: root }, () => {
+    assert.deepEqual(createReadApi().listSnapshots().map((s) => s.id), ['snap-env']);
+    assert.equal(createReadApi().loadGraph('snap-env').snapshot.id, 'snap-env');
+  });
+});
+
+test('without ARIADNE_RUNS, createReadApi() uses runsRoot(): ./runs', () => {
+  const cwd = tmp('cwd');
+  finished(join(cwd, 'runs'), graph('snap-cwd'));
+  const before = process.cwd();
+  try {
+    process.chdir(cwd);
+    withEnv({ ARIADNE_RUNS: undefined }, () => {
+      assert.equal(runsRoot(), join(process.cwd(), 'runs'));
+      assert.deepEqual(createReadApi().listSnapshots().map((s) => s.id), ['snap-cwd']);
+      assert.deepEqual(
+        createReadApi({ runsRoot: runsRoot(), home: ariadneHome() }).listSnapshots(),
+        createReadApi().listSnapshots(),
+      );
+      // A relative root given from code resolves against the working directory.
+      assert.deepEqual(createReadApi({ runsRoot: 'runs', home: 'home' }).listSnapshots().map((s) => s.id), ['snap-cwd']);
+    });
+  } finally {
+    process.chdir(before);
+  }
+});
+
+test('request input never selects the root: no function takes one, and a path passed as an id is refused', () => {
+  const base = tmp('root-input');
+  const root = join(base, 'runs');
+  finished(root, graph('snap-a'));
+  const elsewhere = join(base, 'elsewhere');
+  finished(elsewhere, graph('snap-b'));
+  const a = api(root);
+  assert.deepEqual(Object.keys(a).sort(), ['listSnapshots', 'loadGraph', 'screenshotPath']);
+  assert.equal(a.listSnapshots.length, 0);
+  // Arguments beyond the declared ones are ignored, so a root cannot be slipped in.
+  assert.deepEqual((a.listSnapshots as (...x: unknown[]) => SnapshotSummary[])(elsewhere).map((s) => s.id), ['snap-a']);
+  for (const id of [join(elsewhere, 'snap-b'), '../elsewhere/snap-b', 'elsewhere/snap-b']) {
+    assert.throws(() => a.loadGraph(id), isNotFound, id);
+  }
+});
+
+// ---------- AC8 [SEC MOD-4]: one validation and confinement mechanism ----------
+
+test('[SEC MOD-4] one validator per kind: isSnapshotId, isStateId, isScreenshotPath, isTargetSlug', () => {
+  assert.equal(isSnapshotIdFromIndex, isSnapshotId, 'index.ts re-exports the validator');
+  for (const ok of ['flayr-signed-out-desktop-20261116T000000Z', 'a', 'A.b_c-1', '0', 'x'.repeat(201)]) assert.ok(isSnapshotId(ok), ok);
+  for (const bad of ['.hidden', '-x', '_x', '..', '.', 'a..b', 'a/b', 'a\\b', 'a b', 'a\n', 'a\0', 'é', '', 'x'.repeat(202), undefined, null, 1, ['a'], {}]) {
+    assert.ok(!isSnapshotId(bad), JSON.stringify(bad));
+  }
+  assert.ok(isStateId('0123456789abcdef'));
+  for (const bad of ['a', '0123456789abcde', '0123456789abcdef0', '0123456789ABCDEF', '0123456789abcdeg', '../0123456789abc', '0123456789abcdef\n', '', undefined, 1]) {
+    assert.ok(!isStateId(bad), JSON.stringify(bad));
+  }
+  for (const ok of [`screens/${hex(1)}.webp`, `screens/${hex(1)}.png`, 'screens/a.b-c_d.png']) assert.ok(isScreenshotPath(ok), ok);
+  for (const bad of [
+    'graph.json', 'checkpoint.json', 'screens', 'screens/', 'screens/x', 'screens/x.txt', 'screens/x.webp.txt', 'screens/x.WEBP', 'screens/x.jpg',
+    'screens/.webp', 'screens/.x.webp', 'screens/a/b.webp', 'screens/../x.webp', 'screens\\x.webp', '/screens/x.webp', './screens/x.webp',
+    'Screens/x.webp', 'other/x.webp', 'x.webp', 'screens/x.webp\n', 'screens/x.webp\0', '', undefined, null, 1,
+  ]) {
+    assert.ok(!isScreenshotPath(bad), JSON.stringify(bad));
+  }
+  for (const ok of ['flayr', 'my-app-2', '0']) assert.ok(isTargetSlug(ok), ok);
+  for (const bad of ['Flayr', '-x', 'a_b', 'a/b', 'a.b', '..', '', 'x'.repeat(65), undefined, 1]) assert.ok(!isTargetSlug(bad), JSON.stringify(bad));
+});
+
+test('[SEC MOD-4] resolveIn confines what it joins', () => {
+  const base = tmp('resolve-in');
+  const root = join(base, 'root');
+  mkdirSync(join(root, 'a'), { recursive: true });
+  mkdirSync(join(base, 'outside'));
+  symlinkSync(join(base, 'outside'), join(root, 'link'));
+  assert.equal(resolveIn(root), root);
+  assert.equal(resolveIn(root, 'a', 'b.json'), join(root, 'a', 'b.json'));
+  assert.equal(resolveIn(root, 'not-there-yet', 'x'), join(root, 'not-there-yet', 'x'));
+  for (const parts of [['..', 'x'], ['a', '..', '..', 'outside'], ['link', 'x'], ['link']]) {
+    assert.throws(() => resolveIn(root, ...parts), PathEscapeError, parts.join('/'));
+  }
+});
+
+test('[SEC MOD-4] a symlinked snapshot directory, sets directory, graph.json or checkpoint.json that leaves the runs root is skipped and not found', () => {
+  const base = tmp('symlinks');
+  const root = join(base, 'runs');
+  const outside = join(base, 'outside');
+  finished(root, graph('snap-ok'));
+  // Each target is a valid v2 snapshot, so only confinement keeps it out.
+  const extDir = finished(outside, graph('snap-ext'));
+  const extSets = finished(outside, graph('sets'), 'sets-ext');
+  const extCheckpointDir = running(outside, graph('snap-cp', { status: 'running', finishedAt: null }), 'cp-ext');
+
+  symlinkSync(extDir, join(root, 'snap-linkdir'));
+  symlinkSync(extSets, join(root, 'sets'));
+  mkdirSync(join(root, 'snap-gj'));
+  symlinkSync(join(extDir, 'graph.json'), join(root, 'snap-gj', 'graph.json'));
+  // A real checkpoint beside the planted graph.json does not rescue the directory.
+  writeFileSync(join(root, 'snap-gj', 'checkpoint.json'), JSON.stringify({ graph: graph('snap-gj'), queue: [], sigParts: {} }));
+  mkdirSync(join(root, 'snap-cp'));
+  symlinkSync(join(extCheckpointDir, 'checkpoint.json'), join(root, 'snap-cp', 'checkpoint.json'));
+  // A link whose target does not exist.
+  symlinkSync(join(outside, 'gone'), join(root, 'snap-dangling'));
+
+  const a = api(root);
+  assert.deepEqual(a.listSnapshots().map((s) => s.id), ['snap-ok']);
+  for (const id of ['snap-linkdir', 'sets', 'snap-gj', 'snap-cp', 'snap-dangling']) {
+    assert.throws(() => a.loadGraph(id), isNotFound, id);
+  }
+  // The same files are readable when they are really inside the runs root.
+  assert.equal(readGraphJson(join(extDir, 'graph.json')).snapshot.id, 'snap-ext');
+});
+
+test('[SEC MOD-4] a symlinked run directory inside the runs root is refused: no alias is listed, and a link to "." is not a snapshot', () => {
+  const root = join(tmp('alias'), 'runs');
+  const real = finished(root, graph('snap-ok'));
+  symlinkSync(real, join(root, 'snap-alias'));
+  symlinkSync('snap-ok', join(root, 'snap-relative-alias'));
+  // A graph.json at the top of the runs root, so a link to "." would find a graph if it were followed.
+  writeGraphJson(graph('dot'), join(root, 'graph.json'));
+  symlinkSync('.', join(root, 'dot'));
+  // A graph.json that is a link to a real one in the same runs root.
+  mkdirSync(join(root, 'snap-filelink'));
+  symlinkSync(join(real, 'graph.json'), join(root, 'snap-filelink', 'graph.json'));
+
+  const a = api(root);
+  assert.deepEqual(a.listSnapshots().map((s) => s.id), ['snap-ok'], 'listed once, under its own name');
+  for (const id of ['snap-alias', 'snap-relative-alias', 'dot', 'snap-filelink']) assert.throws(() => a.loadGraph(id), isNotFound, id);
+  assert.equal(a.loadGraph('snap-ok').snapshot.id, 'snap-ok');
+});
+
+test('[SEC MOD-4] the runs root itself may be reached through a symlink', () => {
+  const base = tmp('root-link');
+  finished(join(base, 'real-runs'), graph('snap-a'));
+  symlinkSync(join(base, 'real-runs'), join(base, 'runs'));
+  const a = api(join(base, 'runs'));
+  assert.deepEqual(a.listSnapshots().map((s) => s.id), ['snap-a']);
+  assert.equal(a.loadGraph('snap-a').snapshot.id, 'snap-a');
+});
+
+/**
+ * Runs `fn` with fs.openSync wrapped, so a test can change the file system at the one moment a
+ * check-then-open race needs: after the library has checked a path and before (or after) it opens
+ * it. The modules under src/read see the wrapper through their own `import { openSync }`.
+ */
+function withOpenHook<T>(hook: { before?: (path: string) => void; after?: (path: string) => void }, fn: () => T): T {
+  const real = fs.openSync;
+  fs.openSync = (...args: Parameters<typeof fs.openSync>): number => {
+    hook.before?.(String(args[0]));
+    const fd = real(...args);
+    hook.after?.(String(args[0]));
+    return fd;
+  };
+  syncBuiltinESMExports();
+  try {
+    return fn();
+  } finally {
+    fs.openSync = real;
+    syncBuiltinESMExports();
+  }
+}
+
+test('[SEC MOD-4] a symlink swapped in between the path check and the open is refused: the descriptor is verified', () => {
+  const base = tmp('swap');
+  const root = join(base, 'runs');
+  const outside = finished(base, graph('outside', {}, [state(hex(1), { screenshot: shot(hex(1)) })]));
+  mkdirSync(join(outside, 'screens'));
+  writeFileSync(join(outside, 'screens', `${hex(1)}.webp`), 'outside');
+  let n = 0;
+  const fresh = (): string => {
+    const id = `snap-${++n}`;
+    const dir = finished(root, graph(id, {}, [state(hex(1), { screenshot: shot(hex(1)) })]));
+    mkdirSync(join(dir, 'screens'));
+    writeFileSync(join(dir, 'screens', `${hex(1)}.webp`), 'inside');
+    return id;
+  };
+  /** Replaces `path` (a file or a directory under the runs root) by a link to `target`; returns the undo. */
+  const swap = (path: string, target: string): (() => void) => {
+    const kept = `${path}.kept`;
+    renameSync(path, kept);
+    symlinkSync(target, path);
+    return () => {
+      rmSync(path);
+      renameSync(kept, path);
+    };
+  };
+  let fired = 0;
+  const once = (suffix: string, act: () => void) => (path: string): void => {
+    if (path.endsWith(suffix) && fired === 0) {
+      fired++;
+      act();
+    }
+  };
+
+  // 1. The run directory becomes a link to a directory outside, just before graph.json is opened.
+  let id = fresh();
+  let opened = withOpenHook({ before: once('graph.json', () => swap(join(root, id), outside)) }, () => {
+    assert.throws(() => api(root).loadGraph(id), isNotFound, 'run directory swapped');
+    return fired;
+  });
+  assert.equal(opened, 1, 'the swap happened inside loadGraph, after its path check');
+
+  // 2. graph.json itself becomes a link to a graph outside.
+  id = fresh();
+  fired = 0;
+  withOpenHook({ before: once('graph.json', () => swap(join(root, id, 'graph.json'), join(outside, 'graph.json'))) }, () => {
+    assert.throws(() => api(root).loadGraph(id), isNotFound, 'graph.json swapped');
+  });
+  assert.equal(fired, 1);
+
+  // 3. Flip and flip back: the link is there only while the file is opened, so the path looks
+  //    clean again afterwards. Only the descriptor shows that another file was opened.
+  id = fresh();
+  fired = 0;
+  let undo = (): void => {};
+  withOpenHook({
+    before: once('graph.json', () => { undo = swap(join(root, id), outside); }),
+    after: (path) => {
+      if (path.endsWith('graph.json') && fired === 1) {
+        fired++;
+        undo();
+      }
+    },
+  }, () => {
+    assert.throws(() => api(root).loadGraph(id), isNotFound, 'flip and flip back');
+  });
+  assert.equal(fired, 2);
+  assert.equal(api(root).loadGraph(id).snapshot.id, id, 'the snapshot is intact and readable afterwards');
+
+  // 4. The same for listSnapshots (the swapped snapshot is skipped) and for screenshotPath (screens/ swapped).
+  id = fresh();
+  fired = 0;
+  withOpenHook({ before: once(join(id, 'graph.json'), () => swap(join(root, id), outside)) }, () => {
+    assert.ok(!api(root).listSnapshots().some((s) => s.id === id || s.id === 'outside'), 'skipped by the list');
+  });
+  assert.equal(fired, 1);
+  id = fresh();
+  fired = 0;
+  withOpenHook({ before: once('.webp', () => swap(join(root, id, 'screens'), join(outside, 'screens'))) }, () => {
+    assert.throws(() => api(root).screenshotPath(id, hex(1)), isNotFound, 'screens directory swapped');
+  });
+  assert.equal(fired, 1);
+
+  // Without a swap the hook changes nothing.
+  id = fresh();
+  withOpenHook({}, () => assert.equal(api(root).loadGraph(id).snapshot.id, id));
+});
+
+test('[SEC MOD-4] assertOpenedIn and openIn refuse a descriptor that is not the file at that place under the root', () => {
+  const base = tmp('opened');
+  const root = join(base, 'root');
+  mkdirSync(join(root, 'a'), { recursive: true });
+  mkdirSync(join(base, 'outside'));
+  writeFileSync(join(root, 'a', 'f.json'), 'inside');
+  writeFileSync(join(root, 'a', 'g.json'), 'inside too');
+  writeFileSync(join(base, 'outside', 'f.json'), 'outside');
+  symlinkSync(join(root, 'a'), join(root, 'alias'));
+
+  const withFd = (path: string, check: (fd: number) => void): void => {
+    const fd = openSync(path, 'r');
+    try {
+      check(fd);
+    } finally {
+      closeSync(fd);
+    }
+  };
+  withFd(join(root, 'a', 'f.json'), (fd) => assertOpenedIn(fd, root, 'a', 'f.json'));
+  // The descriptor of an outside file, of another inside file, and of the right file reached through an alias.
+  withFd(join(base, 'outside', 'f.json'), (fd) => assert.throws(() => assertOpenedIn(fd, root, 'a', 'f.json'), PathEscapeError));
+  withFd(join(root, 'a', 'g.json'), (fd) => assert.throws(() => assertOpenedIn(fd, root, 'a', 'f.json'), PathEscapeError));
+  withFd(join(root, 'alias', 'f.json'), (fd) => assert.throws(() => assertOpenedIn(fd, root, 'alias', 'f.json'), PathEscapeError));
+  withFd(join(root, 'a', 'f.json'), (fd) => assert.throws(() => assertOpenedIn(fd, root, 'a', 'missing.json'), PathEscapeError));
+
+  assert.equal(readTextIn(root, 'a', 'f.json'), 'inside');
+  assert.equal(readTextIn(root, 'a', 'missing.json'), null);
+  assert.equal(readTextIn(root, 'missing', 'f.json'), null);
+  assert.equal(readTextIn(root, 'a'), null, 'a directory is not a file');
+  assert.throws(() => readTextIn(root, 'alias', 'f.json'), PathEscapeError);
+  assert.throws(() => readTextIn(root, '..', 'outside', 'f.json'), PathEscapeError);
+  assert.ok(isFileIn(root, 'a', 'f.json') && !isFileIn(root, 'a') && !isFileIn(root, 'a', 'missing.json'));
+  // A FIFO is not a file, and opening it does not wait for a writer.
+  assert.equal(spawnSync('mkfifo', [join(root, 'a', 'pipe.json')]).status, 0);
+  assert.equal(openIn(root, 'a', 'pipe.json'), null);
+});
+
+test('[SEC MOD-4] scores.json that is a symlink out of the runs root does not count as present', () => {
+  const base = tmp('scores-link');
+  const root = join(base, 'runs');
+  const dir = finished(root, graph('snap-a'));
+  writeFileSync(join(base, 'scores.json'), '{}');
+  symlinkSync(join(base, 'scores.json'), join(dir, 'scores.json'));
+  assert.deepEqual(api(root).listSnapshots().map((s) => [s.id, s.scores.present]), [['snap-a', false]]);
+});
+
+test("[SEC MOD-4] snapshot ids start with an alphanumeric character: '.hidden', '-x' and '..' are rejected", () => {
+  const root = join(tmp('leading'), 'runs');
+  finished(root, graph('snap-ok'));
+  finished(root, graph('.hidden'));
+  finished(root, graph('-x'));
+  const a = api(root);
+  assert.deepEqual(a.listSnapshots().map((s) => s.id), ['snap-ok']);
+  for (const id of ['.hidden', '-x', '..']) assert.throws(() => a.loadGraph(id), isNotFound, id);
+});
+
+/**
+ * One hostile-input row (at least) per ReadApi function that takes an id, a name or a path. Each
+ * row runs against HOSTILE_ROOT below and must throw not-found. A story that adds a loader adds its
+ * rows here; the guard test fails until it does.
+ */
+const READ_INPUT_CASES: { fn: string; why: string; args: unknown[] }[] = [
+  { fn: 'loadGraph', why: "'..' out of the runs root, to a valid graph", args: ['../outside'] },
+  { fn: 'loadGraph', why: 'an absolute path to a valid graph', args: ['<outside>'] },
+  { fn: 'loadGraph', why: 'a symlinked directory that leaves the runs root', args: ['snap-link'] },
+  { fn: 'loadGraph', why: 'a leading dot', args: ['.hidden'] },
+  { fn: 'screenshotPath', why: "a snapshot id with '..'", args: ['../outside', hex(1)] },
+  { fn: 'screenshotPath', why: 'a symlinked snapshot directory', args: ['snap-link', hex(1)] },
+  { fn: 'screenshotPath', why: 'a state id that is a path', args: ['snap-a', `../../outside/screens/${hex(1)}.webp`] },
+  { fn: 'screenshotPath', why: 'a state whose stored path leaves the snapshot', args: ['snap-a', hex(2)] },
+];
+/** ReadApi functions that take a parameter which is not an id, a name or a path (an options object). Each entry says why. */
+const NO_ID_INPUT: Record<string, string> = {};
+
+/**
+ * How many parameters each member of `interface <name>` declares in `source`: optional and rest
+ * parameters count. The guard reads the declared contract, not Function.length, which stops at the
+ * first default or rest parameter of an implementation.
+ */
+function declaredParameters(source: string, name: string): Map<string, number> {
+  const sf = ts.createSourceFile('contract.ts', source, ts.ScriptTarget.Latest, true);
+  const out = new Map<string, number>();
+  const visit = (n: ts.Node): void => {
+    if (ts.isInterfaceDeclaration(n) && n.name.text === name) {
+      for (const m of n.members) {
+        const key = m.name && (ts.isIdentifier(m.name) || ts.isStringLiteral(m.name)) ? m.name.text : null;
+        assert.ok(key, `a member of ${name} has a name the guard cannot read: ${m.getText(sf)}`);
+        if (ts.isMethodSignature(m)) out.set(key, m.parameters.length);
+        else if (ts.isPropertySignature(m) && m.type && ts.isFunctionTypeNode(m.type)) out.set(key, m.type.parameters.length);
+        else assert.fail(`${name}.${key} is not declared as a function with a parameter list the guard can read`);
+      }
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+/**
+ * The exposed functions that are not covered: declared with at least one parameter and with neither
+ * a row nor an exemption, or not declared in the contract at all.
+ */
+function functionsWithoutRow(exposed: string[], declared: Map<string, number>, rows: { fn: string }[], exempt: Record<string, string>): string[] {
+  return exposed.filter((name) => {
+    const params = declared.get(name);
+    if (params === undefined) return true;
+    return params > 0 && !(name in exempt) && !rows.some((r) => r.fn === name);
+  });
+}
+
+test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile inputs with not-found', () => {
+  const base = tmp('hostile');
+  const root = join(base, 'runs');
+  const withShot = (id: string): Graph => graph(id, {}, [
+    state(hex(1), { screenshot: shot(hex(1)) }),
+    state(hex(2), { screenshot: shot(hex(2), `../../outside/screens/${hex(1)}.webp`) }),
+  ]);
+  for (const [parent, id] of [[root, 'snap-a'], [base, 'outside'], [root, '.hidden']] as const) {
+    const dir = finished(parent, withShot(id));
+    mkdirSync(join(dir, 'screens'));
+    writeFileSync(join(dir, 'screens', `${hex(1)}.webp`), id);
+  }
+  symlinkSync(join(base, 'outside'), join(root, 'snap-link'));
+
+  const a = api(root) as unknown as Record<string, (...args: unknown[]) => unknown>;
+  for (const row of READ_INPUT_CASES) {
+    const args = row.args.map((x) => (x === '<outside>' ? join(base, 'outside') : x));
+    assert.equal(typeof a[row.fn], 'function', `${row.fn} is a function of createReadApi()`);
+    assert.throws(() => a[row.fn](...args), isNotFound, `${row.fn}: ${row.why}`);
+  }
+  // The control: the well-formed call of each function works on the same root.
+  assert.equal((a.loadGraph('snap-a') as Graph).snapshot.id, 'snap-a');
+  assert.equal(a.screenshotPath('snap-a', hex(1)), join(root, 'snap-a', 'screens', `${hex(1)}.webp`));
+});
+
+test('[SEC MOD-4] guard: a ReadApi function that declares a parameter and has no READ_INPUT_CASES row fails here', () => {
+  const a = createReadApi({ runsRoot: join(tmp('guard'), 'runs'), home: tmp('guard-home') });
+  const exposed = Object.entries(a).map(([name, f]) => {
+    assert.equal(typeof f, 'function', `${name} is a function`);
+    return name;
+  });
+  const declared = declaredParameters(readFileSync(src('read', 'index.ts'), 'utf8'), 'ReadApi');
+  assert.deepEqual(
+    [declared.get('listSnapshots'), declared.get('loadGraph'), declared.get('screenshotPath'), declared.get('loadScores'), declared.get('listJobs')],
+    [0, 1, 2, 2, 1],
+    'the guard reads the ReadApi declaration',
+  );
+  assert.deepEqual(functionsWithoutRow(exposed, declared, READ_INPUT_CASES, NO_ID_INPUT), [], 'add a hostile-input row for each new function');
+  for (const name of [...READ_INPUT_CASES.map((r) => r.fn), ...Object.keys(NO_ID_INPUT)]) {
+    assert.ok(exposed.includes(name), `${name} has a row or an exemption but createReadApi() does not expose it`);
+  }
+
+  // The guard itself. Implementations with a default or a rest parameter have Function.length 0,
+  // and are still caught, because the count comes from the declaration.
+  const contract = `interface Fake {
+    listThings(): string[];
+    loadThing(id: string): string;
+    loadOther(id: string, o?: { deep?: boolean }): string;
+    loadDefaulted(id?: string): string;
+    loadMany(...ids: string[]): string[];
+    loadArrow: (name: string) => string;
+    listJobs(o?: { active?: boolean }): string[];
+  }`;
+  const fake = {
+    listThings: () => [], loadThing: (id: string) => id, loadOther: (id: string, o?: object) => [id, o],
+    loadDefaulted: (id = 'x') => id, loadMany: (...ids: string[]) => ids, loadArrow: (name = 'x') => name,
+    listJobs: (o?: object) => o, loadUndeclared: () => 1,
+  };
+  assert.deepEqual([fake.loadDefaulted.length, fake.loadMany.length, fake.loadArrow.length], [0, 0, 0]);
+  const fakeDeclared = declaredParameters(contract, 'Fake');
+  assert.deepEqual(Object.fromEntries(fakeDeclared), { listThings: 0, loadThing: 1, loadOther: 2, loadDefaulted: 1, loadMany: 1, loadArrow: 1, listJobs: 1 });
+  assert.deepEqual(
+    functionsWithoutRow(Object.keys(fake), fakeDeclared, [{ fn: 'loadThing' }], { listJobs: 'options only' }),
+    ['loadOther', 'loadDefaulted', 'loadMany', 'loadArrow', 'loadUndeclared'],
+  );
+});
+
+// ---------- AC7: host rule ----------
+
+test('every fixture of this file was written under os.tmpdir(), which is under /pantheon', () => {
+  assert.ok(resolve(tmpdir()).startsWith('/pantheon/'), `TMPDIR is ${tmpdir()}: run tests via scripts/env.sh`);
+  assert.ok(made.length > 0);
+  for (const d of made) assert.ok(d.startsWith(resolve(tmpdir()) + sep), d);
+});
