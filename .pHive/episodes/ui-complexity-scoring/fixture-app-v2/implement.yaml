@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-21T19:49:33Z"
+artifacts: [test/fixtures/server.ts, test/fixtures/pages, test/fixtures/exemplar-site.ts, test/fixtures/README.md]

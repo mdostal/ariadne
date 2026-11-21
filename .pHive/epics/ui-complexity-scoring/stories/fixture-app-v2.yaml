@@ -1,7 +1,7 @@
 id: fixture-app-v2
 epic: ui-complexity-scoring
 title: Fixture app v2 - split test/fixtures/server.ts into pages/*.ts and plant every Epic 1 and Epic 2 test feature up front
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 1b
