@@ -9,6 +9,7 @@
 import { createHash } from 'node:crypto';
 import { canonicalJson } from '../config.ts';
 import type { ActionRef, Control, State, Viewport, ViewportClass } from '../model.ts';
+import type { FeatureId } from './features.ts';            // C7, declared once in features.ts (feature-inventory)
 import { writePrivateAtomic } from '../paths.ts';
 
 // ---------- C2 ----------
@@ -72,14 +73,12 @@ export type StaleReason =
   | 'measure-version-changed'              // extraction code changed: re-measure required
   | 'leaves-added';                        // registryVersion is older: still valid, new leaves absent
 
-// ---------- C4 / C5 / C7 placeholders ----------
+// ---------- C4 / C5 placeholders ----------
 // Verbatim copies of the types C2 references. Each owning story replaces its copy with an import,
-// with no shape change.
+// with no shape change. FeatureId (C7) is imported from ./features.ts above.
 
 /** placeholder: statematcher-flow-config / feature-inventory replace with an import (C4, src/measure/config.ts). */
 export type FlowId = string;               // config: declared id; auto: `auto:${stateId}`
-/** placeholder: statematcher-flow-config / feature-inventory replace with an import (C7, src/measure/features.ts). */
-export type FeatureId = string;            // `${routePrefix}|${normalizeName(navLabel) ?? ''}`
 /** placeholder: statematcher-flow-config / feature-inventory replace with an import (C4, src/measure/matcher.ts). */
 export type TextPattern =
   | string                                 // exact, or glob when it contains '*' (any run of characters);

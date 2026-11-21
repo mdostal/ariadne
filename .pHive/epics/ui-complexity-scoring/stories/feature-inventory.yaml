@@ -1,7 +1,7 @@
 id: feature-inventory
 epic: ui-complexity-scoring
 title: Derive features.json from nav membership and route-prefix subtrees with stable featureIdFor ids (C7)
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 2c
@@ -70,7 +70,7 @@ context:
     - {path: src/store.ts, purpose: "writeFileAtomic (:9)"}
     - {path: test/fixtures/pages/, purpose: "fixture-app-v2 nav with feature subtrees, Create dialog, wizard"}
 files_to_modify:
-  - {file: src/measure/features.ts, change: "NEW. FeatureId, featureIdFor, routePrefixOf(route), Feature, FeaturesFile (C7 verbatim), deriveFeatures(graph, walkthroughs|null), writeFeatures(runDir)"}
+  - {file: src/measure/features.ts, change: "NEW. FeatureId, featureIdFor, routePrefixOf(route, base), Feature, FeaturesFile (C7 verbatim), deriveFeatures(graph, walkthroughs|null), writeFeatures(runDir)"}
   - {file: src/cli/features.ts, change: "NEW. `features <run-dir|set-id> [--json]`; for a set, derives every member; never takes the lock"}
   - {file: src/cli.ts, change: "Dispatch `features`"}
   - {file: src/read/artifacts.ts, change: "NEW or extend. loadFeatures(id): FeaturesFile | null (version check)"}
@@ -101,11 +101,11 @@ code_examples:
       ...
       writeFileAtomic(join(this.runDir, 'checkpoint.json'), JSON.stringify(cp));
 design_decisions:
-  - decision: "featureIdFor(routePrefix, navLabel) = `${routePrefix}|${navLabel === null ? '' : normalizeName(navLabel)}`. routePrefixOf(route) = '/' + the first path segment of the route (query and hash dropped), or '/' for the root."
+  - decision: "featureIdFor(routePrefix, navLabel) = `${routePrefix}|${navLabel === null ? '' : normalizeName(navLabel)}`. routePrefixOf(route, base) = base + the first path segment of the route BELOW base (query and hash dropped); a route equal to base gives base itself (as a route: '/v2', or '/'); a route outside base gives '/' + its first segment. PLANNER DECISION 2026-11-21 (fixture-app-v2 review): the fixture keeps every v2 page under /v2/, so the old '/' + first-segment rule folded every nav entry into one feature (/v2); relative-to-start behaves identically for a root start URL such as flayr. PLANNER DECISION 2026-11-22, feature-inventory review: routeBaseOf(startUrl) = the start URL's normalized path with a trailing slash, EXCEPT when the last segment looks like a file (contains a '.'): then it is that segment's parent directory. Query and hash are ignored. So /v2 -> /v2/, /v2/ -> /v2/, /app/index.html -> /app/, / -> /. Example: start /v2 or /v2/ gives /v2/campaigns, /v2/audience, /v2/settings, /v2/help."
     rationale: "C7 pins the id as route prefix + normalized nav label. normalizeName folds counters, so labels like 'Inbox (3)' stay stable."
   - decision: "Nav entries are taken from states with depth <= 1: non-hidden controls whose navLandmark is not null and that are same-origin links (routePrefix from routePrefixOf(normalizeRoute(href))) or buttons with an activated edge to a state (routePrefix from that state's route). One feature per routePrefix: the first entry by (state discovery order, navLandmark index, control order) supplies navLabel and name."
     rationale: "Deterministic, and it covers mobile hamburger menus (the menu-open state is depth 1)."
-  - decision: "Assignment: (1) the longest feature routePrefix matching the state's route at a segment boundary, where prefix '/' matches only route '/' (with any query); else (2) the feature of the nearest assigned ancestor via State.parent; else (3) unassigned."
+  - decision: "Assignment (PLANNER DECISION 2026-11-22, feature-inventory review): (1) the feature whose routePrefix EQUALS routePrefixOf(state.route, base); if none matches, (2) the feature of the nearest assigned ancestor via State.parent; otherwise (3) unassigned. This replaces the longest-covering-prefix rule: one rule shared with the live approximation (R13), and a prefix outside the base (e.g. /a from a nav link when the base is /a/b/) can no longer swallow pages inside the base."
     rationale: "Dialogs and wizards belong to the feature they were reached from (Phase 2c)."
   - decision: "Coverage per state: unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped. Feature.coverage = counts plus ratio = complete / states.length."
     rationale: "The same snapshot-facts-only rule coverage-flags (3b) pins. When coverage.ts lands, it must reproduce these counts exactly."

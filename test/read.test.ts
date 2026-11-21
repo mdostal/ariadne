@@ -19,8 +19,8 @@ import { readGraphJson as readGraphJsonFromStore, writeGraphJson } from '../src/
 import { readGraphJson } from '../src/read/graph-json.ts';
 import * as readLib from '../src/read/index.ts';
 import {
-  createReadApi, isSnapshotId as isSnapshotIdFromIndex, NotFoundError, type AvailableReadApi, type ReadApi,
-  type SnapshotSummary,
+  createReadApi, isSnapshotId as isSnapshotIdFromIndex, NotFoundError, UnsupportedFeaturesError, type AvailableReadApi,
+  type FeaturesFile, type ReadApi, type SnapshotSummary,
 } from '../src/read/index.ts';
 import {
   assertOpenedIn, isFileIn, isScreenshotPath, isSnapshotId, isStateId, isTargetSlug, openIn, readTextIn, resolveIn,
@@ -158,6 +158,7 @@ const FRONT_DOOR: Record<string, string> = {
   NotFoundError: 'error class',
   UnsupportedScoresError: 'error class',
   CorruptJobError: 'error class',
+  UnsupportedFeaturesError: 'error class (features.json of another featuresVersion, feature-inventory)',
 };
 /** The createReadApi() methods and the ids they take. */
 const READ_API_METHODS: Record<string, string> = {
@@ -169,6 +170,7 @@ const READ_API_METHODS: Record<string, string> = {
   loadScores: 'snapshot id, { curves: a validated curves name | current | none }',
   listCurves: 'no arguments',
   loadCurves: 'curves name (isCurvesName)',
+  loadFeatures: 'snapshot id (isSnapshotId; features.json read through openIn, feature-inventory)',
 };
 
 test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root: its exports are exactly the allowlist', () => {
@@ -184,6 +186,7 @@ test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root:
     assert.throws(() => methods.loadGraph(p), isNotFound, p);
     assert.throws(() => methods.screenshotPath(p, hex(1)), isNotFound, p);
     assert.equal(methods.loadJob(p), null, p);
+    assert.throws(() => methods.loadFeatures(p), isNotFound, p);
   }
   // The validators accept no path, and rankStates is given a value, not a file.
   for (const p of ['/etc/passwd', '../x', 'a/b']) {
@@ -479,7 +482,7 @@ test('request input never selects the root: no function takes one, and a path pa
   const elsewhere = join(base, 'elsewhere');
   finished(elsewhere, graph('snap-b'));
   const a = api(root);
-  assert.deepEqual(Object.keys(a).sort(), ['listCurves', 'listJobs', 'listSnapshots', 'loadCurves', 'loadGraph', 'loadJob', 'loadScores', 'screenshotPath']);
+  assert.deepEqual(Object.keys(a).sort(), ['listCurves', 'listJobs', 'listSnapshots', 'loadCurves', 'loadFeatures', 'loadGraph', 'loadJob', 'loadScores', 'screenshotPath']);
   assert.equal(a.listSnapshots.length, 0);
   // The curves functions take a name or nothing; ARIADNE_HOME/curves comes from createReadApi().
   assert.deepEqual([a.listCurves.length, a.loadCurves.length, a.loadScores.length], [0, 1, 2]);
@@ -490,7 +493,10 @@ test('request input never selects the root: no function takes one, and a path pa
   assert.deepEqual((a.listSnapshots as (...x: unknown[]) => SnapshotSummary[])(elsewhere).map((s) => s.id), ['snap-a']);
   for (const id of [join(elsewhere, 'snap-b'), '../elsewhere/snap-b', 'elsewhere/snap-b']) {
     assert.throws(() => a.loadGraph(id), isNotFound, id);
+    assert.throws(() => a.loadFeatures(id), isNotFound, id);
   }
+  // loadFeatures takes a snapshot id only.
+  assert.equal(a.loadFeatures.length, 1);
 });
 
 // ---------- AC8 [SEC MOD-4]: one validation and confinement mechanism ----------
@@ -779,6 +785,15 @@ function minimalScores(snapshotId: string): string {
   });
 }
 
+/** A minimal valid features.json for `snapshotId` (one feature, one unassigned state). */
+function minimalFeatures(snapshotId: string, featuresVersion: number = 1): string {
+  return JSON.stringify({
+    featuresVersion, snapshotId, graphHash: 'x', derivedAt: '2026-11-21T00:00:00.000Z',
+    features: [{ id: '/a|a', name: 'A', routePrefix: '/a', navLabel: 'A', states: [hex(1)], flows: [], coverage: { complete: 1, partial: 0, unexplored: 0, ratio: 1 } }],
+    unassigned: [hex(2)],
+  });
+}
+
 /** The test curves fixture renamed to `name` (rehashed), so that a refusal is never about the content. */
 function curvesNamed(name: string): string {
   const f = JSON.parse(readFileSync(CURVES_FIXTURE, 'utf8'));
@@ -812,6 +827,13 @@ const READ_INPUT_CASES: { fn: string; why: string; args: unknown[]; refusal?: 'n
   { fn: 'loadCurves', why: 'an absolute path to a valid curves file', args: ['<outside-curves>'] },
   { fn: 'loadCurves', why: 'a curves file that is a symlink out of ARIADNE_HOME/curves', args: [CURVES_LINK] },
   { fn: 'loadCurves', why: 'a 300-character name', args: ['scoring-curves@1-' + 'a'.repeat(300)] },
+  { fn: 'loadFeatures', why: "'..' out of the runs root, to a valid features.json", args: ['../x'] },
+  { fn: 'loadFeatures', why: "'..' out of the runs root, to a valid snapshot", args: ['../outside'] },
+  { fn: 'loadFeatures', why: 'an absolute path to a valid features.json', args: ['<outside>'] },
+  { fn: 'loadFeatures', why: 'a symlinked snapshot directory that leaves the runs root', args: ['snap-link'] },
+  { fn: 'loadFeatures', why: 'a features.json that is a symlink out of the runs root', args: ['snap-features-link'] },
+  { fn: 'loadFeatures', why: 'a leading dot', args: ['.hidden'] },
+  { fn: 'loadFeatures', why: 'a 300-character id', args: ['a'.repeat(300)] },
 ];
 /** ReadApi functions that take a parameter which is not an id, a name or a path (an options object). Each entry says why. */
 const NO_ID_INPUT: Record<string, string> = { listJobs: 'takes only { active?: boolean }; every file it reads is a jobs directory entry checked with isJobId' };
@@ -878,6 +900,14 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   writeFileSync(join(base, 'outside', 'scores.json'), minimalScores('outside'));
   finished(root, graph('snap-scores-link'));
   symlinkSync(join(base, 'outside', 'scores.json'), join(root, 'snap-scores-link', 'scores.json'));
+  // Features: valid files in snap-a, outside and <base>/x (reached by '..'), and a snapshot whose
+  // features.json is a symlink to the outside one.
+  for (const dir of [join(root, 'snap-a'), join(base, 'outside'), join(base, 'x')]) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'features.json'), minimalFeatures(dir.split(sep).pop()!));
+  }
+  finished(root, graph('snap-features-link'));
+  symlinkSync(join(base, 'outside', 'features.json'), join(root, 'snap-features-link', 'features.json'));
   // Curves: the fixture in ARIADNE_HOME/curves, and a valid file outside it reached through a symlink.
   mkdirSync(join(base, 'home', 'curves'));
   writeFileSync(join(base, 'home', 'curves', 'scoring-curves@0-test.json'), readFileSync(CURVES_FIXTURE));
@@ -906,6 +936,7 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   assert.equal((a.loadScores('snap-a', { curves: 'none' }) as { raw: { snapshotId: string } }).raw.snapshotId, 'snap-a');
   assert.equal((a.loadScores('snap-a', { curves: 'scoring-curves@0-test' }) as { curves: string }).curves, 'scoring-curves@0-test');
   assert.equal((a.loadCurves('scoring-curves@0-test') as { name: string }).name, 'scoring-curves@0-test');
+  assert.equal((a.loadFeatures('snap-a') as FeaturesFile).snapshotId, 'snap-a');
   // listCurves does not list the symlinked file.
   assert.deepEqual((a.listCurves() as { name: string }[]).map((c) => c.name), ['scoring-curves@0-test']);
 });
@@ -980,6 +1011,27 @@ test('[SEC MOD-4] guard: a ReadApi function that declares a parameter and has no
     functionsWithoutRow(Object.keys(fake), fakeDeclared, [{ fn: 'loadThing' }], { listJobs: 'options only' }),
     ['loadOther', 'loadDefaulted', 'loadMany', 'loadArrow', 'loadUndeclared'],
   );
+});
+
+// ---------- feature-inventory: loadFeatures ----------
+
+test('loadFeatures: null when features.json is absent, the parsed file when present, a version error otherwise', () => {
+  const root = join(tmp('features'), 'runs');
+  const dir = finished(root, graph('snap-f'));
+  const a = api(root);
+  assert.equal(a.loadFeatures('snap-f'), null, 'absent: null');
+  assert.equal(a.loadFeatures(running(root, graph('snap-running')).split(sep).pop()!), null, 'a running snapshot has none yet');
+  writeFileSync(join(dir, 'features.json'), minimalFeatures('snap-f'));
+  assert.deepEqual(a.loadFeatures('snap-f'), JSON.parse(minimalFeatures('snap-f')));
+  writeFileSync(join(dir, 'features.json'), minimalFeatures('snap-f', 2));
+  assert.throws(() => a.loadFeatures('snap-f'), (e) => e instanceof UnsupportedFeaturesError && /featuresVersion 2/.test(e.message));
+  writeFileSync(join(dir, 'features.json'), '{"no version": true}');
+  assert.throws(() => a.loadFeatures('snap-f'), UnsupportedFeaturesError);
+  writeFileSync(join(dir, 'features.json'), '{corrupt');
+  assert.throws(() => a.loadFeatures('snap-f'), SyntaxError, 'corruption throws the parser error');
+  // An unknown snapshot is not-found, not null; and nothing is written.
+  assert.throws(() => a.loadFeatures('snap-unknown'), isNotFound);
+  assert.ok(!fs.existsSync(join(root, 'snap-unknown')));
 });
 
 // ---------- AC7: host rule ----------

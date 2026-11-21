@@ -386,3 +386,100 @@ outside its root (runs root, `ARIADNE_HOME/curves`, the repo `curves/`), and
 The scored result is cached in-process (LRU, 32 entries) by
 `sha256(scores.json bytes)|curves name|contentHash`. Cached results are shared, so they are
 deep-frozen; `selection` and `stale` are set per call.
+
+## Features
+
+A **feature** is a navigable area of the app: a top-level navigation entry (a control inside a
+`navigation` landmark), its route-prefix subtree, and any dialog or wizard reached from it (contract
+C7, `src/measure/features.ts`). Features are derived after the crawl from the finished `graph.json`
+and written next to it as `features.json` (shape: [graph-schema.md](graph-schema.md#sibling-artifacts)).
+Epic 2 ratings key on feature ids, so the ids are stable across crawls of an unchanged app.
+
+```sh
+scripts/env.sh npx tsx src/cli.ts features runs/<snapshot-id>          # (re)derive features.json
+scripts/env.sh npx tsx src/cli.ts features <set-id> --json             # every finished member of a crawl set
+```
+
+`features` never takes the crawl lock, so it runs alongside a crawl. A directory argument is a run
+directory; anything else is a crawl set id, looked up as `runs/sets/<set-id>/set.json` under the runs
+root, and each member's run directory is `<runs root>/<snapshotId>` (the manifest's `runDir` string
+is not trusted). A member whose `snapshotId` is null, is not a snapshot id (`../x`, `/abs`), or
+resolves outside the runs root (a symlinked directory) is skipped, and nothing outside the runs root
+is read or written; so is a member with no `graph.json` yet. Each skipped member is listed with why. `--json` prints
+`{ "ok": true, "data": { "features": N } }` for a run directory (a set adds `members`), or
+`{ "ok": false, "error": { "code", "message" } }`: `not-found` (no `graph.json`, or neither a run
+directory nor a set), `invalid-config` (bad arguments, exit 2), `internal` (anything else). The
+post-crawl write is wired by crawl-mode-flows; until then features exist only once this command runs.
+
+### The id rule
+
+```ts
+featureIdFor(routePrefix, navLabel) = `${routePrefix}|${navLabel === null ? '' : normalizeName(navLabel)}`
+// featureIdFor('/pricing', 'Pricing & Plans 2026') === '/pricing|pricing & plans #'
+// featureIdFor('/pricing', null)                    === '/pricing|'
+```
+
+`featureIdFor` is the one id function. The live route-prefix approximation a flows-mode crawl uses
+(R13) calls the same function and the same `routePrefixOf`. `normalizeName` (src/signature.ts) folds
+counters, so `Inbox (3)` and `Inbox (4)` give one id. Nothing unstable (state ids, sequence numbers,
+timestamps, the origin or port) is part of an id. An id changes when a nav label's wording changes:
+that is expected (ratings have a route + title fallback).
+
+**Route prefixes are relative to the start URL (PLANNER DECISIONS 2026-11-21 and 2026-11-22,
+feature-inventory review).** The base (`routeBaseOf`) is the start URL's normalized path with a
+trailing `/`, except when its last segment looks like a file (contains a `.`): then it is that
+segment's parent directory. Query and hash are ignored. So `/v2` gives `/v2/`, `/v2/` gives `/v2/`,
+`/app/index.html` gives `/app/`, and `/` gives `/`. `routePrefixOf(route, base)` is the base plus the first path segment of the
+route below it, with query and hash dropped; a route equal to the base gives the base (`/v2`, or `/`);
+a route outside the base gives `/` plus its first segment. For a root start URL this is the plain
+`/` + first-segment rule. Example: a crawl started at `/v2/` gets `/v2/campaigns`, `/v2/audience`,
+`/v2/settings` and `/v2/help`, where the old rule would have folded them all into `/v2`.
+
+### Nav entries
+
+Nav entries come from states with `depth <= 1` (so a mobile menu-open state counts). A control is an
+entry when it is in a navigation landmark (`navLandmark !== null`), not hidden and not risky, and:
+
+- it is a same-origin link: its prefix is `routePrefixOf(normalizeRoute(href), base)`; or
+- it has no href and an activated edge from that state leads to a state on another route: its prefix
+  is that state's route prefix. A control whose edge stays on the same route is a toggle (a menu
+  button), not an entry.
+
+There is one feature per route prefix. The first entry by (state discovery order, `navLandmark`
+index, control order) supplies `navLabel` (its trimmed accessible name, null when empty) and `name`
+(the label, else the prefix). Nested nav links (sub-items) fold into their parent's prefix. Features
+are listed in that first-entry order. When a site marks no navigation landmark (or the collector
+skips it, e.g. a zero-size `display: contents` nav), there are no entries and every state is
+unassigned.
+
+### Assignment
+
+Every state is in exactly one feature or in `unassigned`:
+
+1. the feature whose `routePrefix` equals `routePrefixOf(state.route, base)`: the one prefix rule,
+   shared with the live approximation (R13). A prefix outside the base (e.g. `/a`, from a nav link
+   to `/a/c` when the base is `/a/b/`) therefore never takes pages inside the base, and the base
+   route (with any query) belongs only to a feature whose prefix is the base itself;
+2. else the feature of its nearest ancestor (following `State.parent`) assigned by rule 1, so a
+   dialog or wizard belongs to the feature it was reached from;
+3. else `unassigned`.
+
+(PLANNER DECISION 2026-11-22, feature-inventory review; it replaced a longest-covering-prefix rule.)
+
+Within a feature, states keep graph order.
+
+### Coverage
+
+Each state is classed by the one coverage rule (`stateCoverage`, src/measure/scores.ts):
+`unexplored` = `!explored`; `partial` = `explored && (actionsCapped > 0 || depthCapped)`;
+`complete` = `explored && actionsCapped == 0 && !depthCapped`. A depth-capped state is partial.
+`Feature.coverage` is the counts plus `ratio = complete / states.length` (0 when the feature has no
+states). coverage-flags (src/measure/coverage.ts) must reproduce these counts exactly.
+
+`Feature.flows` lists the flow ids of walkthroughs whose `featureId` is the feature's id (from
+`walkthroughs.json`, C7, when the run has one), else `[]`.
+
+The read library reads the file back with `loadFeatures(id)` (src/read/artifacts.ts): `null` when
+the snapshot has no `features.json` yet, the parsed `FeaturesFile` when it has one,
+`UnsupportedFeaturesError` for another `featuresVersion`, and `NotFoundError` for a malformed or
+unknown snapshot id or a directory or file that is a symlink or resolves outside the runs root.

@@ -10,7 +10,7 @@
 // - Modules under src/read also hold path-taking helpers for trusted local callers (the CLI,
 //   src/store.ts, src/measure): resolveIn/openIn/readTextIn/readBytesIn (validate.ts),
 //   readGraphJson (graph-json.ts) and readScoresFileAtPath/scoresStalenessAtPath/loadScoresIn/
-//   curvesReaderIn (scores.ts). They
+//   curvesReaderIn (scores.ts), loadFeaturesIn (artifacts.ts). They
 //   are imported from their own modules and never re-exported here, so the UI server, which imports
 //   only this file, cannot reach them.
 // - Every id, name or path a caller passes is checked by its validator in validate.ts, every file
@@ -25,6 +25,8 @@ import { stateCoverage } from '../measure/scores.ts';
 import type { CrawlMode, Graph, SnapshotMeta, ViewportClass } from '../model.ts';
 import { ariadneHome, curvesRepoDir, PathEscapeError, runsRoot } from '../paths.ts';
 import type { JobStatus } from '../jobs.ts';
+import type { FeaturesFile } from '../measure/features.ts';
+import { loadFeaturesIn } from './artifacts.ts';
 import { parseCheckpointGraph, parseGraphJson } from './graph-json.ts';
 import { listJobsIn, loadJobIn } from './queue.ts';
 import { curvesReaderIn, loadScoresIn, type LoadedScores } from './scores.ts';
@@ -35,10 +37,12 @@ import type { ScoredSnapshot } from '../measure/tree.ts';
 export { rankStates, UnsupportedScoresError, type RankedState } from './scores.ts';
 export { isCurvesName, isJobId, isScreenshotPath, isSnapshotId, isStateId, isTargetSlug, JOB_ID_RE, NotFoundError } from './validate.ts';
 export { CorruptJobError } from './queue.ts';
+export { UnsupportedFeaturesError } from './artifacts.ts';
 export type { CliEnvelope, JobErrorCode, JobKind, JobStatus } from '../jobs.ts';
 export type { LoadedScores } from './scores.ts';
 export type { Anchor, AnchorKey, CurvesFile, CurvesSelection } from '../measure/curves.ts';
 export type { FamilyReason, ScoredFamily, ScoredLeaf, ScoredSnapshot, ScoredSubject } from '../measure/tree.ts';
+export type { Feature, FeatureId, FeaturesFile } from '../measure/features.ts';
 
 /**
  * The version of this front door. ui/scripts/check-trace.mjs looks for this name in the UI's
@@ -55,8 +59,7 @@ export type { CoverageCounts, SetScoresFile, StaleReason };
 
 // Shapes pinned by C3, C6, C7, C9 and C10 whose modules have not landed yet. They are opaque
 // and not exported, so nothing can depend on them. The story that creates the owning module
-// replaces its alias here with an import of the real type.
-type FeaturesFile = unknown;
+// replaces its alias here with an import of the real type (FeaturesFile: feature-inventory).
 type WalkthroughsFile = unknown;
 type Suggestion = unknown;
 type Overlay = unknown;
@@ -121,7 +124,8 @@ export interface SnapshotSummary {
 
 /** The ReadApi functions that exist today. */
 export type AvailableReadApi = Pick<ReadApi,
-  'listSnapshots' | 'loadGraph' | 'screenshotPath' | 'loadJob' | 'listJobs' | 'loadScores' | 'listCurves' | 'loadCurves'>;
+  'listSnapshots' | 'loadGraph' | 'screenshotPath' | 'loadJob' | 'listJobs' | 'loadScores' | 'listCurves' | 'loadCurves'
+  | 'loadFeatures'>;
 
 /** Where the library reads from. Set by code or by the environment (src/paths.ts), never by a request. */
 export interface ReadRoots {
@@ -282,5 +286,14 @@ export function createReadApi(
     return curves().loadCurves(name);
   }
 
-  return { listSnapshots, loadGraph, screenshotPath, loadJob, listJobs, loadScores, listCurves, loadCurves };
+  /**
+   * features.json of snapshot `id` (C7), or null when the snapshot has none yet. Throws NotFoundError
+   * for a malformed or unknown id or a directory or file outside the runs root, and
+   * UnsupportedFeaturesError for another featuresVersion (src/read/artifacts.ts).
+   */
+  function loadFeatures(id: string): FeaturesFile | null {
+    return loadFeaturesIn(root, id);
+  }
+
+  return { listSnapshots, loadGraph, screenshotPath, loadJob, listJobs, loadScores, listCurves, loadCurves, loadFeatures };
 }

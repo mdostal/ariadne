@@ -10,6 +10,8 @@ time. A run writes these files to `runs/<snapshot-id>/`:
 | `checkpoint.json` | `{ graph, queue, sigParts }`: everything needed to `--resume`. `graph` is a v2 graph. |
 | `screens/<stateId>.webp` or `.png` | One full-page screenshot per state (Screenshot, below). The directory is 0700 and each image 0600. It is absent when `screenshots.enabled` is false or no capture succeeded. |
 
+Derived files sit beside them; see [Sibling artifacts](#sibling-artifacts).
+
 The snapshot id is `<target>-<role>-<viewport>-<UTC yyyymmddThhmmssZ>`, e.g.
 `flayr-signed-out-desktop-20261117T004608Z`. Types live in `src/model.ts`; keep that file,
 `SQL_SCHEMA` in `src/store.ts` and this document in sync. Readers reject every other version:
@@ -515,6 +517,36 @@ Example: states the depth cap cut off.
 ```sql
 SELECT route, title, depth FROM states WHERE snapshot_id = ? AND depth_capped = 1;
 ```
+
+## Sibling artifacts
+
+Files derived from a finished `graph.json` and written next to it in `runs/<snapshot-id>/`. Each has
+its own format version; readers reject other versions. None changes graph.json or SQL_SCHEMA.
+
+| File | Written by | Format |
+|---|---|---|
+| `scores.json`, `scores.sqlite` | `ariadne measure` | [measure.md](measure.md#scoresjson-member-file) (C2) |
+| `features.json` | `ariadne features` (and, with crawl-mode-flows, the end of a crawl) | below (C7) |
+
+### features.json (`featuresVersion` 1, C7)
+
+```ts
+type FeatureId = string;                   // featureIdFor(routePrefix, navLabel): `${routePrefix}|${normalizeName(navLabel) ?? ''}`
+interface Feature {
+  id: FeatureId; name: string; routePrefix: string; navLabel: string | null;
+  states: string[];                        // state ids, graph order
+  flows: FlowId[];                         // walkthroughs whose featureId is this id
+  coverage: CoverageCounts & { ratio: number };   // complete / states.length, 0 when empty
+}
+interface FeaturesFile { featuresVersion: 1; snapshotId: string; graphHash: string;
+  derivedAt: string; features: Feature[]; unassigned: string[] }
+```
+
+`graphHash` is the sha256 hex of the graph.json bytes the file was derived from, `derivedAt` an ISO
+8601 time. Every state id is in exactly one `Feature.states` or in `unassigned`. Written atomically,
+mode 0600. Rules (nav entries, route prefixes relative to the start URL, assignment, coverage):
+[measure.md](measure.md#features). Types: `src/measure/features.ts`. Read with `loadFeatures(id)`
+(src/read), which returns null while the file is absent.
 
 ## Jobs registry (`ARIADNE_HOME/jobs/`, C9)
 

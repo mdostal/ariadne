@@ -95,6 +95,17 @@ npx tsx src/cli.ts measure runs/<snapshot-id> --json   # { ok, data | error } en
 Measure never takes the crawl lock, so it runs alongside a crawl. `--top N` limits the ranking
 (default 20).
 
+Derive the feature inventory of a finished snapshot (navigation entries, their route-prefix subtrees
+and the dialogs and wizards reached from them; see [docs/measure.md](docs/measure.md#features)):
+
+```sh
+npx tsx src/cli.ts features runs/<snapshot-id>          # writes features.json
+npx tsx src/cli.ts features <set-id> --json             # every finished member of runs/sets/<set-id>; { ok, data | error }
+```
+
+`features` never takes the crawl lock either. Feature ids are `featureIdFor(routePrefix, navLabel)`,
+stable across crawls of an unchanged app.
+
 Budget flags override the config for one run: `--max-states`, `--max-depth`, `--time-limit`,
 `--per-route-cap`. `--app-version` sets the version when it cannot be detected (Ariadne reads
 `<meta name="app-version">`, a Next.js build id, or the Vercel deployment id).

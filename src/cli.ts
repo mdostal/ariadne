@@ -2,6 +2,7 @@
 // ariadne crawl --config <file> --viewport <name> [--resume <runDir>] [--app-version <v>] [--max-states N] ...
 // ariadne summarize <graph.json> [--out <file.md>] [--top N]
 // ariadne measure <run-dir> [--show] [--json] [--top N]
+// ariadne features <run-dir|set-id> [--json]
 // ariadne jobs list [--active] [--json] | ariadne jobs cancel [--json] [--] <id>
 // ariadne ui [--port N]
 import { spawn } from 'node:child_process';
@@ -14,6 +15,7 @@ import { crawl, resumeDirFor } from './crawler.ts';
 import { acquireLock } from './lock.ts';
 import { CliError, printEnvelope, type CliEnvelope } from './cli/json.ts';
 import { uiServerEnv } from './cli/ui-env.ts';
+import { featuresCommand, FEATURES_USAGE } from './cli/features.ts';
 import { measureRun } from './measure/index.ts';
 import { requiresRemeasure } from './measure/scores.ts';
 import { rankStates, readScoresFileAtPath, scoresStalenessAtPath, UnsupportedScoresError, type RankedState } from './read/scores.ts';
@@ -28,6 +30,7 @@ const USAGE = `Usage:
                 [--max-states N] [--max-depth N] [--time-limit SEC] [--per-route-cap N] [--session-limit SEC]
   ariadne summarize <graph.json> [--out <file.md>] [--top N]
   ariadne measure <run-dir> [--show] [--json] [--top N]
+${FEATURES_USAGE}
   ariadne jobs list [--active] [--json]
   ariadne jobs cancel [--json] [--] <job id>
   ariadne ui [--port N]          (127.0.0.1 only; build first: scripts/env.sh npm --prefix ui run build)`;
@@ -233,6 +236,7 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (cmd === 'measure') return measureCommand(rest);
+  if (cmd === 'features') return featuresCommand(rest);
   if (cmd === 'jobs') return jobsCommand(rest);
   if (cmd === 'ui') return uiCommand(rest);
   console.error(USAGE);
