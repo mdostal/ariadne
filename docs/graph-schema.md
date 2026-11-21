@@ -129,8 +129,8 @@ time of its own write, so its `checkpointSec` is one write behind the value in `
 | `actionsCapped` | Candidate actions skipped by `maxActionsPerState`. | v1 |
 | `depthCapped` | `boolean`, never null. True when bounded mode's `maxDepth` stopped expansion of the state: the crawler reached it and recorded its controls and blocked edges, but tried none of its actions. False otherwise, and false on a state that is new or was unreachable. Never set in `full` or `flows` mode, where `maxDepth` is only a priority penalty. | `schema-v2-contract` (1a). `depth-semantics-best-first` (2a) keeps it correct per mode. |
 | `screenshot` | `Screenshot \| null`: the full-page shot of the state. `null` when screenshots are off, the state's route matches `excludeRoutes`, or the capture failed (the crawl goes on); then there is no image file for the state either. | `screenshot-capture` (1a) |
-| `landmarks` | `Landmark[] \| null`: the ARIA landmarks on the screen. `Control.landmark` and `Control.navLandmark` index into this array. | `collector-structure-facts` (1b) |
-| `stepMarkers` | `StepMarkers \| null`: signs that the screen is one step of a sequence. | `collector-structure-facts` (1b) |
+| `landmarks` | `Landmark[] \| null`: the ARIA landmarks on the screen, non-hidden only, in document order. `Control.landmark` and `Control.navLandmark` index into this array. Always an array (possibly `[]`) from the collector; `null` only in snapshots taken before it reported landmarks. Detection rules: [Structure facts](#structure-facts-collector-rules). | `collector-structure-facts` (1b) |
+| `stepMarkers` | `StepMarkers \| null`: signs that the screen is one step of a sequence. Always an object from the collector; `null` only in snapshots taken before it reported them. | `collector-structure-facts` (1b) |
 | `styles` | `StyleSample \| null`: computed style values in use. | Epic 2 (5b) |
 | `contrastSamples` | `ContrastSample[] \| null`: text colour pairs to check for contrast. | Epic 2 (5a) |
 | `audits` | `StateAudits \| null`: accessibility engine results and contrast failures. | Epic 2 (5a) |
@@ -209,17 +209,17 @@ How a shot is taken (`src/crawl/screenshot.ts`):
 
 | Field | Type | Meaning | Filled by |
 |---|---|---|---|
-| `role` | `'banner' \| 'navigation' \| 'main' \| 'complementary' \| 'contentinfo' \| 'search' \| 'form' \| 'region'` | The landmark role, explicit or implied by the tag. | `collector-structure-facts` (1b) |
-| `name` | `string \| null` | Its accessible name, if it has one. | `collector-structure-facts` (1b) |
+| `role` | `'banner' \| 'navigation' \| 'main' \| 'complementary' \| 'contentinfo' \| 'search' \| 'form' \| 'region'` | The landmark role, explicit or implied by the tag (rules below). | `collector-structure-facts` (1b) |
+| `name` | `string \| null` | Its accessible name from `aria-labelledby` (the referenced text), else `aria-label`, else `null`. | `collector-structure-facts` (1b) |
 | `box` | `Box` | `{ x, y, width, height }` in page coordinates. | `collector-structure-facts` (1b) |
 
 **StepMarkers**
 
 | Field | Type | Meaning | Filled by |
 |---|---|---|---|
-| `ariaCurrentStep` | `boolean` | An element with `aria-current="step"` is on the screen. | `collector-structure-facts` (1b) |
-| `text` | `string \| null` | The step text as shown, e.g. `Step 2 of 3`. | `collector-structure-facts` (1b) |
-| `current`, `total` | `number \| null` | The numbers parsed from that text. | `collector-structure-facts` (1b) |
+| `ariaCurrentStep` | `boolean` | An element with `aria-current="step"` is in the document. | `collector-structure-facts` (1b) |
+| `text` | `string \| null` | The first match of `/Step\s+(\d+)\s+of\s+(\d+)/i` in `document.body.innerText`, whitespace collapsed, e.g. `Step 2 of 3`; `null` when there is none. | `collector-structure-facts` (1b) |
+| `current`, `total` | `number \| null` | The two numbers of that match; `null` when there is none. | `collector-structure-facts` (1b) |
 
 **StyleSample.** Each record maps a computed value to the number of elements that use it.
 
@@ -278,10 +278,10 @@ How a shot is taken (`src/crawl/screenshot.ts`):
 | `href` | Resolved link target, if any. | v1 |
 | `risk` | `null`, or why it is mapped but never pressed: a RiskKind (below). | v1 |
 | `riskReason` | Human-readable reason, e.g. `name matches destructive pattern /publish/`. | v1 |
-| `required` | `boolean \| null`: the control is `required` or `aria-required`. | `collector-structure-facts` (1b) |
-| `groupId` | `string \| null`: the repeating group the control sits in, e.g. `list:3`, `table:0`, `grid:1`. | `collector-structure-facts` (1b) |
-| `landmark` | `number \| null`: index into `State.landmarks` of the innermost landmark that contains the control. | `collector-structure-facts` (1b) |
-| `navLandmark` | `number \| null`: index into `State.landmarks` of the enclosing `navigation` landmark. | `collector-structure-facts` (1b) |
+| `required` | `boolean \| null`: for a form field, true when it has the `required` property or `aria-required="true"`, else false; `null` for every other control (buttons, links, ...), so "not applicable" differs from "optional". | `collector-structure-facts` (1b) |
+| `groupId` | `string \| null`: the innermost repeating container the control sits in, `list:n`, `table:n` or `grid:n` (n per kind, document order); `null` when it is in none. | `collector-structure-facts` (1b) |
+| `landmark` | `number \| null`: index into `State.landmarks` of the innermost landmark that contains the control; `null` when none does. | `collector-structure-facts` (1b) |
+| `navLandmark` | `number \| null`: index into `State.landmarks` of the nearest enclosing `navigation` landmark; `null` when there is none. | `collector-structure-facts` (1b) |
 
 **Fold rule (one rule, pinned).** Fold facts are never captured or stored. Measure derives every
 fold-scope leaf from the stored boxes and the snapshot's viewport. A control is in the fold when
@@ -305,6 +305,36 @@ legacy flag, and no leaf reads it.
 | `download` | It downloads a file. | v1 |
 | `robots` | A blocked-edge kind: robots.txt disallows the target. Never fetched and never traversed. | `robots-txt-respect` (1b) |
 | `excluded` | A blocked-edge kind: the target matches `excludeRoutes`. Never fetched and never traversed. | `excluded-route-edges` (1b) |
+
+#### Structure facts (collector rules)
+
+`src/browser/collect.js` records these as raw facts; nothing is derived in the collector (counts,
+clusters and features are computed later, in `src/measure`). They are stored facts, not signature
+inputs: the state signature (`src/signature.ts`) does not read them, so state ids do not change.
+The collector is read-only: it never clicks, focuses, scrolls or changes the DOM.
+
+- **Landmarks** follow the HTML-AAM mapping. An explicit `role` decides: a landmark role makes the
+  element that landmark, any other role makes it none (`<header role="presentation">` is no banner,
+  `<form role="search">` is a search). Without a role: `header` is `banner` and `footer` is
+  `contentinfo` unless inside `article`, `aside`, `main`, `nav` or `section`; `nav` is
+  `navigation`, `main` is `main`, `aside` is `complementary`, `search` is `search`; `form` is `form`
+  and `section` is `region` only with an accessible name (`role="form"` and `role="region"` too).
+  Hidden elements (the collector's `isHidden`: not rendered, zero size, `aria-hidden`, `inert`,
+  inside a closed `details`) are skipped. Order is document order; `box` uses the same
+  page-coordinate convention as `Control.box`.
+- **`landmark` / `navLandmark`** walk the control's ancestors: `landmark` is the first one that is
+  in `State.landmarks`, `navLandmark` the first one that is a `navigation` landmark. A nav link has
+  `landmark === navLandmark` (unless a nested landmark sits inside the nav).
+- **`groupId`**: `ul`, `ol` and `role="list"` are `list`; `table` and `role="table"` are `table`;
+  `role="grid"` is `grid`. An explicit role decides here too (`<table role="grid">` is a grid,
+  `<ul role="tablist">` and `<table role="presentation">` are no group). `n` counts every container
+  of that kind in document order, hidden ones included, so an index does not shift when something
+  is shown or hidden. The innermost container wins.
+- **`required`**: a control is a form field when its role is not `button` and it is an `input`,
+  `select` or `textarea`, or its role is `textbox`, `searchbox`, `combobox`, `listbox`, `checkbox`,
+  `radio`, `spinbutton`, `slider` or `switch`. `<input type="submit">` has role `button`, so `null`.
+- **`stepMarkers`**: rules in the StepMarkers table above. It never parses anything but the
+  `Step n of m` pattern.
 
 ### Edge
 
@@ -347,8 +377,9 @@ A `RawControl` has the Control facts (`key`, `role`, `name`, `nth`, `tag`, `href
 `signature.ignoreSelectors` region). In version 2 it also has `required`, `groupId`, `landmark`
 and `navLandmark`, copied to the Control fields of the same name.
 
-Until `collector-structure-facts` (1b) and Epic 2 make the collector report the version 2 facts,
-the crawler stores `null` for each.
+Since `collector-structure-facts` (1b) the collector reports `landmarks` (always an array),
+`stepMarkers` (always an object) and the four control facts, and the crawler copies them as they
+are. `styles` and `contrastSamples` stay `null` until Epic 2 makes the collector report them.
 
 ### Audit engine mapping
 

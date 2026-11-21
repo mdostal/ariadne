@@ -1,7 +1,7 @@
 id: collector-structure-facts
 epic: ui-complexity-scoring
 title: Collector structure facts - required, landmarks with boxes, groupId, landmark/navLandmark indices, step markers
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 1b

@@ -183,8 +183,12 @@ function allNullGraph(): Graph {
 }
 
 const NULLABLE_STATE_FIELDS = ['screenshot', 'landmarks', 'stepMarkers', 'styles', 'contrastSamples', 'audits'] as const;
-/** The nullable State fields no story fills yet. `screenshot` left this list with story screenshot-capture. */
-const UNFILLED_STATE_FIELDS = NULLABLE_STATE_FIELDS.filter((f) => f !== 'screenshot');
+/**
+ * The nullable State fields no story fills yet. `screenshot` left this list with story
+ * screenshot-capture; `landmarks` and `stepMarkers` with story collector-structure-facts.
+ */
+const FILLED_STATE_FIELDS: readonly string[] = ['screenshot', 'landmarks', 'stepMarkers'];
+const UNFILLED_STATE_FIELDS = NULLABLE_STATE_FIELDS.filter((f) => !FILLED_STATE_FIELDS.includes(f));
 const NEW_CONTROL_FIELDS = ['required', 'groupId', 'landmark', 'navLandmark'] as const;
 
 // Type parity itself is enforced by typecheck (C1_PARITY above). At run time: the version constant,
@@ -500,8 +504,13 @@ function assertV2Defaults(g: Graph, viewportClass: ViewportClass): void {
     assert.equal(st.screenshot?.path, `screens/${st.id}.${st.screenshot?.format}`, `state ${st.id} screenshot`);
     assert.equal(typeof st.depthCapped, 'boolean', `state ${st.id} depthCapped`);
     assert.ok(st.controls.length > 0);
-    for (const c of st.controls) for (const f of NEW_CONTROL_FIELDS) assert.equal(c[f], null, `control ${st.id}/${c.key} ${f}`);
+    // Filled since story collector-structure-facts (test/collector-facts.test.ts covers the values).
+    assert.ok(Array.isArray(st.landmarks), `state ${st.id} landmarks`);
+    assert.equal(typeof st.stepMarkers?.ariaCurrentStep, 'boolean', `state ${st.id} stepMarkers`);
+    for (const c of st.controls) for (const f of NEW_CONTROL_FIELDS) assert.notEqual(c[f], undefined, `control ${st.id}/${c.key} ${f}`);
   }
+  // v1's <nav> is a navigation landmark, so some control points at it.
+  assert.ok(g.states.some((st) => st.controls.some((c) => c.navLandmark !== null)), 'some control has a navLandmark');
   assert.deepEqual({ auditSec: s.stats.auditSec, styleSec: s.stats.styleSec }, { auditSec: null, styleSec: null });
   // Filled since story screenshot-capture.
   assert.ok(s.stats.screenshotSec > 0 && s.stats.checkpointSec > 0, JSON.stringify(s.stats));

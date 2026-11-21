@@ -85,11 +85,11 @@ export function toControl(raw: RawControl, safety: SafetyRules): Control {
     href: raw.href,
     risk: risk?.kind ?? null,
     riskReason: risk?.reason ?? null,
-    // Null until the collector reports them.
-    required: raw.required ?? null,
-    groupId: raw.groupId ?? null,
-    landmark: raw.landmark ?? null,
-    navLandmark: raw.navLandmark ?? null,
+    // Structure facts, as the collector reports them (collector-structure-facts).
+    required: raw.required,
+    groupId: raw.groupId,
+    landmark: raw.landmark,
+    navLandmark: raw.navLandmark,
   };
 }
 
@@ -583,9 +583,10 @@ export class Crawler {
       actionsCapped: 0,
       depthCapped: false,
       screenshot,
-      // Null until something collects them.
-      landmarks: raw.landmarks ?? null,
-      stepMarkers: raw.stepMarkers ?? null,
+      // The collector reports landmarks and stepMarkers on every page (collector-structure-facts).
+      landmarks: raw.landmarks,
+      stepMarkers: raw.stepMarkers,
+      // Null until Epic 2 collects them.
       styles: raw.styles ?? null,
       contrastSamples: raw.contrastSamples ?? null,
       audits: null,
