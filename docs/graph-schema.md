@@ -8,6 +8,7 @@ time. A run writes these files to `runs/<snapshot-id>/`:
 | `graph.json` | The canonical snapshot (shape below). |
 | `graph.sqlite` | The same data as SQLite, for queries. |
 | `checkpoint.json` | `{ graph, queue, sigParts }`: everything needed to `--resume`. `graph` is a v2 graph. |
+| `screens/<stateId>.webp` or `.png` | One full-page screenshot per state (Screenshot, below). The directory is 0700 and each image 0600. It is absent when `screenshots.enabled` is false or no capture succeeded. |
 
 The snapshot id is `<target>-<role>-<viewport>-<UTC yyyymmddThhmmssZ>`, e.g.
 `flayr-signed-out-desktop-20261117T004608Z`. Types live in `src/model.ts`; keep that file,
@@ -99,10 +100,14 @@ seconds, summed across resumes:
 
 | Field | Type | Meaning | Filled by |
 |---|---|---|---|
-| `screenshotSec` | `number` | Time spent capturing screenshots. `0` until then. | `screenshot-capture` (1a) |
+| `screenshotSec` | `number` | Time spent capturing screenshots, failed attempts included. `0` when screenshots are off. | `screenshot-capture` (1a) |
 | `auditSec` | `number \| null` | Time spent on accessibility audits. | Epic 2 (5a) |
 | `styleSec` | `number \| null` | Time spent sampling computed styles. | Epic 2 (5b) |
-| `checkpointSec` | `number` | Time spent writing `checkpoint.json`. `0` until then. | `screenshot-capture` (1a) |
+| `checkpointSec` | `number` | Time spent serialising and writing `checkpoint.json`. | `screenshot-capture` (1a) |
+
+Both filled timers are kept to the microsecond and are crawl time: they are part of `elapsedSec`
+and count against `budget.timeLimitSec`, unlike a host-load pause. `checkpoint.json` cannot hold the
+time of its own write, so its `checkpointSec` is one write behind the value in `graph.json`.
 
 ### State
 
@@ -123,7 +128,7 @@ seconds, summed across resumes:
 | `explored` | The crawler finished with this state: every candidate action was tried, capped by `maxActionsPerState`, or cut off by the depth cap. | v1 |
 | `actionsCapped` | Candidate actions skipped by `maxActionsPerState`. | v1 |
 | `depthCapped` | `boolean`, never null. True when bounded mode's `maxDepth` stopped expansion of the state: the crawler reached it and recorded its controls and blocked edges, but tried none of its actions. False otherwise, and false on a state that is new or was unreachable. Never set in `full` or `flows` mode, where `maxDepth` is only a priority penalty. | `schema-v2-contract` (1a). `depth-semantics-best-first` (2a) keeps it correct per mode. |
-| `screenshot` | `Screenshot \| null`: the full-page shot of the state. | `screenshot-capture` (1a) |
+| `screenshot` | `Screenshot \| null`: the full-page shot of the state. `null` when screenshots are off, the state's route matches `excludeRoutes`, or the capture failed (the crawl goes on); then there is no image file for the state either. | `screenshot-capture` (1a) |
 | `landmarks` | `Landmark[] \| null`: the ARIA landmarks on the screen. `Control.landmark` and `Control.navLandmark` index into this array. | `collector-structure-facts` (1b) |
 | `stepMarkers` | `StepMarkers \| null`: signs that the screen is one step of a sequence. | `collector-structure-facts` (1b) |
 | `styles` | `StyleSample \| null`: computed style values in use. | Epic 2 (5b) |
@@ -155,7 +160,50 @@ Without `depthCapped` it would read as complete and could be counted as a dead e
 There is no `masked` or `truncated` field, on purpose. Truncation is derivable: a shot is cut short
 when `Screenshot.height < State.pageHeight`. A mask failure stores `screenshot: null`, so a non-null
 screenshot always had the full mask set applied (password fields, `signature.ignoreSelectors`
-regions and the configured mask selectors).
+regions, the configured mask selectors and typed fields, with no masked element in a closed shadow
+root and nothing masked moving during the shot).
+
+How a shot is taken (`src/crawl/screenshot.ts`):
+
+- **Moment.** A state is shot once, when it is first added, straight after the final collect that
+  produced its controls. Nothing touches the page in between, and the capture itself never clicks,
+  focuses or scrolls. A state that is matched again, or merged as a near-duplicate, is not shot
+  again, so `screens/` holds one image per state.
+- **Coordinates.** The image starts at the top-left corner of the document, whatever the scroll
+  position was, and one image pixel is one CSS px. `Control.box` is in the same page coordinates, so
+  a box is the same rectangle in the image. `scrollX` and `scrollY` say which part was in the
+  viewport: the fold is the rectangle `scrollX, scrollY, viewport.width, viewport.height`.
+- **Format.** Lossless WebP (quality 100), or PNG when `State.pageHeight` is above 16383 px.
+  CSS animations are finished or stopped for the shot (`animations: 'disabled'`).
+- **Height cap.** The image is at most `screenshots.maxHeightPx` high (default 32000; it cannot be
+  switched off) and at most 16383 px wide. A larger page is cut from the top-left corner.
+- **Masks.** These are painted over in solid `#FF00FF`, in every frame and every open shadow
+  root: `input[type=password]`, `[autocomplete~=current-password]`, `[autocomplete~=new-password]`,
+  `[autocomplete~=one-time-code]` and `[autocomplete^=cc-]` (always on, no config removes them);
+  every field the crawler filled through a `typing` rule, for as long as its document lives; the
+  `signature.ignoreSelectors` regions; and `screenshots.maskSelectors`. Each selector is its own
+  mask in each frame, so a configured selector only ever adds a mask and cannot change or remove
+  another one. No selector reaches into a closed shadow root, so before each shot the crawler asks
+  the browser (a DevTools `DOM.getDocument` with `pierce: true`) whether any mask selector matches
+  inside one, or inside a root nested in one. If it does, the state gets no image at all. So
+  "always masked" holds without exception: a stored image never shows a field of the always-on set
+  unmasked.
+- **Plain CSS only.** A configured mask selector must be CSS that the browser parses. Playwright
+  selector syntax is refused: `>>` chains, engine prefixes such as `text=`, `xpath=`, `css=` and
+  `internal:`, a leading `//` or `..`, and a leading quote.
+- **Fail closed.** Nothing is stored when a mask selector is not plain CSS, a mask cannot be
+  resolved, an element to be masked sits in a closed shadow root, or the capture fails or returns no
+  readable image. Masks are placed a few ms before the pixels are read, so the crawler records, just
+  before the shot, the frame set with each frame's URL, each frame's document identity
+  (`performance.timeOrigin`) and scroll, and the rectangle of every element each mask matches. It
+  reads them again just after. Any difference throws the image away: a frame that appeared, left,
+  navigated or was reloaded at the same URL, a masked element that appeared, went, moved or was
+  resized (a DOM insert or layout shift), or a scroll. Then `screenshot` is `null`, no file is left
+  for the state, and the reason is in the crawl log. There is no retry without masks.
+- **Excluded routes.** A state is never shot (`screenshot` is `null`, the reason is logged) when
+  its own pathname matches `excludeRoutes` (the start URL, or a page reached by a redirect) or when
+  the pathname of any frame on the page does, whatever the frame's origin: a cross-origin frame is
+  tested by its URL's pathname too, so an excluded path on another host also blocks the shot.
 
 **Landmark**
 

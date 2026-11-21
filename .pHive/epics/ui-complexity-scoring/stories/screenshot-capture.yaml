@@ -1,7 +1,7 @@
 id: screenshot-capture
 epic: ui-complexity-scoring
 title: Full-page screenshot per new state (WebP, PNG above 16,383 px), masks, settle-sleep move, screenshotSec and checkpointSec
-status: pending
+status: complete
 complexity: high
 methodology: bdd
 step: 1a

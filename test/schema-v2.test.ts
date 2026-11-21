@@ -183,6 +183,8 @@ function allNullGraph(): Graph {
 }
 
 const NULLABLE_STATE_FIELDS = ['screenshot', 'landmarks', 'stepMarkers', 'styles', 'contrastSamples', 'audits'] as const;
+/** The nullable State fields no story fills yet. `screenshot` left this list with story screenshot-capture. */
+const UNFILLED_STATE_FIELDS = NULLABLE_STATE_FIELDS.filter((f) => f !== 'screenshot');
 const NEW_CONTROL_FIELDS = ['required', 'groupId', 'landmark', 'navLandmark'] as const;
 
 // Type parity itself is enforced by typecheck (C1_PARITY above). At run time: the version constant,
@@ -493,15 +495,16 @@ function assertV2Defaults(g: Graph, viewportClass: ViewportClass): void {
   assert.match(s.configHash, /^[0-9a-f]{64}$/);
   assert.ok(g.states.length > 0);
   for (const st of g.states) {
-    for (const f of NULLABLE_STATE_FIELDS) assert.equal(st[f], null, `state ${st.id} ${f}`);
+    for (const f of UNFILLED_STATE_FIELDS) assert.equal(st[f], null, `state ${st.id} ${f}`);
+    // Filled since story screenshot-capture (test/screenshot.test.ts covers the image itself).
+    assert.equal(st.screenshot?.path, `screens/${st.id}.${st.screenshot?.format}`, `state ${st.id} screenshot`);
     assert.equal(typeof st.depthCapped, 'boolean', `state ${st.id} depthCapped`);
     assert.ok(st.controls.length > 0);
     for (const c of st.controls) for (const f of NEW_CONTROL_FIELDS) assert.equal(c[f], null, `control ${st.id}/${c.key} ${f}`);
   }
-  assert.deepEqual(
-    { screenshotSec: s.stats.screenshotSec, auditSec: s.stats.auditSec, styleSec: s.stats.styleSec, checkpointSec: s.stats.checkpointSec },
-    { screenshotSec: 0, auditSec: null, styleSec: null, checkpointSec: 0 },
-  );
+  assert.deepEqual({ auditSec: s.stats.auditSec, styleSec: s.stats.styleSec }, { auditSec: null, styleSec: null });
+  // Filled since story screenshot-capture.
+  assert.ok(s.stats.screenshotSec > 0 && s.stats.checkpointSec > 0, JSON.stringify(s.stats));
 }
 
 /** Runs a crawl and records which states explore() stopped at the depth cap, from the crawl log. */
@@ -603,7 +606,7 @@ test('AC6: a state created by addState() starts with depthCapped false; only exp
   const { graph, runDir } = await c.run();
   assert.equal(graph.snapshot.status, 'interrupted');
   assert.deepEqual(graph.states.map((st) => [st.depth, st.explored, st.depthCapped]), [[0, false, false]]);
-  for (const f of NULLABLE_STATE_FIELDS) assert.equal(graph.states[0][f], null);
+  for (const f of UNFILLED_STATE_FIELDS) assert.equal(graph.states[0][f], null);
   const cp = JSON.parse(readFileSync(join(runDir, 'checkpoint.json'), 'utf8')) as { graph: Graph };
   assert.equal(cp.graph.states[0].depthCapped, false);
   assert.equal(cp.graph.snapshot.schemaVersion, 2);

@@ -86,8 +86,8 @@ Budget flags override the config for one run: `--max-states`, `--max-depth`, `--
 `--per-route-cap`. `--app-version` sets the version when it cannot be detected (Ariadne reads
 `<meta name="app-version">`, a Next.js build id, or the Vercel deployment id).
 
-Each run writes `graph.json` (canonical), `graph.sqlite` (queryable) and `checkpoint.json`
-(resume state). `runs/` is git-ignored; commit only summaries under `docs/runs/`. The runs root is
+Each run writes `graph.json` (canonical), `graph.sqlite` (queryable), `checkpoint.json`
+(resume state) and one screenshot per state under `screens/`. `runs/` is git-ignored; commit only summaries under `docs/runs/`. The runs root is
 `ARIADNE_RUNS` if set, else the config's `outDir` (default `runs`). Run directories are created
 0700 and their files 0600. `--resume` takes only a directory inside the runs root.
 
@@ -97,9 +97,24 @@ Everything target-specific is in a JSON config (`configs/*.json`), merged over t
 `src/config.ts`: start URL, role (`storageState` for a signed-in test user), budgets, politeness,
 safety patterns, routes to skip, typing rules (which text fields to fill, and with what), and
 signature tuning (`ignoreQueryParams`, `ignoreSelectors` for carousels or tickers,
-`similarityThreshold`). Viewports default to desktop 1280x800 and phone 390x844 (touch, mobile).
+`similarityThreshold`), and `screenshots`. Viewports default to desktop 1280x800 and phone 390x844 (touch, mobile).
 `target`, the role name and viewport names become part of file paths, so each must match
 `^[a-z0-9][a-z0-9-]{0,63}$`.
+
+**Screenshots.** Every new state gets one full-page image in `runs/<snapshot-id>/screens/`, taken at
+the moment its controls were recorded, so boxes map onto the image (lossless WebP; PNG for pages
+taller than 16,383 px). The setting is `screenshots: { enabled, maskSelectors, maxHeightPx }`, by
+default `{ "enabled": true, "maskSelectors": [], "maxHeightPx": 32000 }`; a bare `true` or `false`
+sets only `enabled`. Password, one-time-code and card fields, and every field the crawler typed
+into, are always painted over (solid `#FF00FF`), in iframes and open shadow roots too. A field like
+that inside a closed shadow root cannot be painted over, so such a state gets no image at all.
+`maskSelectors` adds CSS selectors to mask, and `signature.ignoreSelectors` regions are masked as
+well. Both must be plain CSS: Playwright selector syntax (`>>`, `text=`, `xpath=`, `//…`) is a
+config error, and an `ignoreSelectors` entry the browser cannot parse stops the crawl before its
+first request. Unknown keys under `screenshots` are a config error. If a mask cannot be applied, or
+a frame, a document or a masked element changes while the shot is taken, the state gets no image at
+all. A state on a route in `excludeRoutes`, or showing one in any frame, is never shot. Pages taller
+than `maxHeightPx` are clipped; the cap cannot be turned off.
 
 ### Safety and politeness (enforced in code)
 
@@ -109,8 +124,8 @@ signature tuning (`ignoreQueryParams`, `ignoreSelectors` for carousels or ticker
 - Every non-GET/HEAD/OPTIONS request is aborted, and so are third-party analytics and ad pixels.
   Typing never presses Enter.
 - One crawl per machine (the lock is `ARIADNE_HOME/crawl.lock`; without `ARIADNE_HOME` it is
-  `~/.ariadne/crawl.lock`, and `ARIADNE_LOCK` overrides both), one browser, a delay of at least 250 ms
-  between actions (flayr: 1 s), and a pause while the 1-minute load average is above `maxLoadAvg`
-  (30 on dragon).
+  `~/.ariadne/crawl.lock`, and `ARIADNE_LOCK` overrides both), one browser, a pause of at least
+  250 ms before each action and each navigation (flayr: 1 s), and a pause while the 1-minute load
+  average is above `maxLoadAvg` (30 on dragon).
 - Signed-in crawls use our own test accounts only (Clerk testing tokens / the dev test users in
   flayr's e2e fixtures), on dev.flayr.social, never prod sign-in with a real person's login.

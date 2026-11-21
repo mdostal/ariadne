@@ -1,12 +1,13 @@
-// Breadth-first UI crawler. One browser, one page, one action at a time, with a pause after each.
+// Breadth-first UI crawler. One browser, one page, one action at a time, with a pause before each.
 import { readFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { chromium, devices, type Browser, type BrowserContext, type ElementHandle, type Page } from 'playwright';
-import { configHash, type CrawlConfig } from './config.ts';
+import { ConfigError, configHash, type CrawlConfig } from './config.ts';
+import { captureState, cssRejectedByBrowser, SCREENS_DIR, typedField, type TypedField } from './crawl/screenshot.ts';
 import {
   SCHEMA_VERSION,
   type ActionRef, type Control, type CrawlStats, type Edge, type Graph, type RawControl, type RawPage,
-  type SnapshotMeta, type State, type Viewport, type ViewportClass,
+  type Screenshot, type SnapshotMeta, type State, type Viewport, type ViewportClass,
 } from './model.ts';
 import { makeSafety, type SafetyRules } from './safety.ts';
 import { isNearDuplicate, signatureOf, signatureParts, type SignatureParts } from './signature.ts';
@@ -47,6 +48,11 @@ function stamp(d = new Date()): string {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+/** Milliseconds to seconds, kept to the microsecond: one checkpoint write takes well under a millisecond. */
+function toSec(ms: number): number {
+  return Math.round(ms * 1000) / 1e6;
 }
 
 function stripHash(url: string): string {
@@ -172,6 +178,11 @@ export class Crawler {
   private pausedMs = 0;
   private edgeKeys = new Set<string>();
   private routeCounts = new Map<string, number>();
+  /** stats.screenshotSec and stats.checkpointSec in ms. Crawl time, never a pause: both count against the budget. */
+  private screenshotMs = 0;
+  private checkpointMs = 0;
+  /** Fields filled through a typing rule in the current document: masked in every shot of it (SEC MOD-6). */
+  private typed: TypedField[] = [];
 
   constructor(private opts: CrawlOptions) {
     this.cfg = opts.config;
@@ -271,6 +282,13 @@ export class Crawler {
     this.page = await this.context.newPage();
     // Never accept a native confirm()/prompt(): dismiss is the safe answer.
     this.page.on('dialog', (d) => d.dismiss().catch(() => {}));
+    // The collector runs every ignoreSelectors entry on every page. One the browser cannot parse
+    // would abort the crawl at its first collect, so it is refused here, before any request.
+    const rejected = await cssRejectedByBrowser(this.page, this.cfg.signature.ignoreSelectors);
+    if (rejected.length > 0) {
+      await this.browser.close().catch(() => {});
+      throw new ConfigError(`Invalid config:\n  - signature.ignoreSelectors: ${JSON.stringify(rejected[0])} is not CSS the browser can parse`);
+    }
   }
 
   private newSnapshot(): SnapshotMeta {
@@ -311,7 +329,7 @@ export class Crawler {
     await this.goto(this.cfg.startUrl);
     const raw = await this.settle();
     if (!this.graph.snapshot.appVersion) this.graph.snapshot.appVersion = await this.detectAppVersion();
-    const root = this.addState(raw, 0, null, null, raw.url);
+    const root = await this.addState(raw, 0, null, null, raw.url);
     this.queue.push(root.id);
     this.checkpoint();
   }
@@ -329,6 +347,8 @@ export class Crawler {
     this.graph.snapshot.stopReason = null;
     this.graph.snapshot.budget = { ...this.cfg.budget };
     this.elapsedBefore = this.graph.snapshot.stats.elapsedSec;
+    this.screenshotMs = this.graph.snapshot.stats.screenshotSec * 1000;
+    this.checkpointMs = this.graph.snapshot.stats.checkpointSec * 1000;
     this.queue = cp.queue;
     this.sigParts = cp.sigParts;
     this.runDir = dir;
@@ -342,8 +362,13 @@ export class Crawler {
 
   private checkpoint(): void {
     this.stats.elapsedSec = Math.round(this.elapsedSec());
+    // Serialising and writing the whole graph grows with the crawl (R3), so it is timed. A write's
+    // own time shows from the next checkpoint on, and in graph.json.
+    const t0 = performance.now();
     const cp: Checkpoint = { graph: this.graph, queue: this.queue, sigParts: this.sigParts };
     writeFileAtomic(join(this.runDir, 'checkpoint.json'), JSON.stringify(cp));
+    this.checkpointMs += performance.now() - t0;
+    this.stats.checkpointSec = toSec(this.checkpointMs);
   }
 
   private finish(): void {
@@ -372,7 +397,13 @@ export class Crawler {
 
   // ---------- page helpers ----------
 
+  /** D4: the pause before every action and every navigation. */
+  private async politePause(): Promise<void> {
+    await sleep(this.cfg.politeness.actionDelayMs);
+  }
+
   private async goto(url: string): Promise<void> {
+    await this.politePause();
     await this.page.goto(url, { waitUntil: 'domcontentloaded' });
   }
 
@@ -388,7 +419,9 @@ export class Crawler {
 
   /**
    * Wait until the page stops changing: network quiet (bounded) and two consecutive identical
-   * signatures. Then the polite delay. Returns the final collected page.
+   * signatures. Returns the final collected page. Nothing follows that collect: a new state is
+   * captured at once (addState), so its screenshot shows what its boxes describe. The polite delay
+   * is in politePause(), before the next action.
    */
   private async settle(): Promise<RawPage> {
     const deadline = this.now() + this.cfg.politeness.settleTimeoutMs;
@@ -404,7 +437,6 @@ export class Crawler {
       if (id === last) break;
       last = id;
     }
-    await sleep(this.cfg.politeness.actionDelayMs);
     return raw;
   }
 
@@ -479,8 +511,58 @@ export class Crawler {
     return null;
   }
 
-  private addState(raw: RawPage, depth: number, parent: string | null, via: ActionRef | null, entryUrl: string | null): State {
+  /** True when the URL's pathname matches `excludeRoutes` (the rule candidateActions applies to links). */
+  private onExcludedRoute(url: string): boolean {
+    try {
+      const path = new URL(url).pathname;
+      return this.cfg.excludeRoutes.some((p) => new RegExp(p, 'i').test(path));
+    } catch {
+      return false; // no pathname to test (a frame that has no URL yet)
+    }
+  }
+
+  /**
+   * One full-page shot of the page as it is now, or null when screenshots are off, the state is on
+   * an excluded route or the capture failed. A failure is logged and never stops the crawl; a mask
+   * failure leaves no image.
+   */
+  private async capture(stateId: string, raw: RawPage): Promise<Screenshot | null> {
+    const sc = this.cfg.screenshots;
+    if (!sc.enabled) return null;
+    // An excluded route is never visited on purpose. If the page is on one anyway (the start URL,
+    // a redirect), or shows one in a frame, its pixels are not kept. Every frame counts, whatever
+    // its origin.
+    const excluded = [raw.url, ...this.page.frames().map((f) => f.url())].find((u) => this.onExcludedRoute(u));
+    if (excluded !== undefined) {
+      this.log(`  ! no screenshot for ${stateId}: ${excluded === raw.url ? 'its route' : `the frame ${excluded}`} matches excludeRoutes`);
+      return null;
+    }
+    const t0 = performance.now();
+    try {
+      return await captureState(this.page, {
+        dir: join(this.runDir, SCREENS_DIR),
+        stateId,
+        pageHeight: raw.pageHeight,
+        maxHeightPx: sc.maxHeightPx,
+        masks: [...this.cfg.signature.ignoreSelectors, ...sc.maskSelectors],
+        typed: this.typed,
+      });
+    } catch (e) {
+      this.log(`  ! no screenshot for ${stateId}: ${(e as Error).message.split('\n')[0]}`);
+      return null;
+    } finally {
+      this.screenshotMs += performance.now() - t0;
+      this.stats.screenshotSec = toSec(this.screenshotMs);
+    }
+  }
+
+  /**
+   * Adds the state for `raw`, the page's final collect. Call it with nothing between that collect
+   * and this call that touches the page: the screenshot is taken first, so image and boxes agree.
+   */
+  private async addState(raw: RawPage, depth: number, parent: string | null, via: ActionRef | null, entryUrl: string | null): Promise<State> {
     const { id, parts } = this.sig(raw);
+    const screenshot = await this.capture(id, raw);
     const st: State = {
       id,
       url: raw.url,
@@ -500,8 +582,8 @@ export class Crawler {
       explored: false,
       actionsCapped: 0,
       depthCapped: false,
+      screenshot,
       // Null until something collects them.
-      screenshot: null,
       landmarks: raw.landmarks ?? null,
       stepMarkers: raw.stepMarkers ?? null,
       styles: raw.styles ?? null,
@@ -559,6 +641,7 @@ export class Crawler {
       await this.goto(a.value!);
       return true;
     }
+    await this.politePause();
     const known = from?.controls.find((c) => c.key === a.controlKey);
     let el = a.controlKey ? await this.findControl(a.controlKey, known?.selector.css, known?.href) : null;
     if (!el && a.controlKey) {
@@ -577,6 +660,10 @@ export class Crawler {
       } else if (a.type === 'select') {
         await el.selectOption(a.value!, { timeout: 5000 });
       } else if (a.type === 'type') {
+        // Recorded before the fill, so a field that was filled is always on the mask list. Fields of
+        // an earlier document are dropped: a new document starts empty.
+        const field = await typedField(el);
+        this.typed = [...this.typed.filter((t) => t.doc === field.doc), field];
         // Fill only. Never press Enter: typing must not submit anything.
         await el.fill(a.value ?? '', { timeout: 5000 });
       }
@@ -718,7 +805,7 @@ export class Crawler {
         }
         // A new URL is probably addressable; reach() verifies and falls back to replay if not.
         const entryUrl = stripHash(after.url) !== stripHash(st.url) || !st.entryUrl ? after.url : null;
-        const ns = this.addState(after, st.depth + 1, st.id, action, entryUrl);
+        const ns = await this.addState(after, st.depth + 1, st.id, action, entryUrl);
         this.queue.push(ns.id);
         toId = ns.id;
       }

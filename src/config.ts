@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { Viewport } from './model.ts';
+import { notPlainCss } from './crawl/screenshot.ts';
 import { isSlug, SLUG_RE } from './paths.ts';
 
 export interface RoleConfig {
@@ -25,7 +26,7 @@ export interface BudgetConfig {
 }
 
 export interface PolitenessConfig {
-  /** Pause after every action and navigation, in ms. */
+  /** Pause before every action and navigation, in ms. */
   actionDelayMs: number;
   /** Max time to wait for the page to settle after an action, in ms. */
   settleTimeoutMs: number;
@@ -69,10 +70,25 @@ export interface TypingRule {
 export interface SignatureConfig {
   /** Query parameters dropped from routes (regex source, matched against the key). */
   ignoreQueryParams: string[];
-  /** CSS selectors whose contents never affect the signature (feeds, tickers, ads). */
+  /** CSS selectors whose contents never affect the signature (feeds, tickers, ads). Plain CSS only, like `screenshots.maskSelectors`. */
   ignoreSelectors: string[];
   /** Jaccard overlap above which two same-route states with churned controls merge. 1 disables. */
   similarityThreshold: number;
+}
+
+export interface ScreenshotsConfig {
+  /** Record one full-page screenshot per new state, in `<runDir>/screens/`. */
+  enabled: boolean;
+  /**
+   * Extra CSS selectors painted over in every screenshot, in every frame. They add to the always-on
+   * mask set (password, one-time-code and card fields, and every field the crawler typed into) and
+   * to `signature.ignoreSelectors`; they can never take a mask away. Plain CSS only: Playwright
+   * syntax (`>>`, `text=`, `xpath=`, `//…`) is a config error, and a selector the browser does not
+   * parse leaves every state without a screenshot. Masking fails closed.
+   */
+  maskSelectors: string[];
+  /** Capture height cap in CSS px: a taller page is clipped from the top. A positive integer; it cannot be switched off. */
+  maxHeightPx: number;
 }
 
 export interface CrawlConfig {
@@ -86,12 +102,12 @@ export interface CrawlConfig {
   signature: SignatureConfig;
   /** Typing actions to try. Empty means the crawler never types. */
   typing: TypingRule[];
-  /** Route patterns (regex source against pathname) never visited. */
+  /** Route patterns (regex source against pathname) never visited. A state on one, or with a frame on one, gets no screenshot. */
   excludeRoutes: string[];
   /** Directory for run outputs (graph.json, graph.sqlite, checkpoint). */
   outDir: string;
-  /** Record a full-page screenshot per state. */
-  screenshots: boolean;
+  /** Full-page screenshot per state. In a config file, a bare `true` or `false` sets only `enabled`. */
+  screenshots: ScreenshotsConfig;
   headless: boolean;
   userAgentSuffix: string;
 }
@@ -157,7 +173,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
   typing: [],
   excludeRoutes: [],
   outDir: 'runs',
-  screenshots: false,
+  screenshots: { enabled: true, maskSelectors: [], maxHeightPx: 32000 },
   headless: true,
   userAgentSuffix: 'Ariadne-crawler (+https://github.com/mdostal/ariadne)',
 };
@@ -180,6 +196,23 @@ export function merge<T>(base: T, over: unknown): T {
 }
 
 export class ConfigError extends Error {}
+
+const SCREENSHOT_KEYS = ['enabled', 'maskSelectors', 'maxHeightPx'];
+
+/**
+ * Errors for a list of CSS selectors that the collector or the screenshot masks will run in the
+ * page. Each entry must be plain CSS: Playwright selector syntax is refused (see notPlainCss).
+ * Whether the browser parses an entry is only known once a browser runs; the crawler checks that
+ * at its start for `signature.ignoreSelectors`, and at each capture for the mask selectors.
+ */
+function selectorErrors(field: string, list: unknown): string[] {
+  const rule = `${field} must be an array of plain CSS selectors`;
+  if (!Array.isArray(list)) return [rule];
+  return list.flatMap((v) => {
+    const why = typeof v === 'string' ? notPlainCss(v) : 'it is not a string';
+    return why ? [`${rule}: ${JSON.stringify(v)} is not one (${why})`] : [];
+  });
+}
 
 export function validate(cfg: CrawlConfig): CrawlConfig {
   const errs: string[] = [];
@@ -220,12 +253,38 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
       errs.push(`invalid regex: ${p}`);
     }
   }
+  errs.push(...selectorErrors('signature.ignoreSelectors', cfg.signature.ignoreSelectors));
+  const sc: unknown = cfg.screenshots;
+  if (!isPlainObject(sc)) {
+    errs.push('screenshots must be true, false or { enabled, maskSelectors, maxHeightPx }');
+  } else {
+    for (const k of Object.keys(sc)) {
+      if (!SCREENSHOT_KEYS.includes(k)) errs.push(`screenshots.${k} is not a setting (known: ${SCREENSHOT_KEYS.join(', ')})`);
+    }
+    if (typeof sc.enabled !== 'boolean') errs.push('screenshots.enabled must be true or false');
+    errs.push(...selectorErrors('screenshots.maskSelectors', sc.maskSelectors));
+    if (!Number.isInteger(sc.maxHeightPx) || (sc.maxHeightPx as number) < 1) {
+      errs.push('screenshots.maxHeightPx must be a positive integer (the height cap cannot be switched off)');
+    }
+  }
   if (errs.length) throw new ConfigError(`Invalid config:\n  - ${errs.join('\n  - ')}`);
   return cfg;
 }
 
-export function buildConfig(partial: DeepPartial<CrawlConfig> & { target: string; startUrl: string }): CrawlConfig {
-  return validate(merge(DEFAULTS as CrawlConfig, partial));
+/** What buildConfig accepts: any part of a CrawlConfig, where `screenshots` may also be a bare boolean. */
+export type CrawlConfigInput = Omit<DeepPartial<CrawlConfig>, 'screenshots'> & {
+  target: string;
+  startUrl: string;
+  screenshots?: boolean | DeepPartial<ScreenshotsConfig>;
+};
+
+export function buildConfig(partial: CrawlConfigInput): CrawlConfig {
+  // `screenshots: true | false` is shorthand for `{ enabled }`. Normalised before the merge, so the
+  // other screenshot defaults survive.
+  const input = typeof partial.screenshots === 'boolean' ? { ...partial, screenshots: { enabled: partial.screenshots } } : partial;
+  // A fresh copy of the defaults: merge() keeps every nested object `input` does not override, and a
+  // caller that edits its config (`cfg.screenshots.maskSelectors = …`) must not edit DEFAULTS.
+  return validate(merge(structuredClone(DEFAULTS) as CrawlConfig, input));
 }
 
 export function loadConfig(path: string): CrawlConfig {

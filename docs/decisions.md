@@ -88,6 +88,12 @@ while the host's 1-minute load average is above `maxLoadAvg` (30 on dragon); pau
 count against the time budget. `--session-limit` lets a long crawl run as several short, resumable
 invocations.
 
+**Amended 2026-11-21 (screenshots).** The delay is a pause before each action and each navigation
+(`politePause()` in `src/crawler.ts`), no longer a sleep after the page settles. Its length is
+unchanged. A new state is now shot at the moment of its final collect, and a sleep in between would
+let the page drift away from the recorded boxes. Screenshot and checkpoint time are crawl time and
+count against the time budget; only the host-load pause does not.
+
 **Amended 2026-11-20 (host rule).** The lock path resolves in this order: `ARIADNE_LOCK`, then
 `ARIADNE_HOME/crawl.lock`, then `~/.ariadne/crawl.lock` (`defaultLockPath()` in `src/lock.ts`).
 The lock is still not re-entrant; only its default path moved. Only crawls take it: Measure, the

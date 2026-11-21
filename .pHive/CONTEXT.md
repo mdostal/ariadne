@@ -5,7 +5,7 @@ Ariadne crawls a running app as each user role at each viewport, maps every scre
 ## Terminology
 
 - **Stage**: one of the five steps: **Map** (crawl → snapshot), **Measure** (score screens and flows), **Chart** (whole-app graph coloured by score), **Guide** (agents route users through flows over the graph), **Diff** (release-to-release graph comparison). See README.md.
-- **Snapshot**: one crawl of one target, role and viewport at one app version. Its id is `<target>-<role>-<viewport>-<UTC stamp>`. It is written to `runs/<id>/` as `graph.json`, `graph.sqlite` and `checkpoint.json`. See docs/graph-schema.md.
+- **Snapshot**: one crawl of one target, role and viewport at one app version. Its id is `<target>-<role>-<viewport>-<UTC stamp>`. It is written to `runs/<id>/` as `graph.json`, `graph.sqlite`, `checkpoint.json` and one screenshot per state under `screens/`. See docs/graph-schema.md.
 - **Target**: the app being crawled (e.g. `flayr`). It is defined entirely by a config in `configs/`.
 - **Role**: the user identity a crawl runs as (`signed-out`, trial, paid, admin), supplied through Playwright `storageState` for test accounts.
 - **Viewport**: the window size a crawl runs at. Fully configurable: presets `desktop` (1440×900), `tablet` (768×1024, touch) and `mobile` (390×844, touch; `phone` is an alias), any `WxH[,touch]`, or `auto` from the app's CSS breakpoints. Today's code has only `desktop` 1280×800 and `phone`; the new set lands in this epic. Each viewport is a separate snapshot.
@@ -19,7 +19,7 @@ Ariadne crawls a running app as each user role at each viewport, maps every scre
 - **reach(state)**: how the crawler returns to a state. It loads the state's `entryUrl`, or else reaches the parent state and replays the `via` action.
 - **Budget**: crawl limits (`maxStates`, `maxDepth`, `timeLimitSec`, `perRouteCap`, `maxActionsPerState`). When one cuts the crawl short, the status is `budget-exhausted`.
 - **Session limit**: `--session-limit` splits a long crawl into short, resumable runs. A run stopped this way is `interrupted`.
-- **Politeness**: the action delay, one crawl per machine (the lock) and pausing while load is high (D4).
+- **Politeness**: the pause before each action and each navigation (`actionDelayMs`), one crawl per machine (the lock) and pausing while load is high (D4).
 - **Leaf metric**: one raw measurement in its own unit (e.g. interactive controls above the fold, required inputs, predicted seconds for a flow). Kept forever; the raw value is canonical.
 - **Leaf score**: a leaf mapped to 0–1 complexity with fixed, versioned anchors (`simple` → 0.1, `typical` → 0.5), set per leaf × viewport class × scope. The curve is Lighthouse's log-normal. See `scoring-curves@N`.
 - **Family**: a group of leaves. The eight are Items, Groupings, Levels, Connectivity, Path cost, Visual, Design consistency and Accessibility. A family's score is the unweighted mean of its applicable leaf scores, labelled "basic average".
