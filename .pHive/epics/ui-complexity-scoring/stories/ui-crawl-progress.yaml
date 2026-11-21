@@ -161,3 +161,8 @@ design_handoff:
   wireframes: .pHive/design/ariadne-ui-g1/v1-views/
   index_entry: ".pHive/design/index.yaml (topic ariadne-ui-g1)"
   rule: "Build to this story's view section(s) in the brief and its cross-view rules. The brief wins over this story on layout; report any conflict."
+
+carryover_notes:
+  # Added during Epic 1 execution (reviews and integration); read before research.
+  - "Live crawl status must come from the job/checkpoint view, not listSnapshots (graph.json lags a resumed crawl)."
+  - "The job page shows Run again / Resume only if the caller supplies a handler: this story supplies them."

@@ -118,3 +118,8 @@ references:
     relevant_excerpt: |
       | 2026-11-17 | flayr.social | signed-out | desktop 1280x800 | 104 | 1171 | budget-exhausted (30 min) | [desktop](2026-11-17-flayr-signed-out-desktop.md) |
       | 2026-11-17 | flayr.social | signed-out | phone 390x844 | 113 | 1110 | budget-exhausted (30 min) | [phone](2026-11-17-flayr-signed-out-phone.md) |
+
+carryover_notes:
+  # Added during Epic 1 execution (reviews and integration); read before research.
+  - "Watch for zero-size landmarks (display:contents nav/main): collect.js skips them, so nav membership and features can degrade on flayr (triage t-010)."
+  - "robots.txt applies to our own targets too unless the config opts out with a reason; check flayr.social's robots.txt first."

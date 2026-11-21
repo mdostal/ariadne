@@ -1,0 +1,288 @@
+version: 1
+items:
+- id: t-001
+  state: inbox
+  kind: feature
+  title: Combined weighted complexity heuristic
+  description: After 5-10 metrics prove consistent across apps and viewports, design the weighted combined heuristic from
+    lessons learned (fit against SEQ ratings and PostHog outcomes). Until then complexity is a labelled basic average.
+  reporter: "design-discussion \xA71 (founder)"
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-002
+  state: inbox
+  kind: feature
+  title: Recorded-run flows
+  description: Record a flow from a guided manual session (in addition to config matchers and suggested flows).
+  reporter: founder Q1, 2026-11-20
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-003
+  state: inbox
+  kind: feature
+  title: Code-derived routes and flows
+  description: Derive routes/levels from the target's source (e.g. Next.js app dir) to complement crawling during full mapping.
+  reporter: founder Q1, 2026-11-20
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-004
+  state: inbox
+  kind: feature
+  title: PostHog real-traffic weighting
+  description: Weight states/flows/edges by real usage from PostHog; later regress sub-scores against PostHog outcomes (time-on-task,
+    drop-off, lostness). PostHog MCP needs auth.
+  reporter: "design-discussion \xA71"
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-005
+  state: inbox
+  kind: feature
+  title: Information-scent scoring
+  description: Embedding similarity between a flow's goal text and control names (experimental, unvalidated).
+  reporter: research brief
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-006
+  state: inbox
+  kind: feature
+  title: LLM / UIClip judges as A/B options
+  description: Optional screenshot-based judges as A/B comparisons only, never ground truth (LLM complexity judgement had
+    kappa 0.07 vs humans).
+  reporter: research brief
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-007
+  state: inbox
+  kind: feature
+  title: Guide stage
+  description: Walk users through flows over the graph (in-app help, chat driving the UI, highlight the next control), including
+    an advanced mode; uses Playwright MCP refs and ariaSnapshot.
+  reporter: founder purpose, 2026-11-20
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-008
+  state: inbox
+  kind: feature
+  title: Diff stage
+  description: 'Release-to-release graph diff on raw values: what got simpler or more complex, which flows got longer; per-screen
+    structural diffs via toMatchAriaSnapshot.'
+  reporter: README / D5
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-009
+  state: inbox
+  kind: feature
+  title: Theme variants as a crawl dimension
+  description: Crawl flayr's themes (12, via localStorage) like viewports; contrast per theme.
+  reporter: founder Q4, 2026-11-20
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-010
+  state: inbox
+  kind: bug
+  title: Collector misses zero-size landmarks
+  description: collect.js skips landmarks whose own box is zero-size (display:contents nav/main, zero-height wrappers around
+    floats), so their controls get landmark/navLandmark null; also header/footer scoping only checks ancestor tags and only
+    the first role token is read. Check on the flayr re-crawl.
+  reporter: collector-structure-facts review
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-011
+  state: inbox
+  kind: feature
+  title: Nav-label badges change feature ids
+  description: normalizeName folds counters but a badge appearing ('Inbox' -> 'Inbox (3)') changes the feature id; consider
+    stripping trailing badges for nav labels.
+  reporter: feature-inventory review
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-012
+  state: inbox
+  kind: bug
+  title: Next.js pre-proxy redirects carry no security headers
+  description: Next 16.4 answers request targets containing // or \ and absolute-form request lines with a 308 before the
+    proxy; no CSP/XFO/CORP. Documented in D8 and pinned by e2e; revisit on each Next upgrade.
+  reporter: ui-scaffold-guards review
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-013
+  state: inbox
+  kind: feature
+  title: check-trace static facade check is regex-only
+  description: ui/scripts/check-trace.mjs misses require() and @/../src/read paths; server-only is the real gate. Use the
+    parsed-import walker.
+  reporter: ui-read-lib-bridge review
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-014
+  state: inbox
+  kind: bug
+  title: e2e servers should check port free / child alive
+  description: scores-curves.spec.ts (port 3303) and other self-started servers should assert the port is free and the child
+    alive before polling, so a leftover server isn't tested by mistake.
+  reporter: metric-tree-rollup re-review
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-015
+  state: inbox
+  kind: feature
+  title: Per-lane e2e ports
+  description: All lanes use ports 3301-3303; the lane wrapper serializes e2e with a lock. Make the e2e ports configurable
+    (env) so lanes can run e2e in parallel.
+  reporter: execute tooling, 2026-11-21
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-016
+  state: inbox
+  kind: bug
+  title: Snapshot meta fields not type-checked on read
+  description: src/read/graph-json.ts only checks schemaVersion; a non-string snapshot.target/role/viewport.name/status gives
+    a 500 on '/'. Validate or render defensively (fold into ui-crawl-sets-list if not done there).
+  reporter: ui-read-lib-bridge review
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-017
+  state: inbox
+  kind: feature
+  title: Plain `npm test` still writes npm's compile cache to /tmp
+  description: npm enables Node's compile cache at os.tmpdir() before any script runs; pretest can't stop it. Always run via
+    scripts/env.sh on dragon; document or set NODE_COMPILE_CACHE.
+  reporter: host-rule-env optimize
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'

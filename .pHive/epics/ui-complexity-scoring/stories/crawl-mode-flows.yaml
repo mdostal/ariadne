@@ -168,3 +168,7 @@ references:
       walkthroughs: Walkthrough[] | null;
       R7: A flow not reached when the budget ends is written not-found with statesExplored, and the Features view
       shows it. The failure is visible, never silent.
+
+carryover_notes:
+  # Added during Epic 1 execution (reviews and integration); read before research.
+  - "Call writeFeatures(runDir, { walkthroughs }) at crawl end and use featureIdFor/routePrefixOf(route, base) for the live approximation (PLANNER DECISION: feature = prefix equal to routePrefixOf(route, base), else nearest assigned ancestor; base = start path + '/', or parent dir when the last segment is a file)."

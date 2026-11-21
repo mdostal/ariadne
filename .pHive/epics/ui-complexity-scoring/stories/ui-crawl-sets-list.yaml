@@ -131,3 +131,11 @@ design_handoff:
   rule: "Build to this story's view section(s) in the brief and its cross-view rules. The brief wins over this story on layout; report any conflict."
   additional_files:
     - {file: "ui/app/sets/[setId]/page.tsx", change: "new: the crawl set hub page (brief view 1b). ui-measure-action and ui-features-view extend it later."}
+
+carryover_notes:
+  # Added during Epic 1 execution (reviews and integration); read before research.
+  - "read lib prefers graph.json over checkpoint.json and finish() rewrites graph.json on every stop, so a resumed crawl shows the pre-resume graph until it finishes; live status of a running crawl comes from the job/checkpoint view, not listSnapshots."
+  - "'/' currently shows a temporary Snapshots section (ui-read-lib-bridge) plus a temporary Scores column and 'Scoring curves' line (metric-tree-rollup). When '/' becomes the crawl-sets list, keep ui/e2e/scores-curves.spec.ts passing (move its assertions), including the no-ARIADNE_CURVES_REPO server on port 3303."
+  - "src/read/graph-json.ts only checks schemaVersion: validate or render defensively snapshot.target/role/viewport.name/status (a non-string gives a 500 today)."
+  - "Views that render crawled text must call the XSS harness (ui/e2e/fixtures/hostile.ts armXss/expectNoXss) with the real `shown` list."
+  - "e2e ports: 3301 app, 3302 framing origin, 3303 second standalone server; the lane wrapper serializes e2e."

@@ -174,3 +174,7 @@ references:
       runs with the same config and overlay hash must produce the same order. BFS equivalence (bounded with no
       priorities) is a regression test against the current FIFO. Resume equivalence runs one crawl uninterrupted
       and one forced into three chunks, then compares graphs minus timestamps.
+
+carryover_notes:
+  # Added during Epic 1 execution (reviews and integration); read before research.
+  - "On --resume, record the new configHash (schema story refreshes budget but not configHash) and reject v1 checkpoints (documented in docs/graph-schema.md)."

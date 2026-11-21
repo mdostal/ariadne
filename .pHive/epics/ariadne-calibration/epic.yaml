@@ -1,6 +1,6 @@
 name: ariadne-calibration
 title: "Ariadne: accessibility, design consistency, calibration, ratings, signed-in flayr"
-status: planned   # split from ui-complexity-scoring at the H/V gate, 2026-11-20; run /plan for stories
+status: backlog   # split from ui-complexity-scoring at the H/V gate, 2026-11-20; tickets below are the backlog; run /plan to expand them into full story YAMLs
 target_codebase: /pantheon/code/ariadne
 methodology: bdd
 depends_on_epic: ui-complexity-scoring
@@ -19,6 +19,7 @@ calibration_model: >-
   when reasonable -> `current` pointer moves -> everything re-grades at read time (raw values stored).
   Step 6b becomes derive/diff/accept, replacing "freeze v1".
 security_carryover:
+  - "robots.txt sub-resources: Epic 1 enforces robots for navigations (incl. iframes and redirect chains) only; img/script/fetch/XHR to disallowed paths are not blocked. Decide at G2 whether third-party crawls block fetch/XHR or all sub-resources to disallowed paths (Googlebot applies robots to rendered resources)."
   # From the Epic 1 pre-exec security:plan-audit, section "For Epic 2 (gates G2 and G3)": .pHive/specialist-phases/security:plan-audit/ui-complexity-scoring/verdict.md
   # Each item is anchored in Epic 1 by a design_decisions entry tagged [SEC <tag>] in the named story.
   - {id: auth, gate: G2, item: "Before signed-in screenshots exist the UI needs a per-launch token: a one-time URL from `ariadne ui` exchanged for an HttpOnly, SameSite=Strict cookie, checked in ui/proxy.ts directly after the Host check. Loopback is not per-user (any local process can reach 127.0.0.1:3200).", epic1_story: "ui-scaffold-guards", epic1_tag: "[SEC E2 auth]"}
@@ -29,3 +30,55 @@ security_carryover:
   - {id: ui-write-paths, gate: G2, item: "`curves derive`, `curves accept` and ratings inherit MAJ-1 (headers, no framing), MOD-2 (`--name=value` argv, `--`, ARIADNE_BIN, ARIADNE_CALLER) and MOD-3 (no Server Actions); each is added to the (subcommand, verb) allowlist as its own pair, never by widening an entry.", epic1_story: "ui-scaffold-guards", epic1_tag: "[SEC E2 auth]"}
   - {id: ceilings, gate: G2, item: "On third-party sites the MOD-7 ceilings (budget.hardMaxStates, queue.minFreeBytes, finite --max-chunks, queue bound) are safety controls against crawler traps: Epic 2 may lower them per target but not remove them.", epic1_story: "crawl-mode-full, crawl-run-queue, ui-crawl-progress", epic1_tag: "[SEC MOD-7]"}
   - {id: disk-floor-code, gate: planning, item: "Epic 1 reports a disk-floor stop as JobErrorCode 'internal' with message 'disk floor' (C9 unchanged). The exemplar batch needs the same signal: decide at Epic 2 planning whether to add a dedicated code to C9 (verdict recommended change 7).", epic1_story: "crawl-run-queue", epic1_tag: "[SEC MOD-7]"}
+
+version_bump: minor   # proposed; confirm at this epic's /plan
+methodology_note: "Run /plan for this epic before executing: it expands each ticket below into a self-contained story YAML (Phase C), re-checks the contracts Epic 1 actually shipped, and runs gates G2/G3."
+
+# Backlog tickets (candidate stories from the shared vertical plan, steps 5a-7 + stretch S2), with planned depends_on.
+# Epic 1 stories in depends_on must be complete on the epic branch first. Status: backlog until /plan writes the YAML.
+stories:
+  # 5a Accessibility (in-crawl, two engines A/B)
+  - {id: a11y-engines-audits, step: 5a, status: backlog, depends_on: [fixture-app-v2, screenshot-capture], title: "axe-core + IBM checker at state capture; State.audits filled (raw output to rawPath)"}
+  - {id: contrast-tap-targets, step: 5a, status: backlog, depends_on: [a11y-engines-audits], title: "WCAG 2 + APCA contrast via colorjs.io; tap-target size on touch viewports"}
+  - {id: family-accessibility, step: 5a, status: backlog, depends_on: [contrast-tap-targets, metric-tree-rollup, ui-metric-tree-panel], title: "Accessibility family leaves + violation/contrast overlay layers in the UI"}
+  # 5b Design consistency
+  - {id: style-sampling, step: 5b, status: backlog, depends_on: [fixture-app-v2, schema-v2-contract], title: "Collector samples computed styles (font sizes/families, colours, spacing); State.styles"}
+  - {id: family-design-consistency, step: 5b, status: backlog, depends_on: [style-sampling, metric-tree-rollup, ui-app-overview], title: "Design-consistency family + css-analyzer app-wide token drift"}
+  # G2 gate: security plan-audit for third-party + Pantheon crawls (see security_carryover)
+  - {id: g2-security-plan-audit, step: G2, status: backlog, depends_on: [], title: "Gate G2: security:plan-audit for third-party crawling (robots sub-resources, egress, auth token, ceilings)"}
+  # 6a Calibration crawl set
+  - {id: exemplar-crawl-batch, step: 6a, status: backlog, depends_on: [robots-txt-respect, viewport-presets-crawl-sets, crawl-mode-full, crawl-run-queue, g2-security-plan-audit], title: "Sequential third-party exemplar runner: signed-out, small budgets, >=3000 ms politeness, robots always on"}
+  - {id: exemplar-set-curation, step: 6a, status: backlog, depends_on: [exemplar-crawl-batch], title: "Curate >=30 good-design public exemplars in configs/exemplars/*.json (exemplar: good)"}
+  - {id: pantheon-ui-calibration-configs, step: 6a, status: backlog, depends_on: [viewport-presets-crawl-sets, g2-security-plan-audit], title: "Crawl configs for portunus (dev vault, masks), mnemosyne, heimdall UIs"}
+  - {id: ui-calibration-set-inspector, step: 6a, status: backlog, depends_on: [exemplar-crawl-batch, ui-crawl-sets-list], title: "UI: batch manifest (done/failed/robots-skipped), exemplar list and filters"}
+  - {id: calibration-crawl-runs, step: 6a, status: backlog, depends_on: [exemplar-set-curation, pantheon-ui-calibration-configs, a11y-engines-audits, style-sampling, flayr-signed-out-full-chunks, coverage-flags], title: "Run the calibration crawl set (exit rule: 5 completed flayr chunks per viewport)"}
+  # 6b Continuous calibration: derive -> re-grade diff -> accept
+  - {id: calibration-derive, step: 6b, status: backlog, depends_on: [metric-tree-rollup, exemplar-crawl-batch, leaves-items, leaves-groupings, leaves-levels-connectivity, path-selection-leaves, family-accessibility, family-design-consistency], title: "`ariadne curves derive`: simple = exemplar median, typical = broad median; switch to linear-clamped when simple <= 0"}
+  - {id: ui-calibration-review, step: 6b, status: backlog, depends_on: [calibration-derive, ui-states-table], title: "UI: re-grade diff between curves versions; derive/accept actions (allowlisted CLI pairs)"}
+  - {id: curves-accept, step: 6b, status: backlog, depends_on: [calibration-crawl-runs, ui-calibration-review], title: "`ariadne curves accept` moves `current` + history; `curves export` commits to repo curves/ (replaces the old curves-freeze-v1)"}
+  # 6c People's ratings (SEQ)
+  - {id: ratings-store-cli, step: 6c, status: backlog, depends_on: [feature-inventory, flows-resolve], title: "`ariadne rate`: SEQ 1-7 per flow/feature/state in ARIADNE_HOME/ratings/<target>.jsonl; `ratings export`"}
+  - {id: ui-seq-rating, step: 6c, status: backlog, depends_on: [ratings-store-cli, ui-flows, ui-features-view], title: "UI: Single Ease Question prompt with rater name (remembered in browser)"}
+  - {id: ui-peoples-ease, step: 6c, status: backlog, depends_on: [ui-seq-rating, ui-states-table], title: "UI: people's-ease column (mean SEQ, n) beside computed complexity"}
+  - {id: ui-ratings-list, step: 6c, status: backlog, depends_on: [ratings-store-cli, ui-crawl-sets-list], title: "UI: ratings and comments list, including orphaned ratings"}
+  # G3 gate: credentials
+  - {id: g3-security-plan-audit, step: G3, status: backlog, depends_on: [], title: "Gate G3: security:plan-audit for credential storage + founder secure prompt"}
+  # 7 Signed-in flayr (4 key flows)
+  - {id: signed-in-credential-store, step: 7, status: backlog, depends_on: [host-rule-env, g3-security-plan-audit], title: "Clerk test-user storageState under ARIADNE_HOME/secrets (0700/0600), via the founder's secure prompt"}
+  - {id: flayr-signed-in-config-flows, step: 7, status: backlog, depends_on: [signed-in-credential-store, statematcher-flow-config, flows-resolve], title: "configs/flayr-dev-signed-in.json + 4 key flows (sign up -> first post as 2 joined segments, connect ad account, build campaign, invite teammate)"}
+  - {id: flayr-signed-in-flows-crawl, step: 7, status: backlog, depends_on: [flayr-signed-in-config-flows, crawl-mode-flows, target-overlay-cli, crawl-run-queue, a11y-engines-audits, style-sampling], title: "Walkthrough crawls of the 4 flows at desktop/tablet/mobile on dragon"}
+  - {id: flayr-signed-in-full-measure-review, step: 7, status: backlog, depends_on: [flayr-signed-in-flows-crawl, curves-accept, ui-peoples-ease, ui-suggestions-panel], title: "Full signed-in crawl in chunks, measure everything, founder review + SEQ ratings on the 4 flows"}
+  # Stretch S2: visual clutter (Python, A/B)
+  - {id: measure-visual-uv-project, step: S2a, status: backlog, core: false, depends_on: [host-rule-env, screenshot-capture], title: "measure-visual/ uv project (pinned, venv/cache under /pantheon)"}
+  - {id: aim-port-metrics, step: S2a, status: backlog, core: false, depends_on: [measure-visual-uv-project], title: "Port AIM m4/m7/m8/m21/m22 + colourfulness (MIT); fidelity on AIM sample images"}
+  - {id: visual-clutter-engine-b, step: S2b, status: backlog, core: false, depends_on: [measure-visual-uv-project], title: "visual-clutter package (Rosenholtz FC/SE) as engine B for m7/m8"}
+  - {id: measure-visual-family-cli, step: S2b, status: backlog, core: false, depends_on: [aim-port-metrics, visual-clutter-engine-b, metric-tree-rollup], title: "`ariadne measure --visual` over screenshots at fold and page; Visual family (uncalibrated until a deliberate curves version)"}
+  - {id: ui-visual-ab, step: S2b, status: backlog, core: false, depends_on: [measure-visual-family-cli, ui-metric-tree-panel], title: "UI: AIM vs visual-clutter A/B view"}
+
+# Planning notes carried from Epic 1 execution (fold into the stories above at /plan time).
+planning_notes:
+  - "curves listCurves() throws on one corrupt file (fail-closed in Epic 1); the calibration picker should get {name, current, error?} per file (C11 change)."
+  - "Only listCurves(), loadCurves(name), readCurrent(), resolve(sel) from curves-store may be re-exported from src/read/index.ts; curvesStoreAt/defaultCurvesDirs/validateCurvesFile/setCurrent never."
+  - "calibration-derive: leaves usually 0 on simple pages (items.riskyActions, requiredInputs, navigation, hiddenControls) need linear-clamped anchors when the exemplar simple statistic is <= 0."
+  - "Feature ids: a badge appearing ('Inbox' -> 'Inbox (3)') changes the id; ratings keyed on features need the route+title fallback (or strip trailing badges in normalizeName for nav labels)."
+  - "ratings live in ARIADNE_HOME/ratings/<target>.jsonl with `ratings export` to data/ratings/ (rater names only)."

@@ -173,3 +173,8 @@ design_handoff:
   wireframes: .pHive/design/ariadne-ui-g1/v1-views/
   index_entry: ".pHive/design/index.yaml (topic ariadne-ui-g1)"
   rule: "Build to this story's view section(s) in the brief and its cross-view rules. The brief wins over this story on layout; report any conflict."
+
+carryover_notes:
+  # Added during Epic 1 execution (reviews and integration); read before research.
+  - "The job page shows Run again only if the caller supplies a handler: this story supplies it."
+  - "Measure jobs register in ARIADNE_HOME/jobs (src/jobs.ts); JobErrorCode/CliEnvelope are single-sourced in src/jobs.ts."

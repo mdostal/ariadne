@@ -192,3 +192,7 @@ references:
       `ariadne crawl`. A chunk is one crawl-set member's session, rotating desktop -> tablet -> mobile across cycles.
       Re-enqueue is a new status cycle: the QueueJob file never changes; cycle + 1, state 'queued', new queuedAt
       (tail of the FIFO, ordered by queuedAt).
+
+carryover_notes:
+  # Added during Epic 1 execution (reviews and integration); read before research.
+  - "LockHandle/acquireLockHandle live in src/lock.ts (viewport-presets-crawl-sets): import, don't redeclare. src/jobs.ts and `jobs list|cancel` already exist (ui-scaffold-guards): extend."

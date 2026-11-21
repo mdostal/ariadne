@@ -190,3 +190,7 @@ references:
     relevant_excerpt: |
       Decision 6 (affirmed): config flows have a required, unique `id` slug that is never reused once rated.
       Auto flows are `auto:<stateId>`. Accepted suggestions become `sugg-<shortid>`, renamable only while unrated.
+
+carryover_notes:
+  # Added during Epic 1 execution (reviews and integration); read before research.
+  - "src/read/scores.ts builds the current measure config from scores.measureConfig.target (the file's own claim): take the target from the snapshot's graph.json instead when the measure config becomes real."
