@@ -17,7 +17,7 @@ import {
 } from '../src/measure/curves-store.ts';
 import { leafDef } from '../src/measure/leaves/registry.ts';
 import { NotFoundError } from '../src/read/validate.ts';
-import { bareSpecifiers, importsOf, walkImports } from './import-walk.ts';
+import { bareSpecifiers, buildTimePaths, importsOf, walkImports } from './import-walk.ts';
 
 const REPO = resolvePath(dirname(fileURLToPath(import.meta.url)), '..');
 const src = (...parts: string[]): string => join(REPO, 'src', ...parts);
@@ -454,8 +454,7 @@ test('AC6: the same name with an identical contentHash is listed once; a repo-on
 
 test('AC6: the default repo source is ARIADNE_CURVES_REPO, read at call time; unset, relative or missing is no repo source', () => {
   // metric-tree-rollup: never derived from import.meta.url (the UI bundles this module).
-  const code = readFileSync(src('measure', 'curves-store.ts'), 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.doesNotMatch(code, /import\.meta\.url/);
+  assert.deepEqual(buildTimePaths(src('measure', 'curves-store.ts')), []);
   const saved = process.env.ARIADNE_CURVES_REPO;
   const repoDir = tmp('env-repo');
   const file = join(tmp('env-file'), 'f');

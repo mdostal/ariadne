@@ -24,7 +24,7 @@ import { createReadApi, NotFoundError, type AvailableReadApi } from '../src/read
 import { writeGraphJson } from '../src/store.ts';
 import { uiServerEnv } from '../src/cli/ui-env.ts';
 import { sampleGraph } from './helpers.ts';
-import { bareSpecifiers, importsOf, walkImports } from './import-walk.ts';
+import { bareSpecifiers, buildTimePaths, buildTimePathUses, importsOf, walkImports } from './import-walk.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const src = (...parts: string[]): string => join(REPO, 'src', ...parts);
@@ -622,11 +622,29 @@ test('repo curves: createReadApi() takes the repo source from ARIADNE_CURVES_REP
   }
   // Roots given explicitly without curvesRepo mean no repo source, whatever the environment says.
   withEnv(env(repo), () => assert.deepEqual(createReadApi({ runsRoot: f.runs, home: f.home }).listCurves(), []));
-  // No module reachable from src/read derives a path from import.meta.url (the UI bundles them).
-  for (const file of walkImports(src('read', 'index.ts')).keys()) {
-    const code = readFileSync(file, 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
-    assert.doesNotMatch(code, /import\.meta\.url/, file);
+  // No module reachable from src/read derives a path at build time (the UI bundles them).
+  assert.deepEqual(buildTimePathUses(src('read', 'index.ts')), []);
+});
+
+test('build-path guard: import.meta and __dirname are found as syntax nodes; comments and strings never match', () => {
+  const uses = (code: string): string[] => buildTimePaths('x.ts', code);
+  // Every form is caught, including after a '//' inside a string on the same line.
+  assert.deepEqual(uses("const u = 'http://x'; const d = import.meta.dirname;"), ['import.meta']);
+  assert.deepEqual(uses('const u = `http://x/${a}`; const f = __dirname;'), ['__dirname']);
+  assert.deepEqual(uses('const r = /\\/\\//; const p = new URL(".", import.meta.url);'), ['import.meta']);
+  assert.deepEqual(uses('const m = import.meta;'), ['import.meta']);
+  assert.deepEqual(uses('const m = import . meta . resolve("x");'), ['import.meta']);
+  // Comments, strings and templates that only mention them, and look-alike names, do not match.
+  assert.deepEqual(uses("const u = 'http://x'; // import.meta.url\n/* __dirname */ const y = 1;"), []);
+  assert.deepEqual(uses('/** Never use import.meta.url here. */\nexport const z = 2;'), []);
+  assert.deepEqual(uses("const s = 'import.meta.url and __dirname'; const t = `import.meta ${'__dirname'}`;"), []);
+  assert.deepEqual(uses('const importMetaUrl = 1; const dirnameOf = 2;'), []);
+  // The guard walks every module reachable from src/read/index.ts, and it sees a real use.
+  const reached = [...walkImports(src('read', 'index.ts')).keys()];
+  for (const f of [src('read', 'scores.ts'), src('measure', 'tree.ts'), src('measure', 'curves-store.ts'), src('measure', 'leaves', 'registry.ts'), src('paths.ts'), src('config.ts')]) {
+    assert.ok(reached.includes(f), `${f} is reachable from src/read/index.ts`);
   }
+  assert.ok(buildTimePaths(join(REPO, 'test', 'tree.test.ts')).includes('import.meta'), 'this test file itself uses import.meta.url');
 });
 
 test('repo curves: `ariadne ui` hands the server ARIADNE_CURVES_REPO (<repo>/curves unless an absolute path is given)', () => {

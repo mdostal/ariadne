@@ -99,6 +99,23 @@ unit, scopes, curve, informational, since). Implementations sit next to it and a
 | Leaf | Family | Level | Unit | Scopes | Curve | Since |
 |---|---|---|---|---|---|---|
 | `items.controls` | items | state | count | fold, page | log-normal | 1 |
+| `items.actions` | items | state | count | fold, page | log-normal | 2 |
+| `items.inputs` | items | state | count | fold, page | log-normal | 2 |
+| `items.links` | items | state | count | fold, page | log-normal | 2 |
+| `items.navigation` | items | state | count | fold, page | log-normal | 2 |
+| `items.requiredInputs` | items | state | count | fold, page | log-normal | 2 |
+| `items.riskyActions` | items | state | count | fold, page | log-normal | 2 |
+| `items.hiddenControls` | items | state | count | page | log-normal | 2 |
+| `items.headings` | items | state | count | page | log-normal | 2 |
+| `items.textLength` | items | state | chars | page | log-normal | 2 |
+| `items.textDensity` | items | state | chars per 10k css px2 | page | log-normal | 2 |
+| `items.openDialogs` | items | state | count | fold, page | linear-clamped | 2 |
+| `items.choiceCostSec` | items | state | s | fold, page | log-normal | 2 |
+
+`registryVersion` is 2 (leaves-items added the twelve leaves after `items.controls`). `curve` is the
+registry's default for calibration; a leaf is always scored with the curve its anchor names, so a
+leaf that is usually 0 (such as `items.riskyActions`) gets a `linear-clamped` anchor (see "Anchors").
+No leaf here is informational.
 
 ### The fold rule
 
@@ -106,11 +123,70 @@ Every fold-scope leaf uses `inFold()` (`src/measure/leaves/fold.ts`): a control 
 `visibility !== 'hidden' && box.y < viewport.height && box.x < viewport.width`, with the snapshot's
 viewport. `Control.visibility === 'folded'` is never read: geometry decides.
 
-### items.controls
+### Items
 
-The interactive controls on the state. `page` counts every control whose visibility is not
-`'hidden'`, risky ones included (risk is a crawl concern, not a complexity one); `fold` counts those
-of them in the fold. Coverage is null (it is not a structural leaf).
+Every Items leaf is a raw count or unit per state, measured by `src/measure/leaves/items.ts`. Coverage
+is null on all of them (none is structural).
+
+**In-scope controls.** `page` = the state's controls whose `visibility` is not `'hidden'`; `fold` =
+those of them that pass the fold rule above. A leaf registered for `page` only has no `fold` key in
+`scores.json`: headings and text have no boxes, so a fold value cannot be derived from stored facts.
+
+**Role classes** (`roleClass()`; stored controls have no type or submit flag, so the role alone decides):
+
+| Class | Roles |
+|---|---|
+| links | `link` |
+| inputs | `textbox`, `searchbox`, `combobox`, `listbox`, `checkbox`, `radio`, `switch`, `slider`, `spinbutton`, `option` |
+| actions | every other role (`button`, `menuitem`, `tab`, `generic`, ...) |
+
+The classes partition the controls, so `actions + inputs + links = controls` in each scope.
+
+| Leaf | Definition | Unit | Scopes | Inputs |
+|---|---|---|---|---|
+| `items.controls` | in-scope controls, risky ones included (risk is a crawl concern, not a complexity one) | count | fold, page | `Control.visibility`, `box` |
+| `items.actions` | in-scope controls in the actions class | count | fold, page | `role` |
+| `items.inputs` | in-scope controls in the inputs class | count | fold, page | `role` |
+| `items.links` | in-scope controls in the links class | count | fold, page | `role` |
+| `items.navigation` | in-scope controls inside a navigation landmark (`navLandmark !== null`), any role, so it overlaps `items.links` | count | fold, page | `navLandmark` |
+| `items.requiredInputs` | in-scope inputs with `required === true` (`required` or `aria-required="true"`) | count | fold, page | `role`, `required` |
+| `items.riskyActions` | in-scope controls the crawl classified as risky (`risk !== null`), any role | count | fold, page | `risk` |
+| `items.hiddenControls` | controls with `visibility === 'hidden'` | count | page | `visibility` |
+| `items.headings` | `State.headings.length` | count | page | `headings` |
+| `items.textLength` | `State.textLength` (the body's rendered text length) | chars | page | `textLength` |
+| `items.textDensity` | `textLength / (pageHeight * viewport.width / 10000)`; n/a when the page has no area | chars per 10k css px2 | page | `textLength`, `pageHeight`, snapshot viewport |
+| `items.openDialogs` | `State.dialogs.length`; a dialog is in view, so fold and page are equal | count | fold, page | `dialogs` |
+| `items.choiceCostSec` | `CHOICE_A + CHOICE_B * log2(n + 1)` for n >= 1, else 0; n = enabled (`disabled === false`) in-scope controls | s | fold, page | `disabled`, `visibility`, `box` |
+
+**Missing structure facts.** `items.navigation` and `items.requiredInputs` read the facts that
+collector-structure-facts added. A state measured from an older snapshot has `State.landmarks === null`
+(and null `required` / `navLandmark`); on such a state both leaves are `failed` with error
+`missing structure facts: re-crawl` at every scope, which nulls the Items family at read time (D2)
+instead of hiding a zero. The other leaves still have values. Re-crawling fixes it.
+
+**Known caps.** The collector keeps visible `h1`/`h2` only, at most 10, so `items.headings`
+saturates at 10; raising the cap is a collector change. On mobile, a hamburger menu hides most of the
+navigation at fold, so `items.navigation` at mobile fold differs in kind from desktop; curves are
+keyed per viewport class, so it is never compared against a desktop anchor.
+
+**Choice cost.** `items.choiceCostSec` is the expert (Hick-Hyman) term of Cockburn, Gutwin and
+Greenberg's menu model: A. Cockburn, C. Gutwin, S. Greenberg, "A Predictive Model of Menu
+Performance", Proc. CHI 2007, pp. 627-636. Its calibration ("Hick-Hyman decision parameters a_hh and
+b_hh", p. 632) fits Equation 7 as `T = 0.08 log2(n) + 0.24` (R² = 0.98), so:
+
+| Constant | Value | Paper |
+|---|---|---|
+| `CHOICE_A` | 0.24 s | intercept a_hh |
+| `CHOICE_B` | 0.08 s/bit | slope b_hh |
+
+Both are exported from `src/measure/leaves/items.ts`. These are the paper's values, read from the
+paper; the story's fallback defaults (0.08 s + 0.15 s/bit) were not needed. The information term is
+`log2(n + 1)` (the Hick-Hyman form that counts the option of choosing nothing) rather than the
+paper's `log2(n)`, so one control still costs a choice. The adaptation adds
+`0.08 * log2((n + 1) / n)` s to the paper's value: 0.08 s at n = 1, 0.047 s at n = 2, and under
+0.01 s from n = 12 on (0.0070 s at n = 16). The model has no per-user experience input,
+so only the expert term is used (no visual-search term). Path cost engine A reuses this value per
+screen. Changing either constant changes extracted values and bumps `MEASURE_VERSION`.
 
 ## scores.sqlite
 

@@ -148,7 +148,7 @@ test('AC1: `measure <run-dir>` writes a raw member scores.json with every C2 fie
   const { sourcePath: _sp, ...hashed } = s.measureConfig;
   assert.equal(s.measureConfigHash, sha256(canonicalJson(hashed)));
   assert.equal(s.measureVersion, MEASURE_VERSION);
-  assert.equal(s.registryVersion, 1);
+  assert.equal(s.registryVersion, 2, 'leaves-items bumped the registry once');
   assert.match(s.measuredAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
   assert.ok(Date.parse(s.measuredAt) >= before - 1000);
   assert.deepEqual(Object.keys(s.states).sort(), graph.states.map((st) => st.id).sort());
@@ -158,7 +158,8 @@ test('AC1: `measure <run-dir>` writes a raw member scores.json with every C2 fie
     assert.equal(e.route, st.route);
     assert.equal(e.title, st.title);
     assert.equal(e.coverage, handCoverage(st));
-    assert.deepEqual(Object.keys(e.leaves), ['items.controls']);
+    // Every registered state leaf, in registry order (test/leaves-items.test.ts checks the Items values).
+    assert.deepEqual(Object.keys(e.leaves), REGISTRY.leaves.map((l) => l.id));
     assert.deepEqual(Object.keys(e.leaves['items.controls']).sort(), ['fold', 'page']);
   }
   assert.deepEqual(s.flows, {});
@@ -227,12 +228,12 @@ test('AC2: the fold rule reads geometry, never visibility "folded"', () => {
 });
 
 test('AC2: the registry pins items.controls', () => {
-  assert.deepEqual(REGISTRY, {
-    registryVersion: 1,
-    leaves: [{ id: 'items.controls', family: 'items', level: 'state', unit: 'count', scopes: ['fold', 'page'], curve: 'log-normal', informational: false, since: 1 }],
-  });
+  // leaves-items added twelve Items leaves (registryVersion 2); items.controls is unchanged and first.
+  assert.equal(REGISTRY.registryVersion, 2);
+  assert.deepEqual(REGISTRY.leaves[0], { id: 'items.controls', family: 'items', level: 'state', unit: 'count', scopes: ['fold', 'page'], curve: 'log-normal', informational: false, since: 1 });
   assert.equal(leafDef('items.controls'), REGISTRY.leaves[0]);
-  assert.deepEqual(STATE_LEAVES.map((l) => l.def.id), ['items.controls']);
+  assert.equal(STATE_LEAVES[0], itemsControls);
+  assert.deepEqual(STATE_LEAVES.map((l) => l.def.id), REGISTRY.leaves.map((l) => l.id));
 });
 
 // ---------- AC3: ranking via src/read ----------
@@ -395,7 +396,8 @@ test('AC6: scores.sqlite mirrors scores.json: leaf_values per (state, leaf, scop
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((t) => t.name);
     assert.deepEqual(tables, ['flows', 'leaf_values'], 'built fresh: the old file was replaced, not reopened');
     const rows = db.prepare('SELECT * FROM leaf_values ORDER BY subject_id, leaf_id, scope').all() as Record<string, unknown>[];
-    assert.equal(rows.length, graph.states.length * 2);
+    // One row per (state, leaf, registered scope): page-only leaves have one, fold + page leaves two.
+    assert.equal(rows.length, graph.states.length * REGISTRY.leaves.reduce((n, l) => n + l.scopes.length, 0));
     const expected = Object.entries(scores.states)
       .flatMap(([id, st]) => Object.entries(st.leaves).flatMap(([leaf, scopes]) => Object.entries(scopes).map(([scope, v]) => ({
         snapshot_id: scores.snapshotId, level: 'state', subject_id: id, leaf_id: leaf, scope,

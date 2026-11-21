@@ -7,13 +7,30 @@
 import type { State, Viewport, ViewportClass } from '../../model.ts';
 import type { LeafDef, LeafId, LeafLevel, LeafRegistry, LeafScope } from '../scores.ts';
 
+/** A state-level, non-informational Items leaf. */
+const items = (id: LeafId, unit: string, scopes: LeafScope[], since: number, curve: LeafDef['curve'] = 'log-normal'): LeafDef => ({
+  id, family: 'items', level: 'state', unit, scopes, curve, informational: false, since,
+});
+const FOLD_PAGE: LeafScope[] = ['fold', 'page'];
+const PAGE: LeafScope[] = ['page'];
+
 export const REGISTRY: LeafRegistry = {
-  registryVersion: 1,
+  registryVersion: 2,
   leaves: [
-    {
-      id: 'items.controls', family: 'items', level: 'state', unit: 'count', scopes: ['fold', 'page'],
-      curve: 'log-normal', informational: false, since: 1,
-    },
+    items('items.controls', 'count', FOLD_PAGE, 1),
+    // leaves-items (registry 2). Catalogue: docs/measure.md "Items".
+    items('items.actions', 'count', FOLD_PAGE, 2),
+    items('items.inputs', 'count', FOLD_PAGE, 2),
+    items('items.links', 'count', FOLD_PAGE, 2),
+    items('items.navigation', 'count', FOLD_PAGE, 2),
+    items('items.requiredInputs', 'count', FOLD_PAGE, 2),
+    items('items.riskyActions', 'count', FOLD_PAGE, 2),
+    items('items.hiddenControls', 'count', PAGE, 2),
+    items('items.headings', 'count', PAGE, 2),
+    items('items.textLength', 'chars', PAGE, 2),
+    items('items.textDensity', 'chars per 10k css px2', PAGE, 2),
+    items('items.openDialogs', 'count', FOLD_PAGE, 2, 'linear-clamped'),
+    items('items.choiceCostSec', 's', FOLD_PAGE, 2),
   ],
 };
 
@@ -41,4 +58,3 @@ export interface StateLeafImpl {
   def: LeafDef;
   measure(state: State, ctx: StateLeafContext): Partial<Record<LeafScope, number | null>>;
 }
-

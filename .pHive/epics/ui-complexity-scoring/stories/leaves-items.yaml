@@ -1,7 +1,7 @@
 id: leaves-items
 epic: ui-complexity-scoring
 title: Measure every Items leaf (fold and page) as raw values in scores.json
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 3a

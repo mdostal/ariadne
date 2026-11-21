@@ -65,3 +65,28 @@ export function walkImports(entry: string): Map<string, Imports> {
 
 export const bareSpecifiers = (mods: Map<string, Imports>): string[] =>
   [...new Set([...mods.values()].flatMap((m) => m.specifiers.filter((s) => !s.startsWith('.'))))].sort();
+
+/**
+ * The build-time-resolved paths in `text` (the source of `file`): every `import.meta` meta-property
+ * (url, dirname, filename, resolve, or bare) and every `__dirname` identifier, found as syntax nodes.
+ * Code reachable from src/read is bundled into the UI server, where these point at the bundle, not
+ * the source tree (builder brief, "UI bundle gate"). Comments and string or template literals that
+ * merely mention them are not syntax nodes, so they never match. Returns each use as printed.
+ */
+export function buildTimePaths(file: string, text: string = readFileSync(file, 'utf8')): string[] {
+  const kind = file.endsWith('.tsx') ? ts.ScriptKind.TSX : file.endsWith('.js') || file.endsWith('.mjs') ? ts.ScriptKind.JS : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
+  const found: string[] = [];
+  const visit = (n: ts.Node): void => {
+    if (ts.isMetaProperty(n) && n.keywordToken === ts.SyntaxKind.ImportKeyword) found.push('import.meta');
+    else if (ts.isIdentifier(n) && n.text === '__dirname') found.push('__dirname');
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return found;
+}
+
+/** The modules reachable from `entry` that use a build-time-resolved path (buildTimePaths). */
+export function buildTimePathUses(entry: string): string[] {
+  return [...walkImports(entry).keys()].filter((f) => buildTimePaths(f).length > 0);
+}
