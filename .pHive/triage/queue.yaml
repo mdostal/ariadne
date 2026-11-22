@@ -464,3 +464,23 @@ items:
   state_history:
   - state: inbox
     at: '2026-11-23T02:00:00Z'
+- id: t-028
+  state: inbox
+  kind: bug
+  title: Script navigation or redirect into an excluded route records a state
+  description: 'excludeRoutes is checked on hrefs (candidateActions, the excluded-edge loop) and for screenshots, but not
+    on the URL an action actually lands on. A JS navigation or a server redirect from an allowed href into an excluded route
+    is fetched, recorded as a state, queued and explored (only its screenshot is dropped). Safety still holds (robots, risky,
+    mutating block). Treat landing on an excluded route like left-app in explore(): a blocked edge, no state; and name redirects
+    in D11.'
+  reporter: excluded-route-edges review
+  reported_at: '2026-11-23T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-23T05:00:00Z'
