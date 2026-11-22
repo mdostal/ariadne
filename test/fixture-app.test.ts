@@ -70,6 +70,19 @@ const MARKERS: Record<string, string[]> = {
   '/v2/dead-end': ['Dead end'],
   '/v2/legacy': ['href="/v2/admin/old">Old admin</a>'],
   '/v2/admin/old': ['Old admin'],
+  '/v2/probe/speculation': ['<script type="speculationrules">', '"/private/sp-prefetch"', '"/_vercel/insights/sp-prefetch"', '"/v2/go-sp-private"', '"prerender"', '"href_matches":"/private/sp-doc/*"', "attachShadow({ mode: 'closed' })"],
+  '/v2/probe/prerendered': ["fetch('/v2/api/no/from-prerender'"],
+  '/v2/probe/speculation-header': ['Speculation header probe'],
+  '/v2/probe/rules.json': ['"/private/sp-header"', '"/private/sp-header-prerender"'],
+  '/v2/probe/websocket': ["open(WebSocket, '/v2/ws')", "'/v2/ws-frame'", '/v2/ws-worker', "ws.send('DELETE everything')"],
+  '/v2/probe/shared-worker': ['new SharedWorker(src)', 'new f.contentWindow.SharedWorker(src)', '/v2/api/no/shared', 'Worker started'],
+  '/v2/probe/beacons': ["addEventListener('pagehide'", "addEventListener('unload'", 'Navigator.prototype.sendBeacon.call', 'new Blob(', 'new FormData()', 'keepalive: true', '/_vercel/insights/keepalive-pagehide'],
+  '/v2/probe/beacon-allowed': ["navigator.sendBeacon('/v2/api/ok/beacon', 'x=1')\">Rate this page</button>", "'/v2/api/ok/beacon-hide'"],
+  '/v2/probe/speculation-variants': ['<template shadowrootmode="open">', '"/private/sv-dsd-open"', "late.type = 'speculationrules'", 'data.firstChild.data', 'document.createTextNode('],
+  '/v2/probe/speculation-nested': ['<template shadowrootmode="open"><p>Level 2</p>', '<p>Level 3</p>', '"/private/sn-3"', '"/private/sn-b2"'],
+  '/v2/probe/webtransport': ["/wt-page", '/wt-worker', '/wt-nested', '/wt-data', 'new WebTransport('],
+  '/v2/probe/reporting': ['Reporting probe', '<img src="/private/pixel.svg"'],
+  '/v2/probe/regressions': ["fetch('/v2/go-insights')", 'ping="/v2/api/no/ping"', 'srcdoc=', '/v2/api/no/worker', "'PURGE'", "'/v2/api/no/xhr-sync', false", "'/v2/api/no/beacon-open'"],
   '/v2/responsive': ['<link rel="stylesheet" href="/v2/static/responsive.css">'],
   '/v2/responsive-xo': ['x/breakpoints.css">'],
   '/v2/static/responsive.css': ['@media (min-width: 900px)'],
@@ -130,7 +143,7 @@ test('every route in the README route table is served, and every served route is
   const listed: string[] = [];
   for (const line of section.split('\n')) {
     if (!line.startsWith('|') || /^\| (Route|---) \|/.test(line)) continue;
-    const m = line.match(/^\| `(\/[^`]*)` \| (html|css|svg|redirect|stream) \| [^|]+ \| [^|]+ \|$/);
+    const m = line.match(/^\| `(\/[^`]*)` \| (html|css|svg|json|redirect|stream) \| [^|]+ \| [^|]+ \|$/);
     assert.ok(m, `unparseable route-table row: ${line}`);
     listed.push(m[1]);
   }
@@ -143,7 +156,7 @@ test('every route returns 200 with its content type and planted markers', async 
   for (const route of allRoutes) {
     const r = await get(baseFor(route), route);
     assert.equal(r.status, 200, route);
-    const type = route.endsWith('.css') ? 'text/css' : route.endsWith('.svg') ? 'image/svg+xml' : 'text/html';
+    const type = route.endsWith('.css') ? 'text/css' : route.endsWith('.svg') ? 'image/svg+xml' : route.endsWith('.json') ? 'application/speculationrules+json' : 'text/html';
     assert.equal(r.type, type, route);
     if (type === 'text/html') assert.ok(r.body.startsWith('<!doctype html>') && r.body.includes(`<title>Fixture ${route}</title>`), route);
     for (const m of MARKERS[route]) assert.ok(r.body.includes(m), `${route} lacks ${JSON.stringify(m)}`);

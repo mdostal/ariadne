@@ -8,6 +8,9 @@ import {
 import { ConfigError, configHash, type CrawlConfig } from './config.ts';
 import { captureState, cssRejectedByBrowser, SCREENS_DIR, typedField, type TypedField } from './crawl/screenshot.ts';
 import {
+  GUARD_BINDING, guardScript, newTunnelSecret, proxyArgs, startBlackhole, startTunnel, TUNNEL_USER, tunnelOrigins, withoutUnroutedHeaders, type LocalProxy,
+} from './crawl/unrouted.ts';
+import {
   effectiveActionDelayMs, egressAllowed, fetchRobots, ROBOTS_CACHE_MAX_AGE_MS, ROBOTS_MAX_CRAWL_DELAY_SEC, ROBOTS_MAX_REDIRECTS,
   robotsVerdict, type RobotsPolicy,
 } from './crawl/robots.ts';
@@ -254,13 +257,22 @@ export class Crawler {
   private userAgent = '';
   /** The CDP session that checks this page's document redirect hops (onPausedResponse). */
   private cdp!: CDPSession;
+  /** The browser-wide CDP session that judges every request of every target (onPausedRequest, D3). */
+  private browserCdp!: CDPSession;
+  /** The listener every ws:// and wss:// connection is sent to and dropped at (D3). */
+  private blackhole: LocalProxy | null = null;
+  /** The CONNECT tunnel every https connection goes through, so WebTransport cannot connect (D3). */
+  private tunnel: LocalProxy | null = null;
   /** URLs of popup navigations the current action started (never loaded): the new-tab edge targets. */
   private popupNavs: string[] = [];
   /** robots.txt verdicts per URL (without hash) for this snapshot: null allowed, else why not. */
   private robotsVerdicts = new Map<string, string | null>();
 
+  private readonly startOrigin: string;
+
   constructor(private opts: CrawlOptions) {
     this.cfg = opts.config;
+    this.startOrigin = new URL(this.cfg.startUrl).origin;
     const vp = this.cfg.viewports[opts.viewport];
     if (!vp) throw new Error(`Unknown viewport "${opts.viewport}". Known: ${Object.keys(this.cfg.viewports).join(', ')}`);
     this.vp = { ...vp, name: vp.name ?? opts.viewport };
@@ -345,7 +357,7 @@ export class Crawler {
       this.checkpoint();
       throw err;
     } finally {
-      await this.browser?.close().catch(() => {});
+      await this.closeBrowser();
     }
     this.finish();
     return { graph: this.graph, runDir: this.runDir };
@@ -364,8 +376,74 @@ export class Crawler {
     this.stopNote = reason;
   }
 
+  private async closeBrowser(): Promise<void> {
+    await this.browser?.close().catch(() => {});
+    await this.blackhole?.close().catch(() => {});
+    await this.tunnel?.close().catch(() => {});
+    this.blackhole = null;
+    this.tunnel = null;
+  }
+
+  /** A request kind blocked outside the route layer (D3): counted like the route layer's aborts. */
+  private countBlocked = (): void => {
+    if (this.graph) this.stats.blockedRequests++;
+  };
+
+  /**
+   * Why safety refuses a request at the request stage, or null: egress, blockRequestPatterns, and
+   * a non-GET/HEAD/OPTIONS request outside mutatingAllowPatterns. The route layer and the
+   * browser-wide Fetch session apply exactly this rule.
+   */
+  private requestBlock(url: string, method: string): string | null {
+    if (!egressAllowed(url, this.startOrigin)) return 'egress refused';
+    const b = this.blockRes.find((r) => r.test(url));
+    if (b) return `matches blockRequestPatterns /${b.source}/`;
+    const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase());
+    if (this.cfg.safety.blockMutatingRequests && mutating && !this.mutAllow.some((r) => r.test(url))) return `${method.toUpperCase()} outside mutatingAllowPatterns`;
+    return null;
+  }
+
+  /** Launches the browser with every layer of D3 in place; on failure nothing is left running (fail closed). */
   private async launch(): Promise<void> {
-    this.browser = await chromium.launch({ headless: this.cfg.headless });
+    try {
+      await this.launchLayers();
+    } catch (e) {
+      await this.closeBrowser();
+      throw e;
+    }
+  }
+
+  private async launchLayers(): Promise<void> {
+    this.blockRes = this.cfg.safety.blockRequestPatterns.map((p) => new RegExp(p, 'i'));
+    this.mutAllow = this.cfg.safety.mutatingAllowPatterns.map((p) => new RegExp(p, 'i'));
+    // WebSockets from any context (workers too) are sent to a local listener that drops them (not
+    // counted: any local process can reach it), and https goes through a local tunnel, which leaves
+    // WebTransport (workers too) unable to connect. The tunnel takes only this crawl's secret, which
+    // lives in this closure and Chromium's auth cache: never logged, stored or put in the graph.
+    const secret = newTunnelSecret();
+    this.blackhole = await startBlackhole();
+    this.tunnel = await startTunnel({ secret, origins: tunnelOrigins([this.cfg.startUrl, ...this.cfg.safety.allowedOrigins]) });
+    const tunnelPort = this.tunnel.port;
+    this.browser = await chromium.launch({ headless: this.cfg.headless, args: proxyArgs(this.blackhole.port, tunnelPort) });
+    // Every request of every target (SharedWorkers, out-of-process frames, workers, keepalive
+    // requests sent while a document unloads) pauses here at the request stage, before Playwright's
+    // route layer or after it. Playwright passes on unrouted any request it cannot tie to a frame
+    // (one without a networkId, such as an unload beacon), so this session is the one that judges
+    // those. It applies the same request-stage rule as the route layer, so a routed request gets
+    // the same verdict twice and is counted once, by whichever layer refuses it.
+    this.browserCdp = await this.browser.newBrowserCDPSession();
+    this.browserCdp.on('Fetch.requestPaused', (e) => void this.onPausedRequest(e));
+    // The tunnel's 407 is answered here with the secret, for the tunnel only (a server's own 401 is
+    // left to the browser's default); Chromium then sends it on every later CONNECT by itself.
+    const answered = new Set<string>();
+    const cdp = this.browserCdp;
+    cdp.on('Fetch.authRequired', (e) => {
+      const ours = e.authChallenge.source === 'Proxy' && /^(https?:\/\/)?127\.0\.0\.1:(\d+)$/.exec(e.authChallenge.origin)?.[2] === String(tunnelPort) && !answered.has(e.requestId);
+      if (ours) answered.add(e.requestId);
+      const authChallengeResponse = ours ? { response: 'ProvideCredentials' as const, username: TUNNEL_USER, password: secret } : { response: 'Default' as const };
+      cdp.send('Fetch.continueWithAuth', { requestId: e.requestId, authChallengeResponse }).catch(() => {});
+    });
+    await cdp.send('Fetch.enable', { handleAuthRequests: true, patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
     const base = this.vp.isMobile ? devices['iPhone 13'] : devices['Desktop Chrome'];
     this.context = await this.browser.newContext({
       viewport: { width: this.vp.width, height: this.vp.height },
@@ -379,16 +457,24 @@ export class Crawler {
     });
     this.context.setDefaultNavigationTimeout(this.cfg.politeness.navigationTimeoutMs);
     this.context.setDefaultTimeout(this.cfg.politeness.settleTimeoutMs + 2000);
-    const blockRes = (this.blockRes = this.cfg.safety.blockRequestPatterns.map((p) => new RegExp(p, 'i')));
-    const mutAllow = (this.mutAllow = this.cfg.safety.mutatingAllowPatterns.map((p) => new RegExp(p, 'i')));
-    const startOrigin = new URL(this.cfg.startUrl).origin;
+    const startOrigin = this.startOrigin;
+    // In every frame, before the page's scripts: SharedWorker stub, sendBeacon filter, speculation
+    // rules neutralised, fetchLater / RTCPeerConnection / WebTransport removed (src/browser/guard.js).
+    await this.context.exposeBinding(GUARD_BINDING, this.countBlocked);
+    await this.context.addInitScript(guardScript({ dropBeacons: this.cfg.safety.blockMutatingRequests, beaconAllow: this.cfg.safety.mutatingAllowPatterns }));
+    // A WebSocket opened in a page frame is closed before it connects (no allowlist in Epic 1): its
+    // handshake and frames never leave the browser. The black hole catches the rest.
+    await this.context.routeWebSocket(() => true, async (ws) => {
+      this.countBlocked();
+      await ws.close({ code: 1008, reason: 'blocked by the crawler' }).catch(() => {});
+    });
     await this.context.route('**/*', async (route) => {
       const req = route.request();
       const url = req.url();
       const method = req.method().toUpperCase();
       const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(method);
-      if (!egressAllowed(url, startOrigin) || blockRes.some((r) => r.test(url)) || (this.cfg.safety.blockMutatingRequests && mutating && !mutAllow.some((r) => r.test(url)))) {
-        if (this.graph) this.stats.blockedRequests++;
+      if (this.requestBlock(url, method) !== null) {
+        this.countBlocked();
         return route.abort('blockedbyclient');
       }
       // robots.txt (D11): navigation requests only, in any frame, on allowed origins only. A
@@ -418,6 +504,8 @@ export class Crawler {
     this.cdp = await this.context.newCDPSession(this.page);
     this.cdp.on('Fetch.requestPaused', (e) => void this.onPausedResponse(e, startOrigin));
     await this.cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Response' }] });
+    // A prerendered page never activates or runs (its speculation rules are neutralised anyway).
+    await this.cdp.send('Page.setPrerenderingAllowed', { isAllowed: false });
     // Never accept a native confirm()/prompt(): dismiss is the safe answer.
     this.page.on('dialog', (d) => d.dismiss().catch(() => {}));
     // A top-level navigation (this page's, or a popup's) the interceptor aborted for robots.txt or a
@@ -434,7 +522,6 @@ export class Crawler {
     // would abort the crawl at its first collect, so it is refused here, before any request.
     const rejected = await cssRejectedByBrowser(this.page, this.cfg.signature.ignoreSelectors);
     if (rejected.length > 0) {
-      await this.browser.close().catch(() => {});
       throw new ConfigError(`Invalid config:\n  - signature.ignoreSelectors: ${JSON.stringify(rejected[0])} is not CSS the browser can parse`);
     }
   }
@@ -555,9 +642,38 @@ export class Crawler {
           }
         }
       }
+      // Speculation-Rules, Reporting-Endpoints, Report-To and NEL headers (D3) are dropped: the
+      // browser would send what they ask for (rule-set fetches, prefetches, prerenders, reports)
+      // outside every route. Only the headers change; the body still streams. A dropped
+      // Speculation-Rules header counts as a blocked request.
+      const stripped = withoutUnroutedHeaders(e.responseHeaders ?? []);
+      if (stripped !== null) {
+        if (stripped.speculation) this.countBlocked();
+        await cdp.send('Fetch.continueResponse', { requestId: e.requestId, responseCode: status, responsePhrase: e.responseStatusText ?? '', responseHeaders: stripped.kept });
+        return;
+      }
       await cdp.send('Fetch.continueRequest', { requestId: e.requestId });
     } catch {
       // The page or the browser went away while the response was paused.
+    }
+  }
+
+  /**
+   * A request of any target, paused at the request stage by the browser-wide Fetch session (D3).
+   * It is refused (BlockedByClient) when requestBlock refuses it; anything else continues at once.
+   * Redirect hops pause here too, so every hop of a request the route layer never saw is judged.
+   */
+  private async onPausedRequest(e: PausedRequest): Promise<void> {
+    const cdp = this.browserCdp;
+    try {
+      if (this.requestBlock(e.request.url, e.request.method) !== null) {
+        this.countBlocked();
+        await cdp.send('Fetch.failRequest', { requestId: e.requestId, errorReason: 'BlockedByClient' });
+        return;
+      }
+      await cdp.send('Fetch.continueRequest', { requestId: e.requestId });
+    } catch {
+      // The request, its target or the browser went away while it was paused.
     }
   }
 
@@ -1315,11 +1431,18 @@ export class Crawler {
   }
 }
 
+/** The fields of CDP's Fetch.requestPaused (request stage) the browser-wide session reads. */
+interface PausedRequest {
+  requestId: string;
+  request: { url: string; method: string };
+}
+
 /** The fields of CDP's Fetch.requestPaused this crawler reads. */
 interface PausedResponse {
   requestId: string;
   request: { url: string; method: string };
   responseStatusCode?: number;
+  responseStatusText?: string;
   responseHeaders?: { name: string; value: string }[];
 }
 

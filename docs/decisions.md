@@ -98,6 +98,92 @@ third-party analytics and ad pixels. Typing never presses Enter. Native dialogs 
 downloads are refused, and service workers are blocked. When in doubt, the rules block: a missed
 edge is cheap, while a real post or payment is not.
 
+**Amended 2026-11-22 (crawl-unrouted-request-block): requests that skip `context.route`.** The
+network net is only as good as what it sees, and Playwright's `context.route` does not see
+everything a page can send. With the default config these reached the fixture on every load
+(probes in `test/unrouted-requests.test.ts`, all failing on the earlier crawler): a WebSocket
+upgrade and its "DELETE everything" frame (from the page, an about:blank frame and a dedicated
+worker), a WebTransport session (QUIC over UDP, from a worker; found by the first review),
+everything a SharedWorker requests, `sendBeacon` (string, Blob, FormData) and keepalive
+`fetch` sent on pagehide or unload, and speculation-rules prefetch and prerender (into a
+robots-disallowed path, a block-listed path and a redirect into `/private/`). The cause is the same
+for most: Playwright passes on unrouted any request it cannot tie to a frame it knows. Requests
+without a CDP `networkId` (an unloading document's keepalives, a SharedWorker's, an out-of-process
+frame's or a worker's at unload) are continued at once, and SharedWorkers and speculation preloads
+are not attached at all. Each kind is now closed in `launch()` (`src/crawler.ts`,
+`src/crawl/unrouted.ts`, `src/browser/guard.js`), and each block counts in `stats.blockedRequests`
+(except WebTransport, which fails inside the browser before anything is sent, and WebSockets
+dropped by the black hole, which any local process can reach, so its connections are not counted):
+
+| Request kind | How it is closed |
+| --- | --- |
+| WebSocket from a page frame (any frame, about:blank too) | `context.routeWebSocket` closes it (1008) before it connects: nothing leaves the browser. No allowlist in Epic 1. |
+| WebSocket from anywhere else (dedicated worker, `WebSocketStream`) | Launch flags send every `ws://` and `wss://` connection to a SOCKS "proxy" on 127.0.0.1 that the crawler owns and that drops each connection unread (`--proxy-server=http=direct://;https=127.0.0.1:<tunnel>;socks=socks5://127.0.0.1:<black hole>`, `--proxy-bypass-list=<-loopback>`; Chromium picks the SOCKS entry for WebSocket URLs before the https one). |
+| WebTransport, from any context (page, dedicated, nested, blob: and data: workers) | The same flags send every https connection through a CONNECT tunnel on 127.0.0.1 that the crawler owns; it pipes bytes unread (TLS stays end to end), and the route layer and CDP sessions see https requests as before. Chromium's WebTransport client refuses to connect unless its proxy resolution is DIRECT, so every WebTransport session fails with `net::ERR_TUNNEL_CONNECTION_FAILED` before a single packet (tested: a worker's session to the fixture's UDP listener sends 0 datagrams, 5 to 15 without the tunnel). This holds in every worker, which an init script cannot reach. Rejected: `--disable-quic`, `--disable-features=WebTransport` and `--disable-blink-features=WebTransport` leave it working; stubbing it per worker through CDP auto-attach loses the race, because Playwright resumes each worker (`Runtime.runIfWaitingForDebugger` from any client releases it) and an http(s) worker's target only attaches after its script has loaded. The init script still removes the constructor from windows. |
+| Anything Playwright passes on unrouted: unload keepalives (`sendBeacon`, keepalive `fetch`) from any frame or worker, SharedWorker requests, a GET sub-resource's redirect hops | A browser-wide CDP Fetch session (`newBrowserCDPSession`, request stage, every target) applies the request-stage rule (`requestBlock`: egress, `blockRequestPatterns`, the mutating block) to every request and every redirect hop. A routed request gets the same verdict from both layers and is counted once, by whichever refuses it; robots.txt stays with the route layer and the page's response-stage session (D11). |
+| SharedWorker | The init script replaces it with an inert stub (an EventTarget with an unconnected port that fires `error`), so none ever starts; the page goes on rendering. |
+| `navigator.sendBeacon` | The init script drops (returns false) a beacon outside `mutatingAllowPatterns`, from any frame and through any reference (`Navigator.prototype` is patched). An allowlisted one goes to the native `sendBeacon`: the route layer sees it while the page is open (and sends it once), the browser-wide session judges it while the page unloads. The story suggested re-sending it as a keepalive `fetch`; the probes showed that is no more visible to the route layer at unload, and the native call keeps the beacon's CORS and content-type rules. |
+| `fetchLater`, `RTCPeerConnection` | Removed by the init script (sent after the page is gone; not HTTP). |
+| Speculation rules (`<script type="speculationrules">`) | The init script makes `HTMLScriptElement.supports('speculationrules')` false and a MutationObserver retypes and removes each rules script before the browser reads it: the parser runs a microtask checkpoint before preparing a script, and a script-inserted rule set is only read in a later microtask. The observer watches the document, every shadow root a script attaches and the open shadow root (declarative ones too) of every element it sees added, for inserted scripts, a script's `type` changing and a script's text changing, so a script inserted inert and later retyped and filled is caught too. No Chromium flag or CSP turns preloading off (checked: `--disable-features=Prerender2,SpeculationRules`, data-saver emulation, `script-src` with `'unsafe-inline'`). |
+| `Speculation-Rules`, `Reporting-Endpoints`, `Report-To` and `NEL` response headers | Only an outermost main frame's speculation header counts, and the page's response-stage session pauses those responses anyway: it continues them without these headers (`Fetch.continueResponse`, headers only; the body still streams), so no rule set is fetched and no report can be configured. A dropped `Speculation-Rules` header counts as a blocked request; reporting headers do not. |
+| Prerendering | `Page.setPrerenderingAllowed(false)` on the crawler's page, so a prerendered page never activates or runs. |
+
+Already blocked by the route layer, and now pinned by tests: fetch with every mutating method,
+XHR (async and sync), `sendBeacon` and keepalive `fetch` while the page is open, a dedicated
+worker's POST, a srcdoc frame's POST, `a[ping]`, a CSP `report-uri` report. A keepalive `fetch` POST
+on pagehide was *not* blocked before (earlier reviews thought it was): it is now. Reports to
+`report-to` / `Reporting-Endpoints` endpoints were never delivered from Playwright's contexts, even
+with `--short-reporting-delay`.
+
+Every layer fails closed: if either local proxy, either CDP session or an init script cannot be
+set up, `launch()` closes the browser and the crawl stops before its first request. If the tunnel
+dies, https and WebTransport fail; nothing falls back to DIRECT.
+
+**The tunnel is closed to other local processes and to private networks** (dragon is a shared
+host; `startTunnel` in `src/crawl/unrouted.ts`). Both proxies listen on 127.0.0.1 only and are
+closed with the browser.
+- *Authentication.* Each crawl draws a random secret (`crypto.randomBytes`), held only in
+  `launch()`'s closure and Chromium's auth cache: never logged, written to disk, or put in the
+  config, stats or graph. A CONNECT without `Proxy-Authorization: Basic ariadne:<secret>` gets 407
+  and is closed. Chromium learns the secret from the browser-wide Fetch session
+  (`handleAuthRequests: true`): a `Fetch.authRequired` whose source is `Proxy` and whose origin is
+  the tunnel gets `ProvideCredentials` once per request; every other challenge (a server's own 401)
+  gets `Default`, as before, so the secret never goes to a server. Chromium then sends it with every
+  later CONNECT by itself. (Playwright's `proxy` launch option cannot express the http/https/socks
+  split, so it is not used.)
+- *Destinations, whatever the credentials.* Port 443 or a crawl origin's port only (403 otherwise).
+  The host is resolved inside the tunnel (`dns.lookup`, all addresses); if any address is
+  loopback, RFC 1918, link-local, CGNAT (100.64/10), 192.0.0.0/24, benchmarking (198.18/15), a
+  TEST-NET, unspecified, multicast or reserved, or IPv6 loopback, ULA, link-local (any address with
+  a zone id), multicast, IPv4-mapped, or NAT64 (64:ff9b::/96) or 6to4 (2002::/16) carrying a refused
+  IPv4 address (`isPrivateAddress`), the tunnel answers 403, unless host:port is exactly a crawl
+  origin's (the start origin or a `safety.allowedOrigins` entry; the fixture runs on 127.0.0.1).
+  It then connects to the addresses it checked, in order until one answers (2.5 s per address
+  while others are left; `localhost` resolves to ::1 first, and a server on 127.0.0.1 only is still
+  reached), never to the name again, so DNS rebinding cannot swap them.
+- *Robustness.* Host and port are validated (port 1 to 65535, IPv6 literals in brackets; 400
+  otherwise), a failed lookup or connect answers 502, and an upstream that has not connected
+  within 10 s gets 502 too. More than 256 open tunnels get 503. Each tunnel's slot is freed exactly
+  once, as soon as either side hangs up: the client's `end` (http.Server sockets stay half-open, so
+  `close` alone never comes), `close` or `error`, before or after the tunnel is up, the upstream
+  closing, or the timeout. A page that aborts fetches to hosts that never answer therefore cannot
+  fill the slots. Request headers must arrive within 10 s and fit in 16 KiB, bytes a client sends
+  before the tunnel is up are held (at most 64 KiB), and every socket has an error handler. Nothing
+  a local client sends can throw out of a handler (fuzz-tested), so it cannot crash a crawl.
+- *The WebSocket sink* cannot take credentials (Chromium sends none to a SOCKS proxy), so anything
+  local may connect to it; it only drops connections, and they are not counted in
+  `stats.blockedRequests` (page-frame WebSockets are counted by the WebSocket route).
+
+Residuals: a speculation rule set the parser puts in a declarative shadow root the guard cannot
+reach in time can still start a GET prefetch, or a prerender's GET of its first URL. Open roots are
+walked at every depth (2- and 3-level nesting tested, as Lit SSR and nested components render
+them), so this is any closed root (`<template shadowrootmode="closed">`; no script can reach it),
+and an open one whose host was already reported to the observer before its root was attached, with
+nothing else added to an observed tree before the rules script ends (a script inside the host ahead
+of the template, written with no whitespace). No script runs, since prerendering is disallowed, and nothing but that
+GET is sent. Only a page that hides rules there on purpose does it. `<link rel="prefetch">` is a
+routed GET sub-resource, so the block list applies and robots.txt does not (as for images, D11).
+
 ## D4. Politeness is enforced in code
 
 There is one crawl per machine (a lock file) and one browser and page per crawl. A delay of at
@@ -549,11 +635,14 @@ it disallows. Off-origin pages are never crawled anyway, so robots.txt is not co
     URL; others become a GET through a request client with its own cookie jar), and the browser
     gets the final response, so it never follows a hop itself.
   - Known gaps: navigations inside an out-of-process (cross-site) iframe are not paused by the
-    page's CDP session, so on a public target a redirect there back into a disallowed or blocked
-    path is fetched (only its first URL is robots-checked); redirect hops of GET sub-resources are
-    never routed; SharedWorker requests, `sendBeacon` on pagehide and WebSocket frames bypass
-    `context.route` altogether. All are for `crawl-unrouted-request-block` / Epic 2 (G2). The
-    post-action `page.url()` check stays as a backstop.
+    page's CDP session, so on a public target a redirect there back into a disallowed path is
+    fetched (only its first URL is robots-checked). Since crawl-unrouted-request-block the
+    browser-wide Fetch session applies the request-stage rule (egress, block list, mutating
+    block) to every request of every target, so only the robots.txt check of such hops is
+    missing. For Epic 2 (G2). SharedWorker requests, unload beacons,
+    WebSockets, speculation rules and the redirect hops of GET sub-resources were closed by
+    `crawl-unrouted-request-block` (D3, amended 2026-11-22). The post-action `page.url()` check
+    stays as a backstop.
 - **Recording.** Every robots edge has `activated: false`, `to: null` and `risk: 'robots'`, so it is
   never traversable. A start URL that robots.txt disallows leaves a zero-state snapshot with status
   `interrupted` and stopReason `robots: start URL disallowed (<reason>)`, resumable once robots.txt
@@ -573,8 +662,13 @@ it disallows. Off-origin pages are never crawled anyway, so robots.txt is not co
   `{ fetched: false, optOut: true, optOutReason }`.
 - **Egress hook (SEC E2, for Epic 2).** The interceptor and the robots.txt fetch share one hook,
   `egressAllowed(url, startOrigin)`. Epic 1 allows everything; G2 fills it so that a crawl of a
-  public origin cannot reach loopback, RFC 1918 or link-local addresses. WebSocket traffic is not
-  covered by `context.route` and needs its own decision then.
+  public origin cannot reach loopback, RFC 1918 or link-local addresses. WebSockets never connect
+  at all (D3, amended 2026-11-22); an allowlist for them would need its own egress decision.
+  Since crawl-unrouted-request-block the rule is already enforced for https where resolved
+  addresses are visible: the CONNECT tunnel refuses private addresses unless host:port is a crawl
+  origin's, and connects to the address it checked (D3). The split: the tunnel judges https by the
+  resolved IP, `egressAllowed()` judges URLs (and still allows everything for plain http, and in
+  the route and browser-wide Fetch layers) until G2 fills it with the same `isPrivateAddress` rule.
 - **Residuals.** Sub-resources (images, fetch/XHR) on disallowed paths are still requested, by
   design; the G2 security gate (Epic 2) revisits them. `serviceWorkers: 'block'` stays: route interception, and so both the mutating-request block and
   the robots aborts, is only complete while service workers are blocked.

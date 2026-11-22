@@ -175,6 +175,23 @@ than `maxHeightPx` are clipped; the cap cannot be turned off.
   leave the app. They appear as edges with `activated: false`.
 - Every non-GET/HEAD/OPTIONS request is aborted, and so are third-party analytics and ad pixels.
   Typing never presses Enter.
+- No request a page can make gets around that net (D3). What Playwright's `context.route` never
+  sees is closed separately: WebSockets never connect (page frames are closed by a WebSocket route,
+  everything else, workers included, is sent to a local listener that drops it); https goes through
+  a local tunnel that pipes bytes unread, which leaves WebTransport (QUIC) unable to connect from any
+  page or worker (the tunnel takes only a per-crawl secret, only ports 443 and the crawl origins',
+  and no loopback or private address except the crawl origin itself); a browser-wide CDP session
+  applies the same request rule to every
+  request of every target, which catches beacons and keepalive fetches sent while a page unloads,
+  SharedWorker requests and redirect hops of sub-resources; and a script in every frame turns
+  SharedWorker into an inert stub, drops beacons the mutating block would refuse, removes
+  `fetchLater`, `RTCPeerConnection` and `WebTransport`, and neutralises speculation rules (prefetch
+  and prerender, including scripts retyped later and rules in open shadow roots at any depth) before the
+  browser reads them. `Speculation-Rules`, `Reporting-Endpoints`, `Report-To` and `NEL` headers are
+  stripped and prerendering is disallowed. Each block counts in `stats.blockedRequests` (not the
+  worker WebSockets the local listener drops, which any local process could fake). The known
+  residual: a rule set the parser puts in a declarative shadow root the guard cannot reach in time
+  (a closed one, or an open one built to slip past the observer) can still cause a GET prefetch.
 - robots.txt is honoured for every target (RFC 9309, D11): fetched once per allowed origin before
   the first page, matched on path plus query for the first token of `userAgentSuffix`
   (`Ariadne-crawler`), else `*`. A disallowed link, an aborted navigation, a redirect chain and a

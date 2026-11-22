@@ -1,0 +1,83 @@
+step_id: review
+status: completed
+timestamp: "2026-11-22T11:15:00Z"
+artifacts: []
+verdict: passed
+iteration: 4
+summary: >
+  Final review after fix loop 3, with the security reviewer as the second lens. Both majors from
+  review 3 are fixed and hold up under live attack. The tunnel tries every checked address in order,
+  and it checks every address before it connects to any. Each slot is freed exactly once on every
+  teardown path; no slot leaked or was freed twice under stress. A client half-close during a pending
+  connect frees the slot within about 0.5 s on a real SYN black hole. The leak test catches a real
+  leak: a scratch-copy mutation that logs the secret fails it, and so does one that writes the
+  base64 form into outDir. The regression probes (WebSocket, beacon and keepalive fetch on
+  pagehide, SharedWorker, WebTransport from a worker, 3-level nested speculation rules, an
+  unauthenticated CONNECT from another process) all hold, against a control that fires every probe.
+  State ids are the same as c41e2a0's. npm test passes 420/420, posttest is clean and typecheck
+  reports 0 errors. Only minor findings remain.
+findings:
+  - severity: minor
+    where: src/crawl/unrouted.ts:254
+    what: >
+      After the tunnel is up, a client half-close ('end') tears down both sides at once, so a
+      response still in flight is lost (probe: a request, then FIN, got an empty response). Chromium
+      never half-closes TLS sockets, so this does not happen in a crawl. Fail closed.
+    fix: "Optional: after establishment, end() the upstream instead of destroying it; leave it as it is otherwise."
+  - severity: minor
+    where: src/crawl/unrouted.ts:179,223
+    what: >
+      On a network with broken IPv6 (AAAA first, SYNs dropped), every new tunnel waits 2.5 s before
+      it falls back to IPv4. Chromium's own fallback waits 300 ms. dns.lookup also has no timeout of
+      its own and runs on libuv's 4-thread pool, so many slow-DNS third-party hosts can delay other
+      lookups. Performance only; no slot is held during the lookup.
+    fix: "Optional: a shorter attempt budget (300-500 ms, as in Happy Eyeballs) and a timeout on the lookup."
+  - severity: minor
+    where: src/crawl/unrouted.ts:77
+    what: >
+      isPrivateAddress returns false for fec0::/10 (deprecated site-local), ::/96 IPv4-compatible
+      (::7f00:1), ::ffff:0:0/96 and 64:ff9b:1::/48. On dragon none of them reaches loopback:
+      ::7f00:1 gives EHOSTUNREACH and the others time out on the IPv6 default route. Only a
+      defence-in-depth gap.
+    fix: "Optional: add fec0::/10, ::/96 and 64:ff9b:1::/48 to PRIVATE_V6."
+  - severity: minor
+    where: docs/decisions.md:669
+    what: "Still says the tunnel \"connects to the address it checked\" (singular). Lines 155-171 are up to date."
+    fix: "Say \"to the addresses it checked\"."
+attack_table:
+  - {attack: "public + loopback mix (93.184.215.14, 2606:4700::1, 127.0.0.1)", result: "403, 0 connect attempts", holds: true}
+  - {attack: "[::ffff:127.0.0.1]:443 / [fe80::1%eth0]:443", result: "403 / 400, 0 attempts", holds: true}
+  - {attack: "20 public addresses, all blackholed", result: "502 at 10002 ms after 4 attempts (bounded)", holds: true}
+  - {attack: "real SYN black hole (10.255.255.1, exact origin), cap 2: 2 pending tunnels, then half-close", result: "capacity 0 -> 2 within ~0.5 s", holds: true}
+  - {attack: "slot stress, cap 4: 80 teardowns (end+destroy pending, 502 timeout, all refused, multi-address fail, upstream close, client RST, half-close up, early-data overflow)", result: "capacity exactly 4 before and after (no leak, no double free)", holds: true}
+  - {attack: "early data past 64 KiB (client pumps up to 500 MiB)", result: "400 after 33 ms, 2 MiB sent, RSS +0 MiB", holds: true}
+  - {attack: "64 MiB upstream body + close, slow reader (1.5 s pause)", result: "all 64 MiB delivered, no truncation", holds: true}
+  - {attack: "real Chromium, 36 fetches to never-connecting hosts, aborted, cap 8", result: "7 slots held until the 10 s timeout (Chromium keeps the connect jobs), then 0; a load at 11 s works; 0 after browser close", holds: true}
+  - {attack: "same, default cap 256", result: "same-context and fresh-context https loads in 38-66 ms", holds: true}
+  - {attack: "leak-test mutation: secret logged (scratch copy)", result: "both https tests fail: 'the secret is in the crawl log'", holds: true}
+  - {attack: "leak-test mutation: base64 secret written to outDir/notes.bin", result: "fails: 'the secret is in .../notes.bin'", holds: true}
+  - {attack: "regression crawl: page and worker WebSockets, pagehide beacon + keepalive, SharedWorker POST, worker POST, page and worker WebTransport, 3-level nested speculation rules", result: "control: all 8 kinds hit and 20 UDP packets; crawl: 0 hits, 0 UDP packets, 27 blocked", holds: true}
+  - {attack: "unauthenticated CONNECT from another process during a crawl (example.com:443, 127.0.0.1:22)", result: "407 both", holds: true}
+  - {attack: "state ids against c41e2a0 (v1 and v2 fixture crawls, crawled by both crawlers)", result: "20 and 18 states identical; edge counts, blockedRequests and status the same", holds: true}
+acceptance_criteria:
+  - {ac: "AC1 speculation rules", status: met, evidence: "AC1 tests (inline, header, nested, variants); probe: 3-level nested rules requested nothing"}
+  - {ac: "AC2 WebSocket", status: met, evidence: "AC2 test; probe: page and worker upgrades never arrive"}
+  - {ac: "AC3 SharedWorker", status: met, evidence: "AC3 test; probe: no POST /shared-post"}
+  - {ac: "AC4 beacons on pagehide/unload", status: met, evidence: "AC4 test; probe: no beacon or keepalive arrives"}
+  - {ac: "AC5 allowlisted beacon exactly once through route", status: met, evidence: "AC5 test"}
+  - {ac: "AC6 worker POST, keepalive, ping, CSP report, prerender", status: met, evidence: "AC6 test"}
+  - {ac: "AC7 safety/crawler tests unchanged, politeness, risky controls", status: met, evidence: "test/safety.test.ts and test/crawler.test.ts not in the diff; suite green; state ids the same as c41e2a0"}
+  - {ac: "AC8 D3 and README", status: met, evidence: "D3 table and tunnel section updated (one stale singular at decisions.md:669)"}
+tests:
+  npm_test: >
+    420/420 pass, posttest clean (lane-env.sh crawler npm test, second run). The first run gave
+    419/420. "a stop request during a long Crawl-delay pause" (robots.test.ts, not touched here)
+    took 13.7 s against its 10 s limit while my probes ran alongside it and the 15-minute load
+    average was 23. It took 0.9-1.2 s in 3 single runs and 2 whole-file runs in the lane, and
+    1.06 s in the clean full rerun.
+  typecheck: "0 errors"
+scope_note: >
+  Files outside files_to_modify (src/crawl/unrouted.ts, src/browser/guard.js, test/fixtures/tls.ts,
+  test/fixture-app.test.ts, test/fixtures/pages/index.ts) are all part of the story's intent, as
+  earlier reviews accepted. Nothing in src/read, src/measure, src/paths.ts or src/config.ts changed,
+  so the UI bundle gate does not apply. Pre-existing t-024 and t-025 are not counted.

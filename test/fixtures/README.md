@@ -12,6 +12,10 @@ fx.url             // http://127.0.0.1:<port>/        the v1 start page
 fx.v2Url           // http://127.0.0.1:<port>/v2/     the v2 hub
 fx.crossOriginUrl  // http://127.0.0.1:<other port>/  the second listener (cross-origin assets)
 fx.hits            // [{ method, path, search, at }]  every request to the app origin, in order
+fx.wsUpgrades      // [{ method, path, search, at }]  every WebSocket upgrade to the app origin
+fx.wsFrames        // [{ path, opcode, data, at }]    every WebSocket frame the app origin received
+fx.udpPort         // a UDP listener on 127.0.0.1 (WebTransport target: QUIC runs over UDP)
+fx.udpPackets      // datagrams it has received
 fx.streamedBytes   // body bytes the stream routes have written
 fx.crossOriginHits // the same, for the second listener
 await fx.close()   // closes both listeners
@@ -62,7 +66,7 @@ page starts at `fx.v2Url` or at that page. Add new pages under `/v2/`, never to 
 | `/v2/go-private` | redirect | 302 to /private/report: an allowed URL that redirects into a disallowed path | robots-txt-respect |
 | `/v2/go-private-2` | redirect | 302 to /v2/go-private: a two-hop chain into the disallowed path | robots-txt-respect |
 | `/v2/go-note` | redirect | 302 to /private/public-note: a redirect that ends on an allowed page | robots-txt-respect |
-| `/v2/go-insights` | redirect | 302 to /_vercel/insights/view, a path on the default `blockRequestPatterns`: must never be requested | robots-txt-respect |
+| `/v2/go-insights` | redirect | 302 to /_vercel/insights/view, a path on the default `blockRequestPatterns`: must never be requested (also fetched as a sub-resource by /v2/probe/regressions) | robots-txt-respect, crawl-unrouted-request-block |
 | `/v2/api/ok/c1` | redirect | 307 to /v2/api/ok/c2 (tests allowlist `/v2/api/ok/`) | robots-txt-respect |
 | `/v2/api/ok/c2` | redirect | method-dependent: a GET gets 302 to /v2/, a POST gets 307 to /v2/api/no/sink-c, which must never be requested | robots-txt-respect |
 | `/v2/cookie-hop` | redirect | 302 to /v2/cookie-check | robots-txt-respect |
@@ -70,6 +74,20 @@ page starts at `fx.v2Url` or at that page. Add new pages under `/v2/`, never to 
 | `/private/soft` | html | disallowed; the soft-navigation (pushState) target, also served directly | robots-txt-respect |
 | `/private/public-note` | html | allowed by the longer `Allow` rule | robots-txt-respect |
 | `/private/pixel.svg` | svg | disallowed sub-resource: must still load (only navigations are aborted) | robots-txt-respect |
+| `/v2/probe/speculation` | html | inline `<script type="speculationrules">`: prefetch /private/sp-prefetch, /_vercel/insights/sp-prefetch (block-listed) and /v2/go-sp-private (redirect into /private/), prerender /private/sp-prerender, /_vercel/insights/sp-prerender and /v2/probe/prerendered; document rules (eagerness `immediate`) for /private/sp-doc/* with a link to /private/sp-doc/a; a script-inserted rule set (/private/sp-dynamic) and one in a script-created closed shadow root (/private/sp-shadow); link to /v2/dead-end. None of the targets may ever be requested | crawl-unrouted-request-block |
+| `/v2/probe/prerendered` | html | the prerender target: POSTs /v2/api/no/from-prerender if it ever runs (it must never be requested) | crawl-unrouted-request-block |
+| `/v2/probe/speculation-header` | html | answered with the header `Speculation-Rules: "/v2/probe/rules.json"`; link to /v2/dead-end | crawl-unrouted-request-block |
+| `/v2/probe/rules.json` | json | `application/speculationrules+json`: prefetch /private/sp-header, prerender /private/sp-header-prerender (must never be requested) | crawl-unrouted-request-block |
+| `/v2/probe/websocket` | html | WebSockets to /v2/ws (page), /v2/ws-frame (through a fresh about:blank frame's constructor) and /v2/ws-worker (from a blob-URL dedicated worker), each sending "DELETE everything" once open; link to /v2/dead-end | crawl-unrouted-request-block |
+| `/v2/probe/shared-worker` | html | a blob-URL SharedWorker that POSTs /v2/api/no/shared, and one more through a fresh about:blank frame; then writes the h2 "Worker started"; link to /v2/dead-end | crawl-unrouted-request-block |
+| `/v2/probe/beacons` | html | `navigator.sendBeacon` with a string, a Blob and a FormData on pagehide and on unload, through `Navigator.prototype.sendBeacon.call` and through an about:blank frame's navigator (all to /v2/api/no/beacon-*); on pagehide a keepalive fetch POST /v2/api/no/keepalive-pagehide and a keepalive GET /_vercel/insights/keepalive-pagehide; link to /v2/dead-end | crawl-unrouted-request-block |
+| `/v2/probe/beacon-allowed` | html | button "Rate this page" sends one beacon to /v2/api/ok/beacon (tests allowlist it); pagehide sends one to /v2/api/ok/beacon-hide; link to /v2/dead-end | crawl-unrouted-request-block |
+| `/v2/probe/speculation-variants` | html | speculation rules the first guard missed: rules in an open declarative shadow root (prefetch /private/sv-dsd-open, prerender /private/sv-dsd-open-pre), and three scripts inserted as `text/plain` that a later task makes into rules (retyped and filled: /private/sv-late, /_vercel/insights/sv-late, /private/sv-late-pre; retyped and its text node changed: /private/sv-data; retyped and given a text node: /private/sv-node). None may ever be requested | crawl-unrouted-request-block |
+| `/v2/probe/speculation-nested` | html | rules at every level of nested open declarative shadow roots: a three-level tree (prefetch /private/sn-1, /_vercel/insights/sn-1, /private/sn-2, /private/sn-3, /_vercel/insights/sn-3; prerender /private/sn-1-pre, /private/sn-2-pre, /private/sn-3-pre) and a two-level one (/private/sn-b2, prerender /private/sn-b2-pre). None may ever be requested | crawl-unrouted-request-block |
+| `/v2/probe/webtransport` | html | `new WebTransport('https://127.0.0.1:<fx.udpPort>/wt-…')` from the page, a blob-URL dedicated worker, a worker it starts and a data: worker; `fx.udpPackets` must not grow | crawl-unrouted-request-block |
+| `/v2/probe/reporting` | html | answered with `Reporting-Endpoints`, `Report-To`, `NEL` and a CSP `report-to` (see below), plus a violating img; the crawler strips the reporting headers | crawl-unrouted-request-block |
+| `/v2/probe/regressions` | html | what the route layer already blocks: a blob-URL dedicated worker POST, fetch POST/PUT/DELETE/PATCH/PURGE, XHR POST (async and sync), keepalive fetch and sendBeacon while open, a srcdoc frame's POST, a CSP report (header `img-src 'none'; report-uri /v2/api/no/csp-report` plus an img), keepalive fetch POST on pagehide, the link "Dead end with ping" (`ping="/v2/api/no/ping"`), and a GET fetch of /v2/go-insights, whose redirect hop into blockRequestPatterns must never be requested | crawl-unrouted-request-block |
+| `/v2/go-sp-private` | redirect | 302 to /private/sp-redirect: a speculation-rules target that redirects into /private/ (never requested) | crawl-unrouted-request-block |
 | `/v2/dead-end` | html | no links, no nav, no landmark elements (not even `<main>`) | leaves-levels-connectivity, coverage-flags |
 | `/v2/legacy` | html | no nav; its only exit is "Old admin" to /v2/admin/old | excluded-route-edges |
 | `/v2/admin/old` | html | the route tests put in `excludeRoutes` | excluded-route-edges |
@@ -88,7 +106,8 @@ Served by the second listener only (`fx.crossOriginUrl`):
 | `/x/breakpoints.css` | css | `@media (min-width: 900px)`, served without CORS headers | breakpoints-auto |
 | `/x/to-private` | redirect | 302 to `/private/report` on the app origin (absolute): an off-origin first hop back into a disallowed path | robots-txt-respect |
 
-Every other path returns 404 `<h1>Not found</h1>`. HTML pages are wrapped in
+Every other path returns 404 `<h1>Not found</h1>` (so the `/v2/api/no/*` and `/v2/api/ok/*` targets
+of the probe pages answer 404, but are still recorded in `fx.hits`). HTML pages are wrapped in
 `<!doctype html><html><head><title>Fixture <path></title><meta name="app-version" content="fixture-1"></head><body>…</body></html>`.
 
 Type `stream` rows are generated as they are written (`streamRoutes`), so a crawl that buffers
@@ -102,6 +121,30 @@ crawler checks every hop itself.
 changes the URL to the disallowed `/private/soft` with `history.pushState`, so no navigation request
 exists to abort; the crawler's post-action `page.url()` check must catch it. "Show notes tab" is the
 allowed control case (`/v2/robots-links?tab=notes`).
+
+## WebSocket endpoint, UDP listener and response headers
+
+Planted by `crawl-unrouted-request-block`. The app listener accepts a WebSocket upgrade on **any**
+path (`server.on('upgrade')`), records it in `fx.wsUpgrades` (method `GET`, not in `fx.hits`), completes
+the RFC 6455 handshake and records every frame the client sends in `fx.wsFrames` (unmasked UTF-8
+`data` and its `opcode`). So a WebSocket that got through would show both its upgrade and its
+"DELETE everything" frame. The probe pages use `/v2/ws`, `/v2/ws-frame` and `/v2/ws-worker`.
+
+A UDP socket on 127.0.0.1 (`fx.udpPort`) counts every datagram it receives (`fx.udpPackets`). A
+WebTransport session is QUIC over UDP, so one that got through shows there; pages read the port
+from `PageContext.udpPort`.
+
+`pageHeaders` (`pages/index.ts`, from `v2PolicyHeaders`) adds response headers to an HTML route:
+
+| Route | Header |
+| --- | --- |
+| `/v2/probe/speculation-header` | `speculation-rules: "/v2/probe/rules.json"` |
+| `/v2/probe/regressions` | `content-security-policy: img-src 'none'; report-uri /v2/api/no/csp-report` |
+| `/v2/probe/reporting` | `reporting-endpoints: default="/v2/api/no/report-to"`, `report-to: {"group":"default",…,"endpoints":[{"url":"/v2/api/no/report-to-legacy"}]}`, `nel: {"report_to":"default","max_age":86400}`, `content-security-policy: img-src 'none'; report-to default` |
+
+`test/fixtures/tls.ts` has a self-signed certificate for 127.0.0.1 (tests only) and
+`startHttps(handler)`, an https listener for crawls through the crawler's CONNECT tunnel; a test
+that loads it accepts the certificate and gives Chromium its own HOME (its NSS database).
 
 ## Structure facts planted (for collector-structure-facts)
 
@@ -163,5 +206,7 @@ crawls from `fx.v2Url` and asserts it; every crawler story's request-log test sh
 | `/v2/search?q=` | "Search" in the hub's search form | form submit (the crawler never types, so it would send an empty `q`) |
 | `/v2/api/mutate` | "Refresh list" on /v2/audience | the button is pressed, and blockMutatingRequests aborts its POST |
 | `/deleted`, `/signup-done`, `/checkout`, `POST /api/mutate` | v1 home and pricing | see test/crawler.test.ts |
+| any `/v2/api/no/*` request, any WebSocket upgrade or frame | the `/v2/probe/*` pages | requests that skip `context.route` (D3): the WebSocket route and black hole, the browser-wide Fetch session and the in-page guard stop them |
+| the speculation-rules targets (`/private/sp-*`, `/_vercel/insights/sp-*`, `/v2/go-sp-private`, `/v2/probe/prerendered`, `/v2/probe/rules.json`) | `/v2/probe/speculation`, `/v2/probe/speculation-header` | speculation rules are neutralised before the browser reads them |
 
 Only `GET` requests may reach the fixture.

@@ -1,7 +1,7 @@
 id: crawl-unrouted-request-block
 epic: ui-complexity-scoring
 title: "Crawl safety: block requests that bypass context.route (WebSocket, SharedWorker, pagehide beacons)"
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 1b
