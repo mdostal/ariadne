@@ -6,7 +6,7 @@ complexity: low
 methodology: bdd
 step: 1c
 core: true
-depends_on: [viewport-presets-crawl-sets, collector-structure-facts, robots-txt-respect, excluded-route-edges]
+depends_on: [viewport-presets-crawl-sets, collector-structure-facts, robots-txt-respect, excluded-route-edges, crawl-unrouted-request-block]
 parallel_allowed: true
 parallel_rationale: bounded-slice
 metric:

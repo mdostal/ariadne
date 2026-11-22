@@ -6,7 +6,7 @@ complexity: low
 methodology: bdd
 step: 1b
 core: true
-depends_on: [schema-v2-contract, fixture-app-v2, robots-txt-respect]
+depends_on: [schema-v2-contract, fixture-app-v2, robots-txt-respect, crawl-unrouted-request-block]
 metric:
   applies: false
   justification: "Recording excluded links as blocked edges is verified by the exact edge shape on the /v2/legacy fixture page; the story makes the graph honest about exits and moves no measurable rate."

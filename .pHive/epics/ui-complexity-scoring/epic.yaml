@@ -70,12 +70,13 @@ stories:
   - {id: fixture-app-v2, step: 1b, complexity: medium, depends_on: [schema-v2-contract, screenshot-capture], title: "Fixture app v2 - split test/fixtures/server.ts into pages/*.ts and plant every Epic 1 and Epic 2 test feature up front"}
   - {id: collector-structure-facts, step: 1b, complexity: medium, depends_on: [schema-v2-contract, fixture-app-v2, screenshot-capture], title: "Collector structure facts - required, landmarks with boxes, groupId, landmark/navLandmark indices, step markers"}
   - {id: robots-txt-respect, step: 1b, complexity: high, depends_on: [schema-v2-contract, fixture-app-v2, collector-structure-facts], title: "robots.txt for every target - RFC 9309 parser (path+query), interceptor abort, ERR_BLOCKED_BY_CLIENT mapping, soft-navigation check, robots blocked edges"}
-  - {id: excluded-route-edges, step: 1b, complexity: low, depends_on: [schema-v2-contract, fixture-app-v2, robots-txt-respect], title: "Record links to excludeRoutes as 'excluded' blocked edges instead of dropping them"}
+  - {id: crawl-unrouted-request-block, step: 1b, complexity: medium, depends_on: [robots-txt-respect], title: "Crawl safety: block requests that bypass context.route (WebSocket, SharedWorker, pagehide beacons)"}
+  - {id: excluded-route-edges, step: 1b, complexity: low, depends_on: [crawl-unrouted-request-block, schema-v2-contract, fixture-app-v2, robots-txt-respect], title: "Record links to excludeRoutes as 'excluded' blocked edges instead of dropping them"}
   # step 1c
   - {id: viewport-presets-crawl-sets, step: 1c, complexity: high, depends_on: [screenshot-capture, excluded-route-edges], title: "Viewport presets (desktop/tablet/mobile, WxH) and a crawl-set runner holding one lock via LockHandle"}
   - {id: breakpoints-auto, step: 1c, complexity: medium, depends_on: [viewport-presets-crawl-sets, fixture-app-v2], title: "Detect CSS breakpoints (`ariadne breakpoints <url>`) and resolve the `auto` viewport spec into crawl-set members"}
   - {id: measure-crawl-set-input, step: 1c, complexity: medium, depends_on: [measure-skeleton, viewport-presets-crawl-sets], title: "`ariadne measure <crawl-set>` measures every member and writes scores-set.json with the same-route index"}
-  - {id: flayr-signed-out-recrawl, step: 1c, complexity: low, depends_on: [viewport-presets-crawl-sets, collector-structure-facts, robots-txt-respect, excluded-route-edges], title: "Re-crawl flayr.social signed-out as a 3-viewport crawl set on dragon in polite scheduled sessions; commit summaries to docs/runs/"}
+  - {id: flayr-signed-out-recrawl, step: 1c, complexity: low, depends_on: [crawl-unrouted-request-block, viewport-presets-crawl-sets, collector-structure-facts, robots-txt-respect, excluded-route-edges], title: "Re-crawl flayr.social signed-out as a 3-viewport crawl set on dragon in polite scheduled sessions; commit summaries to docs/runs/"}
   # gate G1
   - {id: ui-design-pass, step: G1, complexity: high, depends_on: [], title: "Gate G1: one /design pass over every Ariadne UI view (both epics) plus the security:plan-audit UI-scope sign-off"}
   # step 1d
