@@ -1,7 +1,7 @@
 id: statematcher-flow-config
 epic: ui-complexity-scoring
 title: StateMatcher, measure/priorities config validation, and the crawler's live matching hook (C4)
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 2a

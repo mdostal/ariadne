@@ -133,6 +133,11 @@ runs only that member of the set; `--resume <runDir>` still resumes one snapshot
 snapshot from before crawl sets, at its own stored viewport in a new set of one); it takes no `--viewports`,
 and a `--viewport` must name the checkpoint's own viewport.
 
+Measure config: `--measure-config <file>` names the target's measure config; without it the crawl
+uses `<config dir>/<target>.measure.json` when that file exists, else none. The file is validated
+before anything runs (see [docs/flows.md](docs/flows.md)), and the crawler records which state first
+reaches each declared flow's goal, read-only: the crawl order does not change.
+
 Budget flags override the config for one run: `--max-states`, `--max-depth`, `--time-limit`,
 `--per-route-cap`. `--app-version` sets the version when it cannot be detected (Ariadne reads
 `<meta name="app-version">`, a Next.js build id, or the Vercel deployment id).
@@ -179,6 +184,16 @@ signature tuning (`ignoreQueryParams`, `ignoreSelectors` for carousels or ticker
 `similarityThreshold`), and `screenshots`. Viewports default to desktop 1280x800 and phone 390x844 (touch, mobile).
 `target`, the role name and viewport names become part of file paths, so each must match
 `^[a-z0-9][a-z0-9-]{0,63}$`.
+
+**Measure and priorities configs.** Next to a crawl config, `configs/<target>.measure.json` declares
+the target's flows (each a required, unique slug `id`, a `name`, an optional `from`, a `to` and
+optional `via` state matchers), engine `presets`, `presetFor` (a preset for each of `desktop`,
+`tablet`, `mobile`, `custom`) and `levelsK` (an integer >= 1), with `"measureConfigVersion": 1` and
+the same `target`. `configs/<target>.priorities.json` (`"prioritiesVersion": 1`) lists
+`{ "match": { "route": <pattern> } | { "feature": <feature id> }, "weight": <finite number> }` rules;
+a weight may be negative. Patterns are exact strings, globs with up to 8 `*`, or `{ "re": ..., "flags"?: ... }`
+regexes (tracked files only). The rules are in [docs/flows.md](docs/flows.md); an invalid file is a
+config error naming the field. A loaded measure config is part of `configHash`.
 
 **Screenshots.** Every new state gets one full-page image in `runs/<snapshot-id>/screens/`, taken at
 the moment its controls were recorded, so boxes map onto the image (lossless WebP; PNG for pages

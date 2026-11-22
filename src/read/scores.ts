@@ -15,7 +15,7 @@
 import { createHash } from 'node:crypto';
 import { curvesStoreAt } from '../measure/curves-store.ts';
 import type { CurvesFile, CurvesSelection } from '../measure/curves.ts';
-import { MEASURE_VERSION, measureConfigHash, resolvedMeasureConfig, SCORES_VERSION, staleness } from '../measure/scores.ts';
+import { graphHash, MEASURE_VERSION, measureConfigHash, resolvedMeasureConfig, SCORES_VERSION, staleness } from '../measure/scores.ts';
 import type { LeafId, LeafScope, ScoresFile, StaleReason } from '../measure/scores.ts';
 import { REGISTRY } from '../measure/leaves/registry.ts';
 import { scoreSnapshot, type ScoredSnapshot } from '../measure/tree.ts';
@@ -55,12 +55,33 @@ function parseScores(text: string): ScoresFile {
 /**
  * Why `scores` no longer matches the graph whose bytes are `graphBytes` (null: there is no
  * graph.json, which reads as 'graph-changed'), or null when it does. The current measure config is
- * the one in force for the scores' target.
+ * the one in force for the snapshot's target, read from graph.json: scores.json's own
+ * measureConfig.target is the file's claim, not the snapshot's. A graph.json with no target reads
+ * as 'graph-changed'.
  */
 function stalenessOf(scores: ScoresFile, graphBytes: Uint8Array | null): StaleReason | null {
   if (graphBytes === null) return 'graph-changed';
-  const current = measureConfigHash(resolvedMeasureConfig(scores.measureConfig.target));
+  const hash = graphHash(graphBytes);
+  if (hash !== scores.graphHash) return 'graph-changed';
+  const target = graphTargetOf(hash, graphBytes);
+  if (target === null) return 'graph-changed';
+  const current = measureConfigHash(resolvedMeasureConfig(target));
   return staleness(scores, graphBytes, current, MEASURE_VERSION, REGISTRY.registryVersion);
+}
+
+/** snapshot.target of the graph.json whose bytes are `bytes` (sha256 `hash`), or null when it has none. Cached by hash: graph.json is parsed once per content. */
+function graphTargetOf(hash: string, bytes: Uint8Array): string | null {
+  const known = graphTargets.get(hash);
+  if (known !== undefined) return known;
+  let target: unknown;
+  try {
+    target = (JSON.parse(new TextDecoder().decode(bytes)) as { snapshot?: { target?: unknown } } | null)?.snapshot?.target;
+  } catch {
+    return null;
+  }
+  if (typeof target !== 'string') return null;
+  graphTargets.set(hash, target);
+  return target;
 }
 
 /**
@@ -157,6 +178,9 @@ export class LruCache<K, V> {
     this.#map.clear();
   }
 }
+
+/** snapshot.target by graph.json sha256, for staleness (graphTargetOf). */
+const graphTargets = new LruCache<string, string>(64);
 
 /** How many scored snapshots loadScores keeps (outline Part 3b: a flayr-sized table re-reads the same members). */
 export const SCORED_CACHE_MAX = 32;

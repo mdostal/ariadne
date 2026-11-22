@@ -154,11 +154,14 @@ state; the other leaves and the rest of the run go on.
 (`actionsCapped > 0` or `depthCapped`); `complete` = explored with neither. It is
 `stateCoverage()` in `src/measure/scores.ts`, which `src/read` also uses for `SnapshotSummary.coverage`.
 
-**Measure config.** Until the measure config file exists (statematcher-flow-config), the resolved
+**Measure config.** The measure config file and its validation exist since statematcher-flow-config
+([docs/flows.md](flows.md)), and its hash (`hashMeasureConfig()`) lands in `Snapshot.measureConfigHash`.
+Measure does not read the file yet: until the flow-resolution stories wire it in, the resolved
 config is pinned: `{ measureConfigVersion: 1, target, sourcePath: null, flows: [], presets: {},
 presetFor: { desktop: 'none', tablet: 'none', mobile: 'none', custom: 'none' }, levelsK: 3 }`.
 `measureConfigHash` is the sha256 of its canonical JSON (sorted keys) without `sourcePath`, so moving
-the file never changes the hash.
+the file never changes the hash. Staleness computes the current config for the snapshot's target
+as read from graph.json, never from scores.json's own `measureConfig.target`.
 
 ## Staleness
 

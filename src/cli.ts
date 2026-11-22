@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// ariadne crawl --config <file> [--viewports <spec,...> | --viewport <spec>] [--resume-set <setId>] [--member <name>] ...
+// ariadne crawl --config <file> [--viewports <spec,...> | --viewport <spec>] [--measure-config <file>] [--resume-set <setId>] [--member <name>] ...
 // ariadne summarize <graph.json> [--out <file.md>] [--top N]
 // ariadne measure <run-dir> [--show] [--json] [--top N] | ariadne measure <set-dir|set-id> [--json]
 // ariadne features <run-dir|set-id> [--json]
@@ -29,9 +29,10 @@ import { createReadApi, isJobId } from './read/index.ts';
 
 const USAGE = `Usage:
   ariadne crawl --config <file> [--viewports <spec,...> | --viewport <spec>] [--app-version <v>]
-                [--resume-set <setId> | --resume <runDir>] [--member <viewport>]
+                [--measure-config <file>] [--resume-set <setId> | --resume <runDir>] [--member <viewport>]
                 [--max-states N] [--max-depth N] [--time-limit SEC] [--per-route-cap N] [--session-limit SEC]
                 spec: desktop | tablet | mobile | phone | <config name> | WxH | WxH,touch | auto (default: desktop)
+                measure config: --measure-config, else <config dir>/<target>.measure.json if present
   ariadne summarize <graph.json> [--out <file.md>] [--top N]
   ariadne measure <run-dir> [--show] [--json] [--top N]
   ariadne measure <set-dir|set-id> [--json]   (every crawled member, then runs/sets/<set-id>/scores-set.json)
@@ -223,6 +224,7 @@ async function crawlCommand(rest: string[]): Promise<number> {
     args: rest,
     options: {
       config: { type: 'string' },
+      'measure-config': { type: 'string' },
       viewport: { type: 'string' },
       viewports: { type: 'string' },
       resume: { type: 'string' },
@@ -253,7 +255,7 @@ async function crawlCommand(rest: string[]): Promise<number> {
       return 2;
     }
   }
-  const cfg = loadConfig(values.config);
+  const cfg = loadConfig(values.config, { measureConfigPath: values['measure-config'] ?? null });
   if (values['max-states']) cfg.budget.maxStates = Number(values['max-states']);
   if (values['max-depth']) cfg.budget.maxDepth = Number(values['max-depth']);
   if (values['time-limit']) cfg.budget.timeLimitSec = Number(values['time-limit']);

@@ -10,7 +10,11 @@ import { createHash } from 'node:crypto';
 import { canonicalJson } from '../config.ts';
 import type { ActionRef, Control, State, Viewport, ViewportClass } from '../model.ts';
 import type { FeatureId } from './features.ts';            // C7, declared once in features.ts (feature-inventory)
+import type { FlowDecl, FlowId, JoinedFlowDecl } from './config.ts';   // C4, declared once in config.ts (statematcher-flow-config)
 import { writePrivateAtomic } from '../paths.ts';
+
+// FlowId is re-exported for the modules that already import it from here (features.ts, tree.ts).
+export type { FlowId } from './config.ts';
 
 // ---------- C2 ----------
 
@@ -73,56 +77,29 @@ export type StaleReason =
   | 'measure-version-changed'              // extraction code changed: re-measure required
   | 'leaves-added';                        // registryVersion is older: still valid, new leaves absent
 
-// ---------- C4 / C5 placeholders ----------
+// ---------- C5 placeholders ----------
 // Verbatim copies of the types C2 references. Each owning story replaces its copy with an import,
-// with no shape change. FeatureId (C7) is imported from ./features.ts above.
+// with no shape change. FeatureId (C7) is imported from ./features.ts above; the C4 types
+// (FlowId, FlowDecl, JoinedFlowDecl) from ./config.ts.
 
-/** placeholder: statematcher-flow-config / feature-inventory replace with an import (C4, src/measure/config.ts). */
-export type FlowId = string;               // config: declared id; auto: `auto:${stateId}`
-/** placeholder: statematcher-flow-config / feature-inventory replace with an import (C4, src/measure/matcher.ts). */
-export type TextPattern =
-  | string                                 // exact, or glob when it contains '*' (any run of characters);
-                                           // case-insensitive after normalizeName (src/signature.ts:40)
-  | { re: string; flags?: string };        // explicit regex; no '/.../' string convention
-/** placeholder: statematcher-flow-config / feature-inventory replace with an import (C4, src/measure/matcher.ts). */
-export interface StateMatcher {            // all present fields must match (AND); at least one field
-  route?: TextPattern;                     // against normalizeRoute output (src/signature.ts:22)
-  title?: TextPattern;
-  heading?: TextPattern;                   // any heading
-  dialog?: TextPattern;                    // any open dialog name
-  control?: { role?: string; name: TextPattern };   // in `to`: the last step presses it (may be blocked)
-}
-/** placeholder: statematcher-flow-config / feature-inventory replace with an import (C4, src/measure/config.ts). */
-export interface FlowDecl {
-  id: FlowId;                              // slug, unique per target, never reused (ratings key on it)
-  name: string;
-  from?: StateMatcher;                     // default: the start state
-  to: StateMatcher; via?: StateMatcher[];
-}
-/** placeholder: statematcher-flow-config / feature-inventory replace with an import (C4, src/measure/config.ts). */
-export interface JoinedFlowDecl {
-  id: FlowId; name: string;
-  segments: { role: string; config: string; from?: StateMatcher; to: StateMatcher; via?: StateMatcher[] }[];
-  seam: 'role-switch';                     // declared, shown, never crawled (§3b #4)
-}
-/** placeholder: statematcher-flow-config / feature-inventory replace with an import (C5, src/measure/engines/types.ts). */
+/** placeholder: flows-resolve replaces with an import (C5, src/measure/engines/types.ts). */
 export interface PathStep {
   from: string; to: string | null;         // to null = blocked last step
   action: ActionRef; control: Control | null; blocked: boolean; segment: number;
 }
-/** placeholder: statematcher-flow-config / feature-inventory replace with an import (C5, src/measure/engines/types.ts). */
+/** placeholder: flows-resolve replaces with an import (C5, src/measure/engines/types.ts). */
 export interface FlowPath { flowId: FlowId; steps: PathStep[]; seams: number[];
   viewport: Viewport & { class: ViewportClass } }
-/** placeholder: statematcher-flow-config / feature-inventory replace with an import (C5, src/measure/engines/types.ts). */
+/** placeholder: flows-resolve replaces with an import (C5, src/measure/engines/types.ts). */
 export interface Operator { op: 'K' | 'P' | 'B' | 'H' | 'M' | 'TAP' | 'SCROLL' | 'CHOICE' | 'R';
   seconds: number; step: number; note: string | null }
-/** placeholder: statematcher-flow-config / feature-inventory replace with an import (C5, src/measure/engines/types.ts). */
+/** placeholder: flows-resolve replaces with an import (C5, src/measure/engines/types.ts). */
 export interface EnginePreset {
   name: string; touch: boolean; klm: { K: number; B: number; H: number; M: number; R: number };
   fitts: { a: number; b: number }; tap: { a: number; b: number };
   scroll: { perViewportSec: number }; choice: { model: 'cockburn-2007' };
 }
-/** placeholder: statematcher-flow-config / feature-inventory replace with an import (C5, src/measure/engines/types.ts). */
+/** placeholder: flows-resolve replaces with an import (C5, src/measure/engines/types.ts). */
 export interface PathTiming { seconds: number; operators: Operator[]; engine: string; version: string }
 
 // ---------- versions, config, coverage ----------
@@ -134,8 +111,9 @@ export const MEASURE_VERSION = 'measure@1';
 export const SCORES_VERSION = 1;
 
 /**
- * The measure config in force for `target`. No measure config file exists yet (it arrives with
- * statematcher-flow-config / path-cost-engine-a), so the shape is pinned and the hash is stable.
+ * The measure config in force for `target`. The file and its validation exist (src/measure/config.ts),
+ * but measure does not read it until path-cost-engine-a / flows-resolve, so the shape is pinned and
+ * the hash is stable.
  */
 export function resolvedMeasureConfig(target: string): ResolvedMeasureConfig {
   return {

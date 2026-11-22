@@ -431,7 +431,8 @@ test('configHash is sha256 of the canonical config minus outDir and role.storage
   const cfg = buildConfig({ ...base, outDir: '/pantheon/scratch/tmp/a', role: { name: 'trial-user', storageState: '/pantheon/x/state.json' } });
   const h = configHash(cfg);
   assert.match(h, /^[0-9a-f]{64}$/);
-  const { outDir: _o, role, ...rest } = cfg;
+  // measureConfig is null here, and a null one is left out of the hash (statematcher-flow-config).
+  const { outDir: _o, role, measureConfig: _m, ...rest } = cfg;
   assert.equal(h, createHash('sha256').update(canonicalJson({ ...rest, role: { name: role.name } })).digest('hex'));
   // The input is not changed.
   assert.equal(cfg.outDir, '/pantheon/scratch/tmp/a');

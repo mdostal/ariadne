@@ -269,7 +269,10 @@ function snapshot(edit: (s: ScoresFile) => void = () => {}, opts: { noCurves?: b
   const home = join(base, 'home');
   const dir = join(runs, SNAP);
   mkdirSync(dir, { recursive: true });
-  writeGraphJson(sampleGraph(), join(dir, 'graph.json'));
+  // The snapshot's target is the one its scores.json was measured for: staleness reads it from graph.json.
+  const g = sampleGraph();
+  g.snapshot.target = 'fixture';
+  writeGraphJson(g, join(dir, 'graph.json'));
   const s = scoresFile(readFileSync(join(dir, 'graph.json')));
   edit(s);
   writeFileSync(join(dir, 'scores.json'), JSON.stringify(s, null, 2));

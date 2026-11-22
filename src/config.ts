@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import type { Viewport, ViewportClass } from './model.ts';
 // Keep this module free of browser and node:sqlite imports: src/read (bundled by the UI server) depends on it.
 import { notPlainCss } from './css-selector.ts';
+import { loadMeasureConfig, validateMeasureConfig, type MeasureConfig } from './measure/config.ts';
 import { isSlug, SLUG_RE } from './paths.ts';
 
 export interface RoleConfig {
@@ -115,6 +116,12 @@ export interface CrawlConfig {
   screenshots: ScreenshotsConfig;
   headless: boolean;
   userAgentSuffix: string;
+  /**
+   * The target's measure config (C4), or null. loadConfig fills it from `--measure-config`, else from
+   * `<configDir>/<target>.measure.json` when that file exists. Its content (never its path) is part
+   * of configHash; the crawler's live goal hook reads its flows.
+   */
+  measureConfig: MeasureConfig | null;
 }
 
 /** The viewport presets (D9). `phone` is an alias for `mobile` (VIEWPORT_ALIASES). */
@@ -185,6 +192,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
   screenshots: { enabled: true, maskSelectors: [], maxHeightPx: 32000 },
   headless: true,
   userAgentSuffix: 'Ariadne-crawler (+https://github.com/mdostal/ariadne)',
+  measureConfig: null,
 };
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -204,7 +212,10 @@ export function merge<T>(base: T, over: unknown): T {
   return out as T;
 }
 
-export class ConfigError extends Error {}
+/** A config or argument the user must fix; the CLIs report it as the stable code 'invalid-config'. */
+export class ConfigError extends Error {
+  readonly code = 'invalid-config' as const;
+}
 
 const SCREENSHOT_KEYS = ['enabled', 'maskSelectors', 'maxHeightPx'];
 
@@ -282,6 +293,17 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
       errs.push('screenshots.maxHeightPx must be a positive integer (the height cap cannot be switched off)');
     }
   }
+  if (cfg.measureConfig != null) {
+    try {
+      validateMeasureConfig(cfg.measureConfig);
+      if (cfg.measureConfig.target !== cfg.target) {
+        errs.push(`measureConfig.target "${cfg.measureConfig.target}" is not this config's target "${cfg.target}"`);
+      }
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e;
+      errs.push(`measureConfig: ${e.message}`);
+    }
+  }
   if (errs.length) throw new ConfigError(`Invalid config:\n  - ${errs.join('\n  - ')}`);
   return cfg;
 }
@@ -302,10 +324,38 @@ export function buildConfig(partial: CrawlConfigInput): CrawlConfig {
   return validate(merge(structuredClone(DEFAULTS) as CrawlConfig, input));
 }
 
-export function loadConfig(path: string): CrawlConfig {
+/** Where loadConfig looks for a target's measure config when no `--measure-config` is given. */
+export function siblingMeasureConfigPath(configPath: string, target: string): string {
+  return join(dirname(resolve(/*turbopackIgnore: true*/ configPath)), `${target}.measure.json`);
+}
+
+export interface LoadConfigOptions {
+  /** `--measure-config <file>`: replaces the `<configDir>/<target>.measure.json` default. It must exist. */
+  measureConfigPath?: string | null;
+}
+
+/**
+ * Loads a crawl config file. Its measure config comes from `o.measureConfigPath` when given, else
+ * from `<configDir>/<target>.measure.json` when that file exists, else from an inline
+ * `measureConfig`, else it is null. An inline one together with a file is a ConfigError naming both.
+ * Either file is validated (C4) and must name the same target; a bad one is a ConfigError before any crawl.
+ */
+export function loadConfig(path: string, o: LoadConfigOptions = {}): CrawlConfig {
   const raw = JSON.parse(readFileSync(path, 'utf8'));
   const cfg = buildConfig(raw);
   if (cfg.role.storageState) cfg.role.storageState = resolve(dirname(path), cfg.role.storageState);
+  // Runtime paths from the CLI: `turbopackIgnore` keeps the UI's Next build (src/read reaches this
+  // module) from tracing the whole project for them, as in src/paths.ts.
+  const sibling = siblingMeasureConfigPath(path, cfg.target);
+  const mcPath = o.measureConfigPath != null ? resolve(/*turbopackIgnore: true*/ o.measureConfigPath)
+    : existsSync(/*turbopackIgnore: true*/ sibling) ? sibling : null;
+  if (mcPath !== null) {
+    if (cfg.measureConfig != null) {
+      throw new ConfigError(`Invalid config: two measure configs: measureConfig inline in ${path} and the file ${mcPath}; keep one`);
+    }
+    cfg.measureConfig = loadMeasureConfig(mcPath);
+    validate(cfg);
+  }
   return cfg;
 }
 
@@ -325,10 +375,12 @@ export function canonicalJson(v: unknown): string {
 /**
  * SnapshotMeta.configHash: sha256 (hex) of the canonical resolved crawl config, minus `outDir` and
  * `role.storageState`. Those two say where a run reads and writes on this machine, not what it crawls.
+ * The measure config counts by content, never by path; a null one is left out, so a config without
+ * one keeps the hash it had before measure configs existed.
  */
 export function configHash(cfg: CrawlConfig): string {
-  const { outDir: _outDir, role: { storageState: _storageState, ...role }, ...rest } = cfg;
-  return createHash('sha256').update(canonicalJson({ ...rest, role })).digest('hex');
+  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, ...rest } = cfg;
+  return createHash('sha256').update(canonicalJson({ ...rest, role, ...(measureConfig != null ? { measureConfig } : {}) })).digest('hex');
 }
 
 // ---------- Viewport specs (C10, D9) ----------

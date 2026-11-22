@@ -20,6 +20,8 @@ import {
   type Screenshot, type SnapshotMeta, type State,
 } from './model.ts';
 import { makeSafety, type SafetyRules } from './safety.ts';
+import { hashMeasureConfig, isJoinedFlow, type FlowDecl, type FlowId } from './measure/config.ts';
+import { matchablePageFromRaw, matchablePageFromState, matches, type MatchablePage } from './measure/matcher.ts';
 import { isNearDuplicate, signatureOf, signatureParts, type SignatureParts } from './signature.ts';
 import { writeFileAtomic, writeGraphJson, writeGraphSqlite } from './store.ts';
 import { waitForLoad } from './lock.ts';
@@ -272,6 +274,10 @@ export class Crawler {
   private popupNavs: string[] = [];
   /** robots.txt verdicts per URL (without hash) for this snapshot: null allowed, else why not. */
   private robotsVerdicts = new Map<string, string | null>();
+  /** The measure config's FlowDecls (joined flows are never crawled): each new state is checked against their `to` (C4). */
+  private goalFlows: FlowDecl[];
+  /** Flow id -> the first state, in discovery order, that satisfies its `to`. In memory only; read-only outside addState. */
+  private goalHitMap = new Map<FlowId, string>();
 
   private readonly startOrigin: string;
 
@@ -283,10 +289,29 @@ export class Crawler {
     this.log = opts.log ?? ((m) => console.log(m));
     this.now = opts.now ?? Date.now;
     this.delayMs = this.cfg.politeness.actionDelayMs;
+    this.goalFlows = (this.cfg.measureConfig?.flows ?? []).filter((f): f is FlowDecl => !isJoinedFlow(f));
   }
 
   get stats(): CrawlStats {
     return this.graph.snapshot.stats;
+  }
+
+  /**
+   * Flow id -> the first state, in discovery order, that satisfied the flow's `to` (a copy). Empty
+   * without a measure config. The live hook only records: it never changes what is crawled or in
+   * which order (the goal heuristic belongs to flows mode).
+   */
+  get goalHits(): ReadonlyMap<FlowId, string> {
+    return new Map(this.goalHitMap);
+  }
+
+  /** Records `stateId` as the goal hit of every flow whose `to` it satisfies and that has none yet. Reads only. */
+  private recordGoals(stateId: string, page: MatchablePage): void {
+    for (const f of this.goalFlows) {
+      if (this.goalHitMap.has(f.id) || !matches(f.to, page)) continue;
+      this.goalHitMap.set(f.id, stateId);
+      this.log(`  = goal ${f.id} reached at ${stateId}`);
+    }
   }
 
   /** Waits while the host is overloaded. Returns false if the session ended during the wait. */
@@ -545,7 +570,7 @@ export class Crawler {
       mode: 'bounded',
       theme: 'default',
       configHash: configHash(this.cfg),
-      measureConfigHash: null,
+      measureConfigHash: this.cfg.measureConfig ? hashMeasureConfig(this.cfg.measureConfig) : null,
       exemplar: null,
       robots: null,
       startedAt: new Date().toISOString(),
@@ -918,6 +943,16 @@ export class Crawler {
       this.routeCounts.set(s.route, (this.routeCounts.get(s.route) ?? 0) + 1);
     }
     for (const e of this.graph.edges) this.edgeKeys.add(this.edgeKey(e));
+    // Like configHash, measureConfigHash keeps its first-run value on resume; a changed measure config
+    // is warned about, as the crawl-set runner warns about a changed configHash. The goal hits are in
+    // memory only: rebuilt from the stored states, in discovery order, under the config in force now.
+    const mcHash = this.cfg.measureConfig ? hashMeasureConfig(this.cfg.measureConfig) : null;
+    const firstRun = this.graph.snapshot.measureConfigHash ?? null;
+    if (mcHash !== firstRun) {
+      const short = (h: string | null): string => (h === null ? 'none' : h.slice(0, 12));
+      this.log(`warning: the measure config changed since snapshot ${this.graph.snapshot.id} started (measureConfigHash ${short(firstRun)} -> ${short(mcHash)}); the snapshot keeps its first-run hash`);
+    }
+    for (const s of this.graph.states) this.recordGoals(s.id, matchablePageFromState(s));
     this.log(`resuming ${this.graph.snapshot.id}: ${this.states.size} states, ${this.queue.length} queued, ${Math.round(this.elapsedBefore)}s used`);
   }
 
@@ -1169,6 +1204,8 @@ export class Crawler {
     this.graph.states.push(st);
     this.routeCounts.set(st.route, (this.routeCounts.get(st.route) ?? 0) + 1);
     this.log(`  + state ${id} d${depth} ${parts.route}${raw.dialogs.length ? ` [dialog: ${raw.dialogs.join(', ')}]` : ''} (${st.controls.length} controls)`);
+    // C4 live hook: read-only. It looks at the collected page and changes no queue, edge or field.
+    if (this.goalFlows.length > 0) this.recordGoals(id, matchablePageFromRaw(raw, this.cfg.signature));
     return st;
   }
 
