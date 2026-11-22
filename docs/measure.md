@@ -111,8 +111,14 @@ unit, scopes, curve, informational, since). Implementations sit next to it and a
 | `items.textDensity` | items | state | chars per 10k css px2 | page | log-normal | 2 |
 | `items.openDialogs` | items | state | count | fold, page | linear-clamped | 2 |
 | `items.choiceCostSec` | items | state | s | fold, page | log-normal | 2 |
+| `groupings.landmarks` | groupings | state | count | fold, page | log-normal | 3 |
+| `groupings.clusters` | groupings | state | count | fold, page | log-normal | 3 |
+| `groupings.headingsPerSection` | groupings | state | ratio | page | log-normal | 3 |
+| `groupings.listTableGroups` | groupings | state | count | fold, page | log-normal | 3 |
+| `groupings.maxGroupSize` | groupings | state | count | fold, page | log-normal | 3 |
 
-`registryVersion` is 2 (leaves-items added the twelve leaves after `items.controls`). `curve` is the
+`registryVersion` is 3 (leaves-items added the twelve leaves after `items.controls` in version 2;
+leaves-groupings added the five Groupings leaves in version 3). `curve` is the
 registry's default for calibration; a leaf is always scored with the curve its anchor names, so a
 leaf that is usually 0 (such as `items.riskyActions`) gets a `linear-clamped` anchor (see "Anchors").
 No leaf here is informational.
@@ -187,6 +193,66 @@ paper's `log2(n)`, so one control still costs a choice. The adaptation adds
 0.01 s from n = 12 on (0.0070 s at n = 16). The model has no per-user experience input,
 so only the expert term is used (no visual-search term). Path cost engine A reuses this value per
 screen. Changing either constant changes extracted values and bumps `MEASURE_VERSION`.
+
+### Groupings
+
+Every Groupings leaf is a raw count or ratio per state, measured by `src/measure/leaves/groupings.ts`
+from the structure facts (`State.landmarks`, `Control.groupId`) and the control boxes. Coverage is
+null on all of them. The in-scope control sets are the Items ones (`page` = not hidden, `fold` = those
+in the fold). A landmark is in the fold when its box passes the same box test
+(`box.y < viewport.height && box.x < viewport.width`); hidden landmarks are never recorded.
+
+| Leaf | Definition | Unit | Scopes | Curve | Inputs |
+|---|---|---|---|---|---|
+| `groupings.landmarks` | landmark regions: `State.landmarks.length`; fold counts the landmarks whose box is in the fold | count | fold, page | log-normal | `State.landmarks[].box`, snapshot viewport |
+| `groupings.clusters` | geometric clusters of the in-scope control boxes (below) | count | fold, page | log-normal | `Control.visibility`, `box` |
+| `groupings.headingsPerSection` | `headings.length / max(1, landmarks.length)`; a page with no landmark divides by 1 | ratio | page | log-normal | `State.headings`, `State.landmarks` |
+| `groupings.listTableGroups` | distinct non-null `groupId` among the in-scope controls: the lists, tables and grids that hold a control | count | fold, page | log-normal | `Control.groupId`, `visibility`, `box` |
+| `groupings.maxGroupSize` | controls in the largest geometric cluster; 0 with no in-scope control | count | fold, page | log-normal | `Control.visibility`, `box` |
+
+`headingsPerSection` has no fold key: headings have no boxes. The registry curve is the default for
+calibration only; `groupings.landmarks`, `listTableGroups` and `clusters` can be 0 on a simple page
+(the dead end has no landmark, a wizard step has no list), so their anchors may need `linear-clamped`
+(the test curves anchor `groupings.landmarks` that way).
+
+**Geometric clusters.** `clusterBoxes(boxes)` is single-linkage clustering over the in-scope control
+boxes (page coordinates, so fold and page use one algorithm on their own sets):
+
+- `gap(a, b) = max(dx, dy)`, with `dx = max(0, b.x - (a.x + a.width), a.x - (b.x + b.width))` and `dy`
+  likewise. Overlapping boxes have gap 0. The max (not the distance) means two boxes side by side
+  link only when they are also near horizontally.
+- Two boxes link when `gap <= CLUSTER_GAP_PX`, **24 CSS px**. A cluster is a connected component of
+  the links (union-find, O(n²) pairs), so a chain of near boxes is one cluster.
+- The result never depends on the order of the controls: the boxes are sorted by (y, x, width, height)
+  before linking, and the clusters are returned in that order. Because of that sort, the scan for
+  one box stops at the first later box whose top is more than the gap below its bottom (none after
+  it can link), so a page of controls spread downwards costs close to linear time.
+- The clustering runs once per state and viewport (`stateClusters()`), and both
+  `groupings.clusters` and `groupings.maxGroupSize` read that one result.
+
+`CLUSTER_GAP_PX` and `clusterBoxes` are exported from `src/measure/leaves/groupings.ts`. The gap is an
+algorithm constant, not target config: changing it changes extracted values and bumps
+`MEASURE_VERSION`. With browser default styles, 24 px links the lines of a list (a few px apart) and
+two blocks 16 px apart (one block margin), but not two blocks with a heading between them, and not
+two inputs separated by a label word. Clusters depend on the viewport (lines wrap differently), which is
+fine because curves are keyed per viewport class.
+
+**Missing structure facts.** `groupings.landmarks`, `groupings.headingsPerSection` and
+`groupings.listTableGroups` need the facts collector-structure-facts added. A state from an older
+snapshot has `State.landmarks === null`; on it the three are `failed` with error
+`missing structure facts: re-crawl` at every scope, which nulls the Groupings family at read time
+(D2). `groupings.clusters` and `groupings.maxGroupSize` read boxes only and keep their values. An
+all-null `groupId` is **not** missing facts: a page with no list or table (a wizard step, a form)
+has every `groupId` null and `listTableGroups = 0`.
+
+**Known limits.**
+- The collector skips a landmark whose own box is zero-size (for example a `nav` or `main` with
+  `display: contents`), so on real sites `groupings.landmarks` can undercount and
+  `headingsPerSection` can overstate. Controls inside such a landmark still count everywhere else.
+- `groupId` is the innermost list, table or grid, so nested lists (a nav menu with sub-lists) count
+  each sub-list that holds a control. Ids are equality tokens within one snapshot only.
+- The collector keeps visible `h1`/`h2` only, at most 10, which bounds `headingsPerSection`
+  at 10.
 
 ## scores.sqlite
 

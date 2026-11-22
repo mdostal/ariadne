@@ -148,7 +148,7 @@ test('AC1: `measure <run-dir>` writes a raw member scores.json with every C2 fie
   const { sourcePath: _sp, ...hashed } = s.measureConfig;
   assert.equal(s.measureConfigHash, sha256(canonicalJson(hashed)));
   assert.equal(s.measureVersion, MEASURE_VERSION);
-  assert.equal(s.registryVersion, 2, 'leaves-items bumped the registry once');
+  assert.equal(s.registryVersion, 3, 'leaves-items and leaves-groupings each bumped the registry once');
   assert.match(s.measuredAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
   assert.ok(Date.parse(s.measuredAt) >= before - 1000);
   assert.deepEqual(Object.keys(s.states).sort(), graph.states.map((st) => st.id).sort());
@@ -158,7 +158,8 @@ test('AC1: `measure <run-dir>` writes a raw member scores.json with every C2 fie
     assert.equal(e.route, st.route);
     assert.equal(e.title, st.title);
     assert.equal(e.coverage, handCoverage(st));
-    // Every registered state leaf, in registry order (test/leaves-items.test.ts checks the Items values).
+    // Every registered state leaf, in registry order (test/leaves-items.test.ts and
+    // test/leaves-groupings.test.ts check the values).
     assert.deepEqual(Object.keys(e.leaves), REGISTRY.leaves.map((l) => l.id));
     assert.deepEqual(Object.keys(e.leaves['items.controls']).sort(), ['fold', 'page']);
   }
@@ -228,8 +229,9 @@ test('AC2: the fold rule reads geometry, never visibility "folded"', () => {
 });
 
 test('AC2: the registry pins items.controls', () => {
-  // leaves-items added twelve Items leaves (registryVersion 2); items.controls is unchanged and first.
-  assert.equal(REGISTRY.registryVersion, 2);
+  // leaves-items added twelve Items leaves (registryVersion 2), leaves-groupings five Groupings leaves
+  // (3); items.controls is unchanged and first.
+  assert.equal(REGISTRY.registryVersion, 3);
   assert.deepEqual(REGISTRY.leaves[0], { id: 'items.controls', family: 'items', level: 'state', unit: 'count', scopes: ['fold', 'page'], curve: 'log-normal', informational: false, since: 1 });
   assert.equal(leafDef('items.controls'), REGISTRY.leaves[0]);
   assert.equal(STATE_LEAVES[0], itemsControls);

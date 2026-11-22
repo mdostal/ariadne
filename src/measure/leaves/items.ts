@@ -41,9 +41,15 @@ export function inScope(state: Pick<State, 'controls'>, { viewport }: StateLeafC
   return { page, fold: page.filter((c) => inFold(c, viewport)) };
 }
 
-/** Throws MISSING_FACTS when `state` has no structure facts (State.landmarks is null only before them). */
-function requireFacts(state: Pick<State, 'landmarks'>): void {
+/**
+ * Returns State.landmarks, or throws MISSING_FACTS when `state` has no structure facts. State.landmarks
+ * is null only before collector-structure-facts; every other structure fact can be legitimately
+ * null or all-null (a page with no list has every groupId null), so this is the one test.
+ * Shared by the Items and Groupings leaves.
+ */
+export function requireStructureFacts(state: Pick<State, 'landmarks'>): NonNullable<State['landmarks']> {
   if (state.landmarks === null || state.landmarks === undefined) throw new Error(MISSING_FACTS);
+  return state.landmarks;
 }
 
 /** A fold + page leaf that counts the in-scope controls matching `pred`. */
@@ -51,7 +57,7 @@ function counting(id: Parameters<typeof leafDef>[0], pred: (c: Control) => boole
   return {
     def: leafDef(id)!,
     measure(state, ctx) {
-      if (needsFacts) requireFacts(state);
+      if (needsFacts) requireStructureFacts(state);
       const { page, fold } = inScope(state, ctx);
       return { page: page.filter(pred).length, fold: fold.filter(pred).length };
     },

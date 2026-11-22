@@ -91,15 +91,14 @@ function measureOne(s: State, leaves?: StateLeafImpl[]): ScoresFile['states'][st
 
 // ---------- the registry: every Items entry pinned ----------
 
-test('registry: registryVersion 2 and all 13 Items entries, every field, written by hand', () => {
+test('registry: all 13 Items entries, every field, written by hand (test/leaves-groupings.test.ts pins the whole registry)', () => {
   const d = (id: string, unit: string, scopes: LeafScope[], curve: 'log-normal' | 'linear-clamped', since: number) =>
     ({ id, family: 'items', level: 'state', unit, scopes, curve, informational: false, since });
   const FP: LeafScope[] = ['fold', 'page'];
   const P: LeafScope[] = ['page'];
   // No entry has bounds: deepEqual fails if one gains the key.
-  assert.deepEqual(REGISTRY, {
-    registryVersion: 2,
-    leaves: [
+  assert.ok(REGISTRY.registryVersion >= 2, 'leaves-items added its leaves in registry 2');
+  assert.deepEqual(REGISTRY.leaves.filter((l) => l.family === 'items'), [
       d('items.controls', 'count', FP, 'log-normal', 1),
       d('items.actions', 'count', FP, 'log-normal', 2),
       d('items.inputs', 'count', FP, 'log-normal', 2),
@@ -113,10 +112,9 @@ test('registry: registryVersion 2 and all 13 Items entries, every field, written
       d('items.textDensity', 'chars per 10k css px2', P, 'log-normal', 2),
       d('items.openDialogs', 'count', FP, 'linear-clamped', 2),
       d('items.choiceCostSec', 's', FP, 'log-normal', 2),
-    ],
-  });
-  // Each implementation carries exactly its registry entry, in registry order.
-  assert.deepEqual(ITEMS_LEAVES.map((l) => l.def), REGISTRY.leaves);
+  ]);
+  // Each implementation carries exactly its registry entry, in registry order; the Items entries come first.
+  assert.deepEqual(ITEMS_LEAVES.map((l) => l.def), REGISTRY.leaves.slice(0, ITEMS_LEAVES.length));
   assert.ok(ITEMS_LEAVES.every((l, i) => l.def === REGISTRY.leaves[i]));
 });
 
@@ -210,7 +208,7 @@ test('AC3: requiredInputs counts inputs with required === true; navigation count
 test('AC4: page-only leaves have a page LeafValue and no fold key; fold + page leaves have both', () => {
   const leaves = measureOne(state({ headings: ['A', 'B'], dialogs: ['D'], textLength: 512, pageHeight: 1200, controls: [at(0, { visibility: 'hidden' }), at(0)] }));
   assert.deepEqual(Object.keys(leaves), REGISTRY.leaves.map((l) => l.id));
-  assert.deepEqual(Object.keys(leaves), ['items.controls', ...NEW_LEAVES]);
+  assert.deepEqual(Object.keys(leaves).filter((k) => k.startsWith('items.')), ['items.controls', ...NEW_LEAVES]);
   for (const id of PAGE_ONLY) assert.deepEqual(Object.keys(leaves[id]), ['page'], id);
   for (const id of FOLD_PAGE) assert.deepEqual(Object.keys(leaves[id]).sort(), ['fold', 'page'], id);
   const val = (id: LeafId, scope: LeafScope = 'page'): number | null => leaves[id][scope]!.value;
@@ -233,7 +231,7 @@ test('AC4: a pre-1b state (landmarks, required and navLandmark null) fails requi
     assert.deepEqual(leaves[id], { fold: failed, page: failed }, id);
   }
   for (const [id, scopes] of Object.entries(leaves)) {
-    if (id === 'items.requiredInputs' || id === 'items.navigation') continue;
+    if (id === 'items.requiredInputs' || id === 'items.navigation' || !id.startsWith('items.')) continue;
     for (const [scope, v] of Object.entries(scopes)) assert.equal(v!.status, 'ok', `${id}@${scope}`);
   }
   assert.deepEqual(leaves['items.controls'], { fold: { value: 2, status: 'ok', coverage: null, error: null }, page: { value: 2, status: 'ok', coverage: null, error: null } });
@@ -382,7 +380,8 @@ test('AC1: every Items leaf equals the hand-written table on each fixture page, 
     const states = graph.states.filter(pick);
     assert.ok(states.length >= 1, `${name}: in the crawl (routes: ${[...new Set(graph.states.map((s) => s.route))].join(', ')})`);
     for (const st of states) {
-      const got = scores.states[st.id].leaves;
+      // Items leaves only: test/leaves-groupings.test.ts checks the Groupings leaves.
+      const got = Object.fromEntries(Object.entries(scores.states[st.id].leaves).filter(([k]) => k.startsWith('items.')));
       const want: Record<string, Partial<Record<LeafScope, LeafValue>>> = {};
       const pf = (id: LeafId, [page, fold]: PF): void => { want[id] = { fold: ok(fold), page: ok(page) }; };
       pf('items.controls', row.controls);
@@ -417,15 +416,15 @@ test('AC1: every Items leaf equals the hand-written table on each fixture page, 
 test('AC1: every state of the crawl has every Items leaf ok, and scores.sqlite holds the same rows', () => {
   for (const st of graph.states) {
     const leaves = scores.states[st.id].leaves;
-    assert.deepEqual(Object.keys(leaves), ['items.controls', ...NEW_LEAVES], st.route);
-    for (const [id, scopes] of Object.entries(leaves)) {
+    assert.deepEqual(Object.keys(leaves).filter((k) => k.startsWith('items.')), ['items.controls', ...NEW_LEAVES], st.route);
+    for (const [id, scopes] of Object.entries(leaves).filter(([k]) => k.startsWith('items.'))) {
       assert.deepEqual(Object.keys(scopes).sort(), PAGE_ONLY.includes(id as LeafId) ? ['page'] : ['fold', 'page'], `${st.route} ${id}`);
       for (const v of Object.values(scopes)) assert.equal(v!.status, 'ok', `${st.route} ${id}`);
     }
   }
   const db = new DatabaseSync(join(runDir, 'scores.sqlite'), { readOnly: true });
   try {
-    const rows = db.prepare('SELECT subject_id, leaf_id, scope, value, status, error FROM leaf_values').all() as { subject_id: string; leaf_id: string; scope: LeafScope; value: number; status: string; error: string | null }[];
+    const rows = db.prepare("SELECT subject_id, leaf_id, scope, value, status, error FROM leaf_values WHERE leaf_id LIKE 'items.%'").all() as { subject_id: string; leaf_id: string; scope: LeafScope; value: number; status: string; error: string | null }[];
     assert.equal(rows.length, graph.states.length * (FOLD_PAGE.length * 2 + PAGE_ONLY.length));
     for (const r of rows) {
       const v = scores.states[r.subject_id].leaves[r.leaf_id as LeafId][r.scope]!;

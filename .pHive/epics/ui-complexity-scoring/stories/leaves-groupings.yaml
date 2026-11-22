@@ -1,7 +1,7 @@
 id: leaves-groupings
 epic: ui-complexity-scoring
 title: Measure every Groupings leaf (landmarks, geometric clusters, list/table groups) as raw values
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 3a
@@ -96,7 +96,7 @@ design_decisions:
     rationale: "Deterministic and order-independent; boxes are page coordinates so fold and page share one algorithm. The gap is an algorithm constant (changing it bumps measureVersion), not target config."
   - decision: "Leaf definitions: landmarks = State.landmarks in scope (fold: landmark box by the fold rule's box test), count, [fold, page], log-normal; clusters = component count, [fold, page], log-normal; headingsPerSection = headings.length / max(1, landmarks.length), ratio, [page], log-normal; listTableGroups = distinct non-null groupId among in-scope controls, count, [fold, page], log-normal; maxGroupSize = size of the largest geometric cluster (0 when no controls), count, [fold, page], log-normal."
     rationale: "Design §3 Slice 2 Groupings list. Headings have no boxes, so headingsPerSection is page-only, as in leaves-items."
-  - decision: "Null State.landmarks fails landmarks and headingsPerSection; all-null groupId (facts absent) fails listTableGroups. Error text 'missing structure facts: re-crawl'."
+  - decision: "PLANNER DECISION 2026-11-22: missing structure facts are detected only by State.landmarks === null (planner carry-over, the same rule as leaves-items). On such a state landmarks, headingsPerSection and listTableGroups fail with error 'missing structure facts: re-crawl'. An all-null groupId is not missing facts: a page with no lists (wizard step 2, /v2/settings) scores listTableGroups = 0."
     rationale: "Visible failure nulls the family at read time (D2)."
   - decision: "registryVersion + 1 (from the value current at merge); measureVersion unchanged."
     rationale: "C2 staleness: new leaves read as leaves-added."

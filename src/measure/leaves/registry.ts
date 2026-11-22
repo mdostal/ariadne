@@ -1,5 +1,5 @@
 // The leaf registry (C2 LeafRegistry): every leaf Measure knows, as data. Implementations live
-// next to this file (items.ts, ...) and are wired up in src/measure/index.ts.
+// next to this file (items.ts, groupings.ts) and are wired up in src/measure/index.ts.
 //
 // Adding a leaf bumps registryVersion (older scores files then read as 'leaves-added', still
 // valid); changing how an existing leaf is extracted bumps MEASURE_VERSION in ../scores.ts instead.
@@ -11,11 +11,15 @@ import type { LeafDef, LeafId, LeafLevel, LeafRegistry, LeafScope } from '../sco
 const items = (id: LeafId, unit: string, scopes: LeafScope[], since: number, curve: LeafDef['curve'] = 'log-normal'): LeafDef => ({
   id, family: 'items', level: 'state', unit, scopes, curve, informational: false, since,
 });
+/** A state-level, non-informational Groupings leaf. */
+const groupings = (id: LeafId, unit: string, scopes: LeafScope[], since: number, curve: LeafDef['curve'] = 'log-normal'): LeafDef => ({
+  id, family: 'groupings', level: 'state', unit, scopes, curve, informational: false, since,
+});
 const FOLD_PAGE: LeafScope[] = ['fold', 'page'];
 const PAGE: LeafScope[] = ['page'];
 
 export const REGISTRY: LeafRegistry = {
-  registryVersion: 2,
+  registryVersion: 3,
   leaves: [
     items('items.controls', 'count', FOLD_PAGE, 1),
     // leaves-items (registry 2). Catalogue: docs/measure.md "Items".
@@ -31,6 +35,12 @@ export const REGISTRY: LeafRegistry = {
     items('items.textDensity', 'chars per 10k css px2', PAGE, 2),
     items('items.openDialogs', 'count', FOLD_PAGE, 2, 'linear-clamped'),
     items('items.choiceCostSec', 's', FOLD_PAGE, 2),
+    // leaves-groupings (registry 3). Catalogue: docs/measure.md "Groupings".
+    groupings('groupings.landmarks', 'count', FOLD_PAGE, 3),
+    groupings('groupings.clusters', 'count', FOLD_PAGE, 3),
+    groupings('groupings.headingsPerSection', 'ratio', PAGE, 3),
+    groupings('groupings.listTableGroups', 'count', FOLD_PAGE, 3),
+    groupings('groupings.maxGroupSize', 'count', FOLD_PAGE, 3),
   ],
 };
 

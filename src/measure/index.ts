@@ -10,6 +10,7 @@ import type { Graph } from '../model.ts';
 import { openPrivateExclusive, PathEscapeError } from '../paths.ts';
 import { parseGraphJson } from '../read/graph-json.ts';
 import { NotFoundError, readBytesIn } from '../read/validate.ts';
+import { GROUPINGS_LEAVES } from './leaves/groupings.ts';
 import { ITEMS_LEAVES } from './leaves/items.ts';
 import { REGISTRY, type StateLeafImpl } from './leaves/registry.ts';
 import {
@@ -18,7 +19,7 @@ import {
 } from './scores.ts';
 
 /** The state leaf implementations, one per state-level registry entry. */
-export const STATE_LEAVES: StateLeafImpl[] = [...ITEMS_LEAVES];
+export const STATE_LEAVES: StateLeafImpl[] = [...ITEMS_LEAVES, ...GROUPINGS_LEAVES];
 
 export interface MeasureOptions {
   /** State leaf implementations to run instead of STATE_LEAVES (tests inject a failing one). */
