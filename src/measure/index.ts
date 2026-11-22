@@ -1,21 +1,27 @@
 // Measure (stage 2): reads a v2 snapshot, measures every registered leaf, and writes the raw member
-// scores file (scores.json, C2) plus its scores.sqlite mirror. Format: docs/measure.md.
+// scores file (scores.json, C2) plus its scores.sqlite mirror. measureSet() does that for every
+// crawled member of a crawl set and writes the set file (scores-set.json, C2). Format: docs/measure.md.
 //
 // Measure never takes the crawl lock (D4 amended: only crawls lock), so it runs while a crawl holds
 // it. This is the only module under src/measure that imports node:sqlite; src/read never imports it.
-import { closeSync, renameSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { closeSync, lstatSync, renameSync, rmSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { ConfigError } from '../config.ts';
+import { isSetId } from '../crawl/crawl-set-types.ts';
 import type { Graph } from '../model.ts';
-import { openPrivateExclusive, PathEscapeError } from '../paths.ts';
+import { openPrivateExclusive, PathEscapeError, runsRoot } from '../paths.ts';
 import { parseGraphJson } from '../read/graph-json.ts';
-import { NotFoundError, readBytesIn } from '../read/validate.ts';
+import { readCrawlSetManifest, setDirFor } from '../read/sets.ts';
+import { isFileIn, NotFoundError, readBytesIn, resolveIn } from '../read/validate.ts';
 import { GROUPINGS_LEAVES } from './leaves/groupings.ts';
 import { ITEMS_LEAVES } from './leaves/items.ts';
 import { REGISTRY, type StateLeafImpl } from './leaves/registry.ts';
+import { buildSameRoute, type SameRouteMember } from './same-route.ts';
 import {
-  graphHash, MEASURE_VERSION, measureConfigHash, resolvedMeasureConfig, SCORES_VERSION, stateCoverage, writeScoresJson,
-  type LeafId, type LeafScope, type LeafValue, type ScoresFile,
+  graphHash, MEASURE_VERSION, measureConfigHash, resolvedMeasureConfig, SCORES_VERSION, scoresHash, scoresJsonText,
+  stateCoverage, writeScoresJson, writeSetScores,
+  type LeafId, type LeafScope, type LeafValue, type ScoresFile, type SetScoresFile,
 } from './scores.ts';
 
 /** The state leaf implementations, one per state-level registry entry. */
@@ -167,10 +173,190 @@ export function measureRun(runDir: string, opts: MeasureOptions = {}): MeasureRu
     throw e;
   }
   if (bytes === null) throw new NotFoundError(`No graph.json in ${runDir}`);
-  const scores = measureGraph(parseGraphJson(bytes.toString('utf8')), bytes, opts);
+  return measureAndWrite(runDir, parseGraphJson(bytes.toString('utf8')), bytes, opts);
+}
+
+/** Measures `graph` (parsed from `bytes`) and writes `runDir`/scores.json and scores.sqlite. */
+function measureAndWrite(runDir: string, graph: Graph, bytes: Uint8Array, opts: MeasureOptions): MeasureRunResult {
+  const scores = measureGraph(graph, bytes, opts);
   const scoresPath = join(runDir, 'scores.json');
   const sqlitePath = join(runDir, 'scores.sqlite');
   writeScoresJson(scoresPath, scores);
   writeScoresSqlite(scores, sqlitePath);
   return { scores, scoresPath, sqlitePath };
+}
+
+// ---------- crawl sets ----------
+
+/** A crawl set on disk: its runs root and id. The set directory is <root>/sets/<setId>. */
+export interface CrawlSetRef {
+  root: string;
+  setId: string;
+}
+
+function isSymlink(p: string): boolean {
+  try {
+    return lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function isDirectory(p: string): boolean {
+  try {
+    return lstatSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What `measure <arg>` names when it names a crawl set, or null when `arg` is a run directory:
+ * - a directory that holds set.json is a set directory, <runs root>/sets/<setId>; its runs root is
+ *   the directory two levels up (ConfigError when it is not laid out that way);
+ * - otherwise, an argument that is not an existing directory and is a set id (SET_ID_RE) is a set id
+ *   under `root` (default: the runs root from src/paths.ts). It need not exist: measureSet reports
+ *   a missing set as NotFoundError.
+ */
+export function crawlSetRefFor(arg: string, root: string = runsRoot()): CrawlSetRef | null {
+  const abs = resolve(arg);
+  if (isDirectory(abs)) {
+    let hasManifest: boolean;
+    try {
+      hasManifest = isFileIn(abs, 'set.json');
+    } catch (e) {
+      if (e instanceof PathEscapeError) throw new ConfigError(`${join(abs, 'set.json')} is a symlink; refusing it`);
+      throw e;
+    }
+    if (!hasManifest) return null;
+    const setId = basename(abs);
+    if (basename(dirname(abs)) !== 'sets' || !isSetId(setId)) {
+      throw new ConfigError(`${abs} holds a set.json but is not a crawl set directory (<runs root>/sets/<set id>)`);
+    }
+    return { root: dirname(dirname(abs)), setId };
+  }
+  return isSetId(arg) ? { root, setId: arg } : null;
+}
+
+export interface MeasureSetOptions extends MeasureOptions {
+  /** One line per skipped member, `skipped <viewportName>: <why>`. Default: none. */
+  log?: (line: string) => void;
+}
+
+export interface MeasureSetResult {
+  file: SetScoresFile;
+  /** <set dir>/scores-set.json. */
+  path: string;
+  /** The member measures, in manifest order (measured members only). */
+  runs: MeasureRunResult[];
+  /** Members that were not measured, in manifest order. */
+  skipped: { viewportName: string; reason: string }[];
+}
+
+/**
+ * Measures every crawled member of the crawl set `ref` like measureRun (scores.json + scores.sqlite
+ * in each member's run directory, always re-measured), then writes <set dir>/scores-set.json (C2
+ * SetScoresFile) atomically. One measuredAt for the whole run. A member's run directory is
+ * <runs root>/<snapshotId>; the manifest's runDir string is not trusted, and graph.json is read
+ * through the descriptor-checked reader anchored at the runs root, by the read library's rule (no
+ * symlink below the root). Members are skipped (and left out of the set file) when they have no
+ * snapshot yet ('not crawled'); repeat an earlier member's snapshot id; have a run directory that is
+ * a symlink, resolves outside the runs root, or reaches graph.json through a symlink; have no
+ * graph.json yet; or hold a graph.json of another snapshot id or another crawl set.
+ *
+ * Takes no lock (D4 amended: only crawls lock). Throws NotFoundError when the set has no set.json
+ * (or its directory resolves outside the runs root), ConfigError when set.json is malformed.
+ */
+export function measureSet(ref: CrawlSetRef, opts: MeasureSetOptions = {}): MeasureSetResult {
+  const { root, setId } = ref;
+  let setDir: string;
+  let present: boolean;
+  try {
+    setDir = setDirFor(root, setId);
+    present = isFileIn(root, 'sets', setId, 'set.json');
+  } catch (e) {
+    if (e instanceof PathEscapeError) throw new NotFoundError(`No crawl set ${setId} under ${root}`);
+    throw e;
+  }
+  if (!present) throw new NotFoundError(`No crawl set ${setId} under ${root}`);
+  const manifest = readCrawlSetManifest(root, setId);
+  const memberOpts: MeasureOptions = { leaves: opts.leaves, now: opts.now ?? new Date() };
+  const runs: MeasureRunResult[] = [];
+  const members: SetScoresFile['members'] = [];
+  const sameRouteMembers: SameRouteMember[] = [];
+  const skipped: MeasureSetResult['skipped'] = [];
+  const skip = (viewportName: string, reason: string): void => {
+    skipped.push({ viewportName, reason });
+    opts.log?.(`skipped ${viewportName}: ${reason}`);
+  };
+  for (const m of manifest.members) {
+    if (m.snapshotId === null) {
+      skip(m.viewportName, 'not crawled');
+      continue;
+    }
+    if (members.some((x) => x.snapshotId === m.snapshotId)) {
+      skip(m.viewportName, `snapshot ${m.snapshotId} is already listed for another viewport`);
+      continue;
+    }
+    let runDir: string;
+    try {
+      runDir = resolveIn(root, m.snapshotId);
+    } catch (e) {
+      if (!(e instanceof PathEscapeError)) throw e;
+      skip(m.viewportName, `snapshot ${m.snapshotId} resolves outside the runs root`);
+      continue;
+    }
+    if (isSymlink(runDir)) {
+      skip(m.viewportName, `snapshot ${m.snapshotId}: its run directory is a symlink`);
+      continue;
+    }
+    let bytes: Buffer | null;
+    try {
+      bytes = readBytesIn(root, m.snapshotId, 'graph.json');
+    } catch (e) {
+      if (!(e instanceof PathEscapeError)) throw e;
+      skip(m.viewportName, `snapshot ${m.snapshotId}: graph.json is reached through a symlink`);
+      continue;
+    }
+    if (bytes === null) {
+      skip(m.viewportName, `no graph.json yet (${m.status})`);
+      continue;
+    }
+    const graph = parseGraphJson(bytes.toString('utf8'));
+    if (graph.snapshot.id !== m.snapshotId) {
+      skip(m.viewportName, `graph.json in ${m.snapshotId} is snapshot ${JSON.stringify(graph.snapshot.id)}`);
+      continue;
+    }
+    if (graph.snapshot.crawlSet != null && graph.snapshot.crawlSet !== setId) {
+      skip(m.viewportName, `snapshot ${m.snapshotId} belongs to crawl set ${JSON.stringify(graph.snapshot.crawlSet)}`);
+      continue;
+    }
+    const run = measureAndWrite(runDir, graph, bytes, memberOpts);
+    runs.push(run);
+    members.push({
+      snapshotId: m.snapshotId,
+      viewportName: m.viewportName,
+      viewportClass: run.scores.viewportClass,
+      scoresHash: scoresHash(scoresJsonText(run.scores)),
+      graphHash: run.scores.graphHash,
+    });
+    // Only the fields the index needs; the graph itself is dropped after each member.
+    sameRouteMembers.push({
+      snapshotId: m.snapshotId,
+      states: graph.states.map(({ id, route, dialogs, selectedTabs }) => ({ id, route, dialogs, selectedTabs })),
+    });
+  }
+  const file: SetScoresFile = {
+    scoresVersion: SCORES_VERSION,
+    setId,
+    measuredAt: memberOpts.now!.toISOString(),
+    members,
+    sameRoute: buildSameRoute(sameRouteMembers),
+    // FeatureId -> member snapshot id -> CoverageCounts. coverage-flags fills it from each member's
+    // features.json; until then it is present and empty, so readers never branch on its absence.
+    featureCompleteness: {},
+  };
+  const path = join(setDir, 'scores-set.json');
+  writeSetScores(path, file);
+  return { file, path, runs, skipped };
 }

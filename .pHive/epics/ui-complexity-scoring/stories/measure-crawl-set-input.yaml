@@ -1,7 +1,7 @@
 id: measure-crawl-set-input
 epic: ui-complexity-scoring
 title: "`ariadne measure <crawl-set>` measures every member and writes scores-set.json with the same-route index"
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 1c

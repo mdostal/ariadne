@@ -93,10 +93,14 @@ Measure a finished snapshot (raw leaf values; see [docs/measure.md](docs/measure
 npx tsx src/cli.ts measure runs/<snapshot-id>          # writes scores.json + scores.sqlite, prints states ranked by controls
 npx tsx src/cli.ts measure runs/<snapshot-id> --show   # ranking from the existing scores.json; refused when stale
 npx tsx src/cli.ts measure runs/<snapshot-id> --json   # { ok, data | error } envelope on stdout
+npx tsx src/cli.ts measure runs/sets/<set-id>          # a crawl set: every crawled member, then runs/sets/<set-id>/scores-set.json
+npx tsx src/cli.ts measure <set-id>                    # the same, with the set found under the runs root
 ```
 
 Measure never takes the crawl lock, so it runs alongside a crawl. `--top N` limits the ranking
-(default 20).
+(default 20). For a crawl set, members not crawled yet are skipped (`skipped <viewport>: not crawled`)
+and the set file holds the member hashes and the cross-viewport same-route index
+([docs/measure.md](docs/measure.md#crawl-sets-and-scores-setjson)).
 
 Derive the feature inventory of a finished snapshot (navigation entries, their route-prefix subtrees
 and the dialogs and wizards reached from them; see [docs/measure.md](docs/measure.md#features)):

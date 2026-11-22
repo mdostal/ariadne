@@ -31,6 +31,96 @@ The `…AtPath` readers take the run directory the person typed, so they are not
 Measure never takes the crawl lock (D4 amended: only crawls lock), so it can run while a crawl is
 running. It measures a finished `graph.json` only.
 
+## Crawl sets and scores-set.json
+
+```sh
+scripts/env.sh npx tsx src/cli.ts measure runs/sets/<set-id>           # by set directory
+scripts/env.sh npx tsx src/cli.ts measure <set-id>                     # by id, under the runs root (ARIADNE_RUNS, else ./runs)
+scripts/env.sh npx tsx src/cli.ts measure <set-id> --json              # { ok, data: { setId, members, skipped } }
+```
+
+`measure` takes a crawl set (`runs/sets/<setId>/set.json`, C10, see
+[graph-schema.md](graph-schema.md#crawl-sets-runssetssetidsetjson-c10)) as well as a run directory. The
+argument is a set when it is a directory that holds `set.json` (it must sit at
+`<runs root>/sets/<setId>`, and its runs root is two levels up), or when it is not a directory and is
+a set id (`SET_ID_RE`), resolved under the runs root from `src/paths.ts`. Anything else is a run
+directory, measured exactly as above. `measureSet()` in `src/measure/index.ts` then:
+
+1. reads `set.json` through the descriptor-checked reader (`readCrawlSetManifest`, `src/read/sets.ts`);
+2. measures every crawled member with the member measure (`scores.json` + `scores.sqlite` in its run
+   directory, always re-measured; there is no skip-if-fresh, staleness is read-time). The run
+   directory is `<runs root>/<snapshotId>`; the manifest's `runDir` string is ignored. Its
+   `graph.json` is read through the descriptor-checked reader anchored at the runs root, the read
+   library's rule: nothing below the runs root may be a symlink;
+3. writes `runs/sets/<setId>/scores-set.json` atomically (temp file + rename, mode 0600).
+
+One `measuredAt` is used for the whole run: the set file and every member `scores.json` carry it.
+A member is skipped, left out of the set file and logged on stderr as `skipped <viewportName>: <why>`
+when:
+
+- it has no snapshot yet (`not crawled`: a `pending` member);
+- its snapshot id repeats an earlier member's;
+- its run directory resolves outside the runs root, is itself a symlink (an alias of another
+  member's directory would otherwise be measured twice and listed under a name the read library
+  refuses), or reaches `graph.json` through a symlink;
+- it has no `graph.json` yet (a member whose crawl is running or was interrupted has only
+  `checkpoint.json`);
+- its `graph.json` is another snapshot (`snapshot.id` is not the member's snapshot id) or belongs to
+  another crawl set (`snapshot.crawlSet` is set and is not this set's id).
+
+Skips do not fail the command (exit 0). A set directory that resolves outside the runs root is
+`not-found`.
+`--show` takes a run directory only. Measure takes no lock here either.
+
+Errors with `--json`: `not-found` when there is no `set.json` for the id, `invalid-config` when
+`set.json` is malformed (or a `set.json` directory is not at `<runs root>/sets/<setId>`) and for bad
+arguments, `internal` otherwise. The success envelope is
+`{ "ok": true, "data": { "setId", "members", "skipped" } }`: `members` as in the set file,
+`skipped` as `{ viewportName, reason }[]`.
+
+### scores-set.json (C2 `SetScoresFile`, `scoresVersion` 1)
+
+```ts
+interface SetScoresFile {
+  scoresVersion: 1; setId: string; measuredAt: string;
+  members: { snapshotId: string; viewportName: string; viewportClass: ViewportClass;
+             scoresHash: string; graphHash: string }[];
+  sameRoute: Record<string, Record<string, string[]>>;      // same-route key -> snapshotId -> state ids
+  featureCompleteness: Record<FeatureId, Record<string, CoverageCounts>>;
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `members` | The measured members, in manifest order. `snapshotId` and `viewportName` come from `set.json`; `viewportClass` is the measured snapshot's (`scores.json`). |
+| `scoresHash` | sha256 hex of the member's `scores.json` bytes as written (`scoresJsonText`). |
+| `graphHash` | sha256 hex of the member's `graph.json` bytes (the same rule as `ScoresFile.graphHash`). A reader compares both hashes with the files to tell that the set file is stale. |
+| `sameRoute` | The cross-viewport same-route index (below). |
+| `featureCompleteness` | FeatureId -> member snapshot id -> CoverageCounts. Written as `{}` for now; coverage-flags fills it from each member's `features.json`. It is always present, so readers never branch on its absence. |
+
+Like `scores.json`, the set file is raw: no curves name and no scores. `setScoresFileError()` in
+`src/measure/scores.ts` checks a parsed file against the shape (exact keys, sha256 hashes, sorted
+state id lists that name members only). Types: `src/measure/scores.ts`.
+
+### The same-route key
+
+States of different members show "the same screen" when they share a same-route key:
+
+```
+`${route}|${[...dialogs].sort().join(',')}|${[...selectedTabs].sort().join(',')}`
+```
+
+e.g. `/pricing||Yearly` (route `/pricing`, no dialog, tab `Yearly` selected) or `/||` (route `/`, no
+dialog, no tab). Sorting makes it independent of the order the collector listed dialogs and tabs in.
+`sameRoute[key]` has one entry per member that has at least one state with that key, listing all of
+that member's state ids for it; a member with none has no entry. Every key of every member is listed,
+including keys only one member has. Keys, snapshot ids and state id lists are in ascending code-unit
+order, so the same members always give the same bytes. The rule lives in one pure module,
+`src/measure/same-route.ts` (`sameRouteKey`, `buildSameRoute`; type-only imports), which the read
+library's `sameRoute()` (C11) uses too, so the two never drift apart. The key does not escape `,` or
+`|`, so a dialog or tab name that contains one can make two different states share a key; the index
+then lists both.
+
 ## scores.json (member file)
 
 Raw values only. There is no curves name, no leaf score, no family score and no complexity value:

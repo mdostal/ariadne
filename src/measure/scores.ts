@@ -196,7 +196,76 @@ export function requiresRemeasure(reason: StaleReason | null): boolean {
   return reason !== null && reason !== 'leaves-added';
 }
 
+/** The exact text writeScoresJson writes for `scores`. SetScoresFile.scoresHash is the sha256 of these bytes. */
+export function scoresJsonText(scores: ScoresFile): string {
+  return JSON.stringify(scores, null, 2);
+}
+
 /** Atomic private write of scores.json (the same helper as src/store.ts writeFileAtomic, without its node:sqlite import). */
 export function writeScoresJson(path: string, scores: ScoresFile): void {
-  writePrivateAtomic(path, JSON.stringify(scores, null, 2));
+  writePrivateAtomic(path, scoresJsonText(scores));
+}
+
+/** SetScoresFile.scoresHash: sha256 hex of the member scores.json bytes as written. */
+export function scoresHash(scoresText: string | Uint8Array): string {
+  return sha256(scoresText);
+}
+
+// ---------- scores-set.json (C2 SetScoresFile) ----------
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const SHA256_RE = /^[0-9a-f]{64}$/;
+const SET_SCORES_KEYS = ['scoresVersion', 'setId', 'measuredAt', 'members', 'sameRoute', 'featureCompleteness'];
+const SET_MEMBER_KEYS = ['snapshotId', 'viewportName', 'viewportClass', 'scoresHash', 'graphHash'];
+const VIEWPORT_CLASSES: readonly ViewportClass[] = ['desktop', 'tablet', 'mobile', 'custom'];
+const sameKeys = (o: Record<string, unknown>, keys: string[]): boolean =>
+  Object.keys(o).length === keys.length && keys.every((k) => Object.hasOwn(o, k));
+const isCounts = (v: unknown): boolean => isObj(v) && sameKeys(v, ['complete', 'partial', 'unexplored'])
+  && Object.values(v).every((n) => Number.isInteger(n) && (n as number) >= 0);
+
+/**
+ * Why `v` is not a SetScoresFile, or null when it is one: exactly the C2 fields, scoresVersion 1,
+ * member hashes as sha256 hex, sameRoute as key -> member snapshot id -> sorted state ids, and
+ * featureCompleteness as FeatureId -> member snapshot id -> CoverageCounts.
+ */
+export function setScoresFileError(v: unknown): string | null {
+  if (!isObj(v)) return 'not an object';
+  if (!sameKeys(v, SET_SCORES_KEYS)) return `keys must be ${SET_SCORES_KEYS.join(', ')}`;
+  if (v.scoresVersion !== SCORES_VERSION) return `scoresVersion ${JSON.stringify(v.scoresVersion)}`;
+  if (typeof v.setId !== 'string' || v.setId === '') return 'setId must be a non-empty string';
+  if (typeof v.measuredAt !== 'string' || Number.isNaN(Date.parse(v.measuredAt))) return 'measuredAt must be an ISO 8601 time';
+  if (!Array.isArray(v.members)) return 'members must be a list';
+  const snaps = new Set<string>();
+  for (const [i, m] of (v.members as unknown[]).entries()) {
+    if (!isObj(m) || !sameKeys(m, SET_MEMBER_KEYS)) return `member ${i} must have exactly ${SET_MEMBER_KEYS.join(', ')}`;
+    if (typeof m.snapshotId !== 'string' || m.snapshotId === '' || snaps.has(m.snapshotId)) return `member ${i} has a missing or repeated snapshotId`;
+    snaps.add(m.snapshotId);
+    if (typeof m.viewportName !== 'string') return `member ${i} has no viewportName`;
+    if (!VIEWPORT_CLASSES.includes(m.viewportClass as ViewportClass)) return `member ${i} has viewportClass ${JSON.stringify(m.viewportClass)}`;
+    if (typeof m.scoresHash !== 'string' || !SHA256_RE.test(m.scoresHash)) return `member ${i} scoresHash is not sha256 hex`;
+    if (typeof m.graphHash !== 'string' || !SHA256_RE.test(m.graphHash)) return `member ${i} graphHash is not sha256 hex`;
+  }
+  if (!isObj(v.sameRoute)) return 'sameRoute must be an object';
+  for (const [key, bySnap] of Object.entries(v.sameRoute)) {
+    if (!isObj(bySnap)) return `sameRoute[${JSON.stringify(key)}] must be an object`;
+    for (const [snap, ids] of Object.entries(bySnap)) {
+      if (!snaps.has(snap)) return `sameRoute[${JSON.stringify(key)}] names ${JSON.stringify(snap)}, which is not a member`;
+      if (!Array.isArray(ids) || ids.length === 0 || !ids.every((x) => typeof x === 'string')) return `sameRoute[${JSON.stringify(key)}][${JSON.stringify(snap)}] must be a non-empty list of state ids`;
+      if (ids.some((x, i) => i > 0 && !(ids[i - 1] < x))) return `sameRoute[${JSON.stringify(key)}][${JSON.stringify(snap)}] must be sorted with no repeats`;
+    }
+  }
+  if (!isObj(v.featureCompleteness)) return 'featureCompleteness must be an object';
+  for (const [feature, bySnap] of Object.entries(v.featureCompleteness)) {
+    if (!isObj(bySnap)) return `featureCompleteness[${JSON.stringify(feature)}] must be an object`;
+    for (const [snap, counts] of Object.entries(bySnap)) {
+      if (!snaps.has(snap)) return `featureCompleteness[${JSON.stringify(feature)}] names ${JSON.stringify(snap)}, which is not a member`;
+      if (!isCounts(counts)) return `featureCompleteness[${JSON.stringify(feature)}][${JSON.stringify(snap)}] is not coverage counts`;
+    }
+  }
+  return null;
+}
+
+/** Atomic private write of runs/sets/<setId>/scores-set.json (mode 0600, temp file + rename). */
+export function writeSetScores(path: string, file: SetScoresFile): void {
+  writePrivateAtomic(path, JSON.stringify(file, null, 2));
 }

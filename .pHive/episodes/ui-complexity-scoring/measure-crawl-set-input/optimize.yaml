@@ -1,0 +1,5 @@
+step_id: optimize
+status: completed
+timestamp: "2026-11-22T18:33:23Z"
+artifacts: [src/measure/index.ts]
+notes: "review finding 4 (per-member memory) applied in fix round 1; no separate optimize round"

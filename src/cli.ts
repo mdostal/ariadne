@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // ariadne crawl --config <file> [--viewports <spec,...> | --viewport <spec>] [--resume-set <setId>] [--member <name>] ...
 // ariadne summarize <graph.json> [--out <file.md>] [--top N]
-// ariadne measure <run-dir> [--show] [--json] [--top N]
+// ariadne measure <run-dir> [--show] [--json] [--top N] | ariadne measure <set-dir|set-id> [--json]
 // ariadne features <run-dir|set-id> [--json]
 // ariadne jobs list [--active] [--json] | ariadne jobs cancel [--json] [--] <id>
 // ariadne ui [--port N]
@@ -16,8 +16,8 @@ import { runCrawlSet } from './crawl/crawl-set.ts';
 import { CliError, printEnvelope, type CliEnvelope } from './cli/json.ts';
 import { uiServerEnv } from './cli/ui-env.ts';
 import { featuresCommand, FEATURES_USAGE } from './cli/features.ts';
-import { measureRun } from './measure/index.ts';
-import { requiresRemeasure } from './measure/scores.ts';
+import { crawlSetRefFor, measureRun, measureSet, type CrawlSetRef } from './measure/index.ts';
+import { requiresRemeasure, type SetScoresFile } from './measure/scores.ts';
 import { rankStates, readScoresFileAtPath, scoresStalenessAtPath, UnsupportedScoresError, type RankedState } from './read/scores.ts';
 import { NotFoundError } from './read/validate.ts';
 import { readGraphJson } from './store.ts';
@@ -32,6 +32,7 @@ const USAGE = `Usage:
                 spec: desktop | tablet | mobile | phone | <config name> | WxH | WxH,touch (default: desktop)
   ariadne summarize <graph.json> [--out <file.md>] [--top N]
   ariadne measure <run-dir> [--show] [--json] [--top N]
+  ariadne measure <set-dir|set-id> [--json]   (every crawled member, then runs/sets/<set-id>/scores-set.json)
 ${FEATURES_USAGE}
   ariadne jobs list [--active] [--json]
   ariadne jobs cancel [--json] [--] <job id>
@@ -55,7 +56,9 @@ function rankingText(runDir: string, snapshotId: string, ranking: RankedState[],
 /**
  * `measure <run-dir>` re-measures and overwrites scores.json and scores.sqlite; `--show` prints the
  * ranking from the existing scores.json and refuses it ('stale-graph') when a re-measure is
- * required. Either way the ranking is read back through src/read. Never takes the crawl lock.
+ * required. Either way the ranking is read back through src/read. A directory holding set.json, or a
+ * set id resolved under the runs root, is a crawl set instead (measureSetCommand). Never takes the
+ * crawl lock.
  */
 function measureCommand(rest: string[]): number {
   const json = rest.includes('--json');
@@ -79,6 +82,11 @@ function measureCommand(rest: string[]): number {
   if (positionals.length !== 1 || !Number.isInteger(top) || top < 1) return fail('invalid-config', USAGE, 2);
   const runDir = positionals[0];
   try {
+    const set = crawlSetRefFor(runDir);
+    if (set !== null) {
+      if (values.show) return fail('invalid-config', `--show takes a run directory, not a crawl set\n${USAGE}`, 2);
+      return measureSetCommand(set, json);
+    }
     if (!values.show) measureRun(runDir);
     const scores = readScoresFileAtPath(runDir);
     if (scores === null) throw new CliError('not-found', `No scores.json in ${runDir}; run \`ariadne measure ${runDir}\` first`);
@@ -96,8 +104,34 @@ function measureCommand(rest: string[]): number {
     if (e instanceof CliError) return fail(e.code, e.message);
     if (e instanceof NotFoundError) return fail('not-found', e.message);
     if (e instanceof UnsupportedScoresError) return fail('stale-graph', e.message);
+    if (e instanceof ConfigError) return fail('invalid-config', e.message);
     return fail('internal', e instanceof Error ? e.message : String(e));
   }
+}
+
+/** The `measure <set-dir|set-id> --json` data: the set id, the measured members (as in scores-set.json) and the skipped ones. */
+interface MeasureSetData {
+  setId: string;
+  members: SetScoresFile['members'];
+  skipped: { viewportName: string; reason: string }[];
+}
+
+/**
+ * `measure <set-dir|set-id>`: measures every crawled member and writes scores-set.json. Skipped
+ * members are logged to stderr (`skipped <viewportName>: <why>`) and do not fail the command. Errors
+ * propagate to measureCommand, which maps them to codes. Never takes the crawl lock.
+ */
+function measureSetCommand(set: CrawlSetRef, json: boolean): number {
+  const r = measureSet(set, { log: (line) => console.error(line) });
+  const data: MeasureSetData = { setId: r.file.setId, members: r.file.members, skipped: r.skipped };
+  if (json) printEnvelope<MeasureSetData>({ ok: true, data } satisfies CliEnvelope<MeasureSetData>);
+  else {
+    for (const run of r.runs) {
+      console.log(`${run.scores.snapshotId} (${run.scores.viewportClass}): ${Object.keys(run.scores.states).length} states, scores in ${run.scoresPath}`);
+    }
+    console.log(`set ${r.file.setId}: ${r.file.members.length} of ${r.file.members.length + r.skipped.length} members measured, ${r.path}`);
+  }
+  return 0;
 }
 
 /** The repository root (this file is src/cli.ts). */

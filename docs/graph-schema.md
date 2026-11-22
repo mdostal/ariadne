@@ -542,6 +542,12 @@ its own format version; readers reject other versions. None changes graph.json o
 | `scores.json`, `scores.sqlite` | `ariadne measure` | [measure.md](measure.md#scoresjson-member-file) (C2) |
 | `features.json` | `ariadne features` (and, with crawl-mode-flows, the end of a crawl) | below (C7) |
 
+One derived file sits in the set directory instead, next to `set.json`:
+
+| File | Written by | Format |
+|---|---|---|
+| `runs/sets/<setId>/scores-set.json` (`scoresVersion` 1) | `ariadne measure <set-dir\|set-id>` | [measure.md](measure.md#scores-setjson-c2-setscoresfile-scoresversion-1) (C2 `SetScoresFile`): member hashes, the same-route index, feature completeness |
+
 ### features.json (`featuresVersion` 1, C7)
 
 ```ts
