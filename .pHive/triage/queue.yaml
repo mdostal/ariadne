@@ -390,3 +390,21 @@ items:
   state_history:
   - state: inbox
     at: '2026-11-22T13:00:00Z'
+- id: t-024
+  state: inbox
+  kind: bug
+  title: form.submit() POST from a page script crashes the crawl
+  description: A main-frame page script calling form.submit() with method POST makes the crawl throw an uncaught goto error
+    (the POST itself is blocked by the mutating block). Pre-existing on c41e2a0. Map it to a blocked edge or ignore the navigation,
+    but never crash the crawl.
+  reporter: crawl-unrouted-request-block review
+  reported_at: '2026-11-22T16:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T16:00:00Z'
