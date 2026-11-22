@@ -184,10 +184,9 @@ has no repo curves source unless `ARIADNE_CURVES_REPO` is set (docs/decisions.md
 target, role, mode, created time, the set's badges and an "Open set" link to `/sets/<set-id>`. Each
 set has one row per viewport member: viewport name, class and size; crawl status (`pending`,
 `running`, `complete`, `interrupted`, `budget-exhausted`); state count; coverage counts (complete,
-partial, unexplored); chunks completed; scores status; and a "States" link to the member's states
-index, `/snapshots/<snapshot-id>/states` (route, title, dialogs, discovery depth, control count and
-coverage per state; the full States table replaces it later). Snapshots that belong to no set are
-listed under "Other snapshots". No scores are shown yet. Every badge is an icon plus a word:
+partial, unexplored); chunks completed; scores status; and a "States" link to the member's States
+table, `/snapshots/<snapshot-id>/states` (below). Snapshots that belong to no set are listed under
+"Other snapshots". Every badge is an icon plus a word:
 
 | Badge | Where | Meaning |
 |---|---|---|
@@ -203,6 +202,34 @@ listed under "Other snapshots". No scores are shown yet. Every badge is an icon 
 
 Coverage per state: unexplored when it was not explored; partial when it was explored but actions
 were capped or bounded mode's `maxDepth` stopped it; complete otherwise.
+
+**States table (`/snapshots/<snapshot-id>/states`).** One crawl-set member's states, one row each
+(route, linking to the state's page; title; coverage), with a column per raw leaf and a Scores group
+(one score per family, then complexity). The context bar holds the member tabs (the set's other
+viewports), the scope ("Above the fold" / "Whole page"), the curves selector, Columns and "Group by
+route", then the legend. Every choice is a URL parameter (`scope`, `curves`, `cols`, `sort`,
+`group`), so a view can be shared.
+
+- **Columns.** The picker lists the leaves under their family (from the leaf registry) with presets
+  Overview, Items and Structure (Flows is listed, disabled: its columns are per flow). At most 7
+  groups of information show at once: the State group, each family with a visible column, and
+  Scores.
+- **Sorting.** A column header sorts ascending, then descending; cells with no value (`n/a (not
+  counted)`, `failed`, `not measured`) always sort last.
+- **"relative" colour.** Until a curves version is selected there are no scores. Each raw value is
+  then coloured by its *within-set quantile* for that leaf: its mid-rank among the set's members of
+  the same viewport class, at the selected scope, cut into fifths (Q1 lowest … Q5 highest). It is a
+  rank inside this crawl set, not a score: the cell carries its Q tag and value, the column header
+  says `relative`, and the legend reads "relative (within-set quantile, not a score)". The palette is
+  blue square chips. Family and complexity cells read "not yet calibrated".
+- **Curves.** The selector lists the curves versions (`ARIADNE_HOME/curves` and the repo's
+  `curves/`); with none it shows the single option "none (uncalibrated)". Selecting a version
+  grades the same `scores.json` at read time (no re-measure): cells whose leaf the version
+  calibrates switch to the score palette (orange round pills with a 0–1 number) and their header
+  says `score`; the others stay `relative`. Family and complexity cells show the basic average with
+  "k of n leaves" / "k of n families".
+- **Badges.** Each row shows its coverage (icon plus word); a stale `scores.json` shows
+  "Re-measure needed: <reason>" beside the title, with the old values still shown.
 
 Long actions run as jobs under `ARIADNE_HOME/jobs/` (docs/graph-schema.md, "Jobs registry"). The
 UI polls them at `/jobs/<id>`. From the shell:

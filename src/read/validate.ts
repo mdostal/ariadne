@@ -31,6 +31,12 @@ export const JOB_ID_RE = /^\d{8}T\d{6}Z-[a-z0-9]{4}$/;
 export const CURVES_NAME_RE = /^scoring-curves@(\d+)(-[a-z0-9]+)?$/;
 const SCREENSHOT_PATH_RE = /^screens\/[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.(webp|png)$/;
 
+/**
+ * A crawl set id (`${target}-${role}-set-${UTC stamp}`, SET_ID_RE). Declared once, in the crawl set's
+ * pure type module, and re-exported here so every validator a ReadApi function uses lives in this file.
+ */
+export { isSetId } from '../crawl/crawl-set-types.ts';
+
 /** A snapshot id is the name of its run directory: it starts with an alphanumeric character and never contains '..'. */
 export function isSnapshotId(v: unknown): v is string {
   return typeof v === 'string' && SNAPSHOT_ID_RE.test(v) && !v.includes('..');

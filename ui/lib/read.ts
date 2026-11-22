@@ -10,27 +10,44 @@ import "server-only";
 // nothing here takes a root or a path. Each call reads the files again (loadScores keeps a scored
 // result keyed by file content, src/read/scores.ts).
 import * as readLibrary from "@ariadne/read";
-import type { AvailableReadApi, CrawlSetListing, CurvesSelection, LoadedScores, SnapshotSummary } from "@ariadne/read";
+import type {
+  AvailableReadApi, CrawlSetListing, CurvesSelection, LeafQuantiles, LoadedScores, SetViewports, SnapshotSummary, ViewportClass,
+} from "@ariadne/read";
 
 export {
   CorruptJobError,
+  familiesCounted,
+  leavesCounted,
   isJobId,
   isSetId,
   isSnapshotId,
   isStateId,
+  LEAF_REGISTRY,
   NoScoresError,
   NotFoundError,
   stateCoverage,
+  UnsupportedScoresError,
   type CoverageCounts,
   type CrawlSetListing,
   type CrawlSetSummary,
   type CrawlSetViewport,
   type CurvesSelection,
+  type FamilyId,
   type JobStatus,
+  type LeafDef,
+  type LeafQuantiles,
+  type LeafScope,
+  type LeafValue,
   type LoadedScores,
+  type QualifiedLeafId,
+  type ScoredFamily,
+  type ScoredLeaf,
+  type ScoredSubject,
+  type SetViewports,
   type SnapshotSummary,
   type StaleReason,
   type UnreadableCrawlSet,
+  type ViewportClass,
 } from "@ariadne/read";
 
 /** A snapshot's graph, as loadGraph returns it (C11). */
@@ -84,4 +101,17 @@ export function listCurves(): { name: string; current: boolean }[] {
 /** A snapshot's scores, scored at read time under `curves` ('current' by default; C11 loadScores). */
 export function loadScores(id: string, o?: { curves?: CurvesSelection }): LoadedScores {
   return readApi().loadScores(id, o);
+}
+
+/**
+ * Within-set quantiles of crawl set `setId`'s members of `viewportClass` at `scope` (leafQuantiles,
+ * additive to C11, ui-states-table): the States table's "relative" colour.
+ */
+export function leafQuantiles(setId: string, o: { viewportClass: ViewportClass; scope: "fold" | "page" }): LeafQuantiles {
+  return readApi().leafQuantiles(setId, o);
+}
+
+/** A crawl set's target, role and viewport rows from set.json only (loadSetViewports, additive to C11). */
+export function loadSetViewports(setId: string): SetViewports {
+  return readApi().loadSetViewports(setId);
 }

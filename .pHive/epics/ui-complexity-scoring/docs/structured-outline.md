@@ -543,6 +543,23 @@ export type CrawlSetListing = CrawlSetSummary | UnreadableCrawlSet;
 - `readable` (with `UnreadableCrawlSet`): the G1 brief (view 1a) lists a set whose `set.json` cannot be read as "Could not read this set"; a discriminated union keeps made-up target, role or mode values out of the UI.
 - `viewports`: `members: SnapshotSummary[]` cannot hold a pending member (it has no snapshot) or a viewport's size and touch flag, which the members table shows for every row.
 - `scoresSetStale`: the "Stale scores" badge also fires when `scores-set.json` no longer matches a member's `graph.json` or `scores.json` bytes, which no member's own `StaleReason` says.
+
+**Additions made during execution (ui-states-table, 2026-11-22).** Additive to C11; no C11 name changed.
+
+```ts
+// ReadApi (createReadApi() methods, id-only, NotFoundError on any refusal):
+leafQuantiles(setId: string, o: { viewportClass: ViewportClass; scope: 'fold' | 'page' }): LeafQuantiles;
+loadSetViewports(setId: string): { id: string; target: string; role: string; viewports: CrawlSetViewport[] };
+// module exports of src/read/index.ts:
+export const LEAF_REGISTRY: LeafRegistry;                 // a deep-frozen copy of REGISTRY
+export { familiesCounted, leavesCounted };                // the tree's "k of n" rules (src/measure/tree.ts), pure
+type LeafQuantiles = Record<QualifiedLeafId, Record<string /* `${snapshotId}:${stateId}` */, number>>;
+```
+
+- `leafQuantiles`: outline 3a computes the "relative" colour's within-set quantile in `src/read/scores.ts`, but C11 named no function for it; mid-rank (below + 0.5 × equal) / n over the class's members, cached by content.
+- `loadSetViewports`: the States table's member tabs need a set's viewport rows, and `listCrawlSets()` would read every member graph of every set on each request; this reads `set.json` only.
+- `LEAF_REGISTRY`: the column picker groups leaves by family and headers show units, from the leaf registry, which the UI cannot import directly; a frozen copy so no caller can change what Measure reads.
+- `familiesCounted` / `leavesCounted`: the table's "k of n families" and "k of n leaves" come from the tree's own rule, so the UI holds no scoring logic.
 - `listRuns`: the home view needs the sets and the snapshots outside them; one pass reads each member graph once instead of twice.
 - `NoScoresError`: "not measured" must not be inferred from an error message, since a refused path throws the same message.
 - `chunksCompleted` reads a finished snapshot's `checkpoint.json` only past its first 64 bytes when they open with `"checkpointVersion": 2` as the first key, so a `CheckpointV2` writer keeps the C9 field order (`checkpointVersion` first). A running snapshot's checkpoint is read whole anyway.

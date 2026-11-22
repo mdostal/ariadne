@@ -156,6 +156,20 @@ export function familiesCounted(s: Pick<ScoredSubject, 'included' | 'excluded'>)
   return { k: s.included.length, n: s.included.length + s.excluded.length };
 }
 
+/**
+ * The "k of n leaves" figures of a scored family, by the roll-up rule above: n leaves are applicable
+ * and not informational, and k of them are calibrated with a score (the leaves averaged into the
+ * family score). The rest of n are `excludedLeaves` (uncalibrated) or failed. Pure (ui-states-table).
+ */
+export function leavesCounted(f: Pick<ScoredFamily, 'leaves'>, registry: LeafRegistry = REGISTRY): { k: number; n: number } {
+  const defs = defsOf(registry);
+  const applicable = f.leaves.filter((l) => {
+    const [leafId, level] = splitQualified(l.id);
+    return !(defs.get(defKey(leafId, level))?.informational ?? false) && l.calibration !== 'n/a';
+  });
+  return { k: applicable.filter((l) => l.calibration === 'calibrated' && l.score !== null).length, n: applicable.length };
+}
+
 const SCOPE_ORDER: readonly LeafScope[] = ['fold', 'page', 'whole'];
 
 /**

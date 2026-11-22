@@ -573,6 +573,27 @@ the pre-exec security verdict
   `ARIADNE_RUNS`. Later UI stories extend `make-runs.ts`, and every view spec ends with
   `expectNoXss(page)`. `ui/app/components/CrawledLink.tsx` is the only component that turns a
   crawled URL into a link: http: and https: only, with `rel="noopener noreferrer"`.
+- **Read-lib additions for the States table (2026-11-22, ui-states-table).** Three additions to the
+  front door, each id-only, each with its allowlist reason in `test/read.test.ts`:
+  `leafQuantiles(setId, { viewportClass, scope })` (a createReadApi() method: within-set mid-rank
+  quantiles per state leaf, for the "relative" colour; C11 did not name it, so it is additive),
+  `loadSetViewports(setId)` (a method: a set's target, role and viewport rows from `set.json` only,
+  for the member tabs, because `listCrawlSets()` reads every member graph of every set) and
+  `LEAF_REGISTRY` (a frozen copy of the leaf registry, data, for the column picker). Both methods check
+  the set id with `isSetId` (now re-exported from `src/read/validate.ts`), read `set.json` and member
+  `scores.json` files through `openIn()`, and turn every refusal into `NotFoundError`; both have
+  `READ_INPUT_CASES` rows. The UI computes no score and no quantile; it only bins the values it is
+  given (`ui/lib/scale.ts`). The palette classes in `ui/app/components/score-scale.css` reference the
+  globals.css tokens and define no colour. The tree's "k of n" rules (`familiesCounted`, and
+  `leavesCounted`, added beside it in `src/measure/tree.ts`) are re-exported as pure functions, so
+  the table's counts come from the tree, not from the UI.
+- **Member tabs link to the other member's own route (design deviation, ui-states-table).** The G1
+  brief (rule (h)) lists `member` as a context-bar URL parameter. The States table lives on
+  `/snapshots/<snapshot-id>/states`, where the snapshot id already names the member, so its member
+  tabs link to `/snapshots/<other member's id>/states` with the same `scope`, `curves`, `cols`,
+  `sort` and `group` parameters instead of adding a `member` parameter. A view stays shareable by URL,
+  and there is one route per member, as State detail links already assume. Views keyed by a set
+  (`/sets/<id>/compare`, flows) can still use `member=`.
 - **Fallback trigger (unchanged, still pinned).** Switch to a `packages/read` npm workspace
   compiled by tsc, with `@ariadne/read` resolving to its build output, only if `next build`
   cannot resolve or compile `@ariadne/read` with this config, or `check-trace.mjs` fails. The

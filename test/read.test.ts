@@ -162,6 +162,9 @@ const FRONT_DOOR: Record<string, string> = {
   UnsupportedScoresError: 'error class',
   CorruptJobError: 'error class',
   UnsupportedFeaturesError: 'error class (features.json of another featuresVersion, feature-inventory)',
+  LEAF_REGISTRY: 'constant: a frozen copy of the leaf registry (families, units, scopes), not a function; reads nothing (ui-states-table)',
+  familiesCounted: 'pure: takes a scored subject already read, reads nothing (the tree\'s "k of n families", ui-states-table)',
+  leavesCounted: 'pure: takes a scored family already read, reads nothing (the tree\'s "k of n leaves", ui-states-table)',
 };
 /** The createReadApi() methods and the ids they take. */
 const READ_API_METHODS: Record<string, string> = {
@@ -176,6 +179,8 @@ const READ_API_METHODS: Record<string, string> = {
   listCurves: 'no arguments',
   loadCurves: 'curves name (isCurvesName)',
   loadFeatures: 'snapshot id (isSnapshotId; features.json read through openIn, feature-inventory)',
+  leafQuantiles: 'crawl set id (isSetId; set.json and member scores.json read through openIn), { viewportClass, scope } checked against fixed lists (ui-states-table)',
+  loadSetViewports: 'crawl set id (isSetId; set.json read through openIn), no member graph read (ui-states-table)',
 };
 
 test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root: its exports are exactly the allowlist', () => {
@@ -487,7 +492,10 @@ test('request input never selects the root: no function takes one, and a path pa
   const elsewhere = join(base, 'elsewhere');
   finished(elsewhere, graph('snap-b'));
   const a = api(root);
-  assert.deepEqual(Object.keys(a).sort(), ['listCrawlSets', 'listCurves', 'listJobs', 'listRuns', 'listSnapshots', 'loadCurves', 'loadFeatures', 'loadGraph', 'loadJob', 'loadScores', 'screenshotPath']);
+  assert.deepEqual(Object.keys(a).sort(), [
+    'leafQuantiles', 'listCrawlSets', 'listCurves', 'listJobs', 'listRuns', 'listSnapshots', 'loadCurves', 'loadFeatures', 'loadGraph', 'loadJob',
+    'loadScores', 'loadSetViewports', 'screenshotPath',
+  ]);
   assert.equal(a.listSnapshots.length, 0);
   assert.equal(a.listCrawlSets.length, 0);
   assert.equal(a.listRuns.length, 0);
@@ -506,6 +514,12 @@ test('request input never selects the root: no function takes one, and a path pa
   }
   // loadFeatures takes a snapshot id only.
   assert.equal(a.loadFeatures.length, 1);
+  // The crawl set functions take a set id (and options), never a root or a path (ui-states-table).
+  assert.deepEqual([a.leafQuantiles.length, a.loadSetViewports.length], [2, 1]);
+  for (const id of [join(elsewhere, 'sets', 'x-signed-out-set-20261121T000000Z'), '../elsewhere/sets/x-signed-out-set-20261121T000000Z']) {
+    assert.throws(() => a.leafQuantiles(id, { viewportClass: 'desktop', scope: 'page' }), isNotFound, id);
+    assert.throws(() => a.loadSetViewports(id), isNotFound, id);
+  }
 });
 
 // ---------- AC8 [SEC MOD-4]: one validation and confinement mechanism ----------
@@ -782,6 +796,20 @@ test("[SEC MOD-4] snapshot ids start with an alphanumeric character: '.hidden', 
 const JOB_LINK_ID = '20261120T000000Z-link';
 const JOB_OK_ID = '20261120T000000Z-ok01';
 const CURVES_LINK = 'scoring-curves@9-link';
+/** A well-formed crawl set holding snap-a, and one whose directory is a symlink out of the runs root. */
+const SET_OK_ID = 'hostile-signed-out-set-20261121T000000Z';
+const SET_LINK_ID = 'linked-signed-out-set-20261121T000000Z';
+const Q_OPTS = { viewportClass: 'desktop', scope: 'page' };
+
+/** A valid set.json (C10) for `id` with one desktop member `snapshotId`. */
+function setManifest(id: string, snapshotId: string): string {
+  return JSON.stringify({
+    setVersion: 1, id, target: id.split('-')[0], role: 'signed-out', mode: 'bounded', configPath: 'c.json', configHash: 'x',
+    createdAt: '2026-11-21T00:00:00Z', status: 'complete', breakpoints: null,
+    viewports: [{ name: 'desktop', class: 'desktop', width: 1440, height: 900, isMobile: false, hasTouch: false, source: 'preset' }],
+    members: [{ viewportName: 'desktop', snapshotId, runDir: null, status: 'complete' }],
+  });
+}
 const CURVES_FIXTURE = join(REPO, 'test', 'fixtures', 'curves', 'scoring-curves@0-test.json');
 
 /** A minimal valid scores.json for `snapshotId` (one state, one items.controls value). */
@@ -843,6 +871,15 @@ const READ_INPUT_CASES: { fn: string; why: string; args: unknown[]; refusal?: 'n
   { fn: 'loadFeatures', why: 'a features.json that is a symlink out of the runs root', args: ['snap-features-link'] },
   { fn: 'loadFeatures', why: 'a leading dot', args: ['.hidden'] },
   { fn: 'loadFeatures', why: 'a 300-character id', args: ['a'.repeat(300)] },
+  { fn: 'leafQuantiles', why: "'..' out of the runs root", args: ['../x', Q_OPTS] },
+  { fn: 'leafQuantiles', why: 'an absolute path to a valid set directory', args: ['<outside-set>', Q_OPTS] },
+  { fn: 'leafQuantiles', why: 'a valid set id whose directory is a symlink resolving outside the runs root', args: [SET_LINK_ID, Q_OPTS] },
+  { fn: 'leafQuantiles', why: 'a 300-character id', args: ['a'.repeat(290) + '-set-20261121T000000Z', Q_OPTS] },
+  { fn: 'leafQuantiles', why: 'a viewport class that is a path', args: [SET_OK_ID, { viewportClass: '../x', scope: 'page' }] },
+  { fn: 'leafQuantiles', why: 'a scope that is not fold or page', args: [SET_OK_ID, { viewportClass: 'desktop', scope: '../x' }] },
+  { fn: 'loadSetViewports', why: "'..' out of the runs root", args: ['../x'] },
+  { fn: 'loadSetViewports', why: 'an absolute path to a valid set directory', args: ['<outside-set>'] },
+  { fn: 'loadSetViewports', why: 'a valid set id whose directory is a symlink resolving outside the runs root', args: [SET_LINK_ID] },
 ];
 /** ReadApi functions that take a parameter which is not an id, a name or a path (an options object). Each entry says why. */
 const NO_ID_INPUT: Record<string, string> = { listJobs: 'takes only { active?: boolean }; every file it reads is a jobs directory entry checked with isJobId' };
@@ -924,12 +961,21 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   writeFileSync(join(base, 'outside-curves', `${CURVES_LINK}.json`), curvesNamed(CURVES_LINK));
   symlinkSync(join(base, 'outside-curves', `${CURVES_LINK}.json`), join(base, 'home', 'curves', `${CURVES_LINK}.json`));
 
+  // Crawl sets: SET_OK_ID in the runs root (member snap-a); SET_LINK_ID a symlink to a valid set
+  // directory outside it, whose member is the outside snapshot (reached through it, it would be read).
+  mkdirSync(join(root, 'sets', SET_OK_ID), { recursive: true });
+  writeFileSync(join(root, 'sets', SET_OK_ID, 'set.json'), setManifest(SET_OK_ID, 'snap-a'));
+  const outsideSet = join(base, 'outside-sets', SET_LINK_ID);
+  mkdirSync(outsideSet, { recursive: true });
+  writeFileSync(join(outsideSet, 'set.json'), setManifest(SET_LINK_ID, 'snap-a'));
+  symlinkSync(outsideSet, join(root, 'sets', SET_LINK_ID));
+
   const a = api(root) as unknown as Record<string, (...args: unknown[]) => unknown>;
   const outsideCurves = join(base, 'outside-curves', CURVES_LINK);
   for (const row of READ_INPUT_CASES) {
     const token = (x: unknown): unknown =>
       x === '<outside>' ? join(base, 'outside') : x === '<outside-job>' ? join(base, 'outside-jobs', JOB_LINK_ID)
-        : x === '<outside-curves>' ? outsideCurves : x;
+        : x === '<outside-curves>' ? outsideCurves : x === '<outside-set>' ? outsideSet : x;
     const args = row.args.map((x) =>
       typeof x === 'object' && x !== null ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, token(v)])) : token(x));
     assert.equal(typeof a[row.fn], 'function', `${row.fn} is a function of createReadApi()`);
@@ -946,6 +992,9 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   assert.equal((a.loadScores('snap-a', { curves: 'scoring-curves@0-test' }) as { curves: string }).curves, 'scoring-curves@0-test');
   assert.equal((a.loadCurves('scoring-curves@0-test') as { name: string }).name, 'scoring-curves@0-test');
   assert.equal((a.loadFeatures('snap-a') as FeaturesFile).snapshotId, 'snap-a');
+  // minimalScores has items.controls at fold only, so it is the one value at scope fold.
+  assert.deepEqual(a.leafQuantiles(SET_OK_ID, { viewportClass: 'desktop', scope: 'fold' }), { 'items.controls@state': { [`snap-a:${hex(1)}`]: 0.5 } });
+  assert.deepEqual((a.loadSetViewports(SET_OK_ID) as { viewports: { snapshotId: string }[] }).viewports.map((v) => v.snapshotId), ['snap-a']);
   // listCurves does not list the symlinked file.
   assert.deepEqual((a.listCurves() as { name: string }[]).map((c) => c.name), ['scoring-curves@0-test']);
 });

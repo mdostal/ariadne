@@ -593,7 +593,27 @@ outside its root (runs root, `ARIADNE_HOME/curves`, the repo `curves/`), and
 
 The scored result is cached in-process (LRU, 32 entries) by
 `sha256(scores.json bytes)|curves name|contentHash`. Cached results are shared, so they are
-deep-frozen; `selection` and `stale` are set per call.
+deep-frozen; `selection` and `stale` are set per call. The parsed `scores.json` is cached the same
+way, by the sha256 of its bytes, and shared with `leafQuantiles`, so switching curves or opening the
+States table re-reads and hashes the file but does not parse it again.
+
+### Reading the States table (relative vs score)
+
+The States table (`/snapshots/<id>/states`, ui-states-table) shows raw leaf values; colour means one
+of two different things, and the two are never mixed up:
+
+- **relative** (blue square chips, tag `Q1`..`Q5`). `leafQuantiles(setId, { viewportClass, scope })`
+  (src/read/scores.ts) gives each ok raw value of a state-level leaf its mid-rank quantile among the
+  set's members of that viewport class at that scope: q = (count below + 0.5 × count equal) / n, where
+  n counts only the ok values of that leaf (n/a, failed and absent values get none). A leaf with only a
+  `whole` value counts under both scopes. The table cuts q into fifths (Q1 = 0–0.2 … Q5 = 0.8–1). It is
+  a rank inside this crawl set, so it changes when the set changes and says nothing about how complex a
+  state is. Values 4, 9 and 9 give 1/6, 2/3 and 2/3 (Q1, Q4, Q4).
+- **score** (orange round pills with a 0–1 number). Only for a leaf the selected curves version
+  calibrates for this class and scope, and for family and complexity cells that have a score (the basic
+  average, with "k of n"). Selecting a version re-grades at read time; `scores.json` is not rewritten.
+
+Results are cached by content (the sha256 of every member's `scores.json`, the class and the scope).
 
 ## Features
 

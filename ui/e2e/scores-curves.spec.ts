@@ -6,7 +6,9 @@
 // The main e2e server gets ARIADNE_CURVES_REPO = test/fixtures/curves (playwright.config.ts). A second
 // standalone server on NO_REPO_CURVES_PORT runs without it. Both read the same E2E_HOME and E2E_RUNS.
 // This file runs after read-bridge.spec.ts (alphabetical order, one worker) and removes what it adds.
-// ui-crawl-sets-list moved the Scores and curves lines from '/' to /snapshots/<id>/states (homeOf).
+// ui-crawl-sets-list moved the Scores and curves lines from '/' to /snapshots/<id>/states (homeOf);
+// ui-states-table turned the curves line into the States table's curves selector, and a curves version
+// that cannot be read now falls back to uncalibrated values with a notice instead of "unavailable".
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -53,15 +55,17 @@ function setCurrent(name: string): void {
 }
 
 /**
- * The Scores and Scoring curves lines of the measured copy. They lived on '/' until ui-crawl-sets-list
- * made '/' the crawl sets list; they now sit on the snapshot's states index, read the same way.
+ * The Scores status and the curves selector's options of the measured copy. They lived on '/' until
+ * ui-crawl-sets-list made '/' the crawl sets list; they now sit on the snapshot's States table.
+ * `curves` is the options' labels joined with ", ", the form the old curves line had.
  */
 async function homeOf(page: Page, base = ""): Promise<{ curves: string; scores: string }> {
   const res = await page.goto(`${base}/snapshots/${MEASURED}/states`);
   expect(res?.status()).toBe(200);
   await expect(page.locator("[data-scores]")).toHaveCount(1);
+  const options = await page.locator("[data-curves-select] option").allTextContents();
   return {
-    curves: (await page.locator("[data-curves]").textContent()) ?? "",
+    curves: `Scoring curves: ${options.join(", ")}`,
     scores: (await page.locator("[data-scores]").textContent()) ?? "",
   };
 }
@@ -74,14 +78,14 @@ test("the server under test got ARIADNE_CURVES_REPO, an absolute path holding on
 test("with ARIADNE_CURVES_REPO: listCurves lists the repo-only test curves; loadScores is uncalibrated while no version is current", async ({ page }) => {
   expect(fs.existsSync(path.join(E2E_HOME, "curves", `${TEST_CURVES}.json`))).toBe(false);
   const { curves, scores } = await homeOf(page);
-  expect(curves).toBe(`Scoring curves: ${TEST_CURVES}`);
+  expect(curves).toBe(`Scoring curves: ${TEST_CURVES}, none (uncalibrated)`);
   expect(scores).toBe("uncalibrated");
 });
 
 test("with ARIADNE_CURVES_REPO and the test curves current: loadScores grades with the repo-only version", async ({ page }) => {
   setCurrent(TEST_CURVES);
   const { curves, scores } = await homeOf(page);
-  expect(curves).toBe(`Scoring curves: ${TEST_CURVES} (current)`);
+  expect(curves).toBe(`Scoring curves: ${TEST_CURVES} (current), none (uncalibrated)`);
   expect(scores).toBe(TEST_CURVES);
   expect(await axe(page)).toEqual([]);
 });
@@ -106,8 +110,10 @@ test("without ARIADNE_CURVES_REPO: no repo source, fail closed, no error page", 
   }, { timeout: 60_000 }).toBe(200);
   const { curves, scores } = await homeOf(page, base);
   expect(curves).toBe("Scoring curves: none (uncalibrated)");
-  // 'current' names a version no source has here: not-found inside loadScores, shown as unavailable.
-  expect(scores).toBe("unavailable");
+  // 'current' names a version no source has here: not-found inside loadScores; the table falls back to
+  // no curves and says so, and never shows an error page.
+  expect(scores).toBe("uncalibrated (curves unavailable)");
+  await expect(page.locator("[data-curves-failed]")).toBeVisible();
   // With no version current, the same server grades nothing and fails nothing.
   fs.rmSync(CURRENT, { force: true });
   expect((await homeOf(page, base)).scores).toBe("uncalibrated");

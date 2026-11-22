@@ -45,11 +45,16 @@ export function UnfinishedBadge() {
   );
 }
 
-/** "Stale scores" on a set; "Stale: <reason>" on a member when `reason` is given. */
-export function StaleBadge({ reason }: { reason?: StaleReason }) {
+/**
+ * "Stale scores" on a set; "Stale: <reason>" on a member when `reason` is given. With `remeasure`
+ * (the States table, view 5a), a reason that needs a re-measure reads "Re-measure needed: <reason>";
+ * 'leaves-added' keeps "Stale: new leaves available", because its values are still valid.
+ */
+export function StaleBadge({ reason, remeasure = false }: { reason?: StaleReason; remeasure?: boolean }) {
+  const words = reason ? STALE_TEXT[reason] ?? reason : null;
   return (
     <Badge tone="stale" icon="refresh-cw">
-      {reason ? `Stale: ${STALE_TEXT[reason] ?? reason}` : "Stale scores"}
+      {words === null ? "Stale scores" : remeasure && reason !== "leaves-added" ? `Re-measure needed: ${words}` : `Stale: ${words}`}
     </Badge>
   );
 }

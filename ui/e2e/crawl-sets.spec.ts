@@ -1,6 +1,9 @@
-// ui-crawl-sets-list: the crawl sets list ('/'), the crawl set page (/sets/<id>) and the minimal
-// states index (/snapshots/<id>/states) on the production standalone build, with the badges, the
-// 404s, the XSS harness and axe. Spec: .pHive/epics/ui-complexity-scoring/specs/ui-crawl-sets-list.feature
+// ui-crawl-sets-list: the crawl sets list ('/'), the crawl set page (/sets/<id>) and the states route
+// (/snapshots/<id>/states) on the production standalone build, with the badges, the 404s, the XSS
+// harness and axe. Spec: .pHive/epics/ui-complexity-scoring/specs/ui-crawl-sets-list.feature
+// ui-states-table replaced the minimal states index on that route with the States table: the
+// assertions below changed only where the table's markup differs (the h1 count, the column headers,
+// and the dialogs / discovery depth / controls columns, which the table does not have).
 //
 // global-setup.ts ran ui/e2e/fixtures/make-runs.ts: set A (fixture at desktop, tablet, mobile,
 // measured; tablet's graph.json rewritten after the measure) and set B (desktop crawled, mobile
@@ -227,28 +230,30 @@ test.describe("/sets/<id>: the crawl set page", () => {
   });
 });
 
-test.describe("/snapshots/<id>/states: the minimal states index", () => {
-  test("a member's States link lists every state with route, title, dialogs, discovery depth, controls and coverage", async ({ page }) => {
+test.describe("/snapshots/<id>/states: the states route (the States table since ui-states-table)", () => {
+  test("a member's States link lists every state with route, title and coverage", async ({ page }) => {
     const { setA } = runs();
     const id = setA.members.desktop;
     const g = graphOf(id);
     await page.goto("/");
     await row(panel(page, setA.id), "desktop").getByRole("link", { name: "States of desktop" }).click();
     await expect(page).toHaveURL(`/snapshots/${id}/states`);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("States");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(`States · ${g.states.length}`);
     const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
     await expect(crumbs.getByRole("link", { name: "fixture · signed-out" })).toHaveAttribute("href", `/sets/${setA.id}`);
     const table = page.getByRole("table");
-    await expect(table.getByRole("columnheader")).toHaveText(["Route", "Title", "Dialogs", "Discovery depth", "Controls", "Coverage"]);
+    // The States table's State group (its family and Scores columns are ui-states-table's spec).
+    await expect(table.locator('thead th[scope="colgroup"]').first()).toHaveText("State");
+    const heads = table.locator("thead tr").nth(1).locator("th");
+    await expect(heads.nth(0)).toHaveText(/^Route/);
+    await expect(heads.nth(1)).toHaveText(/^Title/);
+    await expect(heads.nth(2)).toHaveText("Coverage");
     await expect(table.locator("tbody tr")).toHaveCount(g.states.length);
     for (const s of g.states) {
       const r = table.locator(`tr[data-state-id="${s.id}"]`);
       await expect(r.getByRole("rowheader").getByRole("link")).toHaveAttribute("href", `/snapshots/${id}/states/${s.id}`);
       await expect(r.getByRole("rowheader")).toHaveText(s.route);
       await expect(r.locator('[data-col="title"]')).toHaveText(s.title);
-      await expect(r.locator('[data-col="dialogs"]')).toHaveText(s.dialogs.length ? s.dialogs.join(", ") : "none");
-      await expect(r.locator('[data-col="depth"]')).toHaveText(String(s.depth));
-      await expect(r.locator('[data-col="controls"]')).toHaveText(String(s.controls.length));
       await expect(r.locator('[data-col="coverage"]')).toHaveText(coverageOf(s));
     }
     await expectAxeClean(page, "/snapshots/<desktop>/states");
@@ -260,7 +265,7 @@ test.describe("/snapshots/<id>/states: the minimal states index", () => {
     expect(res?.status()).toBe(200);
     const r = page.locator(`tr[data-state-id="${XSS_STATE_ID}"]`);
     await expect(r.getByRole("rowheader").getByRole("link")).toHaveAttribute("href", `/snapshots/${XSS_SNAPSHOT_ID}/states/${XSS_STATE_ID}`);
-    // The title, the dialog name and the route each hold both payloads (hostile.ts).
+    // The title and the route each hold both payloads (hostile.ts); the table has no dialogs column.
     await expectNoXss(page);
     await expectAxeClean(page, "/snapshots/<xss>/states");
   });
@@ -293,9 +298,6 @@ test.describe("/snapshots/<id>/states: the minimal states index", () => {
       await expect(rows).toHaveCount(2);
       const odd = page.locator('tr[data-state-id="1111111111111111"]');
       await expect(odd.locator('[data-col="title"]')).toHaveText("");
-      await expect(odd.locator('[data-col="dialogs"]')).toHaveText("Menu");
-      await expect(odd.locator('[data-col="depth"]')).toHaveText("—");
-      await expect(odd.locator('[data-col="controls"]')).toHaveText("0");
       await expect(odd.getByRole("rowheader").getByRole("link")).toHaveText("(no route)");
       // The breadcrumb links only to Crawl sets: no /sets/ link built from a value that is not a set id.
       const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });

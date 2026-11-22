@@ -16,7 +16,8 @@ import { createHash } from 'node:crypto';
 import { curvesStoreAt } from '../measure/curves-store.ts';
 import type { CurvesFile, CurvesSelection } from '../measure/curves.ts';
 import { graphHash, MEASURE_VERSION, measureConfigHash, resolvedMeasureConfig, SCORES_VERSION, staleness } from '../measure/scores.ts';
-import type { LeafId, LeafScope, ScoresFile, StaleReason } from '../measure/scores.ts';
+import type { LeafId, LeafScope, QualifiedLeafId, ScoresFile, StaleReason } from '../measure/scores.ts';
+import type { ViewportClass } from '../model.ts';
 import { REGISTRY } from '../measure/leaves/registry.ts';
 import { scoreSnapshot, type ScoredSnapshot } from '../measure/tree.ts';
 import { PathEscapeError } from '../paths.ts';
@@ -228,6 +229,24 @@ function deepFreeze<T>(v: T): T {
 
 const sha256 = (data: Uint8Array): string => createHash('sha256').update(data).digest('hex');
 
+/**
+ * Parsed scores.json files by sha256 of their bytes, deep-frozen. loadScores (under each curves
+ * version) and leafQuantiles (for every member of a viewport class) share them, so a flayr-sized
+ * scores.json is parsed once per content, not once per call or per curves switch (ui-states-table).
+ * Keyed by content, so it needs no invalidation. @internal Exported for tests.
+ */
+export const parsedCache = new LruCache<string, ScoresFile>(SCORED_CACHE_MAX);
+
+/** The ScoresFile in `bytes` (sha256 `hash`), parsed once per content; throws as parseScores does. */
+function parsedScores(bytes: Uint8Array, hash: string = sha256(bytes)): ScoresFile {
+  let scores = parsedCache.get(hash);
+  if (scores === undefined) {
+    scores = deepFreeze(parseScores(new TextDecoder().decode(bytes)));
+    parsedCache.set(hash, scores);
+  }
+  return scores;
+}
+
 /** The curves store as the read library sees it: names validated, and every refusal a NotFoundError. */
 export interface CurvesReader {
   listCurves(): { name: string; current: boolean }[];
@@ -286,12 +305,115 @@ export function loadScoresIn(runsRoot: string, curves: CurvesReader, id: string,
     throw exists ? new NoScoresError(notFound) : new NotFoundError(notFound);
   }
   const file = curves.resolve(sel);
-  const key = `${sha256(bytes)}|${file ? `${file.name}|${file.contentHash}` : 'none'}`;
+  const hash = sha256(bytes);
+  const key = `${hash}|${file ? `${file.name}|${file.contentHash}` : 'none'}`;
   let scored = scoredCache.get(key);
   if (scored === undefined) {
-    scored = deepFreeze(scoreSnapshot(parseScores(bytes.toString('utf8')), file, sel));
+    scored = deepFreeze(scoreSnapshot(parsedScores(bytes, hash), file, sel));
     scoredCache.set(key, scored);
   }
   const graphBytes = confined(notFound, () => readBytesIn(runsRoot, id, 'graph.json'));
   return { ...scored, selection: sel, stale: stalenessOf(scored.raw, graphBytes) };
+}
+
+// ---------- ui-states-table: within-set quantiles ("relative" colour) ----------
+
+/**
+ * leafQuantiles' result: per state-level leaf (`${leafId}@state`), the mid-rank quantile in [0, 1) of
+ * each state, keyed `${snapshotId}:${stateId}`. Deep-frozen and shared between callers.
+ */
+export type LeafQuantiles = Record<QualifiedLeafId, Record<string, number>>;
+
+/**
+ * The within-set quantile of every ok raw value, per state-level leaf, over `members` (the scores
+ * files of one viewport class), at `scope`. A leaf with no `scope` value but a 'whole' one uses the
+ * whole value under both scopes. Mid-rank: q = (count below + 0.5 * count equal) / n, where n counts
+ * the ok, finite values of that leaf only (n/a, failed and absent values get no quantile and are not
+ * counted). Pure: reads nothing.
+ */
+export function quantilesOf(members: { snapshotId: string; scores: ScoresFile }[], scope: 'fold' | 'page'): LeafQuantiles {
+  const byLeaf = new Map<QualifiedLeafId, { key: string; v: number }[]>();
+  for (const m of members) {
+    const states = m.scores.states;
+    if (typeof states !== 'object' || states === null) continue;
+    for (const [stateId, s] of Object.entries(states)) {
+      const leaves = (s as { leaves?: unknown } | null)?.leaves;
+      if (typeof leaves !== 'object' || leaves === null) continue;
+      for (const [leafId, byScope] of Object.entries(leaves as Record<string, Partial<Record<LeafScope, { value: unknown; status: unknown }>> | null>)) {
+        const lv = byScope?.[scope] ?? byScope?.whole;
+        if (!lv || lv.status !== 'ok' || typeof lv.value !== 'number' || !Number.isFinite(lv.value)) continue;
+        const id = `${leafId}@state` as QualifiedLeafId;
+        let list = byLeaf.get(id);
+        if (!list) byLeaf.set(id, (list = []));
+        list.push({ key: `${m.snapshotId}:${stateId}`, v: lv.value });
+      }
+    }
+  }
+  const out = {} as LeafQuantiles;
+  for (const [id, list] of byLeaf) {
+    list.sort((a, b) => a.v - b.v);
+    const n = list.length;
+    const q: Record<string, number> = {};
+    for (let i = 0; i < n;) {
+      let j = i;
+      while (j < n && list[j].v === list[i].v) j++;
+      const value = (i + 0.5 * (j - i)) / n;
+      for (let k = i; k < j; k++) q[list[k].key] = value;
+      i = j;
+    }
+    out[id] = q;
+  }
+  return out;
+}
+
+/** How many leafQuantiles results are kept (a set has a few classes x two scopes). */
+export const QUANTILES_CACHE_MAX = 32;
+
+/**
+ * leafQuantiles results by set, class, scope and the content hash of every member's scores.json.
+ * Keyed by content, so a re-measure is never served stale. @internal Exported for tests.
+ */
+export const quantilesCache = new LruCache<string, LeafQuantiles>(QUANTILES_CACHE_MAX);
+
+/**
+ * C11 addition (ui-states-table): leafQuantiles for crawl set `setId` under `runsRoot`, over the
+ * members `memberIds` (the set's snapshot ids of class `viewportClass`, from its set.json, which the
+ * caller read and validated). Each member's scores.json is read through openIn() (confined to the
+ * runs root, no symlink); a member with no scores.json, one reached through a symlink or outside the
+ * root, one that cannot be parsed, or one that says it belongs to another set or class is left out.
+ * Per call this reads each member's scores.json bytes once and hashes them; parsing and the quantiles
+ * are cached by content. @internal src/read/index.ts only (takes a root).
+ */
+export function leafQuantilesIn(
+  runsRoot: string, setId: string, memberIds: string[], o: { viewportClass: ViewportClass; scope: 'fold' | 'page' },
+): LeafQuantiles {
+  const members: { snapshotId: string; hash: string; bytes: Uint8Array }[] = [];
+  for (const id of memberIds) {
+    if (!isSnapshotId(id)) continue;
+    let bytes: Uint8Array | null;
+    try {
+      bytes = readBytesIn(runsRoot, id, 'scores.json');
+    } catch (e) {
+      if (e instanceof PathEscapeError) continue;
+      throw e;
+    }
+    if (bytes !== null) members.push({ snapshotId: id, hash: sha256(bytes), bytes });
+  }
+  const key = `${setId}|${o.viewportClass}|${o.scope}|${members.map((m) => `${m.snapshotId}=${m.hash}`).join(',')}`;
+  const cached = quantilesCache.get(key);
+  if (cached !== undefined) return cached;
+  const files: { snapshotId: string; scores: ScoresFile }[] = [];
+  for (const m of members) {
+    let scores: ScoresFile;
+    try {
+      scores = parsedScores(m.bytes, m.hash);
+    } catch {
+      continue; // corrupt, or another scoresVersion: loadScores reports it for that member
+    }
+    if (scores.viewportClass !== o.viewportClass || (scores.crawlSet !== null && scores.crawlSet !== setId)) continue;
+    files.push({ snapshotId: m.snapshotId, scores });
+  }
+  const result = deepFreeze(quantilesOf(files, o.scope));
+  quantilesCache.set(key, result);
+  return result;
 }

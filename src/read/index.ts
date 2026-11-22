@@ -10,7 +10,7 @@
 // - Modules under src/read also hold path-taking helpers for trusted local callers (the CLI,
 //   src/store.ts, src/measure): resolveIn/openIn/readTextIn/readBytesIn (validate.ts),
 //   readGraphJson (graph-json.ts) and readScoresFileAtPath/scoresStalenessAtPath/loadScoresIn/
-//   curvesReaderIn/scoresBytesStaleness (scores.ts), loadFeaturesIn (artifacts.ts), activeSetIdsIn
+//   curvesReaderIn/scoresBytesStaleness/leafQuantilesIn (scores.ts), loadFeaturesIn (artifacts.ts), activeSetIdsIn
 //   (queue.ts) and readRun/summarizeRun/listCrawlSetsIn/listSnapshotsIn/listRunsIn (sets.ts). They
 //   are imported from their own modules and never re-exported here, so the UI server, which imports
 //   only this file, cannot reach them.
@@ -18,34 +18,56 @@
 //   path is built with resolveIn(), and every file is read through openIn(), which checks the
 //   descriptor it opened. Nothing below the runs root is reached through a symlink. A refusal is a
 //   NotFoundError, whatever the reason.
-// - Every call reads the files again. The one cache is loadScores' scored result, keyed by the
-//   content of scores.json and the curves version (src/read/scores.ts), so it can never be out of date.
-import type { CoverageCounts, SetScoresFile, StaleReason } from '../measure/scores.ts';
+// - Every call reads the files again. The caches are keyed by content, so they can never be out of
+//   date (src/read/scores.ts): loadScores' scored result (scores.json bytes + curves version), the
+//   parsed scores.json (its bytes; shared by loadScores and leafQuantiles) and leafQuantiles' result
+//   (the bytes of every member it covers).
+import type { CoverageCounts, LeafRegistry, SetScoresFile, StaleReason } from '../measure/scores.ts';
 import type { CrawlMode, Graph, SnapshotMeta, ViewportClass } from '../model.ts';
 import type { CrawlSetManifest, CrawlSetMember } from '../crawl/crawl-set-types.ts';
-import type { ResolvedViewport } from '../config.ts';
+import { ConfigError, type ResolvedViewport } from '../config.ts';
 import { ariadneHome, curvesRepoDir, PathEscapeError, runsRoot } from '../paths.ts';
 import type { JobStatus } from '../jobs.ts';
 import type { FeaturesFile } from '../measure/features.ts';
 import { loadFeaturesIn } from './artifacts.ts';
 import { listJobsIn, loadJobIn } from './queue.ts';
-import { curvesReaderIn, loadScoresIn, type LoadedScores } from './scores.ts';
-import { listCrawlSetsIn, listRunsIn, listSnapshotsIn, readRun } from './sets.ts';
-import { isFileIn, isScreenshotPath, isStateId, NotFoundError, resolveIn } from './validate.ts';
+import { REGISTRY } from '../measure/leaves/registry.ts';
+import { curvesReaderIn, leafQuantilesIn, loadScoresIn, type LeafQuantiles, type LoadedScores } from './scores.ts';
+import { listCrawlSetsIn, listRunsIn, listSnapshotsIn, readCrawlSetManifest, readRun } from './sets.ts';
+import { isFileIn, isScreenshotPath, isSetId, isStateId, NotFoundError, resolveIn } from './validate.ts';
 import type { CurvesFile, CurvesSelection } from '../measure/curves.ts';
 import type { ScoredSnapshot } from '../measure/tree.ts';
 
 export { rankStates, UnsupportedScoresError, type RankedState } from './scores.ts';
+export { familiesCounted, leavesCounted } from '../measure/tree.ts';
 export { stateCoverage } from './sets.ts';
-export { isCurvesName, isJobId, isScreenshotPath, isSnapshotId, isStateId, isTargetSlug, JOB_ID_RE, NoScoresError, NotFoundError } from './validate.ts';
-export { isSetId } from '../crawl/crawl-set-types.ts';
+export {
+  isCurvesName, isJobId, isScreenshotPath, isSetId, isSnapshotId, isStateId, isTargetSlug, JOB_ID_RE, NoScoresError, NotFoundError,
+} from './validate.ts';
 export { CorruptJobError } from './queue.ts';
 export { UnsupportedFeaturesError } from './artifacts.ts';
 export type { CliEnvelope, JobErrorCode, JobKind, JobStatus } from '../jobs.ts';
-export type { LoadedScores } from './scores.ts';
+export type { LeafQuantiles, LoadedScores } from './scores.ts';
+export type { FamilyId, LeafDef, LeafId, LeafRegistry, LeafScope, LeafValue, QualifiedLeafId } from '../measure/scores.ts';
+export type { ViewportClass } from '../model.ts';
 export type { Anchor, AnchorKey, CurvesFile, CurvesSelection } from '../measure/curves.ts';
 export type { FamilyReason, ScoredFamily, ScoredLeaf, ScoredSnapshot, ScoredSubject } from '../measure/tree.ts';
 export type { Feature, FeatureId, FeaturesFile } from '../measure/features.ts';
+
+/**
+ * The leaf registry (src/measure/leaves/registry.ts) as data, for the UI's column picker and headers
+ * (families, units, scopes, informational): a frozen copy, so no caller can change what Measure and
+ * the tree read. A constant, not a function: it takes nothing and reads no file (ui-states-table).
+ */
+export const LEAF_REGISTRY: LeafRegistry = deepFrozen(structuredClone(REGISTRY));
+
+function deepFrozen<T>(v: T): T {
+  if (typeof v === 'object' && v !== null) {
+    for (const x of Object.values(v)) deepFrozen(x);
+    Object.freeze(v);
+  }
+  return v;
+}
 
 /**
  * The version of this front door. ui/scripts/check-trace.mjs looks for this name in the UI's
@@ -98,6 +120,26 @@ export interface ReadApi {
   /** Throws for anything that resolves outside the runs root. */
   screenshotPath(snapshotId: string, stateId: string): string;
   sameRoute(setId: string, snapshotId: string, stateId: string): Record<string, string[]>;
+  /**
+   * Additive to C11 (ui-states-table): the within-set quantile of every ok raw state-leaf value over
+   * the set's members of `viewportClass`, at `scope` (a leaf with only a 'whole' value counts under
+   * both). Keys: `${leafId}@state`, then `${snapshotId}:${stateId}`; value (below + 0.5 * equal) / n.
+   */
+  leafQuantiles(setId: string, o: { viewportClass: ViewportClass; scope: 'fold' | 'page' }): LeafQuantiles;
+  /**
+   * Additive to C11 (ui-states-table): a crawl set's target, role and viewport rows from set.json only,
+   * without reading any member graph (listCrawlSets reads every member graph of every set), for the
+   * States table's member tabs.
+   */
+  loadSetViewports(setId: string): SetViewports;
+}
+
+/** What loadSetViewports returns: set.json's identity and one row per viewport, in manifest order. */
+export interface SetViewports {
+  id: string;
+  target: string;
+  role: string;
+  viewports: CrawlSetViewport[];
 }
 
 export interface CrawlSetSummary {
@@ -174,7 +216,7 @@ export interface SnapshotSummary {
 /** The ReadApi functions that exist today. */
 export type AvailableReadApi = Pick<ReadApi,
   'listCrawlSets' | 'listRuns' | 'listSnapshots' | 'loadGraph' | 'screenshotPath' | 'loadJob' | 'listJobs' | 'loadScores' | 'listCurves' | 'loadCurves'
-  | 'loadFeatures'>;
+  | 'loadFeatures' | 'leafQuantiles' | 'loadSetViewports'>;
 
 /** Where the library reads from. Set by code or by the environment (src/paths.ts), never by a request. */
 export interface ReadRoots {
@@ -190,6 +232,8 @@ export interface ReadRoots {
 }
 
 // ---------- helpers ----------
+
+const VIEWPORT_CLASSES: readonly ViewportClass[] = ['desktop', 'tablet', 'mobile', 'custom'];
 
 /** A short form of a caller's value for an error message. The value can be anything, so it is never converted. */
 function shown(v: unknown): string {
@@ -305,5 +349,55 @@ export function createReadApi(
     return loadFeaturesIn(root, id);
   }
 
-  return { listCrawlSets, listRuns, listSnapshots, loadGraph, screenshotPath, loadJob, listJobs, loadScores, listCurves, loadCurves, loadFeatures };
+  /**
+   * set.json of crawl set `setId`. The id is checked with isSetId (validate.ts) before any path is
+   * built; the file is read through openIn() under the runs root, so a set directory or set.json that is
+   * a symlink, or anything resolving outside the runs root, is refused. Every refusal, and a missing or
+   * malformed manifest, is NotFoundError.
+   */
+  function readSet(setId: string): CrawlSetManifest {
+    const refused = (): NotFoundError => new NotFoundError(`No crawl set ${shown(setId)}`);
+    if (!isSetId(setId)) throw refused();
+    try {
+      return readCrawlSetManifest(root, setId);
+    } catch (e) {
+      if (e instanceof ConfigError || e instanceof PathEscapeError) throw refused();
+      throw e;
+    }
+  }
+
+  /**
+   * Within-set quantiles for crawl set `setId` (src/read/scores.ts leafQuantilesIn): the members of
+   * `o.viewportClass` come from set.json (readSet); their scores.json files are read through openIn().
+   * NotFoundError for a malformed, unknown or symlinked set id and for an unknown class or scope.
+   */
+  function leafQuantiles(setId: string, o: { viewportClass: ViewportClass; scope: 'fold' | 'page' }): LeafQuantiles {
+    const m = readSet(setId);
+    const viewportClass: unknown = o?.viewportClass;
+    const scope: unknown = o?.scope;
+    if (!VIEWPORT_CLASSES.includes(viewportClass as ViewportClass) || (scope !== 'fold' && scope !== 'page')) {
+      throw new NotFoundError(`No ${shown(viewportClass)} members at scope ${shown(scope)} in crawl set ${shown(setId)}`);
+    }
+    const ids = m.viewports.flatMap((v, i) => (v.class === viewportClass && m.members[i]?.snapshotId ? [m.members[i].snapshotId as string] : []));
+    return leafQuantilesIn(root, m.id, ids, { viewportClass: viewportClass as ViewportClass, scope });
+  }
+
+  /** Crawl set `setId`'s identity and viewport rows from set.json (readSet), reading no member graph. */
+  function loadSetViewports(setId: string): SetViewports {
+    const m = readSet(setId);
+    return {
+      id: m.id,
+      target: m.target,
+      role: m.role,
+      viewports: m.viewports.map((v, i) => ({
+        name: v.name, class: v.class, width: v.width, height: v.height, isMobile: v.isMobile === true, hasTouch: v.hasTouch === true,
+        source: v.source, status: m.members[i].status, snapshotId: m.members[i].snapshotId,
+      })),
+    };
+  }
+
+  return {
+    listCrawlSets, listRuns, listSnapshots, loadGraph, screenshotPath, loadJob, listJobs, loadScores, listCurves, loadCurves, loadFeatures,
+    leafQuantiles, loadSetViewports,
+  };
 }

@@ -1,7 +1,7 @@
 id: ui-states-table
 epic: ui-complexity-scoring
 title: States table with family-grouped column picker, presets, relative quantile colour and curves selector
-status: pending
+status: complete
 complexity: high
 methodology: bdd
 step: 3a
