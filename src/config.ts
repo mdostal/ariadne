@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import type { Viewport } from './model.ts';
+import type { Viewport, ViewportClass } from './model.ts';
 // Keep this module free of browser and node:sqlite imports: src/read (bundled by the UI server) depends on it.
 import { notPlainCss } from './css-selector.ts';
 import { isSlug, SLUG_RE } from './paths.ts';
@@ -117,9 +117,11 @@ export interface CrawlConfig {
   userAgentSuffix: string;
 }
 
+/** The viewport presets (D9). `phone` is an alias for `mobile` (VIEWPORT_ALIASES). */
 export const DEFAULT_VIEWPORTS: Record<string, Viewport> = {
-  desktop: { name: 'desktop', width: 1280, height: 800 },
-  phone: { name: 'phone', width: 390, height: 844, isMobile: true, hasTouch: true },
+  desktop: { name: 'desktop', width: 1440, height: 900 },
+  tablet: { name: 'tablet', width: 768, height: 1024, isMobile: true, hasTouch: true },
+  mobile: { name: 'mobile', width: 390, height: 844, isMobile: true, hasTouch: true },
 };
 
 export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
@@ -327,4 +329,124 @@ export function canonicalJson(v: unknown): string {
 export function configHash(cfg: CrawlConfig): string {
   const { outDir: _outDir, role: { storageState: _storageState, ...role }, ...rest } = cfg;
   return createHash('sha256').update(canonicalJson({ ...rest, role })).digest('hex');
+}
+
+// ---------- Viewport specs (C10, D9) ----------
+
+/** What a crawl is asked to run at: a preset, `phone` (the mobile preset), `auto`, or a size. */
+export type ViewportSpec = 'desktop' | 'tablet' | 'mobile' | 'phone' | 'auto'
+  | `${number}x${number}` | `${number}x${number},touch`;
+
+/** A viewport ready to crawl at: its size, its class (curves are keyed by class) and where it came from. */
+export interface ResolvedViewport extends Viewport { class: ViewportClass; source: 'preset' | 'custom' | 'auto' }
+
+/** Spec names that stand for a preset under another name. */
+export const VIEWPORT_ALIASES: Readonly<Record<string, string>> = { phone: 'mobile' };
+
+/** The largest width or height a `WxH` spec may ask for, in CSS px. */
+export const MAX_VIEWPORT_PX = 10000;
+
+/** `WxH` or `WxH,touch`: positive integers without a leading zero. */
+const WXH_RE = /^([1-9]\d{0,4})x([1-9]\d{0,4})(,touch)?$/;
+
+/**
+ * Resolves `auto` into the viewports breakpoints-auto picked from the app's CSS. Injected by the
+ * caller; without one, `auto` is a ConfigError.
+ */
+export type AutoViewportResolver = (cfg: CrawlConfig) => ResolvedViewport[];
+
+/**
+ * Splits a `--viewports` value on commas. A bare `touch` token is folded into the `WxH` token before
+ * it, giving the C10 literal `WxH,touch` (that spec itself contains a comma). A `touch` token first in
+ * the list, after another `touch`, or after anything but a `WxH`, is a ConfigError. Each token is
+ * only split here: resolveViewports() decides whether it names a viewport.
+ */
+export function splitViewportList(list: string): ViewportSpec[] {
+  const out: string[] = [];
+  for (const raw of list.split(',')) {
+    const tok = raw.trim();
+    if (tok === 'touch') {
+      const prev = out.at(-1);
+      if (prev === undefined || !/^\d+x\d+$/.test(prev)) {
+        throw new ConfigError(`Invalid viewports "${list}": "touch" must follow a WxH size (e.g. 1200x800,touch)`);
+      }
+      out[out.length - 1] = `${prev},touch`;
+      continue;
+    }
+    if (tok === '') throw new ConfigError(`Invalid viewports "${list}": empty entry`);
+    out.push(tok);
+  }
+  if (out.length === 0) throw new ConfigError('Invalid viewports: the list is empty');
+  return out as ViewportSpec[];
+}
+
+/** The class a viewport name stands for: the preset name itself, `mobile` for `phone`, else `custom`. */
+export function viewportClassFor(name: string): ViewportClass {
+  if (name === 'desktop' || name === 'tablet' || name === 'mobile') return name;
+  if (name === 'phone') return 'mobile';
+  return 'custom';
+}
+
+/**
+ * Resolves one spec other than `auto`. A name is looked up in the config's `viewports` first, then in
+ * the presets (so a target config can override a preset's size and keep its class); `phone` is the
+ * `mobile` entry. `WxH` is class custom, source custom; `WxH,touch` adds isMobile and hasTouch and is
+ * named `WxH-touch` (a viewport name is a slug: it becomes part of the snapshot id).
+ */
+export function resolveViewport(spec: string, cfg: Pick<CrawlConfig, 'viewports'>): ResolvedViewport {
+  if (typeof spec !== 'string') throw new ConfigError(`Invalid viewport spec ${JSON.stringify(spec)}`);
+  const size = WXH_RE.exec(spec);
+  if (size) {
+    const width = Number(size[1]);
+    const height = Number(size[2]);
+    if (width > MAX_VIEWPORT_PX || height > MAX_VIEWPORT_PX) {
+      throw new ConfigError(`Invalid viewport spec "${spec}": width and height must be 1-${MAX_VIEWPORT_PX}`);
+    }
+    const touch = size[3] !== undefined;
+    return touch
+      ? { name: `${width}x${height}-touch`, width, height, isMobile: true, hasTouch: true, class: 'custom', source: 'custom' }
+      : { name: `${width}x${height}`, width, height, class: 'custom', source: 'custom' };
+  }
+  if (spec === 'auto') throw new ConfigError('viewport "auto" needs breakpoints-auto');
+  const own = Object.hasOwn(cfg.viewports, spec) ? spec : undefined;
+  const key = own ?? VIEWPORT_ALIASES[spec] ?? spec;
+  const vp = Object.hasOwn(cfg.viewports, key) ? cfg.viewports[key] : Object.hasOwn(DEFAULT_VIEWPORTS, key) ? DEFAULT_VIEWPORTS[key] : undefined;
+  if (!vp) {
+    const known = [...new Set([...Object.keys(cfg.viewports), ...Object.keys(DEFAULT_VIEWPORTS), ...Object.keys(VIEWPORT_ALIASES)])];
+    throw new ConfigError(`Invalid viewport spec "${spec}": not a preset, a configured viewport or WxH[,touch] (known: ${known.join(', ')})`);
+  }
+  const name = vp.name ?? key;
+  if (!isSlug(name)) throw new ConfigError(`Invalid viewport "${spec}": its name must match ${SLUG_RE.source} (got ${JSON.stringify(name)})`);
+  if (!(Number.isInteger(vp.width) && Number.isInteger(vp.height) && vp.width > 0 && vp.height > 0 && vp.width <= MAX_VIEWPORT_PX && vp.height <= MAX_VIEWPORT_PX)) {
+    throw new ConfigError(`Invalid viewport "${spec}": width and height must be integers 1-${MAX_VIEWPORT_PX}`);
+  }
+  const preset = Object.hasOwn(DEFAULT_VIEWPORTS, key) || Object.hasOwn(VIEWPORT_ALIASES, key);
+  const out: ResolvedViewport = { name, width: vp.width, height: vp.height, class: viewportClassFor(own ?? key), source: preset ? 'preset' : 'custom' };
+  if (vp.isMobile !== undefined) out.isMobile = vp.isMobile;
+  if (vp.hasTouch !== undefined) out.hasTouch = vp.hasTouch;
+  return out;
+}
+
+/**
+ * Resolves a crawl set's specs, in order. `auto` expands to what `auto` returns (breakpoints-auto);
+ * without a resolver it is a ConfigError. Two specs that resolve to the same viewport name are a
+ * ConfigError: a set member is addressed by its viewport name (`--member`).
+ */
+export function resolveViewports(specs: readonly string[], cfg: CrawlConfig, auto?: AutoViewportResolver): ResolvedViewport[] {
+  if (!Array.isArray(specs) || specs.length === 0) throw new ConfigError('Invalid viewports: the list is empty');
+  const out: ResolvedViewport[] = [];
+  for (const spec of specs) {
+    if (spec === 'auto') {
+      if (!auto) throw new ConfigError('viewport "auto" needs breakpoints-auto');
+      out.push(...auto(cfg));
+    } else {
+      out.push(resolveViewport(spec, cfg));
+    }
+  }
+  const seen = new Set<string>();
+  for (const v of out) {
+    if (seen.has(v.name)) throw new ConfigError(`Invalid viewports: "${v.name}" is listed twice`);
+    seen.add(v.name);
+  }
+  return out;
 }

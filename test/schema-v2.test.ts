@@ -599,7 +599,8 @@ test('AC5: configHash is equal across two runs of one config and changes with bu
 test('AC5: a phone crawl is classed mobile and writes the same v2 defaults', async () => {
   const { graph, runDir } = await crawlLogged(cfgFor(tmp('schema-v2-crawl'), { maxDepth: 0 }), 'phone');
   assertV2Defaults(graph, 'mobile');
-  assert.equal(graph.snapshot.viewport.name, 'phone');
+  // `phone` is an alias for the mobile preset since viewport-presets-crawl-sets (D9): the snapshot is named for the preset.
+  assert.equal(graph.snapshot.viewport.name, 'mobile');
   assert.equal(readGraphJson(join(runDir, 'graph.json')).snapshot.viewport.class, 'mobile');
   assertSqliteMatches(join(runDir, 'graph.sqlite'), graph, 'phone crawl');
   assertRequestLogSafe('phone crawl');

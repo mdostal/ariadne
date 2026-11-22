@@ -57,6 +57,21 @@ export function acquireLock(path = defaultLockPath(), info = ''): () => void {
   throw new LockError(`Could not take crawl lock ${path}`);
 }
 
+/**
+ * Proof that the caller holds the crawl lock (C9). Whoever acquired it releases it; a callee handed
+ * a LockHandle (runCrawlSet's `lockHeld`) never acquires the lock again and never releases it.
+ */
+export interface LockHandle { readonly path: string; release(): void }
+
+/**
+ * acquireLock() as a LockHandle: the one way the set runner and the run-queue worker take the lock.
+ * Like acquireLock it is not re-entrant: a second call from this process throws LockError (R22).
+ */
+export function acquireLockHandle(path = defaultLockPath(), info = ''): LockHandle {
+  const release = acquireLock(path, info);
+  return { path, release };
+}
+
 /** Block while the 1-minute load average is above the configured ceiling. */
 export async function waitForLoad(
   p: Pick<PolitenessConfig, 'maxLoadAvg' | 'loadWaitSec'>,

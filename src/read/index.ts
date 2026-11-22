@@ -23,6 +23,7 @@ import { readdirSync } from 'node:fs';
 import type { CoverageCounts, SetScoresFile, StaleReason } from '../measure/scores.ts';
 import { stateCoverage } from '../measure/scores.ts';
 import type { CrawlMode, Graph, SnapshotMeta, ViewportClass } from '../model.ts';
+import type { CrawlSetManifest } from '../crawl/crawl-set-types.ts';
 import { ariadneHome, curvesRepoDir, PathEscapeError, runsRoot } from '../paths.ts';
 import type { JobStatus } from '../jobs.ts';
 import type { FeaturesFile } from '../measure/features.ts';
@@ -64,8 +65,8 @@ type WalkthroughsFile = unknown;
 type Suggestion = unknown;
 type Overlay = unknown;
 type QueueJob = unknown;
-/** CrawlSetManifest['status'] (C10). */
-type CrawlSetStatus = 'pending' | 'running' | 'complete' | 'unfinished';
+/** CrawlSetManifest['status'] (C10), from the crawl set's pure type module. */
+type CrawlSetStatus = CrawlSetManifest['status'];
 
 /**
  * The whole read API, as C11 pins it. createReadApi() returns the part that exists today

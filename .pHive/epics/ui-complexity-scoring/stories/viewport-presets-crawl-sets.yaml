@@ -1,7 +1,7 @@
 id: viewport-presets-crawl-sets
 epic: ui-complexity-scoring
 title: Viewport presets (desktop/tablet/mobile, WxH) and a crawl-set runner holding one lock via LockHandle
-status: pending
+status: complete
 complexity: high
 methodology: bdd
 step: 1c

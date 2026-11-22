@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
-import { buildConfig, ConfigError, type CrawlConfig, type CrawlConfigInput } from '../src/config.ts';
+import { buildConfig, ConfigError, type CrawlConfig, type CrawlConfigInput, DEFAULT_VIEWPORTS } from '../src/config.ts';
 import { ALWAYS_MASK, captureState, framesChanged, imageSize, MASK_COLOR, unreachableRoots, type DomNode } from '../src/crawl/screenshot.ts';
 import { notPlainCss } from '../src/css-selector.ts';
 import { Crawler, crawl } from '../src/crawler.ts';
@@ -17,7 +17,7 @@ import { readGraphJson } from '../src/store.ts';
 import type { Control, Graph, State } from '../src/model.ts';
 import { startFixture, type Fixture } from './fixtures/server.ts';
 
-const VIEW = { width: 1280, height: 800 }; // the desktop viewport
+const VIEW = { width: DEFAULT_VIEWPORTS.desktop.width, height: DEFAULT_VIEWPORTS.desktop.height }; // the desktop viewport (preset, D9)
 const WHITE = '#FFFFFF'; // the fixture sets no page background
 
 let fx: Fixture;

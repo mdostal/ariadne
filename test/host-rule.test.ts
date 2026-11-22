@@ -524,9 +524,14 @@ test('a CLI crawl leaves HOME empty, locks under ARIADNE_HOME, writes only priva
     for (const p of ['/deleted', '/signup-done', '/checkout']) assert.ok(!paths.includes(p), `${p} was requested`);
     assert.ok(fx.hits.every((h) => h.method === 'GET'), 'only GET requests reached the server');
 
-    // SEC MOD-4: one run directory, directly under the runs root, named by the snapshot id.
-    const runs = readdirSync(out);
+    // SEC MOD-4: one run directory, directly under the runs root, named by the snapshot id, and the
+    // crawl set it belongs to under sets/ (every crawl is a crawl set, D9).
+    const runs = readdirSync(out).filter((f) => f !== 'sets');
     assert.equal(runs.length, 1);
+    const sets = readdirSync(join(out, 'sets'));
+    assert.equal(sets.length, 1);
+    assert.match(sets[0], /^fixture-signed-out-set-\d{8}T\d{6}Z$/);
+    assert.deepEqual(readdirSync(join(out, 'sets', sets[0])), ['set.json']);
     assert.match(runs[0], /^fixture-signed-out-desktop-\d{8}T\d{6}Z$/);
     const runDir = join(out, runs[0]);
     assert.match(r.out, new RegExp(`graph: ${runDir}/graph\\.json`));
@@ -536,7 +541,8 @@ test('a CLI crawl leaves HOME empty, locks under ARIADNE_HOME, writes only priva
     assert.ok(graph.edges.some((e) => !e.activated && e.risk && /Delete everything/.test(e.label)));
 
     // SEC MOD-5: under umask 022, nothing Ariadne created is readable by group or others.
-    for (const p of [join(base, 'ariadne'), ...walk(aHome), ...walk(runDir)]) {
+    assert.equal(graph.snapshot.crawlSet, sets[0]);
+    for (const p of [join(base, 'ariadne'), ...walk(aHome), ...walk(runDir), ...walk(join(out, 'sets'))]) {
       assert.equal(mode(p) & 0o077, 0, `${p} has mode ${mode(p).toString(8)}`);
     }
     assert.equal(mode(runDir), 0o700);

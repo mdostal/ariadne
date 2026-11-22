@@ -34,8 +34,8 @@ and there is no version 3 planned: a missing field is a founder decision, not a 
     "startUrl": "https://flayr.social/",
     "appVersion": "vercel:dpl_99yM7Wv796UTnSXoMqimhbS9CGE4", // null if not detectable
     "role": "signed-out",
-    "viewport": { "name": "desktop", "width": 1280, "height": 800, "class": "desktop" },
-    "crawlSet": null,               // id of the crawl set this snapshot belongs to
+    "viewport": { "name": "desktop", "width": 1440, "height": 900, "class": "desktop" },
+    "crawlSet": "flayr-signed-out-set-20261117T004608Z",   // the crawl set this snapshot belongs to
     "mode": "bounded",              // bounded | full | flows
     "theme": "default",
     "configHash": "9f2c…",          // 64 hex chars: sha256 of the canonical crawl config
@@ -75,8 +75,8 @@ unchanged and shown in the example above. Version 2 adds:
 
 | Field | Type | Meaning | Filled by |
 |---|---|---|---|
-| `viewport` | `Viewport & { class }` | `{ name, width, height, isMobile?, hasTouch?, class }`. `class` is `desktop`, `tablet`, `mobile` or `custom`: the kind of device, so that measures compare like with like. | `schema-v2-contract` (1a) with an interim rule by viewport name: `desktop` → `desktop`, `tablet` → `tablet`, `phone` or `mobile` → `mobile`, anything else → `custom`. `viewport-presets-crawl-sets` (1c) replaces the rule with preset resolution. |
-| `crawlSet` | `string \| null` | Id of the crawl set (one target and role across several viewports) this snapshot is a member of. `null` for a single crawl. | `viewport-presets-crawl-sets` (1c) |
+| `viewport` | `Viewport & { class }` | `{ name, width, height, isMobile?, hasTouch?, class }`. `class` is `desktop`, `tablet`, `mobile` or `custom`: the kind of device, so that measures compare like with like. | `viewport-presets-crawl-sets` (1c): the resolved viewport (`resolveViewport` in `src/config.ts`, D9) without its `source`. A preset name, or a config entry under a preset name, keeps its class (`phone` → `mobile`); a config-only name and any `WxH[,touch]` are `custom`. Snapshots from before 1c carry the interim rule by name (`desktop`, `tablet`, `phone`/`mobile`, else `custom`). |
+| `crawlSet` | `string \| null` | Id of the crawl set (one target and role across several viewports, [below](#crawl-sets-runssetssetidsetjson-c10)) this snapshot is a member of. Every crawl since 1c is a crawl set (a single `--viewport` is a set of one), so `null` only on older snapshots. A pre-1c snapshot resumed with `--resume` joins the new set that resumes it. | `viewport-presets-crawl-sets` (1c) |
 | `mode` | `'bounded' \| 'full' \| 'flows'` | How the crawl was budgeted. `bounded` is the capped crawl described here. | `schema-v2-contract` (1a) writes `bounded`. `crawl-mode-full` (2a) and `crawl-mode-flows` (2c) add the other two. |
 | `theme` | `string` | Colour theme the crawl ran in. Only `default` for now. | `schema-v2-contract` (1a) |
 | `configHash` | `string` | sha256 (64 hex chars) of the canonical resolved crawl config, minus `outDir` and `role.storageState`. Canonical means JSON with object keys sorted at every level and arrays kept in order (`canonicalJson()` and `configHash()` in `src/config.ts`). Two snapshots with the same hash were crawled with the same rules. | `schema-v2-contract` (1a) |
@@ -561,6 +561,50 @@ interface FeaturesFile { featuresVersion: 1; snapshotId: string; graphHash: stri
 mode 0600. Rules (nav entries, route prefixes relative to the start URL, assignment, coverage):
 [measure.md](measure.md#features). Types: `src/measure/features.ts`. Read with `loadFeatures(id)`
 (src/read), which returns null while the file is absent.
+
+## Crawl sets (`runs/sets/<setId>/set.json`, C10)
+
+Every `ariadne crawl` is one crawl set: one snapshot per viewport, run in order under one crawl-lock
+acquisition (D9). The runner (`runCrawlSet` in `src/crawl/crawl-set.ts`) writes the manifest to
+`<runs root>/sets/<setId>/set.json` atomically (temp file + rename, mode 0600; `sets/` and the set
+directory 0700) after every member transition: when the set starts, when a member starts, when its
+run directory exists, and when it ends.
+
+```ts
+interface ResolvedViewport extends Viewport { class: ViewportClass; source: 'preset' | 'custom' | 'auto' }
+interface CrawlSetManifest {
+  setVersion: 1; id: string;               // `${target}-${role}-set-${UTC stamp}`
+  target: string; role: string; mode: CrawlMode; configPath: string; configHash: string;
+  createdAt: string; viewports: ResolvedViewport[];
+  members: { viewportName: string; snapshotId: string | null; runDir: string | null;
+             status: SnapshotMeta['status'] | 'pending';
+             note?: string }[];   // additive to C10, present only when set
+  status: 'pending' | 'running' | 'complete' | 'unfinished';
+  breakpoints: BreakpointReport | null;
+}
+```
+
+Types: `src/crawl/crawl-set-types.ts`. Reader: `readCrawlSetManifest` in `src/read/sets.ts`, which
+refuses (ConfigError naming the file) unparsable JSON, another `setVersion` or `id`, a viewport
+outside 1–10000 px or with an unknown class or source, an unknown member or set status, and a
+member snapshot id that is not one.
+
+| Field | Meaning |
+|---|---|
+| `id` | `${target}-${role}-set-${yyyymmddThhmmssZ}` (`SET_ID_RE`), also the directory name. |
+| `mode` | Always `bounded` until the crawl modes (2a). |
+| `configPath`, `configHash` | The absolute `--config` path ('' from the library) and `configHash(cfg)` (the members' `snapshot.configHash`) when the set was created. A resume with a changed config logs a warning. |
+| `viewports` | The resolved viewports, in run order. `members[i]` is `viewports[i]`. |
+| `members[].snapshotId`, `runDir` | Null until the member's run directory exists. Readers build the run directory as `<runs root>/<snapshotId>` and ignore the `runDir` string (`ariadne features <set-id>` does). |
+| `members[].status` | `pending` (not started), `running`, or the snapshot's own status once it ends. |
+| `members[].note` | Absent unless something about the member needs saying, e.g. an interrupted member whose `checkpoint.json` was gone and that restarted as a new snapshot (D9). |
+| `status` | `running` while the runner runs; then `complete` when every member is `complete` or `budget-exhausted`, else `unfinished`. |
+| `breakpoints` | Null until `breakpoints-auto` (the `auto` viewport). |
+
+A member that ends `interrupted` (signal, `--session-limit`, robots.txt refusing the start URL) stops
+the set: later members stay `pending`. `ariadne crawl --config <cfg> --resume-set <setId>` resumes an
+interrupted member from its checkpoint, then runs the pending ones; `--member <viewport>` runs only
+that member.
 
 ## Jobs registry (`ARIADNE_HOME/jobs/`, C9)
 

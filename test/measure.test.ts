@@ -53,6 +53,8 @@ before(async () => {
     startUrl: fx.url,
     budget: { maxStates: 30, maxDepth: 4, timeLimitSec: 300, perRouteCap: 6, maxActionsPerState: 40, maxSelectOptions: 2 },
     politeness: { actionDelayMs: 250, settleTimeoutMs: 1500, navigationTimeoutMs: 10000, maxLoadAvg: 0, loadWaitSec: 1 },
+    // The hand-written values are for a 1280x800 desktop (the preset is 1440x900 since D9); a config entry keeps class desktop.
+    viewports: { desktop: { name: 'desktop', width: 1280, height: 800 } },
     outDir: out,
   });
   const r = await crawl({ config, viewport: 'desktop', log: () => {} });

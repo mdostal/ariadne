@@ -34,7 +34,7 @@ test('crawls states (pages, menus, dialogs, tabs, selects) and never presses ris
   full = graph;
   assert.equal(graph.snapshot.status, 'complete');
   assert.equal(graph.snapshot.appVersion, 'fixture-1');
-  assert.equal(graph.snapshot.viewport.width, 1280);
+  assert.deepEqual([graph.snapshot.viewport.width, graph.snapshot.viewport.height], [1440, 900]);
   assert.equal(graph.snapshot.schemaVersion, 2);
   assert.equal(graph.snapshot.viewport.class, 'desktop');
   // Schema v2: only a state at the depth cap (maxDepth 4 here) can be depth-capped.
@@ -73,11 +73,12 @@ test('crawls states (pages, menus, dialogs, tabs, selects) and never presses ris
   assert.ok(!graph.states.some((s) => s.route === '/deleted'));
 });
 
-test('a phone crawl records the phone viewport', async () => {
+test('a phone crawl records the mobile preset (`phone` is its alias)', async () => {
   const out = mkdtempSync(join(tmpdir(), 'ariadne-crawl-'));
   const { graph } = await crawl({ config: cfgFor(out, { budget: { maxStates: 3 } }), viewport: 'phone', log: quiet });
   assert.deepEqual([graph.snapshot.viewport.width, graph.snapshot.viewport.height], [390, 844]);
   assert.equal(graph.snapshot.viewport.class, 'mobile');
+  assert.equal(graph.snapshot.viewport.name, 'mobile');
   assert.equal(graph.states.length, 3);
   assert.equal(graph.snapshot.status, 'budget-exhausted');
   assert.ok(graph.edges.some((e) => e.note === 'budget:max-states'));

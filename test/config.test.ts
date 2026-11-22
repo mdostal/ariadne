@@ -9,12 +9,17 @@ test('merge deep-merges objects and replaces arrays', () => {
   assert.deepEqual(merge({ a: { b: 1, c: 2 }, l: [1, 2] }, { a: { c: 3 }, l: [9] }), { a: { b: 1, c: 3 }, l: [9] });
 });
 
-test('buildConfig applies defaults and both standard viewports', () => {
+test('buildConfig applies defaults and the three viewport presets', () => {
   const c = buildConfig({ target: 't', startUrl: 'https://x.test/', budget: { maxStates: 5 } });
   assert.equal(c.budget.maxStates, 5);
   assert.equal(c.budget.maxDepth, DEFAULTS.budget.maxDepth);
-  assert.deepEqual([c.viewports.desktop.width, c.viewports.desktop.height], [1280, 800]);
-  assert.deepEqual([c.viewports.phone.width, c.viewports.phone.height], [390, 844]);
+  assert.deepEqual(c.viewports, {
+    desktop: { name: 'desktop', width: 1440, height: 900 },
+    tablet: { name: 'tablet', width: 768, height: 1024, isMobile: true, hasTouch: true },
+    mobile: { name: 'mobile', width: 390, height: 844, isMobile: true, hasTouch: true },
+  });
+  // `phone` is an alias (resolveViewport), not a config entry.
+  assert.ok(!('phone' in c.viewports));
 });
 
 test('validation rejects impolite or broken configs', () => {
@@ -41,7 +46,7 @@ test('[SEC MOD-4] target, role.name and viewport names must be slugs; the error 
   // Every bad field is reported at once, and the built-in names pass.
   assert.throws(() => buildConfig({ ...base, target: '../x', role: { name: 'a/b' } }), /target must match[\s\S]*role\.name must match/);
   const ok = buildConfig({ ...base, target: 'my-app-2', role: { name: 'trial-user' }, viewports: { wide: { name: '1600x900', width: 1600, height: 900 } } });
-  assert.deepEqual(Object.keys(ok.viewports).sort(), ['desktop', 'phone', 'wide']);
+  assert.deepEqual(Object.keys(ok.viewports).sort(), ['desktop', 'mobile', 'tablet', 'wide']);
 });
 
 test('loadConfig resolves storageState relative to the config file', () => {

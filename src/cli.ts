@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// ariadne crawl --config <file> --viewport <name> [--resume <runDir>] [--app-version <v>] [--max-states N] ...
+// ariadne crawl --config <file> [--viewports <spec,...> | --viewport <spec>] [--resume-set <setId>] [--member <name>] ...
 // ariadne summarize <graph.json> [--out <file.md>] [--top N]
 // ariadne measure <run-dir> [--show] [--json] [--top N]
 // ariadne features <run-dir|set-id> [--json]
@@ -10,9 +10,9 @@ import { existsSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { loadConfig, validate } from './config.ts';
-import { crawl, resumeDirFor } from './crawler.ts';
-import { acquireLock } from './lock.ts';
+import { ConfigError, loadConfig, splitViewportList, validate } from './config.ts';
+import { resumeDirFor } from './crawler.ts';
+import { runCrawlSet } from './crawl/crawl-set.ts';
 import { CliError, printEnvelope, type CliEnvelope } from './cli/json.ts';
 import { uiServerEnv } from './cli/ui-env.ts';
 import { featuresCommand, FEATURES_USAGE } from './cli/features.ts';
@@ -26,8 +26,10 @@ import { cancelJob, isCrashed, markCrashed, type JobStatus } from './jobs.ts';
 import { createReadApi, isJobId } from './read/index.ts';
 
 const USAGE = `Usage:
-  ariadne crawl --config <file> --viewport <desktop|phone|...> [--resume <runDir>] [--app-version <v>]
+  ariadne crawl --config <file> [--viewports <spec,...> | --viewport <spec>] [--app-version <v>]
+                [--resume-set <setId> | --resume <runDir>] [--member <viewport>]
                 [--max-states N] [--max-depth N] [--time-limit SEC] [--per-route-cap N] [--session-limit SEC]
+                spec: desktop | tablet | mobile | phone | <config name> | WxH | WxH,touch (default: desktop)
   ariadne summarize <graph.json> [--out <file.md>] [--top N]
   ariadne measure <run-dir> [--show] [--json] [--top N]
 ${FEATURES_USAGE}
@@ -174,55 +176,85 @@ async function uiCommand(rest: string[]): Promise<number> {
   });
 }
 
-async function main(argv: string[]): Promise<number> {
-  const [cmd, ...rest] = argv;
-  if (cmd === 'crawl') {
-    const { values } = parseArgs({
-      args: rest,
-      options: {
-        config: { type: 'string' },
-        viewport: { type: 'string', default: 'desktop' },
-        resume: { type: 'string' },
-        'app-version': { type: 'string' },
-        'max-states': { type: 'string' },
-        'max-depth': { type: 'string' },
-        'time-limit': { type: 'string' },
-        'per-route-cap': { type: 'string' },
-        'session-limit': { type: 'string' },
-      },
-    });
-    if (!values.config) {
-      console.error(USAGE);
+/**
+ * `crawl`: every crawl is a crawl set (D9), run by runCrawlSet, which takes the crawl lock once for
+ * the whole set. The CLI never takes the lock itself. Config, viewport and --resume errors stop it
+ * before the lock, a browser or any write.
+ */
+async function crawlCommand(rest: string[]): Promise<number> {
+  const { values } = parseArgs({
+    args: rest,
+    options: {
+      config: { type: 'string' },
+      viewport: { type: 'string' },
+      viewports: { type: 'string' },
+      resume: { type: 'string' },
+      'resume-set': { type: 'string' },
+      member: { type: 'string' },
+      'app-version': { type: 'string' },
+      'max-states': { type: 'string' },
+      'max-depth': { type: 'string' },
+      'time-limit': { type: 'string' },
+      'per-route-cap': { type: 'string' },
+      'session-limit': { type: 'string' },
+    },
+  });
+  if (!values.config) {
+    console.error(USAGE);
+    return 2;
+  }
+  const exclusive: [string, unknown][][] = [
+    [['--viewport', values.viewport], ['--viewports', values.viewports]],
+    [['--resume', values.resume], ['--resume-set', values['resume-set']]],
+    [['--resume', values.resume], ['--viewports', values.viewports]],
+    [['--resume-set', values['resume-set']], ['--viewports', values.viewports]],
+    [['--resume-set', values['resume-set']], ['--viewport', values.viewport]],
+  ];
+  for (const [[a, va], [b, vb]] of exclusive) {
+    if (va !== undefined && vb !== undefined) {
+      console.error(`${a} and ${b} cannot be combined\n${USAGE}`);
       return 2;
     }
-    const cfg = loadConfig(values.config);
-    if (values['max-states']) cfg.budget.maxStates = Number(values['max-states']);
-    if (values['max-depth']) cfg.budget.maxDepth = Number(values['max-depth']);
-    if (values['time-limit']) cfg.budget.timeLimitSec = Number(values['time-limit']);
-    if (values['per-route-cap']) cfg.budget.perRouteCap = Number(values['per-route-cap']);
-    validate(cfg);
-    // Checked before the lock is taken: a resume directory outside the runs root is refused.
-    const resumeDir = values.resume ? resumeDirFor(cfg, values.resume) : undefined;
-    const release = acquireLock(undefined, `${cfg.target}/${cfg.role.name}/${values.viewport}`);
-    try {
-      const { graph, runDir } = await crawl({
-        config: cfg,
-        viewport: values.viewport!,
-        resumeDir,
-        appVersion: values['app-version'],
-        sessionLimitSec: values['session-limit'] ? Number(values['session-limit']) : undefined,
-      });
+  }
+  const cfg = loadConfig(values.config);
+  if (values['max-states']) cfg.budget.maxStates = Number(values['max-states']);
+  if (values['max-depth']) cfg.budget.maxDepth = Number(values['max-depth']);
+  if (values['time-limit']) cfg.budget.timeLimitSec = Number(values['time-limit']);
+  if (values['per-route-cap']) cfg.budget.perRouteCap = Number(values['per-route-cap']);
+  validate(cfg);
+  const sessionLimitSec = values['session-limit'] === undefined ? null : Number(values['session-limit']);
+  if (sessionLimitSec !== null && !(Number.isFinite(sessionLimitSec) && sessionLimitSec > 0)) throw new ConfigError(`--session-limit must be a positive number of seconds`);
+  // A comma-separated list; a bare `touch` folds into the WxH before it. --viewport is a one-item alias.
+  // --resume continues one snapshot at its own viewport: no default here, and a --viewport must match it.
+  const viewports = values.viewports !== undefined ? splitViewportList(values.viewports)
+    : values.viewport !== undefined ? splitViewportList(values.viewport)
+      : values.resume !== undefined ? [] : splitViewportList('desktop');
+  if (values.viewport !== undefined && viewports.length !== 1) throw new ConfigError('--viewport takes one viewport; use --viewports for a list');
+  // Checked before the lock is taken: a resume directory outside the runs root is refused.
+  const resumeDir = values.resume ? resumeDirFor(cfg, values.resume) : undefined;
+  let refused: string | null = null;
+  const manifest = await runCrawlSet({
+    config: cfg, viewports, mode: 'bounded', flowsFirst: false,
+    resumeSetId: values['resume-set'] ?? null, member: values.member ?? null,
+    sessionLimitSec, totals: { states: null, timeSec: null },
+    configPath: resolve(values.config), appVersion: values['app-version'], resumeDir,
+    onMemberDone: (_m, { graph, runDir }) => {
       console.log(`graph: ${runDir}/graph.json, ${runDir}/graph.sqlite (${graph.snapshot.status})`);
       // robots.txt or safety refused the start URL (D11): nothing was crawled, and that is a failure.
-      if (graph.states.length === 0 && /^(robots|blocked):/.test(graph.snapshot.stopReason ?? '')) {
-        console.error(graph.snapshot.stopReason);
-        return 1;
-      }
-    } finally {
-      release();
-    }
-    return 0;
+      if (graph.states.length === 0 && /^(robots|blocked):/.test(graph.snapshot.stopReason ?? '')) refused ??= graph.snapshot.stopReason;
+    },
+  });
+  console.log(`set: ${manifest.id} (${manifest.status})`);
+  if (refused !== null) {
+    console.error(refused);
+    return 1;
   }
+  return 0;
+}
+
+async function main(argv: string[]): Promise<number> {
+  const [cmd, ...rest] = argv;
+  if (cmd === 'crawl') return crawlCommand(rest);
   if (cmd === 'summarize') {
     const { values, positionals } = parseArgs({
       args: rest,

@@ -1,0 +1,256 @@
+// The crawl-set runner (C9, C10, D9): one `ariadne crawl` is one crawl set, a run of one snapshot per
+// viewport, in order, under ONE crawl-lock acquisition, described by <runs root>/sets/<setId>/set.json.
+//
+// Single lock owner (R22): acquireLock is not re-entrant. runCrawlSet calls acquireLockHandle()
+// exactly once when it is not handed a LockHandle (`lockHeld`), never when it is, and releases only a
+// handle it acquired. The run-queue worker (crawl-run-queue) acquires once per cycle and passes its
+// handle; `ariadne crawl` passes none. Nothing else in this file touches the lock.
+//
+// Each member is a full, separate crawl (src/crawler.ts crawl()): its own browser, safety layers,
+// tunnel and WebSocket sink, all closed before the next member starts. Members never share state.
+import { existsSync, readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import {
+  ConfigError, configHash, MAX_VIEWPORT_PX, resolveViewport, resolveViewports, validate, viewportClassFor, VIEWPORT_ALIASES, DEFAULT_VIEWPORTS,
+  type AutoViewportResolver, type CrawlConfig, type ResolvedViewport,
+} from '../config.ts';
+import { crawl as crawlOne, resumeDirFor, stamp, type Checkpoint, type CrawlOptions, type CrawlResult } from '../crawler.ts';
+import { acquireLockHandle, type LockHandle } from '../lock.ts';
+import type { SnapshotMeta, ViewportClass } from '../model.ts';
+import { confine, ensurePrivateDir, isSlug, runsRoot } from '../paths.ts';
+import { readCrawlSetManifest, setDirFor } from '../read/sets.ts';
+import { isSnapshotId } from '../read/validate.ts';
+import { writeFileAtomic } from '../store.ts';
+import { isSetId, type CrawlSetManifest, type CrawlSetMember, type CrawlSetOptions } from './crawl-set-types.ts';
+
+// The contract types, the set id rule and the set.json reader live in modules src/read can import.
+export * from './crawl-set-types.ts';
+export { crawlSetManifestError, readCrawlSetManifest, setDirFor } from '../read/sets.ts';
+
+/** What a caller may add to CrawlSetOptions. None of it changes the manifest's shape. */
+export interface CrawlSetExtras {
+  /** Recorded as CrawlSetManifest.configPath (the CLI passes the absolute --config path). */
+  configPath?: string;
+  appVersion?: string;
+  /**
+   * `--resume <runDir>`: a run directory inside the runs root. A member of a set resumes that set
+   * (as `--resume-set <its set> --member <its viewport>`); a snapshot from before crawl sets resumes
+   * as a new set of one that it joins.
+   */
+  resumeDir?: string;
+  /** breakpoints-auto's resolver for `auto`. */
+  auto?: AutoViewportResolver;
+  log?: (msg: string) => void;
+  /** Called after each member's crawl returns (the CLI prints it). */
+  onMemberDone?: (member: CrawlSetMember, result: CrawlResult) => void;
+}
+
+/** The injected seam (tests count lock acquisitions through it). */
+export interface CrawlSetDeps {
+  acquireLockHandle: typeof acquireLockHandle;
+  crawl: (opts: CrawlOptions) => Promise<CrawlResult>;
+}
+
+/** A finished member: nothing left to run (D9). */
+function done(status: CrawlSetMember['status']): boolean {
+  return status === 'complete' || status === 'budget-exhausted';
+}
+
+/** What a run will do, decided before the lock is taken (and before anything is written). */
+interface Plan {
+  /** An existing set to continue, or null for a new one. */
+  setId: string | null;
+  viewports: ResolvedViewport[];
+  member: string | null;
+  /** A new set of one whose member resumes this run directory (a snapshot from before crawl sets). */
+  legacyResume: { dir: string; snapshotId: string } | null;
+}
+
+function plan(opts: CrawlSetOptions & CrawlSetExtras, cfg: CrawlConfig, root: string): Plan {
+  if (opts.resumeSetId !== null && opts.resumeDir !== undefined) throw new ConfigError('Give either a set to resume or a run directory to resume, not both');
+  let setId = opts.resumeSetId;
+  let member = opts.member;
+  let legacyResume: Plan['legacyResume'] = null;
+  let viewports: ResolvedViewport[] | null = null;
+  if (opts.resumeDir !== undefined) {
+    const dir = resumeDirFor(cfg, opts.resumeDir); // confined to the runs root, before the lock
+    const file = join(dir, 'checkpoint.json');
+    if (!existsSync(file)) throw new Error(`No checkpoint at ${file}`);
+    const snap = (JSON.parse(readFileSync(file, 'utf8')) as Checkpoint).graph?.snapshot;
+    if (!snap || !isSnapshotId(snap.id)) throw new Error(`${file} is not a crawl checkpoint`);
+    // The checkpoint decides the viewport. A list, or one viewport (or member) that is not the
+    // checkpoint's, is refused rather than ignored.
+    const was = snap.viewport?.name;
+    if (opts.viewports.length > 1) throw new ConfigError(`--resume continues one snapshot (viewport ${was}); it takes no viewport list (got ${opts.viewports.join(',')})`);
+    if (opts.viewports.length === 1) {
+      const spec = opts.viewports[0];
+      let named: string | null = null;
+      try {
+        named = resolveViewport(spec, cfg).name;
+      } catch {
+        /* not a viewport today (e.g. an old config name): only the spec itself can match */
+      }
+      if (spec !== was && named !== was) throw new ConfigError(`--viewport ${spec} does not match the checkpoint's viewport ${was} (${file})`);
+    }
+    if (opts.member !== null && opts.member !== was) throw new ConfigError(`--member ${opts.member} does not match the checkpoint's viewport ${was} (${file})`);
+    const inSet = typeof snap.crawlSet === 'string' && isSetId(snap.crawlSet) && existsSync(join(setDirFor(root, snap.crawlSet), 'set.json'));
+    if (inSet) {
+      setId = snap.crawlSet;
+      member ??= snap.viewport.name;
+    } else {
+      // A snapshot from before crawl sets continues at the viewport it was crawled at (an old `phone`
+      // or 1280x800 desktop stays what it was): its own snapshot.viewport, not today's presets.
+      viewports = [viewportOfCheckpoint(snap.viewport, file, opts.log ?? ((m: string) => console.log(m)))];
+      // Run directories sit directly under the runs root and are named after their snapshot.
+      if (!isSnapshotId(basename(dir)) || confine(root, basename(dir)) !== dir) throw new ConfigError(`${dir} is not a run directory directly under ${root}`);
+      legacyResume = { dir, snapshotId: basename(dir) };
+    }
+  }
+  if (setId !== null) {
+    const m = readCrawlSetManifest(root, setId);
+    if (m.target !== cfg.target || m.role !== cfg.role.name) throw new ConfigError(`Crawl set ${setId} is for ${m.target}/${m.role}, not ${cfg.target}/${cfg.role.name}`);
+    viewports = m.viewports;
+  }
+  viewports ??= resolveViewports(opts.viewports, cfg, opts.auto);
+  if (member !== null && !viewports.some((v) => v.name === member)) {
+    throw new ConfigError(`--member ${JSON.stringify(member)} is not a viewport of this set (${viewports.map((v) => v.name).join(', ')})`);
+  }
+  return { setId, viewports, member, legacyResume };
+}
+
+/** The member viewport for a pre-set checkpoint, from its own snapshot.viewport (checked like a spec). */
+function viewportOfCheckpoint(v: Partial<SnapshotMeta['viewport']> | undefined, file: string, log: (m: string) => void): ResolvedViewport {
+  const size = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_VIEWPORT_PX;
+  if (!v || !isSlug(v.name) || !size(v.width) || !size(v.height)) throw new ConfigError(`${file}: its snapshot.viewport is not a viewport`);
+  const preset = Object.hasOwn(DEFAULT_VIEWPORTS, v.name) || Object.hasOwn(VIEWPORT_ALIASES, v.name);
+  // A class the manifest reader would refuse is replaced by the name rule.
+  let cls = v.class as unknown;
+  if (!VIEWPORT_CLASSES.includes(cls as ViewportClass)) {
+    cls = viewportClassFor(v.name);
+    log(`warning: ${file}: viewport class ${JSON.stringify(v.class ?? null)} is not ${VIEWPORT_CLASSES.join(', ')}; using ${cls as string} (by name)`);
+  }
+  const out: ResolvedViewport = { name: v.name, width: v.width, height: v.height, class: cls as ViewportClass, source: preset ? 'preset' : 'custom' };
+  if (typeof v.isMobile === 'boolean') out.isMobile = v.isMobile;
+  if (typeof v.hasTouch === 'boolean') out.hasTouch = v.hasTouch;
+  return out;
+}
+
+const VIEWPORT_CLASSES: readonly ViewportClass[] = ['desktop', 'tablet', 'mobile', 'custom'];
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+/**
+ * Runs a crawl set: one crawl per viewport, in order, under one lock acquisition (or under the
+ * caller's `lockHeld`, which is never acquired again and never released here). Config, viewport,
+ * member and resume errors throw before the lock is taken and before anything is written. set.json
+ * is written atomically after every member transition. A member that stops interrupted (signal,
+ * session limit, robots) stops the set: later members stay pending and the set is 'unfinished'.
+ * `resumeSetId` continues such a set: an interrupted member resumes from its checkpoint, then the
+ * pending ones run.
+ */
+export async function runCrawlSet(opts: CrawlSetOptions & CrawlSetExtras & { lockHeld?: LockHandle }, _deps: Partial<CrawlSetDeps> = {}): Promise<CrawlSetManifest> {
+  const deps: CrawlSetDeps = { acquireLockHandle, crawl: crawlOne, ..._deps };
+  const log = opts.log ?? ((m: string) => console.log(m));
+  if (opts.mode !== 'bounded') throw new ConfigError(`mode "${opts.mode}" is not available yet (crawl modes arrive with crawl-mode-full and crawl-mode-flows)`);
+  if (opts.flowsFirst) throw new ConfigError('flowsFirst needs crawl mode "flows", which is not available yet');
+  // Totals across chunks belong to the crawl modes; in 1c the budget is the config's (and the CLI's flags).
+  if (opts.totals != null && (opts.totals.states != null || opts.totals.timeSec != null)) {
+    throw new ConfigError('totals (states, timeSec) arrive with crawl-mode-full; pass { states: null, timeSec: null } and set the budget in the config');
+  }
+  const cfg: CrawlConfig = structuredClone(opts.config);
+  validate(cfg);
+  const root = runsRoot(cfg.outDir);
+  const p = plan(opts, cfg, root);
+
+  const handle = opts.lockHeld ?? deps.acquireLockHandle(undefined, `${cfg.target}/${cfg.role.name}/${p.viewports.map((v) => v.name).join(',')}`);
+  // A signal between two members stops the set before the next one starts; during a member, the
+  // crawler stops at its next safe point and the member ends interrupted.
+  let signalled = false;
+  const onSignal = (): void => {
+    signalled = true;
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+  try {
+    const hash = configHash(cfg);
+    let manifest: CrawlSetManifest;
+    if (p.setId !== null) {
+      manifest = readCrawlSetManifest(root, p.setId); // again, now that this process holds the lock
+      if (manifest.configHash !== hash) log(`warning: the config changed since crawl set ${manifest.id} started (configHash ${manifest.configHash.slice(0, 12)} -> ${hash.slice(0, 12)})`);
+    } else {
+      let id = `${cfg.target}-${cfg.role.name}-set-${stamp()}`;
+      // Set ids have one-second resolution: never reuse an existing set's directory.
+      for (let i = 0; existsSync(setDirFor(root, id)); i++) {
+        if (i >= 3) throw new Error(`Crawl set ${id} already exists`);
+        await sleep(1000);
+        id = `${cfg.target}-${cfg.role.name}-set-${stamp()}`;
+      }
+      manifest = {
+        setVersion: 1, id, target: cfg.target, role: cfg.role.name, mode: 'bounded', configPath: opts.configPath ?? '', configHash: hash,
+        createdAt: new Date().toISOString(), viewports: p.viewports,
+        members: p.viewports.map((v) => ({ viewportName: v.name, snapshotId: null, runDir: null, status: 'pending' as const })),
+        status: 'pending', breakpoints: null,
+      };
+      if (p.legacyResume) Object.assign(manifest.members[0], { snapshotId: p.legacyResume.snapshotId, runDir: p.legacyResume.dir, status: 'interrupted' });
+    }
+    ensurePrivateDir(confine(root, 'sets'));
+    const dir = ensurePrivateDir(setDirFor(root, manifest.id));
+    const write = (): void => writeFileAtomic(join(dir, 'set.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    manifest.status = 'running';
+    write();
+    log(`crawl set ${manifest.id}: ${manifest.viewports.map((v) => `${v.name} ${v.width}x${v.height}`).join(', ')}`);
+
+    try {
+      for (const m of manifest.members) {
+        if (p.member !== null && m.viewportName !== p.member) continue;
+        if (done(m.status)) continue;
+        if (signalled) break;
+        const vp = manifest.viewports.find((v) => v.name === m.viewportName)!;
+        // Run directories are <runs root>/<snapshotId>: the manifest's runDir string is not trusted.
+        const runDir = m.snapshotId !== null ? confine(root, m.snapshotId) : null;
+        const resumeDir = runDir !== null && existsSync(join(runDir, 'checkpoint.json')) ? runDir : undefined;
+        if (resumeDir === undefined && m.snapshotId !== null) {
+          // Nothing to resume from (the member stopped before its first checkpoint, or it was removed):
+          // the member starts again as a new snapshot, and set.json says so.
+          const note = `snapshot ${m.snapshotId} had no checkpoint.json to resume from; restarted as a new snapshot`;
+          log(`warning: crawl set ${manifest.id}, member ${m.viewportName}: ${note}`);
+          m.note = note;
+        }
+        if (resumeDir === undefined) Object.assign(m, { snapshotId: null, runDir: null });
+        m.status = 'running';
+        write();
+        let result: CrawlResult;
+        try {
+          result = await deps.crawl({
+            config: cfg, viewport: vp.name, resolvedViewport: vp, crawlSet: manifest.id, resumeDir, appVersion: opts.appVersion,
+            sessionLimitSec: opts.sessionLimitSec ?? undefined, log,
+            onRunDir: (snapshotId, newDir) => {
+              Object.assign(m, { snapshotId, runDir: newDir });
+              write();
+            },
+          });
+        } catch (e) {
+          // The crawler checkpointed the member as interrupted before rethrowing; without a snapshot nothing ran.
+          m.status = m.snapshotId !== null ? 'interrupted' : 'pending';
+          throw e;
+        }
+        const status = result.graph.snapshot.status;
+        Object.assign(m, { snapshotId: result.graph.snapshot.id, runDir: result.runDir, status });
+        write();
+        opts.onMemberDone?.(m, result);
+        if (!done(status)) break;
+      }
+    } finally {
+      manifest.status = manifest.members.every((m) => done(m.status)) ? 'complete' : 'unfinished';
+      write();
+    }
+    log(`crawl set ${manifest.id}: ${manifest.status} (${manifest.members.map((m) => `${m.viewportName} ${m.status}`).join(', ')}) -> ${join(dir, 'set.json')}`);
+    return manifest;
+  } finally {
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+    if (!opts.lockHeld) handle.release();
+  }
+}

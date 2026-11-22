@@ -360,6 +360,8 @@ before(async () => {
     // Only the pages the hand table covers (and the way from the hub to '/': /v2 -> /tall -> Home).
     // Scope only, not safety: the default safety config is untouched.
     excludeRoutes: ['^/(pricing|about)', '^/private/', '^/v2/(robots-links|search|legacy|admin|help)', '^/v2/campaigns/\\d'],
+    // The hand-written values are for a 1280x800 desktop (the preset is 1440x900 since D9); a config entry keeps class desktop.
+    viewports: { desktop: { name: 'desktop', width: 1280, height: 800 } },
     outDir: out,
   });
   fx.hits.length = 0;

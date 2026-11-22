@@ -192,6 +192,17 @@ while the host's 1-minute load average is above `maxLoadAvg` (30 on dragon); pau
 count against the time budget. `--session-limit` lets a long crawl run as several short, resumable
 invocations.
 
+**Amended 2026-11-22 (crawl sets, D9).** The lock is taken once per unit of work, by the crawl-set
+runner, not by the CLI: `runCrawlSet` calls `acquireLockHandle()` exactly once for the whole set and
+releases it at the end, so a three-viewport crawl is one acquisition. A caller that already holds the
+lock passes its `LockHandle` (`{ readonly path; release() }`, `src/lock.ts`) as `lockHeld`; the
+runner then never acquires and never releases it. That is how the run-queue worker
+(`crawl-run-queue`) will call it, and the worker must import `LockHandle` and `acquireLockHandle`
+from `src/lock.ts`. `acquireLock` stays non-re-entrant: a second acquisition from the same process
+throws `LockError` like any other holder would (R22), which surfaces double acquisition instead of
+hiding it. The CLI takes no lock itself; config, viewport and `--resume` errors stop it before the
+lock is taken, and a held lock stops it before set.json or any run directory is written.
+
 **Amended 2026-11-21 (screenshots).** The delay is a pause before each action and each navigation
 (`politePause()` in `src/crawler.ts`), no longer a sleep after the page settles. Its length is
 unchanged. A new state is now shot at the moment of its final collect, and a sleep in between would
@@ -561,6 +572,64 @@ the pre-exec security verdict
   compiled by tsc, with `@ariadne/read` resolving to its build output, only if `next build`
   cannot resolve or compile `@ariadne/read` with this config, or `check-trace.mjs` fails. The
   fallback changes no C11 signature. If it happens, record the failure that triggered it here.
+
+## D9. Viewports, presets and crawl sets (2026-11-22, viewport-presets-crawl-sets)
+
+**Presets.** `DEFAULT_VIEWPORTS` (`src/config.ts`) is desktop 1440x900, tablet 768x1024 (isMobile,
+hasTouch) and mobile 390x844 (isMobile, hasTouch); `phone` is an alias for `mobile`. The old desktop
+1280x800 is gone from the defaults: a target that wants it sets `viewports.desktop` in its config.
+
+**Specs (C10).** A viewport spec is a preset, `phone`, a name from the config's `viewports`, `WxH`,
+`WxH,touch` or `auto`. `resolveViewport` looks a name up in the config first, then in the presets,
+so a target config can change a preset's size and keep its class (curves are keyed by class). The
+class is the preset name (`phone` → `mobile`); a config-only name and every `WxH` are `custom`.
+`WxH` is a pair of integers 1–10000 without a leading zero; `WxH,touch` adds isMobile and hasTouch
+and is named `WxH-touch`, because the viewport name becomes part of the snapshot id and must be a
+slug. `--viewports` is split on commas and a bare `touch` folds into the `WxH` before it; a leading
+`touch`, a `touch` after a name, an unknown name, a size out of range and a name listed twice are
+ConfigErrors, raised before the lock, a browser or any write. `auto` is parsed, but resolving it
+needs the resolver `breakpoints-auto` injects; without one it is a ConfigError.
+
+**User agent.** The context's user-agent base follows the class: tablet → Playwright's
+`iPad (gen 7)`, mobile and touch custom sizes → `iPhone 13`, desktop and other custom sizes →
+`Desktop Chrome` (`uaDeviceFor` in `src/crawler.ts`). Size, isMobile and hasTouch come from the
+viewport, never from the device. The class comes from the spec, not from the layout the site serves:
+a site that serves its phone layout to an iPad agent still records a `tablet` snapshot. Touch
+contexts add no tap actions; the crawl loop and every safety rule are the same at each viewport.
+
+**Crawl sets.** Every `ariadne crawl` is a crawl set, run by `runCrawlSet` (`src/crawl/crawl-set.ts`);
+a single `--viewport x` is a set of one. Members run in the given order, each as a full, separate
+crawl: its own browser, safety layers, CONNECT tunnel and WebSocket sink, all closed before the next
+member starts. Each member snapshot keeps today's id and run directory
+(`${target}-${role}-${viewport}-${stamp}` under the runs root) and carries `crawlSet` and
+`viewport.class`. The set id is `${target}-${role}-set-${stamp}`, and the manifest is
+`<runs root>/sets/<setId>/set.json` (format in docs/graph-schema.md), rewritten atomically after
+every member transition. `--session-limit` bounds each member's session. A member that ends
+interrupted (signal, session limit, robots.txt refusing the start URL) stops the set and later
+members stay pending. A set is `complete` when every member is complete or budget-exhausted, and
+`unfinished` otherwise once the runner exits. `--resume-set <setId>` resumes the interrupted member
+from its checkpoint and then runs the pending ones; `--member <viewport>` runs only that member (the
+queue's one-member chunks, C9). `--resume <runDir>` still works: a member of a set resumes as
+`--resume-set` of its set and `--member` of its viewport, and a snapshot from before crawl sets resumes
+as a new set of one that it joins, at the viewport stored in its own checkpoint (an old `phone` or
+1280x800 desktop stays what it was). With `--resume`, `--viewports` is refused, and a `--viewport` or
+`--member` that is not the checkpoint's viewport is a ConfigError naming both, before the lock; a
+stored class outside the four falls back to the name rule, with a warning. The crawler refuses to resume a checkpoint at another size
+(width, height, mobile, touch): one snapshot is crawled at one size. An interrupted member whose
+checkpoint is gone restarts as a new snapshot; the runner logs a warning and records it in the
+member's `note` in set.json. Mode is always `bounded`, `breakpoints` null and `totals` must be null
+until 2a and `breakpoints-auto` (`mode`, `flowsFirst` or non-null `totals` are ConfigErrors; the
+budget comes from the config and the CLI flags).
+
+The contract types (`CrawlSetManifest`, `CrawlSetOptions`, `BreakpointReport`, `SET_ID_RE`) live in
+`src/crawl/crawl-set-types.ts` (type-only imports) and the set.json reader in `src/read/sets.ts`
+(descriptor-checked, validates sizes, statuses and ids, and turns a corrupt file into a ConfigError
+naming it), so src/read and the UI import them without Playwright or node:sqlite.
+
+Known limit: each member is a new snapshot with its own `robots.json`, so it fetches robots.txt
+again, after the configured `actionDelayMs` rather than the Crawl-delay the previous member learned.
+Carrying the delay across members needs a new crawler option; it is left for the run queue, where
+members of one set run cycles apart anyway.
 
 ## D11. robots.txt is honoured for every target (2026-11-21, robots-txt-respect)
 

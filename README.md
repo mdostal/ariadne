@@ -4,7 +4,7 @@ Ariadne gave Theseus the thread that maps the labyrinth and leads you through it
 
 ## What it does
 
-1. **Map.** Crawl a running web app as real users of each role (signed out, new trial, paid, admin), in desktop and phone viewports. Record every screen state, every action that leads from one to another, and where each control sits on screen.
+1. **Map.** Crawl a running web app as real users of each role (signed out, new trial, paid, admin), at desktop, tablet and mobile viewports (or any size). Record every screen state, every action that leads from one to another, and where each control sits on screen.
 2. **Measure.** For every screen: number of interactive controls, text density, depth from the start, required vs optional fields, modals, contrast problems (light and dark). For every key flow ("sign up and publish a first post", "build a campaign", "connect an ad account"): steps, clicks, typing, screens, and branches.
 3. **Chart.** One graph of the whole app (screens as nodes, actions as edges), coloured by complexity, with each main flow as a highlighted path and its step count. Sort and filter: "pages with 100+ controls", "main flows over 10 steps", "dead ends".
 4. **Guide.** Keep the graph as memory: each control's route, label, role and placement. Agents (in-app help, chat, MCP) use it to answer "how do I…", highlight the next control on the real page, and walk a person through a flow step by step.
@@ -70,15 +70,18 @@ scripts/env.sh npx playwright install chromium
 scripts/env.sh npm test           # unit + integration tests (local fixture app, no network)
 scripts/env.sh npm run typecheck
 
-# Crawl: one target, one role, one viewport -> one snapshot in runs/<snapshot-id>/
+# Crawl: one target and role at each viewport -> one crawl set, one snapshot per viewport in
+# runs/<snapshot-id>/, and the set manifest in runs/sets/<set-id>/set.json. One lock for the whole set.
 # (on dragon, put scripts/env.sh in front of each command below)
-npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport desktop
-npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport phone
+npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewports desktop,tablet,mobile
+npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport desktop        # a set of one
+npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewports 1000x700,1200x800,touch
 
-# Long crawls in short, resumable invocations (stops cleanly; Ctrl-C/SIGTERM do the same)
-npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport desktop --session-limit 500
-npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport desktop --session-limit 500 \
-  --resume runs/flayr-signed-out-desktop-<stamp>
+# Long crawls in short, resumable invocations (stops cleanly; Ctrl-C/SIGTERM do the same). A member
+# stopped by the session limit stops the set; --resume-set resumes it, then runs the pending members.
+npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewports desktop,tablet,mobile --session-limit 500
+npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --resume-set flayr-signed-out-set-<stamp> --session-limit 500
+npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --resume-set flayr-signed-out-set-<stamp> --member tablet
 
 # Summary: counts + top 20 heaviest screens by control count
 npx tsx src/cli.ts summarize runs/<snapshot-id>/graph.json --out docs/runs/<date>-<target>-<role>-<viewport>.md
@@ -105,6 +108,14 @@ npx tsx src/cli.ts features <set-id> --json             # every finished member 
 
 `features` never takes the crawl lock either. Feature ids are `featureIdFor(routePrefix, navLabel)`,
 stable across crawls of an unchanged app.
+
+Viewports (D9): presets `desktop` (1440x900), `tablet` (768x1024, touch) and `mobile` (390x844,
+touch; `phone` is an alias), a name from the config's `viewports` (a config entry under a preset name
+changes its size and keeps its class), `WxH`, or `WxH,touch` (named `WxH-touch`). In `--viewports` a
+bare `touch` belongs to the size before it. The default is `--viewport desktop`. `--member <viewport>`
+runs only that member of the set; `--resume <runDir>` still resumes one snapshot (inside its set, or, for a
+snapshot from before crawl sets, at its own stored viewport in a new set of one); it takes no `--viewports`,
+and a `--viewport` must name the checkpoint's own viewport.
 
 Budget flags override the config for one run: `--max-states`, `--max-depth`, `--time-limit`,
 `--per-route-cap`. `--app-version` sets the version when it cannot be detected (Ariadne reads

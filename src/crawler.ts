@@ -5,7 +5,7 @@ import {
   chromium, devices, request as apiRequest, type APIRequestContext, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type Page,
   type Route,
 } from 'playwright';
-import { ConfigError, configHash, type CrawlConfig } from './config.ts';
+import { ConfigError, configHash, resolveViewport, type CrawlConfig, type ResolvedViewport } from './config.ts';
 import { captureState, cssRejectedByBrowser, SCREENS_DIR, typedField, type TypedField } from './crawl/screenshot.ts';
 import {
   GUARD_BINDING, guardScript, newTunnelSecret, proxyArgs, startBlackhole, startTunnel, TUNNEL_USER, tunnelOrigins, withoutUnroutedHeaders, type LocalProxy,
@@ -17,7 +17,7 @@ import {
 import {
   SCHEMA_VERSION,
   type ActionRef, type Control, type CrawlStats, type Edge, type Graph, type RawControl, type RawPage,
-  type Screenshot, type SnapshotMeta, type State, type Viewport, type ViewportClass,
+  type Screenshot, type SnapshotMeta, type State,
 } from './model.ts';
 import { makeSafety, type SafetyRules } from './safety.ts';
 import { isNearDuplicate, signatureOf, signatureParts, type SignatureParts } from './signature.ts';
@@ -36,7 +36,14 @@ export interface Checkpoint {
 
 export interface CrawlOptions {
   config: CrawlConfig;
+  /** A viewport spec (preset, config name or WxH[,touch]); ignored when resolvedViewport is given. */
   viewport: string;
+  /** The viewport, already resolved (the crawl-set runner passes it). Its class is stamped into the snapshot. */
+  resolvedViewport?: ResolvedViewport;
+  /** Id of the crawl set this snapshot is a member of; stamped into snapshot.crawlSet (D9). */
+  crawlSet?: string | null;
+  /** Called once a new snapshot's run directory exists, before its first page (the set runner records it in set.json). */
+  onRunDir?: (snapshotId: string, runDir: string) => void;
   /** Resume from this run directory's checkpoint.json. */
   resumeDir?: string;
   appVersion?: string;
@@ -52,7 +59,8 @@ export interface CrawlResult {
   runDir: string;
 }
 
-function stamp(d = new Date()): string {
+/** A UTC stamp for ids: yyyymmddThhmmssZ. */
+export function stamp(d = new Date()): string {
   return d.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
 }
 
@@ -143,12 +151,8 @@ export function toControl(raw: RawControl, safety: SafetyRules): Control {
   };
 }
 
-/** Interim rule, by viewport name. viewport-presets-crawl-sets replaces it with preset resolution. */
-export function viewportClassFor(name: string): ViewportClass {
-  if (name === 'desktop' || name === 'tablet') return name;
-  if (name === 'phone' || name === 'mobile') return 'mobile';
-  return 'custom';
-}
+/** The class a viewport name stands for (src/config.ts; resolveViewport applies the same rule). */
+export { viewportClassFor } from './config.ts';
 
 const CLICKABLE_ROLES = new Set([
   'link', 'button', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'checkbox', 'radio', 'switch',
@@ -216,7 +220,7 @@ export function resumeDirFor(cfg: Pick<CrawlConfig, 'outDir'>, dir: string): str
 
 export class Crawler {
   private cfg: CrawlConfig;
-  private vp: Viewport;
+  private vp: ResolvedViewport;
   private safety: SafetyRules;
   private log: (m: string) => void;
   private now: () => number;
@@ -274,9 +278,7 @@ export class Crawler {
   constructor(private opts: CrawlOptions) {
     this.cfg = opts.config;
     this.startOrigin = new URL(this.cfg.startUrl).origin;
-    const vp = this.cfg.viewports[opts.viewport];
-    if (!vp) throw new Error(`Unknown viewport "${opts.viewport}". Known: ${Object.keys(this.cfg.viewports).join(', ')}`);
-    this.vp = { ...vp, name: vp.name ?? opts.viewport };
+    this.vp = opts.resolvedViewport ?? resolveViewport(opts.viewport, this.cfg);
     this.safety = makeSafety(this.cfg.safety, this.cfg.startUrl);
     this.log = opts.log ?? ((m) => console.log(m));
     this.now = opts.now ?? Date.now;
@@ -445,7 +447,9 @@ export class Crawler {
       cdp.send('Fetch.continueWithAuth', { requestId: e.requestId, authChallengeResponse }).catch(() => {});
     });
     await cdp.send('Fetch.enable', { handleAuthRequests: true, patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
-    const base = this.vp.isMobile ? devices['iPhone 13'] : devices['Desktop Chrome'];
+    // The user-agent base follows the class (D9): a tablet looks like an iPad, a phone or a touch
+    // custom size like an iPhone, anything else like desktop Chrome. Size and touch come from the viewport.
+    const base = devices[uaDeviceFor(this.vp)];
     this.context = await this.browser.newContext({
       viewport: { width: this.vp.width, height: this.vp.height },
       isMobile: this.vp.isMobile ?? false,
@@ -536,8 +540,8 @@ export class Crawler {
       startUrl: this.cfg.startUrl,
       appVersion: this.opts.appVersion ?? null,
       role: this.cfg.role.name,
-      viewport: { ...this.vp, class: viewportClassFor(this.vp.name) },
-      crawlSet: null,
+      viewport: snapshotViewport(this.vp),
+      crawlSet: this.opts.crawlSet ?? null,
       mode: 'bounded',
       theme: 'default',
       configHash: configHash(this.cfg),
@@ -729,6 +733,7 @@ export class Crawler {
     this.graph = { snapshot: this.newSnapshot(), states: [], edges: [] };
     this.runDir = ensurePrivateDir(confine(runsRoot(this.cfg.outDir), this.graph.snapshot.id));
     this.log(`snapshot ${this.graph.snapshot.id}`);
+    this.opts.onRunDir?.(this.graph.snapshot.id, this.runDir);
     await this.root();
   }
 
@@ -888,7 +893,17 @@ export class Crawler {
     if (cp.graph.snapshot.viewport.name !== this.vp.name || cp.graph.snapshot.role !== this.cfg.role.name) {
       throw new Error(`Checkpoint is for ${cp.graph.snapshot.role}/${cp.graph.snapshot.viewport.name}, not ${this.cfg.role.name}/${this.vp.name}`);
     }
+    // One snapshot is crawled at one size: a checkpoint from another size (a preset that changed, D9) is refused.
+    const was = cp.graph.snapshot.viewport;
+    const sizeOf = (v: { width: number; height: number; isMobile?: boolean; hasTouch?: boolean }): string => `${v.width}x${v.height}${v.isMobile ? ' mobile' : ''}${v.hasTouch ? ' touch' : ''}`;
+    if (sizeOf(was) !== sizeOf(this.vp)) {
+      throw new ConfigError(`Checkpoint ${file} was crawled at ${this.vp.name} ${sizeOf(was)}, not ${sizeOf(this.vp)}: resume it at its own size (the crawl-set runner does), or start a new crawl`);
+    }
     this.graph = cp.graph;
+    // A stored class outside the four (a hand-edited or damaged checkpoint) takes this viewport's class.
+    if (!['desktop', 'tablet', 'mobile', 'custom'].includes(this.graph.snapshot.viewport.class)) this.graph.snapshot.viewport.class = this.vp.class;
+    // A snapshot from before crawl sets (crawlSet null) joins the set that resumes it.
+    if (this.graph.snapshot.crawlSet == null && this.opts.crawlSet) this.graph.snapshot.crawlSet = this.opts.crawlSet;
     this.graph.snapshot.status = 'running';
     this.graph.snapshot.stopReason = null;
     this.graph.snapshot.budget = { ...this.cfg.budget };
@@ -1491,6 +1506,19 @@ function isNavigation(req: { isNavigationRequest(): boolean }): boolean {
   } catch {
     return false;
   }
+}
+
+/** The Playwright device whose user agent a viewport's context uses (D9). */
+export function uaDeviceFor(vp: Pick<ResolvedViewport, 'class' | 'hasTouch'>): 'Desktop Chrome' | 'iPad (gen 7)' | 'iPhone 13' {
+  if (vp.class === 'tablet') return 'iPad (gen 7)';
+  if (vp.class === 'mobile' || (vp.class === 'custom' && vp.hasTouch)) return 'iPhone 13';
+  return 'Desktop Chrome';
+}
+
+/** Snapshot.viewport: the resolved viewport without `source` (C1: Viewport & { class }). */
+function snapshotViewport(vp: ResolvedViewport): SnapshotMeta['viewport'] {
+  const { source: _source, ...rest } = vp;
+  return rest;
 }
 
 export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
