@@ -427,3 +427,40 @@ items:
   state_history:
   - state: inbox
     at: '2026-11-22T19:00:00Z'
+- id: t-026
+  state: inbox
+  kind: bug
+  title: 'Flaky under load: robots ''stop request during a long Crawl-delay pause'''
+  description: test/robots.test.ts asserts the stop lands within 10 s; under host load (15-min load ~23 plus probes) it took
+    13.7 s once; 0.9-1.2 s alone. Measure the stop latency from the crawler's own clock or relax the bound with a load-aware
+    margin.
+  reporter: crawl-unrouted-request-block final review
+  reported_at: '2026-11-23T02:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-23T02:00:00Z'
+- id: t-027
+  state: inbox
+  kind: feature
+  title: https tunnel hardening follow-ups
+  description: (a) post-establishment half-close tears down both sides (Chromium never half-closes TLS, so crawl-safe); (b)
+    2.5 s per-address fallback on broken-IPv6 networks vs Chromium's 300 ms, and no DNS lookup timeout; (c) also treat fec0::/10,
+    ::/96, ::ffff:0:0/96 and 64:ff9b:1::/48 as private (defence in depth); (d) docs/decisions.md:669 still says the tunnel
+    connects to 'the address' it checked (it tries every checked address).
+  reporter: crawl-unrouted-request-block final review
+  reported_at: '2026-11-23T02:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-23T02:00:00Z'
