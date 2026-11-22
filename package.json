@@ -9,9 +9,9 @@
   "scripts": {
     "crawl": "tsx src/cli.ts crawl",
     "summarize": "tsx src/cli.ts summarize",
-    "pretest": "node scripts/check-test-env.mjs",
+    "pretest": "node scripts/check-test-env.mjs && node scripts/check-tmp-spill.mjs start",
     "test": "node --import tsx --test --test-concurrency=1 'test/**/*.test.ts'",
-    "posttest": "node scripts/check-sandbox-home.mjs",
+    "posttest": "node scripts/check-sandbox-home.mjs && node scripts/check-tmp-spill.mjs check",
     "typecheck": "tsc --noEmit",
     "ui": "tsx src/cli.ts ui",
     "test:ui": "npm --prefix ui run test:e2e"

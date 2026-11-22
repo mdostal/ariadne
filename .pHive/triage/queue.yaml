@@ -556,7 +556,7 @@ items:
   - state: inbox
     at: '2026-11-22T20:23:30Z'
 - id: t-033
-  state: inbox
+  state: closed
   kind: bug
   title: Chromium creates /tmp/dbus-* dirs outside TMPDIR (host rule)
   description: '16 /tmp/dbus-* dirs appeared 2026-11-22 13:15-13:16 CST in bursts of 8, likely from a lane test run (parallel Chromium launches). Chromium''s D-Bus autolaunch ignores TMPDIR. Set DBUS_SESSION_BUS_ADDRESS to a disabled value in scripts/env.sh (and/or launch args), add a check like check-sandbox-home that fails on new /tmp/dbus-* after tests, and confirm the source first.'
@@ -566,11 +566,13 @@ items:
   severity: null
   linked_epic: null
   linked_story: null
-  closed_reason: null
-  closed_at: null
+  closed_reason: 'Source was not Ariadne. The 16 entries are sockets, not directories, and ss -xlp shows them held open by two Bambu Studio windows (bambustu_main, pids 2116224 and 2119076, started 13:15:55 and 13:16:01 on /pantheon/scratch/3d-print/bunk-books/*.gcode.3mf); each window holds 8 /tmp/dbus-* listening sockets. The 11-19 burst is a third Bambu window (pid 3626386); the 11-16 and 11-18 bursts have no holder left. None were touched. Ariadne runs (test/screenshot.test.ts, test/crawl-set.test.ts, headless and full Chromium launches with DBUS_SESSION_BUS_ADDRESS unset) created no /tmp entries: this host''s libdbus has X11 autolaunch compiled out, and GLib''s dbus-launch exits 1. Hardened anyway: scripts/env.sh now exports DBUS_SESSION_BUS_ADDRESS=disabled: unless the caller set one unix:path socket under /pantheon/ (dbus-send and gdbus then fail without spawning anything; Chromium launches normally), and the new posttest check scripts/check-tmp-spill.mjs (start marker in pretest) fails a run that leaves .org.chromium.Chromium.* or playwright* entries owned by this uid in /tmp or /var/tmp after the marker, and only warns on new dbus-* (Bambu Studio, same uid, makes them mid-run). Tests in test/host-rule.test.ts.'
+  closed_at: '2026-11-22T20:47:00Z'
   state_history:
   - state: inbox
     at: '2026-11-22T20:23:30Z'
+  - state: closed
+    at: '2026-11-22T20:47:00Z'
 - id: t-034
   state: inbox
   kind: bug
@@ -603,3 +605,22 @@ items:
   state_history:
   - state: inbox
     at: '2026-11-22T20:39:59Z'
+- id: t-036
+  state: inbox
+  kind: bug
+  title: Fixture crawls time out on page.goto (10 s) when dragon is heavily loaded
+  description: 'Full npm test on lane-ui at load ~32 failed all 17 tests in test/leaves-groupings.test.ts: the shared fixture
+    crawl hit "page.goto: Timeout 10000ms exceeded" in Crawler.goto via reach(). The file passed 17/17 alone at load ~13.
+    Same family as t-026. Make test crawls tolerant of host load (a test-only navigation timeout, or wait for load below a
+    ceiling before the suite), without changing crawl behaviour.'
+  reporter: ui-crawl-sets-list integration
+  reported_at: '2026-11-22T22:48:37Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T22:48:37Z'

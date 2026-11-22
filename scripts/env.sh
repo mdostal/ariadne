@@ -8,6 +8,17 @@
 # pre-set by the caller, but only to a path under /pantheon/: anything else is refused and nothing
 # runs. The same holds for ARIADNE_LOCK and ARIADNE_RUNS, which have no default. HOME is always replaced by the sandbox HOME (the caller's HOME is always set and always
 # outside /pantheon); ARIADNE_REAL_HOME keeps the original for reference.
+#
+# DBUS_SESSION_BUS_ADDRESS is set to "disabled:" unless the caller set it to unix:path=<a socket
+# under /pantheon/>. With no session address, a D-Bus client autolaunches a bus: libdbus and GLib
+# run dbus-launch, whose dbus-daemon listens on unix:tmpdir=/tmp and leaves /tmp/dbus-XXXXXXXX
+# behind, outside TMPDIR. "disabled:" makes both fail at once without spawning anything (checked
+# with dbus-send and gdbus; Chromium and its headless shell launch normally with it). The system bus
+# is left alone: it is never autolaunched, and connecting to it writes nothing. (Triage t-033: on
+# dragon, libdbus has X11 autolaunch compiled out, and the /tmp/dbus-* bursts came from Bambu
+# Studio, not Ariadne.)
+# The posttest check scripts/check-tmp-spill.mjs only warns about new /tmp/dbus-* (other apps of the
+# same user make them mid-run) and fails a run that leaves Chromium or Playwright entries in /tmp.
 
 # Prints the canonical value of $1 (default $2), or fails when it is not under /pantheon/.
 _ariadne_env_value() {
@@ -71,6 +82,19 @@ _ariadne_env() {
   export HOME="$_ae_sandbox"
   if [ -n "$_ae_lock" ]; then export ARIADNE_LOCK="$_ae_lock"; fi
   if [ -n "$_ae_runs" ]; then export ARIADNE_RUNS="$_ae_runs"; fi
+  # No D-Bus session autolaunch (see the header). A caller's own bus is kept only when it is one
+  # unix:path socket under /pantheon/: no second address (;) and no extra key (,).
+  _ae_dbus="disabled:"
+  case "${DBUS_SESSION_BUS_ADDRESS:-}" in
+    *[\;,]*) ;;
+    unix:path=/*)
+      _ae_dbus_path="${DBUS_SESSION_BUS_ADDRESS#unix:path=}"
+      if _ae_dbus_path="$(_ariadne_env_value _ae_dbus_path "" 2>/dev/null)"; then
+        _ae_dbus="unix:path=$_ae_dbus_path"
+      fi
+      ;;
+  esac
+  export DBUS_SESSION_BUS_ADDRESS="$_ae_dbus"
   # An XDG base directory outside /pantheon would bypass the sandbox HOME; without it, tools fall
   # back to $HOME/.cache, $HOME/.config and so on.
   for _ae_xdg in XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME; do
@@ -96,7 +120,7 @@ fi
 _ariadne_env
 _ae_rc=$?
 unset -f _ariadne_env _ariadne_env_value
-unset _ae_val _ae_abs _ae_tmp _ae_home _ae_pw _ae_npm _ae_uv _ae_sandbox _ae_lock _ae_runs _ae_dir _ae_xdg
+unset _ae_val _ae_abs _ae_tmp _ae_home _ae_pw _ae_npm _ae_uv _ae_sandbox _ae_lock _ae_runs _ae_dir _ae_xdg _ae_dbus _ae_dbus_path
 
 if [ "$_ae_sourced" = 1 ]; then
   eval "unset _ae_sourced _ae_rc; return $_ae_rc"

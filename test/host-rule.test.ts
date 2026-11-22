@@ -172,6 +172,71 @@ test('check-sandbox-home lists entries and exits 1; an empty or missing director
   assert.equal(viaHome(d, join(d, 'other')).status, 0);
 });
 
+test('check-tmp-spill fails on Chromium and Playwright entries this uid created after the start marker, and only warns on D-Bus sockets', () => {
+  const run = (...args: string[]) => spawnSync(process.execPath, ['scripts/check-tmp-spill.mjs', ...args], { cwd: REPO, encoding: 'utf8' });
+  // File times come from the kernel's coarse clock: let it tick past the marker (or past the
+  // entries made before it) so "before" and "after" are unambiguous.
+  const tick = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  const d = tmp('spill'); // stands in for /tmp
+  const marker = join(tmp('spill-marker'), 'start.json');
+  writeFileSync(join(d, 'dbus-before'), ''); // existed before the run: never listed
+  mkdirSync(join(d, 'playwright-before')); // existed before the run: never counted
+  tick();
+
+  // A new dbus-* socket alone (Bambu Studio makes these as the same uid): a warning, exit 0.
+  assert.equal(run('start', '--marker', marker).status, 0);
+  assert.ok(existsSync(marker));
+  tick();
+  writeFileSync(join(d, 'dbus-AbCd1234'), '');
+  writeFileSync(join(d, 'flayr-render-font-1'), ''); // someone else's kind of file: not a known pattern
+  const warn = run('check', '--marker', marker, d);
+  assert.equal(warn.status, 0, warn.stderr);
+  assert.match(warn.stderr, /warning: D-Bus sockets/);
+  assert.ok(warn.stderr.includes(join(d, 'dbus-AbCd1234 (file')), warn.stderr);
+  assert.match(warn.stderr, /ss -xlp \| grep <path>/);
+  assert.doesNotMatch(warn.stderr, /dbus-before|playwright-before|flayr-render-font/);
+  assert.ok(!existsSync(marker), 'check removes the marker');
+
+  // New Chromium and Playwright entries fail the run; a dbus-* beside them is still only a warning.
+  tick();
+  assert.equal(run('start', '--marker', marker).status, 0);
+  tick();
+  writeFileSync(join(d, 'dbus-EfGh5678'), '');
+  mkdirSync(join(d, '.org.chromium.Chromium.x1y2z3'));
+  mkdirSync(join(d, 'playwright-artifacts-q9'));
+  const bad = run('check', '--marker', marker, d);
+  assert.equal(bad.status, 1, bad.stdout);
+  const [warnPart, failPart] = bad.stderr.split(/(?=check-tmp-spill: entries owned)/);
+  assert.ok(warnPart.includes(join(d, 'dbus-EfGh5678 (file')), bad.stderr);
+  for (const name of ['.org.chromium.Chromium.x1y2z3 (directory', 'playwright-artifacts-q9 (directory']) {
+    assert.ok(failPart.includes(join(d, name)), `${name} listed as a failure:\n${bad.stderr}`);
+  }
+  assert.doesNotMatch(failPart, /dbus-/);
+  assert.doesNotMatch(bad.stderr, /dbus-before|dbus-AbCd1234|playwright-before|flayr-render-font/);
+  assert.ok(existsSync(join(d, 'dbus-EfGh5678')) && existsSync(join(d, 'playwright-artifacts-q9')), 'check deletes nothing');
+
+  // A new run: everything above is now older than the marker.
+  tick();
+  assert.equal(run('start', '--marker', marker).status, 0);
+  assert.equal(run('check', '--marker', marker, d).status, 0);
+  // Entries another uid owns are ignored, however new.
+  assert.equal(run('start', '--marker', marker).status, 0);
+  tick();
+  mkdirSync(join(d, 'playwright-other'));
+  const other = run('check', '--marker', marker, '--uid', String(process.getuid!() + 1), d);
+  assert.equal(other.status, 0, other.stderr);
+  assert.doesNotMatch(other.stderr, /playwright-other/);
+  // No marker (the run did not start through npm test): nothing to check.
+  const none = run('check', '--marker', marker, d);
+  assert.equal(none.status, 0);
+  assert.match(none.stdout, /no start marker/);
+  // The marker itself obeys the host rule.
+  const outside = run('start', '--marker', `${OUTSIDE}/start.json`);
+  assert.equal(outside.status, 1);
+  assert.match(outside.stderr, /not under \/pantheon\//);
+  assert.ok(!existsSync(OUTSIDE));
+});
+
 // ---------- AC3: scripts/env.sh ----------
 
 test('env.sh exports the defaults under /pantheon, creates them and keeps the caller HOME for reference', () => {
@@ -282,6 +347,26 @@ test('env.sh drops an XDG base directory that points outside /pantheon', () => {
     callerEnv({ XDG_CACHE_HOME: `${OUTSIDE}/.cache`, XDG_CONFIG_HOME: '/pantheon/scratch/tmp/xdg-config' }),
   );
   assert.equal(r.stdout.trim(), 'cache=unset config=/pantheon/scratch/tmp/xdg-config');
+});
+
+test('env.sh disables D-Bus session autolaunch unless the caller set one unix:path socket under /pantheon', () => {
+  const show = ['sh', '-c', 'echo "$DBUS_SESSION_BUS_ADDRESS"'];
+  const cases: [string | undefined, string][] = [
+    [undefined, 'disabled:'],
+    ['unix:path=/run/user/1000/bus', 'disabled:'],
+    ['autolaunch:', 'disabled:'],
+    ['disabled:', 'disabled:'],
+    ['unix:path=/pantheon/../run/user/1000/bus', 'disabled:'],
+    ['unix:path=/pantheon/scratch/bus;unix:path=/run/user/1000/bus', 'disabled:'],
+    ['unix:path=/pantheon/scratch/bus,guid=0', 'disabled:'],
+    ['unix:tmpdir=/pantheon/scratch', 'disabled:'],
+    ['unix:path=/pantheon/scratch/bus', 'unix:path=/pantheon/scratch/bus'],
+  ];
+  for (const [given, want] of cases) {
+    const r = envSh(show, callerEnv({ DBUS_SESSION_BUS_ADDRESS: given }));
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), want, `given ${given}`);
+  }
 });
 
 // ---------- AC2: Playwright 1.64.1 API check (risk R24) ----------

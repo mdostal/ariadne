@@ -61,8 +61,11 @@ Playwright install, the tests and every crawl. It exports `TMPDIR`, `ARIADNE_HOM
 `PLAYWRIGHT_BROWSERS_PATH`, `npm_config_cache`, `UV_CACHE_DIR` and a sandbox `HOME`, all under
 `/pantheon`, so nothing lands in `~` or `/tmp`. It refuses any of them, and `ARIADNE_LOCK` or
 `ARIADNE_RUNS`, pre-set to a path outside `/pantheon/`. `. scripts/env.sh` exports the same
-variables into the current shell. Plain `npm test` stops before any test runs with "run tests via
-scripts/env.sh".
+variables into the current shell. It also sets `DBUS_SESSION_BUS_ADDRESS=disabled:`, so no tool
+autolaunches a D-Bus daemon that would leave `/tmp/dbus-*` behind. Plain `npm test` stops before any
+test runs with "run tests via scripts/env.sh", and `npm test` fails afterwards if the run left
+anything in `HOME` or Chromium or Playwright entries in `/tmp`. New `/tmp/dbus-*` sockets only get a
+warning, since other apps running as the same user (Bambu Studio) create them mid-run.
 
 ```sh
 scripts/env.sh npm install
