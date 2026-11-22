@@ -37,9 +37,17 @@ description: |
     any beacon whose URL would be blocked: always, because beacons are POSTs and none are allowlisted
     by default. With an allowlist (mutatingAllowPatterns), delegate to a route-visible fetch with keepalive
     so the request goes through context.route and gets the normal checks.
+  - Speculation rules (from the robots-txt-respect round-4 review): a page's <script type="speculationrules">
+    prefetch and prerender requests are seen by neither context.route nor the CDP Fetch session.
+    /private/prerender, /private/sprefetch, a redirect hop into /private/r-pre and a prerender of
+    /_vercel/insights/pre (block-listed) all reached the server (GET only; no prerendered script ran).
+    Chromium flags tried did not disable it. Neutralise speculation rules (e.g. the init script removes
+    script[type=speculationrules] and blocks HTMLScriptElement.supports("speculationrules"), or a CSP that
+    forbids them) and pin it with a test.
   Also re-check: dedicated Workers' fetches, prerendered pages, a[ping], CSP report-uri/report-to,
   and keepalive fetch on pagehide. The third review saw all of these blocked; pin them with tests.
 acceptance_criteria:
+  - "Given a fixture page with <script type=\"speculationrules\"> prefetch and prerender rules (including to a robots-disallowed path, a block-listed path and a redirect into /private/), when it is crawled, then none of those URLs is requested."
   - "Given the default config and a fixture page that opens a WebSocket and sends a 'DELETE everything' frame, when it is crawled, then no WebSocket upgrade or frame reaches the fixture server and stats.blockedRequests counts it."
   - "Given a fixture page that starts a SharedWorker which POSTs, when it is crawled, then the POST never reaches the fixture and the page still renders (window.SharedWorker is inert)."
   - "Given a fixture page that calls navigator.sendBeacon (string, Blob, FormData) on pagehide and on unload, when the crawler navigates away from it, then no beacon reaches the fixture."

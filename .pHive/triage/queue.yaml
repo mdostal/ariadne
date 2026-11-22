@@ -286,3 +286,107 @@ items:
   state_history:
   - state: inbox
     at: '2026-11-22T05:00:00Z'
+- id: t-018
+  state: inbox
+  kind: feature
+  title: Pin the fixture's base font
+  description: Groupings cluster expectations depend on browser default layout (Liberation Serif = Times widths). A review
+    found no flip across 13 font/size setups, but fixture-app-v2 could set an explicit base font stack, size and line-height
+    in the page shell to make layout-dependent tests machine-independent.
+  reporter: leaves-groupings review
+  reported_at: '2026-11-22T06:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T06:00:00Z'
+- id: t-019
+  state: inbox
+  kind: feature
+  title: Allowlisted POST navigations that 307/308 are refused
+  description: robots-txt-respect refuses every non-GET navigation answered 307/308 (the browser would re-send it unrouted).
+    Ordinary POST-redirect-GET uses 302/303 and still works; an allowlisted POST that gets a trailing-slash or HTTPS 307/308
+    is now refused. Known limitation; revisit if a target needs it (e.g. a search form POST).
+  reporter: robots-txt-respect final review
+  reported_at: '2026-11-22T10:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T10:00:00Z'
+- id: t-020
+  state: inbox
+  kind: bug
+  title: Late self-navigation can abort a crawl
+  description: A page that navigates itself ~1 s after load can make page.goto throw 'interrupted by another navigation' and
+    abort the crawl (pre-existing race; 6/6 at actionDelayMs 250, 0/8 at the default). Retry goto once on that error.
+  reporter: robots-txt-respect round-4 review
+  reported_at: '2026-11-22T13:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T13:00:00Z'
+- id: t-021
+  state: inbox
+  kind: feature
+  title: Size cap on the allowlisted fetch/XHR walk
+  description: The method-preserving walk for allowlisted non-GET fetch/XHR buffers bodies with no cap; add a few-MB cap (streamed
+    POST responses such as SSE arrive all at once today).
+  reporter: robots-txt-respect round-4 review
+  reported_at: '2026-11-22T13:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T13:00:00Z'
+- id: t-022
+  state: inbox
+  kind: feature
+  title: Follow same-origin target=_blank links in the main page
+  description: Popups are recorded as new-tab edges and not loaded (robots-txt-respect). Treat a same-origin target=_blank
+    link as a navigation to its href in the main page so those screens get mapped.
+  reporter: robots-txt-respect round-4 review
+  reported_at: '2026-11-22T13:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T13:00:00Z'
+- id: t-023
+  state: inbox
+  kind: bug
+  title: Chromium left running when Fetch.enable fails (library callers)
+  description: launch() runs outside the try/finally, so a failed CDP Fetch.enable leaves the browser running for library
+    callers (the CLI exits).
+  reporter: robots-txt-respect round-4 review
+  reported_at: '2026-11-22T13:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T13:00:00Z'
