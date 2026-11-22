@@ -60,6 +60,10 @@ export interface SafetyConfig {
   mutatingAllowPatterns: string[];
   /** Extra name patterns that are always allowed even if another rule matches (use sparingly). */
   allowPatterns: string[];
+  /** Honour robots.txt on every allowed origin (D11). Turning it off needs robotsOptOutReason. */
+  respectRobots: boolean;
+  /** Why this target is crawled without robots.txt (our own targets only). Required when respectRobots is false. */
+  robotsOptOutReason: string | null;
 }
 
 export interface TypingRule {
@@ -165,6 +169,8 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     blockMutatingRequests: true,
     mutatingAllowPatterns: [],
     allowPatterns: [],
+    respectRobots: true,
+    robotsOptOutReason: null,
   },
   signature: {
     ignoreQueryParams: ['^utm_', '^ref$', '^fbclid$', '^gclid$', '^_rsc$', '^redirect_url$', '^__clerk'],
@@ -253,6 +259,12 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
     } catch {
       errs.push(`invalid regex: ${p}`);
     }
+  }
+  if (typeof cfg.safety.respectRobots !== 'boolean') errs.push('safety.respectRobots must be true or false');
+  const reason = cfg.safety.robotsOptOutReason;
+  if (reason !== null && typeof reason !== 'string') errs.push('safety.robotsOptOutReason must be a string or null');
+  if (cfg.safety.respectRobots === false && !(typeof reason === 'string' && reason.trim() !== '')) {
+    errs.push('safety.robotsOptOutReason is required when safety.respectRobots is false (say why this target may ignore robots.txt)');
   }
   errs.push(...selectorErrors('signature.ignoreSelectors', cfg.signature.ignoreSelectors));
   const sc: unknown = cfg.screenshots;

@@ -475,3 +475,106 @@ the pre-exec security verdict
   compiled by tsc, with `@ariadne/read` resolving to its build output, only if `next build`
   cannot resolve or compile `@ariadne/read` with this config, or `check-trace.mjs` fails. The
   fallback changes no C11 signature. If it happens, record the failure that triggered it here.
+
+## D11. robots.txt is honoured for every target (2026-11-21, robots-txt-respect)
+
+Extends D3 (safety) and D4 (politeness). Every crawl reads robots.txt (RFC 9309) for each allowed
+origin, the start origin and `safety.allowedOrigins`, before its first page, and never visits what
+it disallows. Off-origin pages are never crawled anyway, so robots.txt is not consulted for them.
+
+- **Parsing and matching** (`src/crawl/robots.ts`, no browser, no node:sqlite). The group is the
+  one naming the first token of `userAgentSuffix` (`Ariadne-crawler`), compared case-insensitively,
+  with all such groups merged; else the `*` groups; else none. `*` and a trailing `$` are
+  supported, the longest matching pattern wins and an `Allow` wins a tie. A pattern is split at its
+  wildcards and each literal segment placed at its leftmost occurrence (exact for `*`-only
+  patterns, at most one `indexOf` per segment, checked against Google's position-set matcher by a
+  fuzz test), after two cheap necessary checks (minimum length, longest segment present); duplicate
+  rules are kept once and the crawler caches each URL's verdict for the snapshot. Literal `*` and
+  `$` (written `%2A` / `%24` in a pattern, RFC 9309 section 2.2.3) match literally, an empty query
+  (`/a?`) is kept for matching though the URL parser drops it, and `"`, `<`, `>`, the backtick, `{` and `}` are compared
+  percent-encoded on both sides. No RegExp is ever
+  built from robots.txt, so a file full of wildcards cannot stall the crawl. Rules match the URL's
+  path plus query with percent-encoding normalised (`%7E` = `~`, hex case ignored). That is why
+  robots cannot reuse the `excludeRoutes` check, which tests the pathname only. `/robots.txt` is
+  always allowed; an empty `Disallow` allows everything.
+- **Access results.** 2xx: the file's rules. 4xx other than 429: everything allowed. 429, 5xx, a network error, the
+  10 s timeout, more than 5 redirects or a redirect to a non-http(s) URL: everything disallowed
+  (fail closed). At most 500 KiB of the body is parsed (a line cut by the cap is dropped). The
+  fetch sends the crawl's `userAgentSuffix` as User-Agent and, being the crawl's first request,
+  waits for the D4 pause like a navigation. Decisions are cached in
+  `<runDir>/robots.json` with their fetch time; a resume reuses 2xx and 4xx (not 429) answers younger
+  than 24 hours (RFC 9309 section 2.4) and asks again otherwise.
+- **Three enforcement points** in `src/crawler.ts`. (1) The `context.route('**/*')` interceptor,
+  after the analytics and mutating-request checks, aborts *navigation* requests (any frame) to a
+  disallowed URL with `blockedbyclient` and counts them in `Snapshot.robots.disallowedHits`;
+  sub-resources (images, styles, scripts, fetches) are never robots-checked: robots governs
+  crawling, not rendering. (2) A main-frame navigation that then fails with
+  `net::ERR_BLOCKED_BY_CLIENT` (seen through `page.on('requestfailed')` and the per-action set of
+  robots-aborted URLs) is a `robots` edge, note `robots:aborted-navigation`, not a failed action.
+  (3) pushState and client-side routing send no navigation request, so `page.url()` is checked
+  right after every action and again after the page settles; a disallowed URL gives a `robots`
+  edge, note `robots:soft-navigation`, the new state is never recorded or shot, and the crawler
+  returns to the source state at once (R23). Links whose href is disallowed are mapped as `robots`
+  edges, note `robots:href`, beside the risky-control edges, and are never candidates; `goto()`
+  refuses a disallowed URL.
+- **Redirects, without buffering.** Playwright's route layer sees only the first request of a
+  redirect chain; later hops reach the network without it. A first version fetched navigations in
+  Node and walked the chain there, which buffered every navigation's whole body (a 1.5 GB download,
+  a streamed Next.js page that never arrived). Navigations now stream, and their hops are checked
+  at the response-headers stage instead, through a CDP session on the crawler's page
+  (`Fetch.enable`, Document requests, `requestStage: 'Response'`; Chromium pauses every hop of a
+  chain there, checked on Playwright 1.64.1). The layers split the work:
+  - `context.route` (Playwright, request stage): egress, `blockRequestPatterns`, the mutating
+    block, robots.txt for a navigation's first URL, popups (below), and allowlisted non-GET
+    fetch/XHR requests (below). Every other navigation gets `route.continue()`.
+  - The CDP session (`onPausedResponse`, response stage, this page's main frame and its in-process
+    frames): every document response. A 3xx is judged before the browser requests its `Location`:
+    a non-GET navigation answered with 307/308 is refused outright (the browser would re-send it),
+    then safety (`egressAllowed`, `blockRequestPatterns`, whatever `respectRobots` says) and
+    robots.txt judge the `Location`. The first refused hop fails with `BlockedByClient`, so it is
+    never requested; anything else continues at once and the browser reads the body itself. No
+    request is handled twice: the route layer never sees a redirected hop, and the CDP session
+    never sees a request before its response.
+  - A safety refusal is an `outbound` blocked edge, note `blocked:redirect`, counted in
+    `stats.blockedRequests`; a robots refusal a `robots` edge, note `robots:redirect`, counted in
+    `disallowedHits`; `targetUrl` is the refused `Location`. A start URL refused either way ends
+    cleanly with zero states, `interrupted`, stopReason `robots: start URL disallowed (...)` or
+    `blocked: start URL redirect refused (...)`, and `ariadne crawl` exits 1.
+  - **Popups** (a navigation in any page but the crawler's own) are never loaded: they were never
+    crawled, and their hops would not pass the CDP session. The new-tab edge's `targetUrl` is the
+    URL the popup tried to open; a disallowed one is a `robots` edge instead.
+  - An allowed non-GET request that is not a navigation (fetch, XHR) is sent once by the route
+    layer (`route.fetch`, whose small body is buffered); its hops are checked the same way and
+    followed there as the browser would (307/308 re-send it, but only to a `mutatingAllowPatterns`
+    URL; others become a GET through a request client with its own cookie jar), and the browser
+    gets the final response, so it never follows a hop itself.
+  - Known gaps: navigations inside an out-of-process (cross-site) iframe are not paused by the
+    page's CDP session, so on a public target a redirect there back into a disallowed or blocked
+    path is fetched (only its first URL is robots-checked); redirect hops of GET sub-resources are
+    never routed; SharedWorker requests, `sendBeacon` on pagehide and WebSocket frames bypass
+    `context.route` altogether. All are for `crawl-unrouted-request-block` / Epic 2 (G2). The
+    post-action `page.url()` check stays as a backstop.
+- **Recording.** Every robots edge has `activated: false`, `to: null` and `risk: 'robots'`, so it is
+  never traversable. A start URL that robots.txt disallows leaves a zero-state snapshot with status
+  `interrupted` and stopReason `robots: start URL disallowed (<reason>)`, resumable once robots.txt
+  recovers; `ariadne crawl` then exits 1.
+- **Crawl-delay** only raises `politeness.actionDelayMs` (the largest delay of the allowed origins);
+  it never lowers it. It is capped at 60 s (`ROBOTS_MAX_CRAWL_DELAY_SEC`): a robots.txt asking for
+  more stops the crawl, resumably, with status `interrupted` and stopReason
+  `robots: Crawl-delay <N>s exceeds cap 60s`, rather than shortening the delay (an unbounded delay
+  would also overflow Node's timer, which clamps to 1 ms). Every pause (`politePause()`) sleeps in
+  250 ms slices and wakes for a stop request (SIGINT/SIGTERM, handled from the start of the run,
+  so the robots.txt and start-page pauses wake too), the session limit and the time limit; the
+  action it preceded is then not taken, and the stop is recorded as at the top of the loop: a stop
+  request or the session limit gives `interrupted` (resumable), the time limit `budget-exhausted`.
+- **Reasoned opt-out, for our own targets only** (flayr, the Pantheon UIs):
+  `safety.respectRobots: false` requires a non-empty `safety.robotsOptOutReason` (a config error
+  otherwise). robots.txt is then not fetched at all, and `Snapshot.robots` records
+  `{ fetched: false, optOut: true, optOutReason }`.
+- **Egress hook (SEC E2, for Epic 2).** The interceptor and the robots.txt fetch share one hook,
+  `egressAllowed(url, startOrigin)`. Epic 1 allows everything; G2 fills it so that a crawl of a
+  public origin cannot reach loopback, RFC 1918 or link-local addresses. WebSocket traffic is not
+  covered by `context.route` and needs its own decision then.
+- **Residuals.** Sub-resources (images, fetch/XHR) on disallowed paths are still requested, by
+  design; the G2 security gate (Epic 2) revisits them. `serviceWorkers: 'block'` stays: route interception, and so both the mutating-request block and
+  the robots aborts, is only complete while service workers are blocked.

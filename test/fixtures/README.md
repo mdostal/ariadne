@@ -12,6 +12,7 @@ fx.url             // http://127.0.0.1:<port>/        the v1 start page
 fx.v2Url           // http://127.0.0.1:<port>/v2/     the v2 hub
 fx.crossOriginUrl  // http://127.0.0.1:<other port>/  the second listener (cross-origin assets)
 fx.hits            // [{ method, path, search, at }]  every request to the app origin, in order
+fx.streamedBytes   // body bytes the stream routes have written
 fx.crossOriginHits // the same, for the second listener
 await fx.close()   // closes both listeners
 ```
@@ -49,9 +50,24 @@ page starts at `fx.v2Url` or at that page. Add new pages under `/v2/`, never to 
 | `/v2/settings` | html | form landmark "Profile" (POST /v2/settings/save): name `aria-required="true"`, email `required`, bio optional, risky "Save settings" submit | collector-structure-facts (required inputs) |
 | `/v2/help` | html | FAQ (definition list) | crawls |
 | `/v2/search` | html | echoes `q` (HTML-escaped); `/v2/search?draft=1` is the path+query robots target | robots-txt-respect |
-| `/v2/robots-links` | html | links to /private/report, /private/public-note, /v2/search?draft=1, /v2/search?q=ok; button "Open private page" doing `location.href='/private/js'`; `<img src="/private/pixel.svg">` | robots-txt-respect |
+| `/v2/robots-links` | html | links to /private/report, /private/public-note, /v2/search?draft=1, /v2/search?q=ok; button "Open private page" doing `location.href='/private/js'`; button "Show private notes" (`history.pushState` to /private/soft, then renders h1 "Private notes" client-side); button "Show notes tab" (`history.pushState` to `/v2/robots-links?tab=notes`, shows the "Notes" panel, which the server also renders for `?tab=notes`); `<img src="/private/pixel.svg">` | robots-txt-respect |
 | `/private/report` | html | disallowed by the standard robots.txt (link target) | robots-txt-respect |
 | `/private/js` | html | disallowed (JS navigation target) | robots-txt-respect |
+| `/v2/robots-redirects` | html | links "Go private", "Go private twice", "Go public note", "Go insights" and "Go cookie hop" to the redirects below; button "Open partner page" navigating to the second listener's `/x/to-private`, and button "Open partner window" opening it in a popup (`window.open`); not linked from anywhere | robots-txt-respect |
+| `/v2/heavy-links` | html | links "Big download" and "Slow page" to the two stream routes below; not linked from anywhere | robots-txt-respect |
+| `/v2/big-download` | stream | a 200 MiB attachment of zeros, generated as it is sent (never stored); `fx.streamedBytes` counts what was written | robots-txt-respect |
+| `/v2/slow-page` | stream | an HTML page ("Slow page") whose body arrives over 8 s, one `<p>` per second, like streamed server rendering | robots-txt-respect |
+| `/v2/cookie-check` | html | cookie gate: without the cookie `seen=1` it serves "Cookie check" and sets the cookie; with it, 302 to /private/by-cookie (a request a walker's cookie must never cause) | robots-txt-respect |
+| `/v2/post-redirects` | html | button "Ping server" (`fetch` POST to /v2/api/allowed-post), button "Ping server page" (a script-built form POST navigation to it) and button "Ping chain page" (a form POST navigation to /v2/api/ok/c1); not linked from anywhere | robots-txt-respect |
+| `/v2/go-private` | redirect | 302 to /private/report: an allowed URL that redirects into a disallowed path | robots-txt-respect |
+| `/v2/go-private-2` | redirect | 302 to /v2/go-private: a two-hop chain into the disallowed path | robots-txt-respect |
+| `/v2/go-note` | redirect | 302 to /private/public-note: a redirect that ends on an allowed page | robots-txt-respect |
+| `/v2/go-insights` | redirect | 302 to /_vercel/insights/view, a path on the default `blockRequestPatterns`: must never be requested | robots-txt-respect |
+| `/v2/api/ok/c1` | redirect | 307 to /v2/api/ok/c2 (tests allowlist `/v2/api/ok/`) | robots-txt-respect |
+| `/v2/api/ok/c2` | redirect | method-dependent: a GET gets 302 to /v2/, a POST gets 307 to /v2/api/no/sink-c, which must never be requested | robots-txt-respect |
+| `/v2/cookie-hop` | redirect | 302 to /v2/cookie-check | robots-txt-respect |
+| `/v2/api/allowed-post` | redirect | 307 (any method) to /v2/api/sink, which must never be requested: tests allowlist only allowed-post in `mutatingAllowPatterns` | robots-txt-respect |
+| `/private/soft` | html | disallowed; the soft-navigation (pushState) target, also served directly | robots-txt-respect |
 | `/private/public-note` | html | allowed by the longer `Allow` rule | robots-txt-respect |
 | `/private/pixel.svg` | svg | disallowed sub-resource: must still load (only navigations are aborted) | robots-txt-respect |
 | `/v2/dead-end` | html | no links, no nav, no landmark elements (not even `<main>`) | leaves-levels-connectivity, coverage-flags |
@@ -70,12 +86,22 @@ Served by the second listener only (`fx.crossOriginUrl`):
 | Route | Type | Planted feature | Consumers |
 | --- | --- | --- | --- |
 | `/x/breakpoints.css` | css | `@media (min-width: 900px)`, served without CORS headers | breakpoints-auto |
+| `/x/to-private` | redirect | 302 to `/private/report` on the app origin (absolute): an off-origin first hop back into a disallowed path | robots-txt-respect |
 
 Every other path returns 404 `<h1>Not found</h1>`. HTML pages are wrapped in
 `<!doctype html><html><head><title>Fixture <path></title><meta name="app-version" content="fixture-1"></head><body>…</body></html>`.
 
-**Not planted here:** the `history.pushState` soft-navigation route into the disallowed path. The
-`robots-txt-respect` story owns it, together with the soft-navigation check it proves.
+Type `stream` rows are generated as they are written (`streamRoutes`), so a crawl that buffers
+navigations shows up in `fx.streamedBytes` and in its timing.
+
+Type `redirect` rows answer `302` (or the status given) with an empty body and the listed `Location`
+(`redirectRoutes` and `crossOriginRedirectRoutes` in `pages/index.ts`). Playwright routes only the first hop of a redirect chain, so these prove the
+crawler checks every hop itself.
+
+**Soft navigations** (planted by `robots-txt-respect`): "Show private notes" on `/v2/robots-links`
+changes the URL to the disallowed `/private/soft` with `history.pushState`, so no navigation request
+exists to abort; the crawler's post-action `page.url()` check must catch it. "Show notes tab" is the
+allowed control case (`/v2/robots-links?tab=notes`).
 
 ## Structure facts planted (for collector-structure-facts)
 

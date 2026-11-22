@@ -362,13 +362,14 @@ test('AC5: with screenshots { enabled: false } there is no screens/ directory an
   assert.ok(r.graph.states.every((s) => s.screenshot === null));
   assert.equal(r.graph.snapshot.stats.screenshotSec, 0);
   assert.ok(r.graph.snapshot.stats.checkpointSec > 0);
-  assert.deepEqual(readdirSync(r.runDir).sort(), ['checkpoint.json', 'graph.json', 'graph.sqlite']);
+  assert.deepEqual(readdirSync(r.runDir).sort(), ['checkpoint.json', 'graph.json', 'graph.sqlite', 'robots.json']);
 });
 
 test('AC5: the timers and the images survive a resume', async () => {
   const config = cfgFor({ budget: { maxDepth: 0 } });
   // Stop before the first explore(): the start state exists, with its shot.
-  const c1 = new Crawler({ config, viewport: 'desktop', log: (m) => { if (m.startsWith('snapshot ')) c1.requestStop(); } });
+  // Requested once the start state exists: a stop also cuts the pauses before it (robots-txt-respect).
+  const c1 = new Crawler({ config, viewport: 'desktop', log: (m) => { if (m.startsWith('  + state ')) c1.requestStop(); } });
   const r1 = await c1.run();
   assert.equal(r1.graph.snapshot.status, 'interrupted');
   // What the resume starts from: the timers as the checkpoint on disk has them.
@@ -470,7 +471,7 @@ test('[SEC MOD-6] a mask selector that is not plain CSS cannot switch the always
     // (a) No image at all, so none that shows the password fields; (b) the state says so, with the reason logged.
     assert.equal(r.graph.states[0].screenshot, null, `${entry}: screenshot is null`);
     assert.ok(!existsSync(join(r.runDir, 'screens')), `${entry}: no screens/ directory`);
-    assert.deepEqual(readdirSync(r.runDir).sort(), ['checkpoint.json', 'graph.json', 'graph.sqlite'], entry);
+    assert.deepEqual(readdirSync(r.runDir).sort(), ['checkpoint.json', 'graph.json', 'graph.sqlite', 'robots.json'], entry);
     const reason = r.log.filter((m) => m.includes(`no screenshot for ${r.graph.states[0].id}`));
     assert.equal(reason.length, 1, `${entry}: one logged reason, got ${JSON.stringify(r.log.filter((m) => m.includes('screenshot')))}`);
     assert.ok(reason[0].includes(JSON.stringify(entry)) && /not plain CSS/.test(reason[0]), reason[0]);

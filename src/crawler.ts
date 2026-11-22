@@ -1,9 +1,16 @@
 // Breadth-first UI crawler. One browser, one page, one action at a time, with a pause before each.
 import { readFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { chromium, devices, type Browser, type BrowserContext, type ElementHandle, type Page } from 'playwright';
+import {
+  chromium, devices, request as apiRequest, type APIRequestContext, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type Page,
+  type Route,
+} from 'playwright';
 import { ConfigError, configHash, type CrawlConfig } from './config.ts';
 import { captureState, cssRejectedByBrowser, SCREENS_DIR, typedField, type TypedField } from './crawl/screenshot.ts';
+import {
+  effectiveActionDelayMs, egressAllowed, fetchRobots, ROBOTS_CACHE_MAX_AGE_MS, ROBOTS_MAX_CRAWL_DELAY_SEC, ROBOTS_MAX_REDIRECTS,
+  robotsVerdict, type RobotsPolicy,
+} from './crawl/robots.ts';
 import {
   SCHEMA_VERSION,
   type ActionRef, type Control, type CrawlStats, type Edge, type Graph, type RawControl, type RawPage,
@@ -50,9 +57,49 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+/** The slice a pause sleeps in, so a stop request, the session limit or the time limit ends it promptly. */
+export const PAUSE_SLICE_MS = 250;
+
+/**
+ * Sleeps `ms` in slices of at most `sliceMs`, asking `stop` before each. Returns false as soon as
+ * `stop` says so (the pause was cut short), true after the full time. `nap` is injectable (tests).
+ */
+export async function interruptibleSleep(ms: number, stop: () => boolean, nap: (ms: number) => Promise<void> = sleep, sliceMs = PAUSE_SLICE_MS): Promise<boolean> {
+  let left = ms;
+  while (left > 0) {
+    if (stop()) return false;
+    const step = Math.min(sliceMs, left);
+    await nap(step);
+    left -= step;
+  }
+  return !stop();
+}
+
+/** A pause was cut short by a stop request, the session limit or the time limit: the action it preceded is not taken. */
+class PauseInterrupted extends Error {
+  constructor() {
+    super('pause interrupted');
+  }
+}
+
+/** One robots.json entry: a robots.txt decision and when it was fetched (ms since the epoch). */
+type CachedRobots = RobotsPolicy & { fetchedAt?: number };
+
 /** Milliseconds to seconds, kept to the microsecond: one checkpoint write takes well under a millisecond. */
 function toSec(ms: number): number {
   return Math.round(ms * 1000) / 1e6;
+}
+
+/** goto() refused a URL robots.txt disallows (D11). */
+export class RobotsBlockedError extends Error {
+  constructor(readonly url: string, readonly reason: string) {
+    super(`robots.txt disallows ${url} (${reason})`);
+  }
+}
+
+/** A navigation the crawler itself refused or the interceptor aborted. */
+function isBlockedNavigation(e: unknown): boolean {
+  return e instanceof RobotsBlockedError || /ERR_BLOCKED_BY_CLIENT/.test((e as Error)?.message ?? '');
 }
 
 function stripHash(url: string): string {
@@ -105,12 +152,16 @@ const CLICKABLE_ROLES = new Set([
   'option', 'treeitem', 'combobox',
 ]);
 
-/** Candidate actions for a state, in a stable order (page order). Risky controls are never candidates. */
+/**
+ * Candidate actions for a state, in a stable order (page order). Risky controls are never
+ * candidates, nor are links to excluded routes or, given `isDisallowed`, links robots.txt disallows.
+ */
 export function candidateActions(
   raws: RawControl[],
   controls: Control[],
   pageUrl: string,
   cfg: CrawlConfig,
+  isDisallowed?: (url: string) => boolean,
 ): { action: ActionRef; control: Control; raw: RawControl }[] {
   const out: { action: ActionRef; control: Control; raw: RawControl }[] = [];
   const typing = cfg.typing.map((t) => ({ re: new RegExp(t.match, 'i'), value: t.value }));
@@ -128,6 +179,7 @@ export function candidateActions(
       if (stripHash(raw.href) === here) return;
       const path = new URL(raw.href).pathname;
       if (exclude.some((r) => r.test(path))) return;
+      if (isDisallowed?.(raw.href)) return;
       out.push({ action: { type: 'click', controlKey: raw.key, value: raw.href }, control, raw });
       return;
     }
@@ -183,6 +235,29 @@ export class Crawler {
   private checkpointMs = 0;
   /** Fields filled through a typing rule in the current document: masked in every shot of it (SEC MOD-6). */
   private typed: TypedField[] = [];
+  /** robots.txt policy per allowed origin (D11). Empty while safety.respectRobots is false. */
+  private robots = new Map<string, RobotsPolicy>();
+  /** The pause before each action and navigation: actionDelayMs, raised (never lowered) by Crawl-delay. */
+  private delayMs: number;
+  /** URLs the interceptor aborted for robots.txt during the current action. */
+  private robotsAborted = new Set<string>();
+  /** Main-frame navigations of the current action that failed with ERR_BLOCKED_BY_CLIENT after a robots abort. */
+  private abortedNavs: string[] = [];
+  /** Navigations aborted because their redirect chain leads to a URL robots.txt disallows: first-hop URL -> that URL and why. */
+  private redirectBlocked = new Map<string, { location: string; reason: string }>();
+  /** Navigations aborted because a redirect hop is blocked by safety (blockRequestPatterns, egress, a re-sent non-GET): first-hop URL -> hop and why. */
+  private navBlocked = new Map<string, { location: string; reason: string }>();
+  /** Compiled safety.blockRequestPatterns and mutatingAllowPatterns. */
+  private blockRes: RegExp[] = [];
+  private mutAllow: RegExp[] = [];
+  /** The browser's user agent; the redirect walker of non-GET fetch/XHR requests sends it too. */
+  private userAgent = '';
+  /** The CDP session that checks this page's document redirect hops (onPausedResponse). */
+  private cdp!: CDPSession;
+  /** URLs of popup navigations the current action started (never loaded): the new-tab edge targets. */
+  private popupNavs: string[] = [];
+  /** robots.txt verdicts per URL (without hash) for this snapshot: null allowed, else why not. */
+  private robotsVerdicts = new Map<string, string | null>();
 
   constructor(private opts: CrawlOptions) {
     this.cfg = opts.config;
@@ -192,6 +267,7 @@ export class Crawler {
     this.safety = makeSafety(this.cfg.safety, this.cfg.startUrl);
     this.log = opts.log ?? ((m) => console.log(m));
     this.now = opts.now ?? Date.now;
+    this.delayMs = this.cfg.politeness.actionDelayMs;
   }
 
   get stats(): CrawlStats {
@@ -226,14 +302,44 @@ export class Crawler {
   // ---------- lifecycle ----------
 
   async run(): Promise<CrawlResult> {
+    // SIGINT/SIGTERM stop the crawl at the next safe point, pauses included, from the very start:
+    // the robots.txt fetch and the start page wait for a pause too.
+    const onSignal = (): void => this.requestStop();
+    process.on('SIGINT', onSignal);
+    process.on('SIGTERM', onSignal);
+    try {
+      return await this.runCrawl();
+    } finally {
+      process.off('SIGINT', onSignal);
+      process.off('SIGTERM', onSignal);
+    }
+  }
+
+  private async runCrawl(): Promise<CrawlResult> {
     this.startMs = this.now();
     if (this.opts.resumeDir) this.loadCheckpoint(this.opts.resumeDir);
     if (!(await this.politeLoadWait())) this.requestStop();
     await this.launch();
     try {
       if (!this.opts.resumeDir) await this.initRoot();
+      else if (this.graph.states.length === 0) await this.root(); // a start URL robots refused before: check again
+      else {
+        const stop = await this.loadRobots();
+        if (stop) this.stopFor(stop);
+      }
       await this.loop();
     } catch (err) {
+      if (err instanceof PauseInterrupted) {
+        // A pause was cut short: the action after it was never taken. Stop as at the top of the loop:
+        // a session limit is a resumable stop (interrupted), the time limit exhausts the budget.
+        this.timeUp();
+        if (!this.stopRequested) {
+          if (this.graph.states.length === 0) this.stopFor(`time limit ${this.cfg.budget.timeLimitSec}s`);
+          else this.graph.snapshot.stopReason = `time limit ${this.cfg.budget.timeLimitSec}s`;
+        }
+        this.finish();
+        return { graph: this.graph, runDir: this.runDir };
+      }
       this.graph.snapshot.status = 'interrupted';
       this.graph.snapshot.stopReason = `error: ${(err as Error).message}`;
       this.checkpoint();
@@ -251,6 +357,13 @@ export class Crawler {
     this.stopRequested = true;
   }
 
+  /** Stops the crawl, resumably, with this reason: finish() records status interrupted. */
+  private stopFor(reason: string): void {
+    this.log(`  ! ${reason}`);
+    this.stopRequested = true;
+    this.stopNote = reason;
+  }
+
   private async launch(): Promise<void> {
     this.browser = await chromium.launch({ headless: this.cfg.headless });
     const base = this.vp.isMobile ? devices['iPhone 13'] : devices['Desktop Chrome'];
@@ -259,29 +372,64 @@ export class Crawler {
       isMobile: this.vp.isMobile ?? false,
       hasTouch: this.vp.hasTouch ?? false,
       deviceScaleFactor: 1,
-      userAgent: `${base.userAgent} ${this.cfg.userAgentSuffix}`.trim(),
+      userAgent: (this.userAgent = `${base.userAgent} ${this.cfg.userAgentSuffix}`.trim()),
       acceptDownloads: false,
       storageState: this.cfg.role.storageState ?? undefined,
       serviceWorkers: 'block',
     });
     this.context.setDefaultNavigationTimeout(this.cfg.politeness.navigationTimeoutMs);
     this.context.setDefaultTimeout(this.cfg.politeness.settleTimeoutMs + 2000);
-    const blockRes = this.cfg.safety.blockRequestPatterns.map((p) => new RegExp(p, 'i'));
-    const mutAllow = this.cfg.safety.mutatingAllowPatterns.map((p) => new RegExp(p, 'i'));
-    await this.context.route('**/*', (route) => {
+    const blockRes = (this.blockRes = this.cfg.safety.blockRequestPatterns.map((p) => new RegExp(p, 'i')));
+    const mutAllow = (this.mutAllow = this.cfg.safety.mutatingAllowPatterns.map((p) => new RegExp(p, 'i')));
+    const startOrigin = new URL(this.cfg.startUrl).origin;
+    await this.context.route('**/*', async (route) => {
       const req = route.request();
       const url = req.url();
       const method = req.method().toUpperCase();
       const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(method);
-      if (blockRes.some((r) => r.test(url)) || (this.cfg.safety.blockMutatingRequests && mutating && !mutAllow.some((r) => r.test(url)))) {
+      if (!egressAllowed(url, startOrigin) || blockRes.some((r) => r.test(url)) || (this.cfg.safety.blockMutatingRequests && mutating && !mutAllow.some((r) => r.test(url)))) {
         if (this.graph) this.stats.blockedRequests++;
         return route.abort('blockedbyclient');
       }
+      // robots.txt (D11): navigation requests only, in any frame, on allowed origins only. A
+      // sub-resource (image, style sheet, script, fetch) is never robots-checked.
+      if (isNavigation(req) && this.robotsBlock(url) !== null) return this.robotsAbort(route, url);
+      const nav = isNavigation(req);
+      // A popup (a navigation in any page but the crawler's own) is never loaded: popups are never
+      // crawled, and its redirect hops could not be checked (the CDP session covers this page).
+      // Its first URL is recorded as the new-tab edge's target.
+      if (nav && pageOf(req) !== this.page) {
+        this.popupNavs.push(url);
+        return route.abort('blockedbyclient');
+      }
+      // A navigation streams: the browser reads its body itself. Its redirect hops are checked at
+      // the response-headers stage by the CDP session (onPausedResponse, D11), before each next hop
+      // is requested.
+      if (nav) return route.continue();
+      // An allowlisted non-GET request that is not a navigation (fetch, XHR) is sent here and its
+      // redirect hops followed here, so the browser never re-sends it unchecked.
+      if (mutating && this.cfg.safety.blockMutatingRequests) return this.routeMutating(route, url, startOrigin);
       return route.continue();
     });
     this.page = await this.context.newPage();
+    // Redirect hops of this page's document requests (main frame and in-process frames) pause here
+    // at the response-headers stage: the body is never read, so downloads and streamed pages pass
+    // through as they arrive. Playwright's route layer only ever sees a chain's first request.
+    this.cdp = await this.context.newCDPSession(this.page);
+    this.cdp.on('Fetch.requestPaused', (e) => void this.onPausedResponse(e, startOrigin));
+    await this.cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Response' }] });
     // Never accept a native confirm()/prompt(): dismiss is the safe answer.
     this.page.on('dialog', (d) => d.dismiss().catch(() => {}));
+    // A top-level navigation (this page's, or a popup's) the interceptor aborted for robots.txt or a
+    // refused redirect hop: a blocked edge, not a failed action.
+    this.context.on('requestfailed', (req) => {
+      try {
+        if (req.failure()?.errorText === 'net::ERR_BLOCKED_BY_CLIENT' && req.isNavigationRequest()
+          && isTopLevel(req) && (this.robotsAborted.has(req.url()) || this.navBlocked.has(req.url()))) this.abortedNavs.push(req.url());
+      } catch {
+        /* a request without a frame */
+      }
+    });
     // The collector runs every ignoreSelectors entry on every page. One the browser cannot parse
     // would abort the crawl at its first collect, so it is refused here, before any request.
     const rejected = await cssRejectedByBrowser(this.page, this.cfg.signature.ignoreSelectors);
@@ -322,16 +470,297 @@ export class Crawler {
     };
   }
 
+  /** Aborts a navigation for robots.txt: counted in disallowedHits, remembered for the requestfailed mapping. */
+  private robotsAbort(route: Route, url: string): Promise<void> {
+    if (this.graph?.snapshot.robots) this.graph.snapshot.robots.disallowedHits++;
+    this.robotsAborted.add(url);
+    return route.abort('blockedbyclient');
+  }
+
+  /** Why safety refuses a redirect hop to `next` (blockRequestPatterns, egress, a re-sent non-GET), or null. */
+  private hopBlock(next: string, startOrigin: string, status: number, mutating: boolean): string | null {
+    if (!egressAllowed(next, startOrigin)) return 'egress refused';
+    const b = this.blockRes.find((r) => r.test(next));
+    if (b) return `matches blockRequestPatterns /${b.source}/`;
+    // A 307/308 makes the browser send the same non-GET request again, to the new URL.
+    if (mutating && (status === 307 || status === 308) && this.cfg.safety.blockMutatingRequests && !this.mutAllow.some((r) => r.test(next))) {
+      return `${status} would re-send a non-GET request to a URL outside mutatingAllowPatterns`;
+    }
+    return null;
+  }
+
+  /** Aborts a request whose redirect hop safety refuses: a blocked request, and for a navigation a blocked edge. */
+  private blockedHopAbort(route: Route, url: string, next: string, why: string): Promise<void> {
+    if (this.graph) this.stats.blockedRequests++;
+    this.navBlocked.set(url, { location: next, reason: why });
+    this.log(`  blocked: ${url} redirects to ${next} (${why}); aborted`);
+    return route.abort('blockedbyclient');
+  }
+
+  /**
+   * A request client for walking redirect hops: the browser's user agent and, at this moment, its
+   * cookies, but its own jar. A cookie a walked hop sets never reaches the browser, so the walk
+   * cannot change where the browser's own request goes (a server may still answer the second
+   * request differently: D11).
+   */
+  private async newWalker(): Promise<APIRequestContext> {
+    return apiRequest.newContext({
+      userAgent: this.userAgent,
+      storageState: { cookies: await this.context.cookies(), origins: [] },
+      timeout: this.cfg.politeness.navigationTimeoutMs,
+    });
+  }
+
+  /**
+   * A document response of this page, paused at the headers stage (CDP Fetch). A 3xx is checked
+   * before the browser requests its Location: a non-GET navigation answered with 307/308 is refused
+   * outright (the browser would re-send it), then safety (egressAllowed, blockRequestPatterns) and
+   * robots.txt judge the Location. The first refused hop fails with BlockedByClient: the browser
+   * never requests it, and requestfailed reports the hop's own URL. Anything else continues at once
+   * and the browser streams the body. Each next hop pauses here again.
+   */
+  private async onPausedResponse(e: PausedResponse, startOrigin: string): Promise<void> {
+    const cdp = this.cdp;
+    const fail = (): Promise<unknown> => cdp.send('Fetch.failRequest', { requestId: e.requestId, errorReason: 'BlockedByClient' });
+    try {
+      const status = e.responseStatusCode ?? 0;
+      const loc = (e.responseHeaders ?? []).find((h) => h.name.toLowerCase() === 'location')?.value;
+      if (status >= 300 && status < 400 && loc) {
+        const url = e.request.url;
+        let next: string | null = null;
+        try {
+          next = new URL(loc, url).href;
+        } catch {
+          /* the browser cannot follow it either */
+        }
+        if (next !== null) {
+          const method = e.request.method.toUpperCase();
+          const resend = (status === 307 || status === 308) && !['GET', 'HEAD', 'OPTIONS'].includes(method) && this.cfg.safety.blockMutatingRequests;
+          const blocked = resend ? `${status} would make the browser re-send the ${method} navigation` : this.hopBlock(next, startOrigin, status, false);
+          if (blocked !== null) {
+            if (this.graph) this.stats.blockedRequests++;
+            this.navBlocked.set(url, { location: next, reason: blocked });
+            this.log(`  blocked: ${url} redirects to ${next} (${blocked}); aborted`);
+            await fail();
+            return;
+          }
+          const why = this.robotsBlock(next);
+          if (why !== null) {
+            if (this.graph?.snapshot.robots) this.graph.snapshot.robots.disallowedHits++;
+            this.robotsAborted.add(url);
+            this.redirectBlocked.set(url, { location: next, reason: `redirect to ${next}: ${why}` });
+            this.log(`  robots: ${url} redirects to ${next} (${why}); aborted`);
+            await fail();
+            return;
+          }
+        }
+      }
+      await cdp.send('Fetch.continueRequest', { requestId: e.requestId });
+    } catch {
+      // The page or the browser went away while the response was paused.
+    }
+  }
+
+  /**
+   * An allowed non-GET request that is not a navigation (fetch, XHR). Sent once, here, without
+   * following redirects; each hop is checked by hopBlock and followed here as the browser would
+   * (307/308 re-send the request, 301/302/303 become a GET), and the browser gets the final
+   * response, so it never follows a hop itself.
+   */
+  private async routeMutating(route: Route, url: string, startOrigin: string): Promise<void> {
+    let walker: APIRequestContext | null = null;
+    try {
+      const timeout = this.cfg.politeness.navigationTimeoutMs;
+      let res = await route.fetch({ maxRedirects: 0, timeout });
+      let hopUrl = url;
+      let resend = true;
+      for (let hop = 0; res.status() >= 300 && res.status() < 400; hop++) {
+        const loc = res.headers()['location'];
+        if (!loc) break;
+        let next: string;
+        try {
+          next = new URL(loc, hopUrl).href;
+        } catch {
+          break;
+        }
+        const status = res.status();
+        resend &&= status === 307 || status === 308;
+        const blocked = hop >= ROBOTS_MAX_REDIRECTS ? `more than ${ROBOTS_MAX_REDIRECTS} redirects` : this.hopBlock(next, startOrigin, status, resend);
+        if (blocked !== null) {
+          await res.dispose().catch(() => {});
+          return await this.blockedHopAbort(route, url, next, blocked);
+        }
+        if (!/^https?:$/.test(new URL(next).protocol)) break;
+        await res.dispose().catch(() => {});
+        if (resend) {
+          res = await route.fetch({ url: next, maxRedirects: 0, timeout });
+        } else {
+          walker ??= await this.newWalker();
+          res = await walker.get(next, { maxRedirects: 0, timeout });
+        }
+        hopUrl = next;
+      }
+      return await route.fulfill({ response: res });
+    } catch {
+      await route.abort('failed').catch(() => {});
+    } finally {
+      await walker?.dispose().catch(() => {});
+    }
+  }
+
   private async initRoot(): Promise<void> {
     this.graph = { snapshot: this.newSnapshot(), states: [], edges: [] };
     this.runDir = ensurePrivateDir(confine(runsRoot(this.cfg.outDir), this.graph.snapshot.id));
     this.log(`snapshot ${this.graph.snapshot.id}`);
-    await this.goto(this.cfg.startUrl);
-    const raw = await this.settle();
-    if (!this.graph.snapshot.appVersion) this.graph.snapshot.appVersion = await this.detectAppVersion();
-    const root = await this.addState(raw, 0, null, null, raw.url);
-    this.queue.push(root.id);
+    await this.root();
+  }
+
+  /**
+   * Loads robots.txt, then records the start page as the root state. A start URL robots.txt
+   * disallows leaves a zero-state snapshot, status interrupted: a resume checks again (D11).
+   */
+  private async root(): Promise<void> {
+    const stop = await this.loadRobots();
+    if (stop) {
+      this.stopFor(stop);
+      this.checkpoint();
+      return;
+    }
+    let why = this.robotsBlock(this.cfg.startUrl);
+    if (why === null) {
+      this.redirectBlocked.clear();
+      this.navBlocked.clear();
+      try {
+        await this.goto(this.cfg.startUrl);
+      } catch (e) {
+        // The start URL redirects into a disallowed path, or to a hop safety refuses: the
+        // interceptor aborted it.
+        const r = [...this.redirectBlocked.values()][0];
+        const b = [...this.navBlocked.values()][0];
+        if ((!r && !b) || !isBlockedNavigation(e)) throw e;
+        if (!r) {
+          this.graph.snapshot.status = 'interrupted';
+          this.graph.snapshot.stopReason = `blocked: start URL redirect refused (redirect to ${b.location}: ${b.reason})`;
+          this.log(`  ! ${this.graph.snapshot.stopReason}`);
+          this.checkpoint();
+          return;
+        }
+        why = r.reason;
+      }
+    }
+    if (why === null) {
+      const raw = await this.settle();
+      // The start URL may redirect: robots.txt is checked where it landed too.
+      why = this.robotsBlock(raw.url);
+      if (why === null) {
+        if (!this.graph.snapshot.appVersion) this.graph.snapshot.appVersion = await this.detectAppVersion();
+        const root = await this.addState(raw, 0, null, null, raw.url);
+        this.queue.push(root.id);
+      }
+    }
+    if (why !== null) {
+      this.graph.snapshot.status = 'interrupted';
+      this.graph.snapshot.stopReason = `robots: start URL disallowed (${why})`;
+      this.log(`  ! ${this.graph.snapshot.stopReason}`);
+    }
     this.checkpoint();
+  }
+
+  /**
+   * robots.txt for the start origin and every safety.allowedOrigins entry, before the first goto.
+   * 2xx and 4xx (but 429) answers are kept in <runDir>/robots.json and reused on resume for up to
+   * 24 hours; an older entry, a 429, a 5xx or an unreachable file is asked again. Fills
+   * Snapshot.robots for the start origin and raises the action delay by Crawl-delay. With
+   * respectRobots false nothing is fetched (a reasoned opt-out). Returns a stop reason when a
+   * Crawl-delay is above ROBOTS_MAX_CRAWL_DELAY_SEC (it is never shortened), else null.
+   */
+  private async loadRobots(): Promise<string | null> {
+    const s = this.graph.snapshot;
+    if (!this.cfg.safety.respectRobots) {
+      s.robots = { fetched: false, status: null, optOut: true, optOutReason: this.cfg.safety.robotsOptOutReason, crawlDelaySec: null, disallowedHits: 0 };
+      return null;
+    }
+    const file = join(this.runDir, 'robots.json');
+    let cached: Record<string, CachedRobots> = {};
+    try {
+      if (existsSync(file)) cached = JSON.parse(readFileSync(file, 'utf8')) as Record<string, CachedRobots>;
+    } catch {
+      cached = {}; // unreadable cache: fetch again
+    }
+    const start = new URL(this.cfg.startUrl).origin;
+    const origins = [...new Set([start, ...this.cfg.safety.allowedOrigins.map((o) => new URL(o).origin)])];
+    for (const origin of origins) {
+      const c = cached[origin];
+      const fresh = !!c && typeof c.fetchedAt === 'number' && this.now() - c.fetchedAt < ROBOTS_CACHE_MAX_AGE_MS;
+      const reusable = fresh && c.status !== null && c.status !== 429 && ((c.status >= 200 && c.status < 300) || (c.status >= 400 && c.status < 500));
+      let policy: CachedRobots;
+      if (c && reusable) {
+        policy = c;
+      } else {
+        // D4: the crawl's first request waits for the pause like every other.
+        await this.politePause();
+        policy = { ...(await fetchRobots(origin, { userAgent: this.cfg.userAgentSuffix })), fetchedAt: this.now() };
+      }
+      cached[origin] = policy;
+      this.robots.set(origin, policy);
+      this.robotsVerdicts.clear();
+      this.log(`robots ${origin}: ${policy.reason}${reusable ? ' (cached)' : ''}`);
+    }
+    writeFileAtomic(file, JSON.stringify(cached, null, 2));
+    const delays = [...this.robots.values()].map((p) => p.crawlDelaySec).filter((d): d is number => d !== null);
+    const delay = delays.length ? Math.max(...delays) : null;
+    const own = this.robots.get(start)!;
+    s.robots = {
+      fetched: true, status: own.status, optOut: false, optOutReason: null, crawlDelaySec: own.crawlDelaySec,
+      disallowedHits: s.robots?.disallowedHits ?? 0,
+    };
+    if (delay !== null && delay > ROBOTS_MAX_CRAWL_DELAY_SEC) return `robots: Crawl-delay ${delay}s exceeds cap ${ROBOTS_MAX_CRAWL_DELAY_SEC}s`;
+    this.delayMs = effectiveActionDelayMs(this.cfg.politeness.actionDelayMs, delay);
+    return null;
+  }
+
+  /**
+   * Why robots.txt disallows `url`, or null when it may be crawled. Only allowed origins are
+   * checked: off-origin pages are never crawled anyway. An allowed origin without a policy is
+   * disallowed (fail closed).
+   */
+  private robotsBlock(url: string): string | null {
+    if (!this.cfg.safety.respectRobots || !this.safety.isAllowedUrl(url)) return null;
+    const key = stripHash(url);
+    const known = this.robotsVerdicts.get(key);
+    if (known !== undefined) return known;
+    const policy = this.robots.get(new URL(url).origin);
+    if (!policy) return 'robots.txt not loaded for this origin';
+    const v = robotsVerdict(policy, url);
+    const why = v.allowed ? null : v.reason;
+    if (this.robotsVerdicts.size >= 100_000) this.robotsVerdicts.clear();
+    this.robotsVerdicts.set(key, why);
+    return why;
+  }
+
+  /**
+   * After an action: a main-frame navigation the interceptor aborted for robots.txt (its URL, or a
+   * redirect hop of it, is disallowed), or a page URL
+   * robots.txt disallows (a soft navigation: pushState or client routing sends no navigation
+   * request), becomes a robots blocked edge. Returns which one, or null.
+   */
+  private robotsHit(st: State, action: ActionRef, label: string): 'aborted-navigation' | 'redirect' | 'soft-navigation' | 'blocked-redirect' | null {
+    const aborted = this.abortedNavs[0];
+    const blocked = aborted !== undefined ? this.navBlocked.get(aborted) : undefined;
+    if (blocked) {
+      // Not robots: a redirect hop safety refuses. Mapped like a blocked outbound request, never followed.
+      this.addEdge({ from: st.id, to: null, action, label, activated: false, risk: 'outbound', targetUrl: blocked.location, note: 'blocked:redirect' });
+      this.log(`  blocked: ${label} -> ${blocked.location} (${blocked.reason})`);
+      return 'blocked-redirect';
+    }
+    const redirect = aborted !== undefined ? this.redirectBlocked.get(aborted) : undefined;
+    const url = this.page.url();
+    const kind = redirect ? 'redirect' : aborted !== undefined ? 'aborted-navigation' : this.robotsBlock(url) !== null ? 'soft-navigation' : null;
+    if (!kind) return null;
+    const targetUrl = redirect?.location ?? aborted ?? url;
+    this.addEdge({ from: st.id, to: null, action, label, activated: false, risk: 'robots', targetUrl, note: `robots:${kind}` });
+    this.log(`  robots: ${label} -> ${targetUrl} (${kind})`);
+    return kind;
   }
 
   private loadCheckpoint(resumeDir: string): void {
@@ -397,12 +826,19 @@ export class Crawler {
 
   // ---------- page helpers ----------
 
-  /** D4: the pause before every action and every navigation. */
+  /**
+   * D4: the pause before every action and every navigation. It wakes for a stop request, the
+   * session limit and the time limit, and then throws PauseInterrupted: the action is not taken.
+   */
   private async politePause(): Promise<void> {
-    await sleep(this.cfg.politeness.actionDelayMs);
+    const done = await interruptibleSleep(this.delayMs, () => this.stopRequested || this.sessionOver() || this.elapsedSec() >= this.cfg.budget.timeLimitSec);
+    if (!done) throw new PauseInterrupted();
   }
 
+  /** Refuses a URL robots.txt disallows (RobotsBlockedError) before any pause or request. */
   private async goto(url: string): Promise<void> {
+    const why = this.robotsBlock(url);
+    if (why !== null) throw new RobotsBlockedError(url, why);
     await this.politePause();
     await this.page.goto(url, { waitUntil: 'domcontentloaded' });
   }
@@ -615,7 +1051,12 @@ export class Crawler {
     if (st.entryUrl) {
       // Two tries: a slow or half-hydrated load must not cost the state its entry URL.
       for (let i = 0; i < 2; i++) {
-        await this.goto(st.entryUrl);
+        try {
+          await this.goto(st.entryUrl);
+        } catch (e) {
+          if (!isBlockedNavigation(e)) throw e;
+          break; // the entry URL is blocked now: try the replay
+        }
         const raw = await this.settle();
         if (this.isOn(st, raw)) return raw;
       }
@@ -639,7 +1080,13 @@ export class Crawler {
 
   private async perform(a: ActionRef, from?: State): Promise<boolean> {
     if (a.type === 'navigate') {
-      await this.goto(a.value!);
+      try {
+        await this.goto(a.value!);
+      } catch (e) {
+        if (!isBlockedNavigation(e)) throw e;
+        this.lastError = (e as Error).message.split('\n')[0];
+        return false;
+      }
       return true;
     }
     await this.politePause();
@@ -681,8 +1128,6 @@ export class Crawler {
 
   private async loop(): Promise<void> {
     const b = this.cfg.budget;
-    process.once('SIGINT', () => this.requestStop());
-    process.once('SIGTERM', () => this.requestStop());
     while (this.queue.length) {
       const out = this.timeUp();
       if (this.stopRequested) return;
@@ -724,6 +1169,14 @@ export class Crawler {
         activated: false, risk: c.risk, targetUrl: c.href, note: c.riskReason,
       });
     }
+    // Links robots.txt disallows become blocked edges too: mapped, never followed (D11).
+    for (const c of st.controls) {
+      if (c.risk || c.visibility === 'hidden' || !c.href || c.href.startsWith('javascript:') || this.robotsBlock(c.href) === null) continue;
+      this.addEdge({
+        from: st.id, to: null, action: { type: 'click', controlKey: c.key, value: c.href }, label: actionLabel({ type: 'click', controlKey: c.key, value: null }, c),
+        activated: false, risk: 'robots', targetUrl: c.href, note: 'robots:href',
+      });
+    }
     if (st.depth >= b.maxDepth) {
       this.log(`  depth cap ${b.maxDepth}: not expanding`);
       st.depthCapped = true;
@@ -731,7 +1184,7 @@ export class Crawler {
     }
 
     const controls = raw.controls.map((c) => toControl(c, this.safety));
-    let candidates = candidateActions(raw.controls, controls, raw.url, this.cfg);
+    let candidates = candidateActions(raw.controls, controls, raw.url, this.cfg, (u) => this.robotsBlock(u) !== null);
     if (candidates.length > b.maxActionsPerState) {
       st.actionsCapped = candidates.length - b.maxActionsPerState;
       candidates = candidates.slice(0, b.maxActionsPerState);
@@ -764,26 +1217,62 @@ export class Crawler {
         onState = true;
       }
 
+      this.robotsAborted.clear();
+      this.abortedNavs = [];
+      this.redirectBlocked.clear();
+      this.navBlocked.clear();
+      this.popupNavs = [];
       const pagesBefore = this.context.pages().length;
       const ok = await this.perform(action, st);
-      if (!ok) {
+      // robots.txt (D11) is checked right after the action, and again once the page settled (a late pushState).
+      let hit = this.robotsHit(st, action, label);
+      if (!ok && !hit) {
         this.stats.actionsFailed++;
         this.log(`  x ${label}: ${this.lastError}`);
         // A failed click can still have changed the page; re-check before the next action.
         onState = false;
         continue;
       }
-      this.stats.actionsPerformed++;
-      // New tab: record and close it; the action left this page.
-      const pages = this.context.pages();
-      if (pages.length > pagesBefore) {
-        for (const p of pages.slice(pagesBefore)) {
-          const url = p.url();
-          await p.close().catch(() => {});
-          this.addEdge({ from: st.id, to: null, action, label, activated: true, risk: 'outbound', targetUrl: url, note: 'new-tab' });
+      if (ok) this.stats.actionsPerformed++;
+      let after: RawPage | null = null;
+      if (!hit) {
+        // New tab: record and close it; the action left this page. Its first navigation is walked
+        // like any other, so it is given the time to load (or be aborted) first.
+        const fresh = this.context.pages().slice(pagesBefore);
+        if (fresh.length > 0) {
+          await Promise.all(fresh.map((p) => p.waitForLoadState('domcontentloaded', { timeout: this.cfg.politeness.settleTimeoutMs }).catch(() => {})));
+          hit = this.robotsHit(st, action, label);
+          for (const [i, p] of fresh.entries()) {
+            // The popup was never loaded: its target is the URL it tried to open.
+            const url = this.popupNavs[i] ?? p.url();
+            await p.close().catch(() => {});
+            if (!hit) this.addEdge({ from: st.id, to: null, action, label, activated: true, risk: 'outbound', targetUrl: url, note: 'new-tab' });
+          }
+        }
+        if (!hit) {
+          after = await this.settle();
+          hit = this.robotsHit(st, action, label);
+        }
+        // A popup whose page Playwright had not reported yet still left its URL behind.
+        if (!hit && fresh.length === 0) {
+          for (const url of this.popupNavs) this.addEdge({ from: st.id, to: null, action, label, activated: true, risk: 'outbound', targetUrl: url, note: 'new-tab' });
         }
       }
-      const after = await this.settle();
+      // A popup the action opened never outlives it.
+      for (const p of this.context.pages().slice(pagesBefore)) await p.close().catch(() => {});
+      if (hit || !after) {
+        // The page is on an error page or a disallowed URL: nothing of it is recorded or shot.
+        onState = false;
+        if (hit === 'soft-navigation') {
+          // No navigation to undo: return to the source state at once (R23).
+          const back = await this.reach(st);
+          if (back) {
+            raw = back;
+            onState = true;
+          }
+        }
+        continue;
+      }
       if (!this.safety.isAllowedUrl(after.url)) {
         this.addEdge({ from: st.id, to: null, action, label, activated: true, risk: 'outbound', targetUrl: after.url, note: 'left-app' });
         onState = false;
@@ -823,6 +1312,42 @@ export class Crawler {
       if (s.entryUrl && stripHash(s.entryUrl) === url && s.dialogs.length === 0) return s.id;
     }
     return null;
+  }
+}
+
+/** The fields of CDP's Fetch.requestPaused this crawler reads. */
+interface PausedResponse {
+  requestId: string;
+  request: { url: string; method: string };
+  responseStatusCode?: number;
+  responseHeaders?: { name: string; value: string }[];
+}
+
+/** The page a request belongs to, or null when it has no frame yet (a popup's first navigation). */
+function pageOf(req: { frame(): { page(): Page } }): Page | null {
+  try {
+    return req.frame().page();
+  } catch {
+    return null;
+  }
+}
+
+/** True for a request of a page's top-level frame (any page: new tabs too). */
+function isTopLevel(req: { frame(): { parentFrame(): unknown } }): boolean {
+  try {
+    return req.frame().parentFrame() === null;
+  } catch {
+    // No frame yet: a popup's first navigation (service workers, the other case, are blocked).
+    return true;
+  }
+}
+
+/** Request.isNavigationRequest(), false for a request it cannot answer for (a service worker's). */
+function isNavigation(req: { isNavigationRequest(): boolean }): boolean {
+  try {
+    return req.isNavigationRequest();
+  } catch {
+    return false;
   }
 }
 

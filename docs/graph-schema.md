@@ -82,7 +82,7 @@ unchanged and shown in the example above. Version 2 adds:
 | `configHash` | `string` | sha256 (64 hex chars) of the canonical resolved crawl config, minus `outDir` and `role.storageState`. Canonical means JSON with object keys sorted at every level and arrays kept in order (`canonicalJson()` and `configHash()` in `src/config.ts`). Two snapshots with the same hash were crawled with the same rules. | `schema-v2-contract` (1a) |
 | `measureConfigHash` | `string \| null` | Hash of the measure config whose flow goals steered a `flows`-mode crawl. | `crawl-mode-flows` (2c) |
 | `exemplar` | `'good' \| null` | Set by the exemplar batch on a snapshot of a site chosen as a good example. | Epic 2 (6a, exemplar batch) |
-| `robots` | `RobotsMeta \| null` | What the crawler learned from the target's robots.txt. `null`: robots.txt was not consulted. | `robots-txt-respect` (1b) |
+| `robots` | `RobotsMeta \| null` | What the crawler learned from the start origin's robots.txt, or the reasoned opt-out (D11). Every crawl since `robots-txt-respect` fills it; `null` only in snapshots written before it. | `robots-txt-respect` (1b) |
 
 On `--resume`, `budget` is refreshed from the current config while `configHash` keeps its original value, until the `priority-frontier` (2a) story records the new hash on resume.
 
@@ -90,12 +90,20 @@ On `--resume`, `budget` is refreshed from the current config while `configHash` 
 
 | Field | Type | Meaning | Filled by |
 |---|---|---|---|
-| `fetched` | `boolean` | robots.txt was requested. | `robots-txt-respect` (1b) |
-| `status` | `number \| null` | HTTP status of that request. | `robots-txt-respect` (1b) |
-| `optOut` | `boolean` | The site opts out of this crawler. | `robots-txt-respect` (1b) |
-| `optOutReason` | `string \| null` | Why, e.g. the matching rule. | `robots-txt-respect` (1b) |
-| `crawlDelaySec` | `number \| null` | `Crawl-delay`, if the file sets one. | `robots-txt-respect` (1b) |
-| `disallowedHits` | `number` | The one counter of requests aborted because robots.txt disallows them. | `robots-txt-respect` (1b) |
+| `fetched` | `boolean` | robots.txt of the start origin was requested (or reused from `<runDir>/robots.json` on resume). `false` only with the opt-out. | `robots-txt-respect` (1b) |
+| `status` | `number \| null` | HTTP status of the last response (after at most 5 redirects). `null`: no response (network error, the 10 s timeout, a refused redirect) or the opt-out. 2xx: the file's rules; 4xx other than 429: everything allowed; 429, 5xx or no response: everything disallowed (fail closed). | `robots-txt-respect` (1b) |
+| `optOut` | `boolean` | Our own reasoned opt-out: the config set `safety.respectRobots: false`, so robots.txt was not fetched at all. | `robots-txt-respect` (1b) |
+| `optOutReason` | `string \| null` | `safety.robotsOptOutReason` when `optOut`, else `null`. | `robots-txt-respect` (1b) |
+| `crawlDelaySec` | `number \| null` | `Crawl-delay` of the group that applies to the crawler, if it sets one. It only ever raises `politeness.actionDelayMs`; above 60 s the crawl stops (`robots: Crawl-delay <N>s exceeds cap 60s`). | `robots-txt-respect` (1b) |
+| `disallowedHits` | `number` | The one counter of robots aborts: navigation requests the interceptor aborted because robots.txt disallows them. Links skipped and soft navigations discarded are visible as `robots` edges, not here, and robots aborts are not in `stats.blockedRequests`. | `robots-txt-respect` (1b) |
+
+The robots.txt decision per allowed origin (start origin and `safety.allowedOrigins`) is cached in
+`<runDir>/robots.json` (0600): `{ "<origin>": { status, rules, crawlDelaySec, reason, fetchedAt } }`,
+where `rules` is the selected group's `{ allow, pattern }[]`, `"allow-all"` or `"disallow-all"`, and
+`fetchedAt` is milliseconds since the epoch. A resume reuses 2xx and 4xx (not 429) entries younger
+than 24 hours and fetches the others again. A start URL robots.txt
+disallows gives a snapshot with zero states, `status: 'interrupted'` and `stopReason`
+`robots: start URL disallowed (<reason>)`; a resume checks again inside the same snapshot id.
 
 **CrawlStats** (`stats`). The version 1 counters are unchanged. Version 2 adds four timers, in
 seconds, summed across resumes:
@@ -358,9 +366,14 @@ The collector is read-only: it never clicks, focuses, scrolls or changes the DOM
 | `null` | true | A normal transition. |
 | a risk reason | false | A risky control (`risk` set). Mapped, never pressed. |
 | `inferred-from-href` | false | A link to the entry URL of a known state. The target is certain, so it was not clicked again. |
-| `new-tab` | true | The action opened a new tab (closed at once). |
+| `new-tab` | true | The action opened a new tab (closed at once). Since `robots-txt-respect` the popup is never loaded: `targetUrl` is the URL it tried to open. |
 | `left-app` | true | The action navigated off the allowed origins. The crawler went back. |
 | `budget:max-states` / `budget:per-route` | true | It led to a new state that was not recorded because of a cap. |
+| `robots:href` | false | A link whose href robots.txt disallows (`risk: 'robots'`, `to: null`, `targetUrl` the href). Never clicked. |
+| `robots:aborted-navigation` | false | The action started a main-frame navigation that the interceptor aborted for robots.txt (it failed with `net::ERR_BLOCKED_BY_CLIENT`). `targetUrl` is the aborted URL. Not counted in `stats.actionsFailed`. |
+| `robots:redirect` | false | The action's navigation redirects to a URL robots.txt disallows. The hop was refused at the response-headers stage (CDP), before that URL was requested. `targetUrl` is the disallowed URL. |
+| `blocked:redirect` | false | `risk: 'outbound'`. The action's navigation redirects to a hop safety refuses (`blockRequestPatterns`, `egressAllowed`), or is a non-GET navigation answered with a 307/308. Aborted before that hop was requested; `targetUrl` is the hop. |
+| `robots:soft-navigation` | false | After the action (checked right after it and again after the page settled), `page.url()` was a URL robots.txt disallows: a pushState or client-side route, which sends no navigation request to abort, or a server redirect. The new state is discarded without being recorded or shot, and the crawler returns to the source state. |
 
 Actions that do not change the state (no-ops, and toggles that reverted) produce no edge.
 

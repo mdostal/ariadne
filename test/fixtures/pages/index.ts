@@ -2,7 +2,7 @@
 // catalogue: every route here is listed there with its planted feature and consuming story.
 import { v1 } from './v1.ts';
 import { v2App } from './v2-app.ts';
-import { v2Policy, v2PolicyAssets } from './v2-policy.ts';
+import { cookieGates as policyCookieGates, crossOriginRedirects, v2Policy, v2PolicyAssets, v2PolicyRedirects, v2PolicyStreams } from './v2-policy.ts';
 import { v2Epic2, v2Epic2Assets, crossOriginAssets } from './v2-epic2.ts';
 
 /** What a dynamic page may read: its own request URL and the second listener's base URL. */
@@ -22,6 +22,24 @@ export interface Asset {
   body: string;
 }
 export type AssetRoutes = Record<string, Asset>;
+
+/**
+ * A path answered with 302 and this Location, or with the given status and Location; `post`
+ * overrides both for a non-GET request (a method-dependent redirect).
+ */
+export type RedirectRoutes = Record<string, string | { status: number; location: string; post?: { status: number; location: string } }>;
+
+/**
+ * A response generated as it is sent, never held in memory: `bytes` of zeros as an attachment
+ * (as fast as the reader takes them), or an HTML page whose `parts` arrive one per `intervalMs`.
+ */
+export type StreamRoute =
+  | { kind: 'attachment'; bytes: number }
+  | { kind: 'html'; head: string; parts: number; intervalMs: number; tail: string };
+export type StreamRoutes = Record<string, StreamRoute>;
+
+/** An HTML route that redirects when the request carries `cookie`, and otherwise sets it. */
+export type CookieGates = Record<string, { cookie: string; location: string }>;
 
 /**
  * The pinned standard robots.txt. The Ariadne-crawler group is the one the crawler must pick (its
@@ -53,9 +71,17 @@ function joinRoutes<T>(...maps: Record<string, T>[]): Record<string, T> {
 
 export const htmlRoutes: HtmlRoutes = joinRoutes<HtmlBody>(v1, v2App, v2Policy, v2Epic2);
 export const assetRoutes: AssetRoutes = joinRoutes<Asset>(v2PolicyAssets, v2Epic2Assets);
+export const redirectRoutes: RedirectRoutes = v2PolicyRedirects;
+export const cookieGates: CookieGates = policyCookieGates;
+export const streamRoutes: StreamRoutes = v2PolicyStreams;
+/** Served only by the second listener; the Location is the path on the app origin, made absolute. */
+export const crossOriginRedirectRoutes: RedirectRoutes = crossOriginRedirects;
 /** Served only by the second (cross-origin) listener. */
 export const crossOriginAssetRoutes: AssetRoutes = crossOriginAssets;
 
 for (const route of Object.keys(assetRoutes)) {
   if (route in htmlRoutes) throw new Error(`fixture route ${route} is both a page and an asset`);
+}
+for (const route of [...Object.keys(redirectRoutes), ...Object.keys(streamRoutes)]) {
+  if (route in htmlRoutes || route in assetRoutes) throw new Error(`fixture route ${route} is both a redirect or stream and a page or asset`);
 }

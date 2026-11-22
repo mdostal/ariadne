@@ -10,7 +10,7 @@ import { chromium } from 'playwright';
 import { buildConfig } from '../src/config.ts';
 import { crawl } from '../src/crawler.ts';
 import { startFixture, ROBOTS_STANDARD, type Fixture } from './fixtures/server.ts';
-import { assetRoutes, crossOriginAssetRoutes, htmlRoutes } from './fixtures/pages/index.ts';
+import { assetRoutes, crossOriginAssetRoutes, crossOriginRedirectRoutes, htmlRoutes, redirectRoutes, streamRoutes } from './fixtures/pages/index.ts';
 import { startExemplarSite } from './fixtures/exemplar-site.ts';
 
 let fx: Fixture;
@@ -57,9 +57,14 @@ const MARKERS: Record<string, string[]> = {
   '/v2/settings': ['action="/v2/settings/save"', 'aria-label="Profile"', '>Save settings</button>'],
   '/v2/help': ['id="faq"'],
   '/v2/search': ['Results for'],
-  '/v2/robots-links': ['href="/private/report"', 'href="/private/public-note"', 'href="/v2/search?draft=1"', 'href="/v2/search?q=ok"', "location.href='/private/js'\">Open private page</button>", '<img src="/private/pixel.svg" alt="pixel"'],
+  '/v2/robots-links': ['href="/private/report"', 'href="/private/public-note"', 'href="/v2/search?draft=1"', 'href="/v2/search?q=ok"', "location.href='/private/js'\">Open private page</button>", '<img src="/private/pixel.svg" alt="pixel"', "history.pushState({}, '', '/private/soft')", '>Show private notes</button>', "history.pushState({}, '', '/v2/robots-links?tab=notes')", '>Show notes tab</button>'],
   '/private/report': ['Private report'],
   '/private/js': ['Private JS target'],
+  '/private/soft': ['Private notes'],
+  '/v2/robots-redirects': ['href="/v2/go-private"', 'href="/v2/go-private-2"', 'href="/v2/go-note"', 'href="/v2/go-insights"', 'href="/v2/cookie-hop"', 'x/to-private\'">Open partner page</button>', "window.open('"],
+  '/v2/post-redirects': ['>Ping server</button>', '>Ping server page</button>', "'/v2/api/allowed-post'", ">Ping chain page</button>", "'/v2/api/ok/c1'"],
+  '/v2/cookie-check': ['Cookie check'],
+  '/v2/heavy-links': ['href="/v2/big-download"', 'href="/v2/slow-page"'],
   '/private/public-note': ['Public note'],
   '/private/pixel.svg': ['<svg'],
   '/v2/dead-end': ['Dead end'],
@@ -125,12 +130,12 @@ test('every route in the README route table is served, and every served route is
   const listed: string[] = [];
   for (const line of section.split('\n')) {
     if (!line.startsWith('|') || /^\| (Route|---) \|/.test(line)) continue;
-    const m = line.match(/^\| `(\/[^`]*)` \| (html|css|svg) \| [^|]+ \| [^|]+ \|$/);
+    const m = line.match(/^\| `(\/[^`]*)` \| (html|css|svg|redirect|stream) \| [^|]+ \| [^|]+ \|$/);
     assert.ok(m, `unparseable route-table row: ${line}`);
     listed.push(m[1]);
   }
   assert.equal(new Set(listed).size, listed.length, 'no route listed twice');
-  assert.deepEqual([...listed].sort(), [...allRoutes].sort());
+  assert.deepEqual([...listed].sort(), [...allRoutes, ...Object.keys(redirectRoutes), ...Object.keys(crossOriginRedirectRoutes), ...Object.keys(streamRoutes)].sort());
   assert.deepEqual(Object.keys(MARKERS).sort(), [...allRoutes].sort(), 'every route has planted markers in this test');
 });
 
@@ -142,6 +147,20 @@ test('every route returns 200 with its content type and planted markers', async 
     assert.equal(r.type, type, route);
     if (type === 'text/html') assert.ok(r.body.startsWith('<!doctype html>') && r.body.includes(`<title>Fixture ${route}</title>`), route);
     for (const m of MARKERS[route]) assert.ok(r.body.includes(m), `${route} lacks ${JSON.stringify(m)}`);
+  }
+});
+
+test('redirect routes answer 302 (or their status) with their Location and no body', async () => {
+  const cases = [
+    ...Object.entries(redirectRoutes).map(([route, to]) => [fx.url, route, to, (l: string) => l] as const),
+    ...Object.entries(crossOriginRedirectRoutes).map(([route, to]) => [fx.crossOriginUrl, route, to, (l: string) => new URL(l, fx.url).href] as const),
+  ];
+  for (const [base, route, to, abs] of cases) {
+    const { status, location } = typeof to === 'string' ? { status: 302, location: to } : to;
+    const r = await fetch(new URL(route, base), { redirect: 'manual' });
+    assert.equal(r.status, status, route);
+    assert.equal(r.headers.get('location'), abs(location), route);
+    assert.equal(await r.text(), '', route);
   }
 });
 

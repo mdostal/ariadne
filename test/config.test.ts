@@ -143,3 +143,31 @@ test('[SEC MOD-6] mask and ignore selectors must be plain CSS: Playwright select
   const ok = buildConfig({ ...base, signature: { ignoreSelectors: ['.ticker', 'nav > a', '[data-feed="live"]'] }, screenshots: { maskSelectors: ['#token', 'input[name="otp"]'] } });
   assert.deepEqual([ok.signature.ignoreSelectors.length, ok.screenshots.maskSelectors.length], [3, 2]);
 });
+
+// ---------- robots-txt-respect: safety.respectRobots / robotsOptOutReason ----------
+
+test('robots.txt is respected by default, and an opt-out needs a reason', () => {
+  const base = { target: 'fixture', startUrl: 'https://x.test/' };
+  const d = buildConfig(base);
+  assert.equal(d.safety.respectRobots, true);
+  assert.equal(d.safety.robotsOptOutReason, null);
+  for (const reason of [undefined, null, '', '   ']) {
+    assert.throws(
+      () => buildConfig({ ...base, safety: { respectRobots: false, ...(reason === undefined ? {} : { robotsOptOutReason: reason }) } }),
+      (e: unknown) => e instanceof ConfigError && /safety\.robotsOptOutReason is required when safety\.respectRobots is false/.test(e.message),
+      `reason ${JSON.stringify(reason)}`,
+    );
+  }
+  const opt = buildConfig({ ...base, safety: { respectRobots: false, robotsOptOutReason: 'our own staging target' } });
+  assert.deepEqual([opt.safety.respectRobots, opt.safety.robotsOptOutReason], [false, 'our own staging target']);
+  // A reason alone changes nothing: robots.txt is still respected.
+  assert.equal(buildConfig({ ...base, safety: { robotsOptOutReason: 'unused' } }).safety.respectRobots, true);
+  assert.throws(() => buildConfig({ ...base, safety: { respectRobots: 'no' as unknown as boolean } }), /safety\.respectRobots must be true or false/);
+  assert.throws(() => buildConfig({ ...base, safety: { robotsOptOutReason: 7 as unknown as string } }), /safety\.robotsOptOutReason must be a string or null/);
+});
+
+test('shipped flayr config still validates and respects robots.txt (the default)', () => {
+  const c = loadConfig(new URL('../configs/flayr-signed-out.json', import.meta.url).pathname);
+  assert.equal(c.safety.respectRobots, true);
+  assert.equal(c.safety.robotsOptOutReason, null);
+});

@@ -494,7 +494,8 @@ function assertV2Defaults(g: Graph, viewportClass: ViewportClass): void {
   assert.equal(s.crawlSet, null);
   assert.equal(s.measureConfigHash, null);
   assert.equal(s.exemplar, null);
-  assert.equal(s.robots, null);
+  // Filled since story robots-txt-respect: the fixture's standard robots.txt, nothing aborted on v1.
+  assert.deepEqual(s.robots, { fetched: true, status: 200, optOut: false, optOutReason: null, crawlDelaySec: null, disallowedHits: 0 });
   assert.equal(s.viewport.class, viewportClass);
   assert.match(s.configHash, /^[0-9a-f]{64}$/);
   assert.ok(g.states.length > 0);
@@ -610,7 +611,8 @@ test('AC6: a state created by addState() starts with depthCapped false; only exp
   fx.hits.length = 0;
   const c = new Crawler({
     config: cfgFor(tmp('schema-v2-crawl'), { maxDepth: 0 }), viewport: 'desktop',
-    log: (m) => { if (m.startsWith('snapshot ')) c.requestStop(); },
+    // Requested once the start state exists: a stop also cuts the pauses before it (robots-txt-respect).
+    log: (m) => { if (m.startsWith('  + state ')) c.requestStop(); },
   });
   const { graph, runDir } = await c.run();
   assert.equal(graph.snapshot.status, 'interrupted');

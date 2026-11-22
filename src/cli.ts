@@ -213,6 +213,11 @@ async function main(argv: string[]): Promise<number> {
         sessionLimitSec: values['session-limit'] ? Number(values['session-limit']) : undefined,
       });
       console.log(`graph: ${runDir}/graph.json, ${runDir}/graph.sqlite (${graph.snapshot.status})`);
+      // robots.txt or safety refused the start URL (D11): nothing was crawled, and that is a failure.
+      if (graph.states.length === 0 && /^(robots|blocked):/.test(graph.snapshot.stopReason ?? '')) {
+        console.error(graph.snapshot.stopReason);
+        return 1;
+      }
     } finally {
       release();
     }

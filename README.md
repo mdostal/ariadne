@@ -175,6 +175,15 @@ than `maxHeightPx` are clipped; the cap cannot be turned off.
   leave the app. They appear as edges with `activated: false`.
 - Every non-GET/HEAD/OPTIONS request is aborted, and so are third-party analytics and ad pixels.
   Typing never presses Enter.
+- robots.txt is honoured for every target (RFC 9309, D11): fetched once per allowed origin before
+  the first page, matched on path plus query for the first token of `userAgentSuffix`
+  (`Ariadne-crawler`), else `*`. A disallowed link, an aborted navigation, a redirect chain and a
+  soft navigation (pushState) into a disallowed URL are recorded as `robots` blocked edges, never
+  visited. A 429, 5xx or unreachable robots.txt disallows everything (the crawl stops with zero
+  states and the CLI exits 1); another 4xx allows everything; `Crawl-delay` only raises the action
+  delay, and one above 60 s stops the crawl. For our own targets
+  only, `safety.respectRobots: false` with a required `safety.robotsOptOutReason` skips robots.txt;
+  the snapshot records the opt-out and its reason (`Snapshot.robots`).
 - One crawl per machine (the lock is `ARIADNE_HOME/crawl.lock`; without `ARIADNE_HOME` it is
   `~/.ariadne/crawl.lock`, and `ARIADNE_LOCK` overrides both), one browser, a pause of at least
   250 ms before each action and each navigation (flayr: 1 s), and a pause while the 1-minute load

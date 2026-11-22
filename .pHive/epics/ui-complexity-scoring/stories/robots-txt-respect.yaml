@@ -1,7 +1,7 @@
 id: robots-txt-respect
 epic: ui-complexity-scoring
 title: robots.txt for every target - RFC 9309 parser (path+query), interceptor abort, ERR_BLOCKED_BY_CLIENT mapping, soft-navigation check, robots blocked edges
-status: pending
+status: complete
 complexity: high
 methodology: bdd
 step: 1b
