@@ -276,8 +276,12 @@ function editManifest(setDir: string, edit: (m: CrawlSetManifest) => void): void
 }
 /** measureSet in-process; returns the skip log lines and the set file. */
 function measureLogged(root: string): { logs: string[]; file: SetScoresFile } {
-  const logs: string[] = [];
-  const r = measureSet({ root, setId: SET_ID }, { log: (l) => logs.push(l) });
+  const all: string[] = [];
+  const r = measureSet({ root, setId: SET_ID }, { log: (l) => all.push(l) });
+  // coverage-flags: the log also gets one features.json notice per measured member (these hand-built
+  // members have none); only the skip lines are checked here.
+  const logs = all.filter((l) => l.startsWith('skipped '));
+  assert.equal(all.length - logs.length, r.runs.length, all.join('\n'));
   assert.deepEqual(r.skipped.map((x) => `skipped ${x.viewportName}: ${x.reason}`), logs);
   assert.equal(setScoresFileError(r.file), null);
   return { logs, file: r.file };

@@ -8,7 +8,7 @@
 // node:sqlite or src/store.ts. The SQLite mirror is written by src/measure/index.ts.
 import { createHash } from 'node:crypto';
 import { canonicalJson } from '../config.ts';
-import type { ActionRef, Control, State, Viewport, ViewportClass } from '../model.ts';
+import type { ActionRef, Control, Viewport, ViewportClass } from '../model.ts';
 import type { FeatureId } from './features.ts';            // C7, declared once in features.ts (feature-inventory)
 import type { FlowDecl, FlowId, JoinedFlowDecl } from './config.ts';   // C4, declared once in config.ts (statematcher-flow-config)
 import { writePrivateAtomic } from '../paths.ts';
@@ -104,8 +104,12 @@ export interface PathTiming { seconds: number; operators: Operator[]; engine: st
 
 // ---------- versions, config, coverage ----------
 
-/** The leaf-extraction code version. Change it only when extraction code changes; adding a leaf bumps registryVersion instead. */
-export const MEASURE_VERSION = 'measure@1';
+/**
+ * The leaf-extraction code version. Change it only when extraction code changes; adding a leaf bumps
+ * registryVersion instead. measure@2 (coverage-flags): coverage extraction moved to ./coverage.ts and
+ * app.completenessByFeature is filled from features.json.
+ */
+export const MEASURE_VERSION = 'measure@2';
 
 /** The one scores.json format version this code reads and writes. */
 export const SCORES_VERSION = 1;
@@ -140,14 +144,7 @@ export function graphHash(graphBytes: Uint8Array): string {
   return sha256(graphBytes);
 }
 
-/**
- * The one coverage rule: unexplored = !explored; partial = explored && (actionsCapped > 0 ||
- * depthCapped); complete otherwise. coverage-flags moves it, unchanged, to src/measure/coverage.ts.
- */
-export function stateCoverage(s: Pick<State, 'explored' | 'actionsCapped' | 'depthCapped'>): Coverage {
-  if (!s.explored) return 'unexplored';
-  return s.actionsCapped > 0 || s.depthCapped ? 'partial' : 'complete';
-}
+// The one coverage rule (stateCoverage) lives in ./coverage.ts.
 
 /**
  * Why `scores` no longer matches its snapshot, or null when it does. The first reason that applies

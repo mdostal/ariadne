@@ -155,3 +155,7 @@ references:
         coverage: Coverage | null; error: string | null;          // coverage: structural leaves only
       }
       app: { leaves: Record<LeafId, LeafValue>; completenessByFeature: Record<FeatureId, CoverageCounts> };
+carryover_notes:
+  - "coverage-flags review: a small maxStates never leaves states unexplored (crawler.ts ~1439-1449 only stops adding new states; queued states are all explored). To get unexplored states in a test, stop the crawl with the injectable clock (time limit), as test/coverage.test.ts AC4 does."
+  - "t-034: states whose reach() failed are marked explored: true with no edges, so they look like complete dead ends; exclude or flag them until t-034 lands. t-035: budget-skipped successors (to: null, budget:* note) do not lower coverage."
+  - "graphCoverage([]) is 'unexplored'."

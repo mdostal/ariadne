@@ -486,10 +486,11 @@ function walk(entry: string): Map<string, string[]> {
   return seen;
 }
 
-test('AC8: src/read reaches src/measure only through scores.ts, leaves/registry.ts, curves.ts, curves-store.ts and tree.ts, never node:sqlite', () => {
+test('AC8: src/read reaches src/measure through scores.ts, coverage.ts, features.ts, leaves/registry.ts, curves.ts, curves-store.ts and tree.ts, never measure/index.ts or node:sqlite', () => {
   const mods = walk(src('read', 'index.ts'));
   const files = [...mods.keys()];
-  for (const f of [src('read', 'scores.ts'), src('measure', 'scores.ts'), src('measure', 'leaves', 'registry.ts')]) {
+  // coverage-flags: the one coverage rule (coverage.ts) is reached too, from read/index.ts and features.ts.
+  for (const f of [src('read', 'scores.ts'), src('measure', 'scores.ts'), src('measure', 'leaves', 'registry.ts'), src('measure', 'coverage.ts'), src('measure', 'features.ts')]) {
     assert.ok(files.includes(f), `reaches ${f}`);
   }
   for (const f of [src('measure', 'index.ts'), src('store.ts'), src('measure', 'leaves', 'items.ts')]) {
@@ -506,12 +507,13 @@ test('AC8: src/read reaches src/measure only through scores.ts, leaves/registry.
   assert.deepEqual(measureFiles.filter((f) => readFileSync(src('measure', f), 'utf8').includes("'node:sqlite'")), ['index.ts']);
 });
 
-test('AC8: StaleReason and CoverageCounts are declared exactly once, in src/measure/scores.ts', () => {
+test('AC8: StaleReason and CoverageCounts are declared exactly once, in src/measure/scores.ts; the coverage rule in coverage.ts', () => {
   const all = readdirSync(src(), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'));
   const declaring = (re: RegExp): string[] => all.filter((f) => re.test(readFileSync(src(f), 'utf8')));
   assert.deepEqual(declaring(/\btype StaleReason\s*=/), [join('measure', 'scores.ts')]);
   assert.deepEqual(declaring(/\binterface CoverageCounts\b|\btype CoverageCounts\s*=/), [join('measure', 'scores.ts')]);
-  assert.deepEqual(declaring(/\bfunction (coverageOf|stateCoverage)\b/), [join('measure', 'scores.ts')], 'one coverage rule');
+  // coverage-flags moved the one coverage rule from scores.ts to coverage.ts.
+  assert.deepEqual(declaring(/\bfunction (coverageOf|stateCoverage)\b/), [join('measure', 'coverage.ts')], 'one coverage rule');
 });
 
 test('writeScoresJson writes a private file that readScoresFile reads back', () => {

@@ -13,14 +13,16 @@ import type { Graph } from '../model.ts';
 import { openPrivateExclusive, PathEscapeError, runsRoot } from '../paths.ts';
 import { parseGraphJson } from '../read/graph-json.ts';
 import { readCrawlSetManifest, setDirFor } from '../read/sets.ts';
-import { isFileIn, NotFoundError, readBytesIn, resolveIn } from '../read/validate.ts';
+import { isFileIn, NotFoundError, readBytesIn, readTextIn, resolveIn } from '../read/validate.ts';
+import { completenessByFeature, stateCoverage } from './coverage.ts';
+import { FEATURES_VERSION, type FeaturesFile } from './features.ts';
 import { GROUPINGS_LEAVES } from './leaves/groupings.ts';
 import { ITEMS_LEAVES } from './leaves/items.ts';
 import { REGISTRY, type StateLeafImpl } from './leaves/registry.ts';
 import { buildSameRoute, type SameRouteMember } from './same-route.ts';
 import {
   graphHash, MEASURE_VERSION, measureConfigHash, resolvedMeasureConfig, SCORES_VERSION, scoresHash, scoresJsonText,
-  stateCoverage, writeScoresJson, writeSetScores,
+  writeScoresJson, writeSetScores,
   type LeafId, type LeafScope, type LeafValue, type ScoresFile, type SetScoresFile,
 } from './scores.ts';
 
@@ -32,6 +34,16 @@ export interface MeasureOptions {
   leaves?: StateLeafImpl[];
   /** measuredAt; defaults to the current time. */
   now?: Date;
+  /**
+   * The features of the measured graph, for app.completenessByFeature; null or absent: none ({}).
+   * measureRun and measureSet read the run directory's features.json when this is undefined.
+   */
+  features?: FeaturesFile | null;
+  /**
+   * One line per notice: a run directory whose features.json cannot fill app.completenessByFeature
+   * (why, and the fix); measureSet also logs skipped members. Default: none.
+   */
+  log?: (line: string) => void;
 }
 
 const failed = (error: string): LeafValue => ({ value: null, status: 'failed', coverage: null, error });
@@ -81,7 +93,7 @@ export function measureGraph(graph: Graph, graphBytes: Uint8Array, opts: Measure
     measuredAt: (opts.now ?? new Date()).toISOString(),
     states,
     flows: {},
-    app: { leaves: {}, completenessByFeature: {} },
+    app: { leaves: {}, completenessByFeature: opts.features ? completenessByFeature(opts.features, graph.states) : {} },
   };
 }
 
@@ -176,9 +188,53 @@ export function measureRun(runDir: string, opts: MeasureOptions = {}): MeasureRu
   return measureAndWrite(runDir, parseGraphJson(bytes.toString('utf8')), bytes, opts);
 }
 
+/** Parses features.json text; a corrupt file is a ConfigError naming its path and the fix. */
+function parseFeaturesJson(runDir: string, text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    throw new ConfigError(`${join(runDir, 'features.json')} is not valid JSON (${(e as Error).message}); `
+      + `re-derive it with \`ariadne features ${runDir}\`, then re-measure`);
+  }
+}
+
+/**
+ * `runDir`/features.json when it describes `graph` (parsed from `bytes`), else null and why: a
+ * features.json that is absent, is a symlink, has another featuresVersion, names another snapshot or
+ * graph hash (stale after a resumed crawl), or has malformed feature entries is not used. A corrupt
+ * file throws ConfigError (parseFeaturesJson). Features are never derived here.
+ */
+function featuresFor(runDir: string, graph: Graph, bytes: Uint8Array): { file: FeaturesFile | null; why: string | null } {
+  const none = (why: string): { file: null; why: string } => ({ file: null, why });
+  let text: string | null;
+  try {
+    text = readTextIn(runDir, 'features.json');
+  } catch (e) {
+    if (e instanceof PathEscapeError) return none('features.json is a symlink');
+    throw e;
+  }
+  if (text === null) return none('no features.json');
+  const f = parseFeaturesJson(runDir, text) as Partial<FeaturesFile> | null;
+  if (f?.featuresVersion !== FEATURES_VERSION) return none(`features.json has featuresVersion ${JSON.stringify(f?.featuresVersion ?? null)}, not ${FEATURES_VERSION}`);
+  if (f.snapshotId !== graph.snapshot.id) return none(`features.json is for snapshot ${JSON.stringify(f.snapshotId ?? null)}`);
+  if (f.graphHash !== graphHash(bytes)) return none('features.json is stale: its graphHash is not the sha256 of graph.json');
+  // Feature ids always hold '|' (featureIdFor), so no id can be '__proto__' or another bare key.
+  const ok = Array.isArray(f.features) && f.features.every((x) => typeof x?.id === 'string' && x.id.includes('|')
+    && Array.isArray(x.states) && x.states.every((id) => typeof id === 'string'));
+  return ok ? { file: f as FeaturesFile, why: null } : none('features.json has malformed feature entries');
+}
+
 /** Measures `graph` (parsed from `bytes`) and writes `runDir`/scores.json and scores.sqlite. */
 function measureAndWrite(runDir: string, graph: Graph, bytes: Uint8Array, opts: MeasureOptions): MeasureRunResult {
-  const scores = measureGraph(graph, bytes, opts);
+  let features = opts.features;
+  if (features === undefined) {
+    const { file, why } = featuresFor(runDir, graph, bytes);
+    if (why !== null) {
+      opts.log?.(`${runDir}: app.completenessByFeature left empty (${why}); run \`ariadne features ${runDir}\`, then re-measure`);
+    }
+    features = file;
+  }
+  const scores = measureGraph(graph, bytes, { ...opts, features });
   const scoresPath = join(runDir, 'scores.json');
   const sqlitePath = join(runDir, 'scores.sqlite');
   writeScoresJson(scoresPath, scores);
@@ -238,10 +294,8 @@ export function crawlSetRefFor(arg: string, root: string = runsRoot()): CrawlSet
   return isSetId(arg) ? { root, setId: arg } : null;
 }
 
-export interface MeasureSetOptions extends MeasureOptions {
-  /** One line per skipped member, `skipped <viewportName>: <why>`. Default: none. */
-  log?: (line: string) => void;
-}
+/** MeasureOptions.log also gets one line per skipped member, `skipped <viewportName>: <why>`. */
+export type MeasureSetOptions = MeasureOptions;
 
 export interface MeasureSetResult {
   file: SetScoresFile;
@@ -256,13 +310,14 @@ export interface MeasureSetResult {
 /**
  * Measures every crawled member of the crawl set `ref` like measureRun (scores.json + scores.sqlite
  * in each member's run directory, always re-measured), then writes <set dir>/scores-set.json (C2
- * SetScoresFile) atomically. One measuredAt for the whole run. A member's run directory is
- * <runs root>/<snapshotId>; the manifest's runDir string is not trusted, and graph.json is read
- * through the descriptor-checked reader anchored at the runs root, by the read library's rule (no
- * symlink below the root). Members are skipped (and left out of the set file) when they have no
- * snapshot yet ('not crawled'); repeat an earlier member's snapshot id; have a run directory that is
- * a symlink, resolves outside the runs root, or reaches graph.json through a symlink; have no
- * graph.json yet; or hold a graph.json of another snapshot id or another crawl set.
+ * SetScoresFile) atomically; its featureCompleteness holds each member's app.completenessByFeature
+ * (from that member's features.json) under its snapshot id. One measuredAt for the whole run. A
+ * member's run directory is <runs root>/<snapshotId>; the manifest's runDir string is not trusted,
+ * and graph.json is read through the descriptor-checked reader anchored at the runs root, by the
+ * read library's rule (no symlink below the root). Members are skipped (and left out of the set
+ * file) when they have no snapshot yet ('not crawled'); repeat an earlier member's snapshot id; have
+ * a run directory that is a symlink, resolves outside the runs root, or reaches graph.json through a
+ * symlink; have no graph.json yet; or hold a graph.json of another snapshot id or another crawl set.
  *
  * Takes no lock (D4 amended: only crawls lock). Throws NotFoundError when the set has no set.json
  * (or its directory resolves outside the runs root), ConfigError when set.json is malformed.
@@ -280,7 +335,21 @@ export function measureSet(ref: CrawlSetRef, opts: MeasureSetOptions = {}): Meas
   }
   if (!present) throw new NotFoundError(`No crawl set ${setId} under ${root}`);
   const manifest = readCrawlSetManifest(root, setId);
-  const memberOpts: MeasureOptions = { leaves: opts.leaves, now: opts.now ?? new Date() };
+  // A corrupt features.json fails the whole set before any member's scores are rewritten, so the
+  // set is never left half re-measured. Unreadable paths are left to the member loop below.
+  for (const m of manifest.members) {
+    if (m.snapshotId === null) continue;
+    let text: string | null;
+    try {
+      text = readTextIn(root, m.snapshotId, 'features.json');
+    } catch (e) {
+      if (e instanceof PathEscapeError) continue;
+      throw e;
+    }
+    if (text !== null) parseFeaturesJson(join(root, m.snapshotId), text);
+  }
+  // Each member's features come from its own features.json, never from opts.
+  const memberOpts: MeasureOptions = { leaves: opts.leaves, now: opts.now ?? new Date(), log: opts.log };
   const runs: MeasureRunResult[] = [];
   const members: SetScoresFile['members'] = [];
   const sameRouteMembers: SameRouteMember[] = [];
@@ -346,15 +415,21 @@ export function measureSet(ref: CrawlSetRef, opts: MeasureSetOptions = {}): Meas
       states: graph.states.map(({ id, route, dialogs, selectedTabs }) => ({ id, route, dialogs, selectedTabs })),
     });
   }
+  // FeatureId -> member snapshot id -> that member's app.completenessByFeature entry. A member with
+  // no usable features.json adds nothing.
+  const featureCompleteness: SetScoresFile['featureCompleteness'] = {};
+  for (const run of runs) {
+    for (const [feature, counts] of Object.entries(run.scores.app.completenessByFeature)) {
+      (featureCompleteness[feature] ??= {})[run.scores.snapshotId] = counts;
+    }
+  }
   const file: SetScoresFile = {
     scoresVersion: SCORES_VERSION,
     setId,
     measuredAt: memberOpts.now!.toISOString(),
     members,
     sameRoute: buildSameRoute(sameRouteMembers),
-    // FeatureId -> member snapshot id -> CoverageCounts. coverage-flags fills it from each member's
-    // features.json; until then it is present and empty, so readers never branch on its absence.
-    featureCompleteness: {},
+    featureCompleteness,
   };
   const path = join(setDir, 'scores-set.json');
   writeSetScores(path, file);

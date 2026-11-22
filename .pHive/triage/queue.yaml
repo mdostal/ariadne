@@ -571,3 +571,35 @@ items:
   state_history:
   - state: inbox
     at: '2026-11-22T20:23:30Z'
+- id: t-034
+  state: inbox
+  kind: bug
+  title: Unreachable states are marked explored with no edges
+  description: 'crawler.ts ~1294-1298 marks a state explored: true when reach() fails, with no edges. That contradicts model.ts:200 (explored means its actions were tried); the coverage rule classes it complete and leaves-levels-connectivity would count it as a dead end. Record it as unexplored (or a distinct reach-failed flag in C1) and bump the schema if needed.'
+  reporter: coverage-flags review
+  reported_at: '2026-11-22T20:39:59Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T20:39:59Z'
+- id: t-035
+  state: inbox
+  kind: bug
+  title: Budget-skipped successors do not lower coverage
+  description: 'Edges with to: null and a budget:* note (maxStates, perRouteCap) leave their source state complete, so graphCoverage can be complete while the snapshot status is budget-exhausted. Decide (C1/coverage rule) whether a state with budget-skipped successors is partial, or surface a separate graph-level budget flag next to graphCoverage.'
+  reporter: coverage-flags review
+  reported_at: '2026-11-22T20:39:59Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T20:39:59Z'

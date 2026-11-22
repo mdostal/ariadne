@@ -1,7 +1,7 @@
 id: coverage-flags
 epic: ui-complexity-scoring
 title: Per-state coverage (complete/partial/unexplored) from explored, actionsCapped and depthCapped, plus completeness by feature
-status: pending
+status: complete
 complexity: low
 methodology: bdd
 step: 3b

@@ -21,7 +21,7 @@
 //   content of scores.json and the curves version (src/read/scores.ts), so it can never be out of date.
 import { readdirSync } from 'node:fs';
 import type { CoverageCounts, SetScoresFile, StaleReason } from '../measure/scores.ts';
-import { stateCoverage } from '../measure/scores.ts';
+import { coverageCounts } from '../measure/coverage.ts';
 import type { CrawlMode, Graph, SnapshotMeta, ViewportClass } from '../model.ts';
 import type { CrawlSetManifest } from '../crawl/crawl-set-types.ts';
 import { ariadneHome, curvesRepoDir, PathEscapeError, runsRoot } from '../paths.ts';
@@ -170,8 +170,7 @@ function readRunGraph(root: string, id: string): Graph {
 }
 
 function summarize(root: string, id: string, g: Graph): SnapshotSummary {
-  const coverage: CoverageCounts = { complete: 0, partial: 0, unexplored: 0 };
-  for (const s of g.states) coverage[stateCoverage(s)]++;
+  const coverage = coverageCounts(g.states);
   let scoresPresent = false;
   try {
     scoresPresent = isFileIn(root, id, 'scores.json');

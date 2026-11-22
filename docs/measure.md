@@ -96,7 +96,7 @@ interface SetScoresFile {
 | `scoresHash` | sha256 hex of the member's `scores.json` bytes as written (`scoresJsonText`). |
 | `graphHash` | sha256 hex of the member's `graph.json` bytes (the same rule as `ScoresFile.graphHash`). A reader compares both hashes with the files to tell that the set file is stale. |
 | `sameRoute` | The cross-viewport same-route index (below). |
-| `featureCompleteness` | FeatureId -> member snapshot id -> CoverageCounts. Written as `{}` for now; coverage-flags fills it from each member's `features.json`. It is always present, so readers never branch on its absence. |
+| `featureCompleteness` | FeatureId -> member snapshot id -> CoverageCounts: each measured member's `app.completenessByFeature` entry (from that member's `features.json`, see [Coverage](#coverage)), keyed by its snapshot id; the UI maps snapshot id to viewport name through `members`. A member with no usable `features.json` adds nothing, so it is `{}` when no member has one. It is always present, so readers never branch on its absence. |
 
 Like `scores.json`, the set file is raw: no curves name and no scores. `setScoresFileError()` in
 `src/measure/scores.ts` checks a parsed file against the shape (exact keys, sha256 hashes, sorted
@@ -132,7 +132,7 @@ interface ScoresFile {
   scoresVersion: 1; snapshotId: string; crawlSet: string | null; viewportClass: ViewportClass;
   graphHash: string;                       // sha256 of the graph.json bytes
   measureConfigHash: string; measureConfig: ResolvedMeasureConfig;
-  measureVersion: string;                  // leaf-extraction code version, e.g. 'measure@1'
+  measureVersion: string;                  // leaf-extraction code version, e.g. 'measure@2'
   registryVersion: number;                 // leaf registry version at measure time
   measuredAt: string;                      // ISO 8601
   states: Record<string, {                 // key: state id (signature)
@@ -150,9 +150,8 @@ null unless `status` is `'ok'`. `coverage` is set only by structural leaves. A l
 state gets `{ value: null, status: 'failed', error: <message> }` for each of its scopes on that
 state; the other leaves and the rest of the run go on.
 
-**State coverage** uses the one coverage rule: `unexplored` = not explored; `partial` = explored and
-(`actionsCapped > 0` or `depthCapped`); `complete` = explored with neither. It is
-`stateCoverage()` in `src/measure/scores.ts`, which `src/read` also uses for `SnapshotSummary.coverage`.
+**State coverage** (`states[id].coverage`) and **completeness by feature**
+(`app.completenessByFeature`) follow the one coverage rule; see [Coverage](#coverage) below.
 
 **Measure config.** The measure config file and its validation exist since statematcher-flow-config
 ([docs/flows.md](flows.md)), and its hash (`hashMeasureConfig()`) lands in `Snapshot.measureConfigHash`.
@@ -172,7 +171,7 @@ Checked at read time (`staleness()` in `src/measure/scores.ts`, `scoresStaleness
 |---|---|---|
 | `graph-changed` | sha256 of the current `graph.json` bytes differs from `graphHash` (e.g. after `crawl --resume`) | re-measure required |
 | `measure-config-changed` | the current measure config hash differs from `measureConfigHash` | re-measure required |
-| `measure-version-changed` | `MEASURE_VERSION` differs from `measureVersion` | re-measure required |
+| `measure-version-changed` | `MEASURE_VERSION` differs from `measureVersion` (e.g. a file from before `measure@2`, coverage-flags) | re-measure required |
 | `leaves-added` | `registryVersion` is older than the registry's | still valid; newer leaves are absent |
 
 `--show` refuses the first three (`stale-graph`, no ranking) and prints the ranking with a warning on
@@ -182,6 +181,56 @@ stderr for `leaves-added`. Re-running `measure <run-dir>` clears every reason.
 when the code that extracts an existing leaf changes, because old values may then be wrong. Adding a
 leaf bumps `registryVersion` (`src/measure/leaves/registry.ts`) instead: older files keep their
 values, show `leaves-added`, and the new leaf reads as "not measured" until a re-measure.
+`measure@2` (coverage-flags) moved coverage extraction to `src/measure/coverage.ts` and fills
+`app.completenessByFeature`, so every `measure@1` file is `measure-version-changed`.
+
+## Coverage
+
+How much of each state the crawl explored, computed from three stored snapshot facts only:
+`State.explored`, `State.actionsCapped` and `State.depthCapped` (no edges, depths or budgets). It is
+R8's mitigation: a partial crawl must never pass for app structure. The one rule, defined once in
+`src/measure/coverage.ts` and imported everywhere else (measure, `features.ts`, `src/read`, the
+structural leaves):
+
+| Coverage | Rule |
+|---|---|
+| `unexplored` | `!explored` |
+| `partial` | `explored && (actionsCapped > 0 \|\| depthCapped)` |
+| `complete` | `explored && actionsCapped == 0 && !depthCapped` |
+
+A state the bounded-mode depth cap stopped (`depthCapped`) is explored with no out-edges but
+blocked ones, so it is `partial`, never `complete` (planner decision B). Not explored wins over both
+caps.
+
+| Function | Result |
+|---|---|
+| `stateCoverage(state)` | One state's class. Reads `explored`, `actionsCapped` and `depthCapped`, nothing else (a test proves it with a Proxy). |
+| `coverageCounts(states)` | `{ complete, partial, unexplored }`, summing to the number of states. `SnapshotSummary.coverage` (src/read) and `Feature.coverage` (minus `ratio`) are these counts. |
+| `graphCoverage(states)` | `unexplored` when no state is explored, `complete` when every state is complete, else `partial`. An empty list (a crawl with no states, a flow that matched none) is `unexplored`, never `complete` (R8). Whole-graph, flow and app leaves carry it. Takes an array. |
+| `leafCoverage(stateOrList)` | `LeafValue.coverage` for a structural leaf: `stateCoverage` for one state, `graphCoverage` for an array. |
+| `completenessByFeature(features, states)` | Per feature of `features.json`, the `coverageCounts` of its states in the graph (an id the graph does not hold is not counted). |
+
+**In scores.json.** `states[id].coverage` is `stateCoverage` of the graph state.
+`app.completenessByFeature` is `completenessByFeature` over the run directory's `features.json`
+(written by `ariadne features`), recomputed from the graph rather than copied. It is `{}` when
+there is no `features.json`, or when the file does not describe the measured graph: a symlink,
+another `featuresVersion`, another `snapshotId`, a `graphHash` that is not the sha256 of
+`graph.json` (stale after a resumed crawl), or malformed feature entries. Measure never derives
+features itself. In each of those cases `ariadne measure` prints one line on stderr naming the run
+directory, the reason and the fix:
+
+```
+<run-dir>: app.completenessByFeature left empty (no features.json); run `ariadne features <run-dir>`, then re-measure
+```
+
+A corrupt (unparseable) `features.json` fails the measure with `invalid-config`; the message names
+the file and the same fix, and nothing is written. For a crawl set every member's `features.json`
+is parsed before any member is measured, so a corrupt one fails the set with no member's
+`scores.json` and no `scores-set.json` rewritten.
+
+**In scores-set.json.** `featureCompleteness[F][snapshotId]` is each member's
+`app.completenessByFeature[F]`, computed while that member is measured; members that do not have F
+have no entry.
 
 ## Leaf registry
 
@@ -629,11 +678,11 @@ Within a feature, states keep graph order.
 
 ### Coverage
 
-Each state is classed by the one coverage rule (`stateCoverage`, src/measure/scores.ts):
+Each state is classed by the one coverage rule (`stateCoverage` / `coverageCounts`, src/measure/coverage.ts):
 `unexplored` = `!explored`; `partial` = `explored && (actionsCapped > 0 || depthCapped)`;
 `complete` = `explored && actionsCapped == 0 && !depthCapped`. A depth-capped state is partial.
 `Feature.coverage` is the counts plus `ratio = complete / states.length` (0 when the feature has no
-states). coverage-flags (src/measure/coverage.ts) must reproduce these counts exactly.
+states). `deriveFeatures` calls `coverageCounts`, so measure's `app.completenessByFeature` gives the same counts.
 
 `Feature.flows` lists the flow ids of walkthroughs whose `featureId` is the feature's id (from
 `walkthroughs.json`, C7, when the run has one), else `[]`.

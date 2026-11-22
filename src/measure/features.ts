@@ -16,7 +16,8 @@ import { PathEscapeError, writePrivateAtomic } from '../paths.ts';
 import { parseGraphJson } from '../read/graph-json.ts';
 import { NotFoundError, readBytesIn, readTextIn } from '../read/validate.ts';
 import { normalizeName, normalizeRoute } from '../signature.ts';
-import { stateCoverage, type CoverageCounts, type FlowId } from './scores.ts';
+import { coverageCounts } from './coverage.ts';
+import type { CoverageCounts, FlowId } from './scores.ts';
 
 // ---------- C7 ----------
 
@@ -140,7 +141,7 @@ function navEntryOf(c: Control, state: State, ctx: EntryContext): NavEntry | nul
  * the feature whose routePrefix equals routePrefixOf(state.route, base) (the same rule the live
  * approximation uses, R13), else (2) the feature of its nearest ancestor (State.parent) assigned by
  * (1), else (3) unassigned (PLANNER DECISION 2026-11-22, feature-inventory review). Coverage uses the one rule
- * (stateCoverage). `walkthroughs` fills Feature.flows; null leaves every flows list empty.
+ * (./coverage.ts). `walkthroughs` fills Feature.flows; null leaves every flows list empty.
  */
 export function deriveFeatures(graph: Graph, walkthroughs: readonly WalkthroughRef[] | null): DerivedFeatures {
   const startUrl = graph.snapshot.startUrl;
@@ -192,8 +193,7 @@ export function deriveFeatures(graph: Graph, walkthroughs: readonly WalkthroughR
     const { navLabel } = entries.get(routePrefix)!;
     const id = featureIdFor(routePrefix, navLabel);
     const states = statesOf.get(routePrefix)!;
-    const counts: CoverageCounts = { complete: 0, partial: 0, unexplored: 0 };
-    for (const sid of states) counts[stateCoverage(byId.get(sid)!)]++;
+    const counts = coverageCounts(states.map((sid) => byId.get(sid)!));
     const flows = [...new Set((walkthroughs ?? []).filter((w) => w.featureId === id).map((w) => w.flowId))];
     return {
       id, name: navLabel ?? routePrefix, routePrefix, navLabel, states, flows,

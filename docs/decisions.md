@@ -398,6 +398,11 @@ Format: `docs/measure.md` "Metric tree".
   named by its base name, a source as "ARIADNE_HOME/curves" or "the repo curves/"); the full paths are
   in `path` / `paths`, for logs. The home page shows a curves or scores read failure as
   "unavailable", never an error page.
+- **Coverage (coverage-flags, 2026-11-22).** Structural leaves carry `LeafValue.coverage` from the one
+  rule in `src/measure/coverage.ts` (`unexplored` = `!explored`; `partial` = explored with
+  `actionsCapped > 0` or `depthCapped`; else `complete`), and a dead end counts only on a complete
+  state: an unexplored or depth-capped state has no traversed out-edges, which says nothing about
+  the app.
 - **Read-library rules hold.** `loadScores`, `listCurves` and `loadCurves` are `createReadApi()`
   methods: the snapshot id and curves name are checked with the shared validators (`isCurvesName`
   now lives in `src/read/validate.ts`; `curves-store.ts` re-exports it), files are read

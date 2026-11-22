@@ -91,7 +91,7 @@ function measureCommand(rest: string[]): number {
       if (values.show) return fail('invalid-config', `--show takes a run directory, not a crawl set\n${USAGE}`, 2);
       return measureSetCommand(set, json);
     }
-    if (!values.show) measureRun(runDir);
+    if (!values.show) measureRun(runDir, { log: (line) => console.error(line) });
     const scores = readScoresFileAtPath(runDir);
     if (scores === null) throw new CliError('not-found', `No scores.json in ${runDir}; run \`ariadne measure ${runDir}\` first`);
     const stale = scoresStalenessAtPath(runDir, scores);
