@@ -669,6 +669,18 @@ it disallows. Off-origin pages are never crawled anyway, so robots.txt is not co
   origin's, and connects to the address it checked (D3). The split: the tunnel judges https by the
   resolved IP, `egressAllowed()` judges URLs (and still allows everything for plain http, and in
   the route and browser-wide Fetch layers) until G2 fills it with the same `isPrivateAddress` rule.
+- **Excluded routes are recorded, not dropped** (2026-11-22, excluded-route-edges). A link whose
+  href pathname matches `excludeRoutes` (the same case-insensitive, pathname-only regex test as
+  before) is still never a candidate, never fetched and never traversed, but `explore()` now maps
+  it as a blocked edge: `activated: false`, `to: null`, `risk: 'excluded'`, `targetUrl` the href,
+  note `excluded: matches excludeRoutes /<pattern>/` (the first pattern that matches). Before, it
+  vanished, so a page whose only exit was excluded looked like an unexplained dead end. The edges
+  are emitted beside the risky-control and `robots:href` edges, before the depth-cap return, so a
+  depth-capped state shows them too. One edge per link: a risky control keeps only its risky edge,
+  and a link that is both excluded and robots-disallowed is one `excluded` edge (config wins over
+  the site's policy). In-page anchors (same URL up to the hash) only scroll and get no edge, as in
+  `candidateActions()`. A JS (non-href) navigation into an excluded route is still followed, as
+  before; out of scope.
 - **Residuals.** Sub-resources (images, fetch/XHR) on disallowed paths are still requested, by
   design; the G2 security gate (Epic 2) revisits them. `serviceWorkers: 'block'` stays: route interception, and so both the mutating-request block and
   the robots aborts, is only complete while service workers are blocked.

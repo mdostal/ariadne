@@ -314,7 +314,7 @@ legacy flag, and no leaf reads it.
 | `session` | It ends the session (sign out). | v1 |
 | `download` | It downloads a file. | v1 |
 | `robots` | A blocked-edge kind: robots.txt disallows the target. Never fetched and never traversed. | `robots-txt-respect` (1b) |
-| `excluded` | A blocked-edge kind: the target matches `excludeRoutes`. Never fetched and never traversed. | `excluded-route-edges` (1b) |
+| `excluded` | A blocked-edge kind: the target's pathname matches `excludeRoutes`. Never fetched and never traversed. Filled: `explore()` records one per non-risky link to an excluded route. | `excluded-route-edges` (1b), filled |
 
 #### Structure facts (collector rules)
 
@@ -369,6 +369,7 @@ The collector is read-only: it never clicks, focuses, scrolls or changes the DOM
 | `new-tab` | true | The action opened a new tab (closed at once). Since `robots-txt-respect` the popup is never loaded: `targetUrl` is the URL it tried to open. |
 | `left-app` | true | The action navigated off the allowed origins. The crawler went back. |
 | `budget:max-states` / `budget:per-route` | true | It led to a new state that was not recorded because of a cap. |
+| `excluded: matches excludeRoutes /<pattern>/` | false | A link whose href pathname matches an `excludeRoutes` pattern (`risk: 'excluded'`, `to: null`, `targetUrl` the href; the note names the first matching pattern). Never clicked, fetched or traversed. Config wins over robots.txt: such a link gets this edge, not `robots:href`. A risky control keeps only its risky edge. Since `excluded-route-edges` (1b). |
 | `robots:href` | false | A link whose href robots.txt disallows (`risk: 'robots'`, `to: null`, `targetUrl` the href). Never clicked. |
 | `robots:aborted-navigation` | false | The action started a main-frame navigation that the interceptor aborted for robots.txt (it failed with `net::ERR_BLOCKED_BY_CLIENT`). `targetUrl` is the aborted URL. Not counted in `stats.actionsFailed`. |
 | `robots:redirect` | false | The action's navigation redirects to a URL robots.txt disallows. The hop was refused at the response-headers stage (CDP), before that URL was requested. `targetUrl` is the disallowed URL. |

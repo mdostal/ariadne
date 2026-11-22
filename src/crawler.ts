@@ -158,6 +158,7 @@ const CLICKABLE_ROLES = new Set([
 /**
  * Candidate actions for a state, in a stable order (page order). Risky controls are never
  * candidates, nor are links to excluded routes or, given `isDisallowed`, links robots.txt disallows.
+ * explore() records all three as blocked edges instead (D11).
  */
 export function candidateActions(
   raws: RawControl[],
@@ -1065,11 +1066,16 @@ export class Crawler {
 
   /** True when the URL's pathname matches `excludeRoutes` (the rule candidateActions applies to links). */
   private onExcludedRoute(url: string): boolean {
+    return this.excludedBy(url) !== null;
+  }
+
+  /** The first `excludeRoutes` pattern the URL's pathname matches (case-insensitive), or null. */
+  private excludedBy(url: string): string | null {
     try {
       const path = new URL(url).pathname;
-      return this.cfg.excludeRoutes.some((p) => new RegExp(p, 'i').test(path));
+      return this.cfg.excludeRoutes.find((p) => new RegExp(p, 'i').test(path)) ?? null;
     } catch {
-      return false; // no pathname to test (a frame that has no URL yet)
+      return null; // no pathname to test (a frame that has no URL yet)
     }
   }
 
@@ -1285,9 +1291,22 @@ export class Crawler {
         activated: false, risk: c.risk, targetUrl: c.href, note: c.riskReason,
       });
     }
+    // Links to excluded routes become blocked edges too: never fetched, never traversed (D11). One
+    // edge per link: a risky control keeps only its risky edge, and config wins over robots.txt.
+    // In-page anchors only scroll, as in candidateActions.
+    const here = stripHash(raw.url);
+    for (const c of st.controls) {
+      if (c.risk || c.visibility === 'hidden' || !c.href || c.href.startsWith('javascript:') || stripHash(c.href) === here) continue;
+      const pattern = this.excludedBy(c.href);
+      if (pattern === null) continue;
+      this.addEdge({
+        from: st.id, to: null, action: { type: 'click', controlKey: c.key, value: c.href }, label: actionLabel({ type: 'click', controlKey: c.key, value: null }, c),
+        activated: false, risk: 'excluded', targetUrl: c.href, note: `excluded: matches excludeRoutes /${pattern}/`,
+      });
+    }
     // Links robots.txt disallows become blocked edges too: mapped, never followed (D11).
     for (const c of st.controls) {
-      if (c.risk || c.visibility === 'hidden' || !c.href || c.href.startsWith('javascript:') || this.robotsBlock(c.href) === null) continue;
+      if (c.risk || c.visibility === 'hidden' || !c.href || c.href.startsWith('javascript:') || this.excludedBy(c.href) !== null || this.robotsBlock(c.href) === null) continue;
       this.addEdge({
         from: st.id, to: null, action: { type: 'click', controlKey: c.key, value: c.href }, label: actionLabel({ type: 'click', controlKey: c.key, value: null }, c),
         activated: false, risk: 'robots', targetUrl: c.href, note: 'robots:href',

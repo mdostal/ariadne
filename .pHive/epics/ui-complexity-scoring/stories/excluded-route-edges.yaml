@@ -1,7 +1,7 @@
 id: excluded-route-edges
 epic: ui-complexity-scoring
 title: Record links to excludeRoutes as 'excluded' blocked edges instead of dropping them
-status: pending
+status: complete
 complexity: low
 methodology: bdd
 step: 1b
