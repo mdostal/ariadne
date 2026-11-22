@@ -1,7 +1,7 @@
 id: breakpoints-auto
 epic: ui-complexity-scoring
 title: Detect CSS breakpoints (`ariadne breakpoints <url>`) and resolve the `auto` viewport spec into crawl-set members
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 1c

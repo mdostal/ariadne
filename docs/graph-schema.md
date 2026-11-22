@@ -605,7 +605,23 @@ member snapshot id that is not one.
 | `members[].status` | `pending` (not started), `running`, or the snapshot's own status once it ends. |
 | `members[].note` | Absent unless something about the member needs saying, e.g. an interrupted member whose `checkpoint.json` was gone and that restarted as a new snapshot (D9). |
 | `status` | `running` while the runner runs; then `complete` when every member is `complete` or `budget-exhausted`, else `unfinished`. |
-| `breakpoints` | Null until `breakpoints-auto` (the `auto` viewport). |
+| `breakpoints` | Null unless the set was created with the `auto` viewport spec; then the `BreakpointReport` detection returned, once, before the first member (D9 `auto`). A resumed set keeps it. |
+
+```ts
+interface BreakpointReport {              // set.json.breakpoints; `ariadne breakpoints <url> --json` data
+  url: string;                            // the page probed (the config's startUrl in a set)
+  source: 'stylesheets' | 'matchMedia' | 'mixed';
+  unreadableSheets: number;               // sheets whose cssRules threw (cross-origin without CORS)
+  widths: number[];                       // breakpoints as min-width boundaries, sorted, 200..2560
+  bands: { min: number; max: number | null; pick: number }[];  // one member `auto-<pick>` per band
+}
+```
+
+| `breakpoints` field | Meaning |
+|---|---|
+| `source` | `stylesheets`: every sheet was readable. `matchMedia`: some were not and only the resize probe found widths. `mixed`: both passes contributed. |
+| `widths` | `max-width: W` is stored as W+1, the first width of the next band. |
+| `bands` | [0, w1−1], …, [wn, null], at most 6. `pick` is the largest of 390/768/1440 in the band, else its middle; the open band picks max(min, 1440). |
 
 A member that ends `interrupted` (signal, `--session-limit`, robots.txt refusing the start URL) stops
 the set: later members stay `pending`. `ariadne crawl --config <cfg> --resume-set <setId>` resumes an

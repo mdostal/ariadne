@@ -587,8 +587,9 @@ class is the preset name (`phone` → `mobile`); a config-only name and every `W
 and is named `WxH-touch`, because the viewport name becomes part of the snapshot id and must be a
 slug. `--viewports` is split on commas and a bare `touch` folds into the `WxH` before it; a leading
 `touch`, a `touch` after a name, an unknown name, a size out of range and a name listed twice are
-ConfigErrors, raised before the lock, a browser or any write. `auto` is parsed, but resolving it
-needs the resolver `breakpoints-auto` injects; without one it is a ConfigError.
+ConfigErrors, raised before the lock, a browser or any write. `auto` expands into one member per
+breakpoint band (see **`auto`** below); `resolveViewports` without a resolver still refuses it, and
+the crawl-set runner supplies one.
 
 **User agent.** The context's user-agent base follows the class: tablet → Playwright's
 `iPad (gen 7)`, mobile and touch custom sizes → `iPhone 13`, desktop and other custom sizes →
@@ -617,14 +618,94 @@ as a new set of one that it joins, at the viewport stored in its own checkpoint 
 stored class outside the four falls back to the name rule, with a warning. The crawler refuses to resume a checkpoint at another size
 (width, height, mobile, touch): one snapshot is crawled at one size. An interrupted member whose
 checkpoint is gone restarts as a new snapshot; the runner logs a warning and records it in the
-member's `note` in set.json. Mode is always `bounded`, `breakpoints` null and `totals` must be null
-until 2a and `breakpoints-auto` (`mode`, `flowsFirst` or non-null `totals` are ConfigErrors; the
-budget comes from the config and the CLI flags).
+member's `note` in set.json. Mode is always `bounded` and `totals` must be null until 2a (`mode`,
+`flowsFirst` or non-null `totals` are ConfigErrors; the budget comes from the config and the CLI
+flags). `breakpoints` is null unless the set was created with `auto`.
 
 The contract types (`CrawlSetManifest`, `CrawlSetOptions`, `BreakpointReport`, `SET_ID_RE`) live in
 `src/crawl/crawl-set-types.ts` (type-only imports) and the set.json reader in `src/read/sets.ts`
 (descriptor-checked, validates sizes, statuses and ids, and turns a corrupt file into a ConfigError
 naming it), so src/read and the UI import them without Playwright or node:sqlite.
+
+**`auto` (2026-11-22, breakpoints-auto).** `src/crawl/breakpoints.ts` finds the app's CSS
+breakpoints on one page and the runner turns them into members.
+
+- *Sheet pass.* After the page loads and settles (network idle, at most `settleTimeoutMs`), an
+  in-page script walks `document.styleSheets`: each sheet's own media list, `@import` rules (and
+  their sheets), `CSSMediaRule.media` and every nested rule list. A sheet whose `cssRules` throws
+  (cross-origin without CORS) counts in `unreadableSheets`. `min-width: W` and `width >= W` give
+  ceil(W); `max-width: W`, `width <= W` and `width > W` give floor(W)+1 (the first width of the next
+  band); `width < W` gives ceil(W); em and rem count 16 px; device widths, heights and other features
+  give nothing. Widths are de-duplicated, sorted and kept within 200–2560.
+- *Probe fallback*, only when `unreadableSheets > 0`. The viewport steps through 320, 360, 390, 414,
+  480, 600, 640, 720, 768, 820, 900, 960, 1024, 1180, 1280, 1366, 1440, 1600, 1920 (height 900) and
+  takes a layout fingerprint after two animation frames at each. Where two neighbours differ, both are
+  taken again (a flicker is not a breakpoint), then the bracket is bisected to 1 px (at most 10 more
+  resizes); the first width whose fingerprint differs from the lower one is the breakpoint. Detection
+  never fetches CSS text itself. **Deviation from the story's fingerprint:** it pinned each box's
+  left/width as a fraction of the viewport rounded to 0.05, but a fixed-width box's fraction drifts
+  with every width (the fixture's 220 px side nav flips from 0.25 to 0.20 at 978 px), which invents
+  breakpoints where no media query exists. The fingerprint is instead, for every rendered nav, header,
+  main, aside, button, a, input, select and `[role]` element (display not none, visibility not hidden,
+  with a box), its tag, display, position, float and flex-direction and its parent's display and
+  flex-direction: the discrete properties media queries switch. Limit: a query that only changes
+  sizes (a grid's column count, a width) is not seen by the probe; track counts were left out because
+  `repeat(auto-fill, …)` grids change them at every width.
+- *Source.* `stylesheets` when no sheet was unreadable; `matchMedia` (the C10 value for probe-found
+  widths) when some were and the readable sheets named no width; `mixed` otherwise.
+- *Bands.* Widths w1..wn give [0, w1−1], [w1, w2−1], …, [wn, null]. A closed band picks the largest of
+  390, 768 and 1440 inside it, else floor((min+max)/2); the open band picks max(min, 1440). More than 6
+  bands keep the 6 widest (the open band counts as widest, a tie keeps the lower band), in order.
+- *Members.* One per band, named `auto-<pick>`, source `auto`; class by pick width: below 600 mobile
+  (isMobile, hasTouch, height 844), 600–1023 tablet (isMobile, hasTouch, height 1024), 1024 and up
+  desktop (height 900).
+- *In a set.* A new set whose specs include `auto` (and no fixed resolver, `CrawlSetExtras.auto`)
+  checks its other specs before the lock, then runs detection exactly once on `startUrl` after the
+  lock is taken (or under the caller's `lockHeld`) and before the manifest is written or any member
+  starts, and records the report in `set.json.breakpoints`. A `--member` is checked against the
+  detected bands. A resumed set keeps its stored viewports and report: detection never runs again.
+  `auto` listed twice, or next to a configured viewport named `auto-<width>` (it could collide with a
+  detected member), is a ConfigError before the lock. SIGINT or SIGTERM during detection aborts it
+  (its browser closes at once), and a signal during or right after it stops the runner with
+  `CrawlSetStoppedError` before the set exists: no set.json with every member pending is written, and
+  since no member ran there is nothing to resume. A stop between members still leaves a resumable set.
+- *Deadline and caps.* Detection has one deadline (`detectTimeoutMs`: two robots.txt fetches at their
+  10 s timeout and two polite pauses at the 60 s Crawl-delay cap, plus `navigationTimeoutMs`,
+  `settleTimeoutMs` and 60 s for the page phase). The host-load wait (D4) comes first and is not
+  counted. Past the deadline the probe browser is closed and `BreakpointsTimeoutError` (reported as
+  `not-found`) is thrown, so a page that blocks its own main thread cannot hold the set's lock.
+  The in-page scripts cap what they return using only what a page cannot redefine (`typeof`, a
+  primitive string's `length`, reading an index, comparisons). They build no array or object (an
+  index or property write would run a setter the page installed on `Array.prototype` or
+  `Object.prototype`) and each returns one string, built by primitive concatenation: the sheet pass
+  `<unreadable>,<readable>` and its media texts after U+001F separators (split in Node), the
+  fingerprint its pieces after `|`. Caps: at most 2000 media texts of at most 1000 characters, 50 000
+  style rules visited, 5000 fingerprint elements and 400 000 fingerprint characters. The results are
+  checked against the same caps again on the Node side (`sheetResultOf`, `fingerprintOf`).
+- *Standalone.* `ariadne breakpoints <url> [--config <file>] [--json]` takes no crawl lock (one page
+  load, not a crawl). Exit 2 with `invalid-config` for a usage error, a bad config or a URL that is
+  not http(s) ([SEC MIN-1], checked before the config is read, robots.txt is fetched or Chromium
+  starts); exit 1 with `invalid-config` when robots.txt (or safety, at a redirect hop) refuses the
+  URL, `not-found` when it does not load (no answer, or HTTP 400 and up), `internal` otherwise.
+- *Safety: the probe browser* (`src/crawl/probe-browser.ts`). Detection loads real third-party pages
+  in Epic 2, so it runs with the crawl's D3/D11 layers, built from the same pieces
+  (`src/crawl/unrouted.ts`, `src/crawl/robots.ts`): WebSocket black hole, authenticated https CONNECT
+  tunnel, browser-wide CDP Fetch session at the request stage, guard init script, `routeWebSocket`,
+  the `context.route` interceptor, document redirect hops checked at the response stage (safety and
+  robots) with the unrouted headers stripped, service workers blocked, prerendering off, dialogs
+  dismissed, `userAgentSuffix` on a Desktop Chrome agent, `storageState` of the role. It is stricter
+  than a crawl: every non-GET/HEAD/OPTIONS request is aborted whatever `mutatingAllowPatterns` says
+  (no request is ever sent on the page's behalf), every popup and sub-frame navigation is aborted,
+  and robots.txt is fetched on first use for the origin of every main-frame navigation and redirect
+  hop, after the polite pause (raised by Crawl-delay; one above 60 s refuses). A robots.txt that gets
+  no answer at all fails closed and is reported as unreachable. A reasoned opt-out
+  (`respectRobots: false`) applies only to the config's start origin and `safety.allowedOrigins`, the
+  targets it was written for; `ariadne breakpoints <url> --config <opted-out cfg>` still honours
+  robots.txt on any other origin. The probe never clicks, types or
+  follows a link. Its wiring mirrors `Crawler.launchLayers` and friends (named in the file's header)
+  because `src/crawler.ts` could not be edited while the crawler chain was busy;
+  `test/breakpoints.test.ts` runs it against every hostile `/v2/probe/*` fixture page (a table that
+  fails when a new probe page has no row), and a follow-up extracts one shared launch module.
 
 Known limit: each member is a new snapshot with its own `robots.json`, so it fetches robots.txt
 again, after the configured `actionDelayMs` rather than the Crawl-delay the previous member learned.

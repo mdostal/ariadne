@@ -484,3 +484,24 @@ items:
   state_history:
   - state: inbox
     at: '2026-11-23T05:00:00Z'
+- id: t-029
+  state: inbox
+  kind: refactor
+  title: Extract launchLayers from crawler.ts into a shared module used by crawler.ts and probe-browser.ts
+  description: 'breakpoints-auto could not edit src/crawler.ts (crawler chain busy), so src/crawl/probe-browser.ts rebuilds
+    the crawl safety layers (browser-wide CDP Fetch, WS sink, guard.js, tunnel 407 auth, response-stage hop checks, header
+    stripping, robots per hop, block list, egress) from the exports of unrouted.ts and robots.ts, about 120 lines of mirrored
+    glue. A table-driven parity test over every hostile /v2/probe/* page guards drift. Extract the shared layer setup so both
+    use one implementation; keep the probe stricter (no mutatingAllowPatterns, all popups and sub-frame navigations aborted).
+    Schedule on the crawler chain.'
+  reporter: breakpoints-auto (orchestrator decision, option A)
+  reported_at: '2026-11-22T19:09:35Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T19:09:35Z'

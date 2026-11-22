@@ -1,0 +1,330 @@
+// A read-only probe browser: one short-lived Chromium page with the crawl's safety layers (D3, D11),
+// for tools that load a target page without crawling it (breakpoint detection, src/crawl/breakpoints.ts).
+//
+// MIRRORS src/crawler.ts (keep the two in step until they share one module; triage item
+// "extract launchLayers"):
+//   Crawler.launchLayers()     black hole + authenticated CONNECT tunnel (proxyArgs), browser-wide CDP
+//                              Fetch session at the request stage, the tunnel's 407 answer, the
+//                              context options (serviceWorkers blocked, no downloads), the guard init
+//                              script, routeWebSocket, the context.route interceptor, the page CDP
+//                              session at the document response stage, prerendering off, dialogs
+//                              dismissed
+//   Crawler.requestBlock()     egress, blockRequestPatterns, non-GET/HEAD/OPTIONS
+//   Crawler.onPausedRequest()  the browser-wide request-stage verdict
+//   Crawler.onPausedResponse() redirect hops of a document (safety, robots) and withoutUnroutedHeaders
+//   Crawler.hopBlock()         a redirect hop's safety verdict
+//   Crawler.robotsBlock(), loadRobots(), goto()   robots.txt before any navigation, Crawl-delay
+// The building blocks themselves are imported, not copied: src/crawl/unrouted.ts and src/crawl/robots.ts.
+// test/breakpoints.test.ts runs this browser against every hostile /v2/probe/* fixture page the
+// crawl's safety tests use (table-driven), so a page added for a new crawl layer fails there until
+// the probe blocks it too.
+//
+// Stricter than a crawl, on purpose (it only reads one page):
+// - every non-GET/HEAD/OPTIONS request is aborted; safety.mutatingAllowPatterns does not apply, so
+//   no request is ever sent on the page's behalf (no routeMutating walker) and every beacon is dropped;
+// - every popup and every sub-frame navigation is aborted (iframes keep their box, not their page);
+// - robots.txt is checked for the origin of every main-frame navigation and redirect hop, fetched on
+//   first use, whether or not the origin is an allowed origin. A reasoned opt-out
+//   (safety.respectRobots false) covers only the config's start origin and safety.allowedOrigins, the
+//   targets it was written for; robots.txt is honoured on every other origin.
+import { devices, chromium, type Browser, type BrowserContext, type CDPSession, type Page, type Request, type Response } from 'playwright';
+import type { CrawlConfig } from '../config.ts';
+import { waitForLoad } from '../lock.ts';
+import {
+  effectiveActionDelayMs, egressAllowed, fetchRobots, ROBOTS_MAX_CRAWL_DELAY_SEC, robotsVerdict, type RobotsPolicy,
+} from './robots.ts';
+import {
+  GUARD_BINDING, guardScript, newTunnelSecret, proxyArgs, startBlackhole, startTunnel, TUNNEL_USER, tunnelOrigins, withoutUnroutedHeaders, type LocalProxy,
+} from './unrouted.ts';
+
+const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS'];
+const TUNNEL_ORIGIN_RE = /^(https?:\/\/)?127\.0\.0\.1:(\d+)$/;
+
+/**
+ * The probe refused to load a URL: robots.txt disallows it (or a hop of it), safety refused a hop, or
+ * robots.txt could not be reached at all (no answer: the origin is down, so it fails closed).
+ */
+export class ProbeRefusedError extends Error {
+  constructor(readonly kind: 'robots' | 'blocked' | 'unreachable', readonly url: string, readonly reason: string) {
+    super(`${kind}: ${url} refused (${reason})`);
+  }
+}
+
+export interface ProbeOptions {
+  /** The first URL the probe will load: its origin is a tunnel destination. */
+  url: string;
+  viewport: { width: number; height: number };
+  log?: (m: string) => void;
+}
+
+export interface ProbePage {
+  page: Page;
+  /**
+   * Loads `url` in the page: robots.txt first (refused before any request but robots.txt), then the
+   * polite pause, then the navigation. A redirect hop robots.txt or safety refuses fails with
+   * ProbeRefusedError. Returns the main response (null when the navigation produced none).
+   * `hostLoadWait: false` skips the host-load wait (the caller waited already).
+   */
+  goto(url: string, opts?: { hostLoadWait?: boolean }): Promise<Response | null>;
+  /** Requests the safety layers refused so far (route layer, browser-wide session, guard, WebSockets, popups). */
+  readonly blocked: number;
+  close(): Promise<void>;
+}
+
+interface PausedRequest { requestId: string; request: { url: string; method: string } }
+interface PausedResponse {
+  requestId: string;
+  request: { url: string; method: string };
+  responseStatusCode?: number;
+  responseStatusText?: string;
+  responseHeaders?: { name: string; value: string }[];
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function isNavigation(req: Request): boolean {
+  try {
+    return req.isNavigationRequest();
+  } catch {
+    return false;
+  }
+}
+
+/** Opens the probe page with every layer in place; on failure nothing is left running (fail closed). */
+export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promise<ProbePage> {
+  const log = opts.log ?? (() => {});
+  const startOrigin = new URL(opts.url).origin;
+  const blockRes = cfg.safety.blockRequestPatterns.map((p) => new RegExp(p, 'i'));
+  let blocked = 0;
+  const count = (): void => {
+    blocked++;
+  };
+
+  /** Crawler.requestBlock, minus the mutating allowlist: a probe never sends a non-GET/HEAD/OPTIONS request. */
+  const requestBlock = (url: string, method: string): string | null => {
+    if (!egressAllowed(url, startOrigin)) return 'egress refused';
+    const b = blockRes.find((r) => r.test(url));
+    if (b) return `matches blockRequestPatterns /${b.source}/`;
+    if (!SAFE_METHODS.includes(method.toUpperCase())) return `${method.toUpperCase()} (a probe sends GET, HEAD and OPTIONS only)`;
+    return null;
+  };
+
+  // robots.txt per origin, fetched on first use (D11), after the polite pause (D4).
+  const policies = new Map<string, Promise<RobotsPolicy>>();
+  let delayMs = cfg.politeness.actionDelayMs;
+  const policyFor = (origin: string): Promise<RobotsPolicy> => {
+    let p = policies.get(origin);
+    if (!p) {
+      p = (async () => {
+        await sleep(delayMs);
+        const policy = await fetchRobots(origin, { userAgent: cfg.userAgentSuffix });
+        log(`robots ${origin}: ${policy.reason}`);
+        return policy;
+      })();
+      policies.set(origin, p);
+    }
+    return p;
+  };
+  /** The origins a robots opt-out (respectRobots false, with its reason) was written for. */
+  const optedOut = new Set([cfg.startUrl, ...cfg.safety.allowedOrigins].flatMap((o) => {
+    try {
+      return [new URL(o).origin];
+    } catch {
+      return [];
+    }
+  }));
+  /** Origins whose robots.txt got no answer at all (network error, timeout): refused as unreachable. */
+  const silent = new Set<string>();
+  /** Why robots.txt refuses `url` (or its Crawl-delay is above the cap), or null. */
+  const robotsBlock = async (url: string): Promise<string | null> => {
+    let origin: string;
+    try {
+      origin = new URL(url).origin;
+    } catch {
+      return 'not a URL';
+    }
+    if (!cfg.safety.respectRobots && optedOut.has(origin)) return null;
+    const policy = await policyFor(origin);
+    if (policy.status === null && policy.rules === 'disallow-all') silent.add(origin);
+    if (policy.crawlDelaySec !== null && policy.crawlDelaySec > ROBOTS_MAX_CRAWL_DELAY_SEC) {
+      return `Crawl-delay ${policy.crawlDelaySec}s exceeds cap ${ROBOTS_MAX_CRAWL_DELAY_SEC}s`;
+    }
+    delayMs = Math.max(delayMs, effectiveActionDelayMs(cfg.politeness.actionDelayMs, policy.crawlDelaySec));
+    const v = robotsVerdict(policy, url);
+    return v.allowed ? null : v.reason;
+  };
+
+  /** Main-frame navigations and hops refused: first URL of the chain -> why. */
+  const refused = new Map<string, ProbeRefusedError>();
+
+  let blackhole: LocalProxy | null = null;
+  let tunnel: LocalProxy | null = null;
+  let browser: Browser | null = null;
+  const close = async (): Promise<void> => {
+    await browser?.close().catch(() => {});
+    await blackhole?.close().catch(() => {});
+    await tunnel?.close().catch(() => {});
+    browser = null;
+    blackhole = null;
+    tunnel = null;
+  };
+
+  try {
+    // The tunnel takes only this probe's secret, held in this closure and Chromium's auth cache.
+    const secret = newTunnelSecret();
+    blackhole = await startBlackhole();
+    tunnel = await startTunnel({ secret, origins: tunnelOrigins([opts.url, ...cfg.safety.allowedOrigins]) });
+    const tunnelPort = tunnel.port;
+    browser = await chromium.launch({ headless: cfg.headless, args: proxyArgs(blackhole.port, tunnelPort) });
+
+    const browserCdp: CDPSession = await browser.newBrowserCDPSession();
+    browserCdp.on('Fetch.requestPaused', (e: PausedRequest) => {
+      void (async () => {
+        try {
+          if (requestBlock(e.request.url, e.request.method) !== null) {
+            count();
+            await browserCdp.send('Fetch.failRequest', { requestId: e.requestId, errorReason: 'BlockedByClient' });
+            return;
+          }
+          await browserCdp.send('Fetch.continueRequest', { requestId: e.requestId });
+        } catch {
+          /* the request, its target or the browser went away */
+        }
+      })();
+    });
+    const answered = new Set<string>();
+    browserCdp.on('Fetch.authRequired', (e) => {
+      const port = e.authChallenge.origin.match(TUNNEL_ORIGIN_RE)?.[2];
+      const ours = e.authChallenge.source === 'Proxy' && port === String(tunnelPort) && !answered.has(e.requestId);
+      if (ours) answered.add(e.requestId);
+      const authChallengeResponse = ours ? { response: 'ProvideCredentials' as const, username: TUNNEL_USER, password: secret } : { response: 'Default' as const };
+      browserCdp.send('Fetch.continueWithAuth', { requestId: e.requestId, authChallengeResponse }).catch(() => {});
+    });
+    await browserCdp.send('Fetch.enable', { handleAuthRequests: true, patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
+
+    const context: BrowserContext = await browser.newContext({
+      viewport: opts.viewport,
+      isMobile: false,
+      hasTouch: false,
+      deviceScaleFactor: 1,
+      userAgent: `${devices['Desktop Chrome'].userAgent} ${cfg.userAgentSuffix}`.trim(),
+      acceptDownloads: false,
+      storageState: cfg.role.storageState ?? undefined,
+      serviceWorkers: 'block',
+    });
+    context.setDefaultNavigationTimeout(cfg.politeness.navigationTimeoutMs);
+    context.setDefaultTimeout(cfg.politeness.settleTimeoutMs + 2000);
+    await context.exposeBinding(GUARD_BINDING, count);
+    await context.addInitScript(guardScript({ dropBeacons: true, beaconAllow: [] }));
+    await context.routeWebSocket(() => true, async (ws) => {
+      count();
+      await ws.close({ code: 1008, reason: 'blocked by the probe' }).catch(() => {});
+    });
+    let page: Page | null = null;
+    await context.route('**/*', async (route) => {
+      const req = route.request();
+      const url = req.url();
+      if (requestBlock(url, req.method()) !== null) {
+        count();
+        return route.abort('blockedbyclient');
+      }
+      if (!isNavigation(req)) return route.continue();
+      // Only the probe page's own main frame navigates: popups and sub-frames are never loaded.
+      let main = false;
+      try {
+        main = req.frame().page() === page && req.frame().parentFrame() === null;
+      } catch {
+        main = false; // a popup's first navigation has no frame yet
+      }
+      if (!main) {
+        count();
+        return route.abort('blockedbyclient');
+      }
+      const why = await robotsBlock(url);
+      if (why !== null) {
+        refused.set(url, new ProbeRefusedError('robots', url, why));
+        log(`  robots: ${url} (${why}); aborted`);
+        return route.abort('blockedbyclient');
+      }
+      return route.continue();
+    });
+    page = await context.newPage();
+    const cdp = await context.newCDPSession(page);
+    cdp.on('Fetch.requestPaused', (e: PausedResponse) => {
+      void (async () => {
+        const fail = (): Promise<unknown> => cdp.send('Fetch.failRequest', { requestId: e.requestId, errorReason: 'BlockedByClient' });
+        try {
+          const status = e.responseStatusCode ?? 0;
+          const loc = (e.responseHeaders ?? []).find((h) => h.name.toLowerCase() === 'location')?.value;
+          if (status >= 300 && status < 400 && loc) {
+            const url = e.request.url;
+            let next: string | null = null;
+            try {
+              next = new URL(loc, url).href;
+            } catch {
+              /* the browser cannot follow it either */
+            }
+            if (next !== null) {
+              const unsafe = SAFE_METHODS.includes(e.request.method.toUpperCase()) ? requestBlock(next, 'GET') : `${status} after a ${e.request.method} navigation`;
+              if (unsafe !== null) {
+                count();
+                refused.set(url, new ProbeRefusedError('blocked', url, `redirect to ${next}: ${unsafe}`));
+                log(`  blocked: ${url} redirects to ${next} (${unsafe}); aborted`);
+                await fail();
+                return;
+              }
+              const why = await robotsBlock(next);
+              if (why !== null) {
+                refused.set(url, new ProbeRefusedError('robots', url, `redirect to ${next}: ${why}`));
+                log(`  robots: ${url} redirects to ${next} (${why}); aborted`);
+                await fail();
+                return;
+              }
+            }
+          }
+          const stripped = withoutUnroutedHeaders(e.responseHeaders ?? []);
+          if (stripped !== null) {
+            if (stripped.speculation) count();
+            await cdp.send('Fetch.continueResponse', { requestId: e.requestId, responseCode: status, responsePhrase: e.responseStatusText ?? '', responseHeaders: stripped.kept });
+            return;
+          }
+          await cdp.send('Fetch.continueRequest', { requestId: e.requestId });
+        } catch {
+          /* the page or the browser went away while the response was paused */
+        }
+      })();
+    });
+    await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Response' }] });
+    await cdp.send('Page.setPrerenderingAllowed', { isAllowed: false });
+    page.on('dialog', (d) => d.dismiss().catch(() => {}));
+
+    const thePage = page;
+    return {
+      page: thePage,
+      get blocked() {
+        return blocked;
+      },
+      close,
+      async goto(url: string, gotoOpts: { hostLoadWait?: boolean } = {}): Promise<Response | null> {
+        // D4: wait while the host is overloaded, then robots.txt, then the pause, then the page.
+        if (gotoOpts.hostLoadWait !== false) await waitForLoad(cfg.politeness, log);
+        const why = await robotsBlock(url);
+        if (why !== null) throw new ProbeRefusedError(silent.has(new URL(url).origin) ? 'unreachable' : 'robots', url, why);
+        await sleep(delayMs);
+        refused.clear();
+        try {
+          return await thePage.goto(url, { waitUntil: 'load' });
+        } catch (e) {
+          const r = refused.get(url) ?? [...refused.values()][0];
+          if (r && /ERR_BLOCKED_BY_CLIENT/.test((e as Error).message)) throw r;
+          throw e;
+        }
+      },
+    };
+  } catch (e) {
+    await close();
+    throw e;
+  }
+}

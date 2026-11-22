@@ -8,6 +8,10 @@
 //
 // Each member is a full, separate crawl (src/crawler.ts crawl()): its own browser, safety layers,
 // tunnel and WebSocket sink, all closed before the next member starts. Members never share state.
+//
+// `auto` (breakpoints-auto, D9): a new set whose specs include `auto` runs detectBreakpoints once,
+// after the lock is taken and before set.json is first written, and records its BreakpointReport in
+// set.json.breakpoints. The other specs are checked before the lock.
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import {
@@ -21,7 +25,8 @@ import { confine, ensurePrivateDir, isSlug, runsRoot } from '../paths.ts';
 import { readCrawlSetManifest, setDirFor } from '../read/sets.ts';
 import { isSnapshotId } from '../read/validate.ts';
 import { writeFileAtomic } from '../store.ts';
-import { isSetId, type CrawlSetManifest, type CrawlSetMember, type CrawlSetOptions } from './crawl-set-types.ts';
+import { autoViewports, detectBreakpoints } from './breakpoints.ts';
+import { isSetId, type BreakpointReport, type CrawlSetManifest, type CrawlSetMember, type CrawlSetOptions } from './crawl-set-types.ts';
 
 // The contract types, the set id rule and the set.json reader live in modules src/read can import.
 export * from './crawl-set-types.ts';
@@ -38,7 +43,10 @@ export interface CrawlSetExtras {
    * as a new set of one that it joins.
    */
   resumeDir?: string;
-  /** breakpoints-auto's resolver for `auto`. */
+  /**
+   * A fixed resolver for `auto`, used instead of detection (set.json.breakpoints stays null). Without
+   * one, a new set whose specs include `auto` runs breakpoint detection once, under the set's lock.
+   */
   auto?: AutoViewportResolver;
   log?: (msg: string) => void;
   /** Called after each member's crawl returns (the CLI prints it). */
@@ -49,7 +57,15 @@ export interface CrawlSetExtras {
 export interface CrawlSetDeps {
   acquireLockHandle: typeof acquireLockHandle;
   crawl: (opts: CrawlOptions) => Promise<CrawlResult>;
+  /** breakpoints-auto: detection for `auto` (default: detectBreakpoints in src/crawl/breakpoints.ts). */
+  detectBreakpoints?: (url: string, cfg: CrawlConfig, opts: { log?: (m: string) => void; signal?: AbortSignal }) => Promise<BreakpointReport>;
 }
+
+/**
+ * SIGINT or SIGTERM arrived while `auto` detection ran: the set was never created (no set.json, no
+ * member ran), so there is nothing to resume. Run the command again.
+ */
+export class CrawlSetStoppedError extends Error {}
 
 /** A finished member: nothing left to run (D9). */
 function done(status: CrawlSetMember['status']): boolean {
@@ -64,6 +80,11 @@ interface Plan {
   member: string | null;
   /** A new set of one whose member resumes this run directory (a snapshot from before crawl sets). */
   legacyResume: { dir: string; snapshotId: string } | null;
+  /**
+   * A new set whose specs include `auto` and no fixed resolver: `viewports` holds the other specs
+   * only (checked now), and the set is resolved again after detection, under the lock.
+   */
+  detect: boolean;
 }
 
 function plan(opts: CrawlSetOptions & CrawlSetExtras, cfg: CrawlConfig, root: string): Plan {
@@ -111,11 +132,22 @@ function plan(opts: CrawlSetOptions & CrawlSetExtras, cfg: CrawlConfig, root: st
     if (m.target !== cfg.target || m.role !== cfg.role.name) throw new ConfigError(`Crawl set ${setId} is for ${m.target}/${m.role}, not ${cfg.target}/${cfg.role.name}`);
     viewports = m.viewports;
   }
-  viewports ??= resolveViewports(opts.viewports, cfg, opts.auto);
+  // `auto` without a fixed resolver is detected after the lock is taken; every other spec (and a
+  // name listed twice among them) is checked here, before the lock.
+  const detect = viewports === null && opts.auto === undefined && opts.viewports.includes('auto');
+  if (viewports === null && opts.viewports.filter((v) => v === 'auto').length > 1) throw new ConfigError('Invalid viewports: "auto" is listed twice');
+  viewports ??= resolveViewports(opts.viewports, cfg, detect ? () => [] : opts.auto);
+  // Detected members are named auto-<width>: another viewport with such a name could collide with one.
+  const autoNamed = detect ? viewports.find((v) => /^auto-\d+$/.test(v.name)) : undefined;
+  if (autoNamed) throw new ConfigError(`Invalid viewports: "${autoNamed.name}" may collide with a member \`auto\` detects (auto-<width>); rename it`);
+  if (!detect) checkMember(member, viewports);
+  return { setId, viewports, member, legacyResume, detect };
+}
+
+function checkMember(member: string | null, viewports: ResolvedViewport[]): void {
   if (member !== null && !viewports.some((v) => v.name === member)) {
     throw new ConfigError(`--member ${JSON.stringify(member)} is not a viewport of this set (${viewports.map((v) => v.name).join(', ')})`);
   }
-  return { setId, viewports, member, legacyResume };
 }
 
 /** The member viewport for a pre-set checkpoint, from its own snapshot.viewport (checked like a spec). */
@@ -152,6 +184,7 @@ function sleep(ms: number): Promise<void> {
  */
 export async function runCrawlSet(opts: CrawlSetOptions & CrawlSetExtras & { lockHeld?: LockHandle }, _deps: Partial<CrawlSetDeps> = {}): Promise<CrawlSetManifest> {
   const deps: CrawlSetDeps = { acquireLockHandle, crawl: crawlOne, ..._deps };
+  const detect = deps.detectBreakpoints ?? detectBreakpoints;
   const log = opts.log ?? ((m: string) => console.log(m));
   if (opts.mode !== 'bounded') throw new ConfigError(`mode "${opts.mode}" is not available yet (crawl modes arrive with crawl-mode-full and crawl-mode-flows)`);
   if (opts.flowsFirst) throw new ConfigError('flowsFirst needs crawl mode "flows", which is not available yet');
@@ -164,12 +197,14 @@ export async function runCrawlSet(opts: CrawlSetOptions & CrawlSetExtras & { loc
   const root = runsRoot(cfg.outDir);
   const p = plan(opts, cfg, root);
 
-  const handle = opts.lockHeld ?? deps.acquireLockHandle(undefined, `${cfg.target}/${cfg.role.name}/${p.viewports.map((v) => v.name).join(',')}`);
+  const handle = opts.lockHeld ?? deps.acquireLockHandle(undefined, `${cfg.target}/${cfg.role.name}/${p.detect ? opts.viewports.join(',') : p.viewports.map((v) => v.name).join(',')}`);
   // A signal between two members stops the set before the next one starts; during a member, the
   // crawler stops at its next safe point and the member ends interrupted.
   let signalled = false;
+  const stopDetection = new AbortController();
   const onSignal = (): void => {
     signalled = true;
+    stopDetection.abort();
   };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
@@ -180,6 +215,23 @@ export async function runCrawlSet(opts: CrawlSetOptions & CrawlSetExtras & { loc
       manifest = readCrawlSetManifest(root, p.setId); // again, now that this process holds the lock
       if (manifest.configHash !== hash) log(`warning: the config changed since crawl set ${manifest.id} started (configHash ${manifest.configHash.slice(0, 12)} -> ${hash.slice(0, 12)})`);
     } else {
+      // `auto` (D9): detection runs once, here, under this set's single lock and before any member.
+      let breakpoints: BreakpointReport | null = null;
+      if (p.detect) {
+        // A signal during detection closes its browser at once, and a signal during or right after
+        // it stops here: the set is never created (no set.json with every member pending). No member
+        // ran, so there is nothing to resume; a stop between members still leaves a resumable set.
+        const stopped = (): CrawlSetStoppedError => new CrawlSetStoppedError(`crawl set stopped by a signal during breakpoint detection, before it started; nothing was written`);
+        try {
+          breakpoints = await detect(cfg.startUrl, cfg, { log, signal: stopDetection.signal });
+        } catch (e) {
+          if (signalled) throw stopped();
+          throw e;
+        }
+        if (signalled) throw stopped();
+        p.viewports = resolveViewports(opts.viewports, cfg, () => autoViewports(breakpoints!));
+        checkMember(p.member, p.viewports);
+      }
       let id = `${cfg.target}-${cfg.role.name}-set-${stamp()}`;
       // Set ids have one-second resolution: never reuse an existing set's directory.
       for (let i = 0; existsSync(setDirFor(root, id)); i++) {
@@ -191,7 +243,7 @@ export async function runCrawlSet(opts: CrawlSetOptions & CrawlSetExtras & { loc
         setVersion: 1, id, target: cfg.target, role: cfg.role.name, mode: 'bounded', configPath: opts.configPath ?? '', configHash: hash,
         createdAt: new Date().toISOString(), viewports: p.viewports,
         members: p.viewports.map((v) => ({ viewportName: v.name, snapshotId: null, runDir: null, status: 'pending' as const })),
-        status: 'pending', breakpoints: null,
+        status: 'pending', breakpoints,
       };
       if (p.legacyResume) Object.assign(manifest.members[0], { snapshotId: p.legacyResume.snapshotId, runDir: p.legacyResume.dir, status: 'interrupted' });
     }

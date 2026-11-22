@@ -115,8 +115,20 @@ stable across crawls of an unchanged app.
 
 Viewports (D9): presets `desktop` (1440x900), `tablet` (768x1024, touch) and `mobile` (390x844,
 touch; `phone` is an alias), a name from the config's `viewports` (a config entry under a preset name
-changes its size and keeps its class), `WxH`, or `WxH,touch` (named `WxH-touch`). In `--viewports` a
-bare `touch` belongs to the size before it. The default is `--viewport desktop`. `--member <viewport>`
+changes its size and keeps its class), `WxH`, `WxH,touch` (named `WxH-touch`), or `auto`. In `--viewports` a
+bare `touch` belongs to the size before it. `--viewports auto` detects the start page's CSS breakpoints
+once, under the set's lock, crawls one member per breakpoint band (`auto-<width>`, e.g. `auto-768`,
+`auto-1440`) and records the report in `set.json.breakpoints`.
+
+```sh
+npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewports auto
+npx tsx src/cli.ts breakpoints https://app.example.com/ --json   # { ok, data: BreakpointReport | error }
+```
+
+`breakpoints <url> [--config <file>]` loads one http(s) page read-only (robots.txt first, GET requests
+only, nothing clicked or typed, popups never opened), reads the media queries of its style sheets and,
+when a cross-origin sheet is unreadable, resizes the viewport to find where the layout changes. It
+takes no crawl lock. The default is `--viewport desktop`. `--member <viewport>`
 runs only that member of the set; `--resume <runDir>` still resumes one snapshot (inside its set, or, for a
 snapshot from before crawl sets, at its own stored viewport in a new set of one); it takes no `--viewports`,
 and a `--viewport` must name the checkpoint's own viewport.

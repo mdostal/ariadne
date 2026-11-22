@@ -263,7 +263,7 @@ test('AC2/AC4: invalid viewports, mode or member fail with ConfigError before th
   const out = tmp('invalid');
   fx.hits.length = 0;
   for (const [viewports, over] of [
-    [['0x700'], {}], [['huge'], {}], [['auto'], {}], [['desktop', 'desktop'], {}],
+    [['0x700'], {}], [['huge'], {}], [['auto', 'huge'], {}], [['desktop', 'desktop'], {}],
     [['desktop'], { mode: 'full' }], [['desktop'], { flowsFirst: true }], [['desktop', 'mobile'], { member: 'tablet' }],
     [['desktop'], { resumeSetId: 'fixture-signed-out-set-20261120T000000Z' }], [['desktop'], { resumeSetId: '../x' }],
     [['desktop'], { totals: { states: 5, timeSec: null } }], [['desktop'], { totals: { states: null, timeSec: 60 } }],
