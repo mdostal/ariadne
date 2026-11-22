@@ -408,3 +408,22 @@ items:
   state_history:
   - state: inbox
     at: '2026-11-22T16:00:00Z'
+- id: t-025
+  state: inbox
+  kind: bug
+  title: https crawls write Chromium's NSS database into HOME
+  description: Any https page load writes .local/share/pki/nssdb into HOME (pre-existing). Under scripts/env.sh that is the
+    sandbox HOME under /pantheon, so the host rule holds, but after a real https crawl the next `npm test` posttest (sandbox
+    HOME must be empty) fails. Give Chromium a per-crawl HOME/XDG_DATA_HOME under the run's temp dir, or allowlist the entry
+    with a comment.
+  reporter: crawl-unrouted-request-block re-review
+  reported_at: '2026-11-22T19:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T19:00:00Z'
