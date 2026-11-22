@@ -70,3 +70,31 @@ export function listJobsIn(home: string, o: { active?: boolean } = {}): JobStatu
   out.sort((a, b) => (a.queuedAt < b.queuedAt ? -1 : a.queuedAt > b.queuedAt ? 1 : a.id < b.id ? -1 : 1));
   return out;
 }
+
+/**
+ * The crawl sets an active job targets (CrawlSetSummary.running, ui-crawl-sets-list): for every
+ * queued or running job under `home`, its QueueJob file ARIADNE_HOME/queue/<id>.json (C9, immutable
+ * once written; jobs share their QueueJob's id) names the set in `setId`. A job with no queue file
+ * (a measure job), a queue file that is not a QueueJob of that id, or one that is a symlink or
+ * resolves outside `home`, targets no set. Only `id` and `setId` are read: crawl-run-queue owns the
+ * rest of the QueueJob shape.
+ */
+export function activeSetIdsIn(home: string): Set<string> {
+  const out = new Set<string>();
+  for (const job of listJobsIn(home, { active: true })) {
+    let text: string | null;
+    try {
+      text = readTextIn(home, 'queue', `${job.id}.json`);
+    } catch {
+      continue; // a symlink, or outside home
+    }
+    if (text === null) continue;
+    try {
+      const q = JSON.parse(text) as { id?: unknown; setId?: unknown } | null;
+      if (q && typeof q === 'object' && q.id === job.id && typeof q.setId === 'string') out.add(q.setId);
+    } catch {
+      // not JSON: targets no set
+    }
+  }
+  return out;
+}

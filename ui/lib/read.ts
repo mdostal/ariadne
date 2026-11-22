@@ -10,19 +10,31 @@ import "server-only";
 // nothing here takes a root or a path. Each call reads the files again (loadScores keeps a scored
 // result keyed by file content, src/read/scores.ts).
 import * as readLibrary from "@ariadne/read";
-import type { AvailableReadApi, CurvesSelection, LoadedScores, SnapshotSummary } from "@ariadne/read";
+import type { AvailableReadApi, CrawlSetListing, CurvesSelection, LoadedScores, SnapshotSummary } from "@ariadne/read";
 
 export {
   CorruptJobError,
   isJobId,
+  isSetId,
   isSnapshotId,
   isStateId,
+  NoScoresError,
   NotFoundError,
+  stateCoverage,
+  type CoverageCounts,
+  type CrawlSetListing,
+  type CrawlSetSummary,
+  type CrawlSetViewport,
   type CurvesSelection,
   type JobStatus,
   type LoadedScores,
   type SnapshotSummary,
+  type StaleReason,
+  type UnreadableCrawlSet,
 } from "@ariadne/read";
+
+/** A snapshot's graph, as loadGraph returns it (C11). */
+export type SnapshotGraph = ReturnType<AvailableReadApi["loadGraph"]>;
 
 /** The read-library version this facade was written against (READ_API_VERSION in src/read/index.ts). */
 const EXPECTED_READ_API_VERSION = 1;
@@ -42,6 +54,21 @@ checkReadLibrary(readLibrary);
 /** The read API over the environment's roots (src/paths.ts). */
 export function readApi(): AvailableReadApi {
   return readLibrary.createReadApi();
+}
+
+/** Every crawl set under the runs root, newest first, with its members and badge facts (C11 listCrawlSets). */
+export function listCrawlSets(): CrawlSetListing[] {
+  return readApi().listCrawlSets();
+}
+
+/** The crawl sets and the snapshots outside them, each run directory read once (listRuns, additive to C11). */
+export function listRuns(): { sets: CrawlSetListing[]; others: SnapshotSummary[] } {
+  return readApi().listRuns();
+}
+
+/** Snapshot `id`'s graph; NotFoundError for a malformed or unknown id (C11 loadGraph). */
+export function loadGraph(id: string): SnapshotGraph {
+  return readApi().loadGraph(id);
 }
 
 /** Every v2 snapshot under the runs root, newest first (C11 listSnapshots). */

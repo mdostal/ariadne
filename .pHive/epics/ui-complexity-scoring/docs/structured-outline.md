@@ -523,6 +523,30 @@ export interface CliEnvelope<T> { ok: boolean; data?: T; jobId?: string;
   error?: { code: JobErrorCode; message: string } }               // every subcommand's --json output
 ```
 
+**Additions made during execution (ui-crawl-sets-list, 2026-11-22).** Additive to the shapes above; no C11 name changed.
+
+```ts
+export interface CrawlSetSummary {        // C11 fields as above, plus:
+  readable: true;                         // the readable side of CrawlSetListing
+  viewports: CrawlSetViewport[];          // one row per set.json viewport, manifest order
+  scoresSetStale: boolean;                // scores-set.json member hashes no longer match
+}
+export interface CrawlSetViewport { name: string; class: ViewportClass; width: number; height: number;
+  isMobile: boolean; hasTouch: boolean; source: 'preset' | 'custom' | 'auto';
+  status: CrawlSetMember['status']; snapshotId: string | null }
+export interface UnreadableCrawlSet { id: string; createdAt: string; running: boolean; readable: false }
+export type CrawlSetListing = CrawlSetSummary | UnreadableCrawlSet;
+// ReadApi: listCrawlSets(): CrawlSetListing[]; listRuns(): { sets: CrawlSetListing[]; others: SnapshotSummary[] };
+// NoScoresError extends NotFoundError: loadScores throws it only for an existing snapshot with no scores.json.
+```
+
+- `readable` (with `UnreadableCrawlSet`): the G1 brief (view 1a) lists a set whose `set.json` cannot be read as "Could not read this set"; a discriminated union keeps made-up target, role or mode values out of the UI.
+- `viewports`: `members: SnapshotSummary[]` cannot hold a pending member (it has no snapshot) or a viewport's size and touch flag, which the members table shows for every row.
+- `scoresSetStale`: the "Stale scores" badge also fires when `scores-set.json` no longer matches a member's `graph.json` or `scores.json` bytes, which no member's own `StaleReason` says.
+- `listRuns`: the home view needs the sets and the snapshots outside them; one pass reads each member graph once instead of twice.
+- `NoScoresError`: "not measured" must not be inferred from an error message, since a refused path throws the same message.
+- `chunksCompleted` reads a finished snapshot's `checkpoint.json` only past its first 64 bytes when they open with `"checkpointVersion": 2` as the first key, so a `CheckpointV2` writer keeps the C9 field order (`checkpointVersion` first). A running snapshot's checkpoint is read whole anyway.
+
 `src/read/` never imports `node:sqlite`. `readGraphJson` moves from `src/store.ts:20` into a JSON-only **`src/read/graph-json.ts`**, which `src/store.ts` re-exports for existing callers, so the Next bundle never pulls in `node:sqlite` (R6). Roots come from `src/paths.ts`: `ARIADNE_HOME` (default `~/.ariadne`, set under `/pantheon` by `scripts/env.sh`) and the runs root (`ARIADNE_RUNS`, else the config `outDir`, default `runs`). They never come from request input.
 
 ---

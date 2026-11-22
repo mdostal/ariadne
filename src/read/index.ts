@@ -10,7 +10,8 @@
 // - Modules under src/read also hold path-taking helpers for trusted local callers (the CLI,
 //   src/store.ts, src/measure): resolveIn/openIn/readTextIn/readBytesIn (validate.ts),
 //   readGraphJson (graph-json.ts) and readScoresFileAtPath/scoresStalenessAtPath/loadScoresIn/
-//   curvesReaderIn (scores.ts), loadFeaturesIn (artifacts.ts). They
+//   curvesReaderIn/scoresBytesStaleness (scores.ts), loadFeaturesIn (artifacts.ts), activeSetIdsIn
+//   (queue.ts) and readRun/summarizeRun/listCrawlSetsIn/listSnapshotsIn/listRunsIn (sets.ts). They
 //   are imported from their own modules and never re-exported here, so the UI server, which imports
 //   only this file, cannot reach them.
 // - Every id, name or path a caller passes is checked by its validator in validate.ts, every file
@@ -19,24 +20,25 @@
 //   NotFoundError, whatever the reason.
 // - Every call reads the files again. The one cache is loadScores' scored result, keyed by the
 //   content of scores.json and the curves version (src/read/scores.ts), so it can never be out of date.
-import { readdirSync } from 'node:fs';
 import type { CoverageCounts, SetScoresFile, StaleReason } from '../measure/scores.ts';
-import { coverageCounts } from '../measure/coverage.ts';
 import type { CrawlMode, Graph, SnapshotMeta, ViewportClass } from '../model.ts';
-import type { CrawlSetManifest } from '../crawl/crawl-set-types.ts';
+import type { CrawlSetManifest, CrawlSetMember } from '../crawl/crawl-set-types.ts';
+import type { ResolvedViewport } from '../config.ts';
 import { ariadneHome, curvesRepoDir, PathEscapeError, runsRoot } from '../paths.ts';
 import type { JobStatus } from '../jobs.ts';
 import type { FeaturesFile } from '../measure/features.ts';
 import { loadFeaturesIn } from './artifacts.ts';
-import { parseCheckpointGraph, parseGraphJson } from './graph-json.ts';
 import { listJobsIn, loadJobIn } from './queue.ts';
 import { curvesReaderIn, loadScoresIn, type LoadedScores } from './scores.ts';
-import { isFileIn, isScreenshotPath, isSnapshotId, isStateId, NotFoundError, readTextIn, resolveIn } from './validate.ts';
+import { listCrawlSetsIn, listRunsIn, listSnapshotsIn, readRun } from './sets.ts';
+import { isFileIn, isScreenshotPath, isStateId, NotFoundError, resolveIn } from './validate.ts';
 import type { CurvesFile, CurvesSelection } from '../measure/curves.ts';
 import type { ScoredSnapshot } from '../measure/tree.ts';
 
 export { rankStates, UnsupportedScoresError, type RankedState } from './scores.ts';
-export { isCurvesName, isJobId, isScreenshotPath, isSnapshotId, isStateId, isTargetSlug, JOB_ID_RE, NotFoundError } from './validate.ts';
+export { stateCoverage } from './sets.ts';
+export { isCurvesName, isJobId, isScreenshotPath, isSnapshotId, isStateId, isTargetSlug, JOB_ID_RE, NoScoresError, NotFoundError } from './validate.ts';
+export { isSetId } from '../crawl/crawl-set-types.ts';
 export { CorruptJobError } from './queue.ts';
 export { UnsupportedFeaturesError } from './artifacts.ts';
 export type { CliEnvelope, JobErrorCode, JobKind, JobStatus } from '../jobs.ts';
@@ -73,8 +75,13 @@ type CrawlSetStatus = CrawlSetManifest['status'];
  * (AvailableReadApi); a story that implements a function adds its name there.
  */
 export interface ReadApi {
-  listCrawlSets(): CrawlSetSummary[];
+  listCrawlSets(): CrawlSetListing[];
   listSnapshots(): SnapshotSummary[];
+  /**
+   * Additive to C11 (ui-crawl-sets-list): listCrawlSets() and the snapshots outside every listed set,
+   * in one pass over the runs root, so the home view reads each member graph once.
+   */
+  listRuns(): { sets: CrawlSetListing[]; others: SnapshotSummary[] };
   loadGraph(id: string): Graph;
   loadScores(id: string, o?: { curves?: CurvesSelection }): ScoredSnapshot & { stale: StaleReason | null };
   loadSetScores(setId: string): SetScoresFile;
@@ -100,9 +107,49 @@ export interface CrawlSetSummary {
   mode: CrawlMode;
   createdAt: string;
   status: CrawlSetStatus;
-  /** An active job targets it. */
+  /** An active job targets it: a queued or running JobStatus whose QueueJob (ARIADNE_HOME/queue/<id>.json) has this setId. */
   running: boolean;
+  /** The SnapshotSummary of every member whose graph can be read, in manifest order. Pending members have none. */
   members: SnapshotSummary[];
+  // The three fields below are additive to C11 (ui-crawl-sets-list), in the way CrawlSetMember.note is
+  // additive to C10 (recorded in the outline's C11): C11's members[] cannot hold a pending member (no
+  // snapshot) or a viewport's size, and the G1 brief (view 1a) lists a set whose set.json cannot be read.
+  /** Always true here: a set whose set.json cannot be read is an UnreadableCrawlSet instead. */
+  readable: true;
+  /** One row per set.json viewport, in manifest order, with the member's crawl status and snapshot id (null while pending). */
+  viewports: CrawlSetViewport[];
+  /** scores-set.json no longer matches the members: a member hash (graph.json or scores.json bytes) differs, or the file is not this set's. */
+  scoresSetStale: boolean;
+}
+
+/**
+ * A set directory whose set.json is missing or malformed (additive to C11): only what is known
+ * without the manifest, so no made-up target, role or mode can be shown. createdAt comes from the
+ * UTC stamp in the id.
+ */
+export interface UnreadableCrawlSet {
+  id: string;
+  createdAt: string;
+  running: boolean;
+  readable: false;
+}
+
+/** What listCrawlSets returns per set directory: a summary, or the unreadable marker (discriminated on `readable`). */
+export type CrawlSetListing = CrawlSetSummary | UnreadableCrawlSet;
+
+/** One viewport of a crawl set and the state of its member (additive to C11, see CrawlSetSummary.viewports). */
+export interface CrawlSetViewport {
+  name: string;
+  class: ViewportClass;
+  width: number;
+  height: number;
+  isMobile: boolean;
+  hasTouch: boolean;
+  source: ResolvedViewport['source'];
+  /** set.json's member status: 'pending' until the member's crawl starts. */
+  status: CrawlSetMember['status'];
+  /** The member's snapshot (run directory) id; null while pending. */
+  snapshotId: string | null;
 }
 
 export interface SnapshotSummary {
@@ -116,16 +163,17 @@ export interface SnapshotSummary {
   status: SnapshotMeta['status'];
   states: number;
   edges: number;
+  /** Per state, by the one coverage rule (stateCoverage). */
   coverage: CoverageCounts;
-  /** Always 0 for now: ui-crawl-sets-list fills it from CheckpointV2.chunk.completed. */
+  /** CheckpointV2.chunk.completed (C9's one chunk counter); 0 without a version-2 checkpoint.json. */
   chunksCompleted: number;
-  /** `stale` is always null for now: ui-crawl-sets-list fills it (src/read/sets.ts) from the C2 staleness check. */
+  /** present: scores.json exists. stale: the C2 staleness of scores.json against graph.json (null: fresh, or not present). */
   scores: { present: boolean; stale: StaleReason | null };
 }
 
 /** The ReadApi functions that exist today. */
 export type AvailableReadApi = Pick<ReadApi,
-  'listSnapshots' | 'loadGraph' | 'screenshotPath' | 'loadJob' | 'listJobs' | 'loadScores' | 'listCurves' | 'loadCurves'
+  'listCrawlSets' | 'listRuns' | 'listSnapshots' | 'loadGraph' | 'screenshotPath' | 'loadJob' | 'listJobs' | 'loadScores' | 'listCurves' | 'loadCurves'
   | 'loadFeatures'>;
 
 /** Where the library reads from. Set by code or by the environment (src/paths.ts), never by a request. */
@@ -149,49 +197,12 @@ function shown(v: unknown): string {
 }
 
 /**
- * The graph of the run directory `id`: graph.json when there is one, else checkpoint.json's graph
- * (a crawl writes graph.json only when it finishes or stops, so a resumed crawl shows its last
- * finished graph until it stops again). Throws NotFoundError for an id that is malformed or
- * unknown, or whose directory or graph file is a symlink or resolves outside the runs root, and
- * the reader's own error for another schemaVersion or a corrupt file.
+ * The graph of the run directory `id` (readRun in ./sets.ts): graph.json when there is one, else
+ * checkpoint.json's graph. Throws NotFoundError for an id that is malformed or unknown, or whose
+ * directory or graph file is a symlink or resolves outside the runs root.
  */
 function readRunGraph(root: string, id: string): Graph {
-  if (!isSnapshotId(id)) throw new NotFoundError(`No snapshot ${shown(id)}`);
-  try {
-    const finished = readTextIn(root, id, 'graph.json');
-    if (finished !== null) return parseGraphJson(finished);
-    const running = readTextIn(root, id, 'checkpoint.json');
-    if (running !== null) return parseCheckpointGraph(running);
-  } catch (e) {
-    if (e instanceof PathEscapeError) throw new NotFoundError(`No snapshot ${shown(id)}`);
-    throw e;
-  }
-  throw new NotFoundError(`No snapshot ${shown(id)}`);
-}
-
-function summarize(root: string, id: string, g: Graph): SnapshotSummary {
-  const coverage = coverageCounts(g.states);
-  let scoresPresent = false;
-  try {
-    scoresPresent = isFileIn(root, id, 'scores.json');
-  } catch {
-    // scores.json is a symlink or resolves outside the runs root: not ours, so not present.
-  }
-  const s = g.snapshot;
-  return {
-    id,
-    target: s.target,
-    role: s.role,
-    viewportName: s.viewport.name,
-    viewportClass: s.viewport.class,
-    crawlSet: s.crawlSet,
-    status: s.status,
-    states: g.states.length,
-    edges: g.edges.length,
-    coverage,
-    chunksCompleted: 0,
-    scores: { present: scoresPresent, stale: null },
-  };
+  return readRun(root, id).graph;
 }
 
 // ---------- the API ----------
@@ -212,23 +223,21 @@ export function createReadApi(
    * breaks the list, and a snapshot is never listed twice under an alias.
    */
   function listSnapshots(): SnapshotSummary[] {
-    let names: string[];
-    try {
-      names = readdirSync(root);
-    } catch {
-      return [];
-    }
-    const found: { startedAt: number; summary: SnapshotSummary }[] = [];
-    for (const name of names) {
-      try {
-        const g = readRunGraph(root, name);
-        found.push({ startedAt: Date.parse(g.snapshot.startedAt) || 0, summary: summarize(root, name, g) });
-      } catch {
-        // Not a readable v2 snapshot of this runs root: skipped.
-      }
-    }
-    found.sort((a, b) => b.startedAt - a.startedAt || (a.summary.id < b.summary.id ? -1 : 1));
-    return found.map((f) => f.summary);
+    return listSnapshotsIn(root);
+  }
+
+  /**
+   * Every crawl set under <runs root>/sets, newest first, with its members' summaries, `running` from
+   * the jobs registry and the queue files, and the facts its badges show (src/read/sets.ts). One bad
+   * set never breaks the list.
+   */
+  function listCrawlSets(): CrawlSetListing[] {
+    return listCrawlSetsIn(root, roots.home);
+  }
+
+  /** listCrawlSets plus the snapshots outside every listed set, reading each run directory once (src/read/sets.ts). */
+  function listRuns(): { sets: CrawlSetListing[]; others: SnapshotSummary[] } {
+    return listRunsIn(root, roots.home);
   }
 
   /**
@@ -270,7 +279,8 @@ export function createReadApi(
    * scores.json of snapshot `id`, scored at read time under the curves `o.curves` selects ('current'
    * by default; while the pointer is null that is no curves, so every leaf is uncalibrated), with
    * its staleness against graph.json. Throws NotFoundError for a malformed or unknown id or curves
-   * name, a snapshot with no scores.json, or a file or directory outside its root (src/read/scores.ts).
+   * name, a snapshot with no scores.json (NoScoresError, only then), or a file or directory outside
+   * its root (src/read/scores.ts).
    */
   function loadScores(id: string, o?: { curves?: CurvesSelection }): LoadedScores {
     return loadScoresIn(root, curves(), id, o);
@@ -295,5 +305,5 @@ export function createReadApi(
     return loadFeaturesIn(root, id);
   }
 
-  return { listSnapshots, loadGraph, screenshotPath, loadJob, listJobs, loadScores, listCurves, loadCurves, loadFeatures };
+  return { listCrawlSets, listRuns, listSnapshots, loadGraph, screenshotPath, loadJob, listJobs, loadScores, listCurves, loadCurves, loadFeatures };
 }

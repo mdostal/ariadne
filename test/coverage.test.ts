@@ -345,7 +345,8 @@ test('AC7: one coverage definition: coverage.ts declares it; features.ts and src
   assert.deepEqual(declaring(/actionsCapped\s*>\s*0\s*\|\|\s*\w+\.depthCapped/), [join('measure', 'coverage.ts')]);
   const text = (f: string): string => readFileSync(src(f), 'utf8');
   assert.match(text('measure/features.ts'), /import \{ coverageCounts \} from '\.\/coverage\.ts'/);
-  assert.match(text('read/index.ts'), /import \{ coverageCounts \} from '\.\.\/measure\/coverage\.ts'/);
+  // src/read summarises snapshots in read/sets.ts (ui-crawl-sets-list moved summarize there from read/index.ts).
+  assert.match(text('read/sets.ts'), /import \{ coverageCounts, stateCoverage \} from '\.\.\/measure\/coverage\.ts'/);
   assert.match(text('measure/index.ts'), /import \{ completenessByFeature, stateCoverage \} from '\.\/coverage\.ts'/);
   // coverage.ts imports types only, so it reaches nothing (no node:sqlite, store.ts or playwright).
   const imports = text('measure/coverage.ts').split('\n').filter((l) => /^import\b/.test(l));

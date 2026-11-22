@@ -149,7 +149,7 @@ Each run writes `graph.json` (canonical), `graph.sqlite` (queryable), `checkpoin
 
 ### The UI (loopback only)
 
-`ui/` is a Next.js app that reads snapshots through `src/read` and writes only by running the
+`ui/` is a Next.js app that reads crawl sets and snapshots through `src/read` and writes only by running the
 `ariadne` CLI. It listens on 127.0.0.1 and nowhere else, and it has no option to change that
 (docs/decisions.md D8).
 
@@ -166,6 +166,30 @@ scripts/env.sh npm --prefix ui run test:audit  # npm audit --omit=dev --audit-le
 `ariadne ui` hands the server its roots: `ARIADNE_HOME`, `ARIADNE_RUNS` and `ARIADNE_CURVES_REPO`
 (the repo's committed `curves/`, or an absolute path you set). Started any other way, the server
 has no repo curves source unless `ARIADNE_CURVES_REPO` is set (docs/decisions.md D7 part 2).
+
+**Crawl sets list (`/`).** The home page lists every crawl set under `runs/sets/`, newest first:
+target, role, mode, created time, the set's badges and an "Open set" link to `/sets/<set-id>`. Each
+set has one row per viewport member: viewport name, class and size; crawl status (`pending`,
+`running`, `complete`, `interrupted`, `budget-exhausted`); state count; coverage counts (complete,
+partial, unexplored); chunks completed; scores status; and a "States" link to the member's states
+index, `/snapshots/<snapshot-id>/states` (route, title, dialogs, discovery depth, control count and
+coverage per state; the full States table replaces it later). Snapshots that belong to no set are
+listed under "Other snapshots". No scores are shown yet. Every badge is an icon plus a word:
+
+| Badge | Where | Meaning |
+|---|---|---|
+| Running | set | An active (queued or running) job's queue file, `ARIADNE_HOME/queue/<job-id>.json`, names this set. It replaces "Unfinished crawl". |
+| Unfinished crawl | set | `set.json` says `unfinished` (a member stopped early, or members are pending), or `running` with no active job (the runner died). Resume it with `--resume-set`. |
+| Stale scores | set | A member's scores are stale (below), or `scores-set.json` no longer matches the members' `graph.json` or `scores.json`. Re-measure the set. |
+| Stale: graph changed | member | `graph.json` changed since `scores.json` was written: re-measure. |
+| Stale: measure config changed | member | The flows or presets changed since the measure: re-measure. |
+| Stale: measure version changed | member | The leaf-extraction code changed: re-measure. |
+| Stale: new leaves available | member | Leaves were added since the measure. The values shown are still valid; the new leaves read "not measured" until a re-measure. |
+| Not measured | member, set | A crawled member has no `scores.json`. On the set: no crawled member has one. |
+| pending | member | The member's crawl has not started (dashes in its row). |
+
+Coverage per state: unexplored when it was not explored; partial when it was explored but actions
+were capped or bounded mode's `maxDepth` stopped it; complete otherwise.
 
 Long actions run as jobs under `ARIADNE_HOME/jobs/` (docs/graph-schema.md, "Jobs registry"). The
 UI polls them at `/jobs/<id>`. From the shell:

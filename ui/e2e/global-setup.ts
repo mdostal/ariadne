@@ -1,7 +1,8 @@
 // Playwright global setup: regenerates the e2e runs root once per run. It wipes
 // $TMPDIR/ariadne-ui-e2e/runs (E2E_RUNS) and runs ui/e2e/fixtures/make-runs.ts with
-// `node --import tsx` from the repo root, which crawls the fixture app at desktop (maxStates 5) and
-// writes the synthetic xss-fixture snapshot. The production standalone server reads that root from
+// `node --import tsx` from the repo root, which crawls the fixture app as two crawl sets (maxStates 5):
+// set A at desktop, tablet and mobile, measured, with tablet's graph.json rewritten afterwards, and set
+// B with desktop crawled and mobile pending; then it writes the synthetic xss-fixture snapshot. The production standalone server reads that root from
 // ARIADNE_RUNS (playwright.config.ts); the read library caches nothing, so the order in which
 // Playwright starts the server and runs this setup does not matter.
 import { spawnSync } from "node:child_process";
@@ -17,7 +18,7 @@ export default function globalSetup(): void {
     cwd: REPO,
     env: { ...process.env, ARIADNE_RUNS: E2E_RUNS },
     encoding: "utf8",
-    timeout: 240_000,
+    timeout: 900_000,
   });
   if (r.status !== 0) {
     throw new Error(`make-runs.ts failed (exit ${r.status ?? r.signal ?? r.error?.message}):\n${r.stderr}`);

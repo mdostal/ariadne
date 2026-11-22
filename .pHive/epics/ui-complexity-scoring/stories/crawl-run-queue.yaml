@@ -194,5 +194,6 @@ references:
       (tail of the FIFO, ordered by queuedAt).
 
 carryover_notes:
+  - "ui-crawl-sets-list reads chunksCompleted of a finished member from the first 64 bytes of checkpoint.json and only when `checkpointVersion` is the FIRST key. The CheckpointV2 writer must emit checkpointVersion first; add a test that pins the key order."
   # Added during Epic 1 execution (reviews and integration); read before research.
   - "LockHandle/acquireLockHandle live in src/lock.ts (viewport-presets-crawl-sets): import, don't redeclare. src/jobs.ts and `jobs list|cancel` already exist (ui-scaffold-guards): extend."

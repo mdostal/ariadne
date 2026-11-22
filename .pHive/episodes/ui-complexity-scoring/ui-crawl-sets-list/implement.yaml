@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-22T20:10:53Z"
+artifacts: [src/read/sets.ts, ui/app/page.tsx, ui/app/components/Badges.tsx]

@@ -7,7 +7,7 @@
 // Files are read through one descriptor: openIn() opens the file, then checks that what it opened is
 // the file at exactly that place under the root, reached through no symlink. A link swapped in
 // between the path check and the open is refused, because the check is made on the descriptor.
-import { closeSync, constants, fstatSync, openSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { confine, isSlug, PathEscapeError } from '../paths.ts';
 
@@ -15,6 +15,13 @@ import { confine, isSlug, PathEscapeError } from '../paths.ts';
 export class NotFoundError extends Error {
   readonly code = 'not-found';
 }
+
+/**
+ * The snapshot exists but has no scores.json: it was never measured (ui-crawl-sets-list). Thrown by
+ * loadScores only when the file is truly absent, never for an id, a directory or a graph.json that is
+ * refused (those stay a plain NotFoundError), so a caller may show "not measured" on this type alone.
+ */
+export class NoScoresError extends NotFoundError {}
 
 const SNAPSHOT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/;
 const STATE_ID_RE = /^[0-9a-f]{16}$/;
@@ -128,6 +135,27 @@ export function readBytesIn(root: string, ...parts: string[]): Buffer | null {
   if (fd === null) return null;
   try {
     return readFileSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * At most the first `max` bytes of the regular file at `parts` under `root`, read through openIn();
+ * null when there is no such file. For a cheap look at a large file's leading key (checkpoint.json).
+ */
+export function readPrefixIn(root: string, max: number, ...parts: string[]): Buffer | null {
+  const fd = openIn(root, ...parts);
+  if (fd === null) return null;
+  try {
+    const buf = Buffer.alloc(max);
+    let n = 0;
+    while (n < max) {
+      const got = readSync(fd, buf, n, max - n, null);
+      if (got === 0) break;
+      n += got;
+    }
+    return buf.subarray(0, n);
   } finally {
     closeSync(fd);
   }

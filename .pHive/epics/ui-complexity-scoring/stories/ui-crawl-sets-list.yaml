@@ -1,7 +1,7 @@
 id: ui-crawl-sets-list
 epic: ui-complexity-scoring
 title: Crawl sets list (home page) with unfinished-crawl, running and stale-scores badges, plus a minimal states index per snapshot
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 1d
@@ -139,3 +139,5 @@ carryover_notes:
   - "src/read/graph-json.ts only checks schemaVersion: validate or render defensively snapshot.target/role/viewport.name/status (a non-string gives a 500 today)."
   - "Views that render crawled text must call the XSS harness (ui/e2e/fixtures/hostile.ts armXss/expectNoXss) with the real `shown` list."
   - "e2e ports: 3301 app, 3302 framing origin, 3303 second standalone server; the lane wrapper serializes e2e."
+  # Added by ui-crawl-sets-list (optimize round, 2026-11-22): a departure from the G1 brief.
+  - "No loading.tsx on '/', /sets/[setId] or /snapshots/[id]/states, departing from brief rule (g) 'Loading'. A route-level loading boundary streams the page inside Suspense, so notFound() would answer 200 instead of 404 for an unknown or malformed id (AC6). The pages are server-rendered from local files; add a skeleton only with a way to keep the 404 status (e.g. resolve the id before the boundary)."

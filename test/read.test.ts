@@ -155,13 +155,18 @@ const FRONT_DOOR: Record<string, string> = {
   JOB_ID_RE: 'constant: the job id pattern isJobId tests with, not a function',
   READ_API_VERSION: 'constant: the trace sentinel check-trace.mjs looks for (ui-read-lib-bridge), not a function',
   rankStates: 'pure: takes a ScoresFile already read, reads nothing',
+  stateCoverage: 'pure: takes a state\'s explored/actionsCapped/depthCapped, reads nothing (the one coverage rule, ui-crawl-sets-list)',
   NotFoundError: 'error class',
+  NoScoresError: 'error class (a NotFoundError for a truly absent scores.json, ui-crawl-sets-list)',
+  isSetId: 'validator: takes a value, reads nothing (crawl set ids, SET_ID_RE; ui-crawl-sets-list)',
   UnsupportedScoresError: 'error class',
   CorruptJobError: 'error class',
   UnsupportedFeaturesError: 'error class (features.json of another featuresVersion, feature-inventory)',
 };
 /** The createReadApi() methods and the ids they take. */
 const READ_API_METHODS: Record<string, string> = {
+  listCrawlSets: 'no arguments (ui-crawl-sets-list; sets/ entries checked with isSetId, members with isSnapshotId)',
+  listRuns: 'no arguments (ui-crawl-sets-list; listCrawlSets plus the snapshots outside them, one pass)',
   listSnapshots: 'no arguments',
   loadGraph: 'snapshot id',
   screenshotPath: 'snapshot id, state id',
@@ -190,7 +195,7 @@ test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root:
   }
   // The validators accept no path, and rankStates is given a value, not a file.
   for (const p of ['/etc/passwd', '../x', 'a/b']) {
-    assert.equal(readLib.isSnapshotId(p) || readLib.isStateId(p) || readLib.isTargetSlug(p) || readLib.isJobId(p) || readLib.isCurvesName(p), false, p);
+    assert.equal(readLib.isSnapshotId(p) || readLib.isStateId(p) || readLib.isTargetSlug(p) || readLib.isJobId(p) || readLib.isCurvesName(p) || readLib.isSetId(p), false, p);
   }
   assert.equal(readLib.isScreenshotPath('/etc/passwd'), false);
 });
@@ -482,8 +487,12 @@ test('request input never selects the root: no function takes one, and a path pa
   const elsewhere = join(base, 'elsewhere');
   finished(elsewhere, graph('snap-b'));
   const a = api(root);
-  assert.deepEqual(Object.keys(a).sort(), ['listCurves', 'listJobs', 'listSnapshots', 'loadCurves', 'loadFeatures', 'loadGraph', 'loadJob', 'loadScores', 'screenshotPath']);
+  assert.deepEqual(Object.keys(a).sort(), ['listCrawlSets', 'listCurves', 'listJobs', 'listRuns', 'listSnapshots', 'loadCurves', 'loadFeatures', 'loadGraph', 'loadJob', 'loadScores', 'screenshotPath']);
   assert.equal(a.listSnapshots.length, 0);
+  assert.equal(a.listCrawlSets.length, 0);
+  assert.equal(a.listRuns.length, 0);
+  // listCrawlSets ignores extra arguments too: a root slipped in still lists this runs root's sets/.
+  assert.deepEqual((a.listCrawlSets as (...x: unknown[]) => unknown[])(elsewhere), []);
   // The curves functions take a name or nothing; ARIADNE_HOME/curves comes from createReadApi().
   assert.deepEqual([a.listCurves.length, a.loadCurves.length, a.loadScores.length], [0, 1, 2]);
   // The jobs functions take an id or options, never a root: ARIADNE_HOME comes from createReadApi().

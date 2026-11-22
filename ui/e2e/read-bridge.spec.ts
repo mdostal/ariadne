@@ -41,7 +41,7 @@ function scratch(name: string): string {
 }
 
 test.describe("e2e data (global setup)", () => {
-  test("make-runs.ts crawled the fixture at desktop, maxStates 5, into $TMPDIR/ariadne-ui-e2e/runs", () => {
+  test("make-runs.ts crawled the fixture at desktop (set A's desktop member), maxStates 5, into $TMPDIR/ariadne-ui-e2e/runs", () => {
     expect(E2E_RUNS).toBe(path.join(process.env.TMPDIR ?? "", "ariadne-ui-e2e", "runs"));
     const { fixture } = runsSummary();
     expect(fixture.id).toMatch(/^fixture-signed-out-desktop-\d{8}T\d{6}Z$/);
@@ -83,33 +83,30 @@ test.describe("'/' on the production standalone build", () => {
     expect(fs.existsSync(path.join(STANDALONE, "ui", ".next", "BUILD_ID"))).toBe(true);
   });
 
-  test("the Snapshots section lists the fixture snapshot with its viewport and state count (listSnapshots)", async ({ page }) => {
+  test("the crawl sets list shows the fixture snapshot as set A's desktop member, with its viewport, crawl status and state count", async ({ page }) => {
+    // ui-crawl-sets-list replaced the bridge's Snapshots section with the crawl sets list (listCrawlSets).
     const { fixture } = runsSummary();
     const graph = JSON.parse(fs.readFileSync(path.join(E2E_RUNS, fixture.id, "graph.json"), "utf8"));
     await page.goto("/");
-    const section = page.getByRole("region", { name: /^Snapshots/ });
-    await expect(section.getByRole("heading", { level: 2, name: /Snapshots/ })).toBeVisible();
-    const row = section.locator(`tr[data-snapshot-id="${fixture.id}"]`);
+    await expect(page.getByRole("heading", { level: 1, name: "Crawl sets" })).toBeVisible();
+    const row = page.locator(`section[data-set-id] tr[data-snapshot-id="${fixture.id}"]`);
     await expect(row).toHaveCount(1);
-    const cells = row.getByRole("cell");
-    await expect(cells.nth(0)).toHaveText(fixture.id);
-    await expect(cells.nth(1)).toHaveText("fixture · signed-out");
-    await expect(cells.nth(2)).toHaveText("desktop desktop");
-    await expect(cells.nth(3)).toHaveText(graph.snapshot.status);
-    await expect(cells.nth(4)).toHaveText(String(fixture.states));
+    await expect(row.getByRole("rowheader")).toContainText("desktop desktop");
+    await expect(row.locator('[data-col="crawl"]')).toHaveText(graph.snapshot.status);
+    await expect(row.locator('[data-col="states"]')).toHaveText(String(fixture.states));
   });
 
   test("zero axe violations (wcag2a, wcag2aa, wcag21a, wcag21aa)", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("region", { name: /^Snapshots/ })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Crawl sets" })).toBeVisible();
     expect(await axe(page)).toEqual([]);
     console.log(`[metric] ui.axe_violations.snapshots_home = ${axeViolationsSoFar()}`);
   });
 
-  test("[SEC MOD-1] '/' lists the synthetic xss-fixture snapshot and no payload runs", async ({ page }) => {
+  test("[SEC MOD-1] '/' lists the synthetic xss-fixture snapshot under Other snapshots and no payload runs", async ({ page }) => {
     armXss(page);
     await page.goto("/");
-    const row = page.locator(`tr[data-snapshot-id="${XSS_SNAPSHOT_ID}"]`);
+    const row = page.getByRole("region", { name: /^Other snapshots/ }).locator(`tr[data-snapshot-id="${XSS_SNAPSHOT_ID}"]`);
     await expect(row).toHaveCount(1);
     await expect(row.getByRole("cell").nth(1)).toHaveText(`${XSS_TARGET} · signed-out`);
     // '/' shows ids, viewports and counts only, never crawled text, so no payload is expected on it.

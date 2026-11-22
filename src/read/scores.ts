@@ -20,7 +20,7 @@ import type { LeafId, LeafScope, ScoresFile, StaleReason } from '../measure/scor
 import { REGISTRY } from '../measure/leaves/registry.ts';
 import { scoreSnapshot, type ScoredSnapshot } from '../measure/tree.ts';
 import { PathEscapeError } from '../paths.ts';
-import { isCurvesName, isSnapshotId, NotFoundError, readBytesIn, readTextIn, resolveIn } from './validate.ts';
+import { isCurvesName, isFileIn, isSnapshotId, NoScoresError, NotFoundError, readBytesIn, readTextIn, resolveIn } from './validate.ts';
 
 /** scores.json has a scoresVersion this code does not read: a re-measure rewrites it. */
 export class UnsupportedScoresError extends Error {}
@@ -82,6 +82,31 @@ function graphTargetOf(hash: string, bytes: Uint8Array): string | null {
   if (typeof target !== 'string') return null;
   graphTargets.set(hash, target);
   return target;
+}
+
+/**
+ * SnapshotSummary.scores.stale (ui-crawl-sets-list): why the scores.json bytes `scoresBytes` no
+ * longer match the graph.json bytes `graphBytes` (null: the snapshot has no graph.json yet, which
+ * reads as 'graph-changed'), by the C2 rule stalenessOf applies (loadScores uses the same function, with
+ * the target read from graph.json). Null when they match, and also when
+ * the bytes are not a scores.json this code reads (corrupt, or another scoresVersion): nothing can be
+ * said about such a file here, and loadScores reports it when the scores are opened.
+ * @internal src/read/sets.ts only (takes bytes already read).
+ */
+export function scoresBytesStaleness(scoresBytes: Uint8Array, graphBytes: Uint8Array | null): StaleReason | null {
+  let scores: ScoresFile;
+  try {
+    scores = parseScores(new TextDecoder().decode(scoresBytes));
+  } catch {
+    return null;
+  }
+  // The fields stalenessOf compares. The target comes from graph.json (graphTargetOf), never from
+  // scores.measureConfig.target, so this list and loadScores agree.
+  if (typeof scores.graphHash !== 'string' || typeof scores.measureConfigHash !== 'string' || typeof scores.measureVersion !== 'string'
+    || typeof scores.registryVersion !== 'number') {
+    return null;
+  }
+  return stalenessOf(scores, graphBytes);
 }
 
 /**
@@ -241,7 +266,8 @@ export function curvesReaderIn(home: string, repo?: string | null): CurvesReader
  * C11 loadScores for snapshot `id` under `runsRoot`: scores.json scored at read time with the curves
  * `o.curves` selects ('current' by default, which is no curves while the pointer is null), plus
  * the staleness of scores.json against graph.json, recomputed on every call. Throws NotFoundError for
- * a malformed or unknown id or curves name, a snapshot with no scores.json, or a file or directory
+ * a malformed or unknown id or curves name, a snapshot with no scores.json (NoScoresError, a
+ * NotFoundError thrown for that case only), or a file or directory
  * that resolves outside its root; UnsupportedScoresError for another scoresVersion. Writes nothing.
  * @internal src/read/index.ts only (takes a root).
  */
@@ -253,7 +279,12 @@ export function loadScoresIn(runsRoot: string, curves: CurvesReader, id: string,
     throw new NotFoundError(`No curves named ${shown(sel)}`);
   }
   const bytes = confined(notFound, () => readBytesIn(runsRoot, id, 'scores.json'));
-  if (bytes === null) throw new NotFoundError(notFound);
+  if (bytes === null) {
+    // "Not measured" only for a snapshot that exists (a graph.json or checkpoint.json of its own) and
+    // has no scores.json file. An unknown id or any refused path stays a plain NotFoundError.
+    const exists = confined(notFound, () => isFileIn(runsRoot, id, 'graph.json') || isFileIn(runsRoot, id, 'checkpoint.json'));
+    throw exists ? new NoScoresError(notFound) : new NotFoundError(notFound);
+  }
   const file = curves.resolve(sel);
   const key = `${sha256(bytes)}|${file ? `${file.name}|${file.contentHash}` : 'none'}`;
   let scored = scoredCache.get(key);

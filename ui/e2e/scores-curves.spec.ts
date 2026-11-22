@@ -6,6 +6,7 @@
 // The main e2e server gets ARIADNE_CURVES_REPO = test/fixtures/curves (playwright.config.ts). A second
 // standalone server on NO_REPO_CURVES_PORT runs without it. Both read the same E2E_HOME and E2E_RUNS.
 // This file runs after read-bridge.spec.ts (alphabetical order, one worker) and removes what it adds.
+// ui-crawl-sets-list moved the Scores and curves lines from '/' to /snapshots/<id>/states (homeOf).
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -51,14 +52,17 @@ function setCurrent(name: string): void {
   fs.writeFileSync(CURRENT, JSON.stringify({ current: name, history: [{ name, acceptedAt: "2026-11-21T00:00:00Z", acceptedBy: "e2e" }] }));
 }
 
+/**
+ * The Scores and Scoring curves lines of the measured copy. They lived on '/' until ui-crawl-sets-list
+ * made '/' the crawl sets list; they now sit on the snapshot's states index, read the same way.
+ */
 async function homeOf(page: Page, base = ""): Promise<{ curves: string; scores: string }> {
-  const res = await page.goto(`${base}/`);
+  const res = await page.goto(`${base}/snapshots/${MEASURED}/states`);
   expect(res?.status()).toBe(200);
-  const row = page.locator(`tr[data-snapshot-id="${MEASURED}"]`);
-  await expect(row).toHaveCount(1);
+  await expect(page.locator("[data-scores]")).toHaveCount(1);
   return {
     curves: (await page.locator("[data-curves]").textContent()) ?? "",
-    scores: (await row.locator("[data-scores]").textContent()) ?? "",
+    scores: (await page.locator("[data-scores]").textContent()) ?? "",
   };
 }
 
