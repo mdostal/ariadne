@@ -416,6 +416,8 @@ items:
     sandbox HOME under /pantheon, so the host rule holds, but after a real https crawl the next `npm test` posttest (sandbox
     HOME must be empty) fails. Give Chromium a per-crawl HOME/XDG_DATA_HOME under the run's temp dir, or allowlist the entry
     with a comment.
+  notes: 'flayr-signed-out-recrawl (2026-11-22): a real https crawl also writes .config/pulse/cookie (PulseAudio) into
+    the sandbox HOME; posttest check-sandbox-home fails until both are removed. Cover both.'
   reporter: crawl-unrouted-request-block re-review
   reported_at: '2026-11-22T19:00:00Z'
   priority: null
@@ -505,3 +507,67 @@ items:
   state_history:
   - state: inbox
     at: '2026-11-22T19:09:35Z'
+- id: t-030
+  state: inbox
+  kind: bug
+  title: New-tab edges are labelled risk outbound even for same-origin popups that never loaded
+  description: 'src/crawler.ts:1399,1408 sets risk outbound on every popup edge (activated true), e.g. a same-origin /llms.txt link whose popup was aborted before any request. That breaks the mechanical check that no risky edge was pressed (flayr-signed-out-recrawl AC3). Record the pressed control''s risk (null) and classify the popup by its target origin, or move left-the-app into its own field; update docs/graph-schema.md.'
+  reporter: flayr-signed-out-recrawl review
+  reported_at: '2026-11-22T20:23:30Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T20:23:30Z'
+- id: t-031
+  state: inbox
+  kind: bug
+  title: appVersion is not re-checked when a member resumes
+  description: 'appVersion is read once at a fresh start (crawler.ts:778). flayr redeployed inside the desktop member''s window on 2026-11-22, so that member may mix two builds unnoticed. Re-detect it each session and record a mismatch (list of versions or a warning) in the snapshot.'
+  reporter: flayr-signed-out-recrawl review
+  reported_at: '2026-11-22T20:23:30Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T20:23:30Z'
+- id: t-032
+  state: inbox
+  kind: bug
+  title: 18-19% of tablet and mobile states have no screenshot on flayr
+  description: 'flayr-signed-out-recrawl: 52 states without an image (47 masked element or document changed, 4 frame set changed, 1 timeout); all 8 desktop gaps on /docs and /developers. Investigate whether a scroll or document change with no matched mask element should still drop the shot, without weakening SEC MOD-6 (fail closed when a mask may be wrong).'
+  reporter: flayr-signed-out-recrawl review
+  reported_at: '2026-11-22T20:23:30Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T20:23:30Z'
+- id: t-033
+  state: inbox
+  kind: bug
+  title: Chromium creates /tmp/dbus-* dirs outside TMPDIR (host rule)
+  description: '16 /tmp/dbus-* dirs appeared 2026-11-22 13:15-13:16 CST in bursts of 8, likely from a lane test run (parallel Chromium launches). Chromium''s D-Bus autolaunch ignores TMPDIR. Set DBUS_SESSION_BUS_ADDRESS to a disabled value in scripts/env.sh (and/or launch args), add a check like check-sandbox-home that fails on new /tmp/dbus-* after tests, and confirm the source first.'
+  reporter: flayr-signed-out-recrawl review
+  reported_at: '2026-11-22T20:23:30Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T20:23:30Z'

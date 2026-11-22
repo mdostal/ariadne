@@ -1,7 +1,7 @@
 id: flayr-signed-out-recrawl
 epic: ui-complexity-scoring
 title: Re-crawl flayr.social signed-out as a 3-viewport crawl set on dragon in polite scheduled sessions; commit summaries to docs/runs/
-status: pending
+status: complete
 complexity: low
 methodology: bdd
 step: 1c
