@@ -133,13 +133,23 @@ only, nothing clicked or typed, popups never opened), reads the media queries of
 when a cross-origin sheet is unreadable, resizes the viewport to find where the layout changes. It
 takes no crawl lock. The default is `--viewport desktop`. `--member <viewport>`
 runs only that member of the set; `--resume <runDir>` still resumes one snapshot (inside its set, or, for a
-snapshot from before crawl sets, at its own stored viewport in a new set of one); it takes no `--viewports`,
+snapshot outside any set, at its own stored viewport in a new set of one; a checkpoint from before checkpoint v2,
+which includes every pre-crawl-set one, is refused: re-crawl); it takes no `--viewports`,
 and a `--viewport` must name the checkpoint's own viewport.
 
 Measure config: `--measure-config <file>` names the target's measure config; without it the crawl
 uses `<config dir>/<target>.measure.json` when that file exists, else none. The file is validated
 before anything runs (see [docs/flows.md](docs/flows.md)), and the crawler records which state first
 reaches each declared flow's goal, read-only: the crawl order does not change.
+
+Priorities: the crawler explores known states by priority, highest first, ties in discovery order
+(docs/decisions.md D10). `configs/<target>.priorities.json` next to the crawl config (or
+`--priorities <file>`) supplies route rules, and each repeatable `--priority <pattern=weight>` adds
+one after them, e.g. `--priority '/about*=10' --priority '/legal*=-5'`. A flag's pattern is an exact
+route or a glob (split at the last `=`), never a regex, and the weight is a number between -1e6 and 1e6. A
+state's priority is the sum of the weights of the rules matching its route. With no rules, a crawl
+explores in plain breadth-first order. Rules and non-default `frontier` weights are part of `configHash`. `checkpoint.json` is
+checkpoint v2 (docs/graph-schema.md); a checkpoint written before it cannot be resumed: re-crawl.
 
 Budget flags override the config for one run: `--max-states`, `--max-depth`, `--time-limit`,
 `--per-route-cap`. `--app-version` sets the version when it cannot be detected (Ariadne reads
@@ -217,8 +227,9 @@ the target's flows (each a required, unique slug `id`, a `name`, an optional `fr
 optional `via` state matchers), engine `presets`, `presetFor` (a preset for each of `desktop`,
 `tablet`, `mobile`, `custom`) and `levelsK` (an integer >= 1), with `"measureConfigVersion": 1` and
 the same `target`. `configs/<target>.priorities.json` (`"prioritiesVersion": 1`) lists
-`{ "match": { "route": <pattern> } | { "feature": <feature id> }, "weight": <finite number> }` rules;
-a weight may be negative. Patterns are exact strings, globs with up to 8 `*`, or `{ "re": ..., "flags"?: ... }`
+`{ "match": { "route": <pattern> } | { "feature": <feature id> }, "weight": <number, |w| <= 1e6> }` rules;
+a weight may be negative (a matching route rule adds its weight to a state's crawl priority; `feature`
+rules are accepted and score 0 until flows mode). Patterns are exact strings, globs with up to 8 `*`, or `{ "re": ..., "flags"?: ... }`
 regexes (tracked files only). The rules are in [docs/flows.md](docs/flows.md); an invalid file is a
 config error naming the field. A loaded measure config is part of `configHash`.
 

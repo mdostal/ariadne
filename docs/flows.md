@@ -199,6 +199,7 @@ measure config that changed since is logged as a warning. Steering a crawl towar
 ```
 
 Each rule has exactly one match key: `route`, a TextPattern, or `feature`, a feature id (C7). The
-`weight` must be a finite number, and negative weights are allowed. `validatePriorities` names the
-failing field, for example `rules[0].weight`. The priority frontier, a later story, consumes the
-rules.
+`weight` must be a finite number between -1e6 and 1e6 (`MAX_PRIORITY_WEIGHT`), and negative weights
+are allowed. `validatePriorities` names the failing field, for example `rules[0].weight`. The
+priority frontier (docs/decisions.md D10) adds each matching route rule's weight to a state's
+priority; `feature` rules score 0 until crawl-mode-flows.

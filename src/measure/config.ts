@@ -57,6 +57,9 @@ const SEGMENT_KEYS = ['role', 'config', 'from', 'to', 'via'];
 const PRIORITIES_KEYS = ['prioritiesVersion', 'target', 'rules'];
 const RULE_KEYS = ['match', 'weight'];
 
+/** The largest absolute priority weight (rules, `--priority` flags and frontier weights): sums stay far from overflow. */
+export const MAX_PRIORITY_WEIGHT = 1e6;
+
 /** Tracked config files may hold `{ re }` patterns (SEC MOD-9). */
 const TRACKED = { allowRegex: true };
 
@@ -159,7 +162,7 @@ export function validateMeasureConfig(mc: unknown): MeasureConfig {
  * Throws ConfigError naming the field unless `pf` is a valid PrioritiesFile: prioritiesVersion 1;
  * target a slug; rules an array of `{ match: { route } | { feature }, weight }` with exactly one
  * match key, a valid route pattern (`{ re }` allowed: tracked file) or a non-empty feature id, and a
- * finite weight (it may be negative). Returns `pf` typed.
+ * finite weight within +-MAX_PRIORITY_WEIGHT (it may be negative). Returns `pf` typed.
  */
 export function validatePriorities(pf: unknown): PrioritiesFile {
   if (!isPlainObject(pf)) throw new ConfigError('priorities file must be a JSON object');
@@ -180,6 +183,7 @@ export function validatePriorities(pf: unknown): PrioritiesFile {
     if (typeof r.weight !== 'number' || !Number.isFinite(r.weight)) {
       throw new ConfigError(`${field}.weight must be a finite number (got ${JSON.stringify(r.weight) ?? String(r.weight)})`);
     }
+    if (Math.abs(r.weight) > MAX_PRIORITY_WEIGHT) throw new ConfigError(`${field}.weight must be between -${MAX_PRIORITY_WEIGHT} and ${MAX_PRIORITY_WEIGHT} (got ${r.weight})`);
   });
   return pf as unknown as PrioritiesFile;
 }

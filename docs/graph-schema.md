@@ -7,7 +7,7 @@ time. A run writes these files to `runs/<snapshot-id>/`:
 |---|---|
 | `graph.json` | The canonical snapshot (shape below). |
 | `graph.sqlite` | The same data as SQLite, for queries. |
-| `checkpoint.json` | `{ graph, queue, sigParts }`: everything needed to `--resume`. `graph` is a v2 graph. |
+| `checkpoint.json` | `CheckpointV2` (`checkpointVersion` 2): everything needed to `--resume`, the frontier included. `graph` is a v2 graph. See [Checkpoint v2](#checkpoint-v2-checkpointjson-c8). |
 | `screens/<stateId>.webp` or `.png` | One full-page screenshot per state (Screenshot, below). The directory is 0700 and each image 0600. It is absent when `screenshots.enabled` is false or no capture succeeded. |
 
 Derived files sit beside them; see [Sibling artifacts](#sibling-artifacts).
@@ -76,15 +76,15 @@ unchanged and shown in the example above. Version 2 adds:
 | Field | Type | Meaning | Filled by |
 |---|---|---|---|
 | `viewport` | `Viewport & { class }` | `{ name, width, height, isMobile?, hasTouch?, class }`. `class` is `desktop`, `tablet`, `mobile` or `custom`: the kind of device, so that measures compare like with like. | `viewport-presets-crawl-sets` (1c): the resolved viewport (`resolveViewport` in `src/config.ts`, D9) without its `source`. A preset name, or a config entry under a preset name, keeps its class (`phone` → `mobile`); a config-only name and any `WxH[,touch]` are `custom`. Snapshots from before 1c carry the interim rule by name (`desktop`, `tablet`, `phone`/`mobile`, else `custom`). |
-| `crawlSet` | `string \| null` | Id of the crawl set (one target and role across several viewports, [below](#crawl-sets-runssetssetidsetjson-c10)) this snapshot is a member of. Every crawl since 1c is a crawl set (a single `--viewport` is a set of one), so `null` only on older snapshots. A pre-1c snapshot resumed with `--resume` joins the new set that resumes it. | `viewport-presets-crawl-sets` (1c) |
+| `crawlSet` | `string \| null` | Id of the crawl set (one target and role across several viewports, [below](#crawl-sets-runssetssetidsetjson-c10)) this snapshot is a member of. Every crawl since 1c is a crawl set (a single `--viewport` is a set of one), so `null` only on older snapshots and on crawls run through the library outside a set. A checkpoint with `crawlSet` null resumed with `--resume` joins the new set that resumes it. Every pre-1c checkpoint was written before checkpoint v2, so it is v1 and is refused on resume (`checkpoint v1 is not resumable; re-crawl`). Its `graph.json`, if any, still reads. | `viewport-presets-crawl-sets` (1c) |
 | `mode` | `'bounded' \| 'full' \| 'flows'` | How the crawl was budgeted. `bounded` is the capped crawl described here. | `schema-v2-contract` (1a) writes `bounded`. `crawl-mode-full` (2a) and `crawl-mode-flows` (2c) add the other two. |
 | `theme` | `string` | Colour theme the crawl ran in. Only `default` for now. | `schema-v2-contract` (1a) |
-| `configHash` | `string` | sha256 (64 hex chars) of the canonical resolved crawl config, minus `outDir` and `role.storageState`. Canonical means JSON with object keys sorted at every level and arrays kept in order (`canonicalJson()` and `configHash()` in `src/config.ts`). The measure config (`CrawlConfig.measureConfig`) counts by content, never by path; a `null` one is left out, so a config without one keeps the hash it had before measure configs existed. Two snapshots with the same hash were crawled with the same rules. | `schema-v2-contract` (1a) |
-| `measureConfigHash` | `string \| null` | sha256 (64 hex chars) of the target's measure config (`hashMeasureConfig()` in `src/measure/config.ts`: `canonicalJson()` of its six C4 fields, the same value `measureConfigHash()` in `src/measure/scores.ts` gives for it), or `null` when the crawl had none. Its flows' `to` matchers are the goals the crawler checks each new state against ([docs/flows.md](flows.md)). On `--resume` it keeps its first-run value, like `configHash`; a measure config that changed since is logged as a warning (and changes `configHash` inputs, so the crawl-set runner warns too). | `statematcher-flow-config` (2a) fills it whenever a measure config is present; no field change. `crawl-mode-flows` (2c) uses the same flows to steer a `flows`-mode crawl. |
+| `configHash` | `string` | sha256 (64 hex chars) of the canonical resolved crawl config, minus `outDir` and `role.storageState`. Canonical means JSON with object keys sorted at every level and arrays kept in order (`canonicalJson()` and `configHash()` in `src/config.ts`). The measure config (`CrawlConfig.measureConfig`) counts by content, never by path; a `null` one is left out, so a config without one keeps the hash it had before measure configs existed. The frontier weights (`frontier`) and priority rules (`priorityRules`: the priorities file's rules, then `--priority` flags) count by content the same way. Empty rules and default weights are left out, so a default config keeps its pre-frontier hash, and changing a priority rule changes the hash. Filled on every snapshot (first-run value; see below). Two snapshots with the same hash were crawled with the same rules. | `schema-v2-contract` (1a) |
+| `measureConfigHash` | `string \| null` | sha256 (64 hex chars) of the target's measure config (`hashMeasureConfig()` in `src/measure/config.ts`: `canonicalJson()` of its six C4 fields, the same value `measureConfigHash()` in `src/measure/scores.ts` gives for it), or `null` when the crawl had none. Its flows' `to` matchers are the goals the crawler checks each new state against ([docs/flows.md](flows.md)). On `--resume` it keeps its first-run value, like `configHash`. A measure config that changed since the checkpoint is logged as a warning once, in the first session under it (it changes `configHash` too, so the crawl-set runner warns as well). | `statematcher-flow-config` (2a) fills it whenever a measure config is present; no field change. `crawl-mode-flows` (2c) uses the same flows to steer a `flows`-mode crawl. |
 | `exemplar` | `'good' \| null` | Set by the exemplar batch on a snapshot of a site chosen as a good example. | Epic 2 (6a, exemplar batch) |
 | `robots` | `RobotsMeta \| null` | What the crawler learned from the start origin's robots.txt, or the reasoned opt-out (D11). Every crawl since `robots-txt-respect` fills it; `null` only in snapshots written before it. | `robots-txt-respect` (1b) |
 
-On `--resume`, `budget` is refreshed from the current config while `configHash` keeps its original value, until the `priority-frontier` (2a) story records the new hash on resume.
+On `--resume`, `budget` is refreshed from the current config. `configHash` on the snapshot keeps its first-run value (as `measureConfigHash` does). `CheckpointV2.configHash` holds the hash of the session that wrote the checkpoint, and a resume whose config differs from it logs `warning: config changed since checkpoint (configHash <old> -> <new>)`. That happens once per change, and the crawl continues (D10).
 
 **RobotsMeta**
 
@@ -567,6 +567,51 @@ interface FeaturesFile { featuresVersion: 1; snapshotId: string; graphHash: stri
 mode 0600. Rules (nav entries, route prefixes relative to the start URL, assignment, coverage):
 [measure.md](measure.md#features). Types: `src/measure/features.ts`. Read with `loadFeatures(id)`
 (src/read), which returns null while the file is absent.
+
+## Checkpoint v2 (`checkpoint.json`, C8)
+
+Written atomically after the root state, after every explored state and when the crawl stops. Types:
+`src/crawl/frontier.ts`. `checkpointVersion` is always the **first key**: a reader may sniff the
+first 64 bytes against `/^\s*\{\s*"checkpointVersion"\s*:\s*2\s*[,}]/` before parsing the whole file.
+
+```ts
+interface FrontierEntry {
+  stateId: string; priority: number;       // higher first
+  seq: number;                             // discovery counter; ties broken by lower seq
+  depth: number;
+  parts: { user: number; goal: number; novelty: number; depthPenalty: number };
+}
+interface CheckpointV2 {
+  checkpointVersion: 2;
+  graph: Graph; sigParts: Record<string, SignatureParts>;
+  frontier: { entries: FrontierEntry[]; nextSeq: number; seenRouteTemplates: string[] };
+  mode: CrawlMode; phase: 'flows' | 'full' | null;
+  configHash: string; overlayHash: string | null;
+  chunk: { index: number; completed: number; startedAt: string;
+           usage: { timeSec: number; newStates: number } };
+  totals: { states: number; timeSec: number };
+  walkthroughs: Walkthrough[] | null;
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `frontier.entries` | The states still to explore, in explore order: priority descending, then `seq` ascending (D10). `priority = user + goal + novelty - depthPenalty`; `parts` records each term as scored at push. An entry whose exploration was cut short stays first. |
+| `frontier.nextSeq` | The next `seq`; one per state ever queued in this snapshot. |
+| `frontier.seenRouteTemplates` | Every route template (normalized route, `:id` templated) queued so far, in first-seen order: the novelty bonus is earned once per template. |
+| `mode`, `phase` | `'bounded'` and `null` until crawl-mode-full and crawl-mode-flows. |
+| `configHash` | `configHash(cfg)` of the session that wrote this checkpoint. On a resume it can differ from the snapshot's first-run `configHash`. The next resume compares its config with this value, so a changed config is warned about once. |
+| `overlayHash` | `null` until target-overlay-cli. |
+| `chunk` | `index` and `completed` are 0 until crawl-mode-full counts chunks (`completed` is the one chunk counter, read by `SnapshotSummary.chunksCompleted`). `startedAt` is this invocation's start; `usage` its crawl time (s) and new states. |
+| `totals` | States in the graph and `stats.elapsedSec` so far. |
+| `walkthroughs` | `null` until crawl-mode-flows. |
+
+**v1 is not resumable.** A checkpoint without `checkpointVersion` (the v1 shape `{ graph, queue,
+sigParts }`) carries no frontier, `seq` or seen set, so it cannot continue the same order. `ariadne
+crawl --resume <dir>` refuses it with `checkpoint v1 is not resumable; re-crawl` and a non-zero
+exit, before the lock, a set or any write. Another version number is refused the same way. The read
+library (`src/read`) only reads `graph` from a checkpoint, so a v1 one still lists as a running
+snapshot.
 
 ## Crawl sets (`runs/sets/<setId>/set.json`, C10)
 

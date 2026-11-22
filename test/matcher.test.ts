@@ -603,7 +603,8 @@ test('AC8: with no measure config file and no --measure-config, measureConfig is
   const cfg = loadConfig(path);
   assert.equal(cfg.measureConfig, null);
   // The hash a config had before measure configs existed: a null measureConfig is left out.
-  const { outDir: _o, role: { storageState: _s, ...role }, measureConfig: _m, ...rest } = cfg;
+  // Empty priorityRules and default frontier weights are left out too (priority-frontier).
+  const { outDir: _o, role: { storageState: _s, ...role }, measureConfig: _m, priorityRules: _p, frontier: _f, ...rest } = cfg;
   assert.equal(configHash(cfg), createHash('sha256').update(canonicalJson({ ...rest, role })).digest('hex'));
   assert.notEqual(configHash(cfg), createHash('sha256').update(canonicalJson({ ...rest, role, measureConfig: null })).digest('hex'));
 });

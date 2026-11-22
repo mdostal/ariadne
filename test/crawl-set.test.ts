@@ -568,3 +568,59 @@ test('legacy checkpoints resume at their own viewport: an old `phone` and an old
   }
   assert.ok(logs.some((l) => /warning: .*viewport class "watch" is not desktop, tablet, mobile, custom; using desktop \(by name\)/.test(l)), logs.join('\n'));
 });
+
+// ---------- priority-frontier: a v1 member checkpoint is refused before the lock ----------
+
+test('--resume-set whose next member has a v1 checkpoint is refused before the lock; set.json is not rewritten', async () => {
+  const out = tmp('v1-member');
+  const setId = 'fixture-signed-out-set-20261122T000000Z';
+  const snapId = 'fixture-signed-out-desktop-20261122T000000Z';
+  const g = sampleV1Graph(snapId, setId);
+  mkdirSync(join(out, snapId), { recursive: true });
+  const v1 = JSON.stringify({ graph: g, queue: [], sigParts: {} });
+  writeFileSync(join(out, snapId, 'checkpoint.json'), v1);
+  const manifest: CrawlSetManifest = {
+    setVersion: 1, id: setId, target: 'fixture', role: 'signed-out', mode: 'bounded', configPath: '', configHash: 'c'.repeat(64),
+    createdAt: '2026-11-22T00:00:00.000Z',
+    viewports: [{ name: 'desktop', width: 1440, height: 900, class: 'desktop', source: 'preset' }],
+    members: [{ viewportName: 'desktop', snapshotId: snapId, runDir: join(out, snapId), status: 'interrupted' }],
+    status: 'unfinished', breakpoints: null,
+  };
+  mkdirSync(join(out, 'sets', setId), { recursive: true });
+  const setFile = join(out, 'sets', setId, 'set.json');
+  const text = `${JSON.stringify(manifest, null, 2)}\n`;
+  writeFileSync(setFile, text);
+  assert.doesNotThrow(() => readCrawlSetManifest(out, setId), 'a valid set');
+
+  fx.hits.length = 0;
+  const { deps, calls } = countingDeps();
+  await assert.rejects(runCrawlSet(setOpts(cfgFor(out), [], { resumeSetId: setId }), deps),
+    (e: unknown) => e instanceof ConfigError && e.message.startsWith('checkpoint v1 is not resumable; re-crawl'));
+  assert.equal(calls.acquire, 0, 'refused before the lock');
+  assert.equal(calls.order.length, 0, 'no member ran');
+  // Through the CLI too: non-zero, the message, nothing rewritten.
+  const cfgFile = join(tmp('v1-member-cfg'), 'fixture.json');
+  writeFileSync(cfgFile, JSON.stringify(cfgInput(out)));
+  const r = await runCli(['crawl', '--config', cfgFile, '--resume-set', setId], { ARIADNE_LOCK: LOCK });
+  assert.notEqual(r.code, 0, r.out);
+  assert.match(r.out, /checkpoint v1 is not resumable; re-crawl/);
+  assert.equal(readFileSync(setFile, 'utf8'), text, 'set.json is unchanged');
+  assert.equal(readFileSync(join(out, snapId, 'checkpoint.json'), 'utf8'), v1, 'the checkpoint is unchanged');
+  assert.deepEqual(readdirSync(out).sort(), [snapId, 'sets']);
+  assert.equal(fx.hits.length, 0, 'no request');
+  assert.ok(!existsSync(LOCK));
+});
+
+/** A minimal v2-schema graph for a v1 (pre-frontier) checkpoint: only its snapshot is read before the refusal. */
+function sampleV1Graph(id: string, crawlSet: string): Graph {
+  return {
+    snapshot: {
+      id, schemaVersion: 2, target: 'fixture', startUrl: fx.url, appVersion: null, role: 'signed-out',
+      viewport: { name: 'desktop', width: 1440, height: 900, class: 'desktop' }, crawlSet, mode: 'bounded', theme: 'default',
+      configHash: 'c'.repeat(64), measureConfigHash: null, exemplar: null, robots: null, startedAt: '2026-11-22T00:00:00Z', finishedAt: null,
+      status: 'interrupted', stopReason: 'stop requested', ariadneVersion: '0.1.0', budget: {},
+      stats: { actionsPerformed: 0, actionsFailed: 0, replays: 0, unreachableStates: 0, blockedRequests: 0, nearDuplicateMerges: 0, budgetSkips: 0, elapsedSec: 1, screenshotSec: 0, auditSec: null, styleSec: null, checkpointSec: 0 },
+    },
+    states: [], edges: [],
+  } as unknown as Graph;
+}

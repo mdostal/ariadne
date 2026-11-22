@@ -717,6 +717,65 @@ again, after the configured `actionDelayMs` rather than the Crawl-delay the prev
 Carrying the delay across members needs a new crawler option; it is left for the run queue, where
 members of one set run cycles apart anyway.
 
+## D10. The priority frontier, part 1: the formula, the tie-break, bounded == BFS (2026-11-22, priority-frontier)
+
+**Amends D1**, under which the crawler explored states breadth-first in FIFO order. The crawler no longer keeps a FIFO `queue: string[]`. It keeps a
+frontier (`src/crawl/frontier.ts`, contract C8) and always explores the entry that sorts first by
+**(priority descending, seq ascending)**. `seq` is a per-snapshot counter assigned when a state is
+queued and persisted in the checkpoint (`frontier.nextSeq`). Entries live in a sorted array with
+binary-search insertion. No heap, no Map iteration order and no clock enters the order (R2), and the
+array serialises in order.
+
+```
+priority = user + goal + novelty - depthPenalty
+  user         = sum of the weights of every priority route rule whose pattern matches the state's route
+  goal         = frontier.goal x goalScorer(state)              (the scorer returns 0 until crawl-mode-flows)
+  novelty      = frontier.novelty if the route template was not yet in seenRouteTemplates, else 0
+  depthPenalty = frontier.depthPenalty x depth
+```
+
+- **Weights** are config: `frontier: { goal: 1, novelty: 0.5, depthPenalty: 0.1 }` by default. Each
+  must be finite and at most 1e6 in absolute value (`MAX_PRIORITY_WEIGHT`), as must every rule
+  weight, so a priority sum stays far from overflow. A push whose priority is not finite (a goal
+  scorer returning NaN or an infinity) throws instead of corrupting the order. `effectiveWeights(mode, w)` gives the weights a mode really uses. `bounded`, the
+  only mode until crawl-mode-full, keeps `goal` and forces `novelty` and `depthPenalty` to 0.
+  Novelty is still tracked (`seenRouteTemplates`), so a later mode starts from a correct set.
+- **User rules** (`cfg.priorityRules`, the C4 PrioritiesFile rule shape) come from
+  `<configDir>/<target>.priorities.json` (or `--priorities <file>`), then from each repeatable
+  `--priority <pattern=weight>` flag, in that order. Patterns are matched by `matchText(pattern,
+  route, 'route')`. Globs use a linear scan. `{ re }` is allowed only in tracked files and runs on
+  the linear engine. A flag never takes `{ re }`, and no RegExp is ever built from user input. A
+  weight may be negative (within +-1e6). `{ feature }` rules validate but score 0 until crawl-mode-flows wires
+  them.
+- **Bounded == BFS.** With no priorities and no flows every part is 0, so the order is pure `seq`:
+  the old FIFO exactly. `test/fixtures/golden/bfs-order.json` was captured from the unchanged FIFO
+  crawler before the edit, and `test/crawler.test.ts` checks discovery and explore order against it.
+- **An interrupted head stays the head.** When a state's exploration is cut short (time or session
+  limit), the states it queued may outrank it. `keepAtHead` raises its priority to the frontier's
+  highest (its parts stay as scored), so a resume re-explores it first, as an uninterrupted run
+  would have finished it first. A finished state is removed by id, not by position.
+- **configHash.** `priorityRules` and `frontier` count by content. As with a null `measureConfig`,
+  empty `priorityRules` and `frontier` weights equal to the defaults are left out, so a default
+  crawl keeps the hash it had before the frontier existed. Any rule or weight change counts.
+- **Resume.** Stored entries keep the parts they were scored with. The rules in force at resume
+  score only what is queued after it. The two hashes split. `Snapshot.configHash` keeps its
+  first-run value, as statematcher-flow-config settled, while `CheckpointV2.configHash` is always
+  `configHash(cfg)` of the session that wrote it. A resume compares its config with the
+  checkpoint's hash, so a change logs `warning: config changed since checkpoint (configHash <old>
+  -> <new>)` once, in the first session under it, and later chunks under the same config are quiet.
+  The crawl continues either way. The checkpoint carries no measure hash of its own (C8), but the
+  measure config is part of configHash, so the measure-config warning follows the same rule: it is
+  logged only when configHash changed since the checkpoint and the measure config differs from the
+  snapshot's first-run one.
+- **Checkpoint v2.** `checkpoint.json` is `CheckpointV2`, with `checkpointVersion` as the first key
+  (readers sniff the first 64 bytes). A v1 checkpoint (`{ graph, queue, sigParts }`) has no frontier,
+  seq or seen set to continue the same order from. `--resume` refuses it with `checkpoint v1 is not
+  resumable; re-crawl` before the lock, a set or any write. See docs/graph-schema.md, "Checkpoint
+  v2".
+
+Modes and depth semantics are appended to D10 by later 2a stories (crawl-mode-full,
+depth-semantics-best-first).
+
 ## D11. robots.txt is honoured for every target (2026-11-21, robots-txt-respect)
 
 Extends D3 (safety) and D4 (politeness). Every crawl reads robots.txt (RFC 9309) for each allowed

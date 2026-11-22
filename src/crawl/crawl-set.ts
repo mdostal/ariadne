@@ -18,6 +18,7 @@ import {
   ConfigError, configHash, MAX_VIEWPORT_PX, resolveViewport, resolveViewports, validate, viewportClassFor, VIEWPORT_ALIASES, DEFAULT_VIEWPORTS,
   type AutoViewportResolver, type CrawlConfig, type ResolvedViewport,
 } from '../config.ts';
+import { assertResumableCheckpoint } from './frontier.ts';
 import { crawl as crawlOne, resumeDirFor, stamp, type Checkpoint, type CrawlOptions, type CrawlResult } from '../crawler.ts';
 import { acquireLockHandle, type LockHandle } from '../lock.ts';
 import type { SnapshotMeta, ViewportClass } from '../model.ts';
@@ -97,7 +98,10 @@ function plan(opts: CrawlSetOptions & CrawlSetExtras, cfg: CrawlConfig, root: st
     const dir = resumeDirFor(cfg, opts.resumeDir); // confined to the runs root, before the lock
     const file = join(dir, 'checkpoint.json');
     if (!existsSync(file)) throw new Error(`No checkpoint at ${file}`);
-    const snap = (JSON.parse(readFileSync(file, 'utf8')) as Checkpoint).graph?.snapshot;
+    const cp: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    // A v1 checkpoint is refused here, before the lock, a set or any write (priority-frontier, D10).
+    assertResumableCheckpoint(cp, file);
+    const snap = (cp as Checkpoint).graph?.snapshot;
     if (!snap || !isSnapshotId(snap.id)) throw new Error(`${file} is not a crawl checkpoint`);
     // The checkpoint decides the viewport. A list, or one viewport (or member) that is not the
     // checkpoint's, is refused rather than ignored.
@@ -131,6 +135,13 @@ function plan(opts: CrawlSetOptions & CrawlSetExtras, cfg: CrawlConfig, root: st
     const m = readCrawlSetManifest(root, setId);
     if (m.target !== cfg.target || m.role !== cfg.role.name) throw new ConfigError(`Crawl set ${setId} is for ${m.target}/${m.role}, not ${cfg.target}/${cfg.role.name}`);
     viewports = m.viewports;
+    // The first member the run would resume: a v1 checkpoint there is refused now, before the lock,
+    // so set.json is never rewritten for a member that cannot continue (priority-frontier, D10).
+    const next = m.members.find((x) => (member === null || x.viewportName === member) && !done(x.status));
+    if (next?.snapshotId != null) {
+      const cpFile = join(confine(root, next.snapshotId), 'checkpoint.json');
+      if (existsSync(cpFile)) assertResumableCheckpoint(JSON.parse(readFileSync(cpFile, 'utf8')), cpFile);
+    }
   }
   // `auto` without a fixed resolver is detected after the lock is taken; every other spec (and a
   // name listed twice among them) is checked here, before the lock.

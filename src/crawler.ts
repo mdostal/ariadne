@@ -1,4 +1,4 @@
-// Breadth-first UI crawler. One browser, one page, one action at a time, with a pause before each.
+// Priority-frontier UI crawler (D10; breadth-first in bounded mode with no priorities). One browser, one page, one action at a time, with a pause before each.
 import { readFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
@@ -6,6 +6,7 @@ import {
   type Route,
 } from 'playwright';
 import { ConfigError, configHash, resolveViewport, type CrawlConfig, type ResolvedViewport } from './config.ts';
+import { assertResumableCheckpoint, CHECKPOINT_VERSION, effectiveWeights, Frontier, type CheckpointV2, type GoalScorer } from './crawl/frontier.ts';
 import { captureState, cssRejectedByBrowser, SCREENS_DIR, typedField, type TypedField } from './crawl/screenshot.ts';
 import {
   GUARD_BINDING, guardScript, newTunnelSecret, proxyArgs, startBlackhole, startTunnel, TUNNEL_USER, tunnelOrigins, withoutUnroutedHeaders, type LocalProxy,
@@ -30,11 +31,8 @@ import { confine, ensurePrivateDir, runsRoot } from './paths.ts';
 const COLLECT_SRC = readFileSync(new URL('./browser/collect.js', import.meta.url), 'utf8').trim();
 const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
 
-export interface Checkpoint {
-  graph: Graph;
-  queue: string[];
-  sigParts: Record<string, SignatureParts>;
-}
+/** checkpoint.json: CheckpointV2 (C8, src/crawl/frontier.ts). A v1 checkpoint ({ graph, queue, sigParts }) is refused on --resume. */
+export type Checkpoint = CheckpointV2;
 
 export interface CrawlOptions {
   config: CrawlConfig;
@@ -54,6 +52,8 @@ export interface CrawlOptions {
   sessionLimitSec?: number;
   /** Override the clock (tests). */
   now?: () => number;
+  /** The frontier's goal heuristic (crawl-mode-flows plugs one in); default: none (0). */
+  goalScorer?: GoalScorer;
 }
 
 export interface CrawlResult {
@@ -232,7 +232,11 @@ export class Crawler {
   private graph!: Graph;
   private states = new Map<string, State>();
   private sigParts: Record<string, SignatureParts> = {};
-  private queue: string[] = [];
+  /** States still to explore, in (priority desc, seq asc) order (D10). Restored from the checkpoint on --resume. */
+  private frontier: Frontier;
+  /** This invocation's start (ISO) and the state count it started with: CheckpointV2.chunk. */
+  private sessionStartedAt = new Date().toISOString();
+  private statesAtSessionStart = 0;
   private runDir = '';
   private startMs = 0;
   private elapsedBefore = 0;
@@ -290,6 +294,16 @@ export class Crawler {
     this.now = opts.now ?? Date.now;
     this.delayMs = this.cfg.politeness.actionDelayMs;
     this.goalFlows = (this.cfg.measureConfig?.flows ?? []).filter((f): f is FlowDecl => !isJoinedFlow(f));
+    this.frontier = new Frontier(this.frontierOptions());
+    this.cfgHash = configHash(this.cfg);
+  }
+
+  /** configHash(cfg) of this session: CheckpointV2.configHash. The snapshot keeps its first-run value. */
+  private readonly cfgHash: string;
+
+  /** The frontier's weights, rules and goal scorer. Only `bounded` exists until crawl-mode-full adds modes. */
+  private frontierOptions(): ConstructorParameters<typeof Frontier>[0] {
+    return { weights: effectiveWeights('bounded', this.cfg.frontier), rules: this.cfg.priorityRules, goal: this.opts.goalScorer };
   }
 
   get stats(): CrawlStats {
@@ -357,6 +371,7 @@ export class Crawler {
 
   private async runCrawl(): Promise<CrawlResult> {
     this.startMs = this.now();
+    this.sessionStartedAt = new Date().toISOString();
     if (this.opts.resumeDir) this.loadCheckpoint(this.opts.resumeDir);
     if (!(await this.politeLoadWait())) this.requestStop();
     await this.launch();
@@ -802,7 +817,7 @@ export class Crawler {
       if (why === null) {
         if (!this.graph.snapshot.appVersion) this.graph.snapshot.appVersion = await this.detectAppVersion();
         const root = await this.addState(raw, 0, null, null, raw.url);
-        this.queue.push(root.id);
+        this.frontier.push(root.id, root.depth, root.route);
       }
     }
     if (why !== null) {
@@ -914,7 +929,9 @@ export class Crawler {
     const dir = resumeDirFor(this.cfg, resumeDir);
     const file = join(dir, 'checkpoint.json');
     if (!existsSync(file)) throw new Error(`No checkpoint at ${file}`);
-    const cp = JSON.parse(readFileSync(file, 'utf8')) as Checkpoint;
+    const cp: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    // Before anything else: a v1 checkpoint has no frontier to continue the same order from (D10).
+    assertResumableCheckpoint(cp, file);
     if (cp.graph.snapshot.viewport.name !== this.vp.name || cp.graph.snapshot.role !== this.cfg.role.name) {
       throw new Error(`Checkpoint is for ${cp.graph.snapshot.role}/${cp.graph.snapshot.viewport.name}, not ${this.cfg.role.name}/${this.vp.name}`);
     }
@@ -935,8 +952,10 @@ export class Crawler {
     this.elapsedBefore = this.graph.snapshot.stats.elapsedSec;
     this.screenshotMs = this.graph.snapshot.stats.screenshotSec * 1000;
     this.checkpointMs = this.graph.snapshot.stats.checkpointSec * 1000;
-    this.queue = cp.queue;
+    // Stored entries keep the parts they were scored with; the rules in force now score what is queued from here on.
+    this.frontier = Frontier.fromJSON(cp.frontier, this.frontierOptions());
     this.sigParts = cp.sigParts;
+    this.statesAtSessionStart = this.graph.states.length;
     this.runDir = dir;
     for (const s of this.graph.states) {
       this.states.set(s.id, s);
@@ -946,14 +965,22 @@ export class Crawler {
     // Like configHash, measureConfigHash keeps its first-run value on resume; a changed measure config
     // is warned about, as the crawl-set runner warns about a changed configHash. The goal hits are in
     // memory only: rebuilt from the stored states, in discovery order, under the config in force now.
+    // CheckpointV2.configHash is the config of the session that wrote it, so a change is warned
+    // about once, by the first session that runs under it; later chunks under the same config are quiet.
+    const changed = this.cfgHash !== cp.configHash;
+    if (changed) {
+      this.log(`warning: config changed since checkpoint (configHash ${String(cp.configHash).slice(0, 12)} -> ${this.cfgHash.slice(0, 12)}); the snapshot keeps its first-run hash`);
+    }
+    // The checkpoint carries no measureConfigHash of its own (C8), but the measure config is part of
+    // configHash: it can only have changed since the checkpoint when configHash did.
     const mcHash = this.cfg.measureConfig ? hashMeasureConfig(this.cfg.measureConfig) : null;
     const firstRun = this.graph.snapshot.measureConfigHash ?? null;
-    if (mcHash !== firstRun) {
+    if (changed && mcHash !== firstRun) {
       const short = (h: string | null): string => (h === null ? 'none' : h.slice(0, 12));
       this.log(`warning: the measure config changed since snapshot ${this.graph.snapshot.id} started (measureConfigHash ${short(firstRun)} -> ${short(mcHash)}); the snapshot keeps its first-run hash`);
     }
     for (const s of this.graph.states) this.recordGoals(s.id, matchablePageFromState(s));
-    this.log(`resuming ${this.graph.snapshot.id}: ${this.states.size} states, ${this.queue.length} queued, ${Math.round(this.elapsedBefore)}s used`);
+    this.log(`resuming ${this.graph.snapshot.id}: ${this.states.size} states, ${this.frontier.size} queued, ${Math.round(this.elapsedBefore)}s used`);
   }
 
   private checkpoint(): void {
@@ -961,7 +988,25 @@ export class Crawler {
     // Serialising and writing the whole graph grows with the crawl (R3), so it is timed. A write's
     // own time shows from the next checkpoint on, and in graph.json.
     const t0 = performance.now();
-    const cp: Checkpoint = { graph: this.graph, queue: this.queue, sigParts: this.sigParts };
+    // checkpointVersion is the first key: readers sniff the first bytes of the file (src/read/sets.ts).
+    const cp: CheckpointV2 = {
+      checkpointVersion: CHECKPOINT_VERSION,
+      graph: this.graph,
+      sigParts: this.sigParts,
+      frontier: this.frontier.toJSON(),
+      // Owned by later stories, written neutral here: mode and chunk counting (crawl-mode-full), phase
+      // and walkthroughs (crawl-mode-flows), overlayHash (target-overlay-cli).
+      mode: 'bounded',
+      phase: null,
+      configHash: this.cfgHash,
+      overlayHash: null,
+      chunk: {
+        index: 0, completed: 0, startedAt: this.sessionStartedAt,
+        usage: { timeSec: toSec((this.elapsedSec() - this.elapsedBefore) * 1000), newStates: this.graph.states.length - this.statesAtSessionStart },
+      },
+      totals: { states: this.graph.states.length, timeSec: this.stats.elapsedSec },
+      walkthroughs: null,
+    };
     writeFileAtomic(join(this.runDir, 'checkpoint.json'), JSON.stringify(cp));
     this.checkpointMs += performance.now() - t0;
     this.stats.checkpointSec = toSec(this.checkpointMs);
@@ -973,9 +1018,9 @@ export class Crawler {
       if (this.stopRequested) {
         s.status = 'interrupted';
         s.stopReason = this.stopNote;
-      } else if (this.queue.length > 0) {
+      } else if (this.frontier.size > 0) {
         s.status = 'budget-exhausted';
-        s.stopReason ??= `${this.queue.length} states left unexplored`;
+        s.stopReason ??= `${this.frontier.size} states left unexplored`;
       } else if (s.stats.budgetSkips > 0 || this.graph.states.some((st) => st.actionsCapped > 0)) {
         // Everything queued was explored, but caps kept some states/actions out of the graph.
         s.status = 'budget-exhausted';
@@ -1302,7 +1347,7 @@ export class Crawler {
 
   private async loop(): Promise<void> {
     const b = this.cfg.budget;
-    while (this.queue.length) {
+    while (this.frontier.size > 0) {
       const out = this.timeUp();
       if (this.stopRequested) return;
       if (out) {
@@ -1310,15 +1355,17 @@ export class Crawler {
         return;
       }
       if (!(await this.politeLoadWait())) continue; // session ended while waiting; top of loop stops
-      const id = this.queue[0];
+      const id = this.frontier.peek()!.stateId;
       const st = this.states.get(id)!;
       const finished = await this.explore(st);
       if (!finished) {
-        // Time ran out mid-state: leave it at the head of the queue for --resume.
+        // Time ran out mid-state: it stays at the head, ahead of anything it queued, for --resume.
+        this.frontier.keepAtHead(id);
         this.checkpoint();
         continue;
       }
-      this.queue.shift();
+      // By id: what the state queued may now outrank it.
+      this.frontier.remove(id);
       st.explored = true;
       this.checkpoint();
     }
@@ -1327,7 +1374,7 @@ export class Crawler {
   /** Try every candidate action on `st`. Returns false if interrupted before the end. */
   private async explore(st: State): Promise<boolean> {
     const b = this.cfg.budget;
-    this.log(`explore ${st.id} d${st.depth} ${st.route} (${this.states.size} states, ${this.queue.length} queued, ${Math.round(this.elapsedSec())}s, wall ${Math.round((this.now() - this.startMs) / 1000)}s, paused ${Math.round(this.pausedMs / 1000)}s)`);
+    this.log(`explore ${st.id} d${st.depth} ${st.route} (${this.states.size} states, ${this.frontier.size} queued, ${Math.round(this.elapsedSec())}s, wall ${Math.round((this.now() - this.startMs) / 1000)}s, paused ${Math.round(this.pausedMs / 1000)}s)`);
     let raw = await this.reach(st);
     if (!raw) {
       this.stats.unreachableStates++;
@@ -1483,7 +1530,7 @@ export class Crawler {
         // A new URL is probably addressable; reach() verifies and falls back to replay if not.
         const entryUrl = stripHash(after.url) !== stripHash(st.url) || !st.entryUrl ? after.url : null;
         const ns = await this.addState(after, st.depth + 1, st.id, action, entryUrl);
-        this.queue.push(ns.id);
+        this.frontier.push(ns.id, ns.depth, ns.route);
         toId = ns.id;
       }
       if (action.value && action.type === 'click') hrefResult.set(stripHash(action.value), toId);

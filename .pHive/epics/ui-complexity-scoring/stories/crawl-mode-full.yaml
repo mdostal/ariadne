@@ -149,3 +149,5 @@ references:
         resumeSetId: string | null; member: string | null;     // member: run only this viewport (queue cycles)
         sessionLimitSec: number | null; totals: { states: number | null; timeSec: number | null };
       }
+carryover_notes:
+  - "priority-frontier review (low priority): CheckpointV2 has no measure-config hash, so the resume measure warning repeats when a later chunk changes another setting after the measure config changed (and is silent when it changes back). Consider adding a checkpoint measureConfigHash for chunked resumes; then fix the 'once' wording on the measureConfigHash row in docs/graph-schema.md."

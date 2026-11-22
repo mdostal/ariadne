@@ -4,7 +4,8 @@ import { dirname, join, resolve } from 'node:path';
 import type { Viewport, ViewportClass } from './model.ts';
 // Keep this module free of browser and node:sqlite imports: src/read (bundled by the UI server) depends on it.
 import { notPlainCss } from './css-selector.ts';
-import { loadMeasureConfig, validateMeasureConfig, type MeasureConfig } from './measure/config.ts';
+import type { FrontierWeights, PriorityRule } from './crawl/frontier.ts';
+import { loadMeasureConfig, loadPriorities, MAX_PRIORITY_WEIGHT, validateMeasureConfig, validatePriorities, type MeasureConfig } from './measure/config.ts';
 import { isSlug, SLUG_RE } from './paths.ts';
 
 export interface RoleConfig {
@@ -122,6 +123,18 @@ export interface CrawlConfig {
    * of configHash; the crawler's live goal hook reads its flows.
    */
   measureConfig: MeasureConfig | null;
+  /**
+   * Frontier weights (D10, C8): priority = user + goal x weights.goal + novelty - depthPenalty x depth.
+   * `bounded` mode uses goal only (novelty and depthPenalty are forced to 0). Each must be finite.
+   */
+  frontier: FrontierWeights;
+  /**
+   * Priority rules (C4 PrioritiesFile rules): `<configDir>/<target>.priorities.json` (or
+   * `--priorities <file>`) first, then each `--priority <pattern=weight>` flag. A matching route rule
+   * adds its weight to a state's frontier priority; feature rules validate and score 0 until
+   * crawl-mode-flows. Part of configHash by content.
+   */
+  priorityRules: PriorityRule[];
 }
 
 /** The viewport presets (D9). `phone` is an alias for `mobile` (VIEWPORT_ALIASES). */
@@ -193,6 +206,8 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
   headless: true,
   userAgentSuffix: 'Ariadne-crawler (+https://github.com/mdostal/ariadne)',
   measureConfig: null,
+  frontier: { goal: 1, novelty: 0.5, depthPenalty: 0.1 },
+  priorityRules: [],
 };
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -218,6 +233,7 @@ export class ConfigError extends Error {
 }
 
 const SCREENSHOT_KEYS = ['enabled', 'maskSelectors', 'maxHeightPx'];
+const FRONTIER_KEYS = ['goal', 'novelty', 'depthPenalty'];
 
 /**
  * Errors for a list of CSS selectors that the collector or the screenshot masks will run in the
@@ -293,6 +309,29 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
       errs.push('screenshots.maxHeightPx must be a positive integer (the height cap cannot be switched off)');
     }
   }
+  const fw: unknown = cfg.frontier;
+  if (!isPlainObject(fw)) {
+    errs.push(`frontier must be { ${FRONTIER_KEYS.join(', ')} }`);
+  } else {
+    for (const k of Object.keys(fw)) {
+      if (!FRONTIER_KEYS.includes(k)) errs.push(`frontier.${k} is not a setting (known: ${FRONTIER_KEYS.join(', ')})`);
+    }
+    for (const k of FRONTIER_KEYS) {
+      if (typeof fw[k] !== 'number' || !Number.isFinite(fw[k])) errs.push(`frontier.${k} must be a finite number`);
+      else if (Math.abs(fw[k]) > MAX_PRIORITY_WEIGHT) errs.push(`frontier.${k} must be between -${MAX_PRIORITY_WEIGHT} and ${MAX_PRIORITY_WEIGHT}`);
+    }
+  }
+  if (!Array.isArray(cfg.priorityRules)) {
+    errs.push('priorityRules must be an array of { match, weight } rules');
+  } else {
+    try {
+      // The PrioritiesFile rule check (tracked config: `{ re }` allowed); a --priority flag only ever adds plain patterns.
+      validatePriorities({ prioritiesVersion: 1, target: 'x', rules: cfg.priorityRules });
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e;
+      errs.push(e.message.replace(/^rules\[/, 'priorityRules['));
+    }
+  }
   if (cfg.measureConfig != null) {
     try {
       validateMeasureConfig(cfg.measureConfig);
@@ -329,9 +368,16 @@ export function siblingMeasureConfigPath(configPath: string, target: string): st
   return join(dirname(resolve(/*turbopackIgnore: true*/ configPath)), `${target}.measure.json`);
 }
 
+/** Where loadConfig looks for a target's priorities file when no `--priorities` is given. */
+export function siblingPrioritiesPath(configPath: string, target: string): string {
+  return join(dirname(resolve(/*turbopackIgnore: true*/ configPath)), `${target}.priorities.json`);
+}
+
 export interface LoadConfigOptions {
   /** `--measure-config <file>`: replaces the `<configDir>/<target>.measure.json` default. It must exist. */
   measureConfigPath?: string | null;
+  /** `--priorities <file>`: replaces the `<configDir>/<target>.priorities.json` default. It must exist. */
+  prioritiesPath?: string | null;
 }
 
 /**
@@ -356,6 +402,20 @@ export function loadConfig(path: string, o: LoadConfigOptions = {}): CrawlConfig
     cfg.measureConfig = loadMeasureConfig(mcPath);
     validate(cfg);
   }
+  // Priority rules: `--priorities`, else the sibling file when it exists, else inline priorityRules.
+  // The CLI appends its --priority rules after these.
+  const pSibling = siblingPrioritiesPath(path, cfg.target);
+  const pPath = o.prioritiesPath != null ? resolve(/*turbopackIgnore: true*/ o.prioritiesPath)
+    : existsSync(/*turbopackIgnore: true*/ pSibling) ? pSibling : null;
+  if (pPath !== null) {
+    if (cfg.priorityRules.length > 0) {
+      throw new ConfigError(`Invalid config: two sets of priority rules: priorityRules inline in ${path} and the file ${pPath}; keep one`);
+    }
+    const pf = loadPriorities(pPath);
+    if (pf.target !== cfg.target) throw new ConfigError(`Invalid priorities file ${pPath}: target "${pf.target}" is not this config's target "${cfg.target}"`);
+    cfg.priorityRules = pf.rules;
+    validate(cfg);
+  }
   return cfg;
 }
 
@@ -376,11 +436,18 @@ export function canonicalJson(v: unknown): string {
  * SnapshotMeta.configHash: sha256 (hex) of the canonical resolved crawl config, minus `outDir` and
  * `role.storageState`. Those two say where a run reads and writes on this machine, not what it crawls.
  * The measure config counts by content, never by path; a null one is left out, so a config without
- * one keeps the hash it had before measure configs existed.
+ * one keeps the hash it had before measure configs existed. By the same rule, empty `priorityRules`
+ * and `frontier` weights equal to the defaults are left out (priority-frontier): a default crawl
+ * keeps the hash it had before the frontier existed, and any rule or weight change counts.
  */
 export function configHash(cfg: CrawlConfig): string {
-  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, ...rest } = cfg;
-  return createHash('sha256').update(canonicalJson({ ...rest, role, ...(measureConfig != null ? { measureConfig } : {}) })).digest('hex');
+  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, ...rest } = cfg;
+  const extra = {
+    ...(measureConfig != null ? { measureConfig } : {}),
+    ...(priorityRules != null && priorityRules.length > 0 ? { priorityRules } : {}),
+    ...(frontier != null && canonicalJson(frontier) !== canonicalJson(DEFAULTS.frontier) ? { frontier } : {}),
+  };
+  return createHash('sha256').update(canonicalJson({ ...rest, role, ...extra })).digest('hex');
 }
 
 // ---------- Viewport specs (C10, D9) ----------

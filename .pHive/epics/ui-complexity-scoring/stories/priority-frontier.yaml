@@ -1,7 +1,7 @@
 id: priority-frontier
 epic: ui-complexity-scoring
 title: Deterministic priority frontier and checkpoint v2 replace the FIFO queue (C8)
-status: pending
+status: complete
 complexity: high
 methodology: bdd
 step: 2a
