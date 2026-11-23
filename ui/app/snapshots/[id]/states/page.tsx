@@ -39,6 +39,8 @@ import { familiesOf, parseCols, presetsFor, serializeCols, type ColumnFamily, ty
 import { CoverageLabel, StaleBadge } from "../../../components/Badges";
 import { ColumnPicker } from "../../../components/ColumnPicker";
 import { ComplexityValue, FamilyValue, LeafValue } from "../../../components/LeafCells";
+import { MeasureButton } from "../../../components/MeasureButton";
+import { activeMeasureJobFor } from "@/lib/measure";
 import { ScoreScale } from "../../../components/ScoreScale";
 import "./states-table.css";
 
@@ -430,6 +432,8 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
       <div className="title-row">
         <h1>States · {rows.length}</h1>
         {stale && <StaleBadge reason={stale} remeasure />}
+        {/* ui-measure-action: Measure / Re-measure and its inline JobProgress (view 5b). */}
+        <MeasureButton id={id} kind="snapshot" measured={scores.kind !== "not-measured"} initialJob={activeMeasureJobFor(id)} />
       </div>
       <nav className="section-tabs" aria-label="Snapshot sections">
         <ul>
@@ -526,7 +530,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
       )}
       {scores.kind === "not-measured" && (
         <p className="notice" role="note" data-not-measured>
-          Not measured yet. Run <code>ariadne measure {set ? set.id : "<run-dir>"}</code>, then reload.
+          Not measured yet. Measure this snapshot to fill the table.
         </p>
       )}
       {scores.kind === "unsupported" && (

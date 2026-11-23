@@ -2,6 +2,7 @@
 // ariadne crawl --config <file> [--viewports <spec,...> | --viewport <spec>] [--measure-config <file>] [--priorities <file>] [--priority <pattern=weight> ...] [--resume-set <setId>] [--member <name>] ...
 // ariadne summarize <graph.json> [--out <file.md>] [--top N]
 // ariadne measure <run-dir> [--show] [--json] [--top N] | ariadne measure <set-dir|set-id> [--json]
+// ariadne measure [--json] --background [--] <run-dir|set-dir|set-id> | ariadne measure --job=<job id> [--] <same>
 // ariadne features <run-dir|set-id> [--json]
 // ariadne breakpoints <url> [--config <file>] [--json]
 // ariadne jobs list [--active] [--json] | ariadne jobs cancel [--json] [--] <id>
@@ -20,6 +21,7 @@ import { CliError, printEnvelope, type CliEnvelope } from './cli/json.ts';
 import { uiServerEnv } from './cli/ui-env.ts';
 import { featuresCommand, FEATURES_USAGE } from './cli/features.ts';
 import { breakpointsCommand, BREAKPOINTS_USAGE } from './cli/breakpoints.ts';
+import { runMeasureJob, startMeasureJob } from './cli/measure-job.ts';
 import { crawlSetRefFor, measureConfigChanged, measureRun, measureSet, type CrawlSetRef, type MeasureOptions } from './measure/index.ts';
 import { requiresRemeasure, type SetScoresFile } from './measure/scores.ts';
 import { rankStates, readScoresFileAtPath, scoresStalenessAtPath, UnsupportedScoresError, type RankedState } from './read/scores.ts';
@@ -46,6 +48,8 @@ const USAGE = `Usage:
   ariadne measure <set-dir|set-id> [--measure-config <file>] [--json]   (every crawled member, then runs/sets/<set-id>/scores-set.json)
                 measure config: --measure-config, else <crawl config dir>/<target>.measure.json of the snapshot's crawl set,
                 else configs/<target>.measure.json of this checkout, else none (built-in presets, auto flows only)
+  ariadne measure [--measure-config <file>] [--json] --background [--] <run-dir|set-dir|set-id>
+                (registers a measure job in ARIADNE_HOME/jobs, prints its id at once; poll with \`ariadne jobs list\`)
 ${FEATURES_USAGE}
 ${BREAKPOINTS_USAGE}
   ariadne jobs list [--active] [--json]
@@ -84,23 +88,27 @@ function measureCommand(rest: string[]): number {
     else console.error(message);
     return exit;
   };
-  let values: { show?: boolean; json?: boolean; top?: string; 'measure-config'?: string };
+  let values: { show?: boolean; json?: boolean; top?: string; 'measure-config'?: string; background?: boolean; job?: string };
   let positionals: string[];
   try {
     ({ values, positionals } = parseArgs({
       args: rest,
       allowPositionals: true,
-      options: { show: { type: 'boolean' }, json: { type: 'boolean' }, top: { type: 'string', default: '20' }, 'measure-config': { type: 'string' } },
+      options: {
+        show: { type: 'boolean' }, json: { type: 'boolean' }, top: { type: 'string', default: '20' }, 'measure-config': { type: 'string' },
+        background: { type: 'boolean' }, job: { type: 'string' },
+      },
     }));
   } catch (e) {
     return fail('invalid-config', `${(e as Error).message}\n${USAGE}`, 2);
   }
-  const top = Number(values.top);
-  if (positionals.length !== 1 || !Number.isInteger(top) || top < 1) return fail('invalid-config', USAGE, 2);
-  const runDir = positionals[0];
   // The repo's configs directory, not the working directory's: the UI spawns this CLI from its own
   // build directory, and both must find the same file.
   const where: MeasureWhere = { measureConfigPath: values['measure-config'], configsDir: resolve(REPO_ROOT, 'configs') };
+  if (values.background || values.job !== undefined) return measureJobCommand(values, positionals, json, fail, where);
+  const top = Number(values.top);
+  if (positionals.length !== 1 || !Number.isInteger(top) || top < 1) return fail('invalid-config', USAGE, 2);
+  const runDir = positionals[0];
   try {
     const set = crawlSetRefFor(runDir);
     if (set !== null) {
@@ -127,6 +135,39 @@ function measureCommand(rest: string[]): number {
     if (e instanceof CliError) return fail(e.code, e.message);
     if (e instanceof NotFoundError) return fail('not-found', e.message);
     if (e instanceof UnsupportedScoresError) return fail('stale-graph', e.message);
+    if (e instanceof ConfigError) return fail('invalid-config', e.message);
+    return fail('internal', e instanceof Error ? e.message : String(e));
+  }
+}
+
+/**
+ * `measure --background` (register a measure job, start its detached worker, print {ok, jobId}) and
+ * `measure --job=<id>` (the worker itself), src/cli/measure-job.ts. Neither takes the crawl lock.
+ */
+function measureJobCommand(
+  values: { show?: boolean; background?: boolean; job?: string },
+  positionals: string[],
+  json: boolean,
+  fail: (code: CliError['code'], message: string, exit?: number) => number,
+  where: MeasureWhere,
+): number {
+  if (values.show || (values.background && values.job !== undefined) || positionals.length !== 1) {
+    return fail('invalid-config', `--background and --job take one run directory or crawl set and no --show\n${USAGE}`, 2);
+  }
+  const caller = process.env.ARIADNE_CALLER;
+  // The UI never names a file: a measure config path from it is refused (the CLI is the trust boundary).
+  if (caller === 'ui' && where.measureConfigPath != null) {
+    return fail('invalid-config', `--measure-config is not taken from the UI\n${USAGE}`, 2);
+  }
+  try {
+    if (values.job !== undefined) return runMeasureJob(values.job, positionals[0], { caller, where });
+    const r = startMeasureJob(positionals[0], { caller, cliEntry: CLI_ENTRY, measureConfigPath: where.measureConfigPath ?? undefined });
+    if (json) printEnvelope(r.env);
+    else if (r.env.ok) console.log(r.env.jobId);
+    else console.error(`${r.env.error?.message ?? 'measure job refused'}${r.env.jobId ? ` (job ${r.env.jobId})` : ''}`);
+    return r.exit;
+  } catch (e) {
+    if (e instanceof CliError) return fail(e.code, e.message);
     if (e instanceof ConfigError) return fail('invalid-config', e.message);
     return fail('internal', e instanceof Error ? e.message : String(e));
   }

@@ -69,6 +69,43 @@ export interface MeasureOptions {
   configsDir?: string | null;
   /** The engines that time each flow instead of ENGINES in ./leaves/path-cost.ts (tests inject one that throws). */
   engines?: FlowRecordsOptions['engines'];
+  /**
+   * The measure job's cancel check (ui-measure-action): asked before the structural pass, before each
+   * state, each flow and each crawl-set member, and once more before anything is written. True stops
+   * the run with MeasureCancelledError and nothing is written (the previous scores files stay).
+   */
+  shouldStop?: () => boolean;
+  /** Called once with the number of states the run will measure (a crawl set: over every member it measures). */
+  onTotal?: (states: number) => void;
+  /** Called after each state is measured. */
+  onState?: () => void;
+  /**
+   * Called often while the run works, for a measure job's heartbeat: after reading and parsing
+   * graph.json, once per source node of the structural pass (betweenness, Botafogo), after each
+   * state, per flow of the flows pass, before each file write and per state while scores.sqlite is
+   * filled. Not throttled here; the caller throttles.
+   */
+  onTick?: () => void;
+}
+
+/** A run stopped by MeasureOptions.shouldStop(); nothing was written. */
+export class MeasureCancelledError extends Error {
+  constructor() {
+    super('measure cancelled; nothing was written');
+  }
+}
+
+function stopIfAsked(opts: MeasureOptions): void {
+  if (opts.shouldStop?.()) throw new MeasureCancelledError();
+}
+
+/** The graph in graph.json `bytes` of `runDir`; unparseable JSON or another schemaVersion is a ConfigError. */
+function graphOf(runDir: string, bytes: Uint8Array): Graph {
+  try {
+    return parseGraphJson(Buffer.from(bytes).toString('utf8'));
+  } catch (e) {
+    throw new ConfigError(`${join(runDir, 'graph.json')} is not a readable graph: ${(e as Error).message}`);
+  }
 }
 
 /** What measureGraph needs beyond the graph to measure flows; measureRun and measureSet fill it in. */
@@ -109,12 +146,12 @@ function runLeaf(leaf: StateLeafImpl, state: Graph['states'][number], graph: Gra
  * state leaf; and the structural app leaves. A family that throws makes each of its leaves 'failed'
  * (every state, and the app) with the error; the other family and the run go on.
  */
-function runStructural(graph: Graph, levelsK: number): StructuralValues {
+function runStructural(graph: Graph, levelsK: number, tick?: () => void): StructuralValues {
   const out: StructuralValues = { states: Object.fromEntries(graph.states.map((st) => [st.id, {}])), app: {} };
   let ctx: StructuralContext | null = null;
   let ctxError: unknown = null;
   try {
-    ctx = structuralContext(graph, levelsK);
+    ctx = structuralContext(graph, levelsK, tick);
   } catch (e) {
     ctxError = e;
   }
@@ -154,9 +191,11 @@ export function measureGraph(graph: Graph, graphBytes: Uint8Array, opts: Measure
   const leaves = opts.leaves ?? STATE_LEAVES;
   const s = graph.snapshot;
   const measureConfig = opts.measureConfig ?? resolvedMeasureConfig(s.target);
-  const structure = runStructural(graph, measureConfig.levelsK);
+  stopIfAsked(opts);
+  const structure = runStructural(graph, measureConfig.levelsK, opts.onTick);
   const states: ScoresFile['states'] = {};
   for (const st of graph.states) {
+    stopIfAsked(opts);
     const values: Record<LeafId, Partial<Record<LeafScope, LeafValue>>> = {};
     for (const leaf of leaves) values[leaf.def.id] = runLeaf(leaf, st, graph);
     for (const def of STRUCTURAL_STATE_DEFS) {
@@ -164,6 +203,8 @@ export function measureGraph(graph: Graph, graphBytes: Uint8Array, opts: Measure
       if (v) values[def.id] = { whole: v };
     }
     states[st.id] = { route: st.route, title: st.title, coverage: stateCoverage(st), leaves: values };
+    opts.onState?.();
+    opts.onTick?.();
   }
   const appLeaves: Record<LeafId, LeafValue> = {};
   for (const def of STRUCTURAL_APP_DEFS) {
@@ -174,15 +215,20 @@ export function measureGraph(graph: Graph, graphBytes: Uint8Array, opts: Measure
   let flowsError: string | null = null;
   const timingErrors: Record<string, Record<string, string>> = {};
   try {
+    // The flows pass heartbeats and honours a cancel per flow (ui-measure-action).
+    const tick = opts.onTick || opts.shouldStop ? () => {
+      opts.onTick?.();
+      stopIfAsked(opts);
+    } : undefined;
     flows = buildFlowRecords(graph, states, measureConfig, {
-      ...opts.joined, engines: opts.engines,
+      ...opts.joined, engines: opts.engines, tick,
       onTimingError: (flowId, engineId, error) => {
         (timingErrors[flowId] ??= {})[engineId] = error;
         opts.log?.(`${s.id}: flow ${flowId}: engine ${engineId} gave no timing (${error})`);
       },
     });
   } catch (e) {
-    if (e instanceof ConfigError) throw e;
+    if (e instanceof ConfigError || e instanceof MeasureCancelledError) throw e;
     flowsError = e instanceof Error ? e.message : String(e);
     opts.log?.(`${s.id}: flows not measured (${flowsError})`);
   }
@@ -236,7 +282,7 @@ CREATE INDEX idx_leaf_values_leaf ON leaf_values(snapshot_id, level, leaf_id, sc
  * Writes `scores` to a fresh SQLite file at `path`: built under a temp name next to it, then renamed
  * over any previous file (D2), so a reader never sees a half-built mirror.
  */
-export function writeScoresSqlite(scores: ScoresFile, path: string): void {
+export function writeScoresSqlite(scores: ScoresFile, path: string, tick?: () => void): void {
   const tmp = `${path}.tmp-${process.pid}`;
   rmSync(tmp, { force: true });
   // Created 0600 before SQLite opens it, so it is never readable by anyone else.
@@ -251,6 +297,7 @@ export function writeScoresSqlite(scores: ScoresFile, path: string): void {
         insValue.run(scores.snapshotId, level, subject, leaf, scope, v.value, v.status, v.coverage, v.error);
       };
       for (const [stateId, st] of Object.entries(scores.states)) {
+        tick?.();
         for (const [leaf, scopes] of Object.entries(st.leaves)) {
           for (const [scope, v] of Object.entries(scopes)) if (v) put('state', stateId, leaf, scope, v);
         }
@@ -293,8 +340,13 @@ export function measureRun(runDir: string, opts: MeasureOptions = {}): MeasureRu
     throw e;
   }
   if (bytes === null) throw new NotFoundError(`No graph.json in ${runDir}`);
-  const graph = parseGraphJson(bytes.toString('utf8'));
-  return measureAndWrite(runDir, graph, bytes, opts, memberOf(dirname(resolve(runDir)), graph));
+  opts.onTick?.();
+  const graph = graphOf(runDir, bytes);
+  opts.onTick?.();
+  opts.onTotal?.(graph.states.length);
+  const scores = measureMember(runDir, graph, bytes, opts, memberOf(dirname(resolve(runDir)), graph));
+  stopIfAsked(opts);
+  return writeMember(runDir, scores, opts.onTick);
 }
 
 // ---------- the measure config and the crawl set of a member ----------
@@ -448,10 +500,10 @@ function featuresFor(runDir: string, graph: Graph, bytes: Uint8Array): { file: F
 }
 
 /**
- * Measures `graph` (parsed from `bytes`) and writes `runDir`/scores.json and scores.sqlite. `member`
- * says where the measure config and the crawl sets of joined flows are found.
+ * Measures `graph` (parsed from `bytes`, read from `runDir`); writes nothing (writeMember does).
+ * `member` says where the measure config and the crawl sets of joined flows are found.
  */
-function measureAndWrite(runDir: string, graph: Graph, bytes: Uint8Array, opts: MeasureOptions, member: MemberContext): MeasureRunResult {
+function measureMember(runDir: string, graph: Graph, bytes: Uint8Array, opts: MeasureOptions, member: MemberContext): ScoresFile {
   let features = opts.features;
   if (features === undefined) {
     const { file, why } = featuresFor(runDir, graph, bytes);
@@ -470,11 +522,17 @@ function measureAndWrite(runDir: string, graph: Graph, bytes: Uint8Array, opts: 
       return lookup(configPath);
     },
   };
-  const scores = measureGraph(graph, bytes, { ...opts, features, measureConfig, joined });
+  return measureGraph(graph, bytes, { ...opts, features, measureConfig, joined });
+}
+
+/** Writes `scores` to `runDir`/scores.json and scores.sqlite, each replaced atomically. */
+function writeMember(runDir: string, scores: ScoresFile, tick?: () => void): MeasureRunResult {
   const scoresPath = join(runDir, 'scores.json');
   const sqlitePath = join(runDir, 'scores.sqlite');
+  tick?.();
   writeScoresJson(scoresPath, scores);
-  writeScoresSqlite(scores, sqlitePath);
+  tick?.();
+  writeScoresSqlite(scores, sqlitePath, tick);
   return { scores, scoresPath, sqlitePath };
 }
 
@@ -528,6 +586,64 @@ export function crawlSetRefFor(arg: string, root: string = runsRoot()): CrawlSet
     return { root: dirname(dirname(abs)), setId };
   }
   return isSetId(arg) ? { root, setId: arg } : null;
+}
+
+type ManifestMember = ReturnType<typeof readCrawlSetManifest>['members'][number];
+
+/**
+ * The members of crawl set `setId` (under `root`) that can be measured, in manifest order, each with
+ * its run directory and graph; `skip(viewportName, reason)` is called for every other one (see
+ * measureSet for the rules).
+ */
+function* crawledMembers(
+  root: string, setId: string, manifestMembers: readonly ManifestMember[], skip: (viewportName: string, reason: string) => void,
+): Generator<{ m: ManifestMember & { snapshotId: string }; runDir: string; graph: Graph; bytes: Buffer }> {
+  const seen = new Set<string>();
+  for (const m of manifestMembers) {
+    if (m.snapshotId === null) {
+      skip(m.viewportName, 'not crawled');
+      continue;
+    }
+    if (seen.has(m.snapshotId)) {
+      skip(m.viewportName, `snapshot ${m.snapshotId} is already listed for another viewport`);
+      continue;
+    }
+    let runDir: string;
+    try {
+      runDir = resolveIn(root, m.snapshotId);
+    } catch (e) {
+      if (!(e instanceof PathEscapeError)) throw e;
+      skip(m.viewportName, `snapshot ${m.snapshotId} resolves outside the runs root`);
+      continue;
+    }
+    if (isSymlink(runDir)) {
+      skip(m.viewportName, `snapshot ${m.snapshotId}: its run directory is a symlink`);
+      continue;
+    }
+    let bytes: Buffer | null;
+    try {
+      bytes = readBytesIn(root, m.snapshotId, 'graph.json');
+    } catch (e) {
+      if (!(e instanceof PathEscapeError)) throw e;
+      skip(m.viewportName, `snapshot ${m.snapshotId}: graph.json is reached through a symlink`);
+      continue;
+    }
+    if (bytes === null) {
+      skip(m.viewportName, `no graph.json yet (${m.status})`);
+      continue;
+    }
+    const graph = graphOf(runDir, bytes);
+    if (graph.snapshot.id !== m.snapshotId) {
+      skip(m.viewportName, `graph.json in ${m.snapshotId} is snapshot ${JSON.stringify(graph.snapshot.id)}`);
+      continue;
+    }
+    if (graph.snapshot.crawlSet != null && graph.snapshot.crawlSet !== setId) {
+      skip(m.viewportName, `snapshot ${m.snapshotId} belongs to crawl set ${JSON.stringify(graph.snapshot.crawlSet)}`);
+      continue;
+    }
+    seen.add(m.snapshotId);
+    yield { m: m as ManifestMember & { snapshotId: string }, runDir, graph, bytes };
+  }
 }
 
 /** MeasureOptions.log also gets one line per skipped member, `skipped <viewportName>: <why>`. */
@@ -590,8 +706,18 @@ export function measureSet(ref: CrawlSetRef, opts: MeasureSetOptions = {}): Meas
   const memberOpts: MeasureOptions = {
     leaves: opts.leaves, now: opts.now ?? new Date(), log: opts.log,
     measureConfigPath: opts.measureConfigPath, configsDir: opts.configsDir, engines: opts.engines,
+    shouldStop: opts.shouldStop, onState: opts.onState, onTick: opts.onTick,
   };
-  const runs: MeasureRunResult[] = [];
+  if (opts.onTotal) {
+    // The job's progress total (members x states): one extra read of each member graph, only when asked.
+    let total = 0;
+    for (const { graph } of crawledMembers(root, setId, manifest.members, () => {})) {
+      total += graph.states.length;
+      opts.onTick?.();
+    }
+    opts.onTotal(total);
+  }
+  const measured: { runDir: string; scores: ScoresFile }[] = [];
   const members: SetScoresFile['members'] = [];
   const sameRouteMembers: SameRouteMember[] = [];
   const skipped: MeasureSetResult['skipped'] = [];
@@ -599,56 +725,16 @@ export function measureSet(ref: CrawlSetRef, opts: MeasureSetOptions = {}): Meas
     skipped.push({ viewportName, reason });
     opts.log?.(`skipped ${viewportName}: ${reason}`);
   };
-  for (const m of manifest.members) {
-    if (m.snapshotId === null) {
-      skip(m.viewportName, 'not crawled');
-      continue;
-    }
-    if (members.some((x) => x.snapshotId === m.snapshotId)) {
-      skip(m.viewportName, `snapshot ${m.snapshotId} is already listed for another viewport`);
-      continue;
-    }
-    let runDir: string;
-    try {
-      runDir = resolveIn(root, m.snapshotId);
-    } catch (e) {
-      if (!(e instanceof PathEscapeError)) throw e;
-      skip(m.viewportName, `snapshot ${m.snapshotId} resolves outside the runs root`);
-      continue;
-    }
-    if (isSymlink(runDir)) {
-      skip(m.viewportName, `snapshot ${m.snapshotId}: its run directory is a symlink`);
-      continue;
-    }
-    let bytes: Buffer | null;
-    try {
-      bytes = readBytesIn(root, m.snapshotId, 'graph.json');
-    } catch (e) {
-      if (!(e instanceof PathEscapeError)) throw e;
-      skip(m.viewportName, `snapshot ${m.snapshotId}: graph.json is reached through a symlink`);
-      continue;
-    }
-    if (bytes === null) {
-      skip(m.viewportName, `no graph.json yet (${m.status})`);
-      continue;
-    }
-    const graph = parseGraphJson(bytes.toString('utf8'));
-    if (graph.snapshot.id !== m.snapshotId) {
-      skip(m.viewportName, `graph.json in ${m.snapshotId} is snapshot ${JSON.stringify(graph.snapshot.id)}`);
-      continue;
-    }
-    if (graph.snapshot.crawlSet != null && graph.snapshot.crawlSet !== setId) {
-      skip(m.viewportName, `snapshot ${m.snapshotId} belongs to crawl set ${JSON.stringify(graph.snapshot.crawlSet)}`);
-      continue;
-    }
-    const run = measureAndWrite(runDir, graph, bytes, memberOpts, { root, configPath: manifest.configPath, viewportName: m.viewportName });
-    runs.push(run);
+  for (const { m, runDir, graph, bytes } of crawledMembers(root, setId, manifest.members, skip)) {
+    stopIfAsked(opts);
+    const scores = measureMember(runDir, graph, bytes, memberOpts, { root, configPath: manifest.configPath, viewportName: m.viewportName });
+    measured.push({ runDir, scores });
     members.push({
       snapshotId: m.snapshotId,
       viewportName: m.viewportName,
-      viewportClass: run.scores.viewportClass,
-      scoresHash: scoresHash(scoresJsonText(run.scores)),
-      graphHash: run.scores.graphHash,
+      viewportClass: scores.viewportClass,
+      scoresHash: scoresHash(scoresJsonText(scores)),
+      graphHash: scores.graphHash,
     });
     // Only the fields the index needs; the graph itself is dropped after each member.
     sameRouteMembers.push({
@@ -656,6 +742,10 @@ export function measureSet(ref: CrawlSetRef, opts: MeasureSetOptions = {}): Meas
       states: graph.states.map(({ id, route, dialogs, selectedTabs }) => ({ id, route, dialogs, selectedTabs })),
     });
   }
+  // Every member is measured before any file is written, so a cancelled or failed run leaves the
+  // previous scores files of every member in place.
+  stopIfAsked(opts);
+  const runs = measured.map(({ runDir, scores }) => writeMember(runDir, scores, opts.onTick));
   // FeatureId -> member snapshot id -> that member's app.completenessByFeature entry. A member with
   // no usable features.json adds nothing.
   const featureCompleteness: SetScoresFile['featureCompleteness'] = {};
@@ -673,6 +763,7 @@ export function measureSet(ref: CrawlSetRef, opts: MeasureSetOptions = {}): Meas
     featureCompleteness,
   };
   const path = join(setDir, 'scores-set.json');
+  opts.onTick?.();
   writeSetScores(path, file);
   return { file, path, runs, skipped };
 }

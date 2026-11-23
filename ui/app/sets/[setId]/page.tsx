@@ -11,8 +11,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { listCrawlSets, type CrawlSetSummary } from "@/lib/read";
 import { formatTime } from "@/lib/format";
-import { SetBadges } from "../../components/Badges";
+import { SetBadges, setBadges } from "../../components/Badges";
+import { MeasureButton } from "../../components/MeasureButton";
 import { MembersTable } from "../../components/MembersTable";
+import { activeMeasureJobFor } from "@/lib/measure";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Crawl set · Ariadne" };
@@ -50,6 +52,7 @@ export default async function CrawlSetPage({ params }: { params: Promise<{ setId
           {set.target} · {set.role}
         </h1>
         <SetBadges set={set} />
+        <MeasureButton id={set.id} kind="set" measured={!setBadges(set).notMeasured} initialJob={activeMeasureJobFor(set.id)} />
       </div>
       <nav className="section-tabs" aria-label="Set sections">
         <ul>

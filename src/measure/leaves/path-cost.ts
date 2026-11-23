@@ -153,6 +153,11 @@ export interface FlowRecordsOptions {
    * live in, so this is its only way out (measure logs it and writes it to scores.json timingErrors).
    */
   onTimingError?: (flowId: FlowId, engineId: string, error: string) => void;
+  /**
+   * Called per flow resolved and per flow timed (ui-measure-action: a measure job's heartbeat and
+   * cancel check). Optional; it never changes a record. What it throws propagates.
+   */
+  tick?: () => void;
 }
 
 /** The key the preset in force goes by in the config handed to resolveFlows. */
@@ -212,7 +217,7 @@ export function buildFlowRecords(
   const resolved: ResolvedFlow[] = resolveFlows(graph, {
     flows: cfg.flows, sourcePath: cfg.sourcePath, presets: { [IN_FORCE]: preset },
     presetFor: { desktop: IN_FORCE, tablet: IN_FORCE, mobile: IN_FORCE, custom: IN_FORCE },
-  }, { memberConfigPath: opts.memberConfigPath, segmentGraph, configDir });
+  }, { memberConfigPath: opts.memberConfigPath, segmentGraph, configDir, tick: opts.tick });
 
   const decls = new Map<FlowId, FlowDecl | JoinedFlowDecl>(cfg.flows.map((d) => [d.id, d]));
   /** The graph each segment of `f` was resolved in, by segment index; null when it cannot be found again. */
@@ -246,6 +251,7 @@ export function buildFlowRecords(
 
   const records: Record<FlowId, FlowRecord> = {};
   for (const f of resolved) {
+    opts.tick?.();
     const leaves: Record<LeafId, LeafValue> = {};
     if (f.status !== 'resolved' || f.path === null) {
       for (const id of PATH_LEAF_IDS) leaves[id] = { value: null, status: 'n/a', coverage: f.coverage, error: f.error };

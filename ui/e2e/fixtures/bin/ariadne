@@ -3,12 +3,24 @@
 // absolute path; PATH is not modified). It appends one JSON line per invocation to ARIADNE_STUB_LOG,
 // { argv, caller }, so a spec can assert exactly what the UI spawned, or that it spawned nothing.
 // `jobs cancel --json -- <id>` marks ARIADNE_HOME/jobs/<id>.json cancelled and prints a CliEnvelope.
+//
+// `measure --background --json -- <id>` (ui-measure-action) registers a measure job the way the real
+// CLI does (ARIADNE_HOME/jobs/<jobId>.json, state 'queued', lastRunDir = the run or set directory),
+// prints {ok: true, jobId} and starts a detached worker (this file again, with ARIADNE_STUB_WORKER=1,
+// which is not logged) that walks the job queued -> running (0 of 4, 2 of 4) -> its outcome, one step
+// every `stepMs`. The outcome and pace come from ARIADNE_HOME/stub-measure.json, written by the spec:
+//   { "stepMs": 1200, "outcome": "done" | "<JobErrorCode>" }
+// 'done' runs the real `ariadne measure <dir>` (bin/ariadne.js) first, so the scores really change;
+// an error code ends the job failed with that code and a message the UI must never show. A job that
+// is cancelled meanwhile (`jobs cancel`) is left cancelled.
 "use strict";
+const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
 const argv = process.argv.slice(2);
-if (process.env.ARIADNE_STUB_LOG) {
+const isWorker = process.env.ARIADNE_STUB_WORKER === "1";
+if (process.env.ARIADNE_STUB_LOG && !isWorker) {
   fs.appendFileSync(process.env.ARIADNE_STUB_LOG, `${JSON.stringify({ argv, caller: process.env.ARIADNE_CALLER ?? null })}\n`);
 }
 
@@ -17,18 +29,93 @@ function out(env, code) {
   process.exit(code);
 }
 
+const HOME = process.env.ARIADNE_HOME || "";
 const JOB_ID_RE = /^\d{8}T\d{6}Z-[a-z0-9]{4}$/;
+const MEASURE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+const SET_ID_RE = /^[a-z0-9][a-z0-9-]{0,140}-set-\d{8}T\d{6}Z$/;
+const jobFile = (id) => path.join(HOME, "jobs", `${id}.json`);
+const readJob = (id) => JSON.parse(fs.readFileSync(jobFile(id), "utf8"));
+function writeJob(job) {
+  const file = jobFile(job.id);
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify(job));
+  fs.renameSync(`${file}.tmp`, file);
+}
+
 if (argv.length === 5 && argv[0] === "jobs" && argv[1] === "cancel" && argv[2] === "--json" && argv[3] === "--" && JOB_ID_RE.test(argv[4])) {
-  const file = path.join(process.env.ARIADNE_HOME || "", "jobs", `${argv[4]}.json`);
   let job;
   try {
-    job = JSON.parse(fs.readFileSync(file, "utf8"));
+    job = readJob(argv[4]);
   } catch {
     out({ ok: false, error: { code: "not-found", message: "stub: no such job" } }, 1);
   }
   job = { ...job, state: "cancelled", cancelRequested: true, finishedAt: new Date().toISOString(), pid: null };
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify(job));
-  fs.renameSync(`${file}.tmp`, file);
+  writeJob(job);
   out({ ok: true, data: job, jobId: job.id }, 0);
+}
+
+if (argv.length === 5 && argv[0] === "measure" && argv[1] === "--background" && argv[2] === "--json" && argv[3] === "--" && !isWorker) {
+  const id = argv[4];
+  if (!MEASURE_ID_RE.test(id) || id.includes("..")) out({ ok: false, error: { code: "not-found", message: "stub: not an id" } }, 1);
+  const now = new Date();
+  const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const jobId = `${stamp}-${Math.random().toString(36).slice(2, 6).padEnd(4, "0")}`;
+  const runs = process.env.ARIADNE_RUNS || "";
+  const job = {
+    id: jobId, kind: "measure", state: "queued", cycle: 0, queuedAt: now.toISOString(), startedAt: null, finishedAt: null,
+    pid: null, heartbeatAt: null, cancelRequested: false, member: null,
+    lastRunDir: SET_ID_RE.test(id) ? path.join(runs, "sets", id) : path.join(runs, id),
+    exitCode: null, error: null, progress: null, checkpointSec: null,
+  };
+  fs.mkdirSync(path.join(HOME, "jobs"), { recursive: true, mode: 0o700 });
+  writeJob(job);
+  const child = spawn(process.execPath, [__filename, "__measure-worker", jobId], {
+    detached: true, stdio: "ignore", shell: false, env: { ...process.env, ARIADNE_STUB_WORKER: "1" },
+  });
+  child.unref();
+  out({ ok: true, jobId }, 0);
+}
+
+if (isWorker && argv.length === 2 && argv[0] === "__measure-worker" && JOB_ID_RE.test(argv[1])) {
+  const id = argv[1];
+  let plan = { stepMs: 1200, outcome: "done" };
+  try {
+    plan = { ...plan, ...JSON.parse(fs.readFileSync(path.join(HOME, "stub-measure.json"), "utf8")) };
+  } catch {
+    // the default plan
+  }
+  const sleepUntilCancelled = (ms) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (readJob(id).state === "cancelled") process.exit(0);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(100, end - Date.now()));
+    }
+    if (readJob(id).state === "cancelled") process.exit(0);
+  };
+  const update = (patch) => writeJob({ ...readJob(id), heartbeatAt: new Date().toISOString(), ...patch });
+  sleepUntilCancelled(plan.stepMs);
+  update({ state: "running", pid: process.pid, startedAt: new Date().toISOString(), progress: { phase: "measure", done: 0, total: 4 } });
+  sleepUntilCancelled(plan.stepMs);
+  update({ progress: { phase: "measure", done: 2, total: 4 } });
+  sleepUntilCancelled(plan.stepMs);
+  const finishedAt = () => new Date().toISOString();
+  if (plan.outcome === "done") {
+    const repo = path.resolve(__dirname, "..", "..", "..", "..");
+    const env = { ...process.env };
+    delete env.ARIADNE_CALLER;
+    delete env.ARIADNE_STUB_WORKER;
+    const r = spawnSync(process.execPath, [path.join(repo, "bin", "ariadne.js"), "measure", readJob(id).lastRunDir], { env, stdio: "ignore", timeout: 120000 });
+    if (readJob(id).state === "cancelled") process.exit(0);
+    if (r.status !== 0) {
+      update({ state: "failed", finishedAt: finishedAt(), exitCode: 1, error: { code: "internal", message: `stub: real measure exited ${r.status}` } });
+      process.exit(0);
+    }
+    update({ state: "done", finishedAt: finishedAt(), exitCode: 0, progress: { phase: "measure", done: 4, total: 4 } });
+    process.exit(0);
+  }
+  update({
+    state: "failed", finishedAt: finishedAt(), exitCode: 1,
+    error: { code: plan.outcome, message: `stub: RAW-STDERR-${plan.outcome} at /secret/path` },
+  });
+  process.exit(0);
 }
 out({ ok: false, error: { code: "internal", message: "stub: unexpected argv" } }, 2);

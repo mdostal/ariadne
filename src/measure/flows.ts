@@ -76,6 +76,11 @@ export interface ResolveFlowsOptions {
   segmentGraph?: (configPath: string) => Graph | null;
   /** What a relative `segment.config` or `memberConfigPath` resolves against. Default: the measure config file's directory (cfg.sourcePath), else the working directory. */
   configDir?: string;
+  /**
+   * Called once per declared flow and once per auto-flow state (ui-measure-action: a measure job's
+   * heartbeat and cancel check). Optional; it never changes a result. What it throws propagates.
+   */
+  tick?: () => void;
 }
 
 // ---------- approximate step cost ----------
@@ -576,13 +581,14 @@ export function resolveConfigFlow(decl: FlowDecl, s: FlowSearch): ResolvedFlow {
  * its label before it is built; a flow whose path would pass the total is 'not-found' with an error
  * naming the cap, and later, shorter flows are still built.
  */
-export function autoFlows(s: FlowSearch): ResolvedFlow[] {
+export function autoFlows(s: FlowSearch, tick?: () => void): ResolvedFlow[] {
   if (s.start === -1 || s.refused !== null) return [];
   const lab = dijkstra(s, [s.start]);
   const hops = bfs(s.simple, s.start);
   const flows: ResolvedFlow[] = [];
   let total = 0;
   s.graph.states.forEach((st, v) => {
+    tick?.();
     if (v === s.start) return;
     const id = `auto:${st.id}`;
     const name = `Reach ${st.title || st.route}`;
@@ -786,6 +792,7 @@ export function resolveFlows(
   };
   const flows: ResolvedFlow[] = [];
   for (const decl of cfg.flows) {
+    opts.tick?.();
     if (isJoinedFlow(decl)) {
       const joined = resolveJoined(decl, ctx);
       if (joined !== null) flows.push(joined);
@@ -794,6 +801,6 @@ export function resolveFlows(
     }
   }
   if (search.refused !== null) return flows;
-  flows.push(...autoFlows(search));
+  flows.push(...autoFlows(search, opts.tick));
   return flows;
 }

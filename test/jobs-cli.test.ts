@@ -64,15 +64,19 @@ test('jobs cancel --json -- <id> on a queued job: sentinel written, state cancel
   assert.equal(statSync(join(h, 'jobs', `${id}.json`)).mode & 0o777, 0o600, 'rewritten 0600');
 });
 
-test('jobs cancel <id> --json on a running job: sentinel written, cancelRequested, still running', () => {
+test('jobs cancel <id> --json on a running job: sentinel written, cancelRequested, still running; the owner\'s status file is not rewritten', () => {
   const id = '20261120T000002Z-bbbb';
   const h = home(job(id, { state: 'running', pid: process.pid, startedAt: '2026-11-20T00:00:01Z', heartbeatAt: new Date().toISOString() }));
+  const before = readFileSync(join(h, 'jobs', `${id}.json`));
   const r = cli(h, ['jobs', 'cancel', id, '--json']);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.json().data.cancelRequested, true);
   assert.ok(sentinel(h, id));
-  assert.equal(read(h, id).state, 'running');
-  assert.equal(read(h, id).cancelRequested, true);
+  // ui-measure-action: only the sentinel is written for a running job; readers report it.
+  assert.ok(readFileSync(join(h, 'jobs', `${id}.json`)).equals(before), 'the status file is the owner\'s');
+  const listed = cli(h, ['jobs', 'list', '--json']).json().data.find((j: JobStatus) => j.id === id);
+  assert.equal(listed.state, 'running');
+  assert.equal(listed.cancelRequested, true);
 });
 
 test('jobs cancel on a terminal job is idempotent: ok, status unchanged, sentinel written', () => {

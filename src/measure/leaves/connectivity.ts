@@ -45,7 +45,7 @@ export const REACH_FAILED_NOTE = 'no edge recorded and the crawl logged unreacha
  * s != v != t. Normalized like graphology-metrics betweennessCentrality(graph, {normalized: true}):
  * multiplied by 1 / ((n - 1) (n - 2)) when n > 2, raw otherwise. O(V * E) time, O(V + E) memory.
  */
-export function betweenness(g: SimpleGraph, normalized = true): Float64Array {
+export function betweenness(g: SimpleGraph, normalized = true, tick?: () => void): Float64Array {
   const { n } = g;
   const cb = new Float64Array(n);
   const sigma = new Float64Array(n);
@@ -54,6 +54,7 @@ export function betweenness(g: SimpleGraph, normalized = true): Float64Array {
   const order = new Int32Array(n);
   const preds: number[][] = Array.from({ length: n }, () => []);
   for (let s = 0; s < n; s++) {
+    tick?.();
     sigma.fill(0);
     dist.fill(-1);
     delta.fill(0);
@@ -117,12 +118,13 @@ export function linearAbsolutePrestige(n: number): number {
  *   d(i, j), prestige = status - contrastatus, absolute prestige = sum |prestige|, St = absolute
  *   prestige / LAP. 1 on a linear chain, 0 on a cycle or a complete graph.
  */
-export function botafogo(g: SimpleGraph): BotafogoFigures {
+export function botafogo(g: SimpleGraph, tick?: () => void): BotafogoFigures {
   const { n } = g;
   const status = new Array<number>(n).fill(0);
   const contra = new Array<number>(n).fill(0);
   let converted = 0;
   for (let i = 0; i < n; i++) {
+    tick?.();
     const d = bfs(g, i);
     for (let j = 0; j < n; j++) {
       if (j === i) continue;
@@ -169,7 +171,7 @@ export function deadEnd(
 export function measureConnectivity(ctx: StructuralContext): StructuralValues {
   const { graph, tg, simple, outEdges, graphCov } = ctx;
   const reachFailures = (graph.snapshot.stats?.unreachableStates ?? 0) > 0;
-  const bc = betweenness(simple);
+  const bc = betweenness(simple, true, ctx.tick);
   const states: StructuralValues['states'] = {};
   for (const st of graph.states) {
     const i = tg.index.get(st.id)!;
@@ -185,7 +187,7 @@ export function measureConnectivity(ctx: StructuralContext): StructuralValues {
       'connectivity.betweenness': okValue(bc[i], graphCov),
     };
   }
-  const { compactness, stratum } = botafogo(simple);
+  const { compactness, stratum } = botafogo(simple, ctx.tick);
   return {
     states,
     app: {

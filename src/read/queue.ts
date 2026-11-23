@@ -5,7 +5,7 @@
 import { readdirSync } from 'node:fs';
 import type { JobStatus } from '../jobs.ts';
 import { PathEscapeError } from '../paths.ts';
-import { isJobId, readTextIn, resolveIn } from './validate.ts';
+import { isFileIn, isJobId, readTextIn, resolveIn } from './validate.ts';
 
 const STATES = new Set(['queued', 'running', 'done', 'failed', 'cancelled']);
 
@@ -29,7 +29,8 @@ function parseJob(id: string, text: string): JobStatus {
 /**
  * The status of job `id` under `home` (ARIADNE_HOME), or null when the id is malformed, there is no
  * status file, or the file (or the jobs directory) is a symlink or resolves outside `home`.
- * Throws CorruptJobError for a file that is not a JobStatus of that id.
+ * Throws CorruptJobError for a file that is not a JobStatus of that id. A running job whose cancel
+ * sentinel (jobs/<id>.cancel) exists reads cancelRequested: true.
  */
 export function loadJobIn(home: string, id: string): JobStatus | null {
   if (!isJobId(id)) return null;
@@ -40,7 +41,21 @@ export function loadJobIn(home: string, id: string): JobStatus | null {
     if (e instanceof PathEscapeError) return null;
     throw e;
   }
-  return text === null ? null : parseJob(id, text);
+  if (text === null) return null;
+  const job = parseJob(id, text);
+  // `ariadne jobs cancel` writes only the sentinel for a running job (its owner owns the status
+  // file), so a running job reads cancelRequested from the sentinel too.
+  if (job.state === 'running' && !job.cancelRequested && sentinelIn(home, id)) return { ...job, cancelRequested: true };
+  return job;
+}
+
+/** Whether ARIADNE_HOME/jobs/<id>.cancel is a regular file (never through a symlink). */
+function sentinelIn(home: string, id: string): boolean {
+  try {
+    return isFileIn(home, 'jobs', `${id}.cancel`);
+  } catch {
+    return false;
+  }
 }
 
 /**

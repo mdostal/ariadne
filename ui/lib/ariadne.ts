@@ -3,8 +3,8 @@
 // trust boundary. proxy.ts has already checked Host, Origin and Content-Type before a route gets here.
 //
 // The argv is built only by buildArgv():
-//   [subcommand, verb, `--name=value` per option (a boolean flag as bare `--name`), '--json',
-//    then '--' and the positionals when there are any]
+//   [subcommand, verb (absent for a subcommand with no verb, e.g. `measure`), `--name=value` per
+//    option (a boolean flag as bare `--name`), '--json', then '--' and the positionals when there are any]
 // so an option value that starts with '-' can never be read as another option, and a positional
 // can never be read as an option at all.
 //
@@ -18,22 +18,25 @@ import type { CliEnvelope, JobErrorCode } from "../../src/jobs.ts";
 export type { CliEnvelope };
 
 /**
- * The (subcommand, verb) pairs the UI may run. Each later story appends exactly its own pairs
- * (`measure`, `priorities set`, `priorities rm`, `flows accept`, `flows reject`, `queue add`), never
- * by widening an entry.
+ * The (subcommand, verb) pairs the UI may run; a null verb is a subcommand that takes none. Each later
+ * story appends exactly its own pairs (`measure`, `priorities set`, `priorities rm`, `flows accept`,
+ * `flows reject`, `queue add`), never by widening an entry.
  */
-export const ALLOWED_COMMANDS: readonly (readonly [string, string])[] = [["jobs", "cancel"]];
+export const ALLOWED_COMMANDS: readonly (readonly [string, string | null])[] = [
+  ["jobs", "cancel"],
+  ["measure", null], // ui-measure-action: `measure --background --json -- <snapshot or set id>`
+];
 
 export const MAX_ARG_LENGTH = 512;
 const CONTROL_RE = /[\x00-\x1f\x7f]/;
 const OPTION_NAME_RE = /^[a-z][a-z0-9-]{0,40}$/;
 
-export type CommandPair = readonly [string, string];
+export type CommandPair = readonly [string, string | null];
 export type CliOptions = Record<string, string | boolean>;
 
 export class ArgvError extends Error {}
 
-function isAllowed(pair: readonly string[]): boolean {
+function isAllowed(pair: readonly (string | null)[]): boolean {
   return pair.length === 2 && ALLOWED_COMMANDS.some(([s, v]) => s === pair[0] && v === pair[1]);
 }
 
@@ -45,11 +48,11 @@ function checkArg(v: string, what: string): string {
 }
 
 /** The argv for one allowlisted CLI call. Throws ArgvError for anything else, before any spawn. */
-export function buildArgv(pair: readonly string[], options: CliOptions = {}, positionals: readonly string[] = []): string[] {
+export function buildArgv(pair: readonly (string | null)[], options: CliOptions = {}, positionals: readonly string[] = []): string[] {
   if (!Array.isArray(pair) || !isAllowed(pair)) {
     throw new ArgvError(`command not allowed: ${JSON.stringify(Array.isArray(pair) ? pair.join(" ").slice(0, 80) : pair)}`);
   }
-  const argv: string[] = [pair[0], pair[1]];
+  const argv: string[] = pair[1] === null ? [pair[0] as string] : [pair[0] as string, pair[1]];
   for (const [name, value] of Object.entries(options)) {
     if (!OPTION_NAME_RE.test(name) || name === "json") throw new ArgvError(`bad option name ${JSON.stringify(name.slice(0, 40))}`);
     if (value === true) argv.push(checkArg(`--${name}`, `option ${name}`));
@@ -77,7 +80,7 @@ const MAX_OUTPUT = 1024 * 1024;
  * as { ok: false, error: { code: 'internal' } }. The caller never shows error.message to the user.
  */
 export function runAriadne<T>(
-  pair: readonly string[],
+  pair: readonly (string | null)[],
   options: CliOptions = {},
   positionals: readonly string[] = [],
   signal?: AbortSignal,

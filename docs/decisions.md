@@ -195,6 +195,14 @@ while the host's 1-minute load average is above `maxLoadAvg` (30 on dragon); pau
 count against the time budget. `--session-limit` lets a long crawl run as several short, resumable
 invocations.
 
+**Amended 2026-11-23 (measure jobs, ui-measure-action).** Measure registers a job and never locks.
+`ariadne measure --background` writes a `kind: 'measure'` JobStatus in `ARIADNE_HOME/jobs` and runs
+the measure in a detached worker; neither it nor the worker takes the crawl lock, and measure jobs
+are not on the run queue, so a measure runs while a crawl holds the lock. Measure jobs are bounded
+instead (SEC MOD-7): one active job per snapshot or set and two in all, checked under a short
+registration lock file that is not the crawl lock. A cancel is honoured between states and members,
+and scores files are written only at the end, so a cancelled measure leaves the old scores in place.
+
 **Amended 2026-11-22 (crawl sets, D9).** The lock is taken once per unit of work, by the crawl-set
 runner, not by the CLI: `runCrawlSet` calls `acquireLockHandle()` exactly once for the whole set and
 releases it at the end, so a three-viewport crawl is one acquisition. A caller that already holds the

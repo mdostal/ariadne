@@ -692,9 +692,11 @@ mutable status file. The UI polls it through the read library (`loadJob`, `listJ
   atomically (temp file + rename, mode 0600, directory 0700).
 - `ARIADNE_HOME/jobs/<id>.cancel` is the cancel sentinel. Its content is the ISO time of the
   request, and its existence is what counts. `ariadne jobs cancel <id>` always writes it for a
-  known job. A queued job has no owner yet, so its status also becomes `cancelled`. A running job
-  gets `cancelRequested: true`, and its owner stops after the current step. A terminal job is
-  returned unchanged.
+  known job. A queued job has no owner yet, so its status also becomes `cancelled` (written before
+  the sentinel). A running job's status file is not rewritten: its owner owns it. The owner stops at
+  its next check, and both `loadJob` and every owner write report `cancelRequested: true` while the
+  sentinel exists, so a cancel can never put an older status back over the owner's final one. A
+  terminal job is returned unchanged.
 - The id is `${UTC stamp}-${rand4}` and matches `^\d{8}T\d{6}Z-[a-z0-9]{4}$` (`JOB_ID_RE`). Any
   other name in the directory is ignored. A status file or jobs directory that is a symlink is
   never read.
@@ -717,7 +719,41 @@ mutable status file. The UI polls it through the read library (`loadJob`, `listJ
 `JobErrorCode` is one of `stale-graph`, `lock-held`, `invalid-config`, `not-found`, `running`,
 `cancelled`, `crashed` and `internal`.
 
+**Measure jobs** (`kind: 'measure'`, ui-measure-action). `ariadne measure --background <run-dir|set>`
+registers one with `state: 'queued'`, `cycle: 0`, `member: null` and `lastRunDir` set to the measured
+directory (the run directory, or `<runs root>/sets/<setId>` for a crawl set), starts a detached
+worker `ariadne measure --job=<id> -- <same argument>` and prints `{ ok: true, jobId }`. There is no
+queue file and no crawl lock. The worker sets `running`, `pid` and `heartbeatAt`, reports `progress: { phase: 'measure',
+done, total }` with `total` = the states of every member it measures, checks the cancel sentinel
+before each state and member, and ends `done` (`exitCode` 0), `cancelled` (`error.code`
+`cancelled`) or `failed` with `not-found`, `invalid-config` (a corrupt graph.json, a bad config or
+features file) or `internal`. Scores files are written only once everything is measured, so a
+cancelled or failed job leaves the previous ones in place. One measure job may be queued or running
+per directory and two in all; `--background` answers `{ ok: false, error: { code: 'running' }, jobId }`
+otherwise (directories compared by real path). A measure job queued for more than 120 s with no
+live process is a ghost too. A worker that cannot open its log fails the job `internal`.
+
+Heartbeat guarantee. Measure runs synchronously, so a timer cannot fire while it works; the worker
+heartbeats from inside the work instead. `heartbeatAt` (with `progress`) is rewritten at most twice
+a second and at least at the first of these after 0.5 s has passed: after each state, after each
+source node of the structural pass (betweenness and Botafogo, each one BFS over the graph), per
+declared flow, per auto-flow state and per flow timed in the flows pass (which also checks the cancel
+sentinel there), after reading and after parsing graph.json, before each file write, and per state
+while scores.sqlite is filled. So the longest gap is one such step plus 0.5 s: one BFS, one graph parse, the levels pass,
+or the scores.json write. On a 12 000-state graph the largest gap measured was about 0.25 s
+(scores.json); a flayr-sized graph stays in seconds. A 5 s
+timer covers the moments outside measure. That is far inside C9's 120 s crash rule (which also needs
+a dead pid) and crawl-run-queue's 10-minute stale-heartbeat rule.
+
+- `ARIADNE_HOME/jobs/<id>.log` is the job's own log, written by its worker: created 0600, never a
+  symlink, and capped at 1 MiB (the last line is then `log truncated`). The UI never shows it.
+- `ARIADNE_HOME/jobs/measure-register.lock` is held for the few milliseconds `--background` takes to
+  check the limits and register the job (not the crawl lock). It holds the holder's pid. A lock whose
+  pid is dead (or that names no pid after 10 s, or is older than 60 s) is taken over by renaming it
+  aside first, and a holder removes the lock only while it is still the file it created, so two
+  waiters never delete each other's fresh lock.
+
 A running job whose pid is dead and whose `heartbeatAt` (or else `startedAt`) is older than
 120 s is a ghost. The next reader that writes rewrites it as `state: 'failed'`,
-`error.code: 'crashed'`. Today that reader is `ariadne jobs list`; crawl-run-queue's worker adds
-another. The read library itself never writes.
+`error.code: 'crashed'`. Today those readers are `ariadne jobs list` and `ariadne measure
+--background`; crawl-run-queue's worker adds another. The read library itself never writes.

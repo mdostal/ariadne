@@ -1,0 +1,5 @@
+/* MeasureButton (G1 brief view 5b): the button sits in the title row beside the stale badge; the
+   inline JobProgress block wraps onto its own line directly under the title row. */
+.measure-btn { gap: 0.4rem; }
+.measure-progress { flex-basis: 100%; display: flex; flex-direction: column; gap: 0.3rem; }
+.measure-job-link { margin: 0; font-size: 0.85rem; }

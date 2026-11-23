@@ -415,7 +415,18 @@ UI polls them at `/jobs/<id>`. From the shell:
 ```sh
 scripts/env.sh npx ariadne jobs list [--active] [--json]   # also marks crashed jobs failed
 scripts/env.sh npx ariadne jobs cancel [--json] -- <id>
+scripts/env.sh npx ariadne measure [--json] --background -- <run-dir|crawl-set>   # prints the job id at once
 ```
+
+**Measure from the UI.** The States table has a **Measure** button ("Re-measure" when scores exist)
+beside the stale badge, and the crawl set page a **Measure set** / **Re-measure set** button. It
+POSTs `/api/measure` (same-origin JSON only), which checks the id against the listed snapshots and
+crawl sets and spawns `ariadne measure --background --json -- <id>` (an argv array, no shell). The
+job's progress shows inline under the button (queued, running "n of total states", cancel, done or
+the designed error); on done the page refreshes and the stale badge clears. Measure never takes the
+crawl lock, so it runs while a crawl is going. One measure job runs per snapshot or set, and two at
+most at once; a second press is answered "Already running". The job's log is
+`ARIADNE_HOME/jobs/<id>.log` (0600, at most 1 MiB); the UI never shows it or any CLI message.
 
 ### Configs, not constants
 

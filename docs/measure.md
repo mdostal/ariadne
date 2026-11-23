@@ -26,11 +26,16 @@ The `…AtPath` readers take the run directory the person typed, so they are not
 |---|---|
 | `not-found` | the run directory has no `graph.json` (a running crawl has only `checkpoint.json`), or `--show` finds no `scores.json` |
 | `stale-graph` | `--show` and the scores need a re-measure (`graph-changed`, `measure-config-changed`, `measure-version-changed`), or `scores.json` has another `scoresVersion` |
-| `invalid-config` | bad arguments (exit 2); a measure config that is unreadable, invalid, for another target, or declares a preset an engine cannot use (exit 1) |
-| `internal` | anything else, e.g. a corrupt file |
+| `invalid-config` | bad arguments (exit 2); a measure config that is unreadable, invalid, for another target, or declares a preset an engine cannot use (exit 1); a `graph.json` that is not valid JSON or has another `schemaVersion` (exit 1) |
+| `internal` | anything else |
 
 Measure never takes the crawl lock (D4 amended: only crawls lock), so it can run while a crawl is
 running. It measures a finished `graph.json` only.
+
+`ariadne measure [--measure-config <file>] [--json] --background -- <run-dir|set>` runs the same
+measure as a job (ui-measure-action): it prints `{ ok, jobId }` at once and a detached worker does the
+work, reporting progress and honouring a cancel between states, flows and members; scores files are
+written only at the end. The job's file, log and limits are in docs/graph-schema.md ("Jobs registry").
 
 ## Crawl sets and scores-set.json
 
@@ -74,8 +79,10 @@ Skips do not fail the command (exit 0). A set directory that resolves outside th
 `--show` takes a run directory only. Measure takes no lock here either.
 
 Errors with `--json`: `not-found` when there is no `set.json` for the id, `invalid-config` when
-`set.json` is malformed (or a `set.json` directory is not at `<runs root>/sets/<setId>`) and for bad
-arguments, `internal` otherwise. The success envelope is
+`set.json` is malformed (or a `set.json` directory is not at `<runs root>/sets/<setId>`), when a
+member's `graph.json` is not valid JSON or has another `schemaVersion` (exit 1; nothing is written,
+since every member is measured before any file is), and for bad arguments (exit 2), `internal`
+otherwise. The success envelope is
 `{ "ok": true, "data": { "setId", "members", "skipped" } }`: `members` as in the set file,
 `skipped` as `{ viewportName, reason }[]`.
 

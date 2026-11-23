@@ -123,6 +123,11 @@ export interface StructuralContext {
   graphCov: Coverage;
   /** ResolvedMeasureConfig.levelsK. */
   levelsK: number;
+  /**
+   * Called once per source node by the whole-graph passes (betweenness, Botafogo), so a measure job
+   * can heartbeat during them (ui-measure-action). Optional; it never changes a value.
+   */
+  tick?: () => void;
 }
 
 /** The structural leaves of one family: per state id, whole-scope values; and the app values. */
@@ -132,7 +137,7 @@ export interface StructuralValues {
 }
 
 /** Builds the StructuralContext of `graph`. O(V + E). */
-export function structuralContext(graph: StructuralContext['graph'], levelsK: number): StructuralContext {
+export function structuralContext(graph: StructuralContext['graph'], levelsK: number, tick?: () => void): StructuralContext {
   const tg = buildTraversableGraph(graph);
   const outEdges = new Map<string, Edge[]>();
   for (const e of graph.edges) {
@@ -140,7 +145,7 @@ export function structuralContext(graph: StructuralContext['graph'], levelsK: nu
     if (list) list.push(e);
     else outEdges.set(e.from, [e]);
   }
-  return { graph, tg, simple: simpleView(tg), outEdges, graphCov: graphCoverage(graph.states), levelsK };
+  return { graph, tg, simple: simpleView(tg), outEdges, graphCov: graphCoverage(graph.states), levelsK, tick };
 }
 
 /** An 'ok' structural value. */

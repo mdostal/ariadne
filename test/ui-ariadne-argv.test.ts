@@ -54,8 +54,17 @@ function stub(): { bin: string; log: string; calls(): { argv: string[]; caller: 
   };
 }
 
-test('[SEC MOD-2] the allowlist is a table of (subcommand, verb) pairs: jobs cancel only, in this story', () => {
-  assert.deepEqual(ALLOWED_COMMANDS.map((p) => [...p]), [['jobs', 'cancel']]);
+test('[SEC MOD-2] the allowlist is a table of (subcommand, verb) pairs: jobs cancel, and measure (no verb, ui-measure-action)', () => {
+  assert.deepEqual(ALLOWED_COMMANDS.map((p) => [...p]), [['jobs', 'cancel'], ['measure', null]]);
+});
+
+test('[SEC MOD-2] ui-measure-action: [measure, null] builds the pinned argv; other measure shapes are refused', () => {
+  const id = 'fixture-signed-out-desktop-20261123T000000Z';
+  assert.deepEqual(buildArgv(['measure', null], { background: true }, [id]), ['measure', '--background', '--json', '--', id]);
+  assert.deepEqual(buildArgv(['measure', null], { background: true }, ['--json']), ['measure', '--background', '--json', '--', '--json']);
+  for (const pair of [['measure'], ['measure', 'run'], ['measure', ''], ['jobs', null], [null, null], ['measure', null, 'x']]) {
+    assert.throws(() => buildArgv(pair as string[], { background: true }, [id]), ArgvError, JSON.stringify(pair));
+  }
 });
 
 test('[SEC MOD-2] buildArgv: subcommand, verb, --name=value tokens, --json, then -- and the positionals', () => {
