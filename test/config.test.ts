@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildConfig, ConfigError, DEFAULTS, loadConfig, merge } from '../src/config.ts';
+import { buildConfig, ConfigError, configHash, DEFAULTS, hardStateCeiling, loadConfig, MAX_HARD_MAX_STATES, merge } from '../src/config.ts';
 
 test('merge deep-merges objects and replaces arrays', () => {
   assert.deepEqual(merge({ a: { b: 1, c: 2 }, l: [1, 2] }, { a: { c: 3 }, l: [9] }), { a: { b: 1, c: 3 }, l: [9] });
@@ -175,4 +175,49 @@ test('shipped flayr config still validates and respects robots.txt (the default)
   const c = loadConfig(new URL('../configs/flayr-signed-out.json', import.meta.url).pathname);
   assert.equal(c.safety.respectRobots, true);
   assert.equal(c.safety.robotsOptOutReason, null);
+});
+
+// ---------- crawl-mode-full (D10, SEC MOD-7) ----------
+// Spec: .pHive/epics/ui-complexity-scoring/specs/crawl-mode-full.feature
+
+test('DEFAULTS.budget keeps the bounded caps 200 / 6 / 1800 (full mode ignores them, it never changes them)', () => {
+  assert.equal(DEFAULTS.budget.maxStates, 200);
+  assert.equal(DEFAULTS.budget.maxDepth, 6);
+  assert.equal(DEFAULTS.budget.timeLimitSec, 1800);
+  assert.deepEqual(
+    { ...DEFAULTS.budget },
+    { maxStates: 200, maxDepth: 6, timeLimitSec: 1800, perRouteCap: 8, maxActionsPerState: 60, maxSelectOptions: 3, replayChainLimit: 10, hardMaxStates: 20000 },
+  );
+});
+
+test('[SEC MOD-7] budget.hardMaxStates defaults to 20000, must be a positive integer, and only a non-default value counts in configHash', () => {
+  const base = { target: 'fixture', startUrl: 'http://127.0.0.1:1/' };
+  const cfg = buildConfig(base);
+  assert.equal(cfg.budget.hardMaxStates, 20000);
+  for (const hardMaxStates of [null, 0, -1, 1.5, Number.NaN, Infinity, 'unlimited', '20000', 1_000_001, 1e9]) {
+    assert.throws(
+      () => buildConfig({ ...base, budget: { hardMaxStates } } as never),
+      (e: unknown) => e instanceof ConfigError && /budget\.hardMaxStates must be a positive integer/.test(e.message),
+      String(hardMaxStates),
+    );
+  }
+  assert.equal(buildConfig({ ...base, budget: { hardMaxStates: 1 } }).budget.hardMaxStates, 1);
+  // An upper bound: a ceiling of a billion states is no ceiling.
+  assert.equal(MAX_HARD_MAX_STATES, 1_000_000);
+  assert.equal(buildConfig({ ...base, budget: { hardMaxStates: 1_000_000 } }).budget.hardMaxStates, 1_000_000);
+  assert.throws(() => buildConfig({ ...base, budget: { hardMaxStates: 1_000_001 } }), (e: unknown) => e instanceof ConfigError && e.code === 'invalid-config' && /up to 1000000/.test(e.message));
+  // The default (explicit or implied) is left out of configHash: the hash pinned at 31f9794 holds.
+  assert.equal(configHash(buildConfig({ ...base, budget: { hardMaxStates: 20000 } })), '888a02c1e51b762436501771debdc13722ba9c9404d016971b44520c3995dbe1');
+  const { hardMaxStates: _h, ...legacyBudget } = cfg.budget;
+  assert.equal(configHash({ ...cfg, budget: legacyBudget } as never), configHash(cfg), 'a budget without the field hashes as the default');
+  assert.notEqual(configHash(buildConfig({ ...base, budget: { hardMaxStates: 500 } })), configHash(cfg));
+});
+
+test('[SEC MOD-7] hardStateCeiling: a budget without hardMaxStates (a caller that skipped validate) gets the default; an invalid one is refused', () => {
+  assert.equal(hardStateCeiling({}), 20000);
+  assert.equal(hardStateCeiling(undefined), 20000);
+  assert.equal(hardStateCeiling({ hardMaxStates: 4 }), 4);
+  for (const v of [0, -1, 2.5, 1_000_001, Number.NaN, null, 'unlimited']) {
+    assert.throws(() => hardStateCeiling({ hardMaxStates: v } as never), ConfigError, String(v));
+  }
 });

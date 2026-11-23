@@ -36,7 +36,13 @@ export interface CheckpointV2 {
   graph: Graph; sigParts: Record<string, SignatureParts>;
   frontier: { entries: FrontierEntry[]; nextSeq: number; seenRouteTemplates: string[] };
   mode: CrawlMode; phase: 'flows' | 'full' | null;          // --flows-first progress
-  configHash: string; overlayHash: string | null;
+  configHash: string;
+  /**
+   * Additive to C8 (crawl-mode-full): hashMeasureConfig() of the measure config of the session that
+   * wrote this checkpoint, or null without one. Absent from checkpoints written before it.
+   */
+  measureConfigHash?: string | null;
+  overlayHash: string | null;
   chunk: { index: number; completed: number; startedAt: string;   // completed: the ONE chunk counter
            usage: { timeSec: number; newStates: number } };       // (per member snapshot)
   totals: { states: number; timeSec: number };
@@ -279,6 +285,19 @@ function copyEntry(e: FrontierEntry): FrontierEntry {
 
 export const CHECKPOINT_VERSION = 2;
 export const CHECKPOINT_V1_MESSAGE = 'checkpoint v1 is not resumable; re-crawl';
+
+/**
+ * A crawl-mode choice the user must fix: `--mode full` without `--session-limit`, a checkpoint resumed
+ * in another mode, totals or a chunk cap outside full mode. Raised before the crawl lock is taken;
+ * the CLI exits 2 (code 'invalid-config').
+ */
+export class CrawlModeError extends ConfigError {}
+
+/** Throws CrawlModeError when the checkpoint was written in another mode than `mode` (a checkpoint without one is bounded). */
+export function assertCheckpointMode(cp: Pick<CheckpointV2, 'mode'>, mode: CrawlMode, file: string): void {
+  const was = (cp as { mode?: unknown }).mode ?? 'bounded';
+  if (was !== mode) throw new CrawlModeError(`checkpoint mode ${String(was)} does not match --mode ${mode} (${file})`);
+}
 
 /**
  * Throws ConfigError unless `cp` (a parsed checkpoint.json) is a CheckpointV2 with a frontier. A

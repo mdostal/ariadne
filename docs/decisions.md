@@ -796,8 +796,8 @@ priority = user + goal + novelty - depthPenalty
 - **Weights** are config: `frontier: { goal: 1, novelty: 0.5, depthPenalty: 0.1 }` by default. Each
   must be finite and at most 1e6 in absolute value (`MAX_PRIORITY_WEIGHT`), as must every rule
   weight, so a priority sum stays far from overflow. A push whose priority is not finite (a goal
-  scorer returning NaN or an infinity) throws instead of corrupting the order. `effectiveWeights(mode, w)` gives the weights a mode really uses. `bounded`, the
-  only mode until crawl-mode-full, keeps `goal` and forces `novelty` and `depthPenalty` to 0.
+  scorer returning NaN or an infinity) throws instead of corrupting the order. `effectiveWeights(mode, w)` gives the weights a mode really uses. `bounded` keeps
+  `goal` and forces `novelty` and `depthPenalty` to 0; `full` uses all three as configured (part 3).
   Novelty is still tracked (`seenRouteTemplates`), so a later mode starts from a correct set.
 - **User rules** (`cfg.priorityRules`, the C4 PrioritiesFile rule shape) come from
   `<configDir>/<target>.priorities.json` (or `--priorities <file>`), then from each repeatable
@@ -822,17 +822,17 @@ priority = user + goal + novelty - depthPenalty
   `configHash(cfg)` of the session that wrote it. A resume compares its config with the
   checkpoint's hash, so a change logs `warning: config changed since checkpoint (configHash <old>
   -> <new>)` once, in the first session under it, and later chunks under the same config are quiet.
-  The crawl continues either way. The checkpoint carries no measure hash of its own (C8), but the
-  measure config is part of configHash, so the measure-config warning follows the same rule: it is
-  logged only when configHash changed since the checkpoint and the measure config differs from the
-  snapshot's first-run one.
+  The crawl continues either way. The measure-config warning follows the same once-per-change rule
+  through `CheckpointV2.measureConfigHash` (part 3). A checkpoint written before that field falls
+  back to: logged only when configHash changed since the checkpoint and the measure config differs
+  from the snapshot's first-run one.
 - **Checkpoint v2.** `checkpoint.json` is `CheckpointV2`, with `checkpointVersion` as the first key
   (readers sniff the first 64 bytes). A v1 checkpoint (`{ graph, queue, sigParts }`) has no frontier,
   seq or seen set to continue the same order from. `--resume` refuses it with `checkpoint v1 is not
   resumable; re-crawl` before the lock, a set or any write. See docs/graph-schema.md, "Checkpoint
   v2".
 
-Modes are appended to D10 by crawl-mode-full.
+Modes are D10 part 3 (crawl-mode-full), below.
 
 ### D10, part 2: depth under best-first order (2026-11-22, depth-semantics-best-first)
 
@@ -872,6 +872,76 @@ find a state by a long path before a short one, so:
   output is unchanged for every `maxDepth`. A lower `replayChainLimit` cannot cut a bounded crawl
   below its old reach either. At its default the field is left out of `configHash`, so existing
   crawl sets keep their hashes; any other value counts.
+
+### D10, part 3: modes, budgets and the one chunk counter (2026-11-23, crawl-mode-full)
+
+`ariadne crawl --mode bounded|full` (default `bounded`). The mode is chosen per crawl set and
+recorded in `Snapshot.mode`, `CheckpointV2.mode` and `set.json`'s `mode`.
+
+| Mode | Budget | `maxDepth` | Ends when |
+|---|---|---|---|
+| `bounded` (default; the crawl before this story) | `maxStates` and `timeLimitSec` are hard overall caps, counted across resumes. `--session-limit` is optional and only splits the run. | Hard prune: a state at `depth >= maxDepth` is not expanded and gets `depthCapped: true`. | The frontier is empty (`complete`, or `budget-exhausted` "caps hit" when `budgetSkips` or `actionsCapped` kept something out) or a budget is spent (`budget-exhausted`). |
+| `full` | `maxStates`, `maxDepth` and `timeLimitSec` (DEFAULTS 200 / 6 / 1800) are ignored. Per chunk: `chunk.timeSec` = `--session-limit` (required, wall time, `sessionOver()`) and optional `chunk.maxNewStates` = `--chunk-states`. Overall, optional: `--total-states` and `--total-time` (crawl time, `elapsedSec`, counted across sessions), and always `budget.hardMaxStates` (default 20000 per member, SEC MOD-7). | Soft: only `frontier.depthPenalty x depth` in the priority (`effectiveWeights('full')` returns the configured weights, novelty included). Never prunes, never sets `depthCapped`. | The frontier is empty (`complete`) or an overall cap is reached (`budget-exhausted`, stopReason `total states N`, `total time Ns` or `hard state ceiling`). A chunk that ends with work left is `interrupted` (resumable). |
+| `flows` | Filled by crawl-mode-flows. | | |
+
+- **What every mode keeps.** `perRouteCap`, `maxActionsPerState`, `maxSelectOptions`,
+  `excludeRoutes`, robots.txt (D11) and every D3/D4 rule: risky controls are never pressed,
+  mutating requests stay aborted, the unrouted-request block, the tunnel, `guard.js`,
+  `actionDelayMs`, `maxLoadAvg` and the lock. Full mode removes caps, never safety.
+- **Full mode is never unbounded (SEC MOD-7).** `budget.hardMaxStates` is a positive integer up
+  to 1,000,000 (null, 0, `"unlimited"` and anything larger fail validation, `invalid-config`) with no
+  CLI flag. A library caller whose config skipped `validate()` and has no `hardMaxStates` gets the
+  default ceiling; an invalid one is refused when the `Crawler` is built. A `--total-states` above it is
+  held to it. On third-party sites it is a safety control against crawler traps: Epic 2 may lower
+  it per target but may not remove it. At its default it is left out of `configHash`.
+- **Checks before the lock** (exit 2, `CrawlModeError`, code `invalid-config`): `--mode full`
+  without `--session-limit` (`--mode full requires --session-limit`); `--chunk-states`,
+  `--total-states` or `--total-time` without `--mode full`; `--max-states`, `--max-depth` or
+  `--time-limit` with it (they do not apply); a value that is not positive; and a checkpoint or
+  crawl set written in the other mode (`checkpoint mode bounded does not match --mode full`).
+  `runCrawlSet` and the `Crawler` apply the same rules (`checkModeOptions`).
+- **An overall cap holds across resumes.** A resumed full-mode member whose cap was already
+  reached stops at once, before a browser starts or any request is sent, with the same status and
+  stopReason, and counts no chunk. A crawl set treats a `budget-exhausted` member as finished:
+  `crawl --resume <its runDir>` prints `member <viewport> is already budget-exhausted (<stopReason>):
+  nothing to resume` and runs nothing.
+- **`--chunk-states N`** caps `chunk.usage.newStates`, which in a new snapshot's first session
+  includes the start state. The check runs before every action, so a session adds exactly N.
+- **A cut-short state stays the head.** A chunk that ends mid-state (the session limit, the chunk
+  cap or an overall cap at the check before an action, or a pause cut short by any of them) keeps
+  that state at the head (`keepAtHead`), so a resumed run explores in the uninterrupted order. The
+  resume-equivalence test runs the fixture in three forced sessions and compares the graph, minus
+  timestamps, with one uninterrupted full crawl (R2).
+
+**Chunks and the one chunk counter.** A chunk is one full-mode member's session: one `crawl`
+invocation, or one queue cycle (crawl-run-queue). `CheckpointV2.chunk` counts them in full mode; a
+bounded checkpoint keeps `index` and `completed` at 0 (a bounded crawl is not chunked work, and the
+crawl-sets view shows 0 chunks for it):
+
+- `chunk.index` rises by one when each session starts (1 for a new snapshot).
+- `chunk.completed` rises by one, once, when a session **finishes**: it ended by the session limit,
+  the chunk state cap, an empty frontier or an overall cap. A stop request
+  (SIGINT, SIGTERM, `requestStop`, a queue cancel), a robots stop and a thrown error do not count.
+  Nor does a session that did no work, one that explored no state and found none: a resume that
+  finds an overall cap already reached, or a host overloaded until the session limit. It is
+  incremented in one place, `finish()`, behind a per-session guard, so a session that ends by its
+  limit as the frontier empties counts once.
+- `chunk.completed` is the ONE chunk counter (C9). The queue, the read library
+  (`SnapshotSummary.chunksCompleted`) and the progress view read it and keep no count of their own.
+  Decision 8's "5 completed chunks" is `chunk.completed >= 5` on every member (or an empty frontier).
+- `chunk.usage` (`timeSec`, `newStates`) is this session's; `totals` (`states`, `timeSec`) the
+  snapshot's so far, across sessions.
+
+**Checkpoint measure hash.** `CheckpointV2.measureConfigHash` (additive to C8) records the measure
+config of the session that wrote the checkpoint, as `configHash` does for the crawl config. A resume
+warns `the measure config changed since snapshot <id> was checkpointed` once, in the first session
+under a new measure config, however many chunks follow and whatever else changes in them. A
+checkpoint written before the field falls back to the D10 part 1 rule.
+
+**Sizing a chunk.** flayr signed-out costs about 15 s of crawl time per state (docs/runs, 2026-11-22:
+1800 s for 115-122 states per viewport), so `--session-limit 1800` is roughly 120 states per chunk.
+`stats.checkpointSec` is cumulative per snapshot; if its per-chunk share passes 10% of the chunk on
+flayr (R3), the frontier-only checkpoint step is inserted (flayr-signed-out-full-chunks decides).
 
 ## D11. robots.txt is honoured for every target (2026-11-21, robots-txt-respect)
 

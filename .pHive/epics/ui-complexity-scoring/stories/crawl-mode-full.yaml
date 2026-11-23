@@ -1,7 +1,7 @@
 id: crawl-mode-full
 epic: ui-complexity-scoring
 title: --mode bounded|full with per-chunk and overall budgets, soft maxDepth and the one chunk counter (D10)
-status: pending
+status: complete
 complexity: high
 methodology: bdd
 step: 2a

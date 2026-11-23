@@ -18,14 +18,14 @@ import {
   ConfigError, configHash, MAX_VIEWPORT_PX, resolveViewport, resolveViewports, validate, viewportClassFor, VIEWPORT_ALIASES, DEFAULT_VIEWPORTS,
   type AutoViewportResolver, type CrawlConfig, type ResolvedViewport,
 } from '../config.ts';
-import { assertResumableCheckpoint } from './frontier.ts';
-import { crawl as crawlOne, resumeDirFor, stamp, type Checkpoint, type CrawlOptions, type CrawlResult } from '../crawler.ts';
+import { assertCheckpointMode, assertResumableCheckpoint, CrawlModeError } from './frontier.ts';
+import { checkModeOptions, crawl as crawlOne, resumeDirFor, stamp, type Checkpoint, type CrawlOptions, type CrawlResult } from '../crawler.ts';
 import { acquireLockHandle, type LockHandle } from '../lock.ts';
 import type { SnapshotMeta, ViewportClass } from '../model.ts';
 import { confine, ensurePrivateDir, isSlug, runsRoot } from '../paths.ts';
 import { readCrawlSetManifest, setDirFor } from '../read/sets.ts';
 import { isSnapshotId } from '../read/validate.ts';
-import { writeFileAtomic } from '../store.ts';
+import { readGraphJson, writeFileAtomic } from '../store.ts';
 import { autoViewports, detectBreakpoints } from './breakpoints.ts';
 import { isSetId, type BreakpointReport, type CrawlSetManifest, type CrawlSetMember, type CrawlSetOptions } from './crawl-set-types.ts';
 
@@ -38,6 +38,8 @@ export interface CrawlSetExtras {
   /** Recorded as CrawlSetManifest.configPath (the CLI passes the absolute --config path). */
   configPath?: string;
   appVersion?: string;
+  /** Full mode: end each member session after this many new states (chunk.maxNewStates, `--chunk-states`). */
+  chunkMaxNewStates?: number | null;
   /**
    * `--resume <runDir>`: a run directory inside the runs root. A member of a set resumes that set
    * (as `--resume-set <its set> --member <its viewport>`); a snapshot from before crawl sets resumes
@@ -67,6 +69,17 @@ export interface CrawlSetDeps {
  * member ran), so there is nothing to resume. Run the command again.
  */
 export class CrawlSetStoppedError extends Error {}
+
+/** ` (<stopReason>)` of a finished member's graph.json, or '' when it has none or cannot be read. */
+function finishedReason(root: string, m: CrawlSetMember): string {
+  if (m.snapshotId === null) return '';
+  try {
+    const why = readGraphJson(join(confine(root, m.snapshotId), 'graph.json')).snapshot.stopReason;
+    return why ? ` (${why})` : '';
+  } catch {
+    return '';
+  }
+}
 
 /** A finished member: nothing left to run (D9). */
 function done(status: CrawlSetMember['status']): boolean {
@@ -99,8 +112,10 @@ function plan(opts: CrawlSetOptions & CrawlSetExtras, cfg: CrawlConfig, root: st
     const file = join(dir, 'checkpoint.json');
     if (!existsSync(file)) throw new Error(`No checkpoint at ${file}`);
     const cp: unknown = JSON.parse(readFileSync(file, 'utf8'));
-    // A v1 checkpoint is refused here, before the lock, a set or any write (priority-frontier, D10).
+    // A v1 checkpoint is refused here, before the lock, a set or any write (priority-frontier, D10),
+    // and so is a checkpoint written in another mode (crawl-mode-full).
     assertResumableCheckpoint(cp, file);
+    assertCheckpointMode(cp, opts.mode, file);
     const snap = (cp as Checkpoint).graph?.snapshot;
     if (!snap || !isSnapshotId(snap.id)) throw new Error(`${file} is not a crawl checkpoint`);
     // The checkpoint decides the viewport. A list, or one viewport (or member) that is not the
@@ -140,8 +155,14 @@ function plan(opts: CrawlSetOptions & CrawlSetExtras, cfg: CrawlConfig, root: st
     const next = m.members.find((x) => (member === null || x.viewportName === member) && !done(x.status));
     if (next?.snapshotId != null) {
       const cpFile = join(confine(root, next.snapshotId), 'checkpoint.json');
-      if (existsSync(cpFile)) assertResumableCheckpoint(JSON.parse(readFileSync(cpFile, 'utf8')), cpFile);
+      if (existsSync(cpFile)) {
+        const cp: unknown = JSON.parse(readFileSync(cpFile, 'utf8'));
+        assertResumableCheckpoint(cp, cpFile);
+        assertCheckpointMode(cp, opts.mode, cpFile);
+      }
     }
+    // A set is crawled in one mode: its members' budgets and chunk counts mean nothing in another.
+    if (m.mode !== opts.mode) throw new CrawlModeError(`crawl set ${m.id} mode ${m.mode} does not match --mode ${opts.mode}`);
   }
   // `auto` without a fixed resolver is detected after the lock is taken; every other spec (and a
   // name listed twice among them) is checked here, before the lock.
@@ -197,12 +218,9 @@ export async function runCrawlSet(opts: CrawlSetOptions & CrawlSetExtras & { loc
   const deps: CrawlSetDeps = { acquireLockHandle, crawl: crawlOne, ..._deps };
   const detect = deps.detectBreakpoints ?? detectBreakpoints;
   const log = opts.log ?? ((m: string) => console.log(m));
-  if (opts.mode !== 'bounded') throw new ConfigError(`mode "${opts.mode}" is not available yet (crawl modes arrive with crawl-mode-full and crawl-mode-flows)`);
   if (opts.flowsFirst) throw new ConfigError('flowsFirst needs crawl mode "flows", which is not available yet');
-  // Totals across chunks belong to the crawl modes; in 1c the budget is the config's (and the CLI's flags).
-  if (opts.totals != null && (opts.totals.states != null || opts.totals.timeSec != null)) {
-    throw new ConfigError('totals (states, timeSec) arrive with crawl-mode-full; pass { states: null, timeSec: null } and set the budget in the config');
-  }
+  // D10: `full` needs a session limit (the chunk); totals and the chunk state cap belong to `full`.
+  checkModeOptions(opts.mode, opts);
   const cfg: CrawlConfig = structuredClone(opts.config);
   validate(cfg);
   const root = runsRoot(cfg.outDir);
@@ -251,7 +269,7 @@ export async function runCrawlSet(opts: CrawlSetOptions & CrawlSetExtras & { loc
         id = `${cfg.target}-${cfg.role.name}-set-${stamp()}`;
       }
       manifest = {
-        setVersion: 1, id, target: cfg.target, role: cfg.role.name, mode: 'bounded', configPath: opts.configPath ?? '', configHash: hash,
+        setVersion: 1, id, target: cfg.target, role: cfg.role.name, mode: opts.mode, configPath: opts.configPath ?? '', configHash: hash,
         createdAt: new Date().toISOString(), viewports: p.viewports,
         members: p.viewports.map((v) => ({ viewportName: v.name, snapshotId: null, runDir: null, status: 'pending' as const })),
         status: 'pending', breakpoints,
@@ -268,7 +286,11 @@ export async function runCrawlSet(opts: CrawlSetOptions & CrawlSetExtras & { loc
     try {
       for (const m of manifest.members) {
         if (p.member !== null && m.viewportName !== p.member) continue;
-        if (done(m.status)) continue;
+        if (done(m.status)) {
+          // A member asked for by name (--member, --resume <its runDir>) that is already finished: say why.
+          if (p.member !== null) log(`member ${m.viewportName} is already ${m.status}${finishedReason(root, m)}: nothing to resume`);
+          continue;
+        }
         if (signalled) break;
         const vp = manifest.viewports.find((v) => v.name === m.viewportName)!;
         // Run directories are <runs root>/<snapshotId>: the manifest's runDir string is not trusted.
@@ -289,6 +311,7 @@ export async function runCrawlSet(opts: CrawlSetOptions & CrawlSetExtras & { loc
           result = await deps.crawl({
             config: cfg, viewport: vp.name, resolvedViewport: vp, crawlSet: manifest.id, resumeDir, appVersion: opts.appVersion,
             sessionLimitSec: opts.sessionLimitSec ?? undefined, log,
+            mode: opts.mode, chunkMaxNewStates: opts.chunkMaxNewStates ?? null, totals: opts.totals ?? { states: null, timeSec: null },
             onRunDir: (snapshotId, newDir) => {
               Object.assign(m, { snapshotId, runDir: newDir });
               write();

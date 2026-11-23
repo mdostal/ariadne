@@ -12,9 +12,10 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ConfigError, loadConfig, splitViewportList, validate } from './config.ts';
-import { resumeDirFor } from './crawler.ts';
+import { checkModeOptions, resumeDirFor } from './crawler.ts';
 import { runCrawlSet } from './crawl/crawl-set.ts';
-import { parsePriorityFlag } from './crawl/frontier.ts';
+import { CrawlModeError, parsePriorityFlag } from './crawl/frontier.ts';
+import type { CrawlMode } from './model.ts';
 import { CliError, printEnvelope, type CliEnvelope } from './cli/json.ts';
 import { uiServerEnv } from './cli/ui-env.ts';
 import { featuresCommand, FEATURES_USAGE } from './cli/features.ts';
@@ -33,6 +34,10 @@ const USAGE = `Usage:
                 [--measure-config <file>] [--priorities <file>] [--priority <pattern=weight> ...]
                 [--resume-set <setId> | --resume <runDir>] [--member <viewport>]
                 [--max-states N] [--max-depth N] [--time-limit SEC] [--per-route-cap N] [--session-limit SEC]
+                [--mode bounded|full] [--chunk-states N] [--total-states N] [--total-time SEC]
+                mode: bounded (default) caps the crawl by maxStates, maxDepth and timeLimitSec; full ignores them,
+                      needs --session-limit (one chunk per invocation) and runs until the frontier is empty
+                      or a --total-states / --total-time / budget.hardMaxStates cap is reached
                 spec: desktop | tablet | mobile | phone | <config name> | WxH | WxH,touch | auto (default: desktop)
                 measure config: --measure-config, else <config dir>/<target>.measure.json if present
                 priorities: --priorities, else <config dir>/<target>.priorities.json if present, then each --priority
@@ -252,10 +257,32 @@ async function crawlCommand(rest: string[]): Promise<number> {
       'time-limit': { type: 'string' },
       'per-route-cap': { type: 'string' },
       'session-limit': { type: 'string' },
+      mode: { type: 'string' },
+      'chunk-states': { type: 'string' },
+      'total-states': { type: 'string' },
+      'total-time': { type: 'string' },
     },
   });
   if (!values.config) {
     console.error(USAGE);
+    return 2;
+  }
+  // D10 modes: checked before the config is read, the lock is taken or anything is written (exit 2).
+  const mode = (values.mode ?? 'bounded') as CrawlMode;
+  const num = (v: string | undefined): number | null => (v === undefined ? null : v.trim() === '' ? Number.NaN : Number(v));
+  const sessionLimitSec = num(values['session-limit']);
+  const chunkMaxNewStates = num(values['chunk-states']);
+  const totals = { states: num(values['total-states']), timeSec: num(values['total-time']) };
+  try {
+    if (mode !== 'bounded' && mode !== 'full') throw new CrawlModeError(`--mode must be bounded or full (got ${JSON.stringify(values.mode)})`);
+    if (mode === 'full') {
+      const ignored = (['max-states', 'max-depth', 'time-limit'] as const).filter((k) => values[k] !== undefined);
+      if (ignored.length > 0) throw new CrawlModeError(`${ignored.map((k) => `--${k}`).join(', ')} do not apply in --mode full (use --total-states / --total-time; maxDepth is a priority penalty there)`);
+    }
+    checkModeOptions(mode, { sessionLimitSec, chunkMaxNewStates, totals });
+  } catch (e) {
+    if (!(e instanceof CrawlModeError)) throw e;
+    console.error(`${e.message}\n${USAGE}`);
     return 2;
   }
   const exclusive: [string, unknown][][] = [
@@ -279,8 +306,6 @@ async function crawlCommand(rest: string[]): Promise<number> {
   if (values['time-limit']) cfg.budget.timeLimitSec = Number(values['time-limit']);
   if (values['per-route-cap']) cfg.budget.perRouteCap = Number(values['per-route-cap']);
   validate(cfg);
-  const sessionLimitSec = values['session-limit'] === undefined ? null : Number(values['session-limit']);
-  if (sessionLimitSec !== null && !(Number.isFinite(sessionLimitSec) && sessionLimitSec > 0)) throw new ConfigError(`--session-limit must be a positive number of seconds`);
   // A comma-separated list; a bare `touch` folds into the WxH before it. --viewport is a one-item alias.
   // --resume continues one snapshot at its own viewport: no default here, and a --viewport must match it.
   const viewports = values.viewports !== undefined ? splitViewportList(values.viewports)
@@ -290,17 +315,25 @@ async function crawlCommand(rest: string[]): Promise<number> {
   // Checked before the lock is taken: a resume directory outside the runs root is refused.
   const resumeDir = values.resume ? resumeDirFor(cfg, values.resume) : undefined;
   let refused: string | null = null;
-  const manifest = await runCrawlSet({
-    config: cfg, viewports, mode: 'bounded', flowsFirst: false,
-    resumeSetId: values['resume-set'] ?? null, member: values.member ?? null,
-    sessionLimitSec, totals: { states: null, timeSec: null },
-    configPath: resolve(values.config), appVersion: values['app-version'], resumeDir,
-    onMemberDone: (_m, { graph, runDir }) => {
-      console.log(`graph: ${runDir}/graph.json, ${runDir}/graph.sqlite (${graph.snapshot.status})`);
-      // robots.txt or safety refused the start URL (D11): nothing was crawled, and that is a failure.
-      if (graph.states.length === 0 && /^(robots|blocked):/.test(graph.snapshot.stopReason ?? '')) refused ??= graph.snapshot.stopReason;
-    },
-  });
+  let manifest: Awaited<ReturnType<typeof runCrawlSet>>;
+  try {
+    manifest = await runCrawlSet({
+      config: cfg, viewports, mode, flowsFirst: false,
+      resumeSetId: values['resume-set'] ?? null, member: values.member ?? null,
+      sessionLimitSec, totals, chunkMaxNewStates,
+      configPath: resolve(values.config), appVersion: values['app-version'], resumeDir,
+      onMemberDone: (_m, { graph, runDir }) => {
+        console.log(`graph: ${runDir}/graph.json, ${runDir}/graph.sqlite (${graph.snapshot.status})`);
+        // robots.txt or safety refused the start URL (D11): nothing was crawled, and that is a failure.
+        if (graph.states.length === 0 && /^(robots|blocked):/.test(graph.snapshot.stopReason ?? '')) refused ??= graph.snapshot.stopReason;
+      },
+    });
+  } catch (e) {
+    // A checkpoint or crawl set in another mode is refused before the lock (exit 2, 'invalid-config').
+    if (!(e instanceof CrawlModeError)) throw e;
+    console.error(e.message);
+    return 2;
+  }
   console.log(`set: ${manifest.id} (${manifest.status})`);
   if (refused !== null) {
     console.error(refused);

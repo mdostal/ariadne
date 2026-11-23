@@ -1,13 +1,19 @@
 // Priority-frontier UI crawler (D10; breadth-first in bounded mode with no priorities). One browser, one page, one action at a time, with a pause before each.
+// Modes (D10): `bounded` caps the crawl by budget.maxStates, timeLimitSec and a hard maxDepth; `full`
+// ignores those three and runs in chunks (one session = one chunk, ended by --session-limit or
+// --chunk-states) until the frontier empties or an overall cap (--total-states, --total-time,
+// budget.hardMaxStates) is reached.
 import { readFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   chromium, devices, request as apiRequest, type APIRequestContext, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type Page,
   type Route,
 } from 'playwright';
-import { ConfigError, configHash, resolveViewport, type CrawlConfig, type ResolvedViewport } from './config.ts';
+import { ConfigError, configHash, hardStateCeiling, resolveViewport, type CrawlConfig, type ResolvedViewport } from './config.ts';
 import { addTraversable, effectiveReplayChainLimit, isTraversable, relaxDepths } from './crawl/depth.ts';
-import { assertResumableCheckpoint, CHECKPOINT_VERSION, effectiveWeights, Frontier, type CheckpointV2, type GoalScorer } from './crawl/frontier.ts';
+import {
+  assertCheckpointMode, assertResumableCheckpoint, CHECKPOINT_VERSION, CrawlModeError, effectiveWeights, Frontier, type CheckpointV2, type GoalScorer,
+} from './crawl/frontier.ts';
 import { captureState, cssRejectedByBrowser, SCREENS_DIR, typedField, type TypedField } from './crawl/screenshot.ts';
 import {
   GUARD_BINDING, guardScript, newTunnelSecret, proxyArgs, startBlackhole, startTunnel, TUNNEL_USER, tunnelOrigins, withoutUnroutedHeaders, type LocalProxy,
@@ -18,7 +24,7 @@ import {
 } from './crawl/robots.ts';
 import {
   SCHEMA_VERSION,
-  type ActionRef, type Control, type CrawlStats, type Edge, type Graph, type RawControl, type RawPage,
+  type ActionRef, type Control, type CrawlMode, type CrawlStats, type Edge, type Graph, type RawControl, type RawPage,
   type Screenshot, type SnapshotMeta, type State,
 } from './model.ts';
 import { makeSafety, type SafetyRules } from './safety.ts';
@@ -49,8 +55,21 @@ export interface CrawlOptions {
   resumeDir?: string;
   appVersion?: string;
   log?: (msg: string) => void;
-  /** Stop this invocation (resumably) after this many seconds; the total budget is budget.timeLimitSec. */
+  /**
+   * Stop this invocation (resumably) after this many seconds of wall time. In bounded mode the total
+   * budget is budget.timeLimitSec; in full mode this is the chunk (chunk.timeSec) and is required.
+   */
   sessionLimitSec?: number;
+  /** 'bounded' (default) or 'full' (D10). 'flows' arrives with crawl-mode-flows. */
+  mode?: CrawlMode;
+  /** Full mode: end this session (resumably) once chunk.usage.newStates reaches this (chunk.maxNewStates; a new snapshot's first session counts its start state). */
+  chunkMaxNewStates?: number | null;
+  /**
+   * Full mode: overall caps across every session of the snapshot. The crawl stops budget-exhausted once
+   * the graph holds `states` states or `timeSec` seconds of crawl time were spent. Unset: no overall cap
+   * but budget.hardMaxStates (SEC MOD-7).
+   */
+  totals?: { states: number | null; timeSec: number | null };
   /** Override the clock (tests). */
   now?: () => number;
   /** The frontier's goal heuristic (crawl-mode-flows plugs one in); default: none (0). */
@@ -238,6 +257,23 @@ export class Crawler {
   /** This invocation's start (ISO) and the state count it started with: CheckpointV2.chunk. */
   private sessionStartedAt = new Date().toISOString();
   private statesAtSessionStart = 0;
+  /** D10 mode of this crawl. */
+  private readonly mode: CrawlMode;
+  /** Full mode's per-member state ceiling (budget.hardMaxStates, default 20000). */
+  private readonly hardMax: number;
+  /** States whose exploration finished in this session: a session that explored and found nothing is no chunk. */
+  private exploredThisSession = 0;
+  /** CheckpointV2.chunk.index (this session's number, from 1) and chunk.completed: the ONE chunk counter. Written in full mode only (bounded: 0). */
+  private chunkIndex = 1;
+  private chunksCompleted = 0;
+  /** Set when this session ended by the session limit or the chunk state cap: a finished session. */
+  private sessionEnded = false;
+  /** Set by a stop request (SIGINT/SIGTERM, requestStop) or stopFor: the session did not finish. */
+  private stoppedEarly = false;
+  /** chunk.completed is counted once per session, in finish() (R: no double count). */
+  private chunkCounted = false;
+  /** The state being explored (between its explore log line and its removal from the frontier). */
+  private exploring: string | null = null;
   private runDir = '';
   private startMs = 0;
   private elapsedBefore = 0;
@@ -297,16 +333,24 @@ export class Crawler {
     this.now = opts.now ?? Date.now;
     this.delayMs = this.cfg.politeness.actionDelayMs;
     this.goalFlows = (this.cfg.measureConfig?.flows ?? []).filter((f): f is FlowDecl => !isJoinedFlow(f));
+    this.mode = opts.mode ?? 'bounded';
+    checkModeOptions(this.mode, opts);
+    // SEC MOD-7: full mode always has a ceiling, even for a caller whose config skipped validate()
+    // (missing: the default; invalid: ConfigError). Bounded mode is capped by maxStates instead.
+    this.hardMax = this.mode === 'bounded' ? Infinity : hardStateCeiling(this.cfg.budget);
     this.frontier = new Frontier(this.frontierOptions());
     this.cfgHash = configHash(this.cfg);
+    this.mcHash = this.cfg.measureConfig ? hashMeasureConfig(this.cfg.measureConfig) : null;
   }
 
   /** configHash(cfg) of this session: CheckpointV2.configHash. The snapshot keeps its first-run value. */
   private readonly cfgHash: string;
+  /** hashMeasureConfig of this session's measure config (or null): CheckpointV2.measureConfigHash. */
+  private readonly mcHash: string | null;
 
-  /** The frontier's weights, rules and goal scorer. Only `bounded` exists until crawl-mode-full adds modes. */
+  /** The frontier's weights (effectiveWeights of this mode: full uses them as configured), rules and goal scorer. */
   private frontierOptions(): ConstructorParameters<typeof Frontier>[0] {
-    return { weights: effectiveWeights('bounded', this.cfg.frontier), rules: this.cfg.priorityRules, goal: this.opts.goalScorer };
+    return { weights: effectiveWeights(this.mode, this.cfg.frontier), rules: this.cfg.priorityRules, goal: this.opts.goalScorer };
   }
 
   get stats(): CrawlStats {
@@ -347,12 +391,67 @@ export class Crawler {
     return this.elapsedBefore + (this.now() - this.startMs - this.pausedMs) / 1000;
   }
 
+  /**
+   * Ends the session (resumably) when the session limit is reached. Returns true when the crawl's own
+   * time budget is spent: budget.timeLimitSec in bounded mode, totals.timeSec in full mode.
+   */
   private timeUp(): boolean {
-    if (this.sessionOver()) {
-      this.stopRequested = true;
-      this.stopNote = `session limit ${this.opts.sessionLimitSec}s (resume to continue)`;
+    if (this.sessionOver()) this.endSession(`session limit ${this.opts.sessionLimitSec}s (resume to continue)`);
+    return this.timeBudgetSpent();
+  }
+
+  private timeBudgetSpent(): boolean {
+    if (this.mode === 'bounded') return this.elapsedSec() >= this.cfg.budget.timeLimitSec;
+    const t = this.opts.totals?.timeSec;
+    return t != null && this.elapsedSec() >= t;
+  }
+
+  /** A finished session's end: the session limit or the chunk state cap. Resumable (interrupted). */
+  private endSession(note: string): void {
+    this.stopRequested = true;
+    this.stopNote = note;
+    this.sessionEnded = true;
+  }
+
+  /**
+   * Full mode's overall caps, or null: --total-states, then budget.hardMaxStates (SEC MOD-7: a total
+   * above the ceiling is held to it), then --total-time. Counted across sessions.
+   */
+  private overallCap(): string | null {
+    if (this.mode === 'bounded') return null;
+    const n = this.graph.states.length;
+    const hard = this.hardMax;
+    const total = this.opts.totals?.states ?? null;
+    if (total !== null && total <= hard && n >= total) return `total states ${total}`;
+    if (n >= hard) return 'hard state ceiling';
+    const t = this.opts.totals?.timeSec ?? null;
+    if (t !== null && this.elapsedSec() >= t) return `total time ${t}s`;
+    return null;
+  }
+
+  /**
+   * True when the crawl must stop now: a stop request, the end of the session, or a spent budget.
+   * Bounded: the session limit or timeLimitSec. Full: the session limit, an overall cap, or the
+   * chunk state cap. A spent budget is recorded as stopReason (finish(): budget-exhausted).
+   */
+  private mustStop(): boolean {
+    const out = this.timeUp();
+    if (this.stopRequested) return true;
+    if (this.mode === 'bounded') {
+      if (out) this.graph.snapshot.stopReason = `time limit ${this.cfg.budget.timeLimitSec}s`;
+      return out;
     }
-    return this.elapsedSec() >= this.cfg.budget.timeLimitSec;
+    const cap = this.overallCap();
+    if (cap !== null) {
+      this.graph.snapshot.stopReason = cap;
+      return true;
+    }
+    const chunk = this.opts.chunkMaxNewStates ?? null;
+    if (chunk !== null && this.graph.states.length - this.statesAtSessionStart >= chunk) {
+      this.endSession(`chunk states ${chunk} (resume to continue)`);
+      return true;
+    }
+    return false;
   }
   private stopNote = 'stop requested';
 
@@ -376,7 +475,20 @@ export class Crawler {
     this.startMs = this.now();
     this.sessionStartedAt = new Date().toISOString();
     if (this.opts.resumeDir) this.loadCheckpoint(this.opts.resumeDir);
-    if (!(await this.politeLoadWait())) this.requestStop();
+    // Full mode: an overall cap reached in an earlier session stops this one at once, before any
+    // browser or request.
+    const capped = this.opts.resumeDir ? this.overallCap() : null;
+    if (capped !== null) {
+      this.graph.snapshot.stopReason = capped;
+      this.log(`  ! ${capped}: nothing to do`);
+      this.finish();
+      return { graph: this.graph, runDir: this.runDir };
+    }
+    if (!(await this.politeLoadWait()) && !this.stopRequested) {
+      // The session limit ran out while the host was overloaded: a finished (if empty) session.
+      this.timeUp();
+      if (!this.stopRequested) this.stop();
+    }
     await this.launch();
     try {
       if (!this.opts.resumeDir) await this.initRoot();
@@ -389,11 +501,14 @@ export class Crawler {
     } catch (err) {
       if (err instanceof PauseInterrupted) {
         // A pause was cut short: the action after it was never taken. Stop as at the top of the loop:
-        // a session limit is a resumable stop (interrupted), the time limit exhausts the budget.
+        // a session limit is a resumable stop (interrupted), the time limit exhausts the budget. A
+        // state cut short mid-exploration stays the head, as in loop(), so a resume runs in order.
+        if (this.exploring !== null) this.frontier.keepAtHead(this.exploring);
         this.timeUp();
         if (!this.stopRequested) {
-          if (this.graph.states.length === 0) this.stopFor(`time limit ${this.cfg.budget.timeLimitSec}s`);
-          else this.graph.snapshot.stopReason = `time limit ${this.cfg.budget.timeLimitSec}s`;
+          const why = this.mode === 'bounded' ? `time limit ${this.cfg.budget.timeLimitSec}s` : this.overallCap() ?? `total time ${this.opts.totals?.timeSec}s`;
+          if (this.graph.states.length === 0) this.stopFor(why);
+          else this.graph.snapshot.stopReason = why;
         }
         this.finish();
         return { graph: this.graph, runDir: this.runDir };
@@ -409,16 +524,21 @@ export class Crawler {
     return { graph: this.graph, runDir: this.runDir };
   }
 
-  /** Stop at the next safe point (SIGINT/SIGTERM). The checkpoint stays resumable. */
+  /** Stop at the next safe point (SIGINT/SIGTERM). The checkpoint stays resumable; the session does not count as a finished chunk. */
   private stopRequested = false;
   requestStop(): void {
-    this.stopRequested = true;
+    this.stop();
   }
 
-  /** Stops the crawl, resumably, with this reason: finish() records status interrupted. */
+  private stop(): void {
+    this.stopRequested = true;
+    this.stoppedEarly = true;
+  }
+
+  /** Stops the crawl, resumably, with this reason: finish() records status interrupted (not a finished chunk). */
   private stopFor(reason: string): void {
     this.log(`  ! ${reason}`);
-    this.stopRequested = true;
+    this.stop();
     this.stopNote = reason;
   }
 
@@ -585,7 +705,7 @@ export class Crawler {
       role: this.cfg.role.name,
       viewport: snapshotViewport(this.vp),
       crawlSet: this.opts.crawlSet ?? null,
-      mode: 'bounded',
+      mode: this.mode,
       theme: 'default',
       configHash: configHash(this.cfg),
       measureConfigHash: this.cfg.measureConfig ? hashMeasureConfig(this.cfg.measureConfig) : null,
@@ -935,6 +1055,8 @@ export class Crawler {
     const cp: unknown = JSON.parse(readFileSync(file, 'utf8'));
     // Before anything else: a v1 checkpoint has no frontier to continue the same order from (D10).
     assertResumableCheckpoint(cp, file);
+    // One snapshot is crawled in one mode: its budgets and chunk counts mean nothing in another (D10).
+    assertCheckpointMode(cp, this.mode, file);
     if (cp.graph.snapshot.viewport.name !== this.vp.name || cp.graph.snapshot.role !== this.cfg.role.name) {
       throw new Error(`Checkpoint is for ${cp.graph.snapshot.role}/${cp.graph.snapshot.viewport.name}, not ${this.cfg.role.name}/${this.vp.name}`);
     }
@@ -959,6 +1081,10 @@ export class Crawler {
     this.frontier = Frontier.fromJSON(cp.frontier, this.frontierOptions());
     this.sigParts = cp.sigParts;
     this.statesAtSessionStart = this.graph.states.length;
+    // This session is the next chunk; completed carries over (the one chunk counter, C9).
+    const count = (v: unknown): number => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : 0);
+    this.chunkIndex = count(cp.chunk?.index) + 1;
+    this.chunksCompleted = count(cp.chunk?.completed);
     this.runDir = dir;
     for (const s of this.graph.states) {
       this.states.set(s.id, s);
@@ -978,13 +1104,17 @@ export class Crawler {
     if (changed) {
       this.log(`warning: config changed since checkpoint (configHash ${String(cp.configHash).slice(0, 12)} -> ${this.cfgHash.slice(0, 12)}); the snapshot keeps its first-run hash`);
     }
-    // The checkpoint carries no measureConfigHash of its own (C8), but the measure config is part of
-    // configHash: it can only have changed since the checkpoint when configHash did.
+    // CheckpointV2.measureConfigHash (crawl-mode-full) is the measure config of the session that wrote
+    // the checkpoint, so a changed measure config is warned about once, like configHash, whatever
+    // else changes in later chunks. A checkpoint written before that field compares with the
+    // snapshot's first-run hash, and only when configHash changed (the measure config is part of it).
     const mcHash = this.cfg.measureConfig ? hashMeasureConfig(this.cfg.measureConfig) : null;
     const firstRun = this.graph.snapshot.measureConfigHash ?? null;
-    if (changed && mcHash !== firstRun) {
+    const hasOwn = Object.hasOwn(cp, 'measureConfigHash');
+    const before = hasOwn ? cp.measureConfigHash ?? null : firstRun;
+    if ((hasOwn || changed) && mcHash !== before) {
       const short = (h: string | null): string => (h === null ? 'none' : h.slice(0, 12));
-      this.log(`warning: the measure config changed since snapshot ${this.graph.snapshot.id} started (measureConfigHash ${short(firstRun)} -> ${short(mcHash)}); the snapshot keeps its first-run hash`);
+      this.log(`warning: the measure config changed since snapshot ${this.graph.snapshot.id} was checkpointed (measureConfigHash ${short(before)} -> ${short(mcHash)}); the snapshot keeps its first-run hash`);
     }
     for (const s of this.graph.states) this.recordGoals(s.id, matchablePageFromState(s));
     this.log(`resuming ${this.graph.snapshot.id}: ${this.states.size} states, ${this.frontier.size} queued, ${Math.round(this.elapsedBefore)}s used`);
@@ -1001,14 +1131,16 @@ export class Crawler {
       graph: this.graph,
       sigParts: this.sigParts,
       frontier: this.frontier.toJSON(),
-      // Owned by later stories, written neutral here: mode and chunk counting (crawl-mode-full), phase
-      // and walkthroughs (crawl-mode-flows), overlayHash (target-overlay-cli).
-      mode: 'bounded',
+      // Owned by later stories, written neutral here: phase and walkthroughs (crawl-mode-flows),
+      // overlayHash (target-overlay-cli).
+      mode: this.mode,
       phase: null,
       configHash: this.cfgHash,
+      measureConfigHash: this.mcHash,
       overlayHash: null,
       chunk: {
-        index: 0, completed: 0, startedAt: this.sessionStartedAt,
+        // Chunks are counted in full mode only; bounded keeps 0 (a bounded crawl is not chunked work).
+        index: this.mode === 'bounded' ? 0 : this.chunkIndex, completed: this.mode === 'bounded' ? 0 : this.chunksCompleted, startedAt: this.sessionStartedAt,
         usage: { timeSec: toSec((this.elapsedSec() - this.elapsedBefore) * 1000), newStates: this.graph.states.length - this.statesAtSessionStart },
       },
       totals: { states: this.graph.states.length, timeSec: this.stats.elapsedSec },
@@ -1028,6 +1160,10 @@ export class Crawler {
       } else if (this.frontier.size > 0) {
         s.status = 'budget-exhausted';
         s.stopReason ??= `${this.frontier.size} states left unexplored`;
+      } else if (this.mode !== 'bounded') {
+        // Full mode: an empty frontier is complete (D10). Caps that still apply (perRouteCap,
+        // maxActionsPerState) show per state and in stats.budgetSkips.
+        s.status = 'complete';
       } else if (s.stats.budgetSkips > 0 || this.graph.states.some((st) => st.actionsCapped > 0)) {
         // Everything queued was explored, but caps kept some states/actions out of the graph.
         s.status = 'budget-exhausted';
@@ -1037,6 +1173,17 @@ export class Crawler {
       }
     }
     if (s.status !== 'interrupted') s.finishedAt = new Date().toISOString();
+    // The one chunk counter (C9): a finished session counts once. It finished when it ended by the
+    // session limit or the chunk state cap, or ran out of work or budget; a stop request, a stopFor
+    // (robots) or an error (which never reaches finish()) does not count. Nor does a session that did
+    // no work: no state explored and none added (a resume that found an overall cap already reached,
+    // or a host overloaded until the session limit).
+    const worked = this.exploredThisSession > 0 || this.graph.states.length > this.statesAtSessionStart;
+    const finished = worked && (s.status === 'complete' || s.status === 'budget-exhausted' || (this.sessionEnded && !this.stoppedEarly));
+    if (finished && !this.chunkCounted) {
+      this.chunkCounted = true;
+      this.chunksCompleted++;
+    }
     this.checkpoint();
     writeGraphJson(this.graph, join(this.runDir, 'graph.json'));
     writeGraphSqlite(this.graph, join(this.runDir, 'graph.sqlite'));
@@ -1050,7 +1197,7 @@ export class Crawler {
    * session limit and the time limit, and then throws PauseInterrupted: the action is not taken.
    */
   private async politePause(): Promise<void> {
-    const done = await interruptibleSleep(this.delayMs, () => this.stopRequested || this.sessionOver() || this.elapsedSec() >= this.cfg.budget.timeLimitSec);
+    const done = await interruptibleSleep(this.delayMs, () => this.stopRequested || this.sessionOver() || this.timeBudgetSpent());
     if (!done) throw new PauseInterrupted();
   }
 
@@ -1290,11 +1437,10 @@ export class Crawler {
    * replay the action that first led here. Returns the collected page, or null if unreachable.
    * `chain` counts the replays above this one: past the replay-chain limit the state is unreachable
    * (D10: parent/via keep the first discovery path, which can be longer than State.depth). The limit
-   * is budget.replayChainLimit, floored at maxDepth + 2 in bounded mode (effectiveReplayChainLimit),
-   * the only mode until crawl-mode-full.
+   * is budget.replayChainLimit, floored at maxDepth + 2 in bounded mode only (effectiveReplayChainLimit).
    */
   private async reach(st: State, chain = 0): Promise<RawPage | null> {
-    if (chain > effectiveReplayChainLimit('bounded', this.cfg.budget)) return null;
+    if (chain > effectiveReplayChainLimit(this.mode, this.cfg.budget)) return null;
     if (st.entryUrl) {
       // Two tries: a slow or half-hydrated load must not cost the state its entry URL.
       for (let i = 0; i < 2; i++) {
@@ -1374,18 +1520,14 @@ export class Crawler {
   // ---------- main loop ----------
 
   private async loop(): Promise<void> {
-    const b = this.cfg.budget;
     while (this.frontier.size > 0) {
-      const out = this.timeUp();
-      if (this.stopRequested) return;
-      if (out) {
-        this.graph.snapshot.stopReason = `time limit ${b.timeLimitSec}s`;
-        return;
-      }
+      if (this.mustStop()) return;
       if (!(await this.politeLoadWait())) continue; // session ended while waiting; top of loop stops
       const id = this.frontier.peek()!.stateId;
       const st = this.states.get(id)!;
+      this.exploring = id;
       const finished = await this.explore(st);
+      this.exploring = null;
       if (!finished) {
         // Time ran out mid-state: it stays at the head, ahead of anything it queued, for --resume.
         this.frontier.keepAtHead(id);
@@ -1394,6 +1536,7 @@ export class Crawler {
       }
       // By id: what the state queued may now outrank it.
       this.frontier.remove(id);
+      this.exploredThisSession++;
       st.explored = true;
       this.checkpoint();
     }
@@ -1440,8 +1583,9 @@ export class Crawler {
       });
     }
     // Bounded mode's hard prune, on the depth as it stands (min hops found so far). The only writer
-    // of depthCapped: a later lowering never clears it, since the state was never expanded.
-    if (st.depth >= b.maxDepth) {
+    // of depthCapped: a later lowering never clears it, since the state was never expanded. Full
+    // mode skips it: maxDepth is soft there, only depthPenalty x depth in the frontier (D10).
+    if (this.mode === 'bounded' && st.depth >= b.maxDepth) {
       this.log(`  depth cap ${b.maxDepth}: not expanding`);
       st.depthCapped = true;
       return true;
@@ -1457,7 +1601,7 @@ export class Crawler {
     let onState = true;
 
     for (const { action, control } of candidates) {
-      if (this.timeUp() || this.stopRequested) return false;
+      if (this.mustStop()) return false;
       const label = actionLabel(action, control);
 
       // A link to a URL that is already a known entry point needs no click.
@@ -1550,7 +1694,8 @@ export class Crawler {
       let toId: string | null = existing?.id ?? null;
       if (!existing) {
         const route = parts.route;
-        const tooMany = this.states.size >= b.maxStates;
+        // maxStates is bounded mode's cap; full mode stops at its overall caps instead (mustStop).
+        const tooMany = this.mode === 'bounded' && this.states.size >= b.maxStates;
         const routeFull = (this.routeCounts.get(route) ?? 0) >= b.perRouteCap;
         if (tooMany || routeFull) {
           this.stats.budgetSkips++;
@@ -1633,6 +1778,27 @@ export function uaDeviceFor(vp: Pick<ResolvedViewport, 'class' | 'hasTouch'>): '
 function snapshotViewport(vp: ResolvedViewport): SnapshotMeta['viewport'] {
   const { source: _source, ...rest } = vp;
   return rest;
+}
+
+/**
+ * The mode rules every caller shares (the CLI and runCrawlSet check them before the lock):
+ * `full` needs a session limit; totals and the chunk state cap belong to `full`; each is a positive
+ * whole number (totals.timeSec: positive seconds). Throws CrawlModeError.
+ */
+export function checkModeOptions(mode: CrawlMode, o: { sessionLimitSec?: number | null; chunkMaxNewStates?: number | null; totals?: { states: number | null; timeSec: number | null } | null }): void {
+  if (mode !== 'bounded' && mode !== 'full') throw new CrawlModeError(`mode "${String(mode)}" is not available yet (flows mode arrives with crawl-mode-flows)`);
+  const totals = o.totals ?? { states: null, timeSec: null };
+  if (mode === 'full') {
+    if (o.sessionLimitSec == null) throw new CrawlModeError('--mode full requires --session-limit');
+  } else {
+    if (o.chunkMaxNewStates != null) throw new CrawlModeError('--chunk-states needs --mode full');
+    if (totals.states != null || totals.timeSec != null) throw new CrawlModeError('--total-states and --total-time need --mode full (bounded mode is capped by budget.maxStates and timeLimitSec)');
+  }
+  if (o.sessionLimitSec != null && !(Number.isFinite(o.sessionLimitSec) && o.sessionLimitSec > 0)) throw new CrawlModeError('--session-limit must be a positive number of seconds');
+  const whole = (v: number | null | undefined): boolean => v == null || (Number.isSafeInteger(v) && v >= 1);
+  if (!whole(o.chunkMaxNewStates)) throw new CrawlModeError('--chunk-states must be a positive whole number');
+  if (!whole(totals.states)) throw new CrawlModeError('--total-states must be a positive whole number');
+  if (totals.timeSec != null && !(Number.isFinite(totals.timeSec) && totals.timeSec > 0)) throw new CrawlModeError('--total-time must be a positive number of seconds');
 }
 
 export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {

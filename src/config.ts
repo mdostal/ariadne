@@ -33,6 +33,38 @@ export interface BudgetConfig {
    * (effectiveReplayChainLimit in src/crawl/depth.ts); other modes use this value alone.
    */
   replayChainLimit: number;
+  /**
+   * The per-member state ceiling of every mode that ignores maxStates (`full`): the crawl stops,
+   * budget-exhausted with stopReason 'hard state ceiling', once the graph holds this many states.
+   * A positive integer, default 20000; it cannot be switched off (SEC MOD-7). `--total-states`
+   * stops earlier, never later. Bounded mode keeps maxStates as its cap.
+   */
+  hardMaxStates: number;
+}
+
+/** The highest budget.hardMaxStates a config may set: a ceiling above it would not be a ceiling (SEC MOD-7). */
+export const MAX_HARD_MAX_STATES = 1_000_000;
+
+/**
+ * Why `v` is not a valid budget.hardMaxStates, or null. SEC MOD-7: a full crawl is never unbounded, so
+ * null, 0, 'unlimited', any non-integer and anything above MAX_HARD_MAX_STATES are refused.
+ */
+function hardMaxStatesError(v: unknown): string | null {
+  if (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= MAX_HARD_MAX_STATES) return null;
+  return `budget.hardMaxStates must be a positive integer up to ${MAX_HARD_MAX_STATES} (the full-mode state ceiling cannot be switched off)`;
+}
+
+/**
+ * The state ceiling full mode enforces for `budget`: its hardMaxStates, or the default (20000) when a
+ * caller that skipped validate() left it out. A value that is present but invalid throws ConfigError,
+ * so a crawl never runs without a ceiling (SEC MOD-7).
+ */
+export function hardStateCeiling(budget: Partial<Pick<BudgetConfig, 'hardMaxStates'>> | null | undefined): number {
+  const v = budget?.hardMaxStates;
+  if (v === undefined) return DEFAULTS.budget.hardMaxStates;
+  const err = hardMaxStatesError(v);
+  if (err !== null) throw new ConfigError(`Invalid config:\n  - ${err}`);
+  return v;
 }
 
 export interface PolitenessConfig {
@@ -162,6 +194,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     maxActionsPerState: 60,
     maxSelectOptions: 3,
     replayChainLimit: 10,
+    hardMaxStates: 20000,
   },
   politeness: {
     actionDelayMs: 750,
@@ -281,6 +314,8 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) errs.push(`budget.${k} must be a non-negative number`);
   }
   if (cfg.budget.maxStates < 1) errs.push('budget.maxStates must be >= 1');
+  const hardErr = hardMaxStatesError(cfg.budget.hardMaxStates);
+  if (hardErr !== null) errs.push(hardErr);
   if (cfg.politeness.actionDelayMs < 250) errs.push('politeness.actionDelayMs must be >= 250 (crawls are polite)');
   for (const [name, vp] of Object.entries(cfg.viewports)) {
     if (!(vp.width > 0 && vp.height > 0)) errs.push(`viewports.${name} needs positive width/height`);
@@ -447,13 +482,19 @@ export function canonicalJson(v: unknown): string {
  * one keeps the hash it had before measure configs existed. By the same rule, empty `priorityRules`
  * and `frontier` weights equal to the defaults are left out (priority-frontier): a default crawl
  * keeps the hash it had before the frontier existed, and any rule or weight change counts. So is
- * `budget.replayChainLimit` at its default (depth-semantics-best-first); any other value counts.
+ * `budget.replayChainLimit` at its default (depth-semantics-best-first), and `budget.hardMaxStates` at
+ * its default (crawl-mode-full); any other value counts.
  */
 export function configHash(cfg: CrawlConfig): string {
   const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, ...rest } = cfg;
-  const budget = fullBudget != null && (fullBudget.replayChainLimit === undefined || fullBudget.replayChainLimit === DEFAULTS.budget.replayChainLimit)
-    ? (({ replayChainLimit: _r, ...b }) => b)(fullBudget)
-    : fullBudget;
+  // Budget fields added after configHash existed are left out at their defaults, so older crawl sets keep their hashes.
+  let budget: Partial<BudgetConfig> | undefined = fullBudget;
+  if (budget != null) {
+    budget = { ...budget };
+    for (const k of ['replayChainLimit', 'hardMaxStates'] as const) {
+      if (budget[k] === undefined || budget[k] === DEFAULTS.budget[k]) delete budget[k];
+    }
+  }
   const extra = {
     ...(measureConfig != null ? { measureConfig } : {}),
     ...(priorityRules != null && priorityRules.length > 0 ? { priorityRules } : {}),

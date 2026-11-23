@@ -177,7 +177,9 @@ test('checkpoint.json is CheckpointV2: checkpointVersion first, configHash = con
   assert.match(text.slice(0, 64), /^\s*\{\s*"checkpointVersion"\s*:\s*2\s*[,}]/);
   const cp = JSON.parse(text) as CheckpointV2;
   assert.equal(Object.keys(cp)[0], 'checkpointVersion');
-  assert.deepEqual(Object.keys(cp), ['checkpointVersion', 'graph', 'sigParts', 'frontier', 'mode', 'phase', 'configHash', 'overlayHash', 'chunk', 'totals', 'walkthroughs']);
+  // measureConfigHash is additive to C8 (crawl-mode-full): the measure config of the session that wrote it.
+  assert.deepEqual(Object.keys(cp), ['checkpointVersion', 'graph', 'sigParts', 'frontier', 'mode', 'phase', 'configHash', 'measureConfigHash', 'overlayHash', 'chunk', 'totals', 'walkthroughs']);
+  assert.equal(cp.measureConfigHash, null, 'no measure config');
   assert.equal(cp.checkpointVersion, 2);
   assert.deepEqual(Object.keys(cp.frontier), ['entries', 'nextSeq', 'seenRouteTemplates']);
   assert.deepEqual(cp.frontier.entries, [], 'a complete crawl leaves nothing queued');
@@ -185,6 +187,7 @@ test('checkpoint.json is CheckpointV2: checkpointVersion first, configHash = con
   assert.deepEqual(cp.frontier.seenRouteTemplates, [...new Set(plain.graph.states.map((s) => s.route))], 'first-seen order');
   assert.deepEqual([cp.mode, cp.phase, cp.overlayHash, cp.walkthroughs], ['bounded', null, null, null]);
   assert.equal(typeof cp.chunk.completed, 'number');
+  // crawl-mode-full counts chunks in full mode only: a bounded checkpoint keeps 0 and 0.
   assert.deepEqual([cp.chunk.index, cp.chunk.completed, cp.chunk.usage.newStates], [0, 0, plain.graph.states.length]);
   assert.ok(!Number.isNaN(Date.parse(cp.chunk.startedAt)) && cp.chunk.usage.timeSec > 0);
   assert.deepEqual(cp.totals, { states: plain.graph.states.length, timeSec: cp.graph.snapshot.stats.elapsedSec });

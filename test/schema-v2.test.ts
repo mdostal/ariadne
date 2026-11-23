@@ -18,7 +18,7 @@ import {
 } from '../src/model.ts';
 import { readGraphJson, SQL_SCHEMA, writeGraphJson, writeGraphSqlite } from '../src/store.ts';
 import { startFixture, type Fixture } from './fixtures/server.ts';
-import { rawControl, rawPage, sampleGraph } from './helpers.ts';
+import { hashedConfigFields, rawControl, rawPage, sampleGraph } from './helpers.ts';
 
 // ---------- AC1: C1 type parity, checked by `npm run typecheck` ----------
 // Each C1_PARITY entry compiles only when src/model.ts matches contract C1.
@@ -432,10 +432,10 @@ test('configHash is sha256 of the canonical config minus outDir and role.storage
   const h = configHash(cfg);
   assert.match(h, /^[0-9a-f]{64}$/);
   // measureConfig is null here, and a null one is left out of the hash (statematcher-flow-config);
-  // so are empty priorityRules and default frontier weights (priority-frontier), and
-  // budget.replayChainLimit at its default (depth-semantics-best-first).
-  const { outDir: _o, role, measureConfig: _m, priorityRules: _p, frontier: _f, budget: { replayChainLimit: _r, ...budget }, ...rest } = cfg;
-  assert.equal(h, createHash('sha256').update(canonicalJson({ ...rest, budget, role: { name: role.name } })).digest('hex'));
+  // so are empty priorityRules and default frontier weights (priority-frontier), and the budget fields
+  // added later at their defaults (replayChainLimit, hardMaxStates): hashedConfigFields (test/helpers.ts).
+  assert.equal(h, createHash('sha256').update(canonicalJson(hashedConfigFields(cfg))).digest('hex'));
+  assert.deepEqual(hashedConfigFields(cfg).role, { name: 'trial-user' });
   // The input is not changed.
   assert.equal(cfg.outDir, '/pantheon/scratch/tmp/a');
   assert.equal(cfg.role.storageState, '/pantheon/x/state.json');

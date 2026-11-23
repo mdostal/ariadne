@@ -86,6 +86,14 @@ npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewports desk
 npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --resume-set flayr-signed-out-set-<stamp> --session-limit 500
 npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --resume-set flayr-signed-out-set-<stamp> --member tablet
 
+# Full mode: the resumable "forever" crawl, one chunk per invocation. maxStates/maxDepth/timeLimitSec
+# do not apply; it runs until the frontier is empty (complete) or an overall cap is reached.
+# flayr costs ~15 s of crawl time per state (docs/runs), so a 30-minute chunk is ~120 states.
+npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport desktop --mode full --session-limit 1800
+npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --resume-set flayr-signed-out-set-<stamp> --mode full --session-limit 1800
+npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport desktop --mode full --session-limit 1800 \
+  --chunk-states 100 --total-states 3000 --total-time 36000
+
 # Summary: counts + top 20 heaviest screens by control count
 npx tsx src/cli.ts summarize runs/<snapshot-id>/graph.json --out docs/runs/<date>-<target>-<role>-<viewport>.md
 ```
@@ -161,8 +169,24 @@ state's priority is the sum of the weights of the rules matching its route. With
 explores in plain breadth-first order. Rules and non-default `frontier` weights are part of `configHash`. `checkpoint.json` is
 checkpoint v2 (docs/graph-schema.md); a checkpoint written before it cannot be resumed: re-crawl.
 
+Modes (docs/decisions.md D10 part 3): `--mode bounded` (the default) caps a crawl by
+`budget.maxStates`, `timeLimitSec` (both counted across resumes) and a hard `maxDepth`. `--mode full`
+ignores those three and needs `--session-limit SEC`, which is one chunk: each invocation runs one
+session and stops, `interrupted`, to be resumed with `--resume-set` (or `--resume`) and the same
+`--mode full`. `--chunk-states N` also ends a chunk after N new states. `--total-states N` and
+`--total-time SEC` (crawl time) are optional overall caps across every chunk; without them a member
+still stops at `budget.hardMaxStates` (config only, default 20000, at most 1,000,000, cannot be switched off). A capped
+member is `budget-exhausted` (`total states N`, `total time Ns` or `hard state ceiling`) and a further
+resume stops at once; an empty frontier is `complete`. In full mode `maxDepth` is only the frontier's
+depth penalty (`frontier.depthPenalty x depth`) and never prunes. `--chunk-states`, `--total-states`
+and `--total-time` need `--mode full`; `--max-states`, `--max-depth` and `--time-limit` are refused with
+it, and a checkpoint or set is resumed only in the mode it was started in. These errors exit 2 before
+the lock. In full mode `checkpoint.json`'s `chunk.completed` counts finished chunks (a stop request or an
+error does not count; bounded crawls keep it 0); the queue and the UI read it. perRouteCap, maxActionsPerState, excludeRoutes, robots
+and every safety and politeness rule apply in both modes.
+
 Budget flags override the config for one run: `--max-states`, `--max-depth`, `--time-limit`,
-`--per-route-cap`. `budget.replayChainLimit` (config only, default 10) caps how many replays are
+`--per-route-cap` (the first three in bounded mode only). `budget.replayChainLimit` (config only, default 10) caps how many replays are
 chained to reach a state without a working entry URL; a bounded crawl never goes below
 `maxDepth + 2`, so raising `--max-depth` never makes deep states unreachable (D10). A state's
 `depth` is the fewest hops from the start found so far; a priority crawl lowers it when it finds a
