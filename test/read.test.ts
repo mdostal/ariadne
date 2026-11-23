@@ -19,7 +19,7 @@ import { readGraphJson as readGraphJsonFromStore, writeGraphJson } from '../src/
 import { readGraphJson } from '../src/read/graph-json.ts';
 import * as readLib from '../src/read/index.ts';
 import {
-  createReadApi, isSnapshotId as isSnapshotIdFromIndex, NotFoundError, UnsupportedFeaturesError, type AvailableReadApi,
+  createReadApi, isSnapshotId as isSnapshotIdFromIndex, NoScoresError, NotFoundError, UnsupportedFeaturesError, type AvailableReadApi,
   type FeaturesFile, type ReadApi, type SnapshotSummary,
 } from '../src/read/index.ts';
 import {
@@ -183,6 +183,7 @@ const READ_API_METHODS: Record<string, string> = {
   leafQuantiles: 'crawl set id (isSetId; set.json and member scores.json read through openIn), { viewportClass, scope } checked against fixed lists (ui-states-table)',
   loadSetViewports: 'crawl set id (isSetId; set.json read through openIn), no member graph read (ui-states-table)',
   sameRoute: 'crawl set id, snapshot id, state id (isSetId, isSnapshotId, isStateId before any read; set.json, member graphs and scores-set.json read through openIn; ui-viewport-switcher)',
+  loadSetScores: 'crawl set id (isSetId; set.json, then scores-set.json read through openIn and validated; ui-app-overview)',
 };
 
 test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root: its exports are exactly the allowlist', () => {
@@ -498,7 +499,7 @@ test('request input never selects the root: no function takes one, and a path pa
   const a = api(root);
   assert.deepEqual(Object.keys(a).sort(), [
     'leafQuantiles', 'listCrawlSets', 'listCurves', 'listJobs', 'listRuns', 'listSnapshots', 'loadCurves', 'loadFeatures', 'loadGraph', 'loadJob',
-    'loadScores', 'loadScreenshot', 'loadSetViewports', 'sameRoute', 'screenshotPath',
+    'loadScores', 'loadScreenshot', 'loadSetScores', 'loadSetViewports', 'sameRoute', 'screenshotPath',
   ]);
   assert.equal(a.listSnapshots.length, 0);
   assert.equal(a.listCrawlSets.length, 0);
@@ -900,6 +901,10 @@ const READ_INPUT_CASES: { fn: string; why: string; args: unknown[]; refusal?: 'n
   { fn: 'sameRoute', why: "'..' as the state id", args: [SET_OK_ID, 'snap-a', '../x'] },
   { fn: 'sameRoute', why: 'a state id that is a path', args: [SET_OK_ID, 'snap-a', `../../outside/screens/${hex(1)}.webp`] },
   { fn: 'sameRoute', why: 'an unknown state', args: [SET_OK_ID, 'snap-a', hex(9)] },
+  { fn: 'loadSetScores', why: "'..' out of the runs root", args: ['../x'] },
+  { fn: 'loadSetScores', why: 'an absolute path to a valid set directory', args: ['<outside-set>'] },
+  { fn: 'loadSetScores', why: 'a valid set id whose directory is a symlink resolving outside the runs root', args: [SET_LINK_ID] },
+  { fn: 'loadSetScores', why: 'a 300-character id', args: ['a'.repeat(290) + '-set-20261121T000000Z'] },
 ];
 /** ReadApi functions that take a parameter which is not an id, a name or a path (an options object). Each entry says why. */
 const NO_ID_INPUT: Record<string, string> = { listJobs: 'takes only { active?: boolean }; every file it reads is a jobs directory entry checked with isJobId' };
@@ -1018,6 +1023,8 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   assert.deepEqual(a.leafQuantiles(SET_OK_ID, { viewportClass: 'desktop', scope: 'fold' }), { 'items.controls@state': { [`snap-a:${hex(1)}`]: 0.5 } });
   assert.deepEqual((a.loadSetViewports(SET_OK_ID) as { viewports: { snapshotId: string }[] }).viewports.map((v) => v.snapshotId), ['snap-a']);
   assert.deepEqual(a.sameRoute(SET_OK_ID, 'snap-a', hex(1)), {}, 'a one-member set: no other member, so no key');
+  // SET_OK_ID passes validation; it was never measured as a set (test/read-set-scores.test.ts reads a real file).
+  assert.throws(() => a.loadSetScores(SET_OK_ID), (e) => e instanceof NoScoresError);
   // listCurves does not list the symlinked file.
   assert.deepEqual((a.listCurves() as { name: string }[]).map((c) => c.name), ['scoring-curves@0-test']);
 });

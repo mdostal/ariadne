@@ -8,7 +8,7 @@ import type { Metadata } from "next";
 import { listRuns, type CrawlSetListing, type SnapshotSummary } from "@/lib/read";
 import { formatTime, plural } from "@/lib/format";
 import { CoverageCountsView, CrawlStatus, MemberScores, SetBadges } from "./components/Badges";
-import { MembersTable, statesHref } from "./components/MembersTable";
+import { MemberLinks, MembersTable } from "./components/MembersTable";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Crawl sets · Ariadne" };
@@ -111,9 +111,7 @@ function OtherSnapshots({ others }: { others: SnapshotSummary[] }) {
                   <MemberScores summary={s} />
                 </td>
                 <td>
-                  <a href={statesHref(s.id)}>
-                    States<span className="sr-only"> of {s.id}</span>
-                  </a>
+                  <MemberLinks snapshotId={s.id} label={s.id} />
                 </td>
               </tr>
             ))}

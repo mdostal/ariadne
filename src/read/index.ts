@@ -10,7 +10,8 @@
 // - Modules under src/read also hold path-taking helpers for trusted local callers (the CLI,
 //   src/store.ts, src/measure): resolveIn/openIn/readTextIn/readBytesIn (validate.ts),
 //   readGraphJson (graph-json.ts) and readScoresFileAtPath/scoresStalenessAtPath/loadScoresIn/
-//   curvesReaderIn/scoresBytesStaleness/leafQuantilesIn (scores.ts), loadFeaturesIn (artifacts.ts), activeSetIdsIn
+//   curvesReaderIn/scoresBytesStaleness/leafQuantilesIn (scores.ts), loadFeaturesIn (artifacts.ts), loadSetScoresIn
+//   (set-scores.ts), activeSetIdsIn
 //   (queue.ts) and readRun/summarizeRun/listCrawlSetsIn/listSnapshotsIn/listRunsIn/sameRouteIn (sets.ts). They
 //   are imported from their own modules and never re-exported here, so the UI server, which imports
 //   only this file, cannot reach them.
@@ -35,6 +36,7 @@ import { listJobsIn, loadJobIn } from './queue.ts';
 import { REGISTRY } from '../measure/leaves/registry.ts';
 import { curvesReaderIn, leafQuantilesIn, loadScoresIn, type LeafQuantiles, type LoadedScores } from './scores.ts';
 import { readScreenshotIn, type ScreenshotFile } from './screenshot.ts';
+import { loadSetScoresIn } from './set-scores.ts';
 import { listCrawlSetsIn, listRunsIn, listSnapshotsIn, readCrawlSetManifest, readRun, sameRouteIn } from './sets.ts';
 import { isFileIn, isScreenshotPath, isSetId, isSnapshotId, isStateId, NotFoundError, resolveIn } from './validate.ts';
 import type { CurvesFile, CurvesSelection } from '../measure/curves.ts';
@@ -231,7 +233,7 @@ export interface SnapshotSummary {
 /** The ReadApi functions that exist today. */
 export type AvailableReadApi = Pick<ReadApi,
   'listCrawlSets' | 'listRuns' | 'listSnapshots' | 'loadGraph' | 'screenshotPath' | 'loadJob' | 'listJobs' | 'loadScores' | 'listCurves' | 'loadCurves'
-  | 'loadFeatures' | 'loadScreenshot' | 'leafQuantiles' | 'loadSetViewports' | 'sameRoute'>;
+  | 'loadFeatures' | 'loadScreenshot' | 'leafQuantiles' | 'loadSetViewports' | 'sameRoute' | 'loadSetScores'>;
 
 /** Where the library reads from. Set by code or by the environment (src/paths.ts), never by a request. */
 export interface ReadRoots {
@@ -430,8 +432,19 @@ export function createReadApi(
     return sameRouteIn(root, readSet(setId), snapshotId, stateId);
   }
 
+  /**
+   * scores-set.json of crawl set `setId` (C2 SetScoresFile; ui-app-overview reads its featureCompleteness):
+   * the id is checked and set.json read by readSet() first, then the file is read through openIn() and
+   * validated (src/read/set-scores.ts). NotFoundError for a malformed, unknown or symlinked set id or
+   * file; NoScoresError when the set was never measured as a set; UnsupportedScoresError for a file
+   * that is not this set's SetScoresFile.
+   */
+  function loadSetScores(setId: string): SetScoresFile {
+    return loadSetScoresIn(root, readSet(setId).id);
+  }
+
   return {
     listCrawlSets, listRuns, listSnapshots, loadGraph, screenshotPath, loadJob, listJobs, loadScores, listCurves, loadCurves, loadFeatures,
-    loadScreenshot, leafQuantiles, loadSetViewports, sameRoute,
+    loadScreenshot, leafQuantiles, loadSetViewports, sameRoute, loadSetScores,
   };
 }

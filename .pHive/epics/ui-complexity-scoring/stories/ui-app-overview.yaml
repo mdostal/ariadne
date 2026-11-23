@@ -1,7 +1,7 @@
 id: ui-app-overview
 epic: ui-complexity-scoring
 title: App overview - compactness, stratum, share at levels >= k, coverage and completeness by feature
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 3b

@@ -557,6 +557,11 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
               States
             </a>
           </li>
+          <li>
+            <a className="tab" href={`/snapshots/${encodeURIComponent(id)}/overview${view.curves !== "current" ? `?curves=${encodeURIComponent(view.curves)}` : ""}`}>
+              App overview
+            </a>
+          </li>
         </ul>
       </nav>
       <p className="muted">

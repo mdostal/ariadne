@@ -418,8 +418,10 @@ has every `groupId` null and `listTableGroups = 0`.
 
 The structural leaves (registry 4, leaves-levels-connectivity) are measured over the whole graph,
 not one state at a time. All are scope `whole` (Decision D5): a state's whole leaves join both its
-fold and page subjects at read time; app leaves go in `scores.json` `app.leaves` (the App overview
-reads them) and in `scores.sqlite` as `level 'app'` rows. Every value carries `LeafValue.coverage`.
+fold and page subjects at read time; app leaves go in `scores.json` `app.leaves` (the App overview,
+`/snapshots/<snapshot-id>/overview` in the UI, shows each one as a tile with its raw value, unit,
+coverage and calibration, beside `app.completenessByFeature`; README "The UI") and in `scores.sqlite`
+as `level 'app'` rows. Every value carries `LeafValue.coverage`.
 
 **Traversable edges** (`src/measure/graph.ts`, `isTraversable()`, the only definition): `to !== null`
 and `note` null, `'inferred-from-href'` or `'new-tab'`. `activated` is not required: an

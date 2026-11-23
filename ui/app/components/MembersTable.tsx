@@ -1,7 +1,8 @@
 // The members table of a crawl set (G1 brief, views 1a and 1b): one row per set.json viewport with
 // viewport name, class and size; crawl status; states; coverage counts; chunks completed; scores
-// status; and a link to the member's states index. A pending member shows "pending" and dashes. Every
-// value is a React text node. No scores, sorting or Measure button here (3a owns those).
+// status; and links to the member's States table and App overview (ui-app-overview). A pending member
+// shows "pending" and dashes. Every value is a React text node. No scores, sorting or Measure button
+// here (3a owns those).
 import type { CrawlSetSummary, CrawlSetViewport, SnapshotSummary } from "@/lib/read";
 import { formatTime } from "@/lib/format";
 import { CoverageCountsView, CoverageKey, CrawlStatus, MemberScores } from "./Badges";
@@ -10,6 +11,25 @@ const DASH = "—";
 
 export function statesHref(snapshotId: string): string {
   return `/snapshots/${encodeURIComponent(snapshotId)}/states`;
+}
+
+export function overviewHref(snapshotId: string): string {
+  return `/snapshots/${encodeURIComponent(snapshotId)}/overview`;
+}
+
+/** A crawled member's links: its States table and its App overview (G1 brief, view 1b "Open"). */
+export function MemberLinks({ snapshotId, label }: { snapshotId: string; label: string }) {
+  return (
+    <span className="member-links">
+      <a href={statesHref(snapshotId)}>
+        States<span className="sr-only"> of {label}</span>
+      </a>
+      <span aria-hidden="true"> · </span>
+      <a href={overviewHref(snapshotId)}>
+        App overview<span className="sr-only"> of {label}</span>
+      </a>
+    </span>
+  );
 }
 
 function size(v: CrawlSetViewport): string {
@@ -37,11 +57,7 @@ function Row({ v, summary, open }: { v: CrawlSetViewport; summary: SnapshotSumma
         {summary ? <MemberScores summary={summary} /> : unreadable ? "Could not read this snapshot" : DASH}
       </td>
       <td data-col="links">
-        {summary && (
-          <a href={statesHref(summary.id)}>
-            States<span className="sr-only"> of {v.name}</span>
-          </a>
-        )}
+        {summary && <MemberLinks snapshotId={summary.id} label={v.name} />}
         {open === "open" && !summary && DASH}
       </td>
     </tr>

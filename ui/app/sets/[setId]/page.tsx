@@ -2,7 +2,8 @@
 // ui-crawl-sets-list builds the title, the set badges, the Members tab, the fact tiles and the members
 // table with an "Open" column; ui-measure-action adds "Re-measure set" and its JobProgress, and
 // ui-crawl-progress "Resume crawl". Later stories add their set tabs (Features, Flows, Suggestions,
-// Priorities) and the App overview and Graph links when their routes exist.
+// Priorities) and the Graph link when its route exists; ui-app-overview added the App overview link
+// (MembersTable's "Open" column).
 //
 // The id is never used to build a path: the set is looked up in listCrawlSets() by exact id, so an
 // unknown or malformed id (one with '..' included) is the 404 page.

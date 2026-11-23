@@ -1,0 +1,4 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-11-23T14:05:39Z"
+artifacts: [.pHive/epics/ui-complexity-scoring/specs/ui-app-overview.feature]

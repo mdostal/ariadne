@@ -188,8 +188,9 @@ has no repo curves source unless `ARIADNE_CURVES_REPO` is set (docs/decisions.md
 target, role, mode, created time, the set's badges and an "Open set" link to `/sets/<set-id>`. Each
 set has one row per viewport member: viewport name, class and size; crawl status (`pending`,
 `running`, `complete`, `interrupted`, `budget-exhausted`); state count; coverage counts (complete,
-partial, unexplored); chunks completed; scores status; and a "States" link to the member's States
-table, `/snapshots/<snapshot-id>/states` (below). Snapshots that belong to no set are listed under
+partial, unexplored); chunks completed; scores status; and "States" and "App overview" links to the
+member's States table, `/snapshots/<snapshot-id>/states`, and App overview,
+`/snapshots/<snapshot-id>/overview` (both below). Snapshots that belong to no set are listed under
 "Other snapshots". Every badge is an icon plus a word:
 
 | Badge | Where | Meaning |
@@ -234,6 +235,33 @@ route", then the legend. Every choice is a URL parameter (`scope`, `curves`, `co
   "k of n leaves" / "k of n families".
 - **Badges.** Each row shows its coverage (icon plus word); a stale `scores.json` shows
   "Re-measure needed: <reason>" beside the title, with the old values still shown.
+
+**App overview (`/snapshots/<snapshot-id>/overview`).** One crawl-set member's app-level figures,
+read from the `app` block of its `scores.json` (the States table's "App overview" tab opens it). The
+tiles show App complexity (a score only once a curves version calibrates an app leaf; until then
+"not yet calibrated", with "basic average · k of n families" and one line per family), then one tile
+per app leaf with its raw value, unit and range, coverage (icon plus word) and calibration:
+
+- **Compactness** (`connectivity.compactness`, 0–1): how tightly the states are linked to each other.
+  1 means every state reaches every other in one step; 0 means no state reaches another.
+- **Stratum** (`connectivity.stratum`, 0–1): how linear the structure is. 0 is a structure with no
+  order (every state as reachable as any other, as in a fully linked graph); 1 is a strict sequence,
+  where states must be visited in one order.
+- **Share of states at levels >= k** (`levels.shareAtLevelK`, 0–1, also shown as a percentage):
+  the share of reachable states whose shortest path from the start takes at least k steps; k is the
+  measure config's `levelsK` (3 by default), named in the label.
+
+Compactness and stratum are Botafogo, Rivlin and Shneiderman's hypertext metrics; docs/measure.md
+("Levels" and "Connectivity") has the definitions and the hand-checked examples. On a partial crawl
+the figures are provisional: a notice next to the tiles names the complete, partial and unexplored
+state counts, and a coverage line under them repeats the counts. "Completeness by feature" lists
+each feature of the member's `features.json` with its complete, partial and unexplored state counts
+(`app.completenessByFeature`) and the ratio complete / all, lowest ratio first; a feature id with no
+`features.json` entry shows its id and "unnamed feature". "Per viewport" turns the counts into one
+column group per member of the crawl set, from the set's `scores-set.json`. A snapshot with no
+feature inventory shows "No feature inventory for this snapshot." (run `ariadne features
+<run-dir>`, then measure again); its app figures still show. URL parameters: `curves` and
+`per=viewport`.
 
 **State detail (`/snapshots/<snapshot-id>/states/<state-id>`).** Each route in the states index opens
 one state: its facts (route, title, URL, headings, dialogs, selected tabs, discovery depth, page

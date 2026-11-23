@@ -11,7 +11,8 @@ import "server-only";
 // result keyed by file content, src/read/scores.ts).
 import * as readLibrary from "@ariadne/read";
 import type {
-  AvailableReadApi, CrawlSetListing, CurvesSelection, LeafQuantiles, LoadedScores, ScreenshotFile, SetViewports, SnapshotSummary, ViewportClass,
+  AvailableReadApi, CrawlSetListing, CurvesSelection, FeaturesFile, LeafQuantiles, LoadedScores, ScreenshotFile, SetScoresFile, SetViewports,
+  SnapshotSummary, ViewportClass,
 } from "@ariadne/read";
 
 export {
@@ -26,6 +27,7 @@ export {
   NoScoresError,
   NotFoundError,
   stateCoverage,
+  UnsupportedFeaturesError,
   UnsupportedScoresError,
   type CoverageCounts,
   type CrawlSetListing,
@@ -33,6 +35,9 @@ export {
   type CrawlSetViewport,
   type CurvesSelection,
   type FamilyId,
+  type Feature,
+  type FeatureId,
+  type FeaturesFile,
   type JobStatus,
   type LeafDef,
   type LeafQuantiles,
@@ -44,6 +49,7 @@ export {
   type ScoredLeaf,
   type ScoredSubject,
   type ScreenshotFile,
+  type SetScoresFile,
   type SetViewports,
   type SnapshotSummary,
   type StaleReason,
@@ -131,4 +137,20 @@ export function loadSetViewports(setId: string): SetViewports {
  */
 export function sameRoute(setId: string, snapshotId: string, stateId: string): Record<string, string[]> {
   return readApi().sameRoute(setId, snapshotId, stateId);
+}
+
+/**
+ * A snapshot's features.json (C11 loadFeatures, C7), or null when it has none yet. NotFoundError for a
+ * malformed or unknown id; UnsupportedFeaturesError for another featuresVersion (ui-app-overview).
+ */
+export function loadFeatures(id: string): FeaturesFile | null {
+  return readApi().loadFeatures(id);
+}
+
+/**
+ * A crawl set's scores-set.json (C11 loadSetScores, C2): featureCompleteness and the member list.
+ * NoScoresError when the set was never measured as a set (ui-app-overview).
+ */
+export function loadSetScores(setId: string): SetScoresFile {
+  return readApi().loadSetScores(setId);
 }
