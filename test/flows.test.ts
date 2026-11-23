@@ -122,7 +122,20 @@ test('stepPreset: the preset of the viewport class, null when undeclared, Config
   assert.throws(() => stepPreset(broken({}), 'desktop'), (e: Error) => e instanceof ConfigError && /presets\.kb: touch/.test(e.message));
   assert.throws(() => stepPreset(broken({ ...KB, klm: { ...KB.klm, M: Number.NaN } }), 'desktop'), /presets\.kb: klm\.M/);
   assert.throws(() => stepPreset(broken({ ...KB, klm: { ...KB.klm, K: -1 } }), 'desktop'), /klm\.K/);
-  assert.throws(() => stepPreset(broken({ ...KB, fitts: { a: -5, b: 1 } }), 'desktop'), /fitts\.a \+ 2 \* fitts\.b/);
+  // The pointing pair of the preset's mode: a >= 0 and b > 0, the rule engine A checks too (engines/klm.ts).
+  assert.throws(() => stepPreset(broken({ ...KB, fitts: { a: -5, b: 1 } }), 'desktop'), /presets\.kb: fitts\.a must be a finite number >= 0/);
+  assert.throws(() => stepPreset(broken({ ...KB, fitts: { a: -0.01, b: 5 } }), 'desktop'), /fitts\.a/);      // was accepted: a + 2b >= 0
+  assert.throws(() => stepPreset(broken({ ...KB, fitts: { a: 0.1, b: 0 } }), 'desktop'), /presets\.kb: fitts\.b must be a finite number > 0/);
+  assert.throws(() => stepPreset(broken({ ...KB, fitts: { a: 1, b: -0.1 } }), 'desktop'), /fitts\.b/);      // was accepted: a + 2b >= 0
+  assert.throws(() => stepPreset(broken({ ...KB, touch: true, tap: { a: 0.2, b: 0 } }), 'desktop'), /tap\.b must be a finite number > 0/);
+  assert.equal(stepPreset(broken({ ...KB, fitts: { a: 0, b: 0.1 } }), 'desktop')?.fitts.a, 0);               // a zero intercept is fine
+  assert.ok(stepPreset(broken({ ...KB, tap: { a: -1, b: 0 } }), 'desktop'));                                 // the pair the mode does not use is not checked
+  // Constants only engine A reads are checked here too (one validator, engines/preset.ts), so engine A never meets a preset flows accepted and it cannot use.
+  const { H: _h, ...noH } = KB.klm;
+  assert.throws(() => stepPreset(broken({ ...KB, klm: noH }), 'desktop'), (e: Error) => e instanceof ConfigError && e.message === 'presets.kb: klm.H must be a finite number >= 0');
+  assert.throws(() => stepPreset(broken({ ...KB, klm: { ...KB.klm, R: Number.NaN } }), 'desktop'), /presets\.kb: klm\.R/);
+  assert.throws(() => stepPreset(broken({ ...KB, scroll: {} }), 'desktop'), /presets\.kb: scroll\.perViewportSec must be a finite number >= 0/);
+  assert.throws(() => resolveFlows(graphOf([{ id: 's' }], []), broken({ ...KB, klm: noH })), ConfigError);
   assert.throws(() => resolveFlows(graphOf([{ id: 's' }], []), broken({ ...KB, fitts: {} })), ConfigError);
 });
 

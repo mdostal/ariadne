@@ -26,6 +26,7 @@ import { readCrawlSetManifest, readRun } from '../read/sets.ts';
 import { NotFoundError, resolveIn } from '../read/validate.ts';
 import { isJoinedFlow, MAX_JOINED_SEGMENTS, MAX_VIA_STOPS, type FlowDecl, type JoinedFlowDecl } from './config.ts';
 import { coverageCounts, graphCoverage } from './coverage.ts';
+import { presetProblem } from './engines/preset.ts';
 import type { EnginePreset, FlowPath, PathStep } from './engines/types.ts';
 import { bfs, buildTraversableGraph, isTraversable, simpleView, startState, type SimpleGraph, type TraversableGraph } from './graph.ts';
 import { matchablePageFromState, matches, matchText, type MatchablePage, type StateMatcher } from './matcher.ts';
@@ -82,21 +83,15 @@ export interface ResolveFlowsOptions {
 /**
  * The preset path selection uses for `viewportClass`: cfg.presets[cfg.presetFor[viewportClass]], or
  * null when that preset is not declared. Throws ConfigError when it is declared but one of the
- * constants the step cost reads is missing or not finite, or a step would cost less than zero.
+ * constants an engine reads is unusable (presetProblem, engines/preset.ts: the same check engine A makes).
  */
 export function stepPreset(cfg: Pick<ResolvedMeasureConfig, 'presets' | 'presetFor'>, viewportClass: ViewportClass): EnginePreset | null {
   const name = cfg.presetFor[viewportClass];
   if (typeof name !== 'string' || !Object.hasOwn(cfg.presets, name)) return null;
-  const p = cfg.presets[name] as Partial<EnginePreset> | null;
-  const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-  const bad = (what: string): ConfigError => new ConfigError(`presets.${name}: ${what}`);
-  if (typeof p !== 'object' || p === null) throw bad('must be an object');
-  if (typeof p.touch !== 'boolean') throw bad('touch must be true or false');
-  for (const k of ['K', 'B', 'M'] as const) if (!num(p.klm?.[k]) || p.klm[k] < 0) throw bad(`klm.${k} must be a finite number >= 0`);
-  const pointing = p.touch ? p.tap : p.fitts;
-  const field = p.touch ? 'tap' : 'fitts';
-  if (!num(pointing?.a) || !num(pointing.b)) throw bad(`${field}.a and ${field}.b must be finite numbers`);
-  if (pointing.a + 2 * pointing.b < 0) throw bad(`${field}.a + 2 * ${field}.b must be >= 0`);
+  const p: unknown = cfg.presets[name];
+  // The one preset validator, shared with engine A: a preset accepted here never makes the engine throw.
+  const problem = presetProblem(p);
+  if (problem !== null) throw new ConfigError(`presets.${name}: ${problem}`);
   return p as EnginePreset;
 }
 

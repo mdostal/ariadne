@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-23T16:15:22Z"
+artifacts: [src/measure/engines/klm.ts, src/measure/engines/preset.ts, src/measure/flows.ts, docs/flows.md]

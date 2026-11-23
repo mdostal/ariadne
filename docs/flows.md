@@ -4,7 +4,8 @@ A flow is a task a person does in the app, declared in the target's measure conf
 (`configs/<target>.measure.json`) as a start, an optional series of stops and a goal. Each is a
 **state matcher**. This page covers the matcher rules (contract C4: `src/measure/matcher.ts` and
 `src/measure/config.ts`) and [flow resolution](#flow-resolution) (`src/measure/flows.ts`), which
-turns every flow into one path. Path timing is documented with the engines that do it.
+turns every flow into one path, and [engine A](#engine-a) (`src/measure/engines/klm.ts`), which
+times that path.
 
 ## StateMatcher
 
@@ -312,8 +313,9 @@ reads no control box and belongs to no engine. The preset is
 
 Costs are summed in whole microseconds, so two paths with equal cost compare equal and the tie goes
 to hops. When the config declares no preset for the viewport class, every step costs 1 and the
-cheapest path is a fewest-hops path. A declared preset that cannot price a step (a missing or
-non-finite constant, or a step that would cost less than zero) is a `ConfigError`.
+cheapest path is a fewest-hops path. A declared preset that fails the shared preset check
+(`presetProblem`, see [Presets](#presets)) is a `ConfigError` naming the field, including constants
+that only the engine reads, such as `klm.H`.
 
 ### Joined flows and crawl sets
 
@@ -381,3 +383,203 @@ auto flows built and the rest `not-found` by the cap. A flayr-size member (about
 few hundred steps. For path-selection-leaves: every step references the graph's own `action` and
 `control` objects, so the paths cost little in memory, but each step written to `scores.json` is a
 full copy of its control. Budget for at most 200,000 steps per member, and time flows one at a time.
+
+## Engine A
+
+Engine A (`src/measure/engines/klm.ts`, id `A`, version `klm@1`) times one resolved `FlowPath`. It
+implements the C5 `PathCostEngine`: `time(path, preset)` returns
+`{ seconds, operators, engine: 'A', version: 'klm@1' }`, where `seconds` is the sum of the operators
+in order. It is the Keystroke-Level Model on pointer presets and a touch variant of it on touch
+presets, with Fitts pointing computed from the stored control boxes, a scroll operator, and a choice
+time per step. It never chooses or changes a path.
+
+```ts
+createKlmEngine(ctx: { choiceSec(stateId: string): number | null }): PathCostEngine
+```
+
+`time()` has no access to leaves, so the choice time comes in through `ctx.choiceSec`: the
+[`items.choiceCostSec`](measure.md) page-scope raw value of the state, or `null` when that leaf is
+not `ok`. For a joined flow, `choiceSec` must answer for the states of every segment's graph.
+
+The engine is pure. It reads the path, the preset and `ctx.choiceSec` only, so the same inputs give
+a deep-equal result, and the module imports nothing but types and the fold rule.
+
+### Seconds are relative predictions
+
+The constants below are borrowed from published studies of other people on other interfaces. A
+flow's seconds are for comparing flows, viewports and versions with each other. They are not a
+measurement of how long anyone takes (research brief §5, risk R18).
+
+**Labelling rule.** Wherever a person sees these seconds, the label reads
+`relative/predicted (A klm@1, <preset name>)`, for example `relative/predicted (A klm@1, mouse@1)`.
+`timingLabel(timing, presetName)` builds it. A bare "seconds" or "time" label is never used.
+
+### Operators
+
+Each operator is `{ op, seconds, step, note }`, and `step` is the index of its `PathStep`.
+
+| Op | Meaning | Seconds |
+|---|---|---|
+| `M` | Mental preparation: one per step | `klm.M` |
+| `CHOICE` | Choosing among what the step's `from` screen offers | `ctx.choiceSec(step.from)` |
+| `SCROLL` | Scrolling the target into view | `scroll.perViewportSec` x viewports |
+| `P` | Pointing with a mouse | Fitts, with `fitts.a` and `fitts.b` |
+| `B` | Pressing or releasing the mouse button; a click is `B`, `B` | `klm.B` |
+| `TAP` | One finger tap, pointing included (touch presets) | Fitts, with `tap.a` and `tap.b` |
+| `H` | Moving the hand between mouse and keyboard | `klm.H` |
+| `K` | One typed character | `klm.K` |
+| `R` | Waiting for the next screen | `klm.R` |
+
+### Operator order in a step
+
+Every step emits, in this order: `M`; `CHOICE` when a choice time is available; `SCROLL` when the
+target needs one; the action's operators; `R` when the step changes screen.
+
+| Action | Pointer preset (`touch: false`) | Touch preset (`touch: true`) |
+|---|---|---|
+| click | `P B B` | `TAP` |
+| type | `P B B H`, then one `K` per character of `action.value ?? ''`. An empty value: `P B B` only | `TAP`, then the `K`s |
+| select | `P B B` (open the list), `P B B` (the option) | `TAP`, `TAP` |
+| navigate | nothing | nothing |
+
+- **M.** One `M` per step, and none inside a step: each step is one decision. This is a pinned
+  simplification of the KLM placement heuristics (Card, Moran and Newell 1980, Rule 0 to Rule 4).
+  A navigate step still has its `M`, and its `CHOICE` when one is available.
+- **CHOICE.** When `choiceSec(step.from)` is a finite number >= 0 (0 included), a `CHOICE` with that
+  value follows the `M`. Otherwise there is no `CHOICE` and the step's `M` carries the note
+  `choice n/a`.
+- **H.** Typing leaves the hand on the keyboard. The next `P` on a pointer preset, in a later step,
+  is preceded by an `H` back to the mouse. The `H` comes directly before the `P`, after any
+  `SCROLL`. A type step whose value is empty or null types nothing, so the hand stays on the mouse:
+  it emits neither `H` of the pair and no `K`. A touch preset never emits `H`.
+- **R.** Emitted when `to !== null && to !== from`, with `klm.R` seconds, even when that is 0.
+- **Blocked steps.** A blocked step (`to: null`) is a press the crawl mapped but never made. The
+  person still makes it, so its operators are emitted in full, and its `B` operators (or its `TAP`)
+  carry the note `blocked`. No `R` follows. In a joined flow a blocked press ends each segment that
+  has one, so it can be in the middle of the path; the steps after it are timed as usual.
+- **Seams.** At each step index in `path.seams`, the pointer goes back to the viewport centre and
+  the hand back to the mouse, as at the start of the path. The seam itself emits no operator: the
+  role switch is declared, never timed.
+
+Notes are `scroll N viewports` (on `SCROLL`; the wording is the same for N = 1), `choice n/a` (on
+`M`), `blocked` (on `B` and `TAP`), `no box` (on `P` and `TAP`, below), or `null`. A `TAP` that is
+both blocked and without a box carries `blocked`.
+
+### Pointing (Fitts)
+
+```
+seconds = a + b * log2(D / W + 1)
+```
+
+This is the Shannon form of Fitts's law (MacKenzie 1992). `fittsSeconds(a, b, D, W)` computes it.
+
+- **W** is the smaller side of the control's box, `min(box.width, box.height)`, never less than 1 px.
+- **D** is the straight-line distance in CSS px from the pointer to the centre of the target's box,
+  in viewport coordinates.
+- **The pointer** starts at the viewport centre, `(width / 2, height / 2)`. After each press it is
+  at that target's viewport position, and it stays there across steps. A navigate step does not
+  move it.
+- **Select.** An option's box is not stored. The second press uses the fixed geometry
+  `D = 2 * box.height`, `W = box.height` (1.58 bits for any box), and the pointer stays on the
+  select control.
+- **No box.** When a step has no stored control (`control: null`), each press costs the 2-bit
+  estimate `a + 2 * b`, the same `Pbar` that [flow resolution](#the-approximate-step-cost) prices
+  with. The operator carries the note `no box`, no `SCROLL` is emitted and the pointer does not move.
+
+With no choice time and no box, a step's seconds equal `approxStepCost` plus, for a typed step on a
+pointer preset, the `H` that the approximate cost leaves out.
+
+### Scroll
+
+Boxes are in page coordinates, and every step is timed from the top of its `from` page.
+
+- A target needs a `SCROLL` when it is outside the fold under the one pinned rule (`inFold`,
+  `src/measure/leaves/fold.ts`) and its box starts at or below the viewport's bottom edge.
+- `scrollViewports(box, viewport)` is `ceil((box.y + box.height - viewport.height) / viewport.height)`,
+  at least 1. The operator costs that many times `scroll.perViewportSec`.
+- After the scroll, the target is taken to sit at the viewport's vertical centre: its viewport
+  position is `(box.x + box.width / 2, viewport.height / 2)`. Fitts distance is measured to that
+  point, and the pointer rests there afterwards.
+- A control that is outside the fold but starts above the bottom edge (hidden, or off to the right)
+  gets no `SCROLL`, because scrolling down would not bring it into view.
+- Scroll position is not carried from one step to the next, even when both are on the same state.
+  This is pinned for `klm@1`. A `klm@2` should carry the scroll position between consecutive steps
+  on the same state, so that two targets near each other below the fold cost one scroll, not two.
+
+### Presets
+
+A preset is a C5 `EnginePreset`. The built-in ones are `DEFAULT_PRESETS`, and `DEFAULT_PRESET_FOR`
+names one per viewport class: desktop `mouse@1`, tablet `touch@1`, mobile `touch@1`, custom
+`mouse@1`. Both are frozen. **A preset's name carries its version: changing any value means a new
+name (`mouse@2`)**, so a stored label always says which constants produced a number.
+
+| Constant | `mouse@1` | `touch@1` | Source |
+|---|---|---|---|
+| `touch` | false | true | |
+| `klm.K` | 0.28 s | 0.28 s | Card, Moran and Newell 1980: one keystroke, average non-secretary typist (40 wpm). Used for on-screen keyboards too, without a touch source. |
+| `klm.B` | 0.1 s | 0.1 s (never emitted) | Kieras 2001: mouse button press or release; a click is `B B`, 0.2 s. Card, Moran and Newell 1980 define no `B` operator. |
+| `klm.H` | 0.4 s | 0.4 s (never emitted) | Card, Moran and Newell 1980: homing the hands on the keyboard or another device. |
+| `klm.M` | 1.35 s | 1.35 s | Card, Moran and Newell 1980: mental preparation. |
+| `klm.R` | 0 s | 0 s | Card, Moran and Newell 1980 define R(t) as system response time, a parameter of the system. Response time is not stored in the graph, so it is pinned at 0. |
+| `fitts.a`, `fitts.b` | 0.37 s, 0.13 s/bit | the same (not used) | Cockburn, Gutwin and Greenberg 2007, p. 631: mouse pointing, Shannon form. The same paper as `CHOICE`. |
+| `tap.a`, `tap.b` | 0.2922 s, 0.0524 s/bit (not used) | 0.2922 s, 0.0524 s/bit | Bi, Li and Zhai 2013: the fit of the Shannon form on the nominal target width, 2D targets. Their targets were small, 2.4 to 7.2 mm, so larger controls are outside the fitted range. |
+| `scroll.perViewportSec` | 1.0 s | 1.0 s | **Unsourced default.** The form, time linear in the distance scrolled, follows Andersen 2005; Hinckley and others 2002 found instead that scrolling to a known target follows Fitts' law, so the form itself is open for calibration. The value is a placeholder that Epic 2 calibrates against ratings. |
+| `choice.model` | `cockburn-2007` | `cockburn-2007` | Cockburn, Gutwin and Greenberg 2007. The constants `CHOICE_A` = 0.24 s and `CHOICE_B` = 0.08 s/bit live once, in `src/measure/leaves/items.ts`; the engine receives the computed value and holds no copy. See [docs/measure.md](measure.md), "Choice cost". |
+
+An unsourced default is a pinned value for which no published calibration was found. It keeps the
+predictions comparable with each other and says nothing about real durations.
+
+The Fitts form itself, `a + b * log2(D / W + 1)`, is the Shannon formulation (MacKenzie 1992).
+
+**Touch.** Replacing `P B B` with a single tap operator follows the Touch-Level Model (Rice and
+Lartigue 2014). Never emitting `H` on touch, and pricing a tap with the Bi, Li and Zhai nominal-width
+fit instead of their full FFitts model (which adds a term for the finger's own imprecision), are
+this engine's pinned choices.
+
+**Preset checks.** One validator, `presetProblem(preset)` in `src/measure/engines/preset.ts`,
+decides whether a preset is usable. `touch` must be a boolean. The five `klm` values and
+`scroll.perViewportSec` must be finite and >= 0. The pointing pair of the preset's mode (`fitts`
+when `touch` is false, `tap` when true) needs `a` >= 0 and `b` > 0; the other pair is not checked.
+Flow resolution's `stepPreset` reports a failure as a `ConfigError` (`presets.<name>: <field> …`),
+and `time()` rejects with a `TypeError` carrying the same field message. Both call the one
+function, so a preset that flow resolution accepts never makes engine A throw.
+
+**Which preset a flow is timed with.** Flow resolution prices steps with
+`cfg.presets[cfg.presetFor[viewport.class]]`, and with unit costs when the config declares none.
+Engine A always needs a preset; `DEFAULT_PRESET_FOR[viewport.class]` is the fallback for the caller
+to use.
+
+### Modelling notes
+
+- **M and CHOICE may double-count.** Cockburn, Gutwin and Greenberg present the Hick-Hyman decision
+  time as their model's account of deciding, where KLM would place an `M`. Emitting both `M` and
+  `CHOICE` in every step may therefore count one decision twice. It is pinned for `klm@1` and
+  flagged for calibration in Epic 2; the operator breakdown keeps the two apart, so either can be
+  dropped or re-weighted without re-timing.
+- **Scroll position** is not carried within a state (see [Scroll](#scroll)); `klm@2` should carry it.
+
+### Sources
+
+Titles, authors, venues and pages were checked against the Crossref record of each DOI on
+2026-11-23, and the constants against the papers in the execution review of this story.
+
+- Card, S. K., Moran, T. P. and Newell, A. (1980). The keystroke-level model for user performance
+  time with interactive systems. *Communications of the ACM* 23(7), 396-410.
+  <https://doi.org/10.1145/358886.358895>
+- Kieras, D. (2001). *Using the Keystroke-Level Model to Estimate Execution Times*. University of
+  Michigan; the 2001 version of the guide.
+  <http://www-personal.umich.edu/~kieras/docs/GOMS/KLM.pdf> (on 2026-11-23 this address redirected
+  to a university sign-in page, so the text was not re-read).
+- MacKenzie, I. S. (1992). Fitts' law as a research and design tool in human-computer interaction.
+  *Human-Computer Interaction* 7(1), 91-139. <https://doi.org/10.1207/s15327051hci0701_3>
+- Cockburn, A., Gutwin, C. and Greenberg, S. (2007). A predictive model of menu performance.
+  *Proceedings of CHI 2007*, 627-636. <https://doi.org/10.1145/1240624.1240723>
+- Bi, X., Li, Y. and Zhai, S. (2013). FFitts law: modeling finger touch with Fitts' law.
+  *Proceedings of CHI 2013*, 1363-1372. <https://doi.org/10.1145/2470654.2466180>
+- Rice, A. D. and Lartigue, J. W. (2014). Touch-level model (TLM): evolving KLM-GOMS for touchscreen
+  and mobile devices. *Proceedings of the 2014 ACM Southeast Regional Conference*, 1-6.
+  <https://doi.org/10.1145/2638404.2638532>
+- Andersen, T. H. (2005). A simple movement time model for scrolling. *CHI '05 Extended Abstracts*,
+  1180-1183. <https://doi.org/10.1145/1056808.1056871>
+- Hinckley, K., Cutrell, E., Bathiche, S. and Muss, T. (2002). Quantitative analysis of scrolling
+  techniques. *Proceedings of CHI 2002*, 65-72. <https://doi.org/10.1145/503376.503389>
