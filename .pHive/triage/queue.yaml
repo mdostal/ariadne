@@ -624,3 +624,60 @@ items:
   state_history:
   - state: inbox
     at: '2026-11-22T22:48:37Z'
+- id: t-037
+  state: inbox
+  kind: refactor
+  title: Read appVersion from the crawler's own start-page load when a queued member resumes
+  description: 'crawl-run-queue (t-031 fold-in) opens a separate read-only probe page per chunk to read appVersion, because
+    crawler.ts was off-limits. That costs a second browser and one extra start-page load per chunk, and duplicates the
+    detectAppVersion script. Have the crawler re-detect appVersion on resume (it already loads the start page) and expose
+    it to the queue, then remove the probe.'
+  reporter: crawl-run-queue review
+  reported_at: '2026-11-23T22:03:31Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-23T22:03:31Z'
+- id: t-038
+  state: inbox
+  kind: performance
+  title: Screenshot route re-parses the whole graph for every thumbnail
+  description: '/api/screenshot calls loadScreenshot -> screenshotPath -> loadGraph, which parses graph.json with no cache,
+    and responses are no-store. The viewport compare view and the Flow detail page request many thumbnails, so one view
+    costs N full graph parses. Add a hash-keyed screenshot-path cache in src/read (bounded) and consider a private cache
+    header for immutable screenshots.'
+  reporter: ui-viewport-compare review
+  reported_at: '2026-11-23T22:03:31Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-23T22:03:31Z'
+- id: t-039
+  state: inbox
+  kind: feature
+  title: App-wide loading skeletons and remaining CLI measure hints
+  description: 'No route has loading.tsx (a naive loading boundary would turn 404s into 200s, so it needs a design that keeps
+    real status codes). The App overview still shows the ''ariadne measure'' CLI text where the Measure button (ui-measure-action)
+    now exists. Design brief line "plain borders without scores" should be updated for the graph view (coverage borders use
+    the shared rule).'
+  reporter: ui reviews (viewport-switcher, app-overview, graph-view)
+  reported_at: '2026-11-23T22:03:31Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-23T22:03:31Z'
