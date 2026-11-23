@@ -22,12 +22,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
-  familiesCounted, isSetId, isSnapshotId, isStateId, LEAF_REGISTRY, leafQuantiles, leavesCounted, listCurves, loadGraph, loadScores, loadSetViewports,
-  NoScoresError, NotFoundError, stateCoverage, UnsupportedScoresError,
+  familiesCounted, isSetId, isSnapshotId, isStateId, LEAF_REGISTRY, leafQuantiles, leavesCounted, loadGraph, loadSetViewports,
+  NotFoundError, stateCoverage,
   type CurvesSelection, type LeafDef, type LeafQuantiles, type LoadedScores, type ScoredFamily, type ScoredLeaf,
   type ScoredSubject, type SetViewports, type SnapshotGraph, type StaleReason,
 } from "@/lib/read";
 import { plural, text } from "@/lib/format";
+import { complexityReasonText, formatValue, reasonText, SCOPE_LABEL, shortName, unitWord as unitWordOf, viewQuery, type Scope } from "@/lib/score-words";
+import { curvesParam, readCurves, readScores, scoresLabel, selectedCurves as selectedCurvesOf, type ScoresRead } from "@/lib/scores-view";
 import { familiesOf, parseCols, presetsFor, serializeCols, type ColumnFamily, type Selection } from "@/lib/columns";
 import { CoverageLabel, StaleBadge } from "../../../components/Badges";
 import { ColumnPicker } from "../../../components/ColumnPicker";
@@ -38,7 +40,6 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "States · Ariadne" };
 
 type Coverage = "complete" | "partial" | "unexplored";
-type Scope = "fold" | "page";
 type SearchParams = Record<string, string | string[] | undefined>;
 
 const FAMILIES: ColumnFamily[] = familiesOf(LEAF_REGISTRY.leaves);
@@ -46,12 +47,6 @@ const PRESETS = presetsFor(FAMILIES);
 const DEFAULT_SELECTION = PRESETS[0].selection as Selection;
 const DEFAULT_COLS = serializeCols(DEFAULT_SELECTION);
 const DEFS = new Map<string, LeafDef>(LEAF_REGISTRY.leaves.filter((d) => d.level === "state").map((d) => [d.id, d]));
-const SCOPE_LABEL: Record<Scope, string> = { fold: "Above the fold", page: "Whole page" };
-const REASON_TEXT: Record<string, string> = {
-  uncalibrated: "not yet calibrated",
-  "failed-leaf": "failed leaf",
-  "no-applicable-leaves": "no applicable leaves",
-};
 
 // ---------- URL state ----------
 
@@ -117,35 +112,6 @@ function parseSort(raw: string | undefined, cols: Selection): View["sort"] {
 
 // ---------- reading ----------
 
-type ScoresRead =
-  | { kind: "ok"; scored: LoadedScores; curvesFailed: boolean }
-  | { kind: "not-measured" }
-  | { kind: "unsupported" }
-  | { kind: "unavailable" }
-  /** loadScores refused the id itself: the graph decides between 404 and "unavailable". */
-  | { kind: "refused" };
-
-/**
- * loadScores under the selected curves. When that fails for any reason other than "not measured" or
- * "unsupported" (a missing, corrupt or refused curves file or current.json, or anything else) and the
- * selection is not 'none', it is tried again with no curves: if that works, the raw values show
- * uncalibrated with a notice. NoScoresError is "not measured" only.
- */
-function readScores(id: string, curves: CurvesSelection): ScoresRead {
-  const attempt = (sel: CurvesSelection, curvesFailed: boolean): ScoresRead => {
-    try {
-      return { kind: "ok", scored: loadScores(id, { curves: sel }), curvesFailed };
-    } catch (e) {
-      if (e instanceof NoScoresError) return { kind: "not-measured" };
-      if (e instanceof UnsupportedScoresError) return { kind: "unsupported" };
-      return { kind: e instanceof NotFoundError ? "refused" : "unavailable" };
-    }
-  };
-  const first = attempt(curves, false);
-  if (curves === "none" || first.kind === "ok" || first.kind === "not-measured" || first.kind === "unsupported") return first;
-  return attempt("none", true);
-}
-
 type GraphRead = { kind: "ok"; graph: SnapshotGraph } | { kind: "unreadable" } | null;
 
 function readGraph(id: string): GraphRead {
@@ -154,14 +120,6 @@ function readGraph(id: string): GraphRead {
   } catch (e) {
     if (e instanceof NotFoundError) return null;
     return { kind: "unreadable" };
-  }
-}
-
-function readCurves(): { names: { name: string; current: boolean }[]; unavailable: boolean } {
-  try {
-    return { names: listCurves(), unavailable: false };
-  } catch {
-    return { names: [], unavailable: true };
   }
 }
 
@@ -252,13 +210,8 @@ function leafCell(row: Row, leafId: string, scope: Scope): LeafCell {
   return { kind: "value", value: l.raw.value, leaf: l };
 }
 
-const formatValue = (v: number): string => (Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100));
-const shortName = (leafId: string): string => leafId.slice(leafId.indexOf(".") + 1);
 /** The unit as a cell shows it: a count reads as the leaf's name ("9 controls"), anything else as its unit. */
-const unitWord = (leafId: string): string => {
-  const unit = DEFS.get(leafId)?.unit ?? "";
-  return unit === "count" ? shortName(leafId) : unit;
-};
+const unitWord = (leafId: string): string => unitWordOf(leafId, DEFS.get(leafId)?.unit);
 
 function familyOf(row: Row, familyId: string): ScoredFamily | undefined {
   return row.subject?.families.find((f) => f.family === familyId);
@@ -340,7 +293,7 @@ function FamilyTd({ fam, familyId }: { fam: ScoredFamily | undefined; familyId: 
   }
   return (
     <td data-col={`family:${familyId}`}>
-      <NoValue>{REASON_TEXT[fam.reason ?? ""] ?? "not yet calibrated"}</NoValue>
+      <NoValue>{reasonText(fam.reason)}</NoValue>
     </td>
   );
 }
@@ -367,8 +320,7 @@ function ComplexityTd({ subject }: { subject: ScoredSubject | null }) {
       </td>
     );
   }
-  const reasons = [...new Set(subject.excluded.map((e) => e.reason))];
-  const words = reasons.length === 1 && reasons[0] !== "uncalibrated" ? REASON_TEXT[reasons[0]] ?? "not yet calibrated" : "not yet calibrated";
+  const words = complexityReasonText(subject.excluded);
   return (
     <td data-col="complexity">
       <NoValue>{words}</NoValue>
@@ -414,14 +366,6 @@ function Crumbs({ here, set }: { here: React.ReactNode; set?: { href: string; la
   );
 }
 
-function scoresLabel(s: ScoresRead): string {
-  if (s.kind === "ok") {
-    const base = s.curvesFailed ? "uncalibrated (curves unavailable)" : s.scored.curves ?? "uncalibrated";
-    return `${base}${s.scored.stale ? " · stale" : ""}`;
-  }
-  return s.kind === "not-measured" ? "not measured" : "unavailable";
-}
-
 export default async function StatesTable({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SearchParams> }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -429,8 +373,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
 
   // URL state, each value checked before use.
   const curvesList = readCurves();
-  const rawCurves = first(sp.curves);
-  const curves = rawCurves === "none" || rawCurves === "current" || curvesList.names.some((c) => c.name === rawCurves) ? (rawCurves as string) : "current";
+  const curves = curvesParam(first(sp.curves), curvesList);
   const cols = parseCols(first(sp.cols), FAMILIES) ?? DEFAULT_SELECTION;
   const view: View = {
     scope: first(sp.scope) === "page" ? "page" : "fold",
@@ -513,8 +456,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
 
   const stale: StaleReason | null = scored?.stale ?? null;
   const setCrumb = set ? { href: `/sets/${encodeURIComponent(set.id)}`, label: `${set.target} · ${set.role}` } : undefined;
-  const selectedCurves = scored ? (scores.kind === "ok" && scores.curvesFailed ? "none" : scored.curves ?? "none")
-    : curves === "current" ? curvesList.names.find((c) => c.current)?.name ?? "none" : curves;
+  const selectedCurves = selectedCurvesOf(scores, curves, curvesList);
   const quantileKey = (r: Row): string | null => (r.stateId ? `${id}:${r.stateId}` : null);
   const groups: { route: string; rows: Row[] }[] = [];
   if (view.group) {
@@ -529,7 +471,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
   const renderRow = (r: Row) => (
     <tr key={r.key} data-state-id={r.stateId ?? undefined}>
       <th scope="row" className="route-cell">
-        {r.stateId ? <a href={`${pathOf(id)}/${encodeURIComponent(r.stateId)}`}>{r.route || "(no route)"}</a> : r.route}
+        {r.stateId ? <a href={`${pathOf(id)}/${encodeURIComponent(r.stateId)}${viewQuery(view.scope, view.curves)}`}>{r.route || "(no route)"}</a> : r.route}
       </th>
       <td data-col="title">{r.title}</td>
       <td data-col="coverage">{r.coverage ? <CoverageLabel coverage={r.coverage} /> : "—"}</td>

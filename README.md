@@ -315,6 +315,29 @@ to fold" scrolls to it. Layers are plain data (`ui/lib/overlay-layers.ts`): a ne
 accessibility and contrast overlays) is `{ id, name, legend, items: { box, kind, label }[] }` and
 gets its own legend, box tags and list section with no change to the component.
 
+**Metric tree.** The last panel of State detail's right column shows how the state's complexity is
+built, for the scope and curves version chosen in the panel (the `scope` and `curves` URL parameters,
+shared with the States table: a States table row link and the viewport switcher's links carry them,
+so opening a state keeps the version and scope you were looking at): complexity, then one row per family (a button
+that opens and closes its leaves; open by default when there are four families or fewer), then each
+family's leaves with the raw value and unit, a scope tag (`fold`, `page`, or `whole` for a leaf that
+covers the whole page and so shows under both scopes), coverage for structural leaves, the anchor
+from the curves version ("log-normal · simple 8 · typical 25"), and the score. Every number comes from
+`loadScores`; the UI computes none of them. The words mean:
+
+| Shown | Meaning |
+|---|---|
+| `uncalibrated` | The leaf has no anchor in the selected curves version (or no version is selected), so it has no score. It is left out of its family's average; once a version is selected it is also tagged `excluded` and listed under the family. |
+| `not yet calibrated` | A family (or complexity) has no score because none of its leaves is calibrated. |
+| `failed leaf` | A leaf of the family failed during measure, so the family has no score. The leaf reads `failed` with "This leaf could not be measured. Re-measure; if it repeats, check the job log." (the raw error is never shown). |
+| `n/a (not counted)` | The leaf does not apply to this state and is not counted. |
+| `not averaged` | An informational leaf (`levels.discoveryDepth`): shown, never averaged. |
+| `basic average` | A family score is the plain mean of its calibrated leaves; complexity is the plain mean of the families that have a score. |
+| `k of n leaves` / `k of n families` | How many leaves (families) went into that mean out of those that apply; the families left out are named with their reason. |
+
+A snapshot with no `scores.json` shows "Not measured yet" and the `ariadne measure` command; an
+unreadable curves version shows the values uncalibrated with a notice.
+
 Long actions run as jobs under `ARIADNE_HOME/jobs/` (docs/graph-schema.md, "Jobs registry"). The
 UI polls them at `/jobs/<id>`. From the shell:
 

@@ -45,14 +45,19 @@ export interface ViewportSwitcherProps {
   /** The snapshot this page shows. */
   current: string;
   entries: SwitcherEntry[];
+  /**
+   * Appended to every state link ("" or "?scope=...&curves=..."), so a jump keeps the page's scope
+   * and curves. Built by the page from allowlisted values (viewQuery in ui/lib/score-words.ts).
+   */
+  query?: string;
 }
 
 export const HELPER_TEXT = "Same route, not the same state: a route can render differently per viewport.";
 
 const sizeOf = (e: SwitcherEntry): string => `${e.viewportName} ${e.width}×${e.height}`;
 
-export function stateHref(snapshotId: string, stateId: string): string {
-  return `/snapshots/${encodeURIComponent(snapshotId)}/states/${encodeURIComponent(stateId)}`;
+export function stateHref(snapshotId: string, stateId: string, query = ""): string {
+  return `/snapshots/${encodeURIComponent(snapshotId)}/states/${encodeURIComponent(stateId)}${query}`;
 }
 
 /** A chooser option: “title” · dialog(s): … · tabs: … · first 8 characters of the state id. */
@@ -64,7 +69,7 @@ export function matchLabel(m: SwitcherMatch): string {
   return parts.join(" · ");
 }
 
-function Chooser({ entry, snapshotId, matches }: { entry: SwitcherEntry; snapshotId: string; matches: SwitcherMatch[] }) {
+function Chooser({ entry, snapshotId, matches, query }: { entry: SwitcherEntry; snapshotId: string; matches: SwitcherMatch[]; query: string }) {
   const [open, setOpen] = useState(false);
   const listId = `${useId()}-options`;
   const button = useRef<HTMLButtonElement>(null);
@@ -123,7 +128,7 @@ function Chooser({ entry, snapshotId, matches }: { entry: SwitcherEntry; snapsho
       <ul ref={list} id={listId} className="switcher-options" hidden={!open}>
         {matches.map((m) => (
           <li key={m.id}>
-            <a href={stateHref(snapshotId, m.id)} data-match={m.id}>
+            <a href={stateHref(snapshotId, m.id, query)} data-match={m.id}>
               {matchLabel(m)}
             </a>
           </li>
@@ -133,7 +138,7 @@ function Chooser({ entry, snapshotId, matches }: { entry: SwitcherEntry; snapsho
   );
 }
 
-function Entry({ entry, current }: { entry: SwitcherEntry; current: string }) {
+function Entry({ entry, current, query }: { entry: SwitcherEntry; current: string; query: string }) {
   const { snapshotId, matches } = entry;
   if (snapshotId === current) {
     return (
@@ -168,13 +173,13 @@ function Entry({ entry, current }: { entry: SwitcherEntry; current: string }) {
   }
   if (matches.length === 1) {
     return (
-      <a className="switcher-link" href={stateHref(snapshotId, matches[0].id)} data-match={matches[0].id}>
+      <a className="switcher-link" href={stateHref(snapshotId, matches[0].id, query)} data-match={matches[0].id}>
         {sizeOf(entry)}
         <Icon name="arrow-right" />
       </a>
     );
   }
-  return <Chooser entry={entry} snapshotId={snapshotId} matches={matches} />;
+  return <Chooser entry={entry} snapshotId={snapshotId} matches={matches} query={query} />;
 }
 
 /** What an entry shows, for data-entry (tests and the compare view). */
@@ -185,7 +190,7 @@ function kindOf(entry: SwitcherEntry, current: string): string {
   return entry.matches.length === 0 ? "no-match" : entry.matches.length === 1 ? "match" : "several";
 }
 
-export function ViewportSwitcher({ current, entries }: ViewportSwitcherProps) {
+export function ViewportSwitcher({ current, entries, query = "" }: ViewportSwitcherProps) {
   const headingId = `${useId()}-heading`;
   return (
     <section className="panel viewport-switcher" aria-labelledby={headingId} data-viewport-switcher>
@@ -196,7 +201,7 @@ export function ViewportSwitcher({ current, entries }: ViewportSwitcherProps) {
       <ul className="switcher-entries">
         {entries.map((e, i) => (
           <li key={`${e.viewportName}-${i}`} className="switcher-entry" data-viewport={e.viewportName} data-entry={kindOf(e, current)}>
-            <Entry entry={e} current={current} />
+            <Entry entry={e} current={current} query={query} />
           </li>
         ))}
       </ul>

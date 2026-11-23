@@ -654,6 +654,13 @@ createReadApi().loadScores(id, { curves?: 'current' | 'none' | name }): ScoredSn
 createReadApi().listCurves(); createReadApi().loadCurves(name)
 ```
 
+In the UI, State detail's **Metric tree panel** (`ui/app/components/MetricTree.tsx`, ui-metric-tree-panel)
+draws one state's `ScoredSubject` at the selected scope and curves: complexity -> families -> leaves,
+with each leaf's raw value, unit, scope tag, coverage, anchor and score, in the labels of the roll-up
+rules below. It renders what `loadScores`, `familiesCounted` and `leavesCounted` return and computes
+nothing. It does not drill below a leaf to the controls behind it: `scores.json` stores no per-leaf
+member lists (C2).
+
 ### Subjects and scope joining
 
 | Subject | Level | Scope | Leaves |

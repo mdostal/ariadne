@@ -1,7 +1,7 @@
 id: ui-metric-tree-panel
 epic: ui-complexity-scoring
 title: Drillable metric-tree panel on State detail (complexity -> families -> leaves with raw, unit, anchor, score)
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 3b
@@ -35,7 +35,7 @@ description: |
 acceptance_criteria:
   - "Given a fixture state and selection 'none', when State detail renders, then the panel shows complexity 'not yet calibrated', each family (items, groupings, levels, connectivity as present) with reason 'not yet calibrated', and every leaf row with raw value + unit + scope and the label 'uncalibrated'."
   - "Given the test curves file selected via ?curves=scoring-curves@0-test, when the panel renders, then items.controls shows anchor 'log-normal, simple 8, typical 25' (fold) with its score, items.inputs is listed under the Items family's excluded leaves as 'uncalibrated', the Items family shows a 'basic average' score, and complexity shows 'k of n families' with the excluded families named."
-  - "Given a leaf with status 'failed', when rendered, then the leaf shows 'failed' with its error text and its family shows 'failed leaf' (score null); an 'n/a' leaf shows 'n/a' and is visibly marked as not counted."
+  - "Given a leaf with status 'failed', when rendered, then the leaf shows 'failed' with the designed text 'This leaf could not be measured. Re-measure; if it repeats, check the job log.' (G1 rule (c)); the raw error from scores.json is never on the page, and its family shows 'failed leaf' (score null). An 'n/a' leaf shows 'n/a (not counted)'. (Amended in execution review round 1: the original 'with its error text' conflicted with G1 brief rule (c), which wins.)"
   - "Given an informational leaf (levels.discoveryDepth) and whole-scope leaves, when rendered, then discoveryDepth shows its value marked 'not averaged', and whole leaves appear under both the fold and page scope with a 'whole' tag."
   - "Given keyboard-only use, when the user tabs to a family row and presses Enter or Space, then it expands and collapses (button with aria-expanded and aria-controls), focus stays on the toggle, and the scope toggle (fold/page) is reachable and announces its state."
   - "Given every value rendered in the panel, when compared with the scores.json + curves fixture through loadScores in a node-side assertion inside the e2e, then the numbers match to the displayed precision."

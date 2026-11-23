@@ -356,6 +356,31 @@ test.describe("sorting, scope, members, grouping", () => {
       await expect(cell(page, s.id, "title")).toHaveText(s.title);
     }
   });
+
+  test("row links and State detail's viewport switcher keep the scope and curves the table was showing", async ({ page }) => {
+    const query = `?scope=page&curves=${encodeURIComponent(TEST_CURVES)}`;
+    await open(page, `${DESKTOP}${query}&sort=route:asc`);
+    for (const s of DESKTOP_STATES) {
+      // Only scope and curves travel (not cols, sort or group), each from its allowlist.
+      await expect(row(page, s.id).getByRole("rowheader").getByRole("link")).toHaveAttribute("href", `${DESKTOP}/${s.id}${query}`);
+    }
+    await row(page, D[0]).getByRole("rowheader").getByRole("link").click();
+    await expect(page).toHaveURL(new RegExp(`/states/${D[0]}\\?scope=page&curves=${encodeURIComponent(TEST_CURVES)}$`));
+    const tree = page.locator("[data-metric-tree]");
+    await expect(tree.getByRole("radio", { name: "Whole page" })).toBeChecked();
+    await expect(tree.getByLabel("Curves")).toHaveValue(TEST_CURVES);
+    await expect(tree.locator("[data-scores]")).toHaveText(TEST_CURVES);
+    // The switcher's same-route link (desktop /a -> mobile /a) carries them too.
+    const link = page.locator('[data-viewport-switcher] li[data-viewport="mobile"] a[data-match]');
+    await expect(link).toHaveAttribute("href", `${MOBILE}/${M[0]}${query}`);
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(`/states/${M[0]}\\?scope=page&curves=`));
+    await expect(page.locator("[data-metric-tree]").getByRole("radio", { name: "Whole page" })).toBeChecked();
+    await expect(page.locator("[data-metric-tree]").getByLabel("Curves")).toHaveValue(TEST_CURVES);
+    // Defaults add nothing: a plain table links plain state routes (AC8 above).
+    await open(page, `${DESKTOP}?curves=current&scope=fold`);
+    await expect(row(page, D[0]).getByRole("rowheader").getByRole("link")).toHaveAttribute("href", `${DESKTOP}/${D[0]}`);
+  });
 });
 
 test.describe("[SEC MOD-1] hostile crawled text", () => {
@@ -363,7 +388,8 @@ test.describe("[SEC MOD-1] hostile crawled text", () => {
     armXss(page);
     await open(page, `${MOBILE}?group=route&scope=page`);
     const r = row(page, M[2]);
-    await expect(r.getByRole("rowheader").getByRole("link")).toHaveAttribute("href", `${MOBILE}/${M[2]}`);
+    // The link is built from validated ids; it carries the table's scope (never group), not crawled text.
+    await expect(r.getByRole("rowheader").getByRole("link")).toHaveAttribute("href", `${MOBILE}/${M[2]}?scope=page`);
     await expect(cell(page, M[2], "title")).toHaveText(HOSTILE_TEXT);
     await expectNoXss(page);
     // No crawled URL is a link on this view: every link goes to this UI.

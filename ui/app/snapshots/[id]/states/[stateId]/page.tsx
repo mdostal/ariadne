@@ -11,17 +11,31 @@
 //
 // The viewport switcher (ui-viewport-switcher) fills the slot at the top of the right column: the
 // "same route" in the set's other members (ui/lib/same-route.ts). A snapshot outside a crawl set
-// leaves the slot empty.
+// leaves the slot empty. Its links carry the page's checked scope and curves (viewQuery).
 //
-// Not here yet: the metric tree and scores (3a/3b), and Epic 2's accessibility and contrast layers.
+// The Metric tree panel (ui-metric-tree-panel, G1 brief item 4) closes the right column: the state's
+// ScoredSubject from loadScores at the selected scope and curves version, drawn by MetricTree. The
+// panel's scope and curves are URL parameters (`scope`, `curves`), checked against fixed lists and
+// read with the States table's helpers (ui/lib/scores-view.ts), so both views share the parameter,
+// its fallback (unreadable curves: uncalibrated values with a notice) and the curves list. Nothing
+// here scores anything; the panel never writes.
+//
+// Not here yet: Epic 2's accessibility and contrast layers.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { isSetId, isSnapshotId, isStateId, loadGraph, NotFoundError, stateCoverage, type SnapshotGraph } from "@/lib/read";
+import {
+  isSetId, isSnapshotId, isStateId, LEAF_REGISTRY, loadGraph, NotFoundError, stateCoverage, type CurvesSelection, type LeafDef,
+  type ScoredSubject, type SnapshotGraph,
+} from "@/lib/read";
 import { text } from "@/lib/format";
 import { controlCounts, controlsLayer } from "@/lib/overlay-layers";
 import { loadSwitcher } from "@/lib/same-route";
-import { CoverageLabel } from "../../../../components/Badges";
+import { SCOPE_LABEL, viewQuery, type Scope } from "@/lib/score-words";
+import { curvesParam, readCurves, readScores, scoresLabel, selectedCurves, type CurvesList, type ScoresRead } from "@/lib/scores-view";
+import { CoverageLabel, StaleBadge } from "../../../../components/Badges";
 import { CrawledLink } from "../../../../components/CrawledLink";
+import { MetricTree } from "../../../../components/MetricTree";
+import { ScoreScale } from "../../../../components/ScoreScale";
 import { ScreenshotOverlay } from "../../../../components/ScreenshotOverlay";
 import { ViewportSwitcher, ViewportSwitcherError } from "../../../../components/ViewportSwitcher";
 import "../../../../components/ScreenshotOverlay.css";
@@ -153,8 +167,107 @@ function Facts({ g, s }: { g: SnapshotGraph; s: GraphState }) {
   );
 }
 
-export default async function StateDetail({ params }: { params: Promise<{ id: string; stateId: string }> }) {
+// ---------- Metric tree panel (ui-metric-tree-panel) ----------
+
+type SearchParams = Record<string, string | string[] | undefined>;
+const first = (v: string | string[] | undefined): string | undefined => (typeof v === "string" ? v : Array.isArray(v) ? v[0] : undefined);
+/** The leaf registry by qualified id (`${leafId}@${level}`): units and the informational flag for MetricTree. */
+const DEFS: Readonly<Record<string, LeafDef>> = Object.fromEntries(LEAF_REGISTRY.leaves.map((d) => [`${d.id}@${d.level}`, d]));
+
+function MetricTreePanel({ id, stateId, setId, scope, curves, curvesList, scores }: {
+  id: string; stateId: string; setId: string | null; scope: Scope; curves: string; curvesList: CurvesList; scores: ScoresRead;
+}) {
+  const here = `/snapshots/${encodeURIComponent(id)}/states/${encodeURIComponent(stateId)}`;
+  const scored = scores.kind === "ok" ? scores.scored : null;
+  const entry = scored && Object.hasOwn(scored.states, stateId) ? scored.states[stateId] : null;
+  const subject = (entry?.[scope] ?? null) as ScoredSubject | null;
+  return (
+    <section className="metric-tree-panel" aria-labelledby="metric-tree-heading" data-metric-tree>
+      <h2 id="metric-tree-heading" className="section-heading">
+        Metric tree
+      </h2>
+      <form method="get" action={here} className="mt-form" data-metric-tree-form>
+        <fieldset className="mt-scope">
+          <legend>Scope</legend>
+          {(["fold", "page"] as const).map((s) => (
+            <label key={s} className="mt-radio">
+              <input type="radio" name="scope" value={s} defaultChecked={scope === s} />
+              {SCOPE_LABEL[s]}
+            </label>
+          ))}
+        </fieldset>
+        <label className="mt-field">
+          <span className="mt-field-label">Curves</span>
+          <select name="curves" defaultValue={selectedCurves(scores, curves, curvesList)} data-curves-select>
+            {curvesList.names.map((c) => (
+              <option key={c.name} value={c.name}>
+                {c.current ? `${c.name} (current)` : c.name}
+              </option>
+            ))}
+            <option value="none">none (uncalibrated)</option>
+          </select>
+        </label>
+        <button type="submit" className="btn">
+          Apply
+        </button>
+      </form>
+      <p className="mt-in-use">
+        {SCOPE_LABEL[scope]} · curves in use: <span data-scores>{scoresLabel(scores)}</span>
+      </p>
+      {scored?.stale && (
+        <p className="notice" role="note" data-stale>
+          <StaleBadge reason={scored.stale} remeasure /> The values below are from the last measure.
+        </p>
+      )}
+      {scores.kind === "ok" && scores.curvesFailed && (
+        <p className="notice" role="note" data-curves-failed>
+          Could not read the selected scoring curves, so every value is shown uncalibrated.
+        </p>
+      )}
+      {curvesList.unavailable && (
+        <p className="notice" role="note">
+          Could not list the scoring curves.
+        </p>
+      )}
+      {scores.kind === "not-measured" && (
+        <p className="notice" role="note" data-not-measured>
+          Not measured yet. Run <code>ariadne measure {setId ?? "<run-dir>"}</code>, then reload.
+        </p>
+      )}
+      {scores.kind === "unsupported" && (
+        <p className="notice" role="note">
+          Re-measure needed: this snapshot&apos;s scores file is from another version of Ariadne.
+        </p>
+      )}
+      {(scores.kind === "unavailable" || scores.kind === "refused") && (
+        <div className="notice" role="note" data-scores-error>
+          <p className="job-message">Could not read the scores of this snapshot. The file is damaged or could not be opened safely; nothing was changed.</p>
+          <a className="btn" href={here}>
+            Retry
+          </a>
+        </div>
+      )}
+      {scored && !entry && (
+        <p className="notice" role="note" data-state-not-scored>
+          Not measured yet: this state is not in the snapshot&apos;s scores file. Re-measure to score it.
+        </p>
+      )}
+      {subject && (
+        <>
+          <MetricTree subject={subject} defs={DEFS} />
+          <ScoreScale relativeOver={null} noRelative="Raw values are plain text here: no relative colour." curves={subject.curves} />
+        </>
+      )}
+    </section>
+  );
+}
+
+export default async function StateDetail({ params, searchParams }: {
+  params: Promise<{ id: string; stateId: string }>;
+  searchParams: Promise<SearchParams>;
+}) {
   const { id, stateId } = await params;
+  const sp = await searchParams;
   const loaded = load(id, stateId);
   if (loaded === null) notFound();
   const statesHref = `/snapshots/${encodeURIComponent(id)}/states`;
@@ -202,6 +315,11 @@ export default async function StateDetail({ params }: { params: Promise<{ id: st
   const setCrumb = isSetId(snap?.crawlSet) ? { href: `/sets/${encodeURIComponent(snap.crawlSet)}`, label: `${text(snap.target)} · ${text(snap.role)}` } : null;
   const viewportLabel = `${viewportName}${vpW !== null && vpH !== null ? ` ${vpW}×${vpH}` : ""}`;
   const switcher = loadSwitcher(snap?.crawlSet, id, stateId);
+  // The panel's URL state, each value checked against a fixed list before use and never echoed.
+  const scope: Scope = first(sp.scope) === "page" ? "page" : "fold";
+  const curvesList = readCurves();
+  const curves = curvesParam(first(sp.curves), curvesList);
+  const scores = readScores(id, curves as CurvesSelection);
   return (
     <>
       <nav className="breadcrumb" aria-label="Breadcrumb">
@@ -239,11 +357,24 @@ export default async function StateDetail({ params }: { params: Promise<{ id: st
         layers={[controlsLayer(s)]}
         before={
           <div className="viewport-switcher-slot" data-slot="viewport-switcher">
-            {switcher.kind === "ok" && <ViewportSwitcher current={switcher.current} entries={switcher.entries} />}
+            {switcher.kind === "ok" && <ViewportSwitcher current={switcher.current} entries={switcher.entries} query={viewQuery(scope, curves)} />}
             {switcher.kind === "error" && <ViewportSwitcherError retryHref={`${statesHref}/${encodeURIComponent(stateId)}`} />}
           </div>
         }
-        after={<Facts g={g} s={s} />}
+        after={
+          <>
+            <Facts g={g} s={s} />
+            <MetricTreePanel
+              id={id}
+              stateId={stateId}
+              setId={isSetId(snap?.crawlSet) ? snap.crawlSet : null}
+              scope={scope}
+              curves={curves}
+              curvesList={curvesList}
+              scores={scores}
+            />
+          </>
+        }
       />
     </>
   );
