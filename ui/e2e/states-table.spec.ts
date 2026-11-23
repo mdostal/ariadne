@@ -198,7 +198,7 @@ test.describe("curves", () => {
     await expect(items).toContainText("basic average");
     await expect(items).toContainText("2 of 13 leaves");
     await expect(cell(page, D[0], "complexity")).toContainText("basic average");
-    await expect(cell(page, D[0], "complexity")).toContainText("2 of 2 families");
+    await expect(cell(page, D[0], "complexity")).toContainText("3 of 4 families");  // items, groupings, connectivity (outDegree anchored); levels uncalibrated in the test curves
     const scoreLegend = page.locator("[data-legend-score]");
     await expect(scoreLegend.locator(".scale-legend-title")).toHaveText("score (basic average)");
     await expect(scoreLegend).toContainText(`curves: ${TEST_CURVES}`);
@@ -256,7 +256,7 @@ test.describe("column picker", () => {
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     const panel = page.getByRole("region", { name: "Columns" });
-    await expect(panel.locator("fieldset[data-family] > legend")).toHaveText(["Items 4 of 13", "Groupings 2 of 5", "Scores"]);
+    await expect(panel.locator("fieldset[data-family] > legend")).toHaveText(["Items 4 of 13", "Groupings 2 of 5", "Levels 0 of 2", "Connectivity 0 of 4", "Scores"]);
     await expect(panel.locator('fieldset[data-family="items"] input[type="checkbox"]')).toHaveCount(13);
     await expect(panel.getByRole("button", { name: "Overview" })).toHaveAttribute("aria-pressed", "true");
     await expect(panel.getByRole("button", { name: "Flows" })).toBeDisabled();
@@ -278,10 +278,10 @@ test.describe("column picker", () => {
     await expect(page.locator('th[data-sort-col="items.headings"]')).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Columns · custom" })).toBeVisible();
 
-    // Structure: every registered Groupings leaf.
+    // Structure: every registered Groupings, Levels and Connectivity leaf.
     await page.getByRole("button", { name: "Columns · custom" }).click();
     await page.getByRole("region", { name: "Columns" }).getByRole("button", { name: "Structure" }).click();
-    await expect(page.locator('thead th[scope="colgroup"]')).toHaveText(["State", "Groupings", "Scores"]);
+    await expect(page.locator('thead th[scope="colgroup"]')).toHaveText(["State", "Groupings", "Levels", "Connectivity", "Scores"]);
   });
 
   test("AC5: a cols value is filtered to registered leaves and never echoed", async ({ page }) => {

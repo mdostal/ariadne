@@ -24,7 +24,7 @@ const SIX: ColumnFamily[] = ['items', 'groupings', 'levels', 'connectivity', 'pa
 const none: Selection = { leaves: [], families: false, complexity: false };
 
 test('families come from the leaf registry, in registry order, state leaves only', () => {
-  assert.deepEqual(FAMILIES.map((f) => [f.id, f.label, f.leaves.length]), [['items', 'Items', 13], ['groupings', 'Groupings', 5]]);
+  assert.deepEqual(FAMILIES.map((f) => [f.id, f.label, f.leaves.length]), [['items', 'Items', 13], ['groupings', 'Groupings', 5], ['levels', 'Levels', 2], ['connectivity', 'Connectivity', 4]]);
   assert.deepEqual(FAMILIES[0].leaves[0], { id: 'items.controls', family: 'items', label: 'controls', unit: 'count' });
   assert.deepEqual(familiesOf([{ id: 'path.steps', family: 'path', level: 'flow', unit: 'count' }]), []);
 });
@@ -36,7 +36,8 @@ test('presets: Overview, Items, Structure apply registered leaves plus Scores; F
     leaves: ['items.controls', 'items.actions', 'items.inputs', 'items.links', 'groupings.landmarks', 'groupings.clusters'], families: true, complexity: true,
   });
   assert.deepEqual(p[1].selection?.leaves, FAMILIES[0].leaves.map((l) => l.id));
-  assert.deepEqual(p[2].selection?.leaves, FAMILIES[1].leaves.map((l) => l.id));
+  // Structure = every registered Groupings, Levels and Connectivity state leaf (brief.md presets table).
+  assert.deepEqual(p[2].selection?.leaves, FAMILIES.filter((f) => ['groupings', 'levels', 'connectivity'].includes(f.id)).flatMap((f) => f.leaves.map((l) => l.id)));
   assert.equal(p[3].selection, null);
   assert.equal(p[3].reason, FLOWS_PRESET_REASON);
   assert.equal(FLOWS_PRESET_REASON, 'Flows columns are per flow: open the Flows table');
