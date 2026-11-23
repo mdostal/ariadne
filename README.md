@@ -297,6 +297,25 @@ feature inventory shows "No feature inventory for this snapshot." (run `ariadne 
 <run-dir>`, then measure again); its app figures still show. URL parameters: `curves` and
 `per=viewport`.
 
+**App graph (`/graph/<snapshot-id>`).** One snapshot drawn as a graph (the "Graph" snapshot tab next
+to States and App overview). Each state is a node inside one box per route; the title reads "n
+states, m edges". Every traversable edge is drawn, the same rule the Levels and Connectivity leaves
+use (`isTraversable` in `src/measure/graph.ts`: a target state and a note of none,
+`inferred-from-href` or `new-tab`): edges the crawler performed are solid, and inferred edges (a link
+to a known state that was seen but not clicked) are dashed. "Show inferred edges" (on by default)
+hides and shows the dashed ones. Blocked (risky, robots, excluded), `budget:*` and `left-app` edges
+have no target state and are never drawn; the selected state's details panel lists them with their
+risk kind or note. Node shape marks the start state (diamond) and dead ends (octagon, the
+`connectivity.deadEnd` rule); the border marks coverage (solid complete, dashed partial, dotted
+unexplored), with a legend for each. Selecting a state, on the canvas or in the list, dims everything
+outside its 1-hop neighbourhood (or 2 hops) over all traversable edges, inferred ones included even
+while hidden; Escape clears it. The canvas is not required: the state list beside it is searchable by
+route or title, Enter selects (the first match from the search field), arrow keys move through it, and
+the details panel's "Open state" goes to State detail. The layout is elkjs ("layered", top-down) in a
+Web Worker; the list works while it runs. Past 1,000 states or 4,000 edges, or when the layout takes
+longer than 60 s, the canvas is not drawn and the list and details panel still work.
+`docs/runs/2026-11-23-flayr-graph-view.md` has the timing on a flayr member.
+
 **State detail (`/snapshots/<snapshot-id>/states/<state-id>`).** Each route in the states index opens
 one state: its facts (route, title, URL, headings, dialogs, selected tabs, discovery depth, page
 height, control counts by kind, coverage, landmarks and step markers when collected, the fold, and

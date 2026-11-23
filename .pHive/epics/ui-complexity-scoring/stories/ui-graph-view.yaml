@@ -1,7 +1,7 @@
 id: ui-graph-view
 epic: ui-complexity-scoring
 title: App graph view - Cytoscape with elkjs layout in a Web Worker, route compound nodes, inferred-edge toggle, focus+neighbourhood
-status: pending
+status: complete
 complexity: high
 methodology: bdd
 step: S3

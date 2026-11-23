@@ -443,6 +443,11 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
               App overview
             </a>
           </li>
+          <li>
+            <a className="tab" href={`/graph/${encodeURIComponent(id)}`}>
+              Graph
+            </a>
+          </li>
         </ul>
       </nav>
       <p className="muted">

@@ -471,8 +471,8 @@ the pre-exec security verdict
 - **Headers on every response, the proxy's own 403 and 415 included** (`ui/lib/security-headers.ts`,
   the one place they are defined; `next.config.mjs` has no `headers()` block). The CSP is
   `default-src 'self'; script-src 'self' 'nonce-<per request>'; style-src 'self' 'nonce-<…>';
-  img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none';
-  form-action 'self'; frame-ancestors 'none'`. The other headers are `X-Frame-Options: DENY`,
+  img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none';
+  form-action 'self'; frame-ancestors 'none'` (`worker-src 'self'` added by ui-graph-view, below). The other headers are `X-Frame-Options: DENY`,
   `Cross-Origin-Resource-Policy: same-origin`, `X-Content-Type-Options: nosniff` and
   `Referrer-Policy: no-referrer`. No `Access-Control-Allow-*` header is ever sent. script-src
   never gets `'unsafe-inline'` or `'unsafe-eval'`. The nonce reaches Next through the request's
@@ -636,6 +636,55 @@ the pre-exec security verdict
   compiled by tsc, with `@ariadne/read` resolving to its build output, only if `next build`
   cannot resolve or compile `@ariadne/read` with this config, or `check-trace.mjs` fails. The
   fallback changes no C11 signature. If it happens, record the failure that triggered it here.
+
+### D8, the App graph: a layout worker under the same CSP (2026-11-23, ui-graph-view)
+
+`/graph/<snapshot-id>` draws a snapshot with Cytoscape 3.35.0, laid out by elkjs 0.12.1 in a Web
+Worker. Both are pinned exactly in `ui/package.json` only (the root package has neither), bundled
+into the standalone build's `/_next/static` chunks, and loaded from no CDN. Licences: Cytoscape is
+MIT; elkjs is EPL-2.0 OR GPL-3.0-or-later, used unmodified from npm (`THIRD_PARTY_NOTICES.md` at the
+repo root has both).
+
+- **The one CSP change: `worker-src 'self'`.** The story allowed `worker-src 'self' blob:`. The
+  production build showed it needs less: Next 16.4 (Turbopack) compiles
+  `new Worker(new URL("./elk-layout.worker.ts", import.meta.url))` into
+  `new Worker(<same-origin>/_next/static/chunks/turbopack-worker-*.js#params=…)`, and that bootstrap
+  `importScripts()` same-origin chunks only (it refuses a foreign origin). No `blob:` or `data:`
+  worker is ever created, so `blob:` was left out. Workers would fall back to `script-src 'self'`
+  anyway; the explicit directive keeps them same-origin if `script-src` ever gains a source. The
+  worker's own response carries the full policy too (the proxy matches every path). Neither library
+  needs `'unsafe-eval'` or `'unsafe-inline'`: `elk-worker.min.js` (GWT output) contains no `eval` or
+  `Function` call, and Cytoscape's only dynamic-code site is lodash's global lookup
+  (`Function('return this')`), which is never reached in a browser because `self` exists first.
+  script-src and style-src are unchanged. `ui/e2e/graph.spec.ts` asserts the exact directive set and
+  a load-select-toggle-fit run with no `securitypolicyviolation`, CSP console message or page error.
+- **The worker's source is also published (harmless).** Besides the worker chunk, Turbopack treats
+  the `new URL("./elk-layout.worker.ts", import.meta.url)` literal as an asset and copies the raw
+  source to `/_next/static/media/elk-layout.worker.<hash>.ts`, referenced only by an unused module.
+  The file is the one-line `import "elkjs/lib/elk-worker.min.js"` plus comments: no data, no secret,
+  nothing the worker chunk does not already serve. Making the worker a module worker
+  (`type: "module"`) did not stop it, and removing it would mean a postbuild step that edits Next's
+  output, so it stays.
+- **Cytoscape's stylesheet.** Cytoscape's renderer inserts one `<style>` element
+  (`.__________cytoscape_container { position: relative; }`) unless an element with the id
+  `__________cytoscape_stylesheet` already exists. That element has no nonce, so the CSP would block
+  it (and report a violation). `AppGraph` renders an empty, hidden `<span>` with that id, and the
+  rule lives in `ui/app/components/graph.css`. Every other DOM write Cytoscape makes goes through the
+  CSSOM (`element.style.x = …`), which `style-src` does not govern. Its styles are JSON handed to the
+  library, and node labels are drawn on the canvas with `fillText`, so crawled text never becomes
+  markup; the list and details panel are React text and crawled URLs go through `CrawledLink`.
+- **One traversable rule.** The page imports `isTraversable`, `buildTraversableGraph` and
+  `simpleView` from `src/measure/graph.ts` and `deadEnd` from `src/measure/leaves/connectivity.ts`
+  (both pure, type-only imports otherwise) through `ui/lib/graph-view.ts`, so the graph draws
+  exactly the edges the Levels and Connectivity leaves count and marks the same dead ends (with the
+  same t-034 guard). Coverage is `scores.json`'s per-state class when the scores were measured on
+  this graph (not stale with "graph changed"), else `stateCoverage()` on the graph's facts; the brief
+  asked for plain borders without scores, but the class comes from the same rule either way, so the
+  borders always show it.
+- **Limits.** Past 1,000 states or 4,000 traversable edges the canvas is not drawn, and a layout still
+  running after 60 s is stopped (its worker terminated); the state list and details panel work in
+  every case. ELK lays out the simple graph (parallel edges merged, self-loops dropped); Cytoscape
+  draws every edge. Timings on a flayr member are in `docs/runs/2026-11-23-flayr-graph-view.md`.
 
 ## D9. Viewports, presets and crawl sets (2026-11-22, viewport-presets-crawl-sets)
 

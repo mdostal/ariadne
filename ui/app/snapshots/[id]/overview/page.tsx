@@ -514,6 +514,11 @@ function SnapshotTabs({ id, view }: { id: string; view: View }) {
             App overview
           </a>
         </li>
+        <li>
+          <a className="tab" href={`/graph/${encodeURIComponent(id)}`}>
+            Graph
+          </a>
+        </li>
       </ul>
     </nav>
   );

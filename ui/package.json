@@ -17,6 +17,8 @@
     "test:audit": "npm audit --omit=dev --audit-level=high"
   },
   "dependencies": {
+    "cytoscape": "3.35.0",
+    "elkjs": "0.12.1",
     "next": "16.4.6",
     "react": "19.2.8",
     "react-dom": "19.2.8"

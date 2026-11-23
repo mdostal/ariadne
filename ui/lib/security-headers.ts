@@ -8,6 +8,12 @@
 // - frame-ancestors 'none' + X-Frame-Options DENY: the UI cannot be framed, which is the write
 //   guard's only bypass (a click inside a framed copy passes the Origin, Host and JSON checks).
 // - Cross-Origin-Resource-Policy same-origin: another origin cannot embed screenshots or JSON.
+// - worker-src 'self' (ui-graph-view, D8): the App graph's elkjs layout runs in a Web Worker. Next
+//   (Turbopack) starts it from a same-origin chunk URL (/_next/static/chunks/turbopack-worker-*.js,
+//   config in the URL fragment), which then importScripts() same-origin chunks under the worker
+//   response's own copy of this policy. No blob: or data: worker is created, so the story's allowance
+//   of `worker-src 'self' blob:` is narrowed to 'self'. Workers would fall back to script-src 'self'
+//   anyway; the explicit directive keeps them same-origin even if script-src ever gains a source.
 // - No Access-Control-Allow-* header is ever sent.
 
 /** A fresh nonce: 16 random bytes, base64. */
@@ -27,6 +33,7 @@ export function buildCsp(nonce: string): string {
     "img-src 'self'",
     "font-src 'self'",
     "connect-src 'self'",
+    "worker-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",

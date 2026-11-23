@@ -134,3 +134,9 @@ tablet started in session 3 (load 30.0, resumed at 28.6). The third session's st
 | 5 | 18:42:34 | 18:59:34 | 3.0 | tablet (finished), mobile |
 | 6 | 19:09:34 | 19:24:35 | 4.0 | mobile |
 | 7 | 19:34:35 | 19:34:36 | 10.3 | mobile (closed at its time limit) |
+
+## UI timing notes
+
+| Date | View | Snapshot | Note |
+|---|---|---|---|
+| 2026-11-23 | App graph (`/graph/<id>`) | flayr signed-out desktop, set `flayr-signed-out-set-20261122T165210Z` | [graph view timing](2026-11-23-flayr-graph-view.md) |
