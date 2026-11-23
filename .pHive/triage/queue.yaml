@@ -681,3 +681,22 @@ items:
   state_history:
   - state: inbox
     at: '2026-11-23T22:03:31Z'
+- id: t-040
+  state: inbox
+  kind: feature
+  title: Flows-mode walkthrough heuristic beyond term overlap
+  description: 'crawl-mode-flows scores frontier entries by term overlap between the flow and visible routes, headings and
+    links. When the goal words appear nowhere before the goal (the fixture Publish only shows on wizard step 3), flows mode
+    is no cheaper than full mode (14 vs 13 explores), so AC1 needs a via stop. Try control-name and dialog terms along the
+    path, feature-prefix proximity, or a learned prior from earlier walkthroughs; measure on flayr declared flows.'
+  reporter: crawl-mode-flows review
+  reported_at: '2026-11-23T23:43:55Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-23T23:43:55Z'
