@@ -127,7 +127,7 @@ test('registry: the 13 Items entries unchanged and the 5 Groupings entries, ever
   // (fold/page) part of the registry, in order.
   assert.deepEqual(GROUPINGS_LEAVES.map((l) => l.def.id), GROUPINGS);
   assert.ok(GROUPINGS_LEAVES.every((l, i) => l.def === REGISTRY.leaves[ITEMS_IDS.length + i]));
-  assert.deepEqual(STATE_LEAVES.map((l) => l.def), REGISTRY.leaves.filter((l) => !isStructural(l)));
+  assert.deepEqual(STATE_LEAVES.map((l) => l.def), REGISTRY.leaves.filter((l) => l.level === 'state' && !isStructural(l)));
 });
 
 // ---------- AC2: clustering ----------

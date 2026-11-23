@@ -1,0 +1,4 @@
+step_id: optimize
+status: completed
+timestamp: "2026-11-23T19:31:51Z"
+artifacts: [src/measure/index.ts, docs/measure.md, test/flows.test.ts]

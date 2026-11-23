@@ -1,7 +1,7 @@
 id: path-selection-leaves
 epic: ui-complexity-scoring
 title: Path cost family - re-time resolved flows with every engine and store FlowRecords and path.* leaves in scores.json
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 4a
@@ -84,6 +84,8 @@ design_decisions:
   - {decision: "Traversable edges follow the one rule from src/measure/graph.ts (planner decision A): `to != null` and note null, 'inferred-from-href' or 'new-tab'; `activated: true` is not required. The FlowPaths handed over by flows-resolve may contain inferred-from-href steps, and they are counted and timed like any other step (a click on the link); path.branches uses the same traversable out-degree.", rationale: "A user can click an inferred link, so leaving such steps or exits out would overstate path length and understate alternatives. One definition keeps path.fewestHops equal to levels.minSteps."}
   - {decision: "Bump registryVersion only; measureVersion is unchanged.", rationale: "C2 rule: adding a leaf bumps registryVersion, giving older snapshots 'leaves-added'."}
   - {decision: "Preset for a member = cfg.presets[cfg.presetFor[snapshot.viewport.class]], with DEFAULT_PRESETS / DEFAULT_PRESET_FOR when the target has no configs/<target>.measure.json.", rationale: "Measure works on any target; flayr gets an explicit committed config."}
+  - {decision: "DEVIATION from C5 (fix round 1): ENGINES holds synchronous FlowEngines ({id, version, time(path, preset): PathTiming}), not C5's async PathCostEngine. measureGraph, measureRun and measureSet are synchronous with about 40 call sites, and writing scores.json cannot await. Engine A's FlowEngine calls timeKlm(), which calls the same timePath as createKlmEngine().time(), so the maths cannot drift.", rationale: "An engine that must be awaited (engine B, cogulator-engine-b-spike) needs measure to become async first; that change belongs to the story that adds such an engine."}
+  - {decision: "Additive to C2 (fix round 1): ScoresFile.flowsError?: string, present only when the flows pass failed as a whole (flows is then {}). Measure config lookup: --measure-config, else the file beside the crawl set's crawl config, else <checkout>/configs/<target>.measure.json (from the CLI's location, never the CWD), else none. `measure --show` re-checks the config (measureConfigChanged); the read library does not.", rationale: "The UI can show why flows are missing; CLI and UI-spawned measures find the same config."}
 cross_cutting:
   - {concern: documentation, action: "docs/measure.md: add the Path cost family to the leaf catalogue (each leaf, unit, rule) and the scores.json `flows` block; docs/flows.md: 'Path selection and re-time' section; README.md: note that `ariadne measure` now writes flows and that configs/<target>.measure.json holds presets."}
   - {concern: snapshot-schema-sync, action: "No graph.json or graph.sqlite change: src/model.ts, SQL_SCHEMA in src/store.ts and SCHEMA_VERSION 2 stay untouched (asserted by the existing schema round-trip test). The scores.sqlite `flows` table is documented in docs/measure.md, not docs/graph-schema.md."}

@@ -4,29 +4,33 @@
 //
 // Measure never takes the crawl lock (D4 amended: only crawls lock), so it runs while a crawl holds
 // it. This is the only module under src/measure that imports node:sqlite; src/read never imports it.
-import { closeSync, lstatSync, renameSync, rmSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { closeSync, existsSync, lstatSync, renameSync, rmSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ConfigError } from '../config.ts';
 import { isSetId } from '../crawl/crawl-set-types.ts';
 import type { Graph } from '../model.ts';
-import { openPrivateExclusive, PathEscapeError, runsRoot } from '../paths.ts';
+import { isSlug, openPrivateExclusive, PathEscapeError, runsRoot } from '../paths.ts';
 import { parseGraphJson } from '../read/graph-json.ts';
 import { readCrawlSetManifest, setDirFor } from '../read/sets.ts';
 import { isFileIn, NotFoundError, readBytesIn, readTextIn, resolveIn } from '../read/validate.ts';
+import { loadMeasureConfig } from './config.ts';
 import { completenessByFeature, stateCoverage } from './coverage.ts';
+import type { KlmContext } from './engines/klm.ts';
 import { FEATURES_VERSION, type FeaturesFile } from './features.ts';
+import { segmentGraphLookup, segmentReadIn } from './flows.ts';
 import { structuralContext, type StructuralContext, type StructuralValues } from './graph.ts';
 import { measureConnectivity } from './leaves/connectivity.ts';
 import { GROUPINGS_LEAVES } from './leaves/groupings.ts';
 import { ITEMS_LEAVES } from './leaves/items.ts';
 import { measureLevels } from './leaves/levels.ts';
+import { buildFlowRecords, type FlowEngine, type FlowRecordsOptions } from './leaves/path-cost.ts';
 import { isStructural, leavesAt, REGISTRY, type StateLeafImpl } from './leaves/registry.ts';
 import { buildSameRoute, type SameRouteMember } from './same-route.ts';
 import {
   graphHash, MEASURE_VERSION, measureConfigHash, resolvedMeasureConfig, SCORES_VERSION, scoresHash, scoresJsonText,
   writeScoresJson, writeSetScores,
-  type LeafId, type LeafScope, type LeafValue, type ScoresFile, type SetScoresFile,
+  type LeafId, type LeafScope, type LeafValue, type ResolvedMeasureConfig, type ScoresFile, type SetScoresFile,
 } from './scores.ts';
 
 /** The per-state leaf implementations, one per non-structural state-level registry entry. */
@@ -53,7 +57,29 @@ export interface MeasureOptions {
    * (why, and the fix); measureSet also logs skipped members. Default: none.
    */
   log?: (line: string) => void;
+  /**
+   * The measure config file (C4) whose flows, presets and levelsK are measured. null: none (no
+   * declared flows, the built-in presets). Absent: looked up by measureConfigFor().
+   */
+  measureConfigPath?: string | null;
+  /**
+   * A directory to look for `<target>.measure.json` in when no path is given and the snapshot's crawl
+   * set has none next to its crawl config. The CLI passes the `configs` directory of its checkout.
+   */
+  configsDir?: string | null;
+  /** The engines that time each flow instead of ENGINES in ./leaves/path-cost.ts (tests inject one that throws). */
+  engines?: FlowRecordsOptions['engines'];
 }
+
+/** What measureGraph needs beyond the graph to measure flows; measureRun and measureSet fill it in. */
+export interface MeasureGraphOptions extends MeasureOptions {
+  /** The measure config in force. Default: resolvedMeasureConfig(target), the one with no file. */
+  measureConfig?: ResolvedMeasureConfig;
+  /** Where joined flows find their crawl sets (FlowRecordsOptions). Absent: joined flows are left out. */
+  joined?: Pick<FlowRecordsOptions, 'memberConfigPath' | 'segmentGraph'>;
+}
+
+export type { FlowEngine, KlmContext };
 
 const failed = (error: string): LeafValue => ({ value: null, status: 'failed', coverage: null, error });
 
@@ -115,13 +141,18 @@ const STRUCTURAL_APP_DEFS = leavesAt('app').filter(isStructural);
 
 /**
  * Measures every leaf of `graph`: the per-state leaves (fold/page) on every state, then the
- * structural leaves (scope 'whole', state and app level). `graphBytes` are the exact graph.json bytes
- * it was parsed from.
+ * structural leaves (scope 'whole', state and app level), then the flows: one FlowRecord per resolved
+ * flow, with its timings and path.* leaves (buildFlowRecords). `graphBytes` are the exact graph.json
+ * bytes it was parsed from.
+ *
+ * A declared preset that no engine can use is a ConfigError. Any other failure of the flows pass as
+ * a whole is logged (opts.log), leaves `flows` empty and is recorded in `flowsError`; the state and
+ * app leaves are still written.
  */
-export function measureGraph(graph: Graph, graphBytes: Uint8Array, opts: MeasureOptions = {}): ScoresFile {
+export function measureGraph(graph: Graph, graphBytes: Uint8Array, opts: MeasureGraphOptions = {}): ScoresFile {
   const leaves = opts.leaves ?? STATE_LEAVES;
   const s = graph.snapshot;
-  const measureConfig = resolvedMeasureConfig(s.target);
+  const measureConfig = opts.measureConfig ?? resolvedMeasureConfig(s.target);
   const structure = runStructural(graph, measureConfig.levelsK);
   const states: ScoresFile['states'] = {};
   for (const st of graph.states) {
@@ -138,6 +169,15 @@ export function measureGraph(graph: Graph, graphBytes: Uint8Array, opts: Measure
     const v = structure.app[def.id];
     if (v) appLeaves[def.id] = v;
   }
+  let flows: ScoresFile['flows'] = {};
+  let flowsError: string | null = null;
+  try {
+    flows = buildFlowRecords(graph, states, measureConfig, { ...opts.joined, engines: opts.engines });
+  } catch (e) {
+    if (e instanceof ConfigError) throw e;
+    flowsError = e instanceof Error ? e.message : String(e);
+    opts.log?.(`${s.id}: flows not measured (${flowsError})`);
+  }
   return {
     scoresVersion: SCORES_VERSION,
     snapshotId: s.id,
@@ -150,7 +190,8 @@ export function measureGraph(graph: Graph, graphBytes: Uint8Array, opts: Measure
     registryVersion: REGISTRY.registryVersion,
     measuredAt: (opts.now ?? new Date()).toISOString(),
     states,
-    flows: {},
+    flows,
+    ...(flowsError !== null ? { flowsError } : {}),
     app: { leaves: appLeaves, completenessByFeature: opts.features ? completenessByFeature(opts.features, graph.states) : {} },
   };
 }
@@ -243,7 +284,122 @@ export function measureRun(runDir: string, opts: MeasureOptions = {}): MeasureRu
     throw e;
   }
   if (bytes === null) throw new NotFoundError(`No graph.json in ${runDir}`);
-  return measureAndWrite(runDir, parseGraphJson(bytes.toString('utf8')), bytes, opts);
+  const graph = parseGraphJson(bytes.toString('utf8'));
+  return measureAndWrite(runDir, graph, bytes, opts, memberOf(dirname(resolve(runDir)), graph));
+}
+
+// ---------- the measure config and the crawl set of a member ----------
+
+/** What measure knows of the crawl set a snapshot is a member of. */
+interface MemberContext {
+  /** The runs root the set lives under. */
+  root: string;
+  /** set.json `configPath`: the crawl config the set was crawled with; null when the snapshot is in no readable set. */
+  configPath: string | null;
+  /** The member's viewport name in the set, when known. */
+  viewportName?: string;
+}
+
+/**
+ * The crawl set of the snapshot in `<root>/<snapshot id>`, read from `<root>/sets/<crawlSet>/set.json`.
+ * A snapshot in no set, or whose set.json is missing or malformed, has configPath null.
+ */
+function memberOf(root: string, graph: Graph): MemberContext {
+  const setId = graph.snapshot.crawlSet;
+  if (setId == null || !isSetId(setId)) return { root, configPath: null };
+  try {
+    const manifest = readCrawlSetManifest(root, setId);
+    const member = manifest.members.find((m) => m.snapshotId === graph.snapshot.id);
+    return { root, configPath: manifest.configPath, viewportName: member?.viewportName };
+  } catch (e) {
+    if (e instanceof ConfigError || e instanceof PathEscapeError || e instanceof NotFoundError) return { root, configPath: null };
+    throw e;
+  }
+}
+
+/**
+ * The measure config in force for a snapshot of `target`:
+ *   1. `opts.measureConfigPath` when given (null: none);
+ *   2. else `<dir of the crawl set's crawl config>/<target>.measure.json` when that file exists (the
+ *      file a crawl with that config loads, src/config.ts);
+ *   3. else `<opts.configsDir>/<target>.measure.json` when that file exists (the CLI passes the
+ *      checkout's `configs` directory, whatever the working directory is);
+ *   4. else none: resolvedMeasureConfig(target), with no declared flow and the built-in presets.
+ * A file is validated (loadMeasureConfig) and must name the same target: ConfigError otherwise.
+ */
+export function measureConfigFor(target: string, opts: Pick<MeasureOptions, 'measureConfigPath' | 'configsDir'>, crawlConfigPath: string | null): ResolvedMeasureConfig {
+  let path: string | null = null;
+  if (opts.measureConfigPath !== undefined) {
+    path = opts.measureConfigPath === null ? null : resolve(opts.measureConfigPath);
+  } else if (isSlug(target)) {
+    const name = `${target}.measure.json`;
+    const candidates = [
+      crawlConfigPath !== null && isAbsolute(crawlConfigPath) ? join(dirname(crawlConfigPath), name) : null,
+      opts.configsDir != null ? join(resolve(opts.configsDir), name) : null,
+    ];
+    path = candidates.find((p) => p !== null && existsSync(p)) ?? null;
+  }
+  if (path === null) return resolvedMeasureConfig(target);
+  const config = loadMeasureConfig(path);
+  if (config.target !== target) {
+    throw new ConfigError(`Invalid measure config ${path}: its target is ${JSON.stringify(config.target)}, but the snapshot's target is ${JSON.stringify(target)}`);
+  }
+  return resolvedMeasureConfig(target, { config, sourcePath: path });
+}
+
+/** The largest measure config file measureConfigChanged() re-reads from a path embedded in scores.json. */
+export const MAX_EMBEDDED_CONFIG_BYTES = 1024 * 1024;
+
+/**
+ * Whether `path` (scores.json `measureConfig.sourcePath`) may be re-read: absolute, named
+ * `<target>.measure.json`, and by lstat a regular file (never a symlink, FIFO, device or directory)
+ * of at most MAX_EMBEDDED_CONFIG_BYTES. A missing file is not.
+ */
+function isEmbeddedConfigPath(path: string, target: string): boolean {
+  if (!isAbsolute(path) || !isSlug(target) || basename(path) !== `${target}.measure.json`) return false;
+  try {
+    const st = lstatSync(path);
+    return st.isFile() && st.size <= MAX_EMBEDDED_CONFIG_BYTES;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the measure config in force for the snapshot in `runDir` no longer hashes to
+ * `scores.measureConfigHash`: the file was edited, added, removed, or is now unusable. The config is
+ * found as measure would find it (measureConfigFor), except that with no `opts.measureConfigPath` a
+ * scores file measured with a file is checked against that same file (`measureConfig.sourcePath`),
+ * and only when that path passes isEmbeddedConfigPath(); a path that does not reads as changed
+ * without being opened.
+ * `measure --show` calls this; the read library does not, since it opens no file outside its roots.
+ * Throws NotFoundError when `runDir` has no graph.json.
+ */
+export function measureConfigChanged(runDir: string, scores: Pick<ScoresFile, 'measureConfigHash' | 'measureConfig'>, opts: Pick<MeasureOptions, 'measureConfigPath' | 'configsDir'> = {}): boolean {
+  let bytes: Buffer | null;
+  try {
+    bytes = readBytesIn(runDir, 'graph.json');
+  } catch (e) {
+    if (e instanceof PathEscapeError) throw new NotFoundError(`No graph.json in ${runDir}`);
+    throw e;
+  }
+  if (bytes === null) throw new NotFoundError(`No graph.json in ${runDir}`);
+  const graph = parseGraphJson(bytes.toString('utf8'));
+  const embedded: unknown = scores.measureConfig?.sourcePath;
+  let where = opts;
+  if (opts.measureConfigPath === undefined && typeof embedded === 'string') {
+    // The path comes from scores.json, a data file: it is opened only when it looks like a measure
+    // config of this target and is a small regular file. Anything else reads as changed, unopened.
+    if (!isEmbeddedConfigPath(embedded, graph.snapshot.target)) return true;
+    where = { ...opts, measureConfigPath: embedded };
+  }
+  try {
+    const current = measureConfigFor(graph.snapshot.target, where, memberOf(dirname(resolve(runDir)), graph).configPath);
+    return measureConfigHash(current) !== scores.measureConfigHash;
+  } catch (e) {
+    if (e instanceof ConfigError) return true;   // the file is gone or no longer valid: not what was measured
+    throw e;
+  }
 }
 
 /** Parses features.json text; a corrupt file is a ConfigError naming its path and the fix. */
@@ -282,8 +438,11 @@ function featuresFor(runDir: string, graph: Graph, bytes: Uint8Array): { file: F
   return ok ? { file: f as FeaturesFile, why: null } : none('features.json has malformed feature entries');
 }
 
-/** Measures `graph` (parsed from `bytes`) and writes `runDir`/scores.json and scores.sqlite. */
-function measureAndWrite(runDir: string, graph: Graph, bytes: Uint8Array, opts: MeasureOptions): MeasureRunResult {
+/**
+ * Measures `graph` (parsed from `bytes`) and writes `runDir`/scores.json and scores.sqlite. `member`
+ * says where the measure config and the crawl sets of joined flows are found.
+ */
+function measureAndWrite(runDir: string, graph: Graph, bytes: Uint8Array, opts: MeasureOptions, member: MemberContext): MeasureRunResult {
   let features = opts.features;
   if (features === undefined) {
     const { file, why } = featuresFor(runDir, graph, bytes);
@@ -292,7 +451,17 @@ function measureAndWrite(runDir: string, graph: Graph, bytes: Uint8Array, opts: 
     }
     features = file;
   }
-  const scores = measureGraph(graph, bytes, { ...opts, features });
+  const measureConfig = measureConfigFor(graph.snapshot.target, opts, member.configPath);
+  // Joined segments are looked up among the crawl sets of the member's runs root, on first use.
+  let lookup: ((configPath: string) => Graph | null) | null = null;
+  const joined: MeasureGraphOptions['joined'] = {
+    memberConfigPath: member.configPath,
+    segmentGraph: (configPath) => {
+      lookup ??= segmentGraphLookup(segmentReadIn(member.root), graph.snapshot.viewport.class, member.viewportName);
+      return lookup(configPath);
+    },
+  };
+  const scores = measureGraph(graph, bytes, { ...opts, features, measureConfig, joined });
   const scoresPath = join(runDir, 'scores.json');
   const sqlitePath = join(runDir, 'scores.sqlite');
   writeScoresJson(scoresPath, scores);
@@ -406,8 +575,13 @@ export function measureSet(ref: CrawlSetRef, opts: MeasureSetOptions = {}): Meas
     }
     if (text !== null) parseFeaturesJson(join(root, m.snapshotId), text);
   }
+  // Like features.json: a measure config that cannot be used fails the set before any member is rewritten.
+  measureConfigFor(manifest.target, opts, manifest.configPath);
   // Each member's features come from its own features.json, never from opts.
-  const memberOpts: MeasureOptions = { leaves: opts.leaves, now: opts.now ?? new Date(), log: opts.log };
+  const memberOpts: MeasureOptions = {
+    leaves: opts.leaves, now: opts.now ?? new Date(), log: opts.log,
+    measureConfigPath: opts.measureConfigPath, configsDir: opts.configsDir, engines: opts.engines,
+  };
   const runs: MeasureRunResult[] = [];
   const members: SetScoresFile['members'] = [];
   const sameRouteMembers: SameRouteMember[] = [];
@@ -458,7 +632,7 @@ export function measureSet(ref: CrawlSetRef, opts: MeasureSetOptions = {}): Meas
       skip(m.viewportName, `snapshot ${m.snapshotId} belongs to crawl set ${JSON.stringify(graph.snapshot.crawlSet)}`);
       continue;
     }
-    const run = measureAndWrite(runDir, graph, bytes, memberOpts);
+    const run = measureAndWrite(runDir, graph, bytes, memberOpts, { root, configPath: manifest.configPath, viewportName: m.viewportName });
     runs.push(run);
     members.push({
       snapshotId: m.snapshotId,

@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { canonicalJson } from '../config.ts';
 import type { ViewportClass } from '../model.ts';
 import type { FeatureId } from './features.ts';            // C7, declared once in features.ts (feature-inventory)
-import type { FlowDecl, FlowId, JoinedFlowDecl } from './config.ts';   // C4, declared once in config.ts (statematcher-flow-config)
+import type { FlowDecl, FlowId, JoinedFlowDecl, MeasureConfig } from './config.ts';   // C4, declared once in config.ts (statematcher-flow-config)
 import type { EnginePreset, FlowPath, PathTiming } from './engines/types.ts';   // C5, declared once in engines/types.ts (flows-resolve)
 import { writePrivateAtomic } from '../paths.ts';
 
@@ -56,6 +56,11 @@ export interface ScoresFile {
     leaves: Record<LeafId, Partial<Record<LeafScope, LeafValue>>>;
   }>;
   flows: Record<FlowId, FlowRecord>;
+  /**
+   * Additive to C2 (path-selection-leaves): present only when the flows pass failed as a whole, with
+   * the reason. `flows` is then {} and means "not measured", not "no flows". Not a score or a curve.
+   */
+  flowsError?: string;
   app: { leaves: Record<LeafId, LeafValue>; completenessByFeature: Record<FeatureId, CoverageCounts> };
 }
 export interface FlowRecord {
@@ -91,11 +96,17 @@ export const MEASURE_VERSION = 'measure@2';
 export const SCORES_VERSION = 1;
 
 /**
- * The measure config in force for `target`. The file and its validation exist (src/measure/config.ts),
- * but measure does not read it until path-cost-engine-a / flows-resolve, so the shape is pinned and
- * the hash is stable.
+ * The measure config measure embeds in scores.json for `target`. With a measure config file (`file`:
+ * the validated config and the path it was read from) it is that file's six C4 fields plus
+ * `sourcePath`. With none it is the pinned default below: no declared flows and no declared preset,
+ * so flows are chosen and timed with the built-in preset of the viewport class (presetInForce in
+ * ./engines/in-force.ts). The default has not changed since measure-skeleton, so its hash is stable.
  */
-export function resolvedMeasureConfig(target: string): ResolvedMeasureConfig {
+export function resolvedMeasureConfig(target: string, file?: { config: MeasureConfig; sourcePath: string }): ResolvedMeasureConfig {
+  if (file) {
+    const { flows, presets, presetFor, levelsK } = file.config;
+    return { measureConfigVersion: 1, target, sourcePath: file.sourcePath, flows, presets, presetFor, levelsK };
+  }
   return {
     measureConfigVersion: 1,
     target,

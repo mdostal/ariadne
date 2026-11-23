@@ -19,7 +19,7 @@ import { CliError, printEnvelope, type CliEnvelope } from './cli/json.ts';
 import { uiServerEnv } from './cli/ui-env.ts';
 import { featuresCommand, FEATURES_USAGE } from './cli/features.ts';
 import { breakpointsCommand, BREAKPOINTS_USAGE } from './cli/breakpoints.ts';
-import { crawlSetRefFor, measureRun, measureSet, type CrawlSetRef } from './measure/index.ts';
+import { crawlSetRefFor, measureConfigChanged, measureRun, measureSet, type CrawlSetRef, type MeasureOptions } from './measure/index.ts';
 import { requiresRemeasure, type SetScoresFile } from './measure/scores.ts';
 import { rankStates, readScoresFileAtPath, scoresStalenessAtPath, UnsupportedScoresError, type RankedState } from './read/scores.ts';
 import { NotFoundError } from './read/validate.ts';
@@ -37,13 +37,18 @@ const USAGE = `Usage:
                 measure config: --measure-config, else <config dir>/<target>.measure.json if present
                 priorities: --priorities, else <config dir>/<target>.priorities.json if present, then each --priority
   ariadne summarize <graph.json> [--out <file.md>] [--top N]
-  ariadne measure <run-dir> [--show] [--json] [--top N]
-  ariadne measure <set-dir|set-id> [--json]   (every crawled member, then runs/sets/<set-id>/scores-set.json)
+  ariadne measure <run-dir> [--measure-config <file>] [--show] [--json] [--top N]   (--show: stale when the measure config changed)
+  ariadne measure <set-dir|set-id> [--measure-config <file>] [--json]   (every crawled member, then runs/sets/<set-id>/scores-set.json)
+                measure config: --measure-config, else <crawl config dir>/<target>.measure.json of the snapshot's crawl set,
+                else configs/<target>.measure.json of this checkout, else none (built-in presets, auto flows only)
 ${FEATURES_USAGE}
 ${BREAKPOINTS_USAGE}
   ariadne jobs list [--active] [--json]
   ariadne jobs cancel [--json] [--] <job id>
   ariadne ui [--port N]          (127.0.0.1 only; build first: scripts/env.sh npm --prefix ui run build)`;
+
+/** Where `measure` looks for the measure config: MeasureOptions.measureConfigPath and configsDir. */
+type MeasureWhere = Pick<MeasureOptions, 'measureConfigPath' | 'configsDir'>;
 
 interface MeasureData {
   snapshotId: string;
@@ -74,13 +79,13 @@ function measureCommand(rest: string[]): number {
     else console.error(message);
     return exit;
   };
-  let values: { show?: boolean; json?: boolean; top?: string };
+  let values: { show?: boolean; json?: boolean; top?: string; 'measure-config'?: string };
   let positionals: string[];
   try {
     ({ values, positionals } = parseArgs({
       args: rest,
       allowPositionals: true,
-      options: { show: { type: 'boolean' }, json: { type: 'boolean' }, top: { type: 'string', default: '20' } },
+      options: { show: { type: 'boolean' }, json: { type: 'boolean' }, top: { type: 'string', default: '20' }, 'measure-config': { type: 'string' } },
     }));
   } catch (e) {
     return fail('invalid-config', `${(e as Error).message}\n${USAGE}`, 2);
@@ -88,16 +93,22 @@ function measureCommand(rest: string[]): number {
   const top = Number(values.top);
   if (positionals.length !== 1 || !Number.isInteger(top) || top < 1) return fail('invalid-config', USAGE, 2);
   const runDir = positionals[0];
+  // The repo's configs directory, not the working directory's: the UI spawns this CLI from its own
+  // build directory, and both must find the same file.
+  const where: MeasureWhere = { measureConfigPath: values['measure-config'], configsDir: resolve(REPO_ROOT, 'configs') };
   try {
     const set = crawlSetRefFor(runDir);
     if (set !== null) {
       if (values.show) return fail('invalid-config', `--show takes a run directory, not a crawl set\n${USAGE}`, 2);
-      return measureSetCommand(set, json);
+      return measureSetCommand(set, json, where);
     }
-    if (!values.show) measureRun(runDir, { log: (line) => console.error(line) });
+    if (!values.show) measureRun(runDir, { log: (line) => console.error(line), ...where });
     const scores = readScoresFileAtPath(runDir);
     if (scores === null) throw new CliError('not-found', `No scores.json in ${runDir}; run \`ariadne measure ${runDir}\` first`);
-    const stale = scoresStalenessAtPath(runDir, scores);
+    let stale = scoresStalenessAtPath(runDir, scores);
+    // The read library never re-reads the measure config file; --show does, so an edited, added or
+    // removed file is reported before any value is printed.
+    if (values.show && stale !== 'graph-changed' && measureConfigChanged(runDir, scores, where)) stale = 'measure-config-changed';
     if (requiresRemeasure(stale)) {
       throw new CliError('stale-graph', `scores.json in ${runDir} is stale (${stale}); re-measure with \`ariadne measure ${runDir}\``);
     }
@@ -128,8 +139,8 @@ interface MeasureSetData {
  * members are logged to stderr (`skipped <viewportName>: <why>`) and do not fail the command. Errors
  * propagate to measureCommand, which maps them to codes. Never takes the crawl lock.
  */
-function measureSetCommand(set: CrawlSetRef, json: boolean): number {
-  const r = measureSet(set, { log: (line) => console.error(line) });
+function measureSetCommand(set: CrawlSetRef, json: boolean, where: MeasureWhere): number {
+  const r = measureSet(set, { log: (line) => console.error(line), ...where });
   const data: MeasureSetData = { setId: r.file.setId, members: r.file.members, skipped: r.skipped };
   if (json) printEnvelope<MeasureSetData>({ ok: true, data } satisfies CliEnvelope<MeasureSetData>);
   else {

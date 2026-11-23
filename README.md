@@ -46,8 +46,8 @@ Full research: [docs/research/](docs/research/README.md). Decision: [docs/decisi
 Crawljax's ideas. [docs/decisions.md](docs/decisions.md) D1–D6 cover the crawler design. D5 is the
 `ariaSnapshot` spike on flayr.social: the in-page collector stays the capture source, and
 `ariaSnapshot` agrees with it. [docs/graph-schema.md](docs/graph-schema.md) is the snapshot
-format. **Measure** has its skeleton: `ariadne measure` writes raw leaf values (`items.controls` so
-far) to `scores.json` ([docs/measure.md](docs/measure.md)). Chart, Guide and Diff come next and read
+format. **Measure** writes raw values to `scores.json`: the leaves of every state and, per flow, its
+resolved path, relative timings and path-cost leaves ([docs/measure.md](docs/measure.md)). Chart, Guide and Diff come next and read
 the same snapshots.
 
 Run summaries live in [docs/runs/](docs/runs/).
@@ -98,7 +98,17 @@ npx tsx src/cli.ts measure runs/<snapshot-id> --show   # ranking from the existi
 npx tsx src/cli.ts measure runs/<snapshot-id> --json   # { ok, data | error } envelope on stdout
 npx tsx src/cli.ts measure runs/sets/<set-id>          # a crawl set: every crawled member, then runs/sets/<set-id>/scores-set.json
 npx tsx src/cli.ts measure <set-id>                    # the same, with the set found under the runs root
+npx tsx src/cli.ts measure runs/<snapshot-id> --measure-config configs/<target>.measure.json
 ```
+
+`measure` also writes the `flows` block of `scores.json`: one record per flow (an `auto:<state>` flow
+to every state, plus the flows the measure config declares) with the chosen path, the fewest hops, a
+relative predicted time per engine and the nine `path.*` leaves (steps, clicks, typed characters,
+selects, scrolls, screens, branches, seconds, fewest hops). `configs/<target>.measure.json` holds the
+target's flows and its engine presets. Measure uses `--measure-config`, else the file next to the
+crawl config of the snapshot's crawl set, else `configs/<target>.measure.json` of this checkout
+(whatever the working directory). With no file it measures the auto flows with the built-in presets (`mouse@1` on desktop,
+`touch@1` on tablet and mobile). `configs/flayr.measure.json` is the one for flayr.
 
 Measure never takes the crawl lock, so it runs alongside a crawl. `--top N` limits the ranking
 (default 20). For a crawl set, members not crawled yet are skipped (`skipped <viewport>: not crawled`)
@@ -371,7 +381,8 @@ config error naming the field. A loaded measure config is part of `configHash`.
 `auto:<stateId>` flow to each state, the declared config flows, and joined flows that span two crawl
 sets at a declared role switch. Paths use traversable edges only and are chosen by an approximate,
 engine-independent step cost; a flow that cannot be resolved is `not-found` with the reason. See
-[docs/flows.md](docs/flows.md#flow-resolution). Flow records are not written to `scores.json` yet.
+[docs/flows.md](docs/flows.md#flow-resolution). `ariadne measure` writes each flow to `scores.json` with its timings and
+path-cost leaves ([docs/measure.md](docs/measure.md#flows)).
 
 **Screenshots.** Every new state gets one full-page image in `runs/<snapshot-id>/screens/`, taken at
 the moment its controls were recorded, so boxes map onto the image (lossless WebP; PNG for pages

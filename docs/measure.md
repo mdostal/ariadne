@@ -1,7 +1,7 @@
 # Measure
 
 Measure is the second stage. It reads a v2 snapshot (`graph.json`), measures every registered
-**leaf** on every state, and writes the raw values next to the snapshot:
+**leaf** on every state, resolves and times every flow, and writes the raw values next to the snapshot:
 
 - `scores.json`: the member scores file (contract C2). It is canonical.
 - `scores.sqlite`: a queryable mirror of it.
@@ -10,6 +10,7 @@ Measure is the second stage. It reads a v2 snapshot (`graph.json`), measures eve
 scripts/env.sh npx tsx src/cli.ts measure runs/<snapshot-id>           # re-measure, then print the ranking
 scripts/env.sh npx tsx src/cli.ts measure runs/<snapshot-id> --show    # print the ranking from scores.json
 scripts/env.sh npx tsx src/cli.ts measure runs/<snapshot-id> --json    # CliEnvelope on stdout
+scripts/env.sh npx tsx src/cli.ts measure runs/<snapshot-id> --measure-config configs/<target>.measure.json
 ```
 
 `measure <run-dir>` always re-measures and overwrites both files. `--show` reads the existing
@@ -25,7 +26,7 @@ The `…AtPath` readers take the run directory the person typed, so they are not
 |---|---|
 | `not-found` | the run directory has no `graph.json` (a running crawl has only `checkpoint.json`), or `--show` finds no `scores.json` |
 | `stale-graph` | `--show` and the scores need a re-measure (`graph-changed`, `measure-config-changed`, `measure-version-changed`), or `scores.json` has another `scoresVersion` |
-| `invalid-config` | bad arguments (exit 2) |
+| `invalid-config` | bad arguments (exit 2); a measure config that is unreadable, invalid, for another target, or declares a preset an engine cannot use (exit 1) |
 | `internal` | anything else, e.g. a corrupt file |
 
 Measure never takes the crawl lock (D4 amended: only crawls lock), so it can run while a crawl is
@@ -141,7 +142,8 @@ interface ScoresFile {
     route: string; title: string; coverage: Coverage;
     leaves: Record<LeafId, Partial<Record<LeafScope, LeafValue>>>;
   }>;
-  flows: Record<FlowId, FlowRecord>;       // {} until flows are measured
+  flows: Record<FlowId, FlowRecord>;       // one per flow, see "Flows" below
+  flowsError?: string;                     // only when the flows pass failed as a whole (flows is then {})
   app: { leaves: Record<LeafId, LeafValue>; completenessByFeature: Record<FeatureId, CoverageCounts> };
 }
 interface LeafValue { value: number | null; status: 'ok' | 'n/a' | 'failed'; coverage: Coverage | null; error: string | null }
@@ -158,14 +160,76 @@ on every state and in the app block.
 **State coverage** (`states[id].coverage`) and **completeness by feature**
 (`app.completenessByFeature`) follow the one coverage rule; see [Coverage](#coverage) below.
 
-**Measure config.** The measure config file and its validation exist since statematcher-flow-config
-([docs/flows.md](flows.md)), and its hash (`hashMeasureConfig()`) lands in `Snapshot.measureConfigHash`.
-Measure does not read the file yet: until the flow-resolution stories wire it in, the resolved
-config is pinned: `{ measureConfigVersion: 1, target, sourcePath: null, flows: [], presets: {},
-presetFor: { desktop: 'none', tablet: 'none', mobile: 'none', custom: 'none' }, levelsK: 3 }`.
+**Measure config.** `measureConfig` is the config measure used (C2 `ResolvedMeasureConfig`), and
 `measureConfigHash` is the sha256 of its canonical JSON (sorted keys) without `sourcePath`, so moving
-the file never changes the hash. Staleness computes the current config for the snapshot's target
-as read from graph.json, never from scores.json's own `measureConfig.target`.
+the file never changes the hash. Measure takes the first of these that applies:
+
+1. `--measure-config <file>` (`MeasureOptions.measureConfigPath`);
+2. `<dir of the crawl config>/<target>.measure.json`, when the snapshot is a member of a crawl set
+   and that file exists. The crawl config path is `configPath` in the set's `set.json`. A crawl with
+   that config loads the same file ([docs/flows.md](flows.md));
+3. `configs/<target>.measure.json` of the checkout the CLI runs from, when it exists (CLI only:
+   `MeasureOptions.configsDir`). It is found from the CLI's own location, never from the working
+   directory, so a measure started by the UI finds the same file as one typed in a shell;
+4. none.
+
+A file is validated by `loadMeasureConfig` and must name the snapshot's target. If it does not, or it
+is unreadable, measure fails with `invalid-config` and writes nothing. For a crawl set this is
+checked before any member is re-measured. With a file, `measureConfig` holds its `flows`, `presets`,
+`presetFor` and `levelsK`, and `sourcePath` is the file's absolute path. With none it is the pinned
+default: `{ measureConfigVersion: 1, target, sourcePath: null, flows: [], presets: {},
+presetFor: { desktop: 'none', tablet: 'none', mobile: 'none', custom: 'none' }, levelsK: 3 }`. The
+default has not changed since the first measure, so files written before flows were measured keep
+their hash.
+
+**The preset in force** (`presetInForce`, `src/measure/engines/in-force.ts`) chooses and times the
+flows of a snapshot. It is `presets[presetFor[<viewport class>]]` when the config declares that
+preset; else the built-in preset of that name (`mouse@1`, `touch@1`); else the built-in default of
+the viewport class (`DEFAULT_PRESET_FOR`: desktop and custom `mouse@1`, tablet and mobile
+`touch@1`). So the default config, whose `presetFor` says `none`, measures with the built-in
+presets. A declared preset with a constant an engine cannot use is `invalid-config`.
+
+### Flows
+
+`flows` holds one C2 `FlowRecord` per flow of the snapshot, keyed by flow id: the declared flows in
+config order (config and joined), then one `auto:<stateId>` flow per non-start state in discovery
+order. Flow resolution ([docs/flows.md](flows.md#flow-resolution)) picks the path; measure times it
+and reads the [Path cost](#path-cost) leaves off it.
+
+```ts
+interface FlowRecord {
+  id: FlowId; name: string; kind: 'auto' | 'config' | 'joined'; status: 'resolved' | 'not-found';
+  path: FlowPath | null; fewestHops: number | null;
+  leaves: Record<LeafId, LeafValue>;       // the nine path.* leaves, scope 'whole'
+  timings: Record<string, PathTiming>;     // engine id -> timing; 'A' today
+}
+```
+
+- **Resolved.** `path` is the C5 `FlowPath` (each step holds a copy of its action and control),
+  `fewestHops` is the unweighted hop count, `timings.A` is engine A's `PathTiming`
+  (`engine: 'A'`, `version: 'klm@1'`, with its operator list) and every `path.*` leaf is `ok`.
+- **Not found.** `path` and `fewestHops` are null, `timings` is `{}` and every `path.*` leaf is `n/a`.
+  `FlowRecord` has no error field, so the reason flow resolution gave (the matcher that matched
+  nothing, the control that was never pressed, the segment config, a cap) is in each leaf's `error`.
+- **A timing that fails.** An engine that throws, or returns seconds that are not finite, is left out
+  of `timings`. When it is engine A, `path.seconds` is `failed` with the message. The other leaves of
+  that flow, and every other flow, are unaffected, and measure still exits 0.
+- **Coverage.** Every `path.*` leaf carries the coverage flow resolution reports for the flow: the
+  coverage of the graph searched, or of all the segments' graphs for a joined flow. On anything but
+  `complete`, a resolved path is the cheapest found so far and a `not-found` goal may still exist.
+
+Seconds in a timing are relative predictions, never measured time. Show them only with
+`timingLabel()` and the name of the preset in force ([docs/flows.md](flows.md#seconds-are-relative-predictions)).
+
+If the flows pass fails as a whole for a reason other than the config, measure still writes every
+state and app leaf, writes `flows: {}`, and records the reason in `flowsError` (a string, additive to
+C2, present only in this case), so a reader can tell "not measured" from "no flows". The same reason
+is logged as `<snapshot id>: flows not measured (<why>)`. `flowsError` is in `scores.json` only;
+`scores.sqlite` has no column for it.
+
+A joined flow is measured on the members crawled with its first segment's config, and only when the
+snapshot is a member of a crawl set (the set's `configPath` says which config that is). Its later
+segments are read from the most recent crawl set of each segment's config under the same runs root.
 
 ## Staleness
 
@@ -175,9 +239,23 @@ Checked at read time (`staleness()` in `src/measure/scores.ts`, `scoresStaleness
 | Reason | Test | Meaning |
 |---|---|---|
 | `graph-changed` | sha256 of the current `graph.json` bytes differs from `graphHash` (e.g. after `crawl --resume`) | re-measure required |
-| `measure-config-changed` | the current measure config hash differs from `measureConfigHash` | re-measure required |
+| `measure-config-changed` | the current measure config hash differs from `measureConfigHash` (see below) | re-measure required |
 | `measure-version-changed` | `MEASURE_VERSION` differs from `measureVersion` (e.g. a file from before `measure@2`, coverage-flags) | re-measure required |
 | `leaves-added` | `registryVersion` is older than the registry's | still valid; newer leaves are absent |
+
+**The current measure config.** The target is read from graph.json, never from scores.json's own
+`measureConfig.target`. For scores measured with no measure config file (`sourcePath` null), the
+current config is the pinned default of that target. For scores measured with a file, it is the
+embedded `measureConfig`, re-hashed: it must still name the snapshot's target and match
+`measureConfigHash`. The read library opens no file outside its roots, so it does not re-read the
+measure config file, and an edit to it does not show there. `measure --show` does re-check
+(`measureConfigChanged` in `src/measure/index.ts`): it finds the config as measure would, or re-reads
+the embedded `sourcePath`, and reports `measure-config-changed` when the file was edited, added,
+removed or is no longer valid. The embedded path comes from a data file, so it is opened only when it
+is absolute, is named `<target>.measure.json`, and `lstat` shows a regular file of at most 1 MiB
+(`MAX_EMBEDDED_CONFIG_BYTES`). A symlink, FIFO, device, larger file or other name reads as
+`measure-config-changed` without being opened. So scores measured with `--measure-config` on a file
+of another name need `--measure-config` again on `--show`.
 
 `--show` refuses the first three (`stale-graph`, no ranking) and prints the ranking with a warning on
 stderr for `leaves-added`. Re-running `measure <run-dir>` clears every reason.
@@ -243,7 +321,8 @@ have no entry.
 unit, scopes, curve, bounds, informational, since). Implementations sit next to it and are wired up
 in `src/measure/index.ts`: the per-state (fold/page) leaves in `STATE_LEAVES`, the structural
 families (Levels, Connectivity; scope `whole`) in `STRUCTURAL_FAMILIES`, which measure the whole
-graph at once.
+graph at once, and the Path cost family (level `flow`, scope `whole`) in `buildFlowRecords`
+(`src/measure/leaves/path-cost.ts`), one value per flow.
 
 | Leaf | Family | Level | Unit | Scopes | Curve | Since |
 |---|---|---|---|---|---|---|
@@ -274,14 +353,24 @@ graph at once.
 | `connectivity.betweenness` | connectivity | state | ratio | whole | linear-clamped [0, 1] | 4 |
 | `connectivity.compactness` | connectivity | app | ratio | whole | linear-clamped [0, 1] | 4 |
 | `connectivity.stratum` | connectivity | app | ratio | whole | linear-clamped [0, 1] | 4 |
+| `path.steps` | path | flow | steps | whole | log-normal | 5 |
+| `path.clicks` | path | flow | clicks | whole | log-normal | 5 |
+| `path.typing` | path | flow | chars | whole | log-normal | 5 |
+| `path.selects` | path | flow | selects | whole | log-normal | 5 |
+| `path.scrolls` | path | flow | scrolls | whole | log-normal | 5 |
+| `path.screens` | path | flow | screens | whole | log-normal | 5 |
+| `path.branches` | path | flow | alternatives | whole | log-normal | 5 |
+| `path.seconds` | path | flow | s-relative | whole | log-normal | 5 |
+| `path.fewestHops` | path | flow | steps | whole | log-normal (informational) | 5 |
 
-`registryVersion` is 4 (leaves-items added the twelve leaves after `items.controls` in version 2;
+`registryVersion` is 5 (leaves-items added the twelve leaves after `items.controls` in version 2;
 leaves-groupings added the five Groupings leaves in version 3; leaves-levels-connectivity added the
-nine Levels and Connectivity leaves in version 4). `curve` is the
+nine Levels and Connectivity leaves in version 4; path-selection-leaves added the nine Path cost
+leaves in version 5, with `MEASURE_VERSION` unchanged). `curve` is the
 registry's default for calibration; a leaf is always scored with the curve its anchor names, so a
 leaf that is usually 0 (such as `items.riskyActions`) gets a `linear-clamped` anchor (see "Anchors").
 The bounded ratios carry `bounds: [0, 1]`, which the linear-clamped curve clamps to.
-`levels.discoveryDepth` is the only informational leaf: shown, never averaged.
+`levels.discoveryDepth` and `path.fewestHops` are the informational leaves: shown, never averaged.
 
 ### The fold rule
 
@@ -513,6 +602,47 @@ CD = 60, Cp = 0.5; stratum 0.6 by hand: prestige 6, 2, −4, 1, −5, absolute 1
 (prestige 8, 6, 1, −2, −4, −9) and Fig. 18 (the 4-node chain, absolute prestige 16 = LAP; the
 4-node cycle, 0). The formulas are the paper's; nothing in the story's design decision differed.
 
+### Path cost
+
+Nine leaves per flow (level `flow`, scope `whole`), in `FlowRecord.leaves`. All but `path.seconds`
+are counts read off the resolved `FlowPath`, the same for every engine. A step is one entry of
+`path.steps`: a click, a typed value, a select, or a navigation.
+
+| Leaf | Unit | Rule |
+|---|---|---|
+| `path.steps` | steps | the number of steps, a blocked last step included |
+| `path.clicks` | clicks | steps whose action type is `click`. A step over an `inferred-from-href` edge is one step and one click, and so is a blocked press |
+| `path.typing` | chars | characters typed: the sum of the length of `action.value` over the `type` steps (a null value counts 0) |
+| `path.selects` | selects | steps whose action type is `select` |
+| `path.scrolls` | scrolls | steps where engine A emits a `SCROLL`: the step has a stored control, is not a navigation, the control is outside the fold ([the fold rule](#the-fold-rule)) and its box starts at or below one viewport height. A hidden control that starts inside the first viewport counts 0, as in the engine |
+| `path.screens` | screens | distinct state ids among every step's `from` and non-null `to` |
+| `path.branches` | alternatives | the sum over steps of max(out-degree of the step's `from` state − 1, 0): the other ways out the person passed over. The out-degree is `connectivity.outDegree`'s count, distinct neighbour states over traversable edges, so `inferred-from-href` exits count and blocked, `budget:*` and `left-app` exits do not. A state visited by two steps counts twice |
+| `path.seconds` | s-relative | `timings.A.seconds`: engine A's relative prediction with the preset in force. Never measured time |
+| `path.fewestHops` | steps | `FlowRecord.fewestHops`: the fewest traversable steps between the same ends. Informational. For an auto flow it equals the target state's `levels.minSteps` |
+
+A flow of no steps (its start is its goal) has 0 for every count and 0 seconds. For a joined flow the
+counts run over all segments, `path.branches` reads each step's out-degree in the graph its segment
+was resolved in, and `path.scrolls` uses the measured member's viewport, as engine A does.
+
+**Choice time.** Engine A adds a choice time per step from `KlmContext.choiceSec(stateId)`. Measure
+answers with the `from` state's `items.choiceCostSec` page value from the `states` block being
+written, or null when that leaf is not `ok` (the engine then notes `choice n/a`). That is segment 0.
+A step of a joined flow's later segment takes its `from` state's value from that segment's own graph,
+computed by the same leaf, even when the member's graph has a state with the same id: each state id
+answers from the segment whose steps leave it.
+
+**Engines.** `ENGINES` in `src/measure/leaves/path-cost.ts` lists the engines that time each flow, and
+`timings` is keyed by engine id. A new engine is added there and nowhere else. Measure runs engines
+synchronously (`FlowEngine.time()` returns the `PathTiming`), through `timeKlm()` for engine A.
+**This deviates from C5**, whose `PathCostEngine.time()` returns a promise: measure writes
+`scores.json` synchronously and cannot await. `timeKlm()` and `createKlmEngine().time()` both call the
+one `timePath` in `src/measure/engines/klm.ts`, so the two cannot give different numbers. An engine
+that has to be awaited (engine B may) needs `measureRun` and `measureSet` to become async first.
+
+**Size.** Each step stored in `scores.json` holds a full copy of its control, and each timing holds
+its operator list. Flow resolution caps the auto-flow paths of one snapshot at 200,000 steps
+(`MAX_AUTO_FLOW_STEPS`). All auto flows share one Dijkstra search and one breadth-first search.
+
 ## scores.sqlite
 
 Built fresh under a temp name in the run directory and renamed over the old file (D2). It has no
@@ -522,7 +652,8 @@ other consumer in Epic 1. Only `src/measure/index.ts` imports `node:sqlite`; not
 | Table | Columns | Rows |
 |---|---|---|
 | `leaf_values` | `snapshot_id, level, subject_id, leaf_id, scope, value, status, coverage, error` | one per (subject, leaf, scope): `level` `'state'` with the state id, `'flow'` with the flow id (scope `whole`), `'app'` with the snapshot id (scope `whole`) |
-| `flows` | `snapshot_id, flow_id, name, kind, status, fewest_hops, path_json, timings_json` | one per flow; empty until flows are measured |
+| (none) | | `flowsError` is the one field of `scores.json` with no mirror here: when it is set, the `flows` table is empty and there is no `'flow'` row. Read `scores.json` to tell "not measured" from "no flows" |
+| `flows` | `snapshot_id, flow_id, name, kind, status, fewest_hops, path_json, timings_json` | one per `FlowRecord`: `path_json` is the `FlowPath` as JSON (NULL when not found), `timings_json` the `timings` object. The flow's `path.*` leaves are `leaf_values` rows of level `'flow'` |
 
 ## Scoring curves
 

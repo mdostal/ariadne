@@ -106,7 +106,8 @@ function handRanking(g: Graph): string[] {
 
 // ---------- compile-time contract checks (npm run typecheck) ----------
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
-const SCORES_FILE_KEYS: Record<keyof ScoresFile, true> = {
+// flowsError is optional: present only when the flows pass failed as a whole (test/flows.test.ts).
+const SCORES_FILE_KEYS: Record<Exclude<keyof ScoresFile, 'flowsError'>, true> = {
   scoresVersion: true, snapshotId: true, crawlSet: true, viewportClass: true, graphHash: true, measureConfigHash: true,
   measureConfig: true, measureVersion: true, registryVersion: true, measuredAt: true, states: true, flows: true, app: true,
 };
@@ -150,7 +151,7 @@ test('AC1: `measure <run-dir>` writes a raw member scores.json with every C2 fie
   const { sourcePath: _sp, ...hashed } = s.measureConfig;
   assert.equal(s.measureConfigHash, sha256(canonicalJson(hashed)));
   assert.equal(s.measureVersion, MEASURE_VERSION);
-  assert.equal(s.registryVersion, 4, 'leaves-items, leaves-groupings and leaves-levels-connectivity each bumped the registry once');
+  assert.equal(s.registryVersion, 5, 'leaves-items, leaves-groupings, leaves-levels-connectivity and path-selection-leaves each bumped the registry once');
   assert.match(s.measuredAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
   assert.ok(Date.parse(s.measuredAt) >= before - 1000);
   assert.deepEqual(Object.keys(s.states).sort(), graph.states.map((st) => st.id).sort());
@@ -165,7 +166,9 @@ test('AC1: `measure <run-dir>` writes a raw member scores.json with every C2 fie
     assert.deepEqual(Object.keys(e.leaves), leavesAt('state').map((l) => l.id));
     assert.deepEqual(Object.keys(e.leaves['items.controls']).sort(), ['fold', 'page']);
   }
-  assert.deepEqual(s.flows, {});
+  // One auto flow per non-start state, each with the nine path leaves (test/flows.test.ts checks the values).
+  assert.deepEqual(Object.keys(s.flows), graph.states.slice(1).map((st) => `auto:${st.id}`));
+  for (const f of Object.values(s.flows)) assert.deepEqual(Object.keys(f.leaves), leavesAt('flow').map((l) => l.id));
   // The app block holds the structural app leaves (leaves-levels-connectivity), in registry order.
   assert.deepEqual(s.app.completenessByFeature, {});
   assert.deepEqual(Object.keys(s.app.leaves), leavesAt('app').map((l) => l.id));
@@ -234,13 +237,14 @@ test('AC2: the fold rule reads geometry, never visibility "folded"', () => {
 
 test('AC2: the registry pins items.controls', () => {
   // leaves-items added twelve Items leaves (registryVersion 2), leaves-groupings five Groupings leaves
-  // (3), leaves-levels-connectivity nine structural leaves (4); items.controls is unchanged and first.
-  assert.equal(REGISTRY.registryVersion, 4);
+  // (3), leaves-levels-connectivity nine structural leaves (4), path-selection-leaves nine Path cost
+  // leaves (5); items.controls is unchanged and first.
+  assert.equal(REGISTRY.registryVersion, 5);
   assert.deepEqual(REGISTRY.leaves[0], { id: 'items.controls', family: 'items', level: 'state', unit: 'count', scopes: ['fold', 'page'], curve: 'log-normal', informational: false, since: 1 });
   assert.equal(leafDef('items.controls'), REGISTRY.leaves[0]);
   assert.equal(STATE_LEAVES[0], itemsControls);
   // STATE_LEAVES are the per-state (fold/page) leaves; the structural ones run over the whole graph.
-  assert.deepEqual(STATE_LEAVES.map((l) => l.def.id), REGISTRY.leaves.filter((l) => !isStructural(l)).map((l) => l.id));
+  assert.deepEqual(STATE_LEAVES.map((l) => l.def.id), REGISTRY.leaves.filter((l) => l.level === 'state' && !isStructural(l)).map((l) => l.id));
 });
 
 // ---------- AC3: ranking via src/read ----------
@@ -385,7 +389,7 @@ test('AC5: precedence graph-changed > measure-config-changed > measure-version-c
 
 // ---------- AC6: scores.sqlite ----------
 
-test('AC6: scores.sqlite mirrors scores.json: leaf_values per (state, leaf, scope), an empty flows table', () => {
+test('AC6: scores.sqlite mirrors scores.json: leaf_values per (state, leaf, scope), one flows row per flow', () => {
   const run = runCopy();
   // A previous mirror, with a table the writer never creates and a second name (hard link) for its file.
   const old = new DatabaseSync(join(run, 'scores.sqlite'));
@@ -399,7 +403,7 @@ test('AC6: scores.sqlite mirrors scores.json: leaf_values per (state, leaf, scop
     const cols = (t: string): string[] => (db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
     assert.deepEqual(cols('leaf_values'), ['snapshot_id', 'level', 'subject_id', 'leaf_id', 'scope', 'value', 'status', 'coverage', 'error']);
     assert.ok(cols('flows').length > 0, 'flows table exists');
-    assert.deepEqual(db.prepare('SELECT * FROM flows').all(), []);
+    assert.deepEqual((db.prepare('SELECT flow_id FROM flows ORDER BY rowid').all() as { flow_id: string }[]).map((r) => r.flow_id), Object.keys(scores.flows));
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((t) => t.name);
     assert.deepEqual(tables, ['flows', 'leaf_values'], 'built fresh: the old file was replaced, not reopened');
     const rows = db.prepare('SELECT * FROM leaf_values ORDER BY subject_id, leaf_id, scope').all() as Record<string, unknown>[];

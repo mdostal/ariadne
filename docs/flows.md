@@ -384,6 +384,46 @@ few hundred steps. For path-selection-leaves: every step references the graph's 
 `control` objects, so the paths cost little in memory, but each step written to `scores.json` is a
 full copy of its control. Budget for at most 200,000 steps per member, and time flows one at a time.
 
+## Path selection and re-time
+
+`buildFlowRecords(graph, states, cfg, opts)` (`src/measure/leaves/path-cost.ts`) is what
+`ariadne measure` runs after the state leaves. It turns every flow of the snapshot into one C2
+`FlowRecord` in the `flows` block of `scores.json`
+([docs/measure.md](measure.md#flows)).
+
+1. **The preset in force.** `presetInForce(cfg, viewport.class)`
+   (`src/measure/engines/in-force.ts`) returns the preset and its name:
+   `cfg.presets[cfg.presetFor[class]]` when the config declares it, else the built-in preset of that
+   name, else `DEFAULT_PRESETS[DEFAULT_PRESET_FOR[class]]`. A target with no measure config lands on
+   the last rule. A declared preset that fails `presetProblem` is a `ConfigError`. The name is what
+   `timingLabel()` takes.
+2. **Selection.** `resolveFlows` chooses each path with that preset, by the approximate step cost
+   above. Path choice is unchanged by this step and is never repeated per engine.
+3. **Re-time.** Every engine in `ENGINES` times the chosen `FlowPath` with the same preset, and
+   `FlowRecord.timings[engine.id]` holds its `PathTiming`. Engine A is the only engine today. The
+   engines in `ENGINES` are synchronous (`FlowEngine`), a recorded deviation from C5's async
+   `PathCostEngine`; both forms of engine A call the one `timePath`. Its
+   exact time can rank two paths differently from the approximate cost that chose between them; the
+   chosen path stays, because selection must not depend on an engine.
+4. **Leaves.** The nine `path.*` leaves are read off the path
+   ([docs/measure.md](measure.md#path-cost)): steps, clicks, typed characters, selects, scrolls,
+   screens and branches are counts that no engine changes; `path.seconds` is `timings.A.seconds`;
+   `path.fewestHops` is the flow's fewest-hops count.
+
+An `inferred-from-href` step is counted and timed like any other click, and `inferred-from-href`
+exits count towards `path.branches`: the traversable-edge rule above is the only one. So
+`path.fewestHops` of an auto flow equals the target state's `levels.minSteps`.
+
+A `not-found` flow keeps its record, with no path, no timing and `n/a` leaves that carry the reason.
+An engine that throws fails `path.seconds` of that one flow.
+
+**The measure config measure uses** is found in this order: `--measure-config <file>`; the
+`<target>.measure.json` next to the crawl config of the snapshot's crawl set; `configs/<target>.measure.json`
+of the checkout the CLI runs from (not the working directory); none. `configs/flayr.measure.json` is the committed one for flayr: the
+two built-in presets written out, `presetFor` as `DEFAULT_PRESET_FOR`, `levelsK` 3 and no declared
+flow yet. Because it sits next to the flayr crawl configs, a flayr crawl loads it too, and it is part
+of that crawl's `configHash`.
+
 ## Engine A
 
 Engine A (`src/measure/engines/klm.ts`, id `A`, version `klm@1`) times one resolved `FlowPath`. It
@@ -546,8 +586,8 @@ function, so a preset that flow resolution accepts never makes engine A throw.
 
 **Which preset a flow is timed with.** Flow resolution prices steps with
 `cfg.presets[cfg.presetFor[viewport.class]]`, and with unit costs when the config declares none.
-Engine A always needs a preset; `DEFAULT_PRESET_FOR[viewport.class]` is the fallback for the caller
-to use.
+Engine A always needs a preset. Measure gives both the same one, the preset in force
+(`presetInForce`, below), so a path is chosen and timed with the same constants.
 
 ### Modelling notes
 

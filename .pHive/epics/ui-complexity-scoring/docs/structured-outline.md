@@ -185,6 +185,16 @@ export interface SetScoresFile {
 }
 ```
 
+**Additions made during execution (path-selection-leaves, 2026-11-23).** Additive to C2; no C2 name changed.
+
+```ts
+export interface ScoresFile {             // C2 fields as above, plus:
+  flowsError?: string;                    // present only when the flows pass failed as a whole: the reason.
+}                                         // `flows` is then {} ("not measured", not "no flows"). Raw: no score.
+```
+
+Also recorded by that story: measure runs path-cost engines synchronously (`FlowEngine` in `src/measure/leaves/path-cost.ts`), a deviation from C5's async `PathCostEngine.time()`. Engine A's two forms share one `timePath`. An engine that must be awaited needs measure to become async first.
+
 `scores.json` carries no curves version and no leaf scores, so a new curves version never makes it stale. Within `states`, `flows` and `app`, leaves are keyed by `LeafId`, and the container implies the level. Anchors, UI columns and anything mixing levels use `QualifiedLeafId`. `scores.sqlite` mirrors the file (one `leaf_values` table with a `level` column, plus `flows`), is built fresh and renamed per D2, and has no other consumer in Epic 1.
 
 **Staleness** is detected at read time:

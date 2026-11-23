@@ -66,8 +66,23 @@ function stalenessOf(scores: ScoresFile, graphBytes: Uint8Array | null): StaleRe
   if (hash !== scores.graphHash) return 'graph-changed';
   const target = graphTargetOf(hash, graphBytes);
   if (target === null) return 'graph-changed';
-  const current = measureConfigHash(resolvedMeasureConfig(target));
-  return staleness(scores, graphBytes, current, MEASURE_VERSION, REGISTRY.registryVersion);
+  return staleness(scores, graphBytes, currentConfigHash(scores, target), MEASURE_VERSION, REGISTRY.registryVersion);
+}
+
+/**
+ * The hash scores.measureConfigHash is compared with. Scores measured with no measure config file
+ * (measureConfig.sourcePath null) are compared with the built-in config of `target`, so a change to
+ * that default reads as 'measure-config-changed'. Scores measured with a file embed the config that
+ * was used: the embedded config is re-hashed, so it must still name `target` and match its own
+ * recorded hash. The file itself is not re-read here (the read library opens nothing outside its
+ * roots), so an edit to it shows on the next measure, not as a stale reason.
+ */
+function currentConfigHash(scores: ScoresFile, target: string): string {
+  const mc: Partial<ScoresFile['measureConfig']> | null | undefined = scores.measureConfig;
+  if (typeof mc === 'object' && mc !== null && typeof mc.sourcePath === 'string' && mc.target === target) {
+    return measureConfigHash(mc as ScoresFile['measureConfig']);
+  }
+  return measureConfigHash(resolvedMeasureConfig(target));
 }
 
 /** snapshot.target of the graph.json whose bytes are `bytes` (sha256 `hash`), or null when it has none. Cached by hash: graph.json is parsed once per content. */

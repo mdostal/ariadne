@@ -166,6 +166,14 @@ function timePath(path: FlowPath, preset: EnginePreset, ctx: KlmContext): PathTi
 }
 
 /**
+ * Engine A's timing as a plain function, for a caller that cannot await (measure writes scores.json
+ * synchronously): the same PathTiming as `createKlmEngine(ctx).time(path, preset)` resolves to.
+ */
+export function timeKlm(path: FlowPath, preset: EnginePreset, ctx: KlmContext): PathTiming {
+  return timePath(path, preset, ctx);
+}
+
+/**
  * Engine A. `time()` is a pure function of (path, preset, ctx.choiceSec): the same inputs give a
  * deep-equal PathTiming, and neither the path nor the preset is changed. A preset with a missing,
  * non-finite or negative constant, or a pointing slope b that is not > 0, rejects with a TypeError naming the field.

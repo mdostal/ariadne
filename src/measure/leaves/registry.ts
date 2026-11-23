@@ -1,6 +1,6 @@
 // The leaf registry (C2 LeafRegistry): every leaf Measure knows, as data. Implementations live
-// next to this file (items.ts, groupings.ts, levels.ts, connectivity.ts) and are wired up in
-// src/measure/index.ts.
+// next to this file (items.ts, groupings.ts, levels.ts, connectivity.ts, path-cost.ts) and are wired
+// up in src/measure/index.ts.
 //
 // Adding a leaf bumps registryVersion (older scores files then read as 'leaves-added', still
 // valid); changing how an existing leaf is extracted bumps MEASURE_VERSION in ../scores.ts instead.
@@ -28,11 +28,18 @@ const structural = (
   id, family: id.slice(0, id.indexOf('.')) as LeafDef['family'], level, unit, scopes: ['whole'], curve,
   ...(opts.bounds ? { bounds: opts.bounds } : {}), informational: opts.informational ?? false, since,
 });
+/**
+ * A Path cost leaf (path-selection-leaves, registry 5): level 'flow', scope 'whole', one value per
+ * FlowRecord, read off the flow's resolved FlowPath. Rules: docs/measure.md "Path cost".
+ */
+const path = (id: LeafId, unit: string, since: number, informational = false): LeafDef => ({
+  id, family: 'path', level: 'flow', unit, scopes: ['whole'], curve: 'log-normal', informational, since,
+});
 const FOLD_PAGE: LeafScope[] = ['fold', 'page'];
 const PAGE: LeafScope[] = ['page'];
 
 export const REGISTRY: LeafRegistry = {
-  registryVersion: 4,
+  registryVersion: 5,
   leaves: [
     items('items.controls', 'count', FOLD_PAGE, 1),
     // leaves-items (registry 2). Catalogue: docs/measure.md "Items".
@@ -65,6 +72,16 @@ export const REGISTRY: LeafRegistry = {
     structural('connectivity.betweenness', 'state', 'ratio', 'linear-clamped', 4, { bounds: [0, 1] }),
     structural('connectivity.compactness', 'app', 'ratio', 'linear-clamped', 4, { bounds: [0, 1] }),
     structural('connectivity.stratum', 'app', 'ratio', 'linear-clamped', 4, { bounds: [0, 1] }),
+    // path-selection-leaves (registry 5), level 'flow', scope 'whole'. Catalogue: docs/measure.md "Path cost".
+    path('path.steps', 'steps', 5),
+    path('path.clicks', 'clicks', 5),
+    path('path.typing', 'chars', 5),
+    path('path.selects', 'selects', 5),
+    path('path.scrolls', 'scrolls', 5),
+    path('path.screens', 'screens', 5),
+    path('path.branches', 'alternatives', 5),
+    path('path.seconds', 's-relative', 5),
+    path('path.fewestHops', 'steps', 5, true),
   ],
 };
 

@@ -1,14 +1,18 @@
 // flows-resolve: every flow resolves to one deterministic C5 FlowPath, or 'not-found'.
 // Specs: .pHive/epics/ui-complexity-scoring/specs/flows-resolve.feature. Rules: docs/flows.md.
+import { execFileSync, spawnSync } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { buildConfig, ConfigError } from '../src/config.ts';
 import { runCrawlSet } from '../src/crawl/crawl-set.ts';
-import { validateMeasureConfig, type FlowDecl, type JoinedFlowDecl } from '../src/measure/config.ts';
+import { loadMeasureConfig, validateMeasureConfig, type FlowDecl, type JoinedFlowDecl, type MeasureConfig } from '../src/measure/config.ts';
+import { presetInForce } from '../src/measure/engines/in-force.ts';
+import { createKlmEngine, DEFAULT_PRESET_FOR, DEFAULT_PRESETS, timeKlm } from '../src/measure/engines/klm.ts';
 import type { EnginePreset } from '../src/measure/engines/types.ts';
 import {
   approxStepCost, autoFlows, cheapestPath, fewestHops, flowSearch, MAX_AUTO_FLOW_STEPS, MAX_JOINED_SEGMENTS, MAX_SEARCH_STATES, MAX_VIA_STOPS, resolveFlows,
@@ -16,10 +20,16 @@ import {
   segmentReadIn, stepPreset, type ResolvedFlow, type SegmentRead,
 } from '../src/measure/flows.ts';
 import { isTraversable, structuralContext } from '../src/measure/graph.ts';
-import { measureRun } from '../src/measure/index.ts';
+import { MAX_EMBEDDED_CONFIG_BYTES, measureConfigChanged, measureConfigFor, measureGraph, measureRun, measureSet } from '../src/measure/index.ts';
+import { choiceCostSec } from '../src/measure/leaves/items.ts';
+import { writeGraphJson } from '../src/store.ts';
 import { measureLevels } from '../src/measure/leaves/levels.ts';
-import type { ResolvedMeasureConfig } from '../src/measure/scores.ts';
+import { ENGINES, PATH_LEAF_IDS, type FlowEngine } from '../src/measure/leaves/path-cost.ts';
+import { leavesAt, REGISTRY } from '../src/measure/leaves/registry.ts';
+import { MEASURE_VERSION, measureConfigHash, resolvedMeasureConfig, type FlowRecord, type LeafValue, type ResolvedMeasureConfig, type ScoresFile } from '../src/measure/scores.ts';
 import type { ActionRef, Control, Edge, Graph, RiskKind, State } from '../src/model.ts';
+import { createReadApi } from '../src/read/index.ts';
+import { scoresStalenessAtPath } from '../src/read/scores.ts';
 import { NotFoundError } from '../src/read/validate.ts';
 import { startFixture, type Fixture } from './fixtures/server.ts';
 import { sampleGraph } from './helpers.ts';
@@ -790,4 +800,497 @@ test('AC5 (fixture): a joined flow over two crawl sets concatenates both segment
   // A relative segment config resolves against the measure config file's directory.
   const relative = { ...cfgOf([{ ...decl, segments: [{ ...decl.segments[0], config: 'joined-segment-a.json' }, { ...decl.segments[1], config: './joined-segment-b.json' }] }]), sourcePath: join(dirname(CONFIG_A), 'fixture.measure.json') };
   assert.equal(byId(resolveFlows(graphA, relative, opts), 'sign-up-and-publish').status, 'resolved');
+});
+
+// ====================================================================================================
+// path-selection-leaves: FlowRecords, engine timings and the path.* leaves in scores.json.
+// Specs: .pHive/epics/ui-complexity-scoring/specs/path-selection-leaves.feature. Rules: docs/measure.md "Path cost".
+// ====================================================================================================
+
+const PATH_IDS = ['path.steps', 'path.clicks', 'path.typing', 'path.selects', 'path.scrolls', 'path.screens', 'path.branches', 'path.seconds', 'path.fewestHops'];
+const FLOW_RECORD_KEYS = ['fewestHops', 'id', 'kind', 'leaves', 'name', 'path', 'status', 'timings'];
+const NONE = { desktop: 'none', tablet: 'none', mobile: 'none', custom: 'none' };
+/** A measure config as measure resolves it from a file: `flows` declared, no preset declared. */
+const fileCfg = (target: string, flows: MeasureConfig['flows'], over: Partial<MeasureConfig> = {}): ResolvedMeasureConfig =>
+  resolvedMeasureConfig(target, { config: { measureConfigVersion: 1, target, flows, presets: {}, presetFor: NONE, levelsK: 3, ...over }, sourcePath: '/nowhere/x.measure.json' });
+const values = (r: FlowRecord): Record<string, number | null> => Object.fromEntries(Object.entries(r.leaves).map(([k, v]) => [k, v.value]));
+const statuses = (r: FlowRecord): string[] => [...new Set(Object.values(r.leaves).map((v) => v.status))];
+
+/**
+ * home -> list (an inferred-from-href link) -> form (typing 'hello' into a field below the fold)
+ * -> end (a select) -> the risky Publish (a blocked press). Traversable out-degrees: home 2 (list,
+ * other; its blocked, budget and left-app exits do not count), list 3 (form, home, other), form 1,
+ * end 2 (home, other).
+ */
+function handGraph(): Graph {
+  const link = control('List');
+  const field = control('Name', { box: { x: 0, y: 2000, width: 200, height: 30 } });   // viewport 1280 x 800: below the fold
+  const pick = control('Kind');
+  const publish = control('Publish', { risk: 'destructive', riskReason: 'name' });
+  return graphOf(
+    [
+      { id: 'home', controls: [link, control('Delete', { risk: 'destructive', riskReason: 'name' })] },
+      { id: 'list', controls: [field] }, { id: 'form', controls: [pick] }, { id: 'end', controls: [publish] }, { id: 'other' },
+    ],
+    [
+      { from: 'home', to: 'list', action: click(link.key), activated: false, note: 'inferred-from-href' },
+      { from: 'home', to: 'other' },
+      blocked('home', 'destructive', 'blocked:destructive', 'button|Delete|0'),
+      { from: 'home', to: null, note: 'budget:max-states' },
+      { from: 'home', to: 'end', note: 'left-app' },
+      { from: 'list', to: 'form', action: { type: 'type', controlKey: field.key, value: 'hello' } },
+      { from: 'list', to: 'home' }, { from: 'list', to: 'other' },
+      { from: 'form', to: 'end', action: { type: 'select', controlKey: pick.key, value: 'opt' } },
+      { from: 'end', to: 'home' }, { from: 'end', to: 'other' },
+      blocked('end', 'destructive', 'blocked:destructive', publish.key),
+    ],
+  );
+}
+const HAND_PUBLISH: FlowDecl = { id: 'publish', name: 'Publish', to: { control: { name: 'Publish' } } };
+const HAND_MISSING: FlowDecl = { id: 'missing', name: 'Missing', to: { heading: 'No such heading' } };
+const measuredHand = (opts: Parameters<typeof measureGraph>[2] = {}): ScoresFile => {
+  const g = handGraph();
+  return measureGraph(g, Buffer.from(JSON.stringify(g)), { measureConfig: fileCfg('t', [HAND_PUBLISH, HAND_MISSING]), ...opts });
+};
+
+test('path leaves AC2: steps, clicks, typing, selects, scrolls, screens, branches and fewestHops equal the hand counts; seconds is timings.A.seconds', async () => {
+  const scores = measuredHand();
+  const r = scores.flows.publish;
+  assert.deepEqual(Object.keys(r).sort(), FLOW_RECORD_KEYS);
+  assert.deepEqual([r.id, r.name, r.kind, r.status], ['publish', 'Publish', 'config', 'resolved']);
+  assert.deepEqual(r.path!.steps.map((s) => [s.from, s.to, s.action.type, s.blocked]), [
+    ['home', 'list', 'click', false], ['list', 'form', 'type', false], ['form', 'end', 'select', false], ['end', null, 'click', true],
+  ]);
+  assert.deepEqual(Object.keys(r.leaves), PATH_IDS);
+  assert.deepEqual(statuses(r), ['ok']);
+  const { 'path.seconds': seconds, ...counts } = values(r);
+  assert.deepEqual(counts, {
+    'path.steps': 4,        // the blocked press is a step
+    'path.clicks': 2,       // the inferred-from-href link and the blocked press
+    'path.typing': 5,       // 'hello'
+    'path.selects': 1,
+    'path.scrolls': 1,      // the Name field starts at y 2000
+    'path.screens': 4,      // home, list, form, end
+    'path.branches': 4,     // (2 - 1) + (3 - 1) + (1 - 1) + (2 - 1)
+    'path.fewestHops': 4,   // three hops and the press
+  });
+  assert.equal(r.fewestHops, 4);
+  assert.deepEqual(Object.keys(r.timings), ['A']);
+  assert.deepEqual([r.timings.A.engine, r.timings.A.version], ['A', 'klm@1']);
+  assert.equal(seconds, r.timings.A.seconds);
+  assert.ok(r.timings.A.operators.some((o) => o.op === 'SCROLL'), 'the engine scrolled where path.scrolls counted');
+  // The exact re-time: engine A on the stored path with the preset in force (no preset declared: mouse@1
+  // on desktop) and each state's items.choiceCostSec page value from the same scores.
+  const choiceSec = (id: string): number | null => scores.states[id].leaves['items.choiceCostSec'].page!.value;
+  assert.deepEqual(r.timings.A, await createKlmEngine({ choiceSec }).time(r.path!, DEFAULT_PRESETS['mouse@1']));
+  assert.ok(r.timings.A.operators.some((o) => o.op === 'CHOICE'));
+  // Every leaf carries the flow's coverage and no error.
+  for (const v of Object.values(r.leaves)) assert.deepEqual([v.coverage, v.error], ['complete', null]);
+});
+
+test('path leaves: one record per flow, declared first then auto; fewestHops of an auto flow is levels.minSteps; a flow of no steps counts 0', () => {
+  const g = handGraph();
+  const start: FlowDecl = { id: 'stay', name: 'Stay', to: { route: '/home' } };
+  const scores = measureGraph(g, Buffer.from('x'), { measureConfig: fileCfg('t', [HAND_PUBLISH, start]) });
+  assert.deepEqual(Object.keys(scores.flows), ['publish', 'stay', 'auto:list', 'auto:form', 'auto:end', 'auto:other']);
+  for (const id of ['list', 'form', 'end', 'other']) {
+    const r = scores.flows[`auto:${id}`];
+    assert.deepEqual([r.kind, r.status], ['auto', 'resolved']);
+    assert.equal(r.leaves['path.fewestHops'].value, scores.states[id].leaves['levels.minSteps'].whole!.value);
+    assert.equal(r.leaves['path.steps'].value, r.path!.steps.length);
+  }
+  assert.deepEqual(values(scores.flows.stay), Object.fromEntries(PATH_IDS.map((id) => [id, 0])));
+  assert.deepEqual(scores.flows.stay.timings.A.operators, []);
+  // Raw only (C2): no curve, score or complexity anywhere in the flows block.
+  const keys = new Set<string>();
+  JSON.stringify(scores.flows, (k, v) => { keys.add(k); return v; });
+  for (const k of ['curves', 'curve', 'score', 'scores', 'complexity', 'anchor']) assert.ok(!keys.has(k), k);
+  assert.equal(scores.measureVersion, MEASURE_VERSION);
+});
+
+test('path leaves AC3: a not-found flow has no path, no timing and n/a leaves that carry the reason', () => {
+  const r = measuredHand().flows.missing;
+  assert.deepEqual(Object.keys(r).sort(), FLOW_RECORD_KEYS);
+  assert.deepEqual([r.kind, r.status, r.path, r.fewestHops, r.timings], ['config', 'not-found', null, null, {}]);
+  assert.deepEqual(Object.keys(r.leaves), PATH_IDS);
+  for (const v of Object.values(r.leaves)) {
+    assert.deepEqual([v.value, v.status, v.coverage], [null, 'n/a', 'complete']);
+    assert.match(v.error!, /to matches no state/);
+  }
+});
+
+test('path leaves AC4: a timing that throws fails path.seconds of that flow only', () => {
+  const boom = (ctx: Parameters<(typeof ENGINES)[number]>[0]): FlowEngine => ({
+    id: 'A', version: 'klm@1',
+    time(path, preset) {
+      if (path.flowId === 'publish') throw new Error('engine A fell over');
+      return timeKlm(path, preset, ctx);
+    },
+  });
+  const nan = (): FlowEngine => ({ id: 'B', version: 'b@0', time: () => ({ seconds: Number.NaN, operators: [], engine: 'B', version: 'b@0' }) });
+  const scores = measuredHand({ engines: [boom, nan] });
+  const good = measuredHand();
+  const r = scores.flows.publish;
+  assert.equal(r.status, 'resolved');
+  assert.deepEqual(r.timings, {});
+  assert.deepEqual(r.leaves['path.seconds'], { value: null, status: 'failed', coverage: 'complete', error: 'engine A fell over' });
+  const { 'path.seconds': _s, ...rest } = r.leaves;
+  const { 'path.seconds': _g, ...goodRest } = good.flows.publish.leaves;
+  assert.deepEqual(rest, goodRest, 'the other leaves of that flow are unaffected');
+  assert.deepEqual(r.path, good.flows.publish.path);
+  // Every other flow is timed as usual, and an engine with no finite seconds is left out of timings.
+  for (const id of Object.keys(good.flows).filter((x) => x !== 'publish')) assert.deepEqual(scores.flows[id], good.flows[id], id);
+  assert.deepEqual(scores.states, good.states);
+  assert.deepEqual(scores.app, good.app);
+});
+
+test('path leaves: the preset in force is the declared one, else the built-in of that name, else the default of the viewport class', () => {
+  assert.deepEqual(presetInForce({ presets: {}, presetFor: NONE }, 'desktop'), { name: 'mouse@1', preset: DEFAULT_PRESETS['mouse@1'] });
+  assert.deepEqual(presetInForce({ presets: {}, presetFor: NONE }, 'mobile'), { name: 'touch@1', preset: DEFAULT_PRESETS['touch@1'] });
+  assert.deepEqual(presetInForce({ presets: {}, presetFor: { ...NONE, desktop: 'touch@1' } }, 'desktop'), { name: 'touch@1', preset: DEFAULT_PRESETS['touch@1'] });
+  assert.deepEqual(presetInForce({ presets: { kb: KB }, presetFor: { ...NONE, desktop: 'kb' } }, 'desktop'), { name: 'kb', preset: KB });
+  const bad = { presets: { kb: { ...KB, klm: { ...KB.klm, K: -1 } } }, presetFor: { ...NONE, desktop: 'kb' } };
+  assert.throws(() => presetInForce(bad, 'desktop'), (e: unknown) => e instanceof ConfigError && /presets\.kb: klm\.K/.test(e.message));
+  // Measure chooses and times with it: a declared preset changes the seconds, and a bad one is a ConfigError.
+  const g = handGraph();
+  const withKb = measureGraph(g, Buffer.from('x'), { measureConfig: fileCfg('t', [HAND_PUBLISH], { presets: { kb: KB }, presetFor: { ...NONE, desktop: 'kb' } }) });
+  assert.notEqual(withKb.flows.publish.leaves['path.seconds'].value, measuredHand().flows.publish.leaves['path.seconds'].value);
+  assert.throws(() => measureGraph(g, Buffer.from('x'), { measureConfig: fileCfg('t', [], bad) }), ConfigError);
+  // With no measure config the embedded config and its hash are the ones from before flows were measured.
+  const plain = measureGraph(g, Buffer.from('x'));
+  assert.deepEqual(plain.measureConfig, { measureConfigVersion: 1, target: 't', sourcePath: null, flows: [], presets: {}, presetFor: NONE, levelsK: 3 });
+  assert.deepEqual(Object.keys(plain.flows), ['auto:list', 'auto:form', 'auto:end', 'auto:other']);
+  assert.deepEqual(plain.flows['auto:list'], measuredHand().flows['auto:list']);
+});
+
+test('path leaves AC6: the registry holds nine path leaves at level flow, scope whole; registryVersion 5', () => {
+  const units: Record<string, string> = {
+    'path.steps': 'steps', 'path.clicks': 'clicks', 'path.typing': 'chars', 'path.selects': 'selects', 'path.scrolls': 'scrolls',
+    'path.screens': 'screens', 'path.branches': 'alternatives', 'path.seconds': 's-relative', 'path.fewestHops': 'steps',
+  };
+  assert.equal(REGISTRY.registryVersion, 5);
+  assert.deepEqual(leavesAt('flow'), PATH_IDS.map((id) => ({
+    id, family: 'path', level: 'flow', unit: units[id], scopes: ['whole'], curve: 'log-normal', informational: id === 'path.fewestHops', since: 5,
+  })));
+  assert.deepEqual(REGISTRY.leaves.filter((l) => l.family === 'path'), leavesAt('flow'));
+  assert.deepEqual(PATH_LEAF_IDS, PATH_IDS);
+  assert.equal(MEASURE_VERSION, 'measure@2', 'adding leaves bumps the registry, not the measure version');
+});
+
+test('path leaves AC7: configs/flayr.measure.json is valid: the two built-in presets, a preset per viewport class, no flows', () => {
+  const mc = loadMeasureConfig(join(REPO, 'configs', 'flayr.measure.json'));
+  assert.deepEqual(mc, { measureConfigVersion: 1, target: 'flayr', flows: [], presets: { ...DEFAULT_PRESETS }, presetFor: { ...DEFAULT_PRESET_FOR }, levelsK: 3 });
+  assert.deepEqual(Object.keys(mc.presets), ['mouse@1', 'touch@1']);
+  assert.deepEqual(Object.keys(mc.presetFor).sort(), ['custom', 'desktop', 'mobile', 'tablet']);
+  for (const cls of ['desktop', 'tablet', 'mobile', 'custom'] as const) {
+    assert.deepEqual(presetInForce(mc, cls), presetInForce({ presets: {}, presetFor: NONE }, cls), `${cls}: the same preset as with no config`);
+  }
+  assert.doesNotMatch(readFileSync(join(REPO, 'configs', 'flayr.measure.json'), 'utf8'), /storageState|password|token|secret|cookie/i);
+});
+
+test('path leaves: measureConfigFor takes the given file, else the one next to the crawl config, else the one in configsDir, else none', () => {
+  const dir = tmp('mc');
+  const write = (sub: string, target: string): string => {
+    mkdirSync(join(dir, sub), { recursive: true });
+    const p = join(dir, sub, 't.measure.json');
+    writeFileSync(p, JSON.stringify({ measureConfigVersion: 1, target, flows: [{ ...HAND_PUBLISH, name: sub }], presets: {}, presetFor: NONE, levelsK: 2 }));
+    return p;
+  };
+  const given = write('given', 't');
+  const sibling = write('crawl', 't');
+  const inDir = write('configs', 't');
+  const crawlConfig = join(dir, 'crawl', 't-anon.json');
+  const src = (o: Parameters<typeof measureConfigFor>[1], crawl: string | null): string | null => measureConfigFor('t', o, crawl).sourcePath;
+  assert.equal(src({ measureConfigPath: given, configsDir: join(dir, 'configs') }, crawlConfig), given);
+  assert.equal(src({ configsDir: join(dir, 'configs') }, crawlConfig), sibling);
+  assert.equal(src({ configsDir: join(dir, 'configs') }, null), inDir);
+  assert.equal(src({ configsDir: join(dir, 'configs') }, join(dir, 'elsewhere', 'c.json')), inDir);
+  assert.equal(src({}, null), null);
+  assert.equal(src({ measureConfigPath: null, configsDir: join(dir, 'configs') }, crawlConfig), null);
+  const rmc = measureConfigFor('t', { measureConfigPath: given }, null);
+  assert.deepEqual([rmc.levelsK, rmc.flows.length, rmc.target], [2, 1, 't']);
+  assert.deepEqual(measureConfigFor('t', {}, null), resolvedMeasureConfig('t'));
+  // A file for another target, a missing file and a target that is no slug.
+  assert.throws(() => measureConfigFor('u', { measureConfigPath: given }, null), (e: unknown) => e instanceof ConfigError && /target/.test(e.message));
+  assert.throws(() => measureConfigFor('t', { measureConfigPath: join(dir, 'gone.json') }, null), ConfigError);
+  assert.equal(measureConfigFor('../x', { configsDir: join(dir, 'configs') }, crawlConfig).sourcePath, null);
+});
+
+test('path leaves: nothing src/read reaches imports path-cost.ts or flows.ts', () => {
+  const seen = walkImports(join(REPO, 'src', 'read', 'index.ts'));
+  for (const file of seen.keys()) assert.ok(!/src\/measure\/(flows|index)\.ts$|src\/measure\/leaves\/path-cost\.ts$/.test(file), `src/read reaches ${file}`);
+  assert.ok([...seen.keys()].some((f) => f.endsWith(join('leaves', 'registry.ts'))), 'the walk covers the registry');
+  const text = ['leaves/path-cost.ts', 'engines/in-force.ts'].map((f) => readFileSync(join(REPO, 'src', 'measure', f), 'utf8')).join('');
+  assert.ok(!/import\.meta|__dirname/.test(text));
+});
+
+test('path leaves: a joined step takes its choice time from its own segment\'s graph, also when the member has a state of that id', () => {
+  // Member graph A: a -> x, where x offers 1 control. Segment 1's graph B starts at a state with the
+  // same id x, which offers 7 controls, and goes on to y.
+  const many = Array.from({ length: 7 }, (_, i) => control(`B${i}`));
+  const gA = graphOf([{ id: 'a', controls: [control('Go'), control('Other'), control('More')] }, { id: 'x', controls: [control('Only')] }], [{ from: 'a', to: 'x' }]);
+  const gB = graphOf([{ id: 'x', controls: many }, { id: 'y' }], [{ from: 'x', to: 'y' }]);
+  const decl: JoinedFlowDecl = {
+    id: 'two-roles', name: 'Two roles', seam: 'role-switch',
+    segments: [{ role: 'one', config: '/cfg/a.json', to: { route: '/x' } }, { role: 'two', config: '/cfg/b.json', to: { route: '/y' } }],
+  };
+  const scores = measureGraph(gA, Buffer.from('x'), {
+    measureConfig: fileCfg('t', [decl]),
+    joined: { memberConfigPath: '/cfg/a.json', segmentGraph: (p) => (p === '/cfg/b.json' ? gB : null) },
+  });
+  const r = scores.flows['two-roles'];
+  assert.deepEqual([r.kind, r.status], ['joined', 'resolved']);
+  assert.deepEqual(r.path!.steps.map((s) => [s.from, s.to, s.segment]), [['a', 'x', 0], ['x', 'y', 1]]);
+  const choice = r.timings.A.operators.filter((o) => o.op === 'CHOICE').map((o) => [o.step, o.seconds]);
+  assert.deepEqual(choice, [[0, choiceCostSec(3)], [1, choiceCostSec(7)]]);
+  assert.equal(scores.states.x.leaves['items.choiceCostSec'].page!.value, choiceCostSec(1), 'the member\'s own x has another choice cost');
+  assert.notEqual(choiceCostSec(1), choiceCostSec(7));
+});
+
+test('path leaves: when the flows pass fails as a whole, scores.json says so in flowsError and keeps every state and app leaf', () => {
+  const lines: string[] = [];
+  const g = handGraph();
+  const broken = measureGraph(g, Buffer.from('x'), { engines: [() => { throw new Error('no engine today'); }], log: (l) => lines.push(l) });
+  const good = measureGraph(g, Buffer.from('x'), { now: new Date(broken.measuredAt) });
+  assert.deepEqual(broken.flows, {});
+  assert.equal(broken.flowsError, 'no engine today');
+  assert.deepEqual(lines, ['snap-1: flows not measured (no engine today)']);
+  assert.ok(!('flowsError' in good), 'absent when the flows were measured');
+  const { flows: _f, flowsError: _e, ...rest } = broken;
+  const { flows: _g, ...goodRest } = good;
+  assert.deepEqual(rest, goodRest);
+  assert.equal(JSON.parse(JSON.stringify(broken)).flowsError, 'no engine today');
+});
+
+function cliMeasure(args: string[], cwd: string): { status: number | null; stdout: string; stderr: string } {
+  const r = spawnSync(process.execPath, [join(REPO, 'bin', 'ariadne.js'), 'measure', ...args], { cwd, env: process.env, encoding: 'utf8', timeout: 120_000 });
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+/** A run directory holding the two-state sample graph for `target`. */
+function sampleRun(target: string): string {
+  const run = join(tmp('run'), 'snap-1');
+  mkdirSync(run);
+  const g = sampleGraph();
+  g.snapshot.target = target;
+  writeGraphJson(g, join(run, 'graph.json'));
+  return run;
+}
+
+test('path leaves: the CLI finds configs/<target>.measure.json of its checkout from any working directory', () => {
+  const run = sampleRun('flayr');
+  const read = (): ScoresFile => JSON.parse(readFileSync(join(run, 'scores.json'), 'utf8')) as ScoresFile;
+  const fromRepo = cliMeasure([run, '--json'], REPO);
+  assert.equal(fromRepo.status, 0, fromRepo.stderr);
+  const a = read();
+  // The directory the UI spawns the CLI from is not the checkout; any other directory stands in for it.
+  const elsewhere = tmp('cwd');
+  mkdirSync(join(elsewhere, 'configs'));
+  writeFileSync(join(elsewhere, 'configs', 'flayr.measure.json'), '{ "not": "the checkout\'s file" }');
+  const fromElsewhere = cliMeasure([run, '--json'], elsewhere);
+  assert.equal(fromElsewhere.status, 0, fromElsewhere.stderr);
+  const b = read();
+  assert.equal(a.measureConfig.sourcePath, join(REPO, 'configs', 'flayr.measure.json'));
+  assert.deepEqual(b.measureConfig, a.measureConfig);
+  assert.equal(b.measureConfigHash, a.measureConfigHash);
+  assert.equal(a.measureConfigHash, measureConfigHash(resolvedMeasureConfig('flayr', { config: loadMeasureConfig(join(REPO, 'configs', 'flayr.measure.json')), sourcePath: 'x' })));
+  assert.deepEqual(b.flows, a.flows);
+  assert.equal(cliMeasure([run, '--show', '--json'], elsewhere).status, 0);
+});
+
+test('path leaves: measure --show reports measure-config-changed when the config file was edited, removed or added', () => {
+  const run = sampleRun('t');
+  const mcPath = join(tmp('mc-edit'), 't.measure.json');
+  const write = (levelsK: number): void => writeFileSync(mcPath, JSON.stringify({ measureConfigVersion: 1, target: 't', flows: [], presets: {}, presetFor: NONE, levelsK }));
+  write(3);
+  assert.equal(cliMeasure([run, '--measure-config', mcPath, '--json'], REPO).status, 0);
+  const scores = JSON.parse(readFileSync(join(run, 'scores.json'), 'utf8')) as ScoresFile;
+  assert.equal(measureConfigChanged(run, scores), false);
+  assert.equal(cliMeasure([run, '--show', '--json'], REPO).status, 0);
+  // Edited: the read library still says current; --show re-reads the file.
+  write(4);
+  assert.equal(scoresStalenessAtPath(run), null);
+  assert.equal(measureConfigChanged(run, scores), true);
+  const shown = cliMeasure([run, '--show', '--json'], REPO);
+  assert.equal(shown.status, 1);
+  const env = JSON.parse(shown.stdout) as { ok: boolean; error: { code: string; message: string } };
+  assert.deepEqual([env.ok, env.error.code], [false, 'stale-graph']);
+  assert.match(env.error.message, /measure-config-changed/);
+  // Removed.
+  rmSync(mcPath);
+  assert.equal(measureConfigChanged(run, scores), true);
+  // Restored as it was: current again. Measured with no file, then a file appears in configsDir: changed.
+  write(3);
+  assert.equal(measureConfigChanged(run, scores), false);
+  const plain = measureRun(run).scores;
+  assert.equal(measureConfigChanged(run, plain), false);
+  // A file that says what the default says hashes the same: nothing changed.
+  assert.equal(measureConfigChanged(run, plain, { configsDir: dirname(mcPath) }), false);
+  write(4);
+  assert.equal(measureConfigChanged(run, plain, { configsDir: dirname(mcPath) }), true);
+  assert.equal(measureConfigChanged(run, plain, { measureConfigPath: null, configsDir: dirname(mcPath) }), false);
+});
+
+test('path leaves: an embedded sourcePath is re-read only when it is a small regular <target>.measure.json; anything else reads as changed, unopened', () => {
+  const run = sampleRun('t');
+  const dir = tmp('mc-guard');
+  const body = JSON.stringify({ measureConfigVersion: 1, target: 't', flows: [], presets: {}, presetFor: NONE, levelsK: 5 });
+  const real = join(dir, 't.measure.json');
+  writeFileSync(real, body);
+  const scores = measureRun(run, { measureConfigPath: real }).scores;
+  const withPath = (sourcePath: string): ScoresFile => ({ ...scores, measureConfig: { ...scores.measureConfig, sourcePath } });
+  assert.equal(measureConfigChanged(run, scores), false);
+  // The same content under another name: not opened.
+  const wrongName = join(dir, 'other.json');
+  writeFileSync(wrongName, body);
+  assert.equal(measureConfigChanged(run, withPath(wrongName)), true);
+  assert.equal(measureConfigChanged(run, withPath(wrongName), { measureConfigPath: wrongName }), false, 'a path the person gives is read');
+  // A relative path.
+  assert.equal(measureConfigChanged(run, withPath('t.measure.json')), true);
+  // A symlink to the real file.
+  mkdirSync(join(dir, 'link'));
+  symlinkSync(real, join(dir, 'link', 't.measure.json'));
+  assert.equal(measureConfigChanged(run, withPath(join(dir, 'link', 't.measure.json'))), true);
+  // A FIFO: opening it would block for ever; the call returns.
+  mkdirSync(join(dir, 'fifo'));
+  execFileSync('mkfifo', [join(dir, 'fifo', 't.measure.json')]);
+  assert.equal(measureConfigChanged(run, withPath(join(dir, 'fifo', 't.measure.json'))), true);
+  // A valid config padded past the size cap.
+  mkdirSync(join(dir, 'big'));
+  writeFileSync(join(dir, 'big', 't.measure.json'), body + ' '.repeat(MAX_EMBEDDED_CONFIG_BYTES));
+  assert.equal(measureConfigChanged(run, withPath(join(dir, 'big', 't.measure.json'))), true);
+  // A directory of that name, and a missing file.
+  mkdirSync(join(dir, 'dir', 't.measure.json'), { recursive: true });
+  assert.equal(measureConfigChanged(run, withPath(join(dir, 'dir', 't.measure.json'))), true);
+  assert.equal(measureConfigChanged(run, withPath(join(dir, 'gone', 't.measure.json'))), true);
+});
+
+// ---------- fixture: the wizard's Publish through `measure` ----------
+
+/** Writes a measure config for the fixture target into a fresh directory and returns its path. */
+function fixtureMeasureConfig(flows: MeasureConfig['flows']): string {
+  const p = join(tmp('measure-config'), 'fixture.measure.json');
+  writeFileSync(p, JSON.stringify({ measureConfigVersion: 1, target: 'fixture', flows, presets: {}, presetFor: NONE, levelsK: 3 }));
+  return p;
+}
+const NOWHERE: FlowDecl = { id: 'nowhere', name: 'Nowhere', to: { route: '/v2/no-such-route' } };
+
+test('path leaves AC1 + AC8 (fixture): measure writes the Publish FlowRecord to scores.json and mirrors every flow in scores.sqlite', () => {
+  const runDir = join(root, graphB.snapshot.id);
+  const mcPath = fixtureMeasureConfig([PUBLISH, NOWHERE]);
+  const { scores, scoresPath, sqlitePath } = measureRun(runDir, { measureConfigPath: mcPath });
+  const onDisk = JSON.parse(readFileSync(scoresPath, 'utf8')) as ScoresFile;
+  assert.deepEqual(onDisk, JSON.parse(JSON.stringify(scores)));
+  assert.equal(onDisk.registryVersion, 5);
+  assert.equal(onDisk.measureConfig.sourcePath, mcPath);
+  assert.deepEqual(onDisk.measureConfig.flows, [PUBLISH, NOWHERE]);
+  assert.equal(onDisk.measureConfigHash, measureConfigHash(onDisk.measureConfig));
+
+  const r = onDisk.flows['publish-campaign'];
+  assert.deepEqual(Object.keys(r).sort(), FLOW_RECORD_KEYS);
+  assert.deepEqual([r.id, r.name, r.kind, r.status], ['publish-campaign', 'Publish a campaign', 'config', 'resolved']);
+  const expected = byId(resolveFlows(graphB, { flows: [PUBLISH], sourcePath: null, presets: { p: DEFAULT_PRESETS['mouse@1'] }, presetFor: { desktop: 'p', tablet: 'p', mobile: 'p', custom: 'p' } }), 'publish-campaign');
+  assert.deepEqual(r.path, JSON.parse(JSON.stringify(expected.path)));
+  assert.equal(r.fewestHops, expected.fewestHops);
+  assert.deepEqual([r.timings.A.engine, r.timings.A.version], ['A', 'klm@1']);
+  assert.deepEqual(Object.keys(r.leaves), PATH_IDS);
+  assert.deepEqual(statuses(r), ['ok']);
+  // Hand counts on the wizard: step-1 -> step-2 -> step-3 by Next, then the blocked Publish press.
+  const routes = new Map(graphB.states.map((s) => [s.id, s.route]));
+  const steps = r.path!.steps;
+  assert.equal(routes.get(steps.at(-1)!.from), '/v2/campaigns/new/step-3');
+  assert.equal(steps.at(-1)!.blocked, true);
+  assert.equal(r.leaves['path.steps'].value, steps.length);
+  assert.equal(r.leaves['path.clicks'].value, steps.filter((s) => s.action.type === 'click').length);
+  assert.equal(r.leaves['path.typing'].value, 0);
+  assert.equal(r.leaves['path.selects'].value, 0);
+  assert.equal(r.leaves['path.screens'].value, new Set(steps.flatMap((s) => (s.to === null ? [s.from] : [s.from, s.to]))).size);
+  const outDegree = (id: string): number => new Set(graphB.edges.filter((e) => e.from === id && isTraversable(e)).map((e) => e.to)).size;
+  assert.equal(r.leaves['path.branches'].value, steps.reduce((n, s) => n + Math.max(outDegree(s.from) - 1, 0), 0));
+  for (const s of steps) assert.equal(outDegree(s.from), onDisk.states[s.from].leaves['connectivity.outDegree'].whole!.value, 'the same count as connectivity.outDegree');
+  assert.equal(r.leaves['path.fewestHops'].value, r.fewestHops);
+  assert.equal(r.leaves['path.seconds'].value, r.timings.A.seconds);
+  assert.ok(r.timings.A.seconds > 0);
+  assert.equal(r.timings.A.operators.reduce((n, o) => n + o.seconds, 0), r.timings.A.seconds);
+
+  // AC3 on the fixture, and the auto flows.
+  const nf = onDisk.flows.nowhere;
+  assert.deepEqual([nf.status, nf.path, nf.fewestHops, nf.timings], ['not-found', null, null, {}]);
+  assert.deepEqual(statuses(nf), ['n/a']);
+  assert.deepEqual(Object.keys(onDisk.flows), ['publish-campaign', 'nowhere', ...graphB.states.slice(1).map((s) => `auto:${s.id}`)]);
+
+  // Scores measured with a file are not stale, through the path reader and the read library.
+  assert.equal(scoresStalenessAtPath(runDir), null);
+  assert.equal(createReadApi({ runsRoot: root, home: tmp('home') }).loadScores(graphB.snapshot.id).stale, null);
+
+  // AC8: scores.sqlite.
+  const db = new DatabaseSync(sqlitePath, { readOnly: true });
+  try {
+    const flowRows = db.prepare('SELECT * FROM flows ORDER BY rowid').all() as Record<string, unknown>[];
+    assert.deepEqual(flowRows.map((row) => ({ ...row, path_json: row.path_json === null ? null : JSON.parse(row.path_json as string), timings_json: JSON.parse(row.timings_json as string) })),
+      Object.values(onDisk.flows).map((f) => ({
+        snapshot_id: onDisk.snapshotId, flow_id: f.id, name: f.name, kind: f.kind, status: f.status, fewest_hops: f.fewestHops, path_json: f.path, timings_json: f.timings,
+      })));
+    const leafRows = db.prepare("SELECT subject_id, leaf_id, scope, value, status, coverage, error FROM leaf_values WHERE level = 'flow' ORDER BY rowid").all();
+    assert.deepEqual(leafRows.map((x) => ({ ...x })), Object.values(onDisk.flows).flatMap((f) => Object.entries(f.leaves).map(([leaf, v]: [string, LeafValue]) => ({
+      subject_id: f.id, leaf_id: leaf, scope: 'whole', value: v.value, status: v.status, coverage: v.coverage, error: v.error,
+    }))));
+    assert.equal(leafRows.length, Object.keys(onDisk.flows).length * 9);
+  } finally {
+    db.close();
+  }
+});
+
+test('path leaves AC5 (fixture): scores.json from before this story (registry 4, no flows) reads as leaves-added, with no path leaf', () => {
+  const runs = tmp('older');
+  const id = graphB.snapshot.id;
+  mkdirSync(join(runs, id));
+  cpSync(join(root, id, 'graph.json'), join(runs, id, 'graph.json'));
+  const { scores } = measureRun(join(runs, id));
+  assert.equal(scores.measureConfig.sourcePath, null, 'a lone run with no measure config');
+  assert.ok(Object.keys(scores.flows).length > 0);
+  const api = createReadApi({ runsRoot: runs, home: tmp('home') });
+  assert.equal(api.loadScores(id).stale, null);
+  // What the code before this story wrote: the same config hash, registry 4, an empty flows block.
+  writeFileSync(join(runs, id, 'scores.json'), JSON.stringify({ ...scores, registryVersion: 4, flows: {} }, null, 2));
+  const older = api.loadScores(id);
+  assert.equal(older.stale, 'leaves-added');
+  assert.deepEqual(older.flows, {});
+  assert.ok(Object.keys(older.states).length > 0, 'the values it has are still shown');
+  assert.equal(scoresStalenessAtPath(join(runs, id)), 'leaves-added');
+  // Re-measured, the flows are back and nothing is stale.
+  measureRun(join(runs, id));
+  const fresh = api.loadScores(id);
+  assert.equal(fresh.stale, null);
+  const flow = fresh.flows[`auto:${graphB.states[1].id}`];
+  assert.deepEqual(flow.families.map((f) => f.family), ['path']);
+  assert.deepEqual(flow.families[0].leaves.map((l) => l.id), PATH_IDS.map((x) => `${x}@flow`));
+});
+
+test('path leaves (fixture): measuring a crawl set times a joined flow across both segments, on the first segment\'s members only', () => {
+  const decl: JoinedFlowDecl = {
+    id: 'sign-up-and-publish', name: 'Save settings, then publish as a member', seam: 'role-switch',
+    segments: [{ role: 'anon', config: CONFIG_A, to: SAVE.to }, { role: 'member', config: CONFIG_B, to: PUBLISH.to }],
+  };
+  const mcPath = fixtureMeasureConfig([decl, SAVE]);
+  const a = measureSet({ root, setId: graphA.snapshot.crawlSet! }, { measureConfigPath: mcPath });
+  assert.deepEqual(a.skipped, []);
+  const r = a.runs[0].scores.flows['sign-up-and-publish'];
+  assert.deepEqual([r.kind, r.status], ['joined', 'resolved']);
+  const seg0 = a.runs[0].scores.flows['save-settings'].path!.steps;
+  assert.deepEqual(r.path!.seams, [seg0.length]);
+  assert.deepEqual(statuses(r), ['ok']);
+  assert.equal(r.leaves['path.steps'].value, r.path!.steps.length);
+  assert.equal(r.leaves['path.fewestHops'].value, r.fewestHops);
+  // Every step has a choice time, the steps of segment 1 (states of the other crawl set's graph) included.
+  const choiceSteps = new Set(r.timings.A.operators.filter((o) => o.op === 'CHOICE').map((o) => o.step));
+  assert.deepEqual([...choiceSteps].sort((x, y) => x - y), r.path!.steps.map((_, i) => i));
+  assert.ok(r.path!.steps.some((s) => s.segment === 1 && !Object.hasOwn(a.runs[0].scores.states, s.from)), 'segment 1 walks states that are not in this member');
+  // path.branches reads segment 1's out-degrees in segment 1's graph.
+  const outDegree = (g: Graph, id: string): number => new Set(g.edges.filter((e) => e.from === id && isTraversable(e)).map((e) => e.to)).size;
+  assert.equal(r.leaves['path.branches'].value, r.path!.steps.reduce((n, s) => n + Math.max(outDegree(s.segment === 0 ? graphA : graphB, s.from) - 1, 0), 0));
+  // measureRun on the same member gives the same record; the other set's member has no joined record.
+  assert.deepEqual(measureRun(join(root, graphA.snapshot.id), { measureConfigPath: mcPath }).scores.flows['sign-up-and-publish'], r);
+  const b = measureSet({ root, setId: graphB.snapshot.crawlSet! }, { measureConfigPath: mcPath });
+  assert.equal(Object.values(b.runs[0].scores.flows).find((f) => f.kind === 'joined'), undefined);
+  assert.equal(b.runs[0].scores.flows['save-settings'].kind, 'config');
 });

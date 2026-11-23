@@ -128,8 +128,8 @@ const BRIDGE: [string, string][] = [['a', 'b'], ['b', 'a'], ['a', 'c'], ['b', 'c
 
 // ---------- registry ----------
 
-test('registry: version 4, the nine structural entries every field by hand; discoveryDepth informational', () => {
-  assert.equal(REGISTRY.registryVersion, 4);
+test('registry: the nine structural entries (since 4) every field by hand; discoveryDepth informational', () => {
+  assert.equal(REGISTRY.registryVersion, 5);   // path-selection-leaves added the Path cost family
   const d = (id: string, level: string, unit: string, curve: LeafDef['curve'], bounds: [number, number] | null, informational = false) => ({
     id, family: id.slice(0, id.indexOf('.')), level, unit, scopes: ['whole'], curve, ...(bounds ? { bounds } : {}), informational, since: 4,
   });
