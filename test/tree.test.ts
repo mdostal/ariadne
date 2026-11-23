@@ -72,7 +72,7 @@ function curvesWith(keys: string[], name = 'scoring-curves@1-unit'): CurvesFile 
   return f;
 }
 
-/** A registry with levels.discoveryDepth informational (it is not registered yet in Epic 1). */
+/** A registry with levels.discoveryDepth informational (the real one registers it too since registry 4). */
 const TEST_REGISTRY: LeafRegistry = {
   registryVersion: 99,
   leaves: [
@@ -188,8 +188,14 @@ test('AC4: an informational leaf is listed with its raw value and never enters a
   // A family with only informational leaves has no applicable leaf.
   const only = family(scoreSubject(input([['levels.discoveryDepth@state', ok(4), 'whole']]), curves, TEST_REGISTRY), 'levels');
   assert.deepEqual([only.score, only.reason, only.leaves.length], [null, 'no-applicable-leaves', 1]);
-  // Without the informational flag (the default registry does not register it yet) it is averaged.
-  close(family(scoreSubject(input(rows), curves), 'levels').score, 0.4);
+  // The default registry registers it informational since leaves-levels-connectivity (registry 4).
+  close(family(scoreSubject(input(rows), curves), 'levels').score, 0.3);
+  // Without the informational flag it is averaged.
+  const notInformational: LeafRegistry = {
+    registryVersion: 99,
+    leaves: REGISTRY.leaves.map((l) => (l.id === 'levels.discoveryDepth' ? { ...l, informational: false } : l)),
+  };
+  close(family(scoreSubject(input(rows), curves, notInformational), 'levels').score, 0.4);
 });
 
 // ---------- AC5: complexity, k of n ----------

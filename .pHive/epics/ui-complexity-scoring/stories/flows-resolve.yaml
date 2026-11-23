@@ -151,3 +151,5 @@ references:
       'inferred-from-href' or 'new-tab'. `activated` is not required.]
       Phase 4a validation: matcher precedence, cheapest of many, blocked last step, auto flows to every
       state, and a joined two-segment fixture flow summed with its seam.
+carryover_notes:
+  - "leaves-levels-connectivity: src/measure/graph.ts does NOT return a graphology graph. Use its TraversableGraph / simpleView and isTraversable(); graphology is a devDependency (test oracle only) and must not be imported at runtime."

@@ -129,7 +129,7 @@ time of its own write, so its `checkpointSec` is one write behind the value in `
 | `title`, `headings` | Document title and up to 10 h1/h2 texts. | v1 |
 | `dialogs` | Accessible names of open modal dialogs. A modal is its own state. | v1 |
 | `selectedTabs` | Names of selected `role=tab` elements. Each tab is its own state. | v1 |
-| `depth` | BFS depth from the start state. | v1 |
+| `depth` | Discovery depth: the BFS depth at which the crawl first found the state, under budget caps. It is not recomputed when a shorter path turns up later. The scored Levels value is `levels.minSteps`, the fewest traversable steps from the start state, recomputed at measure time ([measure.md](measure.md#levels)); `levels.discoveryDepth` shows this field, informational only. | v1 |
 | `entryUrl` | URL that reproduces the state on a fresh load, or `null` if it is reachable only by replay. | v1 |
 | `parent`, `via` | The state and action (`ActionRef`) that first reached this state. Replay = reach(parent) + via. | v1 |
 | `textLength`, `pageHeight` | Body text length and document height (px). Rough "weight" measures. | v1 |

@@ -168,7 +168,7 @@ test('AC5: features.json present: app.completenessByFeature[F] counts its states
     '/f|f': { complete: 1, partial: 1, unexplored: 1 },
     '/g|g': { complete: 1, partial: 0, unexplored: 0 },
   });
-  assert.deepEqual(readScores(run).app, { leaves: {}, completenessByFeature: s.app.completenessByFeature });
+  assert.deepEqual(readScores(run).app, { leaves: s.app.leaves, completenessByFeature: s.app.completenessByFeature });
   assert.equal(s.measureVersion, MEASURE_VERSION);
   // The pure entry point gives the same counts, and the helper reads the features list only.
   assert.deepEqual(completenessByFeature(abcFeatures(bytes), abcGraph().states), s.app.completenessByFeature);
@@ -191,7 +191,7 @@ test('AC5: features.json absent: app.completenessByFeature is {}, and one line s
   const run = join(tmp('nofeat'), 'run');
   writeRun(run, abcGraph());
   const { scores, lines } = measureLogged(run);
-  assert.deepEqual(scores.app, { leaves: {}, completenessByFeature: {} });
+  assert.deepEqual(scores.app.completenessByFeature, {});
   assert.equal(lines.length, 1, lines.join('\n'));
   assert.match(lines[0], notice(run, /no features\.json/));
   assert.ok(lines[0].includes(`ariadne features ${run}`), lines[0]);

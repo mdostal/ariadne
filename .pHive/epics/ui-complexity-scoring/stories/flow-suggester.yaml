@@ -137,3 +137,5 @@ references:
       crawl-safety checklist: Risky controls are still mapped as activated:false edges and never pressed;
       Non-GET/HEAD/OPTIONS requests are still aborted; Typing never presses Enter;
       Fixture test covers the new action type or control.
+carryover_notes:
+  - "leaves-levels-connectivity: betweenness comes from betweenness() in src/measure/leaves/connectivity.ts (Brandes, directed, simple view, normalised like graphology-metrics), not graphology-metrics, which is a devDependency only. Use graph.ts TraversableGraph / simpleView."

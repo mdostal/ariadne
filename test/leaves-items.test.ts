@@ -14,7 +14,7 @@ import { buildConfig } from '../src/config.ts';
 import { crawl } from '../src/crawler.ts';
 import { measureGraph, measureRun, STATE_LEAVES } from '../src/measure/index.ts';
 import { CHOICE_A, CHOICE_B, INPUT_ROLES, ITEMS_LEAVES, LINK_ROLES, MISSING_FACTS, itemsControls } from '../src/measure/leaves/items.ts';
-import { REGISTRY, type StateLeafContext, type StateLeafImpl } from '../src/measure/leaves/registry.ts';
+import { leavesAt, REGISTRY, type StateLeafContext, type StateLeafImpl } from '../src/measure/leaves/registry.ts';
 import type { LeafId, LeafScope, LeafValue, ScoresFile } from '../src/measure/scores.ts';
 import type { Control, Graph, State } from '../src/model.ts';
 import { createReadApi } from '../src/read/index.ts';
@@ -207,7 +207,7 @@ test('AC3: requiredInputs counts inputs with required === true; navigation count
 
 test('AC4: page-only leaves have a page LeafValue and no fold key; fold + page leaves have both', () => {
   const leaves = measureOne(state({ headings: ['A', 'B'], dialogs: ['D'], textLength: 512, pageHeight: 1200, controls: [at(0, { visibility: 'hidden' }), at(0)] }));
-  assert.deepEqual(Object.keys(leaves), REGISTRY.leaves.map((l) => l.id));
+  assert.deepEqual(Object.keys(leaves), leavesAt('state').map((l) => l.id));
   assert.deepEqual(Object.keys(leaves).filter((k) => k.startsWith('items.')), ['items.controls', ...NEW_LEAVES]);
   for (const id of PAGE_ONLY) assert.deepEqual(Object.keys(leaves[id]), ['page'], id);
   for (const id of FOLD_PAGE) assert.deepEqual(Object.keys(leaves[id]).sort(), ['fold', 'page'], id);

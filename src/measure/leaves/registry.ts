@@ -1,5 +1,6 @@
 // The leaf registry (C2 LeafRegistry): every leaf Measure knows, as data. Implementations live
-// next to this file (items.ts, groupings.ts) and are wired up in src/measure/index.ts.
+// next to this file (items.ts, groupings.ts, levels.ts, connectivity.ts) and are wired up in
+// src/measure/index.ts.
 //
 // Adding a leaf bumps registryVersion (older scores files then read as 'leaves-added', still
 // valid); changing how an existing leaf is extracted bumps MEASURE_VERSION in ../scores.ts instead.
@@ -15,11 +16,23 @@ const items = (id: LeafId, unit: string, scopes: LeafScope[], since: number, cur
 const groupings = (id: LeafId, unit: string, scopes: LeafScope[], since: number, curve: LeafDef['curve'] = 'log-normal'): LeafDef => ({
   id, family: 'groupings', level: 'state', unit, scopes, curve, informational: false, since,
 });
+/**
+ * A structural leaf (Levels, Connectivity; leaves-levels-connectivity, registry 4): scope 'whole'
+ * only (Decision D5), measured over the traversable graph, with LeafValue.coverage set. Bounded
+ * ratios use the linear-clamped curve with bounds [0, 1].
+ */
+const structural = (
+  id: LeafId, level: LeafLevel, unit: string, curve: LeafDef['curve'], since: number,
+  opts: { bounds?: [number, number]; informational?: boolean } = {},
+): LeafDef => ({
+  id, family: id.slice(0, id.indexOf('.')) as LeafDef['family'], level, unit, scopes: ['whole'], curve,
+  ...(opts.bounds ? { bounds: opts.bounds } : {}), informational: opts.informational ?? false, since,
+});
 const FOLD_PAGE: LeafScope[] = ['fold', 'page'];
 const PAGE: LeafScope[] = ['page'];
 
 export const REGISTRY: LeafRegistry = {
-  registryVersion: 3,
+  registryVersion: 4,
   leaves: [
     items('items.controls', 'count', FOLD_PAGE, 1),
     // leaves-items (registry 2). Catalogue: docs/measure.md "Items".
@@ -41,12 +54,28 @@ export const REGISTRY: LeafRegistry = {
     groupings('groupings.headingsPerSection', 'ratio', PAGE, 3),
     groupings('groupings.listTableGroups', 'count', FOLD_PAGE, 3),
     groupings('groupings.maxGroupSize', 'count', FOLD_PAGE, 3),
+    // leaves-levels-connectivity (registry 4), scope 'whole'. Catalogue: docs/measure.md "Levels"
+    // and "Connectivity".
+    structural('levels.minSteps', 'state', 'hops', 'log-normal', 4),
+    structural('levels.discoveryDepth', 'state', 'hops', 'log-normal', 4, { informational: true }),
+    structural('levels.shareAtLevelK', 'app', 'ratio', 'linear-clamped', 4, { bounds: [0, 1] }),
+    structural('connectivity.outDegree', 'state', 'count', 'log-normal', 4),
+    structural('connectivity.inDegree', 'state', 'count', 'log-normal', 4),
+    structural('connectivity.deadEnd', 'state', 'boolean', 'linear-clamped', 4, { bounds: [0, 1] }),
+    structural('connectivity.betweenness', 'state', 'ratio', 'linear-clamped', 4, { bounds: [0, 1] }),
+    structural('connectivity.compactness', 'app', 'ratio', 'linear-clamped', 4, { bounds: [0, 1] }),
+    structural('connectivity.stratum', 'app', 'ratio', 'linear-clamped', 4, { bounds: [0, 1] }),
   ],
 };
 
 /** The registry entry for `id` at `level` (state level by default), or undefined. */
 export function leafDef(id: LeafId, level: LeafLevel = 'state'): LeafDef | undefined {
   return REGISTRY.leaves.find((l) => l.id === id && l.level === level);
+}
+
+/** Whether `def` is a structural leaf (Levels or Connectivity): measured over the graph, not per state. */
+export function isStructural(def: Pick<LeafDef, 'family'>): boolean {
+  return def.family === 'levels' || def.family === 'connectivity';
 }
 
 /** The registry entries of one level, in registry order. */

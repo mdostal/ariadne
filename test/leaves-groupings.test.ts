@@ -16,7 +16,7 @@ import { crawl } from '../src/crawler.ts';
 import { measureGraph, measureRun, STATE_LEAVES } from '../src/measure/index.ts';
 import { boxGap, CLUSTER_GAP_PX, clusterBoxes, GROUPINGS_LEAVES, stateClusters } from '../src/measure/leaves/groupings.ts';
 import { ITEMS_LEAVES, MISSING_FACTS, requireStructureFacts } from '../src/measure/leaves/items.ts';
-import { REGISTRY, type StateLeafContext, type StateLeafImpl } from '../src/measure/leaves/registry.ts';
+import { isStructural, leavesAt, REGISTRY, type StateLeafContext, type StateLeafImpl } from '../src/measure/leaves/registry.ts';
 import type { LeafId, LeafScope, LeafValue, ScoresFile } from '../src/measure/scores.ts';
 import type { Box, Control, Graph, Landmark, State } from '../src/model.ts';
 import { createReadApi } from '../src/read/index.ts';
@@ -89,13 +89,18 @@ const ok = (value: number): LeafValue => ({ value, status: 'ok', coverage: null,
 
 // ---------- the registry: every entry pinned ----------
 
-test('registry: registryVersion 3, the 13 Items entries unchanged and the 5 Groupings entries, every field, by hand', () => {
+test('registry: the 13 Items entries unchanged and the 5 Groupings entries, every field, by hand', () => {
   const d = (id: string, family: string, unit: string, scopes: LeafScope[], curve: 'log-normal' | 'linear-clamped', since: number) =>
     ({ id, family, level: 'state', unit, scopes, curve, informational: false, since });
   const FP: LeafScope[] = ['fold', 'page'];
   const P: LeafScope[] = ['page'];
-  // No entry has bounds: deepEqual fails if one gains the key.
-  assert.deepEqual(REGISTRY, {
+  // No entry has bounds: deepEqual fails if one gains the key. Registry 3 added the Groupings
+  // entries; later families (registry 4 on) are pinned by their own tests (test/leaves-structure.test.ts).
+  assert.ok(REGISTRY.registryVersion >= 3);
+  assert.deepEqual({
+    registryVersion: 3,
+    leaves: REGISTRY.leaves.filter((l) => l.family === 'items' || l.family === 'groupings'),
+  }, {
     registryVersion: 3,
     leaves: [
       d('items.controls', 'items', 'count', FP, 'log-normal', 1),
@@ -118,10 +123,11 @@ test('registry: registryVersion 3, the 13 Items entries unchanged and the 5 Grou
       d('groupings.maxGroupSize', 'groupings', 'count', FP, 'log-normal', 3),
     ],
   });
-  // Each implementation carries exactly its registry entry, and STATE_LEAVES is the registry in order.
+  // Each implementation carries exactly its registry entry, and STATE_LEAVES is the per-state
+  // (fold/page) part of the registry, in order.
   assert.deepEqual(GROUPINGS_LEAVES.map((l) => l.def.id), GROUPINGS);
   assert.ok(GROUPINGS_LEAVES.every((l, i) => l.def === REGISTRY.leaves[ITEMS_IDS.length + i]));
-  assert.deepEqual(STATE_LEAVES.map((l) => l.def), REGISTRY.leaves);
+  assert.deepEqual(STATE_LEAVES.map((l) => l.def), REGISTRY.leaves.filter((l) => !isStructural(l)));
 });
 
 // ---------- AC2: clustering ----------
@@ -313,7 +319,7 @@ test('AC5: 4 headings and 2 landmarks give page 2.0; 0 landmarks divide by 1; no
   for (const id of GROUPINGS.filter((l) => l !== 'groupings.headingsPerSection')) {
     assert.deepEqual(Object.keys(leaves[id]).sort(), ['fold', 'page'], id);
   }
-  assert.deepEqual(Object.keys(leaves), REGISTRY.leaves.map((l) => l.id), 'Groupings leaves follow the Items leaves');
+  assert.deepEqual(Object.keys(leaves), leavesAt('state').map((l) => l.id), 'Groupings leaves follow the Items leaves');
 });
 
 // ---------- AC6: missing structure facts ----------
@@ -527,7 +533,7 @@ test('AC1: every Groupings leaf equals the hand-written table on each fixture pa
 test('AC1: every state has every Groupings leaf ok after the Items leaves, and scores.sqlite holds the same rows', () => {
   for (const st of graph.states) {
     const leaves = scores.states[st.id].leaves;
-    assert.deepEqual(Object.keys(leaves), [...ITEMS_IDS, ...GROUPINGS], st.route);
+    assert.deepEqual(Object.keys(leaves).filter((k) => k.startsWith('items.') || k.startsWith('groupings.')), [...ITEMS_IDS, ...GROUPINGS], st.route);
     for (const id of GROUPINGS) {
       assert.deepEqual(Object.keys(leaves[id]).sort(), id === 'groupings.headingsPerSection' ? ['page'] : ['fold', 'page'], `${st.route} ${id}`);
       for (const v of Object.values(leaves[id])) assert.equal(v!.status, 'ok', `${st.route} ${id}`);

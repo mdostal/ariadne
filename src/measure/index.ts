@@ -16,9 +16,12 @@ import { readCrawlSetManifest, setDirFor } from '../read/sets.ts';
 import { isFileIn, NotFoundError, readBytesIn, readTextIn, resolveIn } from '../read/validate.ts';
 import { completenessByFeature, stateCoverage } from './coverage.ts';
 import { FEATURES_VERSION, type FeaturesFile } from './features.ts';
+import { structuralContext, type StructuralContext, type StructuralValues } from './graph.ts';
+import { measureConnectivity } from './leaves/connectivity.ts';
 import { GROUPINGS_LEAVES } from './leaves/groupings.ts';
 import { ITEMS_LEAVES } from './leaves/items.ts';
-import { REGISTRY, type StateLeafImpl } from './leaves/registry.ts';
+import { measureLevels } from './leaves/levels.ts';
+import { isStructural, leavesAt, REGISTRY, type StateLeafImpl } from './leaves/registry.ts';
 import { buildSameRoute, type SameRouteMember } from './same-route.ts';
 import {
   graphHash, MEASURE_VERSION, measureConfigHash, resolvedMeasureConfig, SCORES_VERSION, scoresHash, scoresJsonText,
@@ -26,8 +29,14 @@ import {
   type LeafId, type LeafScope, type LeafValue, type ScoresFile, type SetScoresFile,
 } from './scores.ts';
 
-/** The state leaf implementations, one per state-level registry entry. */
+/** The per-state leaf implementations, one per non-structural state-level registry entry. */
 export const STATE_LEAVES: StateLeafImpl[] = [...ITEMS_LEAVES, ...GROUPINGS_LEAVES];
+
+/** The structural families (scope 'whole'), each measured over the whole traversable graph at once. */
+export const STRUCTURAL_FAMILIES: { family: 'levels' | 'connectivity'; measure: (ctx: StructuralContext) => StructuralValues }[] = [
+  { family: 'levels', measure: measureLevels },
+  { family: 'connectivity', measure: measureConnectivity },
+];
 
 export interface MeasureOptions {
   /** State leaf implementations to run instead of STATE_LEAVES (tests inject a failing one). */
@@ -69,16 +78,65 @@ function runLeaf(leaf: StateLeafImpl, state: Graph['states'][number], graph: Gra
   return out;
 }
 
-/** Measures every state leaf on every state of `graph`. `graphBytes` are the exact graph.json bytes it was parsed from. */
+/**
+ * Runs the structural families on `graph`: per state id, the whole-scope values of every structural
+ * state leaf; and the structural app leaves. A family that throws makes each of its leaves 'failed'
+ * (every state, and the app) with the error; the other family and the run go on.
+ */
+function runStructural(graph: Graph, levelsK: number): StructuralValues {
+  const out: StructuralValues = { states: Object.fromEntries(graph.states.map((st) => [st.id, {}])), app: {} };
+  let ctx: StructuralContext | null = null;
+  let ctxError: unknown = null;
+  try {
+    ctx = structuralContext(graph, levelsK);
+  } catch (e) {
+    ctxError = e;
+  }
+  for (const { family, measure } of STRUCTURAL_FAMILIES) {
+    try {
+      if (ctx === null) throw ctxError;
+      const v = measure(ctx);
+      for (const st of graph.states) Object.assign(out.states[st.id], v.states[st.id]);
+      Object.assign(out.app, v.app);
+    } catch (e) {
+      const f = failed(e instanceof Error ? e.message : String(e));
+      for (const def of REGISTRY.leaves.filter((d) => d.family === family)) {
+        if (def.level === 'state') for (const st of graph.states) out.states[st.id][def.id] = f;
+        else if (def.level === 'app') out.app[def.id] = f;
+      }
+    }
+  }
+  return out;
+}
+
+/** The structural state leaves, in registry order: each lands in scores.json under scope 'whole'. */
+const STRUCTURAL_STATE_DEFS = leavesAt('state').filter(isStructural);
+const STRUCTURAL_APP_DEFS = leavesAt('app').filter(isStructural);
+
+/**
+ * Measures every leaf of `graph`: the per-state leaves (fold/page) on every state, then the
+ * structural leaves (scope 'whole', state and app level). `graphBytes` are the exact graph.json bytes
+ * it was parsed from.
+ */
 export function measureGraph(graph: Graph, graphBytes: Uint8Array, opts: MeasureOptions = {}): ScoresFile {
   const leaves = opts.leaves ?? STATE_LEAVES;
   const s = graph.snapshot;
   const measureConfig = resolvedMeasureConfig(s.target);
+  const structure = runStructural(graph, measureConfig.levelsK);
   const states: ScoresFile['states'] = {};
   for (const st of graph.states) {
     const values: Record<LeafId, Partial<Record<LeafScope, LeafValue>>> = {};
     for (const leaf of leaves) values[leaf.def.id] = runLeaf(leaf, st, graph);
+    for (const def of STRUCTURAL_STATE_DEFS) {
+      const v = structure.states[st.id][def.id];
+      if (v) values[def.id] = { whole: v };
+    }
     states[st.id] = { route: st.route, title: st.title, coverage: stateCoverage(st), leaves: values };
+  }
+  const appLeaves: Record<LeafId, LeafValue> = {};
+  for (const def of STRUCTURAL_APP_DEFS) {
+    const v = structure.app[def.id];
+    if (v) appLeaves[def.id] = v;
   }
   return {
     scoresVersion: SCORES_VERSION,
@@ -93,7 +151,7 @@ export function measureGraph(graph: Graph, graphBytes: Uint8Array, opts: Measure
     measuredAt: (opts.now ?? new Date()).toISOString(),
     states,
     flows: {},
-    app: { leaves: {}, completenessByFeature: opts.features ? completenessByFeature(opts.features, graph.states) : {} },
+    app: { leaves: appLeaves, completenessByFeature: opts.features ? completenessByFeature(opts.features, graph.states) : {} },
   };
 }
 

@@ -406,6 +406,26 @@ Format: `docs/measure.md` "Metric tree".
   `actionsCapped > 0` or `depthCapped`; else `complete`), and a dead end counts only on a complete
   state: an unexplored or depth-capped state has no traversed out-edges, which says nothing about
   the app.
+- **Traversability and dead ends (leaves-levels-connectivity, 2026-11-22).** The Levels and
+  Connectivity leaves read only traversable edges. An edge is traversable when `to != null` and its
+  `note` is null, `'inferred-from-href'` or `'new-tab'`; `activated` is **not** required (planner
+  decision A, superseding the outline's "activated and to != null"): an inferred-from-href edge is
+  a link to a known state that a user can click, and excluding it would undercount degree and invent
+  dead ends on every nav page. Blocked edges (`to: null`: risky, `robots`, `excluded`), `budget:*`
+  and `left-app` edges are never traversable. `isTraversable()` in `src/measure/graph.ts` is the only
+  definition; later stories (flows, path selection, the graph view) reuse it. `connectivity.deadEnd`
+  is 1 only on a **complete** state with no traversable exit to another state and no explained exit:
+  a `robots` or `excluded` blocked edge, or a `to: null` `budget:*` edge (exits the crawl chose not
+  to follow, so the dead end is explained: 0). A budget edge reached a new state that only the
+  budget kept out of the graph, so counting it as an exit keeps budget-exhausted crawls (flayr
+  included) free of false dead ends (planner decision, review round 1). Explained exits stay
+  non-traversable: they never count toward `outDegree` or the distances. Risky blocked edges and
+  `left-app` edges neither count as exits nor explain a dead end. Partial and unexplored states are `n/a` with their coverage, never 1. Until
+  t-034 lands, an explored state with no edge of any kind in a snapshot that logged unreachable
+  states is `n/a` with a note (its `reach()` probably failed). Graph algorithms are written in house
+  (BFS, Brandes, Botafogo): no runtime dependency, so `graph.ts` stays safe to bundle;
+  graphology + graphology-metrics are pinned dev dependencies, used only as the test oracle for
+  betweenness. Formulas: `docs/measure.md` "Levels" and "Connectivity".
 - **Read-library rules hold.** `loadScores`, `listCurves` and `loadCurves` are `createReadApi()`
   methods: the snapshot id and curves name are checked with the shared validators (`isCurvesName`
   now lives in `src/read/validate.ts`; `curves-store.ts` re-exports it), files are read

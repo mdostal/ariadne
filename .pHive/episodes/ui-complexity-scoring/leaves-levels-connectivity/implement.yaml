@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-23T01:02:15Z"
+artifacts: [src/measure/leaves/connectivity.ts, docs/measure.md, docs/decisions.md]

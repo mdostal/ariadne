@@ -148,7 +148,10 @@ interface LeafValue { value: number | null; status: 'ok' | 'n/a' | 'failed'; cov
 The types are in `src/measure/scores.ts`, verbatim from C2. `value` is in the leaf's unit and is
 null unless `status` is `'ok'`. `coverage` is set only by structural leaves. A leaf that throws on a
 state gets `{ value: null, status: 'failed', error: <message> }` for each of its scopes on that
-state; the other leaves and the rest of the run go on.
+state; the other leaves and the rest of the run go on. `error` is otherwise null, except on a structural `n/a`
+that needs a reason beyond its coverage (the suspected reach failure under
+[Connectivity](#connectivity)). A structural family that throws makes each of its leaves `failed`
+on every state and in the app block.
 
 **State coverage** (`states[id].coverage`) and **completeness by feature**
 (`app.completenessByFeature`) follow the one coverage rule; see [Coverage](#coverage) below.
@@ -235,8 +238,10 @@ have no entry.
 ## Leaf registry
 
 `REGISTRY` in `src/measure/leaves/registry.ts` lists every leaf as a `LeafDef` (id, family, level,
-unit, scopes, curve, informational, since). Implementations sit next to it and are wired up in
-`STATE_LEAVES` (`src/measure/index.ts`).
+unit, scopes, curve, bounds, informational, since). Implementations sit next to it and are wired up
+in `src/measure/index.ts`: the per-state (fold/page) leaves in `STATE_LEAVES`, the structural
+families (Levels, Connectivity; scope `whole`) in `STRUCTURAL_FAMILIES`, which measure the whole
+graph at once.
 
 | Leaf | Family | Level | Unit | Scopes | Curve | Since |
 |---|---|---|---|---|---|---|
@@ -258,12 +263,23 @@ unit, scopes, curve, informational, since). Implementations sit next to it and a
 | `groupings.headingsPerSection` | groupings | state | ratio | page | log-normal | 3 |
 | `groupings.listTableGroups` | groupings | state | count | fold, page | log-normal | 3 |
 | `groupings.maxGroupSize` | groupings | state | count | fold, page | log-normal | 3 |
+| `levels.minSteps` | levels | state | hops | whole | log-normal | 4 |
+| `levels.discoveryDepth` | levels | state | hops | whole | log-normal (informational) | 4 |
+| `levels.shareAtLevelK` | levels | app | ratio | whole | linear-clamped [0, 1] | 4 |
+| `connectivity.outDegree` | connectivity | state | count | whole | log-normal | 4 |
+| `connectivity.inDegree` | connectivity | state | count | whole | log-normal | 4 |
+| `connectivity.deadEnd` | connectivity | state | boolean | whole | linear-clamped [0, 1] | 4 |
+| `connectivity.betweenness` | connectivity | state | ratio | whole | linear-clamped [0, 1] | 4 |
+| `connectivity.compactness` | connectivity | app | ratio | whole | linear-clamped [0, 1] | 4 |
+| `connectivity.stratum` | connectivity | app | ratio | whole | linear-clamped [0, 1] | 4 |
 
-`registryVersion` is 3 (leaves-items added the twelve leaves after `items.controls` in version 2;
-leaves-groupings added the five Groupings leaves in version 3). `curve` is the
+`registryVersion` is 4 (leaves-items added the twelve leaves after `items.controls` in version 2;
+leaves-groupings added the five Groupings leaves in version 3; leaves-levels-connectivity added the
+nine Levels and Connectivity leaves in version 4). `curve` is the
 registry's default for calibration; a leaf is always scored with the curve its anchor names, so a
 leaf that is usually 0 (such as `items.riskyActions`) gets a `linear-clamped` anchor (see "Anchors").
-No leaf here is informational.
+The bounded ratios carry `bounds: [0, 1]`, which the linear-clamped curve clamps to.
+`levels.discoveryDepth` is the only informational leaf: shown, never averaged.
 
 ### The fold rule
 
@@ -395,6 +411,103 @@ has every `groupId` null and `listTableGroups = 0`.
   each sub-list that holds a control. Ids are equality tokens within one snapshot only.
 - The collector keeps visible `h1`/`h2` only, at most 10, which bounds `headingsPerSection`
   at 10.
+
+### Levels and Connectivity: the traversable graph
+
+The structural leaves (registry 4, leaves-levels-connectivity) are measured over the whole graph,
+not one state at a time. All are scope `whole` (Decision D5): a state's whole leaves join both its
+fold and page subjects at read time; app leaves go in `scores.json` `app.leaves` (the App overview
+reads them) and in `scores.sqlite` as `level 'app'` rows. Every value carries `LeafValue.coverage`.
+
+**Traversable edges** (`src/measure/graph.ts`, `isTraversable()`, the only definition): `to !== null`
+and `note` null, `'inferred-from-href'` or `'new-tab'`. `activated` is not required: an
+inferred-from-href edge is a link to a known state the crawler did not click again, and a user can
+click it (planner decision A, D7). Never traversable: blocked edges (`to: null` with a risk:
+destructive, form-submit, session, download, outbound, `robots`, `excluded`), `budget:*` and
+`left-app` edges. The graph has every state as a node and every traversable edge between two known
+states (a multigraph, parallel edges and self-loops kept); the **simple view** drops self-loops and
+merges parallel edges, and distances, betweenness, compactness and stratum read it. The **start
+state** is the first state with `parent === null` and `depth === 0`.
+
+**Coverage.** `connectivity.outDegree` and `connectivity.deadEnd` carry the state's own coverage
+(`stateCoverage`). `levels.minSteps`, `levels.discoveryDepth`, `connectivity.inDegree`,
+`connectivity.betweenness` and every app leaf carry `graphCoverage(all states)`: they depend on the
+whole graph, so they are only as complete as the crawl. A value on a `partial` graph is flagged, not
+hidden; a dead end is never counted on a state that is not complete.
+
+**Cost** on V states and E traversable edges: degrees, dead ends, minSteps O(V + E); betweenness
+(Brandes) O(V E); compactness and stratum one BFS per state, O(V (V + E)) time and O(V) memory. A
+flayr-sized member (about 120 states and 1,100 edges) is about 130k steps for each: milliseconds.
+There is no runtime graph library: the algorithms are a few lines each, and `graph.ts` stays pure,
+so it is safe to reach from `src/read`. graphology 0.26.0 and graphology-metrics 2.4.2 (MIT, pinned
+dev dependencies) are the test oracle for betweenness only.
+
+### Levels
+
+| Leaf | Level | Definition | Unit | Coverage |
+|---|---|---|---|---|
+| `levels.minSteps` | state | fewest traversable steps from the start state (BFS on the simple view); `n/a` when no traversable path reaches the state, or there is no start state | hops | graph |
+| `levels.discoveryDepth` | state | `State.depth`, the discovery depth (BFS at first discovery, under budget caps); informational, never averaged | hops | graph |
+| `levels.shareAtLevelK` | app | (reachable states with `minSteps >= levelsK`) / (reachable states), in [0, 1]; the start counts as reachable at 0; `n/a` with no start state. `levelsK` is `ResolvedMeasureConfig.levelsK` (3 by default) | ratio | graph |
+
+**Depth vs Levels.** `discoveryDepth` can exceed `minSteps`: a state first found three steps down
+may later turn out to be linked from the start. Levels (`minSteps`) is the scored value.
+
+### Connectivity
+
+| Leaf | Level | Definition | Unit | Coverage |
+|---|---|---|---|---|
+| `connectivity.outDegree` | state | distinct states this state links to over traversable edges (performed and inferred-from-href alike; parallel edges once; a self-loop counts the state itself once); `n/a` on an unexplored state | count | state |
+| `connectivity.inDegree` | state | distinct states that link to this state over traversable edges (same rules) | count | graph |
+| `connectivity.deadEnd` | state | 1 or 0 on a **complete** state (below); `n/a` on a partial or unexplored state | boolean | state |
+| `connectivity.betweenness` | state | normalized betweenness on the simple view (below) | ratio | graph |
+| `connectivity.compactness` | app | Botafogo compactness Cp (below); `n/a` with one state or none | ratio | graph |
+| `connectivity.stratum` | app | Botafogo stratum St (below); `n/a` with one state or none | ratio | graph |
+
+**Dead end** (`deadEnd()` in `src/measure/leaves/connectivity.ts`). On a complete state: 0 when it has
+a traversable exit to another state (a performed or an inferred-from-href link); else 0 when it has an
+explained exit (`isExplainedExit()`): a `robots` or `excluded` blocked edge, or a `to: null`
+`budget:*` edge (`budget:max-states`, `budget:per-route`). These are exits the crawl chose not to
+follow; a budget edge even reached a new state, which only the budget kept out of the graph, so a
+budget-exhausted crawl shows no false dead ends. Else 1. Explained exits are not traversable: they
+never count toward `outDegree` or the distances. Risky blocked edges (e.g. the wizard's Publish) and
+`left-app` edges neither count as exits nor explain a dead end. A partial state (actions-capped or depth-capped: a
+depth-capped state has only blocked edges) and an unexplored state are `n/a` with their coverage, never
+1, so a partial crawl never passes for structure (R8, grill H1). The fixture's `/v2/legacy`, whose only
+link goes to the excluded `/v2/admin/old`, has deadEnd 0 and outDegree 0; `/v2/dead-end` has 1.
+
+**Suspected reach failure (t-034).** The crawler marks a state `explored: true` with no edges when
+`reach()` fails, so it would look like a complete dead end. Until t-034 lands, when the snapshot's
+`stats.unreachableStates > 0`, an explored state with no recorded edge of any kind has
+`connectivity.deadEnd` and `connectivity.outDegree` `n/a` with `error` set to
+`no edge recorded and the crawl logged unreachable states: reach() may have failed (t-034)`. With no
+unreachable state logged, such a state is a real dead end.
+
+**Betweenness.** Brandes' algorithm, unweighted and directed, over every ordered pair (s, t) with
+s ≠ v ≠ t, normalized by 1 / ((n − 1)(n − 2)) when n > 2: exactly graphology-metrics
+`betweennessCentrality(simpleGraph, { normalized: true })`, which the test checks on hand graphs and a
+fixture crawl.
+
+**Compactness and stratum.** R. A. Botafogo, E. Rivlin, B. Shneiderman, "Structural Analysis of
+Hypertexts: Identifying Hierarchies and Useful Metrics", ACM TOIS 10(2), 1992, pp. 142-180. With
+n states and the distance matrix M of the simple view (M[i][j] = fewest steps from i to j, ∞ when
+j is unreachable from i):
+
+- Converted distance (p. 145): C[i][j] = M[i][j] when finite, else K. K = n, the paper's choice
+  (p. 149): it exceeds every finite distance (at most n − 1).
+- Compactness (pp. 160-161): Cp = (Max − Σ_{i≠j} C[i][j]) / (Max − Min), with Max = (n² − n)·K and
+  Min = n² − n (the diagonal is always 0). Cp is 1 when every state links to every other and 0 when
+  no state reaches another (Fig. 15a/b, p. 162). Higher means more cross-linked.
+- Stratum (pp. 165-167): on M, not the converted matrix (p. 165: infinite entries are left out of
+  the sums). status(i) = Σ_j of the finite M[i][j]; contrastatus(j) = Σ_i of the finite M[i][j];
+  prestige(i) = status(i) − contrastatus(i); absolute prestige = Σ |prestige|; LAP = n³/4 for even n,
+  (n³ − n)/4 for odd n (p. 167); St = absolute prestige / LAP. St is 1 on a linear chain and 0 on a
+  cycle or a complete graph.
+
+Checked in `test/leaves-structure.test.ts` against the paper's own examples: Fig. 15c (5 nodes,
+CD = 60, Cp = 0.5; stratum 0.6 by hand: prestige 6, 2, −4, 1, −5, absolute 18, LAP 30), Fig. 17
+(prestige 8, 6, 1, −2, −4, −9) and Fig. 18 (the 4-node chain, absolute prestige 16 = LAP; the
+4-node cycle, 0). The formulas are the paper's; nothing in the story's design decision differed.
 
 ## scores.sqlite
 
