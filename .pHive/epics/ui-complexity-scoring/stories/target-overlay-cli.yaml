@@ -150,3 +150,5 @@ references:
       loadOverlay(target: string): Overlay | null;         (C11 ReadApi)
       export interface CliEnvelope<T> { ok: boolean; data?: T; jobId?: string;
         error?: { code: JobErrorCode; message: string } }  // every subcommand's --json output
+carryover_notes:
+  - "path-selection-leaves: an edited measure config file is not flagged stale by the read side (scores.json embeds the config it was measured with and the read lib cannot open repo files). measure --show re-checks it. When the overlay/UI edits flows or presets, it must surface measure-config-changed (e.g. compare the on-disk config hash with scores.json measureConfigHash via the CLI) and offer Re-measure."

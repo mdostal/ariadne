@@ -103,3 +103,5 @@ references:
     relevant_excerpt: |
       R19: Cogulator can't run headless under tsx | low | med | 2-day timebox, spike report, drop UI story
       Part 3, not verified: Cogulator correctness beyond producing a timing on shared paths (stretch spike).
+carryover_notes:
+  - "path-selection-leaves: measure calls engines synchronously (ENGINES holds sync FlowEngines; klm.ts timeKlm and createKlmEngine().time share timePath). C5 PathCostEngine.time() is async. Engine B must either provide a synchronous FlowEngine wrapper or make measure async first; decide in the spike."
