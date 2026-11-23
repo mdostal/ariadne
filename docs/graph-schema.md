@@ -754,6 +754,85 @@ a dead pid) and crawl-run-queue's 10-minute stale-heartbeat rule.
   waiters never delete each other's fresh lock.
 
 A running job whose pid is dead and whose `heartbeatAt` (or else `startedAt`) is older than
-120 s is a ghost. The next reader that writes rewrites it as `state: 'failed'`,
-`error.code: 'crashed'`. Today those readers are `ariadne jobs list` and `ariadne measure
---background`; crawl-run-queue's worker adds another. The read library itself never writes.
+120 s is a ghost. So is a running job whose heartbeat is older than 10 minutes, whatever its pid
+(SEC MIN-2: a reused pid looks alive; every owner heartbeats at least every 5 s). The next reader
+that writes rewrites it as `state: 'failed'`, `error.code: 'crashed'`. Those readers are `ariadne jobs
+list` (both rules), `ariadne measure --background` (the 120 s rule) and the run-queue worker, at its
+start and before each pick (both rules). The read library itself never writes.
+
+`appVersion` (additive to C9, present only on `crawl-set-chunk` jobs, triage t-031) is
+`{ members: { <viewport>: <app version or null> }, change: null | { member, from, to, cycle, refused } }`:
+the app version each member's latest chunk saw, and the last change seen between two chunks of one
+member (`refused: true` when `queue.appVersionChange: 'refuse'` stopped the job there, with
+`error.code: 'stale-graph'`).
+
+## Run queue (`ARIADNE_HOME/queue/`, C9)
+
+Lock-taking work (crawl-set chunks now, Epic 2's exemplar batches later) is queued. The worker is
+`src/crawl/queue.ts`; the CLI is `ariadne queue add|list|rm|run` (`src/cli/queue.ts`).
+
+- `ARIADNE_HOME/queue/<id>.json` holds one `QueueJob`, written once by `queue add` (created exclusively,
+  0600, directory 0700) and never changed. Its job has the same id: `ARIADNE_HOME/jobs/<id>.json`.
+- `ARIADNE_HOME/queue/worker.lock` is held by the one running worker (the crawl-lock format, 0600). A
+  second `queue run` gets `{ ok: false, error: { code: 'lock-held' } }`.
+
+Lock files (the crawl lock and `worker.lock`, `src/lock.ts`) hold `{ pid, startedAt, info, token, boot,
+pidStart }`. They are written to a temp file and hard-linked into place, so they are never seen
+half-written. `token` is random per acquisition: a holder removes the lock only while it still holds
+its token (inodes are reused). `boot` (`/proc/sys/kernel/random/boot_id`) and `pidStart` (the pid's
+start time, `/proc/<pid>/stat` field 22) tell the holder from a later process that reuses its pid. A
+lock whose holder is not running is stale; it is taken over only inside `<lock>.takeover`, a
+short-lived exclusive file that also serializes releases: the lock is re-read there and removed only if
+it is still the stale one. A live lock is never renamed or removed (SEC MIN-2).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `jobVersion` | `1` | |
+| `id` | string | `${UTC stamp}-${rand4}` (`JOB_ID_RE`), the file name |
+| `kind` | `crawl-set-chunk` \| `exemplar-batch` | only lock-taking work is queued |
+| `target` | string | the config's target |
+| `setId` | string or null | the crawl set; never null for `crawl-set-chunk` (`queue add` creates a `pending` set, or takes `--set`) |
+| `createdAt` | ISO string | |
+| `createdBy` | `cli` \| `ui` | `ui` jobs always carry `repeat.maxChunks` (SEC MOD-7) |
+| `args` | string[] | the validated `crawl` argv, canonical: one `--name=value` per option, paths absolute; holds the job's caps (`--mode`, `--session-limit`, `--chunk-states`, `--total-states`, `--total-time`) |
+| `repeat` | `{ until: 'frontier-empty' \| 'once', maxChunks: number \| null }` | `maxChunks` bounds status cycles; it is not a chunk counter |
+
+A cycle runs the next member (the one after `JobStatus.member` in the set's viewport order, skipping
+`complete` and `budget-exhausted` members) for one session, under one crawl-lock acquisition. After it:
+a `once` job, a job whose members are all finished, or one whose `cycle + 1` reached `maxChunks` is
+`done`; otherwise the job is re-queued as `cycle + 1`, `state: 'queued'`, a new `queuedAt`. A cancel
+(the sentinel, polled every 5 s) stops the crawler resumably and ends `cancelled`; a free-space floor
+(`queue.minFreeBytes` in the crawl config, default 10 GiB, checked before each cycle and every 50 new
+states) ends `failed` with `error: { code: 'internal', message: 'disk floor' }`; a worker SIGTERM puts
+the job back to `queued` with the same cycle and member turn. `checkpointSec` is the cycle's delta of
+the member's `stats.checkpointSec`.
+
+No unattended loops. A member that ends `interrupted` for any reason but the end of its session
+(robots.txt disallows the start URL or its Crawl-delay is over the cap, a start redirect is blocked,
+...) fails the job at once: `invalid-config` for robots (a disallowed start, a Crawl-delay over the
+cap) and blocked starts, else `internal`, with the crawler's stop reason as the message (as a manual
+crawl reports it). The worker waits for the host load (`maxLoadAvg`) before it takes the crawl lock. A
+cycle that adds no state and completes no chunk is re-queued with `backoff: { stalls, loadWaits?,
+notBefore }` (additive to C9) and not run before `notBefore`. If the session was spent paused for the
+host load (the crawler paused, i.e. the session's wall time from `chunk.startedAt` minus its crawl
+time `chunk.usage.timeSec`, for at least half the session limit or half the session's wall time; or
+only when that pause time is unknown, the load was over `maxLoadAvg` in at least half of the worker's
+once-a-second samples; the crawler's own pause time wins when known, so a stuck state on a busy host still
+stalls; with neither signal the cycle is a stall), `loadWaits` rises and the
+wait doubles from 60 s up to 10 minutes; only 24 hours of such cycles in a row (from `loadWaitSince`)
+fail the job `internal` ("no progress under sustained load"). Otherwise `stalls` rises
+(60 s, then 120 s) and the third stall in a row fails it `internal`, with a message saying that no
+state finished within the session limit and to raise `--session-limit`. Progress is read from the
+member's checkpoint (`totals.states`: the last 64 KiB, then 1 MiB, then the whole file), never from
+log text. A wait for a crawl lock held by another crawl is logged once.
+
+The worker writes its messages and the member's crawl log to `ARIADNE_HOME/jobs/<id>.log` (0600). At
+1 MiB it is renamed to `<id>.log.1` (replacing the previous one) and a new log starts, so a multi-day
+job keeps logging with at most 2 MiB on disk; if the rename fails, the log stops with `log truncated`
+and never throws into the crawl. `queue rm` removes both files.
+
+Before a job runs, its queue file must be a regular file owned by the current uid and not writable by
+group or others, pass the QueueJob schema, re-parse with the `crawl` argv validator in canonical form
+and name the config its set was created with (`set.json` `configPath`); otherwise the job fails
+`invalid-config` before any browser starts (SEC MOD-5). A storageState path or its contents never
+appears in a QueueJob, a JobStatus, `set.json` or a job log: a job names its crawl config by path only.

@@ -12,14 +12,14 @@
 // `auto` (breakpoints-auto, D9): a new set whose specs include `auto` runs detectBreakpoints once,
 // after the lock is taken and before set.json is first written, and records its BreakpointReport in
 // set.json.breakpoints. The other specs are checked before the lock.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import {
   ConfigError, configHash, MAX_VIEWPORT_PX, resolveViewport, resolveViewports, validate, viewportClassFor, VIEWPORT_ALIASES, DEFAULT_VIEWPORTS,
   type AutoViewportResolver, type CrawlConfig, type ResolvedViewport,
 } from '../config.ts';
 import { assertCheckpointMode, assertResumableCheckpoint, CrawlModeError } from './frontier.ts';
-import { checkModeOptions, crawl as crawlOne, resumeDirFor, stamp, type Checkpoint, type CrawlOptions, type CrawlResult } from '../crawler.ts';
+import { checkModeOptions, Crawler, resumeDirFor, stamp, type Checkpoint, type CrawlOptions, type CrawlResult } from '../crawler.ts';
 import { acquireLockHandle, type LockHandle } from '../lock.ts';
 import type { SnapshotMeta, ViewportClass } from '../model.ts';
 import { confine, ensurePrivateDir, isSlug, runsRoot } from '../paths.ts';
@@ -54,12 +54,34 @@ export interface CrawlSetExtras {
   log?: (msg: string) => void;
   /** Called after each member's crawl returns (the CLI prints it). */
   onMemberDone?: (member: CrawlSetMember, result: CrawlResult) => void;
+  /**
+   * Called with each member's Crawler once it exists, before it runs (crawl-run-queue): the run-queue
+   * worker keeps it to call requestStop() for a cancel, a disk floor or its own SIGTERM.
+   */
+  onCrawler?: (c: CrawlerHandle) => void;
+  /**
+   * Called with a member's run directory as soon as it is known: before a resumed member's crawl, and
+   * when a new member's snapshot directory is created (the run-queue worker reads its checkpoint for
+   * progress).
+   */
+  onMemberRunDir?: (member: string, runDir: string) => void;
+}
+
+/** What a caller of runCrawlSet may do with a running member's Crawler: stop it at its next safe point, resumably. */
+export type CrawlerHandle = Pick<Crawler, 'requestStop'>;
+
+/** The default `crawl` dep: crawl() from src/crawler.ts, with the Crawler handed to `onCrawler` before it runs. */
+function crawlWithHandle(opts: CrawlOptions, onCrawler?: (c: CrawlerHandle) => void): Promise<CrawlResult> {
+  const c = new Crawler(opts);
+  onCrawler?.(c);
+  return c.run();
 }
 
 /** The injected seam (tests count lock acquisitions through it). */
 export interface CrawlSetDeps {
   acquireLockHandle: typeof acquireLockHandle;
-  crawl: (opts: CrawlOptions) => Promise<CrawlResult>;
+  /** One member's crawl. `onCrawler`, when given, must receive the Crawler before it runs (the default does). */
+  crawl: (opts: CrawlOptions, onCrawler?: (c: CrawlerHandle) => void) => Promise<CrawlResult>;
   /** breakpoints-auto: detection for `auto` (default: detectBreakpoints in src/crawl/breakpoints.ts). */
   detectBreakpoints?: (url: string, cfg: CrawlConfig, opts: { log?: (m: string) => void; signal?: AbortSignal }) => Promise<BreakpointReport>;
 }
@@ -205,6 +227,66 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+/** A fresh set id whose directory does not exist yet (set ids have one-second resolution). */
+async function newSetId(cfg: CrawlConfig, root: string): Promise<string> {
+  let id = `${cfg.target}-${cfg.role.name}-set-${stamp()}`;
+  // Never reuse an existing set's directory.
+  for (let i = 0; existsSync(setDirFor(root, id)); i++) {
+    if (i >= 3) throw new Error(`Crawl set ${id} already exists`);
+    await sleep(1000);
+    id = `${cfg.target}-${cfg.role.name}-set-${stamp()}`;
+  }
+  return id;
+}
+
+/** A new set's manifest: status 'pending', every member 'pending'. */
+function newManifest(
+  id: string, cfg: CrawlConfig, opts: CrawlSetOptions & CrawlSetExtras, viewports: ResolvedViewport[], hash: string, breakpoints: BreakpointReport | null,
+): CrawlSetManifest {
+  return {
+    setVersion: 1, id, target: cfg.target, role: cfg.role.name, mode: opts.mode, configPath: opts.configPath ?? '', configHash: hash,
+    createdAt: new Date().toISOString(), viewports,
+    members: viewports.map((v) => ({ viewportName: v.name, snapshotId: null, runDir: null, status: 'pending' as const })),
+    status: 'pending', breakpoints,
+  };
+}
+
+/**
+ * Creates a new crawl set without crawling it (crawl-run-queue: `ariadne queue add` needs the set id
+ * before the immutable QueueJob is written). Validates like runCrawlSet, then writes
+ * <runs root>/sets/<setId>/set.json with status 'pending' and every member 'pending', and returns the
+ * set id. Takes no lock and sends no request. A set to resume (`resumeSetId`, `resumeDir`), a single
+ * `member` and `auto` viewports (detected only under the crawl lock) are refused with ConfigError.
+ * The set directory is created exclusively, so a concurrent crawl never shares it.
+ */
+export async function initCrawlSet(opts: CrawlSetOptions & CrawlSetExtras): Promise<string> {
+  if (opts.resumeSetId !== null || opts.resumeDir !== undefined) throw new ConfigError('initCrawlSet creates a new set; it resumes none');
+  if (opts.member !== null) throw new ConfigError('initCrawlSet creates every member of a new set; it takes no --member');
+  if (opts.flowsFirst) throw new ConfigError('flowsFirst needs crawl mode "flows", which is not available yet');
+  if (opts.viewports.includes('auto') && opts.auto === undefined) {
+    throw new ConfigError('"auto" viewports are detected under the crawl lock when a set starts; a queued set needs fixed viewports (desktop, tablet, mobile, WxH or a config name)');
+  }
+  checkModeOptions(opts.mode, opts);
+  const cfg: CrawlConfig = structuredClone(opts.config);
+  validate(cfg);
+  const root = runsRoot(cfg.outDir);
+  const p = plan(opts, cfg, root);
+  ensurePrivateDir(confine(root, 'sets'));
+  for (let attempt = 0; ; attempt++) {
+    const manifest = newManifest(await newSetId(cfg, root), cfg, opts, p.viewports, configHash(cfg), null);
+    const dir = setDirFor(root, manifest.id);
+    try {
+      mkdirSync(dir, { mode: 0o700 }); // exclusive: EEXIST when a crawl took this id meanwhile
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST' && attempt < 3) continue;
+      throw e;
+    }
+    ensurePrivateDir(dir);
+    writeFileAtomic(join(dir, 'set.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    return manifest.id;
+  }
+}
+
 /**
  * Runs a crawl set: one crawl per viewport, in order, under one lock acquisition (or under the
  * caller's `lockHeld`, which is never acquired again and never released here). Config, viewport,
@@ -215,7 +297,7 @@ function sleep(ms: number): Promise<void> {
  * pending ones run.
  */
 export async function runCrawlSet(opts: CrawlSetOptions & CrawlSetExtras & { lockHeld?: LockHandle }, _deps: Partial<CrawlSetDeps> = {}): Promise<CrawlSetManifest> {
-  const deps: CrawlSetDeps = { acquireLockHandle, crawl: crawlOne, ..._deps };
+  const deps: CrawlSetDeps = { acquireLockHandle, crawl: crawlWithHandle, ..._deps };
   const detect = deps.detectBreakpoints ?? detectBreakpoints;
   const log = opts.log ?? ((m: string) => console.log(m));
   if (opts.flowsFirst) throw new ConfigError('flowsFirst needs crawl mode "flows", which is not available yet');
@@ -261,19 +343,7 @@ export async function runCrawlSet(opts: CrawlSetOptions & CrawlSetExtras & { loc
         p.viewports = resolveViewports(opts.viewports, cfg, () => autoViewports(breakpoints!));
         checkMember(p.member, p.viewports);
       }
-      let id = `${cfg.target}-${cfg.role.name}-set-${stamp()}`;
-      // Set ids have one-second resolution: never reuse an existing set's directory.
-      for (let i = 0; existsSync(setDirFor(root, id)); i++) {
-        if (i >= 3) throw new Error(`Crawl set ${id} already exists`);
-        await sleep(1000);
-        id = `${cfg.target}-${cfg.role.name}-set-${stamp()}`;
-      }
-      manifest = {
-        setVersion: 1, id, target: cfg.target, role: cfg.role.name, mode: opts.mode, configPath: opts.configPath ?? '', configHash: hash,
-        createdAt: new Date().toISOString(), viewports: p.viewports,
-        members: p.viewports.map((v) => ({ viewportName: v.name, snapshotId: null, runDir: null, status: 'pending' as const })),
-        status: 'pending', breakpoints,
-      };
+      manifest = newManifest(await newSetId(cfg, root), cfg, opts, p.viewports, hash, breakpoints);
       if (p.legacyResume) Object.assign(manifest.members[0], { snapshotId: p.legacyResume.snapshotId, runDir: p.legacyResume.dir, status: 'interrupted' });
     }
     ensurePrivateDir(confine(root, 'sets'));
@@ -306,17 +376,20 @@ export async function runCrawlSet(opts: CrawlSetOptions & CrawlSetExtras & { loc
         if (resumeDir === undefined) Object.assign(m, { snapshotId: null, runDir: null });
         m.status = 'running';
         write();
+        if (resumeDir !== undefined) opts.onMemberRunDir?.(m.viewportName, resumeDir);
         let result: CrawlResult;
         try {
-          result = await deps.crawl({
+          const crawlOpts: CrawlOptions = {
             config: cfg, viewport: vp.name, resolvedViewport: vp, crawlSet: manifest.id, resumeDir, appVersion: opts.appVersion,
             sessionLimitSec: opts.sessionLimitSec ?? undefined, log,
             mode: opts.mode, chunkMaxNewStates: opts.chunkMaxNewStates ?? null, totals: opts.totals ?? { states: null, timeSec: null },
             onRunDir: (snapshotId, newDir) => {
               Object.assign(m, { snapshotId, runDir: newDir });
               write();
+              opts.onMemberRunDir?.(m.viewportName, newDir);
             },
-          });
+          };
+          result = await deps.crawl(crawlOpts, opts.onCrawler);
         } catch (e) {
           // The crawler checkpointed the member as interrupted before rethrowing; without a snapshot nothing ran.
           m.status = m.snapshotId !== null ? 'interrupted' : 'pending';

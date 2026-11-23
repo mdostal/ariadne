@@ -1,7 +1,7 @@
 id: crawl-run-queue
 epic: ui-complexity-scoring
 title: Jobs registry and run queue with a single lock owner and round-robin member chunks (C9)
-status: pending
+status: complete
 complexity: high
 methodology: bdd
 step: 2a

@@ -463,6 +463,35 @@ scripts/env.sh npx ariadne jobs cancel [--json] -- <id>
 scripts/env.sh npx ariadne measure [--json] --background -- <run-dir|crawl-set>   # prints the job id at once
 ```
 
+**The run queue.** Long crawls run as queued chunks, one at a time, by one worker. A job is one crawl
+set; each worker cycle runs one member (desktop, then tablet, then mobile, skipping finished ones) for
+one `--session-limit` session, then the job goes to the back of the queue, so several jobs take turns.
+The worker takes the crawl lock once per cycle and releases it between cycles, so a manual crawl can
+run in between; measure never waits for it.
+
+```sh
+# enqueue (prints the job id; --set <setId> continues an existing set instead of creating a new one)
+scripts/env.sh npx ariadne queue add --config configs/flayr-signed-out.json --viewports desktop,tablet,mobile \
+  --mode full --session-limit 1800 [--chunk-states N] [--total-states N] [--repeat until-empty|once] [--max-chunks N] [--json]
+scripts/env.sh npx ariadne queue list [--json]
+scripts/env.sh npx ariadne queue rm [--json] -- <job id>        # not while it runs; cancel it first
+scripts/env.sh npx ariadne queue run --watch                    # the one worker (dragon); Ctrl-C/SIGTERM stops it resumably
+scripts/env.sh npx ariadne jobs cancel -- <job id>              # stops the running chunk at its next safe point
+```
+
+`queue run` without `--watch` returns when the queue is empty. A job whose member cannot start
+(robots.txt disallows it or asks for a Crawl-delay over the cap, a blocked redirect) fails instead of
+repeating, and one that makes no progress three cycles in a row although the host load allowed it (it
+backs off 60 s, then 120 s, between them) fails too: raise `--session-limit`. A busy host never fails a
+job: the worker waits for the load before each cycle and backs off (up to 10 minutes) after a session
+spent waiting; only 24 hours in a row of that without progress fails it ("no progress under sustained
+load"). An unreadable `<lock>.takeover` file (`ARIADNE_HOME/crawl.lock.takeover`, or
+`ARIADNE_HOME/queue/worker.lock.takeover`) refuses every crawl (or worker) until it is deleted by hand. A second worker is refused
+(`lock-held`). A job created with `--source ui` must have `--max-chunks`. The crawl config's
+`queue.minFreeBytes` (default 10 GiB) stops the worker, resumably, when the runs root's disk runs low,
+and `queue.appVersionChange` (`warn` or `refuse`) decides what happens when the app's version changes
+between two chunks of one member; `jobs list` shows the version each member's last chunk saw.
+
 **Measure from the UI.** The States table has a **Measure** button ("Re-measure" when scores exist)
 beside the stale badge, and the crawl set page a **Measure set** / **Re-measure set** button. It
 POSTs `/api/measure` (same-origin JSON only), which checks the id against the listed snapshots and

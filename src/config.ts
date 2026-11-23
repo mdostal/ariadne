@@ -42,6 +42,26 @@ export interface BudgetConfig {
   hardMaxStates: number;
 }
 
+/**
+ * The run queue's settings for crawls of this config (crawl-run-queue, C9). They say how queued chunks
+ * are scheduled and guarded, not what is crawled, so configHash leaves them out.
+ */
+export interface QueueConfig {
+  /**
+   * SEC MOD-7: the worker stops (resumably for the member, finally for the job: 'failed' / 'internal'
+   * / 'disk floor') when free space on the runs-root filesystem is below this many bytes, checked
+   * before each cycle and every 50 new states. A positive integer, default 10 GiB; it cannot be
+   * switched off.
+   */
+  minFreeBytes: number;
+  /**
+   * t-031: what the worker does when a member's app version differs from the one its previous chunk
+   * saw. 'warn' (default) logs it, shows it in the job status and runs the chunk; 'refuse' runs no
+   * chunk and fails the job 'stale-graph'.
+   */
+  appVersionChange: 'warn' | 'refuse';
+}
+
 /** The highest budget.hardMaxStates a config may set: a ceiling above it would not be a ceiling (SEC MOD-7). */
 export const MAX_HARD_MAX_STATES = 1_000_000;
 
@@ -174,6 +194,8 @@ export interface CrawlConfig {
    * crawl-mode-flows. Part of configHash by content.
    */
   priorityRules: PriorityRule[];
+  /** Run-queue settings (crawl-run-queue). Not part of configHash. */
+  queue: QueueConfig;
 }
 
 /** The viewport presets (D9). `phone` is an alias for `mobile` (VIEWPORT_ALIASES). */
@@ -249,6 +271,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
   measureConfig: null,
   frontier: { goal: 1, novelty: 0.5, depthPenalty: 0.1 },
   priorityRules: [],
+  queue: { minFreeBytes: 10 * 1024 ** 3, appVersionChange: 'warn' },
 };
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -274,6 +297,7 @@ export class ConfigError extends Error {
 }
 
 const SCREENSHOT_KEYS = ['enabled', 'maskSelectors', 'maxHeightPx'];
+const QUEUE_KEYS = ['minFreeBytes', 'appVersionChange'];
 const FRONTIER_KEYS = ['goal', 'novelty', 'depthPenalty'];
 
 /**
@@ -374,6 +398,18 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
       if (!(e instanceof ConfigError)) throw e;
       errs.push(e.message.replace(/^rules\[/, 'priorityRules['));
     }
+  }
+  const q: unknown = cfg.queue;
+  if (!isPlainObject(q)) {
+    errs.push(`queue must be { ${QUEUE_KEYS.join(', ')} }`);
+  } else {
+    for (const k of Object.keys(q)) {
+      if (!QUEUE_KEYS.includes(k)) errs.push(`queue.${k} is not a setting (known: ${QUEUE_KEYS.join(', ')})`);
+    }
+    if (!Number.isSafeInteger(q.minFreeBytes) || (q.minFreeBytes as number) < 1) {
+      errs.push('queue.minFreeBytes must be a positive integer number of bytes (the disk floor cannot be switched off)');
+    }
+    if (q.appVersionChange !== 'warn' && q.appVersionChange !== 'refuse') errs.push('queue.appVersionChange must be "warn" or "refuse"');
   }
   if (cfg.measureConfig != null) {
     try {
@@ -483,10 +519,11 @@ export function canonicalJson(v: unknown): string {
  * and `frontier` weights equal to the defaults are left out (priority-frontier): a default crawl
  * keeps the hash it had before the frontier existed, and any rule or weight change counts. So is
  * `budget.replayChainLimit` at its default (depth-semantics-best-first), and `budget.hardMaxStates` at
- * its default (crawl-mode-full); any other value counts.
+ * its default (crawl-mode-full); any other value counts. `queue` (crawl-run-queue) is left out
+ * entirely: it says how queued chunks are scheduled, not what is crawled.
  */
 export function configHash(cfg: CrawlConfig): string {
-  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, ...rest } = cfg;
+  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, queue: _queue, ...rest } = cfg;
   // Budget fields added after configHash existed are left out at their defaults, so older crawl sets keep their hashes.
   let budget: Partial<BudgetConfig> | undefined = fullBudget;
   if (budget != null) {

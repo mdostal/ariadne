@@ -6,17 +6,20 @@
 // ariadne features <run-dir|set-id> [--json]
 // ariadne breakpoints <url> [--config <file>] [--json]
 // ariadne jobs list [--active] [--json] | ariadne jobs cancel [--json] [--] <id>
+// ariadne queue add|list|rm|run [--watch] ... [--json]
 // ariadne ui [--port N]
 import { spawn } from 'node:child_process';
 import { existsSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { ConfigError, loadConfig, splitViewportList, validate } from './config.ts';
-import { checkModeOptions, resumeDirFor } from './crawler.ts';
+import { ConfigError } from './config.ts';
+import { resumeDirFor } from './crawler.ts';
 import { runCrawlSet } from './crawl/crawl-set.ts';
-import { CrawlModeError, parsePriorityFlag } from './crawl/frontier.ts';
-import type { CrawlMode } from './model.ts';
+import { CrawlModeError } from './crawl/frontier.ts';
+import { LockError } from './lock.ts';
+import { crawlConfigFor, CrawlUsageError, parseCrawlArgv, type CrawlArgs } from './cli/crawl-args.ts';
+import { queueCommand, QUEUE_USAGE } from './cli/queue.ts';
 import { CliError, printEnvelope, type CliEnvelope } from './cli/json.ts';
 import { uiServerEnv } from './cli/ui-env.ts';
 import { featuresCommand, FEATURES_USAGE } from './cli/features.ts';
@@ -28,7 +31,7 @@ import { rankStates, readScoresFileAtPath, scoresStalenessAtPath, UnsupportedSco
 import { NotFoundError } from './read/validate.ts';
 import { readGraphJson } from './store.ts';
 import { summaryMarkdown } from './summary.ts';
-import { cancelJob, isCrashed, markCrashed, type JobStatus } from './jobs.ts';
+import { cancelJob, markCrashedIfStale, type JobStatus } from './jobs.ts';
 import { createReadApi, isJobId } from './read/index.ts';
 
 const USAGE = `Usage:
@@ -52,8 +55,9 @@ const USAGE = `Usage:
                 (registers a measure job in ARIADNE_HOME/jobs, prints its id at once; poll with \`ariadne jobs list\`)
 ${FEATURES_USAGE}
 ${BREAKPOINTS_USAGE}
-  ariadne jobs list [--active] [--json]
+  ariadne jobs list [--active] [--json]   (marks crashed jobs failed)
   ariadne jobs cancel [--json] [--] <job id>
+${QUEUE_USAGE}
   ariadne ui [--port N]          (127.0.0.1 only; build first: scripts/env.sh npm --prefix ui run build)`;
 
 /** Where `measure` looks for the measure config: MeasureOptions.measureConfigPath and configsDir. */
@@ -206,16 +210,28 @@ const CLI_ENTRY = resolve(REPO_ROOT, 'bin', 'ariadne.js');
 const UI_SERVER = resolve(REPO_ROOT, 'ui', '.next', 'standalone', 'ui', 'server.js');
 const UI_DEFAULT_PORT = 3200;
 
-/** `ariadne jobs list|cancel`. crawl-run-queue extends this subcommand. */
+/** One `jobs list` line: id, kind, state, then the cycle, member and app version of a queued crawl. */
+function jobLine(j: JobStatus): string {
+  const parts = [j.id, j.kind, `${j.state}${j.cancelRequested ? ' (cancel requested)' : ''}`];
+  if (j.kind === 'crawl-set-chunk') parts.push(`cycle ${j.cycle}`, j.member ?? '-');
+  const av = j.appVersion;
+  if (av && j.member && Object.hasOwn(av.members, j.member)) parts.push(`app ${av.members[j.member] ?? 'unknown'}`);
+  if (av?.change) parts.push(`app version changed (${av.change.member}: ${av.change.from} -> ${av.change.to}${av.change.refused ? ', refused' : ''})`);
+  if (j.error) parts.push(j.error.code === 'internal' || j.error.code === 'crashed' ? `${j.error.code}: ${j.error.message}` : j.error.code);
+  return parts.join('  ');
+}
+
+/** `ariadne jobs list|cancel` (ui-scaffold-guards; crawl-run-queue adds the 10-minute rule and the queue fields). */
 function jobsCommand(rest: string[]): number {
   const [verb, ...args] = rest;
   if (verb === 'list') {
     const { values } = parseArgs({ args, options: { active: { type: 'boolean' }, json: { type: 'boolean' } } });
-    // The next reader that writes marks ghosts (dead pid, stale heartbeat), so the UI never polls one forever.
-    const jobs = createReadApi().listJobs().map((j) => (isCrashed(j) ? markCrashed(j) : j))
+    // The next reader that writes marks ghosts (dead pid and a heartbeat older than 120 s, or any pid and
+    // a heartbeat older than 10 minutes: SEC MIN-2), so the UI never polls one forever.
+    const jobs = createReadApi().listJobs().map((j) => markCrashedIfStale(j))
       .filter((j) => !values.active || j.state === 'queued' || j.state === 'running');
     if (values.json) printEnvelope({ ok: true, data: jobs } satisfies CliEnvelope<JobStatus[]>);
-    else for (const j of jobs) console.log(`${j.id}  ${j.kind}  ${j.state}${j.cancelRequested ? ' (cancel requested)' : ''}${j.error ? `  ${j.error.code}` : ''}`);
+    else for (const j of jobs) console.log(jobLine(j));
     return 0;
   }
   if (verb === 'cancel') {
@@ -280,89 +296,28 @@ async function uiCommand(rest: string[]): Promise<number> {
  * before the lock, a browser or any write.
  */
 async function crawlCommand(rest: string[]): Promise<number> {
-  const { values } = parseArgs({
-    args: rest,
-    options: {
-      config: { type: 'string' },
-      'measure-config': { type: 'string' },
-      priorities: { type: 'string' },
-      priority: { type: 'string', multiple: true },
-      viewport: { type: 'string' },
-      viewports: { type: 'string' },
-      resume: { type: 'string' },
-      'resume-set': { type: 'string' },
-      member: { type: 'string' },
-      'app-version': { type: 'string' },
-      'max-states': { type: 'string' },
-      'max-depth': { type: 'string' },
-      'time-limit': { type: 'string' },
-      'per-route-cap': { type: 'string' },
-      'session-limit': { type: 'string' },
-      mode: { type: 'string' },
-      'chunk-states': { type: 'string' },
-      'total-states': { type: 'string' },
-      'total-time': { type: 'string' },
-    },
-  });
-  if (!values.config) {
-    console.error(USAGE);
-    return 2;
-  }
-  // D10 modes: checked before the config is read, the lock is taken or anything is written (exit 2).
-  const mode = (values.mode ?? 'bounded') as CrawlMode;
-  const num = (v: string | undefined): number | null => (v === undefined ? null : v.trim() === '' ? Number.NaN : Number(v));
-  const sessionLimitSec = num(values['session-limit']);
-  const chunkMaxNewStates = num(values['chunk-states']);
-  const totals = { states: num(values['total-states']), timeSec: num(values['total-time']) };
+  // The one crawl argv validator (src/cli/crawl-args.ts), shared with `queue add` and the run-queue
+  // worker. Usage and D10 mode errors stop it before the config is read, the lock or any write (exit 2).
+  let args: CrawlArgs;
   try {
-    if (mode !== 'bounded' && mode !== 'full') throw new CrawlModeError(`--mode must be bounded or full (got ${JSON.stringify(values.mode)})`);
-    if (mode === 'full') {
-      const ignored = (['max-states', 'max-depth', 'time-limit'] as const).filter((k) => values[k] !== undefined);
-      if (ignored.length > 0) throw new CrawlModeError(`${ignored.map((k) => `--${k}`).join(', ')} do not apply in --mode full (use --total-states / --total-time; maxDepth is a priority penalty there)`);
-    }
-    checkModeOptions(mode, { sessionLimitSec, chunkMaxNewStates, totals });
+    args = parseCrawlArgv(rest);
   } catch (e) {
-    if (!(e instanceof CrawlModeError)) throw e;
-    console.error(`${e.message}\n${USAGE}`);
+    if (!(e instanceof CrawlModeError || e instanceof CrawlUsageError)) throw e;
+    console.error(`${e instanceof CrawlUsageError && e.message === '--config is required' ? '' : `${e.message}\n`}${USAGE}`);
     return 2;
   }
-  const exclusive: [string, unknown][][] = [
-    [['--viewport', values.viewport], ['--viewports', values.viewports]],
-    [['--resume', values.resume], ['--resume-set', values['resume-set']]],
-    [['--resume', values.resume], ['--viewports', values.viewports]],
-    [['--resume-set', values['resume-set']], ['--viewports', values.viewports]],
-    [['--resume-set', values['resume-set']], ['--viewport', values.viewport]],
-  ];
-  for (const [[a, va], [b, vb]] of exclusive) {
-    if (va !== undefined && vb !== undefined) {
-      console.error(`${a} and ${b} cannot be combined\n${USAGE}`);
-      return 2;
-    }
-  }
-  const cfg = loadConfig(values.config, { measureConfigPath: values['measure-config'] ?? null, prioritiesPath: values.priorities ?? null });
-  // --priority rules come after the file's (D10); each is a plain pattern (never `{ re }`) and a finite weight.
-  cfg.priorityRules = [...cfg.priorityRules, ...(values.priority ?? []).map(parsePriorityFlag)];
-  if (values['max-states']) cfg.budget.maxStates = Number(values['max-states']);
-  if (values['max-depth']) cfg.budget.maxDepth = Number(values['max-depth']);
-  if (values['time-limit']) cfg.budget.timeLimitSec = Number(values['time-limit']);
-  if (values['per-route-cap']) cfg.budget.perRouteCap = Number(values['per-route-cap']);
-  validate(cfg);
-  // A comma-separated list; a bare `touch` folds into the WxH before it. --viewport is a one-item alias.
-  // --resume continues one snapshot at its own viewport: no default here, and a --viewport must match it.
-  const viewports = values.viewports !== undefined ? splitViewportList(values.viewports)
-    : values.viewport !== undefined ? splitViewportList(values.viewport)
-      : values.resume !== undefined ? [] : splitViewportList('desktop');
-  if (values.viewport !== undefined && viewports.length !== 1) throw new ConfigError('--viewport takes one viewport; use --viewports for a list');
+  const cfg = crawlConfigFor(args);
+  const { viewports, mode, sessionLimitSec, chunkMaxNewStates, totals } = args;
   // Checked before the lock is taken: a resume directory outside the runs root is refused.
-  const resumeDir = values.resume ? resumeDirFor(cfg, values.resume) : undefined;
+  const resumeDir = args.resume !== null ? resumeDirFor(cfg, args.resume) : undefined;
   let refused: string | null = null;
   let manifest: Awaited<ReturnType<typeof runCrawlSet>>;
   try {
     manifest = await runCrawlSet({
       config: cfg, viewports, mode, flowsFirst: false,
-      resumeSetId: values['resume-set'] ?? null, member: values.member ?? null,
+      resumeSetId: args.resumeSet, member: args.member,
       sessionLimitSec, totals, chunkMaxNewStates,
-      configPath: resolve(values.config), appVersion: values['app-version'], resumeDir,
+      configPath: args.configPath, appVersion: args.appVersion, resumeDir,
       onMemberDone: (_m, { graph, runDir }) => {
         console.log(`graph: ${runDir}/graph.json, ${runDir}/graph.sqlite (${graph.snapshot.status})`);
         // robots.txt or safety refused the start URL (D11): nothing was crawled, and that is a failure.
@@ -370,6 +325,11 @@ async function crawlCommand(rest: string[]): Promise<number> {
       },
     });
   } catch (e) {
+    // Another crawl (or a run-queue worker cycle) holds the lock: nothing was written (code 'lock-held').
+    if (e instanceof LockError) {
+      console.error(`lock-held: ${e.message}`);
+      return 1;
+    }
     // A checkpoint or crawl set in another mode is refused before the lock (exit 2, 'invalid-config').
     if (!(e instanceof CrawlModeError)) throw e;
     console.error(e.message);
@@ -407,6 +367,7 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'features') return featuresCommand(rest);
   if (cmd === 'breakpoints') return breakpointsCommand(rest);
   if (cmd === 'jobs') return jobsCommand(rest);
+  if (cmd === 'queue') return queueCommand(rest);
   if (cmd === 'ui') return uiCommand(rest);
   console.error(USAGE);
   return cmd ? 2 : 0;

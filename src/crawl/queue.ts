@@ -1,0 +1,994 @@
+// The run queue (contract C9, crawl-run-queue): immutable QueueJob files under ARIADNE_HOME/queue/ and
+// ONE hand-started worker, `ariadne queue run [--watch]`, guarded by ARIADNE_HOME/queue/worker.lock.
+//
+// Single lock owner (R22). Each cycle the worker acquires the crawl lock ONCE, as a LockHandle
+// (src/lock.ts; never redeclared here), passes it to runCrawlSet({ lockHeld }), which never acquires
+// it again, and releases it at the end of the cycle; the lock is never held while the worker sleeps,
+// so manual crawls interleave between cycles. The worker never spawns `ariadne crawl`: it runs
+// runCrawlSet in-process, so every D3/D4/D11 guard of a manual crawl applies to a queued one.
+//
+// A crawl-set-chunk cycle advances exactly one crawl-set member by one session (--session-limit,
+// --chunk-states), rotating through the set's viewports in order and skipping finished members. The
+// QueueJob file never changes: a repeating job is re-queued as a new status cycle (cycle + 1, state
+// 'queued', a new queuedAt), which sends it to the FIFO tail (round-robin), under the same id.
+// Completed chunks are read only from each member's CheckpointV2.chunk.completed; nothing here counts
+// chunks (QueueJob.repeat.maxChunks bounds status cycles).
+//
+// Queue files are untrusted input (SEC MOD-5): before a job runs, its file must be a regular file
+// owned by this uid and not group- or world-writable, must pass the QueueJob schema, and its args are
+// re-parsed with the `ariadne crawl` validator (src/cli/crawl-args.ts) and must name the config the
+// set was created with. Any failure marks the job failed 'invalid-config' before a browser launches.
+// Resource ceilings (SEC MOD-7): a free-space floor (queue.minFreeBytes) before each cycle and every
+// DISK_CHECK_EVERY_STATES new states during one; below it the member stops resumably and the job fails
+// 'internal' / 'disk floor'.
+// App versions (triage t-031): before each chunk the worker reads the app version the member's start
+// page reports (a read-only probe page, src/crawl/probe-browser.ts) and compares it with the member's
+// previous chunk; a change is warned about, or refused (queue.appVersionChange), and shown in
+// JobStatus.appVersion.
+import { closeSync, constants, fstatSync, openSync, readFileSync, readSync, rmSync, statfsSync, writeSync, existsSync } from 'node:fs';
+import { loadavg } from 'node:os';
+import { dirname, join } from 'node:path';
+import { ConfigError, type CrawlConfig, type PolitenessConfig, type ResolvedViewport } from '../config.ts';
+import { canonicalCrawlArgv, crawlConfigFor, parseCrawlArgv, type CrawlArgs } from '../cli/crawl-args.ts';
+import {
+  cancelJob, cancelRequested, createJobStatus, heartbeat, isStale, JobLog, jobCancelPath, jobLogPath, jobStatusPath, markCrashed, newJobId,
+  newJobStatus, updateJob, type AppVersionRecord, type JobErrorCode, type JobStatus,
+} from '../jobs.ts';
+import { acquireLock, acquireLockHandle, LockError, waitForLoad, type LockHandle } from '../lock.ts';
+import { ariadneHome, confine, ensurePrivateDir, homePath, isSlug, openPrivateExclusive, runsRoot as runsRootOf } from '../paths.ts';
+import { listJobsIn, loadJobIn } from '../read/queue.ts';
+import { readCrawlSetManifest } from '../read/sets.ts';
+import { isJobId, NotFoundError } from '../read/validate.ts';
+import type { Checkpoint } from '../crawler.ts';
+import { CrawlModeError } from './frontier.ts';
+import { openProbePage } from './probe-browser.ts';
+import { isSetId, runCrawlSet, type CrawlerHandle, type CrawlSetDeps, type CrawlSetManifest } from './crawl-set.ts';
+
+// ---------- C9 (verbatim) ----------
+
+export interface QueueJob {                // ARIADNE_HOME/queue/<id>.json, IMMUTABLE once written
+  jobVersion: 1; id: string;               // `${UTC stamp}-${rand4}`
+  kind: 'crawl-set-chunk' | 'exemplar-batch';   // only lock-taking work is queued
+  target: string; setId: string | null; createdAt: string; createdBy: 'cli' | 'ui';
+  args: string[];                          // validated `crawl` argv (no shell)
+  repeat: { until: 'frontier-empty' | 'once'; maxChunks: number | null };
+}
+
+export interface WorkerContext {
+  lock: LockHandle; home: string; runsRoot: string;
+  log(m: string): void; shouldStop(): boolean; updateStatus(p: Partial<JobStatus>): void;
+}
+
+export interface JobHandler { kind: QueueJob['kind']; run(job: QueueJob, ctx: WorkerContext): Promise<JobStatus> }
+
+// ---------- constants ----------
+
+/** The worker's heartbeat (and cancel-sentinel poll) interval: far inside the 120 s and 10-minute crash rules. */
+export const HEARTBEAT_MS = 5_000;
+/** SEC MOD-7: free space is checked again after this many new states of the running member. */
+export const DISK_CHECK_EVERY_STATES = 50;
+/** How often a running cycle reads its member's state count from the checkpoint (progress, disk floor). */
+export const PROGRESS_POLL_MS = 1_000;
+/** A cycle that adds no state and completes no chunk is a stall: the job waits STALL_BACKOFF_MS x 2^(n-1) before its next cycle... */
+export const STALL_BACKOFF_MS = 60_000;
+/** ...and fails ('internal', 'no progress') at this many consecutive stalls. */
+export const MAX_STALLS = 3;
+/** A cycle spent waiting for the host load never fails the job; its backoff doubles up to this. */
+export const LOAD_BACKOFF_CAP_MS = 10 * 60_000;
+/** ...but after this long of consecutive load-waiting cycles with no progress, the job fails ('internal', 'no progress under sustained load'). */
+export const LOAD_WAIT_LIMIT_MS = 24 * 3_600_000;
+
+/** The n-th (from 1) backoff: base x 2^(n-1), at most `cap`. */
+export function backoffMs(n: number, base: number, cap = Number.POSITIVE_INFINITY): number {
+  return Math.min(cap, base * 2 ** Math.max(0, n - 1));
+}
+/** `queue run --watch`: how often an idle worker looks at the queue again. */
+export const WATCH_POLL_MS = 2_000;
+/** The message of a disk-floor stop (code 'internal'; C9 has no dedicated code). */
+export const DISK_FLOOR = 'disk floor';
+/** Bounds on a QueueJob's args (SEC MOD-5): a queued crawl argv is short. */
+const MAX_ARGS = 64;
+const MAX_ARG_CHARS = 4096;
+const QUEUE_JOB_KEYS = ['jobVersion', 'id', 'kind', 'target', 'setId', 'createdAt', 'createdBy', 'args', 'repeat'];
+
+// ---------- paths ----------
+
+/** ARIADNE_HOME/queue. Never creates anything. */
+export function queueDir(): string {
+  return homePath('queue');
+}
+
+/** ARIADNE_HOME/queue/<id>.json; throws for a malformed id. */
+export function queueJobPath(id: string): string {
+  if (!isJobId(id)) throw new Error(`Not a job id: ${JSON.stringify(String(id).slice(0, 80))}`);
+  return homePath('queue', `${id}.json`);
+}
+
+/** ARIADNE_HOME/queue/worker.lock: one worker at a time (R14). */
+export function workerLockPath(): string {
+  return homePath('queue', 'worker.lock');
+}
+
+// ---------- the QueueJob schema (SEC MOD-5) ----------
+
+/** Checks `v` against QueueJob (exact keys and value types) and returns it; throws ConfigError. */
+export function validateQueueJob(v: unknown, id?: string): QueueJob {
+  const fail = (why: string): never => {
+    throw new ConfigError(`queue file${id ? ` ${id}` : ''} is not a QueueJob: ${why}`);
+  };
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) fail('not an object');
+  const j = v as Record<string, unknown>;
+  const extra = Object.keys(j).filter((k) => !QUEUE_JOB_KEYS.includes(k));
+  if (extra.length > 0) fail(`unknown key ${JSON.stringify(extra[0])}`);
+  if (j.jobVersion !== 1) fail('jobVersion must be 1');
+  if (typeof j.id !== 'string' || !isJobId(j.id)) fail('id must be a job id');
+  if (id !== undefined && j.id !== id) fail(`id ${JSON.stringify(j.id)} is not the file's id`);
+  if (j.kind !== 'crawl-set-chunk' && j.kind !== 'exemplar-batch') fail('kind must be crawl-set-chunk or exemplar-batch');
+  if (!isSlug(j.target)) fail('target must be a slug');
+  if (j.setId !== null && !isSetId(j.setId)) fail('setId must be a set id or null');
+  if (j.kind === 'crawl-set-chunk' && j.setId === null) fail('a crawl-set-chunk job names its set');
+  if (typeof j.createdAt !== 'string' || !Number.isFinite(Date.parse(j.createdAt))) fail('createdAt must be an ISO time');
+  if (j.createdBy !== 'cli' && j.createdBy !== 'ui') fail('createdBy must be cli or ui');
+  if (!Array.isArray(j.args) || j.args.length > MAX_ARGS || !j.args.every((a) => typeof a === 'string' && a.length <= MAX_ARG_CHARS && !a.includes('\0'))) {
+    fail(`args must be at most ${MAX_ARGS} strings`);
+  }
+  const r = j.repeat as Record<string, unknown> | null;
+  if (typeof r !== 'object' || r === null || Array.isArray(r) || Object.keys(r).some((k) => k !== 'until' && k !== 'maxChunks')) fail('repeat must be { until, maxChunks }');
+  if (r!.until !== 'frontier-empty' && r!.until !== 'once') fail('repeat.until must be frontier-empty or once');
+  if (r!.maxChunks !== null && !(Number.isSafeInteger(r!.maxChunks) && (r!.maxChunks as number) >= 1)) fail('repeat.maxChunks must be a positive integer or null');
+  // SEC MOD-7: a UI-created job always carries a finite chunk bound.
+  if (j.createdBy === 'ui' && r!.maxChunks === null) fail('a job created by the UI needs repeat.maxChunks');
+  return v as QueueJob;
+}
+
+/**
+ * Reads ARIADNE_HOME/queue/<id>.json as untrusted input (SEC MOD-5): opened without following a
+ * symlink, it must be a regular file owned by this uid and not writable by group or others, and must
+ * pass validateQueueJob. Throws NotFoundError when there is no such file, ConfigError otherwise.
+ */
+export function readQueueJob(id: string): QueueJob {
+  const path = queueJobPath(id);
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') throw new NotFoundError(`No queue file for job ${id}`);
+    if (code === 'ELOOP') throw new ConfigError(`queue file ${id} is a symlink`);
+    throw e;
+  }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) throw new ConfigError(`queue file ${id} is not a regular file`);
+    const uid = process.getuid?.();
+    if (uid !== undefined && st.uid !== uid) throw new ConfigError(`queue file ${id} is owned by uid ${st.uid}, not ${uid}`);
+    if ((st.mode & 0o022) !== 0) throw new ConfigError(`queue file ${id} is writable by group or others (mode ${(st.mode & 0o777).toString(8)})`);
+    let v: unknown;
+    try {
+      v = JSON.parse(readFileSync(fd, 'utf8'));
+    } catch {
+      throw new ConfigError(`queue file ${id} is not JSON`);
+    }
+    return validateQueueJob(v, id);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+// ---------- enqueue, list, remove ----------
+
+/**
+ * Writes a new job: ARIADNE_HOME/queue/<id>.json (the QueueJob, created exclusively, 0600, in a 0700
+ * queue directory) and then ARIADNE_HOME/jobs/<id>.json (JobStatus 'queued', cycle 0). The queue file
+ * comes first, so every status the worker can see has its queue file. Returns both.
+ */
+export function addJob(fields: Omit<QueueJob, 'jobVersion' | 'id' | 'createdAt'>, now = new Date()): { job: QueueJob; status: JobStatus } {
+  ensurePrivateDir(queueDir());
+  for (let attempt = 0; ; attempt++) {
+    const id = newJobId(now);
+    const job = validateQueueJob({ jobVersion: 1, id, kind: fields.kind, target: fields.target, setId: fields.setId, createdAt: now.toISOString(), createdBy: fields.createdBy, args: fields.args, repeat: fields.repeat });
+    let fd: number;
+    try {
+      fd = openPrivateExclusive(queueJobPath(id));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST' && attempt < 20) continue;
+      throw e;
+    }
+    try {
+      writeSync(fd, `${JSON.stringify(job, null, 2)}\n`);
+    } finally {
+      closeSync(fd);
+    }
+    const status = newJobStatus(id, job.kind, { cycle: 0, member: null, lastRunDir: null }, now);
+    try {
+      createJobStatus(status);
+    } catch (e) {
+      rmSync(queueJobPath(id), { force: true });
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST' && attempt < 20) continue;
+      throw e;
+    }
+    return { job, status };
+  }
+}
+
+/** One row of `queue list`: a job's status and its QueueJob (null when the file is missing or refused). */
+export interface QueueEntry { status: JobStatus; job: QueueJob | null; problem: string | null }
+
+/** Every queued-kind job (crawl-set-chunk, exemplar-batch) in queue order, stale running ones marked crashed. */
+export function listQueue(): QueueEntry[] {
+  const home = ariadneHome();
+  const out: QueueEntry[] = [];
+  for (const s of listJobsIn(home)) {
+    if (s.kind !== 'crawl-set-chunk' && s.kind !== 'exemplar-batch') continue;
+    const status = isStale(s) ? markCrashed(s) : s;
+    try {
+      out.push({ status, job: readQueueJob(status.id), problem: null });
+    } catch (e) {
+      out.push({ status, job: null, problem: (e as Error).message });
+    }
+  }
+  return out;
+}
+
+/** Thrown by removeJob: 'not-found' or 'running'. */
+export class QueueError extends Error {
+  constructor(readonly code: JobErrorCode, message: string) {
+    super(message);
+  }
+}
+
+/**
+ * `queue rm <id>`: removes a job that is not running: a queued one is cancelled first (so a worker
+ * that already read it sees 'cancelled'), then its queue file, status, sentinel and log are deleted.
+ * A running job is refused ('running'); cancel it with `ariadne jobs cancel` instead.
+ */
+export function removeJob(id: string): JobStatus {
+  const status = isJobId(id) ? loadJobIn(ariadneHome(), id) : null;
+  if (!status || (status.kind !== 'crawl-set-chunk' && status.kind !== 'exemplar-batch')) throw new QueueError('not-found', `No queued job ${JSON.stringify(String(id).slice(0, 80))}`);
+  const current = isStale(status) ? markCrashed(status) : status;
+  if (current.state === 'running') throw new QueueError('running', `Job ${id} is running; cancel it with \`ariadne jobs cancel ${id}\``);
+  const final = current.state === 'queued' ? cancelJob(current) : current;
+  for (const p of [queueJobPath(id), jobStatusPath(id), jobCancelPath(id), jobLogPath(id), `${jobLogPath(id)}.1`]) rmSync(p, { force: true });
+  return final;
+}
+
+// ---------- picking and rotation ----------
+
+/** The handlers the worker runs, by kind. 'crawl-set-chunk' now; Epic 2 registers 'exemplar-batch'. */
+const HANDLERS = new Map<QueueJob['kind'], QueueHandler>();
+
+/** Registers the handler for a queued kind (one per kind). */
+export function registerHandler(h: QueueHandler): void {
+  HANDLERS.set(h.kind, h);
+}
+
+/**
+ * The next job to run: the queued job of a handled kind with the oldest queuedAt, then the smallest
+ * id (C9 FIFO). Re-queued jobs carry a new queuedAt, so they go to the tail: round-robin.
+ */
+export function pickNext(statuses: readonly JobStatus[], kinds: ReadonlySet<string> = new Set(HANDLERS.keys()), now = Date.now()): JobStatus | null {
+  let best: JobStatus | null = null;
+  for (const s of statuses) {
+    if (s.state !== 'queued' || !kinds.has(s.kind) || backingOff(s, now)) continue;
+    if (best === null || s.queuedAt < best.queuedAt || (s.queuedAt === best.queuedAt && s.id < best.id)) best = s;
+  }
+  return best;
+}
+
+/** Whether a queued job is waiting out a stall backoff at `now`. */
+export function backingOff(s: JobStatus, now = Date.now()): boolean {
+  const t = s.backoff ? Date.parse(s.backoff.notBefore) : Number.NaN;
+  return Number.isFinite(t) && t > now;
+}
+
+/** A member with nothing left to run (D9): complete, or budget-exhausted (an overall cap was reached). */
+export function memberFinished(status: CrawlSetManifest['members'][number]['status']): boolean {
+  return status === 'complete' || status === 'budget-exhausted';
+}
+
+/**
+ * The member the next cycle runs: the one after `last` in the set's viewport order (wrapping), skipping
+ * finished members; the first unfinished viewport when `last` is null or not a member. Null when
+ * every member is finished.
+ */
+export function nextMember(manifest: Pick<CrawlSetManifest, 'viewports' | 'members'>, last: string | null): string | null {
+  const names = manifest.viewports.map((v) => v.name);
+  const status = new Map(manifest.members.map((m) => [m.viewportName, m.status]));
+  const at = last === null ? -1 : names.indexOf(last);
+  for (let i = 1; i <= names.length; i++) {
+    const name = names[(at + i + names.length) % names.length];
+    if (!memberFinished(status.get(name) ?? 'pending')) return name;
+  }
+  return null;
+}
+
+// ---------- disk floor and app version ----------
+
+/** Free bytes (for an unprivileged user) on the filesystem holding `path`, or its nearest existing ancestor. */
+export function freeBytesAt(path: string): number {
+  let p = path;
+  while (!existsSync(p) && dirname(p) !== p) p = dirname(p);
+  const st = statfsSync(p);
+  return Number(st.bavail) * Number(st.bsize);
+}
+
+/**
+ * The page script that reads an app version from a loaded page. MIRRORS Crawler.detectAppVersion() in
+ * src/crawler.ts (keep the two in step): meta app-version / version / build-id, Next's buildId, a
+ * Vercel deployment id.
+ */
+const APP_VERSION_SCRIPT = `(() => {
+  const meta = document.querySelector('meta[name="app-version"],meta[name="version"],meta[name="build-id"]');
+  if (meta && meta.content) return meta.content;
+  if (window.__NEXT_DATA__ && window.__NEXT_DATA__.buildId) return 'next:' + window.__NEXT_DATA__.buildId;
+  for (const s of document.querySelectorAll('script[src]')) {
+    const m = s.src.match(/\\/_next\\/static\\/([^/]+)\\/_(build|ssg)Manifest\\.js/);
+    if (m) return 'next:' + m[1];
+  }
+  const dpl = document.documentElement.outerHTML.match(/[?&;]dpl=(dpl_[A-Za-z0-9]+)/);
+  if (dpl) return 'vercel:' + dpl[1];
+  return null;
+})()`;
+
+/** Reads the app version the start page reports, at `vp`, through the read-only probe page (every crawl safety layer, robots.txt, the polite pause). */
+export async function probeAppVersion(
+  cfg: CrawlConfig, vp: Pick<ResolvedViewport, 'width' | 'height'>, log: (m: string) => void = () => {}, giveUp: () => boolean = () => false,
+): Promise<string | null> {
+  // D4: the probe is a page load like any other, so it waits for the host load first (maxLoadAvg).
+  if (!(await waitForLoad(cfg.politeness, log, undefined, giveUp))) return null;
+  const probe = await openProbePage(cfg, { url: cfg.startUrl, viewport: { width: vp.width, height: vp.height }, log });
+  try {
+    await probe.goto(cfg.startUrl);
+    await probe.page.waitForLoadState('load', { timeout: cfg.politeness.settleTimeoutMs }).catch(() => {});
+    const v = (await probe.page.evaluate(APP_VERSION_SCRIPT)) as unknown;
+    return typeof v === 'string' && v.length > 0 ? v.slice(0, 200) : null;
+  } finally {
+    await probe.close();
+  }
+}
+
+// ---------- the worker ----------
+
+/** What a queued kind's handler adds to C9's JobHandler: its pre-lock checks and the extra context it runs with. */
+export interface QueueHandler extends JobHandler {
+  /**
+   * Everything checked before the lock and before any browser (SEC MOD-5): throws ConfigError (or
+   * NotFoundError, CrawlModeError). Returns what the worker needs before the cycle: the runs root,
+   * the disk floor, and data handed back to run() as ctx.prepared.
+   */
+  prepare(job: QueueJob): Prepared;
+  run(job: QueueJob, ctx: QueueContext): Promise<JobStatus>;
+}
+
+export interface Prepared { runsRoot: string; minFreeBytes: number; politeness: PolitenessConfig; data: unknown }
+
+/** Why the worker asked the running crawl to stop. */
+export type StopReason = 'cancel' | 'disk' | 'signal';
+
+/** WorkerContext plus what the run queue's handlers need (additive to C9). */
+export interface QueueContext extends WorkerContext {
+  status: JobStatus;
+  prepared: Prepared;
+  /** Hands the worker the running member's Crawler (it calls requestStop() for a cancel, a disk floor or a signal). */
+  crawler(c: CrawlerHandle): void;
+  /** Probes free space against the job's floor; below it, stops the crawler (reason 'disk') and returns false. */
+  checkDisk(): boolean;
+  /** Check free space after every this many new states (DISK_CHECK_EVERY_STATES). */
+  diskCheckEvery: number;
+  /** How often the running member's state count is read from its checkpoint (PROGRESS_POLL_MS). */
+  progressMs: number;
+  /** The stall backoff base (STALL_BACKOFF_MS) and the cap of a load wait's backoff (LOAD_BACKOFF_CAP_MS). */
+  stallBackoffMs: number;
+  loadBackoffCapMs: number;
+  /** The absolute limit of consecutive load waits without progress (LOAD_WAIT_LIMIT_MS). */
+  loadWaitLimitMs: number;
+  /** The host load reader (1-minute load average). */
+  load: () => number;
+  stopReason(): StopReason | null;
+  deps: Partial<CrawlSetDeps>;
+  detectAppVersion: (cfg: CrawlConfig, vp: ResolvedViewport, log: (m: string) => void) => Promise<string | null>;
+}
+
+export interface WorkerOptions {
+  /** Keep running when the queue is empty (`queue run --watch`). */
+  watch?: boolean;
+  /** The crawl-lock acquisition, called exactly once per cycle (tests count it). Default acquireLockHandle. */
+  acquire?: (path?: string, info?: string) => LockHandle;
+  /** runCrawlSet's seam (its `crawl`); `acquireLockHandle` is never used there, since the worker passes lockHeld. */
+  deps?: Partial<CrawlSetDeps>;
+  /** The app-version probe (default probeAppVersion). */
+  detectAppVersion?: QueueContext['detectAppVersion'];
+  /** Free bytes at a path (default freeBytesAt). */
+  freeBytes?: (path: string) => number;
+  /** The worker's own messages (the CLI prints them to stderr). */
+  log?: (m: string) => void;
+  /** Aborting it stops the worker like SIGTERM. */
+  signal?: AbortSignal;
+  /** Install SIGINT/SIGTERM handlers (the CLI does). */
+  handleSignals?: boolean;
+  /** Stop after this many cycles (tests). */
+  maxCycles?: number;
+  pollMs?: number;
+  heartbeatMs?: number;
+  diskCheckEvery?: number;
+  progressMs?: number;
+  stallBackoffMs?: number;
+  loadBackoffCapMs?: number;
+  loadWaitLimitMs?: number;
+  /** The host load reader the worker waits on before taking the lock (default: the 1-minute load average). */
+  load?: () => number;
+}
+
+export interface WorkerResult {
+  /** The cycles that ran a handler: job id, cycle number and member, in order. */
+  cycles: { id: string; cycle: number; member: string | null; state: JobStatus['state'] }[];
+  /** True when a signal (or options.signal) stopped the worker. */
+  stopped: boolean;
+  /** True when a non-watch worker stopped because another process held the crawl lock. */
+  lockHeld: boolean;
+}
+
+/** The job error code for an error thrown before or during a cycle. */
+export function queueErrorCode(e: unknown): JobErrorCode {
+  if (e instanceof NotFoundError) return 'not-found';
+  if (e instanceof ConfigError || e instanceof CrawlModeError || (e as { code?: unknown })?.code?.toString().startsWith('ERR_PARSE_ARGS')) return 'invalid-config';
+  if (e instanceof LockError) return 'lock-held';
+  return 'internal';
+}
+
+function sleep(ms: number, stop: () => boolean): Promise<void> {
+  return new Promise((done) => {
+    const until = Date.now() + ms;
+    const tick = (): void => {
+      if (stop() || Date.now() >= until) done();
+      else setTimeout(tick, Math.min(100, until - Date.now()));
+    };
+    tick();
+  });
+}
+
+/**
+ * The run-queue worker. Takes queue/worker.lock (a second worker gets LockError, which the CLI
+ * reports as 'lock-held'), marks stale running jobs crashed, then runs one cycle at a time: the
+ * oldest queued job of a handled kind (pickNext), checked (SEC MOD-5) and floor-checked (SEC MOD-7)
+ * before the crawl lock is taken, run under ONE crawl-lock acquisition passed as lockHeld, and the lock
+ * released at once. Without `watch` it returns when no job is queued. SIGINT/SIGTERM (or `signal`)
+ * stop the running crawler resumably, put its job back to 'queued' with the same cycle, and return.
+ */
+export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
+  const home = ariadneHome();
+  const log = o.log ?? (() => {});
+  const acquire = o.acquire ?? ((path?: string, info?: string) => acquireLockHandle(path, info));
+  const freeBytes = o.freeBytes ?? freeBytesAt;
+  const heartbeatMs = o.heartbeatMs ?? HEARTBEAT_MS;
+  const load = o.load ?? (() => loadavg()[0]);
+  ensurePrivateDir(home);
+  ensurePrivateDir(queueDir());
+  const releaseWorker = acquireLock(workerLockPath(), 'queue worker'); // LockError: another worker runs
+  const result: WorkerResult = { cycles: [], stopped: false, lockHeld: false };
+  /** Jobs whose wait for the crawl lock was already logged (one line per wait, not one per poll). */
+  const busyNoted = new Set<string>();
+  let signalled = false;
+  let current: { crawler: CrawlerHandle | null; reason: StopReason | null } | null = null;
+  const stopCurrent = (reason: StopReason): void => {
+    if (!current) return;
+    current.reason ??= reason;
+    current.crawler?.requestStop();
+  };
+  const onSignal = (): void => {
+    signalled = true;
+    stopCurrent('signal');
+  };
+  if (o.handleSignals) {
+    process.on('SIGINT', onSignal);
+    process.on('SIGTERM', onSignal);
+  }
+  o.signal?.addEventListener('abort', onSignal);
+  if (o.signal?.aborted) signalled = true;
+  try {
+    for (const s of listJobsIn(home)) if (isStale(s)) markCrashed(s); // SEC MIN-2 / C9 crash rule, at worker start
+    for (;;) {
+      if (signalled) break;
+      if (o.maxCycles !== undefined && result.cycles.length >= o.maxCycles) break;
+      const statuses = listJobsIn(home).map((s) => (isStale(s) ? markCrashed(s) : s));
+      const now = Date.now();
+      const next = pickNext(statuses, undefined, now);
+      if (next === null) {
+        // Jobs waiting out a stall backoff: wait for the first (a non-watch worker too: they are queued).
+        const waits = statuses.filter((s) => s.state === 'queued' && HANDLERS.has(s.kind as QueueJob['kind']) && backingOff(s, now))
+          .map((s) => Date.parse(s.backoff!.notBefore) - now);
+        if (!o.watch && waits.length === 0) break;
+        const poll = o.pollMs ?? WATCH_POLL_MS;
+        await sleep(waits.length > 0 ? (o.watch ? Math.min(poll, ...waits) : Math.min(...waits)) : poll, () => signalled);
+        continue;
+      }
+      const outcome = await runCycle(next);
+      if (outcome === 'lock-busy') {
+        if (!o.watch) {
+          result.lockHeld = true;
+          break;
+        }
+        await sleep(o.pollMs ?? WATCH_POLL_MS, () => signalled);
+      }
+    }
+  } finally {
+    o.signal?.removeEventListener('abort', onSignal);
+    if (o.handleSignals) {
+      process.off('SIGINT', onSignal);
+      process.off('SIGTERM', onSignal);
+    }
+    releaseWorker();
+  }
+  result.stopped = signalled;
+  return result;
+
+  /** One cycle of job `status`. Returns 'lock-busy' when another process held the crawl lock (nothing changed). */
+  async function runCycle(status: JobStatus): Promise<'ran' | 'lock-busy' | 'skipped'> {
+    const id = status.id;
+    const iso = (): string => new Date().toISOString();
+    const fail = (code: JobErrorCode, message: string, patch: Partial<JobStatus> = {}): void => {
+      updateJob(id, { state: 'failed', finishedAt: iso(), exitCode: 1, error: { code, message }, pid: null, ...patch });
+      log(`job ${id}: failed (${code}): ${message}`);
+    };
+    // A cancel that raced the pick: the job never runs.
+    if (cancelRequested(id)) {
+      const latest = loadJobIn(home, id);
+      if (latest && latest.state === 'queued') cancelJob(latest);
+      return 'skipped';
+    }
+    let jlog: JobLog | null = null;
+    try {
+      jlog = new JobLog(jobLogPath(id), { rotate: true });
+    } catch (e) {
+      fail('internal', `cannot open the job log: ${(e as Error).message}`);
+      return 'skipped';
+    }
+    const line = (m: string): void => jlog?.line(`${iso()} ${m}`);
+    try {
+      let job: QueueJob;
+      let handler: QueueHandler | undefined;
+      let prepared: Prepared;
+      try {
+        job = readQueueJob(id);
+        if (job.kind !== status.kind) throw new ConfigError(`queue file ${id} is kind ${job.kind}, its status ${status.kind}`);
+        handler = HANDLERS.get(job.kind);
+        if (!handler) throw new ConfigError(`no handler for kind ${job.kind}`);
+        prepared = handler.prepare(job);
+      } catch (e) {
+        const code = queueErrorCode(e);
+        line(`refused before the lock (${code}): ${(e as Error).message}`);
+        fail(code === 'internal' ? 'internal' : code, (e as Error).message);
+        return 'skipped';
+      }
+      // SEC MOD-7: the disk floor, before the lock and before any browser.
+      const floorOk = (): boolean => freeBytes(prepared.runsRoot) >= prepared.minFreeBytes;
+      if (!floorOk()) {
+        line(`${DISK_FLOOR}: less than ${prepared.minFreeBytes} bytes free under ${prepared.runsRoot}; not run`);
+        fail('internal', DISK_FLOOR);
+        return 'skipped';
+      }
+      // D4: wait for the host load BEFORE taking the crawl lock, so no session (and no lock time) is
+      // spent load-paused. A cancel or a signal ends the wait; the job then never ran.
+      const pol = prepared.politeness;
+      if (pol.maxLoadAvg && load() > pol.maxLoadAvg) {
+        const ok = await waitForLoad(pol, line, load, () => signalled || cancelRequested(id));
+        if (!ok) return 'skipped';
+      }
+      // ONE crawl-lock acquisition per cycle (R22).
+      let lock: LockHandle;
+      try {
+        lock = acquire(undefined, `queue job ${id}`);
+      } catch (e) {
+        if (!(e instanceof LockError)) throw e;
+        if (!busyNoted.has(id)) {
+          busyNoted.add(id);
+          line(`crawl lock held by another crawl; job stays queued until it is free (${e.message})`);
+          log(`job ${id}: the crawl lock is held by another crawl; waiting`);
+        }
+        return 'lock-busy';
+      }
+      busyNoted.delete(id);
+      current = { crawler: null, reason: signalled ? 'signal' : null };
+      const cycle = status.cycle;
+      let timer: ReturnType<typeof setInterval> | null = null;
+      let final: JobStatus;
+      try {
+        updateJob(id, { state: 'running', pid: process.pid, startedAt: iso(), heartbeatAt: iso(), finishedAt: null, exitCode: null, error: null, progress: { phase: 'crawl', done: 0, total: null } });
+        line(`cycle ${cycle} started (pid ${process.pid})`);
+        log(`job ${id}: cycle ${cycle}`);
+        const pollCancel = (): void => {
+          if (cancelRequested(id)) stopCurrent('cancel');
+        };
+        pollCancel();
+        timer = setInterval(() => {
+          try {
+            heartbeat(id);
+          } catch {
+            // the next status write retries
+          }
+          pollCancel();
+        }, heartbeatMs);
+        timer.unref?.();
+        const cur = current;
+        const ctx: QueueContext = {
+          lock, home, runsRoot: prepared.runsRoot,
+          log: line,
+          shouldStop: () => cur.reason !== null,
+          updateStatus: (p) => {
+            updateJob(id, { heartbeatAt: iso(), ...p });
+          },
+          status: loadJobIn(home, id) ?? status,
+          prepared,
+          crawler: (c) => {
+            cur.crawler = c;
+            if (cur.reason !== null) c.requestStop();
+          },
+          checkDisk: () => {
+            if (floorOk()) return true;
+            line(`${DISK_FLOOR}: less than ${prepared.minFreeBytes} bytes free under ${prepared.runsRoot}; stopping the member`);
+            stopCurrent('disk');
+            return false;
+          },
+          diskCheckEvery: o.diskCheckEvery ?? DISK_CHECK_EVERY_STATES,
+          progressMs: o.progressMs ?? PROGRESS_POLL_MS,
+          stallBackoffMs: o.stallBackoffMs ?? STALL_BACKOFF_MS,
+          loadBackoffCapMs: o.loadBackoffCapMs ?? LOAD_BACKOFF_CAP_MS,
+          loadWaitLimitMs: o.loadWaitLimitMs ?? LOAD_WAIT_LIMIT_MS,
+          load,
+          stopReason: () => cur.reason,
+          deps: o.deps ?? {},
+          detectAppVersion: o.detectAppVersion ?? ((cfg, vp, l) => probeAppVersion(cfg, vp, l, () => cur.reason !== null)),
+        };
+        try {
+          final = await handler.run(job, ctx);
+        } catch (e) {
+          const code = queueErrorCode(e);
+          line(`cycle ${cycle} failed (${code}): ${(e as Error).message}`);
+          if (code === 'internal' && e instanceof Error && e.stack) line(e.stack);
+          final = { ...(loadJobIn(home, id) ?? status), state: 'failed', exitCode: 1, error: { code, message: (e as Error).message } };
+        }
+      } finally {
+        if (timer !== null) clearInterval(timer);
+        lock.release();
+      }
+      // The worker's stop reasons win over the handler's own decision.
+      const reason = current.reason;
+      current = null;
+      const now = iso();
+      const base: Partial<JobStatus> = {
+        member: final.member, lastRunDir: final.lastRunDir, progress: final.progress, checkpointSec: final.checkpointSec,
+        heartbeatAt: now, pid: null, ...(final.appVersion ? { appVersion: final.appVersion } : {}),
+        ...(final.backoff !== undefined ? { backoff: final.backoff } : {}),
+      };
+      let written: JobStatus;
+      if (reason === 'signal' && final.state !== 'failed') {
+        // Resumable: back to 'queued' with the same cycle, queuedAt (its place in the queue) and member
+        // turn (the pre-cycle member, so the interrupted member is the next one again).
+        written = updateJob(id, { ...base, member: status.member, state: 'queued', startedAt: null, finishedAt: null, exitCode: null, error: null });
+        line(`cycle ${cycle} stopped by a signal; job back to queued`);
+      } else if (reason === 'cancel') {
+        written = updateJob(id, { ...base, state: 'cancelled', finishedAt: now, exitCode: null, error: { code: 'cancelled', message: 'cancelled by `ariadne jobs cancel`' } });
+        line(`cycle ${cycle} cancelled`);
+      } else if (reason === 'disk') {
+        written = updateJob(id, { ...base, state: 'failed', finishedAt: now, exitCode: 1, error: { code: 'internal', message: DISK_FLOOR } });
+        line(`cycle ${cycle} stopped: ${DISK_FLOOR}; job failed`);
+      } else if (final.state === 'queued') {
+        // Re-queue: a new status cycle at the FIFO tail (round-robin), same job id.
+        written = updateJob(id, { ...base, state: 'queued', cycle: cycle + 1, queuedAt: now, startedAt: null, finishedAt: null, exitCode: null, error: null });
+        line(`cycle ${cycle} done; re-queued as cycle ${cycle + 1}${written.backoff ? ` (no progress ${written.backoff.stalls}x: not before ${written.backoff.notBefore})` : ''}`);
+      } else {
+        written = updateJob(id, { ...base, state: final.state, finishedAt: now, exitCode: final.state === 'done' ? 0 : final.exitCode ?? 1, error: final.error });
+        line(`cycle ${cycle} done; job ${final.state}${final.error ? ` (${final.error.code}: ${final.error.message})` : ''}`);
+      }
+      result.cycles.push({ id, cycle, member: written.member, state: written.state });
+      return 'ran';
+    } catch (e) {
+      // Anything unexpected outside the handler: the job fails 'internal', the worker goes on.
+      line(`internal error: ${(e as Error).message}`);
+      try {
+        fail('internal', (e as Error).message);
+      } catch {
+        // the status file is gone
+      }
+      current = null;
+      return 'skipped';
+    } finally {
+      jlog?.close();
+    }
+  }
+}
+
+// ---------- the crawl-set-chunk handler ----------
+
+interface ChunkPrep { args: CrawlArgs; cfg: CrawlConfig; manifest: CrawlSetManifest }
+
+/** The member's checkpoint, or null (no snapshot yet, no checkpoint, or unreadable). */
+function memberCheckpoint(root: string, snapshotId: string | null): Checkpoint | null {
+  if (snapshotId === null) return null;
+  try {
+    return JSON.parse(readFileSync(join(confine(root, snapshotId), 'checkpoint.json'), 'utf8')) as Checkpoint;
+  } catch {
+    return null;
+  }
+}
+
+const round3 = (n: number): number => Math.round(n * 1000) / 1000;
+
+/** The validation `queue add` and the worker share: parsed args, the config, and the job's set (ConfigError otherwise). */
+export function prepareCrawlSetChunk(job: Pick<QueueJob, 'target' | 'setId' | 'args'>): ChunkPrep & { runsRoot: string } {
+  let args: CrawlArgs;
+  try {
+    args = parseCrawlArgv(job.args, { queued: true });
+  } catch (e) {
+    throw new ConfigError(`queued crawl arguments are invalid: ${(e as Error).message}`);
+  }
+  // The stored argv must be canonical: what `queue add` wrote, byte for byte, in that form.
+  const canonical = canonicalCrawlArgv(args);
+  if (canonical.length !== job.args.length || canonical.some((a, i) => a !== job.args[i])) {
+    throw new ConfigError('queued crawl arguments are not in the form `queue add` writes');
+  }
+  const cfg = crawlConfigFor(args);
+  if (cfg.target !== job.target) throw new ConfigError(`config ${args.configPath} is for target ${cfg.target}, not ${job.target}`);
+  if (job.setId === null) throw new ConfigError('a crawl-set-chunk job names its set');
+  const root = runsRootOf(cfg.outDir);
+  const manifest = readCrawlSetManifest(root, job.setId);
+  // SEC MOD-5: the job runs only the config its set was created with.
+  if (manifest.configPath !== args.configPath) {
+    throw new ConfigError(`queued --config ${args.configPath} is not the config crawl set ${manifest.id} was created with (${manifest.configPath || 'none recorded'})`);
+  }
+  if (manifest.mode !== args.mode) throw new ConfigError(`crawl set ${manifest.id} is mode ${manifest.mode}, the job --mode ${args.mode}`);
+  if (manifest.target !== cfg.target || manifest.role !== cfg.role.name) throw new ConfigError(`crawl set ${manifest.id} is for ${manifest.target}/${manifest.role}, not ${cfg.target}/${cfg.role.name}`);
+  return { args, cfg, manifest, runsRoot: root };
+}
+
+export const crawlSetChunkHandler: QueueHandler = {
+  kind: 'crawl-set-chunk',
+  prepare(job) {
+    const p = prepareCrawlSetChunk(job);
+    return { runsRoot: p.runsRoot, minFreeBytes: p.cfg.queue.minFreeBytes, politeness: p.cfg.politeness, data: p };
+  },
+  async run(job, ctx) {
+    const { args, cfg, manifest } = ctx.prepared.data as ChunkPrep;
+    const status = ctx.status;
+    const member = nextMember(manifest, status.member);
+    if (member === null) {
+      ctx.log('every member is finished; nothing to run');
+      return { ...status, state: 'done', error: null };
+    }
+    const root = ctx.runsRoot;
+    const m = manifest.members.find((x) => x.viewportName === member)!;
+    const vp = manifest.viewports.find((v) => v.name === member)!;
+    const before = memberCheckpoint(root, m.snapshotId);
+    const cpSecBefore = before?.graph?.snapshot?.stats?.checkpointSec ?? 0;
+    const completedBefore = before?.chunk?.completed ?? 0;
+
+    // t-031: the app version this chunk will see, against the member's previous chunk.
+    const record: AppVersionRecord = structuredClone(status.appVersion ?? { members: {}, change: null });
+    let seen: string | null = null;
+    try {
+      seen = await ctx.detectAppVersion(cfg, vp, ctx.log);
+    } catch (e) {
+      ctx.log(`app version of ${member}: not read (${(e as Error).message.split('\n')[0]})`);
+    }
+    const prev = Object.hasOwn(record.members, member) ? record.members[member]
+      : args.appVersion === undefined ? before?.graph?.snapshot?.appVersion ?? null : null;
+    ctx.log(`cycle ${status.cycle} member ${member}: app version ${seen ?? 'unknown'}${prev !== null && prev !== undefined ? ` (previous chunk: ${prev})` : ''}`);
+    record.members[member] = seen ?? prev ?? null;
+    if (seen !== null && prev != null && seen !== prev) {
+      const refused = cfg.queue.appVersionChange === 'refuse';
+      record.change = { member, from: prev, to: seen, cycle: status.cycle, refused };
+      const msg = `app version of member ${member} changed between chunks (${prev} -> ${seen})`;
+      if (refused) {
+        ctx.log(`${msg}; queue.appVersionChange is "refuse": chunk not run`);
+        return { ...status, member, appVersion: record, state: 'failed', error: { code: 'stale-graph', message: `${msg}; queue.appVersionChange is "refuse"` } };
+      }
+      ctx.log(`warning: ${msg}; the snapshot now mixes two builds`);
+    }
+    ctx.updateStatus({ member, appVersion: record, progress: { phase: 'crawl', done: 0, total: args.chunkMaxNewStates } });
+    // A cancel, a signal or a disk floor that arrived during the probe: no browser is started for the member.
+    if (ctx.shouldStop()) return { ...status, member, appVersion: record };
+
+    // Progress and the disk floor come from a structured signal: the state count the member's
+    // checkpoint records (totals.states), read every ctx.progressMs once its run directory is known.
+    const statesBefore = before?.graph?.states?.length ?? 0;
+    let runDir: string | null = m.snapshotId !== null ? confine(root, m.snapshotId) : null;
+    let polled = statesBefore;
+    let checkedAt = statesBefore;
+    /** Load samples taken during the session, and how many were above maxLoadAvg (the crawler then pauses). */
+    let loadSamples = 0;
+    let loadOver = 0;
+    const poll = (): void => {
+      if (cfg.politeness.maxLoadAvg) {
+        loadSamples++;
+        if (ctx.load() > cfg.politeness.maxLoadAvg) loadOver++;
+      }
+      if (runDir === null) return;
+      const n = checkpointStateCount(runDir);
+      if (n === null || n === polled) return;
+      polled = n;
+      if (Math.floor((n - statesBefore) / ctx.diskCheckEvery) > Math.floor((checkedAt - statesBefore) / ctx.diskCheckEvery)) {
+        checkedAt = n;
+        ctx.checkDisk();
+      }
+      ctx.updateStatus({ progress: { phase: 'crawl', done: n - statesBefore, total: args.chunkMaxNewStates, states: n } });
+    };
+    const poller = setInterval(() => {
+      try {
+        poll();
+      } catch {
+        // a checkpoint mid-rename: the next poll reads it
+      }
+    }, ctx.progressMs);
+    poller.unref?.();
+    let after: { checkpointSec: number; elapsedSec: number; states: number; status: string; stopReason: string | null; endedAt: number } | null = null;
+    let out: CrawlSetManifest;
+    const t0 = Date.now();
+    try {
+      out = await runCrawlSet({
+        config: cfg, viewports: [], mode: args.mode, flowsFirst: false,
+        resumeSetId: manifest.id, member,
+        // crawl-mode-full carryover: the job's caps go with every chunk (only the mode is in the checkpoint).
+        sessionLimitSec: args.sessionLimitSec, totals: args.totals, chunkMaxNewStates: args.chunkMaxNewStates,
+        configPath: args.configPath, appVersion: args.appVersion,
+        lockHeld: ctx.lock, log: ctx.log,
+        onCrawler: (c) => ctx.crawler(c),
+        onMemberRunDir: (_name, dir) => {
+          runDir = dir;
+        },
+        onMemberDone: (_m, r) => {
+          const s = r.graph.snapshot;
+          after = { checkpointSec: s.stats.checkpointSec, elapsedSec: s.stats.elapsedSec, states: r.graph.states.length, status: s.status, stopReason: s.stopReason ?? null, endedAt: Date.now() };
+        },
+      }, {
+        // runCrawlSet never acquires when handed lockHeld (R22); if it ever tried, this fails loudly.
+        acquireLockHandle: () => {
+          throw new LockError('runCrawlSet tried to acquire the crawl lock while the worker holds it (R22)');
+        },
+        ...ctx.deps,
+      });
+    } finally {
+      clearInterval(poller);
+    }
+    const done = out.members.find((x) => x.viewportName === member)!;
+    const cp = memberCheckpoint(root, done.snapshotId);
+    const wallSec = (Date.now() - t0) / 1000;
+    const a = after as { checkpointSec: number; elapsedSec: number; states: number; status: string; stopReason: string | null; endedAt: number } | null;
+    const checkpointSec = a ? round3(a.checkpointSec - cpSecBefore) : null;
+    const completedAfter = cp?.chunk?.completed ?? completedBefore;
+    const statesAfter = a?.states ?? statesBefore;
+    ctx.log(`member ${member}: ${done.status}${a?.stopReason ? ` (${a.stopReason})` : ''}; states ${statesBefore} -> ${statesAfter}; chunk.completed ${completedBefore} -> ${completedAfter}`);
+    const progress = { phase: 'crawl', done: statesAfter - statesBefore, total: args.chunkMaxNewStates, states: statesAfter, ...(cp ? { frontier: cp.frontier?.entries?.length ?? undefined } : {}) };
+    const common = { member, lastRunDir: done.runDir, checkpointSec, appVersion: record, progress: JSON.parse(JSON.stringify(progress)) as JobStatus['progress'] };
+    // The worker's own stops (cancel, disk floor, signal) are settled by the worker.
+    if (ctx.stopReason() !== null) return { ...status, ...common };
+    // A member that stopped for any reason but the end of its session (robots.txt refused the start URL
+    // or its Crawl-delay is over the cap, a start redirect was blocked, ...) will stop the same way next
+    // cycle: the job fails, as a manual crawl does (cli.ts `refused`), instead of looping.
+    const refusal = memberRefusal(done.status, a?.stopReason ?? null);
+    if (refusal !== null) {
+      ctx.log(`member ${member} stopped (${refusal.code}): ${refusal.message}; job failed`);
+      return { ...status, ...common, state: 'failed', exitCode: 1, error: refusal, backoff: null };
+    }
+    const allFinished = out.members.every((x) => memberFinished(x.status));
+    const cycles = status.cycle + 1;
+    const more = job.repeat.until === 'frontier-empty' && !allFinished && (job.repeat.maxChunks === null || cycles < job.repeat.maxChunks);
+    // No progress: no state added and no chunk completed.
+    const stalled = statesAfter <= statesBefore && completedAfter <= completedBefore;
+    if (stalled && more) {
+      // Held up by the host, not by the target, when either signal says so (they are OR-ed: a missing
+      // or weak one never turns a load wait into a stall):
+      // - the crawler's own pause time: the session's wall time (CheckpointV2.chunk.startedAt to the
+      //   member's end) minus its crawl time (chunk.usage.timeSec, which excludes host-load pauses)
+      //   is at least half the session limit, or half the session's wall time. Measured against the
+      //   session limit, a slow browser launch or close on a busy host (crawl time) cannot hide a
+      //   session that waited out its limit for the load;
+      // - the worker's samples: the load over maxLoadAvg in at least half of those taken (none taken
+      //   is unknown, never evidence against).
+      // That backs off (capped) and does not count as a stall; only LOAD_WAIT_LIMIT_MS of such cycles
+      // in a row fails the job.
+      const pausedSec = sessionPausedSec(cp, a?.endedAt ?? null);
+      const limitSec = args.sessionLimitSec ?? Number.POSITIVE_INFINITY;
+      const sessionWallSec = cp?.chunk?.startedAt && a ? (a.endedAt - Date.parse(cp.chunk.startedAt)) / 1000 : wallSec;
+      const loadPaused = heldUpByLoad({ pausedSec, sessionLimitSec: limitSec, sessionWallSec, samples: loadSamples, over: loadOver });
+      ctx.log(`no progress this cycle; host load: crawler paused ${pausedSec === null ? 'unknown' : `${pausedSec.toFixed(1)} s`} of a ${limitSec} s session, load over maxLoadAvg in ${loadOver} of ${loadSamples} samples`);
+      if (loadPaused) {
+        const loadWaits = (status.backoff?.loadWaits ?? 0) + 1;
+        const since = status.backoff?.loadWaitSince ?? new Date().toISOString();
+        if (Date.now() - Date.parse(since) >= ctx.loadWaitLimitMs) {
+          const message = `no progress under sustained load: ${loadWaits} cycles since ${since} waited for the host load (maxLoadAvg ${cfg.politeness.maxLoadAvg}) without a new state or a completed chunk`;
+          ctx.log(`${message}; job failed`);
+          return { ...status, ...common, state: 'failed', exitCode: 1, error: { code: 'internal', message }, backoff: { stalls: status.backoff?.stalls ?? 0, loadWaits, loadWaitSince: since, notBefore: new Date().toISOString() } };
+        }
+        const wait = backoffMs(loadWaits, ctx.stallBackoffMs, ctx.loadBackoffCapMs);
+        ctx.log(`no progress: the session waited for the host load (maxLoadAvg ${cfg.politeness.maxLoadAvg}); not counted as a stall, next cycle in ${Math.round(wait / 1000)} s`);
+        return { ...status, ...common, state: 'queued', error: null, exitCode: null, backoff: { stalls: status.backoff?.stalls ?? 0, loadWaits, loadWaitSince: since, notBefore: new Date(Date.now() + wait).toISOString() } };
+      }
+      // The host let it work and still nothing: one state that cannot be explored within the session.
+      const stalls = (status.backoff?.stalls ?? 0) + 1;
+      if (stalls >= MAX_STALLS) {
+        const message = `no progress in ${stalls} consecutive cycles: no new state and no completed chunk within the session limit of ${args.sessionLimitSec ?? '(none)'} s, with the host load below maxLoadAvg; a single state of member ${member} likely takes longer than --session-limit to explore (raise --session-limit)`;
+        ctx.log(`${message}; job failed`);
+        return { ...status, ...common, state: 'failed', exitCode: 1, error: { code: 'internal', message }, backoff: { stalls, notBefore: new Date().toISOString() } };
+      }
+      const wait = backoffMs(stalls, ctx.stallBackoffMs);
+      const keep = status.backoff?.loadWaitSince ? { loadWaitSince: status.backoff.loadWaitSince } : {};
+      return { ...status, ...common, state: 'queued', error: null, exitCode: null, backoff: { stalls, notBefore: new Date(Date.now() + wait).toISOString(), loadWaits: status.backoff?.loadWaits ?? 0, ...keep } };
+    }
+    return { ...status, ...common, state: more ? 'queued' : 'done', error: null, exitCode: more ? null : 0, backoff: null };
+  },
+};
+
+/**
+ * Whether a cycle without progress was held up by the host load rather than the target. Either signal
+ * suffices: the crawler paused (pausedSec) for at least half the session limit or half the session's
+ * wall time, or the worker saw the load over maxLoadAvg in at least half of its samples. A missing
+ * signal (pausedSec null, no samples) is unknown and never counts against the load.
+ */
+export function heldUpByLoad(o: { pausedSec: number | null; sessionLimitSec: number; sessionWallSec: number; samples: number; over: number }): boolean {
+  const p = o.pausedSec;
+  // The crawler's own pause time is authoritative when known: a stuck state never pauses inside itself, so
+  // busy-host samples must not excuse it (it then fails after MAX_STALLS). The samples decide only when the
+  // pause time is unknown; with neither signal the cycle counts as a stall.
+  if (p !== null) return p > 0 && (p >= o.sessionLimitSec / 2 || p >= o.sessionWallSec / 2);
+  return o.samples > 0 && o.over * 2 >= o.samples;
+}
+
+/**
+ * Seconds the member's last session spent paused for the host load: its wall time (from
+ * CheckpointV2.chunk.startedAt to `endedAt`) minus its crawl time (chunk.usage.timeSec, which excludes
+ * the pauses). Null when the checkpoint or the end time is missing.
+ */
+export function sessionPausedSec(cp: Pick<Checkpoint, 'chunk'> | null, endedAt: number | null): number | null {
+  const started = cp?.chunk?.startedAt ? Date.parse(cp.chunk.startedAt) : Number.NaN;
+  const crawl = cp?.chunk?.usage?.timeSec;
+  if (endedAt === null || !Number.isFinite(started) || typeof crawl !== 'number' || !Number.isFinite(crawl)) return null;
+  return (endedAt - started) / 1000 - crawl;
+}
+
+/**
+ * Why a member that ran must not be run again, or null: it ended interrupted for a reason other than
+ * the end of its session (the session limit or the chunk state cap, which the crawler records as
+ * "session limit ..." / "chunk states ..."). robots.txt and blocked starts are 'invalid-config' (the
+ * target or config must change); anything else is 'internal'.
+ */
+export function memberRefusal(status: string, stopReason: string | null): { code: JobErrorCode; message: string } | null {
+  if (status !== 'interrupted') return null;
+  const why = stopReason ?? '';
+  if (/^(session limit|chunk states) /.test(why)) return null;
+  const userMustFix = /^(robots|blocked):/.test(why) || /Crawl-delay \S+ exceeds cap/.test(why);
+  return { code: userMustFix ? 'invalid-config' : 'internal', message: why || 'the member stopped without a reason' };
+}
+
+/**
+ * The state count a run directory's checkpoint records (CheckpointV2.totals.states), read from the end
+ * of the file (the crawler writes `totals` after the graph, frontier and chunk), or null.
+ */
+export function checkpointStateCount(runDir: string): number | null {
+  let fd: number;
+  try {
+    fd = openSync(join(runDir, 'checkpoint.json'), constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch {
+    return null;
+  }
+  try {
+    const size = fstatSync(fd).size;
+    // The last 64 KiB, then the last 1 MiB, hold totals unless walkthroughs (written after it) grew.
+    for (const want of [64 * 1024, 1024 * 1024]) {
+      const len = Math.min(size, want);
+      const buf = Buffer.alloc(len);
+      readSync(fd, buf, 0, len, size - len);
+      const all = [...buf.toString('utf8').matchAll(/"totals":\{"states":(\d+)/g)];
+      if (all.length > 0) return Number(all.at(-1)![1]);
+      if (len === size) break;
+    }
+    // Then the whole file, parsed: the progress and disk-floor checks never stop silently.
+    const full = Buffer.alloc(size);
+    readSync(fd, full, 0, size, 0);
+    const n = (JSON.parse(full.toString('utf8')) as { totals?: { states?: unknown } }).totals?.states;
+    return Number.isSafeInteger(n) ? (n as number) : null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+registerHandler(crawlSetChunkHandler);

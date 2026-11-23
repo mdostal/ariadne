@@ -16,12 +16,12 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
-  closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeSync,
+  closeSync, fstatSync, linkSync, lstatSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ConfigError } from '../config.ts';
 import {
-  ACTIVE_STATES, CRASH_HEARTBEAT_SEC, cancelRequested, heartbeat, isCrashed, jobLogPath, jobsDir, markCrashed, pidAlive,
+  ACTIVE_STATES, CRASH_HEARTBEAT_SEC, cancelRequested, heartbeat, isCrashed, JobLog, jobLogPath, jobsDir, markCrashed, pidAlive,
   registerJob, updateJob, type CliEnvelope, type JobErrorCode, type JobStatus,
 } from '../jobs.ts';
 import { crawlSetRefFor, MeasureCancelledError, measureRun, measureSet, type CrawlSetRef, type MeasureOptions } from '../measure/index.ts';
@@ -32,9 +32,6 @@ import { CliError } from './json.ts';
 
 /** SEC MOD-7: at most this many measure jobs are queued or running at once. */
 export const MAX_MEASURE_JOBS = 2;
-/** SEC MIN-3: a job log never grows past this many bytes; its last line is then LOG_TRUNCATED. */
-export const JOB_LOG_MAX_BYTES = 1024 * 1024;
-export const LOG_TRUNCATED = 'log truncated';
 /** The timer heartbeat, for the moments the worker is not inside measure (C9; the crash rule allows 120 s). */
 export const HEARTBEAT_MS = 5_000;
 /**
@@ -247,39 +244,8 @@ export function startMeasureJob(arg: string, o: { caller: string | undefined; cl
 
 // ---------- the job log (SEC MIN-3) ----------
 
-/**
- * ARIADNE_HOME/jobs/<id>.log, opened by the worker itself: created 0600 (O_NOFOLLOW, so a symlink
- * planted there is refused) and appended to until JOB_LOG_MAX_BYTES; the line that would cross the
- * cap is replaced by LOG_TRUNCATED and nothing is written after it.
- */
-export class JobLog {
-  private fd: number | null;
-  private size: number;
-  private full = false;
-
-  constructor(path: string) {
-    this.fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
-    fchmodSync(this.fd, 0o600);
-    this.size = fstatSync(this.fd).size;
-  }
-
-  line(text: string): void {
-    if (this.fd === null || this.full) return;
-    const buf = Buffer.from(`${text.replace(/\n+$/, '')}\n`, 'utf8');
-    const tail = Buffer.byteLength(`${LOG_TRUNCATED}\n`);
-    if (this.size + buf.length + tail > JOB_LOG_MAX_BYTES) {
-      this.full = true;
-      if (this.size + tail <= JOB_LOG_MAX_BYTES) this.size += writeSync(this.fd, `${LOG_TRUNCATED}\n`);
-      return;
-    }
-    this.size += writeSync(this.fd, buf);
-  }
-
-  close(): void {
-    if (this.fd !== null) closeSync(this.fd);
-    this.fd = null;
-  }
-}
+// JobLog lives in src/jobs.ts, shared with the run-queue worker (crawl-run-queue); re-exported here.
+export { JOB_LOG_MAX_BYTES, JobLog, LOG_TRUNCATED } from '../jobs.ts';
 
 // ---------- the worker (--job) ----------
 

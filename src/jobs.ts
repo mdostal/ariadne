@@ -5,10 +5,11 @@
 // owner-side writes (newJobId, registerJob, updateJob, heartbeat) that ui-measure-action added.
 //
 // First created by ui-scaffold-guards. crawl-run-queue (2a) adds the writer, heartbeat and worker,
+// the 10-minute stale-heartbeat rule (isStale, SEC MIN-2) and the additive JobStatus.appVersion,
 // and ui-measure-action (3a) the measure job: they extend this file and never change the types.
 // LockHandle and acquireLockHandle() stay in src/lock.ts.
 import { randomBytes } from 'node:crypto';
-import { closeSync, existsSync, writeSync } from 'node:fs';
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, openSync, renameSync, writeSync } from 'node:fs';
 import type { CoverageCounts } from './read/index.ts';
 import { loadJobIn } from './read/queue.ts';
 import { JOB_ID_RE } from './read/validate.ts';
@@ -31,6 +32,28 @@ export interface JobStatus {               // ARIADNE_HOME/jobs/<id>.json, MUTAB
   progress: { phase: string; done: number; total: number | null;
               frontier?: number; states?: number; coverage?: CoverageCounts } | null;
   checkpointSec: number | null;            // last chunk's checkpoint time (R3)
+  /**
+   * Additive to C9, present only on crawl-set-chunk jobs (crawl-run-queue, triage t-031): the app
+   * version each member's latest chunk saw (null: none detected), and the last change seen between
+   * two chunks of one member (null: none). `refused` is true when queue.appVersionChange 'refuse'
+   * stopped the job there.
+   */
+  appVersion?: AppVersionRecord;
+  /**
+   * Additive to C9, crawl-set-chunk jobs only (crawl-run-queue): consecutive cycles that added no state
+   * and completed no chunk although the host load let them work (`stalls`, which fail the job at 3),
+   * cycles that made no progress because the session was spent waiting for the host load
+   * (`loadWaits`, which fail it only after LOAD_WAIT_LIMIT_MS (24 h) in a row, counted from
+   * `loadWaitSince`), and the time before which the worker does not run the job again (exponential
+   * backoff). null or absent: none (any progress clears it).
+   */
+  backoff?: { stalls: number; notBefore: string; loadWaits?: number; loadWaitSince?: string } | null;
+}
+
+/** JobStatus.appVersion (additive to C9, t-031). */
+export interface AppVersionRecord {
+  members: Record<string, string | null>;
+  change: { member: string; from: string; to: string; cycle: number; refused: boolean } | null;
 }
 
 /**
@@ -51,6 +74,11 @@ export { JOB_ID_RE };
 
 /** A running job whose pid is dead and whose last heartbeat is older than this is marked failed/crashed. */
 export const CRASH_HEARTBEAT_SEC = 120;
+/**
+ * SEC MIN-2: a running job whose last heartbeat is older than this is marked failed/crashed whatever
+ * its pid (a reused pid looks alive). Every owner heartbeats at least every 5 s, so this is 120 missed beats.
+ */
+export const STALE_HEARTBEAT_SEC = 600;
 
 // ---------- paths ----------
 
@@ -99,6 +127,22 @@ export function isCrashed(job: JobStatus, now = Date.now()): boolean {
   return !Number.isFinite(beat) || now - beat > CRASH_HEARTBEAT_SEC * 1000;
 }
 
+/**
+ * Whether a running job must be marked failed/crashed: isCrashed (dead pid, heartbeat older than
+ * 120 s), or, whatever the pid, a heartbeat (else start) older than STALE_HEARTBEAT_SEC (SEC MIN-2).
+ */
+export function isStale(job: JobStatus, now = Date.now()): boolean {
+  if (job.state !== 'running') return false;
+  if (isCrashed(job, now)) return true;
+  const beat = Date.parse(job.heartbeatAt ?? job.startedAt ?? job.queuedAt);
+  return !Number.isFinite(beat) || now - beat > STALE_HEARTBEAT_SEC * 1000;
+}
+
+/** Marks `job` failed/crashed when isStale() says so and returns what the caller should see. */
+export function markCrashedIfStale(job: JobStatus, now = Date.now()): JobStatus {
+  return isStale(job, now) ? markCrashed(job, new Date(now)) : job;
+}
+
 /** Rewrites a job's status file atomically (0600, ARIADNE_HOME/jobs made 0700). */
 export function writeJobStatus(job: JobStatus): void {
   ensurePrivateDir(jobsDir());
@@ -107,12 +151,11 @@ export function writeJobStatus(job: JobStatus): void {
 
 /** Marks a ghost job failed/crashed and returns the new status (the caller passes a job isCrashed() accepted). */
 export function markCrashed(job: JobStatus, now = new Date()): JobStatus {
-  const next: JobStatus = {
-    ...job,
-    state: 'failed',
-    finishedAt: now.toISOString(),
-    error: { code: 'crashed', message: `process ${job.pid ?? '(none)'} ended without a final status` },
-  };
+  const beat = Date.parse(job.heartbeatAt ?? job.startedAt ?? job.queuedAt);
+  const message = pidAlive(job.pid) && Number.isFinite(beat)
+    ? `process ${job.pid} sent no heartbeat for ${Math.round((now.getTime() - beat) / 1000)} s`
+    : `process ${job.pid ?? '(none)'} ended without a final status`;
+  const next: JobStatus = { ...job, state: 'failed', finishedAt: now.toISOString(), error: { code: 'crashed', message } };
   writeJobStatus(next);
   return next;
 }
@@ -161,27 +204,39 @@ export function newJobId(now = new Date()): string {
  * the C9 fields the owner knows up front (member, lastRunDir, cycle); the rest start empty.
  */
 export function registerJob(kind: JobKind, fields: Partial<Pick<JobStatus, 'member' | 'lastRunDir' | 'cycle'>> = {}, now = new Date()): JobStatus {
-  ensurePrivateDir(jobsDir());
   for (let attempt = 0; ; attempt++) {
-    const job: JobStatus = {
-      id: newJobId(now), kind, state: 'queued', cycle: fields.cycle ?? 0,
-      queuedAt: now.toISOString(), startedAt: null, finishedAt: null, pid: null, heartbeatAt: null,
-      cancelRequested: false, member: fields.member ?? null, lastRunDir: fields.lastRunDir ?? null,
-      exitCode: null, error: null, progress: null, checkpointSec: null,
-    };
-    let fd: number;
+    const job = newJobStatus(newJobId(now), kind, fields, now);
     try {
-      fd = openPrivateExclusive(jobStatusPath(job.id));
+      createJobStatus(job);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'EEXIST' && attempt < 20) continue;
       throw e;
     }
-    try {
-      writeSync(fd, `${JSON.stringify(job, null, 2)}\n`);
-    } finally {
-      closeSync(fd);
-    }
     return job;
+  }
+}
+
+/** A fresh 'queued' JobStatus for `id` (nothing written). */
+export function newJobStatus(id: string, kind: JobKind, fields: Partial<Pick<JobStatus, 'member' | 'lastRunDir' | 'cycle'>> = {}, now = new Date()): JobStatus {
+  return {
+    id, kind, state: 'queued', cycle: fields.cycle ?? 0,
+    queuedAt: now.toISOString(), startedAt: null, finishedAt: null, pid: null, heartbeatAt: null,
+    cancelRequested: false, member: fields.member ?? null, lastRunDir: fields.lastRunDir ?? null,
+    exitCode: null, error: null, progress: null, checkpointSec: null,
+  };
+}
+
+/**
+ * Writes the status file of a new job exclusively (0600, in a 0700 jobs directory): throws EEXIST
+ * when a status for that id exists. The run queue uses it to give a job its QueueJob's id.
+ */
+export function createJobStatus(job: JobStatus): void {
+  ensurePrivateDir(jobsDir());
+  const fd = openPrivateExclusive(jobStatusPath(job.id));
+  try {
+    writeSync(fd, `${JSON.stringify(job, null, 2)}\n`);
+  } finally {
+    closeSync(fd);
   }
 }
 
@@ -203,4 +258,77 @@ export function updateJob(id: string, patch: Partial<Omit<JobStatus, 'id' | 'kin
 /** Sets heartbeatAt to now (C9: a dead pid plus a stale heartbeat is a crashed job). */
 export function heartbeat(id: string, now = new Date()): JobStatus {
   return updateJob(id, { heartbeatAt: now.toISOString() });
+}
+
+// ---------- the job log (SEC MIN-3; ui-measure-action, shared with the run queue) ----------
+
+/** SEC MIN-3: a job log never grows past this many bytes; its last line is then LOG_TRUNCATED. */
+export const JOB_LOG_MAX_BYTES = 1024 * 1024;
+export const LOG_TRUNCATED = 'log truncated';
+
+/**
+ * ARIADNE_HOME/jobs/<id>.log, opened by the job's owner itself: created 0600 (O_NOFOLLOW, so a
+ * symlink planted there is refused). By default it is appended to until JOB_LOG_MAX_BYTES; the line
+ * that would cross the cap is replaced by LOG_TRUNCATED and nothing is written after it (a measure
+ * job). With `rotate` (a multi-day run-queue job) the full log is renamed to `<id>.log.1` (replacing
+ * the previous one) and a new one is started, so the job keeps logging and keeps at most two files,
+ * 2 x JOB_LOG_MAX_BYTES, on disk.
+ */
+export class JobLog {
+  private fd: number | null;
+  private size: number;
+  private full = false;
+
+  constructor(private readonly path: string, private readonly o: { rotate?: boolean } = {}) {
+    this.fd = JobLog.open(path);
+    this.size = fstatSync(this.fd).size;
+  }
+
+  private static open(path: string): number {
+    const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
+    fchmodSync(fd, 0o600);
+    return fd;
+  }
+
+  /** Never throws: a log that cannot be written or rotated stops logging (it must not break its caller, e.g. the crawler's log callback). */
+  line(text: string): void {
+    try {
+      this.write(text);
+    } catch {
+      this.full = true;
+    }
+  }
+
+  private write(text: string): void {
+    if (this.fd === null || this.full) return;
+    const buf = Buffer.from(`${text.replace(/\n+$/, '')}\n`, 'utf8');
+    const tail = Buffer.byteLength(`${LOG_TRUNCATED}\n`);
+    if (this.o.rotate && this.size + buf.length > JOB_LOG_MAX_BYTES && this.size > 0) {
+      closeSync(this.fd);
+      this.fd = null;
+      try {
+        renameSync(this.path, `${this.path}.1`);
+      } catch {
+        // Cannot rotate: reopen the same file and stop at the cap like a measure job's log.
+        this.fd = JobLog.open(this.path);
+        this.size = fstatSync(this.fd).size;
+        this.full = true;
+        if (this.size + tail <= JOB_LOG_MAX_BYTES) this.size += writeSync(this.fd, `${LOG_TRUNCATED}\n`);
+        return;
+      }
+      this.fd = JobLog.open(this.path);
+      this.size = 0;
+    }
+    if (!this.o.rotate && this.size + buf.length + tail > JOB_LOG_MAX_BYTES) {
+      this.full = true;
+      if (this.size + tail <= JOB_LOG_MAX_BYTES) this.size += writeSync(this.fd, `${LOG_TRUNCATED}\n`);
+      return;
+    }
+    this.size += writeSync(this.fd, buf.length > JOB_LOG_MAX_BYTES ? buf.subarray(0, JOB_LOG_MAX_BYTES) : buf);
+  }
+
+  close(): void {
+    if (this.fd !== null) closeSync(this.fd);
+    this.fd = null;
+  }
 }

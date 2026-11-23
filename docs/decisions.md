@@ -195,6 +195,43 @@ while the host's 1-minute load average is above `maxLoadAvg` (30 on dragon); pau
 count against the time budget. `--session-limit` lets a long crawl run as several short, resumable
 invocations.
 
+**Amended 2026-11-23 (the run queue, crawl-run-queue).** Only crawls take the lock, and long crawls
+are serialized through one run queue. `ariadne queue add` writes an immutable QueueJob
+(`ARIADNE_HOME/queue/<id>.json`) and its JobStatus; ONE hand-started worker, `ariadne queue run
+[--watch]`, runs them, and a second worker is refused (`queue/worker.lock`, 'lock-held'). The worker is
+the single lock owner of each cycle: it calls `acquireLockHandle()` exactly once per cycle, passes the
+`LockHandle` to `runCrawlSet({ lockHeld })`, which never acquires again (R22), and releases it at the
+end of the cycle, so a manual crawl or another job can run between cycles and the lock is never held
+while the worker sleeps. It never spawns `ariadne crawl`; it runs the set runner in-process, so every
+D3/D4/D11 guard of a manual crawl applies. A cycle advances one crawl-set member by one session
+(`--session-limit`, `--chunk-states`), rotating through the set's viewports in order (desktop -> tablet
+-> mobile) and skipping finished members. A repeating job goes back to the queue as a new status cycle
+(cycle + 1, a new `queuedAt`) under the same id: round-robin, FIFO by `queuedAt`, then id. The job's
+caps (mode, totals, chunk states, session limit) live in `QueueJob.args` and go with every chunk;
+completed chunks are read only from `CheckpointV2.chunk.completed`. Queue files are untrusted (SEC
+MOD-5: owner, mode, schema, the `crawl` argv validator, the set's config path, all checked before a
+browser starts); the worker keeps a free-space floor (`queue.minFreeBytes`, SEC MOD-7); a stale lock
+is taken over only inside a short-lived exclusive `<lock>.takeover` file, owners are told apart by a
+random token and a pid's boot id and start time, and a live lock is never moved (SEC MIN-2). Inside
+the takeover file the stale lock is removed only after re-checking that the takeover file still holds
+this process's token; an unreadable takeover file is a LockError, and waits for it are at most 250 ms.
+Residual race, accepted: if a process dies while holding `<lock>.takeover` (a section of microseconds)
+and two others judge that file abandoned at the same instant, the second can remove the first's fresh
+takeover file between its check and its removal, and both may then act on the stale lock. It needs a
+crash inside that section plus two contenders within microseconds of each other. The queue never loops
+unattended: a member stopped for any reason but its session's end (robots.txt, a Crawl-delay over the
+cap, a blocked start) fails the job `invalid-config`, and cycles that make no progress while the host
+load allowed work back off exponentially and fail at the third, naming the session limit. The host load
+never fails a job: the worker waits for it before taking the crawl lock, and a session the crawler
+still spent load-paused (the crawler paused for at least half the session limit or half the session's
+wall time; only when that is unknown, the load was over the ceiling in at least half of the worker's samples)
+only backs off, doubling up to 10 minutes; 24
+hours of that in a row without progress fails it ("no progress under sustained load").
+Before each chunk the worker waits for the host load, then reads the app version the member's start
+page reports (a read-only probe page) and warns about, or refuses (`queue.appVersionChange`), a change
+since the member's previous chunk (triage t-031). Reading it from the crawler's own start-page load
+instead is a follow-up.
+
 **Amended 2026-11-23 (measure jobs, ui-measure-action).** Measure registers a job and never locks.
 `ariadne measure --background` writes a `kind: 'measure'` JobStatus in `ARIADNE_HOME/jobs` and runs
 the measure in a detached worker; neither it nor the worker takes the crawl lock, and measure jobs
