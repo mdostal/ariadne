@@ -21,6 +21,17 @@ export function leavesOf(subject: ScoredSubject | null, scope: Scope): Map<strin
   return m;
 }
 
+/** A flow subject's flow-level leaves by leaf id (`path.steps`), for the Flows table (ui-flows). */
+export function flowLeavesOf(subject: ScoredSubject | null | undefined): Map<string, ScoredLeaf> {
+  const m = new Map<string, ScoredLeaf>();
+  for (const f of subject?.families ?? []) {
+    for (const l of f.leaves) {
+      if (typeof l.id === "string" && l.id.endsWith("@flow")) m.set(l.id.slice(0, -"@flow".length), l);
+    }
+  }
+  return m;
+}
+
 /**
  * Leaf `leafId` of `leaves` at `scope`: its ok value, or the words for why there is none ("whole page
  * only", "not measured", "n/a (not counted)", "failed").

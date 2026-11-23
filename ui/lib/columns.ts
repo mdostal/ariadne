@@ -11,6 +11,8 @@ export const MAX_GROUPS = 7;
 export const GROUP_LIMIT_TEXT = "7 groups shown. Remove a group to add another.";
 /** The reason the Flows preset is disabled outside the Flows table (rule (b), fixed wording). */
 export const FLOWS_PRESET_REASON = "Flows columns are per flow: open the Flows table";
+/** The reason the state presets are disabled on the Flows table (ui-flows; the mirror of FLOWS_PRESET_REASON). */
+export const STATE_PRESET_REASON = "State columns are per state: open the States table";
 
 /** The two columns of the Scores group, as they appear in `cols`. */
 export const SCORE_COLUMNS = ["families", "complexity"] as const;
@@ -49,11 +51,13 @@ export interface Preset {
 
 const capitalised = (s: string): string => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
-/** The state-level leaves of a registry, grouped by family in registry order. */
-export function familiesOf(leaves: readonly { id: string; family: string; level: string; unit: string }[]): ColumnFamily[] {
+/** The leaves of one level of a registry (state by default; 'flow' on the Flows table), grouped by family in registry order. */
+export function familiesOf(
+  leaves: readonly { id: string; family: string; level: string; unit: string }[], level: "state" | "flow" = "state",
+): ColumnFamily[] {
   const out: ColumnFamily[] = [];
   for (const l of leaves) {
-    if (l.level !== "state") continue;
+    if (l.level !== level) continue;
     let f = out.find((x) => x.id === l.family);
     if (!f) out.push((f = { id: l.family, label: capitalised(l.family), leaves: [] }));
     f.leaves.push({ id: l.id, family: l.family, label: l.id.slice(l.id.indexOf(".") + 1), unit: l.unit });
@@ -135,6 +139,32 @@ export function presetsFor(families: readonly ColumnFamily[]): Preset[] {
     { id: "structure", label: "Structure", selection: withScores(ofFamilies(STRUCTURE_FAMILIES)), reason: null },
     { id: "flows", label: "Flows", selection: null, reason: FLOWS_PRESET_REASON },
   ];
+}
+
+/** The Flows preset's leaves (rule (b)): status is always in a member's group; the other path.* leaves are optional. */
+export const FLOWS_PRESET_LEAVES = ["path.steps", "path.clicks", "path.typing", "path.seconds"];
+
+/**
+ * The four presets on the Flows table (ui-flows), over the flow-level families: Flows applies (and is
+ * the default), the three state presets are listed disabled with their reason.
+ */
+export function flowPresetsFor(families: readonly ColumnFamily[]): Preset[] {
+  const all = families.flatMap((f) => f.leaves.map((l) => l.id));
+  const flows = clampSelection({ leaves: all.filter((id) => FLOWS_PRESET_LEAVES.includes(id)), families: true, complexity: true }, families);
+  return [
+    { id: "flows", label: "Flows", selection: flows, reason: null },
+    { id: "overview", label: "Overview", selection: null, reason: STATE_PRESET_REASON },
+    { id: "items", label: "Items", selection: null, reason: STATE_PRESET_REASON },
+    { id: "structure", label: "Structure", selection: null, reason: STATE_PRESET_REASON },
+  ];
+}
+
+/**
+ * The information groups of the Flows table (rule (b)): the Flow identity group, one group per
+ * viewport member shown (each holds the same columns), and Scores when a Scores column is on.
+ */
+export function memberGroupCount(sel: Pick<Selection, "families" | "complexity">, members: number): number {
+  return 1 + members + (sel.families || sel.complexity ? 1 : 0);
 }
 
 export function sameSelection(a: Selection, b: Selection): boolean {

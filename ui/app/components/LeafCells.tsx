@@ -11,10 +11,16 @@ import { NoValue, PlainValue, RelativeMark, ScorePill } from "./ScoreScale";
  * selected curves calibrate it; else the value in the relative palette when `quantile` (leafQuantiles,
  * for this member's viewport class) is given, or as plain text. A 'whole' value carries the tag.
  */
-export function LeafValue({ cell, unit, quantile }: { cell: LeafCell; unit: string; quantile: number | undefined }) {
+export function LeafValue({ cell, unit, quantile, value, wholeTag = true }: {
+  cell: LeafCell; unit: string; quantile: number | undefined;
+  /** The value as shown, when it is not formatValue's (flow seconds: one decimal, ui-flows). */
+  value?: string;
+  /** Tag a 'whole' value "whole" (rule (c)); off on the Flows table, where every value is whole-flow. */
+  wholeTag?: boolean;
+}) {
   if (cell.kind === "none") return <NoValue>{cell.words}</NoValue>;
-  const valueText = `${formatValue(cell.value)} ${unit}`;
-  const whole = cell.leaf.scope === "whole" ? <span className="tag">whole</span> : null;
+  const valueText = `${value ?? formatValue(cell.value)} ${unit}`;
+  const whole = wholeTag && cell.leaf.scope === "whole" ? <span className="tag">whole</span> : null;
   if (cell.leaf.calibration === "calibrated" && typeof cell.leaf.score === "number") {
     return (
       <span className="cell-line">

@@ -3,7 +3,7 @@
 // table with an "Open" column; ui-measure-action adds "Re-measure set" and its JobProgress, and
 // ui-crawl-progress "Resume crawl". Later stories add their set tabs (Features, Flows, Suggestions,
 // Priorities) and the Graph link when its route exists; ui-app-overview added the App overview link
-// (MembersTable's "Open" column).
+// (MembersTable's "Open" column); ui-flows added the Flows tab (components/SetTabs.tsx).
 //
 // The id is never used to build a path: the set is looked up in listCrawlSets() by exact id, so an
 // unknown or malformed id (one with '..' included) is the 404 page.
@@ -15,6 +15,7 @@ import { SetBadges, setBadges } from "../../components/Badges";
 import { MeasureButton } from "../../components/MeasureButton";
 import { MembersTable } from "../../components/MembersTable";
 import { activeMeasureJobFor } from "@/lib/measure";
+import { SetTabs } from "../../components/SetTabs";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Crawl set · Ariadne" };
@@ -54,15 +55,7 @@ export default async function CrawlSetPage({ params }: { params: Promise<{ setId
         <SetBadges set={set} />
         <MeasureButton id={set.id} kind="set" measured={!setBadges(set).notMeasured} initialJob={activeMeasureJobFor(set.id)} />
       </div>
-      <nav className="section-tabs" aria-label="Set sections">
-        <ul>
-          <li>
-            <a className="tab" href={`/sets/${encodeURIComponent(set.id)}`} aria-current="page">
-              Members
-            </a>
-          </li>
-        </ul>
-      </nav>
+      <SetTabs setId={set.id} here="members" />
       <dl className="fact-tiles">
         <div className="fact-tile">
           <dt>Mode</dt>

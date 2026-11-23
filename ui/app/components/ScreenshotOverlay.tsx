@@ -13,6 +13,10 @@
 //   layers   OverlayLayer[] (ui/lib/overlay-layers.ts documents the layer API)
 //   before / after   what the side column shows above and below the items list (the page's viewport
 //            switcher slot and facts panel)
+//   variant  'full' (default: State detail) or 'thumb' (Flow detail's step thumbnails, ui-flows): the
+//            image scaled to a thumbnail with its boxes, scrolled to the first box, and nothing else (no
+//            toolbar, fold line or items list). The caller's table row is the parallel text and carries
+//            the layer's legend once for every thumbnail.
 //
 // Encoding: one ink colour for every outline, with a white halo; the outline style carries the kind
 // (solid, dashed, dotted, double, hatched = double plus a 45° fill). Boxes are <button type="button">
@@ -43,6 +47,7 @@ export interface ScreenshotOverlayProps {
   layers: OverlayLayer[];
   before?: ReactNode;
   after?: ReactNode;
+  variant?: "full" | "thumb";
 }
 
 type Zoom = "fit" | "actual";
@@ -74,7 +79,7 @@ function ordered(layer: OverlayLayer): Ordered[] {
   }));
 }
 
-export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layers, before, after }: ScreenshotOverlayProps) {
+export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layers, before, after, variant = "full" }: ScreenshotOverlayProps) {
   const [placed, setPlaced] = useState(false);
   const [zoom, setZoom] = useState<Zoom>("fit");
   const [hiddenLayers, setHiddenLayers] = useState<ReadonlySet<string>>(() => new Set());
@@ -103,6 +108,17 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
     const img = image.current;
     if (img && img.complete && img.naturalWidth === 0) setBroken(true);
   }, []);
+
+  // A thumbnail opens on its first box: the pressed control may sit far below the top of the page.
+  useEffect(() => {
+    if (variant !== "thumb" || !placed) return;
+    const box = boxes.current.values().next().value;
+    const region = box?.closest(".shot-scroll");
+    if (!box || !region) return;
+    const b = box.getBoundingClientRect();
+    const r = region.getBoundingClientRect();
+    region.scrollTop += b.top - r.top - r.height / 3;
+  }, [variant, placed]);
 
   const hasImage = src !== null && width > 0 && height > 0;
   const drawable = hasImage && !broken;
@@ -147,6 +163,72 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
   }
 
   const pct = (v: number) => `${v}%`;
+
+  const boxesOf = (layer: OverlayLayer) =>
+    ordered(layer)
+      .filter((o) => o.tag !== null)
+      .map((o) => {
+        const p = placeBox(o.item.box, width, height);
+        const isSel = selected === o.key;
+        const at = placed ? { left: pct(p.left), top: pct(p.top) } : undefined;
+        // The tag ("C3") is a sibling, not a child, of the button: the button's
+        // accessible name is exactly the label, with no visible text of its own.
+        return (
+          <Fragment key={o.key}>
+            <button
+              type="button"
+              className="ov-box"
+              data-style={styleOf(layer, o.item.kind)}
+              data-kind={o.item.kind}
+              data-item={o.key}
+              data-placed={placed ? "" : undefined}
+              aria-label={o.item.label}
+              aria-current={isSel ? "true" : undefined}
+              style={placed ? { ...at, width: pct(p.width), height: pct(p.height) } : undefined}
+              ref={(el) => {
+                if (el) boxes.current.set(o.key, el);
+                else boxes.current.delete(o.key);
+              }}
+              onClick={() => selectBox(o.key)}
+            />
+            <span
+              className="ov-tag"
+              aria-hidden="true"
+              data-tag-for={o.key}
+              data-placed={placed ? "" : undefined}
+              data-selected={isSel ? "" : undefined}
+              style={at}
+            >
+              {o.tag}
+            </span>
+          </Fragment>
+        );
+      });
+
+  if (variant === "thumb") {
+    if (!hasImage || broken) {
+      return (
+        <p className="shot-missing ov-thumb-missing" data-no-screenshot data-ready={placed ? "" : undefined} role={broken ? "alert" : undefined}>
+          {broken ? "Could not load the screenshot." : "No screenshot"}
+        </p>
+      );
+    }
+    return (
+      <div className="ov-thumb" data-ready={placed ? "" : undefined}>
+        <div className="shot-scroll" role="region" aria-label={`Screenshot: ${alt}`} tabIndex={0}>
+          <div className="shot-frame zoom-fit" data-zoom="fit">
+            {/* A plain <img>: the image is local and already sized; there is no optimizer (SEC MIN-4). */}
+            <img ref={image} src={src} width={width} height={height} alt={alt} onError={() => setBroken(true)} data-shot />
+            {visible.map((layer) => (
+              <div key={layer.id} className="ov-layer" role="group" aria-label={`${layer.name} boxes`} data-layer={layer.id}>
+                {boxesOf(layer)}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="state-detail">
@@ -225,45 +307,7 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
                 {drawable &&
                   visible.map((layer) => (
                     <div key={layer.id} className="ov-layer" role="group" aria-label={`${layer.name} boxes`} data-layer={layer.id}>
-                      {ordered(layer)
-                        .filter((o) => o.tag !== null)
-                        .map((o) => {
-                          const p = placeBox(o.item.box, width, height);
-                          const isSel = selected === o.key;
-                          const at = placed ? { left: pct(p.left), top: pct(p.top) } : undefined;
-                          // The tag ("C3") is a sibling, not a child, of the button: the button's
-                          // accessible name is exactly the label, with no visible text of its own.
-                          return (
-                            <Fragment key={o.key}>
-                              <button
-                                type="button"
-                                className="ov-box"
-                                data-style={styleOf(layer, o.item.kind)}
-                                data-kind={o.item.kind}
-                                data-item={o.key}
-                                data-placed={placed ? "" : undefined}
-                                aria-label={o.item.label}
-                                aria-current={isSel ? "true" : undefined}
-                                style={placed ? { ...at, width: pct(p.width), height: pct(p.height) } : undefined}
-                                ref={(el) => {
-                                  if (el) boxes.current.set(o.key, el);
-                                  else boxes.current.delete(o.key);
-                                }}
-                                onClick={() => selectBox(o.key)}
-                              />
-                              <span
-                                className="ov-tag"
-                                aria-hidden="true"
-                                data-tag-for={o.key}
-                                data-placed={placed ? "" : undefined}
-                                data-selected={isSel ? "" : undefined}
-                                style={at}
-                              >
-                                {o.tag}
-                              </span>
-                            </Fragment>
-                          );
-                        })}
+                      {boxesOf(layer)}
                     </div>
                   ))}
                 {foldDrawn && (

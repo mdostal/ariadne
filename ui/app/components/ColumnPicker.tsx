@@ -9,7 +9,7 @@
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  canAddLeaf, canAddScores, clampSelection, GROUP_LIMIT_TEXT, groupCount, MAX_GROUPS, presetOf, serializeCols,
+  canAddLeaf, canAddScores, clampSelection, GROUP_LIMIT_TEXT, groupCount, MAX_GROUPS, memberGroupCount, presetOf, serializeCols,
   type ColumnFamily, type Preset, type Selection,
 } from "@/lib/columns";
 
@@ -21,9 +21,17 @@ export interface ColumnPickerProps {
   action: string;
   /** The other URL parameters of the view, kept as they are. */
   keep: Record<string, string>;
+  /** The always-shown identity group: its name and its columns (default: the States table's State group). */
+  identity?: { label: string; columns: string };
+  /**
+   * The Flows table (ui-flows): the number of viewport member groups shown. Each member's block is one
+   * information group holding the same columns, so ticking a leaf never adds a group; the count is
+   * identity + members + Scores (memberGroupCount). Absent: groups are families (the States table).
+   */
+  memberGroups?: number;
 }
 
-export function ColumnPicker({ families, presets, selection, action, keep }: ColumnPickerProps) {
+export function ColumnPicker({ families, presets, selection, action, keep, identity, memberGroups }: ColumnPickerProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Selection>(selection);
@@ -38,7 +46,8 @@ export function ColumnPicker({ families, presets, selection, action, keep }: Col
   };
   const current = presetOf(selection, presets);
   const currentLabel = presets.find((p) => p.id === current)?.label ?? "custom";
-  const groups = groupCount(draft, families);
+  const byMember = typeof memberGroups === "number";
+  const groups = byMember ? memberGroupCount(draft, memberGroups) : groupCount(draft, families);
   const atLimit = groups >= MAX_GROUPS;
 
   const toggleLeaf = (leafId: string, on: boolean): void =>
@@ -86,7 +95,7 @@ export function ColumnPicker({ families, presets, selection, action, keep }: Col
           )}
         </div>
         <p className="picker-row">
-          <strong>State</strong> <span className="tag">always shown</span> route, title, coverage
+          <strong>{identity?.label ?? "State"}</strong> <span className="tag">always shown</span> {identity?.columns ?? "route, title, coverage"}
         </p>
         {families.map((f) => {
           const on = f.leaves.filter((l) => draft.leaves.includes(l.id)).length;
@@ -100,7 +109,7 @@ export function ColumnPicker({ families, presets, selection, action, keep }: Col
               </legend>
               {f.leaves.map((l) => {
                 const checked = draft.leaves.includes(l.id);
-                const allowed = canAddLeaf(draft, families, l.id);
+                const allowed = byMember || canAddLeaf(draft, families, l.id);
                 return (
                   <label key={l.id} className="picker-option">
                     <input
@@ -122,7 +131,7 @@ export function ColumnPicker({ families, presets, selection, action, keep }: Col
           <legend>Scores</legend>
           {(["families", "complexity"] as const).map((k) => {
             const checked = draft[k];
-            const allowed = canAddScores(draft, families);
+            const allowed = byMember ? draft.families || draft.complexity || groups < MAX_GROUPS : canAddScores(draft, families);
             return (
               <label key={k} className="picker-option">
                 <input

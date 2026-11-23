@@ -1,7 +1,7 @@
 id: ui-flows
 epic: ui-complexity-scoring
 title: Flows table across viewports and Flow detail (step thumbnails, relative operator breakdown, blocked last control, seam)
-status: pending
+status: complete
 complexity: high
 methodology: bdd
 step: 4a
@@ -38,7 +38,7 @@ acceptance_criteria:
   - "Given the e2e fixture crawl set (desktop, tablet, mobile) measured with a config flow to the wizard's Publish, when /sets/<setId>/flows loads on the production standalone build, then one row per declared flow shows each viewport's status and path.* raw values with units, and auto flows appear only after enabling 'Include auto flows'."
   - "Given raw path.* cells, when rendered with curves selection 'none', then each cell is coloured by its within-set quantile for that leaf (across the set's flows at that viewport class) in the 'relative' palette, the legend reads 'relative', and family and complexity columns read 'not yet calibrated'."
   - "Given the test curves file selected (test/fixtures/curves/scoring-curves@0-test.json), when the table renders, then only calibrated path cells switch to the score palette and uncalibrated ones stay 'relative'."
-  - "Given Flow detail for the wizard flow, when it loads, then each step shows a thumbnail of its `from` state, the last step's control is outlined with the 'blocked' pattern layer plus the text 'Blocked: never pressed (form-submit)', and every seconds figure reads 'relative/predicted (A klm@1, <preset name>)' with no bare 's' total."
+  - "Given Flow detail for the wizard flow, when it loads, then each step shows a thumbnail of its `from` state, the last step's control is outlined with the 'blocked' pattern layer plus the text 'Blocked: never pressed (<the risk the crawler recorded>)' (the fixture wizard's Publish is recorded as destructive; a form-submit blocked step is proved on the joined flow's Send invite), and every seconds figure reads 'relative/predicted (A klm@1, <preset name>)' with no bare 's' total. [Amended in execution review round 1, matching the flows-resolve amendment: the fixture's Publish is a type=button control recorded as destructive, not form-submit.]"
   - "Given the joined two-segment fixture flow, when Flow detail loads, then a seam marker appears between the last segment-0 step and the first segment-1 step, and the total is the sum across segments."
   - "Given a not-found flow, when listed and opened, then it shows a 'not found' text badge (not colour alone) with the error, and no thumbnails or timings."
   - "Given every flows page, when the Playwright e2e runs the axe scan, then there are zero violations, and every colour encoding has a legend and a non-colour cue."

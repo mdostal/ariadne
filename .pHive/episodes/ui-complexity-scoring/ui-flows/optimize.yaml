@@ -1,0 +1,4 @@
+step_id: optimize
+status: completed
+timestamp: "2026-11-23T22:18:12Z"
+artifacts: [ui/lib/flows-view.ts, ui/e2e/flows.spec.ts, test/read-flows.test.ts]

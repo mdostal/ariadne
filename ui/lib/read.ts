@@ -18,7 +18,9 @@ import type {
 export {
   CorruptJobError,
   familiesCounted,
+  flowTimingLabel,
   leavesCounted,
+  isFlowId,
   isJobId,
   isSetId,
   isSnapshotId,
@@ -38,16 +40,23 @@ export {
   type Feature,
   type FeatureId,
   type FeaturesFile,
+  type FlowId,
+  type FlowPath,
+  type FlowRecord,
   type JobStatus,
   type LeafDef,
   type LeafQuantiles,
   type LeafScope,
   type LeafValue,
   type LoadedScores,
+  type Operator,
+  type PathStep,
+  type PathTiming,
   type QualifiedLeafId,
   type ScoredFamily,
   type ScoredLeaf,
   type ScoredSubject,
+  type ScoresFile,
   type ScreenshotFile,
   type SetScoresFile,
   type SetViewports,
@@ -124,6 +133,14 @@ export function loadScores(id: string, o?: { curves?: CurvesSelection }): Loaded
  */
 export function leafQuantiles(setId: string, o: { viewportClass: ViewportClass; scope: "fold" | "page" }): LeafQuantiles {
   return readApi().leafQuantiles(setId, o);
+}
+
+/**
+ * Within-set quantiles of every flow of crawl set `setId`'s members of `viewportClass` (flowQuantiles,
+ * additive to C11, ui-flows): the Flows table's "relative" colour.
+ */
+export function flowQuantiles(setId: string, o: { viewportClass: ViewportClass }): LeafQuantiles {
+  return readApi().flowQuantiles(setId, o);
 }
 
 /** A crawl set's target, role and viewport rows from set.json only (loadSetViewports, additive to C11). */

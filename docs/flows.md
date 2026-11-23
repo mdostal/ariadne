@@ -455,6 +455,38 @@ measurement of how long anyone takes (research brief §5, risk R18).
 `relative/predicted (A klm@1, <preset name>)`, for example `relative/predicted (A klm@1, mouse@1)`.
 `timingLabel(timing, presetName)` builds it. A bare "seconds" or "time" label is never used.
 
+### Reading flows in the UI
+
+The Flows table (`/sets/<set-id>/flows`) and Flow detail (`/sets/<set-id>/flows/<flow-id>`) show
+what measure wrote in `scores.json` (`flows`, `flowsError`), read through `src/read`; the UI computes
+no timing, score or quantile.
+
+- **Seconds.** Every seconds figure (the total, each subtotal, the operators' column, the table's "A
+  seconds" column) carries the label above: `relative/predicted (A klm@1, <preset>)`, where the preset
+  is the one in force for the member's viewport class under the measure config the scores were
+  measured with (`flowTimingLabel` in `src/read`). Totals are rounded to 0.1 and operators to 0.01.
+  No figure carries a bare "s".
+- **Blocked last step.** A `to.control` flow ends on a control that is never pressed. Its thumbnail
+  draws the control in the risky style (double outline, hatched), and the action reads
+  "Blocked: never pressed (`<risk kind>`)", with the risk the crawler recorded (`form-submit`,
+  `destructive`, ...). A joined flow can have such a step mid-path, at the end of a segment.
+- **Seam.** A joined flow's steps are grouped under "Segment n · role `<role>`" (the role from the
+  measure config). Between two segments a full-width band reads "role switch: declared seam, not
+  crawled": the switch was declared, never walked. The total is the sum over every segment. A later
+  segment's states come from another crawl set, so their rows show "No screenshot: this state is in
+  another crawl set".
+- **Not found.** A flow with no path at a member shows the "not found" badge, "No path matched this
+  flow at `<viewport>`." and the reason measure recorded, with no thumbnails and no timings; its
+  member tab says "not found".
+- **Engine failure.** When engine A could not time a resolved flow (no `timings.A`, `path.seconds`
+  failed), the total reads "Engine A could not time this path." and the step operators "not timed";
+  the raw error is never shown.
+- **Flows not measured.** When the whole flows pass failed (`flowsError`), the table shows "Flows not
+  measured" with the kind of failure (a joined flow's other crawl set, the graph, the engine, or
+  unexpected), never the raw message.
+- **Partial crawls.** A path found in a partial crawl carries the note "This path was found in a
+  partial crawl; a shorter one may exist."
+
 ### Operators
 
 Each operator is `{ op, seconds, step, note }`, and `step` is the index of its `PathStep`.

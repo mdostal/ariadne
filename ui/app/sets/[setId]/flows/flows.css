@@ -1,0 +1,78 @@
+/* The Flows table and Flow detail (G1 brief views 10a and 10b; ui-flows). Layout and the two flow
+   badges only: the palette fills live in components/score-scale.css, the overlay outlines in
+   components/ScreenshotOverlay.css; every colour here is a globals.css token, except the overlay ink
+   and halo, which sit on screenshot pixels and so do not follow the theme (as on State detail). */
+
+/* ---------- badges: resolved (check) and not found (x), icon plus word ---------- */
+.badge-resolved { background: var(--ok-bg); color: var(--ok-text); }
+.badge-not-found { background: var(--crit-bg); color: var(--crit-text); }
+
+/* ---------- the Flows table ---------- */
+.flows-table th.flow-name { min-width: 12rem; white-space: normal; overflow-wrap: anywhere; }
+.flow-id { display: block; font-size: 0.75rem; color: var(--steel-text); overflow-wrap: anywhere; }
+.flows-table .member-start { border-left: 2px solid var(--hair); }
+.th-note { display: block; font-family: var(--font-mono); font-size: 0.7rem; font-weight: normal; text-transform: none; letter-spacing: 0; color: var(--steel-text); }
+.flows-table .th-line .th-note { flex-basis: 100%; }
+.flow-error { overflow-wrap: anywhere; white-space: normal; }
+.flows-table td[data-status="not-found"] { white-space: normal; max-width: 24rem; }
+.pager { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.8rem; }
+.flows-error { border-left: 3px solid var(--warn-text); }
+.flows-error p { margin: 0.3rem 0; }
+
+/* ---------- Flow detail ---------- */
+.flow-title { flex-wrap: wrap; gap: 0.5rem 0.8rem; }
+.flow-title h1 { overflow-wrap: anywhere; }
+.flow-member-tabs { margin: 0.6rem 0; }
+.flow-tiles .flow-total-value { font-size: 1.6rem; font-weight: 600; }
+.seconds-label { font-family: var(--font-mono); font-size: 0.8rem; color: var(--steel-text); }
+.seconds { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem; justify-content: flex-end; }
+.seconds-value { font-family: var(--font-mono); font-weight: 600; }
+.flow-not-found p { margin: 0.4rem 0; }
+
+.flow-steps-legend, .ov-thumb { --ov-ink: #1e2225; --ov-halo: #ffffff; }
+.flow-steps-legend { margin: 0.4rem 0; }
+.flow-steps { width: 100%; }
+.flow-steps td, .flow-steps th { vertical-align: top; }
+.flow-steps .step-n { width: 2.5rem; }
+.flow-steps .step-from { width: 16rem; }
+.flow-steps .step-action { min-width: 12rem; overflow-wrap: anywhere; }
+.flow-steps .step-subtotal { text-align: right; min-width: 9rem; }
+.step-state { display: block; margin-top: 0.3rem; overflow-wrap: anywhere; }
+.step-route { display: block; font-size: 0.75rem; color: var(--steel-text); }
+.step-blocked { display: block; margin-top: 0.3rem; }
+
+/* A step thumbnail: the full page scaled to the cell's width, scrolled to its box (ScreenshotOverlay, 'thumb'). */
+.ov-thumb { width: 15rem; max-width: 100%; }
+.ov-thumb .shot-scroll { max-height: 11rem; }
+.ov-thumb-missing { width: 15rem; max-width: 100%; padding: 1.4rem 0.8rem; text-align: center; }
+
+.op-list { display: flex; flex-wrap: wrap; gap: 0.2rem 0.7rem; list-style: none; margin: 0; padding: 0; font-family: var(--font-mono); font-size: 0.8rem; }
+.op-code { font-weight: 600; }
+.op-note { color: var(--steel-text); }
+.op-key { font-size: 0.8rem; }
+
+.segment-row th {
+  background: var(--verdigris-soft);
+  color: var(--ink);
+  text-align: left;
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+/* The seam: a full-width hatched band; its words sit on a solid label so they keep their contrast. */
+.seam-row td {
+  padding: 0.4rem;
+  border: 1px dashed var(--ink-soft);
+  background-image: repeating-linear-gradient(45deg, var(--hair) 0 2px, transparent 2px 8px);
+  text-align: center;
+}
+.seam-band {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.15rem 0.6rem;
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}

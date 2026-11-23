@@ -497,7 +497,7 @@ function walk(entry: string): Map<string, string[]> {
   return seen;
 }
 
-test('AC8: src/read reaches src/measure through scores.ts, coverage.ts, features.ts, leaves/registry.ts, curves.ts, curves-store.ts and tree.ts, never measure/index.ts or node:sqlite', () => {
+test('AC8: src/read reaches src/measure through scores.ts, coverage.ts, features.ts, leaves/registry.ts, curves.ts, curves-store.ts, tree.ts and the pure engine A label modules, never measure/index.ts or node:sqlite', () => {
   const mods = walk(src('read', 'index.ts'));
   const files = [...mods.keys()];
   // coverage-flags: the one coverage rule (coverage.ts) is reached too, from read/index.ts and features.ts.
@@ -510,9 +510,15 @@ test('AC8: src/read reaches src/measure through scores.ts, coverage.ts, features
   assert.deepEqual([...mods.values()].flat().filter((s) => /sqlite/.test(s)), []);
   const fromReadScores = mods.get(src('read', 'scores.ts'))!.filter((s) => s.includes('measure'));
   // metric-tree-rollup: loadScores also reads the curves store and applies the pure read-time tree.
+  // ui-flows: flowTimingLabel reuses engine A's pure timingLabel and the preset in force (in-force.ts, klm.ts,
+  // types.ts are pure; cogulator.ts and flows.ts stay unreachable, checked below).
   assert.deepEqual([...new Set(fromReadScores)].sort(), [
-    '../measure/curves-store.ts', '../measure/curves.ts', '../measure/leaves/registry.ts', '../measure/scores.ts', '../measure/tree.ts',
+    '../measure/curves-store.ts', '../measure/curves.ts', '../measure/engines/in-force.ts', '../measure/engines/klm.ts',
+    '../measure/engines/types.ts', '../measure/leaves/registry.ts', '../measure/scores.ts', '../measure/tree.ts',
   ]);
+  for (const f of [src('measure', 'engines', 'cogulator.ts'), src('measure', 'flows.ts'), src('measure', 'leaves', 'path-cost.ts')]) {
+    assert.ok(!files.includes(f), `does not reach ${f}`);
+  }
   // node:sqlite is imported by exactly one module under src/measure.
   const measureFiles = readdirSync(src('measure'), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'));
   assert.deepEqual(measureFiles.filter((f) => readFileSync(src('measure', f), 'utf8').includes("'node:sqlite'")), ['index.ts']);

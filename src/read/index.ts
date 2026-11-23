@@ -10,7 +10,7 @@
 // - Modules under src/read also hold path-taking helpers for trusted local callers (the CLI,
 //   src/store.ts, src/measure): resolveIn/openIn/readTextIn/readBytesIn (validate.ts),
 //   readGraphJson (graph-json.ts) and readScoresFileAtPath/scoresStalenessAtPath/loadScoresIn/
-//   curvesReaderIn/scoresBytesStaleness/leafQuantilesIn (scores.ts), loadFeaturesIn (artifacts.ts), loadSetScoresIn
+//   curvesReaderIn/scoresBytesStaleness/leafQuantilesIn/flowQuantilesIn (scores.ts), loadFeaturesIn (artifacts.ts), loadSetScoresIn
 //   (set-scores.ts), activeSetIdsIn
 //   (queue.ts) and readRun/summarizeRun/listCrawlSetsIn/listSnapshotsIn/listRunsIn/sameRouteIn (sets.ts). They
 //   are imported from their own modules and never re-exported here, so the UI server, which imports
@@ -34,7 +34,7 @@ import type { FeaturesFile } from '../measure/features.ts';
 import { loadFeaturesIn } from './artifacts.ts';
 import { listJobsIn, loadJobIn } from './queue.ts';
 import { REGISTRY } from '../measure/leaves/registry.ts';
-import { curvesReaderIn, leafQuantilesIn, loadScoresIn, type LeafQuantiles, type LoadedScores } from './scores.ts';
+import { curvesReaderIn, flowQuantilesIn, leafQuantilesIn, loadScoresIn, type LeafQuantiles, type LoadedScores } from './scores.ts';
 import { readScreenshotIn, type ScreenshotFile } from './screenshot.ts';
 import { loadSetScoresIn } from './set-scores.ts';
 import { listCrawlSetsIn, listRunsIn, listSnapshotsIn, readCrawlSetManifest, readRun, sameRouteIn } from './sets.ts';
@@ -42,17 +42,18 @@ import { isFileIn, isScreenshotPath, isSetId, isSnapshotId, isStateId, NotFoundE
 import type { CurvesFile, CurvesSelection } from '../measure/curves.ts';
 import type { ScoredSnapshot } from '../measure/tree.ts';
 
-export { rankStates, UnsupportedScoresError, type RankedState } from './scores.ts';
+export { flowTimingLabel, rankStates, UnsupportedScoresError, type RankedState } from './scores.ts';
 export { familiesCounted, leavesCounted } from '../measure/tree.ts';
 export { stateCoverage } from './sets.ts';
 export {
-  isCurvesName, isJobId, isScreenshotPath, isSetId, isSnapshotId, isStateId, isTargetSlug, JOB_ID_RE, NoScoresError, NotFoundError,
+  isCurvesName, isFlowId, isJobId, isScreenshotPath, isSetId, isSnapshotId, isStateId, isTargetSlug, JOB_ID_RE, NoScoresError, NotFoundError,
 } from './validate.ts';
 export { CorruptJobError } from './queue.ts';
 export { UnsupportedFeaturesError } from './artifacts.ts';
 export type { CliEnvelope, JobErrorCode, JobKind, JobStatus } from '../jobs.ts';
 export type { LeafQuantiles, LoadedScores } from './scores.ts';
-export type { FamilyId, LeafDef, LeafId, LeafRegistry, LeafScope, LeafValue, QualifiedLeafId } from '../measure/scores.ts';
+export type { FamilyId, FlowId, FlowRecord, LeafDef, LeafId, LeafRegistry, LeafScope, LeafValue, QualifiedLeafId, ScoresFile } from '../measure/scores.ts';
+export type { FlowPath, Operator, PathStep, PathTiming } from '../measure/engines/types.ts';
 export type { ViewportClass } from '../model.ts';
 export type { ScreenshotFile } from './screenshot.ts';
 export type { Anchor, AnchorKey, CurvesFile, CurvesSelection } from '../measure/curves.ts';
@@ -144,6 +145,12 @@ export interface ReadApi {
    */
   leafQuantiles(setId: string, o: { viewportClass: ViewportClass; scope: 'fold' | 'page' }): LeafQuantiles;
   /**
+   * Additive to C11 (ui-flows): the within-set quantile of every ok raw flow-leaf value (path.*, scope
+   * 'whole') over every flow of the set's members of `viewportClass`. Keys: `${leafId}@flow`, then
+   * `${snapshotId}:${flowId}`; value (below + 0.5 * equal) / n.
+   */
+  flowQuantiles(setId: string, o: { viewportClass: ViewportClass }): LeafQuantiles;
+  /**
    * Additive to C11 (ui-states-table): a crawl set's target, role and viewport rows from set.json only,
    * without reading any member graph (listCrawlSets reads every member graph of every set), for the
    * States table's member tabs.
@@ -233,7 +240,7 @@ export interface SnapshotSummary {
 /** The ReadApi functions that exist today. */
 export type AvailableReadApi = Pick<ReadApi,
   'listCrawlSets' | 'listRuns' | 'listSnapshots' | 'loadGraph' | 'screenshotPath' | 'loadJob' | 'listJobs' | 'loadScores' | 'listCurves' | 'loadCurves'
-  | 'loadFeatures' | 'loadScreenshot' | 'leafQuantiles' | 'loadSetViewports' | 'sameRoute' | 'loadSetScores'>;
+  | 'loadFeatures' | 'loadScreenshot' | 'leafQuantiles' | 'flowQuantiles' | 'loadSetViewports' | 'sameRoute' | 'loadSetScores'>;
 
 /** Where the library reads from. Set by code or by the environment (src/paths.ts), never by a request. */
 export interface ReadRoots {
@@ -406,6 +413,21 @@ export function createReadApi(
     return leafQuantilesIn(root, m.id, ids, { viewportClass: viewportClass as ViewportClass, scope });
   }
 
+  /**
+   * Within-set flow quantiles for crawl set `setId` (src/read/scores.ts flowQuantilesIn): members of
+   * `o.viewportClass` from set.json (readSet), their scores.json read through openIn(). NotFoundError
+   * for a malformed, unknown or symlinked set id and for an unknown class.
+   */
+  function flowQuantiles(setId: string, o: { viewportClass: ViewportClass }): LeafQuantiles {
+    const m = readSet(setId);
+    const viewportClass: unknown = o?.viewportClass;
+    if (!VIEWPORT_CLASSES.includes(viewportClass as ViewportClass)) {
+      throw new NotFoundError(`No ${shown(viewportClass)} members in crawl set ${shown(setId)}`);
+    }
+    const ids = m.viewports.flatMap((v, i) => (v.class === viewportClass && m.members[i]?.snapshotId ? [m.members[i].snapshotId as string] : []));
+    return flowQuantilesIn(root, m.id, ids, { viewportClass: viewportClass as ViewportClass });
+  }
+
   /** Crawl set `setId`'s identity and viewport rows from set.json (readSet), reading no member graph. */
   function loadSetViewports(setId: string): SetViewports {
     const m = readSet(setId);
@@ -445,6 +467,6 @@ export function createReadApi(
 
   return {
     listCrawlSets, listRuns, listSnapshots, loadGraph, screenshotPath, loadJob, listJobs, loadScores, listCurves, loadCurves, loadFeatures,
-    loadScreenshot, leafQuantiles, loadSetViewports, sameRoute, loadSetScores,
+    loadScreenshot, leafQuantiles, flowQuantiles, loadSetViewports, sameRoute, loadSetScores,
   };
 }

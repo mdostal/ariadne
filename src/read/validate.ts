@@ -52,6 +52,23 @@ export function isTargetSlug(v: unknown): v is string {
   return isSlug(v);
 }
 
+/** A declared flow id (C4 FLOW_ID_RE, at most FLOW_ID_MAX characters): config flows and accepted suggestions ('sugg-…'). */
+const DECLARED_FLOW_ID_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const DECLARED_FLOW_ID_MAX = 64;
+/** An auto flow id: 'auto:' and the state id it reaches (src/measure/flows.ts). */
+const AUTO_FLOW_ID_RE = /^auto:[0-9a-f]{16}$/;
+
+/**
+ * A flow id in either form (ui-flows): a declared slug (FLOW_ID_RE in src/measure/config.ts, which
+ * config validation enforces; kept in step by test/read-flows.test.ts) or `auto:<state id>`. Nothing
+ * else, so a flow id from a URL can never hold a separator, '..' or markup.
+ */
+export function isFlowId(v: unknown): v is string {
+  if (typeof v !== 'string') return false;
+  if (v.startsWith('auto:')) return AUTO_FLOW_ID_RE.test(v);
+  return v.length <= DECLARED_FLOW_ID_MAX && DECLARED_FLOW_ID_RE.test(v);
+}
+
 /** A job id, by JOB_ID_RE (SEC MOD-4). */
 export function isJobId(v: unknown): v is string {
   return typeof v === 'string' && JOB_ID_RE.test(v);

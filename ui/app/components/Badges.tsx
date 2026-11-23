@@ -146,3 +146,26 @@ export function CoverageKey() {
     </p>
   );
 }
+
+/**
+ * A flow's status (rule (j), ui-flows): "resolved" (check) or "not found" (x), icon plus word. The
+ * tones reuse the badge tokens (flows.css): green for resolved, red for not found, never colour alone.
+ */
+export function FlowStatusBadge({ status }: { status: "resolved" | "not-found" }) {
+  const resolved = status === "resolved";
+  return (
+    <span className={`badge ${resolved ? "badge-resolved" : "badge-not-found"}`} data-badge={resolved ? "resolved" : "not-found"} data-flow-status={status}>
+      <Icon name={resolved ? "check" : "x"} />
+      {resolved ? "resolved" : "not found"}
+    </span>
+  );
+}
+
+/** A flow's kind tag (rule (j)): config, joined, accepted suggestion, auto. */
+export function FlowKindTag({ kind }: { kind: string }) {
+  return (
+    <span className="tag" data-kind-tag={kind}>
+      {kind}
+    </span>
+  );
+}

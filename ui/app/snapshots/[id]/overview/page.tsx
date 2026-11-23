@@ -618,6 +618,14 @@ export default async function AppOverview({ params, searchParams }: { params: Pr
       <p className="muted">
         {set ? `${set.target} · ${set.role}` : `${text(snap?.target) || target} · ${text(snap?.role)}`} · {viewportLabel} ·{" "}
         <span className="mono">{id}</span> · Scores: <span data-scores>{scoresLabel(scores)}</span>
+        {set && (
+          <>
+            {" "}
+            · <a href={`/sets/${encodeURIComponent(set.id)}/flows${view.curves !== "current" ? `?curves=${encodeURIComponent(view.curves)}` : ""}`} data-flows-link>
+              Flows of this crawl set
+            </a>
+          </>
+        )}
       </p>
 
       <section className="overview-bar panel" aria-label="View options">

@@ -165,6 +165,8 @@ const FRONT_DOOR: Record<string, string> = {
   LEAF_REGISTRY: 'constant: a frozen copy of the leaf registry (families, units, scopes), not a function; reads nothing (ui-states-table)',
   familiesCounted: 'pure: takes a scored subject already read, reads nothing (the tree\'s "k of n families", ui-states-table)',
   leavesCounted: 'pure: takes a scored family already read, reads nothing (the tree\'s "k of n leaves", ui-states-table)',
+  isFlowId: 'validator: takes a value, reads nothing (a declared flow slug or auto:<state id>; ui-flows)',
+  flowTimingLabel: 'pure: takes a ScoresFile and a PathTiming already read, reads nothing (the relative/predicted seconds label, ui-flows)',
 };
 /** The createReadApi() methods and the ids they take. */
 const READ_API_METHODS: Record<string, string> = {
@@ -181,6 +183,7 @@ const READ_API_METHODS: Record<string, string> = {
   loadCurves: 'curves name (isCurvesName)',
   loadFeatures: 'snapshot id (isSnapshotId; features.json read through openIn, feature-inventory)',
   leafQuantiles: 'crawl set id (isSetId; set.json and member scores.json read through openIn), { viewportClass, scope } checked against fixed lists (ui-states-table)',
+  flowQuantiles: 'crawl set id (isSetId; set.json and member scores.json read through openIn), { viewportClass } checked against a fixed list (ui-flows)',
   loadSetViewports: 'crawl set id (isSetId; set.json read through openIn), no member graph read (ui-states-table)',
   sameRoute: 'crawl set id, snapshot id, state id (isSetId, isSnapshotId, isStateId before any read; set.json, member graphs and scores-set.json read through openIn; ui-viewport-switcher)',
   loadSetScores: 'crawl set id (isSetId; set.json, then scores-set.json read through openIn and validated; ui-app-overview)',
@@ -498,7 +501,7 @@ test('request input never selects the root: no function takes one, and a path pa
   finished(elsewhere, graph('snap-b'));
   const a = api(root);
   assert.deepEqual(Object.keys(a).sort(), [
-    'leafQuantiles', 'listCrawlSets', 'listCurves', 'listJobs', 'listRuns', 'listSnapshots', 'loadCurves', 'loadFeatures', 'loadGraph', 'loadJob',
+    'flowQuantiles', 'leafQuantiles', 'listCrawlSets', 'listCurves', 'listJobs', 'listRuns', 'listSnapshots', 'loadCurves', 'loadFeatures', 'loadGraph', 'loadJob',
     'loadScores', 'loadScreenshot', 'loadSetScores', 'loadSetViewports', 'sameRoute', 'screenshotPath',
   ]);
   assert.equal(a.listSnapshots.length, 0);
@@ -520,10 +523,11 @@ test('request input never selects the root: no function takes one, and a path pa
   // loadFeatures takes a snapshot id only.
   assert.equal(a.loadFeatures.length, 1);
   // The crawl set functions take a set id (and options), never a root or a path (ui-states-table).
-  assert.deepEqual([a.leafQuantiles.length, a.loadSetViewports.length], [2, 1]);
+  assert.deepEqual([a.leafQuantiles.length, a.loadSetViewports.length, a.flowQuantiles.length], [2, 1, 2]);
   for (const id of [join(elsewhere, 'sets', 'x-signed-out-set-20261121T000000Z'), '../elsewhere/sets/x-signed-out-set-20261121T000000Z']) {
     assert.throws(() => a.leafQuantiles(id, { viewportClass: 'desktop', scope: 'page' }), isNotFound, id);
     assert.throws(() => a.loadSetViewports(id), isNotFound, id);
+    assert.throws(() => a.flowQuantiles(id, { viewportClass: 'desktop' }), isNotFound, id);
   }
 });
 
@@ -888,6 +892,11 @@ const READ_INPUT_CASES: { fn: string; why: string; args: unknown[]; refusal?: 'n
   { fn: 'leafQuantiles', why: 'a 300-character id', args: ['a'.repeat(290) + '-set-20261121T000000Z', Q_OPTS] },
   { fn: 'leafQuantiles', why: 'a viewport class that is a path', args: [SET_OK_ID, { viewportClass: '../x', scope: 'page' }] },
   { fn: 'leafQuantiles', why: 'a scope that is not fold or page', args: [SET_OK_ID, { viewportClass: 'desktop', scope: '../x' }] },
+  { fn: 'flowQuantiles', why: "'..' out of the runs root", args: ['../x', { viewportClass: 'desktop' }] },
+  { fn: 'flowQuantiles', why: 'an absolute path to a valid set directory', args: ['<outside-set>', { viewportClass: 'desktop' }] },
+  { fn: 'flowQuantiles', why: 'a valid set id whose directory is a symlink resolving outside the runs root', args: [SET_LINK_ID, { viewportClass: 'desktop' }] },
+  { fn: 'flowQuantiles', why: 'a 300-character id', args: ['a'.repeat(290) + '-set-20261121T000000Z', { viewportClass: 'desktop' }] },
+  { fn: 'flowQuantiles', why: 'a viewport class that is a path', args: [SET_OK_ID, { viewportClass: '../x' }] },
   { fn: 'loadSetViewports', why: "'..' out of the runs root", args: ['../x'] },
   { fn: 'loadSetViewports', why: 'an absolute path to a valid set directory', args: ['<outside-set>'] },
   { fn: 'loadSetViewports', why: 'a valid set id whose directory is a symlink resolving outside the runs root', args: [SET_LINK_ID] },
@@ -1021,6 +1030,7 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   assert.equal((a.loadFeatures('snap-a') as FeaturesFile).snapshotId, 'snap-a');
   // minimalScores has items.controls at fold only, so it is the one value at scope fold.
   assert.deepEqual(a.leafQuantiles(SET_OK_ID, { viewportClass: 'desktop', scope: 'fold' }), { 'items.controls@state': { [`snap-a:${hex(1)}`]: 0.5 } });
+  assert.deepEqual(a.flowQuantiles(SET_OK_ID, { viewportClass: 'desktop' }), {}, 'minimalScores has no flows');
   assert.deepEqual((a.loadSetViewports(SET_OK_ID) as { viewports: { snapshotId: string }[] }).viewports.map((v) => v.snapshotId), ['snap-a']);
   assert.deepEqual(a.sameRoute(SET_OK_ID, 'snap-a', hex(1)), {}, 'a one-member set: no other member, so no key');
   // SET_OK_ID passes validation; it was never measured as a set (test/read-set-scores.test.ts reads a real file).

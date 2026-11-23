@@ -5,7 +5,9 @@ export type IconName =
   // ui-crawl-sets-list: stale scores, not measured, and the three coverage marks (brief rule (j))
   | "refresh-cw" | "circle" | "circle-filled" | "circle-half"
   // ui-viewport-switcher: "no same-route state" (circle-slash) and a same-route link (arrow-right)
-  | "circle-slash" | "arrow-right";
+  | "circle-slash" | "arrow-right"
+  // ui-flows: a flow that was not found (x) and the joined-flow seam (arrow-left-right)
+  | "x" | "arrow-left-right";
 
 export function Icon({ name, size = 14 }: { name: IconName; size?: number }) {
   return (
@@ -50,6 +52,20 @@ export function Icon({ name, size = 14 }: { name: IconName; size?: number }) {
         <>
           <line x1="5" y1="12" x2="19" y2="12" />
           <polyline points="12 5 19 12 12 19" />
+        </>
+      )}
+      {name === "x" && (
+        <>
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
+        </>
+      )}
+      {name === "arrow-left-right" && (
+        <>
+          <polyline points="8 3 4 7 8 11" />
+          <line x1="4" y1="7" x2="20" y2="7" />
+          <polyline points="16 21 20 17 16 13" />
+          <line x1="20" y1="17" x2="4" y2="17" />
         </>
       )}
       {name === "circle-filled" && <circle cx="12" cy="12" r="9" fill="currentColor" />}

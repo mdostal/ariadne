@@ -6,6 +6,9 @@
 // curves-store.ts (the curves store) and tree.ts (the pure roll-up), never src/measure/index.ts,
 // which writes scores.sqlite.
 //
+// From src/measure/engines it imports in-force.ts and klm.ts (pure: the preset rule and the seconds
+// label, ui-flows) and types.ts (types), never an engine that runs a browser.
+//
 // The *AtPath functions take a run directory, not a snapshot id: their caller is the CLI, whose
 // run-dir argument comes from the person running it. loadScoresIn and curvesReaderIn take a root
 // too: src/read/index.ts calls them with the roots createReadApi() was given. None of them is
@@ -16,7 +19,10 @@ import { createHash } from 'node:crypto';
 import { curvesStoreAt } from '../measure/curves-store.ts';
 import type { CurvesFile, CurvesSelection } from '../measure/curves.ts';
 import { graphHash, MEASURE_VERSION, measureConfigHash, resolvedMeasureConfig, SCORES_VERSION, staleness } from '../measure/scores.ts';
-import type { LeafId, LeafScope, QualifiedLeafId, ScoresFile, StaleReason } from '../measure/scores.ts';
+import type { LeafId, LeafScope, QualifiedLeafId, ResolvedMeasureConfig, ScoresFile, StaleReason } from '../measure/scores.ts';
+import { presetInForce } from '../measure/engines/in-force.ts';
+import { timingLabel } from '../measure/engines/klm.ts';
+import type { PathTiming } from '../measure/engines/types.ts';
 import type { ViewportClass } from '../model.ts';
 import { REGISTRY } from '../measure/leaves/registry.ts';
 import { scoreSnapshot, type ScoredSnapshot } from '../measure/tree.ts';
@@ -364,6 +370,11 @@ export function quantilesOf(members: { snapshotId: string; scores: ScoresFile }[
       }
     }
   }
+  return midRanks(byLeaf);
+}
+
+/** Mid-rank quantiles per leaf: q = (count below + 0.5 * count equal) / n over that leaf's values. */
+function midRanks(byLeaf: Map<QualifiedLeafId, { key: string; v: number }[]>): LeafQuantiles {
   const out = {} as LeafQuantiles;
   for (const [id, list] of byLeaf) {
     list.sort((a, b) => a.v - b.v);
@@ -379,6 +390,33 @@ export function quantilesOf(members: { snapshotId: string; scores: ScoresFile }[
     out[id] = q;
   }
   return out;
+}
+
+/**
+ * ui-flows: the within-set quantile of every ok raw flow-leaf value (the path.* leaves, scope 'whole'),
+ * per leaf, over every flow of `members` (the scores files of one viewport class; auto flows included).
+ * Keys: `${leafId}@flow`, then `${snapshotId}:${flowId}`. Same mid-rank rule as quantilesOf: n counts
+ * the ok, finite values of that leaf only, so not-found (n/a) and failed values get no quantile.
+ * Pure: reads nothing.
+ */
+export function flowQuantilesOf(members: { snapshotId: string; scores: ScoresFile }[]): LeafQuantiles {
+  const byLeaf = new Map<QualifiedLeafId, { key: string; v: number }[]>();
+  for (const m of members) {
+    const flows = m.scores.flows;
+    if (typeof flows !== 'object' || flows === null) continue;
+    for (const [flowId, f] of Object.entries(flows)) {
+      const leaves = (f as { leaves?: unknown } | null)?.leaves;
+      if (typeof leaves !== 'object' || leaves === null) continue;
+      for (const [leafId, lv] of Object.entries(leaves as Record<string, { value: unknown; status: unknown } | null>)) {
+        if (!lv || lv.status !== 'ok' || typeof lv.value !== 'number' || !Number.isFinite(lv.value)) continue;
+        const id = `${leafId}@flow` as QualifiedLeafId;
+        let list = byLeaf.get(id);
+        if (!list) byLeaf.set(id, (list = []));
+        list.push({ key: `${m.snapshotId}:${flowId}`, v: lv.value });
+      }
+    }
+  }
+  return midRanks(byLeaf);
 }
 
 /** How many leafQuantiles results are kept (a set has a few classes x two scopes). */
@@ -402,6 +440,26 @@ export const quantilesCache = new LruCache<string, LeafQuantiles>(QUANTILES_CACH
 export function leafQuantilesIn(
   runsRoot: string, setId: string, memberIds: string[], o: { viewportClass: ViewportClass; scope: 'fold' | 'page' },
 ): LeafQuantiles {
+  return memberQuantiles(runsRoot, setId, memberIds, o.viewportClass, o.scope, (files) => quantilesOf(files, o.scope));
+}
+
+/**
+ * ui-flows: flowQuantilesOf for crawl set `setId` under `runsRoot`, over the members `memberIds` (the
+ * set's snapshot ids of class `viewportClass`, from its set.json, which the caller read and validated).
+ * Members are read, left out and cached exactly as leafQuantilesIn does (one read and hash per member
+ * per call; parsing and the result cached by content, under a key of its own).
+ * @internal src/read/index.ts only (takes a root).
+ */
+export function flowQuantilesIn(runsRoot: string, setId: string, memberIds: string[], o: { viewportClass: ViewportClass }): LeafQuantiles {
+  return memberQuantiles(runsRoot, setId, memberIds, o.viewportClass, 'flow', flowQuantilesOf);
+}
+
+/** The shared reading and caching of leafQuantilesIn and flowQuantilesIn; `kind` keeps their cache keys apart. */
+function memberQuantiles(
+  runsRoot: string, setId: string, memberIds: string[], viewportClass: ViewportClass, kind: 'fold' | 'page' | 'flow',
+  compute: (files: { snapshotId: string; scores: ScoresFile }[]) => LeafQuantiles,
+): LeafQuantiles {
+  const o = { viewportClass, scope: kind };
   const members: { snapshotId: string; hash: string; bytes: Uint8Array }[] = [];
   for (const id of memberIds) {
     if (!isSnapshotId(id)) continue;
@@ -428,7 +486,29 @@ export function leafQuantilesIn(
     if (scores.viewportClass !== o.viewportClass || (scores.crawlSet !== null && scores.crawlSet !== setId)) continue;
     files.push({ snapshotId: m.snapshotId, scores });
   }
-  const result = deepFreeze(quantilesOf(files, o.scope));
+  const result = deepFreeze(compute(files));
   quantilesCache.set(key, result);
   return result;
+}
+
+// ---------- ui-flows: the seconds label ----------
+
+/**
+ * The only label a stored flow timing is shown with (rule (c), docs/flows.md "Seconds are relative
+ * predictions"): timingLabel() of engine A's module with the name of the preset in force for the
+ * scores' viewport class under the measure config the scores were measured with (presetInForce).
+ * A declared preset that fails validation (a damaged file) still names itself: its presetFor name.
+ * Pure: takes values already read.
+ */
+export function flowTimingLabel(
+  scores: Pick<ScoresFile, 'measureConfig' | 'viewportClass'>, timing: Pick<PathTiming, 'engine' | 'version'>,
+): string {
+  let name: string;
+  try {
+    name = presetInForce(scores.measureConfig ?? { presets: {}, presetFor: {} as ResolvedMeasureConfig['presetFor'] }, scores.viewportClass).name;
+  } catch {
+    const declared: unknown = scores.measureConfig?.presetFor?.[scores.viewportClass];
+    name = typeof declared === 'string' ? declared : 'preset unknown';
+  }
+  return timingLabel({ engine: String(timing.engine), version: String(timing.version) }, name);
 }

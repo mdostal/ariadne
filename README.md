@@ -380,6 +380,27 @@ within each viewport"), so a Q4 in desktop and a Q4 in mobile rank their own cla
 leaves show the score pill of the selected curves. An unknown set, a snapshot outside it, or a state
 not in it is a 404.
 
+**Flows table (`/sets/<set-id>/flows`).** The crawl set page's "Flows" tab lists every flow the set
+was measured with: one row per flow (its name, which opens Flow detail, its id and a kind tag:
+`config`, `accepted suggestion`, `joined` or `auto`), then one column group per member (status, then
+the chosen `path.*` leaves with their units), then Scores (the Path cost family and complexity, per
+member). Auto flows (`auto:<state id>`, one per reachable state) are off by default: "Include auto
+flows (n)" adds them. "Group by kind", the curves selector, sorting by any column and the column
+picker (preset "Flows": status, steps, clicks, typing, A seconds and Scores) are URL parameters, so a
+view can be shared. Raw cells are coloured by their quantile within the set for that leaf, among
+every flow of the members of the same viewport class ("relative within each viewport"); only the
+leaves the selected curves anchor switch to the score pill. A flow with no path at a member reads
+"not found" across that member's group, with the reason measure recorded. A member whose whole flows
+pass failed shows "Flows not measured" with the kind of failure (never the raw message); an
+unmeasured member shows the `ariadne measure` command. At most 100 rows render per page; with more
+than five members, member tabs replace the side-by-side groups.
+
+**Flow detail (`/sets/<set-id>/flows/<flow-id>`).** One flow at one member (the member tabs say where
+it was not found): the total in relative/predicted seconds, the step, click and typing counts, then
+one row per step with a thumbnail of its from-state (the pressed control outlined), the action in
+words, engine A's operators and the subtotal. Every seconds figure reads `relative/predicted (A
+klm@1, <preset>)`; see [docs/flows.md](docs/flows.md#reading-flows-in-the-ui).
+
 The dashed **fold line** sits at the snapshot's viewport height (`Snapshot.viewport.height`), the
 pinned fold rule that measure uses; the collector's `visibility: 'folded'` flag is never read. "Jump
 to fold" scrolls to it. Layers are plain data (`ui/lib/overlay-layers.ts`): a new layer (Epic 2's
