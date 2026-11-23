@@ -84,8 +84,11 @@ the expected path, and on Linux the path `/proc/self/fd` reports), so a link swa
 path check and the open is refused. The trust assumption that remains is write access to the runs
 root as the same user: whoever has it can change what a snapshot says (edit `graph.json`, replace a
 screenshot file), but cannot make the library return a file from outside the root. Two limits are
-known. `screenshotPath()` returns a path, not a descriptor, so its caller opens the file later and
-the same assumption covers the time in between. On a platform without `/proc`, only the device and
+known. `screenshotPath()` returns a path, not a descriptor, so a caller that opens that path later
+relies on the same assumption for the time in between. The UI is not such a caller: its screenshot
+route (`ui-state-detail`) reads only through `loadScreenshot()`, which resolves the file with
+`screenshotPath()` and then reads it through `openIn()` (O_NOFOLLOW, descriptor checked, size taken
+with fstat on that descriptor and capped at 64 MiB), so for the UI the gap is closed. On a platform without `/proc`, only the device and
 inode comparison runs, and a second swap timed inside that comparison could defeat it.
 
 ## D3. Safety is a classification, not a hope

@@ -231,6 +231,37 @@ route", then the legend. Every choice is a URL parameter (`scope`, `curves`, `co
 - **Badges.** Each row shows its coverage (icon plus word); a stale `scores.json` shows
   "Re-measure needed: <reason>" beside the title, with the old values still shown.
 
+**State detail (`/snapshots/<snapshot-id>/states/<state-id>`).** Each route in the states index opens
+one state: its facts (route, title, URL, headings, dialogs, selected tabs, discovery depth, page
+height, control counts by kind, coverage, landmarks and step markers when collected, the fold, and
+the target URLs of its edges) and its full-page screenshot with the control boxes drawn on it. A
+state with no screenshot shows "No screenshot for this state."; its facts and items list still
+render. The image is served by `GET /api/screenshot/<snapshot-id>/<state-id>`, which checks both ids
+and reads the file only through the read library (`screenshotPath()`, then the descriptor-checked
+reader): anything odd, `../` included, is a 404, and a non-loopback Host is a 403.
+
+The overlay (`ScreenshotOverlay`) never uses colour alone. Every outline is one ink colour with a
+white halo, and the outline style carries the kind:
+
+| Kind | Outline | Which controls |
+|---|---|---|
+| link | solid | role `link` |
+| action | dashed | everything else |
+| input | dotted | roles textbox, searchbox, combobox, checkbox, radio, switch, slider, spinbutton, listbox, or tags select, textarea, input |
+| risky | double, with a 45° hatched fill | a `risk` is set: mapped, never pressed |
+
+Hidden controls are not drawn; they are listed and marked "hidden". Every box is a button, in reading
+order (top, then left), named by its label (for example `action: button "Start free trial"`); Enter or
+Space selects it and marks its row in the items list beside the image, and activating a row's button
+focuses and selects its box. "Skip to items list" jumps past the boxes. "Fit width" and "100 %" zoom
+the image; boxes are placed as fractions of the screenshot's size, so they stay aligned at both.
+
+The dashed **fold line** sits at the snapshot's viewport height (`Snapshot.viewport.height`), the
+pinned fold rule that measure uses; the collector's `visibility: 'folded'` flag is never read. "Jump
+to fold" scrolls to it. Layers are plain data (`ui/lib/overlay-layers.ts`): a new layer (Epic 2's
+accessibility and contrast overlays) is `{ id, name, legend, items: { box, kind, label }[] }` and
+gets its own legend, box tags and list section with no change to the component.
+
 Long actions run as jobs under `ARIADNE_HOME/jobs/` (docs/graph-schema.md, "Jobs registry"). The
 UI polls them at `/jobs/<id>`. From the shell:
 

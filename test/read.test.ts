@@ -173,6 +173,7 @@ const READ_API_METHODS: Record<string, string> = {
   listSnapshots: 'no arguments',
   loadGraph: 'snapshot id',
   screenshotPath: 'snapshot id, state id',
+  loadScreenshot: 'snapshot id, state id (resolved by screenshotPath, read through openIn; ui-state-detail)',
   loadJob: 'job id',
   listJobs: 'only { active?: boolean }',
   loadScores: 'snapshot id, { curves: a validated curves name | current | none }',
@@ -494,7 +495,7 @@ test('request input never selects the root: no function takes one, and a path pa
   const a = api(root);
   assert.deepEqual(Object.keys(a).sort(), [
     'leafQuantiles', 'listCrawlSets', 'listCurves', 'listJobs', 'listRuns', 'listSnapshots', 'loadCurves', 'loadFeatures', 'loadGraph', 'loadJob',
-    'loadScores', 'loadSetViewports', 'screenshotPath',
+    'loadScores', 'loadScreenshot', 'loadSetViewports', 'screenshotPath',
   ]);
   assert.equal(a.listSnapshots.length, 0);
   assert.equal(a.listCrawlSets.length, 0);
@@ -853,6 +854,10 @@ const READ_INPUT_CASES: { fn: string; why: string; args: unknown[]; refusal?: 'n
   { fn: 'screenshotPath', why: 'a symlinked snapshot directory', args: ['snap-link', hex(1)] },
   { fn: 'screenshotPath', why: 'a state id that is a path', args: ['snap-a', `../../outside/screens/${hex(1)}.webp`] },
   { fn: 'screenshotPath', why: 'a state whose stored path leaves the snapshot', args: ['snap-a', hex(2)] },
+  { fn: 'loadScreenshot', why: "a snapshot id with '..'", args: ['../outside', hex(1)] },
+  { fn: 'loadScreenshot', why: 'a symlinked snapshot directory', args: ['snap-link', hex(1)] },
+  { fn: 'loadScreenshot', why: 'a state id that is a path', args: ['snap-a', `../../outside/screens/${hex(1)}.webp`] },
+  { fn: 'loadScreenshot', why: 'a state whose stored path leaves the snapshot', args: ['snap-a', hex(2)] },
   { fn: 'loadScores', why: "'..' out of the runs root, to a valid scores.json", args: ['../outside'] },
   { fn: 'loadScores', why: 'an absolute path to a valid scores.json', args: ['<outside>'] },
   { fn: 'loadScores', why: 'a symlinked directory that leaves the runs root', args: ['snap-link'] },

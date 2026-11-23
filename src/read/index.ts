@@ -33,6 +33,7 @@ import { loadFeaturesIn } from './artifacts.ts';
 import { listJobsIn, loadJobIn } from './queue.ts';
 import { REGISTRY } from '../measure/leaves/registry.ts';
 import { curvesReaderIn, leafQuantilesIn, loadScoresIn, type LeafQuantiles, type LoadedScores } from './scores.ts';
+import { readScreenshotIn, type ScreenshotFile } from './screenshot.ts';
 import { listCrawlSetsIn, listRunsIn, listSnapshotsIn, readCrawlSetManifest, readRun } from './sets.ts';
 import { isFileIn, isScreenshotPath, isSetId, isStateId, NotFoundError, resolveIn } from './validate.ts';
 import type { CurvesFile, CurvesSelection } from '../measure/curves.ts';
@@ -50,6 +51,7 @@ export type { CliEnvelope, JobErrorCode, JobKind, JobStatus } from '../jobs.ts';
 export type { LeafQuantiles, LoadedScores } from './scores.ts';
 export type { FamilyId, LeafDef, LeafId, LeafRegistry, LeafScope, LeafValue, QualifiedLeafId } from '../measure/scores.ts';
 export type { ViewportClass } from '../model.ts';
+export type { ScreenshotFile } from './screenshot.ts';
 export type { Anchor, AnchorKey, CurvesFile, CurvesSelection } from '../measure/curves.ts';
 export type { FamilyReason, ScoredFamily, ScoredLeaf, ScoredSnapshot, ScoredSubject } from '../measure/tree.ts';
 export type { Feature, FeatureId, FeaturesFile } from '../measure/features.ts';
@@ -119,6 +121,13 @@ export interface ReadApi {
   loadCurves(name: string): CurvesFile;
   /** Throws for anything that resolves outside the runs root. */
   screenshotPath(snapshotId: string, stateId: string): string;
+  /**
+   * Additive to C11 (ui-state-detail): the bytes and media type of the file screenshotPath() resolves,
+   * read through the descriptor-verified reader (openIn, O_NOFOLLOW), never by path. The UI's
+   * screenshot route serves only this. Throws NotFoundError for anything screenshotPath() refuses and
+   * for a file that is gone, a symlink, or not the image type its extension names.
+   */
+  loadScreenshot(snapshotId: string, stateId: string): ScreenshotFile;
   sameRoute(setId: string, snapshotId: string, stateId: string): Record<string, string[]>;
   /**
    * Additive to C11 (ui-states-table): the within-set quantile of every ok raw state-leaf value over
@@ -216,7 +225,7 @@ export interface SnapshotSummary {
 /** The ReadApi functions that exist today. */
 export type AvailableReadApi = Pick<ReadApi,
   'listCrawlSets' | 'listRuns' | 'listSnapshots' | 'loadGraph' | 'screenshotPath' | 'loadJob' | 'listJobs' | 'loadScores' | 'listCurves' | 'loadCurves'
-  | 'loadFeatures' | 'leafQuantiles' | 'loadSetViewports'>;
+  | 'loadFeatures' | 'loadScreenshot' | 'leafQuantiles' | 'loadSetViewports'>;
 
 /** Where the library reads from. Set by code or by the environment (src/paths.ts), never by a request. */
 export interface ReadRoots {
@@ -304,6 +313,13 @@ export function createReadApi(
       if (!(e instanceof PathEscapeError)) throw e;
     }
     throw refused();
+  }
+
+  /** The screenshot of a state, resolved by screenshotPath() and read through openIn (src/read/screenshot.ts). */
+  function loadScreenshot(snapshotId: string, stateId: string): ScreenshotFile {
+    const file = readScreenshotIn(root, screenshotPath(snapshotId, stateId));
+    if (file === null) throw new NotFoundError(`No screenshot for state ${shown(stateId)} in snapshot ${shown(snapshotId)}`);
+    return file;
   }
 
   /** The status of job `id` (ARIADNE_HOME/jobs/<id>.json), or null for a malformed, unknown or symlinked id (src/read/queue.ts). */
@@ -398,6 +414,6 @@ export function createReadApi(
 
   return {
     listCrawlSets, listRuns, listSnapshots, loadGraph, screenshotPath, loadJob, listJobs, loadScores, listCurves, loadCurves, loadFeatures,
-    leafQuantiles, loadSetViewports,
+    loadScreenshot, leafQuantiles, loadSetViewports,
   };
 }

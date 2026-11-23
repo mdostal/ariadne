@@ -1,7 +1,7 @@
 id: ui-state-detail
 epic: ui-complexity-scoring
 title: State detail view with the screenshot, a keyboard-accessible control-box overlay (ScreenshotOverlay layer API), fold line and a traversal-safe screenshot route
-status: pending
+status: complete
 complexity: high
 methodology: bdd
 step: 1d

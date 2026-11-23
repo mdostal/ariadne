@@ -11,7 +11,7 @@ import "server-only";
 // result keyed by file content, src/read/scores.ts).
 import * as readLibrary from "@ariadne/read";
 import type {
-  AvailableReadApi, CrawlSetListing, CurvesSelection, LeafQuantiles, LoadedScores, SetViewports, SnapshotSummary, ViewportClass,
+  AvailableReadApi, CrawlSetListing, CurvesSelection, LeafQuantiles, LoadedScores, ScreenshotFile, SetViewports, SnapshotSummary, ViewportClass,
 } from "@ariadne/read";
 
 export {
@@ -43,6 +43,7 @@ export {
   type ScoredFamily,
   type ScoredLeaf,
   type ScoredSubject,
+  type ScreenshotFile,
   type SetViewports,
   type SnapshotSummary,
   type StaleReason,
@@ -96,6 +97,14 @@ export function listSnapshots(): SnapshotSummary[] {
 /** Every curves version (ARIADNE_HOME/curves and ARIADNE_CURVES_REPO), with which one is current (C11 listCurves). */
 export function listCurves(): { name: string; current: boolean }[] {
   return readApi().listCurves();
+}
+
+/**
+ * A state's screenshot bytes and media type (loadScreenshot, additive to C11; ui-state-detail): resolved
+ * by screenshotPath() and read through the descriptor-verified reader. NotFoundError for anything odd.
+ */
+export function loadScreenshot(snapshotId: string, stateId: string): ScreenshotFile {
+  return readApi().loadScreenshot(snapshotId, stateId);
 }
 
 /** A snapshot's scores, scored at read time under `curves` ('current' by default; C11 loadScores). */

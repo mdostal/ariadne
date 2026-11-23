@@ -302,7 +302,11 @@ visibility !== 'hidden' && box.y < viewport.height && box.x < viewport.width
 
 (boxes are page coordinates). The stored `Control.visibility: 'folded'` stays as the collector
 writes it (rendered, but starting below or right of the first viewport). It is the collector's
-legacy flag, and no leaf reads it.
+legacy flag, and no leaf reads it. The UI follows the same rule: State detail's fold line sits at
+`Snapshot.viewport.height` on the full-page screenshot (boxes and image share page coordinates, so
+it is placed at `viewport.height / Screenshot.height`), and its items list says "above the fold" by
+the rule above. The UI never reads `Control.visibility: 'folded'` either; it reads `visibility` only
+to leave `hidden` controls undrawn.
 
 **RiskKind.** Why a control or edge is mapped but never activated:
 
