@@ -134,3 +134,5 @@ design_handoff:
   wireframes: .pHive/design/ariadne-ui-g1/v1-views/
   index_entry: ".pHive/design/index.yaml (topic ariadne-ui-g1)"
   rule: "Build to this story's view section(s) in the brief and its cross-view rules. The brief wins over this story on layout; report any conflict."
+carryover_notes:
+  - "path-selection-leaves: when the whole flows pass fails, scores.json has flowsError: <reason> and flows: {}. The Flows view must show a designed 'flows not measured' state with the reason class (never the raw text), not an empty table."
