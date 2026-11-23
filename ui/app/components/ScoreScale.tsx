@@ -20,6 +20,8 @@ const SCORE_RANGE: Record<Step, string> = { 1: "0–0.2", 2: "0.2–0.4", 3: "0.
 
 /** The legend's first line for the relative palette, exactly as rule (a) fixes it. */
 export const RELATIVE_LEGEND_TITLE = "relative (within-set quantile, not a score)";
+/** The first line on the compare view, where each column is ranked within its own viewport class (rule (a)). */
+export const RELATIVE_EACH_VIEWPORT_TITLE = "relative within each viewport";
 export const SCORE_LEGEND_TITLE = "score (basic average)";
 
 /** A raw value in the relative palette: Q tag, value text; the accessible text names the quintile. */
@@ -69,18 +71,20 @@ export function PlainValue({ children }: { children: React.ReactNode }) {
  * The legend(s) for what is on screen: the relative palette (with what it was computed over), the
  * score palette when a curves version grades the view, and the no-value sample.
  */
-export function ScoreScale({ relativeOver, noRelative, curves }: {
+export function ScoreScale({ relativeOver, noRelative, curves, relativeTitle = RELATIVE_LEGEND_TITLE }: {
   relativeOver: string | null;
   /** Shown instead of the relative legend when `relativeOver` is null: why there is no relative colour. */
   noRelative: string;
   curves: string | null;
+  /** The relative legend's first line: RELATIVE_LEGEND_TITLE, or RELATIVE_EACH_VIEWPORT_TITLE on the compare view. */
+  relativeTitle?: string;
 }) {
   return (
     <div className="scale-legend" data-legend>
       {relativeOver !== null ? (
         <div data-legend-relative>
           <p className="scale-legend-row">
-            <span className="scale-legend-title">{RELATIVE_LEGEND_TITLE}</span>
+            <span className="scale-legend-title">{relativeTitle}</span>
             {STEPS.map((b) => (
               <span key={b} className={`scale-chip ${RELATIVE_CLASS[b]}`}>
                 Q{b}

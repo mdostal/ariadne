@@ -1,7 +1,7 @@
 id: ui-viewport-compare
 epic: ui-complexity-scoring
 title: Viewport compare - the same route side by side at every set member, with no-match and several-matches states
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 3b

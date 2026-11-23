@@ -776,6 +776,24 @@ again, after the configured `actionDelayMs` rather than the Crawl-delay the prev
 Carrying the delay across members needs a new crawler option; it is left for the run queue, where
 members of one set run cycles apart anyway.
 
+**How the UI pairs states across viewports (2026-11-23, ui-viewport-compare).** The UI never pairs
+states by id, title or URL: two states of different members are shown side by side (the viewport
+switcher, `/sets/<setId>/compare`) only when they share the same-route key, route plus sorted dialogs
+plus sorted selected tabs (`sameRouteKey`, answered by the read library's `sameRoute`), and the UI
+calls them "same route", never "same state". A member with several states under one key shows a
+chooser and the compare view records the choice as `pick.<snapshotId>=<stateId>` in its URL. Raw
+values are never combined across viewports: relative colour comes from `leafQuantiles` for each
+column's own viewport class, and there are no deltas.
+
+**Brief conflict: where the compare view's switcher states sit (2026-11-23, ui-viewport-compare).** The
+G1 brief's view 3b disagrees with itself: its components line puts the ViewportSwitcher's states "inside
+the column headers", while its layout line ("the first body row holds, per member, the screenshot
+thumbnail ... or the switcher state for that member") and wireframe frame v3b put them in the first body
+row, under a header that holds only the viewport name and size. The compare view follows the layout line
+and the wireframe: column headers carry the viewport name and size, "from here", and the stale, not
+measured and coverage badges; the first row (row header "Screen") holds the thumbnail or the switcher
+state (no match, not crawled, could not read, or the chooser above the picked thumbnail).
+
 ## D10. The priority frontier, part 1: the formula, the tie-break, bounded == BFS (2026-11-22, priority-frontier)
 
 **Amends D1**, under which the crawler explored states breadth-first in FIFO order. The crawler no longer keeps a FIFO `queue: string[]`. It keeps a

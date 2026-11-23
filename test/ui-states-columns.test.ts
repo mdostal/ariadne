@@ -99,6 +99,12 @@ const TABLE_SOURCES = [
   'app/snapshots/[id]/states/states-table.css',
   'lib/columns.ts',
   'lib/scale.ts',
+  // ui-viewport-compare: the shared cells and the compare view use the same palette rules.
+  'app/components/LeafCells.tsx',
+  'lib/leaf-cells.ts',
+  'app/components/ScreenshotThumb.tsx',
+  'app/sets/[setId]/compare/page.tsx',
+  'app/sets/[setId]/compare/compare.css',
 ];
 const PALETTE_VARS = [1, 2, 3, 4, 5].flatMap((n) => [`--relative-q${n}`, `--score-${n}`]);
 const COLOUR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\boklch\(|\boklab\(|\blab\(|\blch\(/;
@@ -118,6 +124,12 @@ test('AC7: ScoreScale and the States table sources hold no colour literal and re
   assert.match(tsx, /RELATIVE_CLASS: Record<Step, string> = \{ 1: "rel-q1", 2: "rel-q2", 3: "rel-q3", 4: "rel-q4", 5: "rel-q5" \}/);
   assert.match(tsx, /SCORE_CLASS: Record<Step, string> = \{ 1: "score-1", 2: "score-2", 3: "score-3", 4: "score-4", 5: "score-5" \}/);
   assert.doesNotMatch(tsx, /style=\{/, 'no inline style (the CSP would block it, and colours belong to the tokens)');
+});
+
+test('ui-viewport-compare: the compare view, its thumbnail and the shared cells carry no inline style (CSP)', () => {
+  for (const rel of TABLE_SOURCES.filter((f) => f.endsWith('.tsx'))) {
+    assert.doesNotMatch(readFileSync(join(UI, rel), 'utf8'), /\bstyle=\{/, `${rel} has an inline style`);
+  }
 });
 
 test('AC7: ui/app/globals.css declares exactly the ten palette tokens and two scale inks, in light and dark', () => {

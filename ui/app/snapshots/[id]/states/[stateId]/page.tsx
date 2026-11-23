@@ -20,6 +20,9 @@
 // its fallback (unreadable curves: uncalibrated values with a notice) and the curves list. Nothing
 // here scores anything; the panel never writes.
 //
+// "Compare viewports" in the title row (ui-viewport-compare) opens /sets/<set>/compare for this state,
+// keeping scope and curves. It shows only when the switcher could place the state in its crawl set.
+//
 // Not here yet: Epic 2's accessibility and contrast layers.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -29,6 +32,7 @@ import {
 } from "@/lib/read";
 import { text } from "@/lib/format";
 import { controlCounts, controlsLayer } from "@/lib/overlay-layers";
+import { compareHref } from "@/lib/compare-url";
 import { loadSwitcher } from "@/lib/same-route";
 import { SCOPE_LABEL, viewQuery, type Scope } from "@/lib/score-words";
 import { curvesParam, readCurves, readScores, scoresLabel, selectedCurves, type CurvesList, type ScoresRead } from "@/lib/scores-view";
@@ -346,6 +350,11 @@ export default async function StateDetail({ params, searchParams }: {
         <span className="tag" data-state-id>
           {stateId}
         </span>
+        {switcher.kind === "ok" && isSetId(snap?.crawlSet) && (
+          <a className="btn" href={compareHref(snap.crawlSet, { snapshot: id, state: stateId, scope, curves })} data-compare-link>
+            Compare viewports
+          </a>
+        )}
       </div>
       <ScreenshotOverlay
         src={src}

@@ -15,8 +15,14 @@
 //   not crawled        "<viewport>: not crawled"
 //
 // The page renders nothing for a snapshot outside a crawl set. Every crawled string (titles, dialog
-// and tab names) is a React text node. ui-viewport-compare (3b) reuses this component.
+// and tab names) is a React text node.
+//
+// ui-viewport-compare (3b) reuses the entry states inside its columns (SwitcherEntryView): there a
+// chooser option opens the compare view with that state picked (SwitcherMatch.href, built by the page
+// from checked ids) and the picked option is marked current. Without href and picked (State detail),
+// every link opens the member's state as before.
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { entryKind, HELPER_TEXT, stateHref } from "@/lib/switcher";
 import { Icon } from "./Icon";
 import "./ViewportSwitcher.css";
 
@@ -25,6 +31,10 @@ export interface SwitcherMatch {
   title: string;
   dialogs: string[];
   selectedTabs: string[];
+  /** Where the link goes instead of the state's page (the compare view's pick URL); built from checked ids. */
+  href?: string;
+  /** This option is the one the view shows (the compare view's pick): aria-current="true". */
+  picked?: boolean;
 }
 
 export interface SwitcherEntry {
@@ -52,13 +62,9 @@ export interface ViewportSwitcherProps {
   query?: string;
 }
 
-export const HELPER_TEXT = "Same route, not the same state: a route can render differently per viewport.";
+export { HELPER_TEXT, stateHref };
 
 const sizeOf = (e: SwitcherEntry): string => `${e.viewportName} ${e.width}×${e.height}`;
-
-export function stateHref(snapshotId: string, stateId: string, query = ""): string {
-  return `/snapshots/${encodeURIComponent(snapshotId)}/states/${encodeURIComponent(stateId)}${query}`;
-}
 
 /** A chooser option: “title” · dialog(s): … · tabs: … · first 8 characters of the state id. */
 export function matchLabel(m: SwitcherMatch): string {
@@ -128,7 +134,7 @@ function Chooser({ entry, snapshotId, matches, query }: { entry: SwitcherEntry; 
       <ul ref={list} id={listId} className="switcher-options" hidden={!open}>
         {matches.map((m) => (
           <li key={m.id}>
-            <a href={stateHref(snapshotId, m.id, query)} data-match={m.id}>
+            <a href={m.href ?? stateHref(snapshotId, m.id, query)} data-match={m.id} aria-current={m.picked ? "true" : undefined}>
               {matchLabel(m)}
             </a>
           </li>
@@ -138,7 +144,8 @@ function Chooser({ entry, snapshotId, matches, query }: { entry: SwitcherEntry; 
   );
 }
 
-function Entry({ entry, current, query }: { entry: SwitcherEntry; current: string; query: string }) {
+/** One member's switcher state (current, match, no match, several, not crawled, unreadable). */
+export function SwitcherEntryView({ entry, current, query }: { entry: SwitcherEntry; current: string; query: string }) {
   const { snapshotId, matches } = entry;
   if (snapshotId === current) {
     return (
@@ -173,21 +180,13 @@ function Entry({ entry, current, query }: { entry: SwitcherEntry; current: strin
   }
   if (matches.length === 1) {
     return (
-      <a className="switcher-link" href={stateHref(snapshotId, matches[0].id, query)} data-match={matches[0].id}>
+      <a className="switcher-link" href={matches[0].href ?? stateHref(snapshotId, matches[0].id, query)} data-match={matches[0].id}>
         {sizeOf(entry)}
         <Icon name="arrow-right" />
       </a>
     );
   }
   return <Chooser entry={entry} snapshotId={snapshotId} matches={matches} query={query} />;
-}
-
-/** What an entry shows, for data-entry (tests and the compare view). */
-function kindOf(entry: SwitcherEntry, current: string): string {
-  if (entry.snapshotId === current) return "current";
-  if (entry.snapshotId === null) return "not-crawled";
-  if (entry.matches === null) return "unreadable";
-  return entry.matches.length === 0 ? "no-match" : entry.matches.length === 1 ? "match" : "several";
 }
 
 export function ViewportSwitcher({ current, entries, query = "" }: ViewportSwitcherProps) {
@@ -200,8 +199,8 @@ export function ViewportSwitcher({ current, entries, query = "" }: ViewportSwitc
       <p className="switcher-help">{HELPER_TEXT}</p>
       <ul className="switcher-entries">
         {entries.map((e, i) => (
-          <li key={`${e.viewportName}-${i}`} className="switcher-entry" data-viewport={e.viewportName} data-entry={kindOf(e, current)}>
-            <Entry entry={e} current={current} query={query} />
+          <li key={`${e.viewportName}-${i}`} className="switcher-entry" data-viewport={e.viewportName} data-entry={entryKind(e, current)}>
+            <SwitcherEntryView entry={e} current={current} query={query} />
           </li>
         ))}
       </ul>

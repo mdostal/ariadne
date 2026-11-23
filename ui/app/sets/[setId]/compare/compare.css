@@ -1,0 +1,67 @@
+/* Viewport compare (G1 brief view 3b; ui-viewport-compare). Layout only: palette fills live in
+   components/score-scale.css, the context bar and picker in the States table's stylesheet, the switcher
+   states in ViewportSwitcher.css. Every colour is a globals.css token. No inline styles (CSP): the
+   thumbnail's crop box is an SVG spacer at the viewport's size (components/ScreenshotThumb.tsx), scaled
+   down here to fit 18rem x 20rem with its aspect ratio kept, so the whole fold shows (a tall mobile fold
+   gets narrower, not cut short). */
+
+.compare-head { display: flex; flex-direction: column; gap: 0.6rem; }
+.compare-head h1 { margin: 0; overflow-wrap: anywhere; }
+/* Routes are case-sensitive: the route keeps its case under the uppercase display heading (as on State detail). */
+.compare-route { text-transform: none; }
+
+.compare-scroll { max-width: 100%; }
+.compare-table caption { font-family: var(--font-mono); font-size: 0.8rem; color: var(--steel-text); }
+.compare-table th[scope="col"] { text-align: left; vertical-align: bottom; }
+.compare-table td { vertical-align: top; min-width: 13rem; }
+.compare-table th[scope="row"] {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--paper-raised);
+  max-width: 14rem;
+  vertical-align: top;
+}
+.compare-table .group-row th {
+  background: var(--verdigris-soft);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 0.85rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.compare-table .unit { text-transform: none; letter-spacing: 0; color: var(--steel-text); }
+
+.compare-shot { display: flex; flex-direction: column; gap: 0.4rem; width: 18rem; max-width: 100%; }
+.compare-caption { margin: 0; font-size: 0.85rem; overflow-wrap: anywhere; }
+.compare-hint { margin: 0; font-size: 0.85rem; color: var(--ink-soft); }
+
+.thumb { display: block; width: fit-content; }
+.thumb-frame {
+  position: relative;
+  display: block;
+  width: fit-content;
+  overflow: hidden;
+  border: 1px solid var(--hair);
+  background: var(--paper);
+}
+.thumb-spacer { display: block; width: auto; height: auto; max-width: 18rem; max-height: 20rem; }
+.thumb-frame img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.thumb-missing { margin: 0; padding: 0.6rem; border: 1px dashed var(--steel); color: var(--steel-text); font-size: 0.85rem; }
+
+.compare-legend { display: flex; flex-direction: column; gap: 0.4rem; }
+.compare-note { margin: 0; padding-left: 0.6rem; border-left: 3px solid var(--brass); font-size: 0.85rem; color: var(--ink-soft); }
+
+@media (max-width: 720px) {
+  .compare-table td { min-width: 11rem; }
+  .compare-shot { width: 13rem; }
+  .thumb-spacer { max-width: 13rem; }
+  .compare-table th[scope="row"] { max-width: 8rem; }
+}

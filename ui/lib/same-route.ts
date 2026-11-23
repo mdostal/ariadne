@@ -2,7 +2,8 @@ import "server-only";
 // The ViewportSwitcher's data (ui-viewport-switcher): the crawl set's viewport rows from set.json
 // (loadSetViewports) and, per other member, its same-route states (sameRoute, C11). The read library
 // owns the same-route rule (src/measure/same-route.ts); nothing here restates it. A member's graph is
-// read only when it has several matches, for the chooser's titles, dialogs and tabs.
+// read only when it has several matches, for the chooser's titles, dialogs and tabs. The compare view
+// (ui-viewport-compare) uses the same data for its columns.
 import type { SwitcherEntry, SwitcherMatch } from "@/app/components/ViewportSwitcher";
 import { text } from "@/lib/format";
 import { isSetId, loadGraph, loadSetViewports, NotFoundError, sameRoute } from "@/lib/read";
@@ -12,7 +13,8 @@ export type SwitcherData =
   | { kind: "none" }
   /** "Could not work out same-route states" (a damaged set.json or member graph); the page still renders. */
   | { kind: "error" }
-  | { kind: "ok"; current: string; entries: SwitcherEntry[] };
+  /** `set`: the crawl set's identity from set.json, for the compare view's title and breadcrumb. */
+  | { kind: "ok"; current: string; entries: SwitcherEntry[]; set: { id: string; target: string; role: string } };
 
 const texts = (v: unknown): string[] => (Array.isArray(v) ? v.map(text).filter((t) => t !== "") : []);
 
@@ -49,7 +51,7 @@ export function loadSwitcher(crawlSet: unknown, snapshotId: string, stateId: str
       const matches = ids.length > 1 ? described(v.snapshotId, ids) : ids.map((id) => ({ id, title: "", dialogs: [], selectedTabs: [] }));
       return { ...base, matches };
     });
-    return { kind: "ok", current: snapshotId, entries };
+    return { kind: "ok", current: snapshotId, entries, set: { id: set.id, target: set.target, role: set.role } };
   } catch (e) {
     return e instanceof NotFoundError ? { kind: "none" } : { kind: "error" };
   }

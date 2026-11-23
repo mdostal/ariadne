@@ -17,23 +17,29 @@
 // scores.json once by leafQuantiles, set.json twice (small); parsing, scoring and quantiles are cached
 // by content in the read library, so a flayr-sized table costs a read and a hash per file, not a parse.
 //
+// The last column, for a member of a crawl set, is "Compare viewports" (ui-viewport-compare): it opens
+// /sets/<set>/compare for that state, keeping scope, curves and columns. The raw-leaf, family and
+// complexity cells are drawn by components/LeafCells.tsx, shared with the compare view.
+//
 // Route and title are crawled text: rendered as React text nodes only; a value that is not a string is
 // shown as nothing. No crawled URL is rendered: the row link is built from validated ids.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
-  familiesCounted, isSetId, isSnapshotId, isStateId, LEAF_REGISTRY, leafQuantiles, leavesCounted, loadGraph, loadSetViewports,
-  NotFoundError, stateCoverage,
+  isSetId, isSnapshotId, isStateId, LEAF_REGISTRY, leafQuantiles, loadGraph, loadSetViewports, NotFoundError, stateCoverage,
   type CurvesSelection, type LeafDef, type LeafQuantiles, type LoadedScores, type ScoredFamily, type ScoredLeaf,
   type ScoredSubject, type SetViewports, type SnapshotGraph, type StaleReason,
 } from "@/lib/read";
 import { plural, text } from "@/lib/format";
-import { complexityReasonText, formatValue, reasonText, SCOPE_LABEL, shortName, unitWord as unitWordOf, viewQuery, type Scope } from "@/lib/score-words";
+import { compareHref } from "@/lib/compare-url";
+import { leafCell as leafCellOf, leavesOf, type LeafCell } from "@/lib/leaf-cells";
+import { SCOPE_LABEL, shortName, unitWord as unitWordOf, viewQuery, type Scope } from "@/lib/score-words";
 import { curvesParam, readCurves, readScores, scoresLabel, selectedCurves as selectedCurvesOf, type ScoresRead } from "@/lib/scores-view";
 import { familiesOf, parseCols, presetsFor, serializeCols, type ColumnFamily, type Selection } from "@/lib/columns";
 import { CoverageLabel, StaleBadge } from "../../../components/Badges";
 import { ColumnPicker } from "../../../components/ColumnPicker";
-import { NoValue, PlainValue, RelativeMark, ScorePill, ScoreScale } from "../../../components/ScoreScale";
+import { ComplexityValue, FamilyValue, LeafValue } from "../../../components/LeafCells";
+import { ScoreScale } from "../../../components/ScoreScale";
 import "./states-table.css";
 
 export const dynamic = "force-dynamic";
@@ -150,19 +156,6 @@ interface Row {
 const COVERAGES: readonly Coverage[] = ["complete", "partial", "unexplored"];
 const asCoverage = (v: unknown): Coverage | null => (COVERAGES.includes(v as Coverage) ? (v as Coverage) : null);
 
-function leavesOf(subject: ScoredSubject | null, scope: Scope): Map<string, ScoredLeaf> {
-  const m = new Map<string, ScoredLeaf>();
-  for (const f of subject?.families ?? []) {
-    for (const l of f.leaves) {
-      if (typeof l.id !== "string" || !l.id.endsWith("@state")) continue;
-      const id = l.id.slice(0, -"@state".length);
-      const prev = m.get(id);
-      if (!prev || (prev.scope === "whole" && l.scope === scope)) m.set(id, l);
-    }
-  }
-  return m;
-}
-
 function scoredRows(scored: LoadedScores, scope: Scope): Row[] {
   return Object.entries(scored.states).map(([sid, s], i) => {
     const subject = (s?.[scope] ?? null) as ScoredSubject | null;
@@ -198,17 +191,7 @@ function graphRows(graph: SnapshotGraph): Row[] {
 
 // ---------- cells ----------
 
-type LeafCell = { kind: "value"; value: number; leaf: ScoredLeaf } | { kind: "none"; words: string };
-
-function leafCell(row: Row, leafId: string, scope: Scope): LeafCell {
-  const def = DEFS.get(leafId);
-  if (def && !def.scopes.includes(scope) && !def.scopes.includes("whole")) return { kind: "none", words: "whole page only" };
-  const l = row.leaves.get(leafId);
-  if (!l) return { kind: "none", words: "not measured" };
-  if (l.raw?.status === "n/a") return { kind: "none", words: "n/a (not counted)" };
-  if (l.raw?.status !== "ok" || typeof l.raw.value !== "number" || !Number.isFinite(l.raw.value)) return { kind: "none", words: "failed" };
-  return { kind: "value", value: l.raw.value, leaf: l };
-}
+const leafCell = (row: Row, leafId: string, scope: Scope): LeafCell => leafCellOf(row.leaves, DEFS.get(leafId), leafId, scope);
 
 /** The unit as a cell shows it: a count reads as the leaf's name ("9 controls"), anything else as its unit. */
 const unitWord = (leafId: string): string => unitWordOf(leafId, DEFS.get(leafId)?.unit);
@@ -245,85 +228,26 @@ function LeafTd({ row, leafId, scope, quantiles, quantileKey }: {
   row: Row; leafId: string; scope: Scope; quantiles: LeafQuantiles | null; quantileKey: string | null;
 }) {
   const c = leafCell(row, leafId, scope);
-  if (c.kind === "none") {
-    return (
-      <td data-col={leafId} data-raw={c.words}>
-        <NoValue>{c.words}</NoValue>
-      </td>
-    );
-  }
-  const valueText = `${formatValue(c.value)} ${unitWord(leafId)}`;
-  const whole = c.leaf.scope === "whole" ? <span className="tag">whole</span> : null;
-  const q = quantileKey !== null ? quantiles?.[`${leafId}@state` as keyof LeafQuantiles]?.[quantileKey] : undefined;
-  if (c.leaf.calibration === "calibrated" && typeof c.leaf.score === "number") {
-    return (
-      <td data-col={leafId} data-raw={c.value}>
-        <span className="cell-line">
-          <PlainValue>{valueText}</PlainValue> <ScorePill score={c.leaf.score} /> {whole}
-        </span>
-      </td>
-    );
-  }
+  const q = c.kind === "value" && quantileKey !== null ? quantiles?.[`${leafId}@state` as keyof LeafQuantiles]?.[quantileKey] : undefined;
   return (
-    <td data-col={leafId} data-raw={c.value}>
-      <span className="cell-line">
-        {typeof q === "number" ? <RelativeMark quantile={q}>{valueText}</RelativeMark> : <PlainValue>{valueText}</PlainValue>} {whole}
-      </span>
+    <td data-col={leafId} data-raw={c.kind === "none" ? c.words : c.value}>
+      <LeafValue cell={c} unit={unitWord(leafId)} quantile={q} />
     </td>
   );
 }
 
 function FamilyTd({ fam, familyId }: { fam: ScoredFamily | undefined; familyId: string }) {
-  if (!fam) {
-    return (
-      <td data-col={`family:${familyId}`}>
-        <NoValue>not measured</NoValue>
-      </td>
-    );
-  }
-  if (fam.score !== null) {
-    const { k, n } = leavesCounted(fam);
-    return (
-      <td data-col={`family:${familyId}`}>
-        <span className="cell-line">
-          <ScorePill score={fam.score} /> <span className="tag">basic average</span> <span className="cell-note">{k} of {n} leaves</span>
-        </span>
-      </td>
-    );
-  }
   return (
     <td data-col={`family:${familyId}`}>
-      <NoValue>{reasonText(fam.reason)}</NoValue>
+      <FamilyValue fam={fam} />
     </td>
   );
 }
 
 function ComplexityTd({ subject }: { subject: ScoredSubject | null }) {
-  if (!subject) {
-    return (
-      <td data-col="complexity">
-        <NoValue>not measured</NoValue>
-      </td>
-    );
-  }
-  if (subject.complexity !== null) {
-    const { k, n } = familiesCounted(subject);
-    return (
-      <td data-col="complexity">
-        <span className="cell-line">
-          <ScorePill score={subject.complexity} /> <span className="tag">basic average</span>{" "}
-          <span className="cell-note">
-            {k} of {n} families
-            {subject.excluded.length > 0 && ` (left out: ${subject.excluded.map((e) => e.family).join(", ")})`}
-          </span>
-        </span>
-      </td>
-    );
-  }
-  const words = complexityReasonText(subject.excluded);
   return (
     <td data-col="complexity">
-      <NoValue>{words}</NoValue>
+      <ComplexityValue subject={subject} />
     </td>
   );
 }
@@ -449,7 +373,10 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
   const shownFamilies = measured ? FAMILIES.filter((f) => f.leaves.some((l) => view.cols.leaves.includes(l.id))) : [];
   const leafCols = (f: ColumnFamily): string[] => f.leaves.filter((l) => view.cols.leaves.includes(l.id)).map((l) => l.id);
   const scoreCols = measured ? (view.cols.families ? FAMILIES.length : 0) + (view.cols.complexity ? 1 : 0) : 0;
-  const totalCols = 3 + shownFamilies.reduce((n, f) => n + leafCols(f).length, 0) + scoreCols;
+  /** The crawl set the "Compare viewports" links open (ui-viewport-compare): only for a member of a set. */
+  const compareSet = set && member ? set.id : null;
+  const compareCols = serializeCols(view.cols) === DEFAULT_COLS ? null : serializeCols(view.cols);
+  const totalCols = 3 + shownFamilies.reduce((n, f) => n + leafCols(f).length, 0) + scoreCols + (compareSet ? 1 : 0);
   /** A leaf column is "score" when the selected curves calibrate it here, "relative" when it is coloured by quantile. */
   const columnTag = (leafId: string): "score" | "relative" | null =>
     rows.some((r) => r.leaves.get(leafId)?.calibration === "calibrated") ? "score" : quantiles ? "relative" : null;
@@ -482,6 +409,18 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
       )}
       {measured && view.cols.families && FAMILIES.map((f) => <FamilyTd key={f.id} fam={familyOf(r, f.id)} familyId={f.id} />)}
       {measured && view.cols.complexity && <ComplexityTd subject={r.subject} />}
+      {compareSet && (
+        <td data-col="compare">
+          {r.stateId && (
+            <a
+              href={compareHref(compareSet, { snapshot: id, state: r.stateId, scope: view.scope, curves: view.curves, cols: compareCols })}
+              data-compare-link
+            >
+              Compare viewports<span className="sr-only"> for {r.route || "(no route)"}</span>
+            </a>
+          )}
+        </td>
+      )}
     </tr>
   );
 
@@ -624,6 +563,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
               <colgroup key={f.id} span={leafCols(f).length} />
             ))}
             {scoreCols > 0 && <colgroup span={scoreCols} />}
+            {compareSet && <colgroup span={1} />}
             <thead>
               <tr className="group-head">
                 <th scope="colgroup" colSpan={3}>
@@ -637,6 +577,11 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
                 {scoreCols > 0 && (
                   <th scope="colgroup" colSpan={scoreCols}>
                     Scores
+                  </th>
+                )}
+                {compareSet && (
+                  <th scope="col" rowSpan={2}>
+                    Compare viewports
                   </th>
                 )}
               </tr>

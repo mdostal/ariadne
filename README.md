@@ -343,6 +343,24 @@ A snapshot that belongs to no crawl set shows no switcher. The read library answ
 `scores-set.json` when its member hashes match the current `graph.json` files, and otherwise works
 the index out from the member graphs, so the switcher works before a set is measured.
 
+**Viewport compare (`/sets/<set-id>/compare?snapshot=<snapshot-id>&state=<state-id>`).** "Compare
+viewports", on a States table row and in State detail's title row (for a member of a crawl set),
+shows the same route side by side at every member of the set: one column per member in set order,
+headed by its viewport name and size (the one you came from is tagged "from here"), with the state's
+screenshot cropped to the fold (a link to its State detail) and one row per chosen leaf, then the
+family and complexity rows. Each column is one of the viewport switcher's entries, so a member with no
+same-route state reads "no same-route state in mobile" with dashes for values, a pending member reads
+"mobile: not crawled", and a member with several same-route states shows the switcher's chooser:
+picking one fills the column and adds `pick.<snapshot-id>=<state-id>` to the URL, so the view can be
+shared. Scope, curves and the column picker (with its presets and the limit of 7 groups) work as on
+the States table and travel in the URL (`scope`, `curves`, `cols`). *Same route, not same state*: the
+columns share a route, open dialogs and selected tabs, but a route can render differently per
+viewport, so the view never calls them the same state and never subtracts one column from another.
+Relative colour is computed within each column's own viewport class (the legend reads "relative
+within each viewport"), so a Q4 in desktop and a Q4 in mobile rank their own classes; calibrated
+leaves show the score pill of the selected curves. An unknown set, a snapshot outside it, or a state
+not in it is a 404.
+
 The dashed **fold line** sits at the snapshot's viewport height (`Snapshot.viewport.height`), the
 pinned fold rule that measure uses; the collector's `visibility: 'folded'` flag is never read. "Jump
 to fold" scrolls to it. Layers are plain data (`ui/lib/overlay-layers.ts`): a new layer (Epic 2's
