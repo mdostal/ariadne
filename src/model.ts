@@ -186,6 +186,11 @@ export interface State {
   headings: string[];
   dialogs: string[];
   selectedTabs: string[];
+  /**
+   * Discovery depth: the min hops from the start state found so far over traversable edges (to set,
+   * note null, 'inferred-from-href' or 'new-tab'). Lowered when the crawl finds a shorter way in
+   * (D10); parent/via keep the first discovery path. Levels recomputes the shortest path post-crawl.
+   */
   depth: number;
   /** URL that reproduces this state on a fresh load, or null if it can only be reached by replay. */
   entryUrl: string | null;

@@ -432,9 +432,10 @@ test('configHash is sha256 of the canonical config minus outDir and role.storage
   const h = configHash(cfg);
   assert.match(h, /^[0-9a-f]{64}$/);
   // measureConfig is null here, and a null one is left out of the hash (statematcher-flow-config);
-  // so are empty priorityRules and default frontier weights (priority-frontier).
-  const { outDir: _o, role, measureConfig: _m, priorityRules: _p, frontier: _f, ...rest } = cfg;
-  assert.equal(h, createHash('sha256').update(canonicalJson({ ...rest, role: { name: role.name } })).digest('hex'));
+  // so are empty priorityRules and default frontier weights (priority-frontier), and
+  // budget.replayChainLimit at its default (depth-semantics-best-first).
+  const { outDir: _o, role, measureConfig: _m, priorityRules: _p, frontier: _f, budget: { replayChainLimit: _r, ...budget }, ...rest } = cfg;
+  assert.equal(h, createHash('sha256').update(canonicalJson({ ...rest, budget, role: { name: role.name } })).digest('hex'));
   // The input is not changed.
   assert.equal(cfg.outDir, '/pantheon/scratch/tmp/a');
   assert.equal(cfg.role.storageState, '/pantheon/x/state.json');

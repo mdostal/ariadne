@@ -1,7 +1,7 @@
 id: depth-semantics-best-first
 epic: ui-complexity-scoring
 title: State.depth becomes min hops found so far, with frontier re-keying and a separate replay-chain limit (D10)
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 2a
@@ -35,7 +35,7 @@ acceptance_criteria:
   - "Given a state that was already explored when its depth is lowered, when the crawl continues, then the state is not pushed again and the explore log contains it exactly once."
   - "Given `bounded` mode with no priorities, when the fixture crawl runs, then discovery and explore order still equal test/fixtures/golden/bfs-order.json, and no depth is ever lowered."
   - "Given a bounded crawl of the /depth fixture with budget.maxDepth 2 and no priorities, when it finishes, then /depth/b and /depth/c (the states the depth cap stopped) have depthCapped true and explored true, and /depth, /depth/a and /depth/x have depthCapped false. Given budget.maxDepth 3 and `--priority '/depth/a*=10' --priority '/depth/b*=9' --priority '/depth/c*=8'`, then /depth/c is depth-capped at depth 3, its depth is later lowered to 2 by x's edge, it is not re-explored and depthCapped stays true (it was never expanded, so its coverage stays 'partial'). relaxDepths never writes depthCapped."
-  - "Given budget.replayChainLimit = 2 and a state whose replay chain is 3 deep with no entry URL, when reach() runs, then it returns null and counts an unreachable state, independent of budget.maxDepth. With the default (10) the same state is reached."
+  - "Given budget.replayChainLimit = 2 and a state whose replay chain is 3 deep with no entry URL, when reach() runs, then it returns null and counts an unreachable state. In full and flows modes the limit is independent of budget.maxDepth; in bounded mode the effective limit is max(replayChainLimit, maxDepth + 2), so bounded output is unchanged from the old guard. With the default (10) the same state is reached. (Amended in execution review: a flat limit lost deep states in bounded crawls with maxDepth >= 9.)"
   - "Given the depth fixture crawl, when it finishes, then the risky controls of the main fixture and of /depth (a planted 'Delete' button on /depth/b) are activated:false edges never pressed, the fixture request log shows only GETs, and test/crawler.test.ts lines 47-54 still pass."
   - "Given `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`, when run, then both pass, and test/host-rule.test.ts still finds the sandbox HOME empty."
 steps:
@@ -126,7 +126,7 @@ references:
       Depth under best-first: State.depth = min hops from the start found so far over traversable edges. It is
       updated when a shorter path appears; queued entries are re-keyed and explored states are not re-explored.
       Levels (L4) is still recomputed post-crawl from the whole graph and is the scoring measure.
-      reach()'s replay guard (depthGuard > maxDepth + 2, :493) becomes its own replay-chain limit, independent of maxDepth.
+      reach()'s replay guard (depthGuard > maxDepth + 2, :493) becomes its own replay-chain limit (independent of maxDepth outside bounded mode; bounded mode keeps maxDepth + 2 as a floor).
   - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
     relevant_excerpt: |
       3. Depth. State.depth becomes the min hops found so far. A shorter path re-keys the queued entry, and

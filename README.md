@@ -152,7 +152,11 @@ explores in plain breadth-first order. Rules and non-default `frontier` weights 
 checkpoint v2 (docs/graph-schema.md); a checkpoint written before it cannot be resumed: re-crawl.
 
 Budget flags override the config for one run: `--max-states`, `--max-depth`, `--time-limit`,
-`--per-route-cap`. `--app-version` sets the version when it cannot be detected (Ariadne reads
+`--per-route-cap`. `budget.replayChainLimit` (config only, default 10) caps how many replays are
+chained to reach a state without a working entry URL; a bounded crawl never goes below
+`maxDepth + 2`, so raising `--max-depth` never makes deep states unreachable (D10). A state's
+`depth` is the fewest hops from the start found so far; a priority crawl lowers it when it finds a
+shorter way in. `--app-version` sets the version when it cannot be detected (Ariadne reads
 `<meta name="app-version">`, a Next.js build id, or the Vercel deployment id).
 
 Each run writes `graph.json` (canonical), `graph.sqlite` (queryable), `checkpoint.json`

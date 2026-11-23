@@ -603,10 +603,11 @@ test('AC8: with no measure config file and no --measure-config, measureConfig is
   const cfg = loadConfig(path);
   assert.equal(cfg.measureConfig, null);
   // The hash a config had before measure configs existed: a null measureConfig is left out.
-  // Empty priorityRules and default frontier weights are left out too (priority-frontier).
-  const { outDir: _o, role: { storageState: _s, ...role }, measureConfig: _m, priorityRules: _p, frontier: _f, ...rest } = cfg;
-  assert.equal(configHash(cfg), createHash('sha256').update(canonicalJson({ ...rest, role })).digest('hex'));
-  assert.notEqual(configHash(cfg), createHash('sha256').update(canonicalJson({ ...rest, role, measureConfig: null })).digest('hex'));
+  // Empty priorityRules and default frontier weights are left out too (priority-frontier), and so is
+  // budget.replayChainLimit at its default (depth-semantics-best-first).
+  const { outDir: _o, role: { storageState: _s, ...role }, measureConfig: _m, priorityRules: _p, frontier: _f, budget: { replayChainLimit: _r, ...budget }, ...rest } = cfg;
+  assert.equal(configHash(cfg), createHash('sha256').update(canonicalJson({ ...rest, budget, role })).digest('hex'));
+  assert.notEqual(configHash(cfg), createHash('sha256').update(canonicalJson({ ...rest, budget, role, measureConfig: null })).digest('hex'));
 });
 
 test('a sibling <target>.measure.json is loaded and validated; --measure-config overrides it; configHash covers the content', () => {

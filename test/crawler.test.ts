@@ -166,6 +166,8 @@ test('bounded with no priorities and no flows reproduces the BFS golden (discove
   assert.deepEqual(plain.explore, GOLDEN.explore);
   // Every entry was pure seq: priority 0, every part 0.
   for (const fr of plain.frontiers) assert.ok(fr.every((e) => e.priority === 0 && Object.values(e.parts).every((v) => v === 0)), JSON.stringify(fr));
+  // depth-semantics-best-first: BFS never finds a shorter path later, so no depth is ever lowered.
+  assert.deepEqual(plain.logs.filter((m) => m.includes('depth lowered')), []);
 });
 
 test('checkpoint.json is CheckpointV2: checkpointVersion first, configHash = configHash(cfg), and checkpointSec measured', () => {
@@ -537,4 +539,211 @@ test('a session limit mid-state, after it queued a child that outranks it: the r
   // The same order as the uninterrupted crawl of the same config (the priority test above).
   assert.deepEqual([...r1.explore.slice(0, -1), ...r2.explore], prio.explore);
   assert.deepEqual(r2.graph.states.map((s) => s.id), prio.graph.states.map((s) => s.id), 'discovery order');
+});
+
+// ---------- depth-semantics-best-first: State.depth = min hops found so far (D10 part 2) ----------
+// Spec: .pHive/epics/ui-complexity-scoring/specs/depth-semantics-best-first.feature
+
+/** A crawl of the /depth section only (test/fixtures/pages/depth.ts), reachable from nowhere else. */
+function depthCfg(outDir: string, budget: Record<string, number> = {}, flags: string[] = []): CrawlConfig {
+  const cfg = cfgFor(outDir, { startUrl: `${fx.url}depth`, budget });
+  cfg.priorityRules = flags.map(parsePriorityFlag);
+  return cfg;
+}
+
+/** The traversable rule written out from the spec: to set, note null, 'inferred-from-href' or 'new-tab'. */
+const traversable = (e: Graph['edges'][number]): boolean => e.to !== null && (e.note === null || e.note === 'inferred-from-href' || e.note === 'new-tab');
+
+/** BFS min hops from the start state over the graph's traversable edges. */
+function bfsHops(g: Graph): Map<string, number> {
+  const adj = new Map<string, string[]>();
+  for (const e of g.edges) if (traversable(e)) adj.set(e.from, [...(adj.get(e.from) ?? []), e.to!]);
+  const root = g.states.find((s) => s.parent === null)!;
+  const hops = new Map([[root.id, 0]]);
+  for (const queue = [root.id]; queue.length > 0;) {
+    const u = queue.shift()!;
+    for (const v of adj.get(u) ?? []) {
+      if (hops.has(v)) continue;
+      hops.set(v, hops.get(u)! + 1);
+      queue.push(v);
+    }
+  }
+  return hops;
+}
+
+/** The /depth states by their last path segment ('' for the hub); d only when it was discovered (c expanded). */
+function depthStates(g: Graph): Record<'hub' | 'a' | 'b' | 'c' | 'x', Graph['states'][number]> & { d?: Graph['states'][number] } {
+  const by = (route: string) => {
+    const found = g.states.filter((s) => s.route === route);
+    assert.equal(found.length, 1, `one state on ${route}: ${g.states.map((s) => s.route).join(', ')}`);
+    return found[0];
+  };
+  const d = g.states.some((s) => s.route === '/depth/d') ? by('/depth/d') : undefined;
+  return { hub: by('/depth'), a: by('/depth/a'), b: by('/depth/b'), c: by('/depth/c'), x: by('/depth/x'), ...(d ? { d } : {}) };
+}
+
+const exploresOf = (r: Recorded, id: string): string[] => r.logs.filter((m) => m.startsWith(`explore ${id} `));
+
+test('/depth with --priority \'/depth/a*=10\' --priority \'/depth/b*=9\': /depth/c is found at depth 3, lowered to 2 by x\'s inferred-from-href edge, and every depth is the BFS min hops; crawl safety holds', async () => {
+  const out = mkdtempSync(join(tmpdir(), 'ariadne-crawl-'));
+  fx.hits.length = 0;
+  const r = await recordCrawl(depthCfg(out, {}, ['/depth/a*=10', '/depth/b*=9']));
+  const g = r.graph;
+  assert.equal(g.snapshot.status, 'complete');
+  assert.equal(g.states.length, 6, g.states.map((s) => s.route).join(', '));
+  const { hub, a, b, c, x, d } = depthStates(g);
+  assert.ok(d);
+  assert.deepEqual(r.explore, [hub.id, a.id, b.id, x.id, c.id, d.id], 'the long way first, then x, then c and its child');
+  assert.deepEqual([d.depth, d.parent], [3, c.id], 'd is found from c at its lowered depth');
+
+  // First recorded at depth 3 (from b), finished at depth 2.
+  assert.ok(r.logs.some((m) => m === `  + state ${c.id} d3 /depth/c (${c.controls.length} controls)`), r.logs.join('\n'));
+  assert.equal(c.depth, 2);
+  // x's link to the known c is an inferred-from-href edge (c has an entry URL), and it lowered c.
+  const xc = g.edges.filter((e) => e.from === x.id && e.to === c.id);
+  assert.deepEqual(xc.map((e) => [e.note, e.activated]), [['inferred-from-href', false]]);
+  const lowered = r.logs.indexOf(`  depth lowered: ${c.id} d2 /depth/c`);
+  assert.ok(lowered > r.logs.indexOf(exploresOf(r, x.id)[0]), 'lowered while x was explored');
+  assert.deepEqual(r.logs.filter((m) => m.includes('depth lowered')), [`  depth lowered: ${c.id} d2 /depth/c`]);
+  // parent/via keep the first discovery path, through b.
+  assert.equal(c.parent, b.id);
+  assert.equal(c.via?.value, `${fx.url}depth/c`);
+  // Every state's depth is its BFS min hops over the traversable edges.
+  const hops = bfsHops(g);
+  for (const s of g.states) assert.equal(s.depth, hops.get(s.id), `${s.route}: depth ${s.depth}, min hops ${hops.get(s.id)}`);
+  assert.deepEqual([hub, a, b, c, x, d].map((s) => s.depth), [0, 1, 2, 2, 1, 3]);
+  assert.ok(g.states.every((s) => s.explored && !s.depthCapped));
+
+  // Re-key: queued at depth 3 while x was explored, popped at depth 2 with the same seq.
+  const atX = r.frontiers[r.explore.indexOf(x.id)].find((e) => e.stateId === c.id)!;
+  const atC = r.frontiers[r.explore.indexOf(c.id)][0];
+  assert.deepEqual([atX.depth, atC.stateId, atC.depth, atC.seq], [3, c.id, 2, atX.seq]);
+  assert.deepEqual([atC.parts.depthPenalty, atC.priority], [0, 0], 'bounded: depthPenalty weight 0');
+  assert.deepEqual(exploresOf(r, c.id).map((m) => m.split(' (')[0]), [`explore ${c.id} d2 /depth/c`], 'explored once, at its lowered depth');
+
+  // Crawl safety: the planted Delete is mapped, never pressed; only GETs reach the app.
+  const del = g.edges.filter((e) => e.from === b.id && /Delete/.test(e.label));
+  assert.deepEqual(del.map((e) => [e.activated, e.to, e.risk]), [[false, null, 'destructive']]);
+  assert.equal(b.controls.find((ctl) => ctl.name === 'Delete')?.risk, 'destructive');
+  assert.ok(fx.hits.every((h) => h.method === 'GET'), 'only GET requests reached the server');
+  assert.ok(!fx.hits.some((h) => h.path.startsWith('/depth/api/')), 'the Delete target was never requested');
+  assert.ok(fx.hits.some((h) => h.path === '/depth/c'));
+});
+
+test('/depth with budget.maxDepth 3 and c prioritised: c is depth-capped at 3, lowered to 2 afterwards, never re-explored, and stays depthCapped', async () => {
+  const out = mkdtempSync(join(tmpdir(), 'ariadne-crawl-'));
+  const r = await recordCrawl(depthCfg(out, { maxDepth: 3 }, ['/depth/a*=10', '/depth/b*=9', '/depth/c*=8']));
+  const g = r.graph;
+  assert.equal(g.snapshot.status, 'complete');
+  const { hub, a, b, c, x } = depthStates(g);
+  assert.deepEqual(r.explore, [hub.id, a.id, b.id, c.id, x.id], 'c (8) before x (0)');
+  assert.equal(depthStates(g).d, undefined, 'c was never expanded, so d is never found');
+  assert.deepEqual(exploresOf(r, c.id).map((m) => m.split(' (')[0]), [`explore ${c.id} d3 /depth/c`], 'explored exactly once, at depth 3');
+  const capAt = r.logs.indexOf('  depth cap 3: not expanding');
+  assert.ok(capAt > r.logs.indexOf(exploresOf(r, c.id)[0]));
+  const lowered = r.logs.indexOf(`  depth lowered: ${c.id} d2 /depth/c`);
+  assert.ok(lowered > r.logs.indexOf(exploresOf(r, x.id)[0]), 'lowered later, by x');
+  assert.equal(c.depth, 2);
+  assert.deepEqual([c.explored, c.depthCapped, c.actionsCapped], [true, true, 0], 'never expanded: coverage stays partial');
+  assert.ok([hub, a, b, x].every((s) => s.explored && !s.depthCapped));
+  assert.equal(c.parent, b.id);
+  const hops = bfsHops(g);
+  for (const s of g.states) assert.equal(s.depth, hops.get(s.id), s.route);
+});
+
+test('a bounded /depth crawl with budget.maxDepth 2 and no priorities depth-caps exactly /depth/b and /depth/c, and lowers nothing', async () => {
+  const out = mkdtempSync(join(tmpdir(), 'ariadne-crawl-'));
+  const r = await recordCrawl(depthCfg(out, { maxDepth: 2 }));
+  const g = r.graph;
+  assert.equal(g.snapshot.status, 'complete');
+  const { hub, a, b, c, x } = depthStates(g);
+  assert.deepEqual(r.explore, [hub.id, a.id, x.id, b.id, c.id], 'BFS');
+  assert.equal(depthStates(g).d, undefined);
+  assert.equal(c.parent, x.id, 'BFS finds c through x');
+  assert.deepEqual([b, c].map((s) => [s.depth, s.explored, s.depthCapped]), [[2, true, true], [2, true, true]]);
+  assert.deepEqual([hub, a, x].map((s) => [s.explored, s.depthCapped]), [[true, false], [true, false], [true, false]]);
+  assert.deepEqual(r.logs.filter((m) => m.includes('depth lowered')), []);
+});
+
+test('reach() gives up past the replay-chain limit; bounded mode floors it at maxDepth + 2, so a deep bounded crawl (maxDepth 9) reaches what it did before', async () => {
+  // root (entry URL) -> s1 -> ... -> sN, each reached by replaying its via: sN's chain is N replays deep.
+  type Fake = Pick<Graph['states'][number], 'id' | 'entryUrl' | 'parent' | 'via' | 'depth' | 'route' | 'controls'>;
+  const chain = (n: number): Fake[] => [
+    { id: 'root', entryUrl: 'http://127.0.0.1:1/r', parent: null, via: null, depth: 0, route: '/r', controls: [] },
+    ...Array.from({ length: n }, (_, k) => k + 1).map((i) => ({ id: `s${i}`, entryUrl: null, parent: i === 1 ? 'root' : `s${i - 1}`, via: { type: 'click' as const, controlKey: `k${i}`, value: null }, depth: i, route: '/r', controls: [] })),
+  ];
+  const rig = (budget: Record<string, number>, n = 3) => {
+    const c = new Crawler({ config: cfgFor(mkdtempSync(join(tmpdir(), 'ariadne-crawl-')), { budget }), viewport: 'desktop', log: quiet });
+    const nav: string[] = [];
+    const replayed: string[] = [];
+    const raw = { url: 'http://127.0.0.1:1/r', controls: [] };
+    const states = chain(n);
+    Object.assign(c as unknown as Record<string, unknown>, {
+      graph: { snapshot: { stats: { replays: 0, unreachableStates: 0 } }, states, edges: [] },
+      states: new Map(states.map((s) => [s.id, s])),
+      goto: async (u: string) => { nav.push(u); },
+      settle: async () => raw,
+      isOn: () => true,
+      perform: async (a: { controlKey: string }) => { replayed.push(a.controlKey); return true; },
+    });
+    const priv = c as unknown as { reach(st: Fake): Promise<unknown>; explore(st: Fake): Promise<boolean>; stats: { replays: number; unreachableStates: number } };
+    return { priv, nav, replayed, last: states[n] };
+  };
+
+  // Limit 2 with maxDepth 0 (bounded floor 0 + 2 = 2): a 3-deep chain is unreachable, before any navigation.
+  const two = rig({ replayChainLimit: 2, maxDepth: 0 });
+  assert.equal(await two.priv.reach(two.last), null);
+  assert.deepEqual([two.nav, two.replayed], [[], []], 'given up before any navigation');
+  assert.equal(await two.priv.explore(two.last), true);
+  assert.equal(two.priv.stats.unreachableStates, 1, 'counted as unreachable');
+
+  // The default 10 with maxDepth 0: reached (the old guard, 0 + 2, refused it).
+  const ten = rig({ maxDepth: 0 });
+  assert.notEqual(await ten.priv.reach(ten.last), null);
+  assert.deepEqual([ten.nav, ten.replayed, ten.priv.stats.replays], [['http://127.0.0.1:1/r'], ['k1', 'k2', 'k3'], 3]);
+
+  // The limit counts replays: a chain exactly as long as the limit is reached.
+  const three = rig({ replayChainLimit: 3, maxDepth: 0 });
+  assert.notEqual(await three.priv.reach(three.last), null);
+
+  // Deep bounded crawl, default limit 10, maxDepth 9: the old guard (9 + 2 = 11) replayed an 11-deep
+  // chain, and so does the floor. A flat 10 would have made it unreachable.
+  const deep = rig({ maxDepth: 9 }, 11);
+  assert.notEqual(await deep.priv.reach(deep.last), null);
+  assert.equal(deep.replayed.length, 11);
+  const deeper = rig({ maxDepth: 9 }, 12);
+  assert.equal(await deeper.priv.reach(deeper.last), null, 'one past the old guard: unreachable, as before');
+  // A lower replayChainLimit cannot cut a bounded crawl below its old reach either.
+  const low = rig({ maxDepth: 9, replayChainLimit: 2 }, 11);
+  assert.notEqual(await low.priv.reach(low.last), null);
+});
+
+test('a depth lowered after --resume propagates to descendants recorded before the resume (the adjacency is rebuilt from the checkpoint)', async () => {
+  // a=10, b=9, c=8, maxDepth 4: c is explored at depth 3 and records d at depth 4. The crawl stops as x's
+  // explore begins (before x records anything); the resume explores x, whose link lowers c (explored
+  // before the resume) to 2, and through the stored c -> d edge, d (queued) to 3.
+  const out = mkdtempSync(join(tmpdir(), 'ariadne-crawl-'));
+  const flags = ['/depth/a*=10', '/depth/b*=9', '/depth/c*=8'];
+  const r1 = await recordCrawl(depthCfg(out, {}, flags), { stopAfterExplores: 5 });
+  assert.equal(r1.graph.snapshot.status, 'interrupted');
+  const g1 = depthStates(r1.graph);
+  assert.ok(g1.d);
+  assert.deepEqual(r1.explore, [g1.hub.id, g1.a.id, g1.b.id, g1.c.id, g1.x.id]);
+  assert.deepEqual([g1.c.depth, g1.d.depth, g1.c.explored, g1.d.explored], [3, 4, true, false], 'd recorded at depth 4 before the resume');
+  assert.deepEqual(r1.logs.filter((m) => m.includes('depth lowered')), []);
+  assert.ok(!r1.graph.edges.some((e) => e.from === g1.x.id && e.to === g1.c.id), 'x recorded nothing before the stop');
+
+  const r2 = await recordCrawl(depthCfg(out, {}, flags), { resumeDir: r1.runDir });
+  const g = r2.graph;
+  assert.equal(g.snapshot.status, 'complete');
+  const { c, x, d } = depthStates(g);
+  assert.ok(d);
+  assert.deepEqual(r2.explore, [x.id, d.id], 'x first (kept at the head), then d; c is not explored again');
+  assert.deepEqual(r2.logs.filter((m) => m.includes('depth lowered')), [`  depth lowered: ${c.id} d2 /depth/c`, `  depth lowered: ${d.id} d3 /depth/d`]);
+  assert.deepEqual([c.depth, d.depth, d.parent], [2, 3, c.id]);
+  assert.deepEqual(exploresOf(r2, d.id).map((m) => m.split(' (')[0]), [`explore ${d.id} d3 /depth/d`], 'popped at its lowered depth');
+  // At depth 4 d would have hit the cap; at its lowered depth 3 it is expanded.
+  assert.deepEqual([d.explored, d.depthCapped], [true, false]);
+  const hops = bfsHops(g);
+  for (const s of g.states) assert.equal(s.depth, hops.get(s.id), s.route);
 });

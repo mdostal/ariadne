@@ -1,6 +1,7 @@
 // The priority frontier (C8, D10) as a unit: ordering by (priority desc, seq asc), push-once, rekey,
 // rescore, keepAtHead, JSON round-trip, effective weights, the user part, --priority parsing and the
-// checkpoint version check. The crawler side is in test/crawler.test.ts.
+// checkpoint version check; and depth relaxation with re-keying (src/crawl/depth.ts, D10 part 2,
+// depth-semantics-best-first) and budget.replayChainLimit. The crawler side is in test/crawler.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildConfig, ConfigError, configHash } from '../src/config.ts';
@@ -9,6 +10,8 @@ import {
   assertResumableCheckpoint, CHECKPOINT_V1_MESSAGE, effectiveWeights, Frontier, parsePriorityFlag, priorityOf, userPart,
   type FrontierWeights, type PriorityRule,
 } from '../src/crawl/frontier.ts';
+import { addTraversable, effectiveReplayChainLimit, isTraversable, relaxDepths } from '../src/crawl/depth.ts';
+import { isTraversable as measureIsTraversable } from '../src/measure/graph.ts';
 
 const BOUNDED: FrontierWeights = effectiveWeights('bounded', { goal: 1, novelty: 0.5, depthPenalty: 0.1 });
 const ids = (f: Frontier): string[] => f.list().map((e) => e.stateId);
@@ -242,4 +245,119 @@ test('200k entries: fromJSON, keepAtHead and toJSON use loops and one sort (no M
   f.keepAtHead('s0');
   assert.deepEqual([f.peek()?.stateId, f.peek()?.priority], ['s0', 2]);
   assert.equal(f.toJSON().entries.length, N);
+});
+
+// ---------- depth-semantics-best-first: relaxDepths, re-keying, replayChainLimit (D10 part 2) ----------
+// Spec: .pHive/epics/ui-complexity-scoring/specs/depth-semantics-best-first.feature
+
+/** States with the given depths, and an adjacency built from `edges` in order. */
+function handGraph(depths: Record<string, number>, edges: [string, string][]): { states: Map<string, { depth: number }>; adj: Map<string, string[]> } {
+  const states = new Map(Object.entries(depths).map(([id, depth]) => [id, { depth }]));
+  const adj = new Map<string, string[]>();
+  for (const [from, to] of edges) addTraversable(adj, from, to);
+  return { states, adj };
+}
+const depthsOf = (states: Map<string, { depth: number }>): Record<string, number> => Object.fromEntries([...states].map(([id, s]) => [id, s.depth]));
+
+test('relaxDepths: x->c after start, a, b, x were explored lowers c from 3 to 2 and its child from 4 to 3', () => {
+  // start->a->b->c, start->x, and c's child d recorded at depth 4.
+  const { states, adj } = handGraph({ start: 0, a: 1, b: 2, c: 3, x: 1, d: 4 }, [['start', 'a'], ['start', 'x'], ['a', 'b'], ['b', 'c'], ['c', 'd']]);
+  addTraversable(adj, 'x', 'c');
+  assert.deepEqual(relaxDepths(states, adj, 'x', 'c'), ['c', 'd']);
+  assert.deepEqual(depthsOf(states), { start: 0, a: 1, b: 2, c: 2, x: 1, d: 3 });
+  // Recording the same edge again finds nothing shorter.
+  assert.deepEqual(relaxDepths(states, adj, 'x', 'c'), []);
+});
+
+test('relaxDepths: an edge that is no shorter, or an unknown end, changes nothing', () => {
+  const { states, adj } = handGraph({ start: 0, a: 1, b: 2 }, [['start', 'a'], ['a', 'b']]);
+  addTraversable(adj, 'b', 'a');
+  assert.deepEqual(relaxDepths(states, adj, 'a', 'b'), [], 'equal: d(a) + 1 == d(b)');
+  assert.deepEqual(relaxDepths(states, adj, 'b', 'a'), [], 'longer');
+  assert.deepEqual(relaxDepths(states, adj, 'nope', 'a'), []);
+  assert.deepEqual(relaxDepths(states, adj, 'start', 'nope'), []);
+  assert.deepEqual(depthsOf(states), { start: 0, a: 1, b: 2 });
+});
+
+test('relaxDepths propagates breadth-first, skips states already as short, survives a cycle and is deterministic', () => {
+  // c (5) -> d (3) and c -> e (7); d -> e; e -> f (8); e -> c closes a cycle. y -> d gives d its 3.
+  const build = () => handGraph(
+    { start: 0, y: 1, c: 5, d: 3, e: 7, f: 8 },
+    [['start', 'y'], ['y', 'd'], ['c', 'd'], ['c', 'e'], ['e', 'f'], ['e', 'c'], ['d', 'e']],
+  );
+  const one = build();
+  addTraversable(one.adj, 'start', 'c');
+  assert.deepEqual(relaxDepths(one.states, one.adj, 'start', 'c'), ['c', 'd', 'e', 'f'], 'in the order they fell');
+  assert.deepEqual(depthsOf(one.states), { start: 0, y: 1, c: 1, d: 2, e: 2, f: 3 });
+  // y is never touched (no edge leads into it); the same input gives the same result.
+  const two = build();
+  addTraversable(two.adj, 'start', 'c');
+  assert.deepEqual(relaxDepths(two.states, two.adj, 'start', 'c'), ['c', 'd', 'e', 'f']);
+  assert.deepEqual(depthsOf(two.states), depthsOf(one.states));
+});
+
+test('isTraversable: to set and note null, inferred-from-href or new-tab; activated is not required', () => {
+  // One definition: the crawler's is src/measure/graph.ts's, re-exported.
+  assert.equal(isTraversable, measureIsTraversable);
+  assert.equal(isTraversable({ to: 's', note: null }), true);
+  assert.equal(isTraversable({ to: 's', note: 'inferred-from-href' }), true);
+  assert.equal(isTraversable({ to: 's', note: 'new-tab' }), true);
+  for (const note of [null, 'new-tab', 'left-app', 'budget:max-states', 'robots:href', 'blocked:redirect', 'excluded: matches excludeRoutes /x/']) {
+    assert.equal(isTraversable({ to: null, note }), false, `to null, note ${note}`);
+  }
+  for (const note of ['left-app', 'budget:max-states', 'budget:per-route', 'robots:href', 'excluded: matches excludeRoutes /x/']) {
+    assert.equal(isTraversable({ to: 's', note }), false, note);
+  }
+});
+
+test('a queued entry whose depth fell is re-keyed: the next pop carries the new depth and depthPenalty, and its seq', () => {
+  const f = new Frontier({ weights: { goal: 1, novelty: 0, depthPenalty: 0.1 } });
+  const { states, adj } = handGraph({ start: 0, a: 1, b: 2, x: 1, c: 3 }, [['start', 'a'], ['start', 'x'], ['a', 'b'], ['b', 'c']]);
+  f.push('x', 1, '/x');
+  f.push('c', 3, '/c');
+  f.remove('x'); // x is being explored: it records x -> c
+  const before = f.list().find((e) => e.stateId === 'c')!;
+  assert.deepEqual([before.depth, before.parts.depthPenalty], [3, 0.30000000000000004]);
+  addTraversable(adj, 'x', 'c');
+  for (const id of relaxDepths(states, adj, 'x', 'c')) f.rekey(id, states.get(id)!.depth);
+  const e = f.pop()!;
+  assert.deepEqual([e.stateId, e.seq, e.depth, e.parts.depthPenalty, e.priority], ['c', before.seq, 2, 0.2, -0.2]);
+});
+
+test('an explored state whose depth fell is never queued again by a re-key', () => {
+  const f = new Frontier({ weights: { goal: 1, novelty: 0, depthPenalty: 0.1 } });
+  const { states, adj } = handGraph({ start: 0, x: 1, c: 3, q: 4 }, [['start', 'x'], ['c', 'q']]);
+  f.push('q', 4, '/q');
+  addTraversable(adj, 'x', 'c');
+  const changed = relaxDepths(states, adj, 'x', 'c');
+  assert.deepEqual(changed, ['c', 'q']);
+  for (const id of changed) f.rekey(id, states.get(id)!.depth);
+  assert.deepEqual(f.list().map((e) => [e.stateId, e.depth, e.seq]), [['q', 3, 0]], 'c (explored, not queued) is not pushed; q is re-keyed');
+  assert.equal(f.toJSON().nextSeq, 1);
+});
+
+test('config: budget.replayChainLimit defaults to 10, must be a non-negative number, and only a non-default value counts in configHash', () => {
+  const base = { target: 'fixture', startUrl: 'http://127.0.0.1:1/' };
+  const cfg = buildConfig(base);
+  assert.equal(cfg.budget.replayChainLimit, 10);
+  for (const replayChainLimit of [-1, Number.NaN, Infinity, '3']) {
+    assert.throws(() => buildConfig({ ...base, budget: { replayChainLimit } } as never), /budget\.replayChainLimit must be a non-negative number/, String(replayChainLimit));
+  }
+  assert.equal(buildConfig({ ...base, budget: { replayChainLimit: 0 } }).budget.replayChainLimit, 0);
+  // The default (explicit or implied) is left out: the hash pinned at 31f9794 holds.
+  assert.equal(configHash(buildConfig({ ...base, budget: { replayChainLimit: 10 } })), '888a02c1e51b762436501771debdc13722ba9c9404d016971b44520c3995dbe1');
+  const { replayChainLimit: _r, ...legacyBudget } = cfg.budget;
+  assert.equal(configHash({ ...cfg, budget: legacyBudget } as never), configHash(cfg), 'a budget without the field hashes as the default');
+  assert.notEqual(configHash(buildConfig({ ...base, budget: { replayChainLimit: 2 } })), configHash(cfg));
+});
+
+test('effectiveReplayChainLimit: bounded floors replayChainLimit at maxDepth + 2; other modes use it alone', () => {
+  assert.equal(effectiveReplayChainLimit('bounded', { replayChainLimit: 10, maxDepth: 6 }), 10);
+  assert.equal(effectiveReplayChainLimit('bounded', { replayChainLimit: 10, maxDepth: 9 }), 11, 'the old guard, so a deep bounded crawl is unchanged');
+  assert.equal(effectiveReplayChainLimit('bounded', { replayChainLimit: 2, maxDepth: 6 }), 8);
+  assert.equal(effectiveReplayChainLimit('bounded', { replayChainLimit: 2, maxDepth: 0 }), 2);
+  for (const maxDepth of [0, 6, 9, 50]) {
+    assert.equal(effectiveReplayChainLimit('full', { replayChainLimit: 2, maxDepth }), 2, `full, maxDepth ${maxDepth}`);
+    assert.equal(effectiveReplayChainLimit('flows', { replayChainLimit: 10, maxDepth }), 10);
+  }
 });

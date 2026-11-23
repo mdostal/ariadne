@@ -26,6 +26,13 @@ export interface BudgetConfig {
   maxActionsPerState: number;
   /** Max option values tried per <select>. */
   maxSelectOptions: number;
+  /**
+   * Max replays chained to reach a state that has no working entry URL (parent, its parent, ...).
+   * Past it the state is unreachable (D10): parent/via keep the first discovery path, which can be
+   * longer than State.depth. Default 10. Bounded mode never goes below its old guard, maxDepth + 2
+   * (effectiveReplayChainLimit in src/crawl/depth.ts); other modes use this value alone.
+   */
+  replayChainLimit: number;
 }
 
 export interface PolitenessConfig {
@@ -154,6 +161,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     perRouteCap: 8,
     maxActionsPerState: 60,
     maxSelectOptions: 3,
+    replayChainLimit: 10,
   },
   politeness: {
     actionDelayMs: 750,
@@ -438,16 +446,20 @@ export function canonicalJson(v: unknown): string {
  * The measure config counts by content, never by path; a null one is left out, so a config without
  * one keeps the hash it had before measure configs existed. By the same rule, empty `priorityRules`
  * and `frontier` weights equal to the defaults are left out (priority-frontier): a default crawl
- * keeps the hash it had before the frontier existed, and any rule or weight change counts.
+ * keeps the hash it had before the frontier existed, and any rule or weight change counts. So is
+ * `budget.replayChainLimit` at its default (depth-semantics-best-first); any other value counts.
  */
 export function configHash(cfg: CrawlConfig): string {
-  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, ...rest } = cfg;
+  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, ...rest } = cfg;
+  const budget = fullBudget != null && (fullBudget.replayChainLimit === undefined || fullBudget.replayChainLimit === DEFAULTS.budget.replayChainLimit)
+    ? (({ replayChainLimit: _r, ...b }) => b)(fullBudget)
+    : fullBudget;
   const extra = {
     ...(measureConfig != null ? { measureConfig } : {}),
     ...(priorityRules != null && priorityRules.length > 0 ? { priorityRules } : {}),
     ...(frontier != null && canonicalJson(frontier) !== canonicalJson(DEFAULTS.frontier) ? { frontier } : {}),
   };
-  return createHash('sha256').update(canonicalJson({ ...rest, role, ...extra })).digest('hex');
+  return createHash('sha256').update(canonicalJson({ ...rest, budget, role, ...extra })).digest('hex');
 }
 
 // ---------- Viewport specs (C10, D9) ----------

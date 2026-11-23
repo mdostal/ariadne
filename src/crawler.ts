@@ -6,6 +6,7 @@ import {
   type Route,
 } from 'playwright';
 import { ConfigError, configHash, resolveViewport, type CrawlConfig, type ResolvedViewport } from './config.ts';
+import { addTraversable, effectiveReplayChainLimit, isTraversable, relaxDepths } from './crawl/depth.ts';
 import { assertResumableCheckpoint, CHECKPOINT_VERSION, effectiveWeights, Frontier, type CheckpointV2, type GoalScorer } from './crawl/frontier.ts';
 import { captureState, cssRejectedByBrowser, SCREENS_DIR, typedField, type TypedField } from './crawl/screenshot.ts';
 import {
@@ -243,6 +244,8 @@ export class Crawler {
   /** Time spent waiting for the host load to drop: excluded from the crawl's time budget. */
   private pausedMs = 0;
   private edgeKeys = new Set<string>();
+  /** Traversable successors (isTraversable) per state, in first-recorded order: the graph depth relaxation walks (D10). Rebuilt from the edges on --resume. */
+  private adj = new Map<string, string[]>();
   private routeCounts = new Map<string, number>();
   /** stats.screenshotSec and stats.checkpointSec in ms. Crawl time, never a pause: both count against the budget. */
   private screenshotMs = 0;
@@ -961,7 +964,11 @@ export class Crawler {
       this.states.set(s.id, s);
       this.routeCounts.set(s.route, (this.routeCounts.get(s.route) ?? 0) + 1);
     }
-    for (const e of this.graph.edges) this.edgeKeys.add(this.edgeKey(e));
+    for (const e of this.graph.edges) {
+      this.edgeKeys.add(this.edgeKey(e));
+      // The stored depths are already relaxed: only the adjacency is rebuilt.
+      if (isTraversable(e)) addTraversable(this.adj, e.from, e.to!);
+    }
     // Like configHash, measureConfigHash keeps its first-run value on resume; a changed measure config
     // is warned about, as the crawl-set runner warns about a changed configHash. The goal hits are in
     // memory only: rebuilt from the stored states, in discovery order, under the config in force now.
@@ -1142,6 +1149,23 @@ export class Crawler {
     if (this.edgeKeys.has(k)) return;
     this.edgeKeys.add(k);
     this.graph.edges.push(e);
+    if (isTraversable(e)) this.relax(e.from, e.to!);
+  }
+
+  /**
+   * D10: State.depth is the min hops from the start found so far over traversable edges. After the
+   * traversable edge from -> to is recorded, a shorter way in lowers `to` and what it reaches; every
+   * queued state among them is re-keyed (its seq stays). Explored states are never queued again, and
+   * parent, via, explored and depthCapped are left as they are. Bounded BFS never finds a shorter
+   * path later, so nothing here fires in a bounded crawl without priorities.
+   */
+  private relax(from: string, to: string): void {
+    addTraversable(this.adj, from, to);
+    for (const id of relaxDepths(this.states, this.adj, from, to)) {
+      const s = this.states.get(id)!;
+      this.frontier.rekey(id, s.depth);
+      this.log(`  depth lowered: ${id} d${s.depth} ${s.route}`);
+    }
   }
 
   /** Exact signature match, else a near-duplicate on the same route. */
@@ -1264,9 +1288,13 @@ export class Crawler {
   /**
    * Bring the browser to state `st`: load its entry URL if it has one, else reach its parent and
    * replay the action that first led here. Returns the collected page, or null if unreachable.
+   * `chain` counts the replays above this one: past the replay-chain limit the state is unreachable
+   * (D10: parent/via keep the first discovery path, which can be longer than State.depth). The limit
+   * is budget.replayChainLimit, floored at maxDepth + 2 in bounded mode (effectiveReplayChainLimit),
+   * the only mode until crawl-mode-full.
    */
-  private async reach(st: State, depthGuard = 0): Promise<RawPage | null> {
-    if (depthGuard > this.cfg.budget.maxDepth + 2) return null;
+  private async reach(st: State, chain = 0): Promise<RawPage | null> {
+    if (chain > effectiveReplayChainLimit('bounded', this.cfg.budget)) return null;
     if (st.entryUrl) {
       // Two tries: a slow or half-hydrated load must not cost the state its entry URL.
       for (let i = 0; i < 2; i++) {
@@ -1283,7 +1311,7 @@ export class Crawler {
     if (!st.parent || !st.via) return null;
     const parent = this.states.get(st.parent);
     if (!parent) return null;
-    const praw = await this.reach(parent, depthGuard + 1);
+    const praw = await this.reach(parent, chain + 1);
     if (!praw) return null;
     this.stats.replays++;
     const ok = await this.perform(st.via, parent);
@@ -1411,6 +1439,8 @@ export class Crawler {
         activated: false, risk: 'robots', targetUrl: c.href, note: 'robots:href',
       });
     }
+    // Bounded mode's hard prune, on the depth as it stands (min hops found so far). The only writer
+    // of depthCapped: a later lowering never clears it, since the state was never expanded.
     if (st.depth >= b.maxDepth) {
       this.log(`  depth cap ${b.maxDepth}: not expanding`);
       st.depthCapped = true;

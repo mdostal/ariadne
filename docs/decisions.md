@@ -832,8 +832,46 @@ priority = user + goal + novelty - depthPenalty
   resumable; re-crawl` before the lock, a set or any write. See docs/graph-schema.md, "Checkpoint
   v2".
 
-Modes and depth semantics are appended to D10 by later 2a stories (crawl-mode-full,
-depth-semantics-best-first).
+Modes are appended to D10 by crawl-mode-full.
+
+### D10, part 2: depth under best-first order (2026-11-22, depth-semantics-best-first)
+
+Under the FIFO crawler (D1) `State.depth` was the BFS depth at first discovery. Best-first order can
+find a state by a long path before a short one, so:
+
+- **`State.depth` is the min hops from the start found so far over traversable edges.** An edge is
+  traversable when `to != null` and its note is null (performed), `'inferred-from-href'` or
+  `'new-tab'` (planner decision A, the rule the levels graph uses). `activated` is not required, so
+  a link to an already-known entry URL counts. Blocked edges (risky, robots, excluded: `to` null)
+  and `budget:*` / `left-app` edges never count.
+- **Relaxation.** Whenever the crawler records a traversable edge `from -> to` (`addEdge`: the
+  performed edge and the inferred-from-href edge), it adds it to a traversable adjacency (rebuilt
+  from the edges on `--resume`) and calls `relaxDepths` (`src/crawl/depth.ts`, pure). If
+  `from.depth + 1 < to.depth`, `to` is lowered and the decrease propagates breadth-first through
+  the known traversable edges, in insertion order (R2). Each lowering logs `depth lowered: <id>
+  d<new> <route>`.
+- **Re-keying.** Every lowered state that is still queued is re-keyed (`Frontier.rekey`): its
+  `depth`, `parts.depthPenalty` and priority are recomputed and its `seq` stays.
+- **No re-explore.** An explored state whose depth falls is not queued again. Its `depthCapped`
+  stays as written: a state the hard prune stopped was never expanded, so it stays partial even if
+  its depth is now below `maxDepth`. `relaxDepths` never writes `depthCapped`, `explored`, `parent`
+  or `via`.
+- **`parent` and `via` keep the first discovery path.** It is the path known to replay, and reach()
+  depends on it. Depth is a measurement; the replay path is navigation.
+- **Bounded mode.** `maxDepth` stays a hard prune on the depth as it stands when the state is
+  explored. A bounded crawl with no priorities is BFS, which never finds a shorter path later, so no
+  depth is lowered and the order and output are unchanged (the golden still passes). With
+  priorities a bounded crawl can lower depths (the `/depth` fixture test).
+- **`budget.replayChainLimit`** (default 10) replaces reach()'s `maxDepth + 2` guard: a state whose
+  replay chain (parent, its parent, ...) needs more replays than the limit is unreachable. A replay
+  chain can be longer than `depth` once depths fall, and a soft `maxDepth` (full mode) bounds
+  nothing, so outside bounded mode the limit is independent of `maxDepth`. **Bounded mode floors it
+  at the old guard**: the effective limit is `max(replayChainLimit, maxDepth + 2)`
+  (`effectiveReplayChainLimit`, `src/crawl/depth.ts`). A flat 10 would silently make a bounded crawl
+  with `maxDepth >= 9` mark deep states unreachable that it used to reach; with the floor, bounded
+  output is unchanged for every `maxDepth`. A lower `replayChainLimit` cannot cut a bounded crawl
+  below its old reach either. At its default the field is left out of `configHash`, so existing
+  crawl sets keep their hashes; any other value counts.
 
 ## D11. robots.txt is honoured for every target (2026-11-21, robots-txt-respect)
 

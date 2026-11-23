@@ -91,6 +91,12 @@ const MARKERS: Record<string, string[]> = {
   '/v2/styles-messy': ['Messy styles', 'Georgia', 'Courier New'],
   '/v2/styles-clean': ['Clean styles'],
   '/x/breakpoints.css': ['@media (min-width: 900px)'],
+  '/depth': ['href="/depth/a">Long way</a>', 'href="/depth/x">Short way</a>'],
+  '/depth/a': ['href="/depth/b">On to B</a>'],
+  '/depth/b': ['href="/depth/c">On to C</a>', "fetch('/depth/api/delete', { method: 'POST' })\">Delete</button>"],
+  '/depth/c': ['Depth C', 'href="/depth/d">Down to D</a>'],
+  '/depth/d': ['Depth D'],
+  '/depth/x': ['href="/depth/c">Straight to C</a>'],
 };
 
 const v1Routes = Object.keys(V1_BODIES);
@@ -128,7 +134,8 @@ test('v1 bodies are byte-identical to the pre-split server', async () => {
 
 test('no v1 page links into /v2/, and the v1 route set is the pre-split one plus nothing', () => {
   for (const route of v1Routes) assert.ok(!V1_BODIES[route].includes('/v2'), `${route} mentions /v2`);
-  const nonV2 = Object.keys(htmlRoutes).filter((r) => !r.startsWith('/v2/') && !r.startsWith('/private/'));
+  // /depth is its own unlinked section (depth-semantics-best-first), not a v1 page.
+  const nonV2 = Object.keys(htmlRoutes).filter((r) => !r.startsWith('/v2/') && !r.startsWith('/private/') && r !== '/depth' && !r.startsWith('/depth/'));
   assert.deepEqual(nonV2.sort(), [...v1Routes].sort());
 });
 

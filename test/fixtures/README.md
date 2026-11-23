@@ -30,7 +30,9 @@ The v1 pages (`/`, `/pricing`, `/about`, `/about-frame`, `/tall`) are frozen: th
 byte-compared against the pre-split server in `test/fixture-app.test.ts`, and none of them links into
 `/v2/`. Existing crawls of `/` (crawler, screenshot, schema-v2, host-rule and measure tests, budget
 `maxStates` 30, status `complete`) therefore see exactly what they saw before. A test that needs a v2
-page starts at `fx.v2Url` or at that page. Add new pages under `/v2/`, never to a v1 page.
+page starts at `fx.v2Url` or at that page. Add new pages under `/v2/`, never to a v1 page. The one
+other section is `/depth` (depth-semantics-best-first), which nothing links to: crawls start at
+`<fixture>/depth`.
 
 ## Route table
 
@@ -98,6 +100,12 @@ page starts at `fx.v2Url` or at that page. Add new pages under `/v2/`, never to 
 | `/v2/static/logo.svg` | svg | the image without alt on /v2/a11y | Epic 2 |
 | `/v2/styles-messy` | html | inconsistent fonts, sizes, colours, radii and paddings | Epic 2: design consistency |
 | `/v2/styles-clean` | html | the same markup with one consistent style (the twin) | Epic 2: design consistency |
+| `/depth` | html | depth hub: links "Long way" to /depth/a and "Short way" to /depth/x; reachable only as startUrl `<fixture>/depth` (no other page links into /depth) | depth-semantics-best-first |
+| `/depth/a` | html | link "On to B" to /depth/b | depth-semantics-best-first |
+| `/depth/b` | html | link "On to C" to /depth/c; risky "Delete" button (would POST /depth/api/delete, which must never be requested) | depth-semantics-best-first |
+| `/depth/c` | html | where the long way (a, b: 3 hops) and the short way (x: 2 hops) meet; link "Down to D" to /depth/d | depth-semantics-best-first |
+| `/depth/d` | html | c's child: its depth falls with c's; no links | depth-semantics-best-first |
+| `/depth/x` | html | link "Straight to C" to /depth/c | depth-semantics-best-first |
 
 Served by the second listener only (`fx.crossOriginUrl`):
 

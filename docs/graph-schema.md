@@ -47,7 +47,7 @@ and there is no version 3 planned: a missing field is a founder decision, not a 
     "status": "complete",           // running | complete | budget-exhausted | interrupted
     "stopReason": null,             // e.g. "time limit 1800s", "caps hit: 12 new states skipped, 40 actions capped", "session limit 500s (resume to continue)"
     "ariadneVersion": "0.1.0",
-    "budget": { "maxStates": 150, "maxDepth": 5, "timeLimitSec": 1800, "perRouteCap": 6, "maxActionsPerState": 60, "maxSelectOptions": 2 },
+    "budget": { "maxStates": 150, "maxDepth": 5, "timeLimitSec": 1800, "perRouteCap": 6, "maxActionsPerState": 60, "maxSelectOptions": 2, "replayChainLimit": 10 },
     "stats": {
       "actionsPerformed": 0, "actionsFailed": 0, "replays": 0, "unreachableStates": 0,
       "blockedRequests": 0, "nearDuplicateMerges": 0, "budgetSkips": 0,
@@ -129,15 +129,15 @@ time of its own write, so its `checkpointSec` is one write behind the value in `
 | `title`, `headings` | Document title and up to 10 h1/h2 texts. | v1 |
 | `dialogs` | Accessible names of open modal dialogs. A modal is its own state. | v1 |
 | `selectedTabs` | Names of selected `role=tab` elements. Each tab is its own state. | v1 |
-| `depth` | Discovery depth: the BFS depth at which the crawl first found the state, under budget caps. It is not recomputed when a shorter path turns up later. The scored Levels value is `levels.minSteps`, the fewest traversable steps from the start state, recomputed at measure time ([measure.md](measure.md#levels)); `levels.discoveryDepth` shows this field, informational only. | v1 |
+| `depth` | Discovery depth: the min hops from the start state found so far over traversable edges (`isTraversable` in `src/measure/graph.ts`: `to != null` and `note` null (performed), `'inferred-from-href'` or `'new-tab'`; `activated` is not required). When the crawl records a shorter way in, `depth` is lowered and the decrease propagates through the known traversable edges (D10). `parent` and `via` keep the first discovery path, which can be longer than `depth`. A lowered depth never clears `depthCapped`. In a bounded crawl without priorities this is the BFS depth (BFS never finds a shorter path later). The scored Levels value is `levels.minSteps`, recomputed at measure time from the whole graph ([measure.md](measure.md#levels)); on a finished graph it agrees with `depth` over the edges the crawl recorded. `levels.discoveryDepth` shows this field, informational only. | v1. Redefined by `depth-semantics-best-first` (2a) |
 | `entryUrl` | URL that reproduces the state on a fresh load, or `null` if it is reachable only by replay. | v1 |
-| `parent`, `via` | The state and action (`ActionRef`) that first reached this state. Replay = reach(parent) + via. | v1 |
+| `parent`, `via` | The state and action (`ActionRef`) that first reached this state. Replay = reach(parent) + via. Never rewritten when `depth` falls: this path is known to replay. A replay chain longer than `budget.replayChainLimit` (default 10; in bounded mode never below `maxDepth + 2`) makes the state unreachable. | v1 |
 | `textLength`, `pageHeight` | Body text length and document height (px). Rough "weight" measures. | v1 |
 | `controls` | Every interactive control on the screen (Control, below). | v1 |
 | `discoveredAt` | ISO time. | v1 |
 | `explored` | The crawler finished with this state: every candidate action was tried, capped by `maxActionsPerState`, or cut off by the depth cap. | v1 |
 | `actionsCapped` | Candidate actions skipped by `maxActionsPerState`. | v1 |
-| `depthCapped` | `boolean`, never null. True when bounded mode's `maxDepth` stopped expansion of the state: the crawler reached it and recorded its controls and blocked edges, but tried none of its actions. False otherwise, and false on a state that is new or was unreachable. Never set in `full` or `flows` mode, where `maxDepth` is only a priority penalty. | `schema-v2-contract` (1a). `depth-semantics-best-first` (2a) keeps it correct per mode. |
+| `depthCapped` | `boolean`, never null. True when bounded mode's `maxDepth` stopped expansion of the state: the crawler reached it and recorded its controls and blocked edges, but tried none of its actions. False otherwise, and false on a state that is new or was unreachable. Set on the state's `depth` when it was explored; a later shorter path lowers `depth` but never clears `depthCapped` (the state is not re-explored, so it was never expanded). Never set in `full` or `flows` mode, where `maxDepth` is only a priority penalty. | `schema-v2-contract` (1a). `depth-semantics-best-first` (2a) keeps it correct per mode. |
 | `screenshot` | `Screenshot \| null`: the full-page shot of the state. `null` when screenshots are off, the state's route matches `excludeRoutes`, or the capture failed (the crawl goes on); then there is no image file for the state either. | `screenshot-capture` (1a) |
 | `landmarks` | `Landmark[] \| null`: the ARIA landmarks on the screen, non-hidden only, in document order. `Control.landmark` and `Control.navLandmark` index into this array. Always an array (possibly `[]`) from the collector; `null` only in snapshots taken before it reported landmarks. Detection rules: [Structure facts](#structure-facts-collector-rules). | `collector-structure-facts` (1b) |
 | `stepMarkers` | `StepMarkers \| null`: signs that the screen is one step of a sequence. Always an object from the collector; `null` only in snapshots taken before it reported them. | `collector-structure-facts` (1b) |

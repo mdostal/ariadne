@@ -26,7 +26,7 @@ Ariadne crawls a running app as each user role at each viewport, maps every scre
 - **Complexity**: the unweighted mean of family scores (per state, per flow, per app), labelled "basic average" and drillable to every leaf. A weighted combined heuristic comes later.
 - **Scope**: `fold` (first viewport, no scrolling) or `page` (the whole page). Every per-state leaf is measured for both.
 - **Viewport class / crawl set**: each viewport (desktop, tablet, mobile, custom, or `auto` from CSS breakpoints) is its own snapshot. A crawl set groups one run's snapshots across viewports.
-- **Depth vs Levels**: `State.depth` is the discovery depth (BFS at first discovery, under budget caps). **Levels** is the recomputed shortest path, the one used for scoring.
+- **Depth vs Levels**: `State.depth` is the discovery depth: the minimum hops from the start found so far over traversable edges (`isTraversable`), lowered when the crawl finds a shorter way in (D10). `parent`/`via` keep the first discovery path, the one that replays. **Levels** is the shortest path recomputed post-crawl from the whole graph, the one used for scoring.
 - **Coverage**: whether a state was fully explored (`complete`), capped (`partial`) or never explored (`unexplored`). Structural scores on partial crawls are flagged.
 - **Path-cost engine**: a timing model that turns a flow's steps into predicted seconds (engine A: KLM + Fitts + choice cost; engine B: Cogulator). Engines are compared on the same paths.
 - **StateMatcher**: a config predicate (route, title, heading, dialog, or control role+name) that picks the states a flow starts at, passes through or ends at.
