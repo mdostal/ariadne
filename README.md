@@ -291,6 +291,12 @@ rules are accepted and score 0 until flows mode). Patterns are exact strings, gl
 regexes (tracked files only). The rules are in [docs/flows.md](docs/flows.md); an invalid file is a
 config error naming the field. A loaded measure config is part of `configHash`.
 
+**Flow resolution.** `resolveFlows` (`src/measure/flows.ts`) turns every flow into one path: an
+`auto:<stateId>` flow to each state, the declared config flows, and joined flows that span two crawl
+sets at a declared role switch. Paths use traversable edges only and are chosen by an approximate,
+engine-independent step cost; a flow that cannot be resolved is `not-found` with the reason. See
+[docs/flows.md](docs/flows.md#flow-resolution). Flow records are not written to `scores.json` yet.
+
 **Screenshots.** Every new state gets one full-page image in `runs/<snapshot-id>/screens/`, taken at
 the moment its controls were recorded, so boxes map onto the image (lossless WebP; PNG for pages
 taller than 16,383 px). The setting is `screenshots: { enabled, maskSelectors, maxHeightPx }`, by

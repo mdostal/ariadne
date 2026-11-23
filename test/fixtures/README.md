@@ -210,3 +210,14 @@ crawls from `fx.v2Url` and asserts it; every crawler story's request-log test sh
 | the speculation-rules targets (`/private/sp-*`, `/_vercel/insights/sp-*`, `/v2/go-sp-private`, `/v2/probe/prerendered`, `/v2/probe/rules.json`) | `/v2/probe/speculation`, `/v2/probe/speculation-header` | speculation rules are neutralised before the browser reads them |
 
 Only `GET` requests may reach the fixture.
+
+## Crawl configs (test/fixtures/configs)
+
+Two crawl configs for the joined flow in `test/flows.test.ts` (flows-resolve). Their `startUrl` holds
+a placeholder origin (`http://127.0.0.1:1`): the test keeps the path, swaps in the fixture's own
+origin and its temp `outDir`, and records the file's absolute path as the crawl set's `configPath`.
+
+| File | Role | Starts at | Ends at |
+| --- | --- | --- | --- |
+| `joined-segment-a.json` | `anon` | `/v2/` (every hub link but Settings is excluded) | the blocked "Save settings" submit on `/v2/settings` |
+| `joined-segment-b.json` | `member` | `/v2/campaigns/new/step-1` (the hub and the campaigns list are excluded) | the blocked "Publish" on step 3 |

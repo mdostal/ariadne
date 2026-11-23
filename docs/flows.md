@@ -3,8 +3,8 @@
 A flow is a task a person does in the app, declared in the target's measure config
 (`configs/<target>.measure.json`) as a start, an optional series of stops and a goal. Each is a
 **state matcher**. This page covers the matcher rules (contract C4: `src/measure/matcher.ts` and
-`src/measure/config.ts`). Flow resolution and path costs are documented with the stories that
-add them.
+`src/measure/config.ts`) and [flow resolution](#flow-resolution) (`src/measure/flows.ts`), which
+turns every flow into one path. Path timing is documented with the engines that do it.
 
 ## StateMatcher
 
@@ -157,7 +157,9 @@ discovery order, that satisfies each `to`.
 - a `measureConfigVersion` other than 1, or a `target` that is not a slug;
 - a duplicate or non-slug flow id, or a missing `name` or `to`;
 - an invalid matcher;
-- a joined flow with fewer than 2 segments, or a seam other than `role-switch`;
+- a joined flow with fewer than 2 or more than 8 segments (`MAX_JOINED_SEGMENTS`), or a seam other
+  than `role-switch`;
+- a `via` with more than 16 stops (`MAX_VIA_STOPS`) on a flow or a segment;
 - `presets` that is not an object of objects (the preset shape belongs to the path-cost engine);
 - a `presetFor` without all four viewport classes;
 - a `levelsK` that is not an integer >= 1;
@@ -203,3 +205,179 @@ Each rule has exactly one match key: `route`, a TextPattern, or `feature`, a fea
 are allowed. `validatePriorities` names the failing field, for example `rules[0].weight`. The
 priority frontier (docs/decisions.md D10) adds each matching route rule's weight to a state's
 priority; `feature` rules score 0 until crawl-mode-flows.
+
+## Flow resolution
+
+`resolveFlows(graph, cfg, opts)` (`src/measure/flows.ts`) takes one measured snapshot and its
+resolved measure config and returns one record per flow. Each record is `resolved` with a single
+`FlowPath` (contract C5, `src/measure/engines/types.ts`), or `not-found` with an error. It only
+chooses paths. Engines time the chosen path afterwards and never pick their own (grill H5), so two
+engines always time the same steps.
+
+```ts
+interface PathStep { from: string; to: string | null;   // to null = blocked last step
+  action: ActionRef; control: Control | null; blocked: boolean; segment: number }
+interface FlowPath { flowId: FlowId; steps: PathStep[]; seams: number[];
+  viewport: Viewport & { class: ViewportClass } }
+interface ResolvedFlow { id; name; kind: 'auto' | 'config' | 'joined'; status: 'resolved' | 'not-found';
+  path: FlowPath | null; fewestHops: number | null; error: string | null; coverage: Coverage }
+```
+
+The result lists the declared flows in config order, then the auto flows in discovery order. It is
+deterministic: the same graph, config and options give an identical result, and nothing passed in is
+changed. A step's `action` and `control` are the graph's own objects.
+
+### The three kinds
+
+- **Auto.** One flow per state other than the start state: id `auto:<stateId>`, name
+  `Reach <title, or the route when the title is empty>`. The target is that state id, not a matcher.
+  `fewestHops` is the same number as the `levels.minSteps` leaf. A snapshot with no start state has
+  no auto flow.
+- **Config.** A `FlowDecl`. `from` defaults to the start state (the first state with no parent at
+  depth 0). `via` stops are passed in order. Every step has `segment: 0` and `seams` is empty.
+- **Joined.** A `JoinedFlowDecl`. Each segment is resolved like a config flow, in the graph of its
+  own crawl set, and the segments' steps are concatenated. Each step carries its segment index, and
+  `seams` holds the index of the first step of every segment after the first. The role switch at a
+  seam is declared and shown. It is never crawled.
+
+### The traversable-edge rule
+
+A path uses only traversable edges: `to !== null` and `note` is null, `inferred-from-href` or
+`new-tab`. This is `isTraversable()` in `src/measure/graph.ts`, the same function the Levels and
+Connectivity leaves use. `activated` is not consulted. An `inferred-from-href` edge is a link to a
+known state that a user can click, so it is traversed like a performed edge. Blocked edges (risky,
+`robots`, `excluded`), `budget:*` edges and `left-app` edges are never traversed, whatever their `to`.
+
+The one exception is the last step of a flow whose `to` has a `control`.
+
+### The last step of a `to.control` flow
+
+When `to` names a control, `to` first selects states as any matcher does, and the path then ends by
+pressing that control on the chosen state. For each non-hidden control with the role (when given)
+and a matching name:
+
+| What the graph holds for the control | The last step |
+|---|---|
+| A traversable edge | That edge: `to` is the state it leads to, `blocked: false`. |
+| An edge that maps the control without pressing it (`to: null`, a risk, `activated: false`) | `to: null`, `blocked: true`, the edge's action. |
+| No such edge, but the control's own `risk` is set | `to: null`, `blocked: true`, a click on the control. |
+| Only an exit outside the graph (`budget:*`, `left-app`, a new tab with no state) | Nothing: the control was pressed, but its result is not in the graph. |
+| No edge and no risk | Nothing: the control was never pressed. |
+
+When no matching state gives a last step, the flow is `not-found`. The error is
+`control pressed, but its result is outside the graph (<the edge notes>)` when the crawler pressed
+the control and the result was a budget or left-app exit, and `control never pressed` otherwise. No
+outcome is made up. A blocked press is only ever the last step of a config flow or of a joined
+segment.
+
+### Path selection and match precedence
+
+A config flow or segment is one Dijkstra search over the traversable edges, from every state that
+matches `from` to every state that matches `to`. The search is layered by how many `via` stops the
+walk has passed: arriving at a state passes every next stop that state satisfies. A label is
+(approximate cost, hops, discovery order of the `from` state the path starts at), compared in that
+order. The result is the best path over the whole flow by the C4 precedence:
+
+1. the lowest total approximate cost, through the `via` stops in order;
+2. then the fewest hops among paths of that cost;
+3. then the `to` state with the lower discovery order (the index in `graph.states`);
+4. then the `from` state with the lower discovery order.
+
+Stops are not chosen one leg at a time. A stop that is near the start but cannot reach the rest of
+the flow is never chosen, and a nearer stop loses to a farther one that gives a cheaper whole path.
+A state may satisfy several stops at once, and a start that already matches a stop passes it with no
+step. When several states match `from`, the path starts at the one that gives the best path, and a
+tie between two of them goes to the one discovered first, whatever states lie in between. With
+`to.control`, the path and the press are chosen together by total cost, then hops, then discovery
+order, then control order, then edge order.
+
+`fewestHops` is a separate unweighted count: the fewest steps from the same `from` states to the same
+`to` states, passing the `via` stops in order, with a final press counted as one step. It is in the
+same unit as `path.steps`, so `fewestHops <= path.steps.length` always holds. The two differ when
+the cheapest path takes more, cheaper steps. For a joined flow it is the sum over the segments.
+
+### The approximate step cost
+
+`approxStepCost(action, preset)` prices one step in seconds from the preset's constants alone. It
+reads no control box and belongs to no engine. The preset is
+`cfg.presets[cfg.presetFor[viewport.class]]`. `Pbar` is a fixed 2-bit pointing estimate.
+
+| Action | Pointer preset (`touch: false`) | Touch preset (`touch: true`) |
+|---|---|---|
+| `Pbar` | `fitts.a + 2 * fitts.b` | `tap.a + 2 * tap.b` |
+| click, or a blocked press | `M + Pbar + 2B` | `M + Pbar` |
+| type | click + `K * length(action.value ?? '')` | the same |
+| select | `M + 2 * (Pbar + 2B)` | `M + 2 * Pbar` |
+| navigate | `M` | `M` |
+
+Costs are summed in whole microseconds, so two paths with equal cost compare equal and the tie goes
+to hops. When the config declares no preset for the viewport class, every step costs 1 and the
+cheapest path is a fewest-hops path. A declared preset that cannot price a step (a missing or
+non-finite constant, or a step that would cost less than zero) is a `ConfigError`.
+
+### Joined flows and crawl sets
+
+A segment's `config` is a crawl config path. A relative one resolves against the measure config
+file's directory. Segment 0 is resolved in the member being measured, and the joined record is
+produced only for members whose crawl set was crawled with `segments[0].config`
+(`opts.memberConfigPath`, from `set.json`). Other members, and snapshots outside any crawl set, have
+no record for it.
+
+Each later segment is resolved in the graph that `segmentGraphLookup(read, viewportClass,
+viewportName)` gives for its config:
+
+- crawl sets are tried newest first (`createdAt`, then id);
+- a set counts when its `set.json` `configPath` is the same absolute path;
+- in it, the member with the same viewport name is preferred, then the first member of the same
+  viewport class in manifest order;
+- a member with no snapshot, no readable graph, or a graph of another set or class is passed over.
+
+`segmentReadIn(runsRoot)` supplies the sets and graphs through the read library's checked readers.
+
+### Not found
+
+A `not-found` flow has `path: null`, `fewestHops: null` and an `error` that names what failed:
+
+| Case | Error starts with |
+|---|---|
+| `from`, `to` or a `via` stop matches no state | `from matches no state: {…}`, `to matches no state: {…}`, `via[i] matches no state: {…}` |
+| States match, but no traversable path joins them | `no traversable path from … to a state matching …`, naming the first stop (or `to`) that cannot be reached after the stops before it |
+| The `to.control` control was never pressed and is not risky | `control never pressed` |
+| The `to.control` control was pressed, with a budget or left-app exit only | `control pressed, but its result is outside the graph (…)` |
+| An auto flow's path would pass the auto-flow step cap | `auto-flow step cap: …` |
+| A joined segment has no crawl set, or does not resolve | `segment i (role …, config <absolute path>): …` |
+| A cap was exceeded | the cap and the number found |
+
+### Partial crawls
+
+Paths use recorded edges only, so on a crawl that is not complete a resolved path is the cheapest
+found so far, and a `not-found` goal may still exist. Every record carries `coverage`, the
+`graphCoverage` of the graph searched (for a joined flow, of all its segments' graphs together: see
+[docs/measure.md](measure.md)). When it is not `complete`, a `not-found` error also says how many
+states are not fully explored. An unexplored state can be a goal, but no path passes through it,
+because it has no recorded exits. When the snapshot logged unreachable states, the error adds that
+`reach()` may have failed and left edges out (t-034).
+
+### Caps
+
+| Cap | Value | Past it |
+|---|---|---|
+| `MAX_SEARCH_STATES` | 20,000 states | no flow is resolved in that graph; declared flows are `not-found`, and there are no auto flows |
+| `MAX_SEARCH_EDGES` | 400,000 edges | the same |
+| `MAX_VIA_STOPS` | 16 per flow or segment | `validateMeasureConfig` refuses the config (`invalid-config`, naming the field); a config that skipped validation gets that flow `not-found` |
+| `MAX_JOINED_SEGMENTS` | 8 per joined flow | the same |
+| `MAX_AUTO_FLOW_STEPS` | 200,000 steps over all auto flows of one snapshot | the auto flow whose path would pass the total is `not-found`; shorter ones after it are still built |
+
+A config flow or segment runs one Dijkstra search and one breadth-first search over (state, stops
+passed): at most (via + 1) × V search nodes and (via + 1) × E edges each, so 340,000 nodes and
+6,800,000 edges at the caps. All auto flows of a snapshot share one Dijkstra search and one
+breadth-first search over the plain graph.
+
+**Auto-flow paths.** A snapshot has one auto flow per state, and a path can be as long as the graph
+is deep, so the paths together could hold V × depth steps. They are built in discovery order, and
+their total is capped at `MAX_AUTO_FLOW_STEPS`. A path's length is known before it is built, so
+nothing past the cap is allocated. A chain of 20,000 states resolves in under a second, with 632
+auto flows built and the rest `not-found` by the cap. A flayr-size member (about 120 states) holds a
+few hundred steps. For path-selection-leaves: every step references the graph's own `action` and
+`control` objects, so the paths cost little in memory, but each step written to `scores.json` is a
+full copy of its control. Budget for at most 200,000 steps per member, and time flows one at a time.

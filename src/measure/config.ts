@@ -15,7 +15,7 @@ import type { ViewportClass } from '../model.ts';
 import { isSlug, SLUG_RE } from '../paths.ts';
 import type { FeatureId } from './features.ts';            // C7, declared once in features.ts (feature-inventory)
 import { validateStateMatcher, validateTextPattern, type StateMatcher, type TextPattern } from './matcher.ts';
-import type { EnginePreset } from './scores.ts';           // C5 placeholder until flows-resolve moves it to engines/types.ts
+import type { EnginePreset } from './engines/types.ts';    // C5, declared once in engines/types.ts (flows-resolve)
 
 // ---------- C4 ----------
 
@@ -57,6 +57,11 @@ const SEGMENT_KEYS = ['role', 'config', 'from', 'to', 'via'];
 const PRIORITIES_KEYS = ['prioritiesVersion', 'target', 'rules'];
 const RULE_KEYS = ['match', 'weight'];
 
+/** The most `via` stops one flow or joined segment may list (flow resolution searches one layer per stop). */
+export const MAX_VIA_STOPS = 16;
+/** The most segments one joined flow may list. */
+export const MAX_JOINED_SEGMENTS = 8;
+
 /** The largest absolute priority weight (rules, `--priority` flags and frontier weights): sums stay far from overflow. */
 export const MAX_PRIORITY_WEIGHT = 1e6;
 
@@ -88,6 +93,7 @@ function validateEnds(o: Record<string, unknown>, field: string): void {
   validateStateMatcher(o.to, TRACKED, `${field}.to`);
   if (o.via !== undefined) {
     if (!Array.isArray(o.via)) throw new ConfigError(`${field}.via must be an array of matchers`);
+    if (o.via.length > MAX_VIA_STOPS) throw new ConfigError(`${field}.via lists ${o.via.length} stops (at most ${MAX_VIA_STOPS})`);
     o.via.forEach((m, i) => validateStateMatcher(m, TRACKED, `${field}.via[${i}]`));
   }
 }
@@ -106,6 +112,7 @@ function validateFlow(f: unknown, field: string): void {
   if ('segments' in f) {
     onlyKeys(f, JOINED_KEYS, field);
     if (!Array.isArray(f.segments) || f.segments.length < 2) throw new ConfigError(`${field}.segments must list at least 2 segments`);
+    if (f.segments.length > MAX_JOINED_SEGMENTS) throw new ConfigError(`${field}.segments lists ${f.segments.length} segments (at most ${MAX_JOINED_SEGMENTS})`);
     if (f.seam !== 'role-switch') throw new ConfigError(`${field}.seam must be "role-switch" (got ${JSON.stringify(f.seam)})`);
     f.segments.forEach((s: unknown, i: number) => {
       const sf = `${field}.segments[${i}]`;
@@ -124,7 +131,8 @@ function validateFlow(f: unknown, field: string): void {
 /**
  * Throws ConfigError naming the field unless `mc` is a valid MeasureConfig: measureConfigVersion 1;
  * target a slug; flows an array of FlowDecl / JoinedFlowDecl with unique slug ids (a joined flow has
- * at least 2 segments and seam 'role-switch'); every matcher valid, `{ re }` allowed (tracked file);
+ * 2 to MAX_JOINED_SEGMENTS segments and seam 'role-switch'; `via` lists at most MAX_VIA_STOPS stops);
+ * every matcher valid, `{ re }` allowed (tracked file);
  * presets an object of objects (their shape is C5's); presetFor naming a preset for each of the four
  * ViewportClass values; levelsK an integer >= 1. Unknown keys are refused, so a typo never silently
  * drops a condition. Returns `mc` typed.

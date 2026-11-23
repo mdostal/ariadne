@@ -8,9 +8,10 @@
 // node:sqlite or src/store.ts. The SQLite mirror is written by src/measure/index.ts.
 import { createHash } from 'node:crypto';
 import { canonicalJson } from '../config.ts';
-import type { ActionRef, Control, Viewport, ViewportClass } from '../model.ts';
+import type { ViewportClass } from '../model.ts';
 import type { FeatureId } from './features.ts';            // C7, declared once in features.ts (feature-inventory)
 import type { FlowDecl, FlowId, JoinedFlowDecl } from './config.ts';   // C4, declared once in config.ts (statematcher-flow-config)
+import type { EnginePreset, FlowPath, PathTiming } from './engines/types.ts';   // C5, declared once in engines/types.ts (flows-resolve)
 import { writePrivateAtomic } from '../paths.ts';
 
 // FlowId is re-exported for the modules that already import it from here (features.ts, tree.ts).
@@ -76,31 +77,6 @@ export type StaleReason =
   | 'measure-config-changed'               // flows/presets differ: re-measure required
   | 'measure-version-changed'              // extraction code changed: re-measure required
   | 'leaves-added';                        // registryVersion is older: still valid, new leaves absent
-
-// ---------- C5 placeholders ----------
-// Verbatim copies of the types C2 references. Each owning story replaces its copy with an import,
-// with no shape change. FeatureId (C7) is imported from ./features.ts above; the C4 types
-// (FlowId, FlowDecl, JoinedFlowDecl) from ./config.ts.
-
-/** placeholder: flows-resolve replaces with an import (C5, src/measure/engines/types.ts). */
-export interface PathStep {
-  from: string; to: string | null;         // to null = blocked last step
-  action: ActionRef; control: Control | null; blocked: boolean; segment: number;
-}
-/** placeholder: flows-resolve replaces with an import (C5, src/measure/engines/types.ts). */
-export interface FlowPath { flowId: FlowId; steps: PathStep[]; seams: number[];
-  viewport: Viewport & { class: ViewportClass } }
-/** placeholder: flows-resolve replaces with an import (C5, src/measure/engines/types.ts). */
-export interface Operator { op: 'K' | 'P' | 'B' | 'H' | 'M' | 'TAP' | 'SCROLL' | 'CHOICE' | 'R';
-  seconds: number; step: number; note: string | null }
-/** placeholder: flows-resolve replaces with an import (C5, src/measure/engines/types.ts). */
-export interface EnginePreset {
-  name: string; touch: boolean; klm: { K: number; B: number; H: number; M: number; R: number };
-  fitts: { a: number; b: number }; tap: { a: number; b: number };
-  scroll: { perViewportSec: number }; choice: { model: 'cockburn-2007' };
-}
-/** placeholder: flows-resolve replaces with an import (C5, src/measure/engines/types.ts). */
-export interface PathTiming { seconds: number; operators: Operator[]; engine: string; version: string }
 
 // ---------- versions, config, coverage ----------
 

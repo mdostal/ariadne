@@ -114,3 +114,5 @@ references:
       Part 3, not verified: Absolute predicted seconds. KLM and Fitts constants are borrowed; flow times
       are relative (research brief §5).
       R18: KLM/Fitts constants read as real seconds | low | med | "Relative" labelling; operator breakdown visible
+carryover_notes:
+  - "flows-resolve: joined-flow paths contain blocked (to: null) press steps in the MIDDLE, at each segment end, not only as the last step; engine A must time them. Auto flows are capped at MAX_AUTO_FLOW_STEPS (200,000 total steps per snapshot); over-cap flows are not-found with a named reason. ResolvedFlow adds error and coverage beyond FlowRecord."
