@@ -194,6 +194,8 @@ references:
       (tail of the FIFO, ordered by queuedAt).
 
 carryover_notes:
+  - "crawl-mode-full review: only the mode is stored with the checkpoint; a resume without --total-states / --chunk-states drops back to hardMaxStates. The run queue must store each job's caps (mode, totalStates, chunkStates, session limit) and pass them on every chunk."
+  - "Fold triage t-031 in here: multi-day queued crawls span deploys. Record appVersion per chunk and warn (or refuse, per config) when it changes between chunks of one member; show it in the job status."
   - "ui-crawl-sets-list reads chunksCompleted of a finished member from the first 64 bytes of checkpoint.json and only when `checkpointVersion` is the FIRST key. The CheckpointV2 writer must emit checkpointVersion first; add a test that pins the key order."
   # Added during Epic 1 execution (reviews and integration); read before research.
   - "LockHandle/acquireLockHandle live in src/lock.ts (viewport-presets-crawl-sets): import, don't redeclare. src/jobs.ts and `jobs list|cancel` already exist (ui-scaffold-guards): extend."
