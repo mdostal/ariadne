@@ -9,16 +9,21 @@
 // labels) is a React text node or attribute value, and every crawled URL goes through CrawledLink
 // (SEC MOD-1). A damaged graph.json can hold anything, so values are read through text()/num guards.
 //
-// Not here yet: the viewport switcher (ui-viewport-switcher fills the slot below), the metric tree
-// and scores (3a/3b), and Epic 2's accessibility and contrast layers.
+// The viewport switcher (ui-viewport-switcher) fills the slot at the top of the right column: the
+// "same route" in the set's other members (ui/lib/same-route.ts). A snapshot outside a crawl set
+// leaves the slot empty.
+//
+// Not here yet: the metric tree and scores (3a/3b), and Epic 2's accessibility and contrast layers.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { isSetId, isSnapshotId, isStateId, loadGraph, NotFoundError, stateCoverage, type SnapshotGraph } from "@/lib/read";
 import { text } from "@/lib/format";
 import { controlCounts, controlsLayer } from "@/lib/overlay-layers";
+import { loadSwitcher } from "@/lib/same-route";
 import { CoverageLabel } from "../../../../components/Badges";
 import { CrawledLink } from "../../../../components/CrawledLink";
 import { ScreenshotOverlay } from "../../../../components/ScreenshotOverlay";
+import { ViewportSwitcher, ViewportSwitcherError } from "../../../../components/ViewportSwitcher";
 import "../../../../components/ScreenshotOverlay.css";
 
 export const dynamic = "force-dynamic";
@@ -196,6 +201,7 @@ export default async function StateDetail({ params }: { params: Promise<{ id: st
   const coverage = stateCoverage({ explored: s.explored === true, actionsCapped: Number(s.actionsCapped) || 0, depthCapped: s.depthCapped === true });
   const setCrumb = isSetId(snap?.crawlSet) ? { href: `/sets/${encodeURIComponent(snap.crawlSet)}`, label: `${text(snap.target)} · ${text(snap.role)}` } : null;
   const viewportLabel = `${viewportName}${vpW !== null && vpH !== null ? ` ${vpW}×${vpH}` : ""}`;
+  const switcher = loadSwitcher(snap?.crawlSet, id, stateId);
   return (
     <>
       <nav className="breadcrumb" aria-label="Breadcrumb">
@@ -232,8 +238,10 @@ export default async function StateDetail({ params }: { params: Promise<{ id: st
         alt={`${viewportLabel} screenshot of “${title || route}”`}
         layers={[controlsLayer(s)]}
         before={
-          // ViewportSwitcher slot: ui-viewport-switcher renders "Same route in other viewports" here.
-          <div className="viewport-switcher-slot" data-slot="viewport-switcher" />
+          <div className="viewport-switcher-slot" data-slot="viewport-switcher">
+            {switcher.kind === "ok" && <ViewportSwitcher current={switcher.current} entries={switcher.entries} />}
+            {switcher.kind === "error" && <ViewportSwitcherError retryHref={`${statesHref}/${encodeURIComponent(stateId)}`} />}
+          </div>
         }
         after={<Facts g={g} s={s} />}
       />

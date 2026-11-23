@@ -6,6 +6,10 @@
 // summarizeSnapshot (SnapshotSummary with coverage, chunksCompleted and scores {present, stale}) and
 // readRun (a run directory's graph). createReadApi() in ./index.ts calls them with its roots; none of
 // them is re-exported from there, because they take a root.
+//
+// ui-viewport-switcher adds sameRouteIn (C11 sameRoute): which states of the set's other members share
+// a state's same-route key. The key and the index builder are imported from src/measure/same-route.ts,
+// never restated, so this and scores-set.json's sameRoute agree by construction.
 import { createHash } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import { ConfigError, MAX_VIEWPORT_PX } from '../config.ts';
@@ -13,14 +17,15 @@ import {
   CRAWL_SET_MEMBER_STATUSES, CRAWL_SET_STATUSES, isSetId, type CrawlSetManifest,
 } from '../crawl/crawl-set-types.ts';
 import { coverageCounts, stateCoverage } from '../measure/coverage.ts';
-import { setScoresFileError } from '../measure/scores.ts';
+import { buildSameRoute, type SameRouteMember } from '../measure/same-route.ts';
+import { setScoresFileError, type SetScoresFile } from '../measure/scores.ts';
 import type { Graph, SnapshotMeta, ViewportClass } from '../model.ts';
 import { isSlug, PathEscapeError } from '../paths.ts';
 import { parseCheckpointGraph, parseGraphJson } from './graph-json.ts';
 import type { CrawlSetListing, CrawlSetSummary, CrawlSetViewport, SnapshotSummary } from './index.ts';
 import { activeSetIdsIn } from './queue.ts';
 import { scoresBytesStaleness } from './scores.ts';
-import { isSnapshotId, NotFoundError, readBytesIn, readPrefixIn, readTextIn, resolveIn } from './validate.ts';
+import { isSnapshotId, isStateId, NotFoundError, readBytesIn, readPrefixIn, readTextIn, resolveIn } from './validate.ts';
 
 /**
  * The one coverage rule (unexplored = !explored; partial = explored && (actionsCapped > 0 ||
@@ -399,4 +404,149 @@ export function listRunsIn(root: string, home: string): { sets: CrawlSetListing[
   const inSets = new Set<string>();
   for (const s of sets) if (s.readable) for (const v of s.viewports) if (v.snapshotId !== null) inSets.add(v.snapshotId);
   return { sets, others: all.map((r) => r.summary).filter((x) => !inSets.has(x.id)) };
+}
+
+// ---------- same route (C11 sameRoute, ui-viewport-switcher) ----------
+
+/** The fields of a member's states the same-route index needs. */
+type RouteStates = SameRouteMember['states'];
+
+/** A crawled member as read for sameRoute: its graph file's bytes and how to get its states. */
+interface RouteMemberRead {
+  snapshotId: string;
+  /** sha256 of graph.json; null while the member has only checkpoint.json (a crawl that has not stopped). */
+  graphHash: string | null;
+  /** The graph file's text, parsed only when the index has to be computed. */
+  text: string;
+  kind: 'graph' | 'checkpoint';
+}
+
+/**
+ * Parsed member states, keyed by the content they were parsed from (`<kind>:<sha256>`), so an entry
+ * can never be out of date (the rule of every src/read cache). Bounded: the oldest entry goes first.
+ */
+const ROUTE_CACHE_MAX = 16;
+const routeCache = new Map<string, { id: unknown; crawlSet: unknown; states: RouteStates }>();
+
+const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
+
+/** The id, crawl set and same-route fields of a member graph; states whose fields are not the C1 types are left out. */
+function parsedRouteGraph(r: RouteMemberRead): { id: unknown; crawlSet: unknown; states: RouteStates } {
+  const key = `${r.kind}:${r.graphHash ?? sha256(Buffer.from(r.text))}`;
+  const hit = routeCache.get(key);
+  if (hit) return hit;
+  const g = r.kind === 'graph' ? parseGraphJson(r.text) : parseCheckpointGraph(r.text);
+  const states: RouteStates = [];
+  for (const s of Array.isArray(g.states) ? g.states : []) {
+    if (typeof s !== 'object' || s === null || !isStateId(s.id) || typeof s.route !== 'string' || !isStrings(s.dialogs) || !isStrings(s.selectedTabs)) continue;
+    states.push({ id: s.id, route: s.route, dialogs: s.dialogs, selectedTabs: s.selectedTabs });
+  }
+  const entry = { id: g.snapshot?.id, crawlSet: g.snapshot?.crawlSet, states };
+  if (routeCache.size >= ROUTE_CACHE_MAX) routeCache.delete(routeCache.keys().next().value as string);
+  routeCache.set(key, entry);
+  return entry;
+}
+
+/**
+ * A crawled member's graph file under `root`: graph.json, else checkpoint.json while its crawl runs.
+ * null when it has neither, or when its run directory or graph file is a symlink or resolves outside
+ * the runs root (the member is then left out).
+ */
+function readRouteMember(root: string, snapshotId: string): RouteMemberRead | null {
+  try {
+    const bytes = readBytesIn(root, snapshotId, 'graph.json');
+    if (bytes !== null) return { snapshotId, graphHash: sha256(bytes), text: bytes.toString('utf8'), kind: 'graph' };
+    const text = readTextIn(root, snapshotId, 'checkpoint.json');
+    return text === null ? null : { snapshotId, graphHash: null, text, kind: 'checkpoint' };
+  } catch (e) {
+    if (e instanceof PathEscapeError) return null;
+    throw e;
+  }
+}
+
+/**
+ * scores-set.json's sameRoute when it is current for `members`: the file is this set's SetScoresFile,
+ * it lists exactly these members, every one of them has a graph.json, and every recorded graphHash is
+ * the sha256 of that graph.json now. null otherwise (no file, a symlink, another set, malformed, or
+ * stale), and the caller computes the index from the member graphs instead. State ids that are not
+ * isStateId are dropped from the returned index.
+ */
+function currentSetIndex(root: string, setId: string, members: RouteMemberRead[]): SetScoresFile['sameRoute'] | null {
+  let text: string | null;
+  try {
+    text = readTextIn(root, 'sets', setId, 'scores-set.json');
+  } catch (e) {
+    if (e instanceof PathEscapeError) return null;
+    throw e;
+  }
+  if (text === null) return null;
+  let file: unknown;
+  try {
+    file = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (setScoresFileError(file) !== null) return null;
+  const f = file as SetScoresFile;
+  if (f.setId !== setId || f.members.length !== members.length) return null;
+  const hashes = new Map(f.members.map((m) => [m.snapshotId, m.graphHash]));
+  if (!members.every((m) => m.graphHash !== null && hashes.get(m.snapshotId) === m.graphHash)) return null;
+  // Defence in depth: the file is checked for shape, not for id syntax, so only state ids that pass
+  // isStateId are handed on (the UI builds links from them).
+  const index: SetScoresFile['sameRoute'] = {};
+  for (const [key, bySnap] of Object.entries(f.sameRoute)) {
+    const kept: Record<string, string[]> = {};
+    for (const [snap, ids] of Object.entries(bySnap)) kept[snap] = ids.filter((id) => isStateId(id));
+    index[key] = kept;
+  }
+  return index;
+}
+
+/**
+ * C11 sameRoute for crawl set `m` (its set.json, already read and checked) under `root`: for state
+ * `stateId` of member `snapshotId`, one key per OTHER crawled member whose graph can be read, mapping
+ * to that member's sorted state ids with the same same-route key (sameRouteKey), [] when it has none.
+ * Pending members (no snapshot) and members whose graph cannot be read are not keys; the caller draws
+ * them from the manifest.
+ *
+ * Source: scores-set.json's sameRoute when it is current (currentSetIndex), else buildSameRoute over
+ * the member graphs, with the rules measureSet applies (a graph of another snapshot id or crawl set
+ * is not this set's member). Both give the same index for the same graph.json bytes.
+ *
+ * Throws NotFoundError for a snapshot or state id that is malformed, a snapshot that is not a crawled
+ * member of the set or whose graph cannot be read, and a state that is not in it. Every file is read
+ * through the descriptor-checked reader under `root` (no symlink below it). @internal
+ * src/read/index.ts only (takes a root).
+ */
+export function sameRouteIn(root: string, m: CrawlSetManifest, snapshotId: string, stateId: string): Record<string, string[]> {
+  const notFound = (): NotFoundError => new NotFoundError(`No state ${shown(stateId)} of snapshot ${shown(snapshotId)} in crawl set ${shown(m.id)}`);
+  if (!isSnapshotId(snapshotId) || !isStateId(stateId)) throw notFound();
+  const ids = [...new Set(m.members.flatMap((x) => (x.snapshotId !== null && isSnapshotId(x.snapshotId) ? [x.snapshotId] : [])))];
+  if (!ids.includes(snapshotId)) throw notFound();
+  const read = ids.map((id) => readRouteMember(root, id)).filter((r): r is RouteMemberRead => r !== null);
+  let index = currentSetIndex(root, m.id, read);
+  let members = read.map((r) => r.snapshotId);
+  if (index === null) {
+    const built: SameRouteMember[] = [];
+    for (const r of read) {
+      let g: ReturnType<typeof parsedRouteGraph>;
+      try {
+        g = parsedRouteGraph(r);
+      } catch {
+        continue; // another schemaVersion or a corrupt file: not readable, so not a key
+      }
+      if (g.id !== r.snapshotId || (g.crawlSet != null && g.crawlSet !== m.id)) continue;
+      built.push({ snapshotId: r.snapshotId, states: g.states });
+    }
+    index = buildSameRoute(built);
+    members = built.map((b) => b.snapshotId);
+  }
+  if (!members.includes(snapshotId)) throw notFound();
+  // Own properties only: a snapshot id such as 'constructor' must not reach Object.prototype.
+  const idsOf = (bySnap: Record<string, string[]>, id: string): string[] => (Object.hasOwn(bySnap, id) ? bySnap[id] : []);
+  const key = Object.keys(index).find((k) => idsOf(index[k], snapshotId).includes(stateId));
+  if (key === undefined) throw notFound();
+  const out: Record<string, string[]> = {};
+  for (const id of members) if (id !== snapshotId) out[id] = [...idsOf(index[key], id)];
+  return out;
 }

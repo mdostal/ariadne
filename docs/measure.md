@@ -117,7 +117,9 @@ that member's state ids for it; a member with none has no entry. Every key of ev
 including keys only one member has. Keys, snapshot ids and state id lists are in ascending code-unit
 order, so the same members always give the same bytes. The rule lives in one pure module,
 `src/measure/same-route.ts` (`sameRouteKey`, `buildSameRoute`; type-only imports), which the read
-library's `sameRoute()` (C11) uses too, so the two never drift apart. The key does not escape `,` or
+library's `sameRoute()` (C11) uses too, so the two never drift apart. The UI's viewport switcher reads it
+through `sameRoute()`, which returns this index's entries for one state, from `scores-set.json` when
+every member `graphHash` matches the current `graph.json` and from `buildSameRoute` otherwise. The key does not escape `,` or
 `|`, so a dialog or tab name that contains one can make two different states share a key; the index
 then lists both.
 

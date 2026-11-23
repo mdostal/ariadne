@@ -256,6 +256,27 @@ Space selects it and marks its row in the items list beside the image, and activ
 focuses and selects its box. "Skip to items list" jumps past the boxes. "Fit width" and "100 %" zoom
 the image; boxes are placed as fractions of the screenshot's size, so they stay aligned at both.
 
+**Viewport switcher.** At the top of State detail's right column, "Same route in other viewports"
+lists every member of the state's crawl set in set order and jumps to the state with the same route
+there. *Same route* means the same route, the same open dialogs and the same selected tabs (each list
+sorted, so their order does not matter): the key in `src/measure/same-route.ts`, which `ariadne
+measure` also writes to `scores-set.json`. It is not "the same state": a route can render differently
+per viewport (a mobile hamburger menu), so the switcher never says "same state". Its entries:
+
+| Entry | Shows |
+|---|---|
+| This member | "desktop 1440×900 · this view" (marked current, not a link) |
+| One match | one link named by the viewport and its size, opening that member's state |
+| No match | "no same-route state in mobile" (text and icon, no link) |
+| Several matches | a button "tablet 768×1024 · 2 same-route states" opening a list of links: title, dialogs or tabs, and the first 8 characters of the state id. Enter or Space opens it, the arrow keys move through it, Escape closes it. |
+| Pending member | "mobile: not crawled" |
+| Unreadable member | "tablet: could not read its snapshot" (its graph is corrupt, from another set, or reached through a symlink; the other entries still show) |
+| Error | "Could not work out same-route states" with Retry, in place of the entries, when the set or the current snapshot cannot be worked out for another reason; the rest of the page is unaffected |
+
+A snapshot that belongs to no crawl set shows no switcher. The read library answers from
+`scores-set.json` when its member hashes match the current `graph.json` files, and otherwise works
+the index out from the member graphs, so the switcher works before a set is measured.
+
 The dashed **fold line** sits at the snapshot's viewport height (`Snapshot.viewport.height`), the
 pinned fold rule that measure uses; the collector's `visibility: 'folded'` flag is never read. "Jump
 to fold" scrolls to it. Layers are plain data (`ui/lib/overlay-layers.ts`): a new layer (Epic 2's

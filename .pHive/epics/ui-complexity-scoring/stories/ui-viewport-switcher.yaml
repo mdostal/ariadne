@@ -1,7 +1,7 @@
 id: ui-viewport-switcher
 epic: ui-complexity-scoring
 title: Viewport switcher on state detail - jump to the "same route" in other viewports, with match, no-match and several-matches states
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 1d

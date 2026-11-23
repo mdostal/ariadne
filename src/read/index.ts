@@ -11,7 +11,7 @@
 //   src/store.ts, src/measure): resolveIn/openIn/readTextIn/readBytesIn (validate.ts),
 //   readGraphJson (graph-json.ts) and readScoresFileAtPath/scoresStalenessAtPath/loadScoresIn/
 //   curvesReaderIn/scoresBytesStaleness/leafQuantilesIn (scores.ts), loadFeaturesIn (artifacts.ts), activeSetIdsIn
-//   (queue.ts) and readRun/summarizeRun/listCrawlSetsIn/listSnapshotsIn/listRunsIn (sets.ts). They
+//   (queue.ts) and readRun/summarizeRun/listCrawlSetsIn/listSnapshotsIn/listRunsIn/sameRouteIn (sets.ts). They
 //   are imported from their own modules and never re-exported here, so the UI server, which imports
 //   only this file, cannot reach them.
 // - Every id, name or path a caller passes is checked by its validator in validate.ts, every file
@@ -21,7 +21,8 @@
 // - Every call reads the files again. The caches are keyed by content, so they can never be out of
 //   date (src/read/scores.ts): loadScores' scored result (scores.json bytes + curves version), the
 //   parsed scores.json (its bytes; shared by loadScores and leafQuantiles) and leafQuantiles' result
-//   (the bytes of every member it covers).
+//   (the bytes of every member it covers), and sameRoute's parsed member states (each graph file's
+//   bytes; src/read/sets.ts).
 import type { CoverageCounts, LeafRegistry, SetScoresFile, StaleReason } from '../measure/scores.ts';
 import type { CrawlMode, Graph, SnapshotMeta, ViewportClass } from '../model.ts';
 import type { CrawlSetManifest, CrawlSetMember } from '../crawl/crawl-set-types.ts';
@@ -34,8 +35,8 @@ import { listJobsIn, loadJobIn } from './queue.ts';
 import { REGISTRY } from '../measure/leaves/registry.ts';
 import { curvesReaderIn, leafQuantilesIn, loadScoresIn, type LeafQuantiles, type LoadedScores } from './scores.ts';
 import { readScreenshotIn, type ScreenshotFile } from './screenshot.ts';
-import { listCrawlSetsIn, listRunsIn, listSnapshotsIn, readCrawlSetManifest, readRun } from './sets.ts';
-import { isFileIn, isScreenshotPath, isSetId, isStateId, NotFoundError, resolveIn } from './validate.ts';
+import { listCrawlSetsIn, listRunsIn, listSnapshotsIn, readCrawlSetManifest, readRun, sameRouteIn } from './sets.ts';
+import { isFileIn, isScreenshotPath, isSetId, isSnapshotId, isStateId, NotFoundError, resolveIn } from './validate.ts';
 import type { CurvesFile, CurvesSelection } from '../measure/curves.ts';
 import type { ScoredSnapshot } from '../measure/tree.ts';
 
@@ -128,6 +129,11 @@ export interface ReadApi {
    * for a file that is gone, a symlink, or not the image type its extension names.
    */
   loadScreenshot(snapshotId: string, stateId: string): ScreenshotFile;
+  /**
+   * ui-viewport-switcher: for state `stateId` of member `snapshotId`, one key per OTHER crawled member
+   * of crawl set `setId` whose graph can be read, mapping to its sorted state ids with the same
+   * same-route key (src/measure/same-route.ts), [] for none. Pending members are not keys.
+   */
   sameRoute(setId: string, snapshotId: string, stateId: string): Record<string, string[]>;
   /**
    * Additive to C11 (ui-states-table): the within-set quantile of every ok raw state-leaf value over
@@ -225,7 +231,7 @@ export interface SnapshotSummary {
 /** The ReadApi functions that exist today. */
 export type AvailableReadApi = Pick<ReadApi,
   'listCrawlSets' | 'listRuns' | 'listSnapshots' | 'loadGraph' | 'screenshotPath' | 'loadJob' | 'listJobs' | 'loadScores' | 'listCurves' | 'loadCurves'
-  | 'loadFeatures' | 'loadScreenshot' | 'leafQuantiles' | 'loadSetViewports'>;
+  | 'loadFeatures' | 'loadScreenshot' | 'leafQuantiles' | 'loadSetViewports' | 'sameRoute'>;
 
 /** Where the library reads from. Set by code or by the environment (src/paths.ts), never by a request. */
 export interface ReadRoots {
@@ -412,8 +418,20 @@ export function createReadApi(
     };
   }
 
+  /**
+   * C11 sameRoute (src/read/sets.ts sameRouteIn): the three ids are checked with their validators
+   * before anything is read; set.json comes from readSet, member graphs and scores-set.json through
+   * openIn() under the runs root. Every refusal is NotFoundError.
+   */
+  function sameRoute(setId: string, snapshotId: string, stateId: string): Record<string, string[]> {
+    if (!isSetId(setId) || !isSnapshotId(snapshotId) || !isStateId(stateId)) {
+      throw new NotFoundError(`No state ${shown(stateId)} of snapshot ${shown(snapshotId)} in crawl set ${shown(setId)}`);
+    }
+    return sameRouteIn(root, readSet(setId), snapshotId, stateId);
+  }
+
   return {
     listCrawlSets, listRuns, listSnapshots, loadGraph, screenshotPath, loadJob, listJobs, loadScores, listCurves, loadCurves, loadFeatures,
-    loadScreenshot, leafQuantiles, loadSetViewports,
+    loadScreenshot, leafQuantiles, loadSetViewports, sameRoute,
   };
 }

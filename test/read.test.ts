@@ -182,6 +182,7 @@ const READ_API_METHODS: Record<string, string> = {
   loadFeatures: 'snapshot id (isSnapshotId; features.json read through openIn, feature-inventory)',
   leafQuantiles: 'crawl set id (isSetId; set.json and member scores.json read through openIn), { viewportClass, scope } checked against fixed lists (ui-states-table)',
   loadSetViewports: 'crawl set id (isSetId; set.json read through openIn), no member graph read (ui-states-table)',
+  sameRoute: 'crawl set id, snapshot id, state id (isSetId, isSnapshotId, isStateId before any read; set.json, member graphs and scores-set.json read through openIn; ui-viewport-switcher)',
 };
 
 test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root: its exports are exactly the allowlist', () => {
@@ -198,6 +199,8 @@ test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root:
     assert.throws(() => methods.screenshotPath(p, hex(1)), isNotFound, p);
     assert.equal(methods.loadJob(p), null, p);
     assert.throws(() => methods.loadFeatures(p), isNotFound, p);
+    assert.throws(() => methods.sameRoute(p, 'snap-a', hex(1)), isNotFound, p);
+    assert.throws(() => methods.sameRoute('x-signed-out-set-20261121T000000Z', p, hex(1)), isNotFound, p);
   }
   // The validators accept no path, and rankStates is given a value, not a file.
   for (const p of ['/etc/passwd', '../x', 'a/b']) {
@@ -495,7 +498,7 @@ test('request input never selects the root: no function takes one, and a path pa
   const a = api(root);
   assert.deepEqual(Object.keys(a).sort(), [
     'leafQuantiles', 'listCrawlSets', 'listCurves', 'listJobs', 'listRuns', 'listSnapshots', 'loadCurves', 'loadFeatures', 'loadGraph', 'loadJob',
-    'loadScores', 'loadScreenshot', 'loadSetViewports', 'screenshotPath',
+    'loadScores', 'loadScreenshot', 'loadSetViewports', 'sameRoute', 'screenshotPath',
   ]);
   assert.equal(a.listSnapshots.length, 0);
   assert.equal(a.listCrawlSets.length, 0);
@@ -800,6 +803,8 @@ const CURVES_LINK = 'scoring-curves@9-link';
 /** A well-formed crawl set holding snap-a, and one whose directory is a symlink out of the runs root. */
 const SET_OK_ID = 'hostile-signed-out-set-20261121T000000Z';
 const SET_LINK_ID = 'linked-signed-out-set-20261121T000000Z';
+/** A crawl set in the runs root whose member, snap-link, is a run directory symlinked out of it (ui-viewport-switcher). */
+const SET_MEMBER_LINK_ID = 'mlink-signed-out-set-20261121T000000Z';
 const Q_OPTS = { viewportClass: 'desktop', scope: 'page' };
 
 /** A valid set.json (C10) for `id` with one desktop member `snapshotId`. */
@@ -885,6 +890,16 @@ const READ_INPUT_CASES: { fn: string; why: string; args: unknown[]; refusal?: 'n
   { fn: 'loadSetViewports', why: "'..' out of the runs root", args: ['../x'] },
   { fn: 'loadSetViewports', why: 'an absolute path to a valid set directory', args: ['<outside-set>'] },
   { fn: 'loadSetViewports', why: 'a valid set id whose directory is a symlink resolving outside the runs root', args: [SET_LINK_ID] },
+  { fn: 'sameRoute', why: "'..' as the set id", args: ['../x', 'snap-a', hex(1)] },
+  { fn: 'sameRoute', why: 'an absolute path to a valid set directory', args: ['<outside-set>', 'snap-a', hex(1)] },
+  { fn: 'sameRoute', why: 'a valid set id whose directory is a symlink resolving outside the runs root', args: [SET_LINK_ID, 'snap-a', hex(1)] },
+  { fn: 'sameRoute', why: "'..' as the snapshot id", args: [SET_OK_ID, '../x', hex(1)] },
+  { fn: 'sameRoute', why: "'..' out of the runs root, to a valid snapshot", args: [SET_OK_ID, '../outside', hex(1)] },
+  { fn: 'sameRoute', why: 'a member whose run directory is a symlink resolving outside the runs root', args: [SET_MEMBER_LINK_ID, 'snap-link', hex(1)] },
+  { fn: 'sameRoute', why: 'a snapshot that is not a member of the set', args: [SET_OK_ID, 'snap-scores-link', hex(1)] },
+  { fn: 'sameRoute', why: "'..' as the state id", args: [SET_OK_ID, 'snap-a', '../x'] },
+  { fn: 'sameRoute', why: 'a state id that is a path', args: [SET_OK_ID, 'snap-a', `../../outside/screens/${hex(1)}.webp`] },
+  { fn: 'sameRoute', why: 'an unknown state', args: [SET_OK_ID, 'snap-a', hex(9)] },
 ];
 /** ReadApi functions that take a parameter which is not an id, a name or a path (an options object). Each entry says why. */
 const NO_ID_INPUT: Record<string, string> = { listJobs: 'takes only { active?: boolean }; every file it reads is a jobs directory entry checked with isJobId' };
@@ -974,6 +989,8 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   mkdirSync(outsideSet, { recursive: true });
   writeFileSync(join(outsideSet, 'set.json'), setManifest(SET_LINK_ID, 'snap-a'));
   symlinkSync(outsideSet, join(root, 'sets', SET_LINK_ID));
+  mkdirSync(join(root, 'sets', SET_MEMBER_LINK_ID));
+  writeFileSync(join(root, 'sets', SET_MEMBER_LINK_ID, 'set.json'), setManifest(SET_MEMBER_LINK_ID, 'snap-link'));
 
   const a = api(root) as unknown as Record<string, (...args: unknown[]) => unknown>;
   const outsideCurves = join(base, 'outside-curves', CURVES_LINK);
@@ -1000,6 +1017,7 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   // minimalScores has items.controls at fold only, so it is the one value at scope fold.
   assert.deepEqual(a.leafQuantiles(SET_OK_ID, { viewportClass: 'desktop', scope: 'fold' }), { 'items.controls@state': { [`snap-a:${hex(1)}`]: 0.5 } });
   assert.deepEqual((a.loadSetViewports(SET_OK_ID) as { viewports: { snapshotId: string }[] }).viewports.map((v) => v.snapshotId), ['snap-a']);
+  assert.deepEqual(a.sameRoute(SET_OK_ID, 'snap-a', hex(1)), {}, 'a one-member set: no other member, so no key');
   // listCurves does not list the symlinked file.
   assert.deepEqual((a.listCurves() as { name: string }[]).map((c) => c.name), ['scoring-curves@0-test']);
 });

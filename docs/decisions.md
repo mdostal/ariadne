@@ -617,6 +617,21 @@ the pre-exec security verdict
   `sort` and `group` parameters instead of adding a `member` parameter. A view stays shareable by URL,
   and there is one route per member, as State detail links already assume. Views keyed by a set
   (`/sets/<id>/compare`, flows) can still use `member=`.
+- **sameRoute: one rule, two sources, a content-keyed cache (2026-11-23, ui-viewport-switcher).**
+  `sameRoute(setId, snapshotId, stateId)` (C11, a createReadApi() method) checks all three ids with
+  their validators before any read, reads `set.json`, each crawled member's `graph.json` (or
+  `checkpoint.json` while it runs) and `scores-set.json` through `openIn()`, and imports
+  `sameRouteKey`/`buildSameRoute` from `src/measure/same-route.ts`. It uses `scores-set.json`'s index
+  only when the file is this set's, lists exactly the crawled members, and every recorded `graphHash`
+  is the sha256 of that member's `graph.json` now; otherwise it builds the index from the member
+  graphs with measureSet's member rules. The story asked for parsed graphs cached by file mtime and
+  size; the cache is keyed by the sha256 of the bytes instead (the member bytes are read anyway to
+  check the hashes), the rule every `src/read` cache follows, so it can never serve a stale graph.
+  It holds only each state's id, route, dialogs and tabs, and at most 16 graphs. Members whose graph
+  cannot be read (a symlink, corrupt, another set's) are not keys; the switcher says "could not read
+  its snapshot" for them. Synthetic e2e set C is written by `make-runs.ts --set-c` from
+  `viewport-switcher.spec.ts`'s beforeAll and removed in afterAll, so the other specs still see two
+  sets on `/`.
 - **Fallback trigger (unchanged, still pinned).** Switch to a `packages/read` npm workspace
   compiled by tsc, with `@ariadne/read` resolving to its build output, only if `next build`
   cannot resolve or compile `@ariadne/read` with this config, or `check-trace.mjs` fails. The

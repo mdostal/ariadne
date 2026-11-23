@@ -3,7 +3,9 @@
 export type IconName =
   | "clock" | "play" | "circle-dashed" | "square" | "check" | "alert-triangle"
   // ui-crawl-sets-list: stale scores, not measured, and the three coverage marks (brief rule (j))
-  | "refresh-cw" | "circle" | "circle-filled" | "circle-half";
+  | "refresh-cw" | "circle" | "circle-filled" | "circle-half"
+  // ui-viewport-switcher: "no same-route state" (circle-slash) and a same-route link (arrow-right)
+  | "circle-slash" | "arrow-right";
 
 export function Icon({ name, size = 14 }: { name: IconName; size?: number }) {
   return (
@@ -38,6 +40,18 @@ export function Icon({ name, size = 14 }: { name: IconName; size?: number }) {
         </>
       )}
       {name === "circle" && <circle cx="12" cy="12" r="9" />}
+      {name === "circle-slash" && (
+        <>
+          <circle cx="12" cy="12" r="9" />
+          <line x1="5.6" y1="18.4" x2="18.4" y2="5.6" />
+        </>
+      )}
+      {name === "arrow-right" && (
+        <>
+          <line x1="5" y1="12" x2="19" y2="12" />
+          <polyline points="12 5 19 12 12 19" />
+        </>
+      )}
       {name === "circle-filled" && <circle cx="12" cy="12" r="9" fill="currentColor" />}
       {name === "circle-half" && (
         <>

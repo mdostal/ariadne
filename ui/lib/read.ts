@@ -124,3 +124,11 @@ export function leafQuantiles(setId: string, o: { viewportClass: ViewportClass; 
 export function loadSetViewports(setId: string): SetViewports {
   return readApi().loadSetViewports(setId);
 }
+
+/**
+ * For state `stateId` of member `snapshotId`, the sorted state ids with the same same-route key in each
+ * OTHER readable member of crawl set `setId` ([] for none; C11 sameRoute, ui-viewport-switcher).
+ */
+export function sameRoute(setId: string, snapshotId: string, stateId: string): Record<string, string[]> {
+  return readApi().sameRoute(setId, snapshotId, stateId);
+}
