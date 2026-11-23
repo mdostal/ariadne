@@ -91,6 +91,27 @@ references:
       distinct from the calibrated-score palette; colourblind-safe with a legend.
       Part 3: Every UI page axe-clean; colourblind-safe legend present | e2e | Playwright + axe | 1d-4b
 
+# ---- proposed by cogulator-engine-b-spike (2026-11-23), for the planner to confirm ----
+# The spike is a GO (docs/decisions.md D12): this story is NOT deferred. What it decided that this
+# story builds on:
+spike_outcome:
+  proposed_by: cogulator-engine-b-spike
+  decision: "GO, docs/decisions.md D12"
+  facts:
+    - "FlowRecord.timings.B exists for every resolved flow measured from now on: engine 'B', version 'cogulator@e1fd3ff' (cogulator@ + 7 characters of the pinned commit). Read the version from the timing; never hard-code it in the UI."
+    - "The label is the one format for every engine: 'relative/predicted (B cogulator@e1fd3ff, mouse@1)', i.e. relative/predicted (<engine> <version>, <preset name>). The UI gets it through src/read like everything else it reads (src/read does not export a label helper today; ui-flows owns that surface). Do not import src/measure/engines/klm.ts into ui/ directly."
+    - "Operator.note is never null for engine B: it starts with the Cogulator operator's name, then '; ' and a detail when there is one ('Look', 'Click; blocked', 'Type; 5 characters', 'Swipe; scroll 1 of 2 viewports', 'Look; choice n/a'). Engine A marks a blocked press with note 'blocked'; engine B with a note ending '; blocked'."
+    - "B's operators differ in number from A's within a step (A: M, CHOICE, P, B, B; B: Look, Think, Point, Cognitive_processor, Click), and B emits one K (or TAP) for a whole typed value where A emits one K per character. Align by Operator.step only, as this story already says; do not pair operators row by row."
+    - "B uses C5 ops only. Look and Cognitive_processor are op 'M'; show the note so the reader can tell them from A's M."
+    - "timings.B can be absent on a resolved flow: scores.json written before engine B, or engine B failed for that flow (a choice time above 99.999 s). AC 3's 'engine B not measured' covers both."
+    - "path.seconds is still engine A's. 'B seconds (relative)' is timings.B.seconds, not a leaf, so it has no curve and no score."
+    - "Engine B is a pure table sum (amended in execution review: Cogulator is not a dependency). It is a check on A's constants, not an independent model: it uses A's scroll counts and choice times and has no pointing geometry."
+    - "A flow can lack timings.B for a recorded reason: scores.json timingErrors[flowId].B (optional, additive to C2). Showing that reason next to 'engine B not measured' is optional."
+  proposed_ac_changes:
+    - "AC 1: read '<sha7>' as whatever timings.B.version holds (today 'cogulator@e1fd3ff'); the e2e fixture scores should carry a real timings.B produced by `ariadne measure`, not a hand-written one."
+    - "AC 2: 'side by side' means per step, with each engine's operators listed in its own column and the note shown; per-step subtotals stay as written."
+    - "New (proposed): the A/B view says in text that B has no pointing geometry and shares A's choice time (D12, 'What the comparison does and does not show'), so a reader does not take B - A as a measurement."
+
 design_handoff:
   # Added after gate G1 (founder approved wireframes v1 and signed off the brief, 2026-11-21).
   brief: .pHive/design/ariadne-ui-g1/brief.md

@@ -190,6 +190,7 @@ export interface SetScoresFile {
 ```ts
 export interface ScoresFile {             // C2 fields as above, plus:
   flowsError?: string;                    // present only when the flows pass failed as a whole: the reason.
+  timingErrors?: Record<FlowId, Record<string, string>>;  // cogulator-engine-b-spike: optional, raw only; flow id -> engine id -> reason when one engine failed on a flow (no sqlite mirror).
 }                                         // `flows` is then {} ("not measured", not "no flows"). Raw: no score.
 ```
 

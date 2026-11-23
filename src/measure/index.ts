@@ -147,7 +147,8 @@ const STRUCTURAL_APP_DEFS = leavesAt('app').filter(isStructural);
  *
  * A declared preset that no engine can use is a ConfigError. Any other failure of the flows pass as
  * a whole is logged (opts.log), leaves `flows` empty and is recorded in `flowsError`; the state and
- * app leaves are still written.
+ * app leaves are still written. An engine that fails on one flow is logged and recorded in
+ * `timingErrors`, whichever engine it is; that flow keeps its other timings and its leaves.
  */
 export function measureGraph(graph: Graph, graphBytes: Uint8Array, opts: MeasureGraphOptions = {}): ScoresFile {
   const leaves = opts.leaves ?? STATE_LEAVES;
@@ -171,8 +172,15 @@ export function measureGraph(graph: Graph, graphBytes: Uint8Array, opts: Measure
   }
   let flows: ScoresFile['flows'] = {};
   let flowsError: string | null = null;
+  const timingErrors: Record<string, Record<string, string>> = {};
   try {
-    flows = buildFlowRecords(graph, states, measureConfig, { ...opts.joined, engines: opts.engines });
+    flows = buildFlowRecords(graph, states, measureConfig, {
+      ...opts.joined, engines: opts.engines,
+      onTimingError: (flowId, engineId, error) => {
+        (timingErrors[flowId] ??= {})[engineId] = error;
+        opts.log?.(`${s.id}: flow ${flowId}: engine ${engineId} gave no timing (${error})`);
+      },
+    });
   } catch (e) {
     if (e instanceof ConfigError) throw e;
     flowsError = e instanceof Error ? e.message : String(e);
@@ -192,6 +200,7 @@ export function measureGraph(graph: Graph, graphBytes: Uint8Array, opts: Measure
     states,
     flows,
     ...(flowsError !== null ? { flowsError } : {}),
+    ...(flowsError === null && Object.keys(timingErrors).length > 0 ? { timingErrors } : {}),
     app: { leaves: appLeaves, completenessByFeature: opts.features ? completenessByFeature(opts.features, graph.states) : {} },
   };
 }

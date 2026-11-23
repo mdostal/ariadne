@@ -1083,3 +1083,168 @@ it disallows. Off-origin pages are never crawled anyway, so robots.txt is not co
 - **Residuals.** Sub-resources (images, fetch/XHR) on disallowed paths are still requested, by
   design; the G2 security gate (Epic 2) revisits them. `serviceWorkers: 'block'` stays: route interception, and so both the mutating-request block and
   the robots aborts, is only complete while service workers are blocked.
+
+## D12. Cogulator engine B spike (2026-11-23, cogulator-engine-b-spike)
+
+**Decision: GO, without the dependency** (amended in execution review, planner decision). Engine B
+ships: `src/measure/engines/cogulator.ts`, id `B`, version `cogulator@e1fd3ff`. It is the second
+entry of `ENGINES`, so `ariadne measure` writes `FlowRecord.timings.B` beside `timings.A` for every
+resolved flow, both from the one stored `FlowPath`. `path.seconds` stays engine A's. It writes the
+path as a Cogulator model and times it with a copy of eleven rows of Cogulator's operator table.
+Cogulator is **not** a dependency and none of its code runs in Ariadne. Rules and the operator
+mapping: [docs/flows.md](flows.md#engine-b-cogulator).
+
+**What the table was copied from.** <https://github.com/Cogulator/Cogulator> (The MITRE
+Corporation), commit `e1fd3ff4b0ebb69ec2e3bcaa3f93322caab101b0` (the head of `master`, committed
+2026-10-06, app version 5.0.1), file `packages/modeling-engine/src/default-operators.js`.
+**Licence: Apache-2.0**, copyright 2014 The MITRE Corporation (the repository's `LICENSE`, the root
+`package.json` and `packages/modeling-engine/package.json` all say so). The copy is
+`src/measure/engines/cogulator-operators.ts`, with the attribution in its header and in
+[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md); upstream has no NOTICE file. The source was
+read from a clone of that commit, not from memory.
+
+**What Cogulator offers.** The repository is an Electron app, but since `2038e21` its model
+processor is a plain CommonJS package inside it, `packages/modeling-engine` (`0.1.0`, `private`,
+not on npm). `profileModel({ source })` takes a model in Cogulator's GOMS text and returns the total
+task time and one record per operator (`operator`, `resource`, `time`, `lineNo`), synchronously.
+
+### Wrap or copy the table: first wrapped, then amended
+
+The spike first wrapped the real processor as a git dependency pinned to the SHA, as the story
+asked, and all four go criteria passed that way (below). The execution review then weighed what the
+wrapper cost against what it bought, and the planner chose the copy:
+
+- **No runtime gain.** The models engine B writes are one serial thread with no working-memory
+  chunks. For such a model Cogulator's task time is exactly the sum of its operator times, so the
+  processor computes nothing a table and a sum do not.
+- **About 80 unused, network-capable packages.** npm cannot install a sub-directory of a git
+  repository, so the dependency was the whole Cogulator app: its seven runtime dependencies
+  (`electron-json-config`, `electron-squirrel-startup`, `groq-sdk`, `jquery`, `node-fetch`, `trash`,
+  `update-electron-app`) and their trees, 80 packages besides Cogulator, 929 lockfile lines, about
+  23 MB. None was ever loaded, but all had to be audited.
+- **An install that depends on GitHub.** `npm ci` had to clone the repository (and npm records the
+  pin as `git+ssh` in the lockfile, relying on its https fallback).
+- **Every CLI command broke without it.** `src/cli.ts` reaches `measure`, which imported the
+  package at load time, so a checkout without the dependency could not run `crawl` or `ui` either.
+
+So: `package.json` and `package-lock.json` are back to what they were before this story, the table
+is copied with attribution, and the real processor is kept as an **on-demand equivalence check**,
+`spikes/cogulator-engine-b.ts`, which runs Cogulator from a scratch clone and fails on any
+difference. It is not part of `npm test`. The story's "do not vendor Cogulator source into `src/`"
+line, AC4 and SEC MOD-8 were amended to match (the story file marks each).
+
+```sh
+mkdir -p /pantheon/scratch/ariadne/cogulator-spike
+git clone https://github.com/Cogulator/Cogulator.git /pantheon/scratch/ariadne/cogulator-spike/repo
+git -C /pantheon/scratch/ariadne/cogulator-spike/repo checkout e1fd3ff4b0ebb69ec2e3bcaa3f93322caab101b0
+scripts/env.sh npx tsx spikes/cogulator-engine-b.ts --cogulator /pantheon/scratch/ariadne/cogulator-spike/repo \
+  --out spikes/cogulator-engine-b-result.json        # add scores.json files to check stored flows
+rm -rf /pantheon/scratch/ariadne/cogulator-spike
+```
+
+Run on 2026-11-23 after the amendment: the eleven rows equal Cogulator's, and on both hand-built
+joined paths Cogulator reported the same operator and the same milliseconds on every line (38
+operators on `mouse@1`, 24 on `touch@1`) and the same total (17,390 ms and 12,240 ms). Output:
+`spikes/cogulator-engine-b-result.json`.
+
+**What is copied, exactly.** The resource, name and milliseconds of Look, Think,
+Cognitive_processor, Click, Hands, Point, Swipe, Tap, Touch, Type and Wait, and one rule of the
+processor (`GomsProcessor.js` `getOperatorTime`): Type and Tap are timed per character of their
+label, and a line's `(n ms)` modifier replaces the operator's time. `test/engine-b.test.ts` pins
+every number.
+
+### Go criteria (as written in the story, for the wrapped engine)
+
+| # | Criterion | Result | Evidence, before the amendment |
+|---|---|---|---|
+| 1 | Installs from a pinned git SHA under `scripts/env.sh` with `--ignore-scripts`, with no build step, lifecycle script, native module or Electron download | passed, at the cost listed above; **now moot: nothing is installed** | `npm ci --ignore-scripts`: 81 packages in 4 s with an empty npm cache and ssh disabled. No added package had `hasInstallScript`; no `*.node` or `binding.gyp`; `electron` is a devDependency of Cogulator and was not installed. `npm audit --omit=dev`: 0 vulnerabilities |
+| 2 | The model runs under tsx with no Electron and at most a 50-line shim | **pass, 0 shim lines** | The spike script traps `window`, `document`, `G`, `$`, `jQuery`, `navigator`, `localStorage`, `electron` and `ipcRenderer` on `globalThis` while Cogulator profiles: none is touched. Still checked by the on-demand script |
+| 3 | It times the shared FlowPaths deterministically | **pass** | Two runs of each path are `deepStrictEqual` (`test/engine-b.test.ts`). On the fixture crawl every resolved flow, the joined one included, has `timings` keys `A` and `B`, and `timings.B` equals engine B run again on the stored path (`test/flows.test.ts`) |
+| 4 | Its operators map onto C5 ops, unmapped ones listed | **pass** | Table below. Nine map directly; Look and Cognitive_processor have no C5 op and become `M`. Every `Operator.note` starts with the Cogulator operator's name |
+
+### Synchronous, not async
+
+The carryover from path-selection-leaves: measure calls engines synchronously, and C5's
+`PathCostEngine.time()` is async. Engine B sums constants, so it is a synchronous `FlowEngine`
+(`timeCogulator`) and measure stays synchronous. As with engine A, the C5 form
+(`createCogulatorEngine(ctx).time()`) and the synchronous form call one `timePath`. No engine needs
+awaiting; one that does would still need measure made async first.
+
+### How a path becomes a Cogulator model
+
+One goal per flow, per segment and per step; under each step the operators a person performs, in
+the patterns of Cogulator's own example models (`file_save.goms`: Look, Point, Cognitive_processor,
+Click; `enter_one_time_code.goms`: Look, Touch; Hands before Type). Labels are generated (`target
+3`, and `x` repeated for a typed value, because Cogulator times Type and Tap by label length), so
+the model is valid Cogulator text whatever the crawled app contains. `cogulatorModel()` returns it.
+
+| Cogulator operator | ms | C5 op | Used for |
+|---|---|---|---|
+| Look | 550 | `M` (no C5 counterpart) | Acquiring the target, once per press |
+| Think, with an explicit time | the choice time (table: 1250, never charged) | `CHOICE` | `ctx.choiceSec(step.from)`, rounded to the millisecond |
+| Swipe | 170 | `SCROLL` | One per viewport scrolled (engine A's scroll rule decides how many) |
+| Hands | 450 | `H` | Mouse to keyboard and back (mouse presets) |
+| Point | 950 | `P` | Moving the cursor (mouse presets) |
+| Cognitive_processor | 70 | `M` (no C5 counterpart) | Verifying the cursor is over the target (mouse presets) |
+| Click | 320 | `B` | One click; a blocked press is noted `Click; blocked` |
+| Type | 280 per character | `K` | One operator for the whole value (mouse presets) |
+| Touch | 490 | `TAP` | One press (touch presets); a blocked press is noted `Touch; blocked` |
+| Tap | 450 per character | `TAP` | Typing on a touch preset, one operator for the whole value |
+| Wait, with an explicit time | `klm.R` (table: 1000, never charged) | `R` | The system response, on a step that changes state |
+
+**Joined flows** are handled as in engine A: a blocked press in the middle of the path is timed and
+marked, the hand is off the keyboard again at every seam, and a step's choice time comes from the
+graph of its own segment, because `ENGINES` hands A and B the same `ctx`.
+
+**Preset fields.** Engine B gets the same `EnginePreset` as A and runs the same validator. It reads
+`touch` and `klm.R`. It ignores `klm.K`, `klm.B`, `klm.H`, `klm.M`, `fitts`, `tap`,
+`scroll.perViewportSec` and `choice.model`: those times are Cogulator's constants.
+
+**A failing engine is recorded** (execution review). An engine that throws on a flow is left out of
+that flow's `timings`, and its reason is logged and written to `scores.json` `timingErrors`
+(`flow id -> engine id -> reason`), an optional field additive to C2 in the way `flowsError` is.
+Engine A's reason was already the error of `path.seconds`; engine B's had nowhere to go.
+
+### What the comparison does and does not show
+
+**B is a check on A's constants, not an independent model.** It walks the same steps, takes its
+scroll counts from A's scroll rule and its choice times from the leaf A uses, and replaces only the
+per-operator times with Cogulator's fixed ones.
+
+On the spike's hand-built joined path (five steps: click, type five characters two viewports down,
+select, a blocked press, a click after the seam):
+
+| Preset | A `klm@1` | B `cogulator@e1fd3ff` | B - A | B / A |
+|---|---|---|---|---|
+| `mouse@1` | 19.94 | 17.39 | -2.55 | 0.87 |
+| `touch@1` | 16.11 | 12.24 | -3.87 | 0.76 |
+
+Both are relative predictions (R18) and neither was checked against people.
+
+- **B has no geometry.** Point is 950 ms and Touch 490 ms whatever the distance and target size, so
+  B cannot tell a small far target from a large near one. A's Fitts terms can.
+- **The choice time is shared.** Cogulator has no model of choosing among N items, so the two
+  engines do not differ on choice, and a change to that leaf moves both.
+- **Scroll is Swipe on both presets.** Cogulator has no scroll-wheel operator; Swipe (a touch flick)
+  is the nearest it has.
+- **Look plus Think may double-count**, as M plus CHOICE may in engine A.
+- **Limits.** A Cogulator time modifier is at most 99,999 ms, so a choice time or `klm.R` above
+  99.999 s makes engine B fail for that flow (recorded in `timingErrors`; A is unaffected). Choice
+  times are rounded to the millisecond, so B's `CHOICE` can differ from A's by under 0.5 ms.
+- Cogulator's working-memory and workload models are not used: the model has no chunks.
+
+**Cost.** The wrapped engine measured about 2.9 ms per 10-step flow in review, roughly 50 s at the
+auto-flow cap of 200,000 steps. The table engine measures about 0.02 ms per 10-step flow on dragon
+(the spike script prints it), under half a second at the cap.
+
+**Not verified:** Cogulator's correctness as a model of people (outline, part 3). Equivalence with
+Cogulator is verified only when someone runs the on-demand script; `npm test` pins our numbers, not
+theirs.
+
+**Moving to a newer Cogulator.** Clone it, set `COGULATOR_COMMIT` and any changed row in
+`cogulator-operators.ts`, update `THIRD_PARTY_NOTICES.md` and the numbers in
+`test/engine-b.test.ts`, and run the script against the clone. The version string follows the
+commit, so stored timings say which table produced them.
+
+**Time spent:** about 1.3 hours of agent time in all (2026-11-23: 19:36Z to 20:14Z for the spike,
+then the amendment after the execution review), under 0.1 day of the 2-day timebox.

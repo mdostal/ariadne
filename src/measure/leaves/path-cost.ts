@@ -9,6 +9,7 @@
 import { dirname, isAbsolute, resolve } from 'node:path';
 import type { Graph } from '../../model.ts';
 import { isJoinedFlow, type FlowDecl, type FlowId, type JoinedFlowDecl } from '../config.ts';
+import { ENGINE_B_ID, ENGINE_B_VERSION, timeCogulator } from '../engines/cogulator.ts';
 import { presetInForce } from '../engines/in-force.ts';
 import { ENGINE_A_ID, ENGINE_A_VERSION, scrollViewports, timeKlm, type KlmContext } from '../engines/klm.ts';
 import type { EnginePreset, FlowPath, PathTiming } from '../engines/types.ts';
@@ -26,7 +27,9 @@ import { leavesAt } from './registry.ts';
  * returns its PathTiming directly. This is a recorded deviation from C5, whose `time()` is async:
  * measure writes scores.json synchronously, so it cannot await. Engine A's FlowEngine (timeKlm) and
  * its C5 engine (createKlmEngine) both call the one timePath in ../engines/klm.ts, so their maths
- * cannot drift. An engine that must be awaited needs measure itself to become async first.
+ * cannot drift. Engine B does the same (timeCogulator and createCogulatorEngine): it sums a table
+ * of constants, so no engine needs awaiting (docs/decisions.md D12). An engine that must be awaited
+ * needs measure itself to become async first.
  */
 export interface FlowEngine {
   readonly id: string;
@@ -36,10 +39,12 @@ export interface FlowEngine {
 
 /**
  * Every engine that times a resolved flow, in order. FlowRecord.timings is keyed by engine id. Engine
- * A is always present; a later engine is added here and nowhere else.
+ * A is always present; a later engine is added here and nowhere else. Engine B (Cogulator) gets the
+ * same ctx as A, so both take a step's choice time from the same graph. path.seconds stays engine A's.
  */
 export const ENGINES: readonly ((ctx: KlmContext) => FlowEngine)[] = [
   (ctx) => ({ id: ENGINE_A_ID, version: ENGINE_A_VERSION, time: (path, preset) => timeKlm(path, preset, ctx) }),
+  (ctx) => ({ id: ENGINE_B_ID, version: ENGINE_B_VERSION, time: (path, preset) => timeCogulator(path, preset, ctx) }),
 ];
 
 // ---------- the graphs a path walks ----------
@@ -142,6 +147,12 @@ export interface FlowRecordsOptions {
   configDir?: string;
   /** The engines to run instead of ENGINES (tests inject one that throws). */
   engines?: readonly ((ctx: KlmContext) => FlowEngine)[];
+  /**
+   * Called once for each engine that threw, or returned no finite seconds, on a flow, with the
+   * reason. Engine A's reason is also path.seconds' error; any other engine's reason has no leaf to
+   * live in, so this is its only way out (measure logs it and writes it to scores.json timingErrors).
+   */
+  onTimingError?: (flowId: FlowId, engineId: string, error: string) => void;
 }
 
 /** The key the preset in force goes by in the config handed to resolveFlows. */
@@ -164,8 +175,9 @@ const absConfig = (path: string, baseDir: string): string => (isAbsolute(path) ?
  *
  * Isolation:
  * - a 'not-found' flow has path null, timings {} and every path.* leaf 'n/a', with the reason in `error`;
- * - an engine that throws (or returns non-finite seconds) is left out of `timings`; when it is engine
- *   A, path.seconds is 'failed' with the message. Other leaves and other flows are unaffected;
+ * - an engine that throws (or returns non-finite seconds) is left out of `timings` and reported to
+ *   opts.onTimingError; when it is engine A, path.seconds is also 'failed' with the message. Other
+ *   leaves, other engines and other flows are unaffected;
  * - a count that throws fails its own leaf.
  * Every leaf carries the flow's coverage (ResolvedFlow.coverage): on anything but 'complete' the path
  * is the cheapest found so far.
@@ -260,6 +272,7 @@ export function buildFlowRecords(
         timings[engine.id] = t;
       } catch (e) {
         timingErrors.set(engine.id, messageOf(e));
+        opts.onTimingError?.(f.id, engine.id, messageOf(e));
       }
     }
 

@@ -1,0 +1,38 @@
+# Third-party notices
+
+Ariadne includes material from the projects below. Each entry says what was taken and under which
+licence.
+
+## Cogulator
+
+- Project: Cogulator: A Cognitive Calculator, <https://github.com/Cogulator/Cogulator>
+- Copyright 2014 The MITRE Corporation
+- Licence: Apache License, Version 2.0,
+  <https://github.com/Cogulator/Cogulator/blob/e1fd3ff4b0ebb69ec2e3bcaa3f93322caab101b0/LICENSE>
+  (<http://www.apache.org/licenses/LICENSE-2.0>)
+- Commit: `e1fd3ff4b0ebb69ec2e3bcaa3f93322caab101b0`. Upstream has no NOTICE file at that commit.
+
+**What Ariadne uses.** `src/measure/engines/cogulator-operators.ts` holds the resource, name and
+time in milliseconds of eleven operators (Look, Think, Cognitive_processor, Click, Hands, Point,
+Swipe, Tap, Touch, Type, Wait) copied unchanged from
+`packages/modeling-engine/src/default-operators.js`, together with one rule of Cogulator's processor
+(Type and Tap are timed per character of their label). The engine that adds them up,
+`src/measure/engines/cogulator.ts`, is Ariadne's own code. No Cogulator code is included or run.
+
+Upstream's notice, from its `LICENSE` file:
+
+> This is the copyright work of The MITRE Corporation, and was produced for the U. S. Government
+> under Contract Number DTFAWA-10-C-00080.
+>
+> Copyright 2014 The MITRE Corporation
+>
+> Approved for Public Release; Distribution Unlimited. 14-0584
+>
+> Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+> in compliance with the License. You may obtain a copy of the License at
+> http://www.apache.org/licenses/LICENSE-2.0
+>
+> Unless required by applicable law or agreed to in writing, software distributed under the License
+> is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+> or implied. See the License for the specific language governing permissions and limitations under
+> the License.

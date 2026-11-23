@@ -1,7 +1,7 @@
 id: cogulator-engine-b-spike
 epic: ui-complexity-scoring
 title: "Spike (2-day timebox, droppable): Cogulator as engine B timing the same FlowPath behind C5; record go/no-go"
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: S1
@@ -35,14 +35,19 @@ description: |
   DO: spikes/cogulator-engine-b.ts, a decision entry, and on go only engines/cogulator.ts + ENGINES + tests + package.json.
   DO NOT: exceed the timebox, change C5 or engine A, vendor Cogulator source into src/, add native
   modules or a build step, or touch the UI.
+  AMENDED in execution review (planner decision, docs/decisions.md D12): the "do not vendor" line is
+  replaced. Cogulator is NOT a dependency. Eleven rows of its operator table are copied, with
+  Apache-2.0 attribution, into src/measure/engines/cogulator-operators.ts (and THIRD_PARTY_NOTICES.md);
+  no Cogulator code is copied or run. package.json and package-lock.json are unchanged by this story.
+  spikes/cogulator-engine-b.ts is an on-demand equivalence check against a scratch clone, outside npm test.
 acceptance_criteria:
   - "Given the spike, when it ends (go criteria met, any criterion failed irrecoverably, or the 2-day timebox reached), then docs/decisions.md has a new entry 'D<n>. Cogulator engine B spike' (n = next free number) stating GO or NO-GO, the pinned Cogulator commit SHA, each go criterion with pass/fail evidence, and the time spent."
   - "Given a GO, when `ariadne measure` runs on the fixture crawl, then every resolved flow's FlowRecord.timings has keys 'A' and 'B', both computed from the identical FlowPath (deepStrictEqual), and B has engine 'B' and version 'cogulator@<sha7>'."
   - "Given a GO, when engine B times the same fixture FlowPath twice, then both PathTiming results are deepStrictEqual, and every Cogulator operator maps to a C5 Operator op (unmapped ones become op 'M' or 'R' with a note naming the original operator, as listed in the decision entry)."
-  - "Given a GO, when `. scripts/env.sh && npm ci --ignore-scripts` runs on a clean checkout, then Cogulator installs from the pinned git SHA with no build step, no lifecycle script, no native module and no Electron download, and all caches stay under /pantheon."
+  - "[AMENDED in execution review (planner decision); was: Cogulator installs from the pinned git SHA with `npm ci --ignore-scripts`, no build step, lifecycle script, native module or Electron download] Given a GO, when `. scripts/env.sh && npm ci` runs on a clean checkout, then nothing of Cogulator is installed: package.json and package-lock.json have no Cogulator dependency and no git dependency, engine B runs from the operator table copied into src/measure/engines/cogulator-operators.ts, and spikes/cogulator-engine-b.ts, run on demand against a clone of the pinned commit under /pantheon/scratch, reports the same operator, milliseconds and total as Cogulator's processor on every model."
   - "Given a NO-GO, when the branch is inspected, then src/measure/engines/cogulator.ts does not exist, package.json has no Cogulator dependency, spikes/cogulator-engine-b.ts records how far the attempt got, and .pHive/epics/ui-complexity-scoring/stories/ui-engine-ab.yaml carries a `deferred:` block citing the decision entry."
   - "Given either outcome, when `. scripts/env.sh && npm test && npm run typecheck` runs, then all suites pass, engine A results are unchanged, and nothing was written outside /pantheon (spike scratch lives under /pantheon/scratch/ariadne/cogulator-spike/)."
-  - "[SEC MOD-8] Given a GO, when the dependency is added, then it is installed with `--ignore-scripts`, package-lock.json records the full commit SHA, the decision entry records the licence, and the spike confirms no lifecycle script is needed."
+  - "[SEC MOD-8] [AMENDED in execution review (planner decision); was: the dependency is installed with `--ignore-scripts`, package-lock.json records the full commit SHA, the spike confirms no lifecycle script is needed] Given a GO, then no dependency is added, so there is no install-time code to guard: the copied table names its source file and the full 40-character commit SHA, carries the Apache-2.0 attribution (copyright 2014 The MITRE Corporation, link to the LICENSE) in its header and in THIRD_PARTY_NOTICES.md, the decision entry records the licence, and the on-demand script loads Cogulator only from a clone under /pantheon/scratch that it first checks is at that SHA."
 steps:
   - {id: research, description: "Locate Cogulator's repository and licence, its modelling engine entry point, its script language and operator table; check whether the engine depends on Electron, DOM or file-system globals; pick the commit SHA to pin. Start the timebox clock and note the start time.", agent: researcher}
   - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing, written for both outcomes (GO: two timings on one path, determinism, operator mapping, clean install; NO-GO: decision entry, no engine code, ui-engine-ab deferred)", agent: tester, depends_on: [research]}

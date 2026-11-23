@@ -61,13 +61,19 @@ export interface ScoresFile {
    * the reason. `flows` is then {} and means "not measured", not "no flows". Not a score or a curve.
    */
   flowsError?: string;
+  /**
+   * Additive to C2 (cogulator-engine-b-spike): present only when an engine failed to time a resolved
+   * flow. Flow id -> engine id -> the reason. That engine is then missing from the flow's `timings`.
+   * Engine A's reason is also the error of the flow's path.seconds leaf; engine B's is only here.
+   */
+  timingErrors?: Record<FlowId, Record<string, string>>;
   app: { leaves: Record<LeafId, LeafValue>; completenessByFeature: Record<FeatureId, CoverageCounts> };
 }
 export interface FlowRecord {
   id: FlowId; name: string; kind: 'auto' | 'config' | 'joined'; status: 'resolved' | 'not-found';
   path: FlowPath | null; fewestHops: number | null;
   leaves: Record<LeafId, LeafValue>;       // path.* leaves (scope 'whole')
-  timings: Record<string, PathTiming>;     // engine id -> timing (A always; B when S1 lands)
+  timings: Record<string, PathTiming>;     // engine id -> timing ('A' and 'B'; an engine that failed is absent)
 }
 export interface SetScoresFile {
   scoresVersion: 1; setId: string; measuredAt: string;

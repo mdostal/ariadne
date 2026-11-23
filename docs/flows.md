@@ -400,9 +400,10 @@ full copy of its control. Budget for at most 200,000 steps per member, and time 
 2. **Selection.** `resolveFlows` chooses each path with that preset, by the approximate step cost
    above. Path choice is unchanged by this step and is never repeated per engine.
 3. **Re-time.** Every engine in `ENGINES` times the chosen `FlowPath` with the same preset, and
-   `FlowRecord.timings[engine.id]` holds its `PathTiming`. Engine A is the only engine today. The
+   `FlowRecord.timings[engine.id]` holds its `PathTiming`. There are two engines: [A](#engine-a)
+   and [B](#engine-b-cogulator), in that order, and both get the same choice-time context. The
    engines in `ENGINES` are synchronous (`FlowEngine`), a recorded deviation from C5's async
-   `PathCostEngine`; both forms of engine A call the one `timePath`. Its
+   `PathCostEngine`; both forms of each engine call that engine's one `timePath`. An engine's
    exact time can rank two paths differently from the approximate cost that chose between them; the
    chosen path stays, because selection must not depend on an engine.
 4. **Leaves.** The nine `path.*` leaves are read off the path
@@ -623,3 +624,94 @@ Titles, authors, venues and pages were checked against the Crossref record of ea
   1180-1183. <https://doi.org/10.1145/1056808.1056871>
 - Hinckley, K., Cutrell, E., Bathiche, S. and Muss, T. (2002). Quantitative analysis of scrolling
   techniques. *Proceedings of CHI 2002*, 65-72. <https://doi.org/10.1145/503376.503389>
+
+## Engine B (Cogulator)
+
+Engine B (`src/measure/engines/cogulator.ts`, id `B`, version `cogulator@e1fd3ff`) times the same
+resolved `FlowPath` as a [Cogulator](https://github.com/Cogulator/Cogulator) GOMS model: it writes
+the path out as the model a Cogulator user would write and adds up Cogulator's operator times. The
+times are a copy of eleven rows of Cogulator's operator table
+(`src/measure/engines/cogulator-operators.ts`, Apache-2.0, attributed there and in
+[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)); the version is `cogulator@` plus the first
+seven characters of the commit they were copied from. Cogulator itself is not a dependency and
+does not run. Why: [decisions D12](decisions.md#d12-cogulator-engine-b-spike-2026-11-23-cogulator-engine-b-spike).
+
+```ts
+createCogulatorEngine(ctx: { choiceSec(stateId: string): number | null }): PathCostEngine   // C5, async
+timeCogulator(path, preset, ctx): PathTiming                                                // what measure calls
+cogulatorModel(path, preset, ctx): CogulatorLine[]                                          // the model, with each line's ms
+```
+
+`seconds` is the sum of the model's operator times, added in whole milliseconds. The model is one
+serial thread with no working-memory chunks, and for such a model that sum is what Cogulator's own
+processor reports. The engine is pure and synchronous: the same inputs give a deep-equal result,
+and it imports only types, the fold rule, engine A's scroll rule, the preset validator and the
+table, so it is safe to reach from `src/read`.
+
+**B is a check on A's constants, not an independent model.** It walks the same steps as A, takes
+its scroll counts from A's [scroll](#scroll) rule and its choice times from the same
+`ctx.choiceSec`, and has no geometry: Point and Touch cost the same whatever the distance and the
+size of the target. What differs is the per-operator times, which are Cogulator's fixed ones. Read
+B - A as "how much the answer moves under another published set of constants", never as two models
+agreeing or disagreeing about a design.
+
+**Label.** The same rule as engine A: `relative/predicted (B cogulator@e1fd3ff, <preset name>)`,
+built by `timingLabel()`.
+
+**Cost.** About 0.02 ms per 10-step flow on dragon, so under half a second at the auto-flow cap of
+200,000 steps ([Caps](#caps)). (Wrapping the real Cogulator processor measured about 2.9 ms per
+10-step flow, roughly 50 s at the cap; one of the reasons it is not wrapped.)
+
+### The model of a step
+
+On a mouse preset, in this order:
+
+| Cogulator operator | C5 op | Seconds | When |
+|---|---|---|---|
+| Look | `M` | 0.55 | Once per press; noted `Look; choice n/a` when the step has no choice time |
+| Think | `CHOICE` | `ctx.choiceSec(step.from)`, to the millisecond | When there is a choice time |
+| Swipe | `SCROLL` | 0.17 each | One per viewport scrolled, by engine A's [scroll](#scroll) rule |
+| Hands | `H` | 0.45 | Before Point when the hand is on the keyboard; before Type |
+| Point | `P` | 0.95 | The press |
+| Cognitive_processor | `M` | 0.07 | Verifying the cursor is over the target |
+| Click | `B` | 0.32 | The press; noted `Click; blocked` on a blocked step |
+| Type | `K` | 0.28 x characters | A type step with a non-empty value: one operator for the whole value |
+| Wait | `R` | `klm.R` | When the step changes state (`to` is neither null nor `from`) |
+
+On a touch preset, Touch (`TAP`, 0.49) replaces Point, Cognitive_processor and Click, Tap (`TAP`,
+0.45 x characters) replaces Hands and Type, and there is no Hands. A select presses twice (the
+control, then the option), each press with its own Look. A navigate step is Look, Think and Wait. A
+control with no stored box is pressed without a scroll. The hand is off the keyboard at the start
+and at every seam, and a blocked press in the middle of a joined path is timed and marked, as in
+engine A.
+
+Think and Wait are written with an explicit `(n ms)`, which in Cogulator replaces the operator's
+table time (1250 and 1000 ms), so those two table values are never charged.
+
+Every `note` starts with the Cogulator operator's name, then `; ` and a detail when there is one
+(`Type; 5 characters`, `Swipe; scroll 1 of 2 viewports`, `Wait; system response`). Look and
+Cognitive_processor have no C5 op of their own and are `M`.
+
+Labels in the model are generated (`target 3`; a typed value is `x` repeated to its length), so the
+model is valid Cogulator text whatever the app's control names, URLs and typed values hold.
+
+### What it reads of the preset
+
+`touch` and `klm.R`. The preset must still pass `presetProblem`, so a preset engine A refuses is a
+`TypeError` from B as well. `klm.K`, `klm.B`, `klm.H`, `klm.M`, `fitts`, `tap`,
+`scroll.perViewportSec` and `choice.model` are ignored: those times are Cogulator's.
+
+### Failures
+
+A choice time or `klm.R` above 99.999 s is a `RangeError`: one Cogulator time modifier holds 0 to
+99,999 ms. Measure then leaves `B` out of that flow's `timings`, logs
+`<snapshot id>: flow <flow id>: engine B gave no timing (<why>)` and records the reason in
+`scores.json` `timingErrors` ([docs/measure.md](measure.md#flows)). Engine A, the leaves and the
+other flows are unaffected.
+
+### Checking it against Cogulator
+
+`npm test` pins every number of the table and of the step model, but it cannot tell whether they
+are still Cogulator's. `spikes/cogulator-engine-b.ts` can: it runs Cogulator's real processor from
+a clone on the same models and fails if a row, a line's milliseconds or a total differs. Run it
+when the table or the step model changes; the commands are at the top of the script and in D12.

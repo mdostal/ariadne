@@ -107,7 +107,8 @@ function handRanking(g: Graph): string[] {
 // ---------- compile-time contract checks (npm run typecheck) ----------
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
 // flowsError is optional: present only when the flows pass failed as a whole (test/flows.test.ts).
-const SCORES_FILE_KEYS: Record<Exclude<keyof ScoresFile, 'flowsError'>, true> = {
+// timingErrors is optional: present only when an engine failed on a flow (test/flows.test.ts).
+const SCORES_FILE_KEYS: Record<Exclude<keyof ScoresFile, 'flowsError' | 'timingErrors'>, true> = {
   scoresVersion: true, snapshotId: true, crawlSet: true, viewportClass: true, graphHash: true, measureConfigHash: true,
   measureConfig: true, measureVersion: true, registryVersion: true, measuredAt: true, states: true, flows: true, app: true,
 };

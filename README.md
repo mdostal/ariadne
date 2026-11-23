@@ -111,7 +111,7 @@ npx tsx src/cli.ts measure runs/<snapshot-id> --measure-config configs/<target>.
 
 `measure` also writes the `flows` block of `scores.json`: one record per flow (an `auto:<state>` flow
 to every state, plus the flows the measure config declares) with the chosen path, the fewest hops, a
-relative predicted time per engine and the nine `path.*` leaves (steps, clicks, typed characters,
+relative predicted time per engine (A: KLM and Fitts; B: Cogulator's operator times, on the same path) and the nine `path.*` leaves (steps, clicks, typed characters,
 selects, scrolls, screens, branches, seconds, fewest hops). `configs/<target>.measure.json` holds the
 target's flows and its engine presets. Measure uses `--measure-config`, else the file next to the
 crawl config of the snapshot's crawl set, else `configs/<target>.measure.json` of this checkout

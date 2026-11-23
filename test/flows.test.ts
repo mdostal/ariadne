@@ -12,8 +12,9 @@ import { buildConfig, ConfigError } from '../src/config.ts';
 import { runCrawlSet } from '../src/crawl/crawl-set.ts';
 import { loadMeasureConfig, validateMeasureConfig, type FlowDecl, type JoinedFlowDecl, type MeasureConfig } from '../src/measure/config.ts';
 import { presetInForce } from '../src/measure/engines/in-force.ts';
+import { createCogulatorEngine, ENGINE_B_VERSION, timeCogulator } from '../src/measure/engines/cogulator.ts';
 import { createKlmEngine, DEFAULT_PRESET_FOR, DEFAULT_PRESETS, timeKlm } from '../src/measure/engines/klm.ts';
-import type { EnginePreset } from '../src/measure/engines/types.ts';
+import type { EnginePreset, PathTiming } from '../src/measure/engines/types.ts';
 import {
   approxStepCost, autoFlows, cheapestPath, fewestHops, flowSearch, MAX_AUTO_FLOW_STEPS, MAX_JOINED_SEGMENTS, MAX_SEARCH_STATES, MAX_VIA_STOPS, resolveFlows,
   segmentGraphLookup,
@@ -875,7 +876,7 @@ test('path leaves AC2: steps, clicks, typing, selects, scrolls, screens, branche
     'path.fewestHops': 4,   // three hops and the press
   });
   assert.equal(r.fewestHops, 4);
-  assert.deepEqual(Object.keys(r.timings), ['A']);
+  assert.deepEqual(Object.keys(r.timings), ['A', 'B']);
   assert.deepEqual([r.timings.A.engine, r.timings.A.version], ['A', 'klm@1']);
   assert.equal(seconds, r.timings.A.seconds);
   assert.ok(r.timings.A.operators.some((o) => o.op === 'SCROLL'), 'the engine scrolled where path.scrolls counted');
@@ -884,6 +885,13 @@ test('path leaves AC2: steps, clicks, typing, selects, scrolls, screens, branche
   const choiceSec = (id: string): number | null => scores.states[id].leaves['items.choiceCostSec'].page!.value;
   assert.deepEqual(r.timings.A, await createKlmEngine({ choiceSec }).time(r.path!, DEFAULT_PRESETS['mouse@1']));
   assert.ok(r.timings.A.operators.some((o) => o.op === 'CHOICE'));
+  // cogulator-engine-b-spike: engine B (Cogulator) timed the identical stored path with the same preset and choice times.
+  assert.deepEqual([r.timings.B.engine, r.timings.B.version], ['B', ENGINE_B_VERSION]);
+  assert.deepStrictEqual(r.timings.B, await createCogulatorEngine({ choiceSec }).time(r.path!, DEFAULT_PRESETS['mouse@1']));
+  assert.deepStrictEqual(r.timings.B, timeCogulator(r.path!, DEFAULT_PRESETS['mouse@1'], { choiceSec }));
+  assert.deepEqual([...new Set(r.timings.B.operators.map((o) => o.step))], [0, 1, 2, 3], 'B has operators for every step A timed');
+  assert.ok(r.timings.B.operators.some((o) => o.op === 'SCROLL') && r.timings.B.operators.at(-1)!.note === 'Click; blocked');
+  assert.notEqual(r.timings.B.seconds, r.timings.A.seconds);
   // Every leaf carries the flow's coverage and no error.
   for (const v of Object.values(r.leaves)) assert.deepEqual([v.coverage, v.error], ['complete', null]);
 });
@@ -929,11 +937,15 @@ test('path leaves AC4: a timing that throws fails path.seconds of that flow only
   });
   const nan = (): FlowEngine => ({ id: 'B', version: 'b@0', time: () => ({ seconds: Number.NaN, operators: [], engine: 'B', version: 'b@0' }) });
   const scores = measuredHand({ engines: [boom, nan] });
-  const good = measuredHand();
+  const good = measuredHand({ engines: [ENGINES[0]] });   // engine A alone: the injected list has no working second engine
   const r = scores.flows.publish;
   assert.equal(r.status, 'resolved');
   assert.deepEqual(r.timings, {});
   assert.deepEqual(r.leaves['path.seconds'], { value: null, status: 'failed', coverage: 'complete', error: 'engine A fell over' });
+  // Every engine's reason is recorded per flow, A's as well as the second engine's (which has no leaf to carry it).
+  assert.deepEqual(scores.timingErrors!.publish, { A: 'engine A fell over', B: 'engine B returned no finite seconds' });
+  assert.deepEqual(Object.keys(scores.timingErrors!).sort(), Object.keys(scores.flows).filter((id) => scores.flows[id].status === 'resolved').sort(), 'B failed on every resolved flow');
+  assert.ok(!('timingErrors' in good), 'absent when every engine timed every flow');
   const { 'path.seconds': _s, ...rest } = r.leaves;
   const { 'path.seconds': _g, ...goodRest } = good.flows.publish.leaves;
   assert.deepEqual(rest, goodRest, 'the other leaves of that flow are unaffected');
@@ -942,6 +954,32 @@ test('path leaves AC4: a timing that throws fails path.seconds of that flow only
   for (const id of Object.keys(good.flows).filter((x) => x !== 'publish')) assert.deepEqual(scores.flows[id], good.flows[id], id);
   assert.deepEqual(scores.states, good.states);
   assert.deepEqual(scores.app, good.app);
+});
+
+test('engine B failing on one flow: logged and recorded in timingErrors, timings.A and every leaf of that flow intact', () => {
+  // The real engine B, on a choice time one Cogulator line cannot hold (above 99.999 s) for the flow that leaves `end`.
+  const tooLong = (ctx: Parameters<(typeof ENGINES)[number]>[0]): FlowEngine =>
+    ENGINES[1]({ choiceSec: (id) => (id === 'end' ? 100 : ctx.choiceSec(id)) });
+  const lines: string[] = [];
+  const g = handGraph();
+  const scores = measureGraph(g, Buffer.from(JSON.stringify(g)), { measureConfig: fileCfg('t', [HAND_PUBLISH, HAND_MISSING]), engines: [ENGINES[0], tooLong], log: (l) => lines.push(l) });
+  const good = measuredHand();
+  const r = scores.flows.publish;
+  assert.deepEqual(Object.keys(r.timings), ['A']);
+  assert.deepEqual(r.timings.A, good.flows.publish.timings.A);
+  assert.deepEqual(r.leaves, good.flows.publish.leaves, 'path.seconds and every other leaf are engine A\'s and unaffected');
+  const failedFlows = Object.keys(scores.timingErrors ?? {});
+  assert.ok(failedFlows.includes('publish'));
+  for (const id of failedFlows) {
+    assert.deepEqual(Object.keys(scores.timingErrors![id]), ['B']);
+    assert.match(scores.timingErrors![id].B, /^engine B: a choice time of 100 s does not fit a Cogulator time modifier/);
+    assert.ok(lines.includes(`${g.snapshot.id}: flow ${id}: engine B gave no timing (${scores.timingErrors![id].B})`), lines.join('\n'));
+    assert.ok(good.flows[id].path!.steps.some((s) => s.from === 'end'));
+  }
+  assert.equal(lines.length, failedFlows.length);
+  // Flows that never leave `end` have both timings, and nothing else in the file moved.
+  for (const id of Object.keys(good.flows).filter((x) => !failedFlows.includes(x))) assert.deepEqual(scores.flows[id], good.flows[id], id);
+  assert.deepEqual(JSON.parse(JSON.stringify(scores)).timingErrors, scores.timingErrors);
 });
 
 test('path leaves: the preset in force is the declared one, else the built-in of that name, else the default of the viewport class', () => {
@@ -1043,6 +1081,9 @@ test('path leaves: a joined step takes its choice time from its own segment\'s g
   assert.deepEqual(r.path!.steps.map((s) => [s.from, s.to, s.segment]), [['a', 'x', 0], ['x', 'y', 1]]);
   const choice = r.timings.A.operators.filter((o) => o.op === 'CHOICE').map((o) => [o.step, o.seconds]);
   assert.deepEqual(choice, [[0, choiceCostSec(3)], [1, choiceCostSec(7)]]);
+  // Engine B takes each step's choice time from the same segment's graph (to the millisecond).
+  const choiceB = r.timings.B.operators.filter((o) => o.op === 'CHOICE').map((o) => [o.step, o.seconds]);
+  assert.deepEqual(choiceB, [[0, Math.round(choiceCostSec(3) * 1000) / 1000], [1, Math.round(choiceCostSec(7) * 1000) / 1000]]);
   assert.equal(scores.states.x.leaves['items.choiceCostSec'].page!.value, choiceCostSec(1), 'the member\'s own x has another choice cost');
   assert.notEqual(choiceCostSec(1), choiceCostSec(7));
 });
@@ -1281,9 +1322,28 @@ test('path leaves (fixture): measuring a crawl set times a joined flow across bo
   assert.deepEqual(statuses(r), ['ok']);
   assert.equal(r.leaves['path.steps'].value, r.path!.steps.length);
   assert.equal(r.leaves['path.fewestHops'].value, r.fewestHops);
+  // cogulator-engine-b-spike AC2: on the fixture crawl every resolved flow has timings A and B, both of the one stored path.
+  const resolvedFlows = Object.values(a.runs[0].scores.flows).filter((f) => f.status === 'resolved');
+  assert.ok(resolvedFlows.length >= 2);
+  for (const f of resolvedFlows) {
+    assert.deepEqual(Object.keys(f.timings), ['A', 'B'], f.id);
+    assert.deepEqual([f.timings.B.engine, f.timings.B.version], ['B', ENGINE_B_VERSION]);
+    const stepsOf = (t: PathTiming): number[] => [...new Set(t.operators.map((o) => o.step))];
+    assert.deepStrictEqual(stepsOf(f.timings.B), f.path!.steps.map((_, i) => i), `${f.id}: B timed every step of the stored path`);
+    assert.deepStrictEqual(stepsOf(f.timings.A), stepsOf(f.timings.B), `${f.id}: A and B timed the same steps`);
+    assert.equal(f.leaves['path.seconds'].value, f.timings.A.seconds, 'path.seconds stays engine A');
+    // B again on the stored path, with the preset in force and the choice times A recorded for it.
+    const choiceA = new Map(f.timings.A.operators.filter((o) => o.op === 'CHOICE').map((o) => [f.path!.steps[o.step].from, o.seconds]));
+    const { preset } = presetInForce(a.runs[0].scores.measureConfig, f.path!.viewport.class);
+    assert.deepStrictEqual(f.timings.B, timeCogulator(f.path!, preset, { choiceSec: (id) => choiceA.get(id) ?? null }), `${f.id}: B is engine B on the stored path`);
+  }
+  const blockedB = r.timings.B.operators.filter((o) => o.note?.endsWith('; blocked')).map((o) => o.step);
+  assert.deepEqual(blockedB, r.path!.steps.flatMap((s, i) => (s.blocked ? [i] : [])), 'B marks the blocked presses, the one before the seam included');
   // Every step has a choice time, the steps of segment 1 (states of the other crawl set's graph) included.
   const choiceSteps = new Set(r.timings.A.operators.filter((o) => o.op === 'CHOICE').map((o) => o.step));
   assert.deepEqual([...choiceSteps].sort((x, y) => x - y), r.path!.steps.map((_, i) => i));
+  const choiceOf = (t: PathTiming): number[] => t.operators.filter((o) => o.op === 'CHOICE').map((o) => Math.round(o.seconds * 1000));
+  assert.deepEqual(choiceOf(r.timings.B), choiceOf(r.timings.A), 'B takes each segment\'s choice times from the same graph as A');
   assert.ok(r.path!.steps.some((s) => s.segment === 1 && !Object.hasOwn(a.runs[0].scores.states, s.from)), 'segment 1 walks states that are not in this member');
   // path.branches reads segment 1's out-degrees in segment 1's graph.
   const outDegree = (g: Graph, id: string): number => new Set(g.edges.filter((e) => e.from === id && isTraversable(e)).map((e) => e.to)).size;

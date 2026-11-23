@@ -144,6 +144,7 @@ interface ScoresFile {
   }>;
   flows: Record<FlowId, FlowRecord>;       // one per flow, see "Flows" below
   flowsError?: string;                     // only when the flows pass failed as a whole (flows is then {})
+  timingErrors?: Record<FlowId, Record<string, string>>;   // only when an engine failed on a flow: flow id -> engine id -> why
   app: { leaves: Record<LeafId, LeafValue>; completenessByFeature: Record<FeatureId, CoverageCounts> };
 }
 interface LeafValue { value: number | null; status: 'ok' | 'n/a' | 'failed'; coverage: Coverage | null; error: string | null }
@@ -201,19 +202,25 @@ interface FlowRecord {
   id: FlowId; name: string; kind: 'auto' | 'config' | 'joined'; status: 'resolved' | 'not-found';
   path: FlowPath | null; fewestHops: number | null;
   leaves: Record<LeafId, LeafValue>;       // the nine path.* leaves, scope 'whole'
-  timings: Record<string, PathTiming>;     // engine id -> timing; 'A' today
+  timings: Record<string, PathTiming>;     // engine id -> timing: 'A' and 'B'
 }
 ```
 
 - **Resolved.** `path` is the C5 `FlowPath` (each step holds a copy of its action and control),
   `fewestHops` is the unweighted hop count, `timings.A` is engine A's `PathTiming`
-  (`engine: 'A'`, `version: 'klm@1'`, with its operator list) and every `path.*` leaf is `ok`.
+  (`engine: 'A'`, `version: 'klm@1'`, with its operator list), `timings.B` is engine B's on the
+  same path (`engine: 'B'`, `version: 'cogulator@e1fd3ff'`;
+  [docs/flows.md](flows.md#engine-b-cogulator)) and every `path.*` leaf is `ok`. A scores.json
+  written before engine B existed has no `timings.B`.
 - **Not found.** `path` and `fewestHops` are null, `timings` is `{}` and every `path.*` leaf is `n/a`.
   `FlowRecord` has no error field, so the reason flow resolution gave (the matcher that matched
   nothing, the control that was never pressed, the segment config, a cap) is in each leaf's `error`.
 - **A timing that fails.** An engine that throws, or returns seconds that are not finite, is left out
-  of `timings`. When it is engine A, `path.seconds` is `failed` with the message. The other leaves of
-  that flow, and every other flow, are unaffected, and measure still exits 0.
+  of `timings`. The reason is logged as `<snapshot id>: flow <flow id>: engine <id> gave no timing
+  (<why>)` and recorded in `timingErrors[flowId][engineId]` (additive to C2, present only when some
+  engine failed; `scores.json` only, like `flowsError`). When it is engine A, `path.seconds` is also
+  `failed` with the message. The other engine, the other leaves of that flow, and every other flow,
+  are unaffected, and measure still exits 0.
 - **Coverage.** Every `path.*` leaf carries the coverage flow resolution reports for the flow: the
   coverage of the graph searched, or of all the segments' graphs for a joined flow. On anything but
   `complete`, a resolved path is the cheapest found so far and a `not-found` goal may still exist.
@@ -652,7 +659,7 @@ other consumer in Epic 1. Only `src/measure/index.ts` imports `node:sqlite`; not
 | Table | Columns | Rows |
 |---|---|---|
 | `leaf_values` | `snapshot_id, level, subject_id, leaf_id, scope, value, status, coverage, error` | one per (subject, leaf, scope): `level` `'state'` with the state id, `'flow'` with the flow id (scope `whole`), `'app'` with the snapshot id (scope `whole`) |
-| (none) | | `flowsError` is the one field of `scores.json` with no mirror here: when it is set, the `flows` table is empty and there is no `'flow'` row. Read `scores.json` to tell "not measured" from "no flows" |
+| (none) | | `flowsError` and `timingErrors` are the two fields of `scores.json` with no mirror here. `timingErrors` names the engines missing from a flow's `timings_json` and why. For `flowsError`: when it is set, the `flows` table is empty and there is no `'flow'` row. Read `scores.json` to tell "not measured" from "no flows" |
 | `flows` | `snapshot_id, flow_id, name, kind, status, fewest_hops, path_json, timings_json` | one per `FlowRecord`: `path_json` is the `FlowPath` as JSON (NULL when not found), `timings_json` the `timings` object. The flow's `path.*` leaves are `leaf_values` rows of level `'flow'` |
 
 ## Scoring curves
