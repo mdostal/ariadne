@@ -257,3 +257,52 @@ test('config validates measure and contrast settings', () => {
   assert.equal(ok.measure.flows.length, 1);
   assert.equal(ok.measure.weights.controls, DEFAULTS.measure.weights.controls);
 });
+
+/** Two ways to /goal: a hidden 1-step menu shortcut, or 2 visible steps through /hub. */
+function typicalGraph(): Graph {
+  const g = graph();
+  g.states = [
+    st('home', '/', 0, [ctl('Shortcut', { visibility: 'hidden' }), ctl('Hub')]),
+    st('hub', '/hub', 1, [ctl('Goal'), ctl('Busy')]),
+    st('goal', '/goal', 1, [ctl('A'), ctl('B'), ctl('C'), ctl('D'), ctl('E'), ctl('F')], { wordCount: 900 }),
+  ];
+  g.edges = [edge('home', 'goal', 'Shortcut'), edge('home', 'hub', 'Hub'), edge('hub', 'goal', 'Goal')];
+  return g;
+}
+
+test('typical path prefers visible controls; shortest takes the hidden shortcut', () => {
+  const cfg: MeasureConfig = { ...DEFAULTS.measure, typical: { stepCost: 1, visibilityCost: { visible: 0, folded: 0.5, hidden: 1.5 }, labelCosts: [] } };
+  const g = typicalGraph();
+  const spec = { name: 'reach goal', goal: { route: '^/goal$' } };
+  const short = measureFlow(g, spec, cfg);
+  const typ = measureFlow(g, spec, cfg, { variant: 'typical' });
+  assert.equal(short.steps, 1);
+  assert.equal(short.variant, 'shortest');
+  assert.deepEqual(typ.path.map((p) => p.label), ['Hub', 'Goal']);
+  assert.equal(typ.steps, 2);
+  assert.equal(typ.cost, 2);
+  // A cheap hidden menu (label preference) wins back the shortcut.
+  const prefer = { ...cfg, typical: { ...cfg.typical, labelCosts: [{ match: '^Shortcut$', cost: -0.9 }] } };
+  assert.equal(measureFlow(g, spec, prefer, { variant: 'typical' }).steps, 1);
+});
+
+test('typicalVia forces the typical path through a waypoint; heaviest names the top screen', () => {
+  const g = typicalGraph();
+  g.edges.push(edge('home', 'goal', 'Direct'));
+  g.states[0].controls.push(ctl('Direct'));
+  const spec = { name: 'via hub', goal: { route: '^/goal$' }, typicalVia: [{ route: '^/hub$' }], epic: 'FFE-1', observedMedianSteps: 4 };
+  const r = measure(g, { ...DEFAULTS.measure, flows: [spec] });
+  const f = r.flows[0];
+  assert.equal(f.steps, 1, 'shortest ignores typicalVia');
+  assert.equal(f.typical!.steps, 2);
+  assert.equal(f.epic, 'FFE-1');
+  assert.equal(f.observedMedianSteps, 4);
+  assert.equal(f.heaviest!.route, '/goal');
+  assert.equal(f.typical!.heaviest!.route, '/goal');
+  const goalScore = r.screens.find((s) => s.stateId === 'goal')!.score;
+  assert.equal(f.heaviest!.score, goalScore);
+});
+
+test('typical config is validated', () => {
+  assert.throws(() => buildConfig({ target: 't', startUrl: 'https://x.test/', measure: { typical: { stepCost: 1, labelCosts: [{ match: 'x', cost: -1 }] } } }), /stepCost \+ cost/);
+});
