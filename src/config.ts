@@ -130,6 +130,12 @@ export interface TypicalConfig {
   labelCosts: { match: string; cost: number }[];
 }
 
+export interface EpicConfig {
+  id: string;
+  name: string;
+  routes: string[];
+}
+
 export interface MeasureConfig {
   /** Weight of each measure in the complexity score. 0 drops a measure. */
   weights: Record<ScreenMeasureKey, number>;
@@ -143,6 +149,9 @@ export interface MeasureConfig {
   };
   flows: FlowSpec[];
   typical: TypicalConfig;
+  /** Clean-up epics for `ariadne report`: screens whose route matches any of `routes` (regex
+   * source) are grouped under the epic; flows join through FlowSpec.epic. */
+  epics: EpicConfig[];
 }
 
 export interface ThemeConfig {
@@ -279,6 +288,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
       visibilityCost: { visible: 0, folded: 0.5, hidden: 1.5 },
       labelCosts: [],
     },
+    epics: [],
   },
   contrast: {
     themes: [
@@ -348,6 +358,14 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
   if (!(t.stepCost > 0)) errs.push('measure.typical.stepCost must be > 0');
   for (const [k, v] of Object.entries(t.visibilityCost)) if (!(v >= 0)) errs.push(`measure.typical.visibilityCost.${k} must be >= 0`);
   for (const l of t.labelCosts) if (t.stepCost + l.cost <= 0) errs.push(`measure.typical.labelCosts /${l.match}/: stepCost + cost must stay > 0`);
+  const epicIds = new Set<string>();
+  for (const e of cfg.measure.epics) {
+    if (!e.id || epicIds.has(e.id)) errs.push(`measure.epics: ids must be present and unique (${e.id})`);
+    epicIds.add(e.id);
+  }
+  for (const f of cfg.measure.flows) {
+    if (f.epic && cfg.measure.epics.length && !epicIds.has(f.epic)) errs.push(`measure.flows "${f.name}": epic ${f.epic} is not in measure.epics`);
+  }
   const themeNames = new Set<string>();
   for (const t of cfg.contrast.themes) {
     if (!t.name || themeNames.has(t.name)) errs.push(`contrast.themes: names must be present and unique (${t.name})`);
@@ -364,6 +382,7 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
     ...cfg.safety.allowPatterns, ...cfg.safety.blockRequestPatterns, ...cfg.safety.mutatingAllowPatterns, ...cfg.signature.ignoreQueryParams, ...cfg.excludeRoutes,
     ...cfg.typing.map((t) => t.match),
     ...cfg.measure.typical.labelCosts.map((l) => l.match),
+    ...cfg.measure.epics.flatMap((e) => e.routes),
     ...cfg.safety.webSocketBlock.flatMap((w) => [w.url, w.message]),
   ];
   for (const p of patterns) {
