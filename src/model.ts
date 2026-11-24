@@ -30,6 +30,8 @@ export interface RawControl {
   inForm: boolean;
   isSubmit: boolean;
   disabled: boolean;
+  /** `required` attribute or aria-required="true" (form fields). */
+  required: boolean;
   expanded: boolean | null;
   selected: boolean;
   options: { value: string; label: string }[] | null;
@@ -47,6 +49,10 @@ export interface RawPage {
   dialogs: string[];
   selectedTabs: string[];
   textLength: number;
+  /** Words of rendered (visible) body text. */
+  wordCount: number;
+  /** Distinct visible sections: landmarks and sectioning elements, or h2/h3 headings if more. */
+  sectionCount: number;
   pageHeight: number;
   controls: RawControl[];
 }
@@ -69,6 +75,8 @@ export interface Control {
   box: Box;
   visibility: Visibility;
   disabled: boolean;
+  /** Form field marked required. Absent in snapshots taken before PANT-1388. */
+  required?: boolean;
   inDialog: boolean;
   href: string | null;
   /** Set when the control is mapped but must never be pressed. */
@@ -94,6 +102,10 @@ export interface State {
   /** The action on `parent` that first reached this state. Replay = reach(parent) + via. */
   via: ActionRef | null;
   textLength: number;
+  /** Words of visible text. Absent in snapshots taken before PANT-1388. */
+  wordCount?: number;
+  /** Distinct visible sections. Absent in snapshots taken before PANT-1388. */
+  sectionCount?: number;
   pageHeight: number;
   controls: Control[];
   discoveredAt: string;
