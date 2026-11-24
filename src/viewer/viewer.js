@@ -22,6 +22,8 @@
 
   // ---------- helpers ----------
 
+  function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+
   function el(tag, attrs, kids) {
     var e = document.createElement(tag);
     if (attrs) Object.keys(attrs).forEach(function (k) {
@@ -378,7 +380,7 @@
     if (flows.length) {
       f.appendChild(el('h3', { text: 'On flows' }));
       f.appendChild(el('ul', null, flows.map(function (fl) {
-        return el('li', null, [el('button', { class: 'link', text: fl.name, on: { click: function () { showFlow(fl.name); } } }), ' · ' + fl.steps + ' steps' + (fl.long ? ' (long)' : '')]);
+        return el('li', null, [el('button', { class: 'link', text: fl.name, on: { click: function () { showFlow(fl.name); } } }), ' · ' + plural(fl.steps, 'step') + (fl.long ? ' (long)' : '')]);
       })));
     }
     var outs = st.snap.edges.filter(function (e) { return e.from === n.id; });
@@ -423,7 +425,7 @@
     }
     if (st.flow) f.appendChild(el('button', { text: 'Clear highlight', on: { click: function () { showFlow(null); } } }));
     f.appendChild(el('ul', null, st.snap.flows.map(function (fl) {
-      var txt = fl.found ? ' · ' + fl.steps + ' steps' + (fl.long ? ' · long: ' + fl.longReasons.join(', ') : '') + (fl.endsOnBlocked ? ' · ends at "' + fl.endsOnBlocked + '" (not pressed)' : '')
+      var txt = fl.found ? ' · ' + plural(fl.steps, 'step') + (fl.long ? ' · long: ' + fl.longReasons.join(', ') : '') + (fl.endsOnBlocked ? ' · ends at "' + fl.endsOnBlocked + '" (not pressed)' : '')
         : ' · not found' + (fl.reason ? ': ' + fl.reason : '');
       return el('li', null, [fl.found ? el('button', { class: 'link', text: fl.name, on: { click: function () { showFlow(fl.name); } } }) : el('span', { text: fl.name }), txt]);
     })));
