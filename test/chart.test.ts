@@ -6,6 +6,8 @@ import { chartSnapshot, nodeSize, sectionOf, uniqueLabels } from '../src/chart.t
 import { elkGraph, layoutSnapshot } from '../src/chart-layout.ts';
 import { snapshotSvg } from '../src/chart-site.ts';
 import { demoGraph } from './chart-helpers.ts';
+import { measure } from '../src/measure.ts';
+import { DEFAULTS } from '../src/config.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const S = (globalThis as any).AriadneShared;
@@ -59,7 +61,10 @@ test('chartSnapshot: computed score, merged edges, blocked actions, sections', (
 test('chartSnapshot uses measures.json when it matches, and refuses one for another snapshot', () => {
   const measures = {
     snapshotId: 'snap-1',
-    screens: [{ stateId: 'home', score: 77, heavy: true, heavyReasons: ['score 77 >= 55'], controls: 9 }],
+    screens: [
+      { stateId: 'home', score: 77, heavy: true, heavyReasons: ['score 77 >= 55'], controls: 9 },
+      ...['helpa', 'helpb', 'settings'].map((stateId) => ({ stateId, score: 10, heavy: false })),
+    ],
     deadEnds: ['home'],
     flows: [{
       name: 'help', found: true, steps: 12, long: true,
@@ -74,13 +79,18 @@ test('chartSnapshot uses measures.json when it matches, and refuses one for anot
   assert.deepEqual(snap.flows[0]!.states, ['home', 'helpa', 'helpb']);
   assert.deepEqual(snap.flows[0]!.edges, ['home>helpa', 'helpa>helpb']);
   assert.throws(() => chartSnapshot({ graph: demoGraph(), measures: { ...measures, snapshotId: 'other' } }, cfg), /not snap-1/);
+  // measures.json that misses a state is stale: computed instead
+  const stale = chartSnapshot({ graph: demoGraph(), measures: { ...measures, screens: measures.screens.slice(0, 1) } }, cfg);
+  assert.equal(stale.scoreSource, 'computed');
+  assert.equal(stale.measuresStale, true);
+  assert.notEqual(stale.nodes.find((n) => n.id === 'home')!.score, 77);
 });
 
 test('filter language: measures, flags, flows, text, negation, errors', () => {
   const snap = chartSnapshot({
     graph: demoGraph(),
     measures: {
-      snapshotId: 'snap-1', screens: [],
+      ...measure(demoGraph(), DEFAULTS.measure),
       flows: [{ name: 'f', found: true, steps: 12, path: [{ from: 'home', to: 'helpa', label: 'x', activated: true }] }],
     },
   }, cfg);

@@ -102,6 +102,7 @@ export async function buildSite(opts: BuildSiteOptions): Promise<BuildSiteResult
       screenshots[s.id] = rel;
     }
     const snap = chartSnapshot({ graph, measures, screenshots, measureConfig: opts.measureConfig, allowedOrigins: opts.allowedOrigins }, opts.config);
+    if (snap.measuresStale) log(`${graph.snapshot.id}: measures.json misses states (crawl resumed after measuring?); computed fresh measures. Rerun ariadne measure for contrast.`);
     if (!opts.noLayout) await layoutSnapshot(snap, opts.config);
     snaps.push(snap);
     log(`${graph.snapshot.id}: ${snap.nodes.length} screens, ${snap.edges.length} links, ${snap.flows.length} flows, score ${snap.scoreSource}, ${Object.keys(screenshots).length} screenshots`);

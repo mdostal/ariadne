@@ -144,6 +144,8 @@ export interface ChartSnapshot {
   /** "measures.json" when `ariadne measure` had run; "computed" when the chart ran measure() itself
    * at build time (same score, no contrast audit). */
   scoreSource: 'measures.json' | 'computed';
+  /** measures.json existed but did not cover every state (crawl resumed after measuring), so it was ignored. */
+  measuresStale: boolean;
   contrastThemes: string[];
   nodes: ChartNode[];
   edges: ChartEdge[];
@@ -268,8 +270,12 @@ export function chartSnapshot(input: SnapshotInput, cfg: ChartConfig): ChartSnap
   if (input.measures && input.measures.snapshotId !== g.snapshot.id) {
     throw new Error(`measures.json is for ${input.measures.snapshotId}, not ${g.snapshot.id}`);
   }
+  // A crawl resumed after `ariadne measure` keeps its snapshot id, so measures.json can miss states.
+  // Then it is stale: compute fresh measures rather than mix two models.
+  const given = input.measures ? new Set(input.measures.screens.map((s) => s.stateId)) : null;
+  const stale = !!given && g.states.some((s) => !given.has(s.id));
   const measures: MeasuresLike =
-    input.measures ?? measure(g, input.measureConfig ?? DEFAULTS.measure, null, input.allowedOrigins ?? []);
+    input.measures && !stale ? input.measures : measure(g, input.measureConfig ?? DEFAULTS.measure, null, input.allowedOrigins ?? []);
   const ms = new Map(measures.screens.map((s) => [s.stateId, s]));
   const ends = new Set(measures.deadEnds ?? []);
   const edges = mergeEdges(g.edges);
@@ -289,8 +295,7 @@ export function chartSnapshot(input: SnapshotInput, cfg: ChartConfig): ChartSnap
   const visRank: Record<string, number> = { visible: 0, folded: 1, hidden: 2 };
 
   const nodes: ChartNode[] = g.states.map((s) => {
-    const mm = ms.get(s.id);
-    if (!mm) throw new Error(`measures for ${g.snapshot.id} have no screen ${s.id}`);
+    const mm = ms.get(s.id)!;
     const blocked = blockedBy.get(s.id) ?? [];
     const sorted = [...s.controls].sort((a, b) => (visRank[a.visibility] ?? 3) - (visRank[b.visibility] ?? 3));
     return {
@@ -348,7 +353,8 @@ export function chartSnapshot(input: SnapshotInput, cfg: ChartConfig): ChartSnap
     startedAt: g.snapshot.startedAt,
     status: g.snapshot.status,
     stopReason: g.snapshot.stopReason,
-    scoreSource: input.measures ? 'measures.json' : 'computed',
+    scoreSource: input.measures && !stale ? 'measures.json' : 'computed',
+    measuresStale: stale,
     contrastThemes: measures.contrastThemes ?? [],
     nodes,
     edges,

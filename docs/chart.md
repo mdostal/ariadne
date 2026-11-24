@@ -15,7 +15,8 @@ Each run directory needs `graph.json`. If `measures.json` from `ariadne measure`
 uses it. If not, the chart runs the same `measure()` at build time with the config's `measure`
 block (or the defaults when there is no `--config`). That gives the same scores and D7 dead ends,
 but no contrast audit. The viewer says which happened: "score (measures.json)" or "score
-(computed)". Screenshots are copied in when the crawl ran with `"screenshots": true`.
+(computed)". A measures.json that misses states (the crawl was resumed after measuring) counts as stale. It
+is ignored with a warning, and the measures are computed instead. Screenshots are copied in when the crawl ran with `"screenshots": true`.
 
 ## What the site contains
 
