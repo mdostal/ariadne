@@ -32,6 +32,7 @@ test('crawls states (pages, menus, dialogs, tabs, selects) and never presses ris
   fx.hits.length = 0;
   const { graph, runDir } = await crawl({ config: cfgFor(out), viewport: 'desktop', log: quiet });
   full = graph;
+  assert.ok(graph.states.every((s) => !s.screenshot), 'screenshots are off by default');
   assert.equal(graph.snapshot.status, 'complete');
   assert.equal(graph.snapshot.appVersion, 'fixture-1');
   assert.equal(graph.snapshot.viewport.width, 1280);
@@ -71,8 +72,14 @@ test('crawls states (pages, menus, dialogs, tabs, selects) and never presses ris
 
 test('a phone crawl records the phone viewport', async () => {
   const out = mkdtempSync(join(tmpdir(), 'ariadne-crawl-'));
-  const { graph } = await crawl({ config: cfgFor(out, { budget: { maxStates: 3 } }), viewport: 'phone', log: quiet });
+  const { graph, runDir } = await crawl({ config: cfgFor(out, { budget: { maxStates: 3 }, screenshots: true }), viewport: 'phone', log: quiet });
   assert.deepEqual([graph.snapshot.viewport.width, graph.snapshot.viewport.height], [390, 844]);
+  // screenshots: true saves one JPEG per state, referenced from the state.
+  for (const s of graph.states) {
+    assert.equal(s.screenshot, `screenshots/${s.id}.jpg`);
+    const jpg = readFileSync(join(runDir, s.screenshot!));
+    assert.deepEqual([...jpg.subarray(0, 2)], [0xff, 0xd8]);
+  }
   assert.equal(graph.states.length, 3);
   assert.equal(graph.snapshot.status, 'budget-exhausted');
   assert.ok(graph.edges.some((e) => e.note === 'budget:max-states'));

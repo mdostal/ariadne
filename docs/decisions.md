@@ -183,7 +183,35 @@ that the two still agree.
   Mapped-but-unpressed edges count as onward, because a user can take them. Unexplored or
   depth-capped states are not judged, so the crawl budget does not create false dead ends.
 
-## D8. Signed-in crawls, main flows and the report (2026-11-24, PANT-1390)
+## D8. Chart viewer (2026-11-24, PANT-1389)
+
+- **One static site per build, no server.** `ariadne chart` writes HTML, plain JS, vendored
+  libraries and a `data.js` that sets `window.ARIADNE_DATA`. It is a script rather than JSON
+  because `fetch()` is blocked on `file://`. So the same folder opens from disk, attaches to a
+  ticket, or publishes to any static host.
+- **Cytoscape.js with ELK, as D0 planned.** ELK layered runs at build time in Node, so the page
+  opens laid out, and the same options run again in the browser on Re-layout. That runs in a Web
+  Worker over http(s), and on the main thread with `elk.bundled.js` from `file://`, where browsers
+  refuse workers. Sections (nav areas) are compound nodes.
+- **Our own SVG exporter instead of cytoscape-svg.** cytoscape-svg is GPL-3.0, which we do not
+  want in a vendored, published bundle. `shared.js` draws the SVG from node positions (about 100
+  lines). The build uses the same code for report SVGs, so Graphviz (`@hpcc-js/wasm`) is not
+  needed yet. PNG uses Cytoscape's own renderer.
+- **One scoring model.** The chart reads `measures.json` from `ariadne measure` (D7). When that is
+  missing, it calls the same pure `measure()` at build time with the target config's `measure`
+  block. It does not keep a second, graph-only score. A first draft did, and it disagreed with D7
+  on dead ends. Computed snapshots have no contrast audit, and the viewer labels them "computed".
+- **Colour is a single-hue ordinal ramp in 5 bins, with separate light and dark steps**, checked
+  with the dataviz validator (docs/chart.md, Palette). Heavy, dead end and highlight are rings, not
+  colours. A sortable table view carries the same data, so nothing depends on colour alone.
+- **Filters are a small text language plus chips**, not a query builder. "controls > 100", "flows
+  > 10 steps" and "dead ends" read the way the ticket wrote them, and they fit on a phone. Role and
+  viewport are pickers, because each snapshot is one role and one viewport.
+- **Deferred:** Sigma.js with Graphology (D0's fallback past about 5k nodes; flayr signed-out is
+  far below that), and React Flow drill-downs for a single flow (the Flows panel highlights the
+  path in place for now). The Guide stage can add React Flow when it needs step-by-step views.
+
+## D9. Signed-in crawls, main flows and the report (2026-11-24, PANT-1390)
 
 - **Sign-in through Clerk's development test addresses, not testing tokens.** `@clerk/testing`
   ticket sign-in (flayr's e2e fixtures) needs the instance's secret key. Clerk dev instances

@@ -193,8 +193,10 @@ export interface CrawlConfig {
   excludeRoutes: string[];
   /** Directory for run outputs (graph.json, graph.sqlite, checkpoint). */
   outDir: string;
-  /** Record a full-page screenshot per state. */
+  /** Save a JPEG screenshot per state to <runDir>/screenshots/<stateId>.jpg (the chart viewer shows it). */
   screenshots: boolean;
+  /** Screenshot options: viewport-only by default (what a user sees first); fullPage for the whole document. */
+  screenshot: { fullPage: boolean; quality: number };
   headless: boolean;
   userAgentSuffix: string;
   measure: MeasureConfig;
@@ -265,6 +267,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
   excludeRoutes: [],
   outDir: 'runs',
   screenshots: false,
+  screenshot: { fullPage: false, quality: 70 },
   headless: true,
   userAgentSuffix: 'Ariadne-crawler (+https://github.com/mdostal/ariadne)',
   measure: {
@@ -333,6 +336,7 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
   for (const [k, v] of Object.entries(cfg.budget)) {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) errs.push(`budget.${k} must be a non-negative number`);
   }
+  if (!(cfg.screenshot.quality >= 1 && cfg.screenshot.quality <= 100)) errs.push('screenshot.quality must be 1..100');
   if (cfg.budget.maxStates < 1) errs.push('budget.maxStates must be >= 1');
   if (cfg.politeness.actionDelayMs < 250) errs.push('politeness.actionDelayMs must be >= 250 (crawls are polite)');
   for (const [name, vp] of Object.entries(cfg.viewports)) {

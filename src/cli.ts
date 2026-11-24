@@ -5,13 +5,16 @@
 // ariadne contrast --config <file> <runDir|graph.json> [--out contrast.json] [--max-states N] [--session-limit SEC]
 // ariadne measure --config <file> <runDir|graph.json> [--contrast <file>] [--out measures.json] [--md <file>] [--top N]
 // ariadne report --config <file> --html <file> [--md <file>] [--title T] [--note text]... <runDir|measures.json>[=label]...
+// ariadne chart <runDir|graph.json>... --out <dir> [--config <target config>] [--title T] [--no-layout]
 import { parseArgs } from 'node:util';
-import { writeFileSync, mkdirSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { readContrast, runContrast } from './contrast.ts';
 import { measure } from './measure.ts';
 import { measuresMarkdown, writeMeasuresSqlite } from './measure-out.ts';
 import { writeFileAtomic } from './store.ts';
+import { loadChartConfig } from './chart-config.ts';
+import { buildSite } from './chart-site.ts';
 import { loadConfig, validate } from './config.ts';
 import { crawl } from './crawler.ts';
 import { signInTestUser } from './auth.ts';
@@ -19,7 +22,6 @@ import { acquireLock } from './lock.ts';
 import { readGraphJson } from './store.ts';
 import { summaryMarkdown } from './summary.ts';
 import { buildReport, reportHtml, reportMarkdown } from './report.ts';
-import { readFileSync } from 'node:fs';
 import type { MeasuresReport } from './measure.ts';
 
 const USAGE = `Usage:
@@ -31,7 +33,8 @@ const USAGE = `Usage:
   ariadne measure --config <file> <runDir|graph.json> [--contrast <contrast.json>] [--out <measures.json>]
                   [--md <measures.md>] [--top N] [--no-sqlite]
   ariadne report --config <file> --html <report.html> [--md <report.md>] [--title T] [--note text]...
-                 [--top N] <runDir|measures.json>[=label] ...   (runs from \`ariadne measure\`)`;
+                 [--top N] <runDir|measures.json>[=label] ...   (runs from \`ariadne measure\`)
+  ariadne chart <runDir|graph.json>... --out <dir> [--config <target config>] [--title <text>] [--no-layout]`;
 
 /** A run directory or a graph.json path -> [graph.json path, run directory]. */
 function graphPaths(p: string): [string, string] {
@@ -223,6 +226,37 @@ async function main(argv: string[]): Promise<number> {
     writeOut(values.html, reportHtml(model));
     if (values.md) writeOut(values.md, reportMarkdown(model));
     console.log(`report: ${values.html}${values.md ? `, ${values.md}` : ''}`);
+    return 0;
+  }
+  if (cmd === 'chart') {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: {
+        out: { type: 'string' },
+        config: { type: 'string' },
+        title: { type: 'string' },
+        'no-layout': { type: 'boolean', default: false },
+      },
+    });
+    if (!positionals.length || !values.out) {
+      console.error(USAGE);
+      return 2;
+    }
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+    const target = values.config ? validate(loadConfig(values.config)) : null;
+    const { files } = await buildSite({
+      runs: positionals,
+      outDir: values.out,
+      config: loadChartConfig(values.config),
+      measureConfig: target?.measure,
+      allowedOrigins: target?.safety.allowedOrigins,
+      title: values.title,
+      ariadneVersion: pkg.version,
+      noLayout: values['no-layout'],
+      log: (m) => console.log(m),
+    });
+    console.log(`chart: ${values.out}/index.html (${files.length} files)`);
     return 0;
   }
   console.error(USAGE);
