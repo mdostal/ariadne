@@ -142,8 +142,8 @@ export function clientBundle(): string {
 
 function driverAsset(file: 'driver.js.iife.js' | 'driver.css'): string | null {
   try {
-    const pkg = createRequire(import.meta.url).resolve('driver.js/package.json');
-    const p = join(dirname(pkg), 'dist', file);
+    // The package's exports map hides package.json; its main entry sits in dist/.
+    const p = join(dirname(createRequire(import.meta.url).resolve('driver.js')), file);
     return existsSync(p) ? readFileSync(p, 'utf8') : null;
   } catch {
     return null;
@@ -179,20 +179,19 @@ function cors(req: IncomingMessage, res: ServerResponse, origins: string[]): voi
   res.setHeader('access-control-max-age', '600');
 }
 
+/** The body as text, or null when it is larger than `max`. An oversized body is drained (so the
+ * 413 reaches the client) unless it keeps going far past the limit. */
 function readBody(req: IncomingMessage, max: number): Promise<string | null> {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => {
       size += c.length;
-      if (size > max) {
-        resolve(null);
-        req.destroy();
-        return;
-      }
-      chunks.push(c);
+      if (size <= max) chunks.push(c);
+      else if (size > max * 64) req.destroy();
     });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('end', () => resolve(size > max ? null : Buffer.concat(chunks).toString('utf8')));
+    req.on('close', () => resolve(size > max ? null : Buffer.concat(chunks).toString('utf8')));
     req.on('error', reject);
   });
 }
@@ -240,6 +239,10 @@ export function createGuideServer(opts: GuideServerOptions): Server {
         if (!driftLog) return send(res, 404, { error: 'drift log is off' });
         if (req.method === 'GET') return send(res, 200, driftSummary(driftLog));
         if (req.method === 'POST') {
+          if (Number(req.headers['content-length'] ?? 0) > opts.server.maxBodyBytes) {
+            res.setHeader('connection', 'close');
+            return send(res, 413, { error: 'body too large' });
+          }
           const body = await readBody(req, opts.server.maxBodyBytes);
           if (body === null) return send(res, 413, { error: 'body too large' });
           let parsed: unknown;
