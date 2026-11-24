@@ -149,6 +149,8 @@
   function looseName(s) { return clean(s).toLowerCase().replace(/\d+/g, '#'); }
   var rvLoose = rv ? looseName(rv.name) : '';
   elems.forEach(function (el) {
+    // The guide's own overlay was not on the page when it was mapped; skip it so nth counts match.
+    if (rv && ignoreSel && el.closest(ignoreSel)) return;
     var r = role(el);
     var name = accessibleName(el);
     var base = r + '|' + name;

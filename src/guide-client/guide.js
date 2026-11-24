@@ -13,6 +13,8 @@
   'use strict';
   var STORE_KEY = 'ariadne-guide';
   var OK_VIA = { key: true, testId: true };
+  // The guide's own UI (built-in card, Driver.js popover) is left out when matching controls.
+  var OWN_UI = ['[data-ariadne-guide]', '.driver-popover', '.driver-overlay'];
   var DEFAULTS = {
     server: '',
     role: null,
@@ -53,7 +55,7 @@
   function resolve(control) {
     if (!control) return null;
     var sel = control.selector || {};
-    return collect({ resolve: {
+    return collect({ ignoreSelectors: OWN_UI, resolve: {
       key: control.key, role: control.role, name: control.name, testId: sel.testId || null, css: sel.css || null, href: control.href || null
     } });
   }
