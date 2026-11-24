@@ -27,6 +27,7 @@ export const CRAWL_OPTIONS = {
   'per-route-cap': { type: 'string' },
   'session-limit': { type: 'string' },
   mode: { type: 'string' },
+  'flows-first': { type: 'boolean' },
   'chunk-states': { type: 'string' },
   'total-states': { type: 'string' },
   'total-time': { type: 'string' },
@@ -63,11 +64,13 @@ export interface CrawlArgs {
   appVersion: string | undefined;
   budget: { maxStates?: number; maxDepth?: number; timeLimitSec?: number; perRouteCap?: number };
   mode: CrawlMode;
+  /** --flows-first (crawl-mode-flows): valid only with --mode full. */
+  flowsFirst: boolean;
   sessionLimitSec: number | null;
   chunkMaxNewStates: number | null;
   totals: { states: number | null; timeSec: number | null };
   /** The option values as parsed (for the queue's canonical argv). */
-  values: Partial<Record<CrawlOptionName, string | string[]>>;
+  values: Partial<Record<CrawlOptionName, string | string[] | boolean>>;
 }
 
 /**
@@ -89,12 +92,13 @@ export function parseCrawlArgv(argv: string[], o: { queued?: boolean } = {}): Cr
   const sessionLimitSec = num(values['session-limit']);
   const chunkMaxNewStates = num(values['chunk-states']);
   const totals = { states: num(values['total-states']), timeSec: num(values['total-time']) };
-  if (mode !== 'bounded' && mode !== 'full') throw new CrawlModeError(`--mode must be bounded or full (got ${JSON.stringify(values.mode)})`);
+  const flowsFirst = values['flows-first'] === true;
+  if (mode !== 'bounded' && mode !== 'full' && mode !== 'flows') throw new CrawlModeError(`--mode must be bounded, full or flows (got ${JSON.stringify(values.mode)})`);
   if (mode === 'full') {
     const ignored = (['max-states', 'max-depth', 'time-limit'] as const).filter((k) => values[k] !== undefined);
     if (ignored.length > 0) throw new CrawlModeError(`${ignored.map((k) => `--${k}`).join(', ')} do not apply in --mode full (use --total-states / --total-time; maxDepth is a priority penalty there)`);
   }
-  checkModeOptions(mode, { sessionLimitSec, chunkMaxNewStates, totals });
+  checkModeOptions(mode, { sessionLimitSec, chunkMaxNewStates, totals, flowsFirst });
   const exclusive: [string, unknown][][] = [
     [['--viewport', values.viewport], ['--viewports', values.viewports]],
     [['--resume', values.resume], ['--resume-set', values['resume-set']]],
@@ -129,6 +133,7 @@ export function parseCrawlArgv(argv: string[], o: { queued?: boolean } = {}): Cr
     appVersion: values['app-version'],
     budget,
     mode,
+    flowsFirst,
     sessionLimitSec,
     chunkMaxNewStates,
     totals,
@@ -149,8 +154,8 @@ export function crawlConfigFor(a: CrawlArgs): CrawlConfig {
 }
 
 /**
- * The canonical argv of a queued crawl: every given option as one `--name=value` token, in
- * CRAWL_OPTIONS order, with --config, --measure-config and --priorities made absolute (the worker may
+ * The canonical argv of a queued crawl: every given option as one `--name=value` token (a boolean
+ * flag, --flows-first, as a bare `--name`), in CRAWL_OPTIONS order, with --config, --measure-config and --priorities made absolute (the worker may
  * run from another directory). parseCrawlArgv(canonicalCrawlArgv(a)) describes the same crawl.
  */
 export function canonicalCrawlArgv(a: CrawlArgs): string[] {
@@ -158,7 +163,11 @@ export function canonicalCrawlArgv(a: CrawlArgs): string[] {
   const abs = (p: string): string => (isAbsolute(p) ? p : resolve(p));
   for (const name of Object.keys(CRAWL_OPTIONS) as CrawlOptionName[]) {
     const v = a.values[name];
-    if (v === undefined) continue;
+    if (v === undefined || v === false) continue;
+    if (v === true) {
+      out.push(`--${name}`);
+      continue;
+    }
     for (const one of Array.isArray(v) ? v : [v]) {
       const value = name === 'config' || name === 'measure-config' || name === 'priorities' ? abs(one) : one;
       out.push(`--${name}=${value}`);

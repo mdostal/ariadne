@@ -178,7 +178,7 @@ test('checkpoint.json is CheckpointV2: checkpointVersion first, configHash = con
   const cp = JSON.parse(text) as CheckpointV2;
   assert.equal(Object.keys(cp)[0], 'checkpointVersion');
   // measureConfigHash is additive to C8 (crawl-mode-full): the measure config of the session that wrote it.
-  assert.deepEqual(Object.keys(cp), ['checkpointVersion', 'graph', 'sigParts', 'frontier', 'mode', 'phase', 'configHash', 'measureConfigHash', 'overlayHash', 'chunk', 'totals', 'walkthroughs']);
+  assert.deepEqual(Object.keys(cp), ['checkpointVersion', 'graph', 'sigParts', 'frontier', 'mode', 'phase', 'configHash', 'measureConfigHash', 'overlayHash', 'chunk', 'walkthroughs', 'totals']);
   assert.equal(cp.measureConfigHash, null, 'no measure config');
   assert.equal(cp.checkpointVersion, 2);
   assert.deepEqual(Object.keys(cp.frontier), ['entries', 'nextSeq', 'seenRouteTemplates']);

@@ -69,7 +69,9 @@ after(async () => {
 /** A copy of the fixture run directory with only its graph files. */
 function runCopy(): string {
   const d = join(tmp('run'), 'run');
-  cpSync(baseRun, d, { recursive: true, filter: (f) => !/scores\./.test(f) });
+  // features.json (written at the end of every crawl since crawl-mode-flows) stays behind too: these
+  // tests measure the graph alone (coverage.test.ts covers completenessByFeature).
+  cpSync(baseRun, d, { recursive: true, filter: (f) => !/scores\.|features\.json$/.test(f) });
   return d;
 }
 

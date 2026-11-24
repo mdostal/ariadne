@@ -825,7 +825,9 @@ export const crawlSetChunkHandler: QueueHandler = {
     const t0 = Date.now();
     try {
       out = await runCrawlSet({
-        config: cfg, viewports: [], mode: args.mode, flowsFirst: false,
+        // flowsFirst comes from the job's stored argv on every cycle, so a member's checkpoint (phase
+        // set or null) always resumes with the flag it was started with (assertCheckpointMode).
+        config: cfg, viewports: [], mode: args.mode, flowsFirst: args.flowsFirst,
         resumeSetId: manifest.id, member,
         // crawl-mode-full carryover: the job's caps go with every chunk (only the mode is in the checkpoint).
         sessionLimitSec: args.sessionLimitSec, totals: args.totals, chunkMaxNewStates: args.chunkMaxNewStates,

@@ -137,7 +137,7 @@ function plan(opts: CrawlSetOptions & CrawlSetExtras, cfg: CrawlConfig, root: st
     // A v1 checkpoint is refused here, before the lock, a set or any write (priority-frontier, D10),
     // and so is a checkpoint written in another mode (crawl-mode-full).
     assertResumableCheckpoint(cp, file);
-    assertCheckpointMode(cp, opts.mode, file);
+    assertCheckpointMode(cp, opts.mode, file, opts.flowsFirst);
     const snap = (cp as Checkpoint).graph?.snapshot;
     if (!snap || !isSnapshotId(snap.id)) throw new Error(`${file} is not a crawl checkpoint`);
     // The checkpoint decides the viewport. A list, or one viewport (or member) that is not the
@@ -180,7 +180,7 @@ function plan(opts: CrawlSetOptions & CrawlSetExtras, cfg: CrawlConfig, root: st
       if (existsSync(cpFile)) {
         const cp: unknown = JSON.parse(readFileSync(cpFile, 'utf8'));
         assertResumableCheckpoint(cp, cpFile);
-        assertCheckpointMode(cp, opts.mode, cpFile);
+        assertCheckpointMode(cp, opts.mode, cpFile, opts.flowsFirst);
       }
     }
     // A set is crawled in one mode: its members' budgets and chunk counts mean nothing in another.
@@ -262,10 +262,10 @@ function newManifest(
 export async function initCrawlSet(opts: CrawlSetOptions & CrawlSetExtras): Promise<string> {
   if (opts.resumeSetId !== null || opts.resumeDir !== undefined) throw new ConfigError('initCrawlSet creates a new set; it resumes none');
   if (opts.member !== null) throw new ConfigError('initCrawlSet creates every member of a new set; it takes no --member');
-  if (opts.flowsFirst) throw new ConfigError('flowsFirst needs crawl mode "flows", which is not available yet');
   if (opts.viewports.includes('auto') && opts.auto === undefined) {
     throw new ConfigError('"auto" viewports are detected under the crawl lock when a set starts; a queued set needs fixed viewports (desktop, tablet, mobile, WxH or a config name)');
   }
+  // The mode rules runCrawlSet applies (flowsFirst needs mode full, crawl-mode-flows).
   checkModeOptions(opts.mode, opts);
   const cfg: CrawlConfig = structuredClone(opts.config);
   validate(cfg);
@@ -300,8 +300,7 @@ export async function runCrawlSet(opts: CrawlSetOptions & CrawlSetExtras & { loc
   const deps: CrawlSetDeps = { acquireLockHandle, crawl: crawlWithHandle, ..._deps };
   const detect = deps.detectBreakpoints ?? detectBreakpoints;
   const log = opts.log ?? ((m: string) => console.log(m));
-  if (opts.flowsFirst) throw new ConfigError('flowsFirst needs crawl mode "flows", which is not available yet');
-  // D10: `full` needs a session limit (the chunk); totals and the chunk state cap belong to `full`.
+  // D10: `full` needs a session limit (the chunk); totals, the chunk state cap and flowsFirst belong to `full`.
   checkModeOptions(opts.mode, opts);
   const cfg: CrawlConfig = structuredClone(opts.config);
   validate(cfg);
@@ -382,7 +381,7 @@ export async function runCrawlSet(opts: CrawlSetOptions & CrawlSetExtras & { loc
           const crawlOpts: CrawlOptions = {
             config: cfg, viewport: vp.name, resolvedViewport: vp, crawlSet: manifest.id, resumeDir, appVersion: opts.appVersion,
             sessionLimitSec: opts.sessionLimitSec ?? undefined, log,
-            mode: opts.mode, chunkMaxNewStates: opts.chunkMaxNewStates ?? null, totals: opts.totals ?? { states: null, timeSec: null },
+            mode: opts.mode, flowsFirst: opts.flowsFirst, chunkMaxNewStates: opts.chunkMaxNewStates ?? null, totals: opts.totals ?? { states: null, timeSec: null },
             onRunDir: (snapshotId, newDir) => {
               Object.assign(m, { snapshotId, runDir: newDir });
               write();

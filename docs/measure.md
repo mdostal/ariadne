@@ -905,8 +905,10 @@ resolves outside the runs root (a symlinked directory) is skipped, and nothing o
 is read or written; so is a member with no `graph.json` yet. Each skipped member is listed with why. `--json` prints
 `{ "ok": true, "data": { "features": N } }` for a run directory (a set adds `members`), or
 `{ "ok": false, "error": { "code", "message" } }`: `not-found` (no `graph.json`, or neither a run
-directory nor a set), `invalid-config` (bad arguments, exit 2), `internal` (anything else). The
-post-crawl write is wired by crawl-mode-flows; until then features exist only once this command runs.
+directory nor a set), `invalid-config` (bad arguments, exit 2), `internal` (anything else). Every
+crawl session also writes `features.json` when it ends (crawl-mode-flows), with `Feature.flows` from
+its walkthroughs; this command derives it again (and fills `Feature.flows` from `walkthroughs.json`
+when the run has one).
 
 ### The id rule
 

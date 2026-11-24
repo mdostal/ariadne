@@ -1,7 +1,7 @@
 id: crawl-mode-flows
 epic: ui-complexity-scoring
 title: --mode flows and --flows-first goal-directed walkthroughs with not-found reporting (C7 walkthroughs)
-status: pending
+status: complete
 complexity: high
 methodology: bdd
 step: 2c
@@ -36,7 +36,7 @@ description: |
   implements C7 (Walkthrough, WalkthroughsFile); fills C8 (parts.goal, phase, walkthroughs);
   consumes C4 (matches, FlowDecl) and C11 (loadWalkthroughs).
 acceptance_criteria:
-  - "Given configs/fixture.measure.json declaring flow 'publish-post' whose `to` is {control: {role: 'button', name: 'Publish'}} on the wizard's last step, when `--mode flows` runs, then walkthroughs.json lists publish-post with status 'reached', reachedState = the wizard's final step state, a path of ActionRefs from the start, and statesExplored lower than the explored count at which a `--mode full` crawl of the same fixture first records that state."
+  - "Given configs/fixture.measure.json declaring flow 'publish-post' whose `to` is {control: {role: 'button', name: 'Publish'}} on the wizard's last step and whose via is [{heading: 'New campaign'}] (amended in execution review (planner decision): with `to` alone the flow is not cheaper than full mode on this fixture, 14 vs 13 explores, because 'publish' appears on no route, heading or link before step 3, so term overlap has nothing to follow; a better heuristic is a triage ticket), when `--mode flows` runs, then walkthroughs.json lists publish-post with status 'reached', reachedState = the wizard's final step state, a path of ActionRefs from the start, and statesExplored lower than the explored count at which a `--mode full` crawl of the same fixture first records that state."
   - "Given the same run, when the fixture request log and graph are checked, then Publish was never pressed (a blocked activated:false edge exists for it), only GET requests reached the server, the other risky controls are unpressed, and test/crawler.test.ts lines 47-54 still pass."
   - "Given a declared flow whose `to` matches nothing in the fixture, when `--mode flows` ends on its budget, then that flow is written with status 'not-found', reachedState null, path [], statesExplored = the explored count at the end, and fallbackUsed true."
   - "Given a declared flow whose terms do not overlap any control name but whose to.route lies under a nav feature's prefix, when the goal score shows no improvement for frontier.plateau expansions (default 25; set to 3 in the test), then the fallback raises the goal part of that feature's queued entries, the flow is reached, and fallbackUsed is true."

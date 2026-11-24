@@ -10,14 +10,16 @@ import { SCHEMA_VERSION, type Graph, type RawControl, type RawPage } from '../sr
  * oracle must not read them from the code it checks.
  */
 export function hashedConfigFields(cfg: CrawlConfig): Record<string, unknown> {
-  const { outDir: _o, role: { storageState: _s, ...role }, measureConfig, priorityRules, frontier, budget: { replayChainLimit, hardMaxStates, ...budget }, queue: _q, ...rest } = cfg;
+  const { outDir: _o, role: { storageState: _s, ...role }, measureConfig, priorityRules, frontier: { plateau, ...frontierWeights }, budget: { replayChainLimit, hardMaxStates, ...budget }, queue: _q, ...rest } = cfg;
+  // frontier.plateau (crawl-mode-flows) is left out at its default, 25.
+  const weights = { ...frontierWeights, ...(plateau !== undefined && plateau !== 25 ? { plateau } : {}) };
   return {
     ...rest,
     role,
     budget: { ...budget, ...(replayChainLimit !== 10 ? { replayChainLimit } : {}), ...(hardMaxStates !== 20000 ? { hardMaxStates } : {}) },
     ...(measureConfig != null ? { measureConfig } : {}),
     ...(priorityRules.length > 0 ? { priorityRules } : {}),
-    ...(canonicalJson(frontier) !== canonicalJson({ goal: 1, novelty: 0.5, depthPenalty: 0.1 }) ? { frontier } : {}),
+    ...(canonicalJson(weights) !== canonicalJson({ goal: 1, novelty: 0.5, depthPenalty: 0.1 }) ? { frontier: weights } : {}),
   };
 }
 

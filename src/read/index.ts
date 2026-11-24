@@ -10,7 +10,7 @@
 // - Modules under src/read also hold path-taking helpers for trusted local callers (the CLI,
 //   src/store.ts, src/measure): resolveIn/openIn/readTextIn/readBytesIn (validate.ts),
 //   readGraphJson (graph-json.ts) and readScoresFileAtPath/scoresStalenessAtPath/loadScoresIn/
-//   curvesReaderIn/scoresBytesStaleness/leafQuantilesIn/flowQuantilesIn (scores.ts), loadFeaturesIn (artifacts.ts), loadSetScoresIn
+//   curvesReaderIn/scoresBytesStaleness/leafQuantilesIn/flowQuantilesIn (scores.ts), loadFeaturesIn/loadWalkthroughsIn (artifacts.ts), loadSetScoresIn
 //   (set-scores.ts), activeSetIdsIn
 //   (queue.ts) and readRun/summarizeRun/listCrawlSetsIn/listSnapshotsIn/listRunsIn/sameRouteIn (sets.ts). They
 //   are imported from their own modules and never re-exported here, so the UI server, which imports
@@ -31,7 +31,8 @@ import { ConfigError, type ResolvedViewport } from '../config.ts';
 import { ariadneHome, curvesRepoDir, PathEscapeError, runsRoot } from '../paths.ts';
 import type { JobStatus } from '../jobs.ts';
 import type { FeaturesFile } from '../measure/features.ts';
-import { loadFeaturesIn } from './artifacts.ts';
+import { loadFeaturesIn, loadWalkthroughsIn } from './artifacts.ts';
+import type { WalkthroughsFile } from '../crawl/walkthrough.ts';
 import { listJobsIn, loadJobIn } from './queue.ts';
 import { REGISTRY } from '../measure/leaves/registry.ts';
 import { curvesReaderIn, flowQuantilesIn, leafQuantilesIn, loadScoresIn, type FlowQuantiles, type LeafQuantiles, type LoadedScores } from './scores.ts';
@@ -49,7 +50,7 @@ export {
   isCurvesName, isFlowId, isJobId, isScreenshotPath, isSetId, isSnapshotId, isStateId, isTargetSlug, JOB_ID_RE, NoScoresError, NotFoundError,
 } from './validate.ts';
 export { CorruptJobError } from './queue.ts';
-export { UnsupportedFeaturesError } from './artifacts.ts';
+export { UnsupportedFeaturesError, UnsupportedWalkthroughsError } from './artifacts.ts';
 export type { CliEnvelope, JobErrorCode, JobKind, JobStatus } from '../jobs.ts';
 export type { FlowQuantiles, LeafQuantiles, LoadedScores } from './scores.ts';
 export type { FamilyId, FlowId, FlowRecord, LeafDef, LeafId, LeafRegistry, LeafScope, LeafValue, QualifiedLeafId, ScoresFile } from '../measure/scores.ts';
@@ -59,6 +60,7 @@ export type { ScreenshotFile } from './screenshot.ts';
 export type { Anchor, AnchorKey, CurvesFile, CurvesSelection } from '../measure/curves.ts';
 export type { FamilyReason, ScoredFamily, ScoredLeaf, ScoredSnapshot, ScoredSubject } from '../measure/tree.ts';
 export type { Feature, FeatureId, FeaturesFile } from '../measure/features.ts';
+export type { Walkthrough, WalkthroughsFile } from '../crawl/walkthrough.ts';
 
 /**
  * The leaf registry (src/measure/leaves/registry.ts) as data, for the UI's column picker and headers
@@ -90,8 +92,8 @@ export type { CoverageCounts, SetScoresFile, StaleReason };
 
 // Shapes pinned by C3, C6, C7, C9 and C10 whose modules have not landed yet. They are opaque
 // and not exported, so nothing can depend on them. The story that creates the owning module
-// replaces its alias here with an import of the real type (FeaturesFile: feature-inventory).
-type WalkthroughsFile = unknown;
+// replaces its alias here with an import of the real type (FeaturesFile: feature-inventory;
+// WalkthroughsFile: crawl-mode-flows).
 type Suggestion = unknown;
 type Overlay = unknown;
 type QueueJob = unknown;
@@ -241,7 +243,7 @@ export interface SnapshotSummary {
 /** The ReadApi functions that exist today. */
 export type AvailableReadApi = Pick<ReadApi,
   'listCrawlSets' | 'listRuns' | 'listSnapshots' | 'loadGraph' | 'screenshotPath' | 'loadJob' | 'listJobs' | 'loadScores' | 'listCurves' | 'loadCurves'
-  | 'loadFeatures' | 'loadScreenshot' | 'leafQuantiles' | 'flowQuantiles' | 'loadSetViewports' | 'sameRoute' | 'loadSetScores'>;
+  | 'loadFeatures' | 'loadWalkthroughs' | 'loadScreenshot' | 'leafQuantiles' | 'flowQuantiles' | 'loadSetViewports' | 'sameRoute' | 'loadSetScores'>;
 
 /** Where the library reads from. Set by code or by the environment (src/paths.ts), never by a request. */
 export interface ReadRoots {
@@ -382,6 +384,16 @@ export function createReadApi(
   }
 
   /**
+   * walkthroughs.json of snapshot `id` (C7), or null when the snapshot has none (only flows-mode and
+   * --flows-first crawls write one). Throws NotFoundError for a malformed or unknown id or a directory
+   * or file outside the runs root, and UnsupportedWalkthroughsError for another walkthroughsVersion
+   * (src/read/artifacts.ts).
+   */
+  function loadWalkthroughs(id: string): WalkthroughsFile | null {
+    return loadWalkthroughsIn(root, id);
+  }
+
+  /**
    * set.json of crawl set `setId`. The id is checked with isSetId (validate.ts) before any path is
    * built; the file is read through openIn() under the runs root, so a set directory or set.json that is
    * a symlink, or anything resolving outside the runs root, is refused. Every refusal, and a missing or
@@ -468,6 +480,6 @@ export function createReadApi(
 
   return {
     listCrawlSets, listRuns, listSnapshots, loadGraph, screenshotPath, loadJob, listJobs, loadScores, listCurves, loadCurves, loadFeatures,
-    loadScreenshot, leafQuantiles, flowQuantiles, loadSetViewports, sameRoute, loadSetScores,
+    loadWalkthroughs, loadScreenshot, leafQuantiles, flowQuantiles, loadSetViewports, sameRoute, loadSetScores,
   };
 }

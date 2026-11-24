@@ -97,6 +97,19 @@ const MARKERS: Record<string, string[]> = {
   '/depth/c': ['Depth C', 'href="/depth/d">Down to D</a>'],
   '/depth/d': ['Depth D'],
   '/depth/x': ['href="/depth/c">Straight to C</a>'],
+  '/v2/quest/': ['<nav aria-label="Main">', 'href="/v2/quest/east">Garden</a>', 'Quest hub'],
+  '/v2/quest/north': ['North wing'],
+  '/v2/quest/south': ['href="/v2/quest/south/stalls">See the stalls</a>'],
+  '/v2/quest/south/stalls': ['Stalls'],
+  '/v2/quest/east': ['href="/v2/quest/east/cellar-tour/one">Guided tour</a>', 'href="/v2/quest/east/passage">Side door</a>'],
+  '/v2/quest/east/cellar-tour/one': ['Wine cellar vault tour', 'href="/v2/quest/east/cellar-tour/two">Next stop</a>'],
+  '/v2/quest/east/cellar-tour/two': ['Wine cellar vault tour', 'href="/v2/quest/east/cellar-tour/three">Next stop</a>'],
+  '/v2/quest/east/cellar-tour/three': ['Wine cellar vault tour', 'href="/v2/quest/east/cellar-tour/four">Next stop</a>'],
+  '/v2/quest/east/cellar-tour/four': ['Wine cellar vault tour', 'href="/v2/quest/east/cellar-tour/five">Next stop</a>'],
+  '/v2/quest/east/cellar-tour/five': ['Wine cellar vault tour', 'href="/v2/quest/east/cellar-tour/six">Next stop</a>'],
+  '/v2/quest/east/cellar-tour/six': ['Wine cellar vault tour', 'href="/v2/quest/east">Back to the wing</a>'],
+  '/v2/quest/east/passage': ['href="/v2/quest/east/cellar">Go down</a>'],
+  '/v2/quest/east/cellar': ['<h1>Wine cellar vault</h1>'],
 };
 
 const v1Routes = Object.keys(V1_BODIES);

@@ -947,19 +947,21 @@ priority = user + goal + novelty - depthPenalty
   depthPenalty = frontier.depthPenalty x depth
 ```
 
-- **Weights** are config: `frontier: { goal: 1, novelty: 0.5, depthPenalty: 0.1 }` by default. Each
+- **Weights** are config: `frontier: { goal: 1, novelty: 0.5, depthPenalty: 0.1 }` by default (plus
+  `plateau: 25`, the walkthrough plateau of part 4, which is not a weight). Each
   must be finite and at most 1e6 in absolute value (`MAX_PRIORITY_WEIGHT`), as must every rule
   weight, so a priority sum stays far from overflow. A push whose priority is not finite (a goal
   scorer returning NaN or an infinity) throws instead of corrupting the order. `effectiveWeights(mode, w)` gives the weights a mode really uses. `bounded` keeps
-  `goal` and forces `novelty` and `depthPenalty` to 0; `full` uses all three as configured (part 3).
+  `goal` and forces `novelty` and `depthPenalty` to 0; `full` uses all three as configured (part 3);
+  `flows` keeps `goal` and `depthPenalty` and forces `novelty` to 0 (part 4).
   Novelty is still tracked (`seenRouteTemplates`), so a later mode starts from a correct set.
 - **User rules** (`cfg.priorityRules`, the C4 PrioritiesFile rule shape) come from
   `<configDir>/<target>.priorities.json` (or `--priorities <file>`), then from each repeatable
   `--priority <pattern=weight>` flag, in that order. Patterns are matched by `matchText(pattern,
   route, 'route')`. Globs use a linear scan. `{ re }` is allowed only in tracked files and runs on
   the linear engine. A flag never takes `{ re }`, and no RegExp is ever built from user input. A
-  weight may be negative (within +-1e6). `{ feature }` rules validate but score 0 until crawl-mode-flows wires
-  them.
+  weight may be negative (within +-1e6). `{ feature }` rules match the state's live feature id
+  (part 4).
 - **Bounded == BFS.** With no priorities and no flows every part is 0, so the order is pure `seq`:
   the old FIFO exactly. `test/fixtures/golden/bfs-order.json` was captured from the unchanged FIFO
   crawler before the edit, and `test/crawler.test.ts` checks discovery and explore order against it.
@@ -986,7 +988,7 @@ priority = user + goal + novelty - depthPenalty
   resumable; re-crawl` before the lock, a set or any write. See docs/graph-schema.md, "Checkpoint
   v2".
 
-Modes are D10 part 3 (crawl-mode-full), below.
+Modes are D10 part 3 (crawl-mode-full) and part 4 (crawl-mode-flows), below.
 
 ### D10, part 2: depth under best-first order (2026-11-22, depth-semantics-best-first)
 
@@ -1036,7 +1038,8 @@ recorded in `Snapshot.mode`, `CheckpointV2.mode` and `set.json`'s `mode`.
 |---|---|---|---|
 | `bounded` (default; the crawl before this story) | `maxStates` and `timeLimitSec` are hard overall caps, counted across resumes. `--session-limit` is optional and only splits the run. | Hard prune: a state at `depth >= maxDepth` is not expanded and gets `depthCapped: true`. | The frontier is empty (`complete`, or `budget-exhausted` "caps hit" when `budgetSkips` or `actionsCapped` kept something out) or a budget is spent (`budget-exhausted`). |
 | `full` | `maxStates`, `maxDepth` and `timeLimitSec` (DEFAULTS 200 / 6 / 1800) are ignored. Per chunk: `chunk.timeSec` = `--session-limit` (required, wall time, `sessionOver()`) and optional `chunk.maxNewStates` = `--chunk-states`. Overall, optional: `--total-states` and `--total-time` (crawl time, `elapsedSec`, counted across sessions), and always `budget.hardMaxStates` (default 20000 per member, SEC MOD-7). | Soft: only `frontier.depthPenalty x depth` in the priority (`effectiveWeights('full')` returns the configured weights, novelty included). Never prunes, never sets `depthCapped`. | The frontier is empty (`complete`) or an overall cap is reached (`budget-exhausted`, stopReason `total states N`, `total time Ns` or `hard state ceiling`). A chunk that ends with work left is `interrupted` (resumable). |
-| `flows` | Filled by crawl-mode-flows. | | |
+| `flows` | As `bounded`: `maxStates` and `timeLimitSec` are hard overall caps, counted across resumes; `--session-limit` is optional and only splits the run; no chunks are counted. New states stop at `min(maxStates, budget.hardMaxStates)`, so flows mode has the SEC MOD-7 ceiling too. | Soft: `frontier.depthPenalty x depth` only (`effectiveWeights('flows')` keeps goal and depthPenalty, zeroes novelty). Never prunes, never sets `depthCapped`. | Every declared flow is reached (`complete`, stopReason `every declared flow reached`), or the frontier is empty or a budget is spent (as `bounded`). Part 4. |
+| `full --flows-first` | As `full` (it is a full-mode crawl): a `flows` phase, then `full`. | Soft, as `full`. | As `full`. Part 4. |
 
 - **What every mode keeps.** `perRouteCap`, `maxActionsPerState`, `maxSelectOptions`,
   `excludeRoutes`, robots.txt (D11) and every D3/D4 rule: risky controls are never pressed,
@@ -1096,6 +1099,87 @@ checkpoint written before the field falls back to the D10 part 1 rule.
 1800 s for 115-122 states per viewport), so `--session-limit 1800` is roughly 120 states per chunk.
 `stats.checkpointSec` is cumulative per snapshot; if its per-chunk share passes 10% of the chunk on
 flayr (R3), the frontier-only checkpoint step is inserted (flayr-signed-out-full-chunks decides).
+
+### D10, part 4: flows mode, --flows-first and walkthroughs (2026-11-23, crawl-mode-flows)
+
+`ariadne crawl --mode flows` walks towards each `FlowDecl` of the measure config (C4) and records a
+walkthrough per flow (C7) in `walkthroughs.json` and `CheckpointV2.walkthroughs`.
+`--mode full --flows-first` runs a flows phase first, then full mode (`CheckpointV2.phase` `'flows'`
+-> `'full'`). The search only reorders the frontier: it never chooses an action, presses anything
+or fills a form, and every rule of part 3's "What every mode keeps" applies unchanged.
+`src/crawl/walkthrough.ts` holds the heuristic; the crawler plugs it in as the frontier's goal scorer.
+
+- **Goal terms.** `termsOf(flow)` = the tokens of every string TextPattern in `to` and each `via`
+  stop (route, title, heading, dialog, control name): `*` stripped, `normalizeName`, split on
+  non-alphanumerics, tokens under 3 characters dropped, deduplicated. `{ re }` patterns give none.
+  A state's tokens are the same tokenisation of its route, title, headings and the name of the
+  control that discovered it (`State.via` on its parent).
+- **Goal score.** `goalScore(state)` = max over unreached flows of `|terms ∩ stateTokens| / |terms|`
+  (0 without terms), `+ 0.5` when `to.route` is a string pattern and `routePrefixOf(state.route)`
+  equals `routePrefixOf` of its literal part (the text before the first `*`). `parts.goal =
+  frontier.goal x goalScore`, scored at push and re-scored (`Frontier.rescore`) when a flow is
+  reached, falls back, or the phase turns `full` (goal 0 from then on). Re-scoring changes only the
+  user and goal parts; `seq`, depth and novelty stay. All of it is a pure function of the state, the
+  flows and their status (R2).
+- **Flows mode with no flows orders like bounded.** `effectiveWeights('flows')` keeps goal and
+  depthPenalty (the soft `maxDepth`) and forces novelty to 0. With every goal part 0 the order is
+  then (depth, seq), and the FIFO queue is already sorted by depth, so the explore order is
+  bounded's (BFS) whenever bounded's hard prune does not bite. The flows phase of `--flows-first` is a
+  full-mode crawl and keeps full's weights.
+- **Reached.** A flow is reached by the first new state that matches `to` (`matches()`) and whose
+  discovery chain (start ... state, via `State.parent`) passes the flow's stops in order (a state
+  may pass several, the start and the state itself included). A declared `from` is an implicit
+  first stop: the walk starts at the start state and must pass a `from` state before the `via`
+  stops (C4: a flow runs from `from`). Without `from` the stops are the `via` list. A `to.control` that is risky (the wizard's Publish) is reached by being
+  present: it is never pressed. The reaching state's risky controls are mapped as blocked edges at
+  once, so the edge exists even when the crawl ends before that state is explored. `path` is the
+  `via` chain from the start; `statesExplored` the explores begun at that moment.
+- **Plateau fallback.** Per unreached flow, an explore that added a state with a better plain score
+  than any state before it resets a count; any other explore adds one. At `frontier.plateau`
+  (config only, default 25, `1..1e6`; left out of `configHash` at its default) the flow falls back
+  (`fallbackUsed`): its feature is the route prefix of `to.route`'s literal part, else the prefix of
+  its best-scoring state so far. A state in that prefix then scores 1 for the flow (`parts.goal =
+  frontier.goal`), others keep their scores, so the feature is expanded in full-mode order. The
+  count lives in `CheckpointV2.flowProgress` (additive); the best scores are rebuilt from the
+  states' discovery order on resume, so a resumed crawl counts as an uninterrupted one.
+- **Status.** `pending` while the crawl can still reach the flow (and in any interrupted session).
+  `not-found` when the crawl ends `complete` or `budget-exhausted` without reaching it: in flows mode
+  on its budget or an empty frontier, with `--flows-first` when the full phase ends with an empty
+  frontier or an overall cap. `statesExplored` is then the explores at the end. A not-found flow is
+  always written (R7).
+- **Flows mode ends** at the explore boundary after every declared flow is reached: status
+  `complete`, stopReason `every declared flow reached; N states left unexplored`. That `complete`
+  means the walkthroughs are done, **not that the app is fully mapped**: states are usually left
+  unexplored (the stopReason counts them, and their coverage is `unexplored`). A full map is
+  `--mode full` (or `--flows-first`). With no declared flow it crawls like bounded (logged once).
+- **The heuristic's limit.** Term overlap only helps when the goal's words appear along the way (in
+  routes, titles, headings or link names before the goal). A flow whose `to` words show up only on
+  the goal page itself (the wizard's "Publish", which no route, heading or link names before step
+  3) gets no signal: the search runs in plain (depth, seq) order until the plateau fallback, and can
+  cost as much as a full crawl. A `via` stop that names a page on the way (`{ heading: 'New
+  campaign' }`) gives it the words. The fixture's publish-post test declares one (AC1 amended in
+  execution review, planner decision); a better heuristic is a triage ticket.
+- **`--flows-first` phases.** Phase `flows` until every flow is reached or every unreached flow is
+  in fallback with nothing of its feature left in the frontier, checked at explore boundaries; then
+  `full` for good. A flow still unreached is still detected in the full phase. `--flows-first` needs
+  `--mode full`, and a checkpoint resumes only with the flag it was started with (exit 2 otherwise,
+  before the lock).
+- **The run queue.** `--mode flows` and `--flows-first` go through the one crawl argv validator
+  (`src/cli/crawl-args.ts`), so `ariadne crawl`, `queue add` and the worker accept and check them
+  alike. The canonical stored argv writes `--flows-first` bare; the worker passes the job's
+  `flowsFirst` on every cycle, so a member's checkpoint always resumes with the flag it started with.
+- **Joined flows** (`JoinedFlowDecl`) are measured by joining crawl sets (4a) and never walked or
+  written to `walkthroughs.json`; the log says so once per session.
+- **Live features and `{ feature }` rules.** In every mode the crawler keeps a live feature map:
+  the nav links of states at depth <= 1, in state order (first label per prefix wins), give
+  `routePrefix -> navLabel`; `liveFeatureOf(state) = featureIdFor(routePrefixOf(route, base),
+  navLabel or null)`, the one id function of features.json (R13). A `{ feature }` priority rule adds
+  its weight to the user part of every state whose live feature is its id; entries are re-scored
+  when the map learns a prefix. Nav buttons without an href are left to features.json.
+- **At every finish** (any mode, interrupted sessions too) the crawler writes `features.json`
+  (`writeFeatures`, `Feature.flows` from the walkthroughs, `featureId` reconciled to the derived
+  feature holding the reached state) and, in the flows modes, `walkthroughs.json`. Coverage is
+  feature-inventory's one rule; flows modes never set `depthCapped`.
 
 ## D11. robots.txt is honoured for every target (2026-11-21, robots-txt-respect)
 

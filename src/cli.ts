@@ -39,10 +39,13 @@ const USAGE = `Usage:
                 [--measure-config <file>] [--priorities <file>] [--priority <pattern=weight> ...]
                 [--resume-set <setId> | --resume <runDir>] [--member <viewport>]
                 [--max-states N] [--max-depth N] [--time-limit SEC] [--per-route-cap N] [--session-limit SEC]
-                [--mode bounded|full] [--chunk-states N] [--total-states N] [--total-time SEC]
+                [--mode bounded|full|flows] [--flows-first] [--chunk-states N] [--total-states N] [--total-time SEC]
                 mode: bounded (default) caps the crawl by maxStates, maxDepth and timeLimitSec; full ignores them,
                       needs --session-limit (one chunk per invocation) and runs until the frontier is empty
-                      or a --total-states / --total-time / budget.hardMaxStates cap is reached
+                      or a --total-states / --total-time / budget.hardMaxStates cap is reached; flows walks
+                      towards each declared flow of the measure config (maxStates and timeLimitSec cap it,
+                      maxDepth is only a penalty) and writes walkthroughs.json; --flows-first (with --mode full)
+                      walks the flows first, then maps everything
                 spec: desktop | tablet | mobile | phone | <config name> | WxH | WxH,touch | auto (default: desktop)
                 measure config: --measure-config, else <config dir>/<target>.measure.json if present
                 priorities: --priorities, else <config dir>/<target>.priorities.json if present, then each --priority
@@ -314,7 +317,7 @@ async function crawlCommand(rest: string[]): Promise<number> {
   let manifest: Awaited<ReturnType<typeof runCrawlSet>>;
   try {
     manifest = await runCrawlSet({
-      config: cfg, viewports, mode, flowsFirst: false,
+      config: cfg, viewports, mode, flowsFirst: args.flowsFirst,
       resumeSetId: args.resumeSet, member: args.member,
       sessionLimitSec, totals, chunkMaxNewStates,
       configPath: args.configPath, appVersion: args.appVersion, resumeDir,

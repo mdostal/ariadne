@@ -25,7 +25,7 @@
 //
 // ui/e2e/global-setup.ts runs the default mode once per e2e run. No network beyond loopback: the fixture app
 // serves every page, and the crawl's safety rules abort the one outbound link.
-import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { buildConfig } from "../../../src/config.ts";
 import type { CrawlSetManifest } from "../../../src/crawl/crawl-set-types.ts";
@@ -78,6 +78,10 @@ export async function makeRuns(runsDir: string): Promise<RunsSummary> {
       },
     });
     if (setA.status !== "complete") throw new Error(`make-runs: set A ended ${setA.status}`);
+    // Every crawl writes features.json when it ends (crawl-mode-flows). These sets stand for snapshots
+    // without a feature inventory (the App overview's empty state), so the derived file is removed
+    // before measuring, as it was before crawls wrote it.
+    for (const m of setA.members) if (m.snapshotId) rmSync(join(root, m.snapshotId, "features.json"), { force: true });
     measureSet({ root, setId: setA.id });
     const tablet = setA.members.find((m) => m.viewportName === "tablet")?.snapshotId;
     if (!tablet) throw new Error("make-runs: set A has no tablet member");
@@ -88,6 +92,7 @@ export async function makeRuns(runsDir: string): Promise<RunsSummary> {
     // Set B: desktop only; mobile stays pending.
     const setB = await runCrawlSet({ ...base, viewports: ["desktop", "mobile"], member: "desktop" });
     if (setB.status !== "unfinished") throw new Error(`make-runs: set B ended ${setB.status}`);
+    for (const m of setB.members) if (m.snapshotId) rmSync(join(root, m.snapshotId, "features.json"), { force: true });
 
     const { graph, dir: desktopDir } = desktop;
     if (!graph || !desktopDir) throw new Error("make-runs: set A's desktop member did not finish");

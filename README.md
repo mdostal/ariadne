@@ -169,7 +169,7 @@ state's priority is the sum of the weights of the rules matching its route. With
 explores in plain breadth-first order. Rules and non-default `frontier` weights are part of `configHash`. `checkpoint.json` is
 checkpoint v2 (docs/graph-schema.md); a checkpoint written before it cannot be resumed: re-crawl.
 
-Modes (docs/decisions.md D10 part 3): `--mode bounded` (the default) caps a crawl by
+Modes (docs/decisions.md D10 parts 3 and 4): `--mode bounded` (the default) caps a crawl by
 `budget.maxStates`, `timeLimitSec` (both counted across resumes) and a hard `maxDepth`. `--mode full`
 ignores those three and needs `--session-limit SEC`, which is one chunk: each invocation runs one
 session and stops, `interrupted`, to be resumed with `--resume-set` (or `--resume`) and the same
@@ -183,10 +183,31 @@ and `--total-time` need `--mode full`; `--max-states`, `--max-depth` and `--time
 it, and a checkpoint or set is resumed only in the mode it was started in. These errors exit 2 before
 the lock. In full mode `checkpoint.json`'s `chunk.completed` counts finished chunks (a stop request or an
 error does not count; bounded crawls keep it 0); the queue and the UI read it. perRouteCap, maxActionsPerState, excludeRoutes, robots
-and every safety and politeness rule apply in both modes.
+and every safety and politeness rule apply in every mode.
+
+`--mode flows` (D10 part 4) walks towards each flow declared in the measure config
+(`configs/<target>.measure.json`): a goal heuristic orders the frontier by how much a state's route,
+title, headings and link text share with the flow's `to`/`via` patterns, and after
+`frontier.plateau` explores (default 25) without progress it falls back to expanding the flow's
+feature in full-mode order. It has bounded's caps (`maxStates`, `timeLimitSec`; `--session-limit` is
+optional; new states also stop at `budget.hardMaxStates`), `maxDepth` is only a penalty, and it ends `complete`
+once every flow is reached. That `complete` means the walkthroughs are done, not that the app is fully
+mapped: unexplored states are left (the stopReason counts them). Term overlap only helps when the goal's
+words appear on the way, so a goal named only on its own page needs a `via` stop that names a page before it. A risky
+goal control (a Publish) is reached by seeing it, never by pressing it. `runs/<id>/walkthroughs.json`
+lists each flow `reached` (with the state, the path from the start and the states explored) or
+`not-found` (`pending` while a crawl is interrupted). `--mode full --flows-first` runs that walk as a
+first phase of a full-mode crawl, then keeps mapping everything (`checkpoint.json` `phase` `flows` ->
+`full`); a flow it never reaches is `not-found` once the full phase ends. `--flows-first` needs
+`--mode full`. Joined flows are never walked. Every crawl also writes `features.json` when it ends.
+
+```bash
+npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport desktop --mode flows
+npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport desktop --mode full --flows-first --session-limit 1800
+```
 
 Budget flags override the config for one run: `--max-states`, `--max-depth`, `--time-limit`,
-`--per-route-cap` (the first three in bounded mode only). `budget.replayChainLimit` (config only, default 10) caps how many replays are
+`--per-route-cap` (the first three in bounded and flows mode only). `budget.replayChainLimit` (config only, default 10) caps how many replays are
 chained to reach a state without a working entry URL; a bounded crawl never goes below
 `maxDepth + 2`, so raising `--max-depth` never makes deep states unreachable (D10). A state's
 `depth` is the fewest hops from the start found so far; a priority crawl lowers it when it finds a
@@ -518,8 +539,8 @@ optional `via` state matchers), engine `presets`, `presetFor` (a preset for each
 `tablet`, `mobile`, `custom`) and `levelsK` (an integer >= 1), with `"measureConfigVersion": 1` and
 the same `target`. `configs/<target>.priorities.json` (`"prioritiesVersion": 1`) lists
 `{ "match": { "route": <pattern> } | { "feature": <feature id> }, "weight": <number, |w| <= 1e6> }` rules;
-a weight may be negative (a matching route rule adds its weight to a state's crawl priority; `feature`
-rules are accepted and score 0 until flows mode). Patterns are exact strings, globs with up to 8 `*`, or `{ "re": ..., "flags"?: ... }`
+a weight may be negative (a matching route rule adds its weight to a state's crawl priority, a `feature`
+rule to every state in that feature, by the live nav map of the crawl). Patterns are exact strings, globs with up to 8 `*`, or `{ "re": ..., "flags"?: ... }`
 regexes (tracked files only). The rules are in [docs/flows.md](docs/flows.md); an invalid file is a
 config error naming the field. A loaded measure config is part of `configHash`.
 

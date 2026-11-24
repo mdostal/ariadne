@@ -47,6 +47,8 @@ and there is no version 3 planned: a missing field is a founder decision, not a 
     "status": "complete",           // running | complete | budget-exhausted | interrupted
     "stopReason": null,             // e.g. "time limit 1800s", "caps hit: 12 new states skipped, 40 actions capped", "session limit 500s (resume to continue)"
                                     // full mode also: "chunk states 100 (resume to continue)", "total states 5000", "total time 36000s", "hard state ceiling"
+                                    // flows mode, with status complete: "every declared flow reached; 12 states left unexplored"
+                                    //   (the walkthroughs are done; the app is not fully mapped)
     "ariadneVersion": "0.1.0",
     "budget": { "maxStates": 150, "maxDepth": 5, "timeLimitSec": 1800, "perRouteCap": 6, "maxActionsPerState": 60, "maxSelectOptions": 2, "replayChainLimit": 10, "hardMaxStates": 20000 },
     "stats": {
@@ -78,14 +80,14 @@ unchanged and shown in the example above. Version 2 adds:
 |---|---|---|---|
 | `viewport` | `Viewport & { class }` | `{ name, width, height, isMobile?, hasTouch?, class }`. `class` is `desktop`, `tablet`, `mobile` or `custom`: the kind of device, so that measures compare like with like. | `viewport-presets-crawl-sets` (1c): the resolved viewport (`resolveViewport` in `src/config.ts`, D9) without its `source`. A preset name, or a config entry under a preset name, keeps its class (`phone` → `mobile`); a config-only name and any `WxH[,touch]` are `custom`. Snapshots from before 1c carry the interim rule by name (`desktop`, `tablet`, `phone`/`mobile`, else `custom`). |
 | `crawlSet` | `string \| null` | Id of the crawl set (one target and role across several viewports, [below](#crawl-sets-runssetssetidsetjson-c10)) this snapshot is a member of. Every crawl since 1c is a crawl set (a single `--viewport` is a set of one), so `null` only on older snapshots and on crawls run through the library outside a set. A checkpoint with `crawlSet` null resumed with `--resume` joins the new set that resumes it. Every pre-1c checkpoint was written before checkpoint v2, so it is v1 and is refused on resume (`checkpoint v1 is not resumable; re-crawl`). Its `graph.json`, if any, still reads. | `viewport-presets-crawl-sets` (1c) |
-| `mode` | `'bounded' \| 'full' \| 'flows'` | How the crawl was budgeted (D10 part 3): `bounded` (default) is the capped crawl, `full` the chunked crawl that ignores `maxStates` / `maxDepth` / `timeLimitSec` and runs until its frontier is empty or an overall cap is reached. Set by `--mode` when the snapshot starts; a resume in the other mode is refused. In `graph.sqlite` it is `snapshots.mode`. | `schema-v2-contract` (1a) writes `bounded`. `crawl-mode-full` (2a) fills `full`; `crawl-mode-flows` (2c) adds `flows`. No field change. |
+| `mode` | `'bounded' \| 'full' \| 'flows'` | How the crawl was budgeted (D10 part 3): `bounded` (default) is the capped crawl, `full` the chunked crawl that ignores `maxStates` / `maxDepth` / `timeLimitSec` and runs until its frontier is empty or an overall cap is reached, `flows` the goal-directed crawl towards the declared flows (bounded's caps, soft `maxDepth`; D10 part 4). A `--flows-first` crawl is `full` (its phases are in the checkpoint). Set by `--mode` when the snapshot starts; a resume in the other mode is refused. In `graph.sqlite` it is `snapshots.mode`. | `schema-v2-contract` (1a) writes `bounded`. `crawl-mode-full` (2a) fills `full`; `crawl-mode-flows` (2c) adds `flows`. No field change. |
 | `theme` | `string` | Colour theme the crawl ran in. Only `default` for now. | `schema-v2-contract` (1a) |
 | `configHash` | `string` | sha256 (64 hex chars) of the canonical resolved crawl config, minus `outDir` and `role.storageState`. Canonical means JSON with object keys sorted at every level and arrays kept in order (`canonicalJson()` and `configHash()` in `src/config.ts`). The measure config (`CrawlConfig.measureConfig`) counts by content, never by path; a `null` one is left out, so a config without one keeps the hash it had before measure configs existed. The frontier weights (`frontier`) and priority rules (`priorityRules`: the priorities file's rules, then `--priority` flags) count by content the same way. Empty rules and default weights are left out, so a default config keeps its pre-frontier hash, and changing a priority rule changes the hash. Filled on every snapshot (first-run value; see below). Two snapshots with the same hash were crawled with the same rules. | `schema-v2-contract` (1a) |
 | `measureConfigHash` | `string \| null` | sha256 (64 hex chars) of the target's measure config (`hashMeasureConfig()` in `src/measure/config.ts`: `canonicalJson()` of its six C4 fields, the same value `measureConfigHash()` in `src/measure/scores.ts` gives for it), or `null` when the crawl had none. Its flows' `to` matchers are the goals the crawler checks each new state against ([docs/flows.md](flows.md)). On `--resume` it keeps its first-run value, like `configHash`. A measure config that changed since the checkpoint is logged as a warning once, in the first session under it, because `CheckpointV2.measureConfigHash` records the measure config of the session that wrote it (it changes `configHash` too, so the crawl-set runner warns as well). | `statematcher-flow-config` (2a) fills it whenever a measure config is present; no field change. `crawl-mode-flows` (2c) uses the same flows to steer a `flows`-mode crawl. |
 | `exemplar` | `'good' \| null` | Set by the exemplar batch on a snapshot of a site chosen as a good example. | Epic 2 (6a, exemplar batch) |
 | `robots` | `RobotsMeta \| null` | What the crawler learned from the start origin's robots.txt, or the reasoned opt-out (D11). Every crawl since `robots-txt-respect` fills it; `null` only in snapshots written before it. | `robots-txt-respect` (1b) |
 
-On `--resume`, `budget` is refreshed from the current config. In full mode only `perRouteCap`, `maxActionsPerState`, `maxSelectOptions`, `replayChainLimit` and `hardMaxStates` apply; `maxStates`, `maxDepth` and `timeLimitSec` are recorded but ignored (D10 part 3). `hardMaxStates` (default 20000, a positive integer up to 1,000,000 that cannot be switched off) is full mode's per-member state ceiling (SEC MOD-7). `configHash` on the snapshot keeps its first-run value (as `measureConfigHash` does). `CheckpointV2.configHash` holds the hash of the session that wrote the checkpoint, and a resume whose config differs from it logs `warning: config changed since checkpoint (configHash <old> -> <new>)`. That happens once per change, and the crawl continues (D10).
+On `--resume`, `budget` is refreshed from the current config. In full mode only `perRouteCap`, `maxActionsPerState`, `maxSelectOptions`, `replayChainLimit` and `hardMaxStates` apply; `maxStates`, `maxDepth` and `timeLimitSec` are recorded but ignored (D10 part 3). `hardMaxStates` (default 20000, a positive integer up to 1,000,000 that cannot be switched off) is the per-member state ceiling of full mode, and of flows mode as `min(maxStates, hardMaxStates)` (SEC MOD-7). `configHash` on the snapshot keeps its first-run value (as `measureConfigHash` does). `CheckpointV2.configHash` holds the hash of the session that wrote the checkpoint, and a resume whose config differs from it logs `warning: config changed since checkpoint (configHash <old> -> <new>)`. That happens once per change, and the crawl continues (D10).
 
 **RobotsMeta**
 
@@ -545,7 +547,8 @@ its own format version; readers reject other versions. None changes graph.json o
 | File | Written by | Format |
 |---|---|---|
 | `scores.json`, `scores.sqlite` | `ariadne measure` | [measure.md](measure.md#scoresjson-member-file) (C2). `states[id].coverage` is filled from `explored`/`actionsCapped`/`depthCapped` and `app.completenessByFeature` from `features.json` ([Coverage](measure.md#coverage)) |
-| `features.json` | `ariadne features` (and, with crawl-mode-flows, the end of a crawl) | below (C7) |
+| `features.json` | the end of every crawl session (any mode; `Feature.flows` from its walkthroughs), and `ariadne features` | below (C7) |
+| `walkthroughs.json` | the end of every `--mode flows` or `--mode full --flows-first` crawl session | below (C7) |
 
 One derived file sits in the set directory instead, next to `set.json`:
 
@@ -573,11 +576,38 @@ mode 0600. Rules (nav entries, route prefixes relative to the start URL, assignm
 [measure.md](measure.md#features). Types: `src/measure/features.ts`. Read with `loadFeatures(id)`
 (src/read), which returns null while the file is absent.
 
+The crawler writes it at the end of every session (after `graph.json`), from `graph.json`, with
+`Feature.flows` taken from that crawl's walkthroughs (none outside the flows modes). A failure to
+write it is logged and does not fail the crawl; `ariadne features <run-dir>` derives it again.
+
+### walkthroughs.json (`walkthroughsVersion` 1, C7)
+
+```ts
+interface Walkthrough {
+  flowId: FlowId; status: 'reached' | 'not-found' | 'pending';
+  reachedState: string | null;             // the first new state matching `to` (via stops passed)
+  path: ActionRef[];                       // State.via of each state from the start down to reachedState
+  statesExplored: number;                  // explores begun when it was reached, or at the end
+  fallbackUsed: boolean;                   // the plateau fallback ran for this flow
+  featureId: FeatureId | null;             // features.json feature holding reachedState (or the fallback feature)
+}
+interface WalkthroughsFile { walkthroughsVersion: 1; snapshotId: string; walkthroughs: Walkthrough[] }
+```
+
+One entry per declared `FlowDecl` of the measure config, in config order; a `JoinedFlowDecl` is
+never walked or listed. Written atomically, mode 0600, at the end of every session of a `--mode
+flows` or `--flows-first` crawl, also when it was interrupted (unreached flows `pending`). Rules:
+[flows.md](flows.md#walkthroughs). Types: `src/crawl/walkthrough.ts`. Read with
+`loadWalkthroughs(id)` (src/read), which returns null when the file is absent and throws
+`UnsupportedWalkthroughsError` for another version.
+
 ## Checkpoint v2 (`checkpoint.json`, C8)
 
 Written atomically after the root state, after every explored state and when the crawl stops. Types:
 `src/crawl/frontier.ts`. `checkpointVersion` is always the **first key**: a reader may sniff the
 first 64 bytes against `/^\s*\{\s*"checkpointVersion"\s*:\s*2\s*[,}]/` before parsing the whole file.
+`totals` is always the **last key** (since crawl-mode-flows), so a reader can take it from the
+file's tail (`"totals":{...}}`) without parsing the graph.
 
 ```ts
 interface FrontierEntry {
@@ -596,8 +626,13 @@ interface CheckpointV2 {
   overlayHash: string | null;
   chunk: { index: number; completed: number; startedAt: string;
            usage: { timeSec: number; newStates: number } };
-  totals: { states: number; timeSec: number };
   walkthroughs: Walkthrough[] | null;
+  flowProgress?: FlowProgress[];           // additive (crawl-mode-flows); only crawls that walk flows
+  totals: { states: number; timeSec: number };   // always the LAST key
+}
+interface FlowProgress {                   // src/crawl/walkthrough.ts
+  flowId: FlowId; stale: number; fallback: boolean;
+  fallbackFeature: FeatureId | null; fallbackPrefix: string | null;
 }
 ```
 
@@ -607,13 +642,14 @@ interface CheckpointV2 {
 | `frontier.nextSeq` | The next `seq`; one per state ever queued in this snapshot. |
 | `frontier.seenRouteTemplates` | Every route template (normalized route, `:id` templated) queued so far, in first-seen order: the novelty bonus is earned once per template. |
 | `mode` | The snapshot's mode, as `Snapshot.mode`. `--resume` in another mode is refused before the lock: `checkpoint mode bounded does not match --mode full` (exit 2). |
-| `phase` | `null` until crawl-mode-flows. |
+| `phase` | `--mode full --flows-first` only: `'flows'` while the walkthroughs lead, then `'full'` for good (D10 part 4); `null` in every other crawl, `--mode flows` included. `--resume` with `--flows-first` refuses a checkpoint whose phase is `null`, and without it one whose phase is set (exit 2). |
 | `configHash` | `configHash(cfg)` of the session that wrote this checkpoint. On a resume it can differ from the snapshot's first-run `configHash`. The next resume compares its config with this value, so a changed config is warned about once. |
 | `measureConfigHash` | `hashMeasureConfig()` of the measure config of the session that wrote this checkpoint, or `null` without one. Written since crawl-mode-full; the next resume compares with it, so a changed measure config is warned about once however many chunks follow. A checkpoint without the key uses the older rule (warn when `configHash` changed and the measure config differs from the snapshot's first-run one). |
 | `overlayHash` | `null` until target-overlay-cli. |
-| `chunk` | One chunk is one full-mode session (one invocation or queue cycle) of this snapshot; in bounded mode `index` and `completed` stay 0. `index` is the session's number: it rises by one when each session starts (1 for a new snapshot). `completed` rises by one, once, when a session finishes: it ended by the session limit, `--chunk-states`, an empty frontier or an overall cap; a stop request, a signal, a robots stop or an error leaves it unchanged, and so does a session that explored no state and found none. `completed` is the ONE chunk counter (C9): the queue, `SnapshotSummary.chunksCompleted` and the progress view read it and keep no count of their own. `startedAt` is this session's start; `usage` its crawl time (s) and new states (a new snapshot's first session counts its start state; `--chunk-states` caps this number). Checkpoints written before crawl-mode-full, and bounded ones, have `index` and `completed` 0. |
+| `chunk` | One chunk is one full-mode session (one invocation or queue cycle) of this snapshot; in bounded and flows mode `index` and `completed` stay 0. `index` is the session's number: it rises by one when each session starts (1 for a new snapshot). `completed` rises by one, once, when a session finishes: it ended by the session limit, `--chunk-states`, an empty frontier or an overall cap; a stop request, a signal, a robots stop or an error leaves it unchanged, and so does a session that explored no state and found none. `completed` is the ONE chunk counter (C9): the queue, `SnapshotSummary.chunksCompleted` and the progress view read it and keep no count of their own. `startedAt` is this session's start; `usage` its crawl time (s) and new states (a new snapshot's first session counts its start state; `--chunk-states` caps this number). Checkpoints written before crawl-mode-full, and bounded ones, have `index` and `completed` 0. |
 | `totals` | States in the graph and `stats.elapsedSec` so far, across sessions. Full mode's `--total-states` and `--total-time` compare with these. |
-| `walkthroughs` | `null` until crawl-mode-flows. |
+| `walkthroughs` | The walkthroughs (C7, as in walkthroughs.json) of a `--mode flows` or `--flows-first` crawl, `null` otherwise. Restored on `--resume`, by flow id: a flow declared since starts pending, one no longer declared is dropped. |
+| `flowProgress` | The plateau bookkeeping per flow (explores since its best goal score rose, whether it fell back and to which feature), so a resumed crawl continues the same count. Written by crawls that walk flows only; absent otherwise. |
 
 **v1 is not resumable.** A checkpoint without `checkpointVersion` (the v1 shape `{ graph, queue,
 sigParts }`) carries no frontier, `seq` or seen set, so it cannot continue the same order. `ariadne

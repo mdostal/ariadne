@@ -73,15 +73,16 @@ test('parts follow D10: user from rules, goal x weights.goal, novelty once per r
   assert.deepEqual(f.toJSON().seenRouteTemplates, ['/about', '/goal']);
 });
 
-test('effectiveWeights: bounded zeroes novelty and depthPenalty, other modes keep the weights', () => {
+test('effectiveWeights: bounded zeroes novelty and depthPenalty, flows zeroes novelty (its soft maxDepth is depthPenalty), full keeps the weights', () => {
   const w = { goal: 1, novelty: 0.5, depthPenalty: 0.1 };
   assert.deepEqual(effectiveWeights('bounded', w), { goal: 1, novelty: 0, depthPenalty: 0 });
   assert.deepEqual(effectiveWeights('full', w), w);
-  assert.deepEqual(effectiveWeights('flows', w), w);
+  assert.deepEqual(effectiveWeights('flows', w), { goal: 1, novelty: 0, depthPenalty: 0.1 });
+  assert.deepEqual(effectiveWeights('full', { ...w, plateau: 3 } as typeof w), w, 'only the three weights');
   assert.notEqual(effectiveWeights('full', w), w, 'a copy');
 });
 
-test('userPart sums every matching route rule; feature rules score 0; { re } runs through the linear engine', () => {
+test('userPart sums every matching route rule, and a feature rule when the live feature is its id; { re } runs through the linear engine', () => {
   const rules: PriorityRule[] = [
     { match: { route: '/about*' }, weight: 10 },
     { match: { route: '/about' }, weight: -3 },
@@ -93,6 +94,13 @@ test('userPart sums every matching route rule; feature rules score 0; { re } run
   assert.equal(userPart(rules, '/'), 0);
   assert.equal(userPart(rules, '/v2/campaigns/new/step-3'), 4);
   assert.equal(userPart(rules, '/v2/campaigns/new/step-1'), 0);
+  // A feature rule scores only with the state's live feature (crawl-mode-flows), and only when it is its id.
+  assert.equal(userPart(rules, '/about', 'billing'), 7 + 99);
+  assert.equal(userPart(rules, '/about', 'other'), 7);
+  assert.equal(userPart(rules, '/', null), 0);
+  const f = new Frontier({ weights: { goal: 0, novelty: 0, depthPenalty: 0 }, rules, featureOf: (ctx) => (ctx.route.startsWith('/bill') ? 'billing' : null) });
+  assert.equal(f.push('b', 1, '/billing').parts.user, 99);
+  assert.equal(f.push('c', 1, '/c').parts.user, 0);
 });
 
 test('rekey moves an entry by its new depth and keeps its seq', () => {
@@ -169,9 +177,11 @@ test('--priority <pattern=weight> splits at the last "=", takes plain patterns o
 test('config: frontier weights default and must be finite; priorityRules validate as PrioritiesFile rules and count in configHash', () => {
   const base = { target: 'fixture', startUrl: 'http://127.0.0.1:1/' };
   const cfg = buildConfig(base);
-  assert.deepEqual(cfg.frontier, { goal: 1, novelty: 0.5, depthPenalty: 0.1 });
+  // frontier.plateau (crawl-mode-flows, config only): the walkthrough plateau, default 25.
+  assert.deepEqual(cfg.frontier, { goal: 1, novelty: 0.5, depthPenalty: 0.1, plateau: 25 });
   assert.deepEqual(cfg.priorityRules, []);
-  for (const frontier of [{ goal: Number.NaN }, { novelty: Infinity }, { depthPenalty: '1' }, { bonus: 1 }]) {
+  assert.equal(buildConfig({ ...base, frontier: { plateau: 3 } }).frontier.plateau, 3);
+  for (const frontier of [{ goal: Number.NaN }, { novelty: Infinity }, { depthPenalty: '1' }, { bonus: 1 }, { plateau: 0 }, { plateau: 2.5 }, { plateau: 2_000_000 }, { plateau: '3' }]) {
     assert.throws(() => buildConfig({ ...base, frontier } as never), ConfigError, JSON.stringify(frontier));
   }
   const feature = buildConfig({ ...base, priorityRules: [{ match: { feature: 'billing' }, weight: 3 }] });

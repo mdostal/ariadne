@@ -362,7 +362,7 @@ test('AC5: with screenshots { enabled: false } there is no screens/ directory an
   assert.ok(r.graph.states.every((s) => s.screenshot === null));
   assert.equal(r.graph.snapshot.stats.screenshotSec, 0);
   assert.ok(r.graph.snapshot.stats.checkpointSec > 0);
-  assert.deepEqual(readdirSync(r.runDir).sort(), ['checkpoint.json', 'graph.json', 'graph.sqlite', 'robots.json']);
+  assert.deepEqual(readdirSync(r.runDir).sort(), ['checkpoint.json', 'features.json', 'graph.json', 'graph.sqlite', 'robots.json']);
 });
 
 test('AC5: the timers and the images survive a resume', async () => {
@@ -471,7 +471,7 @@ test('[SEC MOD-6] a mask selector that is not plain CSS cannot switch the always
     // (a) No image at all, so none that shows the password fields; (b) the state says so, with the reason logged.
     assert.equal(r.graph.states[0].screenshot, null, `${entry}: screenshot is null`);
     assert.ok(!existsSync(join(r.runDir, 'screens')), `${entry}: no screens/ directory`);
-    assert.deepEqual(readdirSync(r.runDir).sort(), ['checkpoint.json', 'graph.json', 'graph.sqlite', 'robots.json'], entry);
+    assert.deepEqual(readdirSync(r.runDir).sort(), ['checkpoint.json', 'features.json', 'graph.json', 'graph.sqlite', 'robots.json'], entry);
     const reason = r.log.filter((m) => m.includes(`no screenshot for ${r.graph.states[0].id}`));
     assert.equal(reason.length, 1, `${entry}: one logged reason, got ${JSON.stringify(r.log.filter((m) => m.includes('screenshot')))}`);
     assert.ok(reason[0].includes(JSON.stringify(entry)) && /not plain CSS/.test(reason[0]), reason[0]);

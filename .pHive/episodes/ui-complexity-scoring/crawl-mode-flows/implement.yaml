@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-23T21:24:06Z"
+artifacts: [src/crawl/walkthrough.ts, src/crawler.ts, src/crawl/frontier.ts, src/crawl/crawl-set.ts, src/cli.ts, src/config.ts, src/read, test/fixtures/pages/v2-quest.ts, docs, README.md]

@@ -75,8 +75,10 @@ export async function queueAdd(argv: string[]): Promise<QueueAddResult> {
   const crawlArgv: string[] = [];
   for (const name of Object.keys(CRAWL_OPTIONS) as CrawlOptionName[]) {
     const v = values[name];
-    if (v === undefined) continue;
-    for (const one of Array.isArray(v) ? v : [v]) crawlArgv.push(`--${name}=${String(one)}`);
+    if (v === undefined || v === false) continue;
+    // A boolean flag (--flows-first) is passed bare: parseArgs refuses `--flag=value` for it.
+    if (v === true) crawlArgv.push(`--${name}`);
+    else for (const one of Array.isArray(v) ? v : [v]) crawlArgv.push(`--${name}=${String(one)}`);
   }
   const setFlag = values.set as string | undefined;
   let createdSet: string | null = null;
@@ -91,7 +93,7 @@ export async function queueAdd(argv: string[]): Promise<QueueAddResult> {
       setId = setFlag;
     } else {
       setId = await initCrawlSet({
-        config: cfg, viewports: args.viewports, mode: args.mode, flowsFirst: false, resumeSetId: null, member: null,
+        config: cfg, viewports: args.viewports, mode: args.mode, flowsFirst: args.flowsFirst, resumeSetId: null, member: null,
         sessionLimitSec: args.sessionLimitSec, totals: args.totals, chunkMaxNewStates: args.chunkMaxNewStates,
         configPath: args.configPath, appVersion: args.appVersion, log: () => {},
       });

@@ -32,7 +32,8 @@ byte-compared against the pre-split server in `test/fixture-app.test.ts`, and no
 `maxStates` 30, status `complete`) therefore see exactly what they saw before. A test that needs a v2
 page starts at `fx.v2Url` or at that page. Add new pages under `/v2/`, never to a v1 page. The one
 other section is `/depth` (depth-semantics-best-first), which nothing links to: crawls start at
-`<fixture>/depth`.
+`<fixture>/depth`. Likewise nothing links into `/v2/quest/` (crawl-mode-flows): crawls start at
+`<fixture>/v2/quest/`.
 
 ## Route table
 
@@ -106,6 +107,19 @@ other section is `/depth` (depth-semantics-best-first), which nothing links to: 
 | `/depth/c` | html | where the long way (a, b: 3 hops) and the short way (x: 2 hops) meet; link "Down to D" to /depth/d | depth-semantics-best-first |
 | `/depth/d` | html | c's child: its depth falls with c's; no links | depth-semantics-best-first |
 | `/depth/x` | html | link "Straight to C" to /depth/c | depth-semantics-best-first |
+| `/v2/quest/` | html | quest hub: nav "Main" with "Harbor" -> /v2/quest/north, "Market" -> /v2/quest/south, "Garden" -> /v2/quest/east (labels share no word with their routes); reachable only as startUrl `<fixture>/v2/quest/` (nothing links into /v2/quest/) | crawl-mode-flows |
+| `/v2/quest/north` | html | feature Harbor's landing (nav, "North wing"); no links | crawl-mode-flows |
+| `/v2/quest/south` | html | feature Market's landing (nav); link "See the stalls" | crawl-mode-flows |
+| `/v2/quest/south/stalls` | html | "Stalls"; no links | crawl-mode-flows |
+| `/v2/quest/east` | html | feature Garden's landing (nav, "East wing"); "Guided tour" -> cellar-tour/one (the decoy), "Side door" -> passage | crawl-mode-flows |
+| `/v2/quest/east/cellar-tour/one` | html | decoy stop 1 of 6, h1 "Wine cellar vault tour"; "Next stop" -> two | crawl-mode-flows |
+| `/v2/quest/east/cellar-tour/two` | html | decoy stop 2; "Next stop" -> three | crawl-mode-flows |
+| `/v2/quest/east/cellar-tour/three` | html | decoy stop 3; "Next stop" -> four | crawl-mode-flows |
+| `/v2/quest/east/cellar-tour/four` | html | decoy stop 4; "Next stop" -> five | crawl-mode-flows |
+| `/v2/quest/east/cellar-tour/five` | html | decoy stop 5; "Next stop" -> six | crawl-mode-flows |
+| `/v2/quest/east/cellar-tour/six` | html | last decoy stop; "Back to the wing" -> /v2/quest/east | crawl-mode-flows |
+| `/v2/quest/east/passage` | html | "Passage"; "Go down" -> /v2/quest/east/cellar | crawl-mode-flows |
+| `/v2/quest/east/cellar` | html | the plateau-fallback target: h1 "Wine cellar vault" | crawl-mode-flows |
 
 Served by the second listener only (`fx.crossOriginUrl`):
 

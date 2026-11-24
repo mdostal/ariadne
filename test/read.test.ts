@@ -19,8 +19,8 @@ import { readGraphJson as readGraphJsonFromStore, writeGraphJson } from '../src/
 import { readGraphJson } from '../src/read/graph-json.ts';
 import * as readLib from '../src/read/index.ts';
 import {
-  createReadApi, isSnapshotId as isSnapshotIdFromIndex, NoScoresError, NotFoundError, UnsupportedFeaturesError, type AvailableReadApi,
-  type FeaturesFile, type ReadApi, type SnapshotSummary,
+  createReadApi, isSnapshotId as isSnapshotIdFromIndex, NoScoresError, NotFoundError, UnsupportedFeaturesError, UnsupportedWalkthroughsError, type AvailableReadApi,
+  type FeaturesFile, type ReadApi, type SnapshotSummary, type WalkthroughsFile,
 } from '../src/read/index.ts';
 import {
   assertOpenedIn, isFileIn, isScreenshotPath, isSnapshotId, isStateId, isTargetSlug, openIn, readTextIn, resolveIn,
@@ -162,6 +162,7 @@ const FRONT_DOOR: Record<string, string> = {
   UnsupportedScoresError: 'error class',
   CorruptJobError: 'error class',
   UnsupportedFeaturesError: 'error class (features.json of another featuresVersion, feature-inventory)',
+  UnsupportedWalkthroughsError: 'error class (walkthroughs.json of another walkthroughsVersion, crawl-mode-flows)',
   LEAF_REGISTRY: 'constant: a frozen copy of the leaf registry (families, units, scopes), not a function; reads nothing (ui-states-table)',
   familiesCounted: 'pure: takes a scored subject already read, reads nothing (the tree\'s "k of n families", ui-states-table)',
   leavesCounted: 'pure: takes a scored family already read, reads nothing (the tree\'s "k of n leaves", ui-states-table)',
@@ -183,6 +184,7 @@ const READ_API_METHODS: Record<string, string> = {
   listCurves: 'no arguments',
   loadCurves: 'curves name (isCurvesName)',
   loadFeatures: 'snapshot id (isSnapshotId; features.json read through openIn, feature-inventory)',
+  loadWalkthroughs: 'snapshot id (isSnapshotId; walkthroughs.json read through openIn, crawl-mode-flows)',
   leafQuantiles: 'crawl set id (isSetId; set.json and member scores.json read through openIn), { viewportClass, scope } checked against fixed lists (ui-states-table)',
   flowQuantiles: 'crawl set id (isSetId; set.json and member scores.json read through openIn), { viewportClass } checked against a fixed list (ui-flows; engine B seconds added by ui-engine-ab)',
   loadSetViewports: 'crawl set id (isSetId; set.json read through openIn), no member graph read (ui-states-table)',
@@ -204,6 +206,7 @@ test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root:
     assert.throws(() => methods.screenshotPath(p, hex(1)), isNotFound, p);
     assert.equal(methods.loadJob(p), null, p);
     assert.throws(() => methods.loadFeatures(p), isNotFound, p);
+    assert.throws(() => methods.loadWalkthroughs(p), isNotFound, p);
     assert.throws(() => methods.sameRoute(p, 'snap-a', hex(1)), isNotFound, p);
     assert.throws(() => methods.sameRoute('x-signed-out-set-20261121T000000Z', p, hex(1)), isNotFound, p);
   }
@@ -503,7 +506,7 @@ test('request input never selects the root: no function takes one, and a path pa
   const a = api(root);
   assert.deepEqual(Object.keys(a).sort(), [
     'flowQuantiles', 'leafQuantiles', 'listCrawlSets', 'listCurves', 'listJobs', 'listRuns', 'listSnapshots', 'loadCurves', 'loadFeatures', 'loadGraph', 'loadJob',
-    'loadScores', 'loadScreenshot', 'loadSetScores', 'loadSetViewports', 'sameRoute', 'screenshotPath',
+    'loadScores', 'loadScreenshot', 'loadSetScores', 'loadSetViewports', 'loadWalkthroughs', 'sameRoute', 'screenshotPath',
   ]);
   assert.equal(a.listSnapshots.length, 0);
   assert.equal(a.listCrawlSets.length, 0);
@@ -520,9 +523,11 @@ test('request input never selects the root: no function takes one, and a path pa
   for (const id of [join(elsewhere, 'snap-b'), '../elsewhere/snap-b', 'elsewhere/snap-b']) {
     assert.throws(() => a.loadGraph(id), isNotFound, id);
     assert.throws(() => a.loadFeatures(id), isNotFound, id);
+    assert.throws(() => a.loadWalkthroughs(id), isNotFound, id);
   }
-  // loadFeatures takes a snapshot id only.
+  // loadFeatures and loadWalkthroughs take a snapshot id only.
   assert.equal(a.loadFeatures.length, 1);
+  assert.equal(a.loadWalkthroughs.length, 1);
   // The crawl set functions take a set id (and options), never a root or a path (ui-states-table).
   assert.deepEqual([a.leafQuantiles.length, a.loadSetViewports.length, a.flowQuantiles.length], [2, 1, 2]);
   for (const id of [join(elsewhere, 'sets', 'x-signed-out-set-20261121T000000Z'), '../elsewhere/sets/x-signed-out-set-20261121T000000Z']) {
@@ -834,6 +839,17 @@ function minimalScores(snapshotId: string): string {
   });
 }
 
+/** A minimal valid walkthroughs.json for `snapshotId` (one reached, one not-found walkthrough). */
+function minimalWalkthroughs(snapshotId: string, walkthroughsVersion: number = 1): string {
+  return JSON.stringify({
+    walkthroughsVersion, snapshotId,
+    walkthroughs: [
+      { flowId: 'publish-post', status: 'reached', reachedState: hex(1), path: [{ type: 'click', controlKey: 'link|Next|0', value: 'https://app.test/next' }], statesExplored: 3, fallbackUsed: false, featureId: '/a|a' },
+      { flowId: 'lost', status: 'not-found', reachedState: null, path: [], statesExplored: 9, fallbackUsed: true, featureId: null },
+    ],
+  });
+}
+
 /** A minimal valid features.json for `snapshotId` (one feature, one unassigned state). */
 function minimalFeatures(snapshotId: string, featuresVersion: number = 1): string {
   return JSON.stringify({
@@ -887,6 +903,13 @@ const READ_INPUT_CASES: { fn: string; why: string; args: unknown[]; refusal?: 'n
   { fn: 'loadFeatures', why: 'a features.json that is a symlink out of the runs root', args: ['snap-features-link'] },
   { fn: 'loadFeatures', why: 'a leading dot', args: ['.hidden'] },
   { fn: 'loadFeatures', why: 'a 300-character id', args: ['a'.repeat(300)] },
+  { fn: 'loadWalkthroughs', why: "'..' out of the runs root, to a valid walkthroughs.json", args: ['../x'] },
+  { fn: 'loadWalkthroughs', why: "'..' out of the runs root, to a valid snapshot", args: ['../outside'] },
+  { fn: 'loadWalkthroughs', why: 'an absolute path to a valid walkthroughs.json', args: ['<outside>'] },
+  { fn: 'loadWalkthroughs', why: 'a symlinked snapshot directory that leaves the runs root', args: ['snap-link'] },
+  { fn: 'loadWalkthroughs', why: 'a walkthroughs.json that is a symlink out of the runs root', args: ['snap-walkthroughs-link'] },
+  { fn: 'loadWalkthroughs', why: 'a leading dot', args: ['.hidden'] },
+  { fn: 'loadWalkthroughs', why: 'a 300-character id', args: ['a'.repeat(300)] },
   { fn: 'leafQuantiles', why: "'..' out of the runs root", args: ['../x', Q_OPTS] },
   { fn: 'leafQuantiles', why: 'an absolute path to a valid set directory', args: ['<outside-set>', Q_OPTS] },
   { fn: 'leafQuantiles', why: 'a valid set id whose directory is a symlink resolving outside the runs root', args: [SET_LINK_ID, Q_OPTS] },
@@ -989,6 +1012,10 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   }
   finished(root, graph('snap-features-link'));
   symlinkSync(join(base, 'outside', 'features.json'), join(root, 'snap-features-link', 'features.json'));
+  // Walkthroughs: the same layout as features (crawl-mode-flows).
+  for (const dir of [join(root, 'snap-a'), join(base, 'outside'), join(base, 'x')]) writeFileSync(join(dir, 'walkthroughs.json'), minimalWalkthroughs(dir.split(sep).pop()!));
+  finished(root, graph('snap-walkthroughs-link'));
+  symlinkSync(join(base, 'outside', 'walkthroughs.json'), join(root, 'snap-walkthroughs-link', 'walkthroughs.json'));
   // Curves: the fixture in ARIADNE_HOME/curves, and a valid file outside it reached through a symlink.
   mkdirSync(join(base, 'home', 'curves'));
   writeFileSync(join(base, 'home', 'curves', 'scoring-curves@0-test.json'), readFileSync(CURVES_FIXTURE));
@@ -1029,6 +1056,7 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   assert.equal((a.loadScores('snap-a', { curves: 'scoring-curves@0-test' }) as { curves: string }).curves, 'scoring-curves@0-test');
   assert.equal((a.loadCurves('scoring-curves@0-test') as { name: string }).name, 'scoring-curves@0-test');
   assert.equal((a.loadFeatures('snap-a') as FeaturesFile).snapshotId, 'snap-a');
+  assert.equal((a.loadWalkthroughs('snap-a') as WalkthroughsFile).snapshotId, 'snap-a');
   // minimalScores has items.controls at fold only, so it is the one value at scope fold.
   assert.deepEqual(a.leafQuantiles(SET_OK_ID, { viewportClass: 'desktop', scope: 'fold' }), { 'items.controls@state': { [`snap-a:${hex(1)}`]: 0.5 } });
   assert.deepEqual(a.flowQuantiles(SET_OK_ID, { viewportClass: 'desktop' }), {}, 'minimalScores has no flows');
@@ -1130,6 +1158,28 @@ test('loadFeatures: null when features.json is absent, the parsed file when pres
   assert.throws(() => a.loadFeatures('snap-f'), SyntaxError, 'corruption throws the parser error');
   // An unknown snapshot is not-found, not null; and nothing is written.
   assert.throws(() => a.loadFeatures('snap-unknown'), isNotFound);
+  assert.ok(!fs.existsSync(join(root, 'snap-unknown')));
+});
+
+// ---------- crawl-mode-flows: loadWalkthroughs ----------
+
+test('loadWalkthroughs: null when walkthroughs.json is absent, the parsed file when present, a version error otherwise', () => {
+  const root = join(tmp('walkthroughs'), 'runs');
+  const dir = finished(root, graph('snap-w'));
+  const a = api(root);
+  assert.equal(a.loadWalkthroughs('snap-w'), null, 'absent: null (only flows crawls write one)');
+  assert.equal(a.loadWalkthroughs(running(root, graph('snap-running')).split(sep).pop()!), null);
+  writeFileSync(join(dir, 'walkthroughs.json'), minimalWalkthroughs('snap-w'));
+  assert.deepEqual(a.loadWalkthroughs('snap-w'), JSON.parse(minimalWalkthroughs('snap-w')));
+  writeFileSync(join(dir, 'walkthroughs.json'), minimalWalkthroughs('snap-w', 2));
+  assert.throws(() => a.loadWalkthroughs('snap-w'), (e) => e instanceof UnsupportedWalkthroughsError && /walkthroughsVersion 2/.test(e.message));
+  writeFileSync(join(dir, 'walkthroughs.json'), '{"walkthroughsVersion": 1, "snapshotId": "snap-w"}');
+  assert.throws(() => a.loadWalkthroughs('snap-w'), (e) => e instanceof UnsupportedWalkthroughsError && /not a WalkthroughsFile/.test(e.message));
+  writeFileSync(join(dir, 'walkthroughs.json'), 'null');
+  assert.throws(() => a.loadWalkthroughs('snap-w'), UnsupportedWalkthroughsError);
+  writeFileSync(join(dir, 'walkthroughs.json'), '{corrupt');
+  assert.throws(() => a.loadWalkthroughs('snap-w'), SyntaxError, 'corruption throws the parser error');
+  assert.throws(() => a.loadWalkthroughs('snap-unknown'), isNotFound);
   assert.ok(!fs.existsSync(join(root, 'snap-unknown')));
 });
 

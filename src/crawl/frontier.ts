@@ -1,11 +1,13 @@
 // Contract C8: the priority frontier (D10) and checkpoint v2. The crawler explores known states in
 // (priority desc, seq asc) order. priority = user + goal + novelty - depthPenalty:
 //   user         the sum of the weights of every priority route rule whose pattern matches the route
-//   goal         weights.goal x the goal scorer (0 until crawl-mode-flows plugs one in)
+//   goal         weights.goal x the goal scorer (src/crawl/walkthrough.ts in flows modes; 0 otherwise)
 //   novelty      weights.novelty when the route template was not seen before this push
 //   depthPenalty weights.depthPenalty x depth
 // `bounded` mode forces novelty and depthPenalty to 0 (effectiveWeights), so a bounded crawl with no
-// priorities and no flows orders by seq alone: the old FIFO (BFS).
+// priorities and no flows orders by seq alone: the old FIFO (BFS). `flows` forces novelty to 0 and
+// keeps depthPenalty (its soft maxDepth): with no goal, a pure depth penalty sorts by (depth, seq),
+// which is that same FIFO order.
 //
 // R2 (determinism): only (priority, seq) order entries. seq is a per-snapshot counter, persisted in
 // the checkpoint. Entries live in a sorted array (binary-search insertion): no heap, no Map
@@ -17,6 +19,7 @@ import { MAX_PRIORITY_WEIGHT, type PrioritiesFile } from '../measure/config.ts';
 import { matchText, validateTextPattern } from '../measure/matcher.ts';
 import type { CrawlMode, Graph } from '../model.ts';
 import type { SignatureParts } from '../signature.ts';
+import type { FlowProgress, Walkthrough } from './walkthrough.ts';
 
 // ---------- C8 (verbatim) ----------
 
@@ -28,8 +31,8 @@ export interface FrontierEntry {
 }
 export interface FrontierWeights { goal: number; novelty: number; depthPenalty: number }  // config: frontier.*
 
-/** A walkthrough recorded by flows mode. Placeholder until crawl-mode-flows defines it. */
-export type Walkthrough = unknown;
+// C7 Walkthrough, declared once in src/crawl/walkthrough.ts (crawl-mode-flows).
+export type { Walkthrough } from './walkthrough.ts';
 
 export interface CheckpointV2 {
   checkpointVersion: 2;
@@ -45,8 +48,15 @@ export interface CheckpointV2 {
   overlayHash: string | null;
   chunk: { index: number; completed: number; startedAt: string;   // completed: the ONE chunk counter
            usage: { timeSec: number; newStates: number } };       // (per member snapshot)
-  totals: { states: number; timeSec: number };
   walkthroughs: Walkthrough[] | null;
+  /**
+   * Additive to C8 (crawl-mode-flows): the plateau bookkeeping per declared flow, in declaration
+   * order, so a resumed flows-mode or --flows-first crawl continues the same count. Written only by
+   * crawls that walk flows (after `walkthroughs`); absent otherwise.
+   */
+  flowProgress?: FlowProgress[];
+  /** Serialized LAST (checkpointVersion first): tail readers find it without parsing the graph. */
+  totals: { states: number; timeSec: number };
 }
 
 // ---------- weights and parts ----------
@@ -55,9 +65,15 @@ export type PriorityRule = PrioritiesFile['rules'][number];
 
 export const DEFAULT_FRONTIER_WEIGHTS: FrontierWeights = { goal: 1, novelty: 0.5, depthPenalty: 0.1 };
 
-/** The weights a mode actually uses: `bounded` keeps goal and zeroes novelty and depthPenalty; any other mode uses `w` as configured. */
+/**
+ * The weights a mode actually uses (only the three weights, whatever else `w` holds): `bounded` keeps
+ * goal and zeroes novelty and depthPenalty; `flows` keeps goal and depthPenalty (the soft maxDepth)
+ * and zeroes novelty, so with no goal it orders like bounded; `full` uses `w` as configured.
+ */
 export function effectiveWeights(mode: CrawlMode, w: FrontierWeights): FrontierWeights {
-  return mode === 'bounded' ? { goal: w.goal, novelty: 0, depthPenalty: 0 } : { ...w };
+  if (mode === 'bounded') return { goal: w.goal, novelty: 0, depthPenalty: 0 };
+  if (mode === 'flows') return { goal: w.goal, novelty: 0, depthPenalty: w.depthPenalty };
+  return { goal: w.goal, novelty: w.novelty, depthPenalty: w.depthPenalty };
 }
 
 /** priority = user + goal + novelty - depthPenalty. */
@@ -75,12 +91,13 @@ export const zeroGoal: GoalScorer = () => 0;
 /**
  * The user part for a route: the sum of the weights of every route rule whose pattern matches it
  * (matchText, kind 'route': linear globs, and `{ re }` only from tracked files through the linear
- * engine). Feature rules validate but score 0 here; crawl-mode-flows wires them.
+ * engine), plus every feature rule whose id equals `feature`, the state's live feature
+ * (src/crawl/walkthrough.ts LiveFeatureMap). Without a feature, feature rules score 0.
  */
-export function userPart(rules: readonly PriorityRule[], route: string): number {
+export function userPart(rules: readonly PriorityRule[], route: string, feature: string | null = null): number {
   let sum = 0;
   for (const r of rules) {
-    if ('route' in r.match && matchText(r.match.route, route, 'route')) sum += r.weight;
+    if ('route' in r.match ? matchText(r.match.route, route, 'route') : feature !== null && r.match.feature === feature) sum += r.weight;
   }
   return sum;
 }
@@ -118,6 +135,8 @@ export interface FrontierOptions {
   /** cfg.priorityRules: file rules, then CLI rules. */
   rules?: readonly PriorityRule[];
   goal?: GoalScorer;
+  /** The live feature id of a pushed state, for `{ feature }` rules (crawl-mode-flows); default: none. */
+  featureOf?: (ctx: GoalContext) => string | null;
 }
 
 export type FrontierJSON = CheckpointV2['frontier'];
@@ -136,11 +155,13 @@ export class Frontier {
   private readonly weights: FrontierWeights;
   private readonly rules: readonly PriorityRule[];
   private readonly goal: GoalScorer;
+  private readonly featureOf: ((ctx: GoalContext) => string | null) | null;
 
   constructor(opts: FrontierOptions) {
     this.weights = { ...opts.weights };
     this.rules = opts.rules ?? [];
     this.goal = opts.goal ?? zeroGoal;
+    this.featureOf = opts.featureOf ?? null;
   }
 
   get size(): number {
@@ -185,9 +206,10 @@ export class Frontier {
       this.seenOrder.push(route);
     }
     const w = this.weights;
+    const ctx = { stateId, route, depth };
     const parts = {
-      user: userPart(this.rules, route),
-      goal: w.goal * this.goal({ stateId, route, depth }),
+      user: userPart(this.rules, route, this.featureOf?.(ctx) ?? null),
+      goal: w.goal * this.goal(ctx),
       novelty: novel ? w.novelty : 0,
       depthPenalty: w.depthPenalty * depth,
     };
@@ -293,10 +315,17 @@ export const CHECKPOINT_V1_MESSAGE = 'checkpoint v1 is not resumable; re-crawl';
  */
 export class CrawlModeError extends ConfigError {}
 
-/** Throws CrawlModeError when the checkpoint was written in another mode than `mode` (a checkpoint without one is bounded). */
-export function assertCheckpointMode(cp: Pick<CheckpointV2, 'mode'>, mode: CrawlMode, file: string): void {
+/**
+ * Throws CrawlModeError when the checkpoint was written in another mode than `mode` (a checkpoint
+ * without one is bounded), or with --flows-first (a non-null phase) when `flowsFirst` is false, or
+ * without it when it is true.
+ */
+export function assertCheckpointMode(cp: Pick<CheckpointV2, 'mode'>, mode: CrawlMode, file: string, flowsFirst = false): void {
   const was = (cp as { mode?: unknown }).mode ?? 'bounded';
   if (was !== mode) throw new CrawlModeError(`checkpoint mode ${String(was)} does not match --mode ${mode} (${file})`);
+  const phase = (cp as { phase?: unknown }).phase ?? null;
+  if (flowsFirst && phase === null) throw new CrawlModeError(`checkpoint was crawled without --flows-first; resume it without --flows-first (${file})`);
+  if (!flowsFirst && phase !== null) throw new CrawlModeError(`checkpoint was crawled with --flows-first (phase ${String(phase)}); resume it with --flows-first (${file})`);
 }
 
 /**

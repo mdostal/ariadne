@@ -184,19 +184,30 @@ export interface CrawlConfig {
   measureConfig: MeasureConfig | null;
   /**
    * Frontier weights (D10, C8): priority = user + goal x weights.goal + novelty - depthPenalty x depth.
-   * `bounded` mode uses goal only (novelty and depthPenalty are forced to 0). Each must be finite.
+   * `bounded` mode uses goal only (novelty and depthPenalty are forced to 0), `flows` goal and
+   * depthPenalty. Each must be finite. `plateau` (config only; the C8 FrontierWeights type is
+   * unchanged) is how many explores without a new best goal score a walkthrough tolerates before it
+   * falls back to its goal feature (crawl-mode-flows, default 25).
    */
-  frontier: FrontierWeights;
+  frontier: FrontierConfig;
   /**
    * Priority rules (C4 PrioritiesFile rules): `<configDir>/<target>.priorities.json` (or
    * `--priorities <file>`) first, then each `--priority <pattern=weight>` flag. A matching route rule
-   * adds its weight to a state's frontier priority; feature rules validate and score 0 until
-   * crawl-mode-flows. Part of configHash by content.
+   * adds its weight to a state's frontier priority; a feature rule adds it to states whose live
+   * feature (src/crawl/walkthrough.ts LiveFeatureMap) is its id. Part of configHash by content.
    */
   priorityRules: PriorityRule[];
   /** Run-queue settings (crawl-run-queue). Not part of configHash. */
   queue: QueueConfig;
 }
+
+/** The `frontier` config section: the C8 weights plus the walkthrough plateau. */
+export type FrontierConfig = FrontierWeights & { plateau: number };
+
+/** The default frontier.plateau (crawl-mode-flows). */
+export const DEFAULT_PLATEAU = 25;
+/** The largest frontier.plateau. */
+export const MAX_PLATEAU = 1_000_000;
 
 /** The viewport presets (D9). `phone` is an alias for `mobile` (VIEWPORT_ALIASES). */
 export const DEFAULT_VIEWPORTS: Record<string, Viewport> = {
@@ -269,7 +280,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
   headless: true,
   userAgentSuffix: 'Ariadne-crawler (+https://github.com/mdostal/ariadne)',
   measureConfig: null,
-  frontier: { goal: 1, novelty: 0.5, depthPenalty: 0.1 },
+  frontier: { goal: 1, novelty: 0.5, depthPenalty: 0.1, plateau: DEFAULT_PLATEAU },
   priorityRules: [],
   queue: { minFreeBytes: 10 * 1024 ** 3, appVersionChange: 'warn' },
 };
@@ -299,6 +310,7 @@ export class ConfigError extends Error {
 const SCREENSHOT_KEYS = ['enabled', 'maskSelectors', 'maxHeightPx'];
 const QUEUE_KEYS = ['minFreeBytes', 'appVersionChange'];
 const FRONTIER_KEYS = ['goal', 'novelty', 'depthPenalty'];
+const FRONTIER_SETTINGS = [...FRONTIER_KEYS, 'plateau'];
 
 /**
  * Errors for a list of CSS selectors that the collector or the screenshot masks will run in the
@@ -378,10 +390,13 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
   }
   const fw: unknown = cfg.frontier;
   if (!isPlainObject(fw)) {
-    errs.push(`frontier must be { ${FRONTIER_KEYS.join(', ')} }`);
+    errs.push(`frontier must be { ${FRONTIER_SETTINGS.join(', ')} }`);
   } else {
     for (const k of Object.keys(fw)) {
-      if (!FRONTIER_KEYS.includes(k)) errs.push(`frontier.${k} is not a setting (known: ${FRONTIER_KEYS.join(', ')})`);
+      if (!FRONTIER_SETTINGS.includes(k)) errs.push(`frontier.${k} is not a setting (known: ${FRONTIER_SETTINGS.join(', ')})`);
+    }
+    if (fw.plateau !== undefined && !(Number.isSafeInteger(fw.plateau) && (fw.plateau as number) >= 1 && (fw.plateau as number) <= MAX_PLATEAU)) {
+      errs.push(`frontier.plateau must be a whole number from 1 to ${MAX_PLATEAU}`);
     }
     for (const k of FRONTIER_KEYS) {
       if (typeof fw[k] !== 'number' || !Number.isFinite(fw[k])) errs.push(`frontier.${k} must be a finite number`);
@@ -518,9 +533,10 @@ export function canonicalJson(v: unknown): string {
  * one keeps the hash it had before measure configs existed. By the same rule, empty `priorityRules`
  * and `frontier` weights equal to the defaults are left out (priority-frontier): a default crawl
  * keeps the hash it had before the frontier existed, and any rule or weight change counts. So is
- * `budget.replayChainLimit` at its default (depth-semantics-best-first), and `budget.hardMaxStates` at
- * its default (crawl-mode-full); any other value counts. `queue` (crawl-run-queue) is left out
- * entirely: it says how queued chunks are scheduled, not what is crawled.
+ * `budget.replayChainLimit` at its default (depth-semantics-best-first), `budget.hardMaxStates` at
+ * its default (crawl-mode-full) and `frontier.plateau` at its default (crawl-mode-flows); any other
+ * value counts. `queue` (crawl-run-queue) is left out entirely: it says how queued chunks are
+ * scheduled, not what is crawled.
  */
 export function configHash(cfg: CrawlConfig): string {
   const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, queue: _queue, ...rest } = cfg;
@@ -532,10 +548,17 @@ export function configHash(cfg: CrawlConfig): string {
       if (budget[k] === undefined || budget[k] === DEFAULTS.budget[k]) delete budget[k];
     }
   }
+  // frontier.plateau, added after the weights, is left out at its default as well.
+  let fr: Partial<FrontierConfig> | undefined = frontier;
+  if (fr != null) {
+    fr = { ...fr };
+    if (fr.plateau === undefined || fr.plateau === DEFAULTS.frontier.plateau) delete fr.plateau;
+  }
+  const { plateau: _plateau, ...defaultWeights } = DEFAULTS.frontier;
   const extra = {
     ...(measureConfig != null ? { measureConfig } : {}),
     ...(priorityRules != null && priorityRules.length > 0 ? { priorityRules } : {}),
-    ...(frontier != null && canonicalJson(frontier) !== canonicalJson(DEFAULTS.frontier) ? { frontier } : {}),
+    ...(fr != null && canonicalJson(fr) !== canonicalJson(defaultWeights) ? { frontier: fr } : {}),
   };
   return createHash('sha256').update(canonicalJson({ ...rest, budget, role, ...extra })).digest('hex');
 }

@@ -205,7 +205,56 @@ Each rule has exactly one match key: `route`, a TextPattern, or `feature`, a fea
 `weight` must be a finite number between -1e6 and 1e6 (`MAX_PRIORITY_WEIGHT`), and negative weights
 are allowed. `validatePriorities` names the failing field, for example `rules[0].weight`. The
 priority frontier (docs/decisions.md D10) adds each matching route rule's weight to a state's
-priority; `feature` rules score 0 until crawl-mode-flows.
+priority, and each `feature` rule's weight to the priority of every state whose live feature id is
+the rule's (see [Walkthroughs](#walkthroughs)).
+
+## Walkthroughs
+
+`ariadne crawl --mode flows` walks towards every `FlowDecl` of the measure config, and
+`--mode full --flows-first` does the same in a first phase before mapping everything. Each flow
+gets one walkthrough (C7, `src/crawl/walkthrough.ts`), written to `runs/<id>/walkthroughs.json`
+(docs/graph-schema.md) and kept in `CheckpointV2.walkthroughs`. Formulas and phases:
+docs/decisions.md D10 part 4.
+
+```ts
+interface Walkthrough {
+  flowId: FlowId; status: 'reached' | 'not-found' | 'pending';
+  reachedState: string | null; path: ActionRef[]; statesExplored: number;
+  fallbackUsed: boolean; featureId: FeatureId | null;
+}
+```
+
+- **Only the order changes.** The goal heuristic (term overlap between the flow's `to`/`via`
+  patterns and a state's route, title, headings and discovering control, plus route-prefix
+  progress towards `to.route`) scores the frontier's goal part. It never picks an action, presses a
+  control or fills a form: every safety rule holds as in any crawl.
+- **`reached`.** The first new state that matches `to` and whose discovery chain passes the `via`
+  stops in order. A `to.control` that is risky (a Publish, a Pay) counts as reached when the control
+  is present on the page: it is never pressed, and its blocked `activated: false` edge is recorded at
+  once. `reachedState` is that state, `path` the actions from the start state to it (each state's
+  `via`), `statesExplored` the explores begun at that moment, `featureId` the features.json feature
+  holding the state. A walkthrough starts at the start state; a declared `from` is an implicit
+  first stop it must pass before the `via` stops.
+- **`pending`.** Not reached yet while the crawl can still reach it: in an interrupted session, or
+  while a `--flows-first` crawl's full phase still has work queued.
+- **`not-found`.** The crawl ended (`complete` or `budget-exhausted`) without reaching it: `--mode
+  flows` on its budget or an empty frontier, `--flows-first` when its full phase ends with an empty
+  frontier or an overall cap. `reachedState` is null, `path` empty, `statesExplored` the explores at
+  the end. An unreached flow is always written, never dropped (R7); the Features view shows it.
+- **`fallbackUsed`.** The flow's goal score did not improve for `frontier.plateau` explores (default
+  25), so the crawl switched to expanding its feature (the route prefix of `to.route`, else of its
+  best-scoring state) in full-mode order. A flow whose words appear on no control or heading on the
+  way (a "Publish" reached through "Compose") is usually found this way.
+- **Joined flows are not walked.** A `JoinedFlowDecl` spans two roles' crawl sets and is measured by
+  joining them (flow resolution, below); it never gets a walkthrough, and the crawl log says so once.
+- `--mode flows` ends `complete` once every flow is reached (stopReason `every declared flow
+  reached; N states left unexplored`). That means the walkthroughs are done, not that the app is
+  fully mapped: use `--mode full` or `--flows-first` for a full map. With no `FlowDecl` it crawls
+  like bounded.
+- **Limit.** Term overlap only helps when the goal's words appear along the way (routes, titles,
+  headings, link names). A goal named only on its own page gets no signal until the plateau
+  fallback; add a `via` stop that names a page on the way. `--flows-first` turns to its full phase once every flow is reached or every unreached
+  flow's fallback has nothing left to expand.
 
 ## Flow resolution
 

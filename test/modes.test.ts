@@ -329,12 +329,13 @@ test('[SEC MOD-7] full mode without --total-states stops at budget.hardMaxStates
   assert.deepEqual([r3.graph.snapshot.status, r3.graph.snapshot.stopReason, r3.graph.states.length], ['budget-exhausted', 'hard state ceiling', 4]);
 });
 
-test('the mode rules: full needs a session limit, totals and the chunk cap need full, each a positive number, flows is not available yet', () => {
+test('the mode rules: full needs a session limit, totals and the chunk cap need full, each a positive number, flowsFirst needs full', () => {
   const cfg = depthCfg(tmp('rules'));
   const bad: Partial<CrawlOptions>[] = [
     { mode: 'full' }, { mode: 'full', sessionLimitSec: 0 }, { mode: 'full', sessionLimitSec: 60, chunkMaxNewStates: 0 },
     { mode: 'full', sessionLimitSec: 60, totals: { states: 1.5, timeSec: null } }, { mode: 'full', sessionLimitSec: 60, totals: { states: null, timeSec: -1 } },
-    { chunkMaxNewStates: 2 }, { totals: { states: 5, timeSec: null } }, { totals: { states: null, timeSec: 60 } }, { mode: 'flows', sessionLimitSec: 60 },
+    { chunkMaxNewStates: 2 }, { totals: { states: 5, timeSec: null } }, { totals: { states: null, timeSec: 60 } }, { mode: 'flows', chunkMaxNewStates: 2 },
+    { flowsFirst: true }, { mode: 'flows', flowsFirst: true },
   ];
   for (const o of bad) assert.throws(() => new Crawler({ config: cfg, viewport: 'desktop', log: quiet, ...o }), CrawlModeError, JSON.stringify(o));
   assert.throws(() => new Crawler({ config: cfg, viewport: 'desktop', mode: 'full' }), { message: '--mode full requires --session-limit' });
@@ -396,8 +397,8 @@ test('runCrawlSet passes mode, session limit, totals and chunk states to each me
   assert.equal(b.mode, 'bounded');
   acquired = 0;
   await assert.rejects(runCrawlSet(setOpts(depthCfg(out), { resumeSetId: b.id, mode: 'full', sessionLimitSec: 60 }), deps), CrawlModeError);
-  // Mode 'full' without a session limit, totals or a chunk cap in bounded mode, and 'flows': refused before the lock.
-  for (const over of [{ mode: 'full' as const }, { totals: { states: 5, timeSec: null } }, { mode: 'flows' as const, sessionLimitSec: 60 }]) {
+  // Mode 'full' without a session limit, totals or a chunk cap in bounded mode, and flowsFirst outside full: refused before the lock.
+  for (const over of [{ mode: 'full' as const }, { totals: { states: 5, timeSec: null } }, { mode: 'flows' as const, flowsFirst: true }]) {
     await assert.rejects(runCrawlSet(setOpts(depthCfg(out), over), deps), CrawlModeError, JSON.stringify(over));
   }
   await assert.rejects(runCrawlSet({ ...setOpts(depthCfg(out)), chunkMaxNewStates: 2 }, deps), CrawlModeError);
@@ -453,7 +454,7 @@ test('AC2: `crawl --mode full` without --session-limit exits 2 with the message,
       [['--total-states', '5'], /--total-states and --total-time need --mode full/],
       [['--mode', 'full', '--session-limit', '60', '--max-states', '5'], /--max-states do not apply in --mode full/],
       [['--mode', 'full', '--session-limit', '60', '--total-states', '0'], /--total-states must be a positive whole number/],
-      [['--mode', 'flows', '--session-limit', '60'], /--mode must be bounded or full/],
+      [['--mode', 'sideways', '--session-limit', '60'], /--mode must be bounded, full or flows/],
     ] as [string[], RegExp][]) {
       const x = await runCli(['crawl', '--config', file, ...args]);
       assert.equal(x.code, 2, `${args.join(' ')}: ${x.out}`);
