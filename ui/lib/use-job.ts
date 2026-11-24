@@ -20,7 +20,12 @@ export interface UseJob {
   cancel(): Promise<void>;
 }
 
-export function useJob(id: string, initial: PublicJob | null = null): UseJob {
+/**
+ * `o.pollMs` (ui-crawl-progress) slows the poll down, e.g. for a job that reads running but has sent
+ * no heartbeat past the crash rule ("not responding"); the default is POLL_MS.
+ */
+export function useJob(id: string, initial: PublicJob | null = null, o: { pollMs?: number } = {}): UseJob {
+  const pollMs = o.pollMs ?? POLL_MS;
   const [job, setJob] = useState<PublicJob | null>(initial);
   const [missing, setMissing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -49,9 +54,9 @@ export function useJob(id: string, initial: PublicJob | null = null): UseJob {
       } catch {
         if (stopped) return;
       }
-      timer = setTimeout(tick, POLL_MS);
+      timer = setTimeout(tick, pollMs);
     };
-    timer = setTimeout(tick, job === null ? 0 : POLL_MS);
+    timer = setTimeout(tick, job === null ? 0 : pollMs);
     return () => {
       stopped = true;
       controller.abort();
@@ -59,7 +64,7 @@ export function useJob(id: string, initial: PublicJob | null = null): UseJob {
     };
     // Restart only when the job starts or stops being active, not on every progress tick.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, active]);
+  }, [id, active, pollMs]);
 
   const cancel = useCallback(async () => {
     setCancelling(true);

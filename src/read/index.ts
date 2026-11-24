@@ -11,7 +11,7 @@
 //   src/store.ts, src/measure): resolveIn/openIn/readTextIn/readBytesIn (validate.ts),
 //   readGraphJson (graph-json.ts) and readScoresFileAtPath/scoresStalenessAtPath/loadScoresIn/
 //   curvesReaderIn/scoresBytesStaleness/leafQuantilesIn/flowQuantilesIn (scores.ts), loadFeaturesIn/loadWalkthroughsIn/loadOverlayIn (artifacts.ts), loadSetScoresIn
-//   (set-scores.ts), activeSetIdsIn
+//   (set-scores.ts), activeSetIdsIn/readQueueJobIn/loadQueueIn/loadProgressIn
 //   (queue.ts) and readRun/summarizeRun/listCrawlSetsIn/listSnapshotsIn/listRunsIn/sameRouteIn (sets.ts). They
 //   are imported from their own modules and never re-exported here, so the UI server, which imports
 //   only this file, cannot reach them.
@@ -27,6 +27,7 @@
 import type { CoverageCounts, LeafRegistry, SetScoresFile, StaleReason } from '../measure/scores.ts';
 import type { CrawlMode, Graph, SnapshotMeta, ViewportClass } from '../model.ts';
 import type { CrawlSetManifest, CrawlSetMember } from '../crawl/crawl-set-types.ts';
+import type { QueueJob } from '../crawl/queue-types.ts';
 import { ConfigError, type ResolvedViewport } from '../config.ts';
 import { ariadneHome, curvesRepoDir, PathEscapeError, runsRoot } from '../paths.ts';
 import type { JobStatus } from '../jobs.ts';
@@ -34,7 +35,7 @@ import type { FeaturesFile } from '../measure/features.ts';
 import { loadFeaturesIn, loadOverlayIn, loadWalkthroughsIn } from './artifacts.ts';
 import type { Overlay } from '../crawl/overlay-format.ts';
 import type { WalkthroughsFile } from '../crawl/walkthrough.ts';
-import { listJobsIn, loadJobIn } from './queue.ts';
+import { listJobsIn, loadJobIn, loadProgressIn, loadQueueIn } from './queue.ts';
 import { REGISTRY } from '../measure/leaves/registry.ts';
 import { curvesReaderIn, flowQuantilesIn, leafQuantilesIn, loadScoresIn, type FlowQuantiles, type LeafQuantiles, type LoadedScores } from './scores.ts';
 import { readScreenshotIn, type ScreenshotFile } from './screenshot.ts';
@@ -50,11 +51,12 @@ export { stateCoverage } from './sets.ts';
 export {
   isCurvesName, isFlowId, isJobId, isScreenshotPath, isSetId, isSnapshotId, isStateId, isTargetSlug, JOB_ID_RE, NoScoresError, NotFoundError,
 } from './validate.ts';
-export { CorruptJobError } from './queue.ts';
+export { CheckpointTooLargeError, CorruptJobError } from './queue.ts';
 export { UnsupportedFeaturesError, UnsupportedWalkthroughsError } from './artifacts.ts';
 export { OverlayError, UnsupportedOverlayError } from '../crawl/overlay-format.ts';
 export type { Overlay, OverlayPriority } from '../crawl/overlay-format.ts';
 export type { CliEnvelope, JobErrorCode, JobKind, JobStatus } from '../jobs.ts';
+export type { QueueJob } from '../crawl/queue-types.ts';
 export type { FlowQuantiles, LeafQuantiles, LoadedScores } from './scores.ts';
 export type { FamilyId, FlowId, FlowRecord, LeafDef, LeafId, LeafRegistry, LeafScope, LeafValue, QualifiedLeafId, ScoresFile } from '../measure/scores.ts';
 export type { FlowPath, Operator, PathStep, PathTiming } from '../measure/engines/types.ts';
@@ -98,7 +100,6 @@ export type { CoverageCounts, SetScoresFile, StaleReason };
 // replaces its alias here with an import of the real type (FeaturesFile: feature-inventory;
 // WalkthroughsFile: crawl-mode-flows; Overlay: target-overlay-cli).
 type Suggestion = unknown;
-type QueueJob = unknown;
 /** CrawlSetManifest['status'] (C10), from the crawl set's pure type module. */
 type CrawlSetStatus = CrawlSetManifest['status'];
 
@@ -245,7 +246,8 @@ export interface SnapshotSummary {
 /** The ReadApi functions that exist today. */
 export type AvailableReadApi = Pick<ReadApi,
   'listCrawlSets' | 'listRuns' | 'listSnapshots' | 'loadGraph' | 'screenshotPath' | 'loadJob' | 'listJobs' | 'loadScores' | 'listCurves' | 'loadCurves'
-  | 'loadFeatures' | 'loadWalkthroughs' | 'loadScreenshot' | 'leafQuantiles' | 'flowQuantiles' | 'loadSetViewports' | 'sameRoute' | 'loadSetScores' | 'loadOverlay'>;
+  | 'loadFeatures' | 'loadWalkthroughs' | 'loadScreenshot' | 'leafQuantiles' | 'flowQuantiles' | 'loadSetViewports' | 'sameRoute' | 'loadSetScores' | 'loadOverlay'
+  | 'loadQueue' | 'loadProgress'>;
 
 /** Where the library reads from. Set by code or by the environment (src/paths.ts), never by a request. */
 export interface ReadRoots {
@@ -350,6 +352,23 @@ export function createReadApi(
   /** Every job, in queue order; `active` keeps queued and running ones (src/read/queue.ts). */
   function listJobs(o?: { active?: boolean }): JobStatus[] {
     return listJobsIn(roots.home, o);
+  }
+
+  /**
+   * The run queue (ARIADNE_HOME/queue + jobs; src/read/queue.ts loadQueueIn): running first, then
+   * queued in FIFO order, then finished ones, newest first; jobs[i] is status[i]'s QueueJob. Read-only.
+   */
+  function loadQueue(): { jobs: QueueJob[]; status: JobStatus[] } {
+    return loadQueueIn(roots.home);
+  }
+
+  /**
+   * The live progress of run directory `runDir` (a snapshot id) from its CheckpointV2, or null for a
+   * malformed, unknown or symlinked id or a missing, v1 or corrupt checkpoint; CheckpointTooLargeError
+   * for one over 64 MiB. Cached by the file's identity (src/read/queue.ts).
+   */
+  function loadProgress(runDir: string): JobStatus['progress'] {
+    return loadProgressIn(root, runDir);
   }
 
   /** Read per call, so a symlink swapped in for ARIADNE_HOME/curves later is still refused. */
@@ -493,6 +512,6 @@ export function createReadApi(
 
   return {
     listCrawlSets, listRuns, listSnapshots, loadGraph, screenshotPath, loadJob, listJobs, loadScores, listCurves, loadCurves, loadFeatures,
-    loadWalkthroughs, loadScreenshot, leafQuantiles, flowQuantiles, loadSetViewports, sameRoute, loadSetScores, loadOverlay,
+    loadWalkthroughs, loadScreenshot, leafQuantiles, flowQuantiles, loadSetViewports, sameRoute, loadSetScores, loadOverlay, loadQueue, loadProgress,
   };
 }

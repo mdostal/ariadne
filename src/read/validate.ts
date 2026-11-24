@@ -184,6 +184,19 @@ export function readPrefixIn(root: string, max: number, ...parts: string[]): Buf
   }
 }
 
+/** How much of a checkpoint.json is read to learn whether it is a CheckpointV2 (src/read/sets.ts, src/read/queue.ts). */
+export const CHECKPOINT_HEAD_BYTES = 64;
+const CHECKPOINT_V2_HEAD_RE = /^\s*\{\s*"checkpointVersion"\s*:\s*2\s*[,}]/;
+
+/**
+ * Whether the first CHECKPOINT_HEAD_BYTES of a checkpoint.json open with `"checkpointVersion": 2` as
+ * the first key, the order C9 declares CheckpointV2 in and its writer keeps. The crawler's v1
+ * checkpoint (the whole graph, no version) never matches, so it is never read past its head.
+ */
+export function isCheckpointV2Head(head: Uint8Array): boolean {
+  return CHECKPOINT_V2_HEAD_RE.test(Buffer.from(head).toString('utf8'));
+}
+
 /** The text of the regular file at `parts` under `root`, read through openIn(); null when there is no such file. */
 export function readTextIn(root: string, ...parts: string[]): string | null {
   return readBytesIn(root, ...parts)?.toString('utf8') ?? null;

@@ -25,6 +25,7 @@ export type { CliEnvelope };
 export const ALLOWED_COMMANDS: readonly (readonly [string, string | null])[] = [
   ["jobs", "cancel"],
   ["measure", null], // ui-measure-action: `measure --background --json -- <snapshot or set id>`
+  ["queue", "add"], // ui-crawl-progress: `queue add --name=value... --source=ui --json` (queue run, rm and list stay refused)
 ];
 
 export const MAX_ARG_LENGTH = 512;

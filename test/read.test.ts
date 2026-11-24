@@ -162,6 +162,7 @@ const FRONT_DOOR: Record<string, string> = {
   isSetId: 'validator: takes a value, reads nothing (crawl set ids, SET_ID_RE; ui-crawl-sets-list)',
   UnsupportedScoresError: 'error class',
   CorruptJobError: 'error class',
+  CheckpointTooLargeError: 'error class (a member checkpoint over the 64 MiB loadProgress cap, ui-crawl-progress)',
   UnsupportedFeaturesError: 'error class (features.json of another featuresVersion, feature-inventory)',
   UnsupportedWalkthroughsError: 'error class (walkthroughs.json of another walkthroughsVersion, crawl-mode-flows)',
   OverlayError: 'error class (an overlay.json that fails validation, target-overlay-cli)',
@@ -194,6 +195,8 @@ const READ_API_METHODS: Record<string, string> = {
   loadSetViewports: 'crawl set id (isSetId; set.json read through openIn), no member graph read (ui-states-table)',
   sameRoute: 'crawl set id, snapshot id, state id (isSetId, isSnapshotId, isStateId before any read; set.json, member graphs and scores-set.json read through openIn; ui-viewport-switcher)',
   loadSetScores: 'crawl set id (isSetId; set.json, then scores-set.json read through openIn and validated; ui-app-overview)',
+  loadQueue: 'no arguments (ui-crawl-progress; queue and status files under ARIADNE_HOME checked with isJobId, read through openIn)',
+  loadProgress: 'run directory id (isSnapshotId; checkpoint.json read through openIn, bounded; ui-crawl-progress)',
 };
 
 test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root: its exports are exactly the allowlist', () => {
@@ -511,7 +514,7 @@ test('request input never selects the root: no function takes one, and a path pa
   const a = api(root);
   assert.deepEqual(Object.keys(a).sort(), [
     'flowQuantiles', 'leafQuantiles', 'listCrawlSets', 'listCurves', 'listJobs', 'listRuns', 'listSnapshots', 'loadCurves', 'loadFeatures', 'loadGraph', 'loadJob',
-    'loadOverlay', 'loadScores', 'loadScreenshot', 'loadSetScores', 'loadSetViewports', 'loadWalkthroughs', 'sameRoute', 'screenshotPath',
+    'loadOverlay', 'loadProgress', 'loadQueue', 'loadScores', 'loadScreenshot', 'loadSetScores', 'loadSetViewports', 'loadWalkthroughs', 'sameRoute', 'screenshotPath',
   ]);
   assert.equal(a.listSnapshots.length, 0);
   assert.equal(a.listCrawlSets.length, 0);
@@ -958,6 +961,11 @@ const READ_INPUT_CASES: { fn: string; why: string; args: unknown[]; refusal?: 'n
   { fn: 'loadOverlay', why: 'a target directory that is a symlink resolving outside ARIADNE_HOME', args: ['ov-dir-link'] },
   { fn: 'loadOverlay', why: 'an upper-case target (not a slug)', args: ['Fixture'] },
   { fn: 'loadOverlay', why: 'a 300-character target', args: ['a'.repeat(300)] },
+  { fn: 'loadProgress', why: "'..' out of the runs root, to a valid checkpoint", args: ['../outside'], refusal: 'null' },
+  { fn: 'loadProgress', why: 'an absolute path to a valid checkpoint', args: ['<outside>'], refusal: 'null' },
+  { fn: 'loadProgress', why: 'a run directory that is a symlink resolving outside the runs root', args: ['snap-link'], refusal: 'null' },
+  { fn: 'loadProgress', why: 'a checkpoint.json that is a symlink out of the runs root', args: ['snap-cp-link'], refusal: 'null' },
+  { fn: 'loadProgress', why: 'a 300-character id', args: ['a'.repeat(300)], refusal: 'null' },
 ];
 /** ReadApi functions that take a parameter which is not an id, a name or a path (an options object). Each entry says why. */
 const NO_ID_INPUT: Record<string, string> = { listJobs: 'takes only { active?: boolean }; every file it reads is a jobs directory entry checked with isJobId' };
@@ -1036,6 +1044,13 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   for (const dir of [join(root, 'snap-a'), join(base, 'outside'), join(base, 'x')]) writeFileSync(join(dir, 'walkthroughs.json'), minimalWalkthroughs(dir.split(sep).pop()!));
   finished(root, graph('snap-walkthroughs-link'));
   symlinkSync(join(base, 'outside', 'walkthroughs.json'), join(root, 'snap-walkthroughs-link', 'walkthroughs.json'));
+  // Checkpoints (ui-crawl-progress): a CheckpointV2 in snap-a and outside, and a run directory whose
+  // checkpoint.json is a symlink to the outside one.
+  const checkpointV2 = JSON.stringify({ checkpointVersion: 2, graph: graph('cp'), frontier: { entries: [], nextSeq: 0, seenRouteTemplates: [] }, mode: 'full', phase: null });
+  writeFileSync(join(root, 'snap-a', 'checkpoint.json'), checkpointV2);
+  writeFileSync(join(base, 'outside', 'checkpoint.json'), checkpointV2);
+  finished(root, graph('snap-cp-link'));
+  symlinkSync(join(base, 'outside', 'checkpoint.json'), join(root, 'snap-cp-link', 'checkpoint.json'));
   // Curves: the fixture in ARIADNE_HOME/curves, and a valid file outside it reached through a symlink.
   mkdirSync(join(base, 'home', 'curves'));
   writeFileSync(join(base, 'home', 'curves', 'scoring-curves@0-test.json'), readFileSync(CURVES_FIXTURE));
@@ -1098,6 +1113,7 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   assert.deepEqual(a.sameRoute(SET_OK_ID, 'snap-a', hex(1)), {}, 'a one-member set: no other member, so no key');
   // SET_OK_ID passes validation; it was never measured as a set (test/read-set-scores.test.ts reads a real file).
   assert.throws(() => a.loadSetScores(SET_OK_ID), (e) => e instanceof NoScoresError);
+  assert.equal((a.loadProgress('snap-a') as { phase: string }).phase, 'full');
   // listCurves does not list the symlinked file.
   assert.deepEqual((a.listCurves() as { name: string }[]).map((c) => c.name), ['scoring-curves@0-test']);
 });

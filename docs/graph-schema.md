@@ -921,3 +921,21 @@ group or others, pass the QueueJob schema, re-parse with the `crawl` argv valida
 and name the config its set was created with (`set.json` `configPath`); otherwise the job fails
 `invalid-config` before any browser starts (SEC MOD-5). A storageState path or its contents never
 appears in a QueueJob, a JobStatus, `set.json` or a job log: a job names its crawl config by path only.
+
+**What the UI's Crawl progress view reads** (ui-crawl-progress; no format change). The read library's
+`loadQueue()` lists every `JobStatus` of a queue kind whose `QueueJob` file reads as one (exact keys,
+at most 64 KiB, never through a symlink), running first, then queued by `queuedAt` then `id`, then
+finished ones, newest `finishedAt` first. It writes nothing: a stale running status is shown as it is
+until `ariadne jobs list` or the worker marks it crashed. The view reads, per job: `id`, `kind`,
+`state`, `cycle`, `member`, `queuedAt`, `finishedAt`, `cancelRequested`, `progress` (`phase`, `done`,
+`total`, `states`, `frontier`) and `error.code` (never `error.message`, `pid` or `lastRunDir`'s path);
+per QueueJob: `setId` and `repeat` (shown as "until empty · max n"). `loadProgress(runDir)` reads the
+running member's `checkpoint.json` only when its first bytes open with `"checkpointVersion": 2`, and
+only up to 64 MiB (a larger one is refused before its body is read), caching the result by the opened
+file's (dev, inode, size, mtime): `phase` (else `mode`), the explored states, `graph.states.length`,
+`frontier.entries.length` and the coverage counts by the one rule. Chunks completed per member are
+`SnapshotSummary.chunksCompleted` (`chunk.completed`). The enqueue route reads no `set.json` field
+for its argv: it passes ids only. `queue add --set` / `--from-set` from the UI takes `configPath`
+(and, for `--from-set`, the viewports) from `set.json` itself, and adds UI jobs under
+`ARIADNE_HOME/queue/add.lock` (the crawl lock's file format and token rule). Its SEC MOD-7 refusals are
+`error.code: 'running'` with `data.reason` `set-active` (plus `jobId`), `queue-full` or `queue-busy`.

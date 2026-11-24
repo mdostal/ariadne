@@ -1,8 +1,15 @@
 "use client";
 // The live part of /jobs/[id]: title row, JobProgress (full) and the facts table, all driven by
 // useJob(), which polls once a second while the job is queued or running and stops at a terminal state.
-import { useEffect } from "react";
+// ui-crawl-progress supplies Run again / Resume for a crawl-set-chunk job whose set can be resumed
+// (`resume`, from the server): both enqueue a resume of that set through POST /api/queue and open the
+// new job's page; a refusal shows its designed text. A crashed crawl offers Resume only (rule (f)).
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import type { JobErrorCode } from "../../../../src/jobs.ts";
+import { EnqueueRefusal } from "@/app/components/EnqueueRefusal";
 import { JobBadge, JobProgress } from "@/app/components/JobProgress";
+import { postEnqueue, type EnqueueRefusalReason } from "@/lib/enqueue";
 import { jobLabel } from "@/lib/job-view";
 import { KIND_LABEL } from "@/lib/job-messages";
 import type { PublicJob } from "@/lib/public-job";
@@ -20,9 +27,32 @@ export function jobTitle(job: PublicJob): string {
   return job.member ? `${kind} · ${job.member}` : kind;
 }
 
-export function JobPageView({ initial }: { initial: PublicJob }) {
+/** The resume body for this job's crawl set (lib/queue.ts resumeTargetFor); absent for other jobs. */
+export interface JobResume {
+  setId: string;
+  sessionLimitSec: number;
+  maxChunks: number;
+}
+
+export function JobPageView({ initial, resume = null }: { initial: PublicJob; resume?: JobResume | null }) {
+  const router = useRouter();
   const { job: polled, missing, cancelling, cancelError, cancel } = useJob(initial.id, initial);
   const job = polled ?? initial;
+  const [refusal, setRefusal] = useState<{ code: JobErrorCode; jobId: string | null; reason: EnqueueRefusalReason | null } | null>(null);
+  const [posting, setPosting] = useState(false);
+  const enqueue = resume
+    ? () => {
+        if (posting) return;
+        setPosting(true);
+        setRefusal(null);
+        void postEnqueue({ action: "resume", ...resume }).then((r) => {
+          setPosting(false);
+          if (r.ok) router.push(`/jobs/${encodeURIComponent(r.jobId)}`);
+          else setRefusal({ code: r.code, jobId: r.jobId, reason: r.reason });
+        });
+      }
+    : undefined;
+  const crashed = job.error?.code === "crashed";
 
   // The page title includes the state, so a tab switch tells the user what happened.
   const label = jobLabel(job);
@@ -47,7 +77,16 @@ export function JobPageView({ initial }: { initial: PublicJob }) {
         <h1>{jobTitle(job)}</h1>
         <JobBadge job={job} />
       </div>
-      <JobProgress job={job} size="full" cancelling={cancelling} cancelError={cancelError} onCancel={cancel} />
+      <JobProgress
+        job={job}
+        size="full"
+        cancelling={cancelling}
+        cancelError={cancelError}
+        onCancel={cancel}
+        onRunAgain={crashed ? undefined : enqueue}
+        onResume={enqueue}
+      />
+      {refusal && <EnqueueRefusal code={refusal.code} jobId={refusal.jobId} reason={refusal.reason} />}
       <div className="table-scroll" tabIndex={0} role="region" aria-label="Job facts">
         <table className="facts">
           <caption className="sr-only">Job facts</caption>

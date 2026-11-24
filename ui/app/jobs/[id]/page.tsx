@@ -7,6 +7,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { jobLabel } from "@/lib/job-view";
 import { toPublicJob, type PublicJob } from "@/lib/public-job";
+import { resumeTargetFor } from "@/lib/queue";
 import { CorruptJobError, isJobId, readApi } from "@/lib/read";
 import { JobPageView } from "./JobPageView";
 
@@ -71,7 +72,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   return (
     <>
       {breadcrumb}
-      <JobPageView initial={loaded.job} />
+      <JobPageView initial={loaded.job} resume={loaded.job.kind === "crawl-set-chunk" ? resumeTargetFor(loaded.job.id) : null} />
     </>
   );
 }

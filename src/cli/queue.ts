@@ -5,21 +5,34 @@
 // (src/cli/crawl-args.ts), resolves the crawl set (--set <setId>, else a new 'pending' set from
 // initCrawlSet), and writes the immutable QueueJob and its 'queued' JobStatus. Its parser is strict:
 // an unknown option exits 2. SEC MOD-7: --source=ui (or ARIADNE_CALLER=ui) needs --max-chunks.
+//
+// ui-crawl-progress (planner decisions on its AC4 and AC5; this file belongs to crawl-run-queue). A
+// job the UI creates (--source=ui or ARIADNE_CALLER=ui) names sets by id only, as Measure does:
+// - --config, --measure-config, --priorities, --viewport and --viewports are refused (exit 2);
+// - `--set=<id>` resumes that set with the config its set.json names (under the runs root);
+// - `--from-set=<id>` starts a new set from that set's config and viewports (its set.json);
+// - it is added under ARIADNE_HOME/queue/add.lock (the crawl lock's token pattern, src/lock.ts),
+//   inside which the one-active-job-per-set rule and the MAX_UI_QUEUED limit are checked again
+//   before anything is written, so concurrent UI requests cannot both enqueue (SEC MOD-7). Those
+//   refusals are code 'running' (exit 1) with `data.reason`: 'set-active' (and the active job's
+//   id), 'queue-full', or 'queue-busy' (another add held the lock past ADD_LOCK_WAIT_MS).
+// `--from-set` is not UI-only: at the CLI it replaces --config and --viewports the same way.
 import { parseArgs } from 'node:util';
 import { ConfigError } from '../config.ts';
 import { rmSync } from 'node:fs';
-import { initCrawlSet, isSetId, readCrawlSetManifest, setDirFor } from '../crawl/crawl-set.ts';
+import { initCrawlSet, isSetId, readCrawlSetManifest, setDirFor, type CrawlSetManifest } from '../crawl/crawl-set.ts';
 import { CrawlModeError } from '../crawl/frontier.ts';
 import {
-  addJob, listQueue, prepareCrawlSetChunk, QueueError, removeJob, runWorker, type QueueEntry, type QueueJob,
+  addJob, listQueue, prepareCrawlSetChunk, QueueError, queueDir, removeJob, runWorker, type QueueEntry, type QueueJob,
 } from '../crawl/queue.ts';
-import { LockError } from '../lock.ts';
-import { runsRoot } from '../paths.ts';
+import { acquireLock, LockError } from '../lock.ts';
+import { ensurePrivateDir, homePath, runsRoot } from '../paths.ts';
 import { canonicalCrawlArgv, CRAWL_OPTIONS, crawlConfigFor, CrawlUsageError, parseCrawlArgv, type CrawlOptionName } from './crawl-args.ts';
 import { CliError, printEnvelope, type CliEnvelope } from './json.ts';
 
 export const QUEUE_USAGE = `  ariadne queue add --config <file> [crawl options] [--set <setId>] [--repeat until-empty|once] [--max-chunks N]
                     [--source cli|ui] [--json]
+  ariadne queue add --from-set <setId> [crawl options but --config/--viewports] ...   (a new set from that set's config and viewports)
                 (a crawl-set-chunk job: each cycle runs one member for one session; --source ui needs --max-chunks)
   ariadne queue list [--json]
   ariadne queue rm [--json] [--] <job id>
@@ -31,6 +44,7 @@ const QUEUE_ONLY = {
   repeat: { type: 'string' },
   'max-chunks': { type: 'string' },
   set: { type: 'string' },
+  'from-set': { type: 'string' },
 } as const;
 
 interface Out {
@@ -43,11 +57,90 @@ function fail(o: Out, code: CliError['code'], message: string, exit: number, job
   return exit;
 }
 
+/** SEC MOD-7: no job is added from the UI while this many jobs are queued. */
+export const MAX_UI_QUEUED = 10;
+/** ARIADNE_HOME/queue/add.lock: held while a UI-created job is checked and written. */
+export function queueAddLockPath(): string {
+  return homePath('queue', 'add.lock');
+}
+/** How long a UI `queue add` waits for another one's add.lock before it answers 'running'. */
+const ADD_LOCK_WAIT_MS = 15_000;
+/** The crawl options a UI caller never passes: paths, and the viewports (a set names its own). */
+const UI_REFUSED_OPTIONS: readonly CrawlOptionName[] = ['config', 'measure-config', 'priorities', 'viewport', 'viewports'];
+
+/** Why a UI `queue add` was refused with 'running' (the envelope's `data.reason`). */
+export type QueueAddRefusal = 'set-active' | 'queue-full' | 'queue-busy';
+
+/**
+ * The `--viewports` value that recreates a crawl set's viewports: a preset by its name, a `WxH` or
+ * `WxH-touch` custom one as its `WxH[,touch]` spec, a config-named one by its name, an `auto` one by
+ * its size (the breakpoints already picked).
+ */
+export function viewportSpecsOf(m: Pick<CrawlSetManifest, 'viewports'>): string {
+  return m.viewports.map((v) => {
+    if (v.source === 'auto') return `${v.width}x${v.height}${v.hasTouch ? ',touch' : ''}`;
+    const wxh = /^(\d+x\d+)(-touch)?$/.exec(v.name);
+    if (v.source === 'custom' && wxh) return `${wxh[1]}${wxh[2] ? ',touch' : ''}`;
+    return v.name;
+  }).join(',');
+}
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Runs `fn` holding ARIADNE_HOME/queue/add.lock (acquireLock: exclusive create, a random token, a
+ * stale holder taken over inside `<lock>.takeover`, released only while it still holds its token).
+ * A live holder is waited for, up to ADD_LOCK_WAIT_MS; then null.
+ */
+async function withAddLock<T>(fn: () => Promise<T>): Promise<T | null> {
+  ensurePrivateDir(queueDir());
+  const deadline = Date.now() + ADD_LOCK_WAIT_MS;
+  for (;;) {
+    let release: () => void;
+    try {
+      release = acquireLock(queueAddLockPath(), `queue add pid ${process.pid}`);
+    } catch (e) {
+      if (!(e instanceof LockError)) throw e;
+      if (Date.now() > deadline) return null;
+      sleepSync(25 + Math.floor(Math.random() * 25));
+      continue;
+    }
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  }
+}
+
+/**
+ * The SEC MOD-7 refusal of a UI-created job, from the queue as it is now (listQueue marks stale
+ * running jobs crashed first, so a ghost never blocks): the queued or running job whose QueueJob
+ * already names `setId`, or the first queued job when MAX_UI_QUEUED are queued. Null: it may be added.
+ */
+function uiQueueRefusal(setId: string | null): QueueAddResult | null {
+  const entries = listQueue();
+  if (setId !== null) {
+    const same = entries.find((e) => (e.status.state === 'queued' || e.status.state === 'running') && e.job?.setId === setId);
+    if (same) return refuseRunning('set-active', `crawl set ${setId} already has ${same.status.state} job ${same.status.id}`, same.status.id);
+  }
+  const queued = entries.filter((e) => e.status.state === 'queued');
+  if (queued.length >= MAX_UI_QUEUED) return refuseRunning('queue-full', `queue full: ${queued.length} jobs are queued (limit ${MAX_UI_QUEUED} for jobs from the UI)`);
+  return null;
+}
+
 /** What `queue add` answers: its exit code and its envelope (printed as JSON with --json). */
-export interface QueueAddResult { exit: number; env: CliEnvelope<never> }
+export interface QueueAddResult { exit: number; env: CliEnvelope<{ reason: QueueAddRefusal }> }
 
 function refuse(code: CliError['code'], message: string, exit: number): QueueAddResult {
   return { exit, env: { ok: false, error: { code, message } } };
+}
+
+/** A SEC MOD-7 refusal: code 'running', exit 1, the reason in `data.reason`; `jobId` only for 'set-active'. */
+function refuseRunning(reason: QueueAddRefusal, message: string, jobId?: string): QueueAddResult {
+  return { exit: 1, env: { ok: false, error: { code: 'running', message }, data: { reason }, ...(jobId ? { jobId } : {}) } };
 }
 
 /**
@@ -71,8 +164,35 @@ export async function queueAdd(argv: string[]): Promise<QueueAddResult> {
   if (Number.isNaN(maxChunks)) return refuse('invalid-config', `--max-chunks must be a positive whole number (got ${JSON.stringify(maxText)})`, 2);
   // SEC MOD-7: a job the UI creates always carries a finite chunk bound.
   if (createdBy === 'ui' && maxChunks === null) return refuse('invalid-config', 'a job created from the UI (--source=ui) needs --max-chunks', 2);
+  const setFlag = values.set as string | undefined;
+  const fromSet = values['from-set'] as string | undefined;
+  if (setFlag !== undefined && fromSet !== undefined) return refuse('invalid-config', '--set and --from-set cannot be combined', 2);
+  // A UI caller names sets by id only: never a path, never viewports (the set names its own).
+  if (createdBy === 'ui') {
+    const given = UI_REFUSED_OPTIONS.filter((k) => values[k] !== undefined);
+    if (given.length > 0) return refuse('invalid-config', `${given.map((k) => `--${k}`).join(', ')} is not taken from the UI: name a crawl set with --set or --from-set`, 2);
+  }
+  if (fromSet !== undefined) {
+    const given = (['config', 'viewport', 'viewports'] as const).filter((k) => values[k] !== undefined);
+    if (given.length > 0) return refuse('invalid-config', `--from-set and ${given.map((k) => `--${k}`).join(', ')} cannot be combined (the set names its config and viewports)`, 2);
+  }
+  // The set whose set.json supplies the config: --from-set always, --set for a UI caller.
+  const namedSet = fromSet ?? (createdBy === 'ui' ? setFlag : undefined);
+  let fromManifest: CrawlSetManifest | null = null;
+  if (namedSet !== undefined) {
+    const flag = fromSet !== undefined ? '--from-set' : '--set';
+    if (!isSetId(namedSet)) return refuse('invalid-config', `${flag} ${JSON.stringify(String(namedSet).slice(0, 80))} is not a crawl set id`, 2);
+    try {
+      fromManifest = readCrawlSetManifest(runsRoot(), namedSet);
+    } catch (e) {
+      if (e instanceof ConfigError) return refuse('invalid-config', e.message, 2);
+      throw e;
+    }
+    if (!fromManifest.configPath) return refuse('invalid-config', `crawl set ${namedSet} records no config`, 2);
+  }
   // The crawl part, re-assembled and checked by the `ariadne crawl` validator (no --resume, --resume-set, --member).
-  const crawlArgv: string[] = [];
+  const crawlArgv: string[] = fromManifest === null ? [] : [`--config=${fromManifest.configPath}`];
+  if (fromSet !== undefined && fromManifest !== null) crawlArgv.push(`--viewports=${viewportSpecsOf(fromManifest)}`);
   for (const name of Object.keys(CRAWL_OPTIONS) as CrawlOptionName[]) {
     const v = values[name];
     if (v === undefined || v === false) continue;
@@ -80,7 +200,15 @@ export async function queueAdd(argv: string[]): Promise<QueueAddResult> {
     if (v === true) crawlArgv.push(`--${name}`);
     else for (const one of Array.isArray(v) ? v : [v]) crawlArgv.push(`--${name}=${String(one)}`);
   }
-  const setFlag = values.set as string | undefined;
+  if (createdBy !== 'ui') return addChecked(crawlArgv, setFlag, createdBy, repeatFlag, maxChunks);
+  const locked = await withAddLock(async () => uiQueueRefusal(setFlag ?? null) ?? addChecked(crawlArgv, setFlag, createdBy, repeatFlag, maxChunks));
+  return locked ?? refuseRunning('queue-busy', 'queue busy, try again: another job was being added and held the add lock too long');
+}
+
+/** `queue add` after its own flags are checked: validates the crawl argv, resolves or creates the set, writes the job. */
+async function addChecked(
+  crawlArgv: string[], setFlag: string | undefined, createdBy: QueueJob['createdBy'], repeatFlag: string, maxChunks: number | null,
+): Promise<QueueAddResult> {
   let createdSet: string | null = null;
   try {
     const args = parseCrawlArgv(crawlArgv, { queued: true });
@@ -121,7 +249,14 @@ export async function queueAdd(argv: string[]): Promise<QueueAddResult> {
 }
 
 async function addCommand(argv: string[], o: Out): Promise<number> {
-  const r = await queueAdd(argv.filter((a) => a !== '--json'));
+  let r: QueueAddResult;
+  try {
+    r = await queueAdd(argv.filter((a) => a !== '--json'));
+  } catch (e) {
+    // Anything that escapes the add path (reading the queue, crash marking or the lock inside
+    // add.lock) still answers one JSON envelope: a caller never sees an exit without one.
+    return fail(o, 'internal', `queue add failed: ${(e as Error)?.message ?? String(e)}`, 1);
+  }
   if (o.json) printEnvelope(r.env);
   else if (r.env.ok) console.log(r.env.jobId);
   else console.error(r.env.error!.message);

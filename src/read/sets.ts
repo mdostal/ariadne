@@ -25,7 +25,9 @@ import { parseCheckpointGraph, parseGraphJson } from './graph-json.ts';
 import type { CrawlSetListing, CrawlSetSummary, CrawlSetViewport, SnapshotSummary } from './index.ts';
 import { activeSetIdsIn } from './queue.ts';
 import { scoresBytesStaleness } from './scores.ts';
-import { isSnapshotId, isStateId, NotFoundError, readBytesIn, readPrefixIn, readTextIn, resolveIn } from './validate.ts';
+import {
+  CHECKPOINT_HEAD_BYTES, isCheckpointV2Head, isSnapshotId, isStateId, NotFoundError, readBytesIn, readPrefixIn, readTextIn, resolveIn,
+} from './validate.ts';
 
 /**
  * The one coverage rule (unexplored = !explored; partial = explored && (actionsCapped > 0 ||
@@ -135,9 +137,8 @@ export function readRun(root: string, id: string): RunRead {
   throw new NotFoundError(`No snapshot ${shown(id)}`);
 }
 
-/** How much of a finished snapshot's checkpoint.json is read to learn whether it is a CheckpointV2. */
-export const CHECKPOINT_HEAD_BYTES = 64;
-const V2_HEAD_RE = /^\s*\{\s*"checkpointVersion"\s*:\s*2\s*[,}]/;
+/** How much of a finished snapshot's checkpoint.json is read to learn whether it is a CheckpointV2 (declared in validate.ts). */
+export { CHECKPOINT_HEAD_BYTES };
 
 /**
  * The checkpoint.json text a finished snapshot (one with graph.json) needs for chunksCompleted, or
@@ -149,7 +150,7 @@ const V2_HEAD_RE = /^\s*\{\s*"checkpointVersion"\s*:\s*2\s*[,}]/;
 function finishedCheckpointText(root: string, id: string): string | null {
   try {
     const head = readPrefixIn(root, CHECKPOINT_HEAD_BYTES, id, 'checkpoint.json');
-    if (head === null || !V2_HEAD_RE.test(head.toString('utf8'))) return null;
+    if (head === null || !isCheckpointV2Head(head)) return null;
     return readTextIn(root, id, 'checkpoint.json');
   } catch (e) {
     if (e instanceof PathEscapeError) return null;

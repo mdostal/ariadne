@@ -54,8 +54,21 @@ function stub(): { bin: string; log: string; calls(): { argv: string[]; caller: 
   };
 }
 
-test('[SEC MOD-2] the allowlist is a table of (subcommand, verb) pairs: jobs cancel, and measure (no verb, ui-measure-action)', () => {
-  assert.deepEqual(ALLOWED_COMMANDS.map((p) => [...p]), [['jobs', 'cancel'], ['measure', null]]);
+test('[SEC MOD-2] the allowlist is a table of (subcommand, verb) pairs: jobs cancel, measure (no verb, ui-measure-action), queue add (ui-crawl-progress)', () => {
+  assert.deepEqual(ALLOWED_COMMANDS.map((p) => [...p]), [['jobs', 'cancel'], ['measure', null], ['queue', 'add']]);
+});
+
+test('[SEC MOD-2] ui-crawl-progress: [queue, add] builds one --name=value token per option, then --json; queue run, rm and list stay refused', () => {
+  const opts = {
+    set: 'fixture-signed-out-set-20261120T000000Z', config: '/abs/c.json', mode: 'full', 'session-limit': '900', repeat: 'until-empty', 'max-chunks': '20', source: 'ui',
+  };
+  assert.deepEqual(buildArgv(['queue', 'add'], opts), [
+    'queue', 'add', '--set=fixture-signed-out-set-20261120T000000Z', '--config=/abs/c.json', '--mode=full', '--session-limit=900',
+    '--repeat=until-empty', '--max-chunks=20', '--source=ui', '--json',
+  ]);
+  for (const pair of [['queue', 'run'], ['queue', 'rm'], ['queue', 'list'], ['queue', null], ['queue'], ['queue', 'add', 'x']]) {
+    assert.throws(() => buildArgv(pair as string[], opts), ArgvError, JSON.stringify(pair));
+  }
 });
 
 test('[SEC MOD-2] ui-measure-action: [measure, null] builds the pinned argv; other measure shapes are refused', () => {

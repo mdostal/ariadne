@@ -563,6 +563,53 @@ crawl lock, so it runs while a crawl is going. One measure job runs per snapshot
 most at once; a second press is answered "Already running". The job's log is
 `ARIADNE_HOME/jobs/<id>.log` (0600, at most 1 MiB); the UI never shows it or any CLI message.
 
+**Crawl progress (`/progress`).** The "Progress" tab shows the run queue:
+
+- **Running now.** The running chunk's job (kind, phase, member viewport, cycle, a progress bar with
+  "n states explored · frontier m", Cancel), and the running member's live facts read from its
+  `checkpoint.json` (phase, states explored, states, frontier size, coverage counts). `graph.json`
+  lags a resumed crawl, so live counts never come from it.
+- **Members.** For the running job's set: chunks completed per member (the checkpoint's
+  `chunk.completed`, exactly as the crawl sets list shows it; the UI never counts chunks), states,
+  coverage counts and crawl status.
+- **Queue · first in, first out**, with Cancel per queued job, then **Recent** finished, failed and
+  cancelled jobs, each failed one with its code's title.
+- **Start or resume.** Pick a crawl set, then "Resume this set" (a full-mode set that is not
+  complete) or "Start a new set from this set's config", a session limit (60–14400 s, default 900)
+  and "Stop after n chunks" (1–100, default 20), then "Add to queue". The crawl set page's
+  **Resume crawl** opens this form with the set chosen, and a crashed crawl job's page offers
+  **Resume**.
+
+"Add to queue" POSTs `/api/queue` (same-origin JSON: `action`, `setId`, `sessionLimitSec`,
+`maxChunks` and nothing else). The server checks the set against the listed crawl sets and spawns,
+as an argv array with no shell and with ids only:
+
+```sh
+ariadne queue add --set=<set-id> --mode=full --session-limit=<n> --repeat=until-empty \
+  --max-chunks=<n> --source=ui --json                                            # Resume
+ariadne queue add --from-set=<set-id> --mode=full --session-limit=<n> --repeat=until-empty \
+  --max-chunks=<n> --source=ui --json                                            # Start a new set
+```
+
+A UI caller (`--source=ui` or `ARIADNE_CALLER=ui`) names sets by id only: `--set` takes the config
+the set's `set.json` names, `--from-set` takes its config and viewports for a new set, and `--config`,
+`--measure-config`, `--priorities`, `--viewport` and `--viewports` are refused (exit 2). At the CLI,
+`queue add --from-set <set-id>` works the same way for anyone.
+A UI job always stops after at most 100 chunks. A set that already has a queued or running job, or a
+queue holding 10 queued jobs, is answered "Already running" (with a link to that set's job) or "Queue
+full", and nothing is added; if another add holds the queue too long the answer is "Queue busy, try
+again". The route checks
+this first, and `queue add --source=ui` checks it again under `ARIADNE_HOME/queue/add.lock`, so two
+requests at once never both add a job. A running job with no heartbeat for over 2 minutes reads "Not
+responding" and is checked every 10 s until `ariadne jobs list` or the worker marks it crashed. A
+member checkpoint over 64 MiB is not read by the page (its live counts then come from the job). The page follows
+the job with the same polling and states as Measure, and re-renders its lists once a second while
+anything is queued or running.
+
+**The worker must be running.** Queued jobs run only when the one worker runs, started by hand on
+dragon: `scripts/env.sh npx ariadne queue run --watch`. The UI never starts or stops it; with jobs
+queued and nothing running the page says so.
+
 ### Configs, not constants
 
 Everything target-specific is in a JSON config (`configs/*.json`), merged over the defaults in

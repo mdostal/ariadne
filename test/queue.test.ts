@@ -255,8 +255,19 @@ test('queue add refuses usage errors with exit 2 and invalid-config, writing not
   assert.deepEqual(existsSync(join(home, 'queue')) ? readdirSync(join(home, 'queue')) : [], []);
   assert.deepEqual(existsSync(join(home, 'jobs')) ? readdirSync(join(home, 'jobs')) : [], []);
   assert.deepEqual(existsSync(join(out, 'sets')) ? readdirSync(join(out, 'sets')) : [], [], 'no crawl set was left behind');
-  // --source=ui with --max-chunks is accepted, and recorded as created by the UI.
-  const id = await add(['--config', cfg, '--source=ui', '--max-chunks', '3', '--mode', 'full', '--session-limit', '5']);
+  // A UI caller names sets by id only (ui-crawl-progress, planner decision): --config from it is
+  // refused even with --max-chunks; --from-set with --max-chunks is accepted, and recorded as created by the UI.
+  const fromUi = await queueAdd(['--config', cfg, '--source=ui', '--max-chunks', '3', '--mode', 'full', '--session-limit', '5']);
+  assert.equal(fromUi.exit, 2);
+  assert.equal(fromUi.env.error?.code, 'invalid-config');
+  process.env.ARIADNE_RUNS = out;
+  let id: string;
+  try {
+    const base = await add(['--config', cfg, '--viewports', 'desktop', '--mode', 'full', '--session-limit', '5']);
+    id = await add([`--from-set=${readQueueJob(base).setId}`, '--source=ui', '--max-chunks', '3', '--mode', 'full', '--session-limit', '5']);
+  } finally {
+    delete process.env.ARIADNE_RUNS;
+  }
   assert.equal(readQueueJob(id).createdBy, 'ui');
   assert.deepEqual(readQueueJob(id).repeat, { until: 'frontier-empty', maxChunks: 3 });
   // The CLI exits 2 for the same refusal.

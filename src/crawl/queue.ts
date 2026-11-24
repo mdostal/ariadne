@@ -43,16 +43,12 @@ import type { Checkpoint } from '../crawler.ts';
 import { CrawlModeError } from './frontier.ts';
 import { openProbePage } from './probe-browser.ts';
 import { isSetId, runCrawlSet, type CrawlerHandle, type CrawlSetDeps, type CrawlSetManifest } from './crawl-set.ts';
+import type { QueueJob } from './queue-types.ts';
 
 // ---------- C9 (verbatim) ----------
 
-export interface QueueJob {                // ARIADNE_HOME/queue/<id>.json, IMMUTABLE once written
-  jobVersion: 1; id: string;               // `${UTC stamp}-${rand4}`
-  kind: 'crawl-set-chunk' | 'exemplar-batch';   // only lock-taking work is queued
-  target: string; setId: string | null; createdAt: string; createdBy: 'cli' | 'ui';
-  args: string[];                          // validated `crawl` argv (no shell)
-  repeat: { until: 'frontier-empty' | 'once'; maxChunks: number | null };
-}
+// QueueJob is declared in ./queue-types.ts (no runtime imports, so src/read can name it; ui-crawl-progress).
+export type { QueueJob } from './queue-types.ts';
 
 export interface WorkerContext {
   lock: LockHandle; home: string; runsRoot: string;

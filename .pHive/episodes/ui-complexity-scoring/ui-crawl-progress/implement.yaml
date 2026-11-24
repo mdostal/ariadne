@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-24T04:34:57Z"
+artifacts: [src/cli/queue.ts, src/read/queue.ts, ui/lib/enqueue-argv.ts, ui/lib/job-health.ts, ui/app/progress/ProgressLive.tsx]

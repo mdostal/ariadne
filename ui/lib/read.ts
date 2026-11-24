@@ -11,11 +11,12 @@ import "server-only";
 // result keyed by file content, src/read/scores.ts).
 import * as readLibrary from "@ariadne/read";
 import type {
-  AvailableReadApi, CrawlSetListing, CurvesSelection, FeaturesFile, FlowQuantiles, LeafQuantiles, LoadedScores, ScreenshotFile, SetScoresFile, SetViewports,
-  SnapshotSummary, ViewportClass, WalkthroughsFile,
+  AvailableReadApi, CrawlSetListing, CurvesSelection, FeaturesFile, FlowQuantiles, JobStatus, LeafQuantiles, LoadedScores, QueueJob, ScreenshotFile,
+  SetScoresFile, SetViewports, SnapshotSummary, ViewportClass, WalkthroughsFile,
 } from "@ariadne/read";
 
 export {
+  CheckpointTooLargeError,
   CorruptJobError,
   ENGINE_B_SECONDS_KEY,
   familiesCounted,
@@ -56,6 +57,7 @@ export {
   type PathStep,
   type PathTiming,
   type QualifiedLeafId,
+  type QueueJob,
   type ScoredFamily,
   type ScoredLeaf,
   type ScoredSubject,
@@ -185,4 +187,17 @@ export function loadWalkthroughs(id: string): WalkthroughsFile | null {
  */
 export function loadSetScores(setId: string): SetScoresFile {
   return readApi().loadSetScores(setId);
+}
+
+/**
+ * The run queue (C11 loadQueue, ui-crawl-progress): running first, then queued in FIFO order, then
+ * finished ones, newest first; jobs[i] is status[i]'s QueueJob. Read-only.
+ */
+export function loadQueue(): { jobs: QueueJob[]; status: JobStatus[] } {
+  return readApi().loadQueue();
+}
+
+/** One member's live progress from its checkpoint (C11 loadProgress); null when it has none. `runDir` is a snapshot id. */
+export function loadProgress(runDir: string): JobStatus["progress"] {
+  return readApi().loadProgress(runDir);
 }

@@ -1,7 +1,7 @@
 id: ui-crawl-progress
 epic: ui-complexity-scoring
 title: Crawl progress and queue view with start/resume enqueue, polled through the jobs registry
-status: pending
+status: complete
 complexity: high
 methodology: bdd
 step: 2b
@@ -38,7 +38,7 @@ acceptance_criteria:
   - "Given loadProgress(runDir) on a member run dir mid-crawl, when called, then it returns {phase: CheckpointV2.phase ?? mode, done: explored states, total: null, frontier: frontier.entries.length, states: graph.states.length, coverage: {complete, partial, unexplored}} using the one rule: unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped. It returns null when checkpoint.json is absent."
   - "Given the stub registry with one running crawl-set-chunk job, when /progress loads in the production standalone build, then the running card shows member, cycle, phase, frontier, states and coverage, and the per-member table shows chunksCompleted exactly as listCrawlSets() reports it."
   - "[SEC MOD-2] Given an existing set, when 'Resume' is pressed, then the API spawns the stub CLI exactly as ['queue','add','--set=<setId>','--mode=full','--session-limit=<n>','--repeat=until-empty','--max-chunks=<n>','--source=ui','--json'] (argv log; the pinned argv uses `--name=value` tokens), and the returned jobId is rendered by JobProgress through useJob from queued to running."
-  - "[SEC MOD-2] Given 'Start new set from this set's config', when submitted, then the argv uses the single tokens `--config=<CrawlSetManifest.configPath>` and `--viewports=<the set's viewport names>` taken server-side from set.json, never from request input, together with `--max-chunks=<n>` and `--source=ui`. A request carrying any path or a setId not found by listCrawlSets() gets 400 without spawning."
+  - "[SEC MOD-2] Given 'Start new set from this set's config', when submitted, then the API spawns the stub CLI exactly as ['queue','add','--from-set=<setId>','--mode=full','--session-limit=<n>','--repeat=until-empty','--max-chunks=<n>','--source=ui','--json'] (PLANNER DECISION, optimize round 2026-11-24: replaces the original `--config=<CrawlSetManifest.configPath>` and `--viewports=<the set's viewport names>` tokens; the CLI reads the config and viewports from that set's set.json, and refuses --config, --measure-config, --priorities, --viewport and --viewports from any UI caller with exit 2). No path reaches the argv or the browser. A request carrying any path or a setId not found by listCrawlSets() gets 400 without spawning."
   - "Given a running job in the view, when Cancel is pressed, then 1d's /api/jobs/[id] spawns `ariadne jobs cancel <id>` and JobProgress shows the cancelled state. Stub jobs ending in 'lock-held', 'invalid-config', 'crashed' and 'cancelled' each render their designed error state, never raw stderr."
   - "Given a cross-origin POST, a non-JSON content type, or a non-loopback Host to /api/queue, when sent, then it gets 403 / 415 / 403 and the stub CLI is never spawned. After the full e2e run `git status --porcelain` is empty."
   - "Given the progress page in each designed state (idle with empty queue, running, queued backlog, finished, each error code), when the Playwright e2e runs @axe-core/playwright, then there are zero violations and every action is keyboard-operable."
@@ -166,3 +166,8 @@ carryover_notes:
   # Added during Epic 1 execution (reviews and integration); read before research.
   - "Live crawl status must come from the job/checkpoint view, not listSnapshots (graph.json lags a resumed crawl)."
   - "The job page shows Run again / Resume only if the caller supplies a handler: this story supplies them."
+
+scope_notes:
+  # Added in fix round 1 (planner decision on AC4, 2026-11-24).
+  - "src/cli/queue.ts belongs to crawl-run-queue. By planner decision it is changed here: `queue add --set=<id>` from the UI (ARIADNE_CALLER=ui or --source=ui) resolves the config from the set's set.json and refuses --config, --measure-config and --priorities (exit 2), so Resume passes ids only and AC4's pinned argv holds exactly. It also adds UI jobs under ARIADNE_HOME/queue/add.lock and re-checks the one-active-job-per-set rule and the 10-queued limit inside it (SEC MOD-7 race)."
+  - "Optimize round (planner decision): `queue add --from-set=<setId>` is brought forward. The CLI takes the config AND the viewports from that set's set.json and creates the new set from them; for ANY UI caller (ARIADNE_CALLER=ui or --source=ui) it refuses --config, --measure-config, --priorities, --viewport and --viewports with exit 2, whether or not --set or --from-set is given. Start-new (AC5) uses --from-set=<id>; ReadApi.loadSetConfigPath (fix round 1) is removed. SEC MOD-7 refusals carry data.reason: set-active, queue-full or queue-busy."

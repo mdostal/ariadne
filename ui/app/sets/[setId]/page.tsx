@@ -15,6 +15,7 @@ import { SetBadges, setBadges } from "../../components/Badges";
 import { MeasureButton } from "../../components/MeasureButton";
 import { MembersTable } from "../../components/MembersTable";
 import { activeMeasureJobFor } from "@/lib/measure";
+import { canResume } from "@/lib/queue";
 import { SetTabs } from "../../components/SetTabs";
 
 export const dynamic = "force-dynamic";
@@ -54,6 +55,11 @@ export default async function CrawlSetPage({ params }: { params: Promise<{ setId
         </h1>
         <SetBadges set={set} />
         <MeasureButton id={set.id} kind="set" measured={!setBadges(set).notMeasured} initialJob={activeMeasureJobFor(set.id)} />
+        {canResume(set) && (
+          <a className="btn" href={`/progress?set=${encodeURIComponent(set.id)}#enqueue`} data-resume-crawl>
+            Resume crawl
+          </a>
+        )}
       </div>
       <SetTabs setId={set.id} here="members" />
       <dl className="fact-tiles">
