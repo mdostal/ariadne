@@ -1,12 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { Viewport } from './model.ts';
+import type { SignInConfig } from './auth.ts';
 
 export interface RoleConfig {
   /** Label stored on the snapshot, e.g. "signed-out" or "trial-user". */
   name: string;
   /** Optional Playwright storageState file produced by a sign-in script for a TEST account. */
   storageState?: string | null;
+  /** How `ariadne auth` signs this role's test user in and writes storageState (docs/auth.md).
+   * Fields not given take SIGN_IN_DEFAULTS from src/auth.ts. */
+  signIn?: Partial<SignInConfig> & { email: string };
 }
 
 export interface BudgetConfig {

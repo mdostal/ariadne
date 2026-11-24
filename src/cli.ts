@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // ariadne crawl --config <file> --viewport <name> [--resume <runDir>] [--app-version <v>] [--max-states N] ...
+// ariadne auth --config <file>
 // ariadne summarize <graph.json> [--out <file.md>] [--top N]
 // ariadne contrast --config <file> <runDir|graph.json> [--out contrast.json] [--max-states N] [--session-limit SEC]
 // ariadne measure --config <file> <runDir|graph.json> [--contrast <file>] [--out measures.json] [--md <file>] [--top N]
@@ -12,6 +13,7 @@ import { measuresMarkdown, writeMeasuresSqlite } from './measure-out.ts';
 import { writeFileAtomic } from './store.ts';
 import { loadConfig, validate } from './config.ts';
 import { crawl } from './crawler.ts';
+import { signInTestUser } from './auth.ts';
 import { acquireLock } from './lock.ts';
 import { readGraphJson } from './store.ts';
 import { summaryMarkdown } from './summary.ts';
@@ -19,6 +21,7 @@ import { summaryMarkdown } from './summary.ts';
 const USAGE = `Usage:
   ariadne crawl --config <file> --viewport <desktop|phone|...> [--resume <runDir>] [--app-version <v>]
                 [--max-states N] [--max-depth N] [--time-limit SEC] [--per-route-cap N] [--session-limit SEC]
+  ariadne auth --config <file>            (sign the role's test user in; writes role.storageState)
   ariadne summarize <graph.json> [--out <file.md>] [--top N]
   ariadne contrast --config <file> <runDir|graph.json> [--out <contrast.json>] [--max-states N] [--session-limit SEC]
   ariadne measure --config <file> <runDir|graph.json> [--contrast <contrast.json>] [--out <measures.json>]
@@ -75,6 +78,22 @@ async function main(argv: string[]): Promise<number> {
         sessionLimitSec: values['session-limit'] ? Number(values['session-limit']) : undefined,
       });
       console.log(`graph: ${runDir}/graph.json, ${runDir}/graph.sqlite (${graph.snapshot.status})`);
+    } finally {
+      release();
+    }
+    return 0;
+  }
+  if (cmd === 'auth') {
+    const { values } = parseArgs({ args: rest, options: { config: { type: 'string' } } });
+    if (!values.config) {
+      console.error(USAGE);
+      return 2;
+    }
+    const cfg = validate(loadConfig(values.config));
+    const release = acquireLock(undefined, `auth ${cfg.target}/${cfg.role.name}`);
+    try {
+      const r = await signInTestUser(cfg);
+      console.log(`storageState: ${r.storageState}${r.tier ? ` (tier ${r.tier})` : ''}`);
     } finally {
       release();
     }
