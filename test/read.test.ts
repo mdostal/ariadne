@@ -25,6 +25,7 @@ import {
 import {
   assertOpenedIn, isFileIn, isScreenshotPath, isSnapshotId, isStateId, isTargetSlug, openIn, readTextIn, resolveIn,
 } from '../src/read/validate.ts';
+import { priorityId, UnsupportedOverlayError, type Overlay } from '../src/crawl/overlay.ts';
 import { sampleGraph } from './helpers.ts';
 import { bareSpecifiers, importsOf, walkImports } from './import-walk.ts';
 
@@ -163,6 +164,8 @@ const FRONT_DOOR: Record<string, string> = {
   CorruptJobError: 'error class',
   UnsupportedFeaturesError: 'error class (features.json of another featuresVersion, feature-inventory)',
   UnsupportedWalkthroughsError: 'error class (walkthroughs.json of another walkthroughsVersion, crawl-mode-flows)',
+  OverlayError: 'error class (an overlay.json that fails validation, target-overlay-cli)',
+  UnsupportedOverlayError: 'error class (overlay.json of another overlayVersion, target-overlay-cli)',
   LEAF_REGISTRY: 'constant: a frozen copy of the leaf registry (families, units, scopes), not a function; reads nothing (ui-states-table)',
   familiesCounted: 'pure: takes a scored subject already read, reads nothing (the tree\'s "k of n families", ui-states-table)',
   leavesCounted: 'pure: takes a scored family already read, reads nothing (the tree\'s "k of n leaves", ui-states-table)',
@@ -185,6 +188,7 @@ const READ_API_METHODS: Record<string, string> = {
   loadCurves: 'curves name (isCurvesName)',
   loadFeatures: 'snapshot id (isSnapshotId; features.json read through openIn, feature-inventory)',
   loadWalkthroughs: 'snapshot id (isSnapshotId; walkthroughs.json read through openIn, crawl-mode-flows)',
+  loadOverlay: 'target (isTargetSlug before any path is built; ARIADNE_HOME/targets/<target>/overlay.json read through openIn, target-overlay-cli)',
   leafQuantiles: 'crawl set id (isSetId; set.json and member scores.json read through openIn), { viewportClass, scope } checked against fixed lists (ui-states-table)',
   flowQuantiles: 'crawl set id (isSetId; set.json and member scores.json read through openIn), { viewportClass } checked against a fixed list (ui-flows; engine B seconds added by ui-engine-ab)',
   loadSetViewports: 'crawl set id (isSetId; set.json read through openIn), no member graph read (ui-states-table)',
@@ -207,6 +211,7 @@ test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root:
     assert.equal(methods.loadJob(p), null, p);
     assert.throws(() => methods.loadFeatures(p), isNotFound, p);
     assert.throws(() => methods.loadWalkthroughs(p), isNotFound, p);
+    assert.throws(() => methods.loadOverlay(p), isNotFound, p);
     assert.throws(() => methods.sameRoute(p, 'snap-a', hex(1)), isNotFound, p);
     assert.throws(() => methods.sameRoute('x-signed-out-set-20261121T000000Z', p, hex(1)), isNotFound, p);
   }
@@ -506,7 +511,7 @@ test('request input never selects the root: no function takes one, and a path pa
   const a = api(root);
   assert.deepEqual(Object.keys(a).sort(), [
     'flowQuantiles', 'leafQuantiles', 'listCrawlSets', 'listCurves', 'listJobs', 'listRuns', 'listSnapshots', 'loadCurves', 'loadFeatures', 'loadGraph', 'loadJob',
-    'loadScores', 'loadScreenshot', 'loadSetScores', 'loadSetViewports', 'loadWalkthroughs', 'sameRoute', 'screenshotPath',
+    'loadOverlay', 'loadScores', 'loadScreenshot', 'loadSetScores', 'loadSetViewports', 'loadWalkthroughs', 'sameRoute', 'screenshotPath',
   ]);
   assert.equal(a.listSnapshots.length, 0);
   assert.equal(a.listCrawlSets.length, 0);
@@ -867,6 +872,15 @@ function curvesNamed(name: string): string {
   f.contentHash = contentHashOf(f);
   return JSON.stringify(f);
 }
+/** A valid overlay.json (C6) of `target` with one priority. */
+function minimalOverlay(target: string): string {
+  const o: Overlay = {
+    overlayVersion: 1, target, updatedAt: '2026-11-23T00:00:00.000Z',
+    priorities: [{ id: priorityId({ route: '/about*' }), match: { route: '/about*' }, weight: 10, source: 'cli', at: '2026-11-23T00:00:00.000Z' }],
+    acceptedFlows: [], suggestionStatus: {},
+  };
+  return JSON.stringify(o);
+}
 const READ_INPUT_CASES: { fn: string; why: string; args: unknown[]; refusal?: 'null' }[] = [
   { fn: 'loadJob', why: "'..' out of ARIADNE_HOME/jobs", args: ['../x'], refusal: 'null' },
   { fn: 'loadJob', why: "an encoded '..'", args: ['..%2Fx'], refusal: 'null' },
@@ -938,6 +952,12 @@ const READ_INPUT_CASES: { fn: string; why: string; args: unknown[]; refusal?: 'n
   { fn: 'loadSetScores', why: 'an absolute path to a valid set directory', args: ['<outside-set>'] },
   { fn: 'loadSetScores', why: 'a valid set id whose directory is a symlink resolving outside the runs root', args: [SET_LINK_ID] },
   { fn: 'loadSetScores', why: 'a 300-character id', args: ['a'.repeat(290) + '-set-20261121T000000Z'] },
+  { fn: 'loadOverlay', why: "'..' out of ARIADNE_HOME/targets, to a valid overlay", args: ['../x'] },
+  { fn: 'loadOverlay', why: 'an absolute path to a valid target directory', args: ['<outside-target>'] },
+  { fn: 'loadOverlay', why: 'an overlay.json that is a symlink resolving outside ARIADNE_HOME', args: ['ov-file-link'] },
+  { fn: 'loadOverlay', why: 'a target directory that is a symlink resolving outside ARIADNE_HOME', args: ['ov-dir-link'] },
+  { fn: 'loadOverlay', why: 'an upper-case target (not a slug)', args: ['Fixture'] },
+  { fn: 'loadOverlay', why: 'a 300-character target', args: ['a'.repeat(300)] },
 ];
 /** ReadApi functions that take a parameter which is not an id, a name or a path (an options object). Each entry says why. */
 const NO_ID_INPUT: Record<string, string> = { listJobs: 'takes only { active?: boolean }; every file it reads is a jobs directory entry checked with isJobId' };
@@ -1022,6 +1042,17 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   mkdirSync(join(base, 'outside-curves'));
   writeFileSync(join(base, 'outside-curves', `${CURVES_LINK}.json`), curvesNamed(CURVES_LINK));
   symlinkSync(join(base, 'outside-curves', `${CURVES_LINK}.json`), join(base, 'home', 'curves', `${CURVES_LINK}.json`));
+  // Overlays (target-overlay-cli): a valid one in ARIADNE_HOME/targets/fixture; valid ones outside
+  // ARIADNE_HOME (<base>/home/x reached by '..' is inside home, so <base>/x holds one too), reached
+  // through an overlay.json symlink and a target directory symlink.
+  for (const [dir, t] of [[join(base, 'home', 'targets', 'fixture'), 'fixture'], [join(base, 'outside-targets', 'x'), 'x'],
+    [join(base, 'home', 'x'), 'x'], [join(base, 'outside-targets', 'ov-file-link'), 'ov-file-link'], [join(base, 'outside-targets', 'ov-dir-link'), 'ov-dir-link']] as const) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'overlay.json'), minimalOverlay(t));
+  }
+  mkdirSync(join(base, 'home', 'targets', 'ov-file-link'), { recursive: true });
+  symlinkSync(join(base, 'outside-targets', 'ov-file-link', 'overlay.json'), join(base, 'home', 'targets', 'ov-file-link', 'overlay.json'));
+  symlinkSync(join(base, 'outside-targets', 'ov-dir-link'), join(base, 'home', 'targets', 'ov-dir-link'));
 
   // Crawl sets: SET_OK_ID in the runs root (member snap-a); SET_LINK_ID a symlink to a valid set
   // directory outside it, whose member is the outside snapshot (reached through it, it would be read).
@@ -1039,6 +1070,7 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   for (const row of READ_INPUT_CASES) {
     const token = (x: unknown): unknown =>
       x === '<outside>' ? join(base, 'outside') : x === '<outside-job>' ? join(base, 'outside-jobs', JOB_LINK_ID)
+        : x === '<outside-target>' ? join(base, 'outside-targets', 'x')
         : x === '<outside-curves>' ? outsideCurves : x === '<outside-set>' ? outsideSet : x;
     const args = row.args.map((x) =>
       typeof x === 'object' && x !== null ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, token(v)])) : token(x));
@@ -1057,6 +1089,8 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   assert.equal((a.loadCurves('scoring-curves@0-test') as { name: string }).name, 'scoring-curves@0-test');
   assert.equal((a.loadFeatures('snap-a') as FeaturesFile).snapshotId, 'snap-a');
   assert.equal((a.loadWalkthroughs('snap-a') as WalkthroughsFile).snapshotId, 'snap-a');
+  assert.equal((a.loadOverlay('fixture') as Overlay).target, 'fixture');
+  assert.equal(a.loadOverlay('nothing-here'), null, 'a target without an overlay');
   // minimalScores has items.controls at fold only, so it is the one value at scope fold.
   assert.deepEqual(a.leafQuantiles(SET_OK_ID, { viewportClass: 'desktop', scope: 'fold' }), { 'items.controls@state': { [`snap-a:${hex(1)}`]: 0.5 } });
   assert.deepEqual(a.flowQuantiles(SET_OK_ID, { viewportClass: 'desktop' }), {}, 'minimalScores has no flows');
@@ -1181,6 +1215,29 @@ test('loadWalkthroughs: null when walkthroughs.json is absent, the parsed file w
   assert.throws(() => a.loadWalkthroughs('snap-w'), SyntaxError, 'corruption throws the parser error');
   assert.throws(() => a.loadWalkthroughs('snap-unknown'), isNotFound);
   assert.ok(!fs.existsSync(join(root, 'snap-unknown')));
+});
+
+test('loadOverlay (target-overlay-cli): null when overlay.json is absent, the parsed Overlay when present, a version error otherwise', () => {
+  const base = tmp('overlay');
+  const root = join(base, 'runs');
+  mkdirSync(root);
+  const a = api(root);
+  assert.equal(a.loadOverlay('fixture'), null, 'absent: null');
+  assert.ok(!fs.existsSync(join(base, 'home')), 'reading creates nothing');
+  const dir = join(base, 'home', 'targets', 'fixture');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'overlay.json'), minimalOverlay('fixture'));
+  assert.deepEqual(a.loadOverlay('fixture'), JSON.parse(minimalOverlay('fixture')));
+  const v2 = { ...JSON.parse(minimalOverlay('fixture')), overlayVersion: 2 };
+  writeFileSync(join(dir, 'overlay.json'), JSON.stringify(v2));
+  assert.throws(() => a.loadOverlay('fixture'), (e) => e instanceof UnsupportedOverlayError && /overlayVersion 2/.test(e.message));
+  // Validated, not just parsed: another target's overlay, a { re } pattern, an unknown key.
+  writeFileSync(join(dir, 'overlay.json'), minimalOverlay('other'));
+  assert.throws(() => a.loadOverlay('fixture'), readLib.OverlayError);
+  writeFileSync(join(dir, 'overlay.json'), JSON.stringify({ ...JSON.parse(minimalOverlay('fixture')), safety: { respectRobots: false } }));
+  assert.throws(() => a.loadOverlay('fixture'), readLib.OverlayError);
+  writeFileSync(join(dir, 'overlay.json'), '{corrupt');
+  assert.throws(() => a.loadOverlay('fixture'), readLib.OverlayError);
 });
 
 // ---------- AC7: host rule ----------

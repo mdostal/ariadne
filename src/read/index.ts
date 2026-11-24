@@ -10,7 +10,7 @@
 // - Modules under src/read also hold path-taking helpers for trusted local callers (the CLI,
 //   src/store.ts, src/measure): resolveIn/openIn/readTextIn/readBytesIn (validate.ts),
 //   readGraphJson (graph-json.ts) and readScoresFileAtPath/scoresStalenessAtPath/loadScoresIn/
-//   curvesReaderIn/scoresBytesStaleness/leafQuantilesIn/flowQuantilesIn (scores.ts), loadFeaturesIn/loadWalkthroughsIn (artifacts.ts), loadSetScoresIn
+//   curvesReaderIn/scoresBytesStaleness/leafQuantilesIn/flowQuantilesIn (scores.ts), loadFeaturesIn/loadWalkthroughsIn/loadOverlayIn (artifacts.ts), loadSetScoresIn
 //   (set-scores.ts), activeSetIdsIn
 //   (queue.ts) and readRun/summarizeRun/listCrawlSetsIn/listSnapshotsIn/listRunsIn/sameRouteIn (sets.ts). They
 //   are imported from their own modules and never re-exported here, so the UI server, which imports
@@ -31,7 +31,8 @@ import { ConfigError, type ResolvedViewport } from '../config.ts';
 import { ariadneHome, curvesRepoDir, PathEscapeError, runsRoot } from '../paths.ts';
 import type { JobStatus } from '../jobs.ts';
 import type { FeaturesFile } from '../measure/features.ts';
-import { loadFeaturesIn, loadWalkthroughsIn } from './artifacts.ts';
+import { loadFeaturesIn, loadOverlayIn, loadWalkthroughsIn } from './artifacts.ts';
+import type { Overlay } from '../crawl/overlay-format.ts';
 import type { WalkthroughsFile } from '../crawl/walkthrough.ts';
 import { listJobsIn, loadJobIn } from './queue.ts';
 import { REGISTRY } from '../measure/leaves/registry.ts';
@@ -51,6 +52,8 @@ export {
 } from './validate.ts';
 export { CorruptJobError } from './queue.ts';
 export { UnsupportedFeaturesError, UnsupportedWalkthroughsError } from './artifacts.ts';
+export { OverlayError, UnsupportedOverlayError } from '../crawl/overlay-format.ts';
+export type { Overlay, OverlayPriority } from '../crawl/overlay-format.ts';
 export type { CliEnvelope, JobErrorCode, JobKind, JobStatus } from '../jobs.ts';
 export type { FlowQuantiles, LeafQuantiles, LoadedScores } from './scores.ts';
 export type { FamilyId, FlowId, FlowRecord, LeafDef, LeafId, LeafRegistry, LeafScope, LeafValue, QualifiedLeafId, ScoresFile } from '../measure/scores.ts';
@@ -93,9 +96,8 @@ export type { CoverageCounts, SetScoresFile, StaleReason };
 // Shapes pinned by C3, C6, C7, C9 and C10 whose modules have not landed yet. They are opaque
 // and not exported, so nothing can depend on them. The story that creates the owning module
 // replaces its alias here with an import of the real type (FeaturesFile: feature-inventory;
-// WalkthroughsFile: crawl-mode-flows).
+// WalkthroughsFile: crawl-mode-flows; Overlay: target-overlay-cli).
 type Suggestion = unknown;
-type Overlay = unknown;
 type QueueJob = unknown;
 /** CrawlSetManifest['status'] (C10), from the crawl set's pure type module. */
 type CrawlSetStatus = CrawlSetManifest['status'];
@@ -243,7 +245,7 @@ export interface SnapshotSummary {
 /** The ReadApi functions that exist today. */
 export type AvailableReadApi = Pick<ReadApi,
   'listCrawlSets' | 'listRuns' | 'listSnapshots' | 'loadGraph' | 'screenshotPath' | 'loadJob' | 'listJobs' | 'loadScores' | 'listCurves' | 'loadCurves'
-  | 'loadFeatures' | 'loadWalkthroughs' | 'loadScreenshot' | 'leafQuantiles' | 'flowQuantiles' | 'loadSetViewports' | 'sameRoute' | 'loadSetScores'>;
+  | 'loadFeatures' | 'loadWalkthroughs' | 'loadScreenshot' | 'leafQuantiles' | 'flowQuantiles' | 'loadSetViewports' | 'sameRoute' | 'loadSetScores' | 'loadOverlay'>;
 
 /** Where the library reads from. Set by code or by the environment (src/paths.ts), never by a request. */
 export interface ReadRoots {
@@ -394,6 +396,17 @@ export function createReadApi(
   }
 
   /**
+   * The uncommitted overlay of `target` (C6, ARIADNE_HOME/targets/<target>/overlay.json), or null when
+   * it has none. NotFoundError for a target that is not a slug, or a target directory or overlay.json
+   * that is a symlink or resolves outside ARIADNE_HOME; UnsupportedOverlayError for another
+   * overlayVersion; OverlayError for a file that fails validation (src/read/artifacts.ts). Read per
+   * call, so the UI sees a CLI write at once.
+   */
+  function loadOverlay(target: string): Overlay | null {
+    return loadOverlayIn(roots.home, target);
+  }
+
+  /**
    * set.json of crawl set `setId`. The id is checked with isSetId (validate.ts) before any path is
    * built; the file is read through openIn() under the runs root, so a set directory or set.json that is
    * a symlink, or anything resolving outside the runs root, is refused. Every refusal, and a missing or
@@ -480,6 +493,6 @@ export function createReadApi(
 
   return {
     listCrawlSets, listRuns, listSnapshots, loadGraph, screenshotPath, loadJob, listJobs, loadScores, listCurves, loadCurves, loadFeatures,
-    loadWalkthroughs, loadScreenshot, leafQuantiles, flowQuantiles, loadSetViewports, sameRoute, loadSetScores,
+    loadWalkthroughs, loadScreenshot, leafQuantiles, flowQuantiles, loadSetViewports, sameRoute, loadSetScores, loadOverlay,
   };
 }

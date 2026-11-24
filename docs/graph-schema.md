@@ -645,7 +645,7 @@ interface FlowProgress {                   // src/crawl/walkthrough.ts
 | `phase` | `--mode full --flows-first` only: `'flows'` while the walkthroughs lead, then `'full'` for good (D10 part 4); `null` in every other crawl, `--mode flows` included. `--resume` with `--flows-first` refuses a checkpoint whose phase is `null`, and without it one whose phase is set (exit 2). |
 | `configHash` | `configHash(cfg)` of the session that wrote this checkpoint. On a resume it can differ from the snapshot's first-run `configHash`. The next resume compares its config with this value, so a changed config is warned about once. |
 | `measureConfigHash` | `hashMeasureConfig()` of the measure config of the session that wrote this checkpoint, or `null` without one. Written since crawl-mode-full; the next resume compares with it, so a changed measure config is warned about once however many chunks follow. A checkpoint without the key uses the older rule (warn when `configHash` changed and the measure config differs from the snapshot's first-run one). |
-| `overlayHash` | `null` until target-overlay-cli. |
+| `overlayHash` | `overlayHash()` (sha256 of the canonical JSON) of the target overlay in force when this checkpoint was written, or `null` with no overlay (see [The target overlay](#the-target-overlay-overlayjson-c6)). The crawler re-reads the overlay at every checkpoint and re-scores the whole frontier when its hash differs from this value, before writing (D10 part 5); a resume does the same once against the stored value. Determinism is per (`configHash`, `overlayHash`). |
 | `chunk` | One chunk is one full-mode session (one invocation or queue cycle) of this snapshot; in bounded and flows mode `index` and `completed` stay 0. `index` is the session's number: it rises by one when each session starts (1 for a new snapshot). `completed` rises by one, once, when a session finishes: it ended by the session limit, `--chunk-states`, an empty frontier or an overall cap; a stop request, a signal, a robots stop or an error leaves it unchanged, and so does a session that explored no state and found none. `completed` is the ONE chunk counter (C9): the queue, `SnapshotSummary.chunksCompleted` and the progress view read it and keep no count of their own. `startedAt` is this session's start; `usage` its crawl time (s) and new states (a new snapshot's first session counts its start state; `--chunk-states` caps this number). Checkpoints written before crawl-mode-full, and bounded ones, have `index` and `completed` 0. |
 | `totals` | States in the graph and `stats.elapsedSec` so far, across sessions. Full mode's `--total-states` and `--total-time` compare with these. |
 | `walkthroughs` | The walkthroughs (C7, as in walkthroughs.json) of a `--mode flows` or `--flows-first` crawl, `null` otherwise. Restored on `--resume`, by flow id: a flow declared since starts pending, one no longer declared is dropped. |
@@ -657,6 +657,40 @@ crawl --resume <dir>` refuses it with `checkpoint v1 is not resumable; re-crawl`
 exit, before the lock, a set or any write. Another version number is refused the same way. The read
 library (`src/read`) only reads `graph` from a checkpoint, so a v1 one still lists as a running
 snapshot.
+
+
+## The target overlay (`overlay.json`, C6)
+
+`ARIADNE_HOME/targets/<target>/overlay.json` (under `/pantheon` on dragon, never in the repo): the
+uncommitted, runtime-editable layer on top of the tracked config (design discussion §3b #8, D10
+part 5). Only the CLI writes it (`ariadne priorities list|set|rm`; `ariadne flows` in 4b), inside
+`overlay.lock` in the same directory and atomically (0600; directories 0700). Types and validation:
+`src/crawl/overlay-format.ts` (the read side, which src/read imports) and `src/crawl/overlay.ts` (the
+writers and `overlay.lock`). Read with `loadOverlay(target)` (src/read): null when absent,
+`UnsupportedOverlayError` for another `overlayVersion`.
+
+```ts
+interface Overlay {
+  overlayVersion: 1; target: string; updatedAt: string;
+  priorities: { id: string; match: { route: TextPattern } | { feature: FeatureId }; weight: number;
+                source: 'cli' | 'ui'; at: string }[];
+  acceptedFlows: (FlowDecl & { fromSuggestion: string | null; priority: number | null; acceptedAt: string })[];
+  suggestionStatus: Record<string, { status: 'accepted' | 'rejected'; priority: number | null; at: string }>;
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `overlayVersion` | Always 1. Any other value is refused. |
+| `target` | The target slug; it must equal the directory name. |
+| `updatedAt` | When the CLI last wrote the file (ISO 8601). Part of the hash. |
+| `priorities` | Live frontier rules, after the config's (file, then `--priority`). `id` = `'p-' + sha256(canonicalJson(match)).slice(0, 8)`, unique; `set` upserts by it. `match.route` is a plain pattern: 1-200 characters, no control or invisible format (Cf) character, at most 8 `*`, never `{ re }`. `match.feature` is 1-300 characters. `weight` is finite, \|w\| <= 1000. `source` says who set it (`--source=cli|ui`). |
+| `acceptedFlows` | Flows accepted in the UI or CLI (written by flows-accept-cli). The crawler walks them after the measure config's flows (the file wins on an id clash). Matchers follow the tracked-config rules without `{ re }`. |
+| `suggestionStatus` | Accept/reject status per suggestion id (16 hex; written by flows-accept-cli). |
+
+Every read validates the whole file: unknown keys are refused (no safety key, start URL or
+allowed origin can be set here), the file is at most 1 MiB, and each list holds at most 1000
+entries. `overlayHash` = sha256 of `canonicalJson(overlay)`, recorded in `CheckpointV2.overlayHash`.
 
 ## Crawl sets (`runs/sets/<setId>/set.json`, C10)
 

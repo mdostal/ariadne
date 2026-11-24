@@ -169,6 +169,23 @@ state's priority is the sum of the weights of the rules matching its route. With
 explores in plain breadth-first order. Rules and non-default `frontier` weights are part of `configHash`. `checkpoint.json` is
 checkpoint v2 (docs/graph-schema.md); a checkpoint written before it cannot be resumed: re-crawl.
 
+Live priorities (D10 part 5): `ariadne priorities` edits the target's uncommitted overlay,
+`ARIADNE_HOME/targets/<target>/overlay.json` (under `/pantheon` on dragon, never in the repo; the UI
+writes through the same command and never touches tracked config). A running crawl re-reads it at
+every checkpoint and re-scores its frontier when it changed, so a priority takes effect without a
+restart; overlay rules come after the config's. It never takes the crawl lock. Use the `--name=value`
+form for every option (a value that starts with `-` needs it: `--weight=-5`), and `--` before an id.
+A route is an exact route or a glob of at most 200 characters and 8 `*`, never a regex; a weight is
+between -1000 and 1000. The overlay is not part of `configHash`; `checkpoint.json` records its
+`overlayHash`.
+
+```bash
+scripts/env.sh npx ariadne priorities set --target=flayr --route='/help*' --weight=-20 --json   # {"ok":true,"data":{"id":"p-…"}}
+scripts/env.sh npx ariadne priorities set --target=flayr --feature=billing --weight=50 --source=ui
+scripts/env.sh npx ariadne priorities list --target=flayr --json
+scripts/env.sh npx ariadne priorities rm --target=flayr --json -- p-1a2b3c4d
+```
+
 Modes (docs/decisions.md D10 parts 3 and 4): `--mode bounded` (the default) caps a crawl by
 `budget.maxStates`, `timeLimitSec` (both counted across resumes) and a hard `maxDepth`. `--mode full`
 ignores those three and needs `--session-limit SEC`, which is one chunk: each invocation runs one

@@ -1181,6 +1181,69 @@ or fills a form, and every rule of part 3's "What every mode keeps" applies unch
   feature holding the reached state) and, in the flows modes, `walkthroughs.json`. Coverage is
   feature-inventory's one rule; flows modes never set `depthCapped`.
 
+### D10, part 5: the target overlay, re-read at every checkpoint (2026-11-24, target-overlay-cli)
+
+**Decision (design discussion §3b #8).** Live priorities, and later accepted flows and suggestion
+statuses (flows-accept-cli), live in an uncommitted overlay,
+`ARIADNE_HOME/targets/<target>/overlay.json` (C6), never in the git-tracked config. The UI never
+writes a tracked file: it calls the CLI, and the CLI writes only the overlay. `ariadne flows export`,
+run by a person, is the only path from the overlay into `configs/<target>.measure.json`.
+
+- **Who writes it.** Only the CLI: `ariadne priorities list|set|rm --target=<t>` now, `ariadne flows`
+  later. Every read-modify-write holds `overlay.lock` in the target directory (taken with
+  `acquireLock`, retried for up to 15 s, released in finally; SEC MIN-2), and every write is
+  `writePrivateAtomic` (0600, atomic rename, R11). The crawl lock is never taken: a priority can be
+  set while a crawl runs, and the crawler, which only reads, never sees a partial file. Only a
+  missing `overlay.json` is "no overlay": a file that exists but cannot be opened (EACCES, EMFILE,
+  a directory) is an error, so a writer never starts from an empty overlay and erases accepted flows
+  or suggestion statuses.
+- **Entries.** A priority entry's id is `'p-' + sha256(canonicalJson(match)).slice(0, 8)`, so one
+  match maps to one entry and `set` upserts by id (in place, keeping its position). `priorities`
+  edits only `priorities` and `updatedAt`; `acceptedFlows` and `suggestionStatus` are written back as
+  read.
+- **Validation (the CLI is the trust boundary, R15).** The target is a slug; a route pattern is 1-200
+  characters with no control or invisible format character (Unicode Cc and Cf: U+200B, U+202E, ...), at most 8 `*` counted as written, and never `{ re }` (SEC
+  MOD-9: only tracked files carry regexes); a feature id is 1-300 characters; a weight is a finite
+  number with |w| <= 1000 (tracked files allow 1e6); `rm` ids match `^p-[0-9a-f]{8}$`. The file is
+  validated again on every read: exactly the C6 keys (so no safety key, start URL or allowed origin
+  can ride in it), its own target, ids derived from their matches, at most 1 MiB and 1000 entries per
+  list, accepted flows with `{ re }`-free matchers. No path from it is ever opened.
+- **Strict argv (SEC MOD-2).** `node:util` `parseArgs` with `strict: true`: an unknown option exits
+  2; every option works as one `--name=value` token, which a value starting with `-` requires
+  (`--weight=-5`; `--weight -5` is refused); tokens after `--` are positionals, never options.
+- **overlayHash.** sha256 of the overlay's canonical JSON; null when there is no file. It is not
+  part of `configHash`: determinism is defined per (configHash, overlayHash) (R2).
+- **The crawler.** At start it reads the overlay: user rules = `cfg.priorityRules` (file, then
+  `--priority`) followed by the overlay's priorities; walked flows = the measure config's FlowDecls
+  followed by the overlay's accepted flows (deduped by id, the file wins). At **every checkpoint**
+  it re-reads the file before writing; when the hash differs from the one in force it replaces the
+  rules, adds new accepted flows to the walkthroughs (a flow an existing state already reaches is
+  reached at once), re-scores the whole frontier (`Frontier.rescore`: user and goal parts; `seq`
+  never changes), records the new hash in `CheckpointV2.overlayHash` and logs `overlay changed:
+  rescored N entries`. An unchanged hash re-scores nothing. A cut-short head (its explore was
+  interrupted) stays pinned through any overlay re-score until it is popped again, at the checkpoint
+  that cut it short and on resume (`keepAtHead` after the re-score), so it stays ahead of what it
+  queued. An overlay that fails validation (a hand-edited `{ re }`, a tenth `*`) or cannot be read is
+  ignored with one `overlay invalid: ignored` line; a read that kept losing the race to a writer's
+  rename logs `overlay busy: kept previous rules`. Either way the crawl keeps its rules. Chunked runs pick a change up at the next checkpoint, and at the latest at
+  the next chunk.
+- **Resume.** A checkpoint head that was cut short (its priority raised above its parts, or states
+  it queued in the graph) is pinned as above. An overlay that changed between sessions re-scores the restored frontier once, logged
+  `overlay changed since checkpoint: rescored N entries`; the next checkpoint records the new hash,
+  so later chunks under the same overlay are quiet (as a changed `configHash` is warned about once).
+  It is not a config change: no `config changed` warning.
+- **Measure is untouched.** Priorities only order the frontier; they are not part of the measure
+  config (C2 `ResolvedMeasureConfig` holds flows and presets), so a priorities edit never makes
+  scores stale. Accepted flows enter measure only through flows-accept-cli (C2: "file flows +
+  overlay-accepted flows at measure time"); surfacing `measure-config-changed` and offering
+  Re-measure moves with them to that story.
+- **Reading it.** `src/crawl/overlay-format.ts` holds the types, validation, parse, hash and the
+  confined read, with no writer and no lock, so src/read never reaches `src/lock.ts`;
+  `src/crawl/overlay.ts` adds the writers and `overlay.lock`. `loadOverlay(target)` (C11, `src/read`): null without a file, the validated
+  Overlay with one; `UnsupportedOverlayError` for another `overlayVersion`. The target goes through
+  `isTargetSlug` and the file through `openIn()` under ARIADNE_HOME, so a symlinked target directory
+  or overlay.json, or anything outside ARIADNE_HOME, is `not-found` (SEC MOD-4).
+
 ## D11. robots.txt is honoured for every target (2026-11-21, robots-txt-respect)
 
 Extends D3 (safety) and D4 (politeness). Every crawl reads robots.txt (RFC 9309) for each allowed

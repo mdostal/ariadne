@@ -15,8 +15,9 @@ import { ConfigError, configHash, DEFAULT_PLATEAU, hardStateCeiling, resolveView
 import { addTraversable, effectiveReplayChainLimit, isTraversable, relaxDepths } from './crawl/depth.ts';
 import {
   assertCheckpointMode, assertResumableCheckpoint, CHECKPOINT_VERSION, CrawlModeError, effectiveWeights, Frontier, userPart, type CheckpointV2, type GoalContext,
-  type GoalScorer,
+  priorityOf, type GoalScorer, type PriorityRule,
 } from './crawl/frontier.ts';
+import { OverlayBusyError, overlayFlows, overlayHash, overlayRules, readOverlay, type Overlay } from './crawl/overlay-format.ts';
 import { LiveFeatureMap, walkableFlows, WalkthroughTracker, writeWalkthroughs } from './crawl/walkthrough.ts';
 import { deriveFeatures, writeFeatures } from './measure/features.ts';
 import { captureState, cssRejectedByBrowser, SCREENS_DIR, typedField, type TypedField } from './crawl/screenshot.ts';
@@ -281,7 +282,21 @@ export class Crawler {
   /** routePrefix -> navLabel from depth <= 1 states: live feature ids for {feature} rules and walkthroughs. */
   private live: LiveFeatureMap;
   /** True when a priority rule matches a feature: entries are re-scored when the live feature map grows. */
-  private readonly featureRules: boolean;
+  private featureRules: boolean;
+  /**
+   * The frontier's user rules: cfg.priorityRules (file, then --priority) followed by the overlay's
+   * priorities (target-overlay-cli). Replaced when the overlay changes at a checkpoint.
+   */
+  private rules: PriorityRule[];
+  /** overlayHash of the overlay in force (null: none): CheckpointV2.overlayHash. */
+  private ovHash: string | null = null;
+  /** An invalid overlay was logged ('overlay invalid: ignored'); logged again only after a valid read. */
+  private ovInvalidLogged = false;
+  /**
+   * A state whose exploration was cut short and that has not been popped again: an overlay re-score
+   * keeps it at the head (keepAtHead), so it stays ahead of what it queued, as on a plain resume.
+   */
+  private cutShortHead: string | null = null;
   /** States whose exploration finished, over every session (State.explored true). */
   private exploredTotal = 0;
   /** States whose exploration finished in this session: a session that explored and found nothing is no chunk. */
@@ -364,9 +379,18 @@ export class Crawler {
     // min(maxStates, hardMaxStates); bounded mode is capped by maxStates alone, as before.
     this.hardMax = this.mode === 'bounded' ? Infinity : hardStateCeiling(this.cfg.budget);
     this.live = new LiveFeatureMap(this.cfg.startUrl);
-    this.featureRules = this.cfg.priorityRules.some((r) => 'feature' in r.match);
+    // The overlay as it is now (target-overlay-cli): its priorities join the user rules and its
+    // accepted flows the walked flows from the start, so two crawls with the same config and overlay
+    // explore in the same order (R2). An invalid overlay is ignored (logged).
+    const ov = this.readOverlayFile();
+    this.ovHash = ov?.hash ?? null;
+    this.rules = [...this.cfg.priorityRules, ...overlayRules(ov?.overlay ?? null)];
+    this.featureRules = this.rules.some((r) => 'feature' in r.match);
     if (this.mode === 'flows' || this.flowsFirst) {
-      const { walk, joined } = walkableFlows(this.cfg.measureConfig?.flows ?? []);
+      const fileFlows = this.cfg.measureConfig?.flows ?? [];
+      const ids = new Set(fileFlows.map((f) => f.id));
+      // File flows first, then the overlay's accepted flows (deduped by id; the file wins).
+      const { walk, joined } = walkableFlows([...fileFlows, ...overlayFlows(ov?.overlay ?? null).filter((f) => !ids.has(f.id))]);
       this.joinedSkipped = joined;
       this.walk = new WalkthroughTracker(walk, { states: this.states, live: this.live, plateau: this.cfg.frontier.plateau ?? DEFAULT_PLATEAU, log: (m) => this.log(m) });
       this.phase = this.flowsFirst ? 'flows' : null;
@@ -384,7 +408,7 @@ export class Crawler {
   /** The frontier's weights (effectiveWeights of this mode: full uses them as configured), rules, goal scorer and live features. */
   private frontierOptions(): ConstructorParameters<typeof Frontier>[0] {
     return {
-      weights: effectiveWeights(this.mode, this.cfg.frontier), rules: this.cfg.priorityRules, goal: (ctx) => this.goalOf(ctx),
+      weights: effectiveWeights(this.mode, this.cfg.frontier), rules: this.rules, goal: (ctx) => this.goalOf(ctx),
       featureOf: this.featureRules ? (ctx) => this.live.featureOf(ctx.route) : undefined,
     };
   }
@@ -401,13 +425,72 @@ export class Crawler {
    * live feature under {feature} rules. A pure function of each state and the walkthrough status (R2).
    */
   private rescore(why: string): void {
+    this.rescoreQuiet();
+    this.log(`  rescored ${this.frontier.size} queued (${why})`);
+  }
+
+  /**
+   * The overlay of this target and its hash, or null when it cannot be used now: invalid or unreadable
+   * (logged once: 'overlay invalid: ignored') or a write kept landing during the read ('overlay busy:
+   * kept previous rules'). Either way the crawl keeps the rules it has.
+   */
+  private readOverlayFile(): { overlay: Overlay | null; hash: string | null } | null {
+    try {
+      const overlay = readOverlay(this.cfg.target);
+      this.ovInvalidLogged = false;
+      return { overlay, hash: overlayHash(overlay) };
+    } catch (e) {
+      // A writer's rename that kept landing during the read: transient, not an invalid file.
+      if (e instanceof OverlayBusyError) {
+        this.log('overlay busy: kept previous rules');
+        return null;
+      }
+      if (!this.ovInvalidLogged) this.log(`overlay invalid: ignored (${(e as Error).message.split('\n')[0]})`);
+      this.ovInvalidLogged = true;
+      return null;
+    }
+  }
+
+  /**
+   * Re-reads the overlay (D10 part 5, target-overlay-cli). When its hash differs from the one in
+   * force, the user rules become cfg.priorityRules + the overlay's priorities, its new accepted flows
+   * join the walked flows, the whole frontier is re-scored (user and goal parts; seq never changes)
+   * and the new hash is recorded. An invalid overlay changes nothing: the crawl keeps its rules.
+   * Returns true when it re-scored.
+   */
+  private refreshOverlay(): boolean {
+    const ov = this.readOverlayFile();
+    if (ov === null || ov.hash === this.ovHash) return false;
+    const before = this.ovHash;
+    this.ovHash = ov.hash;
+    this.rules = [...this.cfg.priorityRules, ...overlayRules(ov.overlay)];
+    this.featureRules = this.rules.some((r) => 'feature' in r.match);
+    // Pushes from here on score with the new rules; queued entries are re-scored below.
+    this.frontier = Frontier.fromJSON(this.frontier.toJSON(), this.frontierOptions());
+    if (this.walk !== null) {
+      const added = this.walk.addFlows(overlayFlows(ov.overlay), this.graph.states, this.exploredTotal);
+      if (added.length > 0) this.log(`  walkthroughs: accepted flow${added.length > 1 ? 's' : ''} ${added.join(', ')} joined from the overlay`);
+    }
+    const short = (h: string | null): string => (h === null ? 'none' : h.slice(0, 12));
+    this.rescoreOverlay();
+    this.log(`overlay changed: rescored ${this.frontier.size} entries (overlayHash ${short(before)} -> ${short(ov.hash)})`);
+    return true;
+  }
+
+  /** rescoreQuiet() for an overlay change, then a cut-short head is put back at the head (keepAtHead). */
+  private rescoreOverlay(): void {
+    this.rescoreQuiet();
+    if (this.cutShortHead !== null) this.frontier.keepAtHead(this.cutShortHead);
+  }
+
+  /** rescore() without its log line. */
+  private rescoreQuiet(): void {
     const w = effectiveWeights(this.mode, this.cfg.frontier);
     this.frontier.rescore((e) => {
       const st = this.states.get(e.stateId)!;
       const ctx = { stateId: st.id, route: st.route, depth: e.depth };
-      return { ...e.parts, user: userPart(this.cfg.priorityRules, st.route, this.featureRules ? this.live.featureOf(st.route) : null), goal: w.goal * this.goalOf(ctx) };
+      return { ...e.parts, user: userPart(this.rules, st.route, this.featureRules ? this.live.featureOf(st.route) : null), goal: w.goal * this.goalOf(ctx) };
     });
-    this.log(`  rescored ${this.frontier.size} queued (${why})`);
   }
 
   /** True when a queued state lies in the route prefix `prefix` (a fallback feature has work left). */
@@ -1215,10 +1298,28 @@ export class Crawler {
       this.walk.restore(cp.walkthroughs, cp.flowProgress, this.graph.states);
       if (this.flowsFirst) this.phase = cp.phase === 'full' ? 'full' : 'flows';
     }
+    // The overlay (target-overlay-cli) is not part of configHash: determinism is per (configHash,
+    // overlayHash). One that changed between sessions re-scores the restored frontier here, once:
+    // the next checkpoint records the new hash, so later chunks under the same overlay are quiet.
+    const cpOv = typeof cp.overlayHash === 'string' ? cp.overlayHash : null;
+    // The checkpoint's head was cut short when keepAtHead raised it (its priority is above its parts'
+    // sum) or when it had begun queueing states (a state's parent is the unexplored head): it is pinned.
+    const head = this.frontier.peek();
+    if (head && (head.priority > priorityOf(head.parts) || this.graph.states.some((s) => s.parent === head.stateId))) {
+      this.cutShortHead = head.stateId;
+    }
+    if (cpOv !== this.ovHash) {
+      this.rescoreOverlay();
+      const short = (h: string | null): string => (h === null ? 'none' : h.slice(0, 12));
+      this.log(`overlay changed since checkpoint: rescored ${this.frontier.size} entries (overlayHash ${short(cpOv)} -> ${short(this.ovHash)})`);
+    }
     this.log(`resuming ${this.graph.snapshot.id}: ${this.states.size} states, ${this.frontier.size} queued, ${Math.round(this.elapsedBefore)}s used`);
   }
 
   private checkpoint(): void {
+    // D10 part 5: the overlay is re-read at every checkpoint; a changed hash re-scores the frontier
+    // before it is written, so the checkpoint holds the new order and the new overlayHash.
+    this.refreshOverlay();
     this.stats.elapsedSec = Math.round(this.elapsedSec());
     // Serialising and writing the whole graph grows with the crawl (R3), so it is timed. A write's
     // own time shows from the next checkpoint on, and in graph.json.
@@ -1229,12 +1330,12 @@ export class Crawler {
       graph: this.graph,
       sigParts: this.sigParts,
       frontier: this.frontier.toJSON(),
-      // phase and walkthroughs: crawl-mode-flows. overlayHash: owned by target-overlay-cli, written neutral here.
+      // phase and walkthroughs: crawl-mode-flows. overlayHash: the overlay in force (target-overlay-cli).
       mode: this.mode,
       phase: this.phase,
       configHash: this.cfgHash,
       measureConfigHash: this.mcHash,
-      overlayHash: null,
+      overlayHash: this.ovHash,
       chunk: {
         // Chunks are counted in full mode only; bounded and flows keep 0 (not chunked work).
         index: this.boundedCaps ? 0 : this.chunkIndex, completed: this.boundedCaps ? 0 : this.chunksCompleted, startedAt: this.sessionStartedAt,
@@ -1669,11 +1770,14 @@ export class Crawler {
       if (!(await this.politeLoadWait())) continue; // session ended while waiting; top of loop stops
       const id = this.frontier.peek()!.stateId;
       const st = this.states.get(id)!;
+      this.cutShortHead = null; // popped: no longer pinned
       this.exploring = id;
       const finished = await this.explore(st);
       this.exploring = null;
       if (!finished) {
         // Time ran out mid-state: it stays at the head, ahead of anything it queued, for --resume.
+        // Pinned, so an overlay re-score at the checkpoint below cannot move it off the head.
+        this.cutShortHead = id;
         this.frontier.keepAtHead(id);
         this.checkpoint();
         continue;

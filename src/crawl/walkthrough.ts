@@ -298,9 +298,14 @@ export class WalkthroughTracker {
    */
   onStateAdded(st: State, explored: number): FlowId[] {
     this.track(st);
+    return this.reach(st, this.unreached(), explored);
+  }
+
+  /** The flows of `open` that `st` reaches (see onStateAdded), marked reached. */
+  private reach(st: State, open: readonly CompiledFlow[], explored: number): FlowId[] {
     const reached: FlowId[] = [];
     let chain: State[] | null | undefined;
-    for (const f of this.unreached()) {
+    for (const f of open) {
       if (!matches(f.flow.to, matchablePageFromState(st))) continue;
       chain ??= this.chain(st);
       if (chain === null) continue;
@@ -320,6 +325,37 @@ export class WalkthroughTracker {
       this.env.log(`  = walkthrough ${f.flow.id} reached at ${st.id} after ${explored} explores${w.fallbackUsed ? ' (fallback)' : ''}`);
     }
     return reached;
+  }
+
+  /**
+   * Adds flows declared mid-crawl (target-overlay-cli: the overlay's accepted flows), after the ones
+   * the tracker has, in order; a flow whose id it already walks is skipped (the measure config wins).
+   * Each starts pending; the best scores are rebuilt from `states` in discovery order (as restore()
+   * does), and a flow an existing state already reaches is marked reached by the first such state.
+   * Returns the ids added.
+   */
+  addFlows(flows: readonly FlowDecl[], states: readonly State[], explored: number): FlowId[] {
+    const added: CompiledFlow[] = [];
+    for (const flow of flows) {
+      if (this.walks.has(flow.id)) continue;
+      const lit = routeLiteral(flow.to.route);
+      const f: CompiledFlow = { flow, terms: termsOf(flow), toPrefix: lit === null ? null : this.env.live.prefixOf(lit) };
+      this.flows.push(f);
+      added.push(f);
+      this.walks.set(flow.id, { flowId: flow.id, status: 'pending', reachedState: null, path: [], statesExplored: 0, fallbackUsed: false, featureId: null });
+      this.progress.set(flow.id, { flowId: flow.id, stale: 0, fallback: false, fallbackFeature: null, fallbackPrefix: null });
+    }
+    if (added.length === 0) return [];
+    this.best.clear();
+    this.bestBefore.clear();
+    this.lastParent = null;
+    for (const s of states) this.track(s);
+    for (const s of states) {
+      const open = added.filter(({ flow }) => this.walks.get(flow.id)!.status !== 'reached');
+      if (open.length === 0) break;
+      this.reach(s, open, explored);
+    }
+    return added.map(({ flow }) => flow.id);
   }
 
   /**

@@ -1,7 +1,7 @@
 id: target-overlay-cli
 epic: ui-complexity-scoring
 title: Uncommitted target overlay, priorities CLI, and frontier re-scoring at each checkpoint (C6 overlay)
-status: pending
+status: complete
 complexity: high
 methodology: bdd
 step: 2b
