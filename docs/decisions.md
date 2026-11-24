@@ -210,3 +210,38 @@ that the two still agree.
 - **Deferred:** Sigma.js with Graphology (D0's fallback past about 5k nodes; flayr signed-out is
   far below that), and React Flow drill-downs for a single flow (the Flows panel highlights the
   path in place for now). The Guide stage can add React Flow when it needs step-by-step views.
+
+## D10. Guide API (2026-11-24, PANT-1391)
+
+- **Routes come from the snapshot, not from a live crawl.** BFS gives the fewest steps over edges
+  that lead to a known state. When two routes are equally short, the one that was performed beats
+  one inferred from an href, because it was seen to work. The answer is a plain JSON
+  `RouteAnswer`, and the HTTP API, the MCP tool, the CLI and the client all share it.
+- **Goal matching is ours and boring on purpose.** It checks configured goals and aliases first,
+  then key flows (`measure.flows`, so a flow is defined once), then word overlap with screens and
+  controls, with stop words and light stemming. There is no embedding model. Answers are
+  explainable, cheap and testable, and an agent in chat can rephrase. Anything below `minScore`
+  comes back as "did you mean".
+- **`from` maps to the base state of a route.** A URL cannot tell which menu or dialog is open.
+  The base state (no dialog, default tab) is what the person sees after a page load, and the
+  client re-routes from the live URL if that guess is wrong.
+- **The live check reuses the crawler's collector.** The client bundles `collect.js`, so roles and
+  accessible names are computed exactly as they were at crawl time. The fallback ladder runs
+  key → test id → CSS path → role+name → href → loose name. Anything past the test id is drift, and
+  no match is a break. Both go to a JSON-lines log that becomes the re-crawl list.
+- **Driver.js for highlighting, wrapped, with a built-in fallback (D0).** Driver.js `highlight()`
+  takes `element` as a function, so it draws around the element we resolved; we never hand it our
+  selectors. The built-in ring lets clicks through and needs no dependency, so the client works on
+  pages that do not ship Driver.js. Shepherd.js and Intro.js are AGPL and are not used.
+- **The guide never presses anything.** The client highlights and waits for the person's own click
+  or change. Risky controls stay mapped but never pressed (D3). When one finishes a route, the
+  step says `agentMayActivate: false`, so an agent using Playwright MCP must leave it to the
+  person.
+- **A hand-rolled MCP stdio server, not the SDK.** Three tools and four methods fit in under 200
+  lines and add no dependency. If we need resources, prompts or HTTP transport, switch to
+  `@modelcontextprotocol/sdk`.
+- **The server binds to localhost, has an explicit CORS list, and stores no personal data.** Drift
+  reports are reduced to known fields with bounded strings, and the URL keeps only origin and
+  path, because query strings can carry personal data.
+- **Deferred:** a step-by-step flow view in the chart, ranking with drift history, and guide
+  answers across roles (for example, "sign in first"). Today each answer comes from one snapshot.

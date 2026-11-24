@@ -143,6 +143,40 @@ export interface ContrastConfig {
   reducedMotion: 'reduce' | 'no-preference';
 }
 
+/** A named thing a person may ask how to do ("connect an ad account"). Read by the guide (PANT-1391). */
+export interface GuideGoal {
+  name: string;
+  description?: string;
+  /** Other ways people phrase it ("sign up", "create an account"). Matched like the name. */
+  aliases?: string[];
+  /** The screen state that means "done". Give `goal`, `finalAction`, or both. */
+  goal?: StateMatch;
+  /** Regex over edge labels: the control that finishes the task (often mapped-but-never-pressed,
+   * e.g. "Get started"). The guide highlights it as the last step; it never presses it. */
+  finalAction?: string;
+}
+
+export interface GuideConfig {
+  /** Named goals. measure.flows are goals too (with `useFlows`), so key flows need no repeat. */
+  goals: GuideGoal[];
+  useFlows: boolean;
+  /** Free-text goals match screens and controls by words; below this score (0..1) there is no match. */
+  minScore: number;
+  /** Alternatives returned with each answer, so an agent can ask "did you mean…". */
+  maxAlternatives: number;
+  /** Words ignored when matching free text ("how do I …"). */
+  stopWords: string[];
+  server: {
+    host: string;
+    port: number;
+    /** Origins allowed to call the API from a browser (CORS). Empty = same-origin only; "*" = any. */
+    corsOrigins: string[];
+    /** Drift reports are appended here as JSON lines (relative to the working directory). */
+    driftLog: string;
+    maxBodyBytes: number;
+  };
+}
+
 export interface CrawlConfig {
   target: string;
   startUrl: string;
@@ -166,6 +200,7 @@ export interface CrawlConfig {
   userAgentSuffix: string;
   measure: MeasureConfig;
   contrast: ContrastConfig;
+  guide: GuideConfig;
 }
 
 export const DEFAULT_VIEWPORTS: Record<string, Viewport> = {
@@ -260,6 +295,17 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     maxNodesPerState: 25,
     reducedMotion: 'reduce',
   },
+  guide: {
+    goals: [],
+    useFlows: true,
+    minScore: 0.5,
+    maxAlternatives: 3,
+    stopWords: [
+      'how', 'do', 'does', 'i', 'can', 'to', 'the', 'a', 'an', 'my', 'me', 'where', 'is', 'are', 'what', 'find',
+      'go', 'get', 'page', 'screen', 'please', 'want', 'show', 'see', 'view', 'look', 'visit', 'open', 'reach', 'of', 'in', 'on', 'for', 'and', 'with', 'it', 'you',
+    ],
+    server: { host: '127.0.0.1', port: 8790, corsOrigins: [], driftLog: 'runs/guide-drift.jsonl', maxBodyBytes: 16384 },
+  },
 };
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -320,11 +366,23 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
     if (!t.name || themeNames.has(t.name)) errs.push(`contrast.themes: names must be present and unique (${t.name})`);
     themeNames.add(t.name);
   }
+  const goalNames = new Set<string>();
+  for (const g of cfg.guide.goals) {
+    if (!g.name) errs.push('guide.goals: every goal needs a name');
+    else if (goalNames.has(g.name.toLowerCase())) errs.push(`guide.goals: duplicate name "${g.name}"`);
+    goalNames.add((g.name ?? '').toLowerCase());
+    if (!g.goal && !g.finalAction) errs.push(`guide.goals "${g.name}": give goal, finalAction, or both`);
+  }
+  if (!(cfg.guide.minScore >= 0 && cfg.guide.minScore <= 1)) errs.push('guide.minScore must be 0..1');
+  if (!(Number.isInteger(cfg.guide.server.port) && cfg.guide.server.port >= 0 && cfg.guide.server.port < 65536)) errs.push('guide.server.port must be 0..65535');
   if (!['reduce', 'no-preference'].includes(cfg.contrast.reducedMotion)) errs.push("contrast.reducedMotion must be 'reduce' or 'no-preference'");
   const matchPatterns = cfg.measure.flows.flatMap((f) => [
     ...[f.start, f.goal, ...(f.via ?? [])].flatMap((m) => (m ? [m.route, m.title, m.heading, m.dialog].filter((x): x is string => !!x) : [])),
     ...(f.steps ?? []), ...(f.finalAction ? [f.finalAction] : []),
-  ]);
+  ]).concat(cfg.guide.goals.flatMap((g) => [
+    ...(g.goal ? [g.goal.route, g.goal.title, g.goal.heading, g.goal.dialog].filter((x): x is string => !!x) : []),
+    ...(g.finalAction ? [g.finalAction] : []),
+  ]));
   const patterns = [
     ...matchPatterns,
     ...cfg.safety.destructivePatterns, ...cfg.safety.actionPatterns, ...cfg.safety.outboundPatterns, ...cfg.safety.sessionPatterns,

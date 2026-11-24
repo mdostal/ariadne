@@ -4,6 +4,7 @@
 // ariadne contrast --config <file> <runDir|graph.json> [--out contrast.json] [--max-states N] [--session-limit SEC]
 // ariadne measure --config <file> <runDir|graph.json> [--contrast <file>] [--out measures.json] [--md <file>] [--top N]
 // ariadne chart <runDir|graph.json>... --out <dir> [--config <target config>] [--title T] [--no-layout]
+// ariadne guide route|serve|mcp --config <file> <runDir|graph.json>... (see docs/guide.md)
 import { parseArgs } from 'node:util';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -18,6 +19,9 @@ import { crawl } from './crawler.ts';
 import { acquireLock } from './lock.ts';
 import { readGraphJson } from './store.ts';
 import { summaryMarkdown } from './summary.ts';
+import { routeText } from './guide.ts';
+import { ask, createGuideServer, listen } from './guide-server.ts';
+import { serveMcp } from './guide-mcp.ts';
 
 const USAGE = `Usage:
   ariadne crawl --config <file> --viewport <desktop|phone|...> [--resume <runDir>] [--app-version <v>]
@@ -26,7 +30,11 @@ const USAGE = `Usage:
   ariadne contrast --config <file> <runDir|graph.json> [--out <contrast.json>] [--max-states N] [--session-limit SEC]
   ariadne measure --config <file> <runDir|graph.json> [--contrast <contrast.json>] [--out <measures.json>]
                   [--md <measures.md>] [--top N] [--no-sqlite]
-  ariadne chart <runDir|graph.json>... --out <dir> [--config <target config>] [--title <text>] [--no-layout]`;
+  ariadne chart <runDir|graph.json>... --out <dir> [--config <target config>] [--title <text>] [--no-layout]
+  ariadne guide route --config <file> <runDir|graph.json>... --goal <text> [--from <url|signature>]
+                      [--role <r>] [--viewport <v>] [--json]
+  ariadne guide serve --config <file> <runDir|graph.json>... [--host H] [--port N]
+  ariadne guide mcp   --config <file> <runDir|graph.json>...`;
 
 /** A run directory or a graph.json path -> [graph.json path, run directory]. */
 function graphPaths(p: string): [string, string] {
@@ -196,6 +204,54 @@ async function main(argv: string[]): Promise<number> {
       log: (m) => console.log(m),
     });
     console.log(`chart: ${values.out}/index.html (${files.length} files)`);
+    return 0;
+  }
+  if (cmd === 'guide') {
+    const [sub, ...args] = rest;
+    const { values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        config: { type: 'string' },
+        goal: { type: 'string' },
+        from: { type: 'string' },
+        role: { type: 'string' },
+        viewport: { type: 'string' },
+        json: { type: 'boolean', default: false },
+        host: { type: 'string' },
+        port: { type: 'string' },
+      },
+    });
+    if (!['route', 'serve', 'mcp'].includes(sub) || !values.config || !positionals.length || (sub === 'route' && !values.goal)) {
+      console.error(USAGE);
+      return 2;
+    }
+    const cfg = validate(loadConfig(values.config));
+    const graphs = positionals.map((p) => readGraphJson(graphPaths(p)[0]));
+    const svc = { graphs, settings: cfg };
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+    if (sub === 'route') {
+      const r = ask(svc, { goal: values.goal, from: values.from, role: values.role, viewport: values.viewport });
+      if (!r.ok) {
+        console.error(r.error);
+        return 1;
+      }
+      process.stdout.write((values.json ? JSON.stringify(r.answer, null, 2) : routeText(r.answer)) + '\n');
+      return r.answer.found ? 0 : 3;
+    }
+    if (sub === 'mcp') {
+      // stdout is the protocol channel; nothing else may print there.
+      await serveMcp({ ...svc, driftLog: cfg.guide.server.driftLog || null, version: pkg.version });
+      return 0;
+    }
+    const server = createGuideServer({ ...svc, server: cfg.guide.server, log: (m) => console.log(m) });
+    const base = await listen(server, values.host ?? cfg.guide.server.host, values.port ? Number(values.port) : cfg.guide.server.port);
+    console.log(`guide: ${base} (${graphs.length} snapshot${graphs.length === 1 ? '' : 's'}; try ${base}/route?goal=...)`);
+    await new Promise<void>((resolve) => {
+      const stop = () => server.close(() => resolve());
+      process.once('SIGINT', stop);
+      process.once('SIGTERM', stop);
+    });
     return 0;
   }
   console.error(USAGE);

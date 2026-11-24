@@ -60,7 +60,16 @@ site. Screens are nodes, coloured by complexity score and sized by control count
 edges, and nav areas are boxes. It has filters ("controls > 100", "flows > 10 steps", dead ends,
 role, viewport), search, a details panel with the screenshot, controls and measures, flow
 highlighting, a table view, phone layout and PNG/SVG export. See [docs/chart.md](docs/chart.md).
-Guide and Diff come next and read the same snapshots.
+
+**Guide** is built (PANT-1391, D10). `GET /route?goal=…&from=…` answers "how do I…" with the
+shortest route from the current screen. Every step carries the control's selector, label,
+Playwright locator and placement. A client script highlights the next control on the live page
+(Driver.js, or a built-in ring), checks it by role and name, and moves on as the person acts. It
+re-routes when the control is gone and reports drift and breaks. An MCP server gives agents the
+same answer. The guide never presses anything; risky final steps are left to the person. See
+[docs/guide.md](docs/guide.md).
+
+Diff comes next and reads the same snapshots.
 
 Run summaries live in [docs/runs/](docs/runs/).
 
@@ -106,6 +115,20 @@ npx tsx src/cli.ts measure --config configs/flayr-signed-out.json runs/<snapshot
 npx tsx src/cli.ts chart runs/<desktop-id> runs/<phone-id> --out site/ --config configs/flayr-signed-out.json
 # open site/index.html (works from disk), or publish the folder as a static page
 ```
+
+### Guiding
+
+```sh
+# "How do I…" in the terminal, from a URL or a screen signature
+npx tsx src/cli.ts guide route --config configs/flayr-signed-out.json runs/<snapshot-id> --goal "see pricing" --from https://flayr.social/
+# HTTP API + client script for the help dock and chat (http://127.0.0.1:8790/route?goal=…)
+npx tsx src/cli.ts guide serve --config configs/flayr-signed-out.json runs/<desktop-id> runs/<phone-id>
+# MCP server (stdio) for agents
+npx tsx src/cli.ts guide mcp --config configs/flayr-signed-out.json runs/<snapshot-id>
+```
+
+Named goals and aliases are under `guide` in the config; key flows under `measure.flows` are
+answered too (see [docs/guide.md](docs/guide.md)).
 
 Key flows, weights, scales and thresholds are under `measure` in the config, and themes under
 `contrast` (see [docs/measures.md](docs/measures.md)).

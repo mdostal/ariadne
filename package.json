@@ -16,6 +16,7 @@
     "contrast": "tsx src/cli.ts contrast",
     "measure": "tsx src/cli.ts measure",
     "chart": "tsx src/cli.ts chart",
+    "guide": "tsx src/cli.ts guide",
     "test": "node --import tsx --test --test-concurrency=1 'test/**/*.test.ts'",
     "typecheck": "tsc --noEmit"
   },
@@ -23,6 +24,7 @@
     "@axe-core/playwright": "^4.14.0",
     "colorjs.io": "^0.7.1",
     "cytoscape": "^3.35.0",
+    "driver.js": "1.14.0",
     "elkjs": "^0.10.2",
     "playwright": "1.64.1",
     "tsx": "^4.20.0"
