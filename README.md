@@ -46,7 +46,15 @@ Full research: [docs/research/](docs/research/README.md). Decision: [docs/decisi
 Crawljax's ideas. [docs/decisions.md](docs/decisions.md) D1–D6 cover the crawler design. D5 is the
 `ariaSnapshot` spike on flayr.social: the in-page collector stays the capture source, and
 `ariaSnapshot` agrees with it. [docs/graph-schema.md](docs/graph-schema.md) is the snapshot
-format. Measure, Chart, Guide and Diff come next and read the same snapshots.
+format.
+
+**Measure** is built (PANT-1388, D7). Per screen it reports controls (total and above the fold),
+words, sections, form fields (required and optional), depth, modals, links out, and axe contrast
+failures in light and dark. A complexity score is built from those, with weights and scales in
+config. Per flow it reports steps, clicks, typing fields, screens, branches and dead ends.
+Thresholds flag heavy screens and long flows. [docs/measures.md](docs/measures.md) has every
+definition and the reasons for the weights. Chart, Guide and Diff come next and read the same
+snapshots.
 
 Run summaries live in [docs/runs/](docs/runs/).
 
@@ -71,6 +79,21 @@ npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport deskt
 # Summary: counts + top 20 heaviest screens by control count
 npx tsx src/cli.ts summarize runs/<snapshot-id>/graph.json --out docs/runs/<date>-<target>-<role>-<viewport>.md
 ```
+
+### Measuring a snapshot
+
+```sh
+# Contrast: revisit each state in each configured theme (flayr: twilight/light, flare/dark) and run axe.
+# Polite like the crawler, takes the crawl lock, resumable; writes runs/<id>/contrast.json
+npx tsx src/cli.ts contrast --config configs/flayr-signed-out.json runs/<snapshot-id> [--max-states 50] [--session-limit 500]
+
+# Measures: no browser. Uses runs/<id>/contrast.json if present. Writes measures.json and
+# screen_measures / flow_measures / contrast_failures tables into graph.sqlite.
+npx tsx src/cli.ts measure --config configs/flayr-signed-out.json runs/<snapshot-id> --md docs/runs/<date>-measures.md [--top 20]
+```
+
+Key flows, weights, scales and thresholds are under `measure` in the config, and themes under
+`contrast` (see [docs/measures.md](docs/measures.md)).
 
 Budget flags override the config for one run: `--max-states`, `--max-depth`, `--time-limit`,
 `--per-route-cap`. `--app-version` sets the version when it cannot be detected (Ariadne reads

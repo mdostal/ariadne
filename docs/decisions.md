@@ -152,3 +152,33 @@ that the two still agree.
   Next.js layout chrome adds the same keys to every state on a route. Near-duplicate merging
   (Jaccard ≥ 0.85) and `ignoreSelectors` absorb regions that rotate. Revisit if the signed-in
   dev.flayr.social crawl shows state blow-up from shared layouts.
+
+## D7. Measures and the contrast pass (2026-11-24, PANT-1388)
+
+- **Measure is a pure function of a snapshot.** `measure(graph, config, contrast?)` needs no
+  browser, so weights and thresholds can be retuned and rerun on old snapshots in milliseconds.
+  The crawl now records the three facts it can only get from the live page: `wordCount`,
+  `sectionCount`, and `required` on fields. Snapshots without them still measure: words are
+  estimated from `textLength`, and sections are left out of the score.
+- **Contrast is a separate pass, not part of the crawl.** axe costs about a second per page per
+  theme, and themes need their own browser context (the init script and `colorScheme` are fixed
+  per context). Keeping it out of the crawl keeps the crawl fast and lets contrast run, resume and
+  be capped (`contrast.maxStates`) on its own. It reaches states only by replaying actions the
+  crawler already performed safely, with the same request guards. It refuses to report a pass
+  unless the page matches the recorded state and the theme class is really on `<html>`.
+- **flayr themes from the source, not the browser.** flayr uses next-themes with
+  `enableSystem={false}`, `defaultTheme="flare"` and storage key `theme`
+  (`apps/dashboard/src/app/layout.tsx`, `providers/theme.tsx`). Emulating `prefers-color-scheme`
+  alone would audit dark twice. So the config writes `localStorage.theme` (twilight for light,
+  flare for dark) in an init script, as D0 planned.
+- **WCAG 2 decides and APCA informs.** Failures are axe's WCAG 2 AA verdicts. Each failing
+  element also gets its APCA Lc from colorjs.io (not apca-w3, per D0), so the WCAG 3 picture is
+  there when it is wanted.
+- **Score: squashed, weighted mean over present measures.** `n = x/(x+scale)` bounds every
+  measure, so one runaway count cannot swamp the rest. Missing measures leave the denominator
+  instead of counting as zero. Every screen stores each term's points, so the score is always
+  explainable. Rejected: z-scores per snapshot. They would make scores incomparable across
+  snapshots, which the Diff stage needs.
+- **Dead end.** An explored state below the depth cap with no edge onward except to itself.
+  Mapped-but-unpressed edges count as onward, because a user can take them. Unexplored or
+  depth-capped states are not judged, so the crawl budget does not create false dead ends.
