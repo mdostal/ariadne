@@ -743,3 +743,24 @@ items:
   state_history:
   - state: inbox
     at: '2026-11-24T11:40:00Z'
+- id: t-043
+  state: inbox
+  kind: bug
+  title: UI write routes read up to 10 MiB before their 4 KiB body cap (Next proxy buffers the whole body)
+  description: 'ui-suggestions-panel review, 2026-11-24: Next 16 clones the full request body for the proxy (default limit
+    10 MiB) and waits for it to end before the route handler runs, so the per-route caps (/api/flows, /api/priorities,
+    /api/queue, 4096 bytes) still answer 413 with no spawn but only after up to 10 MiB is read; a 5000-byte chunked body
+    that then stalls got no answer within 8 s. Set experimental.proxyClientMaxBodySize (e.g. 64 KiB) in ui/next.config.mjs,
+    check the proxy answers 413 itself past it, add an e2e for a stalled chunked body, and correct the route comments.
+    Loopback-only exposure.'
+  reporter: ui-suggestions-panel review
+  reported_at: '2026-11-24T13:30:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-24T13:30:00Z'
