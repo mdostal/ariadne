@@ -9,7 +9,9 @@ export type IconName =
   // ui-flows: a flow that was not found (x) and the joined-flow seam (arrow-left-right)
   | "x" | "arrow-left-right"
   // ui-features-view: the walkthrough badge Pending (ellipsis) (brief rule (j))
-  | "ellipsis";
+  | "ellipsis"
+  // ui-priorities-editor: a weight's sign (up for +, down for -, a dash for 0), always next to the signed number
+  | "triangle-up" | "triangle-down" | "minus";
 
 export function Icon({ name, size = 14 }: { name: IconName; size?: number }) {
   return (
@@ -84,6 +86,9 @@ export function Icon({ name, size = 14 }: { name: IconName; size?: number }) {
           <circle cx="19" cy="12" r="1.5" fill="currentColor" />
         </>
       )}
+      {name === "triangle-up" && <polygon points="12 5 20 18 4 18 12 5" fill="currentColor" />}
+      {name === "triangle-down" && <polygon points="4 6 20 6 12 19 4 6" fill="currentColor" />}
+      {name === "minus" && <line x1="5" y1="12" x2="19" y2="12" />}
       {name === "alert-triangle" && (
         <>
           <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />

@@ -1,7 +1,7 @@
 id: ui-priorities-editor
 epic: ui-complexity-scoring
 title: Priorities editor view writing the target overlay through the CLI
-status: pending
+status: in_progress
 complexity: medium
 methodology: bdd
 step: 2b
@@ -128,6 +128,8 @@ design_decisions:
     rationale: "Scope boundary; D8 writes go only through the CLI."
   - decision: "[SEC MOD-2] The route never assembles argv by hand: it passes options and positionals to runAriadne (ui-scaffold-guards), which emits one `--name=value` token per option and puts `--` before the rule id. A pattern or id that looks like an option therefore stays data, and the real CLI's strict parser accepts the negative weight."
     rationale: "Verdict MOD-2: the previously pinned argv ('--weight', '-20' as two tokens, a positional id with no `--`) passes against the stub and fails against the real CLI, and the easy repair was a lax parser."
+  - decision: "Amended in execution review: the empty state names README.md (section \"Live priorities\") as text, not as a link. The G1 brief's empty state asks for a README link, but the UI serves no repo docs, so a link could not work."
+    rationale: "Planner decision on the empty-state copy (brief item 8, AC7 empty state); the text keeps the pointer without a dead link."
 cross_cutting:
   - {concern: documentation, action: "Add a UI section to README.md describing the Priorities editor: it writes the uncommitted overlay through `ariadne priorities`, and changes apply at the next checkpoint."}
   - {concern: security, action: "Verdict MOD-2: pinned argv in `--name=value` form with `--` before the id; rule id regex on DELETE; option-like patterns stay literal; allowlist gains only `priorities set` and `priorities rm`; the argv is tested against the real CLI, not only the stub."}

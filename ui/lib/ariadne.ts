@@ -26,6 +26,8 @@ export const ALLOWED_COMMANDS: readonly (readonly [string, string | null])[] = [
   ["jobs", "cancel"],
   ["measure", null], // ui-measure-action: `measure --background --json -- <snapshot or set id>`
   ["queue", "add"], // ui-crawl-progress: `queue add --name=value... --source=ui --json` (queue run, rm and list stay refused)
+  ["priorities", "set"], // ui-priorities-editor: `priorities set --target=<t> --route=<p>|--feature=<f> --weight=<n> --source=ui --json`
+  ["priorities", "rm"], // ui-priorities-editor: `priorities rm --target=<t> --json -- <id>`
 ];
 
 export const MAX_ARG_LENGTH = 512;

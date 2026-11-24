@@ -11,8 +11,8 @@ import "server-only";
 // result keyed by file content, src/read/scores.ts).
 import * as readLibrary from "@ariadne/read";
 import type {
-  AvailableReadApi, CrawlSetListing, CurvesSelection, FeaturesFile, FlowQuantiles, JobStatus, LeafQuantiles, LoadedScores, QueueJob, ScreenshotFile,
-  SetScoresFile, SetViewports, SnapshotSummary, ViewportClass, WalkthroughsFile,
+  AvailableReadApi, CrawlSetListing, CurvesSelection, FeaturesFile, FlowQuantiles, JobStatus, LeafQuantiles, LoadedScores, Overlay, QueueJob,
+  ScreenshotFile, SetScoresFile, SetViewports, SnapshotSummary, ViewportClass, WalkthroughsFile,
 } from "@ariadne/read";
 
 export {
@@ -27,11 +27,13 @@ export {
   isSetId,
   isSnapshotId,
   isStateId,
+  isTargetSlug,
   LEAF_REGISTRY,
   NoScoresError,
   NotFoundError,
   stateCoverage,
   UnsupportedFeaturesError,
+  UnsupportedOverlayError,
   UnsupportedScoresError,
   UnsupportedWalkthroughsError,
   type CoverageCounts,
@@ -54,6 +56,8 @@ export {
   type LeafValue,
   type LoadedScores,
   type Operator,
+  type Overlay,
+  type OverlayPriority,
   type PathStep,
   type PathTiming,
   type QualifiedLeafId,
@@ -200,4 +204,13 @@ export function loadQueue(): { jobs: QueueJob[]; status: JobStatus[] } {
 /** One member's live progress from its checkpoint (C11 loadProgress); null when it has none. `runDir` is a snapshot id. */
 export function loadProgress(runDir: string): JobStatus["progress"] {
   return readApi().loadProgress(runDir);
+}
+
+/**
+ * The uncommitted overlay of `target` (C11 loadOverlay, C6; ui-priorities-editor), or null when it has
+ * none. NotFoundError for a target that is not a slug or an overlay that resolves outside ARIADNE_HOME;
+ * UnsupportedOverlayError for another overlayVersion; another error for a file that fails validation.
+ */
+export function loadOverlay(target: string): Overlay | null {
+  return readApi().loadOverlay(target);
 }

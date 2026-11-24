@@ -168,7 +168,7 @@ export default async function FeaturesPage({ params, searchParams }: { params: P
           Features{features?.kind === "ok" && <span data-feature-count> · {featureList.length}</span>}
         </h1>
       </div>
-      <SetTabs setId={set.id} here="features" />
+      <SetTabs setId={set.id} target={set.target} here="features" />
 
       <div className="features-head features-section">
         <FeaturesMemberTabs

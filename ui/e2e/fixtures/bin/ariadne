@@ -27,6 +27,12 @@
 //   { "stepMs": 1200, "outcome": "done" | "<JobErrorCode>" }
 // 'cancelled' ends the job state 'cancelled' (error code 'cancelled'); any other code ends it failed
 // with that code and a raw message the UI must never show. `queue list --json` prints the queued jobs.
+// `priorities list|set|rm --target=<t> ...` (ui-priorities-editor) parses its argv the way the real CLI
+// does (node:util parseArgs, strict, the same options: every value one `--name=value` token, tokens
+// after `--` are positionals) and reads and writes ARIADNE_HOME/targets/<t>/overlay.json (the e2e home,
+// under $TMPDIR) inside a lock directory, so concurrent calls never lose an update. The spec steers it
+// with ARIADNE_HOME/stub-priorities.json: { "delayMs": 0, "outcome": "ok" | "<JobErrorCode>" }; an
+// error code prints an envelope whose message (and stderr) the UI must never show.
 "use strict";
 const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -279,4 +285,118 @@ if (isWorker && argv.length === 3 && argv[0] === "__queue-worker" && JOB_ID_RE.t
   }
   process.exit(0);
 }
+if (!isWorker && argv[0] === "priorities") priorities(argv.slice(1));
+
+function sleepMs(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function priorities(rest) {
+  const { parseArgs } = require("node:util");
+  const { createHash } = require("node:crypto");
+  // As the real CLI: --json counts only before `--`.
+  const dashes = rest.indexOf("--");
+  const json = (dashes < 0 ? rest : rest.slice(0, dashes)).includes("--json");
+  const fail = (code, message, exit) => {
+    process.stderr.write(`${message}\n`);
+    if (json) out({ ok: false, error: { code, message } }, exit);
+    process.exit(exit);
+  };
+  let values;
+  let positionals;
+  try {
+    ({ values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      strict: true,
+      options: { target: { type: "string" }, route: { type: "string" }, feature: { type: "string" }, weight: { type: "string" }, source: { type: "string" }, json: { type: "boolean" } },
+    }));
+  } catch (e) {
+    fail("invalid-config", `stub: ${e.message}`, 2);
+  }
+  let plan = { delayMs: 0, outcome: "ok" };
+  try {
+    plan = { ...plan, ...JSON.parse(fs.readFileSync(path.join(HOME, "stub-priorities.json"), "utf8")) };
+  } catch {
+    // the default plan
+  }
+  if (plan.delayMs > 0) sleepMs(plan.delayMs);
+  if (plan.outcome !== "ok") fail(plan.outcome, `stub: RAW-STDERR-${plan.outcome} at /secret/path`, 1);
+
+  const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+  const ID = /^p-[0-9a-f]{8}$/;
+  const WEIGHT = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
+  const CONTROL = /[\p{Cc}\p{Cf}]/u;
+  const [sub, ...args] = positionals;
+  const target = values.target;
+  if (typeof target !== "string" || !SLUG.test(target)) fail("invalid-config", "stub: the target must be a slug", 2);
+  const dir = path.join(HOME, "targets", target);
+  const file = path.join(dir, "overlay.json");
+  const read = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null);
+  const locked = (fn) => {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const lock = path.join(dir, "stub-overlay.lock");
+    const until = Date.now() + 15000;
+    for (;;) {
+      try {
+        fs.mkdirSync(lock);
+        break;
+      } catch {
+        if (Date.now() > until) fail("lock-held", "stub: overlay lock held", 1);
+        sleepMs(10);
+      }
+    }
+    try {
+      return fn();
+    } finally {
+      fs.rmdirSync(lock);
+    }
+  };
+  const write = (o) => {
+    const now = new Date().toISOString();
+    const text = `${JSON.stringify({ ...o, updatedAt: now }, null, 2)}\n`;
+    fs.writeFileSync(`${file}.tmp`, text, { mode: 0o600 });
+    fs.renameSync(`${file}.tmp`, file);
+  };
+  const empty = () => ({ overlayVersion: 1, target, updatedAt: new Date().toISOString(), priorities: [], acceptedFlows: [], suggestionStatus: {} });
+
+  if (sub === "list" && args.length === 0) out({ ok: true, data: read()?.priorities ?? [] }, 0);
+  if (sub === "set" && args.length === 0) {
+    if ((values.route === undefined) === (values.feature === undefined)) fail("invalid-config", "stub: exactly one of --route and --feature", 2);
+    const kind = values.route !== undefined ? "route" : "feature";
+    const v = values[kind];
+    const max = kind === "route" ? 200 : 300;
+    if (v.trim() === "" || v.length > max || CONTROL.test(v) || (kind === "route" && [...v].filter((c) => c === "*").length > 8)) {
+      fail("invalid-config", "stub: bad pattern", 2);
+    }
+    const w = Number(values.weight);
+    if (typeof values.weight !== "string" || !WEIGHT.test(values.weight.trim()) || !Number.isFinite(w) || Math.abs(w) > 1000) fail("invalid-config", "stub: bad weight", 2);
+    const source = values.source ?? "cli";
+    if (source !== "cli" && source !== "ui") fail("invalid-config", "stub: bad source", 2);
+    const match = { [kind]: v };
+    const id = `p-${createHash("sha256").update(JSON.stringify(match)).digest("hex").slice(0, 8)}`;
+    locked(() => {
+      const o = read() ?? empty();
+      const entry = { id, match, weight: w, source, at: new Date().toISOString() };
+      const i = o.priorities.findIndex((x) => x.id === id);
+      o.priorities = i < 0 ? [...o.priorities, entry] : o.priorities.map((x, j) => (j === i ? entry : x));
+      write(o);
+    });
+    out({ ok: true, data: { id } }, 0);
+  }
+  if (sub === "rm" && args.length === 1 && values.route === undefined && values.feature === undefined && values.weight === undefined && values.source === undefined) {
+    const id = args[0];
+    if (!ID.test(id)) fail("invalid-config", "stub: a priority id must match p-[0-9a-f]{8}", 2);
+    const removed = locked(() => {
+      const o = read();
+      if (!o || !o.priorities.some((x) => x.id === id)) return false;
+      write({ ...o, priorities: o.priorities.filter((x) => x.id !== id) });
+      return true;
+    });
+    if (!removed) fail("not-found", `stub: RAW-STDERR no priority ${id} at /secret/path`, 1);
+    out({ ok: true, data: { id } }, 0);
+  }
+  fail("invalid-config", "stub: unexpected priorities argv", 2);
+}
+
 out({ ok: false, error: { code: "internal", message: "stub: unexpected argv" } }, 2);

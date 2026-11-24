@@ -369,6 +369,22 @@ and `--mode full --flows-first` crawls write `walkthroughs.json`. Without them t
 feature inventory yet: run `ariadne features <run-dir>`" or "No walkthroughs: crawl with `--mode
 flows`"; a `features.json` from another version reads "Re-derive needed". The view only reads.
 
+**Priorities editor (`/targets/<target>/priorities`).** Each crawl set on the home page links its
+target's "Priorities". The page lists the priority rules of the target's uncommitted overlay
+(`ARIADNE_HOME/targets/<target>/overlay.json`, the same file `ariadne priorities` edits; see "Live
+priorities" above) in overlay order: match type (route or feature), pattern or feature id, weight,
+source (`cli` or `ui`) and the time it was set. A weight's sign is text and an icon ("+10" with an up
+triangle, "−5" with a down one), never colour: this view uses neither the relative nor the score
+palette. "Add a rule" takes a route pattern (1–200 characters, at most 8 `*`, no regex) or a feature
+id, and a weight between −1000 and 1000; "Edit weight" changes a rule in place; "Remove" asks in the
+row first. Every change runs `ariadne priorities set|rm --target=<target> … --source=ui --json`
+(one `--name=value` token per option, `--` before a rule id; an argument array, no shell), so the UI
+never writes the overlay or any tracked file itself, and the CLI's overlay lock keeps two saves from
+losing an update. A running crawl picks a change up at its next checkpoint. Baseline rules in
+`configs/<target>.priorities.json` are not shown here (the read library has no read for them). A
+refused value shows its field error; a CLI failure shows the designed title and message for its
+code, never the CLI's own text. A target that no crawl set names and that has no overlay is the 404 page.
+
 **App graph (`/graph/<snapshot-id>`).** One snapshot drawn as a graph (the "Graph" snapshot tab next
 to States and App overview). Each state is a node inside one box per route; the title reads "n
 states, m edges". Every traversable edge is drawn, the same rule the Levels and Connectivity leaves

@@ -61,7 +61,7 @@ export default async function CrawlSetPage({ params }: { params: Promise<{ setId
           </a>
         )}
       </div>
-      <SetTabs setId={set.id} here="members" />
+      <SetTabs setId={set.id} target={set.target} here="members" />
       <dl className="fact-tiles">
         <div className="fact-tile">
           <dt>Mode</dt>

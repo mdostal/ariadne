@@ -353,6 +353,7 @@ main:focus { outline: none; }
 .set-role { font-weight: normal; color: var(--ink-soft); }
 .set-time { font-family: var(--font-mono); font-size: 0.85rem; font-weight: normal; color: var(--ink-soft); }
 .open-set { margin-left: auto; display: inline-flex; align-items: center; min-height: 1.5rem; }
+.set-link { display: inline-flex; align-items: center; min-height: 1.5rem; } /* ui-priorities-editor */
 .tag {
   font-family: var(--font-mono);
   font-size: 0.75rem;

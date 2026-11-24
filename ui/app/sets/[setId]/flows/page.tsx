@@ -518,7 +518,7 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
         <h1>Flows · {listed.length}</h1>
         {stale && <StaleBadge reason={stale} remeasure />}
       </div>
-      <SetTabs setId={set.id} here="flows" />
+      <SetTabs setId={set.id} target={set.target} here="flows" />
       <p className="muted">
         {set.target} · {set.role} · <span className="mono">{set.id}</span>
       </p>

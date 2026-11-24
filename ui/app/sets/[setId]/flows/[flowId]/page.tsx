@@ -227,7 +227,7 @@ export default async function FlowDetail({ params, searchParams }: {
         </span>
         {scored.stale && <StaleBadge reason={scored.stale} remeasure />}
       </div>
-      <SetTabs setId={set.id} here="flows" />
+      <SetTabs setId={set.id} target={set.target} here="flows" />
 
       <nav className="member-tabs flow-member-tabs" aria-label="Members">
         <ul>

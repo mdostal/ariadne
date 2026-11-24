@@ -1,11 +1,11 @@
 // The home view (`/`): the crawl sets list (G1 brief, view 1a; ui-crawl-sets-list). One panel per
-// crawl set, newest first: target, role, mode tag, created time, the set badges and "Open set", then
-// the members table. Snapshots that belong to no listed set (a single crawl, or a copy) are listed
+// crawl set, newest first: target, role, mode tag, created time, the set badges, "Open set" and the
+// target's "Priorities" link (ui-priorities-editor, slug targets only), then the members table. Snapshots that belong to no listed set (a single crawl, or a copy) are listed
 // under "Other snapshots". Reads go through the server-only facade (listCrawlSets, listSnapshots,
 // C11); the badges' facts come from the read library and Badges.tsx only displays them. No scores,
 // sorting, filters or Measure button here. Every value is a React text node.
 import type { Metadata } from "next";
-import { listRuns, type CrawlSetListing, type SnapshotSummary } from "@/lib/read";
+import { isTargetSlug, listRuns, type CrawlSetListing, type SnapshotSummary } from "@/lib/read";
 import { formatTime, plural } from "@/lib/format";
 import { CoverageCountsView, CrawlStatus, MemberScores, SetBadges } from "./components/Badges";
 import { MemberLinks, MembersTable } from "./components/MembersTable";
@@ -57,6 +57,11 @@ function SetPanel({ set, index }: { set: CrawlSetListing; index: number }) {
         <a className="open-set" href={`/sets/${encodeURIComponent(set.id)}`}>
           Open set<span className="sr-only"> {set.target} · {set.role}, {when}</span>
         </a>
+        {isTargetSlug(set.target) && (
+          <a className="set-link" href={`/targets/${encodeURIComponent(set.target)}/priorities`} data-priorities-link>
+            Priorities<span className="sr-only"> of {set.target}</span>
+          </a>
+        )}
       </div>
       <MembersTable set={set} />
     </section>
