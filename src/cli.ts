@@ -1,19 +1,23 @@
 #!/usr/bin/env node
 // ariadne crawl --config <file> --viewport <name> [--resume <runDir>] [--app-version <v>] [--max-states N] ...
 // ariadne summarize <graph.json> [--out <file.md>] [--top N]
+// ariadne chart <runDir|graph.json>... --out <dir> [--config <target config>] [--title T] [--no-layout]
 import { parseArgs } from 'node:util';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { loadConfig, validate } from './config.ts';
 import { crawl } from './crawler.ts';
 import { acquireLock } from './lock.ts';
 import { readGraphJson } from './store.ts';
+import { loadChartConfig } from './chart-config.ts';
+import { buildSite } from './chart-site.ts';
 import { summaryMarkdown } from './summary.ts';
 
 const USAGE = `Usage:
   ariadne crawl --config <file> --viewport <desktop|phone|...> [--resume <runDir>] [--app-version <v>]
                 [--max-states N] [--max-depth N] [--time-limit SEC] [--per-route-cap N] [--session-limit SEC]
-  ariadne summarize <graph.json> [--out <file.md>] [--top N]`;
+  ariadne summarize <graph.json> [--out <file.md>] [--top N]
+  ariadne chart <runDir|graph.json>... --out <dir> [--config <target config>] [--title <text>] [--no-layout]`;
 
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
@@ -72,6 +76,34 @@ async function main(argv: string[]): Promise<number> {
       mkdirSync(dirname(values.out), { recursive: true });
       writeFileSync(values.out, md);
     } else process.stdout.write(md);
+    return 0;
+  }
+  if (cmd === 'chart') {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: {
+        out: { type: 'string' },
+        config: { type: 'string' },
+        title: { type: 'string' },
+        'no-layout': { type: 'boolean', default: false },
+      },
+    });
+    if (!positionals.length || !values.out) {
+      console.error(USAGE);
+      return 2;
+    }
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+    const { files } = await buildSite({
+      runs: positionals,
+      outDir: values.out,
+      config: loadChartConfig(values.config),
+      title: values.title,
+      ariadneVersion: pkg.version,
+      noLayout: values['no-layout'],
+      log: (m) => console.log(m),
+    });
+    console.log(`chart: ${values.out}/index.html (${files.length} files)`);
     return 0;
   }
   console.error(USAGE);

@@ -189,6 +189,58 @@
     return scored.map(function (x) { return x[1]; });
   }
 
+
+  // ---------- ELK layout (build time and browser) ----------
+
+  /** Room under each node for its label. */
+  var LABEL_BOX = { minWidth: 110, height: 22 };
+
+  /**
+   * ELK input for a snapshot: leaf nodes sized like the viewer draws them, grouped by section as
+   * compound nodes. `only` (optional) is a { id: true } set limiting the nodes laid out.
+   */
+  function elkGraph(snap, cfg, only) {
+    var nodes = only ? snap.nodes.filter(function (n) { return only[n.id]; }) : snap.nodes;
+    var keep = {};
+    var bySection = {};
+    var order = [];
+    nodes.forEach(function (n) {
+      keep[n.id] = true;
+      var d = nodeSize(n.m.controls || 0, cfg.nodeSize);
+      if (!bySection[n.section]) { bySection[n.section] = []; order.push(n.section); }
+      bySection[n.section].push({ id: n.id, width: Math.max(d, LABEL_BOX.minWidth), height: d + LABEL_BOX.height });
+    });
+    return {
+      id: 'root',
+      layoutOptions: cfg.elk,
+      children: order.map(function (s) { return { id: 'section:' + s, children: bySection[s], layoutOptions: cfg.elk }; }),
+      edges: snap.edges
+        .filter(function (e) { return keep[e.from] && keep[e.to]; })
+        .map(function (e) { return { id: e.id, sources: [e.from], targets: [e.to] }; }),
+    };
+  }
+
+  /**
+   * Reads ELK output back: { nodes: { id: {x, y} } (circle centres), sections: { id: {x, y, w, h} } }.
+   * The circle sits at the top centre of its box; the label goes below it.
+   */
+  function readElk(out, snap, cfg) {
+    var byId = {};
+    snap.nodes.forEach(function (n) { byId[n.id] = n; });
+    var res = { nodes: {}, sections: {} };
+    (out.children || []).forEach(function (sec) {
+      var sx = sec.x || 0, sy = sec.y || 0;
+      res.sections[sec.id.slice('section:'.length)] = { x: sx, y: sy, w: sec.width || 0, h: sec.height || 0 };
+      (sec.children || []).forEach(function (c) {
+        var n = byId[c.id];
+        if (!n) return;
+        var d = nodeSize(n.m.controls || 0, cfg.nodeSize);
+        res.nodes[c.id] = { x: Math.round(sx + (c.x || 0) + (c.width || 0) / 2), y: Math.round(sy + (c.y || 0) + d / 2) };
+      });
+    });
+    return res;
+  }
+
   // ---------- SVG export ----------
 
   function esc(s) {
@@ -284,5 +336,6 @@
     PALETTE: PALETTE, binIndex: binIndex, binColors: binColors, colorFor: colorFor, binLabels: binLabels,
     nodeSize: nodeSize, parseFilter: parseFilter, matchTerm: matchTerm, matchAll: matchAll,
     flowsByNode: flowsByNode, search: search, renderSvg: renderSvg, OPS: OPS,
+    LABEL_BOX: LABEL_BOX, elkGraph: elkGraph, readElk: readElk,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

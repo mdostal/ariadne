@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{TITLE}}</title>
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<div id="app" class="viz-root">
+  <header class="bar">
+    <h1 id="title">{{TITLE}}</h1>
+    <div class="pickers">
+      <label>Role <select id="role" aria-label="Role"></select></label>
+      <label>Viewport <select id="viewport" aria-label="Viewport"></select></label>
+      <label id="run-wrap">Run <select id="run" aria-label="Run"></select></label>
+    </div>
+    <button id="toggle-filters" class="only-phone" aria-expanded="false" aria-controls="filters">Filters</button>
+  </header>
+
+  <section id="filters" class="filters" aria-label="Filters">
+    <div class="search">
+      <input id="search" type="search" placeholder="Search screens by label, title or route" aria-label="Search screens" autocomplete="off">
+      <ul id="search-results" role="listbox" hidden></ul>
+    </div>
+    <div class="chips" role="group" aria-label="Quick filters">
+      <label class="chip"><input type="checkbox" data-q="controls"> Controls &gt; <input id="q-controls" type="number" min="0" step="10" aria-label="Controls threshold"></label>
+      <label class="chip"><input type="checkbox" data-q="flows"> Flows &gt; <input id="q-flows" type="number" min="0" step="1" aria-label="Flow steps threshold"> steps</label>
+      <label class="chip"><input type="checkbox" data-q="heavy"> Heavy</label>
+      <label class="chip"><input type="checkbox" data-q="deadend"> Dead ends</label>
+      <label class="chip"><input type="checkbox" data-q="blocked"> Not pressed</label>
+    </div>
+    <div class="query">
+      <input id="query" type="text" placeholder="Filter, e.g. controls > 100 and depth <= 2" aria-label="Filter expression" autocomplete="off" spellcheck="false">
+      <label class="chip"><input id="hide" type="checkbox"> Hide others</label>
+      <span id="query-error" class="error" role="status"></span>
+    </div>
+    <div class="actions">
+      <span id="count" role="status"></span>
+      <button id="fit">Fit</button>
+      <button id="relayout" title="Lay out only the screens that match (ELK)">Re-layout</button>
+      <label class="chip"><input id="show-blocked" type="checkbox"> Show not-pressed actions</label>
+      <button id="flows-btn">Flows</button>
+      <button id="table-btn" aria-pressed="false">Table</button>
+      <button id="png">PNG</button>
+      <button id="svg">SVG</button>
+      <button id="theme" aria-label="Toggle dark mode">Dark</button>
+    </div>
+  </section>
+
+  <main class="main">
+    <div id="cy" aria-label="Graph of screens and actions" role="application"></div>
+    <div id="table-view" hidden></div>
+    <aside id="legend" class="legend" aria-label="Legend"></aside>
+    <aside id="panel" class="panel" hidden aria-label="Screen details">
+      <button id="close-panel" class="close" aria-label="Close details">×</button>
+      <div id="panel-body"></div>
+    </aside>
+  </main>
+  <footer class="foot"><span id="meta"></span> <a href="https://github.com/mdostal/ariadne">Ariadne</a> · Cytoscape.js (MIT) · elkjs (EPL-2.0, <a href="vendor/elkjs.LICENSE.md">licence</a>, <a href="https://github.com/kieler/elkjs">source</a>)</footer>
+</div>
+<script src="vendor/cytoscape.min.js"></script>
+<script src="shared.js"></script>
+<script src="data.js"></script>
+<script src="viewer.js"></script>
+</body>
+</html>
