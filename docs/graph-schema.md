@@ -774,10 +774,25 @@ heartbeats from inside the work instead. `heartbeatAt` (with `progress`) is rewr
 a second and at least at the first of these after 0.5 s has passed: after each state, after each
 source node of the structural pass (betweenness and Botafogo, each one BFS over the graph), per
 declared flow, per auto-flow state and per flow timed in the flows pass (which also checks the cancel
-sentinel there), after reading and after parsing graph.json, before each file write, and per state
-while scores.sqlite is filled. So the longest gap is one such step plus 0.5 s: one BFS, one graph parse, the levels pass,
-or the scores.json write. On a 12 000-state graph the largest gap measured was about 0.25 s
-(scores.json); a flayr-sized graph stays in seconds. A 5 s
+sentinel there), after reading and after parsing graph.json, before each file write, per state and
+per flow while scores.json is serialized and written (about 1 MiB per write call) and before its
+rename, and while scores.sqlite is built: after its schema, per state and per flow as the rows go in,
+before its COMMIT, before deleting the old file and before the rename. So the longest gap is one such
+step plus 0.5 s: one BFS, one graph parse, the levels pass, one write call. scores.sqlite is built with
+synchronous OFF, so SQLite never waits on fsync (with the default, synchronous FULL, its schema
+transaction, cache spills and COMMIT waited 8 to 20 s on a loaded btrfs host, t-041), and it is moved
+into place by delete-then-rename rather than a replacing rename ([measure.md](measure.md#scoressqlite)).
+
+The honest guarantee: a heartbeat at least every 5 s, except inside the one rename that replaces
+scores.json on a re-measure. On btrfs a rename that replaces a non-empty file starts writeback of the
+new file inside `rename()`, and under heavy disk load that one call can take a few seconds (0.3 to
+5.2 s for a 12 000-state scores.json with 4 jobs at once beside 16 busy loops and 4 fsync loops).
+scores.json keeps that atomic replace because the UI reads it. Under that same load the disk can also
+stall every writer on the host at once: once, all 4 jobs waited 4.6 s between two ticks of the
+scores.sqlite build, in SQLite's own writes (no fsync involved). No tick can split a single blocked
+system call. On a 12 000-state graph, with 4 jobs at once beside
+8-16 busy loops and 2-4 fsync loops, the largest gap measured on a first measure was about 1.1 s, and
+about 0.5 s (the write throttle) on a quiet host. A 5 s
 timer covers the moments outside measure. That is far inside C9's 120 s crash rule (which also needs
 a dead pid) and crawl-run-queue's 10-minute stale-heartbeat rule.
 

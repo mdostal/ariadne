@@ -15,7 +15,8 @@ import { acquireLock } from '../src/lock.ts';
 import { JOB_LOG_MAX_BYTES, JobLog, LOG_TRUNCATED, MEASURE_ID_RE, measureErrorCode, withRegisterLock } from '../src/cli/measure-job.ts';
 import { cancelJob, JOB_ID_RE, newJobId, registerJob, updateJob, type JobStatus } from '../src/jobs.ts';
 import { loadJobIn } from '../src/read/queue.ts';
-import { MeasureCancelledError, measureRun, measureSet } from '../src/measure/index.ts';
+import { MeasureCancelledError, measureRun, measureSet, writeScoresSqlite } from '../src/measure/index.ts';
+import { writeScoresJson } from '../src/measure/scores.ts';
 import type { Graph, State } from '../src/model.ts';
 import { writeGraphJson } from '../src/store.ts';
 import { sampleGraph } from './helpers.ts';
@@ -401,37 +402,65 @@ function withHome<T>(vars: Record<string, string>, fn: () => T): T {
   }
 }
 
-test('heartbeat from inside the work: onTick per source node of the structural pass, per state and before each write', () => {
-  const e = env({ 'run-t': 300 });
+test('heartbeat from inside the work: onTick per source node of the structural pass, per state, per flow and through each write', () => {
+  const n = 300;
+  const e = env({ 'run-t': n });
   const run = join(e.root, 'run-t');
   let ticks = 0;
   let ticksBeforeFirstState = -1;
-  const ticksAtWrite: number[] = [];
+  let ticksAfterLastState = 0;
   let states = 0;
-  measureRun(run, {
+  const r = measureRun(run, {
     onState: () => {
       if (states++ === 0) ticksBeforeFirstState = ticks;
     },
     onTick: () => {
       ticks++;
-      if (states === 300) ticksAtWrite.push(ticks);
+      if (states === n) ticksAfterLastState++;
     },
   });
+  const flows = Object.keys(r.scores.flows).length;
+  assert.equal(flows, n - 1, 'one auto flow per state but the start');
   // betweenness and Botafogo: one tick per source node each, before any state.
-  assert.ok(ticksBeforeFirstState >= 2 * 300, String(ticksBeforeFirstState));
-  assert.ok(ticks >= 3 * 300 + 2, String(ticks));
-  // After the last state: the flows pass (one tick per auto-flow state and per flow timed), then one
-  // before scores.json, one before scores.sqlite and one per state while scores.sqlite is filled.
-  assert.equal(ticksAtWrite.length, 1 + 299 + 299 + 1 + 2 + 300);
+  assert.ok(ticksBeforeFirstState >= 2 * n, String(ticksBeforeFirstState));
+  // After the last state, every phase ticks per unit of work (t-041), never once for the whole phase:
+  // - the tick after the last state;
+  // - the flows pass: one per auto-flow state, one per flow timed, and one more;
+  // - one before scores.json, then one per state and per flow while it is serialized and written, and
+  //   one before its rename;
+  // - one before scores.sqlite, then one after its schema, one per state and per flow while it is
+  //   filled, one before its COMMIT, one after it is closed and one between deleting the old file
+  //   and the rename.
+  const flowsPass = 2 * flows + 1;
+  const scoresJson = 1 + n + flows + 1;
+  const scoresSqlite = 1 + 1 + n + flows + 3;
+  assert.equal(ticksAfterLastState, 1 + flowsPass + scoresJson + scoresSqlite);
+  // Each write on its own: the same counts, whatever the host's load.
+  let jsonTicks = 0;
+  writeScoresJson(join(e.root, 'scores-copy.json'), r.scores, () => jsonTicks++);
+  assert.equal(jsonTicks, n + flows + 1);
+  assert.equal(readFileSync(join(e.root, 'scores-copy.json'), 'utf8'), readFileSync(join(run, 'scores.json'), 'utf8'));
+  let sqliteTicks = 0;
+  writeScoresSqlite(r.scores, join(e.root, 'scores-copy.sqlite'), () => sqliteTicks++);
+  assert.equal(sqliteTicks, 1 + n + flows + 3);
 });
 
-test('heartbeat: a 12 000-state job never leaves heartbeatAt older than 5 s while it runs', async () => {
+// The 5 s guarantee is held by the structure above (a tick per unit of work, deterministic) and the
+// worker's 0.5 s write throttle. What is left between two ticks is one state, one flow, one BFS, or one
+// native call: the graph.json parse, a scores.json write call of about 1 MiB, an open, a rename. The
+// scores.sqlite build used to wait on fsync (schema, cache spills, COMMIT): 8 to 28 s on a loaded btrfs
+// host with no tick possible, which is what failed this test at load 40-50 (t-041). It now builds with
+// synchronous OFF. Under 4 jobs at once beside 8-16 busy loops and 2-4 fsync loops, the largest gap
+// measured after the fix was 1.1 s, so the 5 s bound keeps 4x headroom and still catches t-041.
+const HEARTBEAT_WALL_BOUND_MS = 5_000;
+
+test('heartbeat: a 12 000-state job never leaves heartbeatAt older than 5 s while it runs', async (t) => {
   const e = env({ 'run-hb': 12_000 });
   const { env: out } = background(join(e.root, 'run-hb'), e.vars);
   const id = out.jobId!;
   const beats = new Set<string>();
   let end: JobStatus | null = null;
-  const deadline = Date.now() + 180_000;
+  const deadline = Date.now() + 300_000;
   while (Date.now() < deadline) {
     try {
       const j = readJob(e.home, id);
@@ -446,9 +475,12 @@ test('heartbeat: a 12 000-state job never leaves heartbeatAt older than 5 s whil
     await sleep(50);
   }
   assert.equal(end?.state, 'done', JSON.stringify(end));
-  const times = [end!.startedAt!, ...beats, end!.finishedAt!].map((t) => Date.parse(t)).sort((a, b) => a - b);
-  const gaps = times.slice(1).map((t, i) => t - times[i]);
-  assert.ok(Math.max(...gaps) < 5_000, `largest heartbeat gap ${Math.max(...gaps)} ms over ${times.length} beats`);
+  const times = [end!.startedAt!, ...beats, end!.finishedAt!].map((x) => Date.parse(x)).sort((a, b) => a - b);
+  const gaps = times.slice(1).map((x, i) => x - times[i]);
+  const largest = Math.max(...gaps);
+  const span = times[times.length - 1] - times[0];
+  t.diagnostic(`largest heartbeat gap ${largest} ms over ${times.length} beats in ${span} ms`);
+  assert.ok(largest < HEARTBEAT_WALL_BOUND_MS, `largest heartbeat gap ${largest} ms over ${times.length} beats`);
 });
 
 test('a worker that cannot open its log (a planted symlink) fails the job internal; nothing outside is written', () => {

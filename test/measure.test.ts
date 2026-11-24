@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -15,12 +15,12 @@ import ts from 'typescript';
 import { buildConfig, canonicalJson } from '../src/config.ts';
 import { crawl } from '../src/crawler.ts';
 import { acquireLock } from '../src/lock.ts';
-import { measureGraph, measureRun, STATE_LEAVES } from '../src/measure/index.ts';
+import { measureGraph, measureRun, openScoresSqliteBuild, STATE_LEAVES } from '../src/measure/index.ts';
 import { inFold } from '../src/measure/leaves/fold.ts';
 import { itemsControls } from '../src/measure/leaves/items.ts';
 import { isStructural, leafDef, leavesAt, REGISTRY, type StateLeafImpl } from '../src/measure/leaves/registry.ts';
 import {
-  MEASURE_VERSION, measureConfigHash, resolvedMeasureConfig, staleness, writeScoresJson,
+  MEASURE_VERSION, measureConfigHash, resolvedMeasureConfig, scoresJsonText, staleness, writeScoresJson,
   type LeafDef, type LeafValue, type ResolvedMeasureConfig, type ScoresFile, type StaleReason,
 } from '../src/measure/scores.ts';
 import type { Control, Graph, State } from '../src/model.ts';
@@ -533,6 +533,45 @@ test('AC8: StaleReason and CoverageCounts are declared exactly once, in src/meas
   assert.deepEqual(declaring(/\binterface CoverageCounts\b|\btype CoverageCounts\s*=/), [join('measure', 'scores.ts')]);
   // coverage-flags moved the one coverage rule from scores.ts to coverage.ts.
   assert.deepEqual(declaring(/\bfunction (coverageOf|stateCoverage)\b/), [join('measure', 'coverage.ts')], 'one coverage rule');
+});
+
+test('t-041: scores.json is serialized per state and per flow, byte for byte JSON.stringify(scores, null, 2)', () => {
+  const d = tmp('pieces');
+  const base = measureGraph(graph, Buffer.from('x'), { now: new Date('2026-11-21T00:00:00Z') });
+  const flow = { id: 'f\n"1"', name: 'line\nbreak \u00e9 \u2028', kind: 'declared', status: 'not-found', path: null, fewestHops: null, leaves: {}, timings: {} };
+  const shapes: ScoresFile[] = [
+    base,
+    { ...base, states: {}, flows: {} },
+    { ...base, flows: { [flow.id]: flow, other: { ...flow, id: 'other' } } as unknown as ScoresFile['flows'], flowsError: 'x\ny' },
+    { ...base, states: { only: undefined } as unknown as ScoresFile['states'], extra: undefined } as unknown as ScoresFile,
+    // toJSON anywhere (an entry, a map, a top-level value, the file itself) is serialized as JSON.stringify would.
+    { ...base, states: { ...base.states, odd: { toJSON: (k: string) => ({ key: k }) } }, flows: { gone: { toJSON: () => undefined } } } as unknown as ScoresFile,
+    { ...base, states: { toJSON: (k: string) => `map ${k}`, a: 1 }, app: { toJSON: (k: string) => [k, '\n'] } } as unknown as ScoresFile,
+    { ...base, toJSON: () => ({ whole: true }) } as unknown as ScoresFile,
+  ];
+  for (const [i, s] of shapes.entries()) {
+    let ticks = 0;
+    const want = JSON.stringify(s, null, 2);
+    assert.equal(scoresJsonText(s), want, `shape ${i}`);
+    writeScoresJson(join(d, `scores-${i}.json`), s, () => ticks++);
+    assert.equal(readFileSync(join(d, `scores-${i}.json`), 'utf8'), want, `shape ${i} on disk`);
+    // One tick per entry of `states` and of `flows`, so a measure job heartbeats through a large file,
+    // and one before the rename.
+    if (i < 4) assert.equal(ticks, Object.keys(s.states).length + Object.keys(s.flows).length + 1, `shape ${i} ticks`);
+    assert.equal(statSync(join(d, `scores-${i}.json`)).mode & 0o777, 0o600);
+  }
+});
+
+test('t-041: scores.sqlite is built with synchronous OFF, so SQLite never waits on fsync; nothing opens it another way', () => {
+  const db = openScoresSqliteBuild(join(tmp('sync'), 'build.sqlite'));
+  try {
+    assert.deepEqual({ ...db.prepare('PRAGMA synchronous').get() }, { synchronous: 0 });
+  } finally {
+    db.close();
+  }
+  const text = readFileSync(src('measure', 'index.ts'), 'utf8');
+  assert.equal(text.match(/new DatabaseSync\(/g)?.length, 1, 'only openScoresSqliteBuild opens a DatabaseSync');
+  assert.match(text, /const db = openScoresSqliteBuild\(tmp\);/);
 });
 
 test('writeScoresJson writes a private file that readScoresFile reads back', () => {

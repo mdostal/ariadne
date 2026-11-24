@@ -659,7 +659,19 @@ its operator list. Flow resolution caps the auto-flow paths of one snapshot at 2
 
 ## scores.sqlite
 
-Built fresh under a temp name in the run directory and renamed over the old file (D2). It has no
+Built fresh under a temp name in the run directory, then moved into place (D2), so a reader never
+sees a half-built file. The move is not an atomic replace: the old `scores.sqlite` is deleted first and
+the temp file is then renamed to the free name, so for a moment there is no `scores.sqlite`, and a
+crash in that window leaves none (the next measure rebuilds it). The reason is btrfs: a rename that
+replaces a non-empty file starts writeback of the new file inside `rename()`, which took 8 to 15 s for
+a 118 MB mirror under heavy disk load, with no way for a measure job to heartbeat (t-041); a rename to
+a free name does not. `scores.sqlite` has no reader in Epic 1. `scores.json`, which the UI reads,
+keeps its atomic replace. The temp
+file is built with `synchronous = OFF`, so SQLite never calls fsync on it: nobody reads it before the
+rename, a failed build is deleted, and its durability is that of `scores.json` (also written without
+fsync). This keeps a measure job's heartbeat from waiting on fsync (t-041). The rollback journal stays
+(node:sqlite's defensive mode keeps `journal_mode` from being turned off); without fsync it costs next
+to nothing. It has no
 other consumer in Epic 1. Only `src/measure/index.ts` imports `node:sqlite`; nothing under
 `src/read` reaches it.
 

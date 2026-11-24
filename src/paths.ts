@@ -158,3 +158,43 @@ export function writePrivateAtomic(path: string, data: string | Uint8Array): voi
     throw e;
   }
 }
+
+/** writePrivateAtomicPieces buffers this many bytes (about) before each write call. */
+const PIECES_WRITE_BYTES = 1 << 20;
+
+/**
+ * writePrivateAtomic for a file given as a sequence of string pieces, produced lazily (a generator
+ * may do work, and heartbeat, between pieces): they are written in order, about 1 MiB per write
+ * call, so neither the whole text nor one long write call is needed. `beforeRename` is called once
+ * the temp file is closed, just before it is renamed over `path` (a heartbeat: on btrfs a rename over
+ * an existing file starts writeback of the new one and can block). Same guarantees: 0600, and a
+ * crash or a throw from `pieces` never leaves a half-written file at `path`.
+ */
+export function writePrivateAtomicPieces(path: string, pieces: Iterable<string>, beforeRename?: () => void): void {
+  const tmp = `${path}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
+  const fd = openPrivateExclusive(tmp);
+  try {
+    try {
+      let buf: string[] = [];
+      let size = 0;
+      const flush = (): void => {
+        if (size > 0) writeFileSync(fd, buf.join(''));
+        buf = [];
+        size = 0;
+      };
+      for (const piece of pieces) {
+        buf.push(piece);
+        size += piece.length;
+        if (size >= PIECES_WRITE_BYTES) flush();
+      }
+      flush();
+    } finally {
+      closeSync(fd);
+    }
+    beforeRename?.();
+    renameSync(tmp, path);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}

@@ -12,7 +12,7 @@ import type { ViewportClass } from '../model.ts';
 import type { FeatureId } from './features.ts';            // C7, declared once in features.ts (feature-inventory)
 import type { FlowDecl, FlowId, JoinedFlowDecl, MeasureConfig } from './config.ts';   // C4, declared once in config.ts (statematcher-flow-config)
 import type { EnginePreset, FlowPath, PathTiming } from './engines/types.ts';   // C5, declared once in engines/types.ts (flows-resolve)
-import { writePrivateAtomic } from '../paths.ts';
+import { writePrivateAtomic, writePrivateAtomicPieces } from '../paths.ts';
 
 // FlowId is re-exported for the modules that already import it from here (features.ts, tree.ts).
 export type { FlowId } from './config.ts';
@@ -164,14 +164,79 @@ export function requiresRemeasure(reason: StaleReason | null): boolean {
   return reason !== null && reason !== 'leaves-added';
 }
 
-/** The exact text writeScoresJson writes for `scores`. SetScoresFile.scoresHash is the sha256 of these bytes. */
-export function scoresJsonText(scores: ScoresFile): string {
-  return JSON.stringify(scores, null, 2);
+/**
+ * The text JSON.stringify(parent, null, 2) gives the member `key` = `value` of `parent` when `parent`
+ * sits `depth` levels deep (1 for a member of scores.json itself), or undefined when that member is
+ * left out. The member is serialized as the one member of a wrapper object, so a toJSON is called
+ * with its real key and an undefined value is left out, exactly as in the whole-value call.
+ */
+function memberJson(key: string, value: unknown, depth: number): string | undefined {
+  const text = JSON.stringify({ [key]: value }, null, 2);
+  if (text === '{}') return undefined;
+  // '{\n  "<key>": <body>\n}'; a raw newline in a pretty-printed text is only ever between tokens.
+  const body = text.slice(4 + JSON.stringify(key).length + 2, -2);
+  return depth === 1 ? body : body.replace(/\n/g, `\n${'  '.repeat(depth - 1)}`);
 }
 
-/** Atomic private write of scores.json (the same helper as src/store.ts writeFileAtomic, without its node:sqlite import). */
-export function writeScoresJson(path: string, scores: ScoresFile): void {
-  writePrivateAtomic(path, scoresJsonText(scores));
+/** The keys of scores.json whose entries are serialized one by one (one per state, one per flow). */
+const PIECEWISE_KEYS: ReadonlySet<string> = new Set(['states', 'flows']);
+
+const hasToJson = (v: unknown): boolean =>
+  typeof v === 'object' && v !== null && typeof (v as { toJSON?: unknown }).toJSON === 'function';
+
+/**
+ * The text of scores.json in pieces: their concatenation is exactly JSON.stringify(scores, null, 2),
+ * with one piece (and one `tick`) per entry of `states` and of `flows`, so a measure job heartbeats
+ * while a large file is serialized (t-041) instead of in one synchronous call. A scores object or a
+ * map with a toJSON is serialized as a whole value (memberJson keeps an entry's toJSON exact too).
+ */
+export function* scoresJsonPieces(scores: ScoresFile, tick?: () => void): Generator<string> {
+  if (hasToJson(scores)) {
+    yield JSON.stringify(scores, null, 2);
+    return;
+  }
+  let first = true;
+  yield '{';
+  for (const [key, value] of Object.entries(scores)) {
+    const sep = first ? '' : ',';
+    if (PIECEWISE_KEYS.has(key) && typeof value === 'object' && value !== null && !Array.isArray(value) && !hasToJson(value)) {
+      let firstEntry = true;
+      for (const [id, entry] of Object.entries(value as Record<string, unknown>)) {
+        tick?.();
+        const text = memberJson(id, entry, 2);
+        if (text === undefined) continue; // JSON.stringify leaves out undefined members
+        yield `${firstEntry ? `${sep}\n  ${JSON.stringify(key)}: {` : ','}\n    ${JSON.stringify(id)}: ${text}`;
+        first = false;
+        firstEntry = false;
+      }
+      if (!firstEntry) {
+        yield '\n  }';
+        continue;
+      }
+    }
+    const text = memberJson(key, value, 1);
+    if (text === undefined) continue;
+    yield `${sep}\n  ${JSON.stringify(key)}: ${text}`;
+    first = false;
+  }
+  yield first ? '}' : '\n}';
+}
+
+/**
+ * The exact text writeScoresJson writes for `scores` (JSON.stringify(scores, null, 2)), built per state
+ * and per flow with a `tick` each (scoresJsonPieces). SetScoresFile.scoresHash is the sha256 of these bytes.
+ */
+export function scoresJsonText(scores: ScoresFile, tick?: () => void): string {
+  return [...scoresJsonPieces(scores, tick)].join('');
+}
+
+/**
+ * Atomic private write of scores.json (writePrivateAtomicPieces: 0600, temp file renamed into place,
+ * no node:sqlite import), serialized and written piece by piece with a `tick` per state and per flow,
+ * and one more before the rename.
+ */
+export function writeScoresJson(path: string, scores: ScoresFile, tick?: () => void): void {
+  writePrivateAtomicPieces(path, scoresJsonPieces(scores, tick), tick);
 }
 
 /** SetScoresFile.scoresHash: sha256 hex of the member scores.json bytes as written. */

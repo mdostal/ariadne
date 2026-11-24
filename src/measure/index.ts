@@ -82,8 +82,11 @@ export interface MeasureOptions {
   /**
    * Called often while the run works, for a measure job's heartbeat: after reading and parsing
    * graph.json, once per source node of the structural pass (betweenness, Botafogo), after each
-   * state, per flow of the flows pass, before each file write and per state while scores.sqlite is
-   * filled. Not throttled here; the caller throttles.
+   * state, per flow of the flows pass, before each file write, per state and per flow while
+   * scores.json is serialized (and, for a crawl set, hashed), and per state and per flow while
+   * scores.sqlite is filled, plus around its schema and COMMIT (writeScoresSqlite). So no step
+   * between two ticks is bigger than one state, one flow, one BFS or one native call (the graph
+   * parse, a 1 MiB write). Not throttled here; the caller throttles.
    */
   onTick?: () => void;
 }
@@ -279,8 +282,41 @@ CREATE INDEX idx_leaf_values_leaf ON leaf_values(snapshot_id, level, leaf_id, sc
 `;
 
 /**
- * Writes `scores` to a fresh SQLite file at `path`: built under a temp name next to it, then renamed
- * over any previous file (D2), so a reader never sees a half-built mirror.
+ * Opens the temp file a scores.sqlite is built in, with synchronous OFF: SQLite then never calls
+ * fsync on it (t-041). Defensive mode stays on (the node:sqlite default), so journal_mode cannot be
+ * turned OFF; the rollback journal of a fresh file costs next to nothing without fsync.
+ */
+export function openScoresSqliteBuild(path: string): DatabaseSync {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec('PRAGMA synchronous = OFF;');
+  } catch (e) {
+    db.close();
+    throw e;
+  }
+  return db;
+}
+
+/**
+ * Writes `scores` to a fresh SQLite file at `path`: built under a temp name next to it, then moved to
+ * `path` (D2), so a reader never sees a half-built mirror.
+ *
+ * The move is not an atomic replace: any previous file is deleted first, then the temp file is renamed
+ * to `path`, so for a moment there is no scores.sqlite (and a crash in that window leaves none; the
+ * next measure rebuilds it). On btrfs a rename that replaces a non-empty file starts writeback of the
+ * new one inside rename(): 8 to 15 s for a 118 MB mirror under heavy disk load, with no way to
+ * heartbeat (t-041). A rename to a free name does not. scores.sqlite has no reader in Epic 1;
+ * scores.json, which the UI reads, keeps its atomic replace.
+ *
+ * The temp file is built with synchronous OFF (openScoresSqliteBuild), so SQLite never calls fsync:
+ * nobody reads it before the rename, and a build that fails is deleted. Durability is then that of
+ * scores.json (writePrivateAtomicPieces, no fsync either). With the default (synchronous FULL), the
+ * schema transaction, each cache spill and the COMMIT each waited on fsync, which took 8 to 20 s on a
+ * loaded btrfs host with no way to heartbeat in between (t-041).
+ *
+ * `tick` (a measure job's heartbeat) is called after the schema, per state and per flow while the
+ * rows go in, before the COMMIT, after the file is closed (before the old file is deleted) and
+ * between that delete and the rename.
  */
 export function writeScoresSqlite(scores: ScoresFile, path: string, tick?: () => void): void {
   const tmp = `${path}.tmp-${process.pid}`;
@@ -288,9 +324,10 @@ export function writeScoresSqlite(scores: ScoresFile, path: string, tick?: () =>
   // Created 0600 before SQLite opens it, so it is never readable by anyone else.
   closeSync(openPrivateExclusive(tmp));
   try {
-    const db = new DatabaseSync(tmp);
+    const db = openScoresSqliteBuild(tmp);
     try {
       db.exec(SCORES_SQL_SCHEMA);
+      tick?.();
       db.exec('BEGIN');
       const insValue = db.prepare('INSERT INTO leaf_values VALUES (?,?,?,?,?,?,?,?,?)');
       const put = (level: string, subject: string, leaf: string, scope: string, v: LeafValue): void => {
@@ -304,15 +341,20 @@ export function writeScoresSqlite(scores: ScoresFile, path: string, tick?: () =>
       }
       const insFlow = db.prepare('INSERT INTO flows VALUES (?,?,?,?,?,?,?,?)');
       for (const f of Object.values(scores.flows)) {
+        tick?.();
         insFlow.run(scores.snapshotId, f.id, f.name, f.kind, f.status, f.fewestHops,
           f.path === null ? null : JSON.stringify(f.path), JSON.stringify(f.timings));
         for (const [leaf, v] of Object.entries(f.leaves)) put('flow', f.id, leaf, 'whole', v);
       }
       for (const [leaf, v] of Object.entries(scores.app.leaves)) put('app', scores.snapshotId, leaf, 'whole', v);
+      tick?.();
       db.exec('COMMIT');
     } finally {
       db.close();
     }
+    tick?.();
+    rmSync(path, { force: true });
+    tick?.();
     renameSync(tmp, path);
   } catch (e) {
     rmSync(tmp, { force: true });
@@ -530,7 +572,7 @@ function writeMember(runDir: string, scores: ScoresFile, tick?: () => void): Mea
   const scoresPath = join(runDir, 'scores.json');
   const sqlitePath = join(runDir, 'scores.sqlite');
   tick?.();
-  writeScoresJson(scoresPath, scores);
+  writeScoresJson(scoresPath, scores, tick);
   tick?.();
   writeScoresSqlite(scores, sqlitePath, tick);
   return { scores, scoresPath, sqlitePath };
@@ -733,7 +775,7 @@ export function measureSet(ref: CrawlSetRef, opts: MeasureSetOptions = {}): Meas
       snapshotId: m.snapshotId,
       viewportName: m.viewportName,
       viewportClass: scores.viewportClass,
-      scoresHash: scoresHash(scoresJsonText(scores)),
+      scoresHash: scoresHash(scoresJsonText(scores, opts.onTick)),
       graphHash: scores.graphHash,
     });
     // Only the fields the index needs; the graph itself is dropped after each member.

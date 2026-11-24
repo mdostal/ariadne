@@ -701,7 +701,7 @@ items:
   - state: inbox
     at: '2026-11-23T23:43:55Z'
 - id: t-041
-  state: inbox
+  state: closed
   kind: bug
   title: Flaky under load - measure-job heartbeat test (12 000-state job, 5 s bound)
   description: 'test/measure-job.test.ts "a 12 000-state job never leaves heartbeatAt older than 5 s while it runs" failed in
@@ -715,8 +715,10 @@ items:
   severity: null
   linked_epic: null
   linked_story: null
-  closed_reason: null
-  closed_at: null
+  closed_reason: 'Real gap, not the test bound. Root cause: scores.sqlite was built with SQLite''s default synchronous FULL, so its schema transaction, its cache spills and its COMMIT each waited on fsync; on the loaded btrfs /pantheon (93% full, other lanes writing) one fsync took 8 to 20 s inside one synchronous step with no tick possible. Measured with a phase-labelled probe of measureRun plus the worker''s 0.5 s throttled heartbeat (12 000 states; 4 jobs at once beside 8-16 busy loops and 2-4 fsync loops): largest heartbeat gap 8.4-9.4 s between the tick before scores.sqlite and its first row (schema), then 1.9-2.8 s around the COMMIT, 0.7-2.1 s in the fill and 0.55 s in the scores.json stringify+write; the real test failed 4/4 that way with gaps of about 28 s. Fix: writeScoresSqlite opens its private temp file through openScoresSqliteBuild with synchronous OFF (nobody reads it before the rename, a failed build is deleted, durability equals scores.json''s, which is not fsynced either; defensive mode stays on, so the rollback journal stays, at next to no cost without fsync), and ticks after the schema, per state and per flow as rows go in, before the COMMIT and before the rename; scores.json is serialized per state and per flow (scoresJsonPieces, byte-identical to JSON.stringify(scores, null, 2), toJSON included) and written about 1 MiB per call (writePrivateAtomicPieces) with a tick per entry and one before the rename, and measureSet hashes it the same way. After, under the same load: largest gap 0.50-0.57 s in the real test (4/4 pass), at most 1.1 s in the probe; 0.50 s alone. Test: exact tick counts per phase (flows pass, scores.json, scores.sqlite), a test that synchronous reads back 0 on the build connection, and the 12 000-state job still held to 5 s (4x headroom over 1.1 s). Docs: graph-schema.md heartbeat guarantee, measure.md scores.sqlite. Re-measure (both files replaced): btrfs starts writeback of the new file inside a rename that replaces a non-empty file; under the same load that held rename() 8.2-8.8 s for scores.sqlite (118 MB) and 3.3-4.0 s for scores.json, with no tick possible. Decision (coordinator): scores.sqlite is now replaced non-atomically, by deleting the old file and then renaming the temp file to the free name, with a tick between; for a moment there is no scores.sqlite, and a crash in that window leaves none (the next measure rebuilds it); readers still never see a half-built file, and it has no reader in Epic 1. scores.json keeps its atomic replace (the UI reads it). Re-measure probe after, 4 rounds of 4 jobs under the same load: largest gap 0.51-0.91 s in two rounds; 5.0-5.3 s in one, all inside the scores.json replacing rename (5.0-5.2 s); 5.06 s in one, a host-wide 4.6 s stall of SQLite''s own writes hitting all 4 jobs at once. Documented as the honest guarantee in graph-schema.md (at most 5 s, except inside the one scores.json replacing rename, which btrfs can stretch to a few seconds under heavy disk load) and in measure.md (scores.sqlite replaced non-atomically, and why).'
+  closed_at: '2026-11-24T06:41:51Z'
   state_history:
   - state: inbox
     at: '2026-11-24T03:20:27Z'
+  - state: closed
+    at: '2026-11-24T06:41:51Z'
