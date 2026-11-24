@@ -183,10 +183,13 @@ async function main(argv: string[]): Promise<number> {
       return 2;
     }
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+    const target = values.config ? validate(loadConfig(values.config)) : null;
     const { files } = await buildSite({
       runs: positionals,
       outDir: values.out,
       config: loadChartConfig(values.config),
+      measureConfig: target?.measure,
+      allowedOrigins: target?.safety.allowedOrigins,
       title: values.title,
       ariadneVersion: pkg.version,
       noLayout: values['no-layout'],

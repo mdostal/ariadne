@@ -53,8 +53,14 @@ words, sections, form fields (required and optional), depth, modals, links out, 
 failures in light and dark. A complexity score is built from those, with weights and scales in
 config. Per flow it reports steps, clicks, typing fields, screens, branches and dead ends.
 Thresholds flag heavy screens and long flows. [docs/measures.md](docs/measures.md) has every
-definition and the reasons for the weights. Chart, Guide and Diff come next and read the same
-snapshots.
+definition and the reasons for the weights.
+
+**Chart** is built (PANT-1389, D8). `ariadne chart` turns snapshots into a static, publishable
+site. Screens are nodes, coloured by complexity score and sized by control count. Actions are
+edges, and nav areas are boxes. It has filters ("controls > 100", "flows > 10 steps", dead ends,
+role, viewport), search, a details panel with the screenshot, controls and measures, flow
+highlighting, a table view, phone layout and PNG/SVG export. See [docs/chart.md](docs/chart.md).
+Guide and Diff come next and read the same snapshots.
 
 Run summaries live in [docs/runs/](docs/runs/).
 
@@ -90,6 +96,15 @@ npx tsx src/cli.ts contrast --config configs/flayr-signed-out.json runs/<snapsho
 # Measures: no browser. Uses runs/<id>/contrast.json if present. Writes measures.json and
 # screen_measures / flow_measures / contrast_failures tables into graph.sqlite.
 npx tsx src/cli.ts measure --config configs/flayr-signed-out.json runs/<snapshot-id> --md docs/runs/<date>-measures.md [--top 20]
+```
+
+### Charting snapshots
+
+```sh
+# Crawl with "screenshots": true in the config to get screenshots in the panel.
+# Uses measures.json when present; otherwise computes the same measures at build time.
+npx tsx src/cli.ts chart runs/<desktop-id> runs/<phone-id> --out site/ --config configs/flayr-signed-out.json
+# open site/index.html (works from disk), or publish the folder as a static page
 ```
 
 Key flows, weights, scales and thresholds are under `measure` in the config, and themes under

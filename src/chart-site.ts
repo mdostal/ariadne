@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { MeasureConfig } from './config.ts';
 import { chartData, chartSnapshot, nodeSize, type ChartData, type ChartSnapshot, type MeasuresLike } from './chart.ts';
 import type { ChartConfig } from './chart-config.ts';
 import { layoutSnapshot } from './chart-layout.ts';
@@ -49,6 +50,9 @@ export interface BuildSiteOptions {
   runs: string[];
   outDir: string;
   config: ChartConfig;
+  /** For runs without measures.json: the target config's `measure` block and allowed origins. */
+  measureConfig?: MeasureConfig;
+  allowedOrigins?: string[];
   title?: string;
   ariadneVersion: string;
   /** Skip the build-time layout (the viewer lays out in the browser instead). */
@@ -97,7 +101,7 @@ export async function buildSite(opts: BuildSiteOptions): Promise<BuildSiteResult
       copyFileSync(src, join(out, rel));
       screenshots[s.id] = rel;
     }
-    const snap = chartSnapshot({ graph, measures, screenshots }, opts.config);
+    const snap = chartSnapshot({ graph, measures, screenshots, measureConfig: opts.measureConfig, allowedOrigins: opts.allowedOrigins }, opts.config);
     if (!opts.noLayout) await layoutSnapshot(snap, opts.config);
     snaps.push(snap);
     log(`${graph.snapshot.id}: ${snap.nodes.length} screens, ${snap.edges.length} links, ${snap.flows.length} flows, score ${snap.scoreSource}, ${Object.keys(screenshots).length} screenshots`);

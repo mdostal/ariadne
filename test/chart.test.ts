@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import '../src/viewer/shared.js';
 import { CHART_DEFAULTS, buildChartConfig, ChartConfigError } from '../src/chart-config.ts';
-import { chartSnapshot, deadEnds, fallbackScore, nodeSize, sectionOf, uniqueLabels } from '../src/chart.ts';
+import { chartSnapshot, nodeSize, sectionOf, uniqueLabels } from '../src/chart.ts';
 import { elkGraph, layoutSnapshot } from '../src/chart-layout.ts';
 import { snapshotSvg } from '../src/chart-site.ts';
 import { demoGraph } from './chart-helpers.ts';
@@ -18,19 +18,13 @@ test('sectionOf groups by leading segments and honours configured sections', () 
   assert.equal(sectionOf('/u/:id', { sectionDepth: 1, sections: [{ match: '^/u/', name: 'Profiles' }] }), 'Profiles');
 });
 
-test('fallbackScore is 0 for an empty screen, rises with measures, and flags heavy', () => {
-  const zero = { controls: 0, controlsAboveFold: 0, words: 0, fields: 0, depth: 0, modals: 0, linksOut: 0 };
-  assert.equal(fallbackScore(zero, cfg.fallback).score, 0);
-  assert.equal(fallbackScore(zero, cfg.fallback).heavy, false);
-  const busy = fallbackScore({ ...zero, controls: 150 }, cfg.fallback);
-  assert.ok(busy.score > 0 && busy.score < 100);
-  assert.equal(busy.heavy, true);
-  assert.match(busy.heavyReasons.join(), /controls 150 >= 100/);
-  assert.equal(busy.terms[0]!.measure, 'controls');
-});
-
-test('deadEnds: explored states with no forward edge (self loops do not count)', () => {
-  assert.deepEqual([...deadEnds(demoGraph())], ['helpb']);
+test('chartSnapshot without measures.json computes them with measure() (D7 dead ends)', () => {
+  const snap = chartSnapshot({ graph: demoGraph() }, cfg);
+  assert.equal(snap.scoreSource, 'computed');
+  assert.deepEqual(snap.nodes.filter((n) => n.deadEnd).map((n) => n.id), ['helpb']);
+  const settings = snap.nodes.find((n) => n.id === 'settings')!;
+  assert.ok(settings.score > 0 && settings.score < 100);
+  assert.ok(settings.terms.length > 0);
 });
 
 test('uniqueLabels adds the query string, then a counter', () => {
@@ -44,9 +38,8 @@ test('uniqueLabels adds the query string, then a counter', () => {
   assert.deepEqual(ns.map((n) => n.label), ['About', 'About ?region=eu', 'About ?region=eu #2', 'Home']);
 });
 
-test('chartSnapshot: fallback score, merged edges, blocked actions, sections', () => {
+test('chartSnapshot: computed score, merged edges, blocked actions, sections', () => {
   const snap = chartSnapshot({ graph: demoGraph() }, cfg);
-  assert.equal(snap.scoreSource, 'fallback');
   assert.equal(snap.nodes.length, 4);
   const by = Object.fromEntries(snap.nodes.map((n) => [n.id, n]));
   assert.equal(by.settings!.heavy, true);
@@ -74,7 +67,7 @@ test('chartSnapshot uses measures.json when it matches, and refuses one for anot
     }],
   };
   const snap = chartSnapshot({ graph: demoGraph(), measures }, cfg);
-  assert.equal(snap.scoreSource, 'measures');
+  assert.equal(snap.scoreSource, 'measures.json');
   const home = snap.nodes.find((n) => n.id === 'home')!;
   assert.equal(home.score, 77);
   assert.equal(home.deadEnd, true);
@@ -149,7 +142,7 @@ test('elkGraph groups by section; layoutSnapshot positions every node inside its
   assert.match(svg, /Demo &lt;chart&gt;/);
   assert.equal((svg.match(/<circle /g) ?? []).length >= 4, true);
   assert.match(svg, /stroke-dasharray="3 2"/); // the dead end
-  assert.match(svg, /score: fallback/);
+  assert.match(svg, /score: computed/);
 });
 
 test('chartSnapshot reads a real measures report (src/measure.ts)', async () => {
@@ -159,7 +152,7 @@ test('chartSnapshot reads a real measures report (src/measure.ts)', async () => 
   const g = demoGraph();
   const report = measure(g, c.measure, null, c.safety.allowedOrigins);
   const snap = chartSnapshot({ graph: g, measures: report }, cfg);
-  assert.equal(snap.scoreSource, 'measures');
+  assert.equal(snap.scoreSource, 'measures.json');
   for (const n of snap.nodes) {
     const s = report.screens.find((x) => x.stateId === n.id)!;
     assert.equal(n.score, s.score);

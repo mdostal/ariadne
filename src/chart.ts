@@ -1,13 +1,12 @@
 // Chart: turns snapshots (graph.json, plus measures.json when `ariadne measure` has run) into the
 // chart model the static viewer reads. One model; layouts are views over it (D0, D8).
 // Shapes: docs/chart.md. Keep the two in sync.
-import { FALLBACK_MEASURES, type ChartConfig, type FallbackMeasure } from './chart-config.ts';
-import type { Control, Edge, Graph, RiskKind, State } from './model.ts';
+import type { ChartConfig } from './chart-config.ts';
+import { DEFAULTS, type MeasureConfig } from './config.ts';
+import { measure } from './measure.ts';
+import type { Edge, Graph, RiskKind, State } from './model.ts';
 
 export const CHART_VERSION = 1;
-
-/** Roles of form fields. Matches FIELD_ROLES in measures (PANT-1388). */
-const FIELD_ROLES = new Set(['textbox', 'searchbox', 'combobox', 'listbox', 'checkbox', 'radio', 'switch', 'slider', 'spinbutton']);
 
 // ---------- the subset of measures.json the chart reads (src/measure.ts, PANT-1388) ----------
 
@@ -142,8 +141,9 @@ export interface ChartSnapshot {
   startedAt: string;
   status: string;
   stopReason: string | null;
-  /** "measures" when measures.json was used, "fallback" when the score came from the graph alone. */
-  scoreSource: 'measures' | 'fallback';
+  /** "measures.json" when `ariadne measure` had run; "computed" when the chart ran measure() itself
+   * at build time (same score, no contrast audit). */
+  scoreSource: 'measures.json' | 'computed';
   contrastThemes: string[];
   nodes: ChartNode[];
   edges: ChartEdge[];
@@ -162,14 +162,6 @@ export interface ChartData {
 }
 
 // ---------- helpers ----------
-
-function originOf(url: string): string | null {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
-}
 
 /** Section (nav area) of a route: the first configured match, else its first `depth` segments. */
 export function sectionOf(route: string, cfg: Pick<ChartConfig, 'sectionDepth' | 'sections'>): string {
@@ -206,60 +198,6 @@ export function uniqueLabels(nodes: { label: string; route: string }[]): void {
     }
   }
   for (const g of group((n) => n.label)) g.forEach((n, i) => { if (i > 0) n.label = `${n.label} #${i + 1}`; });
-}
-
-function isOutbound(c: Control, appOrigin: string | null): boolean {
-  if (c.risk === 'outbound') return true;
-  if (!c.href) return false;
-  const o = originOf(c.href);
-  return !!o && !!appOrigin && o !== appOrigin && /^https?:/.test(c.href);
-}
-
-/** Measures a graph alone gives, for the fallback score and the panel. */
-export function graphMeasures(s: State, appOrigin: string | null): Record<FallbackMeasure | 'hidden', number> {
-  const shown = s.controls.filter((c) => c.visibility !== 'hidden');
-  return {
-    controls: shown.length,
-    controlsAboveFold: s.controls.filter((c) => c.visibility === 'visible').length,
-    hidden: s.controls.length - shown.length,
-    words: Math.round(s.textLength / 6),
-    fields: shown.filter((c) => FIELD_ROLES.has(c.role)).length,
-    depth: s.depth,
-    modals: s.dialogs.length,
-    linksOut: shown.filter((c) => isOutbound(c, appOrigin)).length,
-  };
-}
-
-/** score = 100 * sum(w * v / (v + scale)) / sum(w), the same shape as the measures score. */
-export function fallbackScore(
-  values: Record<FallbackMeasure, number>,
-  fb: ChartConfig['fallback'],
-): { score: number; terms: ChartTerm[]; heavy: boolean; heavyReasons: string[] } {
-  const totalW = FALLBACK_MEASURES.reduce((a, k) => a + fb.weights[k], 0) || 1;
-  const terms: ChartTerm[] = [];
-  let score = 0;
-  for (const k of FALLBACK_MEASURES) {
-    const v = Math.max(0, values[k]);
-    const pts = (100 * fb.weights[k] * (v / (v + fb.scales[k]))) / totalW;
-    score += pts;
-    terms.push({ measure: k, value: v, points: Math.round(pts * 10) / 10 });
-  }
-  terms.sort((a, b) => b.points - a.points);
-  score = Math.round(score * 10) / 10;
-  const heavyReasons: string[] = [];
-  if (score >= fb.heavy.score) heavyReasons.push(`score ${score} >= ${fb.heavy.score}`);
-  for (const k of FALLBACK_MEASURES) {
-    const t = fb.heavy[k];
-    if (t !== undefined && values[k] >= t) heavyReasons.push(`${k} ${values[k]} >= ${t}`);
-  }
-  return { score, terms, heavy: heavyReasons.length > 0, heavyReasons };
-}
-
-/** Explored states with no action leading to another state (only Back gets you out). */
-export function deadEnds(g: Graph): Set<string> {
-  const forward = new Set<string>();
-  for (const e of g.edges) if (e.to && e.to !== e.from) forward.add(e.from);
-  return new Set(g.states.filter((s) => s.explored && !forward.has(s.id)).map((s) => s.id));
 }
 
 function edgeId(from: string, to: string): string {
@@ -315,7 +253,11 @@ function chartFlow(f: MeasuresFlowLike, edgeIds: Set<string>): ChartFlow {
 
 export interface SnapshotInput {
   graph: Graph;
+  /** measures.json from `ariadne measure`. When absent the chart computes the same report itself. */
   measures?: MeasuresLike | null;
+  /** Used only when `measures` is absent. Defaults to the crawl defaults (src/config.ts). */
+  measureConfig?: MeasureConfig;
+  allowedOrigins?: string[];
   /** Site-relative screenshot path per state id (the site builder copies the files). */
   screenshots?: Record<string, string>;
 }
@@ -323,13 +265,13 @@ export interface SnapshotInput {
 /** Builds one snapshot of the chart model. Pure: no I/O, no layout. */
 export function chartSnapshot(input: SnapshotInput, cfg: ChartConfig): ChartSnapshot {
   const { graph: g } = input;
-  const measures = input.measures && input.measures.snapshotId === g.snapshot.id ? input.measures : null;
-  if (input.measures && !measures) {
+  if (input.measures && input.measures.snapshotId !== g.snapshot.id) {
     throw new Error(`measures.json is for ${input.measures.snapshotId}, not ${g.snapshot.id}`);
   }
-  const appOrigin = originOf(g.snapshot.startUrl);
-  const ms = new Map((measures?.screens ?? []).map((s) => [s.stateId, s]));
-  const ends = measures?.deadEnds ? new Set(measures.deadEnds) : deadEnds(g);
+  const measures: MeasuresLike =
+    input.measures ?? measure(g, input.measureConfig ?? DEFAULTS.measure, null, input.allowedOrigins ?? []);
+  const ms = new Map(measures.screens.map((s) => [s.stateId, s]));
+  const ends = new Set(measures.deadEnds ?? []);
   const edges = mergeEdges(g.edges);
   const outDeg = new Map<string, number>();
   const inDeg = new Map<string, number>();
@@ -347,9 +289,8 @@ export function chartSnapshot(input: SnapshotInput, cfg: ChartConfig): ChartSnap
   const visRank: Record<string, number> = { visible: 0, folded: 1, hidden: 2 };
 
   const nodes: ChartNode[] = g.states.map((s) => {
-    const gm = graphMeasures(s, appOrigin);
     const mm = ms.get(s.id);
-    const fb = mm ? null : fallbackScore(gm, cfg.fallback);
+    if (!mm) throw new Error(`measures for ${g.snapshot.id} have no screen ${s.id}`);
     const blocked = blockedBy.get(s.id) ?? [];
     const sorted = [...s.controls].sort((a, b) => (visRank[a.visibility] ?? 3) - (visRank[b.visibility] ?? 3));
     return {
@@ -362,27 +303,27 @@ export function chartSnapshot(input: SnapshotInput, cfg: ChartConfig): ChartSnap
       section: sectionOf(s.route, cfg),
       dialogs: s.dialogs,
       tabs: s.selectedTabs,
-      score: mm ? mm.score : fb!.score,
-      heavy: mm ? mm.heavy : fb!.heavy,
-      heavyReasons: mm ? mm.heavyReasons ?? [] : fb!.heavyReasons,
-      deadEnd: mm?.deadEnd ?? ends.has(s.id),
+      score: mm.score,
+      heavy: mm.heavy,
+      heavyReasons: mm.heavyReasons ?? [],
+      deadEnd: mm.deadEnd ?? ends.has(s.id),
       m: {
-        controls: mm?.controls ?? gm.controls,
-        aboveFold: mm?.controlsAboveFold ?? gm.controlsAboveFold,
-        hidden: mm?.controlsHidden ?? gm.hidden,
-        words: mm?.words ?? gm.words,
-        sections: mm?.sections ?? null,
-        fields: mm?.fields ?? gm.fields,
-        required: mm?.requiredFields ?? null,
-        depth: mm?.depth ?? gm.depth,
-        modals: mm?.modals ?? gm.modals,
-        linksOut: mm?.linksOut ?? gm.linksOut,
-        contrast: mm?.contrastFailures ?? null,
+        controls: mm.controls ?? s.controls.filter((c) => c.visibility !== 'hidden').length,
+        aboveFold: mm.controlsAboveFold ?? null,
+        hidden: mm.controlsHidden ?? null,
+        words: mm.words ?? null,
+        sections: mm.sections ?? null,
+        fields: mm.fields ?? null,
+        required: mm.requiredFields ?? null,
+        depth: mm.depth ?? s.depth,
+        modals: mm.modals ?? s.dialogs.length,
+        linksOut: mm.linksOut ?? null,
+        contrast: mm.contrastFailures ?? null,
         blocked: blocked.length,
         out: outDeg.get(s.id) ?? 0,
         in: inDeg.get(s.id) ?? 0,
       },
-      terms: mm ? (mm.terms ?? []).map((t) => ({ measure: t.measure, value: t.value, points: t.points })) : fb!.terms,
+      terms: (mm.terms ?? []).map((t) => ({ measure: t.measure, value: t.value, points: t.points })),
       screenshot: input.screenshots?.[s.id] ?? null,
       controls: sorted.slice(0, cfg.maxControlsListed).map((c) => [c.role, c.name, c.visibility, c.risk]),
       blocked,
@@ -407,11 +348,11 @@ export function chartSnapshot(input: SnapshotInput, cfg: ChartConfig): ChartSnap
     startedAt: g.snapshot.startedAt,
     status: g.snapshot.status,
     stopReason: g.snapshot.stopReason,
-    scoreSource: measures ? 'measures' : 'fallback',
-    contrastThemes: measures?.contrastThemes ?? [],
+    scoreSource: input.measures ? 'measures.json' : 'computed',
+    contrastThemes: measures.contrastThemes ?? [],
     nodes,
     edges,
-    flows: (measures?.flows ?? []).map((f) => chartFlow(f, edgeIds)),
+    flows: (measures.flows ?? []).map((f) => chartFlow(f, edgeIds)),
     sections,
     laidOut: false,
   };

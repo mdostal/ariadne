@@ -3,26 +3,11 @@
 import { readFileSync } from 'node:fs';
 import { merge } from './config.ts';
 
-/** Graph-only measures the fallback score can use when no measures.json exists for a snapshot. */
-export const FALLBACK_MEASURES = ['controls', 'controlsAboveFold', 'words', 'fields', 'depth', 'modals', 'linksOut'] as const;
-export type FallbackMeasure = (typeof FALLBACK_MEASURES)[number];
-
 export interface ChartConfig {
   /** Leading route segments that name a section (nav area): 1 groups /help/a and /help/b under "help". */
   sectionDepth: number;
   /** Route patterns (regex source) mapped to a named section before sectionDepth applies. First match wins. */
   sections: { match: string; name: string }[];
-  /**
-   * Score used when a snapshot has no measures.json (from `ariadne measure`). Same formula as
-   * measures (score = 100 * sum(w * v / (v + scale)) / sum(w)), over the measures the graph alone
-   * can give. The viewer labels such scores "fallback".
-   */
-  fallback: {
-    weights: Record<FallbackMeasure, number>;
-    scales: Record<FallbackMeasure, number>;
-    /** Heavy when the score, or any listed measure, reaches its threshold. */
-    heavy: { score: number } & Partial<Record<FallbackMeasure, number>>;
-  };
   /** Upper bounds of the colour bins for the score (0-100). One more bin covers the rest. */
   scoreBins: number[];
   /** Node diameter range in px; size follows sqrt(controls), capped at sizeMaxControls. */
@@ -38,12 +23,6 @@ export interface ChartConfig {
 export const CHART_DEFAULTS: ChartConfig = {
   sectionDepth: 1,
   sections: [],
-  fallback: {
-    // Mirrors the measure defaults (docs/measures.md) for the measures a graph alone has.
-    weights: { controls: 3, controlsAboveFold: 1, words: 2, fields: 2, depth: 1, modals: 1, linksOut: 0.5 },
-    scales: { controls: 60, controlsAboveFold: 25, words: 600, fields: 6, depth: 3, modals: 2, linksOut: 10 },
-    heavy: { score: 55, controls: 100, controlsAboveFold: 40, words: 1500, fields: 12 },
-  },
   scoreBins: [20, 35, 50, 65],
   nodeSize: { min: 18, max: 72, sizeMaxControls: 300 },
   filters: { controlsOver: 100, flowStepsOver: 10 },
@@ -72,10 +51,6 @@ export function validateChartConfig(c: ChartConfig): ChartConfig {
       errs.push(`chart.sections: invalid regex ${s.match}`);
     }
     if (!s.name) errs.push('chart.sections: every entry needs a name');
-  }
-  for (const k of FALLBACK_MEASURES) {
-    if (!(c.fallback.weights[k] >= 0)) errs.push(`chart.fallback.weights.${k} must be >= 0`);
-    if (!(c.fallback.scales[k] > 0)) errs.push(`chart.fallback.scales.${k} must be > 0`);
   }
   if (!c.scoreBins.every((b, i) => b > 0 && b < 100 && (i === 0 || b > c.scoreBins[i - 1]!))) {
     errs.push('chart.scoreBins must be increasing numbers between 0 and 100');

@@ -499,7 +499,7 @@
     lg.innerHTML = '';
     var colors = S.binColors(CFG.scoreBins, st.theme);
     var labels = S.binLabels(CFG.scoreBins);
-    lg.appendChild(el('span', { class: 'muted', text: 'Score' + (st.snap.scoreSource === 'fallback' ? ' (from graph)' : '') }));
+    lg.appendChild(el('span', { class: 'muted', text: 'Score' + (st.snap.scoreSource === 'computed' ? ' (computed at build, no contrast audit)' : '') }));
     colors.forEach(function (c, i) {
       var sw = el('span', { class: 'sw' });
       sw.style.background = c;
