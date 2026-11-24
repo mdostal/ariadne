@@ -106,6 +106,26 @@ reachable", "step 2 /checkout/ not found from state …" or "final action /publi
 **Long flows:** a flow is long when any measure reaches `measure.thresholds.flow.*`. The defaults
 are steps 10, clicks 10, typingFields 8 and screens 6.
 
+### Typical path (PANT-1390)
+
+Every flow is measured twice. `flows[i]` is the **shortest** path (fewest steps; ties go to the
+edge discovered first). `flows[i].typical` is the **typical** path: the cheapest path by
+`measure.typical`, which models a person who uses what they can see:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `stepCost` | 1 | Cost of every step. |
+| `visibilityCost` | visible 0, folded 0.5, hidden 1.5 | Extra cost by where the control was: in the first viewport, below the fold, or inside a closed menu or collapsed section. |
+| `labelCosts` | [] | `{ match, cost }`: extra cost (negative = cheaper) when the step's label matches; first match wins. `stepCost + cost` must stay above 0. |
+
+The typical path also passes through the flow's `typicalVia` waypoints after its `via`, e.g. the
+nav page a person would open first (`/campaigns` before `/campaigns/new`). `cost` is the path's
+total cost and `steps` its step count, so the two can be compared with the shortest path's steps.
+Each variant also reports `heaviest`, the highest-scoring screen on its path.
+
+`observedMedianSteps` on a flow is the median steps seen in real traffic. It is hand-entered
+until PostHog is wired in. The report shows it next to the crawl minimum.
+
 ### Dead ends
 
 A state is a dead end when it was explored, sits below the crawl's depth cap, and has no edge

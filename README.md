@@ -56,6 +56,13 @@ Thresholds flag heavy screens and long flows. [docs/measures.md](docs/measures.m
 definition and the reasons for the weights. Chart, Guide and Diff come next and read the same
 snapshots.
 
+**Main flows and the report** (PANT-1390, D8): signed-in crawls of dev.flayr.social as our own
+Clerk test users ([docs/auth.md](docs/auth.md)), a typical path next to the shortest one for every
+flow, and `ariadne report`, a one-page ranking of the screens and flows that most need
+simplifying, grouped by clean-up epic ([docs/report.md](docs/report.md)). flayr's six main flows
+are in `configs/flayr-dev-trial.json` and `configs/flayr-dev-paid.json`. Reports live in
+[docs/reports/](docs/reports/).
+
 Run summaries live in [docs/runs/](docs/runs/).
 
 ## Using the crawler
@@ -92,6 +99,19 @@ npx tsx src/cli.ts contrast --config configs/flayr-signed-out.json runs/<snapsho
 npx tsx src/cli.ts measure --config configs/flayr-signed-out.json runs/<snapshot-id> --md docs/runs/<date>-measures.md [--top 20]
 ```
 
+### Signed-in crawls and the report
+
+```sh
+# Sign the role's own Clerk test user in (dev instances only); writes .auth/<role>.json
+npx tsx src/cli.ts auth --config configs/flayr-dev-trial.json
+npx tsx src/cli.ts crawl --config configs/flayr-dev-trial.json --viewport desktop --session-limit 500
+npx tsx src/cli.ts measure --config configs/flayr-dev-trial.json runs/<snapshot-id>
+
+# One page: flows (shortest vs typical vs observed median, heaviest screen) and screens to simplify, by epic
+npx tsx src/cli.ts report --config configs/flayr-dev-trial.json runs/<trial>=trial runs/<paid>=paid \
+  --html docs/reports/<date>-flayr.html --md docs/reports/<date>-flayr.md
+```
+
 Key flows, weights, scales and thresholds are under `measure` in the config, and themes under
 `contrast` (see [docs/measures.md](docs/measures.md)).
 
@@ -116,9 +136,11 @@ signature tuning (`ignoreQueryParams`, `ignoreSelectors` for carousels or ticker
   pay, delete, invite, send, post, …), form submits, sign-out, downloads, and links or auth that
   leave the app. They appear as edges with `activated: false`.
 - Every non-GET/HEAD/OPTIONS request is aborted, and so are third-party analytics and ad pixels.
+  Convex mutation/action frames on the WebSocket are dropped too (`safety.webSocketBlock`).
   Typing never presses Enter.
 - One crawl per machine (`~/.ariadne/crawl.lock`), one browser, a delay of at least 250 ms
   between actions (flayr: 1 s), and a pause while the 1-minute load average is above `maxLoadAvg`
   (30 on dragon).
-- Signed-in crawls use our own test accounts only (Clerk testing tokens / the dev test users in
-  flayr's e2e fixtures), on dev.flayr.social, never prod sign-in with a real person's login.
+- Signed-in crawls use our own test accounts only (Clerk `+clerk_test` users on the dev
+  instance, as in flayr's e2e), on dev.flayr.social, never prod sign-in with a real person's
+  login. `ariadne auth` refuses non-allow-listed origins and any Clerk key that is not `pk_test_`.

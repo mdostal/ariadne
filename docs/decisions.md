@@ -182,3 +182,24 @@ that the two still agree.
 - **Dead end.** An explored state below the depth cap with no edge onward except to itself.
   Mapped-but-unpressed edges count as onward, because a user can take them. Unexplored or
   depth-capped states are not judged, so the crawl budget does not create false dead ends.
+
+## D8. Signed-in crawls, main flows and the report (2026-11-24, PANT-1390)
+
+- **Sign-in through Clerk's development test addresses, not testing tokens.** `@clerk/testing`
+  ticket sign-in (flayr's e2e fixtures) needs the instance's secret key. Clerk dev instances
+  verify `+clerk_test` addresses with a fixed code and no secret, and flayr's own e+ e2e uses the
+  same addresses, so Ariadne creates its own `ariadne-<role>+clerk_test@flayr.social` users on
+  dev. It refuses unless the origin is allow-listed and the page's Clerk key is `pk_test_`, so it
+  cannot sign in to production even if pointed there by mistake. Paid tiers go through flayr's dev
+  tier endpoint with a key from the environment (docs/auth.md).
+- **WebSocket guard.** flayr's writes are Convex mutations over a WebSocket. The HTTP guard never
+  sees them, so a click that slips past the name rules could still write. `safety.webSocketBlock`
+  drops Convex `Mutation`/`Action` frames by default. Queries pass, so pages render.
+- **Shortest and typical, side by side.** The shortest path is a lower bound nobody walks; real
+  users follow what is visible and go through the nav page they know. The typical path is a
+  weighted shortest path (Dijkstra) with visibility and label costs plus `typicalVia` waypoints,
+  all in config. Both report their heaviest screen. Observed medians from PostHog will sit next
+  to them; until then the field is hand-entered and the report says "not yet".
+- **Report is a static page.** One self-contained HTML file (no scripts, no fetches) plus
+  markdown, built from `measures.json` so it can be regenerated without a browser. The ranking
+  favours flows the crawl could not reach and heavy screens on many main flows (docs/report.md).
