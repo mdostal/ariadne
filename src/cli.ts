@@ -3,13 +3,16 @@
 // ariadne summarize <graph.json> [--out <file.md>] [--top N]
 // ariadne contrast --config <file> <runDir|graph.json> [--out contrast.json] [--max-states N] [--session-limit SEC]
 // ariadne measure --config <file> <runDir|graph.json> [--contrast <file>] [--out measures.json] [--md <file>] [--top N]
+// ariadne chart <runDir|graph.json>... --out <dir> [--config <target config>] [--title T] [--no-layout]
 import { parseArgs } from 'node:util';
-import { writeFileSync, mkdirSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { readContrast, runContrast } from './contrast.ts';
 import { measure } from './measure.ts';
 import { measuresMarkdown, writeMeasuresSqlite } from './measure-out.ts';
 import { writeFileAtomic } from './store.ts';
+import { loadChartConfig } from './chart-config.ts';
+import { buildSite } from './chart-site.ts';
 import { loadConfig, validate } from './config.ts';
 import { crawl } from './crawler.ts';
 import { acquireLock } from './lock.ts';
@@ -22,7 +25,8 @@ const USAGE = `Usage:
   ariadne summarize <graph.json> [--out <file.md>] [--top N]
   ariadne contrast --config <file> <runDir|graph.json> [--out <contrast.json>] [--max-states N] [--session-limit SEC]
   ariadne measure --config <file> <runDir|graph.json> [--contrast <contrast.json>] [--out <measures.json>]
-                  [--md <measures.md>] [--top N] [--no-sqlite]`;
+                  [--md <measures.md>] [--top N] [--no-sqlite]
+  ariadne chart <runDir|graph.json>... --out <dir> [--config <target config>] [--title <text>] [--no-layout]`;
 
 /** A run directory or a graph.json path -> [graph.json path, run directory]. */
 function graphPaths(p: string): [string, string] {
@@ -161,6 +165,37 @@ async function main(argv: string[]): Promise<number> {
     if (!values['no-sqlite'] && existsSync(sqlite)) writeMeasuresSqlite(report, sqlite, contrast);
     writeOut(values.md, measuresMarkdown(report, Number(values.top), contrast));
     if (values.md) console.log(`measures: ${outFile}, ${values.md}`);
+    return 0;
+  }
+  if (cmd === 'chart') {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: {
+        out: { type: 'string' },
+        config: { type: 'string' },
+        title: { type: 'string' },
+        'no-layout': { type: 'boolean', default: false },
+      },
+    });
+    if (!positionals.length || !values.out) {
+      console.error(USAGE);
+      return 2;
+    }
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+    const target = values.config ? validate(loadConfig(values.config)) : null;
+    const { files } = await buildSite({
+      runs: positionals,
+      outDir: values.out,
+      config: loadChartConfig(values.config),
+      measureConfig: target?.measure,
+      allowedOrigins: target?.safety.allowedOrigins,
+      title: values.title,
+      ariadneVersion: pkg.version,
+      noLayout: values['no-layout'],
+      log: (m) => console.log(m),
+    });
+    console.log(`chart: ${values.out}/index.html (${files.length} files)`);
     return 0;
   }
   console.error(USAGE);

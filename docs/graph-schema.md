@@ -71,6 +71,7 @@ document in sync. Bump `SCHEMA_VERSION` on any breaking change. Readers reject o
 | `discoveredAt` | ISO time. |
 | `explored` | All candidate actions were tried (or capped). |
 | `actionsCapped` | Candidate actions skipped by `maxActionsPerState`. |
+| `screenshot` | JPEG path relative to the run directory (`screenshots/<id>.jpg`), when the crawl ran with `screenshots: true`. Absent or `null` otherwise. Added in PANT-1389 for the chart. |
 
 ### Control
 
