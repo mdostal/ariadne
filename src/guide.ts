@@ -95,7 +95,7 @@ export function matchGoals(g: Graph, query: string, s: GuideSettings): GoalTarge
       overlap(q, st.title),
       overlap(q, [...st.dialogs, ...st.selectedTabs].join(' ')),
       0.9 * overlap(q, route),
-      0.85 * overlap(q, `${st.title} ${st.headings.join(' ')} ${route}`),
+      0.85 * overlap(q, [st.title, ...st.headings, ...st.dialogs, ...st.selectedTabs, route].join(' ')),
     );
     if (score <= 0) continue;
     const label = st.dialogs[0] ?? st.headings[0] ?? (st.title || st.route);
@@ -107,12 +107,14 @@ export function matchGoals(g: Graph, query: string, s: GuideSettings): GoalTarge
   out.push(...screens.values());
 
   // Controls whose name says the thing ("Connect ad account", "Get started"). A control that leads
-  // to a known state is already covered by that screen, so only controls without one count here.
-  const leads = new Set(g.edges.filter((e) => e.to && e.activated).map((e) => `${e.from}|${e.action.controlKey}`));
+  // to a known state anywhere (a nav link, a tab) is covered by that screen, so only controls that
+  // never led anywhere count here: mapped-but-never-pressed ones, mostly.
+  const base = (key: string | null) => (key ? key.slice(0, key.lastIndexOf('|')) : '');
+  const leadsByName = new Set(g.edges.filter((e) => e.to && e.to !== e.from).map((e) => base(e.action.controlKey)));
   const controls = new Map<string, GoalTarget>();
   for (const st of g.states) {
     for (const c of st.controls) {
-      if (c.visibility === 'hidden' || !c.name || leads.has(`${st.id}|${c.key}`)) continue;
+      if (c.visibility === 'hidden' || !c.name || leadsByName.has(base(c.key))) continue;
       const score = 0.95 * overlap(q, c.name);
       if (score <= 0) continue;
       const key = `${c.role}|${norm(c.name)}`;
@@ -195,9 +197,8 @@ export interface Step {
   instruction: string;
   /** null for navigate steps. */
   control: StepControl | null;
-  /** select: the option value and label; navigate: the URL. Never the crawler's typed text. */
+  /** select: the option value; navigate: the URL. Never the crawler's typed text. */
   value: string | null;
-  valueLabel: string | null;
   from: StepState;
   /** null for the finishing step on a control that was never pressed. */
   to: StepState | null;
@@ -265,10 +266,8 @@ function instruction(e: Edge, c: Control | undefined, where: string | null): str
 }
 
 function optionLabel(e: Edge): string | null {
-  // The crawler labels select edges `select combobox "Region" = "eu"`; option labels are not stored
-  // on the control, so take the label text when present, else the value.
-  const m = /= "(.*)"$/.exec(e.label);
-  return m ? m[1] : (e.action.value ?? null);
+  // Snapshots store the option value, not its label (Control has no options list).
+  return e.action.value || null;
 }
 
 function stepState(s: State): StepState {
@@ -289,7 +288,6 @@ function buildStep(n: number, e: Edge, g: Graph, byId: Map<string, State>, final
       ? { key: c.key, role: c.role, name: c.name, tag: c.tag, selector: c.selector, playwright: playwrightLocator(c), href: c.href, box: c.box, visibility: c.visibility, placement: where!, inDialog: c.inDialog }
       : null,
     value: e.action.type === 'select' || e.action.type === 'navigate' ? e.action.value : null,
-    valueLabel: e.action.type === 'select' ? optionLabel(e) : null,
     from: stepState(from),
     to: to ? stepState(to) : null,
     risk,

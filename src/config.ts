@@ -302,7 +302,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     maxAlternatives: 3,
     stopWords: [
       'how', 'do', 'does', 'i', 'can', 'to', 'the', 'a', 'an', 'my', 'me', 'where', 'is', 'are', 'what', 'find',
-      'go', 'get', 'page', 'screen', 'please', 'want', 'show', 'of', 'in', 'on', 'for', 'and', 'with', 'it', 'you',
+      'go', 'get', 'page', 'screen', 'please', 'want', 'show', 'see', 'view', 'look', 'visit', 'open', 'reach', 'of', 'in', 'on', 'for', 'and', 'with', 'it', 'you',
     ],
     server: { host: '127.0.0.1', port: 8790, corsOrigins: [], driftLog: 'runs/guide-drift.jsonl', maxBodyBytes: 16384 },
   },
