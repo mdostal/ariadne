@@ -192,6 +192,9 @@ that the two still agree.
   dev. It refuses unless the origin is allow-listed and the page's Clerk key is `pk_test_`, so it
   cannot sign in to production even if pointed there by mistake. Paid tiers go through flayr's dev
   tier endpoint with a key from the environment (docs/auth.md).
+  *Revised the same day:* dev sign-up turned out to sit behind a Cloudflare Turnstile check, so a
+  new test user needs a Clerk testing token after all (dev secret key or a minted token from the
+  environment, `sk_test_` only). Ariadne does not try to get past the check any other way.
 - **WebSocket guard.** flayr's writes are Convex mutations over a WebSocket. The HTTP guard never
   sees them, so a click that slips past the name rules could still write. `safety.webSocketBlock`
   drops Convex `Mutation`/`Action` frames by default. Queries pass, so pages render.

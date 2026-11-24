@@ -143,4 +143,4 @@ signature tuning (`ignoreQueryParams`, `ignoreSelectors` for carousels or ticker
   (30 on dragon).
 - Signed-in crawls use our own test accounts only (Clerk `+clerk_test` users on the dev
   instance, as in flayr's e2e), on dev.flayr.social, never prod sign-in with a real person's
-  login. `ariadne auth` refuses non-allow-listed origins and any Clerk key that is not `pk_test_`.
+  login. `ariadne auth` refuses non-allow-listed origins and any Clerk key that is not `pk_test_`. New test users need a Clerk testing token (`CLERK_SECRET_KEY`, `sk_test_` only) to pass the sign-up bot check; Ariadne never tries to solve it.

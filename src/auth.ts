@@ -52,6 +52,10 @@ export interface SignInConfig {
   /** Optional plan for the role (paid users). Fails loudly when the key env var is missing. */
   tier?: TierConfig | null;
   timeoutMs: number;
+  /** Clerk testing token (passes the sign-up bot check, as @clerk/testing does). Read from
+   * `tokenEnv`, or fetched with the development secret key in `secretKeyEnv` (sk_test_ only).
+   * Optional: without either, existing test users still sign in; only sign-up may stop at the bot check. */
+  testingToken: { secretKeyEnv: string; tokenEnv: string };
 }
 
 export const SIGN_IN_DEFAULTS: Omit<SignInConfig, 'email'> = {
@@ -66,6 +70,7 @@ export const SIGN_IN_DEFAULTS: Omit<SignInConfig, 'email'> = {
   after: [],
   tier: null,
   timeoutMs: 60000,
+  testingToken: { secretKeyEnv: 'CLERK_SECRET_KEY', tokenEnv: 'CLERK_TESTING_TOKEN' },
 };
 
 /** role.signIn over the defaults. */
@@ -88,6 +93,46 @@ export function preflight(startUrl: string, s: SignInConfig, publishableKey: str
   if (!new RegExp(s.publishableKeyPattern).test(publishableKey)) {
     throw new AuthRefused(`sign-in refused: Clerk key ${publishableKey.slice(0, 8)}… is not a development instance`);
   }
+}
+
+/** Clerk's Frontend API host, encoded in the publishable key: pk_test_<base64("host$")>. */
+export function frontendApiFromKey(pk: string): string | null {
+  const m = pk.match(/^pk_(test|live)_(.+)$/);
+  if (!m) return null;
+  const host = Buffer.from(m[2], 'base64').toString('utf8');
+  return host.endsWith('$') && /^[a-z0-9.-]+$/i.test(host.slice(0, -1)) ? host.slice(0, -1) : null;
+}
+
+/** A testing token from the env, or from Clerk's Backend API with a development secret key. */
+export async function testingToken(
+  s: SignInConfig, env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch,
+): Promise<string | null> {
+  const direct = env[s.testingToken.tokenEnv];
+  if (direct) return direct;
+  const sk = env[s.testingToken.secretKeyEnv];
+  if (!sk) return null;
+  if (!sk.startsWith('sk_test_')) throw new AuthRefused(`sign-in refused: ${s.testingToken.secretKeyEnv} is not a development secret key`);
+  const res = await fetchImpl('https://api.clerk.com/v1/testing_tokens', { method: 'POST', headers: { Authorization: `Bearer ${sk}` } });
+  if (!res.ok) throw new Error(`Clerk testing token: HTTP ${res.status}`);
+  const body = (await res.json()) as { token?: string };
+  if (!body.token) throw new Error('Clerk testing token: no token in the response');
+  return body.token;
+}
+
+/** Adds the testing token to every Frontend API call and marks the client captcha-bypassed (what @clerk/testing does). */
+async function useTestingToken(context: BrowserContext, fapi: string, token: string): Promise<void> {
+  await context.route(`https://${fapi}/v1/**`, async (route) => {
+    const url = new URL(route.request().url());
+    url.searchParams.set('__clerk_testing_token', token);
+    const res = await route.fetch({ url: url.href });
+    if (!(res.headers()['content-type'] ?? '').includes('json')) return route.fulfill({ response: res });
+    type C = { captcha_bypass?: boolean } | undefined;
+    const json = (await res.json().catch(() => null)) as { response?: C; client?: C } | null;
+    if (!json) return route.fulfill({ response: res });
+    if (json.response?.captcha_bypass === false) json.response.captcha_bypass = true;
+    if (json.client?.captcha_bypass === false) json.client.captcha_bypass = true;
+    return route.fulfill({ response: res, json });
+  });
 }
 
 async function publishableKey(page: Page): Promise<string | null> {
@@ -169,11 +214,20 @@ async function signInOnPage(
   {
     await page.goto(new URL(s.signInPath, origin).href, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => !!(window as unknown as { Clerk?: { loaded?: boolean } }).Clerk?.loaded, null, { timeout: s.timeoutMs }).catch(() => {});
-    preflight(cfg.startUrl, s, await publishableKey(page));
+    const pk = await publishableKey(page);
+    preflight(cfg.startUrl, s, pk);
+    const token = await testingToken(s);
+    const fapi = frontendApiFromKey(pk!);
+    if (token && fapi) {
+      await useTestingToken(context, fapi, token);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => !!(window as unknown as { Clerk?: { loaded?: boolean } }).Clerk?.loaded, null, { timeout: s.timeoutMs }).catch(() => {});
+      log('Clerk testing token in use');
+    }
 
     let created = false;
     if ((await enterEmailAndCode(page, s)) === 'no-account') {
-      log(`no account for ${s.email}; signing up`);
+      log(`no account for ${s.email}; signing up${token ? '' : ' (no testing token: the sign-up bot check may stop this; see docs/auth.md)'}`);
       await page.goto(new URL(s.signUpPath, origin).href, { waitUntil: 'domcontentloaded' });
       if ((await enterEmailAndCode(page, s)) !== 'ok') throw new Error('sign-up did not reach the code step');
       created = true;
