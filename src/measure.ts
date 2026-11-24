@@ -323,17 +323,26 @@ export function measureFlow(g: Graph, spec: FlowSpec, cfg: MeasureConfig, dead =
   const states = [r.start, ...r.path.map((e) => e.to!)];
   const steps: FlowStep[] = r.path.map((e) => ({ from: e.from, to: e.to, label: e.label, type: e.action.type, activated: e.activated }));
   const last = states[states.length - 1];
+  let finEdge: Edge | null = null;
   if (spec.finalAction) {
     const re = new RegExp(spec.finalAction, 'i');
     const fin = g.edges.find((e) => e.from === last && re.test(e.label));
+    finEdge = fin ?? null;
     if (!fin) return { ...base, reason: `final action /${spec.finalAction}/ not found on state ${last}`, states, path: steps };
     steps.push({ from: fin.from, to: fin.to, label: fin.label, type: fin.action.type, activated: fin.activated });
   }
-  // Typing: typed actions on the path, plus required text fields on each path state that the path
-  // does not already type into.
+  // Typing: typed actions on the path, plus required text fields the path leaves empty on states
+  // where it uses a form (types there, or its step out is a form submit). A required field in some
+  // other form on the page (a newsletter box) is not in the way, so it does not count.
   const typedKeys = new Set(r.path.filter((e) => e.action.type === 'type').map((e) => `${e.from}|${e.action.controlKey}`));
+  const outOf = new Map<string, Edge>();
+  r.path.forEach((e) => { if (!outOf.has(e.from)) outOf.set(e.from, e); });
+  if (finEdge) outOf.set(last, finEdge);
+  const usesForm = (id: string) =>
+    r.path.some((e) => e.from === id && e.action.type === 'type') || outOf.get(id)?.risk === 'form-submit';
   let mustType = 0;
-  for (const id of states) {
+  for (const id of new Set(states)) {
+    if (!usesForm(id)) continue;
     for (const c of byId.get(id)!.controls) {
       if (c.required && TEXT_ENTRY_ROLES.has(c.role) && c.visibility !== 'hidden' && !typedKeys.has(`${id}|${c.key}`)) mustType++;
     }

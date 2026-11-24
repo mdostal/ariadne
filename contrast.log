@@ -1,0 +1,29 @@
+(node:3084841) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+theme light: 12 states
+  light f824aca9a40c1a1e /: ok 8 failing, 143 to review
+  light 420d5602c23f5aae /ai-setup: ok 12 failing, 0 to review
+  light 86873ecdc77ab6e8 /developers: theme-not-applied (<html class=""> lacks twilight)
+  light 189037ff8e3c1b15 /testimonials: ok 15 failing, 4 to review
+  light b4866ef6e251d0e2 /sign-in: ok 0 failing, 2 to review
+  light 8e0756c1ce21ebc5 /sign-up: ok 0 failing, 31 to review
+  light e574f7a565e65866 /: ok 8 failing, 145 to review
+  light cdd426ee0a4994aa /case-studies/print-daily-queue: ok 18 failing, 17 to review
+  light f7726cc66bc44d84 /privacy: ok 15 failing, 0 to review
+  light 0a7d4417bd78d9f1 /terms: ok 11 failing, 0 to review
+  light 754789f83c432ac6 /security: ok 13 failing, 0 to review
+  light e3fc37545a1b14c5 /pricing: ok 35 failing, 81 to review
+theme dark: 12 states
+  dark f824aca9a40c1a1e /: ok 8 failing, 143 to review
+  dark 420d5602c23f5aae /ai-setup: ok 1 failing, 0 to review
+  dark 86873ecdc77ab6e8 /developers: theme-not-applied (<html class=""> lacks flare)
+  dark 189037ff8e3c1b15 /testimonials: ok 1 failing, 4 to review
+  dark b4866ef6e251d0e2 /sign-in: ok 0 failing, 6 to review
+  dark 8e0756c1ce21ebc5 /sign-up: ok 0 failing, 31 to review
+  dark e574f7a565e65866 /: ok 8 failing, 145 to review
+  dark cdd426ee0a4994aa /case-studies/print-daily-queue: ok 1 failing, 12 to review
+  dark f7726cc66bc44d84 /privacy: ok 1 failing, 0 to review
+  dark 0a7d4417bd78d9f1 /terms: ok 1 failing, 0 to review
+  dark 754789f83c432ac6 /security: ok 1 failing, 0 to review
+  dark e3fc37545a1b14c5 /pricing: ok 14 failing, 81 to review
+contrast: runs/flayr-signed-out-desktop-20261124T085553Z/contrast.json (complete)

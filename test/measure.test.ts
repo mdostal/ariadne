@@ -146,7 +146,8 @@ test('flow by goal: shortest path, typing, screens, branches, dead ends', () => 
   assert.equal(f.steps, 2);
   assert.equal(f.clicks, 2);
   assert.equal(f.screens, 3);
-  assert.equal(f.typingFields, 3); // home Email + signup Email, Password (Nickname is optional)
+  // Reaching /signup fills nothing: home's required Email is another form, and the path stops before the submit.
+  assert.equal(f.typingFields, 0);
   assert.equal(f.branches, 2); // menu and about off home
   assert.equal(f.deadEnds, 1);
   assert.deepEqual(f.deadEndStates, ['about']);
@@ -159,6 +160,7 @@ test('flow finalAction adds the never-pressed step and can make it long', () => 
   const f = measureFlow(graph(), { name: 'signup', goal: { route: '^/signup' }, finalAction: 'create account' }, c);
   assert.equal(f.steps, 3);
   assert.equal(f.path[2].activated, false);
+  assert.equal(f.typingFields, 2); // submitting the sign-up form: Email + Password (Nickname optional, home Email not in the way)
   assert.equal(f.long, true);
   assert.deepEqual(f.longReasons, ['steps 3 >= 3']);
   const missing = measureFlow(graph(), { name: 'x', goal: { route: '^/signup' }, finalAction: 'publish' }, c);

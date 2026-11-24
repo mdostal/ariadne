@@ -95,7 +95,7 @@ performed ones, and links whose target state is known (inferred).
 |---|---|
 | `steps` | Edges on the path, plus the final action. |
 | `clicks` | Steps that are clicks. |
-| `typingFields` | Distinct fields typed on the path, plus required, rendered text-entry fields (textbox, searchbox, spinbutton) on the path's screens that the path does not type into. These are fields the user must fill to get through. |
+| `typingFields` | Distinct fields typed on the path, plus required, rendered text-entry fields (textbox, searchbox, spinbutton) the path leaves empty on states where it uses a form: it types there, or its step out of that state (or the final action) is a form submit. These are fields the user must fill to get through. A required field in some other form on the page (a newsletter box on the way to /pricing) does not count. |
 | `screens` | Distinct routes on the path. A modal or tab on the same route is not a new screen. |
 | `branches` | For each state on the path (the last one only when there is a final action), the distinct onward targets other than the next step and itself, summed. These are the chances to wander off. |
 | `deadEnds` | Dead-end states on the path (other than the last one), plus dead ends one step off the path. |

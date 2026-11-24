@@ -1,0 +1,60 @@
+(node:3030080) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+snapshot flayr-signed-out-desktop-20261124T085553Z
+  + state f824aca9a40c1a1e d0 / (105 controls)
+explore f824aca9a40c1a1e d0 / (1 states, 1 queued, 5s, wall 5s, paused 0s)
+  + state 420d5602c23f5aae d1 /ai-setup (45 controls)
+  + state 86873ecdc77ab6e8 d1 /developers (11 controls)
+  + state 189037ff8e3c1b15 d1 /testimonials (34 controls)
+  + state b4866ef6e251d0e2 d1 /sign-in (0 controls)
+  + state 8e0756c1ce21ebc5 d1 /sign-up (2 controls)
+  x click button "Venue · Banner": control not found
+  + state e574f7a565e65866 d1 / (110 controls)
+  x click link "Read the case study : From poem to post: my poetry site feeds flayr on its own": control not found
+  x click link "Read the case study : A 3D-print channel that posts itself, every day": control not found
+  x click link "Read the case study : Launching Pantheon: turning long-form videos into a month of clips": control not found
+  + state cdd426ee0a4994aa d1 /case-studies/print-daily-queue (35 controls)
+  + state f7726cc66bc44d84 d1 /privacy (31 controls)
+  + state 0a7d4417bd78d9f1 d1 /terms (27 controls)
+  + state 754789f83c432ac6 d1 /security (29 controls)
+  + state e3fc37545a1b14c5 d1 /pricing (62 controls)
+  + state 134e5351b0f40a5d d1 /platforms (36 controls)
+explore 420d5602c23f5aae d1 /ai-setup (13 states, 12 queued, 137s, wall 137s, paused 0s)
+  + state 59da259084773d78 d2 /roadmap (80 controls)
+  + state 06d19f24c68438aa d2 /llms-full.txt (0 controls)
+  + state 6ad119a8101f25fe d2 /docs (51 controls)
+  + state 9310182299c53518 d2 /ai-setup (44 controls)
+  + state d1191398d47c789d d2 /sign-in (11 controls)
+  + state ecaf6b49ee691a36 d2 /sign-up?intent=ai-setup (11 controls)
+  + state 374596632ccf8a22 d2 /docs/ai-assistants (119 controls)
+  + state 0e761fa8e33d8f07 d2 /case-studies (39 controls)
+  + state 80021e3cf1b1554c d2 /help (67 controls)
+explore 86873ecdc77ab6e8 d1 /developers (22 states, 20 queued, 215s, wall 215s, paused 0s)
+  + state 93fea1bbefacb942 d2 /help/features/developer-api (88 controls)
+  + state 2c135df594de1990 d2 /developers (51 controls)
+  + state f7c25ec199253332 d2 /docs.md (0 controls)
+explore 189037ff8e3c1b15 d1 /testimonials (25 states, 22 queued, 248s, wall 248s, paused 0s)
+  x click link "Read the case study : From poem to post: my poetry site feeds flayr on its own": control not found
+  + state e6dee41e1b4c81b2 d2 /case-studies/pantheon-launch (36 controls)
+explore b4866ef6e251d0e2 d1 /sign-in (26 states, 22 queued, 268s, wall 268s, paused 0s)
+explore 8e0756c1ce21ebc5 d1 /sign-up (26 states, 21 queued, 278s, wall 278s, paused 0s)
+explore e574f7a565e65866 d1 / (26 states, 20 queued, 289s, wall 289s, paused 0s)
+  + state 6a67d17786485c1a d2 /sign-up (11 controls)
+  x click link "Read the case study : From poem to post: my poetry site feeds flayr on its own": control not found
+explore cdd426ee0a4994aa d1 /case-studies/print-daily-queue (27 states, 20 queued, 386s, wall 386s, paused 0s)
+  x click button "Play video: The poop chute, printed again | 3D print timelapse": control not found
+  x click button "Pause the posts reel": control not found
+  + state dbfd15151f82907c d2 /partners (49 controls)
+explore f7726cc66bc44d84 d1 /privacy (28 states, 20 queued, 411s, wall 411s, paused 0s)
+explore 0a7d4417bd78d9f1 d1 /terms (28 states, 19 queued, 416s, wall 416s, paused 0s)
+explore 754789f83c432ac6 d1 /security (28 states, 18 queued, 420s, wall 420s, paused 0s)
+explore e3fc37545a1b14c5 d1 /pricing (28 states, 17 queued, 425s, wall 425s, paused 0s)
+  x click button "Monthly": control not found
+  + state dfc2de4393da45f2 d2 /pricing (57 controls)
+  + state fa5eb0263ab7a8e6 d2 /sign-up?plan=starter (11 controls)
+  x click button "How is this counted?": control not found
+  + state 0c1d881b9fb3f934 d2 /sign-up?plan=premium (11 controls)
+  + state 318b4d8466278e2c d2 /pricing (63 controls)
+  + state ecc7d72c956c25d6 d2 /compare/buffer (28 controls)
+done: budget-exhausted (time limit 480s); 33 states, 298 edges -> runs/flayr-signed-out-desktop-20261124T085553Z
+graph: runs/flayr-signed-out-desktop-20261124T085553Z/graph.json, runs/flayr-signed-out-desktop-20261124T085553Z/graph.sqlite (budget-exhausted)
