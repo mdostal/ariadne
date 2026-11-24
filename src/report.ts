@@ -231,7 +231,7 @@ const CSS = `
 main{max-width:1100px;margin:0 auto;padding:24px}h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:28px 0 8px;border-top:1px solid var(--rule);padding-top:16px}
 h3{font-size:15px;margin:18px 0 6px}.muted{color:var(--ink2)}table{border-collapse:collapse;width:100%;margin:6px 0}
 th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--rule);vertical-align:top}th{font-weight:600;color:var(--ink2);font-size:12px}
-td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}code{font-size:12px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}code{font-size:12px}.nw{white-space:nowrap}
 .bars{display:flex;flex-direction:column;gap:2px;min-width:120px}.bar{display:block;height:6px;border-radius:0 4px 4px 0}
 .s1{background:var(--s1)}.s2{background:var(--s2)}.key{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 12px;vertical-align:-1px}
 .flag{color:var(--warn);font-weight:600}details{margin:2px 0}summary{cursor:pointer;color:var(--ink2)}ol.path{margin:4px 0 4px 18px;padding:0}
@@ -243,12 +243,12 @@ function flowsTableHtml(flows: RankedFlow[]): string {
   const max = Math.max(1, ...flows.flatMap((f) => f.cells.flatMap((c) => [c.shortest ?? 0, c.typical ?? 0, c.observed ?? 0])));
   const rows = flows.map((f, i) => {
     const cells = f.cells.map((c) => {
-      const head = `<td>${esc(c.label)}</td>`;
+      const head = `<td class="nw">${esc(c.label)}</td>`;
       if (!c.found) return `${head}<td colspan="5"><span class="flag">not reached</span> <span class="muted">${esc(c.reason ?? '')}</span></td>`;
       const paths = `<details><summary>paths</summary><b>Shortest</b><ol class="path">${c.shortestPath.map((p) => `<li>${esc(p)}</li>`).join('')}</ol>${
         c.typicalPath.length ? `<b>Typical</b><ol class="path">${c.typicalPath.map((p) => `<li>${esc(p)}</li>`).join('')}</ol>` : ''}</details>`;
       return `${head}<td class="n">${num(c.shortest)}</td><td class="n">${num(c.typical)}</td><td class="n">${c.observed ?? '<span class="muted">not yet</span>'}</td><td>${stepsBar(c, max)}${paths}</td><td>${
-        c.heaviest ? `<code>${esc(c.heaviest.route)}</code> <span class="muted">${c.heaviest.score}</span>` : '—'}</td>`;
+        c.heaviest ? `<code>${esc(c.heaviest.route)}</code> <span class="muted nw">score ${c.heaviest.score}</span>` : '—'}</td>`;
     });
     const span = f.cells.length;
     const lead = `<td rowspan="${span}" class="n">${i + 1}</td><td rowspan="${span}"><b>${esc(f.name)}</b>${f.epic ? ` <span class="muted">${esc(f.epic)}</span>` : ''}<div class="muted">${esc(f.description ?? '')}</div></td><td rowspan="${span}" class="n">${f.found ? f.priority : '<span class="flag">—</span>'}</td>`;
@@ -267,7 +267,7 @@ export function reportHtml(m: ReportModel): string {
   const runs = m.runs.map((r) => `<tr><td>${esc(r.label)}</td><td>${esc(r.role)}</td><td>${esc(r.viewport)}</td><td class="n">${r.screens}</td><td class="n">${r.flowsFound}/${r.flows}</td><td><code>${esc(r.snapshotId)}</code></td></tr>`).join('');
   const epics = m.epics.map((e) => `<h3>${esc(e.id)} · ${esc(e.name)}</h3>${flowsTableHtml(e.flows)}${screensTableHtml(e.screens)}`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(m.title)}</title><style>${CSS}</style></head><body><main>
-<h1>${esc(m.title)}</h1><div class="muted">Generated ${esc(m.generatedAt)} by Ariadne. Steps are clicks/keys from the first signed-in screen; risky final controls are mapped, never pressed.</div>
+<h1>${esc(m.title)}</h1><div class="muted">Generated ${esc(m.generatedAt)} by Ariadne. Steps are clicks/keys from each run's start screen; risky final controls are mapped, never pressed.</div>
 ${m.notes.length ? `<ul class="notes">${m.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
 <h2>Runs</h2><table><thead><tr><th>Run</th><th>Role</th><th>Viewport</th><th class="n">Screens</th><th class="n">Flows found</th><th>Snapshot</th></tr></thead><tbody>${runs}</tbody></table>
 <h2>Flows that most need simplifying</h2><div class="muted">Priority = typical steps (shortest if no typical) + heaviest screen score ÷ ${m.options.heaviestDivisor}, worst run. Flows the crawl could not reach come first.<span class="key s1"></span>Shortest (crawl minimum)<span class="key s2"></span>Typical path · Observed median: from PostHog, not yet.</div>
@@ -280,6 +280,7 @@ ${screensTableHtml(m.screens)}
 }
 
 function flowsTableMd(flows: RankedFlow[]): string[] {
+  if (!flows.length) return ['No flows.'];
   const out = ['| # | Flow | Epic | Priority | Run | Shortest | Typical | Observed median | Heaviest screen |', '|---|---|---|---|---|---|---|---|---|'];
   flows.forEach((f, i) => {
     for (const c of f.cells) {
@@ -290,13 +291,14 @@ function flowsTableMd(flows: RankedFlow[]): string[] {
 }
 
 function screensTableMd(screens: RankedScreen[]): string[] {
+  if (!screens.length) return ['No screens.'];
   const out = ['| # | Screen | Priority | Score | Controls | Words | Fields | On main flows | Epic |', '|---|---|---|---|---|---|---|---|---|'];
   screens.forEach((s, i) => out.push(`| ${i + 1} | \`${mdEsc(s.route)}\` ${mdEsc(s.title)} | ${s.priority} | ${s.score}${s.heavy ? ' (heavy)' : ''} | ${s.controls} | ${s.words} | ${s.fields} | ${mdEsc(s.flows.join(', ') || '—')} | ${s.epic ?? '—'} |`));
   return out;
 }
 
 export function reportMarkdown(m: ReportModel): string {
-  const out = [`# ${m.title}`, '', `Generated ${m.generatedAt} by Ariadne (\`ariadne report\`). Steps count from the first signed-in screen; risky final controls are mapped, never pressed.`, ''];
+  const out = [`# ${m.title}`, '', `Generated ${m.generatedAt} by Ariadne (\`ariadne report\`). Steps count from each run's start screen; risky final controls are mapped, never pressed.`, ''];
   for (const n of m.notes) out.push(`- ${n}`);
   if (m.notes.length) out.push('');
   out.push('## Runs', '', '| Run | Role | Viewport | Screens | Flows found | Snapshot |', '|---|---|---|---|---|---|');

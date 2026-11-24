@@ -97,6 +97,7 @@ test('html is self-contained and escapes text; markdown carries the same ranking
   assert.match(md, /^# T & co/);
   assert.match(md, /\| 1 \| a <b> flow \|/);
   assert.match(md, /not yet/);
+  assert.match(md, /### ADS · Ads\n\nNo flows.\n\nNo screens./, 'empty epic sections say so instead of printing empty tables');
 });
 
 test('config: epic ids are unique and flows must name a configured epic', () => {
