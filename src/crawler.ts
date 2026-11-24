@@ -1,5 +1,5 @@
 // Breadth-first UI crawler. One browser, one page, one action at a time, with a pause after each.
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, devices, type Browser, type BrowserContext, type ElementHandle, type Page } from 'playwright';
 import type { CrawlConfig } from './config.ts';
@@ -283,6 +283,7 @@ export class Crawler {
     const raw = await this.settle();
     if (!this.graph.snapshot.appVersion) this.graph.snapshot.appVersion = await this.detectAppVersion();
     const root = this.addState(raw, 0, null, null, raw.url);
+    await this.screenshot(root);
     this.queue.push(root.id);
     this.checkpoint();
   }
@@ -680,6 +681,7 @@ export class Crawler {
         // A new URL is probably addressable; reach() verifies and falls back to replay if not.
         const entryUrl = stripHash(after.url) !== stripHash(st.url) || !st.entryUrl ? after.url : null;
         const ns = this.addState(after, st.depth + 1, st.id, action, entryUrl);
+        await this.screenshot(ns);
         this.queue.push(ns.id);
         toId = ns.id;
       }
@@ -689,6 +691,22 @@ export class Crawler {
       }
     }
     return true;
+  }
+
+  /** The page is on `st` right after addState: save what the user sees. Failures never stop a crawl. */
+  private async screenshot(st: State): Promise<void> {
+    if (!this.cfg.screenshots) return;
+    const rel = `screenshots/${st.id}.jpg`;
+    try {
+      mkdirSync(join(this.runDir, 'screenshots'), { recursive: true });
+      await this.page.screenshot({
+        path: join(this.runDir, rel), type: 'jpeg', quality: this.cfg.screenshot.quality,
+        fullPage: this.cfg.screenshot.fullPage, animations: 'disabled', timeout: 10000,
+      });
+      st.screenshot = rel;
+    } catch (err) {
+      this.log(`  ! screenshot ${st.id}: ${(err as Error).message.split('\n')[0]}`);
+    }
   }
 
   private stateByEntryUrl(url: string): string | null {

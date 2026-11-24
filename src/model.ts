@@ -101,6 +101,8 @@ export interface State {
   explored: boolean;
   /** Number of candidate actions skipped because of per-state caps. */
   actionsCapped: number;
+  /** Screenshot path relative to the run directory (e.g. screenshots/<id>.jpg), or absent/null when not taken. */
+  screenshot?: string | null;
 }
 
 export type ActionType = 'click' | 'select' | 'type' | 'navigate';
