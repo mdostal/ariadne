@@ -722,3 +722,24 @@ items:
     at: '2026-11-24T03:20:27Z'
   - state: closed
     at: '2026-11-24T06:41:51Z'
+- id: t-042
+  state: inbox
+  kind: bug
+  title: One slow page.goto fails a whole queue chunk (crawler rethrows non-blocked navigation errors)
+  description: 'flayr-signed-out-full-chunks, 2026-11-24: a 30 s page.goto timeout navigating back to /docs/ai-assistants
+    (after a screenshot timeout on the 54 566 px /docs/ai-assistants.md page) ended the first desktop session as an error, so
+    queue job 20261124T035351Z-4bux failed in cycle 1. The crawler retries but rethrows every error that is not a blocked
+    navigation. Re-adding the set got past the page at once. Expected: a navigation timeout on replay marks that state or
+    edge as failed (counted, with the URL) and the session continues; only repeated timeouts or a dead browser end the
+    session. Add a fixture page that hangs on load and a test that the chunk completes with the failure recorded.'
+  reporter: flayr-signed-out-full-chunks
+  reported_at: '2026-11-24T11:40:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-24T11:40:00Z'
