@@ -191,3 +191,25 @@ export function WalkthroughBadge({ status }: { status: WalkthroughStatus }) {
     </span>
   );
 }
+
+// ---------- suggestions (ui-suggestions-panel) ----------
+
+/** A suggestion's status (C11 loadSuggestions). Declared here so client modules never import the read library. */
+export type SuggestionStatusName = "new" | "accepted" | "rejected";
+
+const SUGGESTION: Record<SuggestionStatusName, { icon: IconName; word: string; tone: string }> = {
+  new: { icon: "circle", word: "New", tone: "badge-queued" },
+  accepted: { icon: "check", word: "Accepted", tone: "badge-done" },
+  rejected: { icon: "x", word: "Rejected", tone: "badge-failed" },
+};
+
+/** Rule (j) suggestion badge: New (circle), Accepted (check) or Rejected (x), always icon plus word; no palette. */
+export function SuggestionBadge({ status }: { status: SuggestionStatusName }) {
+  const b = SUGGESTION[status];
+  return (
+    <span className={`badge ${b.tone}`} data-suggestion-badge={status}>
+      <Icon name={b.icon} />
+      {b.word}
+    </span>
+  );
+}

@@ -12,7 +12,7 @@ import "server-only";
 import * as readLibrary from "@ariadne/read";
 import type {
   AvailableReadApi, CrawlSetListing, CurvesSelection, FeaturesFile, FlowQuantiles, JobStatus, LeafQuantiles, LoadedScores, Overlay, QueueJob,
-  ScreenshotFile, SetScoresFile, SetViewports, SnapshotSummary, ViewportClass, WalkthroughsFile,
+  ScreenshotFile, SetScoresFile, SetSuggestion, SetViewports, SnapshotSummary, ViewportClass, WalkthroughsFile,
 } from "@ariadne/read";
 
 export {
@@ -68,9 +68,11 @@ export {
   type ScoresFile,
   type ScreenshotFile,
   type SetScoresFile,
+  type SetSuggestion,
   type SetViewports,
   type SnapshotSummary,
   type StaleReason,
+  type SuggestionStatus,
   type UnreadableCrawlSet,
   type ViewportClass,
   type Walkthrough,
@@ -183,6 +185,16 @@ export function loadFeatures(id: string): FeaturesFile | null {
  */
 export function loadWalkthroughs(id: string): WalkthroughsFile | null {
   return readApi().loadWalkthroughs(id);
+}
+
+/**
+ * Crawl set `setId`'s flow suggestions (C11 loadSuggestions, C6; ui-suggestions-panel): deduped by id across
+ * its members with the viewports that found each, the status from the target overlay ('new' when it has
+ * none), ordered by score (descending), then firstSeenAt, then id. NotFoundError for a malformed or unknown set id; another
+ * error for an overlay that is refused or fails validation. Read-only.
+ */
+export function loadSuggestions(setId: string): SetSuggestion[] {
+  return readApi().loadSuggestions(setId);
 }
 
 /**

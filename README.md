@@ -534,6 +534,20 @@ klm@1, mouse@1)` and `relative/predicted (B cogulator@e1fd3ff, mouse@1)`; scores
 engine B, or a flow engine B failed on, read "engine B not measured". See
 [docs/flows.md](docs/flows.md#reading-flows-in-the-ui).
 
+**Suggestions (`/sets/<set-id>/suggestions`).** The crawl set's "Suggestions" tab lists the flow
+suggestions the crawler wrote (`loadSuggestions`), each once with the viewports that found it, in three
+sections. **New**: ranked by score, then first seen (`firstSeenAt`), then id, grouped under a feature heading that links to the
+Features view, the first 25 then "Show all (n)"; each card shows the name, the score as a number,
+"from … → to …" in words, up to five evidence lines (rule, detail, a link to the evidence state) and
+an optional Priority (−100 to 100), **Accept** and **Reject**. **Accepted**: the name, its flow id
+(`sugg-<first 8 hex>`, linking to Flow detail) and its priority. **Rejected** (collapsed): the name,
+the first evidence line, the rejection time and "Accept instead". Accept, Reject and Accept instead
+run `ariadne flows accept|reject --set=<set-id> [--priority=<n>] --json -- <suggestion-id>` through
+the guarded `POST /api/flows` (no job: the overlay write is quick), and the page re-reads; a failed
+write shows its designed text in the card, never the CLI's output. No colour scale is used here.
+`flows export` and `flows rename` are never offered: exporting accepted flows into
+`configs/<target>.measure.json` stays a CLI step a person runs and reviews (docs/flows.md, Accept loop).
+
 The dashed **fold line** sits at the snapshot's viewport height (`Snapshot.viewport.height`), the
 pinned fold rule that measure uses; the collector's `visibility: 'folded'` flag is never read. "Jump
 to fold" scrolls to it. Layers are plain data (`ui/lib/overlay-layers.ts`): a new layer (Epic 2's

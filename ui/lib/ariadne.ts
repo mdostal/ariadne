@@ -28,6 +28,8 @@ export const ALLOWED_COMMANDS: readonly (readonly [string, string | null])[] = [
   ["queue", "add"], // ui-crawl-progress: `queue add --name=value... --source=ui --json` (queue run, rm and list stay refused)
   ["priorities", "set"], // ui-priorities-editor: `priorities set --target=<t> --route=<p>|--feature=<f> --weight=<n> --source=ui --json`
   ["priorities", "rm"], // ui-priorities-editor: `priorities rm --target=<t> --json -- <id>`
+  ["flows", "accept"], // ui-suggestions-panel: `flows accept --set=<setId> [--priority=<n>] --json -- <suggestionId>`
+  ["flows", "reject"], // ui-suggestions-panel: `flows reject --set=<setId> --json -- <suggestionId>` (flows export, rename and list stay refused)
 ];
 
 export const MAX_ARG_LENGTH = 512;

@@ -4,8 +4,8 @@
 // CLI spawn, and the CLI holds the overlay lock for its read-modify-write, so two saves at once never
 // lose an update. proxy.ts has already checked Host (every method) and, for both methods, Origin,
 // Sec-Fetch-Site and Content-Type. Then (R15, SEC MOD-2, MOD-9), before any spawn:
-//   a body of at most MAX_BODY bytes (Content-Length checked first, the stream
-//   read with a cap, so a chunked body is capped too)                             else 413 field body
+//   a body of at most MAX_BODY bytes (readCappedJson, ui/lib/request-body.ts:      else 413 field body
+//   Content-Length first, then the stream with a cap; it bounds parsing, not the read)
 //   UTF-8 JSON with exactly the keys above                                         else 400 field body
 //   target matches the slug rule                                                  else 400 field target
 //   route: 1-200 characters, well-formed, no control/format character, at most 8 '*';
@@ -19,6 +19,7 @@
 import { NextResponse } from "next/server";
 import type { JobErrorCode } from "../../../../src/jobs.ts";
 import { runAriadne } from "@/lib/ariadne";
+import { readCappedJson, TOO_LARGE } from "@/lib/request-body";
 import { MAX_BODY, isPriorityId, parseRmBody, parseSetBody, rmCall, setCall, type CliCall, type Problem } from "@/lib/priorities";
 import { isKnownTarget } from "@/lib/targets";
 
@@ -29,44 +30,6 @@ const CODES: readonly JobErrorCode[] = ["stale-graph", "lock-held", "invalid-con
 
 function refuse(code: JobErrorCode, status: number, problem?: Problem) {
   return NextResponse.json({ ok: false, error: { code }, ...(problem ?? {}) }, { status, headers: NO_STORE });
-}
-
-const TOO_LARGE = Symbol("too large");
-
-/**
- * The JSON body, read with a cap: a Content-Length over MAX_BODY is refused before anything is read, and
- * the stream itself is read only up to MAX_BODY bytes and cancelled past it (a chunked body has no
- * length). TOO_LARGE for either; undefined for text that is not UTF-8 JSON.
- */
-async function readBody(req: Request): Promise<unknown> {
-  const length = req.headers.get("content-length");
-  if (length !== null && (!/^\d{1,12}$/.test(length.trim()) || Number(length) > MAX_BODY)) return TOO_LARGE;
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  if (req.body) {
-    const reader = req.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > MAX_BODY) {
-        await reader.cancel().catch(() => {});
-        return TOO_LARGE;
-      }
-      chunks.push(value);
-    }
-  }
-  const bytes = new Uint8Array(total);
-  let at = 0;
-  for (const c of chunks) {
-    bytes.set(c, at);
-    at += c.byteLength;
-  }
-  try {
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  } catch {
-    return undefined;
-  }
 }
 
 function tooLarge() {
@@ -85,7 +48,7 @@ async function run(target: string, call: CliCall) {
 }
 
 export async function POST(req: Request) {
-  const body = await readBody(req);
+  const body = await readCappedJson(req, MAX_BODY);
   if (body === TOO_LARGE) return tooLarge();
   const parsed = parseSetBody(body);
   if (!parsed.ok) return refuse("invalid-config", 400, parsed.problem);
@@ -93,7 +56,7 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
-  const body = await readBody(req);
+  const body = await readCappedJson(req, MAX_BODY);
   if (body === TOO_LARGE) return tooLarge();
   const parsed = parseRmBody(body);
   if (!parsed.ok) return refuse("invalid-config", 400, parsed.problem);

@@ -410,6 +410,18 @@ same content is left alone (export twice adds nothing); the same id with other c
 with `invalid-config` before anything is read or written. `list`, `accept` and `reject` take ids and
 values only, never a path; the UI calls `flows accept --set=<setId> --priority=<n> --json -- <id>`.
 
+**From the UI.** The Suggestions panel (`/sets/<setId>/suggestions`, ui-suggestions-panel) shows the
+same rows as `flows list` (`loadSuggestions`) and offers Accept (with an optional priority), Reject
+and "Accept instead" on a rejected one. Each is one `POST /api/flows`
+`{action: 'accept' | 'reject', setId, id, priority?}`: the proxy guard (loopback Host, same Origin,
+JSON), a 4096-byte body cap, then the route's own checks (action only accept or reject, setId a listed
+crawl set, id 16 lower-case hex, priority an integer from -100 to 100 and only on an accept), each
+refusal a 400 naming the field, all before any spawn. The route then runs
+`flows accept --set=<setId> [--priority=<n>] --json -- <id>` or `flows reject --set=<setId> --json -- <id>`
+through `runAriadne` (an argv array, no shell, `ARIADNE_CALLER=ui`); the UI's allowlist holds only those
+two `flows` verbs. The answer carries the envelope's error code only, which the panel shows as designed
+text. `export` and `rename` stay person-only CLI steps.
+
 ## Flow resolution
 
 `resolveFlows(graph, cfg, opts)` (`src/measure/flows.ts`) takes one measured snapshot and its

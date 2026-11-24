@@ -132,9 +132,9 @@ test.describe("table", () => {
     expect(file.features).toHaveLength(5);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Features · 5");
     await expect(page.locator('.features-members a[aria-current="page"]')).toHaveAttribute("data-member", "desktop");
-    // The shared set tabs (SetTabs): Members · Features · Flows · Priorities (the target's editor), Features current.
+    // The shared set tabs (SetTabs): Members · Features · Flows · Suggestions · Priorities (the target's editor), Features current.
     const setTabs = page.getByRole("navigation", { name: "Set sections" }).getByRole("link");
-    await expect(setTabs).toHaveText(["Members", "Features", "Flows", /^Priorities of /]);
+    await expect(setTabs).toHaveText(["Members", "Features", "Flows", "Suggestions", /^Priorities of /]);
     await expect(page.locator('[data-set-tab="features"]')).toHaveAttribute("aria-current", "page");
     await expect(page.locator("[data-unassigned]")).toHaveText(`unassigned states: ${file.unassigned.length}`);
     await expect(page.locator("tbody tr[data-feature-id]")).toHaveCount(file.features.length);

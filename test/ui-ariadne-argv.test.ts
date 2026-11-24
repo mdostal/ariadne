@@ -54,8 +54,10 @@ function stub(): { bin: string; log: string; calls(): { argv: string[]; caller: 
   };
 }
 
-test('[SEC MOD-2] the allowlist is a table of (subcommand, verb) pairs: jobs cancel, measure (no verb, ui-measure-action), queue add (ui-crawl-progress), priorities set and rm (ui-priorities-editor)', () => {
-  assert.deepEqual(ALLOWED_COMMANDS.map((p) => [...p]), [['jobs', 'cancel'], ['measure', null], ['queue', 'add'], ['priorities', 'set'], ['priorities', 'rm']]);
+test('[SEC MOD-2] the allowlist is a table of (subcommand, verb) pairs: jobs cancel, measure (no verb, ui-measure-action), queue add (ui-crawl-progress), priorities set and rm (ui-priorities-editor), flows accept and reject (ui-suggestions-panel)', () => {
+  assert.deepEqual(ALLOWED_COMMANDS.map((p) => [...p]), [
+    ['jobs', 'cancel'], ['measure', null], ['queue', 'add'], ['priorities', 'set'], ['priorities', 'rm'], ['flows', 'accept'], ['flows', 'reject'],
+  ]);
   // `priorities list` is not allowed: the page reads through loadOverlay.
   assert.throws(() => buildArgv(['priorities', 'list'], { target: 'fixture' }), ArgvError);
   assert.throws(() => buildArgv(['priorities', null]), ArgvError);

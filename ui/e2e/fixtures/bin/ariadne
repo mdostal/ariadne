@@ -33,6 +33,10 @@
 // under $TMPDIR) inside a lock directory, so concurrent calls never lose an update. The spec steers it
 // with ARIADNE_HOME/stub-priorities.json: { "delayMs": 0, "outcome": "ok" | "<JobErrorCode>" }; an
 // error code prints an envelope whose message (and stderr) the UI must never show.
+//
+// `flows accept|reject --set=<setId> [--priority=<n>] --json -- <id>` (ui-suggestions-panel) parses its
+// argv as the real CLI's parseArgs does and updates ARIADNE_HOME/targets/<target>/overlay.json the way
+// src/crawl/overlay.ts does; ARIADNE_HOME/stub-flows.json { "outcome": "<JobErrorCode>" } forces a failure.
 "use strict";
 const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -399,4 +403,112 @@ function priorities(rest) {
   fail("invalid-config", "stub: unexpected priorities argv", 2);
 }
 
+// ---------- flows accept | reject (ui-suggestions-panel) ----------
+// Parsed as src/cli/flows.ts parses them: node:util parseArgs, strict, positionals allowed, with the real
+// CLI's option table (set, target, priority, status, out as strings; json a flag). So, as there, every
+// option also works as one `--name=value` token, an unknown option or an ambiguous value is refused
+// 'invalid-config' (exit 2), a repeated option keeps its last value, and every token after `--` is a
+// positional (the first positional is the subcommand). accept takes --set and --priority, reject --set
+// only; exactly one positional suggestion id. `export` and `rename` are refused for ARIADNE_CALLER=ui
+// before anything is read, as the real CLI does. The set's set.json (ARIADNE_RUNS) gives the target and
+// its members' suggestions.json files the suggestion (not-found when no member has it); then
+// ARIADNE_HOME/targets/<target>/overlay.json is updated as src/crawl/overlay.ts does, inside the same
+// lock directory the priorities stub uses (so concurrent writes never lose an update), replaced by an
+// atomic rename. ARIADNE_HOME/stub-flows.json { "outcome": "<JobErrorCode>" } makes the stub answer that
+// code with a raw message instead, writing nothing (the UI must never show the message).
+if (!isWorker && argv[0] === "flows") {
+  const { parseArgs } = require("node:util");
+  const refuse = (why) => out({ ok: false, error: { code: "invalid-config", message: `stub: RAW-STDERR ${why} at /secret/path` } }, 2);
+  const rest = argv.slice(1);
+  const dashes = rest.indexOf("--");
+  const json = (dashes < 0 ? rest : rest.slice(0, dashes)).includes("--json");
+  let values;
+  let positionals;
+  try {
+    ({ values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      strict: true,
+      options: { set: { type: "string" }, target: { type: "string" }, priority: { type: "string" }, status: { type: "string" }, out: { type: "string" }, json: { type: "boolean" } },
+    }));
+  } catch (e) {
+    refuse(e.message);
+  }
+  delete values.json;
+  if (!json) refuse("the UI always passes --json");
+  const [sub, ...args] = positionals;
+  if (process.env.ARIADNE_CALLER === "ui" && (sub === "export" || sub === "rename")) refuse(`flows ${sub} is person only`);
+  if (sub !== "accept" && sub !== "reject") refuse(`unexpected subcommand ${sub}`);
+  const allowed = sub === "accept" ? ["set", "priority"] : ["set"];
+  for (const k of Object.keys(values)) if (!allowed.includes(k)) refuse(`${sub} does not take --${k}`);
+  if (args.length !== 1 || !/^[0-9a-f]{16}$/.test(args[0])) refuse("not one suggestion id");
+  const id = args[0];
+  if (values.set === undefined || !SET_ID_RE.test(values.set)) refuse("--set is not a crawl set id");
+  let priority = null;
+  if (values.priority !== undefined) {
+    if (!/^[+-]?\d{1,4}$/.test(values.priority) || Math.abs(Number(values.priority)) > 100) refuse("bad --priority");
+    priority = Number(values.priority) === 0 ? 0 : Number(values.priority);
+  }
+  let plan = {};
+  try {
+    plan = JSON.parse(fs.readFileSync(path.join(HOME, "stub-flows.json"), "utf8"));
+  } catch {
+    // no plan
+  }
+  if (typeof plan.outcome === "string") out({ ok: false, error: { code: plan.outcome, message: `stub: RAW-STDERR-${plan.outcome} at /secret/path` } }, 1);
+  const manifest = readSetJson(values.set);
+  if (!manifest) out({ ok: false, error: { code: "not-found", message: "stub: RAW-STDERR no such set at /secret/path" } }, 1);
+  let suggestion = null;
+  for (const m of manifest.members ?? []) {
+    if (typeof m.snapshotId !== "string" || !MEASURE_ID_RE.test(m.snapshotId)) continue;
+    try {
+      const file = JSON.parse(fs.readFileSync(path.join(process.env.ARIADNE_RUNS || "", m.snapshotId, "suggestions.json"), "utf8"));
+      suggestion = (file.suggestions ?? []).find((x) => x.id === id) ?? null;
+    } catch {
+      // a member without suggestions
+    }
+    if (suggestion) break;
+  }
+  if (!suggestion) out({ ok: false, error: { code: "not-found", message: `stub: RAW-STDERR no suggestion ${id} at /secret/path` } }, 1);
+  const target = manifest.target;
+  const dir = path.join(HOME, "targets", target);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, "overlay.json");
+  const lock = path.join(dir, "stub-overlay.lock");
+  const lockUntil = Date.now() + 15000;
+  for (;;) {
+    try {
+      fs.mkdirSync(lock);
+      break;
+    } catch {
+      if (Date.now() > lockUntil) out({ ok: false, error: { code: "lock-held", message: "stub: RAW-STDERR overlay lock held" } }, 1);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+  const now = new Date().toISOString();
+  let o;
+  try {
+    o = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    o = { overlayVersion: 1, target, updatedAt: now, priorities: [], acceptedFlows: [], suggestionStatus: {} };
+  }
+  const prev = o.acceptedFlows.find((f) => f.fromSuggestion === id) ?? null;
+  const flowId = prev ? prev.id : `sugg-${id.slice(0, 8)}`;
+  let data;
+  if (sub === "accept") {
+    const flow = { id: flowId, name: suggestion.name, from: suggestion.from, to: suggestion.to, fromSuggestion: id, priority, acceptedAt: prev ? prev.acceptedAt : now };
+    o.acceptedFlows = prev ? o.acceptedFlows.map((f) => (f === prev ? flow : f)) : [...o.acceptedFlows, flow];
+    o.suggestionStatus[id] = { status: "accepted", priority, at: now };
+    data = { suggestionId: id, flowId, target, priority, changed: true };
+  } else {
+    o.acceptedFlows = o.acceptedFlows.filter((f) => f !== prev);
+    o.suggestionStatus[id] = { status: "rejected", priority: null, at: now };
+    data = { suggestionId: id, target, removedFlowId: prev ? prev.id : null, changed: true };
+  }
+  o.updatedAt = now;
+  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(o, null, 2)}\n`, { mode: 0o600 });
+  fs.renameSync(`${file}.tmp`, file);
+  fs.rmdirSync(lock);
+  out({ ok: true, data }, 0);
+}
 out({ ok: false, error: { code: "internal", message: "stub: unexpected argv" } }, 2);
