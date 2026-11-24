@@ -160,7 +160,7 @@ that the two still agree.
   The crawl now records the three facts it can only get from the live page: `wordCount`,
   `sectionCount`, and `required` on fields. Snapshots without them still measure: words are
   estimated from `textLength`, and sections are left out of the score.
-- **Contrast is a separate pass, not part of the crawl.** axe costs about a second per page per
+- **Contrast is a separate pass, not part of the crawl.** Each state costs a fresh load, a replay and an axe run per
   theme, and themes need their own browser context (the init script and `colorScheme` are fixed
   per context). Keeping it out of the crawl keeps the crawl fast and lets contrast run, resume and
   be capped (`contrast.maxStates`) on its own. It reaches states only by replaying actions the
