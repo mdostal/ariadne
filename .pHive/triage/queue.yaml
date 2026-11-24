@@ -700,3 +700,23 @@ items:
   state_history:
   - state: inbox
     at: '2026-11-23T23:43:55Z'
+- id: t-041
+  state: inbox
+  kind: bug
+  title: Flaky under load - measure-job heartbeat test (12 000-state job, 5 s bound)
+  description: 'test/measure-job.test.ts "a 12 000-state job never leaves heartbeatAt older than 5 s while it runs" failed in
+    two full-suite runs on 2026-11-23 at load 40-50 and passes alone (18-25 s). Either a real gap (a single synchronous phase,
+    e.g. the scores.sqlite fill or a structural pass, exceeds 5 s on a starved host) or the test bound is too tight under load.
+    Find which phase leaves the gap under load (the test can log the largest gap and where), add ticks there, and make the
+    test assert the gap with a load-aware margin. Matters for crawl-run-queue''s crash rule (10 min) only indirectly.'
+  reporter: integration (crawl-mode-flows, crawl-run-queue verifications)
+  reported_at: '2026-11-24T03:20:27Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-24T03:20:27Z'
