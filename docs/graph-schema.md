@@ -8,6 +8,8 @@ time. A run writes these files to `runs/<snapshot-id>/`:
 | `graph.json` | The canonical snapshot (shape below). |
 | `graph.sqlite` | The same data as SQLite, for queries. |
 | `checkpoint.json` | `{ graph, queue, sigParts }`: everything needed to `--resume`. |
+| `contrast.json` | Written by `ariadne contrast`: `ContrastReport` (`src/contrast.ts`), `states[stateId][theme]` = status, failure count and failing elements with box, colours, WCAG ratio and APCA Lc. See [measures.md](measures.md#contrast-pass). |
+| `measures.json` | Written by `ariadne measure`: `MeasuresReport` (`src/measure.ts`), per-screen measures and score terms, per-flow measures, dead ends. |
 
 The snapshot id is `<target>-<role>-<viewport>-<UTC yyyymmddThhmmssZ>`, e.g.
 `flayr-signed-out-desktop-20261117T004608Z`. Types live in `src/model.ts`; keep that file and this
@@ -63,6 +65,8 @@ document in sync. Bump `SCHEMA_VERSION` on any breaking change. Readers reject o
 | `entryUrl` | URL that reproduces the state on a fresh load, or `null` if it is reachable only by replay. |
 | `parent`, `via` | The state and action (`ActionRef`) that first reached this state. Replay = reach(parent) + via. |
 | `textLength`, `pageHeight` | Body text length and document height (px). Rough "weight" measures. |
+| `wordCount` | Words of visible body text (tokens with a letter or digit). Absent before PANT-1388. |
+| `sectionCount` | Visible landmarks and sectioning elements, or visible h2/h3 headings if more. Absent before PANT-1388. |
 | `controls` | Every interactive control on the screen (Control, below). |
 | `discoveredAt` | ISO time. |
 | `explored` | All candidate actions were tried (or capped). |
@@ -80,6 +84,7 @@ document in sync. Bump `SCHEMA_VERSION` on any breaking change. Readers reject o
 | `box` | `{ x, y, width, height }` in page coordinates (CSS px, scroll-independent). |
 | `visibility` | `visible` (in the first viewport), `folded` (rendered, but below or right of the first viewport), or `hidden` (not rendered, zero size, or `display:none`, `visibility:hidden` or `aria-hidden`). |
 | `disabled`, `inDialog` | Flags. |
+| `required` | Form fields only: `required` attribute or `aria-required="true"`. Absent before PANT-1388. |
 | `href` | Resolved link target, if any. |
 | `risk` | `null`, or why it is mapped but never pressed: `destructive`, `outbound`, `form-submit`, `session`, `download`. |
 | `riskReason` | Human-readable reason, e.g. `name matches destructive pattern /publish/`. |
@@ -145,9 +150,10 @@ snapshots(id PK, schema_version, target, start_url, app_version, role, viewport_
           ariadne_version, budget_json, stats_json)
 states(snapshot_id, id, url, route, title, headings_json, dialogs_json, selected_tabs_json, depth,
        entry_url, parent, via_json, text_length, page_height, control_count,
-       visible_control_count, discovered_at, explored, actions_capped,  PK(snapshot_id, id))
+       visible_control_count, discovered_at, explored, actions_capped, word_count, section_count,
+       PK(snapshot_id, id))
 controls(snapshot_id, state_id, key, role, name, tag, selector_nth, test_id, css, x, y, width,
-         height, visibility, disabled, in_dialog, href, risk, risk_reason,
+         height, visibility, disabled, in_dialog, href, risk, risk_reason, required,
          PK(snapshot_id, state_id, key))
 edges(snapshot_id, seq, from_state, to_state, action_type, control_key, action_value, label,
       activated, risk, target_url, note,  PK(snapshot_id, seq))
@@ -162,4 +168,27 @@ Example: the heaviest screens.
 
 ```sql
 SELECT route, title, control_count FROM states WHERE snapshot_id = ? ORDER BY control_count DESC LIMIT 20;
+```
+
+### Measures tables
+
+`ariadne measure` adds (drops and recreates) three tables in the run's `graph.sqlite`. The DDL is
+`MEASURES_SQL` in `src/measure-out.ts`; definitions are in [measures.md](measures.md).
+
+```sql
+screen_measures(snapshot_id, state_id, route, score, heavy, heavy_reasons_json, controls,
+                controls_above_fold, controls_hidden, words, words_estimated, sections, fields,
+                required_fields, optional_fields, depth, modals, links_out, contrast_json,
+                contrast_failures, dead_end, terms_json,  PK(snapshot_id, state_id))
+flow_measures(snapshot_id, name, found, reason, steps, clicks, typing_fields, screens, branches,
+              dead_ends, long, long_reasons_json, path_json,  PK(snapshot_id, name))
+contrast_failures(snapshot_id, state_id, theme, target, html, x, y, width, height, fg, bg, ratio,
+                  required, apca)
+```
+
+Example: heavy screens and what makes them heavy.
+
+```sql
+SELECT route, score, heavy_reasons_json, terms_json FROM screen_measures
+ WHERE heavy = 1 ORDER BY score DESC;
 ```

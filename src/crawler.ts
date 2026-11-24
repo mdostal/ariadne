@@ -1,7 +1,7 @@
 // Breadth-first UI crawler. One browser, one page, one action at a time, with a pause after each.
 import { readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, devices, type Browser, type BrowserContext, type ElementHandle, type Page } from 'playwright';
+import { chromium, devices, type Browser, type BrowserContext, type Page } from 'playwright';
 import type { CrawlConfig } from './config.ts';
 import {
   SCHEMA_VERSION,
@@ -12,8 +12,8 @@ import { makeSafety, type SafetyRules } from './safety.ts';
 import { isNearDuplicate, signatureOf, signatureParts, type SignatureParts } from './signature.ts';
 import { writeFileAtomic, writeGraphJson, writeGraphSqlite } from './store.ts';
 import { waitForLoad } from './lock.ts';
+import { collectPage, installRequestGuards, performAction } from './actions.ts';
 
-const COLLECT_SRC = readFileSync(new URL('./browser/collect.js', import.meta.url), 'utf8').trim();
 const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
 
 export interface Checkpoint {
@@ -74,6 +74,7 @@ export function toControl(raw: RawControl, safety: SafetyRules): Control {
     box: raw.box,
     visibility: raw.visibility,
     disabled: raw.disabled,
+    required: raw.required,
     inDialog: raw.inDialog,
     href: raw.href,
     risk: risk?.kind ?? null,
@@ -234,18 +235,8 @@ export class Crawler {
     });
     this.context.setDefaultNavigationTimeout(this.cfg.politeness.navigationTimeoutMs);
     this.context.setDefaultTimeout(this.cfg.politeness.settleTimeoutMs + 2000);
-    const blockRes = this.cfg.safety.blockRequestPatterns.map((p) => new RegExp(p, 'i'));
-    const mutAllow = this.cfg.safety.mutatingAllowPatterns.map((p) => new RegExp(p, 'i'));
-    await this.context.route('**/*', (route) => {
-      const req = route.request();
-      const url = req.url();
-      const method = req.method().toUpperCase();
-      const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(method);
-      if (blockRes.some((r) => r.test(url)) || (this.cfg.safety.blockMutatingRequests && mutating && !mutAllow.some((r) => r.test(url)))) {
-        if (this.graph) this.stats.blockedRequests++;
-        return route.abort('blockedbyclient');
-      }
-      return route.continue();
+    await installRequestGuards(this.context, this.cfg, () => {
+      if (this.graph) this.stats.blockedRequests++;
     });
     this.page = await this.context.newPage();
     // Never accept a native confirm()/prompt(): dismiss is the safe answer.
@@ -348,8 +339,7 @@ export class Crawler {
   }
 
   private async collect(): Promise<RawPage> {
-    const opts = { ignoreSelectors: this.cfg.signature.ignoreSelectors };
-    return (await this.page.evaluate(`(${COLLECT_SRC})(${JSON.stringify(opts)})`)) as RawPage;
+    return collectPage(this.page, this.cfg.signature.ignoreSelectors);
   }
 
   private sig(raw: RawPage): { id: string; parts: SignatureParts } {
@@ -411,17 +401,6 @@ export class Crawler {
     }
   }
 
-  private async findControl(key: string, css?: string, href?: string | null): Promise<ElementHandle<Element> | null> {
-    const findBase = key.slice(0, key.lastIndexOf('|'));
-    const h = await this.page.evaluateHandle(`(${COLLECT_SRC})(${JSON.stringify({ findKey: key, findBase, findCss: css ?? null, findHref: href ?? null })})`);
-    const el = h.asElement();
-    if (!el) {
-      await h.dispose();
-      return null;
-    }
-    return el as ElementHandle<Element>;
-  }
-
   // ---------- graph helpers ----------
 
   private edgeKey(e: Edge): string {
@@ -465,6 +444,8 @@ export class Crawler {
       parent,
       via,
       textLength: raw.textLength,
+      wordCount: raw.wordCount,
+      sectionCount: raw.sectionCount,
       pageHeight: raw.pageHeight,
       controls: raw.controls.map((c) => toControl(c, this.safety)),
       discoveredAt: new Date().toISOString(),
@@ -518,38 +499,9 @@ export class Crawler {
   private lastError = '';
 
   private async perform(a: ActionRef, from?: State): Promise<boolean> {
-    if (a.type === 'navigate') {
-      await this.goto(a.value!);
-      return true;
-    }
-    const known = from?.controls.find((c) => c.key === a.controlKey);
-    let el = a.controlKey ? await this.findControl(a.controlKey, known?.selector.css, known?.href) : null;
-    if (!el && a.controlKey) {
-      // Client-rendered pages may re-render right after a load; look once more after a beat.
-      await this.page.waitForTimeout(1000);
-      el = await this.findControl(a.controlKey, known?.selector.css, known?.href);
-    }
-    if (!el) {
-      this.lastError = 'control not found';
-      return false;
-    }
-    try {
-      await el.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
-      if (a.type === 'click') {
-        await el.click({ timeout: 5000 });
-      } else if (a.type === 'select') {
-        await el.selectOption(a.value!, { timeout: 5000 });
-      } else if (a.type === 'type') {
-        // Fill only. Never press Enter: typing must not submit anything.
-        await el.fill(a.value ?? '', { timeout: 5000 });
-      }
-      return true;
-    } catch (e) {
-      this.lastError = (e as Error).message.split('\n')[0];
-      return false;
-    } finally {
-      await el.dispose().catch(() => {});
-    }
+    const r = await performAction(this.page, a, from?.controls.find((c) => c.key === a.controlKey));
+    if (!r.ok) this.lastError = r.error;
+    return r.ok;
   }
 
   // ---------- main loop ----------

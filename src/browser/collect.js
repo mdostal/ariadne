@@ -179,6 +179,7 @@
       inForm: !!form,
       isSubmit: !!form && (type === 'submit' || (tag === 'button' && (type === '' || type === 'submit')) || type === 'image'),
       disabled: el.disabled === true || el.getAttribute('aria-disabled') === 'true',
+      required: el.required === true || el.getAttribute('aria-required') === 'true',
       expanded: el.hasAttribute('aria-expanded') ? el.getAttribute('aria-expanded') === 'true' : null,
       selected: el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-checked') === 'true' || el.checked === true,
       options: tag === 'select' ? Array.prototype.map.call(el.options, function (o) { return { value: o.value, label: clean(o.label || o.text) }; }).slice(0, 50) : null,
@@ -210,13 +211,24 @@
     .filter(Boolean)
     .slice(0, 10);
 
+  // Sections: visible landmarks and sectioning elements, or h2/h3 headings when a page is built
+  // from plain divs and has more headings than landmarks.
+  var SECTIONS = 'header,nav,main,aside,footer,section,article,form,[role="banner"],[role="navigation"],' +
+    '[role="main"],[role="complementary"],[role="contentinfo"],[role="region"],[role="form"],[role="search"]';
+  var sectionSet = new Set(Array.prototype.slice.call(document.querySelectorAll(SECTIONS)).filter(function (el) { return !isHidden(el); }));
+  var subHeadings = Array.prototype.slice.call(document.querySelectorAll('h2,h3')).filter(function (h) { return !isHidden(h); }).length;
+  var bodyText = document.body ? document.body.innerText : '';
+  var words = bodyText.split(/\s+/).filter(function (w) { return /[\p{L}\p{N}]/u.test(w); }).length;
+
   return {
     url: location.href,
     title: document.title,
     headings: headings,
     dialogs: dialogs,
     selectedTabs: selectedTabs,
-    textLength: document.body ? document.body.innerText.length : 0,
+    textLength: bodyText.length,
+    wordCount: words,
+    sectionCount: Math.max(sectionSet.size, subHeadings),
     pageHeight: Math.round(document.documentElement.scrollHeight),
     controls: controls
   };

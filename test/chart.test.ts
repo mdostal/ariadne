@@ -151,3 +151,21 @@ test('elkGraph groups by section; layoutSnapshot positions every node inside its
   assert.match(svg, /stroke-dasharray="3 2"/); // the dead end
   assert.match(svg, /score: fallback/);
 });
+
+test('chartSnapshot reads a real measures report (src/measure.ts)', async () => {
+  const { measure } = await import('../src/measure.ts');
+  const { buildConfig } = await import('../src/config.ts');
+  const c = buildConfig({ target: 'demo', startUrl: 'https://app.test/' });
+  const g = demoGraph();
+  const report = measure(g, c.measure, null, c.safety.allowedOrigins);
+  const snap = chartSnapshot({ graph: g, measures: report }, cfg);
+  assert.equal(snap.scoreSource, 'measures');
+  for (const n of snap.nodes) {
+    const s = report.screens.find((x) => x.stateId === n.id)!;
+    assert.equal(n.score, s.score);
+    assert.equal(n.heavy, s.heavy);
+    assert.equal(n.deadEnd, s.deadEnd);
+    assert.equal(n.m.controls, s.controls);
+  }
+  assert.equal(snap.flows.length, report.flows.length);
+});

@@ -13,11 +13,15 @@
   "scripts": {
     "crawl": "tsx src/cli.ts crawl",
     "summarize": "tsx src/cli.ts summarize",
+    "contrast": "tsx src/cli.ts contrast",
+    "measure": "tsx src/cli.ts measure",
     "chart": "tsx src/cli.ts chart",
     "test": "node --import tsx --test --test-concurrency=1 'test/**/*.test.ts'",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@axe-core/playwright": "^4.14.0",
+    "colorjs.io": "^0.7.1",
     "cytoscape": "^3.35.0",
     "elkjs": "^0.10.2",
     "playwright": "1.64.1",
