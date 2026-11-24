@@ -16,6 +16,7 @@
     "contrast": "tsx src/cli.ts contrast",
     "measure": "tsx src/cli.ts measure",
     "chart": "tsx src/cli.ts chart",
+    "guide": "tsx src/cli.ts guide",
     "test": "node --import tsx --test --test-concurrency=1 'test/**/*.test.ts'",
     "typecheck": "tsc --noEmit"
   },
