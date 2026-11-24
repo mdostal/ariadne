@@ -3,7 +3,7 @@
 // development instances only, so no password or secret is needed, and the same flow cannot sign
 // in to a production instance (it refuses before typing anything if the page's Clerk key is not
 // `pk_test_`). Docs: docs/auth.md.
-import { chromium, type Page } from 'playwright';
+import { chromium, type BrowserContext, type Page } from 'playwright';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { CrawlConfig } from './config.ts';
@@ -148,6 +148,25 @@ export async function signInTestUser(cfg: CrawlConfig, log: (m: string) => void 
     await installRequestGuards(context, { ...cfg, safety: { ...cfg.safety, blockMutatingRequests: false, webSocketBlock: [] } }, () => {});
     const page = await context.newPage();
     page.setDefaultTimeout(s.timeoutMs);
+    try {
+      return await signInOnPage(page, context, cfg as CrawlConfig & { role: { storageState: string } }, s, origin, tierKey, log);
+    } catch (e) {
+      // A screenshot next to the storageState (git-ignored) says why a sign-in failed.
+      const shot = cfg.role.storageState.replace(/\.json$/, '') + '-failure.png';
+      mkdirSync(dirname(shot), { recursive: true });
+      await page.screenshot({ path: shot, fullPage: true }).catch(() => {});
+      throw new Error(`${e instanceof Error ? e.message : e}\n(at ${page.url()}; screenshot ${shot})`);
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+async function signInOnPage(
+  page: Page, context: BrowserContext, cfg: CrawlConfig & { role: { storageState: string } }, s: SignInConfig, origin: string,
+  tierKey: string | undefined, log: (m: string) => void,
+): Promise<AuthResult> {
+  {
     await page.goto(new URL(s.signInPath, origin).href, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => !!(window as unknown as { Clerk?: { loaded?: boolean } }).Clerk?.loaded, null, { timeout: s.timeoutMs }).catch(() => {});
     preflight(cfg.startUrl, s, await publishableKey(page));
@@ -195,7 +214,5 @@ export async function signInTestUser(cfg: CrawlConfig, log: (m: string) => void 
     mkdirSync(dirname(cfg.role.storageState), { recursive: true });
     await context.storageState({ path: cfg.role.storageState });
     return { storageState: cfg.role.storageState, created, finalUrl: page.url(), tier };
-  } finally {
-    await browser.close();
   }
 }
