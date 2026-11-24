@@ -121,3 +121,5 @@ references:
       C6) and `flows export --target` (writing configs/<target>.measure.json, run only by a person).
       Validation: an accept during a running fixture crawl changes the frontier at the next checkpoint;
       the CLI and UI never write suggestions.json; flows export output validates.
+carryover_notes:
+  - "target-overlay-cli (D10 part 5): accepted flows land in the overlay, which measure does not read yet. When flows-accept-cli makes overlay flows feed measure, surface measure-config-changed for scores measured before the accept (compare the effective measure-config hash, tracked config plus overlay flows, with scores.json measureConfigHash) and offer Re-measure; priorities alone never make scores stale."
