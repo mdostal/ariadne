@@ -11,6 +11,10 @@ time. A run writes these files to `runs/<snapshot-id>/`:
 | `contrast.json` | Written by `ariadne contrast`: `ContrastReport` (`src/contrast.ts`), `states[stateId][theme]` = status, failure count and failing elements with box, colours, WCAG ratio and APCA Lc. See [measures.md](measures.md#contrast-pass). |
 | `measures.json` | Written by `ariadne measure`: `MeasuresReport` (`src/measure.ts`), per-screen measures and score terms, per-flow measures, dead ends. |
 
+The guide (`ariadne guide`, [guide.md](guide.md)) reads `graph.json` only. Its drift reports go to
+one JSON-lines file for all snapshots (`guide.server.driftLog`, default `runs/guide-drift.jsonl`).
+Each line is `{ at, kind, via, goal, snapshotId, stateId, controlKey, role, name, step, url }`.
+
 The snapshot id is `<target>-<role>-<viewport>-<UTC yyyymmddThhmmssZ>`, e.g.
 `flayr-signed-out-desktop-20261117T004608Z`. Types live in `src/model.ts`; keep that file and this
 document in sync. Bump `SCHEMA_VERSION` on any breaking change. Readers reject other versions.
