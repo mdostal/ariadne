@@ -34,7 +34,7 @@ import type { FeaturesFile } from '../measure/features.ts';
 import { loadFeaturesIn } from './artifacts.ts';
 import { listJobsIn, loadJobIn } from './queue.ts';
 import { REGISTRY } from '../measure/leaves/registry.ts';
-import { curvesReaderIn, flowQuantilesIn, leafQuantilesIn, loadScoresIn, type LeafQuantiles, type LoadedScores } from './scores.ts';
+import { curvesReaderIn, flowQuantilesIn, leafQuantilesIn, loadScoresIn, type FlowQuantiles, type LeafQuantiles, type LoadedScores } from './scores.ts';
 import { readScreenshotIn, type ScreenshotFile } from './screenshot.ts';
 import { loadSetScoresIn } from './set-scores.ts';
 import { listCrawlSetsIn, listRunsIn, listSnapshotsIn, readCrawlSetManifest, readRun, sameRouteIn } from './sets.ts';
@@ -42,7 +42,7 @@ import { isFileIn, isScreenshotPath, isSetId, isSnapshotId, isStateId, NotFoundE
 import type { CurvesFile, CurvesSelection } from '../measure/curves.ts';
 import type { ScoredSnapshot } from '../measure/tree.ts';
 
-export { flowTimingLabel, rankStates, UnsupportedScoresError, type RankedState } from './scores.ts';
+export { ENGINE_B_SECONDS_KEY, flowTimingLabel, rankStates, UnsupportedScoresError, type RankedState } from './scores.ts';
 export { familiesCounted, leavesCounted } from '../measure/tree.ts';
 export { stateCoverage } from './sets.ts';
 export {
@@ -51,7 +51,7 @@ export {
 export { CorruptJobError } from './queue.ts';
 export { UnsupportedFeaturesError } from './artifacts.ts';
 export type { CliEnvelope, JobErrorCode, JobKind, JobStatus } from '../jobs.ts';
-export type { LeafQuantiles, LoadedScores } from './scores.ts';
+export type { FlowQuantiles, LeafQuantiles, LoadedScores } from './scores.ts';
 export type { FamilyId, FlowId, FlowRecord, LeafDef, LeafId, LeafRegistry, LeafScope, LeafValue, QualifiedLeafId, ScoresFile } from '../measure/scores.ts';
 export type { FlowPath, Operator, PathStep, PathTiming } from '../measure/engines/types.ts';
 export type { ViewportClass } from '../model.ts';
@@ -147,9 +147,10 @@ export interface ReadApi {
   /**
    * Additive to C11 (ui-flows): the within-set quantile of every ok raw flow-leaf value (path.*, scope
    * 'whole') over every flow of the set's members of `viewportClass`. Keys: `${leafId}@flow`, then
-   * `${snapshotId}:${flowId}`; value (below + 0.5 * equal) / n.
+   * `${snapshotId}:${flowId}`; value (below + 0.5 * equal) / n. ui-engine-ab adds engine B's stored
+   * seconds (timings.B.seconds, not a leaf) under ENGINE_B_SECONDS_KEY ('timings.B@flow'), same keys.
    */
-  flowQuantiles(setId: string, o: { viewportClass: ViewportClass }): LeafQuantiles;
+  flowQuantiles(setId: string, o: { viewportClass: ViewportClass }): FlowQuantiles;
   /**
    * Additive to C11 (ui-states-table): a crawl set's target, role and viewport rows from set.json only,
    * without reading any member graph (listCrawlSets reads every member graph of every set), for the
@@ -418,7 +419,7 @@ export function createReadApi(
    * `o.viewportClass` from set.json (readSet), their scores.json read through openIn(). NotFoundError
    * for a malformed, unknown or symlinked set id and for an unknown class.
    */
-  function flowQuantiles(setId: string, o: { viewportClass: ViewportClass }): LeafQuantiles {
+  function flowQuantiles(setId: string, o: { viewportClass: ViewportClass }): FlowQuantiles {
     const m = readSet(setId);
     const viewportClass: unknown = o?.viewportClass;
     if (!VIEWPORT_CLASSES.includes(viewportClass as ViewportClass)) {

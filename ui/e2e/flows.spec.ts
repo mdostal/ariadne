@@ -331,18 +331,19 @@ test.describe("Flow detail", () => {
     await expect(page.locator('[data-legend="step"] [data-legend-kind="blocked"]')).toContainText("blocked, never pressed");
     await expect(stepRow(page, 3).locator("[data-action]")).toHaveText('type textbox "Campaign name" (11 keys)');
 
-    // Every seconds figure carries the relative/predicted label; none is a bare "s".
-    await expect(page.locator("[data-timing-label]")).toHaveText(LABEL.desktop);
-    const labels = await page.locator(".seconds-label").allInnerTexts();
+    // Every seconds figure carries the relative/predicted label; none is a bare "s". Engine A's figures
+    // carry A's label (ui-engine-ab puts engine B's beside them, each with its own: engine-ab.spec.ts).
+    await expect(page.locator('[data-total][data-engine="A"] [data-timing-label]')).toHaveText(LABEL.desktop);
+    const labels = await page.locator('[data-engine="A"] .seconds-label').allInnerTexts();
     expect(labels.length).toBe(6);
     for (const l of labels) expect(l).toBe(LABEL.desktop);
-    await expect(page.locator("thead .th-note")).toContainText(LABEL.desktop);
+    await expect(page.locator('thead .th-note[data-engine="A"]')).toContainText(LABEL.desktop);
     expect(await page.locator("main").innerText()).not.toMatch(/\d(?:\.\d+)?\s?s\b/);
     // The total is the sum of the operators, to 0.1.
-    const subtotals = await page.locator("td[data-subtotal]").evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-subtotal"))));
+    const subtotals = await page.locator('td[data-subtotal][data-engine="A"]').evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-subtotal"))));
     expect(subtotals.length).toBe(5);
     const sum = subtotals.reduce((a, b) => a + b, 0);
-    await expect(page.locator("[data-total-seconds]")).toHaveText((Math.round(sum * 10) / 10).toFixed(1));
+    await expect(page.locator('[data-engine="A"] [data-total-seconds]')).toHaveText((Math.round(sum * 10) / 10).toFixed(1));
     await expect(page.locator("[data-counts]")).toContainText("5 · 4 · 11");
     await expectAxeClean(page, "Flow detail: wizard");
   });
@@ -369,15 +370,15 @@ test.describe("Flow detail", () => {
     expect(order).toEqual(["1", "2", "3", "seam", "4"]);
     const seam = page.locator("tr[data-seam] td");
     await expect(seam).toHaveText("role switch: declared seam, not crawled");
-    await expect(seam).toHaveAttribute("colspan", "5");
+    await expect(seam).toHaveAttribute("colspan", "7"); // # · from · action · A ops · A · B ops · B (ui-engine-ab)
     await expect(stepRow(page, 2).locator("[data-action]")).toHaveText(`type textbox "Email" (${INVITE_EMAIL.length} keys)`);
     await expect(stepRow(page, 3).locator("[data-blocked-text]")).toHaveText("Blocked: never pressed (form-submit)");
     await expect(stepRow(page, 4).locator("[data-blocked-text]")).toHaveText("Blocked: never pressed (destructive)");
     await expect(stepRow(page, 4).locator("[data-no-screenshot]")).toHaveText("No screenshot: this state is in another crawl set");
-    const subtotals = await page.locator("td[data-subtotal]").evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-subtotal"))));
+    const subtotals = await page.locator('td[data-subtotal][data-engine="A"]').evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-subtotal"))));
     expect(subtotals.length).toBe(4);
     const sum = subtotals.reduce((a, b) => a + b, 0);
-    await expect(page.locator("[data-total-seconds]")).toHaveText((Math.round(sum * 10) / 10).toFixed(1));
+    await expect(page.locator('[data-engine="A"] [data-total-seconds]')).toHaveText((Math.round(sum * 10) / 10).toFixed(1));
     for (const m of ["tablet", "mobile"] as const) {
       await expect(page.locator(`.flow-member-tabs [data-member="${m}"]`)).toHaveText(`${SIZES[m]} · not found`);
     }
@@ -405,9 +406,9 @@ test.describe("Flow detail", () => {
 
   test("a resolved flow whose engine A timing failed says so in designed words, never the raw error", async ({ page }) => {
     await open(page, `${FLOWS}/sugg-4be1a09c?member=mobile`);
-    await expect(page.locator("[data-timing-failed]")).toHaveText(TIMING_FAILED);
+    await expect(page.locator('[data-engine="A"] [data-timing-failed]')).toHaveText(TIMING_FAILED);
     await expect(page.locator("[data-timing-label]")).toHaveCount(0);
-    await expect(stepRow(page, 1).locator(".step-ops")).toHaveText("not timed");
+    await expect(stepRow(page, 1).locator('.step-ops[data-engine="A"]')).toHaveText("not timed");
     expect(await page.locator("body").innerText()).not.toContain(ENGINE_ERROR);
   });
 

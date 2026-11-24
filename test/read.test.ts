@@ -167,6 +167,7 @@ const FRONT_DOOR: Record<string, string> = {
   leavesCounted: 'pure: takes a scored family already read, reads nothing (the tree\'s "k of n leaves", ui-states-table)',
   isFlowId: 'validator: takes a value, reads nothing (a declared flow slug or auto:<state id>; ui-flows)',
   flowTimingLabel: 'pure: takes a ScoresFile and a PathTiming already read, reads nothing (the relative/predicted seconds label, ui-flows)',
+  ENGINE_B_SECONDS_KEY: 'constant: the key flowQuantiles ranks engine B\'s stored seconds under, not a function; reads nothing (ui-engine-ab)',
 };
 /** The createReadApi() methods and the ids they take. */
 const READ_API_METHODS: Record<string, string> = {
@@ -183,7 +184,7 @@ const READ_API_METHODS: Record<string, string> = {
   loadCurves: 'curves name (isCurvesName)',
   loadFeatures: 'snapshot id (isSnapshotId; features.json read through openIn, feature-inventory)',
   leafQuantiles: 'crawl set id (isSetId; set.json and member scores.json read through openIn), { viewportClass, scope } checked against fixed lists (ui-states-table)',
-  flowQuantiles: 'crawl set id (isSetId; set.json and member scores.json read through openIn), { viewportClass } checked against a fixed list (ui-flows)',
+  flowQuantiles: 'crawl set id (isSetId; set.json and member scores.json read through openIn), { viewportClass } checked against a fixed list (ui-flows; engine B seconds added by ui-engine-ab)',
   loadSetViewports: 'crawl set id (isSetId; set.json read through openIn), no member graph read (ui-states-table)',
   sameRoute: 'crawl set id, snapshot id, state id (isSetId, isSnapshotId, isStateId before any read; set.json, member graphs and scores-set.json read through openIn; ui-viewport-switcher)',
   loadSetScores: 'crawl set id (isSetId; set.json, then scores-set.json read through openIn and validated; ui-app-overview)',

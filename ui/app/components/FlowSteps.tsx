@@ -1,7 +1,9 @@
 // FlowSteps (G1 brief view 10b; ui-flows): a flow's path at one member as an ordered table. Each row
 // is one step: its number (the row header), a thumbnail of its from-state with the pressed control
 // outlined (ScreenshotOverlay, 'thumb' variant, a one-item layer), the action in words, engine A's
-// operators in relative/predicted seconds (OperatorBreakdown) and the subtotal.
+// operators in relative/predicted seconds (OperatorBreakdown) and the subtotal, then engine B's
+// operators and subtotal for the same step (EngineAB's EngineBCells, ui-engine-ab view 10c): the two
+// engines are aligned by Operator.step, never operator by operator.
 //
 // - A blocked step (the last control of a `to.control` flow, or a joined segment's end) is drawn in the
 //   'blocked' kind, the risky style (double outline, hatched), and its action adds
@@ -21,6 +23,7 @@ import type { OverlayLayer, OverlayLegendEntry } from "@/lib/overlay-layers";
 import { SEAM_TEXT } from "@/lib/flows-view";
 import { CrawledLink } from "./CrawledLink";
 import { Icon } from "./Icon";
+import { EngineBCells } from "./EngineAB";
 import { OPERATOR_KEY, OperatorList, Subtotal } from "./OperatorBreakdown";
 import { NoValue } from "./ScoreScale";
 import { ScreenshotOverlay } from "./ScreenshotOverlay";
@@ -49,7 +52,13 @@ export interface StepView {
   /** Engine A's operators for this step; null when engine A has no timing for the flow. */
   operators: Operator[] | null;
   subtotal: number | null;
+  /** Engine B's operators for this step (empty: none for this step); null when the flow has no timings.B. */
+  bOperators: Operator[] | null;
+  bSubtotal: number | null;
 }
+
+/** The steps table's column count: #, from state, action, then each engine's operators and subtotal. */
+const COLUMNS = 7;
 
 function stepLayer(s: StepView): OverlayLayer {
   return {
@@ -61,7 +70,7 @@ function stepLayer(s: StepView): OverlayLayer {
   };
 }
 
-function StepRow({ s, label }: { s: StepView; label: string | null }) {
+function StepRow({ s, label, bLabel }: { s: StepView; label: string | null; bLabel: string | null }) {
   const shown = s.title || s.route || "(untitled state)";
   const alt = `Step ${s.n}: ${shown}${s.control ? `, ${s.control.label} outlined` : ""}`;
   return (
@@ -104,15 +113,16 @@ function StepRow({ s, label }: { s: StepView; label: string | null }) {
           </strong>
         )}
       </td>
-      <td className="step-ops">{s.operators ? <OperatorList operators={s.operators} /> : <NoValue>not timed</NoValue>}</td>
-      <td className="step-subtotal" data-subtotal={s.subtotal ?? undefined}>
-        {s.subtotal !== null && label !== null ? <Subtotal seconds={s.subtotal} label={label} /> : "—"}
+      <td className="step-ops" data-engine="A">{s.operators ? <OperatorList operators={s.operators} /> : <NoValue>not timed</NoValue>}</td>
+      <td className="step-subtotal" data-engine="A" data-subtotal={s.subtotal ?? undefined}>
+        {s.subtotal !== null && label !== null ? <Subtotal seconds={s.subtotal} label={label} engine="A" /> : "—"}
       </td>
+      <EngineBCells operators={s.bOperators} subtotal={s.bSubtotal} label={bLabel} />
     </tr>
   );
 }
 
-export function FlowSteps({ steps, seams, roles, joined, label, caption }: {
+export function FlowSteps({ steps, seams, roles, joined, label, bLabel, caption }: {
   steps: StepView[];
   /** Indices of the first step of every later segment (FlowPath.seams). */
   seams: readonly number[];
@@ -121,6 +131,8 @@ export function FlowSteps({ steps, seams, roles, joined, label, caption }: {
   joined: boolean;
   /** flowTimingLabel for this member's engine A timing; null when there is none. */
   label: string | null;
+  /** flowTimingLabel for this member's engine B timing; null when the flow has no timings.B. */
+  bLabel: string | null;
   caption: string;
 }) {
   const seamAt = new Set(seams.filter((i) => i > 0 && i < steps.length));
@@ -154,15 +166,31 @@ export function FlowSteps({ steps, seams, roles, joined, label, caption }: {
               <th scope="col">#</th>
               <th scope="col">From state</th>
               <th scope="col">Action</th>
-              <th scope="col">Operators{label && <span className="th-note"> · {label}</span>}</th>
-              <th scope="col">Subtotal</th>
+              <th scope="col">
+                A operators
+                {label && (
+                  <span className="th-note" data-engine="A">
+                    {label}
+                  </span>
+                )}
+              </th>
+              <th scope="col">A subtotal</th>
+              <th scope="col" className="engine-b-start">
+                B operators
+                {bLabel && (
+                  <span className="th-note" data-engine="B">
+                    {bLabel}
+                  </span>
+                )}
+              </th>
+              <th scope="col">B subtotal</th>
             </tr>
           </thead>
           {groups.map((g, gi) => (
             <tbody key={gi} data-segment-group={g[0].segment}>
               {gi > 0 && seamAt.has(g[0].n - 1) && (
                 <tr className="seam-row" data-seam>
-                  <td colSpan={5}>
+                  <td colSpan={COLUMNS}>
                     <span className="seam-band">
                       <Icon name="arrow-left-right" />
                       {SEAM_TEXT}
@@ -172,21 +200,22 @@ export function FlowSteps({ steps, seams, roles, joined, label, caption }: {
               )}
               {joined && (
                 <tr className="segment-row">
-                  <th scope="rowgroup" colSpan={5} data-segment-heading={g[0].segment}>
+                  <th scope="rowgroup" colSpan={COLUMNS} data-segment-heading={g[0].segment}>
                     Segment {g[0].segment + 1}
                     {roles[g[0].segment] ? ` · role ${roles[g[0].segment]}` : ""}
                   </th>
                 </tr>
               )}
               {g.map((s) => (
-                <StepRow key={s.n} s={s} label={label} />
+                <StepRow key={s.n} s={s} label={label} bLabel={bLabel} />
               ))}
             </tbody>
           ))}
         </table>
       </div>
       <p className="muted op-key" data-operator-key>
-        Operators: {OPERATOR_KEY.map(([k, v]) => `${k} ${v}`).join(" · ")}. Every figure is relative/predicted, never measured time.
+        Operators: {OPERATOR_KEY.map(([k, v]) => `${k} ${v}`).join(" · ")}. Engine B&apos;s operators name the Cogulator operator in
+        parentheses (Look and Cognitive_processor are both M). Every figure is relative/predicted, never measured time.
       </p>
     </>
   );

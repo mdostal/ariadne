@@ -5,6 +5,10 @@
 // with the pressed control outlined, the action in words, engine A's operators in relative/predicted
 // seconds and the subtotal. A joined flow's steps are grouped by segment with the seam band between;
 // a blocked control is drawn in the risky style with "Blocked: never pressed (<risk kind>)".
+// ui-engine-ab (view 10c): the total tile is three (Engine A, Engine B, Difference, EngineAB.tsx) with
+// the D12 caveat under them, and each step row carries engine B's operators and subtotal beside A's,
+// aligned by step. No timings.B reads "engine B not measured"; a failure recorded in timingErrors adds
+// the designed reason, never the raw one.
 //
 // The flow id is checked with isFlowId (a declared slug or auto:<state id>) and the member against the
 // set's viewport names; anything else, and an id no member has, is the 404 page. Nothing is echoed.
@@ -23,14 +27,14 @@ import {
 } from "@/lib/read";
 import { text } from "@/lib/format";
 import {
-  actionWords, blockedText, controlLabel, declaredSegments, decodeFlowParam, flowHref, flowsPath, flowValue, kindTag, navigateUrl,
-  PARTIAL_PATH_TEXT, segmentRole, segmentView, TIMING_FAILED_TEXT,
+  actionWords, blockedText, controlLabel, declaredSegments, decodeFlowParam, ENGINE_B_FAILED_TEXT, ENGINE_B_MISSING_TEXT, engineTiming, flowHref,
+  flowsPath, flowValue, kindTag, navigateUrl, PARTIAL_PATH_TEXT, segmentRole, segmentView, stepOperators, subtotalOf, TIMING_FAILED_TEXT,
 } from "@/lib/flows-view";
 import { cleanBox } from "@/lib/overlay-layers";
 import { curvesParam, readCurves, readScores, type ScoresRead } from "@/lib/scores-view";
 import { FlowKindTag, FlowStatusBadge, StaleBadge } from "../../../../components/Badges";
+import { EngineCaveat, EngineTiles, type EngineTotal } from "../../../../components/EngineAB";
 import { FlowSteps, type StepView } from "../../../../components/FlowSteps";
-import { TotalTile } from "../../../../components/OperatorBreakdown";
 import { SetTabs } from "../../../../components/SetTabs";
 import "../../../../components/ScreenshotOverlay.css";
 import "../../../../snapshots/[id]/states/states-table.css";
@@ -77,12 +81,13 @@ function graphOf(snapshotId: string): SnapshotGraph | null {
 
 type GraphState = SnapshotGraph["states"][number];
 
-/** The step rows of `rec` at `m`: from-state facts from the member graph, operators from engine A's timing. */
+/** The step rows of `rec` at `m`: from-state facts from the member graph, operators from engine A's and engine B's timings. */
 function stepViews(rec: FlowRecord, m: Member, graph: SnapshotGraph | null, curvesQuery: string): StepView[] {
   const steps = Array.isArray(rec.path?.steps) ? rec.path.steps : [];
   const states = new Map<string, GraphState>();
   for (const s of Array.isArray(graph?.states) ? graph.states : []) if (s && typeof s.id === "string") states.set(s.id, s);
   const ops = Array.isArray(rec.timings?.A?.operators) ? rec.timings.A.operators : null;
+  const b = engineTiming(rec, "B");
   return steps.map((step, i) => {
     const st = typeof step.from === "string" ? states.get(step.from) : undefined;
     const shot = st?.screenshot;
@@ -90,6 +95,7 @@ function stepViews(rec: FlowRecord, m: Member, graph: SnapshotGraph | null, curv
     const h = typeof shot?.height === "number" ? shot.height : 0;
     const okIds = m.snapshotId !== null && isStateId(step.from);
     const mine = ops ? ops.filter((o) => o?.step === i && typeof o.seconds === "number" && Number.isFinite(o.seconds)) : null;
+    const bOps = stepOperators(b, i);
     const label = controlLabel(step);
     return {
       n: i + 1,
@@ -107,19 +113,20 @@ function stepViews(rec: FlowRecord, m: Member, graph: SnapshotGraph | null, curv
       control: step.control && label ? { box: cleanBox(step.control.box), label } : null,
       operators: mine,
       subtotal: mine ? mine.reduce((n, o) => n + o.seconds, 0) : null,
+      bOperators: bOps,
+      bSubtotal: subtotalOf(bOps),
     };
   });
 }
 
-function Tiles({ rec, label }: { rec: FlowRecord; label: string | null }) {
+function Tiles({ rec, a, b }: { rec: FlowRecord; a: EngineTotal; b: EngineTotal }) {
   const v = (id: string): string => {
     const x = flowValue(rec, id);
     return x === null ? "—" : String(x);
   };
-  const seconds = typeof rec.timings?.A?.seconds === "number" && Number.isFinite(rec.timings.A.seconds) ? rec.timings.A.seconds : null;
   return (
     <dl className="fact-tiles flow-tiles">
-      <TotalTile seconds={label ? seconds : null} label={label} failed={TIMING_FAILED_TEXT} />
+      <EngineTiles a={a} b={b} />
       <div className="fact-tile">
         <dt>Steps · clicks · typing</dt>
         <dd data-counts>
@@ -169,6 +176,14 @@ export default async function FlowDetail({ params, searchParams }: {
   const kind = kindTag(rec.kind, flowId);
   const timingA = rec.timings?.A;
   const label = resolved && timingA ? flowTimingLabel(scored.raw, timingA) : null;
+  const timingB = resolved ? engineTiming(rec, "B") : null;
+  const bLabel = timingB ? flowTimingLabel(scored.raw, timingB) : null;
+  const bFailed = typeof scored.raw.timingErrors === "object" && scored.raw.timingErrors !== null
+    && Object.hasOwn(scored.raw.timingErrors, flowId) && typeof scored.raw.timingErrors[flowId]?.B === "string";
+  const totalA: EngineTotal = {
+    seconds: typeof timingA?.seconds === "number" && Number.isFinite(timingA.seconds) ? timingA.seconds : null, label, missing: TIMING_FAILED_TEXT,
+  };
+  const totalB: EngineTotal = { seconds: timingB?.seconds ?? null, label: bLabel, missing: ENGINE_B_MISSING_TEXT, reason: bFailed ? ENGINE_B_FAILED_TEXT : null };
   const coverage = (rec.leaves as Record<string, { coverage?: unknown } | undefined>)?.["path.steps"]?.coverage;
   const notFoundWhy = Object.values(rec.leaves ?? {}).find((v) => typeof v?.error === "string")?.error;
   const graph = resolved && m.snapshotId ? graphOf(m.snapshotId) : null;
@@ -250,7 +265,8 @@ export default async function FlowDetail({ params, searchParams }: {
         </section>
       ) : (
         <>
-          <Tiles rec={rec} label={label} />
+          <Tiles rec={rec} a={totalA} b={totalB} />
+          <EngineCaveat />
           {coverage !== undefined && coverage !== "complete" && (
             <p className="notice" role="note" data-partial-path>
               {PARTIAL_PATH_TEXT}
@@ -271,6 +287,7 @@ export default async function FlowDetail({ params, searchParams }: {
               roles={roles}
               joined={kind === "joined" || seg.count > 1}
               label={label}
+              bLabel={bLabel}
               caption={`${name} · ${m.name} ${m.size} · ${steps.length} ${steps.length === 1 ? "step" : "steps"}`}
             />
           </section>

@@ -6,6 +6,8 @@
 // An information group is the State group (route, title, coverage; always shown), one family with at
 // least one visible column, or the Scores group (family scores and complexity). At most 7 show.
 
+import { ENGINE_B_COLUMN, ENGINE_B_COLUMN_LABEL } from "./flows-view";
+
 export const MAX_GROUPS = 7;
 /** The visible text when every control that would add a group is disabled (rule (b), fixed wording). */
 export const GROUP_LIMIT_TEXT = "7 groups shown. Remove a group to add another.";
@@ -25,6 +27,8 @@ export interface ColumnLeaf {
   /** The leaf's name without its family, e.g. "controls". */
   label: string;
   unit: string;
+  /** A short note the picker shows after the label (the engine B column: what it is and is not). */
+  note?: string;
 }
 export interface ColumnFamily {
   id: string;
@@ -157,6 +161,22 @@ export function flowPresetsFor(families: readonly ColumnFamily[]): Preset[] {
     { id: "items", label: "Items", selection: null, reason: STATE_PRESET_REASON },
     { id: "structure", label: "Structure", selection: null, reason: STATE_PRESET_REASON },
   ];
+}
+
+/** The picker's note on the engine B column (D12): it is not a leaf and not a second model. */
+export const ENGINE_B_COLUMN_NOTE = "engine B's total: a check on engine A's constants, not a leaf (no score)";
+
+/**
+ * The flow-level families with the Flows table's optional engine B column (ui-engine-ab, view 10c)
+ * appended to the Path family, so it is picked, clamped, serialised and sorted like a path.* column.
+ * It is in no preset's default selection (rule (b): "B seconds" is optional under Flows). A copy:
+ * `families` is not changed. Without a Path family there is nothing to add it to.
+ */
+export function withEngineBColumn(families: readonly ColumnFamily[]): ColumnFamily[] {
+  return families.map((f) =>
+    f.id !== "path"
+      ? f
+      : { ...f, leaves: [...f.leaves, { id: ENGINE_B_COLUMN, family: "path", label: ENGINE_B_COLUMN_LABEL, unit: "relative/predicted", note: ENGINE_B_COLUMN_NOTE }] });
 }
 
 /**

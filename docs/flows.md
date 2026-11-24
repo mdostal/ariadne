@@ -486,6 +486,24 @@ no timing, score or quantile.
   unexpected), never the raw message.
 - **Partial crawls.** A path found in a partial crawl carries the note "This path was found in a
   partial crawl; a shorter one may exist."
+- **Engine A and engine B (ui-engine-ab).** Both engines time the one stored path, so Flow detail
+  compares two sets of constants on the same steps, not two paths. The total tile is three: Engine A,
+  Engine B (each labelled `relative/predicted (<engine> <version>, <preset>)`, the version read from
+  the stored timing, for example `B cogulator@e1fd3ff`) and Difference: "B − A = +2.6" to 0.1 with an
+  explicit sign, "B / A = 1.14" to 0.01, "same path, two engines". The difference is text only, never a
+  colour. A note under the tiles says what [D12](decisions.md#d12-cogulator-engine-b-spike-2026-11-23-cogulator-engine-b-spike)
+  says: engine B is a check on engine A's constants, with no pointing geometry and A's scroll counts
+  and choice time, so B − A is not a measurement. The steps table gains "B operators" and "B
+  subtotal" beside A's, aligned by `Operator.step` only (B has its own operators: Look, Think, Point,
+  Cognitive_processor, Click, and one Type for a whole value), each B operator with its note
+  ("Look", "Click; blocked", "Type; 11 characters"); a step B has no operator for shows a dash. When
+  a flow has no `timings.B` (scores written before engine B, or engine B failed on it) B's tile and
+  cells read "engine B not measured", with no error; a failure recorded in `timingErrors` adds "Engine
+  B could not time this path; engine A is unaffected.", never the raw reason. The Flows table's
+  optional "B seconds (relative)" column (the column picker's Path group; in no preset's default)
+  shows `timings.B.seconds` per member, coloured in the relative palette by its rank within each
+  viewport (the read library's `flowQuantiles`, key `timings.B@flow`); it is not a leaf, so it has no
+  curve and no score.
 
 ### Operators
 

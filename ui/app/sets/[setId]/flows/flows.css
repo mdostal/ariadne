@@ -76,3 +76,11 @@
   font-family: var(--font-mono);
   font-size: 0.85rem;
 }
+
+/* ---------- Engine A/B (G1 brief view 10c; ui-engine-ab) ---------- */
+/* Engine B's columns start with a rule, so its operators never read as A's. No colour for A against B. */
+.flow-steps th.engine-b-start, .flow-steps td.step-ops-b { border-left: 2px solid var(--hair); }
+.flow-difference .flow-total-value { font-family: var(--font-mono); }
+.flow-difference-note { display: block; margin-top: 0.2rem; }
+.flow-total-reason { display: block; margin-top: 0.2rem; }
+.engine-caveat { max-width: 60rem; font-size: 0.85rem; margin: 0.2rem 0 0.8rem; }

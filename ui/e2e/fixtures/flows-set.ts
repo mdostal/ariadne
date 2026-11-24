@@ -12,12 +12,17 @@
 //                     on the blocked "Send invite" mid-path; segment 1's state lives in another crawl
 //                     set (not in this member's graph). Resolved at desktop, not found at tablet and mobile.
 //   sugg-4be1a09c     an accepted suggestion, Home -> Billing. At mobile engine A failed (no timing,
-//                     path.seconds 'failed'): the per-flow timing error.
+//                     path.seconds 'failed'): the per-flow timing error. At desktop (ui-engine-ab) Home's
+//                     choice time is above Cogulator's 99.999 s limit, so engine B failed on it (no
+//                     timings.B, the reason in scores.json timingErrors) while engine A timed it.
 //   nowhere           not found at every member.
 //   hostile-flow      SEC MOD-1: hostile name, a hostile-titled from-state on the hostile route, a
 //                     control named with the payloads, and navigate steps to a javascript: URL and to an
 //                     http: URL. Found in a partial crawl.
 //   auto:<state>      one auto flow per reachable non-start state.
+// Timings (ui-engine-ab) come from the engines measure runs (ENGINES in src/measure/leaves/path-cost.ts):
+// timings.A and timings.B at desktop and mobile; tablet's scores.json is written as a measure from before
+// engine B would have written it (olderMeasure: timings.A only), the "engine B not measured" state.
 // Set "flx": desktop measured with flowsError (the whole flows pass failed) and flows {}; mobile crawled,
 // not measured. Set "fla": one member measured with auto flows only ("No flows declared"). Set "fl6": six
 // desktop-class members (member tabs replace the side-by-side groups), plus a flow whose stored step
@@ -90,7 +95,11 @@ export interface FxFlow {
   name: string;
   kind: "config" | "joined" | "auto";
   /** Per member: the steps, or a not-found error. */
-  at: Record<"desktop" | "tablet" | "mobile", { steps: FxStep[]; seams?: number[]; branches: number; timingFailed?: boolean; partial?: boolean } | { error: string }>;
+  at: Record<"desktop" | "tablet" | "mobile", {
+    steps: FxStep[]; seams?: number[]; branches: number; timingFailed?: boolean; partial?: boolean;
+    /** The choice time (s) of every from-state, instead of 0.42: above 99.999 engine B fails (ui-engine-ab). */
+    choiceSec?: number;
+  } | { error: string }>;
 }
 
 const PUBLISH_STEPS: FxStep[] = [
@@ -118,6 +127,8 @@ export const NOWHERE_ERROR = "no state matches to.route /v2/archive";
 export const JOINED_ERROR = "segment 2 (member): no crawl set was crawled with configs/member.json";
 /** The raw engine error recorded for the mobile timing failure; the UI must never show it. */
 export const ENGINE_ERROR = "engine A: preset touch@1: klm.K must be a finite number >= 0 (got NaN)";
+/** A choice time above Cogulator's 99.999 s time-modifier limit: engine B throws, engine A times it (docs/decisions.md D12, "Limits"). */
+export const ENGINE_B_FAIL_CHOICE_SEC = 100;
 
 const everywhere = (v: FxFlow["at"]["desktop"]): FxFlow["at"] => ({ desktop: v, tablet: v, mobile: v });
 
@@ -129,7 +140,10 @@ export const FLOWS: readonly FxFlow[] = [
   },
   {
     id: "sugg-4be1a09c", name: "Open billing", kind: "config",
-    at: { desktop: { steps: BILLING_STEPS, branches: 2 }, tablet: { steps: BILLING_STEPS, branches: 2 }, mobile: { steps: BILLING_STEPS, branches: 2, timingFailed: true } },
+    at: {
+      desktop: { steps: BILLING_STEPS, branches: 2, choiceSec: ENGINE_B_FAIL_CHOICE_SEC }, tablet: { steps: BILLING_STEPS, branches: 2 },
+      mobile: { steps: BILLING_STEPS, branches: 2, timingFailed: true },
+    },
   },
   { id: "nowhere", name: "Reach the archive", kind: "config", at: everywhere({ error: NOWHERE_ERROR }) },
   { id: "hostile-flow", name: HOSTILE_TEXT, kind: "config", at: everywhere({ steps: HOSTILE_STEPS, branches: 1, partial: true }) },
@@ -158,11 +172,15 @@ export const PRESET_FOR = { desktop: "mouse@1", tablet: "touch@1", mobile: "touc
 
 export type FxClass = "desktop" | "tablet" | "mobile";
 /** A member: `name` is the viewport name; `cls` its class (default: the name); flows are timed as at `cls`. */
-export interface FxMember { name: string; cls?: FxClass; width: number; height: number; snapshotId: string }
+export interface FxMember {
+  name: string; cls?: FxClass; width: number; height: number; snapshotId: string;
+  /** Written as a measure from before engine B would have: timings.A only, no timings.B (ui-engine-ab). */
+  olderMeasure?: boolean;
+}
 export const classOf = (m: FxMember): FxClass => m.cls ?? (m.name as FxClass);
 export const FLW_MEMBERS: readonly FxMember[] = [
   { name: "desktop", width: 1440, height: 900, snapshotId: "flw-signed-out-desktop-20261123T000000Z" },
-  { name: "tablet", width: 768, height: 1024, snapshotId: "flw-signed-out-tablet-20261123T000000Z" },
+  { name: "tablet", width: 768, height: 1024, snapshotId: "flw-signed-out-tablet-20261123T000000Z", olderMeasure: true },
   { name: "mobile", width: 390, height: 844, snapshotId: "flw-signed-out-mobile-20261123T000000Z" },
 ];
 export const FLX_MEMBERS: readonly FxMember[] = [

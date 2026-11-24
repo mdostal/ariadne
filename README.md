@@ -393,13 +393,21 @@ leaves the selected curves anchor switch to the score pill. A flow with no path 
 "not found" across that member's group, with the reason measure recorded. A member whose whole flows
 pass failed shows "Flows not measured" with the kind of failure (never the raw message); an
 unmeasured member shows the `ariadne measure` command. At most 100 rows render per page; with more
-than five members, member tabs replace the side-by-side groups.
+than five members, member tabs replace the side-by-side groups. An optional "B seconds (relative)"
+column (the picker's Path group, off by default) shows engine B's total per member, coloured by its
+rank within each viewport like the raw cells; it is not a leaf, so it never gets a score.
 
 **Flow detail (`/sets/<set-id>/flows/<flow-id>`).** One flow at one member (the member tabs say where
 it was not found): the total in relative/predicted seconds, the step, click and typing counts, then
 one row per step with a thumbnail of its from-state (the pressed control outlined), the action in
-words, engine A's operators and the subtotal. Every seconds figure reads `relative/predicted (A
-klm@1, <preset>)`; see [docs/flows.md](docs/flows.md#reading-flows-in-the-ui).
+words, then engine A's and engine B's operators and subtotals side by side, aligned by step. Three
+tiles give engine A's total, engine B's total and the difference (B − A with its sign, B / A), on the
+same path. Engine B is a check on engine A's constants (Cogulator's operator times, no pointing
+geometry, A's scroll counts and choice time), not a second model, and the page says so. Every seconds
+figure reads `relative/predicted (<engine> <version>, <preset>)`, for example `relative/predicted (A
+klm@1, mouse@1)` and `relative/predicted (B cogulator@e1fd3ff, mouse@1)`; scores written before
+engine B, or a flow engine B failed on, read "engine B not measured". See
+[docs/flows.md](docs/flows.md#reading-flows-in-the-ui).
 
 The dashed **fold line** sits at the snapshot's viewport height (`Snapshot.viewport.height`), the
 pinned fold rule that measure uses; the collector's `visibility: 'folded'` flag is never read. "Jump

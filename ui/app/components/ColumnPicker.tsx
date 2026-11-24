@@ -3,7 +3,8 @@
 // family (from the leaf registry, passed in by the server page) in one fieldset each with a "k of n"
 // count; the State group is always shown; the Scores group holds the family scores and complexity.
 // Presets apply in one click (buttons with aria-pressed) and can be edited afterwards; Flows is listed
-// disabled with its reason. At most 7 information groups: at 7, every control that would add an eighth
+// disabled with its reason. A column may carry a note after its label (the Flows table's optional
+// "B seconds (relative)", ui-engine-ab: engine B's total, not a leaf). At most 7 information groups: at 7, every control that would add an eighth
 // is disabled and the visible text says why. The choice lives in the URL (`cols`), so a view can be
 // shared; the server page clamps whatever `cols` asks for to the same limit (ui/lib/columns.ts).
 import { useId, useState } from "react";
@@ -121,6 +122,7 @@ export function ColumnPicker({ families, presets, selection, action, keep, ident
                       onChange={(e) => toggleLeaf(l.id, e.target.checked)}
                     />
                     {l.label}
+                    {l.note && <span className="picker-note"> · {l.note}</span>}
                   </label>
                 );
               })}

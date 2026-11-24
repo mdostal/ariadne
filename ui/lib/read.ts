@@ -11,12 +11,13 @@ import "server-only";
 // result keyed by file content, src/read/scores.ts).
 import * as readLibrary from "@ariadne/read";
 import type {
-  AvailableReadApi, CrawlSetListing, CurvesSelection, FeaturesFile, LeafQuantiles, LoadedScores, ScreenshotFile, SetScoresFile, SetViewports,
+  AvailableReadApi, CrawlSetListing, CurvesSelection, FeaturesFile, FlowQuantiles, LeafQuantiles, LoadedScores, ScreenshotFile, SetScoresFile, SetViewports,
   SnapshotSummary, ViewportClass,
 } from "@ariadne/read";
 
 export {
   CorruptJobError,
+  ENGINE_B_SECONDS_KEY,
   familiesCounted,
   flowTimingLabel,
   leavesCounted,
@@ -42,6 +43,7 @@ export {
   type FeaturesFile,
   type FlowId,
   type FlowPath,
+  type FlowQuantiles,
   type FlowRecord,
   type JobStatus,
   type LeafDef,
@@ -137,9 +139,10 @@ export function leafQuantiles(setId: string, o: { viewportClass: ViewportClass; 
 
 /**
  * Within-set quantiles of every flow of crawl set `setId`'s members of `viewportClass` (flowQuantiles,
- * additive to C11, ui-flows): the Flows table's "relative" colour.
+ * additive to C11, ui-flows): the Flows table's "relative" colour, engine B's seconds included under
+ * ENGINE_B_SECONDS_KEY (ui-engine-ab).
  */
-export function flowQuantiles(setId: string, o: { viewportClass: ViewportClass }): LeafQuantiles {
+export function flowQuantiles(setId: string, o: { viewportClass: ViewportClass }): FlowQuantiles {
   return readApi().flowQuantiles(setId, o);
 }
 

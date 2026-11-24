@@ -1,7 +1,7 @@
 id: ui-engine-ab
 epic: ui-complexity-scoring
 title: Engine A/B in Flow detail and an engine B column in the Flows table
-status: pending
+status: complete
 complexity: low
 methodology: bdd
 step: S1

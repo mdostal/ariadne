@@ -17,27 +17,33 @@
 // flowQuantiles (parsing, scoring and quantiles are cached by content in the read library), and at
 // most FLOWS_PAGE_SIZE rows are rendered.
 //
+// ui-engine-ab (view 10c): an optional "B seconds" column in each member's group, picked from the Path
+// group as "B seconds (relative)" (in no preset's default). It shows engine B's stored total
+// (timings.B.seconds) with "relative/predicted" and engine B's label, coloured in the relative palette
+// by flowQuantiles' ENGINE_B_SECONDS_KEY rank; it is not a leaf, so it never takes the score palette.
+// A flow without timings.B reads "engine B not measured", with no colour and no error.
+//
 // Flow names come from the measure config or from crawled titles (auto flows): rendered as React text
 // nodes only. Row links are built from ids checked with isFlowId and encodeURIComponent'd.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
-  flowQuantiles, flowTimingLabel, isFlowId, isSetId, isSnapshotId, LEAF_REGISTRY, loadSetViewports, NotFoundError,
-  type CurvesSelection, type FlowRecord, type LeafDef, type LeafQuantiles, type ScoredFamily, type ScoredSubject, type SetViewports,
+  ENGINE_B_SECONDS_KEY, flowQuantiles, flowTimingLabel, isFlowId, isSetId, isSnapshotId, LEAF_REGISTRY, loadSetViewports, NotFoundError,
+  type CurvesSelection, type FlowQuantiles, type FlowRecord, type LeafDef, type ScoredFamily, type ScoredSubject, type SetViewports,
   type StaleReason, type ViewportClass,
 } from "@/lib/read";
 import { plural, text } from "@/lib/format";
-import { familiesOf, flowPresetsFor, parseCols, serializeCols, type ColumnFamily, type Selection } from "@/lib/columns";
+import { familiesOf, flowPresetsFor, parseCols, serializeCols, withEngineBColumn, type ColumnFamily, type Selection } from "@/lib/columns";
 import { flowLeavesOf, leafCell } from "@/lib/leaf-cells";
 import {
-  flowColumnLabel, flowHref, flowsErrorClass, flowsPath, flowUnit, FLOWS_PAGE_SIZE, KIND_ORDER, kindTag, MAX_SIDE_BY_SIDE, totalText,
-  type KindTag,
+  ENGINE_B_COLUMN, ENGINE_B_MISSING_TEXT, engineTiming, flowColumnLabel, flowHref, flowsErrorClass, flowsPath, flowUnit, FLOWS_PAGE_SIZE, KIND_ORDER,
+  kindTag, MAX_SIDE_BY_SIDE, totalText, type KindTag,
 } from "@/lib/flows-view";
 import { curvesParam, readCurves, readScores, selectedCurves as selectedCurvesOf, type ScoresRead } from "@/lib/scores-view";
 import { FlowKindTag, FlowStatusBadge, StaleBadge } from "../../../components/Badges";
 import { ColumnPicker } from "../../../components/ColumnPicker";
 import { ComplexityValue, FamilyValue, LeafValue } from "../../../components/LeafCells";
-import { NoValue, RELATIVE_EACH_VIEWPORT_TITLE, ScoreScale } from "../../../components/ScoreScale";
+import { NoValue, PlainValue, RELATIVE_EACH_VIEWPORT_TITLE, RelativeMark, ScoreScale } from "../../../components/ScoreScale";
 import { SetTabs } from "../../../components/SetTabs";
 import "../../../snapshots/[id]/states/states-table.css";
 import "./flows.css";
@@ -47,7 +53,8 @@ export const metadata: Metadata = { title: "Flows · Ariadne" };
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
-const FAMILIES: ColumnFamily[] = familiesOf(LEAF_REGISTRY.leaves, "flow");
+/** The flow-level families, with engine B's optional column appended to the Path family (ui-engine-ab). */
+const FAMILIES: ColumnFamily[] = withEngineBColumn(familiesOf(LEAF_REGISTRY.leaves, "flow"));
 const PRESETS = flowPresetsFor(FAMILIES);
 const DEFAULT_SELECTION = PRESETS[0].selection as Selection;
 const DEFAULT_COLS = serializeCols(DEFAULT_SELECTION);
@@ -170,6 +177,7 @@ function sortValue(row: Row, col: string): number | string | null {
   const subject = row.subjects.get(i);
   if (what === "family") return pathFamily(subject)?.score ?? null;
   if (what === "complexity") return subject?.complexity ?? null;
+  if (what === ENGINE_B_COLUMN) return rec?.status === "resolved" ? engineTiming(rec, "B")?.seconds ?? null : null;
   const c = leafCell(flowLeavesOf(subject), DEFS.get(what), what, "page");
   return c.kind === "value" ? c.value : null;
 }
@@ -239,7 +247,26 @@ function memberGap(m: Member): string | null {
   return null;
 }
 
-function MemberCells({ row, m, leaves, quantiles }: { row: Row; m: Member; leaves: string[]; quantiles: LeafQuantiles | null }) {
+/** Engine B's seconds at `m` (view 10c): the stored total to 0.1, relative-coloured by its within-set rank, or "engine B not measured". */
+function EngineBCell({ rec, m, rowId, quantiles }: { rec: FlowRecord; m: Member; rowId: string; quantiles: FlowQuantiles | null }) {
+  const t = engineTiming(rec, "B");
+  if (!t) {
+    return (
+      <td data-member={m.name} data-col={ENGINE_B_COLUMN} data-raw={ENGINE_B_MISSING_TEXT}>
+        <NoValue>{ENGINE_B_MISSING_TEXT}</NoValue>
+      </td>
+    );
+  }
+  const q = quantiles?.[ENGINE_B_SECONDS_KEY]?.[`${m.snapshotId}:${rowId}`];
+  const valueText = `${totalText(t.seconds)} ${flowUnit(ENGINE_B_COLUMN, undefined)}`;
+  return (
+    <td data-member={m.name} data-col={ENGINE_B_COLUMN} data-raw={t.seconds}>
+      <span className="cell-line">{typeof q === "number" ? <RelativeMark quantile={q}>{valueText}</RelativeMark> : <PlainValue>{valueText}</PlainValue>}</span>
+    </td>
+  );
+}
+
+function MemberCells({ row, m, leaves, quantiles }: { row: Row; m: Member; leaves: string[]; quantiles: FlowQuantiles | null }) {
   const span = 1 + leaves.length;
   const gap = memberGap(m);
   if (gap !== null) {
@@ -275,8 +302,9 @@ function MemberCells({ row, m, leaves, quantiles }: { row: Row; m: Member; leave
         <FlowStatusBadge status="resolved" />
       </td>
       {leaves.map((leafId) => {
+        if (leafId === ENGINE_B_COLUMN) return <EngineBCell key={leafId} rec={rec} m={m} rowId={row.id} quantiles={quantiles} />;
         const c = leafCell(scoredLeaves, DEFS.get(leafId), leafId, "page");
-        const q = c.kind === "value" ? quantiles?.[`${leafId}@flow` as keyof LeafQuantiles]?.[`${m.snapshotId}:${row.id}`] : undefined;
+        const q = c.kind === "value" ? quantiles?.[`${leafId}@flow` as keyof FlowQuantiles]?.[`${m.snapshotId}:${row.id}`] : undefined;
         return (
           <td key={leafId} data-member={m.name} data-col={leafId} data-raw={c.kind === "none" ? c.words : c.value}>
             <LeafValue
@@ -395,7 +423,7 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
   };
 
   // Within-set quantiles, once per viewport class shown.
-  const quantiles = new Map<ViewportClass, LeafQuantiles | null>();
+  const quantiles = new Map<ViewportClass, FlowQuantiles | null>();
   let quantilesFailed = false;
   for (const m of members) {
     if (m.scores?.kind !== "ok" || quantiles.has(m.viewportClass)) continue;
@@ -432,19 +460,28 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
   const leafCols = FAMILIES.flatMap((f) => f.leaves.filter((l) => view.cols.leaves.includes(l.id)).map((l) => l.id));
   const scorePerMember = (view.cols.families ? 1 : 0) + (view.cols.complexity ? 1 : 0);
   const totalCols = 2 + members.length * (1 + leafCols.length) + members.length * scorePerMember;
-  /** A member's leaf column is "score" when the selected curves calibrate it there, else "relative" when it is coloured by quantile. */
-  const columnTag = (m: Member, leafId: string): "score" | "relative" | null =>
-    rows.some((r) => flowLeavesOf(r.subjects.get(m.i)).get(leafId)?.calibration === "calibrated")
+  /**
+   * A member's leaf column is "score" when the selected curves calibrate it there, else "relative" when it
+   * is coloured by quantile. Engine B's column is never "score" (it is not a leaf and has no curve), and
+   * is "relative" only when its class has engine B ranks (an older measure has none, so nothing is coloured).
+   */
+  const columnTag = (m: Member, leafId: string): "score" | "relative" | null => {
+    if (leafId === ENGINE_B_COLUMN) return quantiles.get(m.viewportClass)?.[ENGINE_B_SECONDS_KEY] ? "relative" : null;
+    return rows.some((r) => flowLeavesOf(r.subjects.get(m.i)).get(leafId)?.calibration === "calibrated")
       ? "score"
       : quantiles.get(m.viewportClass)
         ? "relative"
         : null;
-  /** A member's seconds label (flowTimingLabel over its first engine A timing), or null when it has none. */
-  const secondsLabel = (m: Member): string | null => {
+  };
+  /** A member's seconds label for `engine` (flowTimingLabel over its first timing by that engine), or null when it has none. */
+  const secondsLabel = (m: Member, engine: "A" | "B"): string | null => {
     if (m.scores?.kind !== "ok") return null;
     const raw = m.scores.scored.raw;
-    const t = Object.values(flowsOf(m) ?? {}).find((f) => f?.timings?.A)?.timings.A;
-    return t ? flowTimingLabel(raw, t) : null;
+    for (const f of Object.values(flowsOf(m) ?? {})) {
+      const t = engineTiming(f, engine);
+      if (t) return flowTimingLabel(raw, t);
+    }
+    return null;
   };
   const quantileN = new Set([...quantiles.values()].flatMap((q) => (q ? Object.values(q).flatMap((byKey) => Object.keys(byKey)) : []))).size;
   const keep = Object.fromEntries([...queryOf(view, { page: 1 }).entries()].filter(([k]) => k !== "cols"));
@@ -646,7 +683,7 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
                   </SortTh>,
                   ...leafCols.map((leafId) => {
                     const tag = columnTag(m, leafId);
-                    const label = leafId === "path.seconds" ? secondsLabel(m) : null;
+                    const label = leafId === "path.seconds" ? secondsLabel(m, "A") : leafId === ENGINE_B_COLUMN ? secondsLabel(m, "B") : null;
                     return (
                       <SortTh
                         key={`${m.i}:${leafId}`}
@@ -655,7 +692,7 @@ export default async function FlowsTable({ params, searchParams }: { params: Pro
                         form="sort-form"
                         extra={
                           <>
-                            {leafId !== "path.seconds" && <span className="unit">{DEFS.get(leafId)?.unit}</span>}
+                            {DEFS.has(leafId) && leafId !== "path.seconds" && <span className="unit">{DEFS.get(leafId)?.unit}</span>}
                             {tag && (
                               <span className={`tag tag-${tag}`} data-tag={tag}>
                                 {tag}

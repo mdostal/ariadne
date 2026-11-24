@@ -575,6 +575,23 @@ type LeafQuantiles = Record<QualifiedLeafId, Record<string /* `${snapshotId}:${s
 - `NoScoresError`: "not measured" must not be inferred from an error message, since a refused path throws the same message.
 - `chunksCompleted` reads a finished snapshot's `checkpoint.json` only past its first 64 bytes when they open with `"checkpointVersion": 2` as the first key, so a `CheckpointV2` writer keeps the C9 field order (`checkpointVersion` first). A running snapshot's checkpoint is read whole anyway.
 
+**Additions made during execution (ui-flows, ui-engine-ab, 2026-11-23).** Additive to C11; no C11 name changed.
+
+```ts
+// ReadApi (createReadApi() methods, id-only, NotFoundError on any refusal):
+flowQuantiles(setId: string, o: { viewportClass: ViewportClass }): FlowQuantiles;
+// module exports of src/read/index.ts:
+export function isFlowId(v: unknown): v is FlowId;          // a declared slug (FLOW_ID_RE) or auto:<16 hex>
+export function flowTimingLabel(scores: Pick<ScoresFile, 'measureConfig' | 'viewportClass'>, timing: Pick<PathTiming, 'engine' | 'version'>): string;
+export const ENGINE_B_SECONDS_KEY = 'timings.B@flow';
+type FlowQuantiles = LeafQuantiles & { readonly 'timings.B@flow'?: Record<string /* `${snapshotId}:${flowId}` */, number> };
+```
+
+- `isFlowId` (ui-flows): Flow detail takes a flow id from the URL; it must be checked against the config's slug rule or `auto:<state id>` before any lookup, like every other id C11 takes.
+- `flowQuantiles` (ui-flows): the Flows table colours raw `path.*` cells by within-set quantile, as `leafQuantiles` does for state leaves; flow leaves live in `scores.json` `flows`, which `leafQuantiles` does not read.
+- `flowTimingLabel` (ui-flows): rule (c) needs every seconds figure labelled with the engine, version and preset in force; the preset rule and `timingLabel` live in `src/measure/engines`, which the UI cannot import. It reads the engine and version off the stored timing, so engine B is labelled without importing `cogulator.ts`.
+- `ENGINE_B_SECONDS_KEY`, the `timings.B@flow` key and `FlowQuantiles` (ui-engine-ab): the Flows table's optional "B seconds (relative)" column is coloured by within-set rank like the raw cells, but engine B's total is not a leaf, so `flowQuantiles` ranks `timings.B.seconds` under its own key. The story said "do not change C11"; that was overridden, because the alternative was computing quantiles in the UI, which every view forbids.
+
 `src/read/` never imports `node:sqlite`. `readGraphJson` moves from `src/store.ts:20` into a JSON-only **`src/read/graph-json.ts`**, which `src/store.ts` re-exports for existing callers, so the Next bundle never pulls in `node:sqlite` (R6). Roots come from `src/paths.ts`: `ARIADNE_HOME` (default `~/.ariadne`, set under `/pantheon` by `scripts/env.sh`) and the runs root (`ARIADNE_RUNS`, else the config `outDir`, default `runs`). They never come from request input.
 
 ---

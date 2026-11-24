@@ -1,21 +1,32 @@
 // ui-flows: the read library's flow additions (flowQuantiles, isFlowId, flowTimingLabel) and the pure
 // helpers of the Flows table and Flow detail (ui/lib/flows-view.ts, the flow presets in ui/lib/columns.ts).
 // Spec: .pHive/epics/ui-complexity-scoring/specs/ui-flows.feature (read library scenarios).
+// ui-engine-ab: engine B's seconds in flowQuantiles, engine B's label, the A/B helpers and the engine B
+// column, and the import walk that keeps engine B's module out of src/read and ui/.
+// Spec: .pHive/epics/ui-complexity-scoring/specs/ui-engine-ab.feature.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createReadApi, flowTimingLabel, isFlowId, NotFoundError } from '../src/read/index.ts';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createReadApi, ENGINE_B_SECONDS_KEY, flowTimingLabel, isFlowId, NotFoundError } from '../src/read/index.ts';
 import { flowQuantilesOf, quantilesCache } from '../src/read/scores.ts';
+import { ENGINE_B_VERSION, timeCogulator } from '../src/measure/engines/cogulator.ts';
+import { DEFAULT_PRESETS, timeKlm } from '../src/measure/engines/klm.ts';
+import type { FlowPath, Operator, PathTiming } from '../src/measure/engines/types.ts';
+import { importsOf, walkImports } from './import-walk.ts';
 import { FLOW_ID_MAX, FLOW_ID_RE } from '../src/measure/config.ts';
 import { timingLabel } from '../src/measure/engines/klm.ts';
 import { REGISTRY } from '../src/measure/leaves/registry.ts';
 import { resolvedMeasureConfig, type LeafValue, type ScoresFile } from '../src/measure/scores.ts';
 import {
-  actionWords, blockedText, declaredSegments, decodeFlowParam, flowsErrorClass, flowUnit, kindTag, operatorText, segmentRole, segmentView, totalText,
+  actionWords, blockedText, declaredSegments, decodeFlowParam, ENGINE_B_CAVEAT, ENGINE_B_COLUMN, ENGINE_B_COLUMN_LABEL, engineDifference, engineTiming,
+  flowColumnLabel, flowsErrorClass, flowUnit, kindTag, MINUS, operatorText, segmentRole, segmentView, stepOperators, subtotalOf, totalText,
 } from '../ui/lib/flows-view.ts';
-import { familiesOf, flowPresetsFor, MAX_GROUPS, memberGroupCount, STATE_PRESET_REASON } from '../ui/lib/columns.ts';
+import {
+  familiesOf, flowPresetsFor, MAX_GROUPS, memberGroupCount, parseCols, serializeCols, STATE_PRESET_REASON, withEngineBColumn,
+} from '../ui/lib/columns.ts';
 import { quintileBin } from '../ui/lib/scale.ts';
 
 const made: string[] = [];
@@ -202,4 +213,134 @@ test('flows-view: segments are bounded by the declaration (or seams + 1) and the
   assert.deepEqual(segmentView([0, 0], [1e10, -1, 'x', 1], null), { count: 2, segments: [0, 0] });
   assert.equal(segmentView([0], null, 1e9).count, 1);
   assert.deepEqual(segmentView([], undefined, null), { count: 1, segments: [] });
+});
+
+// ---------- ui-engine-ab ----------
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+/** A scores.json text whose flows carry the given timings (and status). */
+function timedScores(
+  snapshotId: string, flows: Record<string, { status?: 'resolved' | 'not-found'; timings: Record<string, unknown> }>, cls: ScoresFile['viewportClass'] = 'desktop',
+): string {
+  return JSON.stringify({
+    ...JSON.parse(scores(snapshotId, cls, {})),
+    flows: Object.fromEntries(Object.entries(flows).map(([id, f]) => [id, {
+      id, name: id, kind: 'config', status: f.status ?? 'resolved', path: null, fewestHops: null, leaves: { 'path.steps': ok(3) }, timings: f.timings,
+    }])),
+  });
+}
+const tB = (seconds: unknown): Record<string, unknown> => ({ engine: 'B', version: 'cogulator@e1fd3ff', seconds, operators: [] });
+
+test('ui-engine-ab: flowQuantiles ranks engine B\'s stored seconds under timings.B@flow; flows without a finite B get no rank', () => {
+  assert.equal(ENGINE_B_SECONDS_KEY, 'timings.B@flow');
+  const { api } = root({
+    d1: timedScores('d1', { a: { timings: { B: tB(10) } }, b: { timings: { B: tB(20) } }, old: { timings: {} }, gone: { status: 'not-found', timings: { B: tB(5) } } }),
+    d2: timedScores('d2', { a: { timings: { B: tB(20) } }, bad: { timings: { B: tB('NaN') } }, nul: { timings: { B: null } } }),
+    m1: timedScores('m1', { a: { timings: { B: tB(1) } } }, 'mobile'),
+  });
+  const q = api.flowQuantiles(SET, { viewportClass: 'desktop' });
+  // 10, 20, 20 over desktop: 10 -> 0.5/3 = 1/6; 20 -> (1 + 1)/3 = 2/3. Older, not-found, non-finite and null B: no rank.
+  assert.deepEqual(q[ENGINE_B_SECONDS_KEY], { 'd1:a': 1 / 6, 'd1:b': 2 / 3, 'd2:a': 2 / 3 });
+  assert.equal(q['path.steps@flow' as keyof typeof q] !== undefined, true, 'the path leaves are still ranked');
+  assert.deepEqual(api.flowQuantiles(SET, { viewportClass: 'mobile' })[ENGINE_B_SECONDS_KEY], { 'm1:a': 0.5 });
+  // A set measured before engine B has no B key at all.
+  assert.equal(flowQuantilesOf([{ snapshotId: 'x', scores: JSON.parse(FILES.d1) as ScoresFile }])[ENGINE_B_SECONDS_KEY], undefined);
+});
+
+test('ui-engine-ab: flowTimingLabel labels engine B from the stored timing, with the same preset as A', () => {
+  const mc = { ...resolvedMeasureConfig('t'), presetFor: { desktop: 'mouse@1', tablet: 'touch@1', mobile: 'touch@1', custom: 'mouse@1' } };
+  assert.equal(flowTimingLabel({ measureConfig: mc, viewportClass: 'desktop' }, { engine: 'B', version: ENGINE_B_VERSION }), `relative/predicted (B ${ENGINE_B_VERSION}, mouse@1)`);
+  assert.equal(flowTimingLabel({ measureConfig: mc, viewportClass: 'mobile' }, { engine: 'B', version: 'cogulator@1234567' }), 'relative/predicted (B cogulator@1234567, touch@1)');
+});
+
+test('ui-engine-ab: engine B\'s module is unreachable from src/read and imported nowhere under ui/app or ui/lib', () => {
+  const reached = [...walkImports(join(REPO, 'src', 'read', 'index.ts')).keys()];
+  for (const f of ['cogulator.ts', 'cogulator-operators.ts']) assert.ok(!reached.includes(join(REPO, 'src', 'measure', 'engines', f)), `${f} is not reachable from src/read`);
+  assert.ok(reached.includes(join(REPO, 'src', 'measure', 'engines', 'klm.ts')), 'the walk does reach the engines directory (klm.ts, the label)');
+  const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
+    const p = join(dir, n);
+    if (['node_modules', '.next', 'test-results', 'playwright-report', 'e2e'].includes(n)) return [];
+    return statSync(p).isDirectory() ? files(p) : /\.(ts|tsx|mjs|js)$/.test(n) ? [p] : [];
+  });
+  const offenders = [...files(join(REPO, 'ui', 'app')), ...files(join(REPO, 'ui', 'lib'))]
+    .filter((f) => importsOf(f).specifiers.some((s) => /cogulator|leaves\/path-cost|measure\/index/.test(s)));
+  assert.deepEqual(offenders, []);
+});
+
+/** A two-step path: a click, then a type of five characters (B: one Type for the value). */
+function abPath(): FlowPath {
+  const control = (name: string) => ({ box: { x: 20, y: 40, width: 120, height: 32 }, role: 'button', name, key: name }) as never;
+  return {
+    flowId: 'f', seams: [], viewport: { name: 'desktop', width: 1440, height: 900, class: 'desktop' },
+    steps: [
+      { from: 'a', to: 'b', action: { type: 'click', controlKey: 'go', value: null }, control: control('go'), blocked: false, segment: 0 },
+      { from: 'b', to: 'b', action: { type: 'type', controlKey: 'name', value: 'hello' }, control: control('name'), blocked: false, segment: 0 },
+    ],
+  } as FlowPath;
+}
+
+test('ui-engine-ab: step alignment is by Operator.step only; each engine\'s subtotals sum to its total', () => {
+  const ctx = { choiceSec: () => 0.42 };
+  const a = timeKlm(abPath(), DEFAULT_PRESETS['mouse@1'], ctx);
+  const b = timeCogulator(abPath(), DEFAULT_PRESETS['mouse@1'], ctx);
+  for (const t of [a, b]) {
+    const subs = [0, 1].map((i) => subtotalOf(stepOperators(t, i)) as number);
+    assert.ok(Math.abs(subs[0] + subs[1] - t.seconds) < 1e-9, `${t.engine} subtotals sum to its total`);
+  }
+  // The engines differ in operator count within a step (A: one K per character; B: one Type).
+  assert.equal(stepOperators(a, 1)?.filter((o) => o.op === 'K').length, 5);
+  assert.equal(stepOperators(b, 1)?.filter((o) => o.op === 'K').length, 1);
+  assert.match(String(stepOperators(b, 1)?.find((o) => o.op === 'K')?.note), /^Type; 5 characters$/);
+  // A step B has no operator for: an empty list (the page draws a dash); no timing: null.
+  assert.deepEqual(stepOperators(b, 7), []);
+  assert.equal(subtotalOf([]), null);
+  assert.equal(stepOperators(null, 0), null);
+  // Non-finite operators are left out.
+  const damaged = { operators: [{ op: 'M', seconds: Number.NaN, step: 0, note: null }, { op: 'P', seconds: 1, step: 0, note: null }] as Operator[] };
+  assert.deepEqual(stepOperators(damaged, 0)?.map((o) => o.op), ['P']);
+});
+
+test('ui-engine-ab: engineTiming takes only a usable stored timing', () => {
+  const good: PathTiming = { engine: 'B', version: 'v', seconds: 2, operators: [] };
+  assert.equal(engineTiming({ timings: { B: good } }, 'B'), good);
+  for (const timings of [{}, { B: null }, { B: { seconds: 'x', operators: [] } }, { B: { seconds: Number.POSITIVE_INFINITY, operators: [] } }, { B: { seconds: 1 } }, null, 'x']) {
+    assert.equal(engineTiming({ timings }, 'B'), null, JSON.stringify(timings));
+  }
+  assert.equal(engineTiming({ timings: Object.create({ B: good }) }, 'B'), null, 'an inherited key is not a timing');
+  assert.equal(engineTiming(null, 'B'), null);
+});
+
+test('ui-engine-ab: B − A to 0.1 with an explicit sign and B / A to 0.01, as text', () => {
+  assert.deepEqual(engineDifference(18.4, 21.0), { diff: '+2.6', ratio: '1.14' });
+  assert.deepEqual(engineDifference(19.94, 17.39), { diff: `${MINUS}2.6`, ratio: '0.87' });
+  assert.deepEqual(engineDifference(16.11, 12.24), { diff: `${MINUS}3.9`, ratio: '0.76' });
+  assert.deepEqual(engineDifference(2, 2.04), { diff: '0.0', ratio: '1.02' });
+  assert.deepEqual(engineDifference(0, 1), { diff: '+1.0', ratio: null });
+  assert.equal(engineDifference(null, 1), null);
+  assert.equal(engineDifference(1, null), null);
+  assert.equal(engineDifference(Number.NaN, 1), null);
+  assert.equal(MINUS, '−');
+  assert.match(ENGINE_B_CAVEAT, /check on engine A's constants, not a second model/);
+  assert.match(ENGINE_B_CAVEAT, /no pointing geometry/);
+  assert.match(ENGINE_B_CAVEAT, /choice time/);
+});
+
+test('ui-engine-ab: the B seconds column is an optional column of the Path group, in no preset\'s default', () => {
+  const base = familiesOf(REGISTRY.leaves, 'flow');
+  const families = withEngineBColumn(base);
+  assert.equal(base[0].leaves.some((l) => l.id === ENGINE_B_COLUMN), false, 'the input is not changed');
+  const b = families[0].leaves.at(-1);
+  assert.deepEqual([b?.id, b?.family, b?.label, b?.unit], [ENGINE_B_COLUMN, 'path', ENGINE_B_COLUMN_LABEL, 'relative/predicted']);
+  assert.match(String(b?.note), /not a leaf \(no score\)/);
+  assert.deepEqual(flowPresetsFor(families)[0].selection, flowPresetsFor(base)[0].selection, 'the Flows preset default is unchanged');
+  const sel = parseCols(`path.steps,${ENGINE_B_COLUMN},families`, families);
+  assert.deepEqual(sel, { leaves: ['path.steps', ENGINE_B_COLUMN], families: true, complexity: false });
+  assert.equal(parseCols(serializeCols(sel as never), families)?.leaves.includes(ENGINE_B_COLUMN), true);
+  // Without the column in the families (the States table), the token is dropped.
+  assert.deepEqual(parseCols(ENGINE_B_COLUMN, base)?.leaves, []);
+  assert.equal(flowUnit(ENGINE_B_COLUMN, undefined), 'relative/predicted');
+  assert.deepEqual([flowColumnLabel('path.seconds'), flowColumnLabel(ENGINE_B_COLUMN), flowColumnLabel('path.steps')], ['A seconds', 'B seconds', 'steps']);
+  // Members are the groups: the B column never adds one.
+  assert.equal(memberGroupCount({ families: true, complexity: true }, 3), 5);
 });

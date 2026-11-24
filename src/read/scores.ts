@@ -7,7 +7,8 @@
 // which writes scores.sqlite.
 //
 // From src/measure/engines it imports in-force.ts and klm.ts (pure: the preset rule and the seconds
-// label, ui-flows) and types.ts (types), never an engine that runs a browser.
+// label, ui-flows) and types.ts (types), never an engine that runs a browser, and never engine B's
+// cogulator.ts or its operator table (ui-engine-ab: engine B's label is read off the stored timing).
 //
 // The *AtPath functions take a run directory, not a snapshot id: their caller is the CLI, whose
 // run-dir argument comes from the person running it. loadScoresIn and curvesReaderIn take a root
@@ -374,8 +375,8 @@ export function quantilesOf(members: { snapshotId: string; scores: ScoresFile }[
 }
 
 /** Mid-rank quantiles per leaf: q = (count below + 0.5 * count equal) / n over that leaf's values. */
-function midRanks(byLeaf: Map<QualifiedLeafId, { key: string; v: number }[]>): LeafQuantiles {
-  const out = {} as LeafQuantiles;
+function midRanks(byLeaf: Map<string, { key: string; v: number }[]>): LeafQuantiles {
+  const out = {} as Record<string, Record<string, number>>;
   for (const [id, list] of byLeaf) {
     list.sort((a, b) => a.v - b.v);
     const n = list.length;
@@ -389,34 +390,51 @@ function midRanks(byLeaf: Map<QualifiedLeafId, { key: string; v: number }[]>): L
     }
     out[id] = q;
   }
-  return out;
+  return out as LeafQuantiles;
 }
+
+/**
+ * ui-engine-ab: the key flowQuantiles ranks engine B's stored seconds under (FlowRecord.timings.B.seconds).
+ * It is not a leaf: engine B's seconds have no curve and no score, only this within-set rank, so the
+ * Flows table can colour its optional "B seconds" column "relative" like the raw path.* cells.
+ */
+export const ENGINE_B_SECONDS_KEY = 'timings.B@flow';
+
+/** flowQuantiles' result: the path.* leaves' quantiles, plus engine B's seconds when any flow has them. */
+export type FlowQuantiles = LeafQuantiles & { readonly [ENGINE_B_SECONDS_KEY]?: Record<string, number> };
 
 /**
  * ui-flows: the within-set quantile of every ok raw flow-leaf value (the path.* leaves, scope 'whole'),
  * per leaf, over every flow of `members` (the scores files of one viewport class; auto flows included).
  * Keys: `${leafId}@flow`, then `${snapshotId}:${flowId}`. Same mid-rank rule as quantilesOf: n counts
  * the ok, finite values of that leaf only, so not-found (n/a) and failed values get no quantile.
+ * ui-engine-ab: also engine B's seconds (timings.B.seconds) of every resolved flow that has them, under
+ * ENGINE_B_SECONDS_KEY; a flow without timings.B (an older measure, or engine B failed) gets no quantile.
  * Pure: reads nothing.
  */
-export function flowQuantilesOf(members: { snapshotId: string; scores: ScoresFile }[]): LeafQuantiles {
-  const byLeaf = new Map<QualifiedLeafId, { key: string; v: number }[]>();
+export function flowQuantilesOf(members: { snapshotId: string; scores: ScoresFile }[]): FlowQuantiles {
+  const byLeaf = new Map<string, { key: string; v: number }[]>();
+  const add = (id: string, key: string, v: number): void => {
+    let list = byLeaf.get(id);
+    if (!list) byLeaf.set(id, (list = []));
+    list.push({ key, v });
+  };
   for (const m of members) {
     const flows = m.scores.flows;
     if (typeof flows !== 'object' || flows === null) continue;
     for (const [flowId, f] of Object.entries(flows)) {
+      const rec = f as { status?: unknown; timings?: { B?: { seconds?: unknown } | null } | null } | null;
+      const bSeconds = rec?.status === 'resolved' ? rec.timings?.B?.seconds : undefined;
+      if (typeof bSeconds === 'number' && Number.isFinite(bSeconds)) add(ENGINE_B_SECONDS_KEY, `${m.snapshotId}:${flowId}`, bSeconds);
       const leaves = (f as { leaves?: unknown } | null)?.leaves;
       if (typeof leaves !== 'object' || leaves === null) continue;
       for (const [leafId, lv] of Object.entries(leaves as Record<string, { value: unknown; status: unknown } | null>)) {
         if (!lv || lv.status !== 'ok' || typeof lv.value !== 'number' || !Number.isFinite(lv.value)) continue;
-        const id = `${leafId}@flow` as QualifiedLeafId;
-        let list = byLeaf.get(id);
-        if (!list) byLeaf.set(id, (list = []));
-        list.push({ key: `${m.snapshotId}:${flowId}`, v: lv.value });
+        add(`${leafId}@flow`, `${m.snapshotId}:${flowId}`, lv.value);
       }
     }
   }
-  return midRanks(byLeaf);
+  return midRanks(byLeaf) as FlowQuantiles;
 }
 
 /** How many leafQuantiles results are kept (a set has a few classes x two scopes). */
@@ -450,8 +468,8 @@ export function leafQuantilesIn(
  * per call; parsing and the result cached by content, under a key of its own).
  * @internal src/read/index.ts only (takes a root).
  */
-export function flowQuantilesIn(runsRoot: string, setId: string, memberIds: string[], o: { viewportClass: ViewportClass }): LeafQuantiles {
-  return memberQuantiles(runsRoot, setId, memberIds, o.viewportClass, 'flow', flowQuantilesOf);
+export function flowQuantilesIn(runsRoot: string, setId: string, memberIds: string[], o: { viewportClass: ViewportClass }): FlowQuantiles {
+  return memberQuantiles(runsRoot, setId, memberIds, o.viewportClass, 'flow', flowQuantilesOf) as FlowQuantiles;
 }
 
 /** The shared reading and caching of leafQuantilesIn and flowQuantilesIn; `kind` keeps their cache keys apart. */
@@ -498,6 +516,9 @@ function memberQuantiles(
  * predictions"): timingLabel() of engine A's module with the name of the preset in force for the
  * scores' viewport class under the measure config the scores were measured with (presetInForce).
  * A declared preset that fails validation (a damaged file) still names itself: its presetFor name.
+ * Every engine's timing goes through it (ui-engine-ab): the engine id and version are the stored
+ * timing's own ('B', 'cogulator@e1fd3ff'), never a constant, so engine B's module (cogulator.ts) is
+ * never imported here and stays unreachable from src/read. Engine B gets the same preset as A.
  * Pure: takes values already read.
  */
 export function flowTimingLabel(

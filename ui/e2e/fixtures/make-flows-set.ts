@@ -7,8 +7,11 @@
 // file copied per state, except a state marked noScreenshot) with the flows set's ids, routes, titles,
 // dialogs and controls; a fresh scores.json (graphHash, measureConfigHash, measureVersion and
 // registryVersion match what the read library checks, so no member reads stale) whose flows block holds
-// one FlowRecord per flow, timed by the real engine A (timeKlm) under the member's preset in force, with
-// the path.* leaves counted from the path; and sets/<id>/set.json. Set "flx": desktop measured with
+// one FlowRecord per flow, timed by the engines measure runs (ENGINES in src/measure/leaves/path-cost.ts:
+// engine A, then engine B, ui-engine-ab) under the member's preset in force, with the path.* leaves
+// counted from the path and an engine's failure on a flow in timingErrors, as measure writes them (a
+// member marked olderMeasure is timed by engine A only, as scores.json was before engine B); and
+// sets/<id>/set.json. Set "flx": desktop measured with
 // flowsError and flows {}, mobile crawled and not measured. Set "fla": auto flows only. Set "fl6": six
 // desktop-class members, with one extra flow whose step carries a corrupt segment number.
 // <home>/curves/scoring-curves@1-flows.json anchors path.steps@flow at desktop only.
@@ -27,8 +30,9 @@ import { join, resolve } from "node:path";
 import type { CrawlSetManifest } from "../../../src/crawl/crawl-set-types.ts";
 import { contentHashOf } from "../../../src/measure/curves-store.ts";
 import type { Anchor, CurvesFile } from "../../../src/measure/curves.ts";
-import { DEFAULT_PRESETS, timeKlm } from "../../../src/measure/engines/klm.ts";
-import type { FlowPath, PathStep } from "../../../src/measure/engines/types.ts";
+import { DEFAULT_PRESETS } from "../../../src/measure/engines/klm.ts";
+import type { FlowPath, PathStep, PathTiming } from "../../../src/measure/engines/types.ts";
+import { ENGINES } from "../../../src/measure/leaves/path-cost.ts";
 import { REGISTRY } from "../../../src/measure/leaves/registry.ts";
 import {
   MEASURE_VERSION, measureConfigHash, SCORES_VERSION, scoresJsonText, type FlowRecord, type LeafValue, type ResolvedMeasureConfig, type ScoresFile,
@@ -71,12 +75,16 @@ function controlOf(base: Control, c: FxControl): Control {
 
 const ok = (value: number, coverage: "complete" | "partial"): LeafValue => ({ value, status: "ok", coverage, error: null });
 
-/** One FlowRecord at `member`, timed by engine A (timeKlm) with the member's preset in force. */
-function record(flow: FxFlow, member: FxMember, controls: Map<string, Control>, viewport: FlowPath["viewport"]): FlowRecord {
+/**
+ * One FlowRecord at `member`, timed by measure's ENGINES (engine A only for an olderMeasure member) with
+ * the member's preset in force, and the reason of each engine that threw on it (timingErrors). A flow
+ * marked timingFailed keeps the recorded engine A failure (ENGINE_ERROR) and no timings, as before.
+ */
+function record(flow: FxFlow, member: FxMember, controls: Map<string, Control>, viewport: FlowPath["viewport"]): { rec: FlowRecord; errors: Record<string, string> } {
   const at = flow.at[classOf(member)];
   if ("error" in at) {
     const leaves = Object.fromEntries(PATH_IDS.map((id) => [id, { value: null, status: "n/a", coverage: "complete", error: at.error } as LeafValue]));
-    return { id: flow.id, name: flow.name, kind: flow.kind, status: "not-found", path: null, fewestHops: null, leaves, timings: {} };
+    return { rec: { id: flow.id, name: flow.name, kind: flow.kind, status: "not-found", path: null, fewestHops: null, leaves, timings: {} }, errors: {} };
   }
   const steps: PathStep[] = at.steps.map((s) => ({
     from: s.from, to: s.to, action: { type: s.type, controlKey: s.control, value: s.value ?? null },
@@ -84,7 +92,19 @@ function record(flow: FxFlow, member: FxMember, controls: Map<string, Control>, 
   }));
   const path: FlowPath = { flowId: flow.id, steps, seams: at.seams ?? [], viewport };
   const preset = DEFAULT_PRESETS[PRESET_FOR[classOf(member)]];
-  const timing = timeKlm(path, preset, { choiceSec: () => 0.42 });
+  const ctx = { choiceSec: () => at.choiceSec ?? 0.42 };
+  const timings: Record<string, PathTiming> = {};
+  const errors: Record<string, string> = {};
+  for (const make of member.olderMeasure ? ENGINES.slice(0, 1) : ENGINES) {
+    const engine = make(ctx);
+    try {
+      timings[engine.id] = engine.time(path, preset);
+    } catch (e) {
+      errors[engine.id] = e instanceof Error ? e.message : String(e);
+    }
+  }
+  const timing = timings.A;
+  if (!timing) throw new Error(`make-flows-set: engine A did not time ${flow.id}: ${errors.A}`);
   const coverage = at.partial ? "partial" : "complete";
   const fewestHops = steps.length;
   const counts: Record<string, number> = {
@@ -106,8 +126,11 @@ function record(flow: FxFlow, member: FxMember, controls: Map<string, Control>, 
     }
   }
   return {
-    id: flow.id, name: flow.name, kind: flow.kind, status: "resolved", path, fewestHops,
-    leaves: leaves as FlowRecord["leaves"], timings: at.timingFailed ? {} : { A: timing },
+    rec: {
+      id: flow.id, name: flow.name, kind: flow.kind, status: "resolved", path, fewestHops,
+      leaves: leaves as FlowRecord["leaves"], timings: at.timingFailed ? {} : timings,
+    },
+    errors: at.timingFailed ? {} : errors,
   };
 }
 
@@ -144,14 +167,17 @@ function writeMember(
   writeGraphJson(g, graphPath);
   if (scores === "none") return;
   const mc = measureConfig(target);
+  const records = scores === "flows" ? flows.map((f) => record(f, m, controls, viewport)) : [];
+  const timingErrors = Object.fromEntries(records.filter((r) => Object.keys(r.errors).length > 0).map((r) => [r.rec.id, r.errors]));
   const file: ScoresFile = {
     scoresVersion: SCORES_VERSION, snapshotId: m.snapshotId, crawlSet: setId, viewportClass: classOf(m),
     graphHash: createHash("sha256").update(readFileSync(graphPath)).digest("hex"),
     measureConfigHash: measureConfigHash(mc), measureConfig: mc,
     measureVersion: MEASURE_VERSION, registryVersion: REGISTRY.registryVersion, measuredAt: "2026-11-23T00:00:00.000Z",
     states: Object.fromEntries(states.map((s) => [s.id, { route: s.route, title: s.title, coverage: "complete" as const, leaves: {} }])),
-    flows: scores === "flows" ? Object.fromEntries(flows.map((f) => [f.id, record(f, m, controls, viewport)])) : {},
+    flows: Object.fromEntries(records.map((r) => [r.rec.id, r.rec])),
     ...(scores === "flows-error" ? { flowsError: FLX_FLOWS_ERROR } : {}),
+    ...(Object.keys(timingErrors).length > 0 ? { timingErrors } : {}),
     app: { leaves: {}, completenessByFeature: {} },
   };
   writeFileSync(join(dir, "scores.json"), scoresJsonText(file));

@@ -4,7 +4,7 @@
 // operators and the seconds label come from the read library (loadScores, flowQuantiles,
 // flowTimingLabel); this file only words and rounds them.
 // Types come straight from their src/ modules (erased at build), so the root unit test can import this file.
-import type { PathStep } from "../../src/measure/engines/types.ts";
+import type { Operator, PathStep, PathTiming } from "../../src/measure/engines/types.ts";
 import type { FlowRecord } from "../../src/measure/scores.ts";
 
 /** How many flow rows one Flows table page renders (flayr measures 114+ flows per member). */
@@ -28,14 +28,23 @@ export const totalText = (s: number): string => (Math.round(s * 10) / 10).toFixe
 /** One operator's relative seconds: rounded to 0.01, always two decimals. */
 export const operatorText = (s: number): string => (Math.round(s * 100) / 100).toFixed(2);
 
+/**
+ * The Flows table's optional engine B column (ui-engine-ab, view 10c), as it appears in `cols`: engine
+ * B's stored seconds (FlowRecord.timings.B.seconds). Not a leaf: no curve, no score, only the "relative"
+ * rank flowQuantiles gives it. Its picker label is ENGINE_B_COLUMN_LABEL; its header "B seconds".
+ */
+export const ENGINE_B_COLUMN = "timings.B";
+export const ENGINE_B_COLUMN_LABEL = "B seconds (relative)";
+
 /** The unit a raw path value is shown with in the Flows table. Seconds never read as a bare "s" (rule (c)). */
 export function flowUnit(leafId: string, unit: string | undefined): string {
-  if (leafId === "path.seconds") return "relative/predicted";
+  if (leafId === "path.seconds" || leafId === ENGINE_B_COLUMN) return "relative/predicted";
   return unit ?? "";
 }
 
-/** A Flows table column header: "A seconds" for path.seconds (rule (c), view 10a), else the leaf's name. */
-export const flowColumnLabel = (leafId: string): string => (leafId === "path.seconds" ? "A seconds" : leafId.slice(leafId.indexOf(".") + 1));
+/** A Flows table column header: "A seconds" for path.seconds (rule (c), view 10a), "B seconds" for engine B (10c), else the leaf's name. */
+export const flowColumnLabel = (leafId: string): string =>
+  leafId === "path.seconds" ? "A seconds" : leafId === ENGINE_B_COLUMN ? "B seconds" : leafId.slice(leafId.indexOf(".") + 1);
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -109,6 +118,63 @@ export function flowsErrorClass(message: unknown): FlowsErrorClass {
 
 /** What one engine's missing timing on a resolved flow reads (path-selection-leaves' per-flow timing errors): designed, never the raw error. */
 export const TIMING_FAILED_TEXT = "Engine A could not time this path. Re-measure; if it repeats, check the measure log.";
+// ---------- ui-engine-ab: engine A and engine B side by side (view 10c) ----------
+
+/** What engine B's cells read when the flow has no timings.B (scores written before engine B, or engine B failed on it). */
+export const ENGINE_B_MISSING_TEXT = "engine B not measured";
+/** The designed reason when scores.json timingErrors records engine B failing on the flow; the raw reason is never shown. */
+export const ENGINE_B_FAILED_TEXT = "Engine B could not time this path; engine A is unaffected.";
+/** The Difference tile's note (view 10c), fixed wording. */
+export const SAME_PATH_TEXT = "same path, two engines";
+/** The Difference tile's words when either engine has no timing for the flow. */
+export const DIFFERENCE_NEEDS_BOTH_TEXT = "needs both engines' timings";
+/**
+ * What the comparison does and does not show (docs/decisions.md D12), said once on Flow detail so B − A
+ * is not read as a measurement or B as an independent second opinion.
+ */
+export const ENGINE_B_CAVEAT =
+  "Engine B is a check on engine A's constants, not a second model: it walks the same path with Cogulator's fixed operator times, " +
+  "has no pointing geometry (every point or touch costs the same, whatever the target's size and distance), and takes engine A's " +
+  "scroll counts and choice time. B − A shows how much the constants move the total; it is not a measurement.";
+/** The minus sign the difference is written with (U+2212), in its label and before a negative value. */
+export const MINUS = "\u2212";
+
+/** The stored timing of engine `engine` when it is usable (finite seconds, an operators array), else null. */
+export function engineTiming(rec: { timings?: unknown } | null | undefined, engine: string): PathTiming | null {
+  const timings = rec?.timings;
+  if (typeof timings !== "object" || timings === null || !Object.hasOwn(timings, engine)) return null;
+  const t = (timings as Record<string, unknown>)[engine] as Partial<PathTiming> | null | undefined;
+  if (typeof t !== "object" || t === null) return null;
+  if (typeof t.seconds !== "number" || !Number.isFinite(t.seconds) || !Array.isArray(t.operators)) return null;
+  return t as PathTiming;
+}
+
+/**
+ * The operators of `timing` whose Operator.step is `step`, in their stored order (each engine's own
+ * operators: the two engines are aligned by step only, never operator by operator), or null when there
+ * is no timing. An operator with a non-finite seconds is left out.
+ */
+export function stepOperators(timing: Pick<PathTiming, "operators"> | null, step: number): Operator[] | null {
+  if (!timing) return null;
+  return timing.operators.filter((o) => o?.step === step && typeof o.seconds === "number" && Number.isFinite(o.seconds));
+}
+
+/** A step's subtotal: the sum of its operators' seconds, or null for no operators. */
+export const subtotalOf = (ops: readonly Operator[] | null): number | null => (ops && ops.length > 0 ? ops.reduce((n, o) => n + o.seconds, 0) : null);
+
+/**
+ * B − A to 0.1 with an explicit sign ("+2.6", "−1.3", "0.0") and B / A to 0.01 ("1.14"), from the two
+ * stored totals, as text (no colour scale: view 10c). The ratio is null when A is 0. Null when either
+ * total is missing. Rounds what measure stored; computes no timing.
+ */
+export function engineDifference(a: number | null, b: number | null): { diff: string; ratio: string | null } | null {
+  if (a === null || b === null || !Number.isFinite(a) || !Number.isFinite(b)) return null;
+  const d = Math.round((b - a) * 10) / 10;
+  const diff = d > 0 ? `+${d.toFixed(1)}` : d < 0 ? `${MINUS}${Math.abs(d).toFixed(1)}` : "0.0";
+  const ratio = a > 0 ? (Math.round((b / a) * 100) / 100).toFixed(2) : null;
+  return { diff, ratio };
+}
+
 /** The joined-flow seam band (view 10b), fixed wording. */
 export const SEAM_TEXT = "role switch: declared seam, not crawled";
 /** A path found in a partial crawl (view 10b). */
