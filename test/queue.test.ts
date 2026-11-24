@@ -65,6 +65,9 @@ function cfgInput(outDir: string, over: Record<string, unknown> = {}): Record<st
   return {
     target: 'fixture', startUrl: fx.url, outDir,
     politeness: { actionDelayMs: 250, settleTimeoutMs: 1500, navigationTimeoutMs: 10000, maxLoadAvg: 0, loadWaitSec: 1 },
+    // The 10 GiB default disk floor depends on the host's free space (dragon's /pantheon dips below it), so
+    // tests use a 1 MiB floor unless they set their own; the floor tests pass theirs explicitly.
+    queue: { minFreeBytes: 1024 * 1024 },
     ...over,
   };
 }
@@ -672,7 +675,7 @@ test('[SEC MOD-7] free space falling below the floor during a cycle stops the me
 });
 
 test('[SEC MOD-7] queue.minFreeBytes defaults to 10 GiB and must be a positive integer; queue settings never change configHash', () => {
-  const base = cfgInput('runs');
+  const { queue: _testFloor, ...base } = cfgInput('runs');
   const cfg = buildConfig(base as Parameters<typeof buildConfig>[0]);
   assert.equal(cfg.queue.minFreeBytes, 10737418240);
   assert.equal(cfg.queue.appVersionChange, 'warn');
