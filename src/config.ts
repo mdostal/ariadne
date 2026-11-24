@@ -73,6 +73,76 @@ export interface SignatureConfig {
   similarityThreshold: number;
 }
 
+/** The per-screen measures that feed the complexity score (see docs/measures.md). */
+export const SCREEN_MEASURE_KEYS = [
+  'controls', 'controlsAboveFold', 'words', 'sections', 'fields', 'requiredFields', 'depth', 'modals', 'linksOut',
+  'contrastFailures',
+] as const;
+export type ScreenMeasureKey = (typeof SCREEN_MEASURE_KEYS)[number];
+
+export const FLOW_MEASURE_KEYS = ['steps', 'clicks', 'typingFields', 'screens', 'branches', 'deadEnds'] as const;
+export type FlowMeasureKey = (typeof FLOW_MEASURE_KEYS)[number];
+
+/** Matches a state. Every given field must match (regex sources, case-insensitive; `id` is exact). */
+export interface StateMatch {
+  id?: string;
+  route?: string;
+  title?: string;
+  heading?: string;
+  dialog?: string;
+}
+
+/** A key flow. Either `goal` (shortest path from `start`, through each `via` in order) or `steps`
+ * (edge-label regexes followed in order from `start`). `finalAction` is a mapped-but-never-pressed
+ * edge on the last state that completes the flow (e.g. "Get started", "Publish"). */
+export interface FlowSpec {
+  name: string;
+  description?: string;
+  start?: StateMatch;
+  via?: StateMatch[];
+  goal?: StateMatch;
+  steps?: string[];
+  finalAction?: string;
+}
+
+export interface MeasureConfig {
+  /** Weight of each measure in the complexity score. 0 drops a measure. */
+  weights: Record<ScreenMeasureKey, number>;
+  /** Value at which a measure contributes half its weight: n = x / (x + scale). */
+  scales: Record<ScreenMeasureKey, number>;
+  thresholds: {
+    /** A screen is "heavy" when its score, or any listed measure, reaches the threshold. */
+    screen: { score: number } & Partial<Record<ScreenMeasureKey, number>>;
+    /** A flow is "long" when any listed measure reaches the threshold. */
+    flow: Partial<Record<FlowMeasureKey, number>>;
+  };
+  flows: FlowSpec[];
+}
+
+export interface ThemeConfig {
+  name: string;
+  /** prefers-color-scheme emulation. */
+  colorScheme?: 'light' | 'dark' | 'no-preference';
+  /** localStorage entries set before any page script runs (next-themes reads `theme`). */
+  localStorage?: Record<string, string>;
+  /** Class expected on <html> once the theme applied; if missing the state is "theme-not-applied". */
+  expectHtmlClass?: string;
+}
+
+export interface ContrastConfig {
+  themes: ThemeConfig[];
+  /** axe-core rule ids to run. */
+  rules: string[];
+  /** Max states audited per run (shallowest first). */
+  maxStates: number;
+  /** Max failing elements kept per state and theme (all are counted). */
+  maxNodesPerState: number;
+  /** prefers-reduced-motion for the audit. 'reduce' (default) stops CSS entrance animations that
+   * honour it, so axe sees settled colours. Scroll-driven opacity (flayr's home card stack) is not
+   * affected: axe measures what is on screen at the audit's scroll position. */
+  reducedMotion: 'reduce' | 'no-preference';
+}
+
 export interface CrawlConfig {
   target: string;
   startUrl: string;
@@ -92,6 +162,8 @@ export interface CrawlConfig {
   screenshots: boolean;
   headless: boolean;
   userAgentSuffix: string;
+  measure: MeasureConfig;
+  contrast: ContrastConfig;
 }
 
 export const DEFAULT_VIEWPORTS: Record<string, Viewport> = {
@@ -158,6 +230,33 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
   screenshots: false,
   headless: true,
   userAgentSuffix: 'Ariadne-crawler (+https://github.com/mdostal/ariadne)',
+  measure: {
+    // Why these numbers: docs/measures.md. Controls and words dominate how heavy a screen feels;
+    // contrast failures are weighted like fields because each one is a barrier for some readers.
+    weights: {
+      controls: 3, controlsAboveFold: 1, words: 2, sections: 1, fields: 2, requiredFields: 1, depth: 1, modals: 1,
+      linksOut: 0.5, contrastFailures: 2,
+    },
+    scales: {
+      controls: 60, controlsAboveFold: 25, words: 600, sections: 8, fields: 6, requiredFields: 4, depth: 3, modals: 2,
+      linksOut: 10, contrastFailures: 5,
+    },
+    thresholds: {
+      screen: { score: 55, controls: 100, controlsAboveFold: 40, words: 1500, fields: 12, contrastFailures: 10 },
+      flow: { steps: 10, clicks: 10, typingFields: 8, screens: 6 },
+    },
+    flows: [],
+  },
+  contrast: {
+    themes: [
+      { name: 'light', colorScheme: 'light' },
+      { name: 'dark', colorScheme: 'dark' },
+    ],
+    rules: ['color-contrast'],
+    maxStates: 200,
+    maxNodesPerState: 25,
+    reducedMotion: 'reduce',
+  },
 };
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -196,7 +295,34 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
   for (const [name, vp] of Object.entries(cfg.viewports)) {
     if (!(vp.width > 0 && vp.height > 0)) errs.push(`viewports.${name} needs positive width/height`);
   }
+  for (const k of SCREEN_MEASURE_KEYS) {
+    const w = cfg.measure.weights[k], sc = cfg.measure.scales[k];
+    if (typeof w !== 'number' || !(w >= 0)) errs.push(`measure.weights.${k} must be a non-negative number`);
+    if (typeof sc !== 'number' || !(sc > 0)) errs.push(`measure.scales.${k} must be a positive number`);
+  }
+  if (!SCREEN_MEASURE_KEYS.some((k) => cfg.measure.weights[k] > 0)) errs.push('measure.weights: at least one weight must be > 0');
+  for (const k of Object.keys(cfg.measure.weights)) if (!(SCREEN_MEASURE_KEYS as readonly string[]).includes(k)) errs.push(`measure.weights.${k}: unknown measure`);
+  for (const k of Object.keys(cfg.measure.thresholds.screen)) if (k !== 'score' && !(SCREEN_MEASURE_KEYS as readonly string[]).includes(k)) errs.push(`measure.thresholds.screen.${k}: unknown measure`);
+  for (const k of Object.keys(cfg.measure.thresholds.flow)) if (!(FLOW_MEASURE_KEYS as readonly string[]).includes(k)) errs.push(`measure.thresholds.flow.${k}: unknown measure`);
+  const flowNames = new Set<string>();
+  for (const f of cfg.measure.flows) {
+    if (!f.name) errs.push('measure.flows: every flow needs a name');
+    else if (flowNames.has(f.name)) errs.push(`measure.flows: duplicate name "${f.name}"`);
+    flowNames.add(f.name);
+    if (!f.goal === !f.steps) errs.push(`measure.flows "${f.name}": give exactly one of goal or steps`);
+  }
+  const themeNames = new Set<string>();
+  for (const t of cfg.contrast.themes) {
+    if (!t.name || themeNames.has(t.name)) errs.push(`contrast.themes: names must be present and unique (${t.name})`);
+    themeNames.add(t.name);
+  }
+  if (!['reduce', 'no-preference'].includes(cfg.contrast.reducedMotion)) errs.push("contrast.reducedMotion must be 'reduce' or 'no-preference'");
+  const matchPatterns = cfg.measure.flows.flatMap((f) => [
+    ...[f.start, f.goal, ...(f.via ?? [])].flatMap((m) => (m ? [m.route, m.title, m.heading, m.dialog].filter((x): x is string => !!x) : [])),
+    ...(f.steps ?? []), ...(f.finalAction ? [f.finalAction] : []),
+  ]);
   const patterns = [
+    ...matchPatterns,
     ...cfg.safety.destructivePatterns, ...cfg.safety.actionPatterns, ...cfg.safety.outboundPatterns, ...cfg.safety.sessionPatterns,
     ...cfg.safety.allowPatterns, ...cfg.safety.blockRequestPatterns, ...cfg.safety.mutatingAllowPatterns, ...cfg.signature.ignoreQueryParams, ...cfg.excludeRoutes,
     ...cfg.typing.map((t) => t.match),

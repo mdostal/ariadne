@@ -14,14 +14,20 @@ const pages: Record<string, string> = {
     <button onclick="location.href='/deleted'">Delete everything</button>
     <button onclick="fetch('/api/mutate',{method:'POST'})">Refresh data</button>
     <a href="https://example.com/">Partner site</a>
-    <form action="/signup-done" method="get"><label>Email <input name="email"></label><button>Get started</button></form>
+    <form action="/signup-done" method="get"><label>Email <input name="email" required></label><button>Get started</button></form>
     <div style="height:2000px"></div><a href="/about#bottom">Footer about</a>`,
   '/pricing': `<h1>Pricing</h1>${nav}
     <div role="tablist"><button role="tab" id="t1" aria-selected="true" onclick="sel(this)">Monthly</button><button role="tab" id="t2" aria-selected="false" onclick="sel(this)">Yearly</button></div>
-    <div id="panel">$10 / month</div><a href="/checkout">Checkout</a>
+    <div id="panel">$10 / month</div><p class="fine">Fine print: prices exclude tax</p><a href="/checkout">Checkout</a>
     <script>function sel(b){document.querySelectorAll('[role=tab]').forEach(function(t){t.setAttribute('aria-selected',String(t===b))});document.getElementById('panel').textContent=b.textContent==='Yearly'?'$100 / year':'$10 / month';}</script>`,
   '/about': `<h1>About</h1>${nav}<label>Region <select onchange="document.getElementById('r').innerHTML=this.value?'<a href=/about?region='+this.value+'>'+this.value+' terms</a>':''"><option value="">Pick</option><option value="eu">EU</option><option value="us">US</option></select></label><p id="r"></p>`,
 };
+
+// Theme like next-themes: a class on <html> from localStorage.theme, set before first paint.
+// "light" draws the fine print at #aaa on white (fails WCAG AA); "dark" draws it legibly.
+const THEME = `<script>document.documentElement.className = localStorage.getItem('theme') || 'light';</script>
+<style>html.light body{background:#fff;color:#111} html.light .fine{color:#aaa}
+html.dark body{background:#111;color:#eee} html.dark .fine{color:#ddd} html.dark a{color:#9cf}</style>`;
 
 export interface Fixture {
   url: string;
@@ -41,7 +47,7 @@ export async function startFixture(): Promise<Fixture> {
       return;
     }
     res.writeHead(200, { 'content-type': 'text/html' });
-    res.end(`<!doctype html><html><head><title>Fixture ${u.pathname}</title><meta name="app-version" content="fixture-1"></head><body>${body}</body></html>`);
+    res.end(`<!doctype html><html><head><title>Fixture ${u.pathname}</title><meta name="app-version" content="fixture-1">${THEME}</head><body>${body}</body></html>`);
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address() as AddressInfo;
