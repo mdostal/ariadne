@@ -196,7 +196,7 @@ export class ContrastPass {
     const init = themeInitScript(theme);
     if (init) await context.addInitScript(init);
     const page = await context.newPage();
-    page.on('dialog', (d) => d.dismiss().catch(() => {}));
+    page.on('dialog', (d) => (d.type() === 'beforeunload' ? d.accept() : d.dismiss()).catch(() => {}));
     return page;
   }
 

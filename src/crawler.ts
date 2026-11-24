@@ -240,7 +240,9 @@ export class Crawler {
     });
     this.page = await this.context.newPage();
     // Never accept a native confirm()/prompt(): dismiss is the safe answer.
-    this.page.on('dialog', (d) => d.dismiss().catch(() => {}));
+    // Dismiss alerts/confirms/prompts, but leave pages that ask "leave site?": dismissing beforeunload
+    // cancels every later navigation (net::ERR_ABORTED), and leaving submits nothing.
+    this.page.on('dialog', (d) => (d.type() === 'beforeunload' ? d.accept() : d.dismiss()).catch(() => {}));
   }
 
   private newSnapshot(): SnapshotMeta {
@@ -475,7 +477,14 @@ export class Crawler {
     if (st.entryUrl) {
       // Two tries: a slow or half-hydrated load must not cost the state its entry URL.
       for (let i = 0; i < 2; i++) {
-        await this.goto(st.entryUrl);
+        try {
+          await this.goto(st.entryUrl);
+        } catch (e) {
+          // One state that will not load must not end the crawl; fall back to replaying its path.
+          this.lastError = (e as Error).message.split('\n')[0];
+          this.log(`  ! load ${st.entryUrl}: ${this.lastError}`);
+          continue;
+        }
         const raw = await this.settle();
         if (this.isOn(st, raw)) return raw;
       }
