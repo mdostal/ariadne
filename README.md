@@ -316,6 +316,22 @@ Web Worker; the list works while it runs. Past 1,000 states or 4,000 edges, or w
 longer than 60 s, the canvas is not drawn and the list and details panel still work.
 `docs/runs/2026-11-23-flayr-graph-view.md` has the timing on a flayr member.
 
+*Colour by and filters.* "Colour by" fills the nodes by any state-level raw leaf (grouped by family),
+with the scope ("Above the fold" / "Whole page") and the curves selector as on the States table. Before
+calibration a leaf is coloured **relative**: its within-set quantile at the snapshot's viewport class and
+scope, in the blue relative palette, with the legend "relative (within-set quantile, not a score)". The
+family and complexity options read "not yet calibrated" and stay disabled until a curves version is
+selected; then they, and any calibrated leaf, use the orange **score** palette with the "score (basic
+average)" legend, while a leaf the curves do not anchor stays relative. A state with no value (n/a,
+failed, not measured, or a family with no score) keeps the neutral fill with a dotted outline, listed as
+"no value" in the legend. The value is always printed too: in the node label, the state list and the
+details panel. Whole-scope leaves (Levels, Connectivity) ignore the scope toggle. The filters (coverage;
+route prefix; leaf quantile band: all, top 25 %, top 10 %) hide the states they drop and their edges, on
+the canvas and in the list alike, and the bar reads "showing k of n"; the band needs a leaf colour. Every
+choice is a URL parameter (`color`, `scope`, `curves`, `cov`, `prefix`, `band`), checked against a fixed
+list (the prefixes are the graph's own) and never echoed. Recolouring and filtering restyle the canvas in
+place: the layout never runs again.
+
 **State detail (`/snapshots/<snapshot-id>/states/<state-id>`).** Each route in the states index opens
 one state: its facts (route, title, URL, headings, dialogs, selected tabs, discovery depth, page
 height, control counts by kind, coverage, landmarks and step markers when collected, the fold, and

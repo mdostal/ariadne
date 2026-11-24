@@ -65,3 +65,32 @@ exercised the timeout). A full crawl of flayr's size (a few hundred states) stay
   `graphHash`, or drop inferred edges from the layout input (they would still be drawn).
 - Selection on the 1,000-state graph takes about 1 to 2 s (class updates on every element); batching
   only the changed elements would cut it.
+
+## Colour by, end to end (2026-11-23, ui-graph-color-filter)
+
+One "Colour by" change on the same flayr desktop member, timed from the select change to the canvas
+recoloured with the server's new marks: the client `router.replace()`, the server re-render (loadScores
+under `curves=none`, leafQuantiles, the marks), the RSC fetch, React's commit and the Cytoscape restyle,
+plus two animation frames.
+
+- **Setup:** `graph.json` (and `checkpoint.json`) of `flayr-signed-out-desktop-20261122T165210Z` and the
+  set's `set.json`, copied read-only from the ops lane's runs into a lane scratch runs root, then
+  `ariadne measure <run-dir>` on the copy (no crawl). Only the desktop member was copied, so the
+  "relative" quantiles are over its 115 states. Production standalone build on 127.0.0.1, headless
+  Chromium (Playwright 1.64.1), viewport 1440x900, `?curves=none&scope=page`, 5 fresh loads with two
+  colour changes each (raw leaves: items.controls, groupings.landmarks, items.actions,
+  connectivity.outDegree, items.links, items.inputs). Load average 9 to 12. The copy was deleted after.
+- **Measures:** *end to end* is Node wall time from Playwright's `selectOption` to the canvas reporting
+  the new colour with the transition idle, plus two frames (so it includes Playwright's own round
+  trips); *fetch* is the RSC request's `responseEnd` (Playwright reported it for 3 of the 10 changes);
+  *restyle* is `data-recolor-ms` (one `cy.batch()` of class and label changes on 115 nodes).
+
+| | End to end (ms) | Fetch (ms) | Restyle (ms) |
+|---|---|---|---|
+| 10 changes | 187, 196, 197, 205, 211, 214, 216, 218, 226, 236 | 36, 42, 46 | 0.9 to 1.7 |
+| **Median** | **213** | **42** | **1.25** |
+
+Every change kept the canvas: `data-layout-runs` stayed 1, one Web Worker per load, and the rendered
+node positions were identical before and after (the elkjs layout of about 1.7 s above never re-ran).
+The server render plus fetch is about 40 ms; most of the rest is React's transition and Playwright's
+polling. Filters need no server round trip (a class change, about 0.5 ms on the 15-state e2e fixture).

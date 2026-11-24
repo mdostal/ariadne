@@ -1,7 +1,7 @@
 id: ui-graph-color-filter
 epic: ui-complexity-scoring
 title: Colour graph nodes by any raw leaf ('relative' quantiles) or, once calibrated, by family/complexity; node filters
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: S3

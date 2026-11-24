@@ -7,25 +7,53 @@
 //   500, and the id is never echoed into an error;
 // - loadGraph (C11) gives the states and edges; graphViewModel (ui/lib/graph-view.ts) keeps the
 //   traversable edges (isTraversable, src/measure/graph.ts) and lists the others per state;
-// - loadScores (C11, curves 'none': no grading is shown here) gives per-state coverage when the snapshot
+// - loadScores (C11, under the `curves` parameter, readScores) gives per-state coverage when the snapshot
 //   was measured on this very graph, and the stale badge; without scores, coverage comes from the
 //   graph's own facts through the same rule (stateCoverage).
 // Read-only: nothing here writes, and the page has no form. Crawled text reaches the client as data and
 // is drawn on the canvas or rendered as React text; crawled URLs go through CrawledLink (SEC MOD-1).
 //
-// Not here (ui-graph-color-filter): colour by leaf / family, scope, curves and the filters.
+// Colour by and filters (ui-graph-color-filter). URL parameters, each checked against a fixed list and
+// never echoed: `color` (none, a state-level leaf of the registry, `family:<id>` or `complexity`; the
+// last two only when the curves resolve to a version), `scope` (fold / page), `curves` (curvesParam,
+// as on the States table), `cov` (all / complete / partial / unexplored), `prefix` (one of the graph's
+// own route prefixes) and `band` (all / 25 / 10; only with a leaf colour). For a leaf, leafQuantiles
+// gives the within-set quantile of the member's viewport class at the scope ("relative"); loadScores
+// gives the raw values, calibration and scores. ui/lib/graph-color.ts turns them into one mark per node
+// for the chosen colour only (not every leaf), so the client gets a small payload and computes nothing.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { isSetId, isSnapshotId, loadGraph, loadSetViewports, NotFoundError, type SetViewports, type SnapshotGraph } from "@/lib/read";
-import { text } from "@/lib/format";
+import {
+  isSetId, isSnapshotId, LEAF_REGISTRY, leafQuantiles, loadGraph, loadSetViewports, NotFoundError, type CurvesSelection, type LeafDef,
+  type LeafQuantiles, type SetViewports, type SnapshotGraph,
+} from "@/lib/read";
+import { plural, text } from "@/lib/format";
+import { familiesOf } from "@/lib/columns";
+import { colorGroups, colorParam, graphColoring, type ColorFamily } from "@/lib/graph-color";
+import { asBand, asCoverageFilter, asPrefix, asScope, routePrefixes, type GraphView } from "@/lib/graph-filter";
 import { graphViewModel, type Coverage } from "@/lib/graph-view";
-import { readScores } from "@/lib/scores-view";
+import { SCOPE_LABEL } from "@/lib/score-words";
+import { curvesParam, readCurves, readScores, selectedCurves as selectedCurvesOf, type ScoresRead } from "@/lib/scores-view";
 import { AppGraph } from "../../components/AppGraph";
 import { StaleBadge } from "../../components/Badges";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "App graph · Ariadne" };
 
+type SearchParams = Record<string, string | string[] | undefined>;
+const first = (v: string | string[] | undefined): string | undefined => (typeof v === "string" ? v : Array.isArray(v) ? v[0] : undefined);
+
+const FAMILIES: ColorFamily[] = familiesOf(LEAF_REGISTRY.leaves).map((f) => ({ id: f.id, label: f.label, leaves: f.leaves.map((l) => ({ id: l.id, unit: l.unit })) }));
+const DEFS = new Map<string, LeafDef>(LEAF_REGISTRY.leaves.filter((d) => d.level === "state").map((d) => [d.id, d]));
+
+/** Why "Colour by" is off, in the words of the cause; null when the scores can colour this graph. */
+function colorOffNote(scores: ScoresRead, graphChanged: boolean, setId: string | null): string | null {
+  if (scores.kind === "not-measured") return `Not measured yet. Run ariadne measure ${setId ?? "<run-dir>"}, then reload.`;
+  if (scores.kind === "unsupported") return "Re-measure needed: this snapshot's scores file is from another version of Ariadne.";
+  if (scores.kind !== "ok") return "Could not read the scores of this snapshot, so the graph is not coloured.";
+  if (graphChanged) return "The scores were measured on an older graph of this snapshot: re-measure to colour by them.";
+  return null;
+}
 type Loaded = { kind: "ok"; graph: SnapshotGraph } | { kind: "unreadable" };
 
 function load(id: string): Loaded | null {
@@ -91,8 +119,9 @@ function SnapshotTabs({ id }: { id: string }) {
   );
 }
 
-export default async function GraphPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function GraphPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SearchParams> }) {
   const { id } = await params;
+  const sp = await searchParams;
   if (!isSnapshotId(id)) notFound();
   const loaded = load(id);
   if (loaded === null) notFound();
@@ -120,13 +149,57 @@ export default async function GraphPage({ params }: { params: Promise<{ id: stri
 
   // Coverage from scores.json only when it was measured on this graph (a "graph changed" scores file
   // may name other states); the stale badge either way.
-  const scores = readScores(id, "none");
+  const curvesList = readCurves();
+  const curves = curvesParam(first(sp.curves), curvesList);
+  const scope = asScope(first(sp.scope));
+  const scores = readScores(id, curves as CurvesSelection);
   const scored = scores.kind === "ok" ? scores.scored : null;
-  const scoredCoverage = scored && scored.stale !== "graph-changed" ? (scored.states as Record<string, { coverage: Coverage }>) : null;
+  const graphChanged = scored?.stale === "graph-changed";
+  const scoredCoverage = scored && !graphChanged ? (scored.states as Record<string, { coverage: Coverage }>) : null;
   const model = graphViewModel(g, scoredCoverage);
 
   const set = readSet(snap?.crawlSet);
   const member = set?.viewports.find((v) => v.snapshotId === id) ?? null;
+
+  // Colour by: the menu, the checked choice, then (for a leaf) the within-set quantiles.
+  const calibrated = scores.kind === "ok" && !scores.curvesFailed && scores.scored.curves !== null;
+  const groups = colorGroups(FAMILIES, calibrated);
+  const disabledNote = colorOffNote(scores, graphChanged, set?.id ?? null);
+  const color = disabledNote === null ? colorParam(first(sp.color), groups) : "";
+  const isLeaf = color !== "" && DEFS.has(color);
+  let quantiles: LeafQuantiles | null = null;
+  let quantilesFailed = false;
+  if (isLeaf && scored && set && member) {
+    try {
+      quantiles = leafQuantiles(set.id, { viewportClass: member.class, scope });
+    } catch {
+      quantilesFailed = true;
+    }
+  }
+  const leafDef = isLeaf ? DEFS.get(color) : undefined;
+  const wholeOnly = !!leafDef && !leafDef.scopes.includes("fold") && !leafDef.scopes.includes("page");
+  const ranked = quantiles && isLeaf ? Object.keys(quantiles[`${color}@state` as keyof LeafQuantiles] ?? {}).length : 0;
+  const noRelative = quantilesFailed
+    ? "No relative colour: the scores of this crawl set's members could not be read, so there is no within-set quantile. Reload to try again."
+    : isSetId(snap?.crawlSet) && !set
+      ? "No relative colour: this snapshot's crawl set file (set.json) could not be read, so there is no set to rank within."
+      : set && !member
+        ? "No relative colour: this snapshot is not listed as a member of its crawl set, so there is no set to rank within."
+        : "No relative colour: this snapshot is not a member of a crawl set, so there is no set to rank within.";
+  const coloring = graphColoring({
+    color, scope, stateIds: model.nodes.map((n) => n.id),
+    states: scored && !graphChanged ? (scored.states as Parameters<typeof graphColoring>[0]["states"]) : null,
+    curves: scored?.curves ?? null, defs: DEFS, families: FAMILIES, quantiles, snapshotId: id,
+    relativeOver: member ? `${member.class} class · ${wholeOnly ? "whole" : SCOPE_LABEL[scope]} · ${plural(ranked, "state")}` : null,
+    noRelative,
+  });
+  const prefixes = routePrefixes(model.routes);
+  const view: GraphView = {
+    color, scope, curves,
+    cov: asCoverageFilter(first(sp.cov)),
+    prefix: asPrefix(first(sp.prefix), prefixes),
+    band: coloring.quantiles ? asBand(first(sp.band)) : "all",
+  };
   const vp = snap?.viewport;
   const viewportLabel = member
     ? `${member.name} ${member.width}×${member.height}`
@@ -155,6 +228,16 @@ export default async function GraphPage({ params }: { params: Promise<{ id: stri
           and links from partial or unexplored states may be missing.
         </p>
       )}
+      {scores.kind === "ok" && scores.curvesFailed && (
+        <p className="notice" role="note" data-curves-failed>
+          Could not read the selected scoring curves, so every value is shown uncalibrated.
+        </p>
+      )}
+      {curvesList.unavailable && (
+        <p className="notice" role="note">
+          Could not list the scoring curves.
+        </p>
+      )}
       {n === 0 ? (
         <section className="panel" aria-label="Empty graph">
           <p className="empty" data-graph-empty>
@@ -162,7 +245,14 @@ export default async function GraphPage({ params }: { params: Promise<{ id: stri
           </p>
         </section>
       ) : (
-        <AppGraph snapshotId={id} model={model} />
+        <AppGraph
+          snapshotId={id}
+          model={model}
+          coloring={coloring}
+          colorProps={{ groups, selectedCurves: selectedCurvesOf(scores, curves, curvesList), curvesOptions: curvesList.names, disabledNote }}
+          view={view}
+          prefixes={prefixes}
+        />
       )}
     </>
   );

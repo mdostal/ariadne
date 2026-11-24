@@ -15,8 +15,23 @@
 // Encodings (never colour alone, a legend for each): node shape = start diamond / dead end octagon /
 // other ellipse; node border = coverage (solid complete, dashed partial, dotted unexplored); edge line =
 // performed solid / inferred-from-href dashed (with an Okabe-Ito colour pair as a second cue); outside the
-// focused neighbourhood = reduced opacity plus a dashed outline; selected = a brass outline. One neutral
-// node fill (colour-by is ui-graph-color-filter's job).
+// focused neighbourhood = reduced opacity plus a dashed outline; selected = a brass outline.
+//
+// Colour by and filters (ui-graph-color-filter): the node fill is neutral until "Colour by" picks a raw
+// leaf (the relative palette by quintile of its within-set quantile), or, once a curves version resolves,
+// a calibrated leaf, a family or complexity (the score palette); a node with no value keeps the neutral
+// fill with a dotted outline. The marks come from the server page (ui/lib/graph-color.ts, built from
+// loadScores and leafQuantiles); this component only bins them (ui/lib/scale.ts) onto classes whose fills
+// are the globals.css palette tokens, read through getComputedStyle like every other canvas colour. The
+// value is also printed in the node label, the list row and the details panel, and ScoreScale draws the
+// legend, so colour is never the only carrier. Filters (coverage, route prefix, quantile band) hide the
+// states they drop and their edges, on the canvas and in the list alike (ui/lib/graph-filter.ts).
+// Colour, scope and curves are URL parameters the server checks: a change is a router.replace() that
+// re-renders the page with new marks while this component stays mounted. Filters are applied here at once
+// and written to the URL with history.replaceState. Neither re-runs the elkjs layout: the layout effect is
+// keyed by the graph's structure (state ids and edges), not by the props object, and a recolour or filter
+// is a class change inside one cy.batch() (data-recolor-ms / data-filter-ms time it; data-layout-runs
+// counts layouts).
 //
 // Focus + neighbourhood: selecting a state (canvas tap, list click or Enter) dims every node outside its
 // 1-hop (or 2-hop) in/out neighbourhood over ALL traversable edges, inferred ones included even while the
@@ -29,11 +44,19 @@
 // "__________cytoscape_stylesheet" exists, so this component renders an empty, hidden one and the rule
 // lives in graph.css. The canvas wrapper exposes machine-readable data-* attributes (counts, line
 // styles, selection, node positions in CSS px) that mirror what Cytoscape drew, for the e2e and tools.
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition, type KeyboardEvent } from "react";
+import { useRouter } from "next/navigation";
 import type { Core, ElementDefinition, StylesheetJson } from "cytoscape";
-import type { Coverage, GraphViewModel } from "@/lib/graph-view";
+import type { Coverage, GraphNodeView, GraphViewModel } from "@/lib/graph-view";
+import type { ColorGroup, GraphColoring, NodeMark } from "@/lib/graph-color";
+import { graphQuery, isFiltered, keptNodes, NO_MATCH_TEXT, type GraphFilters as Filters, type GraphView } from "@/lib/graph-filter";
+import { quintileBin, scoreStep, type Step } from "@/lib/scale";
+import { viewQuery, type Scope } from "@/lib/score-words";
 import { CrawledLink } from "./CrawledLink";
+import { GraphColorControls } from "./GraphColorControls";
+import { GraphFilters } from "./GraphFilters";
 import { Icon, type IconName } from "./Icon";
+import { NoValue, PlainValue, RelativeMark, ScorePill, ScoreScale } from "./ScoreScale";
 import "./graph.css";
 
 /**
@@ -60,6 +83,49 @@ interface Probe {
   inferredLine: string;
   dimmed: number;
   positions: string;
+  visibleStates: number;
+  /** [state id, fill, outline style, visible] per state node, as Cytoscape computed them. */
+  fills: string;
+}
+
+const STEPS: readonly Step[] = [1, 2, 3, 4, 5];
+/** Every fill class a state node can carry (one at a time). */
+const FILL_CLASSES = [...STEPS.map((s) => `fill-r${s}`), ...STEPS.map((s) => `fill-s${s}`), "fill-none"].join(" ");
+
+/** The fill class of a mark: the relative quintile, the score step, or "no value". A plain value (no quantile) has none. */
+function fillClass(m: NodeMark | null): string | null {
+  if (!m) return null;
+  if (m.kind === "relative") return `fill-r${quintileBin(m.quantile)}`;
+  if (m.kind === "score") return `fill-s${scoreStep(m.score)}`;
+  if (m.kind === "none") return "fill-none";
+  return null;
+}
+
+/** The canvas label: the value (or "–" for no value) before the state's short name while a colour is chosen. */
+function nodeLabel(n: GraphNodeView, m: NodeMark | null): string {
+  const base = shortLabel(n.title || n.route || n.id);
+  if (!m) return base;
+  const v = m.kind === "none" ? "–" : m.kind === "relative" ? `Q${quintileBin(m.quantile)} ${m.short}` : m.short;
+  return `${v} · ${base}`;
+}
+
+/** A node's coloured-by value as text with its mark (the list row and the details panel; rule (a)). */
+export function MarkValue({ mark }: { mark: NodeMark }) {
+  const whole = mark.kind !== "none" && mark.whole ? <span className="tag">whole</span> : null;
+  return (
+    <span className="graph-mark" data-mark={mark.kind}>
+      {mark.kind === "relative" && <RelativeMark quantile={mark.quantile}>{mark.text}</RelativeMark>}
+      {mark.kind === "score" && (
+        <>
+          {mark.raw && <PlainValue>{mark.raw}</PlainValue>} <ScorePill score={mark.score} />
+          {mark.note && <span className="cell-note"> {mark.note}</span>}
+        </>
+      )}
+      {mark.kind === "plain" && <PlainValue>{mark.text}</PlainValue>}
+      {mark.kind === "none" && <NoValue>{mark.text}</NoValue>}
+      {whole && <> {whole}</>}
+    </span>
+  );
 }
 
 const COVERAGE_ICON: Record<Coverage, IconName> = { complete: "circle-filled", partial: "circle-half", unexplored: "circle" };
@@ -92,6 +158,9 @@ function themeOf(el: Element) {
     performed: v("--graph-edge-performed", "#0072b2"),
     inferred: v("--graph-edge-inferred", "#d55e00"),
     font: v("--font-body", "sans-serif"),
+    // The two palettes (rule (a)): the globals.css tokens only; with none set, the neutral fill.
+    relative: STEPS.map((s) => v(`--relative-q${s}`, v("--graph-node-fill", "#dfe3e5"))),
+    score: STEPS.map((s) => v(`--score-${s}`, v("--graph-node-fill", "#dfe3e5"))),
   };
 }
 
@@ -157,6 +226,11 @@ function graphStyle(t: ReturnType<typeof themeOf>): StylesheetJson {
         "arrow-scale": 0.8,
       },
     },
+    // Fills (ui-graph-color-filter), before the focus rules so the dimmed and selected outlines win.
+    ...STEPS.map((s) => ({ selector: `node.state.fill-r${s}`, style: { "background-color": t.relative[s - 1] } })),
+    ...STEPS.map((s) => ({ selector: `node.state.fill-s${s}`, style: { "background-color": t.score[s - 1] } })),
+    { selector: "node.state.fill-none", style: { "background-color": t.fill, "outline-width": 2, "outline-style": "dotted", "outline-color": t.ink, "outline-offset": 3 } },
+    { selector: ".filtered", style: { display: "none" } },
     { selector: "edge.inferred", style: { "line-style": "dashed", "line-dash-pattern": [6, 4], "line-color": t.inferred, "target-arrow-color": t.inferred } },
     { selector: "node.state.dimmed", style: { opacity: 0.3, "outline-width": 2, "outline-style": "dashed", "outline-color": t.steel, "outline-offset": 3 } },
     { selector: "node.route.dimmed", style: { opacity: 0.45 } },
@@ -166,6 +240,10 @@ function graphStyle(t: ReturnType<typeof themeOf>): StylesheetJson {
 }
 
 function probeOf(cy: Core): Probe {
+  // A class change marks an element's style dirty and Cytoscape recomputes it lazily (the renderer does so
+  // on its next frame), while visible() reads a per-element cache that only a recomputed style clears.
+  // Reading each element's display first applies any pending style, so the counts below are current.
+  cy.elements().forEach((e) => void e.style("display"));
   const states = cy.nodes(".state");
   const lines = (sel: string) => [...new Set(cy.edges(sel).map((e) => String(e.style("line-style"))))].sort().join(" ");
   // Rendered positions are CSS px from the canvas's top-left corner.
@@ -183,12 +261,92 @@ function probeOf(cy: Core): Probe {
     inferredLine: lines(".inferred"),
     dimmed: states.filter(".dimmed").length,
     positions: JSON.stringify(positions),
+    visibleStates: states.filter(":visible").length,
+    fills: JSON.stringify(states.map((n) => [String(n.data("sid")), String(n.style("background-color")), String(n.style("outline-style")), n.visible()])),
   };
 }
 
-export function AppGraph({ snapshotId, model }: { snapshotId: string; model: GraphViewModel }) {
+/** The colour controls' data from the server page (ui/lib/graph-color.ts colorGroups, curvesParam, selectedCurves). */
+export interface GraphColorProps {
+  groups: ColorGroup[];
+  /** What the curves selector shows: the graded version, or "none". */
+  selectedCurves: string;
+  curvesOptions: { name: string; current: boolean }[];
+  /** Why colour cannot be chosen, or null. */
+  disabledNote: string | null;
+}
+
+const NEUTRAL: GraphColoring = { color: "", label: "", leaf: false, marks: null, quantiles: null, legend: { relativeOver: null, noRelative: "", curves: null } };
+const NO_COLOR: GraphColorProps = { groups: [], selectedCurves: "none", curvesOptions: [], disabledNote: "Not measured yet." };
+const DEFAULT_VIEW: GraphView = { color: "", scope: "fold", curves: "current", cov: "all", prefix: "", band: "all" };
+
+export function AppGraph({
+  snapshotId, model, coloring = NEUTRAL, colorProps = NO_COLOR, view = DEFAULT_VIEW, prefixes = [],
+}: {
+  snapshotId: string;
+  model: GraphViewModel;
+  /** The marks of the chosen colour (server: graphColoring). */
+  coloring?: GraphColoring;
+  colorProps?: GraphColorProps;
+  /** The checked URL state the page was rendered with. */
+  view?: GraphView;
+  /** The graph's route prefixes (routePrefixes), the prefix filter's allowlist. */
+  prefixes?: string[];
+}) {
   const { nodes, routes, edges } = model;
   const uid = useId();
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  // Colour, scope and curves as last chosen here (the server's values once its render lands).
+  const [cv, setCv] = useState({ color: view.color, scope: view.scope, curves: view.curves, shown: colorProps.selectedCurves });
+  useEffect(() => {
+    setCv({ color: view.color, scope: view.scope, curves: view.curves, shown: colorProps.selectedCurves });
+  }, [view.color, view.scope, view.curves, colorProps.selectedCurves]);
+  const [filters, setFilters] = useState<Filters>({ cov: view.cov, prefix: view.prefix, band: view.band });
+  /** The band applies only while the colour is a leaf with quantiles. */
+  const bandNote = coloring.quantiles
+    ? null
+    : coloring.leaf
+      ? "No within-set quantiles for this snapshot, so there is no band to filter by."
+      : "Colour by a raw leaf to filter by its quantile band.";
+  const effective: Filters = bandNote ? { ...filters, band: "all" } : filters;
+  const kept = useMemo(() => keptNodes(nodes, coloring.quantiles, effective), [nodes, coloring.quantiles, effective.cov, effective.prefix, effective.band]); // eslint-disable-line react-hooks/exhaustive-deps
+  const keptSet = useMemo(() => new Set(kept), [kept]);
+  const keptRef = useRef(keptSet);
+  keptRef.current = keptSet;
+  const marks = coloring.marks;
+
+  /** The URL of a view: this page with its checked parameters (defaults left out). */
+  const urlOf = (v: GraphView): string => `/graph/${encodeURIComponent(snapshotId)}${graphQuery(v, viewQuery(v.scope, v.curves))}`;
+  const currentView = (over: Partial<GraphView> = {}): GraphView => ({ color: cv.color, scope: cv.scope, curves: cv.curves, ...filters, ...over });
+  const changeColor = (patch: { color?: string; scope?: Scope; curves?: string }) => {
+    const next = { ...cv, ...patch, shown: patch.curves ?? cv.shown };
+    setCv(next);
+    // A colour that is not a leaf has no band: drop it from the URL too.
+    const leafColor = !!next.color && !next.color.startsWith("family:") && next.color !== "complexity";
+    const f = leafColor ? filters : { ...filters, band: "all" as const };
+    if (!leafColor) setFilters(f);
+    startTransition(() => router.replace(urlOf({ color: next.color, scope: next.scope, curves: next.curves, ...f }), { scroll: false }));
+  };
+  const changeFilters = (patch: Partial<Filters>) => {
+    const f = { ...filters, ...patch };
+    setFilters(f);
+    // While a colour, scope or curves navigation is in flight the URL is left alone: Next treats a
+    // history.replaceState() as a navigation of its own and would drop the pending one (and with it the
+    // new colour). The effect below writes the URL once that navigation settles.
+    if (!pending) window.history.replaceState(null, "", urlOf(currentView(f)));
+  };
+  // A filter changed while a colour, scope or curves navigation was in flight is already applied here,
+  // but that navigation lands on the URL it was started with (the old filters). When it settles, the URL
+  // is written again from the current colour and filter state, so a reload or a shared link keeps both.
+  const wasPending = useRef(false);
+  useEffect(() => {
+    if (wasPending.current && !pending) {
+      const url = urlOf(currentView());
+      if (`${window.location.pathname}${window.location.search}` !== url) window.history.replaceState(null, "", url);
+    }
+    wasPending.current = pending;
+  }, [pending]); // eslint-disable-line react-hooks/exhaustive-deps
   const searchId = `${uid}-search`;
   const containerRef = useRef<HTMLDivElement>(null);
   const cyRef = useRef<Core | null>(null);
@@ -249,10 +407,9 @@ export function AppGraph({ snapshotId, model }: { snapshotId: string; model: Gra
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const all = nodes.map((_, i) => i);
-    if (!q) return all;
-    return all.filter((i) => nodes[i].route.toLowerCase().includes(q) || nodes[i].title.toLowerCase().includes(q));
-  }, [nodes, query]);
+    if (!q) return kept;
+    return kept.filter((i) => nodes[i].route.toLowerCase().includes(q) || nodes[i].title.toLowerCase().includes(q));
+  }, [nodes, kept, query]);
   const activeIndex = filtered.includes(active) ? active : filtered[0] ?? -1;
 
   const refreshProbe = useCallback(() => {
@@ -260,8 +417,21 @@ export function AppGraph({ snapshotId, model }: { snapshotId: string; model: Gra
     if (cy) setProbe(probeOf(cy));
   }, []);
 
+  // The layout runs once per graph structure: a new props object with the same states and edges (after a
+  // colour, scope or curves change) keeps the canvas and its positions.
+  const layoutKey = useMemo(
+    () => `${nodes.map((n) => `${n.id}@${n.routeId}`).join(",")}|${routes.join("\u0000")}|${edges.map((e) => `${e.from}>${e.to}:${e.kind}`).join(",")}`,
+    [nodes, routes, edges],
+  );
+  const modelRef = useRef(model);
+  modelRef.current = model;
+  const layoutRuns = useRef(0);
+  const [recolorMs, setRecolorMs] = useState<number | null>(null);
+  const [filterMs, setFilterMs] = useState<number | null>(null);
+
   // ---- layout in the worker, then the canvas ----
   useEffect(() => {
+    const { nodes, routes, edges } = modelRef.current;
     if (tooLarge || nodes.length === 0) return;
     const container = containerRef.current;
     if (!container) return;
@@ -277,6 +447,7 @@ export function AppGraph({ snapshotId, model }: { snapshotId: string; model: Gra
     };
     (async () => {
       const [{ default: cytoscape }, { layoutInWorker }] = await Promise.all([import("cytoscape"), import("@/lib/graph-layout")]);
+      layoutRuns.current += 1;
       const laid = await layoutInWorker(
         { nodeRoute: nodes.map((n) => n.routeId), routes: routes.length, edges: edges.map((e) => [e.from, e.to] as const) },
         { timeoutMs: LAYOUT_TIMEOUT_MS, signal: ac.signal },
@@ -287,7 +458,7 @@ export function AppGraph({ snapshotId, model }: { snapshotId: string; model: Gra
         ...nodes.map((n, i) => ({
           group: "nodes" as const,
           data: { id: `n${i}`, parent: `r${n.routeId}`, i, sid: n.id, label: shortLabel(n.title || n.route || n.id) },
-          classes: ["state", n.start ? "start" : n.deadEnd ? "dead-end" : "", `cov-${n.coverage}`].filter(Boolean).join(" "),
+          classes: ["state", n.start ? "start" : n.deadEnd ? "dead-end" : "", `cov-${n.coverage}`, keptRef.current.has(i) ? "" : "filtered"].filter(Boolean).join(" "),
           position: laid.positions[i],
         })),
         ...edges.map((e, k) => ({ group: "edges" as const, data: { id: `e${k}`, source: `n${e.from}`, target: `n${e.to}` }, classes: e.kind })),
@@ -327,7 +498,50 @@ export function AppGraph({ snapshotId, model }: { snapshotId: string; model: Gra
       cy?.destroy();
       cyRef.current = null;
     };
-  }, [nodes, routes, edges, tooLarge, refreshProbe]);
+    // modelRef holds the graph of `layoutKey`; the effect must not re-run for a new props object.
+  }, [layoutKey, tooLarge, refreshProbe]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- recolour in place: one class and one label per state node ----
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy || phase !== "ready") return;
+    const t0 = performance.now();
+    const ns = modelRef.current.nodes;
+    cy.batch(() => {
+      cy.nodes(".state").forEach((n) => {
+        const i = Number(n.data("i"));
+        const m = marks?.[i] ?? null;
+        const cls = fillClass(m);
+        n.removeClass(FILL_CLASSES);
+        if (cls) n.addClass(cls);
+        if (ns[i]) n.data("label", nodeLabel(ns[i], m));
+      });
+    });
+    setRecolorMs(performance.now() - t0);
+    refreshProbe();
+  }, [marks, phase, refreshProbe]);
+
+  // ---- filters: hide the dropped states (their edges go with them) and empty route boxes ----
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy || phase !== "ready") return;
+    const t0 = performance.now();
+    cy.batch(() => {
+      cy.nodes(".state").forEach((n) => {
+        n.toggleClass("filtered", !keptSet.has(Number(n.data("i"))));
+      });
+      cy.nodes(".route").forEach((r) => {
+        r.toggleClass("filtered", r.children(".state").filter((c) => !c.hasClass("filtered")).length === 0);
+      });
+    });
+    setFilterMs(performance.now() - t0);
+    refreshProbe();
+  }, [keptSet, phase, refreshProbe]);
+
+  // A selected state that a filter hides is no longer selected.
+  useEffect(() => {
+    if (selected !== null && !keptSet.has(selected)) setSelected(null);
+  }, [keptSet, selected]);
 
   // ---- focus + neighbourhood on the canvas ----
   useEffect(() => {
@@ -337,7 +551,8 @@ export function AppGraph({ snapshotId, model }: { snapshotId: string; model: Gra
       cy.elements().removeClass("dimmed selected");
       if (selected === null || hood === null) return;
       cy.nodes(".state").forEach((n) => {
-        if (!hood.has(Number(n.data("i")))) n.addClass("dimmed");
+        const i = Number(n.data("i"));
+        if (!hood.has(i) && keptSet.has(i)) n.addClass("dimmed");
       });
       cy.edges().forEach((e) => {
         if (e.source().hasClass("dimmed") || e.target().hasClass("dimmed")) e.addClass("dimmed");
@@ -350,7 +565,7 @@ export function AppGraph({ snapshotId, model }: { snapshotId: string; model: Gra
     if (selected !== null && centerNext.current) cy.center(cy.getElementById(`n${selected}`));
     centerNext.current = false;
     refreshProbe();
-  }, [selected, hood, phase, refreshProbe]);
+  }, [selected, hood, keptSet, phase, refreshProbe]);
 
   // ---- inferred-edge toggle ----
   useEffect(() => {
@@ -438,6 +653,17 @@ export function AppGraph({ snapshotId, model }: { snapshotId: string; model: Gra
       {/* Stops Cytoscape inserting its own <style> element, which the nonce CSP would block (see above). */}
       <span hidden id="__________cytoscape_stylesheet" />
       <section className="graph-controls panel" aria-label="Graph options">
+        <GraphColorControls
+          groups={colorProps.groups}
+          color={cv.color}
+          scope={cv.scope}
+          curves={cv.shown}
+          curvesOptions={colorProps.curvesOptions}
+          disabledNote={colorProps.disabledNote}
+          pending={pending}
+          onChange={changeColor}
+        />
+        <GraphFilters filters={effective} prefixes={prefixes} bandNote={bandNote} kept={kept.length} total={nodes.length} onChange={changeFilters} />
         <label className="graph-check">
           <input type="checkbox" checked={showInferred} onChange={(e) => setShowInferred(e.target.checked)} data-inferred-toggle />
           Show inferred edges <span className="muted">({fmt(inferredCount)})</span>
@@ -482,7 +708,11 @@ export function AppGraph({ snapshotId, model }: { snapshotId: string; model: Gra
           <p id={`${uid}-search-hint`} className="muted">
             Enter selects the first match; arrow keys move through the list.
           </p>
-          {filtered.length === 0 ? (
+          {kept.length === 0 ? (
+            <p className="empty" data-no-match>
+              {NO_MATCH_TEXT}
+            </p>
+          ) : filtered.length === 0 ? (
             <p className="empty">No state matches this search.</p>
           ) : (
             <ul className="graph-items" aria-label="States" data-graph-list>
@@ -514,6 +744,11 @@ export function AppGraph({ snapshotId, model }: { snapshotId: string; model: Gra
                         <CoverageWord coverage={n.coverage} />
                         {outside && <span className="graph-outside-word">outside</span>}
                       </span>
+                      {marks?.[i] && (
+                        <span className="graph-item-value" data-item-value>
+                          <MarkValue mark={marks[i]} />
+                        </span>
+                      )}
                     </button>
                   </li>
                 );
@@ -529,7 +764,9 @@ export function AppGraph({ snapshotId, model }: { snapshotId: string; model: Gra
             role="img"
             aria-label={
               phase === "ready" || phase === "layout"
-                ? `App graph of ${count(nodes.length, "state")} in ${count(routes.length, "route")} and ${count(edges.length, "edge")}. The state list holds the same states.`
+                ? `App graph of ${count(nodes.length, "state")} in ${count(routes.length, "route")} and ${count(edges.length, "edge")}.${
+                    kept.length < nodes.length ? ` Filters show ${fmt(kept.length)} of ${fmt(nodes.length)} states.` : ""
+                  }${coloring.marks ? ` Nodes are filled by ${coloring.label}.` : ""} The state list holds the same states.`
                 : "App graph not drawn. The state list holds every state."
             }
             data-graph-canvas
@@ -546,6 +783,13 @@ export function AppGraph({ snapshotId, model }: { snapshotId: string; model: Gra
             data-dimmed={probe?.dimmed}
             data-selected={sel?.id ?? ""}
             data-node-positions={probe?.positions}
+            data-visible-states={probe?.visibleStates}
+            data-node-fills={probe?.fills}
+            data-color={coloring.color}
+            data-kept={kept.length}
+            data-layout-runs={layoutRuns.current}
+            data-recolor-ms={recolorMs === null ? undefined : recolorMs.toFixed(1)}
+            data-filter-ms={filterMs === null ? undefined : filterMs.toFixed(1)}
           />
         </div>
 
@@ -571,6 +815,14 @@ export function AppGraph({ snapshotId, model }: { snapshotId: string; model: Gra
                 </dd>
                 <dt>Shape</dt>
                 <dd data-fact="shape">{sel.start ? "start (diamond)" : sel.deadEnd ? "dead end (octagon)" : "other (ellipse)"}</dd>
+                {marks?.[selected!] && (
+                  <>
+                    <dt>Fill: {coloring.label}</dt>
+                    <dd data-fact="color">
+                      <MarkValue mark={marks[selected!]} />
+                    </dd>
+                  </>
+                )}
                 <dt>Links</dt>
                 <dd data-fact="links">
                   {count(degree[selected!].out, "state")} out · {count(degree[selected!].in, "state")} in
@@ -612,7 +864,7 @@ export function AppGraph({ snapshotId, model }: { snapshotId: string; model: Gra
               Select a state in the list or on the graph. Escape clears the selection.
             </p>
           )}
-          <GraphLegend />
+          <GraphLegend coloring={coloring} />
         </aside>
       </div>
     </div>
@@ -620,12 +872,30 @@ export function AppGraph({ snapshotId, model }: { snapshotId: string; model: Gra
 }
 
 /** The legends: one per encoding layer (shape, border, edge, focus). Drawn with SVG presentation attributes and classes. */
-export function GraphLegend() {
+export function GraphLegend({ coloring = NEUTRAL }: { coloring?: GraphColoring }) {
   return (
     <section className="graph-legend" aria-labelledby="graph-legend-heading" data-graph-legend>
       <h3 id="graph-legend-heading" className="section-heading">
         Legend
       </h3>
+      {coloring.marks ? (
+        <div className="graph-fill-legend" data-legend="fill">
+          <p className="graph-fill-title">
+            Node fill: <span className="mono">{coloring.label}</span>
+          </p>
+          <ScoreScale relativeOver={coloring.legend.relativeOver} noRelative={coloring.legend.noRelative} curves={coloring.legend.curves} />
+          <p className="muted">The value is printed in the node label, the state list and the details panel.</p>
+        </div>
+      ) : (
+        <ul aria-label="Node fill" data-legend="fill">
+          <li>
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+              <circle className="lg-node" cx="10" cy="10" r="7" />
+            </svg>
+            neutral fill: no colour chosen (see Colour by)
+          </li>
+        </ul>
+      )}
       <ul aria-label="Node shape" data-legend="shape">
         <li>
           <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" focusable="false">

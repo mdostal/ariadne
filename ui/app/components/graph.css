@@ -3,7 +3,8 @@
    the shared tokens through getComputedStyle, so it follows light and dark mode. */
 
 .graph-view {
-  /* One neutral node fill (colour-by is ui-graph-color-filter's job). */
+  /* The neutral node fill: no colour chosen, a plain value, or no value (with a dotted outline). The
+     colour-by fills are the globals.css palette tokens, read by AppGraph (ui-graph-color-filter). */
   --graph-node-fill: #dfe3e5;
   /* Okabe-Ito pair for the edge kinds, always paired with the line style (solid / dashed). */
   --graph-edge-performed: #0072b2;
@@ -34,6 +35,45 @@
   color: var(--steel-text);
 }
 .graph-status { margin: 0; flex-basis: 100%; }
+
+/* ---------- colour by and filters (ui-graph-color-filter) ---------- */
+.graph-color, .graph-filters { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.graph-filters { border: 0; margin: 0; padding: 0; }
+.graph-filters > legend {
+  float: left;
+  margin-right: 0.6rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--steel-text);
+}
+.graph-field { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 1.5rem; }
+.graph-field-label {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--steel-text);
+}
+.graph-field select {
+  min-height: 1.75rem;
+  max-width: 18rem;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--field-border);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+.graph-field select:disabled { color: var(--steel-text); }
+.graph-note { margin: 0; font-size: 0.8rem; }
+.graph-count { margin: 0; font-family: var(--font-mono); font-size: 0.8rem; }
+.graph-item-value { font-size: 0.8rem; }
+.graph-mark { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.graph-fill-legend { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.8rem; }
+.graph-fill-title { margin: 0; }
+.graph-fill-legend .muted { margin: 0; }
 
 .graph-columns {
   display: grid;

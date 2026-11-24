@@ -694,6 +694,48 @@ repo root has both).
   every case. ELK lays out the simple graph (parallel edges merged, self-loops dropped); Cytoscape
   draws every edge. Timings on a flayr member are in `docs/runs/2026-11-23-flayr-graph-view.md`.
 
+### D8, the App graph: colour by and filters without a re-layout (2026-11-23, ui-graph-color-filter)
+
+- **Data stays on the server.** The page reads `loadScores(id, { curves })` and, for a leaf colour,
+  `leafQuantiles(set, { viewportClass, scope })`, and `ui/lib/graph-color.ts` turns them into one mark per
+  node for the chosen colour only (raw value text, quantile, or score, or the rule (c) words), using
+  `leafCell`/`leavesOf` (ui/lib/leaf-cells.ts) and `leavesCounted`/`familiesCounted`. The browser bins
+  what it got (`ui/lib/scale.ts`); it computes no quantile or score. The quantile band filter compares
+  that quantile with 0.75 (top 25 %) or 0.9 (top 10 %) (`ui/lib/graph-filter.ts`).
+- **Parameters.** `color` must be an option of the menu (a registry state leaf, or `family:<id>` /
+  `complexity` only while the curves resolve to a version, else it falls back to none); `scope` and
+  `curves` are the States table's (`curvesParam`, `viewQuery`); `cov`, `band` are fixed lists; `prefix`
+  must be one of the graph's own route prefixes. Anything else is the default and is never echoed.
+- **No re-layout.** Colour, scope and curves change the data, so they are a `router.replace()`: the
+  server renders new marks while `AppGraph` stays mounted, and its layout effect is keyed by the graph's
+  structure (state ids, routes, edges), not by the props object, so the canvas and its positions are
+  kept. Filters are applied on the client at once and written to the URL with `history.replaceState`.
+  Both are class changes in one `cy.batch()`: fills are classes whose colours are the globals.css
+  palette tokens read through `getComputedStyle` into Cytoscape's stylesheet (never a DOM style, no
+  CSP change), and a filter is a `display: none` class (Cytoscape then hides the edges of a hidden
+  node). Cytoscape applies class styles lazily, so the canvas probe reads each element's `display`
+  first. Cost at the canvas limit (headless Cytoscape 3.35.0, 1,000 states in 50 routes, 4,000 edges,
+  median of 7 on dragon under load): a recolour (class + label per node) about 22 ms for the batch and
+  about 50 ms with every style applied; a filter about 10 ms and 40 ms; plus one canvas frame. The
+  e2e prints `data-recolor-ms` / `data-filter-ms` on the 15-state fixture.
+- **Colour by is a native `<select>`, not ColumnPicker (a deviation from brief rule (b)).** The brief
+  names ColumnPicker in single-select mode for the graph's "Colour by". The graph uses a native
+  `<select>` instead, with one `<optgroup>` per family (registry order), then Scores (each family and
+  complexity, disabled with "(not yet calibrated)" until a curves version resolves). Reason: a single
+  choice needs none of ColumnPicker's machinery (presets, the 7-group limit, draft state, the `cols`
+  serialisation), and a native select is keyboard and screen-reader accessible as it is, with no
+  disclosure panel to manage; the grouping by family and the rule (c) wording are kept. The options
+  and their allowlist come from `colorGroups()` / `colorParam()` in `ui/lib/graph-color.ts`.
+- **A filter changed mid-navigation is kept.** A colour, scope or curves change is a transition; a
+  filter changed while it is pending applies at once, but its URL write waits: Next treats a
+  `history.replaceState()` as a navigation and would drop the pending one (the e2e showed the new
+  colour lost). When the transition settles, `AppGraph` writes the URL from the current colour and
+  filter state (the navigation itself lands on the URL it started with). `ui/e2e/graph.spec.ts`
+  covers it, with the server render held back so the filter change lands mid-flight.
+- **Missing values** keep the neutral fill with a dotted Cytoscape outline (listed as "no value" by
+  ScoreScale). The selected (solid brass) and outside-the-neighbourhood (dashed) outlines take
+  precedence on the canvas; the value words stay in the list and the details panel.
+
 ## D9. Viewports, presets and crawl sets (2026-11-22, viewport-presets-crawl-sets)
 
 **Presets.** `DEFAULT_VIEWPORTS` (`src/config.ts`) is desktop 1440x900, tablet 768x1024 (isMobile,

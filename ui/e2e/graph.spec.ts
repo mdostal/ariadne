@@ -1,6 +1,7 @@
 // ui-graph-view: /graph/<snapshotId>, the App graph view (Cytoscape canvas, elkjs layout in a Web
 // Worker, state list, details panel), on the production standalone build.
 // Spec: .pHive/epics/ui-complexity-scoring/specs/ui-graph-view.feature
+// ui-graph-color-filter (colour by, scope, curves, filters) is the last block of this file.
 //
 // global-setup.ts ran ui/e2e/fixtures/make-runs.ts (set A's desktop member is the crawled fixture graph,
 // plus the synthetic xss-fixture snapshot). beforeAll adds two snapshots of its own and afterAll removes
@@ -11,6 +12,7 @@
 // The canvas wrapper's data-* attributes mirror what Cytoscape drew (counts, line styles, selection,
 // rendered node positions); the expectations below are computed from graph.json with the traversable
 // rule restated (to != null and note null, 'inferred-from-href' or 'new-tab', both ends known).
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page, type Worker } from "@playwright/test";
@@ -18,6 +20,9 @@ import type { Edge, Graph, State } from "../../src/model.ts";
 import type { RunsSummary } from "./fixtures/make-runs";
 import { E2E_RUNS, RUNS_SUMMARY } from "./env";
 import { armXss, expectNoXss, HOSTILE_TEXT, JS_URL, XSS_SNAPSHOT_ID, XSS_STATE_ID } from "./fixtures/hostile";
+import {
+  BIN_FOLD, BIN_PAGE, GC_DESKTOP_ID, GC_EDGES, GC_SET_ID, GC_STATES, HOSTILE_ROUTE, NO_VALUE_WORDS, S, SETTINGS, TOP10, TOP25_COMPLETE,
+} from "./fixtures/graph-color-set";
 import { axe, axeViolationsSoFar, raw } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
@@ -86,6 +91,11 @@ async function positions(page: Page): Promise<Map<string, { x: number; y: number
 /** Clicks state `stateId` on the canvas at its rendered position. */
 async function clickNode(page: Page, stateId: string): Promise<void> {
   await expect.poll(async () => (await positions(page)).has(stateId)).toBe(true);
+  // Cytoscape ignores taps for 250 ms after a page scroll (its scrollingPage guard), and the colour and
+  // filter controls (ui-graph-color-filter) put the canvas lower on the page: bring the whole canvas into
+  // view first, then let that guard expire, so the click below needs no scroll.
+  await canvas(page).evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(300);
   const p = (await positions(page)).get(stateId)!;
   await canvas(page).click({ position: { x: p.x, y: p.y } });
   await expect(canvas(page)).toHaveAttribute("data-selected", stateId);
@@ -576,5 +586,429 @@ test.describe("[SEC MAJ-1] CSP", () => {
     await expect(page.locator("style#__________cytoscape_stylesheet")).toHaveCount(0);
     await expect(page.locator("span#__________cytoscape_stylesheet")).toHaveCount(1);
     expect(violations).toEqual([]);
+  });
+});
+
+// =====================================================================================================
+// ui-graph-color-filter: colour by, scope, curves and filters on the colour fixture set.
+// Spec: .pHive/epics/ui-complexity-scoring/specs/ui-graph-color-filter.feature
+//
+// beforeAll writes fixtures/make-graph-color-set.ts (one desktop member, 15 states, hand-written
+// scores.json); afterAll removes it. The canvas mirror's data-node-fills holds each state node's fill and
+// outline as Cytoscape computed them; the expectations are the globals.css palette tokens for the bins
+// hand-computed in fixtures/graph-color-set.ts (test/ui-graph-color-filter.test.ts checks those bins
+// against src/read/scores.ts quantilesOf).
+// =====================================================================================================
+
+test.describe("[ui-graph-color-filter] colour by and filters", () => {
+  const REPO = path.resolve(__dirname, "..", "..");
+  const TEST_CURVES = "scoring-curves@0-test";
+  const gitStatus = (): string => spawnSync("git", ["status", "--porcelain"], { cwd: REPO, encoding: "utf8" }).stdout;
+  let gitBefore = "";
+  /** axe violations over this block's scans (the story's metric ui.axe_violations.graph_color_filter). */
+  let violations = 0;
+  const removeSet = (): void => {
+    for (const p of [path.join(E2E_RUNS, "sets", GC_SET_ID), path.join(E2E_RUNS, GC_DESKTOP_ID)]) fs.rmSync(p, { recursive: true, force: true });
+  };
+
+  test.beforeAll(() => {
+    gitBefore = gitStatus();
+    removeSet();
+    const r = spawnSync(process.execPath, ["--import", "tsx", "ui/e2e/fixtures/make-graph-color-set.ts", E2E_RUNS], {
+      cwd: REPO, encoding: "utf8", timeout: 120_000, env: { ...process.env, ARIADNE_RUNS: E2E_RUNS },
+    });
+    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+  });
+
+  test.afterAll(() => {
+    removeSet();
+    console.log(`[metric] ui.axe_violations.graph_color_filter = ${violations}`);
+    expect(gitStatus(), "the e2e run changed no tracked file").toBe(gitBefore);
+  });
+
+  async function axeBoth(page: Page, what: string): Promise<void> {
+    for (const colorScheme of SCHEMES) {
+      await page.emulateMedia({ colorScheme });
+      const v = await axe(page);
+      violations += v.length;
+      expect(v, `${what} (${colorScheme})`).toEqual([]);
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+  }
+
+  const hexToRgb = (hex: string): string => {
+    const h = hex.trim().replace(/^#/, "");
+    const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16);
+    return `rgb(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255})`;
+  };
+  /** The palette tokens and the neutral fill as Cytoscape reports colours ("rgb(r,g,b)"). */
+  async function palette(page: Page): Promise<{ relative: string[]; score: string[]; neutral: string }> {
+    const raw = await page.evaluate(() => {
+      const root = getComputedStyle(document.documentElement);
+      const view = getComputedStyle(document.querySelector("[data-graph-view]")!);
+      return {
+        relative: [1, 2, 3, 4, 5].map((s) => root.getPropertyValue(`--relative-q${s}`)),
+        score: [1, 2, 3, 4, 5].map((s) => root.getPropertyValue(`--score-${s}`)),
+        neutral: view.getPropertyValue("--graph-node-fill"),
+      };
+    });
+    return { relative: raw.relative.map(hexToRgb), score: raw.score.map(hexToRgb), neutral: hexToRgb(raw.neutral) };
+  }
+  type Fill = { bg: string; outline: string; visible: boolean };
+  async function fills(page: Page): Promise<Map<string, Fill>> {
+    const json = (await canvas(page).getAttribute("data-node-fills")) ?? "[]";
+    return new Map((JSON.parse(json) as [string, string, string, boolean][]).map(([id, bg, outline, visible]) => [id, { bg: bg.replace(/\s+/g, ""), outline, visible }]));
+  }
+  const bgs = async (page: Page): Promise<string[]> => {
+    const f = await fills(page);
+    return S.map((id) => f.get(id)?.bg ?? "");
+  };
+
+  async function openColor(page: Page, query: string): Promise<void> {
+    await openGraph(page, `${GC_DESKTOP_ID}${query}`);
+  }
+  async function pickColor(page: Page, value: string): Promise<void> {
+    await page.locator("[data-color-select]").selectOption(value);
+    await expect(canvas(page)).toHaveAttribute("data-color", value);
+    await expect(page.locator("[data-color-status]")).toHaveAttribute("data-color-status", "idle");
+  }
+  const itemValue = (page: Page, i: number) => item(page, S[i]).locator("[data-item-value]");
+
+  test("AC1: items.controls at 'Whole page' with curves none: each fill is the relative step of its quantile; legend 'relative'; no re-layout", async ({ page }) => {
+    const workers: Worker[] = [];
+    page.on("worker", (w) => workers.push(w));
+    await openColor(page, "?curves=none&scope=page");
+    await expect(canvas(page)).toHaveAttribute("data-layout-runs", "1");
+    const before = await canvas(page).getAttribute("data-node-positions");
+    const pal = await palette(page);
+    // Neutral before a colour is chosen.
+    await expect.poll(() => bgs(page)).toEqual(S.map(() => pal.neutral));
+    await expect(page.locator('[data-legend="fill"]')).toContainText("neutral fill: no colour chosen");
+
+    await pickColor(page, "items.controls");
+    await expect(page).toHaveURL(/[?&]color=items\.controls(&|$)/);
+    const expected = BIN_PAGE.map((b) => (b === null ? pal.neutral : pal.relative[b - 1]));
+    await expect.poll(() => bgs(page)).toEqual(expected);
+    // The list shows the value in the relative chip with its Q tag.
+    for (const [i, b] of BIN_PAGE.entries()) {
+      if (b === null) continue;
+      await expect(itemValue(page, i).locator('[data-palette="relative"]')).toHaveAttribute("data-bin", String(b));
+      await expect(itemValue(page, i)).toContainText(`${GC_STATES[i].values["items.controls"][1]} controls`);
+    }
+    const legend = page.locator('[data-legend="fill"]');
+    await expect(legend).toContainText("Node fill: items.controls · Whole page");
+    await expect(legend.locator("[data-legend-relative]")).toContainText("relative (within-set quantile, not a score)");
+    await expect(legend.locator("[data-legend-relative]")).toContainText("desktop class · Whole page · 12 states");
+    await expect(legend.locator("[data-legend-score]")).toHaveCount(0);
+    // Recolouring restyled the canvas in place: no second layout, no new worker, the same positions.
+    await expect(canvas(page)).toHaveAttribute("data-layout-runs", "1");
+    expect(workers.length).toBe(1);
+    expect(await canvas(page).getAttribute("data-node-positions")).toBe(before);
+    console.log(`[perf] graph recolour ${await canvas(page).getAttribute("data-recolor-ms")} ms for ${S.length} states`);
+  });
+
+  test("AC2: with curves none the family and complexity options are disabled and read 'not yet calibrated'", async ({ page }) => {
+    await openColor(page, "?curves=none&color=family:items");
+    // A family asked for while nothing is calibrated falls back to no colour.
+    await expect(canvas(page)).toHaveAttribute("data-color", "");
+    await expect(page.locator("[data-color-select]")).toHaveValue("");
+    const scoreOptions = page.locator('[data-color-select] option[data-color-option^="family:"], [data-color-select] option[data-color-option="complexity"]');
+    expect(await scoreOptions.count()).toBeGreaterThanOrEqual(5);
+    for (const o of await scoreOptions.all()) {
+      // (Playwright's toBeDisabled does not read an <option>'s own disabled state.)
+      await expect(o).toHaveJSProperty("disabled", true);
+      await expect(o).toHaveText(/\(not yet calibrated\)$/);
+    }
+    // Raw leaves stay selectable.
+    await expect(page.locator('[data-color-select] option[data-color-option="items.controls"]')).toHaveJSProperty("disabled", false);
+  });
+
+  test("AC3: with the test curves, the Items family uses the score palette and legend; items.inputs (no anchor) stays relative", async ({ page }) => {
+    await openColor(page, `?curves=${encodeURIComponent(TEST_CURVES)}&scope=page`);
+    await expect(page.locator("[data-curves-select]")).toHaveValue(TEST_CURVES);
+    await expect(page.locator('[data-color-option="family:items"]')).toHaveJSProperty("disabled", false);
+    await expect(page.locator('[data-color-option="family:items"]')).toHaveText("Items family");
+    await pickColor(page, "family:items");
+    const pal = await palette(page);
+    const expected: string[] = [];
+    for (let i = 0; i < S.length; i++) {
+      const v = itemValue(page, i);
+      if (i === 13) {
+        // The hostile state's items.controls failed: its Items family reads "failed leaf", no value.
+        await expect(v.locator('[data-palette="none"]')).toHaveText("failed leaf");
+        expected.push(pal.neutral);
+        continue;
+      }
+      const pill = v.locator('[data-palette="score"]');
+      await expect(pill).toHaveText(/^score \d\.\d\d$/);
+      await expect(v).toContainText("basic average");
+      const score = Number(((await pill.textContent()) ?? "").match(/\d\.\d\d/)?.[0]);
+      expect(Number.isFinite(score), `s${i + 1} score`).toBe(true);
+      // The step is ScorePill's bin of the unrounded score: the printed two-decimal number lies in it (± rounding).
+      const step = Number(await pill.getAttribute("data-step"));
+      expect(score >= (step - 1) / 5 - 0.005 && score <= step / 5 + 0.005, `s${i + 1}: ${score} in step ${step}`).toBe(true);
+      expected.push(pal.score[step - 1]);
+    }
+    await expect.poll(() => bgs(page)).toEqual(expected);
+    await expect.poll(async () => (await fills(page)).get(S[13])?.outline).toBe("dotted");
+    const legend = page.locator('[data-legend="fill"]');
+    await expect(legend.locator("[data-legend-score]")).toContainText("score (basic average)");
+    await expect(legend.locator("[data-legend-score]")).toContainText(`curves: ${TEST_CURVES}`);
+    await expect(legend.locator("[data-legend-relative]")).not.toContainText("relative (within-set quantile");
+
+    // items.inputs has no anchor in the test curves: relative, not score.
+    await pickColor(page, "items.inputs");
+    await expect.poll(async () => (await bgs(page)).every((bg) => pal.relative.includes(bg))).toBe(true);
+    await expect(page.locator('[data-graph-list] [data-item-value] [data-palette="score"]')).toHaveCount(0);
+    await expect(legend.locator("[data-legend-relative]")).toContainText("relative (within-set quantile, not a score)");
+    await expect(legend.locator("[data-legend-score]")).toHaveCount(0);
+    await expect(canvas(page)).toHaveAttribute("data-layout-runs", "1");
+  });
+
+  test("AC4: n/a, failed and not measured get the neutral fill with a dotted outline; the legend lists 'no value'", async ({ page }) => {
+    await openColor(page, "?curves=none&scope=page&color=items.controls");
+    const pal = await palette(page);
+    await expect.poll(async () => {
+      const f = await fills(page);
+      return [12, 13, 14].map((i) => `${f.get(S[i])?.bg} ${f.get(S[i])?.outline}`);
+    }).toEqual([12, 13, 14].map(() => `${pal.neutral} dotted`));
+    // A valued node has no dotted outline.
+    expect((await fills(page)).get(S[0])?.outline).not.toBe("dotted");
+    for (const [i, words] of Object.entries(NO_VALUE_WORDS)) {
+      await expect(itemValue(page, Number(i)).locator('[data-palette="none"]')).toHaveText(words);
+    }
+    await expect(page.locator('[data-legend="fill"]')).toContainText("no value");
+    await expect(page.locator('[data-legend="fill"]')).toContainText("n/a, failed or not measured");
+  });
+
+  test("AC5: coverage complete + top 25 % keeps s2 and s3 and the edges between them; list and canvas agree; URL round-trips", async ({ page }) => {
+    await openColor(page, "?curves=none&scope=page&color=items.controls");
+    await expect(page.locator("[data-filter-count]")).toHaveText(`showing ${S.length} of ${S.length}`);
+    await page.locator('[data-filter="cov"]').selectOption("complete");
+    await page.locator('[data-filter="band"]').selectOption("25");
+    const keptIds = TOP25_COMPLETE.map((i) => S[i]);
+    await expect(page.locator("[data-filter-count]")).toHaveText(`showing ${keptIds.length} of ${S.length}`);
+    await expect(canvas(page)).toHaveAttribute("data-visible-states", String(keptIds.length));
+    const gEdges = GC_EDGES.filter(([a, b]) => TOP25_COMPLETE.includes(a) && TOP25_COMPLETE.includes(b));
+    expect(gEdges.length).toBe(2);
+    await expect(canvas(page)).toHaveAttribute("data-visible-edges", String(gEdges.length));
+    const listed = page.locator("[data-graph-list] button[data-state-id]");
+    await expect(listed).toHaveCount(keptIds.length);
+    expect((await listed.evaluateAll((els) => els.map((e) => e.getAttribute("data-state-id")))).sort()).toEqual([...keptIds].sort());
+    await expect(itemValue(page, 1)).toContainText("80 controls");
+    await expect(itemValue(page, 2)).toContainText("95 controls");
+    const visibleOnCanvas = [...(await fills(page)).entries()].filter(([, f]) => f.visible).map(([id]) => id).sort();
+    expect(visibleOnCanvas).toEqual([...keptIds].sort());
+    await expect(page).toHaveURL(/[?&]cov=complete(&|$)/);
+    await expect(page).toHaveURL(/[?&]band=25(&|$)/);
+    console.log(`[perf] graph filter ${await canvas(page).getAttribute("data-filter-ms")} ms for ${S.length} states`);
+
+    // A reload restores the filters from the URL.
+    await page.reload();
+    await expect(canvas(page)).toHaveAttribute("data-layout", "ready", { timeout: 60_000 });
+    await expect(page.locator("[data-filter-count]")).toHaveText(`showing ${keptIds.length} of ${S.length}`);
+    await expect(page.locator('[data-filter="band"]')).toHaveValue("25");
+    await expect(canvas(page)).toHaveAttribute("data-visible-states", String(keptIds.length));
+
+    // Top 10 % is s4 only, which is partial: nothing matches.
+    await page.locator('[data-filter="band"]').selectOption("10");
+    await expect(page.locator("[data-filter-count]")).toHaveText(`showing 0 of ${S.length}`);
+    await expect(page.locator("[data-no-match]")).toHaveText("No states match these filters.");
+    await expect(canvas(page)).toHaveAttribute("data-visible-states", "0");
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await expect(page.locator("[data-filter-count]")).toHaveText(`showing ${S.length} of ${S.length}`);
+    await expect(listed).toHaveCount(S.length);
+    await expect(canvas(page)).toHaveAttribute("data-visible-states", String(S.length));
+
+    // Route prefix.
+    await page.locator('[data-filter="prefix"]').selectOption("/settings");
+    await expect(page.locator("[data-filter-count]")).toHaveText(`showing ${SETTINGS.length} of ${S.length}`);
+    expect((await listed.evaluateAll((els) => els.map((e) => e.getAttribute("data-state-id")))).sort()).toEqual(SETTINGS.map((i) => S[i]).sort());
+    await expect(canvas(page)).toHaveAttribute("data-visible-states", String(SETTINGS.length));
+    // Top 10 % alone keeps s4.
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await page.locator('[data-filter="band"]').selectOption("10");
+    await expect(listed).toHaveCount(TOP10.length);
+    await expect(item(page, S[TOP10[0]])).toBeVisible();
+    // A colour that is not a leaf turns the band off.
+    await page.locator('[data-filter="band"]').selectOption("all");
+    await pickColor(page, "");
+    await expect(page.locator('[data-filter="band"]')).toBeDisabled();
+    await expect(page.locator("[data-band-note]")).toHaveText("Colour by a raw leaf to filter by its quantile band.");
+    await expect(canvas(page)).toHaveAttribute("data-layout-runs", "1");
+  });
+
+  test("filter, colour and scope parameters are allowlisted and never echoed", async ({ page }) => {
+    const res = await page.goto(`/graph/${GC_DESKTOP_ID}?color=%3Cb%3Ebold&cov=%3Ci%3Ex&band=99&prefix=%2Fnope-echo&scope=whole&curves=bogus-echo`);
+    expect(res?.status()).toBe(200);
+    await expect(canvas(page)).toHaveAttribute("data-layout", "ready", { timeout: 60_000 });
+    await expect(canvas(page)).toHaveAttribute("data-color", "");
+    await expect(page.locator("[data-filter-count]")).toHaveText(`showing ${S.length} of ${S.length}`);
+    await expect(page.locator('[data-filter="cov"]')).toHaveValue("all");
+    await expect(page.locator('[data-filter="prefix"]')).toHaveValue("");
+    await expect(page.locator('[data-scope="fold"]')).toBeChecked();
+    const body = await page.locator("main").innerText();
+    for (const s of ["nope-echo", "bogus-echo", "<b>", "<i>"]) expect(body.includes(s), s).toBe(false);
+    await expect(page.locator("main b, main i")).toHaveCount(0);
+  });
+
+  test("AC6: the scope toggle switches items.controls' values and quantiles; connectivity.betweenness ignores it", async ({ page }) => {
+    await openColor(page, "?curves=none&scope=page&color=items.controls");
+    const pal = await palette(page);
+    await expect(itemValue(page, 2)).toContainText("95 controls");
+    await expect(itemValue(page, 2).locator('[data-palette="relative"]')).toHaveAttribute("data-bin", "5");
+    await page.locator('[data-scope="fold"]').check();
+    await expect(page).not.toHaveURL(/scope=page/);
+    await expect(itemValue(page, 2)).toContainText("4 controls");
+    await expect(itemValue(page, 2).locator('[data-palette="relative"]')).toHaveAttribute("data-bin", "2");
+    await expect.poll(() => bgs(page)).toEqual(BIN_FOLD.map((b) => (b === null ? pal.neutral : pal.relative[b - 1])));
+    await expect(page.locator('[data-legend="fill"] [data-legend-relative]')).toContainText("desktop class · Above the fold · 12 states");
+    await page.locator('[data-scope="page"]').check();
+    await expect.poll(() => bgs(page)).toEqual(BIN_PAGE.map((b) => (b === null ? pal.neutral : pal.relative[b - 1])));
+
+    await pickColor(page, "connectivity.betweenness");
+    await expect(page.locator('[data-legend="fill"]')).toContainText("connectivity.betweenness · whole (the scope does not apply)");
+    const pageFills = await bgs(page);
+    const pageTexts = await page.locator("[data-graph-list] [data-item-value]").allInnerTexts();
+    expect(pageTexts[0]).toContain("0.5");
+    await expect(itemValue(page, 0).locator(".tag")).toHaveText("whole");
+    await page.locator('[data-scope="fold"]').check();
+    await expect(page).not.toHaveURL(/scope=page/);
+    await expect(page.locator("[data-color-status]")).toHaveAttribute("data-color-status", "idle");
+    await expect.poll(() => bgs(page)).toEqual(pageFills);
+    expect(await page.locator("[data-graph-list] [data-item-value]").allInnerTexts()).toEqual(pageTexts);
+    await expect(canvas(page)).toHaveAttribute("data-layout-runs", "1");
+  });
+
+  test("AC7: axe is clean in each colour mode and with filters (light and dark); each mode has a legend; the selected value is text", async ({ page }) => {
+    await openColor(page, "?curves=none&scope=page");
+    await expect(page.locator('[data-legend="fill"]')).toBeVisible();
+    await axeBoth(page, "colour: none");
+    await pickColor(page, "items.controls");
+    await expect(page.locator('[data-legend="fill"] [data-legend-relative]')).toContainText("relative");
+    await item(page, S[3]).click();
+    await expect(page.locator('[data-graph-details] [data-fact="color"]')).toContainText("120 controls");
+    await expect(page.locator('[data-graph-details] [data-fact="color"]')).toContainText("Q5");
+    await axeBoth(page, "colour: relative leaf, selected");
+    await page.locator('[data-filter="cov"]').selectOption("complete");
+    await page.locator('[data-filter="band"]').selectOption("25");
+    await expect(page.locator("[data-filter-count]")).toHaveText(`showing 2 of ${S.length}`);
+    // s4 is partial: the filter hid it, so it is no longer selected.
+    await expect(page.locator("[data-details-empty]")).toBeVisible();
+    await axeBoth(page, "filtered");
+    await page.locator('[data-filter="band"]').selectOption("10");
+    await expect(page.locator("[data-no-match]")).toBeVisible();
+    await axeBoth(page, "filter matches nothing");
+
+    await openColor(page, `?curves=${encodeURIComponent(TEST_CURVES)}&scope=page&color=family:items`);
+    await expect(page.locator('[data-legend="fill"] [data-legend-score]')).toContainText("score (basic average)");
+    await item(page, S[0]).click();
+    await expect(page.locator('[data-graph-details] [data-fact="color"]')).toContainText("basic average");
+    await axeBoth(page, "colour: calibrated family");
+    await pickColor(page, "complexity");
+    await expect(page.locator('[data-legend="fill"] [data-legend-score]')).toBeVisible();
+    await axeBoth(page, "colour: complexity");
+    expect(violations, "ui.axe_violations.graph_color_filter").toBe(0);
+  });
+
+  test("Colour by is off with a note when there are no scores, or the scores are from an older graph ('graph changed')", async ({ page }) => {
+    // No scores: GRAPH_ID has a graph.json only and is in no crawl set.
+    await openGraph(page, `${GRAPH_ID}?color=items.controls&curves=none`);
+    await expect(page.locator("[data-color-select]")).toBeDisabled();
+    await expect(page.locator("[data-curves-select]")).toBeDisabled();
+    await expect(page.locator("[data-color-note]")).toHaveText("Not measured yet. Run ariadne measure <run-dir>, then reload.");
+    await expect(page.locator("[data-color-select]")).toHaveAttribute("aria-describedby", (await page.locator("[data-color-note]").getAttribute("id"))!);
+    await expect(canvas(page)).toHaveAttribute("data-color", "");
+    await expect(page.locator('[data-legend="fill"]')).toContainText("neutral fill: no colour chosen");
+    await axeBoth(page, "colour off: not measured");
+
+    // Graph changed: the colour set member's graph.json gets other bytes (same graph), so its scores.json
+    // no longer matches. Restored afterwards.
+    const file = path.join(E2E_RUNS, GC_DESKTOP_ID, "graph.json");
+    const before = fs.readFileSync(file);
+    try {
+      fs.writeFileSync(file, `${JSON.stringify(JSON.parse(before.toString("utf8")))}\n`);
+      await openColor(page, "?curves=none&scope=page&color=items.controls");
+      await expect(page.locator("[data-color-select]")).toBeDisabled();
+      await expect(page.locator("[data-color-note]")).toHaveText(
+        "The scores were measured on an older graph of this snapshot: re-measure to colour by them.",
+      );
+      await expect(canvas(page)).toHaveAttribute("data-color", "");
+      await expect(page.locator(".title-row")).toContainText("Re-measure needed: graph changed");
+      // The band needs a leaf colour; the other filters still work.
+      await expect(page.locator('[data-filter="band"]')).toBeDisabled();
+      await page.locator('[data-filter="prefix"]').selectOption("/settings");
+      await expect(page.locator("[data-filter-count]")).toHaveText(`showing ${SETTINGS.length} of ${S.length}`);
+      await axeBoth(page, "colour off: graph changed");
+    } finally {
+      fs.writeFileSync(file, before);
+    }
+  });
+
+  test("a filter changed while a colour change is still loading is kept, in the view and in the URL", async ({ page }) => {
+    await openColor(page, "?curves=none&scope=page");
+    // Hold the colour change's server render for a moment, so the filter change below lands mid-flight.
+    const thisPage = (url: URL): boolean => url.pathname === `/graph/${GC_DESKTOP_ID}`;
+    await page.route(
+      thisPage,
+      async (route) => {
+        if (route.request().resourceType() !== "document") await new Promise((r) => setTimeout(r, 1500));
+        await route.continue();
+      },
+    );
+    await page.locator("[data-color-select]").selectOption("items.controls");
+    await expect(page.locator("[data-color-status]")).toHaveAttribute("data-color-status", "pending");
+    await page.locator('[data-filter="cov"]').selectOption("complete");
+    const complete = GC_STATES.filter((st) => st.coverage === "complete").length;
+    await expect(page.locator("[data-filter-count]")).toHaveText(`showing ${complete} of ${S.length}`);
+    await expect(canvas(page)).toHaveAttribute("data-color", "items.controls");
+    await expect(page.locator("[data-color-status]")).toHaveAttribute("data-color-status", "idle");
+    await expect(page).toHaveURL(/[?&]color=items\.controls(&|$)/);
+    await expect(page).toHaveURL(/[?&]cov=complete(&|$)/);
+    await expect(page.locator('[data-filter="cov"]')).toHaveValue("complete");
+    await page.unroute(thisPage);
+    await page.reload();
+    await expect(canvas(page)).toHaveAttribute("data-layout", "ready", { timeout: 60_000 });
+    await expect(canvas(page)).toHaveAttribute("data-color", "items.controls");
+    await expect(page.locator("[data-filter-count]")).toHaveText(`showing ${complete} of ${S.length}`);
+  });
+
+  test("[SEC MAJ-1] colour, scope, curves and filter changes raise no CSP violation", async ({ page }) => {
+    const seen: string[] = [];
+    page.on("console", (m) => {
+      if (/Content Security Policy|Content-Security-Policy/i.test(m.text())) seen.push(m.text());
+    });
+    page.on("pageerror", (e) => seen.push(`pageerror: ${e.message}`));
+    await page.addInitScript(() => {
+      document.addEventListener("securitypolicyviolation", (e) => console.error(`Content-Security-Policy violation: ${e.violatedDirective} ${e.blockedURI}`));
+    });
+    await openColor(page, "?curves=none");
+    await pickColor(page, "items.controls");
+    await page.locator('[data-scope="page"]').check();
+    await expect(page.locator("[data-color-status]")).toHaveAttribute("data-color-status", "idle");
+    await page.locator("[data-curves-select]").selectOption(TEST_CURVES);
+    await expect(page).toHaveURL(new RegExp(`curves=${encodeURIComponent(TEST_CURVES)}`));
+    await pickColor(page, "family:items");
+    await page.locator('[data-filter="cov"]').selectOption("complete");
+    await page.locator('[data-filter="prefix"]').selectOption("/compose");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await expect(canvas(page)).toHaveAttribute("data-layout-runs", "1");
+    expect(seen).toEqual([]);
+  });
+
+  test("[SEC MOD-1] crawled text in the list, details, values and route prefixes stays literal", async ({ page }) => {
+    armXss(page);
+    await openColor(page, "?curves=none&scope=page&color=items.controls");
+    await expect(item(page, S[13])).toContainText(HOSTILE_TEXT);
+    await item(page, S[13]).click();
+    const d = page.locator("[data-graph-details]");
+    await expect(d.locator('[data-fact="title"]')).toHaveText(HOSTILE_TEXT);
+    await expect(d.locator('[data-fact="route"]')).toHaveText(HOSTILE_ROUTE);
+    await expect(d.locator('[data-fact="color"]')).toHaveText("failed");
+    // The hostile route's prefixes are option text only.
+    expect(await page.locator('[data-filter="prefix"] option').allInnerTexts()).toContain("/xss");
+    await expectNoXss(page, { shown: [HOSTILE_TEXT, HOSTILE_ROUTE] });
   });
 });
