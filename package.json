@@ -13,6 +13,8 @@
   "scripts": {
     "crawl": "tsx src/cli.ts crawl",
     "summarize": "tsx src/cli.ts summarize",
+    "contrast": "tsx src/cli.ts contrast",
+    "measure": "tsx src/cli.ts measure",
     "test": "node --import tsx --test --test-concurrency=1 'test/**/*.test.ts'",
     "typecheck": "tsc --noEmit"
   },
