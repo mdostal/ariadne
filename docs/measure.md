@@ -190,6 +190,14 @@ presetFor: { desktop: 'none', tablet: 'none', mobile: 'none', custom: 'none' }, 
 default has not changed since the first measure, so files written before flows were measured keep
 their hash.
 
+Then the target overlay's accepted flows (`ARIADNE_HOME/targets/<target>/overlay.json`,
+`acceptedFlows`, written by `ariadne flows accept`) are appended to `flows`, FlowDecl fields only; a
+flow of the file with the same id wins (flows-accept-cli). With no accepted flow nothing changes,
+so the hashes above stay. An overlay that fails validation is `invalid-config`. With no file, the
+read library compares a scores file with the default plus the flows it embeds, and `loadScores`
+reports `measure-config-changed` when the overlay now holds an accepted flow the scores were
+measured without ([docs/flows.md](flows.md), "Accept loop").
+
 **The preset in force** (`presetInForce`, `src/measure/engines/in-force.ts`) chooses and times the
 flows of a snapshot. It is `presets[presetFor[<viewport class>]]` when the config declares that
 preset; else the built-in preset of that name (`mouse@1`, `touch@1`); else the built-in default of

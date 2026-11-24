@@ -232,6 +232,36 @@ export function loadPriorities(path: string): PrioritiesFile {
   }
 }
 
+// ---------- overlay-accepted flows (flows-accept-cli) ----------
+
+/**
+ * `fileFlows` followed by the target overlay's accepted flows (`accepted`: plain FlowDecls, C4 fields
+ * only, as overlayFlows() in src/crawl/overlay-format.ts gives them), in overlay order. A file flow
+ * wins on an equal id: the accepted flow with that id is left out (the crawler's walked flows dedupe
+ * the same way), so `ariadne flows export` followed by a measure counts each flow once. Pure.
+ */
+export function withAcceptedFlows(fileFlows: readonly (FlowDecl | JoinedFlowDecl)[], accepted: readonly FlowDecl[]): (FlowDecl | JoinedFlowDecl)[] {
+  const ids = new Set(fileFlows.map((f) => f.id));
+  const out: (FlowDecl | JoinedFlowDecl)[] = [...fileFlows];
+  for (const f of accepted) {
+    if (ids.has(f.id)) continue;
+    ids.add(f.id);
+    out.push(f);
+  }
+  return out;
+}
+
+/**
+ * The ids of `accepted` (the overlay's accepted flows now) that `measured` (scores.json
+ * measureConfig.flows) does not hold: flows accepted, or renamed, after those scores were measured.
+ * Measure merges every accepted flow by id (withAcceptedFlows), so a non-empty result means the scores
+ * predate an accept and read as 'measure-config-changed' (src/read/index.ts loadScores). Pure.
+ */
+export function acceptedFlowsMissing(measured: unknown, accepted: readonly { id: string }[]): string[] {
+  const have = new Set(Array.isArray(measured) ? measured.map((f) => (typeof f === 'object' && f !== null ? (f as { id?: unknown }).id : undefined)) : []);
+  return accepted.filter((f) => !have.has(f.id)).map((f) => f.id);
+}
+
 /**
  * Snapshot.measureConfigHash: sha256 (hex) of canonicalJson() of the measure config's six C4 fields.
  * It equals measureConfigHash() in src/measure/scores.ts for the ResolvedMeasureConfig built from the

@@ -5,12 +5,17 @@
 // validate.ts, and every file is read through openIn() (readTextIn), which refuses a symlink or a
 // path outside the runs root (NotFoundError here). loadFeaturesIn takes a root, so it is not
 // re-exported from src/read/index.ts; createReadApi() calls it with the root it was given. The same
-// holds for loadWalkthroughsIn and loadOverlayIn (which takes ARIADNE_HOME).
+// holds for loadWalkthroughsIn, loadOverlayIn (which takes ARIADNE_HOME) and loadSuggestionsIn /
+// readSetSuggestionsIn (the runs root and ARIADNE_HOME; flows-accept-cli).
+import { ConfigError } from '../config.ts';
+import type { CrawlSetManifest } from '../crawl/crawl-set-types.ts';
 import { readOverlayIn, type Overlay } from '../crawl/overlay-format.ts';
 import { WALKTHROUGHS_VERSION, type WalkthroughsFile } from '../crawl/walkthrough.ts';
 import { FEATURES_VERSION, type FeaturesFile } from '../measure/features.ts';
+import { parseSuggestionsFile, SuggestionsFileError, type Suggestion } from '../measure/suggest.ts';
 import { PathEscapeError } from '../paths.ts';
-import { isFileIn, isSnapshotId, isTargetSlug, NotFoundError, readTextIn } from './validate.ts';
+import { readCrawlSetManifest } from './sets.ts';
+import { isFileIn, isSetId, isSnapshotId, isTargetSlug, NotFoundError, readTextIn } from './validate.ts';
 
 /** features.json has a featuresVersion this code does not read: `ariadne features <run-dir>` rewrites it. */
 export class UnsupportedFeaturesError extends Error {}
@@ -95,4 +100,82 @@ export function loadOverlayIn(home: string, target: string): Overlay | null {
     if (e instanceof PathEscapeError) throw new NotFoundError(`No overlay for target ${shown(target)}`);
     throw e;
   }
+}
+
+// ---------- suggestions (C11 loadSuggestions, flows-accept-cli) ----------
+
+/** A suggestion's status in the target overlay: 'new' when the overlay has no entry for it. */
+export type SuggestionStatus = 'new' | 'accepted' | 'rejected';
+
+/** C11 loadSuggestions row: a member's Suggestion, deduped by id across the set, with its overlay status and the viewports that found it. */
+export type SetSuggestion = Suggestion & { status: SuggestionStatus; viewports: string[] };
+
+/** The file name the crawler writes in each run directory (SUGGESTIONS_FILE in src/crawler.ts, which src/read must not import). */
+const SUGGESTIONS_JSON = 'suggestions.json';
+
+/**
+ * The suggestions of crawl set `setId` under `runsRoot`, with the set's manifest (for its target).
+ * The set id is checked with isSetId and set.json read by readCrawlSetManifest (openIn, confined);
+ * each member's suggestions.json is read through readTextIn (openIn: confined to the runs root, no
+ * symlink anywhere below it) and parsed by parseSuggestionsFile with the member's snapshot id. A member
+ * that is pending, has no suggestions.json, or whose run directory or file is a symlink, resolves
+ * outside the runs root or fails validation is skipped, so one bad member never hides the others and
+ * nothing outside the runs root is read. Suggestions are deduped by id: the first member (manifest
+ * order) that has it gives the row, and `viewports` lists every member's viewport name that has it, in
+ * manifest order. `status` comes from overlay.suggestionStatus of the set's target (ARIADNE_HOME,
+ * loadOverlayIn): 'new' when absent. Ordered by score (descending), then id.
+ * Throws NotFoundError for a malformed, unknown or symlinked set id, or an overlay that is refused
+ * (loadOverlayIn); OverlayError for an overlay that fails validation. Writes nothing.
+ * @internal src/read/index.ts and src/cli/flows.ts only (takes roots).
+ */
+export function readSetSuggestionsIn(runsRoot: string, home: string, setId: string): { manifest: CrawlSetManifest; suggestions: SetSuggestion[] } {
+  const refused = (): NotFoundError => new NotFoundError(`No crawl set ${shown(setId)}`);
+  if (!isSetId(setId)) throw refused();
+  let manifest: CrawlSetManifest;
+  try {
+    manifest = readCrawlSetManifest(runsRoot, setId);
+  } catch (e) {
+    if (e instanceof ConfigError || e instanceof PathEscapeError) throw refused();
+    throw e;
+  }
+  const byId = new Map<string, { s: Suggestion; viewports: string[] }>();
+  for (const member of manifest.members) {
+    const file = memberSuggestionsIn(runsRoot, member.snapshotId);
+    if (file === null) continue;
+    for (const s of file) {
+      const known = byId.get(s.id);
+      if (known === undefined) byId.set(s.id, { s, viewports: [member.viewportName] });
+      else if (!known.viewports.includes(member.viewportName)) known.viewports.push(member.viewportName);
+    }
+  }
+  const overlay = loadOverlayIn(home, manifest.target);
+  const statusOf = (id: string): SuggestionStatus => (Object.hasOwn(overlay?.suggestionStatus ?? {}, id) ? overlay!.suggestionStatus[id].status : 'new');
+  const suggestions = [...byId.values()]
+    .map(({ s, viewports }) => ({ ...s, status: statusOf(s.id), viewports }))
+    .sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return { manifest, suggestions };
+}
+
+/** The suggestions of member run directory `snapshotId`, or null when it has none that can be read (see readSetSuggestionsIn). */
+function memberSuggestionsIn(runsRoot: string, snapshotId: string | null): Suggestion[] | null {
+  if (snapshotId === null || !isSnapshotId(snapshotId)) return null;
+  let text: string | null;
+  try {
+    text = readTextIn(runsRoot, snapshotId, SUGGESTIONS_JSON);
+  } catch (e) {
+    if (e instanceof PathEscapeError) return null;
+    throw e;
+  }
+  if (text === null) return null;
+  try {
+    return parseSuggestionsFile(text, snapshotId).suggestions;
+  } catch (e) {
+    if (e instanceof SuggestionsFileError) return null;
+    throw e;
+  }
+}
+
+/** C11 loadSuggestions for crawl set `setId`: readSetSuggestionsIn(...).suggestions. @internal src/read/index.ts only (takes roots). */
+export function loadSuggestionsIn(runsRoot: string, home: string, setId: string): SetSuggestion[] {
+  return readSetSuggestionsIn(runsRoot, home, setId).suggestions;
 }

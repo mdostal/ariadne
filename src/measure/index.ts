@@ -9,12 +9,13 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ConfigError } from '../config.ts';
 import { isSetId } from '../crawl/crawl-set-types.ts';
+import { overlayFlows, readOverlay } from '../crawl/overlay-format.ts';
 import type { Graph } from '../model.ts';
 import { isSlug, openPrivateExclusive, PathEscapeError, runsRoot } from '../paths.ts';
 import { parseGraphJson } from '../read/graph-json.ts';
 import { readCrawlSetManifest, setDirFor } from '../read/sets.ts';
 import { isFileIn, NotFoundError, readBytesIn, readTextIn, resolveIn } from '../read/validate.ts';
-import { loadMeasureConfig } from './config.ts';
+import { loadMeasureConfig, withAcceptedFlows } from './config.ts';
 import { completenessByFeature, stateCoverage } from './coverage.ts';
 import type { KlmContext } from './engines/klm.ts';
 import { FEATURES_VERSION, type FeaturesFile } from './features.ts';
@@ -429,6 +430,10 @@ function memberOf(root: string, graph: Graph): MemberContext {
  *      checkout's `configs` directory, whatever the working directory is);
  *   4. else none: resolvedMeasureConfig(target), with no declared flow and the built-in presets.
  * A file is validated (loadMeasureConfig) and must name the same target: ConfigError otherwise.
+ * Then the target overlay's accepted flows (ARIADNE_HOME/targets/<target>/overlay.json, C6; the
+ * FlowDecl fields only) are appended to `flows`; a file flow wins on an equal id (withAcceptedFlows,
+ * flows-accept-cli). An overlay that fails validation is a ConfigError (OverlayError): measuring
+ * without flows the person accepted would give scores that silently miss them.
  */
 export function measureConfigFor(target: string, opts: Pick<MeasureOptions, 'measureConfigPath' | 'configsDir'>, crawlConfigPath: string | null): ResolvedMeasureConfig {
   let path: string | null = null;
@@ -442,12 +447,30 @@ export function measureConfigFor(target: string, opts: Pick<MeasureOptions, 'mea
     ];
     path = candidates.find((p) => p !== null && existsSync(p)) ?? null;
   }
-  if (path === null) return resolvedMeasureConfig(target);
-  const config = loadMeasureConfig(path);
-  if (config.target !== target) {
-    throw new ConfigError(`Invalid measure config ${path}: its target is ${JSON.stringify(config.target)}, but the snapshot's target is ${JSON.stringify(target)}`);
+  let rmc: ResolvedMeasureConfig;
+  if (path === null) rmc = resolvedMeasureConfig(target);
+  else {
+    const config = loadMeasureConfig(path);
+    if (config.target !== target) {
+      throw new ConfigError(`Invalid measure config ${path}: its target is ${JSON.stringify(config.target)}, but the snapshot's target is ${JSON.stringify(target)}`);
+    }
+    rmc = resolvedMeasureConfig(target, { config, sourcePath: path });
   }
-  return resolvedMeasureConfig(target, { config, sourcePath: path });
+  return withOverlayFlows(rmc);
+}
+
+/** `rmc` with the accepted flows of its target's overlay merged into `flows` (measureConfigFor). A target that is not a slug has no overlay. */
+function withOverlayFlows(rmc: ResolvedMeasureConfig): ResolvedMeasureConfig {
+  if (!isSlug(rmc.target)) return rmc;
+  let accepted: ReturnType<typeof overlayFlows>;
+  try {
+    accepted = overlayFlows(readOverlay(rmc.target));
+  } catch (e) {
+    if (e instanceof ConfigError) throw new ConfigError(`Invalid overlay of target ${rmc.target} (its accepted flows feed measure): ${e.message}`);
+    if (e instanceof PathEscapeError) throw new ConfigError(`The overlay of target ${rmc.target} is refused: ${e.message}`);
+    throw e;
+  }
+  return accepted.length === 0 ? rmc : { ...rmc, flows: withAcceptedFlows(rmc.flows, accepted) };
 }
 
 /** The largest measure config file measureConfigChanged() re-reads from a path embedded in scores.json. */

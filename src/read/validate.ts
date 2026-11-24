@@ -69,6 +69,14 @@ export function isFlowId(v: unknown): v is string {
   return v.length <= DECLARED_FLOW_ID_MAX && DECLARED_FLOW_ID_RE.test(v);
 }
 
+/** A suggestion id (C6): the first 16 hex of a sha256 (src/measure/suggest.ts). flows-accept-cli. */
+const SUGGESTION_ID_RE = /^[0-9a-f]{16}$/;
+
+/** A suggestion id, by SUGGESTION_ID_RE: 16 lower-case hex characters, so never a path (flows-accept-cli). */
+export function isSuggestionId(v: unknown): v is string {
+  return typeof v === 'string' && SUGGESTION_ID_RE.test(v);
+}
+
 /** A job id, by JOB_ID_RE (SEC MOD-4). */
 export function isJobId(v: unknown): v is string {
   return typeof v === 'string' && JOB_ID_RE.test(v);

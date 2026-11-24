@@ -19,6 +19,8 @@
 // imports src/crawl/overlay-format.ts instead (loadOverlay).
 import { join } from 'node:path';
 import { LockError, acquireLock } from '../lock.ts';
+import { FLOW_ID_MAX, FLOW_ID_RE, type FlowDecl } from '../measure/config.ts';
+import type { StateMatcher } from '../measure/matcher.ts';
 import { ariadneHome, ensurePrivateDir, homePath, writePrivateAtomic } from '../paths.ts';
 import {
   assertTarget, MAX_OVERLAY_BYTES, MAX_OVERLAY_ENTRIES, OVERLAY_VERSION, OverlayError, overlayPath, PRIORITY_ID_RE, priorityId, readOverlay,
@@ -121,5 +123,152 @@ export function removePriority(target: string, id: string, now = new Date().toIS
     if (o === null || !o.priorities.some((x) => x.id === id)) return false;
     writeOverlay({ ...o, priorities: o.priorities.filter((x) => x.id !== id) }, now);
     return true;
+  });
+}
+
+// ---------- accepted flows and suggestion status (flows-accept-cli) ----------
+
+/** An accepted flow entry of the overlay (C6). */
+export type AcceptedFlow = Overlay['acceptedFlows'][number];
+
+/** A suggestion id (C6): 16 lower-case hex. */
+export const SUGGESTION_ID_RE = /^[0-9a-f]{16}$/;
+/** The flow id an accepted suggestion gets (C6): 'sugg-' + the first 8 hex of its id. */
+export const SUGG_FLOW_ID_RE = /^sugg-[0-9a-f]{8}$/;
+/** The range of an accept's priority (`flows accept --priority`): an integer. */
+export const MAX_ACCEPT_PRIORITY = 100;
+/**
+ * A flow id a person may give in `flows rename` (C4 FLOW_ID_RE, at most FLOW_ID_MAX characters, the
+ * story's /^[a-z0-9][a-z0-9-]{0,63}$/): never 'sugg-…' (reserved for accepted suggestions) and never
+ * 'auto:…' (auto flows, which the slug rule excludes anyway).
+ */
+export function newFlowIdError(id: unknown): string | null {
+  if (typeof id !== 'string' || id.length > FLOW_ID_MAX || !FLOW_ID_RE.test(id)) {
+    return `a flow id must be a lower-case slug of words joined by single hyphens (${FLOW_ID_RE.source}), at most ${FLOW_ID_MAX} characters (got ${JSON.stringify(typeof id === 'string' ? id.slice(0, 80) : id)})`;
+  }
+  if (id.startsWith('sugg-')) return `"${id}": ids starting with "sugg-" are reserved for accepted suggestions`;
+  return null;
+}
+
+/** The C6 flow id of suggestion `suggestionId`: `sugg-${suggestionId.slice(0, 8)}`. */
+export function suggestedFlowId(suggestionId: string): string {
+  return `sugg-${suggestionId.slice(0, 8)}`;
+}
+
+/** What an accept takes from a suggestion (C6 Suggestion fields). */
+export interface AcceptInput {
+  id: string;
+  name: string;
+  from: StateMatcher;
+  to: StateMatcher;
+}
+
+function assertSuggestionId(id: unknown): asserts id is string {
+  if (typeof id !== 'string' || !SUGGESTION_ID_RE.test(id)) {
+    throw new OverlayError(`a suggestion id is 16 lower-case hex characters (got ${JSON.stringify(typeof id === 'string' ? id.slice(0, 40) : id)})`);
+  }
+}
+
+function assertAcceptPriority(p: number | null): void {
+  if (p !== null && (!Number.isInteger(p) || Math.abs(p) > MAX_ACCEPT_PRIORITY)) {
+    throw new OverlayError(`the priority must be an integer from -${MAX_ACCEPT_PRIORITY} to ${MAX_ACCEPT_PRIORITY} (got ${p})`);
+  }
+}
+
+/**
+ * Accepts suggestion `s` into the overlay of `target`, inside withOverlayLock (SEC MIN-2), written
+ * atomically (writeOverlay). The accepted flow is a C4 FlowDecl (the suggestion's name, from and to)
+ * with fromSuggestion `s.id`, `priority` and acceptedAt; its id is `sugg-<first 8 hex>`, or the id it
+ * was renamed to (an entry with fromSuggestion `s.id` is updated in place, keeping its id and
+ * acceptedAt, so accepting again never adds a second entry). suggestionStatus[s.id] becomes
+ * { status: 'accepted', priority, at }. Nothing is written when the overlay already says exactly
+ * that (`changed` false), so a repeated accept does not change overlayHash. Throws OverlayError when
+ * another flow already has the sugg- id (a hand-made flow or a prefix clash).
+ */
+export function acceptSuggestion(target: string, s: AcceptInput, priority: number | null, now = new Date().toISOString()): { flowId: string; changed: boolean } {
+  assertTarget(target);
+  assertSuggestionId(s.id);
+  assertAcceptPriority(priority);
+  return withOverlayLock(target, () => {
+    const o = readOverlay(target) ?? emptyOverlay(target, now);
+    const i = o.acceptedFlows.findIndex((f) => f.fromSuggestion === s.id);
+    const prev = i < 0 ? null : o.acceptedFlows[i];
+    const flowId = prev?.id ?? suggestedFlowId(s.id);
+    if (prev === null && o.acceptedFlows.some((f) => f.id === flowId)) {
+      throw new OverlayError(`the overlay of ${target} already has a flow ${flowId} that is not suggestion ${s.id}; rename it first`);
+    }
+    const flow: AcceptedFlow = {
+      id: flowId, name: s.name, from: s.from, to: s.to, fromSuggestion: s.id, priority, acceptedAt: prev?.acceptedAt ?? now,
+    };
+    const st = o.suggestionStatus[s.id];
+    if (prev !== null && JSON.stringify(prev) === JSON.stringify(flow) && st?.status === 'accepted' && st.priority === priority) {
+      return { flowId, changed: false };
+    }
+    const acceptedFlows = i < 0 ? [...o.acceptedFlows, flow] : o.acceptedFlows.map((f, j) => (j === i ? flow : f));
+    if (acceptedFlows.length > MAX_OVERLAY_ENTRIES) throw new OverlayError(`the overlay holds at most ${MAX_OVERLAY_ENTRIES} accepted flows`);
+    const suggestionStatus = { ...o.suggestionStatus, [s.id]: { status: 'accepted' as const, priority, at: now } };
+    if (Object.keys(suggestionStatus).length > MAX_OVERLAY_ENTRIES) throw new OverlayError(`the overlay holds at most ${MAX_OVERLAY_ENTRIES} suggestion statuses`);
+    writeOverlay({ ...o, acceptedFlows, suggestionStatus }, now);
+    return { flowId, changed: true };
+  });
+}
+
+/**
+ * Rejects suggestion `suggestionId` in the overlay of `target`, inside withOverlayLock:
+ * suggestionStatus[id] becomes { status: 'rejected', priority: null, at }, and the accepted flow with
+ * fromSuggestion `suggestionId` (its sugg- id, or the id it was renamed to) is removed. Returns the id
+ * of the removed flow, or null. Nothing is written when it is already rejected with no flow.
+ */
+export function rejectSuggestion(target: string, suggestionId: string, now = new Date().toISOString()): { removedFlowId: string | null; changed: boolean } {
+  assertTarget(target);
+  assertSuggestionId(suggestionId);
+  return withOverlayLock(target, () => {
+    const o = readOverlay(target) ?? emptyOverlay(target, now);
+    const removed = o.acceptedFlows.find((f) => f.fromSuggestion === suggestionId) ?? null;
+    if (removed === null && o.suggestionStatus[suggestionId]?.status === 'rejected') return { removedFlowId: null, changed: false };
+    const suggestionStatus = { ...o.suggestionStatus, [suggestionId]: { status: 'rejected' as const, priority: null, at: now } };
+    if (Object.keys(suggestionStatus).length > MAX_OVERLAY_ENTRIES) throw new OverlayError(`the overlay holds at most ${MAX_OVERLAY_ENTRIES} suggestion statuses`);
+    writeOverlay({ ...o, acceptedFlows: o.acceptedFlows.filter((f) => f !== removed), suggestionStatus }, now);
+    return { removedFlowId: removed?.id ?? null, changed: true };
+  });
+}
+
+/** A rename the overlay refuses for a reason other than input shape: the id is unknown ('not-found') or taken / rated ('invalid-config'). */
+export class RenameRefusedError extends OverlayError {
+  constructor(readonly reason: 'not-found' | 'taken' | 'rated', message: string) {
+    super(message);
+  }
+}
+
+/**
+ * Renames accepted flow `oldId` of the overlay of `target` to `newId`, inside withOverlayLock (C6
+ * rename rule): `newId` must pass newFlowIdError and be unused by `fileFlowIds` (the tracked measure
+ * config's flows) and by the overlay's other accepted flows; `isRated(oldId)` (the ratings check,
+ * run inside the lock) must be false. fromSuggestion, priority and acceptedAt are kept;
+ * suggestionStatus is unchanged. Throws RenameRefusedError ('not-found' for no flow `oldId`, 'taken',
+ * 'rated') or OverlayError for a malformed id.
+ */
+export function renameAcceptedFlow(
+  target: string, oldId: string, newId: string,
+  o: { fileFlowIds: ReadonlySet<string>; isRated: (flowId: string) => boolean },
+  now = new Date().toISOString(),
+): FlowDecl['id'] {
+  assertTarget(target);
+  if (typeof oldId !== 'string' || oldId.startsWith('auto:') || oldId.length > FLOW_ID_MAX || !FLOW_ID_RE.test(oldId)) {
+    throw new OverlayError(`only an accepted flow can be renamed: ${JSON.stringify(String(oldId).slice(0, 80))} is not a declared flow id (auto: flows are never renamed)`);
+  }
+  const why = newFlowIdError(newId);
+  if (why !== null) throw new OverlayError(why);
+  return withOverlayLock(target, () => {
+    const ov = readOverlay(target);
+    const i = ov?.acceptedFlows.findIndex((f) => f.id === oldId) ?? -1;
+    if (ov === null || i < 0) throw new RenameRefusedError('not-found', `no accepted flow ${oldId} in the overlay of ${target}`);
+    if (newId === oldId) return newId;
+    if (o.fileFlowIds.has(newId) || ov.acceptedFlows.some((f) => f.id === newId)) {
+      throw new RenameRefusedError('taken', `flow id ${newId} is already used by ${o.fileFlowIds.has(newId) ? 'the measure config' : 'another accepted flow'} of ${target}`);
+    }
+    if (o.isRated(oldId)) throw new RenameRefusedError('rated', `flow ${oldId} is referenced by a rating (ARIADNE_HOME/ratings/${target}.jsonl): a rated flow keeps its id`);
+    writeOverlay({ ...ov, acceptedFlows: ov.acceptedFlows.map((f, j) => (j === i ? { ...f, id: newId } : f)) }, now);
+    return newId;
   });
 }

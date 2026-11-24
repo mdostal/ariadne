@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-24T12:50:51Z"
+artifacts: [src/cli/flows.ts, src/crawl/overlay.ts, src/read/artifacts.ts, src/measure/index.ts]

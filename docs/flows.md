@@ -348,6 +348,56 @@ the target overlay (`ARIADNE_HOME/targets/<target>/overlay.json`, `suggestionSta
 `enabled: false` turns the suggester off (no file, no log). `betweennessEvery` is a whole number
 from 1 to 1,000,000. Both are part of `configHash` only where they differ from these defaults.
 
+## Accept loop
+
+`ariadne flows` (`src/cli/flows.ts`, flows-accept-cli) turns suggestions into flows through the
+target's uncommitted overlay (`ARIADNE_HOME/targets/<target>/overlay.json`, docs/graph-schema.md).
+The UI goes through the same command. Every write runs inside `overlay.lock` and replaces the file
+atomically (`acceptSuggestion`, `rejectSuggestion` and `renameAcceptedFlow` in
+`src/crawl/overlay.ts`); `suggestions.json` is only read.
+
+| Subcommand | Takes | Does |
+|---|---|---|
+| `list` | `--set=<setId>` `[--status=new\|accepted\|rejected\|all]` | the set's suggestions (`loadSuggestions`), deduped by id across its members, each with the viewports that found it and its status (`new` when the overlay has none), by score |
+| `accept` | `--set=<setId>` `[--priority=<n>]` `-- <suggestionId>` | adds the flow `sugg-<first 8 hex>` (the suggestion's `name`, `from`, `to`; `fromSuggestion`, `priority`, `acceptedAt`) to `acceptedFlows` and sets `suggestionStatus[id]` to accepted. Accepting again updates the same entry (found by `fromSuggestion`, so a renamed flow keeps its new id); the same decision writes nothing |
+| `reject` | `--set=<setId>` `-- <suggestionId>` | sets the status to rejected and removes the flow with that `fromSuggestion` |
+| `rename` | `--target=<t>` `-- <flowId> <newId>` | gives an accepted flow a slug (person only) |
+| `export` | `--target=<t>` `[--out=<file>]` | appends the accepted flows to a measure config (person only) |
+
+The target comes from the set's `set.json`; the suggestion's fields from its members'
+`suggestions.json`. A suggestion id is 16 lower-case hex characters and `--priority` an integer from
+-100 to 100 (use `--priority=-3` for a negative one); anything else, and any unknown option, exits 2
+with `invalid-config`. An unknown set, suggestion or accepted flow is `not-found` (exit 1). Every
+subcommand prints the C11 envelope with `--json`.
+
+**Live crawls and measure.** A running crawl re-reads the overlay at its next checkpoint: in
+`--mode flows` and the flows phase of `--flows-first` the accepted flows join the walked flows and
+their goal re-scores the frontier (a bounded or full crawl only records the new `overlayHash`, since
+goals apply only to walked flows). `ariadne measure` merges the accepted flows (FlowDecl fields only)
+into the measure config it resolves, after the file's flows; a file flow with the same id wins. Scores
+measured before an accept or rename read as `measure-config-changed` (`loadScores` compares the
+overlay's accepted flow ids with `scores.json` `measureConfig.flows`; `measure --show` re-resolves
+the whole config, so it also sees a reject); priorities never make scores stale.
+
+**Rename.** `newId` must match `^[a-z0-9]+(-[a-z0-9]+)*$` (at most 64 characters), must not start
+with `sugg-` or `auto:`, and must not be the id of a flow of `configs/<target>.measure.json` or of
+another accepted flow. Ratings key on flow ids (R27), so a flow is renamed only while
+`ARIADNE_HOME/ratings/<target>.jsonl` is absent or has no line whose `subjectId` is the old id; a
+ratings file that is a symlink or holds a line that is not JSON refuses the rename too. Epic 1 has
+no ratings file, so it always may. `fromSuggestion`, `priority` and the status are kept.
+
+**Export** is the only path from the overlay into tracked config (design discussion §3b #8). It
+reads `--out` (default `configs/<target>.measure.json` of the checkout), which must exist, be a
+regular file and name the same target, appends every accepted flow it does not already hold,
+sorted by id, with `fromSuggestion`, `priority` and `acceptedAt` stripped, validates the result
+and replaces the file atomically (keeping its mode). A flow already there with the same id and the
+same content is left alone (export twice adds nothing); the same id with other content is
+`invalid-config` and nothing is written. The overlay is not changed. Review the diff and commit it.
+
+**SEC MOD-2.** With `ARIADNE_CALLER=ui` (set by the UI on every spawn) `export` and `rename` exit 2
+with `invalid-config` before anything is read or written. `list`, `accept` and `reject` take ids and
+values only, never a path; the UI calls `flows accept --set=<setId> --priority=<n> --json -- <id>`.
+
 ## Flow resolution
 
 `resolveFlows(graph, cfg, opts)` (`src/measure/flows.ts`) takes one measured snapshot and its

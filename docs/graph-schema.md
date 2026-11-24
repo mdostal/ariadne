@@ -696,7 +696,7 @@ snapshot.
 
 `ARIADNE_HOME/targets/<target>/overlay.json` (under `/pantheon` on dragon, never in the repo): the
 uncommitted, runtime-editable layer on top of the tracked config (design discussion §3b #8, D10
-part 5). Only the CLI writes it (`ariadne priorities list|set|rm`; `ariadne flows` in 4b), inside
+part 5). Only the CLI writes it (`ariadne priorities list|set|rm`; `ariadne flows accept|reject|rename`), inside
 `overlay.lock` in the same directory and atomically (0600; directories 0700). Types and validation:
 `src/crawl/overlay-format.ts` (the read side, which src/read imports) and `src/crawl/overlay.ts` (the
 writers and `overlay.lock`). Read with `loadOverlay(target)` (src/read): null when absent,
@@ -718,8 +718,8 @@ interface Overlay {
 | `target` | The target slug; it must equal the directory name. |
 | `updatedAt` | When the CLI last wrote the file (ISO 8601). Part of the hash. |
 | `priorities` | Live frontier rules, after the config's (file, then `--priority`). `id` = `'p-' + sha256(canonicalJson(match)).slice(0, 8)`, unique; `set` upserts by it. `match.route` is a plain pattern: 1-200 characters, no control or invisible format (Cf) character, at most 8 `*`, never `{ re }`. `match.feature` is 1-300 characters. `weight` is finite, \|w\| <= 1000. `source` says who set it (`--source=cli|ui`). |
-| `acceptedFlows` | Flows accepted in the UI or CLI (written by flows-accept-cli). The crawler walks them after the measure config's flows (the file wins on an id clash). Matchers follow the tracked-config rules without `{ re }`. |
-| `suggestionStatus` | Accept/reject status per suggestion id (16 hex; written by flows-accept-cli). |
+| `acceptedFlows` | Flows accepted with `ariadne flows accept` (the UI goes through the same command). Each is a C4 `FlowDecl` (the suggestion's `name`, `from` and `to`) with `fromSuggestion` (the suggestion id; null for a flow that did not come from one), `priority` (the accept's `--priority`, an integer from -100 to 100, or null) and `acceptedAt`. Its id is `sugg-<first 8 hex of the suggestion id>` until `ariadne flows rename` gives it a slug (allowed while no rating references it); accepting again updates the entry with that `fromSuggestion` in place. The crawler walks them after the measure config's flows, and measure adds them to its measure config's `flows` (FlowDecl fields only); a file flow wins on an id clash in both. Matchers follow the tracked-config rules without `{ re }`. |
+| `suggestionStatus` | Per suggestion id (16 hex): `{ status: 'accepted' \| 'rejected', priority, at }`, the latest decision. A reject also removes the flow whose `fromSuggestion` is that id. A suggestion with no entry is 'new' (`loadSuggestions`). |
 
 Every read validates the whole file: unknown keys are refused (no safety key, start URL or
 allowed origin can be set here), the file is at most 1 MiB, and each list holds at most 1000

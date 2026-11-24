@@ -78,8 +78,11 @@ function stalenessOf(scores: ScoresFile, graphBytes: Uint8Array | null): StaleRe
 
 /**
  * The hash scores.measureConfigHash is compared with. Scores measured with no measure config file
- * (measureConfig.sourcePath null) are compared with the built-in config of `target`, so a change to
- * that default reads as 'measure-config-changed'. Scores measured with a file embed the config that
+ * (measureConfig.sourcePath null) are compared with the built-in config of `target` plus the flows
+ * the scores embed, so a change to that default reads as 'measure-config-changed'. The default
+ * declares no flow, so the embedded ones are the target overlay's accepted flows that measure merged
+ * in (flows-accept-cli); whether they are still the overlay's is checked against the overlay itself
+ * (loadScores in ./index.ts, acceptedFlowsMissing). Scores measured with a file embed the config that
  * was used: the embedded config is re-hashed, so it must still name `target` and match its own
  * recorded hash. The file itself is not re-read here (the read library opens nothing outside its
  * roots), so an edit to it shows on the next measure, not as a stale reason.
@@ -89,7 +92,8 @@ function currentConfigHash(scores: ScoresFile, target: string): string {
   if (typeof mc === 'object' && mc !== null && typeof mc.sourcePath === 'string' && mc.target === target) {
     return measureConfigHash(mc as ScoresFile['measureConfig']);
   }
-  return measureConfigHash(resolvedMeasureConfig(target));
+  const flows = typeof mc === 'object' && mc !== null && mc.target === target && Array.isArray(mc.flows) ? mc.flows : [];
+  return measureConfigHash({ ...resolvedMeasureConfig(target), flows });
 }
 
 /** snapshot.target of the graph.json whose bytes are `bytes` (sha256 `hash`), or null when it has none. Cached by hash: graph.json is parsed once per content. */

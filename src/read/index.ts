@@ -10,7 +10,8 @@
 // - Modules under src/read also hold path-taking helpers for trusted local callers (the CLI,
 //   src/store.ts, src/measure): resolveIn/openIn/readTextIn/readBytesIn (validate.ts),
 //   readGraphJson (graph-json.ts) and readScoresFileAtPath/scoresStalenessAtPath/loadScoresIn/
-//   curvesReaderIn/scoresBytesStaleness/leafQuantilesIn/flowQuantilesIn (scores.ts), loadFeaturesIn/loadWalkthroughsIn/loadOverlayIn (artifacts.ts), loadSetScoresIn
+//   curvesReaderIn/scoresBytesStaleness/leafQuantilesIn/flowQuantilesIn (scores.ts), loadFeaturesIn/loadWalkthroughsIn/loadOverlayIn/
+//   loadSuggestionsIn/readSetSuggestionsIn (artifacts.ts), loadSetScoresIn
 //   (set-scores.ts), activeSetIdsIn/readQueueJobIn/loadQueueIn/loadProgressIn
 //   (queue.ts) and readRun/summarizeRun/listCrawlSetsIn/listSnapshotsIn/listRunsIn/sameRouteIn (sets.ts). They
 //   are imported from their own modules and never re-exported here, so the UI server, which imports
@@ -32,7 +33,7 @@ import { ConfigError, type ResolvedViewport } from '../config.ts';
 import { ariadneHome, curvesRepoDir, PathEscapeError, runsRoot } from '../paths.ts';
 import type { JobStatus } from '../jobs.ts';
 import type { FeaturesFile } from '../measure/features.ts';
-import { loadFeaturesIn, loadOverlayIn, loadWalkthroughsIn } from './artifacts.ts';
+import { loadFeaturesIn, loadOverlayIn, loadSuggestionsIn, loadWalkthroughsIn, type SetSuggestion } from './artifacts.ts';
 import type { Overlay } from '../crawl/overlay-format.ts';
 import type { WalkthroughsFile } from '../crawl/walkthrough.ts';
 import { listJobsIn, loadJobIn, loadProgressIn, loadQueueIn } from './queue.ts';
@@ -41,7 +42,8 @@ import { curvesReaderIn, flowQuantilesIn, leafQuantilesIn, loadScoresIn, type Fl
 import { readScreenshotIn, type ScreenshotFile } from './screenshot.ts';
 import { loadSetScoresIn } from './set-scores.ts';
 import { listCrawlSetsIn, listRunsIn, listSnapshotsIn, readCrawlSetManifest, readRun, sameRouteIn } from './sets.ts';
-import { isFileIn, isScreenshotPath, isSetId, isSnapshotId, isStateId, NotFoundError, resolveIn } from './validate.ts';
+import { isFileIn, isScreenshotPath, isSetId, isSnapshotId, isStateId, isTargetSlug, NotFoundError, resolveIn } from './validate.ts';
+import { acceptedFlowsMissing } from '../measure/config.ts';
 import type { CurvesFile, CurvesSelection } from '../measure/curves.ts';
 import type { ScoredSnapshot } from '../measure/tree.ts';
 
@@ -49,7 +51,7 @@ export { ENGINE_B_SECONDS_KEY, flowTimingLabel, rankStates, UnsupportedScoresErr
 export { familiesCounted, leavesCounted } from '../measure/tree.ts';
 export { stateCoverage } from './sets.ts';
 export {
-  isCurvesName, isFlowId, isJobId, isScreenshotPath, isSetId, isSnapshotId, isStateId, isTargetSlug, JOB_ID_RE, NoScoresError, NotFoundError,
+  isCurvesName, isFlowId, isJobId, isScreenshotPath, isSetId, isSnapshotId, isStateId, isSuggestionId, isTargetSlug, JOB_ID_RE, NoScoresError, NotFoundError,
 } from './validate.ts';
 export { CheckpointTooLargeError, CorruptJobError } from './queue.ts';
 export { UnsupportedFeaturesError, UnsupportedWalkthroughsError } from './artifacts.ts';
@@ -66,6 +68,8 @@ export type { Anchor, AnchorKey, CurvesFile, CurvesSelection } from '../measure/
 export type { FamilyReason, ScoredFamily, ScoredLeaf, ScoredSnapshot, ScoredSubject } from '../measure/tree.ts';
 export type { Feature, FeatureId, FeaturesFile } from '../measure/features.ts';
 export type { Walkthrough, WalkthroughsFile } from '../crawl/walkthrough.ts';
+export type { SetSuggestion, SuggestionStatus } from './artifacts.ts';
+export type { Suggestion, SuggestionEvidence, SuggestRule } from '../measure/suggest.ts';
 
 /**
  * The leaf registry (src/measure/leaves/registry.ts) as data, for the UI's column picker and headers
@@ -98,8 +102,7 @@ export type { CoverageCounts, SetScoresFile, StaleReason };
 // Shapes pinned by C3, C6, C7, C9 and C10 whose modules have not landed yet. They are opaque
 // and not exported, so nothing can depend on them. The story that creates the owning module
 // replaces its alias here with an import of the real type (FeaturesFile: feature-inventory;
-// WalkthroughsFile: crawl-mode-flows; Overlay: target-overlay-cli).
-type Suggestion = unknown;
+// WalkthroughsFile: crawl-mode-flows; Overlay: target-overlay-cli; Suggestion: flows-accept-cli).
 /** CrawlSetManifest['status'] (C10), from the crawl set's pure type module. */
 type CrawlSetStatus = CrawlSetManifest['status'];
 
@@ -120,7 +123,7 @@ export interface ReadApi {
   loadSetScores(setId: string): SetScoresFile;
   loadFeatures(id: string): FeaturesFile | null;
   loadWalkthroughs(id: string): WalkthroughsFile | null;
-  loadSuggestions(setId: string): (Suggestion & { status: 'new' | 'accepted' | 'rejected'; viewports: string[] })[];
+  loadSuggestions(setId: string): SetSuggestion[];   // (Suggestion & { status: 'new' | 'accepted' | 'rejected'; viewports: string[] })[]
   loadOverlay(target: string): Overlay | null;
   loadQueue(): { jobs: QueueJob[]; status: JobStatus[] };
   loadJob(id: string): JobStatus | null;
@@ -247,7 +250,7 @@ export interface SnapshotSummary {
 export type AvailableReadApi = Pick<ReadApi,
   'listCrawlSets' | 'listRuns' | 'listSnapshots' | 'loadGraph' | 'screenshotPath' | 'loadJob' | 'listJobs' | 'loadScores' | 'listCurves' | 'loadCurves'
   | 'loadFeatures' | 'loadWalkthroughs' | 'loadScreenshot' | 'leafQuantiles' | 'flowQuantiles' | 'loadSetViewports' | 'sameRoute' | 'loadSetScores' | 'loadOverlay'
-  | 'loadQueue' | 'loadProgress'>;
+  | 'loadQueue' | 'loadProgress' | 'loadSuggestions'>;
 
 /** Where the library reads from. Set by code or by the environment (src/paths.ts), never by a request. */
 export interface ReadRoots {
@@ -382,7 +385,27 @@ export function createReadApi(
    * its root (src/read/scores.ts).
    */
   function loadScores(id: string, o?: { curves?: CurvesSelection }): LoadedScores {
-    return loadScoresIn(root, curves(), id, o);
+    const r = loadScoresIn(root, curves(), id, o);
+    if (r.stale === 'graph-changed' || r.stale === 'measure-config-changed') return r;
+    return acceptedSince(r.raw) ? { ...r, stale: 'measure-config-changed' } : r;
+  }
+
+  /**
+   * Whether the target overlay now holds an accepted flow that `scores` was measured without
+   * (flows-accept-cli carryover): measure merges every accepted flow, so such scores predate an accept
+   * (or a rename) and need a re-measure. Priorities never make scores stale. An overlay that cannot be
+   * read or is refused changes nothing here (loadOverlay reports it).
+   */
+  function acceptedSince(scores: LoadedScores['raw']): boolean {
+    const target: unknown = scores.measureConfig?.target;
+    if (!isTargetSlug(target)) return false;
+    let overlay: Overlay | null;
+    try {
+      overlay = loadOverlayIn(roots.home, target);
+    } catch {
+      return false;
+    }
+    return acceptedFlowsMissing(scores.measureConfig.flows, overlay?.acceptedFlows ?? []).length > 0;
   }
 
   /** Every curves version in ARIADNE_HOME/curves and the repo's curves/, with which one is current. */
@@ -423,6 +446,18 @@ export function createReadApi(
    */
   function loadOverlay(target: string): Overlay | null {
     return loadOverlayIn(roots.home, target);
+  }
+
+  /**
+   * C11 loadSuggestions (flows-accept-cli; src/read/artifacts.ts loadSuggestionsIn): crawl set `setId`'s
+   * suggestions, deduped by id across its members with the viewports that found each, and the status
+   * from the target overlay ('new' when it has none). The set id is checked with isSetId before any path
+   * is built; set.json and every member's suggestions.json are read through openIn() under the runs
+   * root, so a member whose directory or file is a symlink or resolves outside it is skipped.
+   * NotFoundError for a malformed, unknown or symlinked set id. Read per call.
+   */
+  function loadSuggestions(setId: string): SetSuggestion[] {
+    return loadSuggestionsIn(root, roots.home, setId);
   }
 
   /**
@@ -513,5 +548,6 @@ export function createReadApi(
   return {
     listCrawlSets, listRuns, listSnapshots, loadGraph, screenshotPath, loadJob, listJobs, loadScores, listCurves, loadCurves, loadFeatures,
     loadWalkthroughs, loadScreenshot, leafQuantiles, flowQuantiles, loadSetViewports, sameRoute, loadSetScores, loadOverlay, loadQueue, loadProgress,
+    loadSuggestions,
   };
 }

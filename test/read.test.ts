@@ -26,6 +26,7 @@ import {
   assertOpenedIn, isFileIn, isScreenshotPath, isSnapshotId, isStateId, isTargetSlug, openIn, readTextIn, resolveIn,
 } from '../src/read/validate.ts';
 import { priorityId, UnsupportedOverlayError, type Overlay } from '../src/crawl/overlay.ts';
+import { suggestionId } from '../src/measure/suggest.ts';
 import { sampleGraph } from './helpers.ts';
 import { bareSpecifiers, importsOf, walkImports } from './import-walk.ts';
 
@@ -173,6 +174,7 @@ const FRONT_DOOR: Record<string, string> = {
   isFlowId: 'validator: takes a value, reads nothing (a declared flow slug or auto:<state id>; ui-flows)',
   flowTimingLabel: 'pure: takes a ScoresFile and a PathTiming already read, reads nothing (the relative/predicted seconds label, ui-flows)',
   ENGINE_B_SECONDS_KEY: 'constant: the key flowQuantiles ranks engine B\'s stored seconds under, not a function; reads nothing (ui-engine-ab)',
+  isSuggestionId: 'validator: takes a value, reads nothing (a suggestion id, 16 lower-case hex; flows-accept-cli)',
 };
 /** The createReadApi() methods and the ids they take. */
 const READ_API_METHODS: Record<string, string> = {
@@ -197,6 +199,7 @@ const READ_API_METHODS: Record<string, string> = {
   loadSetScores: 'crawl set id (isSetId; set.json, then scores-set.json read through openIn and validated; ui-app-overview)',
   loadQueue: 'no arguments (ui-crawl-progress; queue and status files under ARIADNE_HOME checked with isJobId, read through openIn)',
   loadProgress: 'run directory id (isSnapshotId; checkpoint.json read through openIn, bounded; ui-crawl-progress)',
+  loadSuggestions: 'crawl set id only (isSetId before any path is built; set.json and each member\'s suggestions.json read through openIn, an escaping member skipped; the overlay by the manifest\'s target slug; flows-accept-cli)',
 };
 
 test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root: its exports are exactly the allowlist', () => {
@@ -217,10 +220,11 @@ test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root:
     assert.throws(() => methods.loadOverlay(p), isNotFound, p);
     assert.throws(() => methods.sameRoute(p, 'snap-a', hex(1)), isNotFound, p);
     assert.throws(() => methods.sameRoute('x-signed-out-set-20261121T000000Z', p, hex(1)), isNotFound, p);
+    assert.throws(() => methods.loadSuggestions(p), isNotFound, p);
   }
   // The validators accept no path, and rankStates is given a value, not a file.
   for (const p of ['/etc/passwd', '../x', 'a/b']) {
-    assert.equal(readLib.isSnapshotId(p) || readLib.isStateId(p) || readLib.isTargetSlug(p) || readLib.isJobId(p) || readLib.isCurvesName(p) || readLib.isSetId(p), false, p);
+    assert.equal(readLib.isSnapshotId(p) || readLib.isStateId(p) || readLib.isTargetSlug(p) || readLib.isJobId(p) || readLib.isCurvesName(p) || readLib.isSetId(p) || readLib.isSuggestionId(p), false, p);
   }
   assert.equal(readLib.isScreenshotPath('/etc/passwd'), false);
 });
@@ -514,7 +518,8 @@ test('request input never selects the root: no function takes one, and a path pa
   const a = api(root);
   assert.deepEqual(Object.keys(a).sort(), [
     'flowQuantiles', 'leafQuantiles', 'listCrawlSets', 'listCurves', 'listJobs', 'listRuns', 'listSnapshots', 'loadCurves', 'loadFeatures', 'loadGraph', 'loadJob',
-    'loadOverlay', 'loadProgress', 'loadQueue', 'loadScores', 'loadScreenshot', 'loadSetScores', 'loadSetViewports', 'loadWalkthroughs', 'sameRoute', 'screenshotPath',
+    'loadOverlay', 'loadProgress', 'loadQueue', 'loadScores', 'loadScreenshot', 'loadSetScores', 'loadSetViewports', 'loadSuggestions', 'loadWalkthroughs', 'sameRoute',
+    'screenshotPath',
   ]);
   assert.equal(a.listSnapshots.length, 0);
   assert.equal(a.listCrawlSets.length, 0);
@@ -537,11 +542,12 @@ test('request input never selects the root: no function takes one, and a path pa
   assert.equal(a.loadFeatures.length, 1);
   assert.equal(a.loadWalkthroughs.length, 1);
   // The crawl set functions take a set id (and options), never a root or a path (ui-states-table).
-  assert.deepEqual([a.leafQuantiles.length, a.loadSetViewports.length, a.flowQuantiles.length], [2, 1, 2]);
+  assert.deepEqual([a.leafQuantiles.length, a.loadSetViewports.length, a.flowQuantiles.length, a.loadSuggestions.length], [2, 1, 2, 1]);
   for (const id of [join(elsewhere, 'sets', 'x-signed-out-set-20261121T000000Z'), '../elsewhere/sets/x-signed-out-set-20261121T000000Z']) {
     assert.throws(() => a.leafQuantiles(id, { viewportClass: 'desktop', scope: 'page' }), isNotFound, id);
     assert.throws(() => a.loadSetViewports(id), isNotFound, id);
     assert.throws(() => a.flowQuantiles(id, { viewportClass: 'desktop' }), isNotFound, id);
+    assert.throws(() => a.loadSuggestions(id), isNotFound, id);
   }
 });
 
@@ -884,6 +890,18 @@ function minimalOverlay(target: string): string {
   };
   return JSON.stringify(o);
 }
+/** The id of the one suggestion minimalSuggestions writes. */
+const SUGG_ID = suggestionId({ route: '/a' }, '/a');
+/** A valid suggestions.json (C6) of `snapshotId` with one suggestion. */
+function minimalSuggestions(snapshotId: string): string {
+  return JSON.stringify({
+    suggestionsVersion: 1, snapshotId, crawlSet: null,
+    suggestions: [{
+      id: SUGG_ID, routePrefix: '/a', name: 'A', from: { route: '/' }, to: { route: '/a' },
+      evidence: [{ rule: 'verb', stateId: hex(1), detail: 'x' }], featureId: null, score: 3, firstSeenAt: '2026-11-21T00:00:00.000Z', snapshotId,
+    }],
+  });
+}
 const READ_INPUT_CASES: { fn: string; why: string; args: unknown[]; refusal?: 'null' }[] = [
   { fn: 'loadJob', why: "'..' out of ARIADNE_HOME/jobs", args: ['../x'], refusal: 'null' },
   { fn: 'loadJob', why: "an encoded '..'", args: ['..%2Fx'], refusal: 'null' },
@@ -966,6 +984,11 @@ const READ_INPUT_CASES: { fn: string; why: string; args: unknown[]; refusal?: 'n
   { fn: 'loadProgress', why: 'a run directory that is a symlink resolving outside the runs root', args: ['snap-link'], refusal: 'null' },
   { fn: 'loadProgress', why: 'a checkpoint.json that is a symlink out of the runs root', args: ['snap-cp-link'], refusal: 'null' },
   { fn: 'loadProgress', why: 'a 300-character id', args: ['a'.repeat(300)], refusal: 'null' },
+  { fn: 'loadSuggestions', why: "'..' out of the runs root", args: ['../x'] },
+  { fn: 'loadSuggestions', why: 'an absolute path to a valid set directory', args: ['<outside-set>'] },
+  { fn: 'loadSuggestions', why: 'a valid set id whose directory is a symlink resolving outside the runs root', args: [SET_LINK_ID] },
+  { fn: 'loadSuggestions', why: 'a 300-character id', args: ['a'.repeat(290) + '-set-20261121T000000Z'] },
+  { fn: 'loadSuggestions', why: 'a well-formed id of no set', args: ['nothing-signed-out-set-20261121T000000Z'] },
 ];
 /** ReadApi functions that take a parameter which is not an id, a name or a path (an options object). Each entry says why. */
 const NO_ID_INPUT: Record<string, string> = { listJobs: 'takes only { active?: boolean }; every file it reads is a jobs directory entry checked with isJobId' };
@@ -1069,6 +1092,11 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   symlinkSync(join(base, 'outside-targets', 'ov-file-link', 'overlay.json'), join(base, 'home', 'targets', 'ov-file-link', 'overlay.json'));
   symlinkSync(join(base, 'outside-targets', 'ov-dir-link'), join(base, 'home', 'targets', 'ov-dir-link'));
 
+  // Suggestions (flows-accept-cli): a valid suggestions.json in snap-a, and one for snap-link in the
+  // outside snapshot that snap-link points to.
+  writeFileSync(join(root, 'snap-a', 'suggestions.json'), minimalSuggestions('snap-a'));
+  writeFileSync(join(base, 'outside', 'suggestions.json'), minimalSuggestions('snap-link'));
+
   // Crawl sets: SET_OK_ID in the runs root (member snap-a); SET_LINK_ID a symlink to a valid set
   // directory outside it, whose member is the outside snapshot (reached through it, it would be read).
   mkdirSync(join(root, 'sets', SET_OK_ID), { recursive: true });
@@ -1114,6 +1142,11 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   // SET_OK_ID passes validation; it was never measured as a set (test/read-set-scores.test.ts reads a real file).
   assert.throws(() => a.loadSetScores(SET_OK_ID), (e) => e instanceof NoScoresError);
   assert.equal((a.loadProgress('snap-a') as { phase: string }).phase, 'full');
+  // loadSuggestions (flows-accept-cli): the member's suggestions.json is read; a member whose run
+  // directory is a symlink out of the runs root (SET_MEMBER_LINK_ID's snap-link, whose target holds a
+  // valid suggestions.json for snap-link) is skipped, so nothing outside the root is read.
+  assert.deepEqual((a.loadSuggestions(SET_OK_ID) as { id: string; status: string; viewports: string[] }[]).map((x) => [x.id, x.status, x.viewports]), [[SUGG_ID, 'new', ['desktop']]]);
+  assert.deepEqual(a.loadSuggestions(SET_MEMBER_LINK_ID), []);
   // listCurves does not list the symlinked file.
   assert.deepEqual((a.listCurves() as { name: string }[]).map((c) => c.name), ['scoring-curves@0-test']);
 });

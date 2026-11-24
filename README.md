@@ -186,6 +186,26 @@ scripts/env.sh npx ariadne priorities list --target=flayr --json
 scripts/env.sh npx ariadne priorities rm --target=flayr --json -- p-1a2b3c4d
 ```
 
+Suggested flows (docs/flows.md, "Accept loop"): the crawler writes each run's `suggestions.json`;
+`ariadne flows` accepts or rejects them into the same uncommitted overlay (`acceptedFlows`,
+`suggestionStatus`) and never writes `suggestions.json`. An accepted suggestion becomes the flow
+`sugg-<first 8 hex of its id>`: a running crawl walks towards it from its next checkpoint (in
+`--mode flows` or `--flows-first`), and `ariadne measure` adds it to the measure config it uses (a
+flow of `configs/<target>.measure.json` with the same id wins), so scores measured before an accept
+read as `measure-config-changed`. `list`, `accept` and `reject` take a crawl set id (`--set`);
+`--priority` is an integer from -100 to 100. `rename` (allowed while no rating in
+`ARIADNE_HOME/ratings/<target>.jsonl` references the flow) and `export` (appends the accepted flows,
+sorted by id, to an existing measure config: default `configs/<target>.measure.json`) are run by a
+person only: with `ARIADNE_CALLER=ui` they exit 2.
+
+```bash
+scripts/env.sh npx ariadne flows list --set=flayr-signed-out-set-20261124T101500Z --status=new --json
+scripts/env.sh npx ariadne flows accept --set=flayr-signed-out-set-20261124T101500Z --priority=3 --json -- 1a2b3c4d5e6f7a8b
+scripts/env.sh npx ariadne flows reject --set=flayr-signed-out-set-20261124T101500Z --json -- 9f8e7d6c5b4a3210
+scripts/env.sh npx ariadne flows rename --target=flayr -- sugg-1a2b3c4d create-campaign
+scripts/env.sh npx ariadne flows export --target=flayr        # then review the diff of configs/flayr.measure.json
+```
+
 Modes (docs/decisions.md D10 parts 3 and 4): `--mode bounded` (the default) caps a crawl by
 `budget.maxStates`, `timeLimitSec` (both counted across resumes) and a hard `maxDepth`. `--mode full`
 ignores those three and needs `--session-limit SEC`, which is one chunk: each invocation runs one

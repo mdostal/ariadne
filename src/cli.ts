@@ -8,6 +8,7 @@
 // ariadne jobs list [--active] [--json] | ariadne jobs cancel [--json] [--] <id>
 // ariadne queue add|list|rm|run [--watch] ... [--json]
 // ariadne priorities list|set|rm --target=<t> ... (the uncommitted overlay, src/cli/priorities.ts)
+// ariadne flows list|accept|reject|rename|export ... (suggestions into the overlay, src/cli/flows.ts)
 // ariadne ui [--port N]
 import { spawn } from 'node:child_process';
 import { existsSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -26,6 +27,7 @@ import { uiServerEnv } from './cli/ui-env.ts';
 import { featuresCommand, FEATURES_USAGE } from './cli/features.ts';
 import { breakpointsCommand, BREAKPOINTS_USAGE } from './cli/breakpoints.ts';
 import { prioritiesCommand, PRIORITIES_USAGE } from './cli/priorities.ts';
+import { flowsCommand, FLOWS_USAGE } from './cli/flows.ts';
 import { runMeasureJob, startMeasureJob } from './cli/measure-job.ts';
 import { crawlSetRefFor, measureConfigChanged, measureRun, measureSet, type CrawlSetRef, type MeasureOptions } from './measure/index.ts';
 import { requiresRemeasure, type SetScoresFile } from './measure/scores.ts';
@@ -61,6 +63,7 @@ const USAGE = `Usage:
 ${FEATURES_USAGE}
 ${BREAKPOINTS_USAGE}
 ${PRIORITIES_USAGE}
+${FLOWS_USAGE}
   ariadne jobs list [--active] [--json]   (marks crashed jobs failed)
   ariadne jobs cancel [--json] [--] <job id>
 ${QUEUE_USAGE}
@@ -375,6 +378,7 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'jobs') return jobsCommand(rest);
   if (cmd === 'queue') return queueCommand(rest);
   if (cmd === 'priorities') return prioritiesCommand(rest);
+  if (cmd === 'flows') return flowsCommand(rest, { configsDir: resolve(REPO_ROOT, 'configs') });
   if (cmd === 'ui') return uiCommand(rest);
   console.error(USAGE);
   return cmd ? 2 : 0;
