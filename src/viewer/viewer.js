@@ -137,7 +137,7 @@
     cy = window.cytoscape({
       container: $('cy'), elements: elements(snap), style: style(),
       layout: { name: snap.laidOut ? 'preset' : 'grid', fit: true, padding: 24 },
-      wheelSensitivity: 0.3, minZoom: 0.05, maxZoom: 4, boxSelectionEnabled: false,
+      minZoom: 0.05, maxZoom: 4, boxSelectionEnabled: false,
     });
     cy.on('tap', 'node[kind="screen"]', function (ev) { select(ev.target.id(), false); });
     cy.on('tap', function (ev) { if (ev.target === cy) closePanel(); });
@@ -252,10 +252,10 @@
     return elkPromise;
   }
 
-  /** ELK over the visible screens (all, or only the matches when "hide others" is on). */
+  /** ELK over the visible screens: all of them, or only the matches when "hide others" is on. */
   function relayout(onlyVisible) {
     var only = null;
-    if (onlyVisible && st.match) only = st.match;
+    if (onlyVisible && st.match && $('hide').checked) only = st.match;
     var snap = st.snap;
     $('relayout').disabled = true;
     $('relayout').textContent = 'Laying out…';

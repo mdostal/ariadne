@@ -188,6 +188,26 @@ export function nodeLabel(s: State): string {
   return text.length > 60 ? `${text.slice(0, 57)}…` : text;
 }
 
+/**
+ * Makes labels distinguishable: screens sharing a label get their query string (if routes differ),
+ * then a counter in crawl order ("About ?region=eu", "About #2"). Changes nodes in place.
+ */
+export function uniqueLabels(nodes: { label: string; route: string }[]): void {
+  const group = (key: (n: { label: string }) => string) => {
+    const by = new Map<string, { label: string; route: string }[]>();
+    for (const n of nodes) by.set(key(n), [...(by.get(key(n)) ?? []), n]);
+    return [...by.values()].filter((g) => g.length > 1);
+  };
+  for (const g of group((n) => n.label)) {
+    if (new Set(g.map((n) => n.route)).size < 2) continue;
+    for (const n of g) {
+      const q = n.route.indexOf('?');
+      if (q >= 0) n.label = `${n.label} ${n.route.slice(q)}`;
+    }
+  }
+  for (const g of group((n) => n.label)) g.forEach((n, i) => { if (i > 0) n.label = `${n.label} #${i + 1}`; });
+}
+
 function isOutbound(c: Control, appOrigin: string | null): boolean {
   if (c.risk === 'outbound') return true;
   if (!c.href) return false;
@@ -368,6 +388,8 @@ export function chartSnapshot(input: SnapshotInput, cfg: ChartConfig): ChartSnap
       blocked,
     };
   });
+
+  uniqueLabels(nodes);
 
   const counts = new Map<string, number>();
   for (const n of nodes) counts.set(n.section, (counts.get(n.section) ?? 0) + 1);

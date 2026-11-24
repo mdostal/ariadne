@@ -29,8 +29,15 @@ const VENDOR: [string, string, string][] = [
   ['elkjs', 'LICENSE.md', 'elkjs.LICENSE.md'],
 ];
 
+/** A file inside an installed package. Walks up from its entry point: `exports` may hide package.json. */
 function pkgFile(pkg: string, file: string): string {
-  return join(dirname(require.resolve(`${pkg}/package.json`)), file);
+  let dir = dirname(require.resolve(pkg));
+  while (!existsSync(join(dir, 'package.json')) || basename(dir) !== pkg) {
+    const up = dirname(dir);
+    if (up === dir) throw new Error(`cannot find package ${pkg}`);
+    dir = up;
+  }
+  return join(dir, file);
 }
 
 /** A run directory or a graph.json path -> run directory. */
