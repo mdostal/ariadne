@@ -3,7 +3,9 @@
 //
 // Called as `(collect)(opts)`. Returns a page snapshot:
 //   { url, title, headings[], dialogs[], selectedTabs[], controls[] }
-// or, when opts.findKey is set, the DOM element whose control key matches (for clicking).
+// or, when opts.findKey is set, the DOM element whose control key matches (for clicking),
+// or, when opts.resolve is set, { element, via } for the guide client (src/guide-client/guide.js):
+// the live control for a recorded step, and which rung of the fallback ladder found it.
 (function collect(opts) {
   opts = opts || {};
   var INTERACTIVE = [
@@ -142,6 +144,10 @@
   var counts = {};
   var controls = [];
   var found = null, byBase = null, byCss = null, byHref = null;
+  var rv = opts.resolve || null;
+  var hits = rv ? {} : null;
+  function looseName(s) { return clean(s).toLowerCase().replace(/\d+/g, '#'); }
+  var rvLoose = rv ? looseName(rv.name) : '';
   elems.forEach(function (el) {
     var r = role(el);
     var name = accessibleName(el);
@@ -149,6 +155,21 @@
     var nth = counts[base] || 0;
     counts[base] = nth + 1;
     var key = base + '|' + nth;
+    if (rv) {
+      // Only visible (rendered) controls count: the guide highlights what a person can press.
+      if (isHidden(el)) return;
+      var sameRole = r === rv.role;
+      if (!hits.key && key === rv.key) hits.key = el;
+      if (!hits.testId && rv.testId && (el.getAttribute('data-testid') || el.getAttribute('data-test')) === rv.testId) hits.testId = el;
+      if (!hits.css && rv.css && sameRole && cssPath(el) === rv.css) hits.css = el;
+      if (!hits.roleName && sameRole && name === rv.name) hits.roleName = el;
+      if (!hits.href && rv.href && sameRole && el.href === rv.href) hits.href = el;
+      if (!hits.loose && sameRole && rvLoose) {
+        var ln = looseName(name);
+        if (ln && (ln === rvLoose || (ln.length >= 3 && rvLoose.indexOf(ln) >= 0) || (rvLoose.length >= 3 && ln.indexOf(rvLoose) >= 0))) hits.loose = el;
+      }
+      return;
+    }
     if (opts.findKey) {
       if (key === opts.findKey) found = el;
       if (!byBase && opts.findBase && base === opts.findBase && !isHidden(el)) byBase = el;
@@ -198,6 +219,14 @@
   // Fallbacks when the exact key moved (content above it changed): same CSS path and role, then the
   // first visible control with the same role and name, then a visible link with the same href.
   if (opts.findKey) return found || byCss || byBase || byHref;
+  if (rv) {
+    // Ladder: exact role+name+nth, test id, CSS path (same role), role+name at another index,
+    // link href (same role), then a loose name match (case, digits, containment). Anything past
+    // `testId` means the screen drifted from the snapshot; null means the control is gone.
+    var order = ['key', 'testId', 'css', 'roleName', 'href', 'loose'];
+    for (var i = 0; i < order.length; i++) if (hits[order[i]]) return { element: hits[order[i]], via: order[i] };
+    return null;
+  }
 
   var dialogs = Array.prototype.slice.call(document.querySelectorAll('dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"]'))
     .filter(function (d) { return !isHidden(d); })
