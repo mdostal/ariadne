@@ -33,7 +33,8 @@ byte-compared against the pre-split server in `test/fixture-app.test.ts`, and no
 page starts at `fx.v2Url` or at that page. Add new pages under `/v2/`, never to a v1 page. The one
 other section is `/depth` (depth-semantics-best-first), which nothing links to: crawls start at
 `<fixture>/depth`. Likewise nothing links into `/v2/quest/` (crawl-mode-flows): crawls start at
-`<fixture>/v2/quest/`.
+`<fixture>/v2/quest/`. The same holds for `/v2/atlas/` (flow-suggester): crawls start at
+`<fixture>/v2/atlas/`.
 
 ## Route table
 
@@ -51,13 +52,13 @@ other section is `/depth` (depth-semantics-best-first), which nothing links to: 
 | `/v2/campaigns/3` | html | campaign detail | crawls |
 | `/v2/campaigns/new/step-1` | html | wizard step 1: "Step 1 of 3", ol "Progress" with `aria-current="step"`, Next link | collector-structure-facts (StepMarkers), path-cost-engine-a |
 | `/v2/campaigns/new/step-2` | html | wizard step 2: "Step 2 of 3", Back and Next links | collector-structure-facts, path-cost-engine-a |
-| `/v2/campaigns/new/step-3` | html | wizard step 3: "Step 3 of 3", Back link, risky "Publish" button (POST /v2/api/publish) | collector-structure-facts, path-cost-engine-a, viewport-presets-crawl-sets |
+| `/v2/campaigns/new/step-3` | html | wizard step 3: "Step 3 of 3", Back link, risky "Publish" button, the submit of an unnamed inline form (POST /v2/api/publish; no landmark, same place) | collector-structure-facts, path-cost-engine-a, viewport-presets-crawl-sets, flow-suggester (wizard + form-submit) |
 | `/v2/audience` | html | people table, tag list, "Refresh list" button (pressed; its POST /v2/api/mutate is aborted) | collector-structure-facts, crawl safety |
 | `/v2/audience/segments` | html | `role="grid"` "Segments"; each segment-name gridcell holds a link (to /v2/audience#segment-…) | collector-structure-facts |
 | `/v2/settings` | html | form landmark "Profile" (POST /v2/settings/save): name `aria-required="true"`, email `required`, bio optional, risky "Save settings" submit | collector-structure-facts (required inputs) |
-| `/v2/help` | html | FAQ (definition list) | crawls |
+| `/v2/help` | html | FAQ (definition list); a form (POST /v2/help/questions) with a "Question" input and two submits: "Add question" and "Save * all" (formaction /v2/help/save-all), both mapped and never pressed | crawls, flow-suggester (verb, form-submit, SEC MOD-9 "*") |
 | `/v2/search` | html | echoes `q` (HTML-escaped); `/v2/search?draft=1` is the path+query robots target | robots-txt-respect |
-| `/v2/robots-links` | html | links to /private/report, /private/public-note, /v2/search?draft=1, /v2/search?q=ok; button "Open private page" doing `location.href='/private/js'`; button "Show private notes" (`history.pushState` to /private/soft, then renders h1 "Private notes" client-side); button "Show notes tab" (`history.pushState` to `/v2/robots-links?tab=notes`, shows the "Notes" panel, which the server also renders for `?tab=notes`); `<img src="/private/pixel.svg">` | robots-txt-respect |
+| `/v2/robots-links` | html | links to /private/report, /private/public-note, /v2/search?draft=1, /v2/search?q=ok; button "Open private page" doing `location.href='/private/js'`; button "Show private notes" (`history.pushState` to /private/soft, then renders h1 "Private notes" and a "Create private note" button client-side); button "Show notes tab" (`history.pushState` to `/v2/robots-links?tab=notes`, shows the "Notes" panel, which the server also renders for `?tab=notes`); `<img src="/private/pixel.svg">` | robots-txt-respect, flow-suggester |
 | `/private/report` | html | disallowed by the standard robots.txt (link target) | robots-txt-respect |
 | `/private/js` | html | disallowed (JS navigation target) | robots-txt-respect |
 | `/v2/robots-redirects` | html | links "Go private", "Go private twice", "Go public note", "Go insights" and "Go cookie hop" to the redirects below; button "Open partner page" navigating to the second listener's `/x/to-private`, and button "Open partner window" opening it in a popup (`window.open`); not linked from anywhere | robots-txt-respect |
@@ -120,6 +121,34 @@ other section is `/depth` (depth-semantics-best-first), which nothing links to: 
 | `/v2/quest/east/cellar-tour/six` | html | last decoy stop; "Back to the wing" -> /v2/quest/east | crawl-mode-flows |
 | `/v2/quest/east/passage` | html | "Passage"; "Go down" -> /v2/quest/east/cellar | crawl-mode-flows |
 | `/v2/quest/east/cellar` | html | the plateau-fallback target: h1 "Wine cellar vault" | crawl-mode-flows |
+| `/v2/atlas/` | html | atlas hub: nav "Main" with the seven regions (North, South, East, West, Centre, Harbor, Star), a form submit "New region" (POST /v2/atlas/regions, never pressed); reachable only as startUrl `<fixture>/v2/atlas/` (nothing links into /v2/atlas/) | flow-suggester |
+| `/v2/atlas/north` | html | region "North region": link "Atlas hub", links to its four places | flow-suggester |
+| `/v2/atlas/north/alpha` | html | place "North alpha": link "Up to North", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/north/beta` | html | place "North beta": link "Up to North", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/north/gamma` | html | place "North gamma": link "Up to North", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/north/delta` | html | place "North delta": link "Up to North", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/south` | html | region "South region": link "Atlas hub", links to its four places | flow-suggester |
+| `/v2/atlas/south/alpha` | html | place "South alpha": link "Up to South", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/south/beta` | html | place "South beta": link "Up to South", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/south/gamma` | html | place "South gamma": link "Up to South", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/south/delta` | html | place "South delta": link "Up to South", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/east` | html | region "East region": link "Atlas hub", links to its four places | flow-suggester |
+| `/v2/atlas/east/alpha` | html | place "East alpha": link "Up to East", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/east/beta` | html | place "East beta": link "Up to East", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/east/gamma` | html | place "East gamma": link "Up to East", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/east/delta` | html | place "East delta": link "Up to East", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/west` | html | region "West region": link "Atlas hub", links to its four places | flow-suggester |
+| `/v2/atlas/west/alpha` | html | place "West alpha": link "Up to West", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/west/beta` | html | place "West beta": link "Up to West", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/west/gamma` | html | place "West gamma": link "Up to West", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/west/delta` | html | place "West delta": link "Up to West", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/centre` | html | region "Centre region": link "Atlas hub", links to its four places | flow-suggester |
+| `/v2/atlas/centre/alpha` | html | place "Centre alpha": link "Up to Centre", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/centre/beta` | html | place "Centre beta": link "Up to Centre", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/centre/gamma` | html | place "Centre gamma": link "Up to Centre", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/centre/delta` | html | place "Centre delta": link "Up to Centre", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
+| `/v2/atlas/harbor` | html | leaf region "Harbor region": link "Atlas hub" only (the hub's unexplored entry the 25-state betweenness pass suggests) | flow-suggester |
+| `/v2/atlas/st*r` | html | leaf region "Star region": link "Atlas hub" only (its route holds '*': a betweenness-entry the suggester skips, SEC MOD-9) | flow-suggester |
 
 Served by the second listener only (`fx.crossOriginUrl`):
 

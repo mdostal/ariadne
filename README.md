@@ -218,6 +218,17 @@ first phase of a full-mode crawl, then keeps mapping everything (`checkpoint.jso
 `full`); a flow it never reaches is `not-found` once the full phase ends. `--flows-first` needs
 `--mode full`. Joined flows are never walked. Every crawl also writes `features.json` when it ends.
 
+**Suggested flows.** Every crawl, in every mode, proposes candidate flows as it goes and prints each
+new one (`  suggest <id> <name>`): controls named with a creation verb ("New campaign", "Add
+question"), form submits, the last step of a wizard, "Create ..."/"New ..." dialogs, and a hub's
+entry into an unexplored part of the app (betweenness, computed every 25 new states and at the end).
+They are written to `runs/<id>/suggestions.json`, which only the crawler writes; ids stay the same
+across viewports and re-crawls, and `--resume` keeps every earlier one. The suggester only reads
+what was captured: it never presses, types or navigates. Accepting or rejecting a suggestion goes
+to the target overlay, never to the file. Config: `"suggest": { "enabled": true, "betweennessEvery":
+25 }` (both are left out of `configHash` at these defaults). Rules, ids and score:
+[docs/flows.md](docs/flows.md#suggester).
+
 ```bash
 npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport desktop --mode flows
 npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport desktop --mode full --flows-first --session-limit 1800
@@ -616,7 +627,7 @@ Everything target-specific is in a JSON config (`configs/*.json`), merged over t
 `src/config.ts`: start URL, role (`storageState` for a signed-in test user), budgets, politeness,
 safety patterns, routes to skip, typing rules (which text fields to fill, and with what), and
 signature tuning (`ignoreQueryParams`, `ignoreSelectors` for carousels or tickers,
-`similarityThreshold`), and `screenshots`. Viewports default to desktop 1280x800 and phone 390x844 (touch, mobile).
+`similarityThreshold`), `screenshots`, and the flow suggester (`suggest: { enabled, betweennessEvery }`). Viewports default to desktop 1280x800 and phone 390x844 (touch, mobile).
 `target`, the role name and viewport names become part of file paths, so each must match
 `^[a-z0-9][a-z0-9-]{0,63}$`.
 

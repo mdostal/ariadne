@@ -718,9 +718,9 @@ test("AC2 (fixture): `to.control` Publish on the wizard's last step ends with a 
   assert.equal(last.blocked, true);
   assert.equal(last.control!.name, 'Publish');
   assert.equal(last.control!.role, 'button');
-  // The fixture's Publish is a type="button" control whose name matches a destructive pattern, so the
-  // crawler records risk 'destructive' (test/crawler.test.ts asserts the same); 'form-submit' is the
-  // settings form below.
+  // The fixture's Publish is the submit of an inline form (flow-suggester), but its name matches a
+  // destructive pattern, which the safety rules check before form-submit, so the crawler records risk
+  // 'destructive' (test/crawler.test.ts asserts the same); 'form-submit' is the settings form below.
   const step3 = graphB.states.find((s) => s.id === last.from)!;
   const recorded = step3.controls.find((c) => c.name === 'Publish')!;
   assert.equal(last.control, recorded);

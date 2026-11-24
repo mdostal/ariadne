@@ -12,6 +12,7 @@ import { crawl } from '../src/crawler.ts';
 import { startFixture, ROBOTS_STANDARD, type Fixture } from './fixtures/server.ts';
 import { assetRoutes, crossOriginAssetRoutes, crossOriginRedirectRoutes, htmlRoutes, redirectRoutes, streamRoutes } from './fixtures/pages/index.ts';
 import { startExemplarSite } from './fixtures/exemplar-site.ts';
+import { ATLAS_LEAVES, ATLAS_PLACES, ATLAS_REGIONS } from './fixtures/pages/v2-atlas.ts';
 
 let fx: Fixture;
 const made: string[] = [];
@@ -51,13 +52,13 @@ const MARKERS: Record<string, string[]> = {
   '/v2/campaigns/3': ['Campaign: Autumn digest'],
   '/v2/campaigns/new/step-1': ['Step 1 of 3', '<li aria-current="step">Details</li>', 'href="/v2/campaigns/new/step-2">Next</a>'],
   '/v2/campaigns/new/step-2': ['Step 2 of 3', '<ol aria-label="Progress">', '<li aria-current="step">Audience</li>', '>Back</a>', '>Next</a>'],
-  '/v2/campaigns/new/step-3': ['Step 3 of 3', '<li aria-current="step">Review</li>', "fetch('/v2/api/publish',{method:'POST'})\">Publish</button>"],
+  '/v2/campaigns/new/step-3': ['Step 3 of 3', '<li aria-current="step">Review</li>', '<form method="post" action="/v2/api/publish" style="display:inline"><button type="submit">Publish</button></form>'],
   '/v2/audience': ['<table>', '<ul>', "fetch('/v2/api/mutate',{method:'POST'})\">Refresh list</button>"],
   '/v2/audience/segments': ['role="grid"', 'role="gridcell"'],
   '/v2/settings': ['action="/v2/settings/save"', 'aria-label="Profile"', '>Save settings</button>'],
-  '/v2/help': ['id="faq"'],
+  '/v2/help': ['id="faq"', 'action="/v2/help/questions"', '>Add question</button>', 'formaction="/v2/help/save-all">Save * all</button>'],
   '/v2/search': ['Results for'],
-  '/v2/robots-links': ['href="/private/report"', 'href="/private/public-note"', 'href="/v2/search?draft=1"', 'href="/v2/search?q=ok"', "location.href='/private/js'\">Open private page</button>", '<img src="/private/pixel.svg" alt="pixel"', "history.pushState({}, '', '/private/soft')", '>Show private notes</button>', "history.pushState({}, '', '/v2/robots-links?tab=notes')", '>Show notes tab</button>'],
+  '/v2/robots-links': ['href="/private/report"', 'href="/private/public-note"', 'href="/v2/search?draft=1"', 'href="/v2/search?q=ok"', "location.href='/private/js'\">Open private page</button>", '<img src="/private/pixel.svg" alt="pixel"', "history.pushState({}, '', '/private/soft')", '>Show private notes</button>', '<button type=button>Create private note</button>', "history.pushState({}, '', '/v2/robots-links?tab=notes')", '>Show notes tab</button>'],
   '/private/report': ['Private report'],
   '/private/js': ['Private JS target'],
   '/private/soft': ['Private notes'],
@@ -110,6 +111,11 @@ const MARKERS: Record<string, string[]> = {
   '/v2/quest/east/cellar-tour/six': ['Wine cellar vault tour', 'href="/v2/quest/east">Back to the wing</a>'],
   '/v2/quest/east/passage': ['href="/v2/quest/east/cellar">Go down</a>'],
   '/v2/quest/east/cellar': ['<h1>Wine cellar vault</h1>'],
+  '/v2/atlas/': ['<nav aria-label="Main">', 'href="/v2/atlas/st*r">Star</a>', 'action="/v2/atlas/regions"><button type="submit">New region</button>'],
+  ...Object.fromEntries(Object.entries(ATLAS_REGIONS).flatMap(([slug, label]) => [
+    [`/v2/atlas/${slug}`, [`<h1>${label} region</h1>`, 'href="/v2/atlas/">Atlas hub</a>']],
+    ...(ATLAS_LEAVES.includes(slug) ? [] : ATLAS_PLACES).map((p) => [`/v2/atlas/${slug}/${p}`, [`<h1>${label} ${p}</h1>`, `href="/v2/atlas/${slug}">Up to ${label}</a>`, '>Add pin</button>']]),
+  ])),
 };
 
 const v1Routes = Object.keys(V1_BODIES);

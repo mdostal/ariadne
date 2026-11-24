@@ -1,9 +1,10 @@
 // The v2 app: a hub with every landmark, a nav with feature subtrees, lists, tables, a grid, a
 // "Create campaign" dialog, a 3-step wizard ending on a risky Publish, and a required-field form.
 // No v1 page links here. Control names are chosen against DEFAULTS.safety (src/config.ts):
-// "New campaign" opens the dialog and is pressed; "Create", "Save settings", "Search" (form
-// submits) and "Publish" (destructive) are mapped and never pressed. "Refresh list" is pressed and
-// its POST /v2/api/mutate is aborted by blockMutatingRequests.
+// "New campaign" opens the dialog and is pressed; "Create", "Save settings", "Search", "Add
+// question" and "Save * all" (form submits) and "Publish" (destructive, and a submit of an inline
+// form so the flow suggester's wizard and form-submit rules both find it) are mapped and never
+// pressed. "Refresh list" is pressed and its POST /v2/api/mutate is aborted by blockMutatingRequests.
 import type { HtmlRoutes } from './index.ts';
 
 const mainNav = `<nav aria-label="Main"><ul>
@@ -34,7 +35,8 @@ function wizardStep(n: number): string {
     `<p>Choose who receives this campaign.</p><ul><li>All subscribers</li><li>Active in the last 30 days</li></ul>`,
     `<p>Review the campaign, then publish it.</p>`,
   ][n - 1];
-  const publish = n === 3 ? `<button type="button" onclick="fetch('/v2/api/publish',{method:'POST'})">Publish</button>` : '';
+  // An unnamed inline form: no landmark, and Publish stays where it was.
+  const publish = n === 3 ? `<form method="post" action="/v2/api/publish" style="display:inline"><button type="submit">Publish</button></form>` : '';
   return `${header}<main><h1>New campaign</h1>
     <p class="step-label">Step ${n} of 3</p>
     <ol aria-label="Progress">${progress}</ol>
@@ -107,7 +109,11 @@ export const v2App: HtmlRoutes = {
       <button type="submit">Save settings</button>
     </form></main>`,
 
+  // The question form (flow-suggester): "Add question" (a creation verb and a submit) and "Save * all",
+  // whose '*' a suggestion must never turn into a wildcard (SEC MOD-9). Both are form submits: mapped,
+  // never pressed, so neither POST is ever sent.
   '/v2/help': `${header}${mainNav}<main><h1>Help</h1>
     <h2 id="faq">FAQ</h2>
-    <dl><dt>How do I start a campaign?</dt><dd>Open the campaign wizard from the Campaigns menu.</dd><dt>Who sees a draft?</dt><dd>Only your team.</dd></dl></main>`,
+    <dl><dt>How do I start a campaign?</dt><dd>Open the campaign wizard from the Campaigns menu.</dd><dt>Who sees a draft?</dt><dd>Only your team.</dd></dl>
+    <form method="post" action="/v2/help/questions"><label>Question <input name="question"></label> <button type="submit">Add question</button> <button type="submit" formaction="/v2/help/save-all">Save * all</button></form></main>`,
 };

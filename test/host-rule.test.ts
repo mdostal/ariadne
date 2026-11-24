@@ -620,8 +620,8 @@ test('a CLI crawl leaves HOME empty, locks under ARIADNE_HOME, writes only priva
     assert.match(runs[0], /^fixture-signed-out-desktop-\d{8}T\d{6}Z$/);
     const runDir = join(out, runs[0]);
     assert.match(r.out, new RegExp(`graph: ${runDir}/graph\\.json`));
-    // features.json: written at every finish (crawl-mode-flows).
-    assert.deepEqual(readdirSync(runDir).sort(), ['checkpoint.json', 'features.json', 'graph.json', 'graph.sqlite', 'robots.json', 'screens']);
+    // features.json: written at every finish (crawl-mode-flows); suggestions.json too (flow-suggester).
+    assert.deepEqual(readdirSync(runDir).sort(), ['checkpoint.json', 'features.json', 'graph.json', 'graph.sqlite', 'robots.json', 'screens', 'suggestions.json']);
     const graph = readGraphJson(join(runDir, 'graph.json'));
     assert.equal(graph.snapshot.id, runs[0]);
     assert.ok(graph.edges.some((e) => !e.activated && e.risk && /Delete everything/.test(e.label)));

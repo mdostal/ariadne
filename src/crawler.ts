@@ -5,13 +5,17 @@
 // budget.hardMaxStates) is reached. `flows` has bounded's overall caps and a soft maxDepth, and walks
 // towards the declared flows (src/crawl/walkthrough.ts) until each is reached or the budget is spent;
 // `full` with flowsFirst runs a flows phase first (CheckpointV2.phase 'flows' -> 'full').
+// Every mode runs the flow suggester (src/measure/suggest.ts) on each new state: it only reads what
+// was captured, and the crawler is the single writer of runs/<id>/suggestions.json (C6).
 import { readFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   chromium, devices, request as apiRequest, type APIRequestContext, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type Page,
   type Route,
 } from 'playwright';
-import { ConfigError, configHash, DEFAULT_PLATEAU, hardStateCeiling, resolveViewport, type CrawlConfig, type ResolvedViewport } from './config.ts';
+import {
+  ConfigError, configHash, DEFAULT_PLATEAU, DEFAULTS, hardStateCeiling, resolveViewport, type CrawlConfig, type ResolvedViewport, type SuggestConfig,
+} from './config.ts';
 import { addTraversable, effectiveReplayChainLimit, isTraversable, relaxDepths } from './crawl/depth.ts';
 import {
   assertCheckpointMode, assertResumableCheckpoint, CHECKPOINT_VERSION, CrawlModeError, effectiveWeights, Frontier, userPart, type CheckpointV2, type GoalContext,
@@ -35,7 +39,11 @@ import {
 } from './model.ts';
 import { makeSafety, type SafetyRules } from './safety.ts';
 import { hashMeasureConfig, isJoinedFlow, type FlowDecl, type FlowId } from './measure/config.ts';
+import { startState } from './measure/graph.ts';
 import { matchablePageFromRaw, matchablePageFromState, matches, type MatchablePage } from './measure/matcher.ts';
+import {
+  betweennessEntries, betweennessInterval, parseSuggestionsFile, suggestForState, SuggestionSet, suggestionsFile, type BetweennessResult, type Suggestion, type SuggestContext,
+} from './measure/suggest.ts';
 import { isNearDuplicate, signatureOf, signatureParts, type SignatureParts } from './signature.ts';
 import { writeFileAtomic, writeGraphJson, writeGraphSqlite } from './store.ts';
 import { waitForLoad } from './lock.ts';
@@ -43,6 +51,9 @@ import { confine, ensurePrivateDir, runsRoot } from './paths.ts';
 
 const COLLECT_SRC = readFileSync(new URL('./browser/collect.js', import.meta.url), 'utf8').trim();
 const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+
+/** The flow suggester's file in the run directory (C6 SuggestionsFile). The crawler is its single writer. */
+export const SUGGESTIONS_FILE = 'suggestions.json';
 
 /** checkpoint.json: CheckpointV2 (C8, src/crawl/frontier.ts). A v1 checkpoint ({ graph, queue, sigParts }) is refused on --resume. */
 export type Checkpoint = CheckpointV2;
@@ -359,6 +370,24 @@ export class Crawler {
   private goalFlows: FlowDecl[];
   /** Flow id -> the first state, in discovery order, that satisfies its `to`. In memory only; read-only outside addState. */
   private goalHitMap = new Map<FlowId, string>();
+  /** suggest.enabled and suggest.betweennessEvery in force (the defaults for a config that skipped validate()). */
+  private readonly suggestCfg: SuggestConfig;
+  /**
+   * What this crawl has suggested (C6), in first-seen order; null while the suggester is off:
+   * suggest.enabled false, or a suggestions.json that could not be read on --resume (kept as it is).
+   */
+  private suggestions: SuggestionSet | null = null;
+  /** The start state's route: every suggestion's `from`. Set by the first state the suggester sees. */
+  private suggestStartRoute: string | null = null;
+  /** States recorded since the last betweenness pass (this session). */
+  private suggestSincePass = 0;
+  /** This session's suggester time in ms (per-state rules; betweenness passes), passes and new ids: logged at finish. */
+  private suggestRuleMs = 0;
+  private suggestPassMs = 0;
+  private suggestPasses = 0;
+  private suggestNew = 0;
+  /** A suggester error is logged once; it never stops the crawl. */
+  private suggestErrorLogged = false;
 
   private readonly startOrigin: string;
 
@@ -396,6 +425,8 @@ export class Crawler {
       this.phase = this.flowsFirst ? 'flows' : null;
     }
     this.frontier = new Frontier(this.frontierOptions());
+    this.suggestCfg = { ...DEFAULTS.suggest, ...(this.cfg.suggest ?? {}) };
+    if (this.suggestCfg.enabled) this.suggestions = new SuggestionSet();
     this.cfgHash = configHash(this.cfg);
     this.mcHash = this.cfg.measureConfig ? hashMeasureConfig(this.cfg.measureConfig) : null;
   }
@@ -1258,6 +1289,8 @@ export class Crawler {
     this.chunkIndex = count(cp.chunk?.index) + 1;
     this.chunksCompleted = count(cp.chunk?.completed);
     this.runDir = dir;
+    // Every earlier suggestion stays, with its firstSeenAt and evidence: entries are never removed.
+    if (this.suggestions !== null) this.loadSuggestions();
     for (const s of this.graph.states) {
       this.states.set(s.id, s);
       this.routeCounts.set(s.route, (this.routeCounts.get(s.route) ?? 0) + 1);
@@ -1397,6 +1430,7 @@ export class Crawler {
       else this.walk.touch(this.exploredTotal);
       this.walk.reconcileFeatures(deriveFeatures(this.graph, null).features);
     }
+    this.finishSuggestions();
     this.checkpoint();
     writeGraphJson(this.graph, join(this.runDir, 'graph.json'));
     writeGraphSqlite(this.graph, join(this.runDir, 'graph.sqlite'));
@@ -1666,7 +1700,137 @@ export class Crawler {
         if (this.phase !== 'full') this.rescore(`reached ${reached.join(', ')}`);
       }
     }
+    // The flow suggester (flow-suggester): read-only, like the goal hook. It looks at the recorded
+    // state and its collected page; it never presses, types, navigates or touches the frontier.
+    this.suggestFor(st, raw);
     return st;
+  }
+
+  // ---------- flow suggester (flow-suggester, C6) ----------
+
+  /**
+   * On --resume: the run directory's suggestions.json, so every earlier suggestion keeps its id,
+   * firstSeenAt and evidence. None yet: start empty. One that cannot be read (corrupt, another
+   * version or snapshot) is kept as it is and the suggester is off for this session: rewriting it
+   * would remove its entries.
+   */
+  private loadSuggestions(): void {
+    const file = join(this.runDir, SUGGESTIONS_FILE);
+    if (!existsSync(file)) return;
+    try {
+      const f = parseSuggestionsFile(readFileSync(file, 'utf8'), this.graph.snapshot.id);
+      this.suggestions = new SuggestionSet(f.suggestions);
+      this.log(`suggest: resumed ${f.suggestions.length} suggestion${f.suggestions.length === 1 ? '' : 's'} from ${SUGGESTIONS_FILE}`);
+    } catch (e) {
+      this.suggestions = null;
+      this.log(`warning: ${SUGGESTIONS_FILE} not read (${(e as Error).message.split('\n')[0]}); the suggester is off for this session and the file is kept`);
+    }
+  }
+
+  /** What every rule needs: the start route, the live route-prefix and feature functions, the snapshot and the time. */
+  private suggestContext(): SuggestContext | null {
+    if (this.suggestStartRoute === null) {
+      const start = startState(this.graph) ?? this.graph.states[0];
+      if (start === undefined) return null;
+      this.suggestStartRoute = start.route;
+      // SEC MOD-9: a route is compared without the name fold, so a '*' in it would be a glob. No
+      // suggestion can name such a start route as its `from` (suggest.ts refuses it).
+      if (start.route.includes('*')) this.log(`suggest: the start route ${start.route} holds '*': no suggestion can start there (SEC MOD-9)`);
+    }
+    return {
+      startRoute: this.suggestStartRoute,
+      prefixOf: (r) => this.live.prefixOf(r),
+      featureOf: (r) => this.live.featureOf(r),
+      snapshotId: this.graph.snapshot.id,
+      now: new Date().toISOString(),
+    };
+  }
+
+  /** A suggester failure is logged (once) and never stops or changes the crawl. */
+  private suggestError(e: unknown): void {
+    if (this.suggestErrorLogged) return;
+    this.suggestErrorLogged = true;
+    this.log(`warning: the flow suggester failed (${(e as Error)?.message?.split('\n')[0] ?? String(e)}); the crawl goes on`);
+  }
+
+  /**
+   * The per-state rules on a newly recorded state, then a betweenness pass once
+   * betweennessInterval(suggest.betweennessEvery, states) new states have been recorded since the
+   * last one: every 25 on a small crawl, every 10% of the graph on a large one (Brandes is O(V * E),
+   * so it never runs per state, and its total stays a small multiple of the final pass).
+   */
+  private suggestFor(st: State, raw: RawPage): void {
+    if (this.suggestions === null) return;
+    const ctx = this.suggestContext();
+    if (ctx === null) return;
+    const t0 = performance.now();
+    try {
+      this.absorbSuggestions(suggestForState({ ...ctx, state: st, raw }));
+    } catch (e) {
+      this.suggestError(e);
+    } finally {
+      this.suggestRuleMs += performance.now() - t0;
+    }
+    this.suggestSincePass++;
+    if (this.suggestSincePass >= betweennessInterval(this.suggestCfg.betweennessEvery, this.graph.states.length)) this.betweennessPass(`${this.suggestSincePass} new states`);
+  }
+
+  /**
+   * The betweenness-entry rule over the graph as it stands; still-unexplored means still queued and
+   * not the state being explored now. Logged with its time. Nothing is computed below
+   * MIN_BETWEENNESS_STATES states.
+   */
+  private betweennessPass(why: string): void {
+    this.suggestSincePass = 0;
+    if (this.suggestions === null) return;
+    const ctx = this.suggestContext();
+    if (ctx === null) return;
+    const t0 = performance.now();
+    let r: BetweennessResult;
+    try {
+      const unexplored = new Set(this.frontier.list().map((e) => e.stateId));
+      if (this.exploring !== null) unexplored.delete(this.exploring);
+      r = betweennessEntries(this.graph, unexplored, ctx);
+    } catch (e) {
+      this.suggestError(e);
+      return;
+    }
+    const ms = performance.now() - t0;
+    if (!r.computed) return;
+    this.suggestPasses++;
+    this.suggestPassMs += ms;
+    for (const line of r.skipped) this.log(`  ${line}`);
+    this.log(`  suggest: betweenness pass (${why}) over ${this.graph.states.length} states in ${ms.toFixed(1)} ms: p90 ${r.p90!.toFixed(4)}, ${r.suggestions.length} entr${r.suggestions.length === 1 ? 'y' : 'ies'}`);
+    this.absorbSuggestions(r.suggestions);
+  }
+
+  /** Adds what the rules found; logs each new id ('suggest <id> <name>') and rewrites the file when anything changed. */
+  private absorbSuggestions(found: readonly Suggestion[]): void {
+    if (this.suggestions === null || found.length === 0) return;
+    const { added, changed } = this.suggestions.add(found);
+    for (const s of added) this.log(`  suggest ${s.id} ${s.name}`);
+    this.suggestNew += added.length;
+    if (changed) this.writeSuggestions();
+  }
+
+  /** suggestions.json, rewritten atomically (writeFileAtomic: 0600, rename). A failure is logged, never fatal. */
+  private writeSuggestions(): void {
+    if (this.suggestions === null) return;
+    try {
+      const file = suggestionsFile(this.graph.snapshot.id, this.graph.snapshot.crawlSet ?? null, this.suggestions.list());
+      writeFileAtomic(join(this.runDir, SUGGESTIONS_FILE), JSON.stringify(file, null, 2));
+    } catch (e) {
+      this.log(`warning: ${SUGGESTIONS_FILE} not written: ${(e as Error).message.split('\n')[0]}`);
+    }
+  }
+
+  /** At every finish: one more betweenness pass, the file (written even when empty), and the suggester's time. */
+  private finishSuggestions(): void {
+    if (this.suggestions === null) return;
+    this.betweennessPass('crawl end');
+    this.writeSuggestions();
+    const n = this.suggestions.size;
+    this.log(`suggest: ${n} suggestion${n === 1 ? '' : 's'} (${this.suggestNew} new this session); suggester ${(this.suggestRuleMs + this.suggestPassMs).toFixed(1)} ms: rules ${this.suggestRuleMs.toFixed(1)} ms, betweenness ${this.suggestPasses} pass${this.suggestPasses === 1 ? '' : 'es'} ${this.suggestPassMs.toFixed(1)} ms`);
   }
 
   private isOn(st: State, raw: RawPage): boolean {

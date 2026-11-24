@@ -1,7 +1,7 @@
 id: flow-suggester
 epic: ui-complexity-scoring
 title: Rule-based flow suggester run per new state; the crawler is the single writer of suggestions.json
-status: pending
+status: in_progress
 complexity: high
 methodology: bdd
 step: 4b
@@ -87,7 +87,7 @@ code_examples:
 design_decisions:
   - {decision: "Rules (input: the recorded State plus its RawPage). verb: a visible control whose normalized name contains a whole word in [create, new, add, invite, connect, build, set up, upload] -> to {control: {role, name}}. form-submit: a RawControl with isSubmit && inForm (blocked or not) -> to {control: {role, name}}. wizard: stepMarkers with current === total (total >= 2), or ariaCurrentStep with no later step, -> to {control} of the first submit on that state. create-dialog: an open dialog whose name matches /^(create|new)\\b/i -> to {dialog: name}. betweenness-entry: a state with betweenness >= p90 (only when >= 10 states) and a traversable out-edge to a still-unexplored state whose route prefix differs -> to {route: that state's route}.", rationale: "§3a Slice 4 rules made deterministic; same target from two rules collapses by id."}
   - {decision: "from = {route: start state's route} for every suggestion; name = control name, dialog name, or 'Explore <route>'.", rationale: "C6 requires a from matcher; flows default to the start state."}
-  - {decision: "id = sha256(canonical(to) + '|' + routePrefix).slice(0, 16). canonical = JSON with keys sorted recursively; string TextPatterns pass through normalizeName; regex objects kept verbatim. routePrefix = the route-prefix function exported by src/measure/features.ts applied to the evidence state's route. navLandmark and featureId never enter the id.", rationale: "C6 pinned id; stable across viewports and nav changes (R27)."}
+  - {decision: "id = sha256(canonical(to) + '|' + routePrefix).slice(0, 16). canonical = JSON with keys sorted recursively; string TextPatterns pass through normalizeName, except a string route, which is only lower-cased [C6 AMENDMENT, planner decision, optimize round: no digit fold and no 80-character cut for routes, so /step-1 vs /step-2 and /reports/q1 vs /q2 stay distinct ids]; regex objects kept verbatim. routePrefix = the route-prefix function exported by src/measure/features.ts applied to the evidence state's route. navLandmark and featureId never enter the id.", rationale: "C6 pinned id; stable across viewports and nav changes (R27)."}
   - {decision: "featureId = the live feature approximation from src/measure/features.ts (display and grouping only).", rationale: "§3b #9; never part of the id."}
   - {decision: "score = sum over distinct rules in evidence of {wizard 5, create-dialog 4, form-submit 3, verb 3, betweenness-entry 2} + (evidence count - 1). Merge appends evidence (cap 5, first-seen order) and keeps firstSeenAt. Ranking and the display cap happen at read time only.", rationale: "Deterministic ranking (R12) without deleting entries."}
   - {decision: "Write suggestions.json (atomic) immediately whenever a new id or new evidence appears; on --resume load the existing file first. Betweenness runs every suggest.betweennessEvery (default 25) new states and once at crawl end.", rationale: "Single writer, crash-safe, bounded per-state cost (performance:audit)."}

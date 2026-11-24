@@ -256,6 +256,98 @@ interface Walkthrough {
   fallback; add a `via` stop that names a page on the way. `--flows-first` turns to its full phase once every flow is reached or every unreached
   flow's fallback has nothing left to expand.
 
+## Suggester
+
+Every crawl, in every mode, proposes candidate flows from five deterministic rules and keeps
+`runs/<id>/suggestions.json` current (C6, docs/graph-schema.md). The suggester is a pure function
+over what the crawl captured (`src/measure/suggest.ts`): the crawler calls it on each newly recorded
+state, after `addState`. It never presses, types or navigates, never touches the frontier, and never
+writes the overlay or a tracked file. A suggestion becomes a flow only when someone accepts it
+(flows-accept-cli writes it to the overlay as `sugg-<first 8 hex of its id>`).
+
+### Rules
+
+The four per-state rules read the recorded state and the page it was collected from (`RawPage`).
+Only non-hidden controls count.
+
+| Rule | Fires on | `to` |
+|---|---|---|
+| `verb` | a control whose normalized name holds a whole word among create, new, add, invite, connect, build, set up, upload ("Address" and "Renew" do not) | `{ control: { role, name } }` |
+| `form-submit` | a submit control inside a form, blocked or not (`isSubmit && inForm`) | `{ control: { role, name } }` |
+| `wizard` | the last step of a wizard: "Step n of m" text with n = m (m >= 2), or, with no such text, `aria-current="step"` and no visible control named "Next ..." or "Continue ..." | `{ control }` of the page's first submit (none: no suggestion) |
+| `create-dialog` | an open dialog named "Create ..." or "New ..." | `{ dialog: name }` |
+| `betweenness-entry` | a hub: a state whose betweenness is above 0 and at least the graph's p90 (nearest rank; only on a graph of 10 states or more), with a traversable edge to a still-unexplored state (queued, not being explored) in another route prefix | `{ route: that state's route }`, evidence on the hub |
+
+Every suggestion's `from` is `{ route: <the start state's route> }`. Its `name` is the control or
+dialog name, or `Explore <route>`. The evidence `detail` says what fired (the verb, `Step 3 of 3:
+first submit button "Publish"`, the hub's betweenness and p90).
+
+**Betweenness cadence.** Brandes betweenness (`betweenness()` in
+`src/measure/leaves/connectivity.ts`, directed, on the traversable simple view) is O(V x E), so it
+never runs per state. A pass runs once max(`suggest.betweennessEvery`, ceil(0.1 x V)) new states
+have been recorded since the last one (`betweennessInterval` in `src/measure/suggest.ts`; V is the
+graph's state count then), and once at the end of every session. Each pass is logged with its time
+(`suggest: betweenness pass (25 new states) over 25 states in 1.0 ms: ...`).
+
+Measured cost is about 14 ns x V x E: about 1 ms on the 28-state fixture, well under a second at a
+few hundred states, and about 65 s at 20,000 states (budget.hardMaxStates) with flayr's edge
+density. A fixed 25-state interval would run 800 passes on such a crawl, about 5 hours of CPU in
+all. With the interval growing at 10% of the graph, a small crawl still passes exactly every 25
+states (until 250 states), and the passes of a large crawl add up to about 6 times the final one.
+The cadence is a pure function of the state count, so the same states in the same order give the
+same passes (R2). Incremental Brandes was not chosen: it adds a lot of code, and the growing
+interval already bounds the total.
+
+### Ids and merge
+
+- `id = sha256(canonical(to) + '|' + routePrefix).slice(0, 16)`. `canonical(to)` is the matcher as
+  JSON with keys sorted recursively; a string route only lower-cased (as route matching compares
+  it), every other string pattern passed through `normalizeName` (so counters and case fold: "Inbox
+  (3)" and "Inbox (4)" are one id); `{ re }` objects kept as they are. Routes keep their digits and
+  their full length: `normalizeRoute` already made numeric segments `:id`, so what digits remain
+  name different places (`/wizard/step-1` and `/wizard/step-2`, `/reports/q1` and `/reports/q2` are
+  different ids). This is the C6 amendment of the flow-suggester optimize round. `routePrefix` is the route prefix (C7, `routePrefixOf` with the crawl's base) of the evidence
+  state. The nav landmark and the feature id never enter the id, so a nav change cannot re-key a
+  suggestion and orphan its overlay status (R27), and the same target gets the same id at every
+  viewport and in every re-crawl. `featureId` (the live feature approximation) is for display and
+  grouping only.
+- One target found by two rules, or on two states, is one suggestion: its evidence lists each
+  (rule, state) once, in first-seen order, at most 5 entries. Merging never changes `name`, `from`,
+  `to`, `featureId` or `firstSeenAt`.
+- `score` = the sum over the distinct rules in the evidence of wizard 5, create-dialog 4,
+  form-submit 3, verb 3, betweenness-entry 2, plus (evidence count - 1). The wizard's last-step
+  Publish found by the wizard and form-submit rules scores 5 + 3 + 1 = 9. Ranking and any display
+  cap happen at read time; entries are never deleted.
+
+### SEC MOD-9: crawled text is never pattern syntax
+
+Accepted suggestions carry matchers built from crawled names, so every control and dialog name goes
+through `literalText()` first: each `*` becomes a space ("Save * all" is suggested as `{ control:
+{ role: 'button', name: 'Save all' } }`, which still matches the page it came from). The suggester
+emits string patterns only, never `{ re }`, and every `from`/`to` passes the overlay's matcher
+rules (`validateStateMatcher` with `allowRegex: false`). Routes are compared without the name fold,
+so a betweenness-entry whose route holds `*` is skipped with a log line, and no suggestion is made
+from a start route that holds one.
+
+### Single writer, status in the overlay
+
+The crawler is the only writer of `suggestions.json`: it rewrites the file atomically as soon as a
+new id or new evidence appears and logs each new id (`  suggest <id> <name>`), and at the end of every
+session it writes it once more and logs the suggester's time (`suggest: N suggestions (M new this
+session); suggester X ms: rules Y ms, betweenness K passes Z ms`). On `--resume` it loads the file
+first and only adds to it. The file has no status field: accepted, rejected and priority live in
+the target overlay (`ARIADNE_HOME/targets/<target>/overlay.json`, `suggestionStatus` and
+`acceptedFlows`), written by the CLI. The CLI and the UI never write `suggestions.json`.
+
+### Config
+
+```json
+{ "suggest": { "enabled": true, "betweennessEvery": 25 } }
+```
+
+`enabled: false` turns the suggester off (no file, no log). `betweennessEvery` is a whole number
+from 1 to 1,000,000. Both are part of `configHash` only where they differ from these defaults.
+
 ## Flow resolution
 
 `resolveFlows(graph, cfg, opts)` (`src/measure/flows.ts`) takes one measured snapshot and its

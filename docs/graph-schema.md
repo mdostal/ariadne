@@ -541,14 +541,16 @@ SELECT route, title, depth FROM states WHERE snapshot_id = ? AND depth_capped = 
 
 ## Sibling artifacts
 
-Files derived from a finished `graph.json` and written next to it in `runs/<snapshot-id>/`. Each has
-its own format version; readers reject other versions. None changes graph.json or SQL_SCHEMA.
+Files derived from a finished `graph.json` and written next to it in `runs/<snapshot-id>/`
+(`suggestions.json` is kept current during the crawl too). Each has its own format version; readers
+reject other versions. None changes graph.json or SQL_SCHEMA.
 
 | File | Written by | Format |
 |---|---|---|
 | `scores.json`, `scores.sqlite` | `ariadne measure` | [measure.md](measure.md#scoresjson-member-file) (C2). `states[id].coverage` is filled from `explored`/`actionsCapped`/`depthCapped` and `app.completenessByFeature` from `features.json` ([Coverage](measure.md#coverage)) |
 | `features.json` | the end of every crawl session (any mode; `Feature.flows` from its walkthroughs), and `ariadne features` | below (C7) |
 | `walkthroughs.json` | the end of every `--mode flows` or `--mode full --flows-first` crawl session | below (C7) |
+| `suggestions.json` | the crawler only (the flow suggester), while the crawl runs and at the end of every session; never the CLI or the UI | below (C6) |
 
 One derived file sits in the set directory instead, next to `set.json`:
 
@@ -600,6 +602,37 @@ flows` or `--flows-first` crawl, also when it was interrupted (unreached flows `
 [flows.md](flows.md#walkthroughs). Types: `src/crawl/walkthrough.ts`. Read with
 `loadWalkthroughs(id)` (src/read), which returns null when the file is absent and throws
 `UnsupportedWalkthroughsError` for another version.
+
+### suggestions.json (`suggestionsVersion` 1, C6)
+
+```ts
+type SuggestRule = 'verb' | 'form-submit' | 'wizard' | 'create-dialog' | 'betweenness-entry';
+interface Suggestion {
+  id: string;                              // sha256(canonical(to) + '|' + routePrefix).slice(0, 16)
+  routePrefix: string;                     // route prefix of the evidence state; part of the id
+  name: string; from: StateMatcher; to: StateMatcher;
+  evidence: { rule: SuggestRule; stateId: string; detail: string }[];   // capped at 5
+  featureId: FeatureId | null;             // display and grouping only; never part of the id
+  score: number;
+  firstSeenAt: string; snapshotId: string;
+}
+interface SuggestionsFile {                // runs/<id>/suggestions.json; single writer: the crawler
+  suggestionsVersion: 1; snapshotId: string; crawlSet: string | null;
+  suggestions: Suggestion[];               // never removed; no status field; rewritten atomically
+}
+```
+
+Candidate flows the flow suggester proposed during the crawl, in first-seen order. The crawler is
+the only writer: it rewrites the file atomically (`writeFileAtomic`, mode 0600) as soon as a new id
+or new evidence appears, and once more at the end of every session (so a crawl with the suggester on
+always leaves one, possibly with no suggestion). On `--resume` it loads the file first, so every
+earlier suggestion keeps its id, `firstSeenAt` and evidence; entries are never removed. A file it
+cannot read is kept as it is and the suggester is off for that session. With `suggest.enabled`
+false nothing is written. A suggestion has no status: accepted, rejected and priority live only in
+the target overlay (`suggestionStatus`, below), keyed by the suggestion id. `from` and `to` are
+string patterns only (never `{ re }`), valid FlowDecl ends under the overlay's rules. Rules, ids and
+score: [flows.md](flows.md#suggester). Types and the validating parser (`parseSuggestionsFile`):
+`src/measure/suggest.ts`.
 
 ## Checkpoint v2 (`checkpoint.json`, C8)
 

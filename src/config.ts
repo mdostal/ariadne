@@ -199,7 +199,26 @@ export interface CrawlConfig {
   priorityRules: PriorityRule[];
   /** Run-queue settings (crawl-run-queue). Not part of configHash. */
   queue: QueueConfig;
+  /**
+   * The flow suggester (flow-suggester): rule-based candidate flows written to
+   * runs/<id>/suggestions.json while the crawl runs. It only reads captured pages, so it never changes
+   * what is crawled. Part of configHash only where it differs from its defaults.
+   */
+  suggest: SuggestConfig;
 }
+
+/** The `suggest` config section (flow-suggester). */
+export interface SuggestConfig {
+  /** Run the suggester and write suggestions.json (default true). */
+  enabled: boolean;
+  /** Betweenness for the betweenness-entry rule is computed once per this many new states, and once at each crawl end (default 25). */
+  betweennessEvery: number;
+}
+
+/** The default suggest.betweennessEvery. */
+export const DEFAULT_BETWEENNESS_EVERY = 25;
+/** The largest suggest.betweennessEvery. */
+export const MAX_BETWEENNESS_EVERY = 1_000_000;
 
 /** The `frontier` config section: the C8 weights plus the walkthrough plateau. */
 export type FrontierConfig = FrontierWeights & { plateau: number };
@@ -283,6 +302,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
   frontier: { goal: 1, novelty: 0.5, depthPenalty: 0.1, plateau: DEFAULT_PLATEAU },
   priorityRules: [],
   queue: { minFreeBytes: 10 * 1024 ** 3, appVersionChange: 'warn' },
+  suggest: { enabled: true, betweennessEvery: DEFAULT_BETWEENNESS_EVERY },
 };
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -311,6 +331,7 @@ const SCREENSHOT_KEYS = ['enabled', 'maskSelectors', 'maxHeightPx'];
 const QUEUE_KEYS = ['minFreeBytes', 'appVersionChange'];
 const FRONTIER_KEYS = ['goal', 'novelty', 'depthPenalty'];
 const FRONTIER_SETTINGS = [...FRONTIER_KEYS, 'plateau'];
+const SUGGEST_KEYS = ['enabled', 'betweennessEvery'];
 
 /**
  * Errors for a list of CSS selectors that the collector or the screenshot masks will run in the
@@ -426,6 +447,18 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
     }
     if (q.appVersionChange !== 'warn' && q.appVersionChange !== 'refuse') errs.push('queue.appVersionChange must be "warn" or "refuse"');
   }
+  const sg: unknown = cfg.suggest;
+  if (!isPlainObject(sg)) {
+    errs.push(`suggest must be { ${SUGGEST_KEYS.join(', ')} }`);
+  } else {
+    for (const k of Object.keys(sg)) {
+      if (!SUGGEST_KEYS.includes(k)) errs.push(`suggest.${k} is not a setting (known: ${SUGGEST_KEYS.join(', ')})`);
+    }
+    if (typeof sg.enabled !== 'boolean') errs.push('suggest.enabled must be true or false');
+    if (!(Number.isSafeInteger(sg.betweennessEvery) && (sg.betweennessEvery as number) >= 1 && (sg.betweennessEvery as number) <= MAX_BETWEENNESS_EVERY)) {
+      errs.push(`suggest.betweennessEvery must be a whole number from 1 to ${MAX_BETWEENNESS_EVERY}`);
+    }
+  }
   if (cfg.measureConfig != null) {
     try {
       validateMeasureConfig(cfg.measureConfig);
@@ -536,10 +569,11 @@ export function canonicalJson(v: unknown): string {
  * `budget.replayChainLimit` at its default (depth-semantics-best-first), `budget.hardMaxStates` at
  * its default (crawl-mode-full) and `frontier.plateau` at its default (crawl-mode-flows); any other
  * value counts. `queue` (crawl-run-queue) is left out entirely: it says how queued chunks are
- * scheduled, not what is crawled.
+ * scheduled, not what is crawled. Each `suggest` field (flow-suggester) is left out at its default
+ * (enabled true, betweennessEvery 25), so a default crawl keeps its hash; any other value counts.
  */
 export function configHash(cfg: CrawlConfig): string {
-  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, queue: _queue, ...rest } = cfg;
+  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, queue: _queue, suggest, ...rest } = cfg;
   // Budget fields added after configHash existed are left out at their defaults, so older crawl sets keep their hashes.
   let budget: Partial<BudgetConfig> | undefined = fullBudget;
   if (budget != null) {
@@ -555,10 +589,16 @@ export function configHash(cfg: CrawlConfig): string {
     if (fr.plateau === undefined || fr.plateau === DEFAULTS.frontier.plateau) delete fr.plateau;
   }
   const { plateau: _plateau, ...defaultWeights } = DEFAULTS.frontier;
+  // suggest (flow-suggester): each field left out at its default; nothing at all for a default one.
+  const sg: Partial<SuggestConfig> = { ...(suggest ?? {}) };
+  for (const k of ['enabled', 'betweennessEvery'] as const) {
+    if (sg[k] === undefined || sg[k] === DEFAULTS.suggest[k]) delete sg[k];
+  }
   const extra = {
     ...(measureConfig != null ? { measureConfig } : {}),
     ...(priorityRules != null && priorityRules.length > 0 ? { priorityRules } : {}),
     ...(fr != null && canonicalJson(fr) !== canonicalJson(defaultWeights) ? { frontier: fr } : {}),
+    ...(Object.keys(sg).length > 0 ? { suggest: sg } : {}),
   };
   return createHash('sha256').update(canonicalJson({ ...rest, budget, role, ...extra })).digest('hex');
 }

@@ -27,7 +27,7 @@ export const v2Policy: HtmlRoutes = {
       <li><a href="/v2/search?q=ok">Search ok</a></li>
     </ul>
     <button type="button" onclick="location.href='/private/js'">Open private page</button>
-    <button type="button" onclick="history.pushState({}, '', '/private/soft'); document.querySelector('main').innerHTML = '<h1>Private notes</h1><p>Rendered client-side after a pushState.</p>'">Show private notes</button>
+    <button type="button" onclick="history.pushState({}, '', '/private/soft'); document.querySelector('main').innerHTML = '<h1>Private notes</h1><p>Rendered client-side after a pushState.</p><button type=button>Create private note</button>'">Show private notes</button>
     <button type="button" onclick="history.pushState({}, '', '/v2/robots-links?tab=notes'); document.getElementById('notes').hidden = false">Show notes tab</button>
     <section id="notes" aria-label="Notes"${url.searchParams.get('tab') === 'notes' ? '' : ' hidden'}><h2>Notes</h2><p>Notes panel.</p></section>
     <img src="/private/pixel.svg" alt="pixel" width="8" height="8"></main>`,

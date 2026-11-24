@@ -9,10 +9,12 @@ import { buildConfig, ConfigError, configHash, loadConfig, type CrawlConfig } fr
 import { Crawler, crawl, type CrawlOptions } from '../src/crawler.ts';
 import { parsePriorityFlag, type CheckpointV2, type FrontierEntry } from '../src/crawl/frontier.ts';
 import { hashMeasureConfig, validateMeasureConfig, type MeasureConfig } from '../src/measure/config.ts';
-import { matchablePageFromState, matches } from '../src/measure/matcher.ts';
+import { matchablePageFromState, matches, validateStateMatcher } from '../src/measure/matcher.ts';
+import { canonical, MAX_EVIDENCE, parseSuggestionsFile, RULE_SCORES, suggestionId, type Suggestion, type SuggestionsFile, type SuggestRule } from '../src/measure/suggest.ts';
 import { readGraphJson } from '../src/store.ts';
 import type { Graph } from '../src/model.ts';
-import { startFixture, type Fixture } from './fixtures/server.ts';
+import { startFixture, type Fixture, type Hit } from './fixtures/server.ts';
+import { ATLAS_PLACES, ATLAS_REGIONS } from './fixtures/pages/v2-atlas.ts';
 
 let fx: Fixture;
 before(async () => { fx = await startFixture(); });
@@ -749,4 +751,246 @@ test('a depth lowered after --resume propagates to descendants recorded before t
   assert.deepEqual([d.explored, d.depthCapped], [true, false]);
   const hops = bfsHops(g);
   for (const s of g.states) assert.equal(s.depth, hops.get(s.id), s.route);
+});
+
+// ---------- flow-suggester (C6): the rules on the fixture, ids, resume, crawl safety ----------
+
+/** A crawl of the v2 app (the hub's /tall link, v1 and /v2/admin excluded), no screenshots. */
+function v2Cfg(outDir: string, over: Record<string, unknown> = {}): CrawlConfig {
+  return buildConfig({
+    target: 'fixture-v2',
+    startUrl: fx.v2Url,
+    budget: { maxStates: 30, maxDepth: 4, timeLimitSec: 300, perRouteCap: 6, maxActionsPerState: 40, maxSelectOptions: 2 },
+    politeness: { actionDelayMs: 250, settleTimeoutMs: 1500, navigationTimeoutMs: 10000, maxLoadAvg: 0, loadWaitSec: 1 },
+    screenshots: false,
+    excludeRoutes: ['^/(tall|pricing|about)', '^/$', '^/v2/admin/'],
+    outDir,
+    ...over,
+  });
+}
+
+/** A crawl of the /v2/atlas/ section (28 states), no screenshots. */
+function atlasCfg(outDir: string, over: Record<string, unknown> = {}): CrawlConfig {
+  return v2Cfg(outDir, { target: 'fixture-atlas', startUrl: `${fx.url}v2/atlas/`, ...over });
+}
+
+interface SuggestRun extends Recorded {
+  /** fx.hits of this crawl alone. */
+  hits: Hit[];
+  /** suggestions.json, validated (parseSuggestionsFile), or null when there is none. */
+  file: SuggestionsFile | null;
+}
+
+async function suggestRun(config: CrawlConfig, over: Parameters<typeof recordCrawl>[1] = {}): Promise<SuggestRun> {
+  fx.hits.length = 0;
+  const r = await recordCrawl(config, over);
+  const hits = [...fx.hits];
+  const path = join(r.runDir, 'suggestions.json');
+  return { ...r, hits, file: existsSync(path) ? parseSuggestionsFile(readFileSync(path, 'utf8'), r.graph.snapshot.id) : null };
+}
+
+let v2On: Promise<SuggestRun> | null = null;
+/** The v2 crawl with the suggester on (the default), desktop: shared by the tests below. */
+const v2Desktop = (): Promise<SuggestRun> => (v2On ??= suggestRun(v2Cfg(mkdtempSync(join(tmpdir(), 'ariadne-suggest-')))));
+
+const routeOf = (g: Graph, id: string): string | undefined => g.states.find((s) => s.id === id)?.route;
+/** The one suggestion whose `to` is `to`, from a state on `route`, with these rules in its evidence. */
+function suggestionFor(r: SuggestRun, to: unknown, route: string, rules: SuggestRule[]): Suggestion {
+  const s = r.file!.suggestions.find((x) => JSON.stringify(x.to) === JSON.stringify(to) && x.evidence.some((e) => routeOf(r.graph, e.stateId) === route));
+  assert.ok(s, `a suggestion to ${JSON.stringify(to)} on ${route} in ${JSON.stringify(r.file!.suggestions.map((x) => x.to))}`);
+  for (const rule of rules) assert.ok(s.evidence.some((e) => e.rule === rule && routeOf(r.graph, e.stateId) === route), `${rule} on ${route}: ${JSON.stringify(s.evidence)}`);
+  return s;
+}
+
+test('flow-suggester AC1/AC2/AC8: each rule fires on its planted v2 page, one target found twice is one suggestion, and suggestions.json is a C6 SuggestionsFile', async () => {
+  const r = await v2Desktop();
+  const g = r.graph;
+  assert.equal(g.snapshot.status, 'complete');
+  assert.ok(r.file, 'suggestions.json exists');
+  const f = r.file;
+  // AC8: the C6 file of this snapshot; no status field anywhere (parseSuggestionsFile refuses any other key).
+  assert.deepEqual([f.suggestionsVersion, f.snapshotId, f.crawlSet], [1, g.snapshot.id, g.snapshot.crawlSet]);
+  for (const s of f.suggestions) {
+    assert.deepEqual(Object.keys(s), ['id', 'routePrefix', 'name', 'from', 'to', 'evidence', 'featureId', 'score', 'firstSeenAt', 'snapshotId']);
+    assert.equal(s.id, suggestionId(s.to, s.routePrefix));
+    assert.deepEqual(s.from, { route: '/v2' }, 'every flow starts at the start state');
+    for (const m of [s.from, s.to]) validateStateMatcher(m, { allowRegex: false });
+    assert.ok(s.evidence.length >= 1 && s.evidence.length <= MAX_EVIDENCE);
+    for (const e of s.evidence) assert.ok(routeOf(g, e.stateId) !== undefined, `evidence ${e.stateId} is a state of the graph`);
+    assert.equal(r.logs.filter((m) => m === `  suggest ${s.id} ${s.name}`).length, 1, `'suggest ${s.id} ${s.name}' logged once`);
+  }
+  assert.ok(!JSON.stringify(f).includes('"status"'));
+
+  // AC1: verb on the "New ..." / "Create" / "Add ..." controls, form-submit on the required-field form,
+  // wizard on "Step 3 of 3", create-dialog on the "Create campaign" dialog.
+  suggestionFor(r, { control: { role: 'button', name: 'New campaign' } }, '/v2/campaigns', ['verb']);
+  suggestionFor(r, { control: { role: 'button', name: 'Add question' } }, '/v2/help', ['verb', 'form-submit']);
+  const create = suggestionFor(r, { control: { role: 'button', name: 'Create' } }, '/v2/campaigns', ['verb', 'form-submit']);
+  assert.ok(create.evidence.every((e) => g.states.find((s) => s.id === e.stateId)!.dialogs.includes('Create campaign')), 'the dialog\'s Create, seen only while it is open');
+  const settings = suggestionFor(r, { control: { role: 'button', name: 'Save settings' } }, '/v2/settings', ['form-submit']);
+  assert.equal(settings.score, RULE_SCORES['form-submit']);
+  const dialog = suggestionFor(r, { dialog: 'Create campaign' }, '/v2/campaigns', ['create-dialog']);
+  assert.equal(dialog.routePrefix, '/v2/campaigns');
+
+  // AC2: the wizard's Publish (a submit of an inline form) is found by both rules: one suggestion.
+  const publish = f.suggestions.filter((s) => JSON.stringify(s.to) === JSON.stringify({ control: { role: 'button', name: 'Publish' } }));
+  assert.equal(publish.length, 1, 'one suggestion for the wizard\'s Publish');
+  assert.deepEqual(publish[0].evidence.map((e) => [e.rule, routeOf(g, e.stateId)]), [['form-submit', '/v2/campaigns/new/step-3'], ['wizard', '/v2/campaigns/new/step-3']]);
+  assert.match(publish[0].evidence[1].detail, /^Step 3 of 3: first submit button "Publish"$/);
+  assert.equal(publish[0].score, RULE_SCORES.wizard + RULE_SCORES['form-submit'] + 1);
+  assert.equal(publish[0].id, suggestionId({ control: { role: 'button', name: 'Publish' } }, '/v2/campaigns'));
+
+  // SEC MOD-9: "Save * all" is suggested as the literal "Save all", and still matches its evidence state.
+  const saveAll = suggestionFor(r, { control: { role: 'button', name: 'Save all' } }, '/v2/help', ['form-submit']);
+  const help = g.states.find((s) => s.id === saveAll.evidence[0].stateId)!;
+  assert.ok(help.controls.some((c) => c.name === 'Save * all'), 'the crawled name holds the "*"');
+  assert.ok(matches(saveAll.to, matchablePageFromState(help)));
+  assert.ok(!JSON.stringify(f.suggestions.map((s) => [s.from, s.to])).includes('*'), 'no matcher holds a "*"');
+  assert.ok(!JSON.stringify(f).includes('"re"'), 'no { re } matcher');
+  // The suggester's time is logged at the finish.
+  assert.ok(r.logs.some((m) => /^suggest: \d+ suggestions \(\d+ new this session\); suggester [\d.]+ ms: rules [\d.]+ ms, betweenness \d+ pass(es)? [\d.]+ ms$/.test(m)), 'the suggester time is logged');
+});
+
+test('flow-suggester AC7: a pushState into the robots-disallowed /private/soft is discarded and is never evidence', async () => {
+  const r = await v2Desktop();
+  const g = r.graph;
+  const soft = g.edges.find((e) => e.note === 'robots:soft-navigation');
+  assert.ok(soft && soft.targetUrl!.endsWith('/private/soft'), 'the soft navigation is a robots blocked edge');
+  assert.equal(routeOf(g, soft.from), '/v2/robots-links');
+  assert.ok(!g.states.some((s) => s.route.startsWith('/private/soft') || s.controls.some((c) => c.name === 'Create private note')), 'no state of /private/soft');
+  // Its client-rendered "Create private note" would be a verb suggestion: none exists.
+  assert.ok(!r.file!.suggestions.some((s) => /private note/i.test(s.name) || /private note/i.test(JSON.stringify(s.to))));
+  const ids = new Set(g.states.map((s) => s.id));
+  assert.ok(r.file!.suggestions.every((s) => s.evidence.every((e) => ids.has(e.stateId))));
+});
+
+test('flow-suggester AC6 (crawl safety): the same requests with suggest.enabled true and false; Publish never pressed, mutating requests aborted, robots and excluded URLs never fetched', async () => {
+  const on = await v2Desktop();
+  const off = await suggestRun(v2Cfg(mkdtempSync(join(tmpdir(), 'ariadne-suggest-off-')), { suggest: { enabled: false } }));
+  assert.equal(off.graph.snapshot.status, 'complete');
+  assert.equal(off.file, null, 'suggest.enabled false writes no suggestions.json');
+  assert.ok(!off.logs.some((m) => /^\s*suggest\b/.test(m)), 'and logs nothing of it');
+  const requests = (hits: Hit[]): string[] => [...new Set(hits.map((h) => `${h.method} ${h.path}${h.search}`))].sort();
+  assert.deepEqual(requests(on.hits), requests(off.hits), 'the suggester changes no request');
+  assert.deepEqual(on.graph.states.map((s) => s.id), off.graph.states.map((s) => s.id), 'nor what is recorded, in which order');
+  assert.deepEqual(on.explore, off.explore);
+  for (const r of [on, off]) {
+    // Every non-GET/HEAD/OPTIONS request stayed aborted: none reached the fixture.
+    assert.deepEqual(r.hits.filter((h) => h.method !== 'GET'), [], 'only GET requests reached the fixture');
+    const paths = r.hits.map((h) => h.path);
+    for (const p of ['/v2/api/publish', '/v2/campaigns/create', '/v2/settings/save', '/v2/help/questions', '/v2/help/save-all', '/v2/api/mutate']) {
+      assert.ok(!paths.includes(p), `${p} was requested`);
+    }
+    // The wizard's risky Publish is an unactivated blocked edge, never pressed.
+    const step3 = r.graph.states.find((s) => s.route === '/v2/campaigns/new/step-3')!;
+    const publish = r.graph.edges.filter((e) => e.from === step3.id && /"Publish"$/.test(e.label));
+    assert.ok(publish.length === 1 && publish.every((e) => !e.activated && e.to === null && e.risk === 'destructive'), JSON.stringify(publish));
+    for (const name of ['Save * all', 'Add question', 'Create', 'Save settings']) {
+      const edges = r.graph.edges.filter((e) => e.label.endsWith(`"${name}"`));
+      assert.ok(edges.length >= 1 && edges.every((e) => !e.activated && e.to === null && e.risk !== null), `${name} is mapped, never pressed`);
+    }
+    // robots.txt: no disallowed navigation; excludeRoutes: never fetched, mapped as a blocked edge.
+    for (const p of ['/private/report', '/private/js', '/private/soft', '/tall', '/', '/v2/admin/old']) assert.ok(!paths.includes(p), `${p} was fetched`);
+    assert.ok(r.graph.edges.some((e) => e.risk === 'excluded' && e.targetUrl!.endsWith('/v2/admin/old')));
+  }
+});
+
+test('flow-suggester AC3: crawled at desktop and at mobile, every suggestion found in both has the same id in both', async () => {
+  const desktop = await v2Desktop();
+  const mobile = await suggestRun(v2Cfg(mkdtempSync(join(tmpdir(), 'ariadne-suggest-mobile-'))), { viewport: 'mobile' });
+  assert.equal(mobile.graph.snapshot.viewport.class, 'mobile');
+  const key = (s: Suggestion): string => `${canonical(s.to)}|${s.routePrefix}`;
+  const d = new Map(desktop.file!.suggestions.map((s) => [key(s), s.id]));
+  const m = new Map(mobile.file!.suggestions.map((s) => [key(s), s.id]));
+  const both = [...d.keys()].filter((k) => m.has(k));
+  for (const k of both) assert.equal(m.get(k), d.get(k), k);
+  // The planted ones are in both files, under one id.
+  const ids = new Set(mobile.file!.suggestions.map((s) => s.id));
+  for (const to of [{ control: { role: 'button', name: 'Publish' } }, { dialog: 'Create campaign' }, { control: { role: 'button', name: 'Save settings' } }, { control: { role: 'button', name: 'Save all' } }]) {
+    const s = desktop.file!.suggestions.find((x) => JSON.stringify(x.to) === JSON.stringify(to))!;
+    assert.ok(ids.has(s.id), `${JSON.stringify(to)} (${s.id}) at mobile too`);
+  }
+  assert.ok(both.length >= 6, `${both.length} suggestions in both`);
+});
+
+test('flow-suggester AC9/AC1: on a 28-state crawl betweenness runs at 25 new states and at the end; the hub\'s entry into an unexplored region is suggested, its "*" one skipped', async () => {
+  const r = await suggestRun(atlasCfg(mkdtempSync(join(tmpdir(), 'ariadne-atlas-'))));
+  const g = r.graph;
+  assert.equal(g.snapshot.status, 'complete');
+  assert.equal(g.states.length, 28);
+  // Once per 25 new states plus once at the crawl end (floor(28 / 25) + 1), never per state.
+  const passes = r.logs.filter((m) => m.startsWith('  suggest: betweenness pass'));
+  assert.equal(passes.length, Math.floor(g.states.length / 25) + 1, passes.join('\n'));
+  assert.match(passes[0], /^ {2}suggest: betweenness pass \(25 new states\) over 25 states in [\d.]+ ms: p90 [\d.]+, 1 entry$/);
+  assert.match(passes[1], /^ {2}suggest: betweenness pass \(crawl end\) over 28 states in [\d.]+ ms/);
+  assert.ok(r.logs.some((m) => /^suggest: \d+ suggestions .*betweenness 2 passes [\d.]+ ms$/.test(m)), 'the suggester time is logged');
+
+  const hub = g.states.find((s) => s.route === '/v2/atlas')!;
+  const entries = r.file!.suggestions.filter((s) => s.evidence.some((e) => e.rule === 'betweenness-entry'));
+  assert.deepEqual(entries.map((s) => [s.to, s.name, s.routePrefix, s.evidence.map((e) => e.stateId)]), [
+    [{ route: '/v2/atlas/harbor' }, 'Explore /v2/atlas/harbor', '/v2/atlas', [hub.id]],
+  ]);
+  assert.match(entries[0].evidence[0].detail, /^betweenness [\d.]+ >= p90 [\d.]+; entry to unexplored \S+ \/v2\/atlas\/harbor$/);
+  // SEC MOD-9: the st*r region's entry is skipped with a log line; no matcher holds a '*'.
+  const star = g.states.find((s) => s.route === '/v2/atlas/st*r')!;
+  assert.ok(r.logs.includes(`  suggest: betweenness-entry ${hub.id} -> ${star.id} skipped: its route holds '*' (SEC MOD-9)`));
+  assert.ok(!JSON.stringify(r.file!.suggestions.map((s) => [s.from, s.to])).includes('*'));
+  // "Add pin" on every place of a region: one suggestion per region prefix, evidence capped at 5.
+  const pins = r.file!.suggestions.filter((s) => s.name === 'Add pin');
+  assert.equal(pins.length, Object.keys(ATLAS_REGIONS).length - 2);
+  for (const p of pins) {
+    assert.equal(p.evidence.length, MAX_EVIDENCE);
+    assert.deepEqual(p.evidence.map((e) => e.rule), ['verb', 'form-submit', 'verb', 'form-submit', 'verb'], 'first-seen order');
+    assert.ok(p.evidence.every((e) => routeOf(g, e.stateId)!.startsWith(`${p.routePrefix}/`)));
+    assert.equal(p.score, RULE_SCORES.verb + RULE_SCORES['form-submit'] + MAX_EVIDENCE - 1);
+  }
+  assert.equal(ATLAS_PLACES.length, 4);
+  // Crawl safety: the hub's and the places' submits are never pressed.
+  assert.deepEqual(r.hits.filter((h) => h.method !== 'GET'), []);
+  assert.ok(!r.hits.some((h) => ['/v2/atlas/regions', '/v2/atlas/pins'].includes(h.path)));
+});
+
+test('flow-suggester AC5: a crawl interrupted and resumed keeps every earlier suggestion with its firstSeenAt and evidence', async () => {
+  const out = mkdtempSync(join(tmpdir(), 'ariadne-suggest-resume-'));
+  // Stopped as the 2nd explore begins: the hub was explored, its seven regions recorded.
+  const r1 = await suggestRun(atlasCfg(out), { stopAfterExplores: 2 });
+  assert.equal(r1.graph.snapshot.status, 'interrupted');
+  assert.ok(r1.file && r1.file.suggestions.length >= 1, 'suggestions before the stop');
+  const before = r1.file.suggestions;
+  const r2 = await suggestRun(atlasCfg(out), { resumeDir: r1.runDir });
+  assert.equal(r2.graph.snapshot.status, 'complete');
+  assert.equal(r2.graph.snapshot.id, r1.graph.snapshot.id);
+  assert.ok(r2.logs.includes(`suggest: resumed ${before.length} suggestion${before.length === 1 ? '' : 's'} from suggestions.json`));
+  const after = new Map(r2.file!.suggestions.map((s) => [s.id, s]));
+  for (const s of before) {
+    const a = after.get(s.id);
+    assert.ok(a, `${s.id} ${s.name} is still there`);
+    assert.equal(a.firstSeenAt, s.firstSeenAt);
+    assert.deepEqual(a.evidence.slice(0, s.evidence.length), s.evidence, 'no evidence entry dropped');
+  }
+  assert.deepEqual(r2.file!.suggestions.slice(0, before.length).map((s) => s.id), before.map((s) => s.id), 'first-seen order kept');
+  assert.ok(r2.file!.suggestions.length > before.length, 'the resumed session added its own');
+  // A resumed session logs only its own new ids.
+  const newIds = r2.logs.filter((m) => /^ {2}suggest [0-9a-f]{16} /.test(m)).map((m) => m.split(' ')[3]);
+  assert.ok(newIds.every((id) => !before.some((s) => s.id === id)), 'an earlier id is not logged again');
+});
+
+test('flow-suggester: an unreadable suggestions.json on --resume is kept byte for byte, logged, and the suggester is off for that session', async () => {
+  const out = mkdtempSync(join(tmpdir(), 'ariadne-suggest-bad-'));
+  // Stopped as the first explore begins: only the hub is recorded (its "New region" is suggested).
+  const r1 = await suggestRun(atlasCfg(out), { stopAfterExplores: 1 });
+  assert.equal(r1.graph.snapshot.status, 'interrupted');
+  assert.ok(r1.file && r1.file.suggestions.length >= 1);
+  const path = join(r1.runDir, 'suggestions.json');
+  for (const bad of ['{"suggestionsVersion": 1, "snapshotId": "x"', JSON.stringify({ ...r1.file, suggestionsVersion: 2 })]) {
+    writeFileSync(path, bad);
+    // recordCrawl, not suggestRun: suggestRun would parse the (still) unreadable file.
+    const r2 = await recordCrawl(atlasCfg(out), { resumeDir: r1.runDir, stopAfterExplores: 1 });
+    assert.equal(r2.graph.snapshot.id, r1.graph.snapshot.id);
+    const warn = r2.logs.filter((m) => m.startsWith('warning: suggestions.json not read ('));
+    assert.equal(warn.length, 1, r2.logs.join('\n'));
+    assert.match(warn[0], /the suggester is off for this session and the file is kept$/);
+    assert.equal(readFileSync(path, 'utf8'), bad, 'the file is untouched');
+    assert.ok(!r2.logs.some((m) => /^\s*suggest\b/.test(m)), 'no suggestion, pass or summary this session');
+  }
 });
