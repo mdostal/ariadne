@@ -15,7 +15,7 @@ import { isSlug, openPrivateExclusive, PathEscapeError, runsRoot } from '../path
 import { parseGraphJson } from '../read/graph-json.ts';
 import { readCrawlSetManifest, setDirFor } from '../read/sets.ts';
 import { isFileIn, NotFoundError, readBytesIn, readTextIn, resolveIn } from '../read/validate.ts';
-import { loadMeasureConfig, withAcceptedFlows } from './config.ts';
+import { loadMeasureConfig, measureConfigCandidates, withAcceptedFlows } from './config.ts';
 import { completenessByFeature, stateCoverage } from './coverage.ts';
 import type { KlmContext } from './engines/klm.ts';
 import { FEATURES_VERSION, type FeaturesFile } from './features.ts';
@@ -439,13 +439,8 @@ export function measureConfigFor(target: string, opts: Pick<MeasureOptions, 'mea
   let path: string | null = null;
   if (opts.measureConfigPath !== undefined) {
     path = opts.measureConfigPath === null ? null : resolve(opts.measureConfigPath);
-  } else if (isSlug(target)) {
-    const name = `${target}.measure.json`;
-    const candidates = [
-      crawlConfigPath !== null && isAbsolute(crawlConfigPath) ? join(dirname(crawlConfigPath), name) : null,
-      opts.configsDir != null ? join(resolve(opts.configsDir), name) : null,
-    ];
-    path = candidates.find((p) => p !== null && existsSync(p)) ?? null;
+  } else {
+    path = measureConfigCandidates(target, opts.configsDir, crawlConfigPath).find((p) => existsSync(p)) ?? null;
   }
   let rmc: ResolvedMeasureConfig;
   if (path === null) rmc = resolvedMeasureConfig(target);
@@ -568,7 +563,7 @@ function featuresFor(runDir: string, graph: Graph, bytes: Uint8Array): { file: F
  * Measures `graph` (parsed from `bytes`, read from `runDir`); writes nothing (writeMember does).
  * `member` says where the measure config and the crawl sets of joined flows are found.
  */
-function measureMember(runDir: string, graph: Graph, bytes: Uint8Array, opts: MeasureOptions, member: MemberContext): ScoresFile {
+function measureMember(runDir: string, graph: Graph, bytes: Uint8Array, opts: MeasureOptions & Pick<MeasureGraphOptions, 'measureConfig'>, member: MemberContext): ScoresFile {
   let features = opts.features;
   if (features === undefined) {
     const { file, why } = featuresFor(runDir, graph, bytes);
@@ -577,7 +572,8 @@ function measureMember(runDir: string, graph: Graph, bytes: Uint8Array, opts: Me
     }
     features = file;
   }
-  const measureConfig = measureConfigFor(graph.snapshot.target, opts, member.configPath);
+  // A set measure resolves the config once and hands it to every member (measureSet).
+  const measureConfig = opts.measureConfig ?? measureConfigFor(graph.snapshot.target, opts, member.configPath);
   // Joined segments are looked up among the crawl sets of the member's runs root, on first use.
   let lookup: ((configPath: string) => Graph | null) | null = null;
   const joined: MeasureGraphOptions['joined'] = {
@@ -765,11 +761,13 @@ export function measureSet(ref: CrawlSetRef, opts: MeasureSetOptions = {}): Meas
     }
     if (text !== null) parseFeaturesJson(join(root, m.snapshotId), text);
   }
-  // Like features.json: a measure config that cannot be used fails the set before any member is rewritten.
-  measureConfigFor(manifest.target, opts, manifest.configPath);
+  // Like features.json: a measure config that cannot be used fails the set before any member is
+  // rewritten. It is resolved once, here, and every member is measured with it: an accept (or an edit
+  // of the file) while the set is measured never gives its members different flows.
+  const measureConfig = measureConfigFor(manifest.target, opts, manifest.configPath);
   // Each member's features come from its own features.json, never from opts.
-  const memberOpts: MeasureOptions = {
-    leaves: opts.leaves, now: opts.now ?? new Date(), log: opts.log,
+  const memberOpts: MeasureOptions & Pick<MeasureGraphOptions, 'measureConfig'> = {
+    leaves: opts.leaves, now: opts.now ?? new Date(), log: opts.log, measureConfig,
     measureConfigPath: opts.measureConfigPath, configsDir: opts.configsDir, engines: opts.engines,
     shouldStop: opts.shouldStop, onState: opts.onState, onTick: opts.onTick,
   };

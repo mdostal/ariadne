@@ -17,7 +17,7 @@
 // `export` and `rename` exit 2 with 'invalid-config' before anything is read or written: the CLI is the
 // trust boundary, whatever the UI's allowlist checked. Every other subcommand takes ids and values
 // only, never a path.
-import { chmodSync, lstatSync } from 'node:fs';
+import { chmodSync, lstatSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { canonicalJson, ConfigError } from '../config.ts';
@@ -26,10 +26,11 @@ import {
   RenameRefusedError, SUGGESTION_ID_RE,
 } from '../crawl/overlay.ts';
 import { LockError } from '../lock.ts';
-import { isJoinedFlow, loadMeasureConfig, validateMeasureConfig, type FlowDecl, type JoinedFlowDecl, type MeasureConfig } from '../measure/config.ts';
+import { isJoinedFlow, loadMeasureConfig, measureConfigCandidates, validateMeasureConfig, type FlowDecl, type JoinedFlowDecl, type MeasureConfig } from '../measure/config.ts';
 import { ariadneHome, PathEscapeError, runsRoot, writePrivateAtomic } from '../paths.ts';
 import { readSetSuggestionsIn, type SetSuggestion } from '../read/artifacts.ts';
-import { isSetId, NotFoundError, readTextIn } from '../read/validate.ts';
+import { readCrawlSetManifest } from '../read/sets.ts';
+import { isSetId, NotFoundError, readTextIn, resolveIn } from '../read/validate.ts';
 import { CliError, printEnvelope } from './json.ts';
 
 export const FLOWS_USAGE = `  ariadne flows list --set=<setId> [--status=new|accepted|rejected|all] [--json]
@@ -40,8 +41,9 @@ export const FLOWS_USAGE = `  ariadne flows list --set=<setId> [--status=new|acc
                 (accept and reject write the uncommitted overlay ARIADNE_HOME/targets/<target>/overlay.json; an
                 accepted suggestion becomes flow sugg-<first 8 hex of its id>; --priority is an integer from
                 -${MAX_ACCEPT_PRIORITY} to ${MAX_ACCEPT_PRIORITY}, given as --priority=<n> when negative. rename works only while
-                ARIADNE_HOME/ratings/<target>.jsonl has no rating of the flow. export appends the accepted flows
-                to --out, default configs/<target>.measure.json, which must exist)`;
+                ARIADNE_HOME/ratings/<target>.jsonl has no rating of the flow, never to an id of a measure config file
+                measure could use. export appends the accepted flows to --out, default configs/<target>.measure.json,
+                which must exist)`;
 
 const OPTIONS = {
   set: { type: 'string' },
@@ -192,11 +194,41 @@ function rejectCommand(values: Values, args: string[], json: boolean): number {
   return 0;
 }
 
-/** The flow ids of `configsDir`/<target>.measure.json, or none when that file does not exist. A file that is not a valid measure config is a ConfigError. */
+/**
+ * The flow ids of every measure config file measure could use for `target`: each existing
+ * measureConfigCandidates() path (the rule measureConfigFor follows, src/measure/config.ts) for the
+ * crawl config of every crawl set of `target` under the runs root, and for none (`configsDir` alone).
+ * A file that is not a valid measure config is a ConfigError: whether the id is taken cannot be told.
+ */
 function fileFlowIds(configsDir: string, target: string): Set<string> {
-  const path = join(resolve(configsDir), `${target}.measure.json`);
-  if (!isPresent(path)) return new Set();
-  return new Set(loadMeasureConfig(path).flows.map((f) => f.id));
+  const paths = new Set<string>();
+  for (const crawlConfig of [null, ...crawlConfigPathsOf(runsRoot(), target)]) {
+    for (const p of measureConfigCandidates(target, configsDir, crawlConfig)) if (isPresent(p)) paths.add(p);
+  }
+  const ids = new Set<string>();
+  for (const p of paths) for (const f of loadMeasureConfig(p).flows) ids.add(f.id);
+  return ids;
+}
+
+/** The crawl config paths (set.json `configPath`) of the crawl sets of `target` under `root`. A set that cannot be read is skipped. */
+function crawlConfigPathsOf(root: string, target: string): string[] {
+  let names: string[];
+  try {
+    names = readdirSync(resolveIn(root, 'sets'));
+  } catch {
+    return [];
+  }
+  const out = new Set<string>();
+  for (const name of names) {
+    if (!isSetId(name)) continue;
+    try {
+      const m = readCrawlSetManifest(root, name);
+      if (m.target === target && m.configPath !== '') out.add(m.configPath);
+    } catch {
+      // unreadable, malformed or outside the runs root: not a set measure would use
+    }
+  }
+  return [...out];
 }
 
 function isPresent(path: string): boolean {

@@ -514,8 +514,10 @@ test('AC8: src/read reaches src/measure through scores.ts, coverage.ts, features
   // metric-tree-rollup: loadScores also reads the curves store and applies the pure read-time tree.
   // ui-flows: flowTimingLabel reuses engine A's pure timingLabel and the preset in force (in-force.ts, klm.ts,
   // types.ts are pure; cogulator.ts and flows.ts stay unreachable, checked below).
+  // flows-accept-cli: staleness merges the overlay's accepted flows the way measure does (withAcceptedFlows
+  // in config.ts, pure and already reachable from src/read through overlay-format.ts).
   assert.deepEqual([...new Set(fromReadScores)].sort(), [
-    '../measure/curves-store.ts', '../measure/curves.ts', '../measure/engines/in-force.ts', '../measure/engines/klm.ts',
+    '../measure/config.ts', '../measure/curves-store.ts', '../measure/curves.ts', '../measure/engines/in-force.ts', '../measure/engines/klm.ts',
     '../measure/engines/types.ts', '../measure/leaves/registry.ts', '../measure/scores.ts', '../measure/tree.ts',
   ]);
   for (const f of [src('measure', 'engines', 'cogulator.ts'), src('measure', 'flows.ts'), src('measure', 'leaves', 'path-cost.ts')]) {

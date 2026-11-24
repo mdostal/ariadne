@@ -196,7 +196,8 @@ read as `measure-config-changed`. `list`, `accept` and `reject` take a crawl set
 `--priority` is an integer from -100 to 100. `rename` (allowed while no rating in
 `ARIADNE_HOME/ratings/<target>.jsonl` references the flow) and `export` (appends the accepted flows,
 sorted by id, to an existing measure config: default `configs/<target>.measure.json`) are run by a
-person only: with `ARIADNE_CALLER=ui` they exit 2.
+person only: with `ARIADNE_CALLER=ui` they exit 2. `list` orders suggestions by score, then the earliest
+`firstSeenAt` across the set's members, then id.
 
 ```bash
 scripts/env.sh npx ariadne flows list --set=flayr-signed-out-set-20261124T101500Z --status=new --json

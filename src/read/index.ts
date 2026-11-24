@@ -38,12 +38,11 @@ import type { Overlay } from '../crawl/overlay-format.ts';
 import type { WalkthroughsFile } from '../crawl/walkthrough.ts';
 import { listJobsIn, loadJobIn, loadProgressIn, loadQueueIn } from './queue.ts';
 import { REGISTRY } from '../measure/leaves/registry.ts';
-import { curvesReaderIn, flowQuantilesIn, leafQuantilesIn, loadScoresIn, type FlowQuantiles, type LeafQuantiles, type LoadedScores } from './scores.ts';
+import { curvesReaderIn, flowQuantilesIn, leafQuantilesIn, loadScoresIn, overlayFlowsIn, type FlowQuantiles, type LeafQuantiles, type LoadedScores } from './scores.ts';
 import { readScreenshotIn, type ScreenshotFile } from './screenshot.ts';
 import { loadSetScoresIn } from './set-scores.ts';
 import { listCrawlSetsIn, listRunsIn, listSnapshotsIn, readCrawlSetManifest, readRun, sameRouteIn } from './sets.ts';
-import { isFileIn, isScreenshotPath, isSetId, isSnapshotId, isStateId, isTargetSlug, NotFoundError, resolveIn } from './validate.ts';
-import { acceptedFlowsMissing } from '../measure/config.ts';
+import { isFileIn, isScreenshotPath, isSetId, isSnapshotId, isStateId, NotFoundError, resolveIn } from './validate.ts';
 import type { CurvesFile, CurvesSelection } from '../measure/curves.ts';
 import type { ScoredSnapshot } from '../measure/tree.ts';
 
@@ -301,7 +300,7 @@ export function createReadApi(
    * breaks the list, and a snapshot is never listed twice under an alias.
    */
   function listSnapshots(): SnapshotSummary[] {
-    return listSnapshotsIn(root);
+    return listSnapshotsIn(root, roots.home);
   }
 
   /**
@@ -385,27 +384,9 @@ export function createReadApi(
    * its root (src/read/scores.ts).
    */
   function loadScores(id: string, o?: { curves?: CurvesSelection }): LoadedScores {
-    const r = loadScoresIn(root, curves(), id, o);
-    if (r.stale === 'graph-changed' || r.stale === 'measure-config-changed') return r;
-    return acceptedSince(r.raw) ? { ...r, stale: 'measure-config-changed' } : r;
-  }
-
-  /**
-   * Whether the target overlay now holds an accepted flow that `scores` was measured without
-   * (flows-accept-cli carryover): measure merges every accepted flow, so such scores predate an accept
-   * (or a rename) and need a re-measure. Priorities never make scores stale. An overlay that cannot be
-   * read or is refused changes nothing here (loadOverlay reports it).
-   */
-  function acceptedSince(scores: LoadedScores['raw']): boolean {
-    const target: unknown = scores.measureConfig?.target;
-    if (!isTargetSlug(target)) return false;
-    let overlay: Overlay | null;
-    try {
-      overlay = loadOverlayIn(roots.home, target);
-    } catch {
-      return false;
-    }
-    return acceptedFlowsMissing(scores.measureConfig.flows, overlay?.acceptedFlows ?? []).length > 0;
+    // The target overlay's accepted flows are part of the measure config measure would use now
+    // (flows-accept-cli): read per call, by the same rule as the list badges (src/read/scores.ts).
+    return loadScoresIn(root, curves(), id, o, overlayFlowsIn(roots.home));
   }
 
   /** Every curves version in ARIADNE_HOME/curves and the repo's curves/, with which one is current. */
@@ -451,7 +432,7 @@ export function createReadApi(
   /**
    * C11 loadSuggestions (flows-accept-cli; src/read/artifacts.ts loadSuggestionsIn): crawl set `setId`'s
    * suggestions, deduped by id across its members with the viewports that found each, and the status
-   * from the target overlay ('new' when it has none). The set id is checked with isSetId before any path
+   * from the target overlay ('new' when it has none), by score, then earliest firstSeenAt, then id. The set id is checked with isSetId before any path
    * is built; set.json and every member's suggestions.json are read through openIn() under the runs
    * root, so a member whose directory or file is a symlink or resolves outside it is skipped.
    * NotFoundError for a malformed, unknown or symlinked set id. Read per call.

@@ -193,10 +193,11 @@ their hash.
 Then the target overlay's accepted flows (`ARIADNE_HOME/targets/<target>/overlay.json`,
 `acceptedFlows`, written by `ariadne flows accept`) are appended to `flows`, FlowDecl fields only; a
 flow of the file with the same id wins (flows-accept-cli). With no accepted flow nothing changes,
-so the hashes above stay. An overlay that fails validation is `invalid-config`. With no file, the
-read library compares a scores file with the default plus the flows it embeds, and `loadScores`
-reports `measure-config-changed` when the overlay now holds an accepted flow the scores were
-measured without ([docs/flows.md](flows.md), "Accept loop").
+so the hashes above stay. An overlay that fails validation is `invalid-config`. A set measure
+resolves the config once, before any member, and measures every member with it. The read library's
+staleness (`loadScores` and the list badges alike) adds the overlay's current accepted flows the same
+way: with no file to the default, with a file to the config the scores embed ([docs/flows.md](flows.md),
+"Accept loop", for what each case can and cannot see).
 
 **The preset in force** (`presetInForce`, `src/measure/engines/in-force.ts`) chooses and times the
 flows of a snapshot. It is `presets[presetFor[<viewport class>]]` when the config declares that

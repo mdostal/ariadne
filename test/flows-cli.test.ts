@@ -17,13 +17,17 @@ import { buildConfig, type CrawlConfig } from '../src/config.ts';
 import { Crawler } from '../src/crawler.ts';
 import type { CheckpointV2 } from '../src/crawl/frontier.ts';
 import {
-  acceptSuggestion, newFlowIdError, overlayHash, readOverlay, rejectSuggestion, renameAcceptedFlow, RenameRefusedError, withOverlayLock, writeOverlay, type Overlay,
+  acceptSuggestion, newFlowIdError, overlayHash, readOverlay, rejectSuggestion, renameAcceptedFlow, RenameRefusedError, upsertPriority, withOverlayLock, writeOverlay,
+  type Overlay,
 } from '../src/crawl/overlay.ts';
-import { acceptedFlowsMissing, validateMeasureConfig, withAcceptedFlows, type FlowDecl, type MeasureConfig } from '../src/measure/config.ts';
+import { validateMeasureConfig, withAcceptedFlows, type FlowDecl, type MeasureConfig } from '../src/measure/config.ts';
 import type { StateMatcher } from '../src/measure/matcher.ts';
 import { scoreOf, suggestionId, suggestionsFile, type Suggestion, type SuggestRule } from '../src/measure/suggest.ts';
 import type { ScoresFile } from '../src/measure/scores.ts';
+import { measureRun } from '../src/measure/index.ts';
 import type { Graph } from '../src/model.ts';
+import { writeGraphJson } from '../src/store.ts';
+import { sampleGraph } from './helpers.ts';
 import { createReadApi, NotFoundError } from '../src/read/index.ts';
 import { startFixture, type Fixture } from './fixtures/server.ts';
 
@@ -345,6 +349,24 @@ test('AC4: rename while unrated; invalid, taken, sugg- and auto: ids are refused
   assert.match(newFlowIdError('-x') ?? '', /slug/);
 });
 
+test('AC4: rename refuses an id of the measure config next to a crawl set\'s crawl config, not only configs/<target>.measure.json', () => {
+  const env = freshEnv();
+  standardSet(env);
+  const cfgDir = tmp('crawl-config');
+  const flayr = JSON.parse(readFileSync(join(REPO, 'configs', 'flayr.measure.json'), 'utf8')) as MeasureConfig;
+  writeFileSync(join(cfgDir, 'fixture.measure.json'), JSON.stringify({ ...flayr, target: 'fixture', flows: [{ id: 'next-to-crawl', name: 'X', to: { route: '/x' } }] }));
+  const setId = 'fixture-signed-out-set-20261124T030000Z';
+  writeSet(env.runs, setId, 'fixture', [{ name: 'desktop', cls: 'desktop', snapshotId: 'snap-c', suggestions: null }]);
+  const manifest = JSON.parse(readFileSync(join(env.runs, 'sets', setId, 'set.json'), 'utf8')) as { configPath: string };
+  writeFileSync(join(env.runs, 'sets', setId, 'set.json'), JSON.stringify({ ...manifest, configPath: join(cfgDir, 'crawl.json') }));
+  assert.equal(flows(env, ['accept', S, '--set', SET]).code, 0);
+  const r = flows(env, ['rename', `sugg-${S.slice(0, 8)}`, 'next-to-crawl', '--target', 'fixture', '--json']);
+  assert.equal(r.code, 2, r.stdout);
+  assert.equal(r.json?.error?.code, 'invalid-config');
+  assert.match(r.json?.error?.message ?? '', /measure config/);
+  assert.equal(flows(env, ['rename', `sugg-${S.slice(0, 8)}`, 'free-id', '--target', 'fixture']).code, 0, 'another id is free');
+});
+
 // ---------- AC5: export ----------
 
 /** A valid measure config of `target` (flayr's presets) with `flowsList`, written 0644 to a fresh file under TMPDIR. */
@@ -397,14 +419,11 @@ test('AC5: export appends the accepted flows (stripped, sorted by id) to the mea
   assert.equal(gitStatus(), gitBefore, 'git status is unchanged');
 });
 
-test('withAcceptedFlows and acceptedFlowsMissing: the file flow wins on an equal id; missing ids are those accepted since', () => {
+test('withAcceptedFlows: the file flow wins on an equal id; accepted flows follow in overlay order', () => {
   const fileFlows: FlowDecl[] = [{ id: 'a', name: 'A', to: { route: '/a' } }, { id: 'sugg-0123abcd', name: 'File', to: { route: '/f' } }];
   const accepted: FlowDecl[] = [{ id: 'sugg-0123abcd', name: 'Overlay', to: { route: '/o' } }, { id: 'b', name: 'B', to: { route: '/b' } }];
   assert.deepEqual(withAcceptedFlows(fileFlows, accepted).map((f) => [f.id, f.name]), [['a', 'A'], ['sugg-0123abcd', 'File'], ['b', 'B']]);
   assert.deepEqual(withAcceptedFlows(fileFlows, []), fileFlows);
-  assert.deepEqual(acceptedFlowsMissing(fileFlows, accepted), ['b']);
-  assert.deepEqual(acceptedFlowsMissing(undefined, accepted), ['sugg-0123abcd', 'b']);
-  assert.deepEqual(acceptedFlowsMissing([...fileFlows, accepted[1]], accepted), []);
 });
 
 // ---------- [SEC MOD-2] ----------
@@ -518,6 +537,67 @@ test('measure: an overlay that fails validation is a ConfigError, not scores tha
     try { measureConfigFor('fixture', {}, null); console.log('no error'); } catch (e) { console.log(e.constructor.name + ': ' + e.message); }`);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^ConfigError: Invalid overlay of target fixture/);
+});
+
+// ---------- staleness: the measure config as measure would resolve it now (review fix 1) ----------
+
+test('staleness: accept, reject, rename and a changed accepted flow all read as measure-config-changed; the run page and the list badges agree', () => {
+  const env = freshEnv();
+  const setId = 'fixture-signed-out-set-20261124T020000Z';
+  const id = 'snap-stale';
+  const g = sampleGraph();
+  g.snapshot = { ...g.snapshot, id, target: 'fixture', crawlSet: setId };
+  mkdirSync(join(env.runs, id));
+  writeGraphJson(g, join(env.runs, id, 'graph.json'));
+  writeSet(env.runs, setId, 'fixture', [{ name: 'desktop', cls: 'desktop', snapshotId: id, suggestions: [sugg({ route: '/a' }, '/a', 'A', id)] }]);
+  const api = createReadApi({ runsRoot: env.runs, home: env.home });
+  /** loadScores' stale and every list's badge for the snapshot: they must agree. */
+  const stale = (): string | null => {
+    const page = api.loadScores(id, { curves: 'none' }).stale;
+    const list = api.listSnapshots().find((x) => x.id === id)?.scores.stale;
+    const sets = api.listCrawlSets().flatMap((x) => (x.readable ? x.members : [])).find((x) => x.id === id)?.scores.stale;
+    const runs = api.listRuns();
+    const inRuns = runs.sets.flatMap((x) => (x.readable ? x.members : [])).find((x) => x.id === id)?.scores.stale;
+    assert.deepEqual([list, sets, inRuns], [page, page, page], 'the run page and the list badges agree');
+    return page;
+  };
+  const sg = sugg({ route: '/a' }, '/a', 'A', id);
+  measureRun(join(env.runs, id));
+  assert.equal(stale(), null, 'measured with no overlay');
+  acceptSuggestion('fixture', sg, 2);
+  assert.equal(stale(), 'measure-config-changed', 'an accept after the measure');
+  measureRun(join(env.runs, id));
+  assert.equal(stale(), null, 'measured with the accepted flow');
+  upsertPriority('fixture', { match: { route: '/a*' }, weight: 5, source: 'cli' });
+  acceptSuggestion('fixture', sg, 9);
+  assert.equal(stale(), null, 'priorities (overlay or accept priority) never make scores stale');
+  rejectSuggestion('fixture', sg.id);
+  assert.equal(stale(), 'measure-config-changed', 'a reject after the measure');
+  acceptSuggestion('fixture', sg, null);
+  assert.equal(stale(), null, 'accepted again: the same flow as measured');
+  for (const changed of [{ ...sg, name: 'A renamed' }, { ...sg, from: { route: '/b' } }]) {
+    acceptSuggestion('fixture', changed, null);
+    assert.equal(stale(), 'measure-config-changed', `a changed accepted flow: ${JSON.stringify(changed.name)} from ${JSON.stringify(changed.from)}`);
+    acceptSuggestion('fixture', sg, null);
+    assert.equal(stale(), null);
+  }
+  renameAcceptedFlow('fixture', `sugg-${sg.id.slice(0, 8)}`, 'renamed-a', { fileFlowIds: new Set(), isRated: () => false });
+  assert.equal(stale(), 'measure-config-changed', 'a rename after the measure');
+  measureRun(join(env.runs, id));
+  assert.equal(stale(), null);
+  // An overlay that cannot be read: nothing can be said, so the embedded flows stand.
+  writeFileSync(overlayFile(env), '{not json');
+  assert.equal(stale(), null);
+
+  // Measured with a config file: an accept since then shows (the file is not re-read by the read library).
+  rmSync(overlayFile(env));
+  const file = measureConfigFile('fixture');
+  measureRun(join(env.runs, id), { measureConfigPath: file });
+  assert.equal(stale(), null);
+  acceptSuggestion('fixture', sg, null);
+  assert.equal(stale(), 'measure-config-changed', 'an accept after a measure with a file');
+  measureRun(join(env.runs, id), { measureConfigPath: file });
+  assert.equal(stale(), null);
 });
 
 // ---------- AC7 + AC8: an accept during a live fixture crawl, then measure ----------
@@ -656,9 +736,10 @@ test('AC7 + AC8: an accept during a running fixture crawl changes the frontier a
   assert.equal(p.code, 0, p.stderr);
   assert.equal(api.loadScores(run.graph.snapshot.id, { curves: 'none' }).stale, null);
   assert.equal(cli(env, ['measure', run.runDir, '--show', '--json']).code, 0);
-  // After a reject the accepted run's scores hold a flow the overlay no longer has: `measure --show`
-  // re-resolves the config and reports it.
+  // After a reject the accepted run's scores hold a flow the overlay no longer has: stale on the run
+  // page and at `measure --show`.
   assert.equal(flows(env, ['reject', D, `--set=${setId}`]).code, 0);
+  assert.equal(api.loadScores(run.graph.snapshot.id, { curves: 'none' }).stale, 'measure-config-changed');
   assert.equal(cli(env, ['measure', run.runDir, '--show', '--json']).json?.error?.code, 'stale-graph');
 
   // The overlay lives under ARIADNE_HOME (/pantheon), never in the repo.

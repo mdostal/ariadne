@@ -27,6 +27,8 @@ import type { PathTiming } from '../measure/engines/types.ts';
 import type { ViewportClass } from '../model.ts';
 import { REGISTRY } from '../measure/leaves/registry.ts';
 import { scoreSnapshot, type ScoredSnapshot } from '../measure/tree.ts';
+import { overlayFlows, readOverlayIn } from '../crawl/overlay-format.ts';
+import { withAcceptedFlows, type FlowDecl } from '../measure/config.ts';
 import { PathEscapeError } from '../paths.ts';
 import { isCurvesName, isFileIn, isSnapshotId, NoScoresError, NotFoundError, readBytesIn, readTextIn, resolveIn } from './validate.ts';
 
@@ -61,39 +63,74 @@ function parseScores(text: string): ScoresFile {
 }
 
 /**
+ * The accepted flows of a target's overlay as measure merges them (overlayFlows: FlowDecl fields only,
+ * overlay order), or null when the overlay cannot be read or fails validation (then nothing can be
+ * said about it, and the embedded flows stand). [] for a target with no overlay.
+ */
+export type OverlayFlowsOf = (target: string) => readonly FlowDecl[] | null;
+
+/**
+ * An OverlayFlowsOf reading ARIADNE_HOME `home` through readOverlayIn (src/crawl/overlay-format.ts:
+ * confined, no symlink, validated), each target at most once per reader. Create one per call, so a
+ * CLI write is seen by the next read. @internal src/read only (takes a root).
+ */
+export function overlayFlowsIn(home: string): OverlayFlowsOf {
+  const seen = new Map<string, readonly FlowDecl[] | null>();
+  return (target) => {
+    if (!seen.has(target)) {
+      let flows: readonly FlowDecl[] | null;
+      try {
+        flows = overlayFlows(readOverlayIn(home, target));
+      } catch {
+        flows = null;
+      }
+      seen.set(target, flows);
+    }
+    return seen.get(target) ?? null;
+  };
+}
+
+/**
  * Why `scores` no longer matches the graph whose bytes are `graphBytes` (null: there is no
  * graph.json, which reads as 'graph-changed'), or null when it does. The current measure config is
  * the one in force for the snapshot's target, read from graph.json: scores.json's own
  * measureConfig.target is the file's claim, not the snapshot's. A graph.json with no target reads
- * as 'graph-changed'.
+ * as 'graph-changed'. `overlayOf` gives the target overlay's accepted flows (currentConfigHash);
+ * without it the overlay is not consulted.
  */
-function stalenessOf(scores: ScoresFile, graphBytes: Uint8Array | null): StaleReason | null {
+function stalenessOf(scores: ScoresFile, graphBytes: Uint8Array | null, overlayOf?: OverlayFlowsOf): StaleReason | null {
   if (graphBytes === null) return 'graph-changed';
   const hash = graphHash(graphBytes);
   if (hash !== scores.graphHash) return 'graph-changed';
   const target = graphTargetOf(hash, graphBytes);
   if (target === null) return 'graph-changed';
-  return staleness(scores, graphBytes, currentConfigHash(scores, target), MEASURE_VERSION, REGISTRY.registryVersion);
+  return staleness(scores, graphBytes, currentConfigHash(scores, target, overlayOf), MEASURE_VERSION, REGISTRY.registryVersion);
 }
 
 /**
- * The hash scores.measureConfigHash is compared with. Scores measured with no measure config file
- * (measureConfig.sourcePath null) are compared with the built-in config of `target` plus the flows
- * the scores embed, so a change to that default reads as 'measure-config-changed'. The default
- * declares no flow, so the embedded ones are the target overlay's accepted flows that measure merged
- * in (flows-accept-cli); whether they are still the overlay's is checked against the overlay itself
- * (loadScores in ./index.ts, acceptedFlowsMissing). Scores measured with a file embed the config that
- * was used: the embedded config is re-hashed, so it must still name `target` and match its own
- * recorded hash. The file itself is not re-read here (the read library opens nothing outside its
- * roots), so an edit to it shows on the next measure, not as a stale reason.
+ * The hash scores.measureConfigHash is compared with: the measure config as measure would resolve it
+ * now, as far as the read library can see it. Measure appends the target overlay's accepted flows to
+ * the config's flows, a config flow winning on an equal id (withAcceptedFlows, flows-accept-cli).
+ * - No measure config file (measureConfig.sourcePath null): the built-in config of `target` with the
+ *   overlay's accepted flows (`overlayOf`), so an accept, a reject, a rename or a changed accepted
+ *   flow reads as 'measure-config-changed', and so does a change to that default. Priorities are not
+ *   part of it, so they never make scores stale. With no `overlayOf`, or an overlay that cannot be
+ *   read, the flows the scores embed stand in for it.
+ * - A file: the embedded config, re-hashed (it must still name `target` and match its own recorded
+ *   hash), with the overlay's accepted flows merged in again. The file is not re-read here (the read
+ *   library opens nothing outside its roots), so the file's own flows cannot be told from accepted
+ *   ones: an accept or rename since the measure shows, a reject or a changed accepted flow does not
+ *   (`measure --show` re-resolves the whole config and reports those).
  */
-function currentConfigHash(scores: ScoresFile, target: string): string {
+function currentConfigHash(scores: ScoresFile, target: string, overlayOf?: OverlayFlowsOf): string {
   const mc: Partial<ScoresFile['measureConfig']> | null | undefined = scores.measureConfig;
+  const accepted = overlayOf?.(target) ?? null;
   if (typeof mc === 'object' && mc !== null && typeof mc.sourcePath === 'string' && mc.target === target) {
-    return measureConfigHash(mc as ScoresFile['measureConfig']);
+    const used = mc as ScoresFile['measureConfig'];
+    return measureConfigHash(accepted === null || !Array.isArray(used.flows) ? used : { ...used, flows: withAcceptedFlows(used.flows, accepted) });
   }
-  const flows = typeof mc === 'object' && mc !== null && mc.target === target && Array.isArray(mc.flows) ? mc.flows : [];
-  return measureConfigHash({ ...resolvedMeasureConfig(target), flows });
+  const embedded = typeof mc === 'object' && mc !== null && mc.target === target && Array.isArray(mc.flows) ? mc.flows : [];
+  return measureConfigHash({ ...resolvedMeasureConfig(target), flows: accepted === null ? embedded : withAcceptedFlows([], accepted) });
 }
 
 /** snapshot.target of the graph.json whose bytes are `bytes` (sha256 `hash`), or null when it has none. Cached by hash: graph.json is parsed once per content. */
@@ -120,7 +157,7 @@ function graphTargetOf(hash: string, bytes: Uint8Array): string | null {
  * said about such a file here, and loadScores reports it when the scores are opened.
  * @internal src/read/sets.ts only (takes bytes already read).
  */
-export function scoresBytesStaleness(scoresBytes: Uint8Array, graphBytes: Uint8Array | null): StaleReason | null {
+export function scoresBytesStaleness(scoresBytes: Uint8Array, graphBytes: Uint8Array | null, overlayOf?: OverlayFlowsOf): StaleReason | null {
   let scores: ScoresFile;
   try {
     scores = parseScores(new TextDecoder().decode(scoresBytes));
@@ -133,20 +170,21 @@ export function scoresBytesStaleness(scoresBytes: Uint8Array, graphBytes: Uint8A
     || typeof scores.registryVersion !== 'number') {
     return null;
   }
-  return stalenessOf(scores, graphBytes);
+  return stalenessOf(scores, graphBytes, overlayOf);
 }
 
 /**
  * Why the scores.json of `runDir` no longer matches the snapshot, or null when it does (precedence:
  * graph-changed > measure-config-changed > measure-version-changed > leaves-added). The current
- * measure config is the one in force for the scores' target. Throws NotFoundError when the run
- * directory has no graph.json or no scores.json.
+ * measure config is the one in force for the scores' target; `overlayOf` (the CLI passes
+ * overlayFlowsIn(ARIADNE_HOME)) adds the target overlay's accepted flows. Throws NotFoundError when
+ * the run directory has no graph.json or no scores.json.
  */
-export function scoresStalenessAtPath(runDir: string, scores: ScoresFile | null = readScoresFileAtPath(runDir)): StaleReason | null {
+export function scoresStalenessAtPath(runDir: string, scores: ScoresFile | null = readScoresFileAtPath(runDir), overlayOf?: OverlayFlowsOf): StaleReason | null {
   if (scores === null) throw new NotFoundError(`No scores.json in ${runDir}`);
   const graphBytes = inRunDir(runDir, 'graph.json', readBytesIn);
   if (graphBytes === null) throw new NotFoundError(`No graph.json in ${runDir}`);
-  return stalenessOf(scores, graphBytes);
+  return stalenessOf(scores, graphBytes, overlayOf);
 }
 
 export interface RankedState {
@@ -316,7 +354,7 @@ export function curvesReaderIn(home: string, repo?: string | null): CurvesReader
  * that resolves outside its root; UnsupportedScoresError for another scoresVersion. Writes nothing.
  * @internal src/read/index.ts only (takes a root).
  */
-export function loadScoresIn(runsRoot: string, curves: CurvesReader, id: string, o?: { curves?: CurvesSelection }): LoadedScores {
+export function loadScoresIn(runsRoot: string, curves: CurvesReader, id: string, o?: { curves?: CurvesSelection }, overlayOf?: OverlayFlowsOf): LoadedScores {
   const notFound = `No scores for snapshot ${shown(id)}`;
   if (!isSnapshotId(id)) throw new NotFoundError(notFound);
   const sel: unknown = o?.curves ?? 'current';
@@ -339,7 +377,7 @@ export function loadScoresIn(runsRoot: string, curves: CurvesReader, id: string,
     scoredCache.set(key, scored);
   }
   const graphBytes = confined(notFound, () => readBytesIn(runsRoot, id, 'graph.json'));
-  return { ...scored, selection: sel, stale: stalenessOf(scored.raw, graphBytes) };
+  return { ...scored, selection: sel, stale: stalenessOf(scored.raw, graphBytes, overlayOf) };
 }
 
 // ---------- ui-states-table: within-set quantiles ("relative" colour) ----------

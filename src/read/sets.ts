@@ -24,7 +24,7 @@ import { isSlug, PathEscapeError } from '../paths.ts';
 import { parseCheckpointGraph, parseGraphJson } from './graph-json.ts';
 import type { CrawlSetListing, CrawlSetSummary, CrawlSetViewport, SnapshotSummary } from './index.ts';
 import { activeSetIdsIn } from './queue.ts';
-import { scoresBytesStaleness } from './scores.ts';
+import { overlayFlowsIn, scoresBytesStaleness, type OverlayFlowsOf } from './scores.ts';
 import {
   CHECKPOINT_HEAD_BYTES, isCheckpointV2Head, isSnapshotId, isStateId, NotFoundError, readBytesIn, readPrefixIn, readTextIn, resolveIn,
 } from './validate.ts';
@@ -204,7 +204,7 @@ export interface SummarizedRun {
  * render. A scores.json or checkpoint.json that is a symlink or resolves outside the runs root counts
  * as absent.
  */
-export function summarizeRun(root: string, id: string, run: RunRead): SummarizedRun {
+export function summarizeRun(root: string, id: string, run: RunRead, overlayOf?: OverlayFlowsOf): SummarizedRun {
   const g = run.graph;
   const s = g.snapshot as Partial<SnapshotMeta> | undefined;
   const vp = s?.viewport as Partial<SnapshotMeta['viewport']> | undefined;
@@ -236,7 +236,7 @@ export function summarizeRun(root: string, id: string, run: RunRead): Summarized
     edges: g.edges.length,
     coverage,
     chunksCompleted: chunksCompletedOf(checkpointText),
-    scores: { present: scoresBytes !== null, stale: scoresBytes === null ? null : scoresBytesStaleness(scoresBytes, run.graphBytes) },
+    scores: { present: scoresBytes !== null, stale: scoresBytes === null ? null : scoresBytesStaleness(scoresBytes, run.graphBytes, overlayOf) },
   };
   return {
     summary,
@@ -291,11 +291,18 @@ function scoresSetStale(root: string, setId: string, members: Map<string, Summar
  */
 type RunCache = Map<string, SummarizedRun | null>;
 
-function summarized(root: string, id: string, cache: RunCache): SummarizedRun | null {
+/**
+ * One listing call: its run cache and the overlay reader its staleness uses (overlayFlowsIn of
+ * ARIADNE_HOME, so the list badges and loadScores judge a scores.json alike; flows-accept-cli).
+ */
+interface Listing { cache: RunCache; overlayOf?: OverlayFlowsOf }
+
+function summarized(root: string, id: string, l: Listing): SummarizedRun | null {
+  const { cache } = l;
   if (cache.has(id)) return cache.get(id) ?? null;
   let r: SummarizedRun | null = null;
   try {
-    r = summarizeRun(root, id, readRun(root, id));
+    r = summarizeRun(root, id, readRun(root, id), l.overlayOf);
   } catch {
     // No graph yet, unreadable, unsummarisable, or outside the runs root.
   }
@@ -303,7 +310,7 @@ function summarized(root: string, id: string, cache: RunCache): SummarizedRun | 
   return r;
 }
 
-function summarizeSet(root: string, m: CrawlSetManifest, running: boolean, cache: RunCache): CrawlSetSummary {
+function summarizeSet(root: string, m: CrawlSetManifest, running: boolean, cache: Listing): CrawlSetSummary {
   const read = new Map<string, SummarizedRun>();
   for (const mem of m.members) {
     const id = mem.snapshotId;
@@ -327,7 +334,7 @@ function summarizeSet(root: string, m: CrawlSetManifest, running: boolean, cache
   };
 }
 
-function listCrawlSetsWith(root: string, home: string, cache: RunCache): CrawlSetListing[] {
+function listCrawlSetsWith(root: string, home: string, cache: Listing): CrawlSetListing[] {
   let names: string[];
   try {
     names = readdirSync(resolveIn(root, 'sets'));
@@ -364,10 +371,10 @@ function listCrawlSetsWith(root: string, home: string, cache: RunCache): CrawlSe
  * nothing. @internal src/read/index.ts only (takes roots).
  */
 export function listCrawlSetsIn(root: string, home: string): CrawlSetListing[] {
-  return listCrawlSetsWith(root, home, new Map());
+  return listCrawlSetsWith(root, home, { cache: new Map(), overlayOf: overlayFlowsIn(home) });
 }
 
-function listSnapshotsWith(root: string, cache: RunCache): SummarizedRun[] {
+function listSnapshotsWith(root: string, cache: Listing): SummarizedRun[] {
   let names: string[];
   try {
     names = readdirSync(root);
@@ -387,10 +394,11 @@ function listSnapshotsWith(root: string, cache: RunCache): SummarizedRun[] {
  * C11 listSnapshots under `root`: every v2 snapshot, newest first (startedAt, then id). A directory is
  * skipped when its name is not a snapshot id, it has no graph, its graph has another schemaVersion,
  * cannot be read or has fields a summary cannot show, or it (or its graph file) is a symlink or
- * resolves outside the runs root. @internal src/read/index.ts only (takes a root).
+ * resolves outside the runs root. With `home` (ARIADNE_HOME), scores staleness also weighs the target
+ * overlay's accepted flows, as loadScores does. @internal src/read/index.ts only (takes a root).
  */
-export function listSnapshotsIn(root: string): SnapshotSummary[] {
-  return listSnapshotsWith(root, new Map()).map((r) => r.summary);
+export function listSnapshotsIn(root: string, home?: string): SnapshotSummary[] {
+  return listSnapshotsWith(root, { cache: new Map(), overlayOf: home === undefined ? undefined : overlayFlowsIn(home) }).map((r) => r.summary);
 }
 
 /**
@@ -399,7 +407,7 @@ export function listSnapshotsIn(root: string): SnapshotSummary[] {
  * listSnapshots' order. @internal src/read/index.ts only (takes roots).
  */
 export function listRunsIn(root: string, home: string): { sets: CrawlSetListing[]; others: SnapshotSummary[] } {
-  const cache: RunCache = new Map();
+  const cache: Listing = { cache: new Map(), overlayOf: overlayFlowsIn(home) };
   const all = listSnapshotsWith(root, cache);
   const sets = listCrawlSetsWith(root, home, cache);
   const inSets = new Set<string>();

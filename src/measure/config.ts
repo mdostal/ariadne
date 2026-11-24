@@ -10,6 +10,7 @@
 // reach node:sqlite, src/store.ts or playwright, and must not resolve paths from its own location.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { canonicalJson, ConfigError } from '../config.ts';
 import type { ViewportClass } from '../model.ts';
 import { isSlug, SLUG_RE } from '../paths.ts';
@@ -232,6 +233,23 @@ export function loadPriorities(path: string): PrioritiesFile {
   }
 }
 
+/**
+ * The measure config files measure looks for when no `--measure-config` is given, in the order it
+ * tries them (measureConfigFor in src/measure/index.ts takes the first that exists):
+ * `<dir of the crawl config>/<target>.measure.json` (only for an absolute crawl config path, the one a
+ * crawl set's set.json records), then `<configsDir>/<target>.measure.json`. None for a target that is
+ * not a slug. `ariadne flows rename` checks every one of them for a clash, so the two never drift.
+ * Pure: builds paths, reads nothing.
+ */
+export function measureConfigCandidates(target: string, configsDir: string | null | undefined, crawlConfigPath: string | null): string[] {
+  if (!isSlug(target)) return [];
+  const name = `${target}.measure.json`;
+  const out: string[] = [];
+  if (crawlConfigPath !== null && isAbsolute(crawlConfigPath)) out.push(join(dirname(crawlConfigPath), name));
+  if (configsDir != null) out.push(join(resolve(configsDir), name));
+  return out;
+}
+
 // ---------- overlay-accepted flows (flows-accept-cli) ----------
 
 /**
@@ -249,17 +267,6 @@ export function withAcceptedFlows(fileFlows: readonly (FlowDecl | JoinedFlowDecl
     out.push(f);
   }
   return out;
-}
-
-/**
- * The ids of `accepted` (the overlay's accepted flows now) that `measured` (scores.json
- * measureConfig.flows) does not hold: flows accepted, or renamed, after those scores were measured.
- * Measure merges every accepted flow by id (withAcceptedFlows), so a non-empty result means the scores
- * predate an accept and read as 'measure-config-changed' (src/read/index.ts loadScores). Pure.
- */
-export function acceptedFlowsMissing(measured: unknown, accepted: readonly { id: string }[]): string[] {
-  const have = new Set(Array.isArray(measured) ? measured.map((f) => (typeof f === 'object' && f !== null ? (f as { id?: unknown }).id : undefined)) : []);
-  return accepted.filter((f) => !have.has(f.id)).map((f) => f.id);
 }
 
 /**

@@ -317,7 +317,8 @@ interval already bounds the total.
 - `score` = the sum over the distinct rules in the evidence of wizard 5, create-dialog 4,
   form-submit 3, verb 3, betweenness-entry 2, plus (evidence count - 1). The wizard's last-step
   Publish found by the wizard and form-submit rules scores 5 + 3 + 1 = 9. Ranking and any display
-  cap happen at read time; entries are never deleted.
+  cap happen at read time (`loadSuggestions`: score, then the earliest `firstSeenAt` across the
+  set's members, then id); entries are never deleted.
 
 ### SEC MOD-9: crawled text is never pattern syntax
 
@@ -358,7 +359,7 @@ atomically (`acceptSuggestion`, `rejectSuggestion` and `renameAcceptedFlow` in
 
 | Subcommand | Takes | Does |
 |---|---|---|
-| `list` | `--set=<setId>` `[--status=new\|accepted\|rejected\|all]` | the set's suggestions (`loadSuggestions`), deduped by id across its members, each with the viewports that found it and its status (`new` when the overlay has none), by score |
+| `list` | `--set=<setId>` `[--status=new\|accepted\|rejected\|all]` | the set's suggestions (`loadSuggestions`), deduped by id across its members, each with the viewports that found it and its status (`new` when the overlay has none), ordered by score (highest first), then the earliest `firstSeenAt` of any member (earlier first), then id |
 | `accept` | `--set=<setId>` `[--priority=<n>]` `-- <suggestionId>` | adds the flow `sugg-<first 8 hex>` (the suggestion's `name`, `from`, `to`; `fromSuggestion`, `priority`, `acceptedAt`) to `acceptedFlows` and sets `suggestionStatus[id]` to accepted. Accepting again updates the same entry (found by `fromSuggestion`, so a renamed flow keeps its new id); the same decision writes nothing |
 | `reject` | `--set=<setId>` `-- <suggestionId>` | sets the status to rejected and removes the flow with that `fromSuggestion` |
 | `rename` | `--target=<t>` `-- <flowId> <newId>` | gives an accepted flow a slug (person only) |
@@ -374,14 +375,25 @@ subcommand prints the C11 envelope with `--json`.
 `--mode flows` and the flows phase of `--flows-first` the accepted flows join the walked flows and
 their goal re-scores the frontier (a bounded or full crawl only records the new `overlayHash`, since
 goals apply only to walked flows). `ariadne measure` merges the accepted flows (FlowDecl fields only)
-into the measure config it resolves, after the file's flows; a file flow with the same id wins. Scores
-measured before an accept or rename read as `measure-config-changed` (`loadScores` compares the
-overlay's accepted flow ids with `scores.json` `measureConfig.flows`; `measure --show` re-resolves
-the whole config, so it also sees a reject); priorities never make scores stale.
+into the measure config it resolves, after the file's flows; a file flow with the same id wins. A
+set measure resolves it once, so every member is measured with the same flows even when someone
+accepts while it runs. Staleness compares the measure config as measure would resolve it now with
+`scores.json` `measureConfigHash`, the same way on the run page (`loadScores`) and in the list badges
+(`listSnapshots`, `listCrawlSets`, `listRuns`). Scores measured with no measure config file are
+compared with the built-in config plus the overlay's accepted flows, so an accept, a reject, a rename
+or a changed accepted flow (name, `from`, `to`) reads as `measure-config-changed`. Scores measured
+with a file are compared with the config they embed plus the overlay's accepted flows: the read
+library does not re-read the file, so it cannot tell the file's flows from accepted ones, and only an
+accept or a rename since the measure shows there; `measure --show` re-resolves the whole config and
+also reports a reject or a changed flow. An overlay that cannot be read changes no badge. Priorities
+(and an accept's `--priority`) never make scores stale.
 
 **Rename.** `newId` must match `^[a-z0-9]+(-[a-z0-9]+)*$` (at most 64 characters), must not start
 with `sugg-` or `auto:`, and must not be the id of a flow of `configs/<target>.measure.json` or of
-another accepted flow. Ratings key on flow ids (R27), so a flow is renamed only while
+another accepted flow. "The measure config" is every file measure could use for the target
+(`measureConfigCandidates` in `src/measure/config.ts`, the rule `measureConfigFor` follows): the
+`<target>.measure.json` next to the crawl config of each of the target's crawl sets, and
+`configs/<target>.measure.json`. Ratings key on flow ids (R27), so a flow is renamed only while
 `ARIADNE_HOME/ratings/<target>.jsonl` is absent or has no line whose `subjectId` is the old id; a
 ratings file that is a symlink or holds a line that is not JSON refuses the rename too. Epic 1 has
 no ratings file, so it always may. `fromSuggestion`, `priority` and the status are kept.

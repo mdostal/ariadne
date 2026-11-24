@@ -14,6 +14,7 @@ import type { CrawlSetManifest } from '../src/crawl/crawl-set-types.ts';
 import { runCrawlSet } from '../src/crawl/crawl-set.ts';
 import { acquireLock } from '../src/lock.ts';
 import { crawlSetRefFor, measureSet } from '../src/measure/index.ts';
+import { overlayHash, readOverlay, withOverlayLock, writeOverlay } from '../src/crawl/overlay.ts';
 import { buildSameRoute, sameRouteKey } from '../src/measure/same-route.ts';
 import { setScoresFileError, type ScoresFile, type SetScoresFile } from '../src/measure/scores.ts';
 import type { Graph, State, ViewportClass } from '../src/model.ts';
@@ -525,4 +526,35 @@ test('AC8: a fixture crawl set (desktop, tablet, mobile; maxStates 5) measured e
   }
   const rootRoute = new Set(Object.entries(f.sameRoute).filter(([k]) => k.startsWith('/|')).flatMap(([, bySnap]) => Object.keys(bySnap)));
   assert.deepEqual([...rootRoute].sort(), [...snaps].sort());
+});
+
+test('flows-accept-cli: the measure config is resolved once per set; an accept partway through never changes the later members\' flows', () => {
+  const { root } = handSet();
+  const saved = process.env.ARIADNE_HOME;
+  process.env.ARIADNE_HOME = join(tmp('home'), 'home');
+  try {
+    let states = 0;
+    const result = measureSet({ root, setId: SET_ID }, {
+      // After the first member's first state: a person accepts a flow.
+      onState: () => {
+        if (++states !== 1) return;
+        withOverlayLock('fixture', () => writeOverlay({
+          overlayVersion: 1, target: 'fixture', updatedAt: '', priorities: [], suggestionStatus: {},
+          acceptedFlows: [{ id: 'sugg-0123abcd', name: 'Pricing', to: { route: '/pricing' }, fromSuggestion: null, priority: null, acceptedAt: '2026-11-24T00:00:00.000Z' }],
+        }));
+      },
+    });
+    assert.ok(overlayHash(readOverlay('fixture')) !== null, 'the accept landed during the measure');
+    assert.equal(result.runs.length, 3);
+    const configs = result.runs.map((r) => r.scores.measureConfig);
+    for (const c of configs) assert.deepEqual(c.flows, [], 'every member was measured with the config resolved before the accept');
+    assert.equal(new Set(result.runs.map((r) => r.scores.measureConfigHash)).size, 1, 'one measure config hash for the whole set');
+    for (const r of result.runs) assert.ok(!('sugg-0123abcd' in r.scores.flows));
+    // The next set measure picks the accepted flow up, for every member.
+    const again = measureSet({ root, setId: SET_ID });
+    for (const r of again.runs) assert.deepEqual(r.scores.measureConfig.flows.map((f) => f.id), ['sugg-0123abcd']);
+  } finally {
+    if (saved === undefined) delete process.env.ARIADNE_HOME;
+    else process.env.ARIADNE_HOME = saved;
+  }
 });

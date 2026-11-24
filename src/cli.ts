@@ -31,8 +31,9 @@ import { flowsCommand, FLOWS_USAGE } from './cli/flows.ts';
 import { runMeasureJob, startMeasureJob } from './cli/measure-job.ts';
 import { crawlSetRefFor, measureConfigChanged, measureRun, measureSet, type CrawlSetRef, type MeasureOptions } from './measure/index.ts';
 import { requiresRemeasure, type SetScoresFile } from './measure/scores.ts';
-import { rankStates, readScoresFileAtPath, scoresStalenessAtPath, UnsupportedScoresError, type RankedState } from './read/scores.ts';
+import { overlayFlowsIn, rankStates, readScoresFileAtPath, scoresStalenessAtPath, UnsupportedScoresError, type RankedState } from './read/scores.ts';
 import { NotFoundError } from './read/validate.ts';
+import { ariadneHome } from './paths.ts';
 import { readGraphJson } from './store.ts';
 import { summaryMarkdown } from './summary.ts';
 import { cancelJob, markCrashedIfStale, type JobStatus } from './jobs.ts';
@@ -131,7 +132,7 @@ function measureCommand(rest: string[]): number {
     if (!values.show) measureRun(runDir, { log: (line) => console.error(line), ...where });
     const scores = readScoresFileAtPath(runDir);
     if (scores === null) throw new CliError('not-found', `No scores.json in ${runDir}; run \`ariadne measure ${runDir}\` first`);
-    let stale = scoresStalenessAtPath(runDir, scores);
+    let stale = scoresStalenessAtPath(runDir, scores, overlayFlowsIn(ariadneHome()));
     // The read library never re-reads the measure config file; --show does, so an edited, added or
     // removed file is reported before any value is printed.
     if (values.show && stale !== 'graph-changed' && measureConfigChanged(runDir, scores, where)) stale = 'measure-config-changed';

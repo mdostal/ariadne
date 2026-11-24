@@ -123,7 +123,8 @@ const SUGGESTIONS_JSON = 'suggestions.json';
  * nothing outside the runs root is read. Suggestions are deduped by id: the first member (manifest
  * order) that has it gives the row, and `viewports` lists every member's viewport name that has it, in
  * manifest order. `status` comes from overlay.suggestionStatus of the set's target (ARIADNE_HOME,
- * loadOverlayIn): 'new' when absent. Ordered by score (descending), then id.
+ * loadOverlayIn): 'new' when absent. Ordered by score (descending), then the earliest firstSeenAt of
+ * any member that has it (ascending: found earlier first), then id.
  * Throws NotFoundError for a malformed, unknown or symlinked set id, or an overlay that is refused
  * (loadOverlayIn); OverlayError for an overlay that fails validation. Writes nothing.
  * @internal src/read/index.ts and src/cli/flows.ts only (takes roots).
@@ -138,21 +139,27 @@ export function readSetSuggestionsIn(runsRoot: string, home: string, setId: stri
     if (e instanceof ConfigError || e instanceof PathEscapeError) throw refused();
     throw e;
   }
-  const byId = new Map<string, { s: Suggestion; viewports: string[] }>();
+  const byId = new Map<string, { s: Suggestion; viewports: string[]; firstSeen: string }>();
   for (const member of manifest.members) {
     const file = memberSuggestionsIn(runsRoot, member.snapshotId);
     if (file === null) continue;
     for (const s of file) {
       const known = byId.get(s.id);
-      if (known === undefined) byId.set(s.id, { s, viewports: [member.viewportName] });
-      else if (!known.viewports.includes(member.viewportName)) known.viewports.push(member.viewportName);
+      if (known === undefined) {
+        byId.set(s.id, { s, viewports: [member.viewportName], firstSeen: s.firstSeenAt });
+        continue;
+      }
+      if (!known.viewports.includes(member.viewportName)) known.viewports.push(member.viewportName);
+      // firstSeenAt is a validated UTC ISO string (YYYY-MM-DDTHH:mm:ss.sssZ): it sorts as text.
+      if (s.firstSeenAt < known.firstSeen) known.firstSeen = s.firstSeenAt;
     }
   }
   const overlay = loadOverlayIn(home, manifest.target);
   const statusOf = (id: string): SuggestionStatus => (Object.hasOwn(overlay?.suggestionStatus ?? {}, id) ? overlay!.suggestionStatus[id].status : 'new');
+  const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
   const suggestions = [...byId.values()]
-    .map(({ s, viewports }) => ({ ...s, status: statusOf(s.id), viewports }))
-    .sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    .sort((a, b) => b.s.score - a.s.score || cmp(a.firstSeen, b.firstSeen) || cmp(a.s.id, b.s.id))
+    .map(({ s, viewports }) => ({ ...s, status: statusOf(s.id), viewports }));
   return { manifest, suggestions };
 }
 

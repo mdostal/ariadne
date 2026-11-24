@@ -1296,3 +1296,36 @@ test('every fixture of this file was written under os.tmpdir(), which is under /
   assert.ok(made.length > 0);
   for (const d of made) assert.ok(d.startsWith(resolve(tmpdir()) + sep), d);
 });
+
+test('loadSuggestions (flows-accept-cli): ordered by score, then the earliest firstSeenAt across members, then id', () => {
+  const root = join(tmp('sugg-order'), 'runs');
+  const setId = 'order-signed-out-set-20261124T000000Z';
+  /** A valid suggestion to `route` (score 3: one verb evidence) first seen at `at` in `snapshotId`. */
+  const sg = (route: string, at: string, snapshotId: string, rules: string[] = ['verb']) => ({
+    id: suggestionId({ route }, route), routePrefix: route, name: route, from: { route: '/' }, to: { route },
+    evidence: rules.map((rule, i) => ({ rule, stateId: hex(i + 1), detail: 'x' })), featureId: null,
+    score: rules.length === 1 ? 3 : 3 + 5 + 1, firstSeenAt: at, snapshotId,
+  });
+  const write = (snap: string, list: ReturnType<typeof sg>[]): void => {
+    mkdirSync(join(root, snap), { recursive: true });
+    writeFileSync(join(root, snap, 'suggestions.json'), JSON.stringify({ suggestionsVersion: 1, snapshotId: snap, crawlSet: setId, suggestions: list }));
+  };
+  // Three score-3 suggestions whose ids sort /c < /a < /b or otherwise; their order must come from
+  // firstSeenAt. /late is first seen at desktop late, but at mobile earliest of all.
+  write('snap-d', [sg('/b', '2026-11-24T00:00:02.000Z', 'snap-d'), sg('/a', '2026-11-24T00:00:03.000Z', 'snap-d'), sg('/late', '2026-11-24T00:00:09.000Z', 'snap-d'),
+    sg('/top', '2026-11-24T00:00:08.000Z', 'snap-d', ['verb', 'wizard'])]);
+  write('snap-m', [sg('/late', '2026-11-24T00:00:01.000Z', 'snap-m'), sg('/tie-1', '2026-11-24T00:00:05.000Z', 'snap-m'), sg('/tie-2', '2026-11-24T00:00:05.000Z', 'snap-m')]);
+  mkdirSync(join(root, 'sets', setId), { recursive: true });
+  writeFileSync(join(root, 'sets', setId, 'set.json'), JSON.stringify({
+    setVersion: 1, id: setId, target: 'order', role: 'signed-out', mode: 'bounded', configPath: 'c.json', configHash: 'x',
+    createdAt: '2026-11-24T00:00:00Z', status: 'complete', breakpoints: null,
+    viewports: [{ name: 'desktop', class: 'desktop', width: 1440, height: 900, source: 'preset' }, { name: 'mobile', class: 'mobile', width: 390, height: 844, source: 'preset' }],
+    members: [{ viewportName: 'desktop', snapshotId: 'snap-d', runDir: null, status: 'complete' }, { viewportName: 'mobile', snapshotId: 'snap-m', runDir: null, status: 'complete' }],
+  }));
+  const list = api(root).loadSuggestions(setId);
+  const tie = [suggestionId({ route: '/tie-1' }, '/tie-1'), suggestionId({ route: '/tie-2' }, '/tie-2')].sort();
+  const byId = new Map(list.map((x) => [x.id, x.name]));
+  assert.deepEqual(list.map((x) => x.name), ['/top', '/late', '/b', '/a', byId.get(tie[0]), byId.get(tie[1])],
+    'score first; then the earliest firstSeenAt of any member (/late at mobile); then id for an equal firstSeenAt');
+  assert.deepEqual(list.find((x) => x.name === '/late')!.viewports, ['desktop', 'mobile']);
+});
