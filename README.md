@@ -61,7 +61,7 @@ edges, and nav areas are boxes. It has filters ("controls > 100", "flows > 10 st
 role, viewport), search, a details panel with the screenshot, controls and measures, flow
 highlighting, a table view, phone layout and PNG/SVG export. See [docs/chart.md](docs/chart.md).
 
-**Guide** is built (PANT-1391, D9). `GET /route?goal=…&from=…` answers "how do I…" with the
+**Guide** is built (PANT-1391, D10). `GET /route?goal=…&from=…` answers "how do I…" with the
 shortest route from the current screen. Every step carries the control's selector, label,
 Playwright locator and placement. A client script highlights the next control on the live page
 (Driver.js, or a built-in ring), checks it by role and name, and moves on as the person acts. It

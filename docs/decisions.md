@@ -211,7 +211,7 @@ that the two still agree.
   far below that), and React Flow drill-downs for a single flow (the Flows panel highlights the
   path in place for now). The Guide stage can add React Flow when it needs step-by-step views.
 
-## D9. Guide API (2026-11-24, PANT-1391)
+## D10. Guide API (2026-11-24, PANT-1391)
 
 - **Routes come from the snapshot, not from a live crawl.** BFS gives the fewest steps over edges
   that lead to a known state. When two routes are equally short, the one that was performed beats

@@ -1,4 +1,4 @@
-# Guide (PANT-1391, D9)
+# Guide (PANT-1391, D10)
 
 The guide answers "how do I…" from a snapshot. It finds the shortest route from the screen the
 person is on to the goal. Each step carries the control's selector, label and placement, so a help
