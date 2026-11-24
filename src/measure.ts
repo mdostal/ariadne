@@ -144,16 +144,18 @@ function forwardEdges(g: Graph): Map<string, Edge[]> {
 }
 
 /**
- * A dead end: an explored state with no way to another state except browser Back. States cut off
- * by the depth cap, or never explored, are not judged.
+ * A dead end: an explored state with no way onward except browser Back. Any edge that leaves the
+ * state counts as a way onward, including ones mapped but never pressed (a submit, an outbound
+ * link): the real user can take them. States cut off by the depth cap, or never explored, are not
+ * judged.
  */
 export function deadEnds(g: Graph): Set<string> {
-  const fwd = forwardEdges(g);
+  const onward = new Set(g.edges.filter((e) => e.to !== e.from).map((e) => e.from));
   const maxDepth = g.snapshot.budget.maxDepth ?? Infinity;
   const out = new Set<string>();
   for (const s of g.states) {
     if (!s.explored || s.depth >= maxDepth) continue;
-    if (!(fwd.get(s.id)?.length)) out.add(s.id);
+    if (!onward.has(s.id)) out.add(s.id);
   }
   return out;
 }
