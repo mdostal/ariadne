@@ -54,6 +54,10 @@ export interface SafetyConfig {
   /** Abort every non-GET/HEAD/OPTIONS HTTP request unless its URL matches mutatingAllowPatterns. */
   blockMutatingRequests: boolean;
   mutatingAllowPatterns: string[];
+  /** WebSocket messages dropped before they reach the server. Apps like Convex send mutations
+   * over a WebSocket, which the HTTP guard above never sees. Each rule: `url` (regex source) picks
+   * the sockets to guard, `message` (regex source) matches a client-to-server frame to drop. */
+  webSocketBlock: { url: string; message: string }[];
   /** Extra name patterns that are always allowed even if another rule matches (use sparingly). */
   allowPatterns: string[];
 }
@@ -217,6 +221,8 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     ],
     blockMutatingRequests: true,
     mutatingAllowPatterns: [],
+    // Convex: queries keep flowing; mutations and actions never leave the browser.
+    webSocketBlock: [{ url: '\\.convex\\.cloud', message: '"type"\\s*:\\s*"(Mutation|Action)"' }],
     allowPatterns: [],
   },
   signature: {
@@ -326,6 +332,7 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
     ...cfg.safety.destructivePatterns, ...cfg.safety.actionPatterns, ...cfg.safety.outboundPatterns, ...cfg.safety.sessionPatterns,
     ...cfg.safety.allowPatterns, ...cfg.safety.blockRequestPatterns, ...cfg.safety.mutatingAllowPatterns, ...cfg.signature.ignoreQueryParams, ...cfg.excludeRoutes,
     ...cfg.typing.map((t) => t.match),
+    ...cfg.safety.webSocketBlock.flatMap((w) => [w.url, w.message]),
   ];
   for (const p of patterns) {
     try {

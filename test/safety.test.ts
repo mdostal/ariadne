@@ -46,3 +46,16 @@ test('allowedOrigins and allowPatterns widen what is safe', () => {
   assert.ok(!s.isAllowedUrl('https://evil.test/'));
   assert.ok(!s.isAllowedUrl('not a url'));
 });
+
+test('WebSocket guard drops Convex mutations and actions, lets queries and auth through', async () => {
+  const { wsGuard } = await import('../src/actions.ts');
+  const g = wsGuard(DEFAULTS.safety.webSocketBlock);
+  const convex = 'wss://happy-otter-123.convex.cloud/api/1.17.0/sync';
+  assert.equal(g.drop(convex, JSON.stringify({ type: 'Mutation', requestId: 1, udfPath: 'posts:create', args: [{}] })), true);
+  assert.equal(g.drop(convex, JSON.stringify({ type: 'Action', requestId: 2, udfPath: 'ai:generate', args: [{}] })), true);
+  assert.equal(g.drop(convex, JSON.stringify({ type: 'ModifyQuerySet', baseVersion: 0, newVersion: 1, modifications: [] })), false);
+  assert.equal(g.drop(convex, JSON.stringify({ type: 'Authenticate', tokenType: 'User', value: 'jwt' })), false);
+  assert.equal(g.drop(convex, Buffer.from('{"type":"Mutation"}')), false, 'binary frames are not text protocol');
+  assert.equal(g.drop('wss://example.com/socket', '{"type":"Mutation"}'), false, 'other sockets are not guarded');
+  assert.ok(g.guards[0].url.test(convex));
+});

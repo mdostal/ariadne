@@ -70,4 +70,32 @@ export async function installRequestGuards(context: BrowserContext, cfg: CrawlCo
     }
     return route.continue();
   });
+  const wsRules = wsGuard(cfg.safety.webSocketBlock);
+  if (wsRules.guards.length) {
+    await context.routeWebSocket((u) => wsRules.guards.some((g) => g.url.test(u.href)), (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((m) => {
+        if (wsRules.drop(ws.url(), m)) {
+          onBlocked();
+          return;
+        }
+        server.send(m);
+      });
+      server.onMessage((m) => ws.send(m));
+    });
+  }
+}
+
+/** Compiled WebSocket guard rules: which sockets to intercept, and which client frames to drop. */
+export function wsGuard(rules: { url: string; message: string }[]) {
+  const guards = rules.map((r) => ({ url: new RegExp(r.url, 'i'), message: new RegExp(r.message, 'i') }));
+  return {
+    guards,
+    /** True when a client-to-server frame on `url` must not reach the server. Binary frames pass:
+     * the rules match text protocols (Convex sends JSON). */
+    drop(url: string, frame: string | Buffer): boolean {
+      if (typeof frame !== 'string') return false;
+      return guards.some((g) => g.url.test(url) && g.message.test(frame));
+    },
+  };
 }
