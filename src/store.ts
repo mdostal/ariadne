@@ -64,6 +64,8 @@ CREATE TABLE IF NOT EXISTS states (
   discovered_at TEXT NOT NULL,
   explored INTEGER NOT NULL,
   actions_capped INTEGER NOT NULL,
+  word_count INTEGER,
+  section_count INTEGER,
   PRIMARY KEY (snapshot_id, id)
 );
 CREATE TABLE IF NOT EXISTS controls (
@@ -86,6 +88,7 @@ CREATE TABLE IF NOT EXISTS controls (
   href TEXT,
   risk TEXT,
   risk_reason TEXT,
+  required INTEGER,
   PRIMARY KEY (snapshot_id, state_id, key)
 );
 CREATE TABLE IF NOT EXISTS edges (
@@ -126,20 +129,20 @@ export function writeGraphSqlite(graph: Graph, path: string): void {
       s.viewport.width, s.viewport.height, s.startedAt, s.finishedAt, s.status, s.stopReason,
       s.ariadneVersion, JSON.stringify(s.budget), JSON.stringify(s.stats),
     );
-    const insState = db.prepare(`INSERT INTO states VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
-    const insControl = db.prepare(`INSERT OR IGNORE INTO controls VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    const insState = db.prepare(`INSERT INTO states VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    const insControl = db.prepare(`INSERT OR IGNORE INTO controls VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
     for (const st of graph.states) {
       insState.run(
         s.id, st.id, st.url, st.route, st.title, JSON.stringify(st.headings), JSON.stringify(st.dialogs),
         JSON.stringify(st.selectedTabs), st.depth, st.entryUrl, st.parent, st.via ? JSON.stringify(st.via) : null, st.textLength,
         st.pageHeight, st.controls.length, st.controls.filter((c) => c.visibility !== 'hidden').length,
-        st.discoveredAt, st.explored ? 1 : 0, st.actionsCapped,
+        st.discoveredAt, st.explored ? 1 : 0, st.actionsCapped, st.wordCount ?? null, st.sectionCount ?? null,
       );
       for (const c of st.controls) {
         insControl.run(
           s.id, st.id, c.key, c.role, c.name, c.tag, c.selector.nth, c.selector.testId, c.selector.css,
           c.box.x, c.box.y, c.box.width, c.box.height, c.visibility, c.disabled ? 1 : 0, c.inDialog ? 1 : 0,
-          c.href, c.risk, c.riskReason,
+          c.href, c.risk, c.riskReason, c.required === undefined ? null : c.required ? 1 : 0,
         );
       }
     }

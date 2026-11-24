@@ -98,15 +98,15 @@ DROP TABLE IF EXISTS flow_measures;
 DROP TABLE IF EXISTS contrast_failures;
 CREATE TABLE screen_measures (
   snapshot_id TEXT NOT NULL, state_id TEXT NOT NULL, route TEXT, score REAL NOT NULL, heavy INTEGER NOT NULL,
-  heavy_reasons TEXT, controls INTEGER, controls_above_fold INTEGER, controls_hidden INTEGER, words INTEGER,
+  heavy_reasons_json TEXT, controls INTEGER, controls_above_fold INTEGER, controls_hidden INTEGER, words INTEGER,
   words_estimated INTEGER, sections INTEGER, fields INTEGER, required_fields INTEGER, optional_fields INTEGER,
-  depth INTEGER, modals INTEGER, links_out INTEGER, contrast TEXT, contrast_failures INTEGER, dead_end INTEGER,
-  terms TEXT, PRIMARY KEY (snapshot_id, state_id)
+  depth INTEGER, modals INTEGER, links_out INTEGER, contrast_json TEXT, contrast_failures INTEGER, dead_end INTEGER,
+  terms_json TEXT, PRIMARY KEY (snapshot_id, state_id)
 );
 CREATE TABLE flow_measures (
   snapshot_id TEXT NOT NULL, name TEXT NOT NULL, found INTEGER NOT NULL, reason TEXT, steps INTEGER, clicks INTEGER,
-  typing_fields INTEGER, screens INTEGER, branches INTEGER, dead_ends INTEGER, long INTEGER, long_reasons TEXT,
-  path TEXT, PRIMARY KEY (snapshot_id, name)
+  typing_fields INTEGER, screens INTEGER, branches INTEGER, dead_ends INTEGER, long INTEGER, long_reasons_json TEXT,
+  path_json TEXT, PRIMARY KEY (snapshot_id, name)
 );
 CREATE TABLE contrast_failures (
   snapshot_id TEXT NOT NULL, state_id TEXT NOT NULL, theme TEXT NOT NULL, target TEXT, html TEXT,
