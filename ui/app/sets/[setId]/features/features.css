@@ -1,0 +1,35 @@
+/* The Features view (G1 brief item 9; ui-features-view). Counts and ratios are text: no palette here. */
+.features-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; }
+.features-head .unassigned { margin-left: auto; }
+.features-members ul { display: flex; gap: 0.4rem; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
+.features-members .tab-off { border-style: dashed; color: var(--steel-text); }
+.features-section { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 1rem; }
+
+.features-table .sort-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: var(--brass-text);
+  cursor: pointer;
+  text-decoration: underline;
+}
+.features-table [aria-sort="ascending"] .sort-btn::after { content: " ▲"; }
+.features-table [aria-sort="descending"] .sort-btn::after { content: " ▼"; }
+.features-table th[scope="row"] { overflow-wrap: anywhere; max-width: 16rem; }
+
+.flow-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.flow-item { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.5rem; }
+.flow-id { font-family: var(--font-mono); font-size: 0.85rem; overflow-wrap: anywhere; }
+.flow-item a.flow-id { display: inline-flex; align-items: center; min-height: 1.5rem; }
+.untied-flows .flow-item { padding: 0.35rem 0; border-bottom: 1px solid var(--hair); }
+
+@media (max-width: 720px) {
+  .features-table .sort-btn, .flow-item a.flow-id { min-height: 2.75rem; }
+  .features-head .unassigned { margin-left: 0; }
+}

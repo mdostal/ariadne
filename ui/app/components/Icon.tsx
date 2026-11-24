@@ -7,7 +7,9 @@ export type IconName =
   // ui-viewport-switcher: "no same-route state" (circle-slash) and a same-route link (arrow-right)
   | "circle-slash" | "arrow-right"
   // ui-flows: a flow that was not found (x) and the joined-flow seam (arrow-left-right)
-  | "x" | "arrow-left-right";
+  | "x" | "arrow-left-right"
+  // ui-features-view: the walkthrough badge Pending (ellipsis) (brief rule (j))
+  | "ellipsis";
 
 export function Icon({ name, size = 14 }: { name: IconName; size?: number }) {
   return (
@@ -73,6 +75,13 @@ export function Icon({ name, size = 14 }: { name: IconName; size?: number }) {
         <>
           <circle cx="12" cy="12" r="9" />
           <path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" />
+        </>
+      )}
+      {name === "ellipsis" && (
+        <>
+          <circle cx="5" cy="12" r="1.5" fill="currentColor" />
+          <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+          <circle cx="19" cy="12" r="1.5" fill="currentColor" />
         </>
       )}
       {name === "alert-triangle" && (

@@ -3,7 +3,7 @@
 // table with an "Open" column; ui-measure-action adds "Re-measure set" and its JobProgress, and
 // ui-crawl-progress "Resume crawl". Later stories add their set tabs (Features, Flows, Suggestions,
 // Priorities) and the Graph link when its route exists; ui-app-overview added the App overview link
-// (MembersTable's "Open" column); ui-flows added the Flows tab (components/SetTabs.tsx).
+// (MembersTable's "Open" column); ui-flows added the Flows tab and ui-features-view the Features tab (components/SetTabs.tsx).
 //
 // The id is never used to build a path: the set is looked up in listCrawlSets() by exact id, so an
 // unknown or malformed id (one with '..' included) is the 404 page.

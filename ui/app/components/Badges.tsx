@@ -169,3 +169,25 @@ export function FlowKindTag({ kind }: { kind: string }) {
     </span>
   );
 }
+
+// ---------- walkthroughs (ui-features-view) ----------
+
+/** A walkthrough's status (C7 Walkthrough.status). Declared here so client modules never import the read library. */
+export type WalkthroughStatus = "reached" | "not-found" | "pending";
+
+const WALKTHROUGH: Record<WalkthroughStatus, { icon: IconName; word: string; tone: string }> = {
+  reached: { icon: "check", word: "Reached", tone: "badge-done" },
+  "not-found": { icon: "x", word: "Not found", tone: "badge-failed" },
+  pending: { icon: "ellipsis", word: "Pending", tone: "badge-queued" },
+};
+
+/** Rule (j) walkthrough badge: Reached (check), Not found (x) or Pending (ellipsis), always icon plus word. */
+export function WalkthroughBadge({ status }: { status: WalkthroughStatus }) {
+  const b = WALKTHROUGH[status];
+  return (
+    <span className={`badge ${b.tone}`} data-walkthrough-badge={status}>
+      <Icon name={b.icon} />
+      {b.word}
+    </span>
+  );
+}

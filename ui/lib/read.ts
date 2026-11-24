@@ -12,7 +12,7 @@ import "server-only";
 import * as readLibrary from "@ariadne/read";
 import type {
   AvailableReadApi, CrawlSetListing, CurvesSelection, FeaturesFile, FlowQuantiles, LeafQuantiles, LoadedScores, ScreenshotFile, SetScoresFile, SetViewports,
-  SnapshotSummary, ViewportClass,
+  SnapshotSummary, ViewportClass, WalkthroughsFile,
 } from "@ariadne/read";
 
 export {
@@ -32,6 +32,7 @@ export {
   stateCoverage,
   UnsupportedFeaturesError,
   UnsupportedScoresError,
+  UnsupportedWalkthroughsError,
   type CoverageCounts,
   type CrawlSetListing,
   type CrawlSetSummary,
@@ -66,6 +67,8 @@ export {
   type StaleReason,
   type UnreadableCrawlSet,
   type ViewportClass,
+  type Walkthrough,
+  type WalkthroughsFile,
 } from "@ariadne/read";
 
 /** A snapshot's graph, as loadGraph returns it (C11). */
@@ -165,6 +168,15 @@ export function sameRoute(setId: string, snapshotId: string, stateId: string): R
  */
 export function loadFeatures(id: string): FeaturesFile | null {
   return readApi().loadFeatures(id);
+}
+
+/**
+ * A snapshot's walkthroughs.json (C11 loadWalkthroughs, C7), or null when it has none (only flows-mode and
+ * --flows-first crawls write one). NotFoundError for a malformed or unknown id; UnsupportedWalkthroughsError
+ * for another walkthroughsVersion or a file that is not a WalkthroughsFile (ui-features-view).
+ */
+export function loadWalkthroughs(id: string): WalkthroughsFile | null {
+  return readApi().loadWalkthroughs(id);
 }
 
 /**

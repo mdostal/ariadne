@@ -1,7 +1,7 @@
 id: ui-features-view
 epic: ui-complexity-scoring
 title: Features view ranking features with flows-mode walkthrough results, including not-found
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 2c
@@ -116,6 +116,8 @@ design_decisions:
     rationale: "Outline pre-calibration colour rule and the G1 accessibility brief."
   - decision: "DO: page, sortable table, badges, e2e fixtures, e2e, README. DO NOT: add ReadApi members, add rating or SEQ UI (Epic 2), add suggestions (4b), or compute coverage client-side (it comes from features.json)."
     rationale: "Scope boundary."
+  - decision: "Brief conflict (G1 item 9): the unknown-member state reads 'No member with this name in this set.' and never echoes ?member=, overriding the brief's 'No member named <x>'; the UI rule (validate, never echo) wins. Upheld at review."
+    rationale: "UI binding rule: ids and params are validated and never echoed."
 cross_cutting:
   - {concern: documentation, action: "Add the Features view to README.md's UI section, naming `ariadne features <run-dir>` and `--mode flows` / `--flows-first` as the producers of its inputs, and explaining reached / not found / pending."}
   - {concern: security, action: "Verdict MOD-1: hostile-state e2e for this view (feature names, nav labels, routes and walkthrough text render as literal text, no script runs); crawled URLs only through CrawledLink; no dangerouslySetInnerHTML (ui-scaffold-guards source guard); CSP unchanged."}

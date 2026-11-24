@@ -1,0 +1,4 @@
+step_id: test
+status: completed
+timestamp: "2026-11-24T01:45:31Z"
+artifacts: [ui/e2e/features.spec.ts, test/ui-features-view.test.ts]

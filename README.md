@@ -318,6 +318,29 @@ feature inventory shows "No feature inventory for this snapshot." (run `ariadne 
 <run-dir>`, then measure again); its app figures still show. URL parameters: `curves` and
 `per=viewport`.
 
+**Features (`/sets/<set-id>/features?member=<viewport>`).** The "Features" tab of a crawl set. For
+one member (the member tabs switch it; the first crawled member by default) it lists every feature
+of that member's `features.json`: name, route prefix, nav label, state count, coverage counts
+(complete, partial, unexplored) and the ratio complete / all as a percentage, with "unassigned
+states: n" for states no feature holds. The table sorts by state count or by ratio (most first, then
+least first; ties by feature id); the sort is the URL parameter `sort` (`states:desc`, `ratio:asc`,
+…). Counts and ratios are plain text, never coloured. The Flows column shows each declared flow's
+walkthrough from the member's `walkthroughs.json`, by its flow id, with a badge:
+
+| Badge | Meaning |
+|---|---|
+| Reached (check) | The walk reached the flow's goal state; the flow id links to that state's page. |
+| Not found (x) | The walk ended without reaching it: "explored n states", plus "fallback used" when it widened to the feature's whole route prefix. |
+| Pending (ellipsis) | The flow has not been walked yet (an interrupted crawl). |
+
+A walkthrough sits on its feature's row when its `featureId` is one of the member's features; every
+other one (usually not-found flows, whose `featureId` is null) is listed under "Flows not tied to a
+feature", so no declared flow is hidden. The inputs come from the CLI: every crawl writes
+`features.json` when it ends, and `ariadne features <run-dir>` derives it again; only `--mode flows`
+and `--mode full --flows-first` crawls write `walkthroughs.json`. Without them the view says "No
+feature inventory yet: run `ariadne features <run-dir>`" or "No walkthroughs: crawl with `--mode
+flows`"; a `features.json` from another version reads "Re-derive needed". The view only reads.
+
 **App graph (`/graph/<snapshot-id>`).** One snapshot drawn as a graph (the "Graph" snapshot tab next
 to States and App overview). Each state is a node inside one box per route; the title reads "n
 states, m edges". Every traversable edge is drawn, the same rule the Levels and Connectivity leaves
