@@ -137,6 +137,10 @@ export interface ContrastConfig {
   maxStates: number;
   /** Max failing elements kept per state and theme (all are counted). */
   maxNodesPerState: number;
+  /** prefers-reduced-motion for the audit. 'reduce' (default) stops CSS entrance animations that
+   * honour it, so axe sees settled colours. Scroll-driven opacity (flayr's home card stack) is not
+   * affected: axe measures what is on screen at the audit's scroll position. */
+  reducedMotion: 'reduce' | 'no-preference';
 }
 
 export interface CrawlConfig {
@@ -251,6 +255,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     rules: ['color-contrast'],
     maxStates: 200,
     maxNodesPerState: 25,
+    reducedMotion: 'reduce',
   },
 };
 
@@ -311,6 +316,7 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
     if (!t.name || themeNames.has(t.name)) errs.push(`contrast.themes: names must be present and unique (${t.name})`);
     themeNames.add(t.name);
   }
+  if (!['reduce', 'no-preference'].includes(cfg.contrast.reducedMotion)) errs.push("contrast.reducedMotion must be 'reduce' or 'no-preference'");
   const matchPatterns = cfg.measure.flows.flatMap((f) => [
     ...[f.start, f.goal, ...(f.via ?? [])].flatMap((m) => (m ? [m.route, m.title, m.heading, m.dialog].filter((x): x is string => !!x) : [])),
     ...(f.steps ?? []), ...(f.finalAction ? [f.finalAction] : []),

@@ -124,6 +124,10 @@ were cut off by the depth cap, are not judged.
   `enableSystem={false}`) and reads `localStorage.theme`. So the flayr config sets `twilight`
   (light) and `flare` (dark) and checks the class on `<html>` (`expectHtmlClass`). If the class is
   missing, the state is recorded as `theme-not-applied` rather than a false pass.
+- **Motion:** contexts use `prefers-reduced-motion: reduce` (`contrast.reducedMotion`) so entrance
+  animations that honour it are finished. axe audits at the top of the page. Scroll-driven
+  effects (flayr's home card stack fades cards by scroll position) are measured as they are at
+  that moment, so treat failures on such elements as "at rest, scrolled to top".
 - **Reaching a state:** load the nearest ancestor with an `entryUrl`, then replay the recorded
   actions. These are only actions the crawler already performed safely. The revisited page must
   match the state's signature (`match: exact`) or at least its route and open dialogs

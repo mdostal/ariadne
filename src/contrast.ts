@@ -188,6 +188,7 @@ export class ContrastPass {
       storageState: this.cfg.role.storageState ?? undefined,
       serviceWorkers: 'block',
       colorScheme: theme.colorScheme ?? 'no-preference',
+      reducedMotion: this.cfg.contrast.reducedMotion,
     });
     context.setDefaultNavigationTimeout(this.cfg.politeness.navigationTimeoutMs);
     context.setDefaultTimeout(this.cfg.politeness.settleTimeoutMs + 2000);

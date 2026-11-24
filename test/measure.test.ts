@@ -251,6 +251,8 @@ test('config validates measure and contrast settings', () => {
   assert.throws(() => buildConfig({ ...base, measure: { flows: [{ name: 'a', goal: { route: '(' } }] } }), /regex/);
   assert.throws(() => buildConfig({ ...base, measure: { flows: [{ name: 'a', steps: ['x'] }, { name: 'a', steps: ['y'] }] } }), /unique|duplicate/i);
   assert.throws(() => buildConfig({ ...base, contrast: { themes: [{ name: 'a' }, { name: 'a' }] } }), /theme/);
+  assert.equal(buildConfig(base).contrast.reducedMotion, 'reduce');
+  assert.throws(() => buildConfig({ ...base, contrast: { reducedMotion: 'slow' as 'reduce' } }), /reducedMotion/);
   const ok = buildConfig({ ...base, measure: { flows: [{ name: 'a', goal: { route: '^/x' } }] } });
   assert.equal(ok.measure.flows.length, 1);
   assert.equal(ok.measure.weights.controls, DEFAULTS.measure.weights.controls);

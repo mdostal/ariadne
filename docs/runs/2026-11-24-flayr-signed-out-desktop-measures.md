@@ -1,3 +1,40 @@
+# flayr.social signed out, desktop: measures (2026-11-24, PANT-1388)
+
+This is a small validation run of Measure on live data, not a full map. It has a crawl budget of
+40 states, depth 2 and 480 s (it stopped on time with 33 states and 298 edges). The contrast pass
+covered the 12 shallowest states, in light (`twilight`) and dark (`flare`). The host load was
+3 to 11 at each check before a step (limit 30). One browser, the flayr config's politeness (1 s between actions), and mutating requests aborted
+by the request guards.
+
+Reproduce:
+
+```sh
+npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport desktop --max-states 40 --max-depth 2 --time-limit 480
+npx tsx src/cli.ts contrast --config configs/flayr-signed-out.json runs/<id> --max-states 12
+npx tsx src/cli.ts measure --config configs/flayr-signed-out.json runs/<id> --top 15
+```
+
+What this run showed:
+
+- **The theme switch works.** `localStorage.theme` applied `twilight` and `flare` on 11 of 12
+  states. `/developers` renders without a theme class on `<html>`, so it is reported as
+  `theme-not-applied` in both themes rather than as a pass.
+- **Light mode is where contrast fails.** `/pricing` has 35 failures in light and 14 in dark.
+  The content pages (`/privacy`, `/terms`, `/security`, `/testimonials`, case studies) have
+  11 to 18 failures in light and 1 in dark.
+- **Home (`/`) scores the same in both themes (8 failures).** Its hero and card stack use fixed
+  colours. Most of its failures are cards in the scroll-driven stack ("03 / Systemize it",
+  "Workflow Mode") that are partly faded at the audit's scroll position. Read those as "scrolled
+  to top", not as a design bug as such (see docs/measures.md, Motion).
+- **`/sign-in` shows as a dead end because it captured zero controls.** The Clerk widget did not
+  render in the crawl, so this is a capture gap to look at with the signed-in work on
+  dev.flayr.social, not a UX finding.
+- **"learn Post Studio" was not found:** `/help/features/post-studio` is deeper than this
+  depth-2 budget. The flow will resolve on a full crawl.
+- **Typing-field rule fixed from this run.** Home's required "Paste your shop or website" box
+  first counted as typing on the way to `/pricing`. Flows now count untyped required fields only
+  where the path uses that form.
+
 ## Measures: flayr / signed-out / desktop
 
 - Snapshot: `flayr-signed-out-desktop-20261124T085553Z`
@@ -31,8 +68,8 @@
 
 | Flow | Found | Steps | Clicks | Typing fields | Screens | Branches | Dead ends | Long | Path |
 |---|---|---|---|---|---|---|---|---|---|
-| see pricing | yes | 1 | 1 | 1 | 2 | 11 | 1 |  | click link "Pricing" |
-| start sign-up from pricing | yes | 2 | 2 | 1 | 2 | 23 | 1 |  | click link "Pricing" → click link "Sign up free" (not pressed) |
+| see pricing | yes | 1 | 1 | 0 | 2 | 11 | 1 |  | click link "Pricing" |
+| start sign-up from pricing | yes | 2 | 2 | 0 | 2 | 23 | 1 |  | click link "Pricing" → click link "Sign up free" (not pressed) |
 | learn Post Studio | no | 0 | 0 | 0 | 0 | 0 | 0 |  | goal not reachable |
 
 ### Dead ends (explored, no way forward but Back)

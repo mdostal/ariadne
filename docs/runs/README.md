@@ -1,12 +1,13 @@
 # Run summaries
 
-One file per snapshot, written by `ariadne summarize`. The graphs themselves (`graph.json` and
+One file per snapshot, written by `ariadne summarize` (or `ariadne measure --md`). The graphs themselves (`graph.json` and
 `graph.sqlite`) stay in `runs/` on dragon and are not committed.
 
 | Date | Target | Role | Viewport | States | Edges | Status | Summary |
 |---|---|---|---|---|---|---|---|
 | 2026-11-17 | flayr.social | signed-out | desktop 1280x800 | 104 | 1171 | budget-exhausted (30 min) | [desktop](2026-11-17-flayr-signed-out-desktop.md) |
 | 2026-11-17 | flayr.social | signed-out | phone 390x844 | 113 | 1110 | budget-exhausted (30 min) | [phone](2026-11-17-flayr-signed-out-phone.md) |
+| 2026-11-24 | flayr.social | signed-out | desktop 1280x800 | 33 | 298 | budget-exhausted (8 min, depth 2; Measure validation) | [measures + contrast](2026-11-24-flayr-signed-out-desktop-measures.md) |
 
 ## Notes on the first flayr runs (2026-11-17)
 
