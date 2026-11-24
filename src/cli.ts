@@ -4,6 +4,7 @@
 // ariadne summarize <graph.json> [--out <file.md>] [--top N]
 // ariadne contrast --config <file> <runDir|graph.json> [--out contrast.json] [--max-states N] [--session-limit SEC]
 // ariadne measure --config <file> <runDir|graph.json> [--contrast <file>] [--out measures.json] [--md <file>] [--top N]
+// ariadne report --config <file> --html <file> [--md <file>] [--title T] [--note text]... <runDir|measures.json>[=label]...
 import { parseArgs } from 'node:util';
 import { writeFileSync, mkdirSync, existsSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -17,6 +18,9 @@ import { signInTestUser } from './auth.ts';
 import { acquireLock } from './lock.ts';
 import { readGraphJson } from './store.ts';
 import { summaryMarkdown } from './summary.ts';
+import { buildReport, reportHtml, reportMarkdown } from './report.ts';
+import { readFileSync } from 'node:fs';
+import type { MeasuresReport } from './measure.ts';
 
 const USAGE = `Usage:
   ariadne crawl --config <file> --viewport <desktop|phone|...> [--resume <runDir>] [--app-version <v>]
@@ -25,7 +29,9 @@ const USAGE = `Usage:
   ariadne summarize <graph.json> [--out <file.md>] [--top N]
   ariadne contrast --config <file> <runDir|graph.json> [--out <contrast.json>] [--max-states N] [--session-limit SEC]
   ariadne measure --config <file> <runDir|graph.json> [--contrast <contrast.json>] [--out <measures.json>]
-                  [--md <measures.md>] [--top N] [--no-sqlite]`;
+                  [--md <measures.md>] [--top N] [--no-sqlite]
+  ariadne report --config <file> --html <report.html> [--md <report.md>] [--title T] [--note text]...
+                 [--top N] <runDir|measures.json>[=label] ...   (runs from \`ariadne measure\`)`;
 
 /** A run directory or a graph.json path -> [graph.json path, run directory]. */
 function graphPaths(p: string): [string, string] {
@@ -180,6 +186,43 @@ async function main(argv: string[]): Promise<number> {
     if (!values['no-sqlite'] && existsSync(sqlite)) writeMeasuresSqlite(report, sqlite, contrast);
     writeOut(values.md, measuresMarkdown(report, Number(values.top), contrast));
     if (values.md) console.log(`measures: ${outFile}, ${values.md}`);
+    return 0;
+  }
+  if (cmd === 'report') {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: {
+        config: { type: 'string' },
+        html: { type: 'string' },
+        md: { type: 'string' },
+        title: { type: 'string' },
+        note: { type: 'string', multiple: true },
+        top: { type: 'string', default: '15' },
+      },
+    });
+    if (!values.config || !values.html || !positionals.length) {
+      console.error(USAGE);
+      return 2;
+    }
+    const cfg = validate(loadConfig(values.config));
+    const runs = positionals.map((p) => {
+      const eq = p.lastIndexOf('=');
+      const path = eq > 0 ? p.slice(0, eq) : p;
+      const file = existsSync(path) && statSync(path).isDirectory() ? join(path, 'measures.json') : path;
+      if (!existsSync(file)) throw new Error(`no measures at ${file}; run \`ariadne measure\` first`);
+      const measures = JSON.parse(readFileSync(file, 'utf8')) as MeasuresReport;
+      return { label: eq > 0 ? p.slice(eq + 1) : `${measures.role} · ${measures.viewport}`, measures };
+    });
+    const model = buildReport(runs, {
+      title: values.title ?? `${cfg.target}: screens and flows to simplify`,
+      epics: cfg.measure.epics,
+      topScreens: Number(values.top),
+      notes: values.note ?? [],
+    });
+    writeOut(values.html, reportHtml(model));
+    if (values.md) writeOut(values.md, reportMarkdown(model));
+    console.log(`report: ${values.html}${values.md ? `, ${values.md}` : ''}`);
     return 0;
   }
   console.error(USAGE);
