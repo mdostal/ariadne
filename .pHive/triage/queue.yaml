@@ -731,7 +731,7 @@ items:
     queue job 20261124T035351Z-4bux failed in cycle 1. The crawler retries but rethrows every error that is not a blocked
     navigation. Re-adding the set got past the page at once. Expected: a navigation timeout on replay marks that state or
     edge as failed (counted, with the URL) and the session continues; only repeated timeouts or a dead browser end the
-    session. Add a fixture page that hangs on load and a test that the chunk completes with the failure recorded.'
+    session. Add a fixture page that hangs on load and a test that the chunk completes with the failure recorded. Reproduced 2026-11-27 on the fresh set: same page, same first desktop visit, so it looks deterministic rather than transient.'
   reporter: flayr-signed-out-full-chunks
   reported_at: '2026-11-24T11:40:00Z'
   priority: null
@@ -764,3 +764,23 @@ items:
   state_history:
   - state: inbox
     at: '2026-11-24T13:30:00Z'
+- id: t-044
+  state: inbox
+  kind: bug
+  title: An app redeploy during a queue chunk is not detected (appVersion read once before the chunk)
+  description: 'flayr-signed-out-full-chunks, 2026-11-27: the tablet chunk ran 13:00:55-13:30:55 across a flayr redeploy
+    (dpl_7Wkj... -> dpl_DQic...), but appVersion is read only before each chunk, so the member records one build and may
+    hold states from two. With queue.appVersionChange refuse, a mid-chunk change should end the session at the next
+    state (or re-check every N states and at the end) and mark the states after the change, so a member never silently
+    mixes builds. Add a fixture whose version header flips mid-crawl and a test.'
+  reporter: flayr-signed-out-full-chunks
+  reported_at: '2026-11-27T14:30:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-27T14:30:00Z'
