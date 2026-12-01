@@ -33,7 +33,12 @@ Ariadne crawls a running app as each user role at each viewport, maps every scre
 - **Path-cost engine**: a timing model that turns a flow's steps into predicted seconds (engine A: KLM + Fitts + choice cost; engine B: Cogulator). Engines are compared on the same paths.
 - **StateMatcher**: a config predicate (route, title, heading, dialog, or control role+name) that picks the states a flow starts at, passes through or ends at.
 - **Key flow**: a named user goal (e.g. "sign up and publish a first post"). It is measured as steps, clicks, typing, screens and branches along a path in the graph.
-- **D0–D6**: numbered decisions in docs/decisions.md.
+- **Measure vs digest**: two score models read the same snapshot. `ariadne measure` (`src/measure/`) writes raw leaves to `scores.json`, scored at read time (leaf metric, family, complexity above). `ariadne digest` (`src/digest.ts`, PANT-1388, D13) writes `measures.json`: one weighted 0-100 score per screen from ten counts (controls, words, sections, fields, depth, modals, links out and so on), plus steps, clicks and dead ends per key flow, with weights, scales and thresholds under the `measure` config key. On main the digest was called `ariadne measure`; it was renamed when main was merged into this epic. See docs/measures.md.
+- **Heavy screen / long flow / dead end** (digest): a screen whose digest score or any listed count reaches its threshold; a flow whose steps, clicks, typing fields or screens reach theirs; a completely explored state (coverage `complete`) with no edge onward except to itself.
+- **Chart site**: the static site `ariadne chart` builds from one or more snapshots (PANT-1389, D14): screens are nodes coloured by digest score, actions are edges, nav areas are boxes. It opens from `file://` and publishes as is, and shows the crawler's masked screenshots. It is separate from the App graph view of the UI (D8). See docs/chart.md.
+- **Guide** (PANT-1391, D15): answers "how do I get to X" from a snapshot, never from a live crawl. A **goal** is a named target under the `guide` config key, a key flow of `measure.flows`, or free text matched by word overlap. The answer is a `RouteAnswer`: the shortest route from the person's current screen, each step with the control's selector, Playwright locator and placement. The same answer comes from the CLI (`ariadne guide route`), the HTTP API (`guide serve`), the MCP server (`guide mcp`) and the client script. The guide never presses anything. See docs/guide.md.
+- **Drift / break** (guide): the client script found a step's control by a later rung of its ladder than key or test id (drift), or not at all (break). Both are appended to the drift log, which becomes the re-crawl list.
+- **D0–D6**: numbered decisions in docs/decisions.md. Later ones: D7 metric tree, D8 the UI, D9 viewports and crawl sets, D10 the priority frontier, D11 robots.txt, D12 Cogulator, D13 digest and contrast pass, D14 chart site, D15 guide.
 - **PANT-nnnn**: Linear issue ids (PANT-1387 crawler, PANT-1393 build-vs-buy).
 
 ## Key paths
@@ -45,6 +50,10 @@ Ariadne crawls a running app as each user role at each viewport, maps every scre
 - `src/model.ts`: snapshot types and `SCHEMA_VERSION`. Keep it in sync with docs/graph-schema.md.
 - `src/store.ts`: JSON and SQLite writers and readers (`SQL_SCHEMA`).
 - `src/config.ts`: defaults that `configs/*.json` merges over.
+- `src/digest.ts`, `src/digest-out.ts`, `src/cli/digest.ts`: `ariadne digest` (definitions and score; markdown and SQLite output; the command).
+- `src/chart.ts`, `src/chart-site.ts`, `src/chart-layout.ts`, `src/chart-config.ts`, `src/viewer/`, `src/cli/chart.ts`: the chart model, the static site builder, the build-time ELK layout, its config, the browser viewer and the command.
+- `src/guide.ts`, `src/guide-server.ts`, `src/guide-mcp.ts`, `src/guide-client/guide.js`, `src/cli/guide.ts`: goal matching and routing, the HTTP API, the MCP stdio server, the in-page client and the command.
+- `src/actions.ts`: find a recorded control again and perform a recorded action, for the code merged from main. The crawler keeps its own copies.
 - `src/lock.ts`: the machine-wide crawl lock (`ARIADNE_LOCK`, else `ARIADNE_HOME/crawl.lock`, else `~/.ariadne/crawl.lock`).
 - `src/paths.ts`: `ARIADNE_HOME` and runs-root resolution, `confine()`, the slug rule (`SLUG_RE`) and the private-file helpers (`ensurePrivateDir` 0700, `writePrivateAtomic` 0600). Every writer goes through it.
 - `scripts/env.sh`: the host-rule environment. Run every install, test and crawl as `scripts/env.sh <command>`.

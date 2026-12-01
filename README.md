@@ -320,6 +320,12 @@ answered too (see [docs/guide.md](docs/guide.md)).
 Key flows, weights, scales and thresholds are under `measure` in the config, and themes under
 `contrast` (see [docs/measures.md](docs/measures.md)).
 
+The `measure`, `contrast` and `guide` config keys are not part of `configHash`. They say how a
+finished snapshot is read (digest weights and key flows, contrast themes, guide goals and server
+settings), not what is crawled. Editing them leaves the `configHash` of a snapshot and of its
+crawl set as it was, and a resume after such an edit prints no "config changed" warning.
+`measureConfig` (the measure config of `ariadne measure`, a different key) does count.
+
 Budget flags override the config for one run: `--max-states`, `--max-depth`, `--time-limit`,
 `--per-route-cap` (the first three in bounded and flows mode only). `budget.replayChainLimit` (config only, default 10) caps how many replays are
 chained to reach a state without a working entry URL; a bounded crawl never goes below
