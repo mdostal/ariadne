@@ -2,8 +2,10 @@
 // that times out, or a screenshot that times out, is recorded against its state or edge and the
 // session goes on in a fresh page. A state whose reaching ended in timeouts stays queued with its
 // untried actions, retried TIMEOUT_RETRY_SPACING turns later, for up to MAX_STATE_TIMEOUT_ATTEMPTS
-// attempts; only MAX_CONSECUTIVE_PAGE_TIMEOUTS in a row (or a dead browser) end the session, and the
-// attempts charged during that run are refunded. The pages are the fixture's /v2/hang/ section
+// attempts. At MAX_CONSECUTIVE_PAGE_TIMEOUTS in a row the start page is loaded once: if it loads, only
+// a part of the app hangs, the session goes on and the attempt is charged; if not (or the browser is
+// dead) the session ends, and the attempts charged during that run are refunded. Only confirmed
+// attempts reach the checkpoint. The pages are the fixture's /v2/hang/ section
 // (test/fixtures/README.md). Its hang routes count requests per fixture, so each test starts its own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +15,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { chromium, type Page } from 'playwright';
 import { buildConfig, type CrawlConfig } from '../src/config.ts';
-import { Crawler, isPageTimeout, MAX_CONSECUTIVE_PAGE_TIMEOUTS, MAX_STATE_TIMEOUT_ATTEMPTS, TIMEOUT_RETRY_SPACING, type CrawlOptions } from '../src/crawler.ts';
+import { Crawler, isPageTimeout, MAX_CONSECUTIVE_PAGE_TIMEOUTS, MAX_STATE_TIMEOUT_ATTEMPTS, pickNextToExplore, TIMEOUT_RETRY_SPACING, type CrawlOptions } from '../src/crawler.ts';
 import type { CheckpointV2 } from '../src/crawl/frontier.ts';
 import { memberRefusal } from '../src/crawl/queue.ts';
 import type { Graph } from '../src/model.ts';
@@ -228,6 +230,13 @@ test(`t-042: the app goes down mid-hub: ${MAX_CONSECUTIVE_PAGE_TIMEOUTS} timeout
   const cp = cpOf(runDir);
   assert.equal(cp.chunk.completed, 0);
   assert.ok((s.stats.pageTimeouts ?? 0) >= MAX_CONSECUTIVE_PAGE_TIMEOUTS);
+  // Final review (F1): before stopping, the start page was loaded once, in a fresh page. It did not load
+  // (the app is down), so the session stopped as before; the check is not counted as a page timeout.
+  assert.equal(lines.filter((l) => l.includes('~ fresh page (start-page check')).length, 1, lines.join('\n'));
+  assert.equal(lines.filter((l) => l.includes(`the start page did not load either at ${fx.url}v2/hang/`)).length, 1, lines.join('\n'));
+  assert.ok(!lines.some((l) => l.includes('the start page loaded')));
+  assert.equal(s.stats.pageTimeouts, s.stats.pageTimeoutLog?.length);
+  assert.equal(lines.filter((l) => / timeout .*\[\d+ in a row\]$/.test(l)).length, s.stats.pageTimeouts);
 
   // Nothing was given up or marked explored: the hub and Docs are both still queued, in frontier order.
   // The hub's attempt ended in timeouts, so it waited (TIMEOUT_RETRY_SPACING) and Docs had the next turn,
@@ -397,4 +406,177 @@ test(`t-042 review round 2: interrupted navigations count toward the stop: ${MAX
   assert.equal(cp.timeoutAttempts, undefined, 'the attempts charged during the run were refunded');
   assert.equal(s.stats.givenUpStates, undefined);
   assert.ok(graph.states.length >= 2 && graph.states.some((st) => !st.explored));
+});
+
+// ---------- final review of t-042 / t-044 (F1, F2, F3) ----------
+
+test(`t-042 final review (F1): a section hanging three levels deep does not wedge the crawl: at ${MAX_CONSECUTIVE_PAGE_TIMEOUTS} timeouts in a row the start page is loaded, the attempt is charged, the state is given up after ${MAX_STATE_TIMEOUT_ATTEMPTS} attempts and the healthy branch is explored`, async (t) => {
+  const fx = await fixture(t);
+  const dir = out(t);
+  const deep = '/v2/hang/deep';
+  const lines: string[] = [];
+  const order: string[] = [];
+  let hangFrom = Infinity;
+  let res: { graph: Graph; runDir: string };
+  try {
+    res = await new Crawler({
+      ...full, config: cfgFor(fx, dir, 'v2/hang/deep/', 3000),
+      log: (m) => {
+        lines.push(m);
+        const e = /^explore \S+ d\d+ (\S+) /.exec(m);
+        if (!e) return;
+        order.push(e[1]);
+        // The section starts to hang when Level C has its first turn: its own URL, its parent's and its
+        // grandparent's all time out (2 + 2 + 1 = 5 in a row), while the start page and the healthy branch answer.
+        if (e[1] === `${deep}/a/b/c` && fx.hangUnder === null) {
+          fx.hangUnder = `${deep}/a`;
+          hangFrom = fx.hits.length;
+        }
+      },
+    }).run();
+  } finally {
+    fx.hangUnder = null;
+  }
+  const { graph, runDir } = res;
+  const s = graph.snapshot;
+  const all = lines.join('\n');
+
+  // One session: it never ended with "5 in a row" (before the fix it did, on every session, with Level C
+  // pinned at the head, no attempt charged and Step two and Step three never explored).
+  assert.equal(s.status, 'complete', `${s.status}: ${s.stopReason}\n${all}`);
+  assert.ok(!lines.some((l) => l.includes('page timeouts: ')), all);
+  assert.equal(cpOf(runDir).chunk.completed, 1);
+  assert.equal(cpOf(runDir).timeoutAttempts, undefined, 'no attempt left pending');
+
+  const [a, b, c] = [`${deep}/a`, `${deep}/a/b`, `${deep}/a/b/c`].map((r) => byRoute(graph, r)!);
+  assert.ok(a && b && c, 'the section was recorded before it hung');
+  // Level C had its turn before Step two; after its first attempt the healthy branch was explored, and
+  // only then (nothing else being queued) its second and third attempts ran.
+  assert.deepEqual(order, [deep, `${deep}/a`, `${deep}/ok`, `${deep}/a/b`, `${deep}/ok/one`, `${deep}/a/b/c`, `${deep}/ok/one/two`, `${deep}/ok/one/two/three`, `${deep}/a/b/c`, `${deep}/a/b/c`]);
+
+  // Each attempt: Level C's URL twice, Level B's twice, Section A's once. The fifth in a row loads the
+  // start page in a fresh page; it loads, so the attempt ends there, charged at once (confirmed).
+  const log = s.stats.pageTimeoutLog ?? [];
+  const attempt = [c.id, c.id, b.id, b.id, a.id];
+  assert.deepEqual(log.map((x) => x.stateId), Array.from({ length: MAX_STATE_TIMEOUT_ATTEMPTS }, () => attempt).flat(), JSON.stringify(log));
+  assert.ok(log.every((x) => x.kind === 'navigation'));
+  assert.equal(s.stats.pageTimeouts, log.length);
+  assert.equal(lines.filter((l) => l.includes(`[${MAX_CONSECUTIVE_PAGE_TIMEOUTS} in a row]`)).length, MAX_STATE_TIMEOUT_ATTEMPTS, all);
+  assert.equal(lines.filter((l) => l.includes('~ fresh page (start-page check')).length, MAX_STATE_TIMEOUT_ATTEMPTS, all);
+  assert.equal(lines.filter((l) => l.includes('the start page loaded: the app is up')).length, MAX_STATE_TIMEOUT_ATTEMPTS, all);
+  // One start-page request per check, plus none for anything else: the healthy branch is reached by its own URLs.
+  const startHits = fx.hits.slice(hangFrom).filter((h) => h.path === `${deep}/`);
+  assert.equal(startHits.length, MAX_STATE_TIMEOUT_ATTEMPTS, JSON.stringify(fx.hits.slice(hangFrom).map((h) => h.path)));
+  for (let n = 1; n < MAX_STATE_TIMEOUT_ATTEMPTS; n++) {
+    assert.ok(lines.some((l) => l.includes(`${c.id}: attempt ${n} of ${MAX_STATE_TIMEOUT_ATTEMPTS} ended in a page timeout; it stays queued`) && !l.includes('unconfirmed')), `attempt ${n} charged, confirmed\n${all}`);
+  }
+  assert.ok(!all.includes('refunded'), 'nothing was refunded: the app was up');
+
+  // Given up after MAX_STATE_TIMEOUT_ATTEMPTS confirmed attempts, and only Level C.
+  assert.deepEqual(s.stats.givenUpStates?.map((g) => [g.stateId, g.url, g.attempts]), [[c.id, `${fx.url}v2/hang/deep/a/b/c`, MAX_STATE_TIMEOUT_ATTEMPTS]]);
+  assert.equal(s.stats.unreachableStates, 1);
+  for (const route of [`${deep}/ok`, `${deep}/ok/one`, `${deep}/ok/one/two`, `${deep}/ok/one/two/three`]) {
+    const st = byRoute(graph, route);
+    assert.ok(st?.explored, `${route} explored`);
+    assert.ok(st.screenshot, `${route} has a screenshot`);
+  }
+  assert.ok(graph.states.every((st) => st.explored), 'nothing left queued');
+
+  // The safety guarantees are unchanged: only GET requests, nothing outside the section, no risky edge activated.
+  assert.deepEqual(fx.hits.filter((h) => h.method !== 'GET'), []);
+  assert.deepEqual(fx.hits.filter((h) => !h.path.startsWith('/v2/hang/deep/') && h.path !== '/robots.txt').map((h) => h.path), []);
+  assert.deepEqual(graph.edges.filter((e) => e.activated && e.risk !== null && e.risk !== 'outbound'), []);
+});
+
+test('t-042 final review (F2): a session stopped during a run of timeouts writes only confirmed attempts to the checkpoint, and the resume counts only those', async (t) => {
+  const fx = await fixture(t);
+  const dir = out(t);
+  const cfg = cfgFor(fx, dir, 'v2/hang/', 1500);
+  const lines: string[] = [];
+  const crawler: Crawler = new Crawler({
+    ...full, config: cfg,
+    log: (m) => {
+      lines.push(m);
+      if (!/: attempt 1 of \d+ ended in a page timeout/.test(m)) return;
+      // Docs' attempt is confirmed (the hub loaded after its timeouts, for the replay): the outage starts here.
+      if (!m.includes('unconfirmed')) fx.hang = true;
+      // Flaky's attempt was charged during the outage (4 timeouts in a row, no page since): unconfirmed.
+      // A stop request ends the session before the fifth.
+      else crawler.requestStop();
+    },
+  });
+  let first: { graph: Graph; runDir: string };
+  try {
+    first = await crawler.run();
+  } finally {
+    fx.hang = false;
+  }
+  const s = first.graph.snapshot;
+  const all = lines.join('\n');
+  const docs = byRoute(first.graph, '/v2/hang/docs')!;
+  const flaky = byRoute(first.graph, '/v2/hang/flaky')!;
+  assert.equal(s.status, 'interrupted', all);
+  assert.ok(!(s.stopReason ?? '').includes('in a row'), `stopped by the request, not by the timeouts: ${s.stopReason}`);
+  assert.ok(lines.some((l) => l.includes(`${docs.id}: attempt 1 of ${MAX_STATE_TIMEOUT_ATTEMPTS} ended in a page timeout; it stays queued`) && !l.includes('unconfirmed')), all);
+  assert.ok(lines.some((l) => l.includes(`${flaky.id}: attempt 1 of ${MAX_STATE_TIMEOUT_ATTEMPTS} ended in a page timeout; it stays queued (unconfirmed until a page loads)`)), all);
+  assert.ok(!all.includes(`[${MAX_CONSECUTIVE_PAGE_TIMEOUTS} in a row]`), all);
+  // Before the fix the checkpoint held Flaky's unconfirmed attempt too, and the reload took it as confirmed.
+  const cp = cpOf(first.runDir);
+  assert.deepEqual(cp.timeoutAttempts, { [docs.id]: 1 });
+  assert.deepEqual(cp.frontier.entries.map((e) => e.stateId).slice(0, 2), [docs.id, flaky.id], 'both still queued');
+  assert.equal(s.stats.givenUpStates, undefined);
+
+  // The app is back. Docs (which hangs on every revisit) continues from its one confirmed attempt and is
+  // given up after two more; Flaky starts from none and is explored.
+  const lines2: string[] = [];
+  const resumed = await new Crawler({ ...full, config: cfg, resumeDir: first.runDir, log: (m) => lines2.push(m) }).run();
+  const s2 = resumed.graph.snapshot;
+  const all2 = lines2.join('\n');
+  assert.equal(s2.status, 'complete', `${s2.status}: ${s2.stopReason}\n${all2}`);
+  assert.ok(lines2.some((l) => l.includes(`${docs.id}: attempt 2 of ${MAX_STATE_TIMEOUT_ATTEMPTS} ended in a page timeout`)), all2);
+  assert.deepEqual(s2.stats.givenUpStates?.map((g) => [g.stateId, g.attempts]), [[docs.id, MAX_STATE_TIMEOUT_ATTEMPTS]]);
+  assert.ok(!all2.includes(`${flaky.id}: attempt 2 of`), all2);
+  assert.ok(byRoute(resumed.graph, '/v2/hang/flaky')!.explored, 'Flaky was explored');
+  assert.ok(byRoute(resumed.graph, '/v2/hang/notes')?.explored, 'Notes was found and explored');
+  assert.equal(cpOf(first.runDir).timeoutAttempts, undefined);
+  assert.deepEqual(fx.hits.filter((h) => h.method !== 'GET'), []);
+});
+
+test('t-042 final review (F3): pickNextToExplore takes the first state that is not waiting, else the one whose wait ends first', () => {
+  const waits = (o: Record<string, number>): Map<string, number> => new Map(Object.entries(o));
+  // Nothing waits, or the head does not: the head.
+  assert.equal(pickNextToExplore(['a', 'b', 'c'], waits({})), 'a');
+  assert.equal(pickNextToExplore(['a', 'b', 'c'], waits({ b: 9 })), 'a');
+  // The head waits: the first entry that does not, however soon the head's wait ends.
+  assert.equal(pickNextToExplore(['a', 'b', 'c'], waits({ a: 5, b: 6 })), 'c');
+  assert.equal(pickNextToExplore(['a', 'b', 'c'], waits({ a: 5 })), 'b');
+  // Every entry waits: the lowest retry turn, not the head (before the fix: 'a', back to back).
+  assert.equal(pickNextToExplore(['a', 'b'], waits({ a: 8, b: 7 })), 'b');
+  assert.equal(pickNextToExplore(['a', 'b', 'c'], waits({ a: 9, b: 12, c: 8 })), 'c');
+  // A tie goes to frontier order; a single waiting entry is tried at once.
+  assert.equal(pickNextToExplore(['a', 'b', 'c'], waits({ a: 7, b: 6, c: 6 })), 'b');
+  assert.equal(pickNextToExplore(['a'], waits({ a: 40 })), 'a');
+  // Waits of states no longer queued are ignored.
+  assert.equal(pickNextToExplore(['a', 'b'], waits({ gone: 1, a: 8, b: 7 })), 'b');
+});
+
+test('t-042 final review (F3): when every queued state is waiting to be retried, the one whose wait ends first is next, so two such states take turns', async (t) => {
+  const fx = await fixture(t);
+  const dir = out(t);
+  const order: string[] = [];
+  const { graph } = await new Crawler({
+    ...full, config: cfgFor(fx, dir, 'v2/hang/pair/', 1500),
+    log: (m) => {
+      const e = /^explore \S+ d\d+ (\S+) /.exec(m);
+      if (e) order.push(e[1]);
+    },
+  }).run();
+  const s = graph.snapshot;
+  assert.equal(s.status, 'complete', `${s.status}: ${s.stopReason}`);
+  // One and Two both hang on every revisit, and nothing else is queued. Before the fix the head ran back
+  // to back: hub, one, two, one, one, two, two.
+  const [one, two] = ['/v2/hang/pair/one', '/v2/hang/pair/two'];
+  assert.deepEqual(order, ['/v2/hang/pair', one, two, one, two, one, two]);
+  assert.deepEqual(s.stats.givenUpStates?.map((g) => [byRoute(graph, one)!.id === g.stateId ? one : two, g.attempts]), [[one, MAX_STATE_TIMEOUT_ATTEMPTS], [two, MAX_STATE_TIMEOUT_ATTEMPTS]]);
+  assert.deepEqual(fx.hits.filter((h) => h.method !== 'GET'), []);
 });

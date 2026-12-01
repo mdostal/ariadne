@@ -153,19 +153,23 @@ export async function interruptibleSleep(ms: number, stop: () => boolean, nap: (
 }
 
 /**
- * Triage t-042: this many page timeouts in a row (no page load succeeded between them) end the session,
- * resumably (status interrupted, stopReason "page timeouts: ..."). One timeout is recorded against its
- * state or edge and the crawl goes on with a fresh page; reaching a state tries its entry URL twice, so
- * 5 is two states that will not load plus one more failure, or the app being down. At the default
- * navigationTimeoutMs (30 s) that is about 2.5 minutes without a page.
+ * Triage t-042: at this many page timeouts in a row (no page load succeeded between them) the start page
+ * is loaded once, in a fresh page (startPageLoads). If it does not load either, the app is down: the
+ * session ends, resumably (status interrupted, stopReason "page timeouts: ..."). If it loads, only a
+ * part of the app hangs: the session goes on and the attempt under way is over. One timeout is recorded
+ * against its state or edge and the crawl goes on with a fresh page; reaching a state tries its entry
+ * URL twice, so 5 is two states that will not load plus one more failure, one state three levels into a
+ * hanging section (2 + 2 + 1), or the app being down. At the default navigationTimeoutMs (30 s) that is
+ * about 2.5 minutes without a page.
  */
 export const MAX_CONSECUTIVE_PAGE_TIMEOUTS = 5;
 /**
  * Triage t-042: a state whose reaching or exploring ended in a page timeout stays queued (its untried
  * actions pending) and is tried again, up to this many attempts over all sessions
  * (CheckpointV2.timeoutAttempts). Then it is given up: stats.givenUpStates, counted unreachable. An
- * attempt counts once a page loaded after its last timeout: the attempts of a run of timeouts that ends
- * the session (MAX_CONSECUTIVE_PAGE_TIMEOUTS, the app being down) are refunded.
+ * attempt counts (is confirmed) once a page loaded after its last timeout: the attempts of a run of
+ * timeouts that ends the session (MAX_CONSECUTIVE_PAGE_TIMEOUTS and no start page: the app is down) are
+ * refunded, and only confirmed attempts are written to the checkpoint.
  */
 export const MAX_STATE_TIMEOUT_ATTEMPTS = 3;
 /**
@@ -174,6 +178,27 @@ export const MAX_STATE_TIMEOUT_ATTEMPTS = 3;
  * back to back. Session-local; a resume tries it again in frontier order.
  */
 export const TIMEOUT_RETRY_SPACING = 3;
+
+/**
+ * Triage t-042: the state to explore next, given the frontier's order and the states waiting out
+ * TIMEOUT_RETRY_SPACING (`retryTurn`: the first turn each may be picked again). The first entry that is
+ * not waiting; when every entry waits, the one whose wait ends first (ties: frontier order), so two
+ * waiting states take turns instead of the head running back to back. Only the order and the turn
+ * numbers decide (R2: no clock). `order` is not empty.
+ */
+export function pickNextToExplore(order: readonly string[], retryTurn: ReadonlyMap<string, number>): string {
+  let pick = order[0];
+  let soonest = Infinity;
+  for (const id of order) {
+    const turn = retryTurn.get(id);
+    if (turn === undefined) return id;
+    if (turn < soonest) {
+      soonest = turn;
+      pick = id;
+    }
+  }
+  return pick;
+}
 /** stats.pageTimeoutLog keeps the first this many page timeouts (stats.pageTimeouts counts them all). */
 export const PAGE_TIMEOUT_LOG_MAX = 200;
 /** How long the page a timeout left behind may take to close before the fresh page is used anyway. */
@@ -471,16 +496,17 @@ export class Crawler {
   /** A suggester error is logged once; it never stops the crawl. */
   private suggestErrorLogged = false;
 
-  /** t-042: page timeouts since the last page load that succeeded (MAX_CONSECUTIVE_PAGE_TIMEOUTS ends the session). */
+  /** t-042: page timeouts since the last page load that succeeded (at MAX_CONSECUTIVE_PAGE_TIMEOUTS the start page decides: startPageLoads). */
   private consecutiveTimeouts = 0;
   /** t-042: set by every recorded page timeout; explore() clears it before reaching a state, to tell a timeout from an unreachable state. */
   private timedOut = false;
-  /** t-042: attempts per state that ended in a page timeout (CheckpointV2.timeoutAttempts); cleared when the state is explored. */
+  /** t-042: attempts per state that ended in a page timeout, unconfirmed ones included (CheckpointV2.timeoutAttempts holds the confirmed ones); cleared when the state is explored. */
   private timeoutAttempts = new Map<string, number>();
   /**
    * t-042: of timeoutAttempts, those charged while no page has loaded since their last timeout (part of
    * the current run of timeouts). The next page load confirms them (the map empties); a run that ends
-   * the session (MAX_CONSECUTIVE_PAGE_TIMEOUTS) refunds them, so an outage never uses up a state.
+   * the session (MAX_CONSECUTIVE_PAGE_TIMEOUTS, the start page not loading either) refunds them, and
+   * they are never written to the checkpoint, so an outage never uses up a state.
    */
   private unconfirmedAttempts = new Map<string, number>();
   /** t-042: loop turns this session (one per state picked to explore). */
@@ -496,8 +522,9 @@ export class Crawler {
   private versionCheckAtStart = false;
   /**
    * Set when the session must end without recording anything more: too many page timeouts in a row
-   * (t-042) or an app version change under queue.appVersionChange 'refuse' (t-044). A state cut short
-   * by it stays queued (at the head), never counted unreachable.
+   * with the start page not loading either (t-042), or an app version change under
+   * queue.appVersionChange 'refuse' (t-044). A state cut short by it stays queued (at the head), never
+   * counted unreachable.
    */
   private abandon = false;
   /** t-044: the app version this session records on (null: not known yet). */
@@ -1087,8 +1114,12 @@ export class Crawler {
 
   /**
    * Triage t-042: records a page timeout against its state (and edge), then recovers with a fresh page.
-   * Returns true to go on; false once MAX_CONSECUTIVE_PAGE_TIMEOUTS are reached in a row, which stops the
-   * session (resumably). A browser that is gone rethrows `e`: that ends the session as an error.
+   * Returns true to go on with what the caller was doing. Returns false at MAX_CONSECUTIVE_PAGE_TIMEOUTS
+   * in a row, after the start page was loaded once (startPageLoads): either it loaded, the app is up
+   * and the session goes on, with the attempt under way over (reach() returns null and the state is
+   * charged a confirmed attempt; `abandon` stays false); or it did not, and the session stops, resumably
+   * (`abandon` is set, the unconfirmed attempts refunded). A browser that is gone rethrows `e`: that
+   * ends the session as an error.
    */
   private async pageTimeout(kind: PageTimeout['kind'], stateId: string | null, action: string | null, url: string, e: unknown): Promise<boolean> {
     if (!this.browser.isConnected()) throw e;
@@ -1101,6 +1132,15 @@ export class Crawler {
     this.timedOut = true;
     this.log(`  ! ${kind} timeout${stateId ? ` on ${stateId}` : ''}${action ? ` (${action})` : ''} at ${url}: ${message} [${this.consecutiveTimeouts} in a row]`);
     if (this.consecutiveTimeouts >= MAX_CONSECUTIVE_PAGE_TIMEOUTS) {
+      // Final review of t-042 (F1): a state three levels into a hanging section spends all of these in
+      // one attempt (its URL twice, its parent's twice, its grandparent's once). Stopping there left it
+      // at the head, never charged, and every later session stopped on it again. The start page tells
+      // the app being down from a part of it hanging.
+      const n = this.consecutiveTimeouts;
+      if (await this.startPageLoads()) {
+        this.log(`  ~ the start page loaded: the app is up, so the session goes on after ${n} page timeouts in a row${stateId ? `; this attempt (at ${stateId}) is over` : ''}`);
+        return false;
+      }
       this.abandon = true;
       this.refundUnconfirmedAttempts();
       this.stopFor(`page timeouts: ${this.consecutiveTimeouts} in a row, the last a ${kind} timeout at ${url} (resume to continue)`);
@@ -1117,9 +1157,43 @@ export class Crawler {
   }
 
   /**
-   * t-042: the session stops on MAX_CONSECUTIVE_PAGE_TIMEOUTS in a row, which looks like the app being
-   * down: the attempts charged since the last page that loaded are given back, so the states keep them
-   * for when the app answers again.
+   * Final review of t-042 (F1): at MAX_CONSECUTIVE_PAGE_TIMEOUTS in a row, is the app down or only a part
+   * of it hanging? Loads the start page once, in a fresh page (freshPage: openPage with every layer),
+   * after the polite delay, and returns true when it loaded (an answer below HTTP 400): that is a page
+   * load like any other (pageLoaded: the run of timeouts is over, its attempts confirmed). Everything
+   * else is false and changes nothing: a timeout, a blocked or failed navigation, an error status, a
+   * start URL robots.txt disallows now, or a stop request during the delay (the session is ending
+   * anyway). It is one GET of the start URL: nothing is pressed, and it is not recorded as a page
+   * timeout. A browser that is gone throws, as in pageTimeout.
+   */
+  private async startPageLoads(): Promise<boolean> {
+    const url = this.cfg.startUrl;
+    try {
+      if (this.robotsBlock(url) !== null) {
+        this.log(`  ! the start page ${url} is disallowed by robots.txt now: not loaded`);
+        return false;
+      }
+      await this.freshPage(`start-page check after ${this.consecutiveTimeouts} page timeouts in a row`);
+      if (!(await interruptibleSleep(this.delayMs, () => this.stopRequested))) return false;
+      const res = await this.page.goto(url, { waitUntil: 'domcontentloaded' });
+      const status = res?.status() ?? 0;
+      if (status >= 400) {
+        this.log(`  ! the start page answered ${status} at ${url}: not taken as the app being up`);
+        return false;
+      }
+    } catch (e) {
+      if (!this.browser.isConnected()) throw e;
+      this.log(`  ! the start page did not load either at ${url}: ${((e as Error)?.message ?? String(e)).split('\n')[0].slice(0, 300)}`);
+      return false;
+    }
+    this.pageLoaded();
+    return true;
+  }
+
+  /**
+   * t-042: the session stops on MAX_CONSECUTIVE_PAGE_TIMEOUTS in a row with the start page not loading
+   * either, which is the app being down: the attempts charged since the last page that loaded are given
+   * back, so the states keep them for when the app answers again.
    */
   private refundUnconfirmedAttempts(): void {
     for (const [id, k] of this.unconfirmedAttempts) {
@@ -1618,6 +1692,10 @@ export class Crawler {
     // Serialising and writing the whole graph grows with the crawl (R3), so it is timed. A write's
     // own time shows from the next checkpoint on, and in graph.json.
     const t0 = performance.now();
+    // Final review of t-042 (F2): only confirmed attempts are written. One still unconfirmed (no page
+    // has loaded since its last timeout) may be an outage's: a session that ends now, for whatever
+    // reason, must not hand it to the next one, which would take it as confirmed.
+    const confirmed = [...this.timeoutAttempts.keys()].map((id) => [id, this.confirmedAttempts(id)] as const).filter(([, n]) => n > 0);
     // checkpointVersion is the first key: readers sniff the first bytes of the file (src/read/sets.ts).
     const cp: CheckpointV2 = {
       checkpointVersion: CHECKPOINT_VERSION,
@@ -1638,9 +1716,9 @@ export class Crawler {
       walkthroughs: this.walk?.walkthroughs() ?? null,
       // Additive (crawl-mode-flows): only crawls that walk flows write their plateau progress.
       ...(this.walk !== null ? { flowProgress: this.walk.progressList() } : {}),
-      // Additive (t-042, t-044): attempts that ended in a page timeout, per state still queued; the app
-      // version this session records on (a manual resume's reference).
-      ...(this.timeoutAttempts.size > 0 ? { timeoutAttempts: Object.fromEntries(this.timeoutAttempts) } : {}),
+      // Additive (t-042, t-044): confirmed attempts that ended in a page timeout, per state still queued;
+      // the app version this session records on (a manual resume's reference).
+      ...(confirmed.length > 0 ? { timeoutAttempts: Object.fromEntries(confirmed) } : {}),
       ...(this.versionBaseline !== null ? { appVersion: this.versionBaseline } : {}),
       // totals is the LAST key (checkpointVersion the first): a reader can find it by scanning the
       // file's tail (crawl-run-queue) without parsing the graph.
@@ -2387,19 +2465,22 @@ export class Crawler {
       } catch (e) {
         if (e instanceof PauseInterrupted || !isPageTimeout(e)) throw e;
         // t-042: a timeout explore() did not handle itself ends this attempt at the state, recorded against
-        // it; the crawl goes on in a fresh page (or stops after too many in a row).
+        // it; the crawl goes on in a fresh page. After too many in a row it stops (abandon), unless the
+        // start page loaded: then the attempt is charged like any other, never left at the head uncharged.
         let url = '';
         try {
           url = this.page.url();
         } catch {
           /* no page */
         }
-        finished = (await this.pageTimeout('page', st.id, null, url || (st.entryUrl ?? st.url), e)) ? 'timeout' : false;
+        await this.pageTimeout('page', st.id, null, url || (st.entryUrl ?? st.url), e);
+        finished = this.abandon ? false : 'timeout';
       }
       this.exploring = null;
       if (finished === 'timeout') {
-        // t-042: the attempt is charged. A page that loaded after its last timeout confirms it now;
-        // otherwise it is unconfirmed until one does (refunded if the run of timeouts ends the session).
+        // t-042: the attempt is charged. A page that loaded after its last timeout (the start-page check
+        // among them) confirms it now; otherwise it is unconfirmed until one does (refunded if the run of
+        // timeouts ends the session, and never written to the checkpoint).
         const n = (this.timeoutAttempts.get(id) ?? 0) + 1;
         this.timeoutAttempts.set(id, n);
         if (this.consecutiveTimeouts > 0) this.unconfirmedAttempts.set(id, (this.unconfirmedAttempts.get(id) ?? 0) + 1);
@@ -2480,7 +2561,8 @@ export class Crawler {
 
   /**
    * The state to explore next: the frontier's head, unless it is waiting out TIMEOUT_RETRY_SPACING after
-   * a page timeout (t-042); then the first entry that is not waiting. When every entry waits, the head.
+   * a page timeout (t-042); then the first entry that is not waiting. When every entry waits, the one
+   * whose wait ends first (pickNextToExplore).
    */
   private nextToExplore(): string {
     this.turns++;
@@ -2488,7 +2570,7 @@ export class Crawler {
     if (this.retryTurn.size === 0) return head;
     for (const [id, turn] of this.retryTurn) if (turn <= this.turns) this.retryTurn.delete(id);
     if (!this.retryTurn.has(head)) return head;
-    return this.frontier.list().find((e) => !this.retryTurn.has(e.stateId))?.stateId ?? head;
+    return pickNextToExplore(this.frontier.list().map((e) => e.stateId), this.retryTurn);
   }
 
   /**

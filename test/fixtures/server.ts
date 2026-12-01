@@ -76,6 +76,11 @@ export interface Fixture {
   appVersionOnlyAt: string[] | null;
   /** While true, every request to the app origin is held open and never answered: the app is down (t-042). */
   hang: boolean;
+  /**
+   * While set, every request whose path starts with this prefix is held open and never answered: one
+   * section of the app hangs while the rest of it answers (t-042 final review). Default null.
+   */
+  hangUnder: string | null;
   /** Closes both listeners. */
   close(): Promise<void>;
 }
@@ -216,7 +221,7 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
   await new Promise<void>((r) => udp.bind(0, '127.0.0.1', () => r()));
   const udpPort = udp.address().port;
   let streamedBytes = 0;
-  const live = { appVersion: 'fixture-1' as string | null, appVersionOnlyAt: null as string[] | null, hang: false };
+  const live = { appVersion: 'fixture-1' as string | null, appVersionOnlyAt: null as string[] | null, hang: false, hangUnder: null as string | null };
   /** Requests each hang route has answered; and the responses held open (ended when the fixture closes). */
   const hangServed = new Map<string, number>();
   const held = new Set<ServerResponse>();
@@ -240,7 +245,7 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
 
   const server: Server = createServer((req, res) => {
     const u = record(hits, req);
-    if (live.hang) return hold(res);
+    if (live.hang || (live.hangUnder !== null && u.pathname.startsWith(live.hangUnder))) return hold(res);
     if (u.pathname === '/robots.txt') return serveRobots(res, robots);
     const hangRoute = hangRoutes[u.pathname];
     if (hangRoute) {
@@ -313,6 +318,12 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
     },
     set hang(v: boolean) {
       live.hang = v;
+    },
+    get hangUnder() {
+      return live.hangUnder;
+    },
+    set hangUnder(v: string | null) {
+      live.hangUnder = v;
     },
     close: async () => {
       for (const s of upgraded) s.destroy();

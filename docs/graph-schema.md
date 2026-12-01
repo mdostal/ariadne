@@ -174,29 +174,59 @@ source state and action label, and the replay fails. When reaching a state (at t
 exploration, or again between two of its actions) ends in a page timeout, or a page timeout cuts its
 exploration short, the state is not explored: it stays in the frontier, every action it has not tried
 still pending, and is tried again, from its first action, once 3 (`TIMEOUT_RETRY_SPACING`) other
-states had their turn (at once when nothing else is queued), so a few slow minutes cannot use up its
-attempts back to back. The spacing is per session; a resume tries it in frontier order. After 3
-(`MAX_STATE_TIMEOUT_ATTEMPTS`) such attempts, counted over every session in
-`CheckpointV2.timeoutAttempts`, it is given up (`stats.givenUpStates`, `stats.unreachableStates`) and
-the crawl moves on. An attempt counts once a page has loaded after its last timeout (at once when one
-did within the attempt, such as the parent a replay went through); until then it is unconfirmed, and
-a state whose third attempt is unconfirmed is given up only when the next page loads. A state that
-cannot be reached for any other reason counts in `stats.unreachableStates` at once, as before.
+states had their turn, so a few slow minutes cannot use up its attempts back to back. When every
+queued state is waiting, the one whose wait ends first is next (ties in frontier order): two such
+states take turns, and a single one is tried at once. The spacing is per session; a resume tries it in
+frontier order. After 3 (`MAX_STATE_TIMEOUT_ATTEMPTS`) confirmed attempts, counted over every session
+in `CheckpointV2.timeoutAttempts`, it is given up (`stats.givenUpStates`, `stats.unreachableStates`)
+and the crawl moves on. An attempt is confirmed once a page has loaded after its last timeout (at once
+when one did within the attempt, such as the parent a replay went through, or the start-page check
+below); until then it is unconfirmed, and a state whose third attempt is unconfirmed is given up only
+when the next page loads. Only confirmed attempts are written to the checkpoint: a session that ends
+for any reason (a stop request, the session limit, the chunk cap, an error, the stop below) while an
+attempt is unconfirmed does not carry it over, and the next session tries that state as if the attempt
+had not happened. A state that cannot be reached for any other reason counts in
+`stats.unreachableStates` at once, as before.
 
 **Known limit.** The start page of a new snapshot is loaded once, before any state exists: a timeout
 there still ends the session as an error (`stopReason` `error: page.goto: Timeout ...`), and a queued
 job fails `internal`. Re-adding the set retries it.
 
-`MAX_CONSECUTIVE_PAGE_TIMEOUTS` (5) page timeouts with no page load succeeding between them end the
-session, resumably: `status: 'interrupted'`, `stopReason` `page timeouts: 5 in a row, the last a
-<kind> timeout at <url> (resume to continue)`. The state being explored stays queued, unexplored,
-ahead of everything but the states that were waiting out their retry spacing (a resume does not hold
-those back); the session is not a finished chunk, and the run queue fails the job `internal` with that
-message. The attempts charged during that run of timeouts (unconfirmed: no page loaded after them) are
-refunded before the checkpoint is written, so an outage never uses up a state's attempts and a resume
-once the app is back tries every state as if the outage had not happened. Five is two states whose pages will not load plus one more failure, or the app being down: at
-the default `navigationTimeoutMs` (30 s) about 2.5 minutes without a page. It is a constant, not a
-config field. A browser that is gone still ends the session as an error.
+**The start-page check.** `MAX_CONSECUTIVE_PAGE_TIMEOUTS` (5) page timeouts with no page load
+succeeding between them are either the app being down or one part of it hanging: two states whose
+pages will not load plus one more failure, or a single state three levels into a section that hangs
+(its entry URL twice, its parent's twice, its grandparent's once). At the fifth, before anything
+stops, the crawler loads the start page once, in a fresh page opened like every other (every
+page-level safety layer, robots.txt, the polite delay): one GET of the start URL, nothing is pressed.
+The check is logged, not counted in `stats.pageTimeouts`.
+
+- **The start page loads** (it answers below HTTP 400): the app is up, and the session goes on. The
+  run of timeouts is over (the count starts again at 0), the attempts charged during it are confirmed,
+  and the attempt at the state being reached ends there, charged as a confirmed attempt. A state in a
+  hanging section is therefore given up after 3 attempts (at most 15 timeouts and 3 start-page loads,
+  spaced as above) and the crawl explores the rest of the app; every other state queued in that
+  section costs the same. When the fifth timeout was not part of reaching a state (the navigation of
+  an action being tried, a screenshot, the periodic app version check), that one step fails as any
+  timed-out step does and the exploration goes on. Before this check (final review of t-042,
+  2026-12-01) a state in a hanging section stopped every session without being charged, at the head
+  of the frontier, and the rest of the app was never crawled.
+- **It does not load** (a timeout, a blocked or failed navigation, HTTP 400 or above, a start URL
+  robots.txt now disallows, or a stop request during the check's delay): the session ends, resumably:
+  `status: 'interrupted'`, `stopReason` `page timeouts: 5 in a row, the last a <kind> timeout at
+  <url> (resume to continue)`. The state being explored stays queued, unexplored, ahead of everything
+  but the states that were waiting out their retry spacing (a resume does not hold those back); the
+  session is not a finished chunk, and the run queue fails the job `internal` with that message. The
+  attempts charged during that run of timeouts (unconfirmed: no page loaded after them) are refunded,
+  so an outage never uses up a state's attempts and a resume once the app is back tries every state
+  as if the outage had not happened.
+
+At the default `navigationTimeoutMs` (30 s) five timeouts are about 2.5 minutes without a page, and
+the check adds at most one more navigation timeout. 5 is a constant, not a config field. A browser
+that is gone still ends the session as an error.
+
+**Known limit.** The check trusts the start page. One that still answers while the rest of the app
+is down (a static or cached landing page in front of a backend that hangs) reads as the app being up:
+the session goes on, and the states tried during that outage use up their attempts.
 
 #### App version during a session (t-044)
 
@@ -853,7 +883,7 @@ interface FlowProgress {                   // src/crawl/walkthrough.ts
 | `chunk` | One chunk is one full-mode session (one invocation or queue cycle) of this snapshot; in bounded and flows mode `index` and `completed` stay 0. `index` is the session's number: it rises by one when each session starts (1 for a new snapshot). `completed` rises by one, once, when a session finishes: it ended by the session limit, `--chunk-states`, an empty frontier or an overall cap; a stop request, a signal, a robots stop or an error leaves it unchanged, and so does a session that explored no state and found none. `completed` is the ONE chunk counter (C9): the queue, `SnapshotSummary.chunksCompleted` and the progress view read it and keep no count of their own. `startedAt` is this session's start; `usage` its crawl time (s) and new states (a new snapshot's first session counts its start state; `--chunk-states` caps this number). Checkpoints written before crawl-mode-full, and bounded ones, have `index` and `completed` 0. |
 | `totals` | States in the graph and `stats.elapsedSec` so far, across sessions. Full mode's `--total-states` and `--total-time` compare with these. |
 | `walkthroughs` | The walkthroughs (C7, as in walkthroughs.json) of a `--mode flows` or `--flows-first` crawl, `null` otherwise. Restored on `--resume`, by flow id: a flow declared since starts pending, one no longer declared is dropped. |
-| `timeoutAttempts` | Triage t-042: per queued state, the attempts at it that ended in a page timeout ([Page timeouts](#page-timeouts-t-042)). At 3 confirmed attempts the state is given up; those of a run of timeouts that stopped the session are refunded before it is written. Written only while one is pending. |
+| `timeoutAttempts` | Triage t-042: per queued state, the attempts at it that ended in a page timeout ([Page timeouts](#page-timeouts-t-042)). At 3 confirmed attempts the state is given up. Only confirmed attempts are written (a page loaded after the attempt's last timeout): an attempt still unconfirmed when the checkpoint is written is left out, whatever ends the session. Written only while a confirmed one is pending. |
 | `appVersion` | Triage t-044: the app version the session that wrote the checkpoint recorded on, read from the pages (never an `--app-version` label). A manual resume takes it as its reference. Absent when none was known. |
 | `flowProgress` | The plateau bookkeeping per flow (explores since its best goal score rose, whether it fell back and to which feature), so a resumed crawl continues the same count. Written by crawls that walk flows only; absent otherwise. |
 

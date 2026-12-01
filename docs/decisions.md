@@ -242,7 +242,12 @@ timeout (a load, a replay or a screenshot) is recorded against its state or edge
 on in a fresh page; five in a row end it resumably and the job fails `internal`. Fix round 3
 (2026-12-01): the attempts charged during those five are refunded (no page loaded after them, so the
 app is the likelier cause than the state), and a retry waits for 3 other states' turns rather than
-running back to back at the head. A manual resume from a checkpoint without `appVersion` seeds its
+running back to back at the head. Final review (2026-12-01): five in a row no longer mean "down" by
+themselves, because one state three levels into a hanging section spends all five in a single attempt
+(2 + 2 + 1) and stopped every session uncharged. The start page is loaded once, in a fresh page: if it
+loads the session goes on and the attempt is charged, confirmed (the state is given up after 3); if
+not, the session stops and refunds as before. Only confirmed attempts are written to the checkpoint,
+and when every queued state is waiting the one whose wait ends first is next. A manual resume from a checkpoint without `appVersion` seeds its
 reference from the start page, never from `snapshot.appVersion`, which may be an `--app-version` label.
 
 **Amended 2026-11-23 (measure jobs, ui-measure-action).** Measure registers a job and never locks.

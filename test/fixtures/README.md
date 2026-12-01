@@ -21,6 +21,7 @@ fx.crossOriginHits // the same, for the second listener
 fx.appVersion = 'fixture-2'      // the app-version meta of every page from now on (default 'fixture-1'; null: none), a redeploy (t-044)
 fx.appVersionOnlyAt = ['/']      // only these paths carry the meta (default null: every page)
 fx.hang = true                   // every app-origin request is held open from now on, never answered: the app is down (t-042)
+fx.hangUnder = '/v2/hang/deep/a' // the same, for paths that start with this prefix only: one section hangs, the rest answers (default null)
 await fx.close()   // closes both listeners (and drops every held request)
 ```
 
@@ -38,9 +39,9 @@ other section is `/depth` (depth-semantics-best-first), which nothing links to: 
 `<fixture>/depth`. Likewise nothing links into `/v2/quest/` (crawl-mode-flows): crawls start at
 `<fixture>/v2/quest/`. The same holds for `/v2/atlas/` (flow-suggester): crawls start at
 `<fixture>/v2/atlas/`. And for `/v2/hang/` (triage t-042, page timeouts): crawls start at
-`<fixture>/v2/hang/` or `<fixture>/v2/hang/shot/`. And for `/v2/contrast/` (the contrast pass, merged
-from main, which had planted its theme script, fine print and required field on the v1 pages):
-crawls start at `<fixture>/v2/contrast/`.
+`<fixture>/v2/hang/`, `<fixture>/v2/hang/shot/`, `<fixture>/v2/hang/deep/` or `<fixture>/v2/hang/pair/`.
+And for `/v2/contrast/` (the contrast pass, merged from main, which had planted its theme script, fine
+print and required field on the v1 pages): crawls start at `<fixture>/v2/contrast/`.
 
 ## Route table
 
@@ -162,6 +163,17 @@ crawls start at `<fixture>/v2/contrast/`.
 | `/v2/hang/shot/` | html | "Reading list": links "Long read" and "Short read"; reachable only as startUrl `<fixture>/v2/hang/shot/` | crawler-timeouts tests |
 | `/v2/hang/shot/long` | html | "Long read": about 65,000 px of plain text; its full-page capture takes seconds, and a timed-out capture holds the same page's next navigation | crawler-timeouts tests |
 | `/v2/hang/shot/short` | html | "Short read": one paragraph, link "Reading list" | crawler-timeouts tests |
+| `/v2/hang/deep/` | html | "Deep hub" (t-042 final review): links "Section A" and "Healthy"; reachable only as startUrl `<fixture>/v2/hang/deep/` | crawler-timeouts tests |
+| `/v2/hang/deep/a` | html | "Section A": link "Deep hub", link "Level B"; a test hangs the section with `fx.hangUnder = '/v2/hang/deep/a'` | crawler-timeouts tests |
+| `/v2/hang/deep/a/b` | html | "Level B": link "Deep hub", link "Level C" | crawler-timeouts tests |
+| `/v2/hang/deep/a/b/c` | html | "Level C": link "Deep hub"; with the section hanging, reaching it times out on its URL, its parent's and its grandparent's | crawler-timeouts tests |
+| `/v2/hang/deep/ok` | html | "Healthy": link "Deep hub", link "Step one" | crawler-timeouts tests |
+| `/v2/hang/deep/ok/one` | html | "Step one": link "Deep hub", link "Step two" | crawler-timeouts tests |
+| `/v2/hang/deep/ok/one/two` | html | "Step two": link "Deep hub", link "Step three"; queued after Level C in frontier order | crawler-timeouts tests |
+| `/v2/hang/deep/ok/one/two/three` | html | "Step three": link "Deep hub" (the end of the healthy branch) | crawler-timeouts tests |
+| `/v2/hang/pair/` | html | "Pair hub": links "One" and "Two"; reachable only as startUrl `<fixture>/v2/hang/pair/` | crawler-timeouts tests |
+| `/v2/hang/pair/one` | hang | "One": answered once, then every later request hangs | crawler-timeouts tests |
+| `/v2/hang/pair/two` | hang | "Two": answered once, then every later request hangs; with "One", the only states queued at the end, both waiting to be retried | crawler-timeouts tests |
 | `/v2/hang/docs` | hang | "Docs": answered once (the first visit), then every later request hangs: a page.goto to its entry URL times out | crawler-timeouts tests |
 | `/v2/hang/flaky` | hang | "Flaky": answered on its first request, held on the next two, answered from the fourth on: its entry URL times out twice and the click replay works | crawler-timeouts tests |
 | `/v2/hang/never` | hang | never answered: the "Never loads" link's navigation never commits | crawler-timeouts tests |
