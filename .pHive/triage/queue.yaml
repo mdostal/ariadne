@@ -896,3 +896,22 @@ items:
   state_history:
   - state: inbox
     at: '2026-11-30T00:00:00Z'
+- id: t-052
+  state: inbox
+  kind: bug
+  title: Flaky under load - queue test "cannot explore one state ... backs off"
+  description: 'Fails on feat 07ec5ad as well as on lane/crawler during the triage-t042-t044 review (2026-11-30, host load
+    about 30); passes on quiet hosts. Find whether the backoff assertion depends on wall-clock timing that load stretches
+    (stall window, sample counts) and make it load-tolerant or drive time through an injected clock, as t-041 did for
+    heartbeats.'
+  reporter: triage-t042-t044 review
+  reported_at: '2026-11-30T19:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-30T19:00:00Z'
