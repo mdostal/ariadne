@@ -917,7 +917,11 @@ breakpoints on one page and the runner turns them into members.
   robots.txt on any other origin. Since 2026-12-01 (D13) a main-frame navigation, redirect hop
   included, is also refused before any request unless its origin is the probe's first URL's, the
   config's start origin or one of `safety.allowedOrigins`, and its pathname is on no `excludeRoutes`
-  pattern (`test/probe-browser.test.ts`). The probe never clicks, types or
+  pattern (`test/probe-browser.test.ts`). Detection passes `startUrlAsRoot`, so the URL it was
+  asked to detect and that URL's redirect hops are judged as `Crawler.root()` judges a start URL
+  (request block and robots.txt only); only navigations the page starts itself are confined. That
+  covers `ariadne breakpoints <url>` and the `auto` viewport of `ariadne crawl --viewports auto`,
+  which detects on `cfg.startUrl` under the set's lock. The probe never clicks, types or
   follows a link. Its wiring mirrors `Crawler.launchLayers` and friends (named in the file's header)
   because `src/crawler.ts` could not be edited while the crawler chain was busy;
   `test/breakpoints.test.ts` runs it against every hostile `/v2/probe/*` fixture page (a table that
@@ -1607,21 +1611,34 @@ score models stay side by side for now: the digest is one weighted 0-100 number 
     navigation: `goto`, each redirect hop, and a navigation the page starts itself are refused
     before any request (robots.txt included) unless the origin is the probe's first URL's, the
     config's start origin or one of `safety.allowedOrigins`, and the pathname matches no
-    `excludeRoutes` pattern. `ProbeRefusedError.kind` gains `origin` and `excluded`. This also
-    changes `ariadne breakpoints` and the run queue's app-version probe: a URL that redirects to
-    an origin outside that set (an `http:` URL that redirects to `https:` is one) is refused with
-    kind `origin` instead of followed; give the final URL, or list the origin in
-    `safety.allowedOrigins`. Sub-resources are not origin-checked, as in a crawl.
-  - *Probe options* for the pass: `colorScheme`, `reducedMotion`, `initScript` (run after the guard
-    script, so it cannot undo a guard), `viewport.isMobile` / `viewport.hasTouch` and `device` (the
-    user-agent class a crawl picks, D9). `refusalFor(url)` and `navigationRefused` let a caller
+    `excludeRoutes` pattern. `ProbeRefusedError.kind` gains `origin` and `excluded`.
+    Sub-resources are not origin-checked, as in a crawl.
+  - *The start URL is judged as the crawler judges it* (`ProbeOptions.startUrlAsRoot`).
+    `Crawler.root()` loads the start URL and follows its redirects whatever `allowedOrigins` and
+    `excludeRoutes` say (request block and robots.txt only): a start URL on an excluded route is
+    accepted by design, and one that redirects from `http:` to `https:` or from the apex to `www`
+    is followed. Three callers read that same page and must load what the crawl loads:
+    `ariadne crawl --viewports auto` (`runCrawlSet` in `src/crawl/crawl-set.ts` calls
+    `detectBreakpoints(cfg.startUrl, cfg)` before the set is created), `ariadne breakpoints <url>`
+    (the same `detectBreakpoints`), and the run queue's app-version probe (`probeAppVersion` in
+    `src/crawl/queue.ts`). They pass the flag, so `goto(opts.url)` and its redirect hops are
+    exempt from the two rules above; the first version of this port confined them too, which
+    would have stopped an `auto` set before it was created and made the queue read the version as
+    unknown on every chunk. A navigation the page starts itself, and `goto` of any other URL, stay
+    confined. The contrast pass does not pass the flag: it revisits recorded states, not the start
+    of a crawl.
+  - *Probe options* for the pass: `colorScheme`, `reducedMotion`, `initScript` (a function body
+    appended to the guard in one init script, so the order is fixed and it cannot undo a guard; a
+    body that does not parse is refused before any browser starts), `viewport.isMobile` /
+    `viewport.hasTouch` and `device` (the user-agent class a crawl picks, D9). `refusalFor(url)` and `navigationRefused` let a caller
     judge where a page ended up: a client-side route change sends no request.
   - *Stricter than a crawl:* GET, HEAD and OPTIONS only, whatever `mutatingAllowPatterns` and
     `blockMutatingRequests` say; popups and sub-frame navigations are never loaded, so the text of
     an iframe loaded from a URL is not audited.
   - *The report* (`contrast.json`, `contrastVersion` 2, written with `writeFileAtomic`, mode 0600)
     adds `status: skipped` with a `skip` reason, `skipped` (states per reason) and
-    `blockedRequests`. A version 1 report is not resumed.
+    `blockedRequests`. A version 1 report is not resumed. `contrast.maxStates` goes to states with
+    an entry URL first, so states that can only be skipped do not use up the budget.
   Whether the `contrast.json` sidecar replaces the in-crawl contrast samples planned for Epic 2
   (`State.contrastSamples`, `StateAudits.contrast`) is open.
 

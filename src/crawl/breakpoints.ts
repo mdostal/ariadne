@@ -339,7 +339,9 @@ export async function detectBreakpoints(url: string, cfg?: CrawlConfig, opts: De
   let probe: ProbePage | null = null;
   let closed = false;
   const work = (async (): Promise<BreakpointReport> => {
-    const p = await (opts.openProbe ?? openProbePage)(config, { url, viewport: { width: PROBE_WIDTHS.at(-1)!, height: PROBE_HEIGHT }, log });
+    // startUrlAsRoot: `url` is a crawl's start URL (`--viewports auto`) or the one the user named, so
+    // it and its redirects are judged as Crawler.root() judges them (request block and robots.txt).
+    const p = await (opts.openProbe ?? openProbePage)(config, { url, viewport: { width: PROBE_WIDTHS.at(-1)!, height: PROBE_HEIGHT }, startUrlAsRoot: true, log });
     probe = p;
     if (closed) throw aborted(); // the deadline or the signal came while Chromium started
     return detectOn(p, url, config, log);

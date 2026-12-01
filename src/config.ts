@@ -228,7 +228,7 @@ export interface ContrastConfig {
   themes: ThemeConfig[];
   /** axe-core rule ids to run. */
   rules: string[];
-  /** Max states audited per run (shallowest first). */
+  /** Max states audited per run (those with an entry URL first, shallowest first). */
   maxStates: number;
   /** Max failing elements kept per state and theme (all are counted). */
   maxNodesPerState: number;

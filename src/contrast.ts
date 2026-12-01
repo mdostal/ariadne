@@ -181,7 +181,9 @@ export class ContrastPass {
   async run(): Promise<ContrastReport> {
     this.loadOrInit();
     const max = this.opts.maxStates ?? this.cfg.contrast.maxStates;
-    const states = [...this.g.states].sort((a, b) => a.depth - b.depth).slice(0, max);
+    // The budget goes to states that can be audited: those with an entry URL first (shallowest
+    // first), then, if any of it is left, the ones a click reached, which are only recorded as skipped.
+    const states = [...this.g.states].sort((a, b) => Number(!a.entryUrl) - Number(!b.entryUrl) || a.depth - b.depth).slice(0, max);
     let stopped = false;
     for (const theme of this.cfg.contrast.themes) {
       const todo = states.filter((s) => !this.report.states[s.id]?.[theme.name]);

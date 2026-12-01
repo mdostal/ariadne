@@ -126,9 +126,10 @@ edges only (`isTraversable` in `src/measure/graph.ts`).
 
 ## Contrast pass
 
-`ariadne contrast` revisits each state once per theme (shallowest first, up to
-`contrast.maxStates`) and runs axe-core's `contrast.rules` (default `color-contrast`) through
-`@axe-core/playwright`. It is read-only: it loads entry URLs and never clicks, types or selects.
+`ariadne contrast` revisits each state once per theme and runs axe-core's `contrast.rules`
+(default `color-contrast`) through `@axe-core/playwright`. It takes at most `contrast.maxStates`
+states: those with an entry URL first, shallowest first, so states that can only be skipped do
+not use up the budget. It is read-only: it loads entry URLs and never clicks, types or selects.
 
 - **Themes** (`contrast.themes`): `colorScheme` emulation, plus `localStorage` entries written by
   an init script before any page script runs. flayr ignores `prefers-color-scheme` (next-themes,

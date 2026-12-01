@@ -1,6 +1,7 @@
 // The probe browser (src/crawl/probe-browser.ts): the options the contrast pass opens its pages with
 // (colour scheme, reduced motion, an init script, viewport, touch and user-agent class) and the two
-// config rules every caller's main-frame navigations obey (allowed origins, excludeRoutes).
+// config rules every caller's main-frame navigations obey (allowed origins, excludeRoutes), with the
+// start-URL exemption (startUrlAsRoot) breakpoint detection and the run queue's version probe use.
 // Its parity with the crawl's request layers is in test/breakpoints.test.ts (the /v2/probe/* table).
 // Local fixture only.
 import { after, before, test } from 'node:test';
@@ -9,7 +10,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildConfig, type CrawlConfig } from '../src/config.ts';
+import { detectBreakpoints } from '../src/crawl/breakpoints.ts';
 import { openProbePage, ProbeRefusedError, type ProbeOptions, type ProbePage } from '../src/crawl/probe-browser.ts';
+import { probeAppVersion } from '../src/crawl/queue.ts';
 import { startFixture, type Fixture, type Hit } from './fixtures/server.ts';
 
 const POLITENESS = { actionDelayMs: 250, settleTimeoutMs: 1000, navigationTimeoutMs: 10000, maxLoadAvg: 0, loadWaitSec: 1 };
@@ -17,9 +20,16 @@ const VIEW = { width: 1280, height: 800 };
 const made: string[] = [];
 
 let fx: Fixture;
-before(async () => { fx = await startFixture(); });
+// A second fixture whose robots.txt answers 404 (everything allowed): its second listener's
+// /x/to-private is then a start URL that redirects to another origin and loads.
+let open: Fixture;
+before(async () => {
+  fx = await startFixture();
+  open = await startFixture({ robots: 'status-404' });
+});
 after(async () => {
   await fx?.close();
+  await open?.close();
   for (const d of made) rmSync(d, { recursive: true, force: true });
 });
 
@@ -44,6 +54,14 @@ async function withProbe<T>(cfg: CrawlConfig, opts: Partial<ProbeOptions>, fn: (
 }
 
 const refusal = (p: Promise<unknown>): Promise<unknown> => p.then(() => null, (e: unknown) => e);
+
+/** Polls until the probe reports a refused navigation (or 10 s pass) and returns it. */
+async function refusedNavigation(probe: ProbePage): Promise<ProbeRefusedError | null> {
+  for (let i = 0; i < 200 && probe.navigationRefused === null; i++) await new Promise((r) => setTimeout(r, 50));
+  return probe.navigationRefused;
+}
+/** navigationRefused, read through a function: assert.equal(x, null) on the property would narrow it for the rest of a test. */
+const refusedNow = async (probe: ProbePage): Promise<ProbeRefusedError | null> => probe.navigationRefused;
 const MEDIA = `({ dark: matchMedia('(prefers-color-scheme: dark)').matches, light: matchMedia('(prefers-color-scheme: light)').matches, reduce: matchMedia('(prefers-reduced-motion: reduce)').matches })`;
 
 // ---------- options ----------
@@ -82,6 +100,16 @@ test('options: initScript runs before the page\'s own scripts (a localStorage th
   });
   assert.deepEqual(plain, { cls: 'light', sawGuard: undefined });
   assert.deepEqual(fx.hits.filter((h) => h.method !== 'GET'), []);
+});
+
+test('options: an initScript that is not a valid function body is refused before any browser starts (it shares one script with the guard)', async () => {
+  const cfg = cfgFor(`${fx.url}v2/dead-end`);
+  fx.hits.length = 0;
+  // Unbalanced, and a body that would close the wrapper and open another.
+  for (const initScript of ['if (', '}); (function () {', 'let x = ;']) {
+    await assert.rejects(openProbePage(cfg, { url: cfg.startUrl, viewport: VIEW, initScript }), /initScript is not a valid function body/, initScript);
+  }
+  assert.deepEqual(fx.hits, []);
 });
 
 test('options: viewport size, touch and the user-agent class (a phone probe looks like the crawl\'s mobile viewport)', async () => {
@@ -160,26 +188,39 @@ test('allowed origins: a redirect hop to another origin is refused at the hop (t
 test('allowed origins and excludeRoutes: a navigation the page starts itself is aborted and reported (navigationRefused)', async () => {
   const cfg = cfgFor(`${fx.url}v2/dead-end`, { excludeRoutes: ['^/about$'] });
   await withProbe(cfg, {}, async (probe) => {
-    // Read through a function: assert.equal(x, null) would narrow the property itself for the rest of the test.
-    const refused = (): ProbeRefusedError | null => probe.navigationRefused;
     await probe.goto(cfg.startUrl);
-    assert.equal(refused(), null);
+    assert.equal(await refusedNow(probe), null);
     const before = probe.blocked;
     await probe.page.evaluate(`location.href = ${JSON.stringify(`${fx.crossOriginUrl}x/breakpoints.css`)}`).catch(() => {});
-    await probe.page.waitForTimeout(600);
+    const off = await refusedNavigation(probe);
+    assert.equal(off?.kind, 'origin');
+    assert.equal(off?.url, `${fx.crossOriginUrl}x/breakpoints.css`);
     assert.equal(probe.blocked, before + 1, 'the off-origin navigation was aborted');
-    assert.equal(refused()?.kind, 'origin');
-    assert.equal(refused()?.url, `${fx.crossOriginUrl}x/breakpoints.css`);
     // The next goto starts clean.
     await probe.goto(cfg.startUrl);
-    assert.equal(refused(), null);
+    assert.equal(await refusedNow(probe), null);
     await probe.page.evaluate(`location.href = '/about'`).catch(() => {});
-    await probe.page.waitForTimeout(600);
+    assert.equal((await refusedNavigation(probe))?.kind, 'excluded');
     assert.equal(probe.blocked, before + 2, 'the navigation onto an excluded route was aborted');
-    assert.equal(refused()?.kind, 'excluded');
   });
   assert.deepEqual(fx.crossOriginHits, []);
   assert.ok(!paths(fx.hits).includes('/about'));
+});
+
+test('a refusal of the previous page\'s own navigation, made while the next goto waits, is not held against the next page', async () => {
+  // A long polite pause, so the old page's navigation (100 ms after the goto starts) falls inside it.
+  const cfg = cfgFor(`${fx.url}v2/dead-end`, { politeness: { ...POLITENESS, actionDelayMs: 2000 } });
+  await withProbe(cfg, {}, async (probe) => {
+    await probe.goto(cfg.startUrl);
+    const before = probe.blocked;
+    await probe.page.evaluate(`setTimeout(() => { location.href = ${JSON.stringify(`${fx.crossOriginUrl}x/breakpoints.css`)}; }, 100)`);
+    const res = await probe.goto(`${fx.url}v2/`);
+    assert.equal(res?.status(), 200);
+    assert.equal(probe.blocked, before + 1, 'the old page did start its navigation during the pause, and it was aborted');
+    assert.equal(await refusedNow(probe), null, 'the next page loaded: nothing of it was refused');
+    assert.equal(new URL(probe.page.url()).pathname, '/v2/');
+  });
+  assert.deepEqual(fx.crossOriginHits, []);
 });
 
 // ---------- excludeRoutes ----------
@@ -203,4 +244,74 @@ test('excludeRoutes: an excluded URL is refused before any request; a redirect h
   assert.ok(paths(fx.hits).includes('/v2/go-note'));
   assert.ok(!paths(fx.hits).includes('/private/public-note'), 'the excluded hop was never requested');
   assert.ok(!paths(fx.hits).includes('/v2/dead-end'));
+});
+
+// ---------- the start URL, judged as Crawler.root() judges it (startUrlAsRoot) ----------
+
+test('startUrlAsRoot: goto(opts.url) and its hops ignore allowedOrigins and excludeRoutes; page-started navigations and other URLs stay confined', async () => {
+  // The start URL redirects to another origin (the app's), which the config does not allow.
+  const start = `${open.crossOriginUrl}x/to-private`;
+  const cfg = cfgFor(start, { excludeRoutes: ['^/private/'] });
+  const probe = await openProbePage(cfg, { url: start, viewport: VIEW, startUrlAsRoot: true });
+  open.hits.length = 0;
+  try {
+    assert.equal(await probe.refusalFor(start), null);
+    const res = await probe.goto(start);
+    assert.equal(res?.status(), 200);
+    assert.equal(probe.page.url(), `${open.url}private/report`, 'the redirect to the other origin, onto an excluded route, was followed');
+    assert.equal(await refusedNow(probe), null);
+    // Not the start URL: confined as ever, by goto and by refusalFor.
+    const other = await refusal(probe.goto(`${open.url}v2/dead-end`));
+    assert.ok(other instanceof ProbeRefusedError && other.kind === 'origin', String(other));
+    assert.equal((await probe.refusalFor(`${open.url}private/report`))?.kind, 'origin');
+    // A navigation the page starts itself is confined, even to the very URL the start chain ended on.
+    await probe.goto(start);
+    const before = probe.blocked;
+    await probe.page.evaluate('location.reload()').catch(() => {});
+    assert.equal((await refusedNavigation(probe))?.kind, 'origin');
+    assert.equal(probe.blocked, before + 1);
+  } finally {
+    await probe.close();
+  }
+  assert.deepEqual(paths(open.hits).filter((p) => p !== '/robots.txt'), ['/private/report', '/private/report'], 'two root loads; the reload and /v2/dead-end were never requested');
+  // robots.txt still decides for a start chain: on the standard fixture the same hop is disallowed.
+  const strict = `${fx.crossOriginUrl}x/to-private`;
+  const probe2 = await openProbePage(cfgFor(strict), { url: strict, viewport: VIEW, startUrlAsRoot: true });
+  fx.hits.length = 0;
+  try {
+    const err = await refusal(probe2.goto(strict));
+    assert.ok(err instanceof ProbeRefusedError && err.kind === 'robots', String(err));
+  } finally {
+    await probe2.close();
+  }
+  assert.ok(!paths(fx.hits).includes('/private/report'));
+});
+
+test('scenario A: a start URL on excludeRoutes, or redirecting onto one, still gets its breakpoints detected and its app version read', async () => {
+  // The crawler accepts both by design (Crawler.root, and capture() for "the start URL, a redirect").
+  const VP = { width: 1280, height: 800 };
+  const on = cfgFor(`${fx.url}v2/responsive`, { excludeRoutes: ['^/v2/responsive$'] });
+  const report = await detectBreakpoints(on.startUrl, on); // what `ariadne crawl --viewports auto` calls (runCrawlSet)
+  assert.equal(report.url, on.startUrl);
+  assert.ok(report.widths.includes(900), `widths ${report.widths}`);
+  assert.equal(await probeAppVersion(on, VP), 'fixture-1');
+  // /v2/go-note answers 302 to /private/public-note, which robots.txt allows.
+  const onto = cfgFor(`${fx.url}v2/go-note`, { excludeRoutes: ['^/private/'] });
+  fx.hits.length = 0;
+  assert.equal((await detectBreakpoints(onto.startUrl, onto)).url, onto.startUrl);
+  assert.equal(await probeAppVersion(onto, VP), 'fixture-1');
+  assert.equal(paths(fx.hits).filter((p) => p === '/private/public-note').length, 2, 'both followed the redirect');
+});
+
+test('scenario B: a start URL that redirects to an origin outside safety.allowedOrigins is followed by breakpoint detection and the version probe', async () => {
+  // As http: to https: or apex to www does. The second listener's /x/to-private answers 302 to the app origin.
+  const cfg = cfgFor(`${open.crossOriginUrl}x/to-private`);
+  assert.deepEqual(cfg.safety.allowedOrigins, []);
+  open.hits.length = 0;
+  const report = await detectBreakpoints(cfg.startUrl, cfg);
+  assert.equal(report.url, cfg.startUrl);
+  // The run queue reads this before every chunk; a refusal there shows as "app version unknown".
+  assert.equal(await probeAppVersion(cfg, { width: 1280, height: 800 }), 'fixture-1');
+  assert.equal(paths(open.hits).filter((p) => p === '/private/report').length, 2, 'both loaded the page the redirect leads to');
+  assert.deepEqual(open.hits.filter((h) => h.method !== 'GET'), []);
 });

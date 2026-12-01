@@ -81,7 +81,7 @@ function graphOf(entries: Record<string, string | null>): Graph {
 }
 
 /** Runs the pass over `graph` with both hit logs emptied first. */
-async function passOver(cfg: CrawlConfig, graph: Graph, opts: { openProbe?: typeof openProbePage } = {}): Promise<{ r: ContrastReport; outFile: string }> {
+async function passOver(cfg: CrawlConfig, graph: Graph, opts: { openProbe?: typeof openProbePage; maxStates?: number } = {}): Promise<{ r: ContrastReport; outFile: string }> {
   const outFile = join(tmp(), 'contrast.json');
   fx.hits.length = 0;
   fx.crossOriginHits.length = 0;
@@ -207,6 +207,19 @@ test('safety: a state without an entry URL is skipped and counted; no browser st
   assert.equal(opens, 0);
   assert.deepEqual(fx.hits, []);
   assert.equal(statSync(outFile).mode & 0o777, 0o600);
+});
+
+test('budget: maxStates goes to states with an entry URL first; states that can only be skipped take what is left', async () => {
+  // Graph order and depth put the two click-reached states first.
+  const graph = graphOf({ root: `${fx.url}v2/`, menu: null, dialog: null, end: `${fx.url}v2/dead-end`, posts: `${fx.url}v2/post-redirects` });
+  const three = await passOver(oneTheme(), graph, { maxStates: 3 });
+  assert.deepEqual(Object.keys(three.r.states).sort(), ['end', 'posts', 'root']);
+  for (const id of ['end', 'posts', 'root']) assert.equal(three.r.states[id].light.status, 'ok', three.r.states[id].light.error ?? '');
+  assert.deepEqual(three.r.skipped, NO_SKIPS);
+  // With budget to spare, the skipped ones are recorded too, in graph order.
+  const four = await passOver(oneTheme(), graph, { maxStates: 4 });
+  assert.deepEqual(Object.keys(four.r.states).sort(), ['end', 'menu', 'posts', 'root']);
+  assert.deepEqual(four.r.skipped, { ...NO_SKIPS, 'no-entry-url': 1 });
 });
 
 test('safety: a path robots.txt disallows is not fetched, as an entry URL or as a redirect hop', async () => {
