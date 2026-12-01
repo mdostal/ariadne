@@ -243,11 +243,16 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
   const rootKey = opts.startUrlAsRoot === true ? requestKey(opts.url) : null;
   const isRoot = (url: string): boolean => rootKey !== null && requestKey(url) === rootKey;
   /**
-   * While goto(opts.url) is in flight under startUrlAsRoot: the URLs of its chain so far (the start
-   * URL, then each hop followed), and whether its first request is still to come. Null otherwise, so
-   * a navigation the page starts later is never taken for the root's.
+   * The redirect chain of goto(opts.url) under startUrlAsRoot, while it lasts: the one URL whose
+   * response is awaited now (the start URL, then each hop followed in turn), and whether the goto's
+   * first request is still to come. It ends, and this is null again, as soon as that URL answers
+   * with anything but a redirect that is followed. That response is paused before any script of
+   * the new page runs, so a navigation the page starts itself, even one to the start URL and
+   * before `load`, is never taken for part of the chain.
    */
-  let rootChain: { urls: Set<string>; firstPending: boolean } | null = null;
+  let rootChain: { url: string; firstPending: boolean } | null = null;
+  /** Changes whenever a goto starts or settles its navigation: a chain is only ever carried on within the goto it began in. */
+  let gotoSeq = 0;
   /** Origins whose robots.txt got no answer at all (network error, timeout): refused as unreachable. */
   const silent = new Set<string>();
   /** Why robots.txt refuses `url` (or its Crawl-delay is above the cap), or null. */
@@ -371,7 +376,7 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
       // A navigation the page started itself (location, a meta refresh, a GET form) is judged like
       // goto's. Under startUrlAsRoot, the first request for opts.url while its goto is in flight is
       // that goto's own.
-      const asRoot = rootChain !== null && rootChain.firstPending && rootChain.urls.has(requestKey(url));
+      const asRoot = rootChain !== null && rootChain.firstPending && rootChain.url === requestKey(url);
       if (asRoot) rootChain!.firstPending = false;
       const cb = configBlock(url, asRoot);
       if (cb !== null) {
@@ -396,6 +401,13 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
         try {
           const status = e.responseStatusCode ?? 0;
           const loc = (e.responseHeaders ?? []).find((h) => h.name.toLowerCase() === 'location')?.value;
+          // Is this the response the start URL's chain (startUrlAsRoot) is waiting for? Whatever it
+          // is, the chain ends here, before anything is awaited; only a hop that passes every check
+          // below carries it on, at the hop's URL. (firstPending is false once the goto's own
+          // request has been through the route layer, which is before any response to it.)
+          const inRoot = rootChain !== null && !rootChain.firstPending && rootChain.url === requestKey(e.request.url);
+          const seq = gotoSeq;
+          if (inRoot) rootChain = null;
           if (status >= 300 && status < 400 && loc) {
             const url = e.request.url;
             let next: string | null = null;
@@ -413,9 +425,7 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
                 await fail();
                 return;
               }
-              // A hop of the start URL's own chain (startUrlAsRoot) is judged as the start URL is.
-              const inRoot = rootChain !== null && rootChain.urls.has(requestKey(url));
-              if (inRoot) rootChain!.urls.add(requestKey(next));
+              // A hop of the start URL's own chain is judged as the start URL is, and carries the chain on.
               const cb = configBlock(next, inRoot);
               if (cb !== null) {
                 count();
@@ -431,6 +441,10 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
                 await fail();
                 return;
               }
+              // The hop is followed: the chain goes on at its URL. The browser requests it only
+              // once this response is continued, below. Not if that goto settled while robots.txt
+              // was awaited (a timeout): its chain is over.
+              if (inRoot && gotoSeq === seq) rootChain = { url: requestKey(next), firstPending: false };
             }
           }
           const stripped = withoutUnroutedHeaders(e.responseHeaders ?? []);
@@ -470,7 +484,8 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
         // Again, right before the navigation: the page still showing may have started a navigation
         // of its own during the waits above. A refusal of that one says nothing about this load.
         refused.clear();
-        if (isRoot(url)) rootChain = { urls: new Set([requestKey(url)]), firstPending: true };
+        gotoSeq++;
+        if (isRoot(url)) rootChain = { url: requestKey(url), firstPending: true };
         try {
           return await thePage.goto(url, { waitUntil: 'load' });
         } catch (e) {
@@ -479,6 +494,7 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
           throw e;
         } finally {
           rootChain = null;
+          gotoSeq++;
         }
       },
     };

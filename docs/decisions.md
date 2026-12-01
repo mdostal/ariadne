@@ -1625,7 +1625,10 @@ score models stay side by side for now: the digest is one weighted 0-100 number 
     exempt from the two rules above; the first version of this port confined them too, which
     would have stopped an `auto` set before it was created and made the queue read the version as
     unknown on every chunk. A navigation the page starts itself, and `goto` of any other URL, stay
-    confined. The contrast pass does not pass the flag: it revisits recorded states, not the start
+    confined. The exemption ends with the chain: it follows one URL at a time and is dropped when
+    that URL answers with anything but a redirect, a response the probe sees before any script of
+    the new page runs. So a start page that navigates to itself before `load`, and is then
+    redirected to another origin, is refused like any other page-started navigation. The contrast pass does not pass the flag: it revisits recorded states, not the start
     of a crawl.
   - *Probe options* for the pass: `colorScheme`, `reducedMotion`, `initScript` (a function body
     appended to the guard in one init script, so the order is fixed and it cannot undo a guard; a

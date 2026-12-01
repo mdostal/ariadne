@@ -7,13 +7,14 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildConfig, type CrawlConfig } from '../src/config.ts';
 import { detectBreakpoints } from '../src/crawl/breakpoints.ts';
 import { openProbePage, ProbeRefusedError, type ProbeOptions, type ProbePage } from '../src/crawl/probe-browser.ts';
 import { probeAppVersion } from '../src/crawl/queue.ts';
-import { startFixture, type Fixture, type Hit } from './fixtures/server.ts';
+import { closeServer, listen, startFixture, type Fixture, type Hit } from './fixtures/server.ts';
 
 const POLITENESS = { actionDelayMs: 250, settleTimeoutMs: 1000, navigationTimeoutMs: 10000, maxLoadAvg: 0, loadWaitSec: 1 };
 const VIEW = { width: 1280, height: 800 };
@@ -285,6 +286,50 @@ test('startUrlAsRoot: goto(opts.url) and its hops ignore allowedOrigins and excl
     await probe2.close();
   }
   assert.ok(!paths(fx.hits).includes('/private/report'));
+});
+
+test('startUrlAsRoot: the exemption ends with the start URL\'s redirect chain; a navigation the start page starts before `load` is confined', async () => {
+  // /start answers 200 the first time, with a script that navigates to itself before `load`; that
+  // second request gets a 302 to another origin. The hop belongs to the page's navigation, not to
+  // the goto's chain (which ended at the 200), so it is refused, whether the flag is on or off.
+  for (const startUrlAsRoot of [true, false]) {
+    const otherHits: string[] = [];
+    const other = createServer((req, res) => {
+      otherHits.push(`${req.method} ${req.url}`);
+      res.writeHead(req.url === '/second' ? 200 : 404, { 'content-type': 'text/html' });
+      res.end('<!doctype html><html><head><title>Second</title></head><body><h1>Second</h1></body></html>');
+    });
+    const otherUrl = await listen(other);
+    let starts = 0;
+    const app = createServer((req, res) => {
+      if (req.url !== '/start') {
+        res.writeHead(404, { 'content-type': 'text/plain' }); // robots.txt too: everything is allowed
+        res.end('not found');
+        return;
+      }
+      if (++starts === 1) {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end('<!doctype html><html><head><title>Start</title><script>location.href = location.href;</script></head><body><h1>Start</h1></body></html>');
+        return;
+      }
+      res.writeHead(302, { location: `${otherUrl}second` });
+      res.end();
+    });
+    const start = `${await listen(app)}start`;
+    const probe = await openProbePage(cfgFor(start), { url: start, viewport: VIEW, startUrlAsRoot });
+    try {
+      await probe.goto(start).catch(() => {}); // the page's own navigation may interrupt this one
+      const refused = await refusedNavigation(probe);
+      assert.equal(refused?.kind, 'origin', `startUrlAsRoot ${startUrlAsRoot}: ${String(refused)}`);
+      assert.match(refused?.reason ?? '', /redirect to .*\/second: .* is outside the allowed origins/);
+      assert.equal(starts, 2, 'the page did navigate to itself');
+      assert.deepEqual(otherHits, [], `startUrlAsRoot ${startUrlAsRoot}: the other origin got no request, robots.txt included`);
+    } finally {
+      await probe.close();
+      await closeServer(app);
+      await closeServer(other);
+    }
+  }
 });
 
 test('scenario A: a start URL on excludeRoutes, or redirecting onto one, still gets its breakpoints detected and its app version read', async () => {
