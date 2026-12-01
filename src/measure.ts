@@ -2,12 +2,12 @@
 // report). Definitions and the score formula: docs/measures.md. Keep the two in sync.
 import {
   FLOW_MEASURE_KEYS, SCREEN_MEASURE_KEYS,
-  type FlowMeasureKey, type FlowSpec, type MeasureConfig, type ScreenMeasureKey, type StateMatch,
+  type FlowMeasureKey, type FlowSpec, type MeasureConfig, type ScreenMeasureKey, type StateMatch, type TypicalConfig,
 } from './config.ts';
 import type { Control, Edge, Graph, State } from './model.ts';
 import type { ContrastReport } from './contrast.ts';
 
-export const MEASURES_VERSION = 1;
+export const MEASURES_VERSION = 2;
 
 /** Roles of form fields (things a user fills or sets). */
 export const FIELD_ROLES = new Set(['textbox', 'searchbox', 'combobox', 'listbox', 'checkbox', 'radio', 'switch', 'slider', 'spinbutton']);
@@ -93,6 +93,16 @@ export interface FlowMeasures {
   deadEndStates: string[];
   long: boolean;
   longReasons: string[];
+  /** 'shortest' = fewest steps the graph allows; 'typical' = cheapest by measure.typical costs. */
+  variant: 'shortest' | 'typical';
+  /** Typical-path cost (steps weighted by placement). Equals steps for the shortest variant's own count. */
+  cost: number;
+  /** The highest-scoring screen on the path. */
+  heaviest: { stateId: string; route: string; title: string; score: number } | null;
+  epic: string | null;
+  observedMedianSteps: number | null;
+  /** The typical path, on the shortest-variant entry only. */
+  typical?: FlowMeasures;
 }
 
 export interface MeasuresReport {
@@ -256,37 +266,66 @@ export function measureScreens(g: Graph, cfg: MeasureConfig, contrast?: Contrast
 
 // ---------- flows ----------
 
-/** Shortest path (fewest edges) from `from` to any state matching `goal`. Ties: edge order. */
-function shortestPath(g: Graph, fwd: Map<string, Edge[]>, from: string, goal: (s: State) => boolean): Edge[] | null {
+export type EdgeCost = (e: Edge) => number;
+
+/**
+ * Cheapest path from `from` to any state matching `goal`. Without `cost` every edge costs 1 (fewest
+ * steps). Dijkstra with a stable tie-break: on equal cost the earlier-discovered edge wins, so
+ * results do not depend on map iteration quirks.
+ */
+function shortestPath(g: Graph, fwd: Map<string, Edge[]>, from: string, goal: (s: State) => boolean, cost: EdgeCost = () => 1): Edge[] | null {
   const byId = new Map(g.states.map((s) => [s.id, s]));
   if (goal(byId.get(from)!)) return [];
+  const dist = new Map<string, number>([[from, 0]]);
   const prev = new Map<string, Edge>();
-  const seen = new Set([from]);
-  const queue = [from];
-  while (queue.length) {
-    const cur = queue.shift()!;
+  const done = new Set<string>();
+  const order = new Map<string, number>([[from, 0]]);
+  let seq = 1;
+  for (;;) {
+    let cur: string | null = null;
+    for (const [id, d] of dist) {
+      if (done.has(id)) continue;
+      if (cur === null || d < dist.get(cur)! - 1e-9 || (Math.abs(d - dist.get(cur)!) <= 1e-9 && order.get(id)! < order.get(cur)!)) cur = id;
+    }
+    if (cur === null) return null;
+    done.add(cur);
+    if (cur !== from && goal(byId.get(cur)!)) {
+      const path: Edge[] = [];
+      let at = cur;
+      while (at !== from) {
+        const pe = prev.get(at)!;
+        path.unshift(pe);
+        at = pe.from;
+      }
+      return path;
+    }
     for (const e of fwd.get(cur) ?? []) {
       const to = e.to!;
-      if (seen.has(to) || !byId.has(to)) continue;
-      seen.add(to);
-      prev.set(to, e);
-      if (goal(byId.get(to)!)) {
-        const path: Edge[] = [];
-        let at = to;
-        while (at !== from) {
-          const pe = prev.get(at)!;
-          path.unshift(pe);
-          at = pe.from;
-        }
-        return path;
+      if (done.has(to) || !byId.has(to)) continue;
+      const nd = dist.get(cur)! + cost(e);
+      if (!dist.has(to) || nd < dist.get(to)! - 1e-9) {
+        dist.set(to, nd);
+        prev.set(to, e);
+        if (!order.has(to)) order.set(to, seq++);
       }
-      queue.push(to);
     }
   }
-  return null;
 }
 
-function findPath(g: Graph, spec: FlowSpec, fwd: Map<string, Edge[]>): { start: string; path: Edge[] } | { error: string } {
+/** Edge cost for the typical path: step cost + where the control sits + label preference. */
+export function typicalCost(g: Graph, t: TypicalConfig): EdgeCost {
+  const controls = new Map<string, Control>();
+  for (const s of g.states) for (const c of s.controls) controls.set(`${s.id}|${c.key}`, c);
+  const labels = t.labelCosts.map((l) => ({ re: new RegExp(l.match, 'i'), cost: l.cost }));
+  return (e) => {
+    const c = e.action.controlKey ? controls.get(`${e.from}|${e.action.controlKey}`) : undefined;
+    const vis = c ? t.visibilityCost[c.visibility] : 0;
+    const lab = labels.find((l) => l.re.test(e.label))?.cost ?? 0;
+    return t.stepCost + vis + lab;
+  };
+}
+
+function findPath(g: Graph, spec: FlowSpec, fwd: Map<string, Edge[]>, cost?: EdgeCost, via = spec.via): { start: string; path: Edge[] } | { error: string } {
   const startState = spec.start ? g.states.find((s) => stateMatches(s, spec.start!)) : g.states.find((s) => s.depth === 0);
   if (!startState) return { error: 'no state matches start' };
   let cur = startState.id;
@@ -301,9 +340,9 @@ function findPath(g: Graph, spec: FlowSpec, fwd: Map<string, Edge[]>): { start: 
     }
     return { start: startState.id, path };
   }
-  const legs = [...(spec.via ?? []), spec.goal!];
+  const legs = [...(via ?? []), spec.goal!];
   for (const [i, m] of legs.entries()) {
-    const leg = shortestPath(g, fwd, cur, (s) => stateMatches(s, m));
+    const leg = shortestPath(g, fwd, cur, (s) => stateMatches(s, m), cost);
     if (!leg) return { error: i < legs.length - 1 ? `via ${i + 1} not reachable` : 'goal not reachable' };
     path.push(...leg);
     if (leg.length) cur = leg[leg.length - 1].to!;
@@ -311,14 +350,27 @@ function findPath(g: Graph, spec: FlowSpec, fwd: Map<string, Edge[]>): { start: 
   return { start: startState.id, path };
 }
 
-export function measureFlow(g: Graph, spec: FlowSpec, cfg: MeasureConfig, dead = deadEnds(g)): FlowMeasures {
+export interface FlowOptions {
+  variant?: 'shortest' | 'typical';
+  dead?: Set<string>;
+  /** Screen scores by state id, for `heaviest`. */
+  scores?: Map<string, number>;
+}
+
+export function measureFlow(g: Graph, spec: FlowSpec, cfg: MeasureConfig, opts: FlowOptions | Set<string> = {}): FlowMeasures {
+  const o: FlowOptions = opts instanceof Set ? { dead: opts } : opts;
+  const variant = o.variant ?? 'shortest';
+  const dead = o.dead ?? deadEnds(g);
   const fwd = forwardEdges(g);
   const byId = new Map(g.states.map((s) => [s.id, s]));
   const base: FlowMeasures = {
     name: spec.name, description: spec.description ?? null, found: false, reason: null, path: [], states: [],
     steps: 0, clicks: 0, typingFields: 0, screens: 0, branches: 0, deadEnds: 0, deadEndStates: [], long: false, longReasons: [],
+    variant, cost: 0, heaviest: null, epic: spec.epic ?? null, observedMedianSteps: spec.observedMedianSteps ?? null,
   };
-  const r = findPath(g, spec, fwd);
+  const cost = variant === 'typical' ? typicalCost(g, cfg.typical) : undefined;
+  const via = variant === 'typical' && spec.typicalVia ? [...(spec.via ?? []), ...spec.typicalVia] : spec.via;
+  const r = findPath(g, spec, fwd, cost, via);
   if ('error' in r) return { ...base, reason: r.error };
   const states = [r.start, ...r.path.map((e) => e.to!)];
   const steps: FlowStep[] = r.path.map((e) => ({ from: e.from, to: e.to, label: e.label, type: e.action.type, activated: e.activated }));
@@ -370,7 +422,20 @@ export function measureFlow(g: Graph, spec: FlowSpec, cfg: MeasureConfig, dead =
     const limit = cfg.thresholds.flow[k];
     if (limit !== undefined && m[k] >= limit) longReasons.push(`${k} ${m[k]} >= ${limit}`);
   }
-  return { ...base, found: true, path: steps, states, ...m, deadEndStates, long: longReasons.length > 0, longReasons };
+  const edgeCost = cost ?? (() => 1);
+  const pathCost = Math.round((r.path.reduce((n, e) => n + edgeCost(e), 0) + (finEdge ? edgeCost(finEdge) : 0)) * 10) / 10;
+  let heaviest: FlowMeasures['heaviest'] = null;
+  if (o.scores) {
+    for (const id of new Set(states)) {
+      const sc = o.scores.get(id);
+      if (sc === undefined) continue;
+      if (!heaviest || sc > heaviest.score) {
+        const st = byId.get(id)!;
+        heaviest = { stateId: id, route: st.route, title: st.title, score: sc };
+      }
+    }
+  }
+  return { ...base, found: true, path: steps, states, ...m, deadEndStates, long: longReasons.length > 0, longReasons, cost: pathCost, heaviest };
 }
 
 export function measure(g: Graph, cfg: MeasureConfig, contrast?: ContrastReport | null, allowedOrigins: string[] = []): MeasuresReport {
@@ -378,6 +443,8 @@ export function measure(g: Graph, cfg: MeasureConfig, contrast?: ContrastReport 
     throw new Error(`contrast report is for ${contrast.snapshotId}, not ${g.snapshot.id}`);
   }
   const dead = deadEnds(g);
+  const screens = measureScreens(g, cfg, contrast, allowedOrigins);
+  const scores = new Map(screens.map((x) => [x.stateId, x.score]));
   return {
     measuresVersion: MEASURES_VERSION,
     snapshotId: g.snapshot.id,
@@ -386,8 +453,11 @@ export function measure(g: Graph, cfg: MeasureConfig, contrast?: ContrastReport 
     viewport: g.snapshot.viewport.name,
     contrastThemes: contrast?.themes ?? [],
     config: cfg,
-    screens: measureScreens(g, cfg, contrast, allowedOrigins),
-    flows: cfg.flows.map((f) => measureFlow(g, f, cfg, dead)),
+    screens,
+    flows: cfg.flows.map((f) => ({
+      ...measureFlow(g, f, cfg, { dead, scores }),
+      typical: measureFlow(g, f, cfg, { dead, scores, variant: 'typical' }),
+    })),
     deadEnds: [...dead],
   };
 }

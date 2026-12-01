@@ -112,3 +112,29 @@ test('depth and per-route caps bound the crawl', async () => {
   assert.ok([...perRoute.values()].every((n) => n <= 1));
   assert.ok(graph.edges.some((e) => e.note === 'budget:per-route'));
 });
+
+test('a page that asks "leave site?" (beforeunload) does not block later loads', async () => {
+  const { createServer } = await import('node:http');
+  const pages: Record<string, string> = {
+    '/': `<h1>Start</h1><a href="/form">Form</a><a href="/other">Other</a>`,
+    // After any click the page asks before unloading, like an unsaved setup form.
+    '/form': `<h1>Form</h1><button onclick="window.onbeforeunload=(e)=>{e.preventDefault();e.returnValue='';};this.textContent='Edited'">Edit</button><a href="/">Home</a>`,
+    '/other': `<h1>Other</h1><a href="/">Home</a>`,
+  };
+  const server = createServer((req, res) => {
+    const html = pages[new URL(req.url ?? '/', 'http://x').pathname];
+    res.writeHead(html ? 200 : 404, { 'content-type': 'text/html' }).end(`<!doctype html><title>t</title><body>${html ?? 'nf'}</body>`);
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+  try {
+    const out = mkdtempSync(join(tmpdir(), 'ariadne-leave-'));
+    const { graph } = await crawl({ config: cfgFor(out, { startUrl: url, target: 'leave' }), viewport: 'desktop', log: quiet });
+    const routes = new Set(graph.states.map((s) => s.route));
+    for (const r of ['/', '/form', '/other']) assert.ok(routes.has(r), `route ${r} in ${[...routes]}`);
+    assert.ok(graph.states.some((s) => s.route === '/form' && s.controls.some((c) => c.name === 'Edited')), 'edited form state');
+    assert.equal(graph.snapshot.status, 'complete');
+  } finally {
+    server.close();
+  }
+});

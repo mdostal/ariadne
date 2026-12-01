@@ -211,6 +211,30 @@ that the two still agree.
   far below that), and React Flow drill-downs for a single flow (the Flows panel highlights the
   path in place for now). The Guide stage can add React Flow when it needs step-by-step views.
 
+## D9. Signed-in crawls, main flows and the report (2026-11-24, PANT-1390)
+
+- **Sign-in through Clerk's development test addresses, not testing tokens.** `@clerk/testing`
+  ticket sign-in (flayr's e2e fixtures) needs the instance's secret key. Clerk dev instances
+  verify `+clerk_test` addresses with a fixed code and no secret, and flayr's own e+ e2e uses the
+  same addresses, so Ariadne creates its own `ariadne-<role>+clerk_test@flayr.social` users on
+  dev. It refuses unless the origin is allow-listed and the page's Clerk key is `pk_test_`, so it
+  cannot sign in to production even if pointed there by mistake. Paid tiers go through flayr's dev
+  tier endpoint with a key from the environment (docs/auth.md).
+  *Revised the same day:* dev sign-up turned out to sit behind a Cloudflare Turnstile check, so a
+  new test user needs a Clerk testing token after all (dev secret key or a minted token from the
+  environment, `sk_test_` only). Ariadne does not try to get past the check any other way.
+- **WebSocket guard.** flayr's writes are Convex mutations over a WebSocket. The HTTP guard never
+  sees them, so a click that slips past the name rules could still write. `safety.webSocketBlock`
+  drops Convex `Mutation`/`Action` frames by default. Queries pass, so pages render.
+- **Shortest and typical, side by side.** The shortest path is a lower bound nobody walks; real
+  users follow what is visible and go through the nav page they know. The typical path is a
+  weighted shortest path (Dijkstra) with visibility and label costs plus `typicalVia` waypoints,
+  all in config. Both report their heaviest screen. Observed medians from PostHog will sit next
+  to them; until then the field is hand-entered and the report says "not yet".
+- **Report is a static page.** One self-contained HTML file (no scripts, no fetches) plus
+  markdown, built from `measures.json` so it can be regenerated without a browser. The ranking
+  favours flows the crawl could not reach and heavy screens on many main flows (docs/report.md).
+
 ## D10. Guide API (2026-11-24, PANT-1391)
 
 - **Routes come from the snapshot, not from a live crawl.** BFS gives the fewest steps over edges

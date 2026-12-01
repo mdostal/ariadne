@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // ariadne crawl --config <file> --viewport <name> [--resume <runDir>] [--app-version <v>] [--max-states N] ...
+// ariadne auth --config <file>
 // ariadne summarize <graph.json> [--out <file.md>] [--top N]
 // ariadne contrast --config <file> <runDir|graph.json> [--out contrast.json] [--max-states N] [--session-limit SEC]
 // ariadne measure --config <file> <runDir|graph.json> [--contrast <file>] [--out measures.json] [--md <file>] [--top N]
+// ariadne report --config <file> --html <file> [--md <file>] [--title T] [--note text]... <runDir|measures.json>[=label]...
 // ariadne chart <runDir|graph.json>... --out <dir> [--config <target config>] [--title T] [--no-layout]
 // ariadne guide route|serve|mcp --config <file> <runDir|graph.json>... (see docs/guide.md)
 import { parseArgs } from 'node:util';
@@ -16,20 +18,26 @@ import { loadChartConfig } from './chart-config.ts';
 import { buildSite } from './chart-site.ts';
 import { loadConfig, validate } from './config.ts';
 import { crawl } from './crawler.ts';
+import { signInTestUser } from './auth.ts';
 import { acquireLock } from './lock.ts';
 import { readGraphJson } from './store.ts';
 import { summaryMarkdown } from './summary.ts';
 import { routeText } from './guide.ts';
 import { ask, createGuideServer, listen } from './guide-server.ts';
 import { serveMcp } from './guide-mcp.ts';
+import { buildReport, reportHtml, reportMarkdown } from './report.ts';
+import type { MeasuresReport } from './measure.ts';
 
 const USAGE = `Usage:
   ariadne crawl --config <file> --viewport <desktop|phone|...> [--resume <runDir>] [--app-version <v>]
                 [--max-states N] [--max-depth N] [--time-limit SEC] [--per-route-cap N] [--session-limit SEC]
+  ariadne auth --config <file>            (sign the role's test user in; writes role.storageState)
   ariadne summarize <graph.json> [--out <file.md>] [--top N]
   ariadne contrast --config <file> <runDir|graph.json> [--out <contrast.json>] [--max-states N] [--session-limit SEC]
   ariadne measure --config <file> <runDir|graph.json> [--contrast <contrast.json>] [--out <measures.json>]
                   [--md <measures.md>] [--top N] [--no-sqlite]
+  ariadne report --config <file> --html <report.html> [--md <report.md>] [--title T] [--note text]...
+                 [--top N] <runDir|measures.json>[=label] ...   (runs from \`ariadne measure\`)
   ariadne chart <runDir|graph.json>... --out <dir> [--config <target config>] [--title <text>] [--no-layout]
   ariadne guide route --config <file> <runDir|graph.json>... --goal <text> [--from <url|signature>]
                       [--role <r>] [--viewport <v>] [--json]
@@ -87,6 +95,22 @@ async function main(argv: string[]): Promise<number> {
         sessionLimitSec: values['session-limit'] ? Number(values['session-limit']) : undefined,
       });
       console.log(`graph: ${runDir}/graph.json, ${runDir}/graph.sqlite (${graph.snapshot.status})`);
+    } finally {
+      release();
+    }
+    return 0;
+  }
+  if (cmd === 'auth') {
+    const { values } = parseArgs({ args: rest, options: { config: { type: 'string' } } });
+    if (!values.config) {
+      console.error(USAGE);
+      return 2;
+    }
+    const cfg = validate(loadConfig(values.config));
+    const release = acquireLock(undefined, `auth ${cfg.target}/${cfg.role.name}`);
+    try {
+      const r = await signInTestUser(cfg);
+      console.log(`storageState: ${r.storageState}${r.tier ? ` (tier ${r.tier})` : ''}`);
     } finally {
       release();
     }
@@ -173,6 +197,43 @@ async function main(argv: string[]): Promise<number> {
     if (!values['no-sqlite'] && existsSync(sqlite)) writeMeasuresSqlite(report, sqlite, contrast);
     writeOut(values.md, measuresMarkdown(report, Number(values.top), contrast));
     if (values.md) console.log(`measures: ${outFile}, ${values.md}`);
+    return 0;
+  }
+  if (cmd === 'report') {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: {
+        config: { type: 'string' },
+        html: { type: 'string' },
+        md: { type: 'string' },
+        title: { type: 'string' },
+        note: { type: 'string', multiple: true },
+        top: { type: 'string', default: '15' },
+      },
+    });
+    if (!values.config || !values.html || !positionals.length) {
+      console.error(USAGE);
+      return 2;
+    }
+    const cfg = validate(loadConfig(values.config));
+    const runs = positionals.map((p) => {
+      const eq = p.lastIndexOf('=');
+      const path = eq > 0 ? p.slice(0, eq) : p;
+      const file = existsSync(path) && statSync(path).isDirectory() ? join(path, 'measures.json') : path;
+      if (!existsSync(file)) throw new Error(`no measures at ${file}; run \`ariadne measure\` first`);
+      const measures = JSON.parse(readFileSync(file, 'utf8')) as MeasuresReport;
+      return { label: eq > 0 ? p.slice(eq + 1) : `${measures.role} · ${measures.viewport}`, measures };
+    });
+    const model = buildReport(runs, {
+      title: values.title ?? `${cfg.target}: screens and flows to simplify`,
+      epics: cfg.measure.epics,
+      topScreens: Number(values.top),
+      notes: values.note ?? [],
+    });
+    writeOut(values.html, reportHtml(model));
+    if (values.md) writeOut(values.md, reportMarkdown(model));
+    console.log(`report: ${values.html}${values.md ? `, ${values.md}` : ''}`);
     return 0;
   }
   if (cmd === 'chart') {

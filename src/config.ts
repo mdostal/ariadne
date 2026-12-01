@@ -1,12 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { Viewport } from './model.ts';
+import type { SignInConfig } from './auth.ts';
 
 export interface RoleConfig {
   /** Label stored on the snapshot, e.g. "signed-out" or "trial-user". */
   name: string;
   /** Optional Playwright storageState file produced by a sign-in script for a TEST account. */
   storageState?: string | null;
+  /** How `ariadne auth` signs this role's test user in and writes storageState (docs/auth.md).
+   * Fields not given take SIGN_IN_DEFAULTS from src/auth.ts. */
+  signIn?: Partial<SignInConfig> & { email: string };
 }
 
 export interface BudgetConfig {
@@ -54,6 +58,10 @@ export interface SafetyConfig {
   /** Abort every non-GET/HEAD/OPTIONS HTTP request unless its URL matches mutatingAllowPatterns. */
   blockMutatingRequests: boolean;
   mutatingAllowPatterns: string[];
+  /** WebSocket messages dropped before they reach the server. Apps like Convex send mutations
+   * over a WebSocket, which the HTTP guard above never sees. Each rule: `url` (regex source) picks
+   * the sockets to guard, `message` (regex source) matches a client-to-server frame to drop. */
+  webSocketBlock: { url: string; message: string }[];
   /** Extra name patterns that are always allowed even if another rule matches (use sparingly). */
   allowPatterns: string[];
 }
@@ -103,6 +111,29 @@ export interface FlowSpec {
   goal?: StateMatch;
   steps?: string[];
   finalAction?: string;
+  /** Waypoints a typical user passes through (the nav page they would open first). The typical
+   * path goes start -> each typicalVia -> goal, cheapest by measure.typical costs. */
+  typicalVia?: StateMatch[];
+  /** Epic or area this flow belongs to (report grouping), e.g. "FFE-1631". */
+  epic?: string;
+  /** Observed median steps from real traffic, when known (PostHog, later). Shown next to the crawl minimum. */
+  observedMedianSteps?: number | null;
+}
+
+/** Edge costs for the typical path: what a person who reads the page and uses what they see does. */
+export interface TypicalConfig {
+  /** Cost of every step. */
+  stepCost: number;
+  /** Extra cost by where the control sits: below the fold (folded) or inside a closed menu (hidden). */
+  visibilityCost: { visible: number; folded: number; hidden: number };
+  /** Extra cost (negative = cheaper) when the step's label matches (regex source), first match wins. */
+  labelCosts: { match: string; cost: number }[];
+}
+
+export interface EpicConfig {
+  id: string;
+  name: string;
+  routes: string[];
 }
 
 export interface MeasureConfig {
@@ -117,6 +148,10 @@ export interface MeasureConfig {
     flow: Partial<Record<FlowMeasureKey, number>>;
   };
   flows: FlowSpec[];
+  typical: TypicalConfig;
+  /** Clean-up epics for `ariadne report`: screens whose route matches any of `routes` (regex
+   * source) are grouped under the epic; flows join through FlowSpec.epic. */
+  epics: EpicConfig[];
 }
 
 export interface ThemeConfig {
@@ -254,6 +289,8 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     ],
     blockMutatingRequests: true,
     mutatingAllowPatterns: [],
+    // Convex: queries keep flowing; mutations and actions never leave the browser.
+    webSocketBlock: [{ url: '\\.convex\\.cloud', message: '"type"\\s*:\\s*"(Mutation|Action)"' }],
     allowPatterns: [],
   },
   signature: {
@@ -284,6 +321,12 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
       flow: { steps: 10, clicks: 10, typingFields: 8, screens: 6 },
     },
     flows: [],
+    typical: {
+      stepCost: 1,
+      visibilityCost: { visible: 0, folded: 0.5, hidden: 1.5 },
+      labelCosts: [],
+    },
+    epics: [],
   },
   contrast: {
     themes: [
@@ -361,6 +404,18 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
     flowNames.add(f.name);
     if (!f.goal === !f.steps) errs.push(`measure.flows "${f.name}": give exactly one of goal or steps`);
   }
+  const t = cfg.measure.typical;
+  if (!(t.stepCost > 0)) errs.push('measure.typical.stepCost must be > 0');
+  for (const [k, v] of Object.entries(t.visibilityCost)) if (!(v >= 0)) errs.push(`measure.typical.visibilityCost.${k} must be >= 0`);
+  for (const l of t.labelCosts) if (t.stepCost + l.cost <= 0) errs.push(`measure.typical.labelCosts /${l.match}/: stepCost + cost must stay > 0`);
+  const epicIds = new Set<string>();
+  for (const e of cfg.measure.epics) {
+    if (!e.id || epicIds.has(e.id)) errs.push(`measure.epics: ids must be present and unique (${e.id})`);
+    epicIds.add(e.id);
+  }
+  for (const f of cfg.measure.flows) {
+    if (f.epic && cfg.measure.epics.length && !epicIds.has(f.epic)) errs.push(`measure.flows "${f.name}": epic ${f.epic} is not in measure.epics`);
+  }
   const themeNames = new Set<string>();
   for (const t of cfg.contrast.themes) {
     if (!t.name || themeNames.has(t.name)) errs.push(`contrast.themes: names must be present and unique (${t.name})`);
@@ -377,7 +432,7 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
   if (!(Number.isInteger(cfg.guide.server.port) && cfg.guide.server.port >= 0 && cfg.guide.server.port < 65536)) errs.push('guide.server.port must be 0..65535');
   if (!['reduce', 'no-preference'].includes(cfg.contrast.reducedMotion)) errs.push("contrast.reducedMotion must be 'reduce' or 'no-preference'");
   const matchPatterns = cfg.measure.flows.flatMap((f) => [
-    ...[f.start, f.goal, ...(f.via ?? [])].flatMap((m) => (m ? [m.route, m.title, m.heading, m.dialog].filter((x): x is string => !!x) : [])),
+    ...[f.start, f.goal, ...(f.via ?? []), ...(f.typicalVia ?? [])].flatMap((m) => (m ? [m.route, m.title, m.heading, m.dialog].filter((x): x is string => !!x) : [])),
     ...(f.steps ?? []), ...(f.finalAction ? [f.finalAction] : []),
   ]).concat(cfg.guide.goals.flatMap((g) => [
     ...(g.goal ? [g.goal.route, g.goal.title, g.goal.heading, g.goal.dialog].filter((x): x is string => !!x) : []),
@@ -388,6 +443,9 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
     ...cfg.safety.destructivePatterns, ...cfg.safety.actionPatterns, ...cfg.safety.outboundPatterns, ...cfg.safety.sessionPatterns,
     ...cfg.safety.allowPatterns, ...cfg.safety.blockRequestPatterns, ...cfg.safety.mutatingAllowPatterns, ...cfg.signature.ignoreQueryParams, ...cfg.excludeRoutes,
     ...cfg.typing.map((t) => t.match),
+    ...cfg.measure.typical.labelCosts.map((l) => l.match),
+    ...cfg.measure.epics.flatMap((e) => e.routes),
+    ...cfg.safety.webSocketBlock.flatMap((w) => [w.url, w.message]),
   ];
   for (const p of patterns) {
     try {

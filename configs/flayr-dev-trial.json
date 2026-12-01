@@ -1,0 +1,220 @@
+{
+  "target": "flayr",
+  "startUrl": "https://dev.flayr.social/home",
+  "role": {
+    "name": "trial",
+    "storageState": "../.auth/flayr-dev-trial.json",
+    "signIn": {
+      "email": "ariadne-trial+clerk_test@flayr.social",
+      "allowedOrigins": [
+        "https://dev.flayr.social"
+      ],
+      "after": [
+        {
+          "click": "^do this later$",
+          "optional": true
+        },
+        {
+          "click": "^skip for now$",
+          "optional": true
+        },
+        {
+          "goto": "/home",
+          "waitForPath": "^/home"
+        }
+      ]
+    }
+  },
+  "budget": {
+    "maxStates": 200,
+    "maxDepth": 5,
+    "timeLimitSec": 2400,
+    "perRouteCap": 4,
+    "maxActionsPerState": 60,
+    "maxSelectOptions": 2
+  },
+  "politeness": {
+    "actionDelayMs": 1000,
+    "settleTimeoutMs": 6000,
+    "navigationTimeoutMs": 30000,
+    "maxLoadAvg": 30,
+    "loadWaitSec": 60
+  },
+  "safety": {
+    "allowedOrigins": [],
+    "blockMutatingRequests": true,
+    "mutatingAllowPatterns": [
+      "/v1/client/sessions/[^/]+/(tokens|touch)(/[^/?]*)?(\\?|$)"
+    ]
+  },
+  "typing": [],
+  "excludeRoutes": [
+    "^/api/",
+    "^/sign-(in|up|out)",
+    "^/super-admin",
+    "^/admin",
+    "^/connect/callback",
+    "^/approve/lapsed/"
+  ],
+  "outDir": "runs",
+  "measure": {
+    "flows": [
+      {
+        "name": "sign up → first post approved",
+        "epic": "FFE-1640",
+        "description": "From the first signed-in screen to approving the first post. Sign-up itself (email + code) is done by `ariadne auth` and is not in the graph; Approve is mapped, never pressed.",
+        "goal": {
+          "route": "^/(publish|dashboard/approvals|approve/[^/]+)$"
+        },
+        "finalAction": "^approve|approve( and| &) (schedule|post)|send for (review|approval)",
+        "typicalVia": [
+          {
+            "route": "^/(create/post|studio(/.*)?)$"
+          }
+        ],
+        "observedMedianSteps": null
+      },
+      {
+        "name": "build a campaign",
+        "epic": "FFE-1631",
+        "description": "Home to the campaign builder; the create/launch control is mapped, never pressed.",
+        "goal": {
+          "route": "^/(campaigns/new|create/campaign)$"
+        },
+        "finalAction": "create|launch|generate|build|next|continue",
+        "typicalVia": [
+          {
+            "route": "^/campaigns$"
+          }
+        ],
+        "observedMedianSteps": null
+      },
+      {
+        "name": "connect an ad account",
+        "epic": "FFE-1631",
+        "description": "Home to the ad-network connect control (OAuth leaves the app, so it is mapped, never pressed).",
+        "goal": {
+          "route": "^/(connect|settings/integrations|ads)$"
+        },
+        "finalAction": "connect|ad account|meta|facebook|google ads|tiktok",
+        "typicalVia": [
+          {
+            "route": "^/ads$"
+          }
+        ],
+        "observedMedianSteps": null
+      },
+      {
+        "name": "create a carousel",
+        "epic": "FFE-1640",
+        "description": "Home to the carousel creator; Generate/Create is mapped, never pressed.",
+        "goal": {
+          "route": "^/create/carousel$"
+        },
+        "finalAction": "generate|create|next|continue",
+        "typicalVia": [
+          {
+            "route": "^/studio(/.*)?$"
+          }
+        ],
+        "observedMedianSteps": null
+      },
+      {
+        "name": "approve a week",
+        "epic": "FFE-1637",
+        "description": "Home to the week of scheduled posts (campaign 'Approve by week' when a campaign exists, else the schedule); Approve is mapped, never pressed.",
+        "goal": {
+          "route": "^/(campaigns/[^/]+/review|schedule(/calendar|/queue)?|publish)$"
+        },
+        "finalAction": "approve",
+        "typicalVia": [
+          {
+            "route": "^/(schedule|publish)$"
+          }
+        ],
+        "observedMedianSteps": null
+      },
+      {
+        "name": "find a lead",
+        "epic": "FFE-1631",
+        "description": "Home to the leads inbox.",
+        "goal": {
+          "route": "^/ads/leads(/[^/]+)?$"
+        },
+        "typicalVia": [
+          {
+            "route": "^/ads$"
+          }
+        ],
+        "observedMedianSteps": null
+      }
+    ],
+    "epics": [
+      {
+        "id": "FFE-1637",
+        "name": "Navigation clean-up",
+        "routes": [
+          "^/home$",
+          "^/dashboard",
+          "^/schedule",
+          "^/publish",
+          "^/library",
+          "^/insights",
+          "^/settings",
+          "^/chat",
+          "^/brand",
+          "^/automate",
+          "^/workflows",
+          "^/help"
+        ]
+      },
+      {
+        "id": "FFE-1631",
+        "name": "Ads clean-up",
+        "routes": [
+          "^/ads",
+          "^/campaigns",
+          "^/create/campaign",
+          "^/connect",
+          "^/settings/integrations",
+          "^/audiences"
+        ]
+      },
+      {
+        "id": "FFE-1640",
+        "name": "Studio clean-up",
+        "routes": [
+          "^/studio",
+          "^/create/",
+          "^/compose",
+          "^/voice",
+          "^/video-creator",
+          "^/assets",
+          "^/content",
+          "^/approve/"
+        ]
+      }
+    ]
+  },
+  "contrast": {
+    "themes": [
+      {
+        "name": "light",
+        "localStorage": {
+          "theme": "twilight"
+        },
+        "colorScheme": "light",
+        "expectHtmlClass": "twilight"
+      },
+      {
+        "name": "dark",
+        "localStorage": {
+          "theme": "flare"
+        },
+        "colorScheme": "dark",
+        "expectHtmlClass": "flare"
+      }
+    ],
+    "maxStates": 80
+  }
+}
