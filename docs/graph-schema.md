@@ -61,6 +61,7 @@ and there is no version 3 planned: a missing field is a founder decision, not a 
       "screenshotSec": 0, "auditSec": null, "styleSec": null, "checkpointSec": 0
       // "pageTimeouts": 2, "pageTimeoutLog": [PageTimeout]   only after a page timeout (t-042)
       // "givenUpStates": [GivenUpState]                     only after a state was given up (t-042)
+      // "pageReloads": 1, "pageReloadLog": [PageReload]     only after a page reloaded under the crawler (t-056)
     }
     // "appVersionChanges": [AppVersionChange]              only after an app version change (t-044)
   },
@@ -137,6 +138,17 @@ of every other graph is unchanged):
 | `pageTimeouts` | `number`, optional | Page timeouts the crawler recorded and recovered from, summed across sessions. |
 | `pageTimeoutLog` | `PageTimeout[]`, optional | The first 200 (`PAGE_TIMEOUT_LOG_MAX`) of them, in order. |
 | `givenUpStates` | `GivenUpState[]`, optional | States given up after 3 (`MAX_STATE_TIMEOUT_ATTEMPTS`) attempts ended in page timeouts, in order: `{ stateId, url, attempts, at }`, `url` being its entry URL (else its URL). Each is also counted in `unreachableStates` and marked explored. |
+
+Triage t-056 adds two more, absent until a page reloaded under the crawler
+([Page reloads under the crawler](#page-reloads-under-the-crawler-t-056)):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `pageReloads` | `number`, optional | Times the page reloaded or navigated by itself under a page call of the crawler and the crawl went on, summed across sessions. Never counted in `pageTimeouts`. |
+| `pageReloadLog` | `PageReload[]`, optional | The first 200 (`PAGE_RELOAD_LOG_MAX`) of them, in order. |
+
+A state given up because the page kept reloading is in `givenUpStates` like one given up after page
+timeouts; its `attempts` count both.
 
 #### Page timeouts (t-042)
 
@@ -222,6 +234,77 @@ that is gone still ends the session as an error.
 is down (a static or cached landing page in front of a backend that hangs) reads as the app being up:
 the session goes on, and the states tried during that outage use up their attempts.
 
+#### Page reloads under the crawler (t-056)
+
+A page can replace its own document while the crawler is on it: an app that reloads its pages onto a
+new build after a redeploy, or a late redirect. The page call under way then fails. Playwright 1.64.1
+words it "Execution context was destroyed, most likely because of a navigation" (also "Frame was
+detached", and `page.content`'s "Unable to retrieve content because the page is navigating and
+changing the content."; Chromium's own "Cannot find context with specified id" is matched too). On
+flayr this ended a chunk as an error (`page.evaluateHandle: Execution context was destroyed, ...` in
+the control lookup of an action), and the job failed `internal`. It now costs one action or one
+attempt at a state, never the session, and it is recorded as its own kind, not as a page timeout.
+**PageReload** is `{ during, stateId, action, url, at, message }`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `during` | `'action' \| 'settle' \| 'version-read' \| 'screenshot' \| 'explore'` | What the crawler was doing (below). |
+| `stateId` | `string \| null` | The state being reached, recorded or explored. |
+| `action` | `string \| null` | The edge's action label for `action` and `settle`, else `null`. |
+| `url` | `string` | The page's URL. |
+| `at` | `string` | ISO time. |
+| `message` | `string` | The error's first line, at most 300 characters. |
+
+- `action`: the page reloaded while the control of an action was looked up, so nothing was pressed.
+  The state is reached again in a fresh page and the action tried again, up to 2 more times
+  (`MAX_RELOAD_RETRIES_PER_ACTION`). A third reload ends the attempt at the state: it stays queued
+  with every untried action, spaced and counted exactly like a state lost to a page timeout
+  (`TIMEOUT_RETRY_SPACING`, `MAX_STATE_TIMEOUT_ATTEMPTS`, `CheckpointV2.timeoutAttempts`). A page that
+  reloads itself on every visit is therefore given up after 3 attempts of 3 tries
+  (`stats.givenUpStates`, `stats.unreachableStates`) and the crawl moves on.
+- `settle`: the page an action led to kept reloading while it was collected (the collect is tried 4
+  times). Nothing of that page is recorded and the action is not tried again; the state's next action
+  follows. The source state is not charged.
+- `version-read`: the page reloaded under the read of its app version. Nothing is recorded from what
+  was collected before; the state is reached again (or the action performed once more), as after a
+  start-page version check.
+- `screenshot`: the page reloaded during a state's capture: a page call of the capture failed as
+  above, or the capture found the main document replaced (it logs `no screenshot for <id>: a masked
+  element or its document changed during the capture`; a masked element that merely moved gives the
+  same line but is no reload and records nothing here). The state is kept with `screenshot: null`,
+  as before, and the page is not replaced.
+- `explore`: anywhere else while a state was reached or explored (the control lookup of a replayed
+  action, a collect that kept failing on the state's own page). The attempt at the state is over, as
+  for `action` past its retries.
+
+Except for `screenshot`, the crawl goes on in a fresh page opened like every other (every page-level
+safety layer, before it loads anything), because the old one may be reloading still. The crawler
+first waits, at most 1 s, until the old page answers from its new document: Chromium loses a close
+that races the commit of a navigation, and the page would stay open until the browser closes.
+Reaching the state again is the usual load of its entry URL (or the replay): GET requests only, and
+an action is only ever performed after its control was found again.
+
+**The app version is read at once.** A page reloading itself is a strong sign of a redeploy, so after
+every recorded reload the start page's version is read before the next action (or the next state),
+not at the next periodic check, and `queue.appVersionChange` applies as to any other change
+(`via: 'page-reload'`, `url` the page that reloaded): `warn` records it and goes on, `refuse` ends
+the session with stale-graph before anything of the new build is recorded. At most 20 such readings
+per session; past that a page that keeps reloading costs no more start-page loads (the gate on every
+page and the periodic check still apply). A reload that ends the last state of a session is followed
+by no reading: nothing is recorded after it, and the run queue reads the version before the next
+chunk.
+
+**Not a page timeout.** A reload is counted in `pageReloads`, never in `pageTimeouts`, and neither
+adds to nor resets the count behind the `MAX_CONSECUTIVE_PAGE_TIMEOUTS` stop. That stop asks whether
+the app is down, and a page that was just served again says it is up; the loops a reload could cause
+are bounded by the two caps above instead. An attempt lost to a reload is confirmed at once (the page
+did load), unless a run of timeouts is under way.
+
+**Known limits.** A closed page, context or browser is not a reload and still ends the session as
+an error. So does a start page that reloads under its first collect, before any state exists (as
+for a start-page timeout). An error from the click, select or fill itself is left as it was (the
+action failed, the state is checked again): the action may have caused the navigation.
+
 #### App version during a session (t-044)
 
 The run queue reads the app version before each chunk (t-031). The crawler also reads it during the
@@ -237,7 +320,9 @@ meta, Next's buildId, a Vercel `dpl=` id):
 - on the start page once `APP_VERSION_CHECK_EVERY_STATES` (10) states were recorded since the build
   was last confirmed (between two explores);
 - on the start page at session end, when states were recorded since the build was last confirmed;
-- on the start page of a new snapshot, against the version the run queue admitted the chunk on.
+- on the start page of a new snapshot, against the version the run queue admitted the chunk on;
+- on the start page at once, when a page reloaded by itself under the crawler (triage t-056,
+  [Page reloads under the crawler](#page-reloads-under-the-crawler-t-056)).
 
 A session's reference version is the one the run queue's probe read just before it
 (`CrawlOptions.expectedAppVersion`). A manual `--resume` takes the version the snapshot last recorded
@@ -257,8 +342,8 @@ recorded as an **AppVersionChange**:
 | `to` | `string` | The version the start page reports now. |
 | `detectedAt` | `string` | ISO time. |
 | `session` | `number` | `CheckpointV2.chunk.index` of the session (0 in bounded and flows mode). |
-| `via` | `'page' \| 'periodic' \| 'session-end' \| 'session-start'` | How it was seen (the four bullets above). |
-| `url` | `string` | The page that showed `to` (the start URL for the start-page checks). |
+| `via` | `'page' \| 'periodic' \| 'session-end' \| 'session-start' \| 'page-reload'` | How it was seen (the five bullets above). |
+| `url` | `string` | The page that showed `to` (the start URL for the start-page checks; for `page-reload`, the page that reloaded). |
 | `confirmedStates` | `number` | The state count at the last reading that confirmed `from`: `states[0..confirmedStates)` were recorded on `from` (states are recorded in order, and a deployment only moves forward in time). |
 | `suspectStates` | `string[]` | Ids of the states recorded after that reading and before the change was seen. Their pages carried no version, so they may belong to either build. Empty when every page carries the version. |
 | `action` | `'warn' \| 'refuse'` | `queue.appVersionChange` in force (default `warn`). |
@@ -660,7 +745,7 @@ The exact DDL is `SQL_SCHEMA` in `src/store.ts`.
 | `snapshots` | `measure_config_hash` | TEXT | `measureConfigHash` |
 | `snapshots` | `exemplar` | TEXT | `exemplar` |
 | `snapshots` | `robots_json` | TEXT | `robots` as JSON |
-| `snapshots` | `stats_json` | TEXT NOT NULL | `stats`, now with `screenshotSec`, `auditSec`, `styleSec` and `checkpointSec` (and, after a page timeout, `pageTimeouts` and `pageTimeoutLog`, and once a state was given up, `givenUpStates`, t-042) |
+| `snapshots` | `stats_json` | TEXT NOT NULL | `stats`, now with `screenshotSec`, `auditSec`, `styleSec` and `checkpointSec` (and, after a page timeout, `pageTimeouts` and `pageTimeoutLog`, after a page reloaded under the crawler, `pageReloads` and `pageReloadLog`, and once a state was given up, `givenUpStates`, t-042) |
 | `snapshots` | `app_version_changes_json` | TEXT | `appVersionChanges` as JSON; NULL when absent (t-044) |
 | `states` | `depth_capped` | INTEGER NOT NULL | `depthCapped`: 1 for true, 0 for false |
 | `states` | `screenshot_json` | TEXT | `screenshot` as JSON |
@@ -812,7 +897,7 @@ interface CheckpointV2 {
            usage: { timeSec: number; newStates: number } };
   walkthroughs: Walkthrough[] | null;
   flowProgress?: FlowProgress[];           // additive (crawl-mode-flows); only crawls that walk flows
-  timeoutAttempts?: Record<string, number>; // additive (t-042); only while an attempt is pending
+  timeoutAttempts?: Record<string, number>; // additive (t-042, t-056); only while an attempt is pending
   appVersion?: string;                     // additive (t-044); only when the session knew one
   totals: { states: number; timeSec: number };   // always the LAST key
 }
@@ -835,7 +920,7 @@ interface FlowProgress {                   // src/crawl/walkthrough.ts
 | `chunk` | One chunk is one full-mode session (one invocation or queue cycle) of this snapshot; in bounded and flows mode `index` and `completed` stay 0. `index` is the session's number: it rises by one when each session starts (1 for a new snapshot). `completed` rises by one, once, when a session finishes: it ended by the session limit, `--chunk-states`, an empty frontier or an overall cap; a stop request, a signal, a robots stop or an error leaves it unchanged, and so does a session that explored no state and found none. `completed` is the ONE chunk counter (C9): the queue, `SnapshotSummary.chunksCompleted` and the progress view read it and keep no count of their own. `startedAt` is this session's start; `usage` its crawl time (s) and new states (a new snapshot's first session counts its start state; `--chunk-states` caps this number). Checkpoints written before crawl-mode-full, and bounded ones, have `index` and `completed` 0. |
 | `totals` | States in the graph and `stats.elapsedSec` so far, across sessions. Full mode's `--total-states` and `--total-time` compare with these. |
 | `walkthroughs` | The walkthroughs (C7, as in walkthroughs.json) of a `--mode flows` or `--flows-first` crawl, `null` otherwise. Restored on `--resume`, by flow id: a flow declared since starts pending, one no longer declared is dropped. |
-| `timeoutAttempts` | Triage t-042: per queued state, the attempts at it that ended in a page timeout ([Page timeouts](#page-timeouts-t-042)). At 3 confirmed attempts the state is given up. Only confirmed attempts are written (a page loaded after the attempt's last timeout): an attempt still unconfirmed when the checkpoint is written is left out, whatever ends the session. Written only while a confirmed one is pending. |
+| `timeoutAttempts` | Triage t-042: per queued state, the attempts at it that ended in a page timeout ([Page timeouts](#page-timeouts-t-042)) or, since t-056, in the page reloading under the crawler ([Page reloads under the crawler](#page-reloads-under-the-crawler-t-056)). At 3 confirmed attempts the state is given up. Only confirmed attempts are written (a page loaded after the attempt's last timeout): an attempt still unconfirmed when the checkpoint is written is left out, whatever ends the session. Written only while a confirmed one is pending. |
 | `appVersion` | Triage t-044: the app version the session that wrote the checkpoint recorded on, read from the pages (never an `--app-version` label). A manual resume takes it as its reference. Absent when none was known. |
 | `flowProgress` | The plateau bookkeeping per flow (explores since its best goal score rose, whether it fell back and to which feature), so a resumed crawl continues the same count. Written by crawls that walk flows only; absent otherwise. |
 

@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { buildConfig, ConfigError, type CrawlConfig, type CrawlConfigInput, DEFAULT_VIEWPORTS } from '../src/config.ts';
-import { ALWAYS_MASK, captureState, framesChanged, imageSize, MASK_COLOR, unreachableRoots, type DomNode } from '../src/crawl/screenshot.ts';
+import { ALWAYS_MASK, captureState, DocumentReloadedError, framesChanged, imageSize, MASK_COLOR, unreachableRoots, type DomNode } from '../src/crawl/screenshot.ts';
 import { notPlainCss } from '../src/css-selector.ts';
 import { Crawler, crawl } from '../src/crawler.ts';
 import { readGraphJson } from '../src/store.ts';
@@ -535,7 +535,8 @@ test('[SEC MOD-6] a frame reloaded at the same URL during the capture discards t
   const dir = join(tmp(), 'screens');
   // Same Frame object, same URL, new document: only the document's timeOrigin tells.
   const reloaded = fakePage({ screenshot: good, read: (phase) => ({ doc: phase === 'before' ? 1 : 2, scroll: [0, 0], rects: [] }) });
-  await assert.rejects(shotOf(reloaded.page, dir), /changed during the capture/);
+  // Triage t-056: the message is the usual one; the class says the page's own document was replaced.
+  await assert.rejects(shotOf(reloaded.page, dir), (e: unknown) => e instanceof DocumentReloadedError && /^a masked element or its document changed during the capture$/.test(e.message));
   assert.ok(reloaded.calls.includes('screenshot') && !existsSync(dir), 'taken, then thrown away');
 });
 
@@ -551,13 +552,14 @@ test('[SEC MOD-6] a masked element that appears, moves or goes during the captur
   for (const [name, rects] of Object.entries(cases)) {
     const dir = join(tmp(), 'screens');
     const moved = fakePage({ screenshot: good, read: (phase, sel) => ({ doc: 1, scroll: [0, 0], rects: sel === pw ? rects(phase) : [] }) });
-    await assert.rejects(shotOf(moved.page, dir), /changed during the capture/, name);
+    // t-056: a mask that moved is no reload: the same message, but not a DocumentReloadedError.
+    await assert.rejects(shotOf(moved.page, dir), (e: unknown) => !(e instanceof DocumentReloadedError) && /changed during the capture/.test((e as Error).message), name);
     assert.ok(!existsSync(dir), `${name}: nothing was written`);
   }
   // A scroll in between moves everything under the masks, too.
   const dir = join(tmp(), 'screens');
   const scrolled = fakePage({ screenshot: good, read: (phase) => ({ doc: 1, scroll: [0, phase === 'before' ? 0 : 300], rects: [] }) });
-  await assert.rejects(shotOf(scrolled.page, dir), /changed during the capture/);
+  await assert.rejects(shotOf(scrolled.page, dir), (e: unknown) => !(e instanceof DocumentReloadedError) && /changed during the capture/.test((e as Error).message));
   assert.ok(!existsSync(dir));
   // Nothing moved: the same stand-in stores the image, so the refusals above are the check's doing.
   const still = fakePage({ screenshot: good, read: (_phase, sel) => ({ doc: 1, scroll: [0, 40], rects: sel === pw ? [FIELD] : [] }) });

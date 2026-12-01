@@ -13,6 +13,7 @@ import { startFixture, ROBOTS_STANDARD, type Fixture } from './fixtures/server.t
 import { assetRoutes, crossOriginAssetRoutes, crossOriginRedirectRoutes, hangRoutes, htmlRoutes, redirectRoutes, streamRoutes } from './fixtures/pages/index.ts';
 import { startExemplarSite } from './fixtures/exemplar-site.ts';
 import { ATLAS_LEAVES, ATLAS_PLACES, ATLAS_REGIONS } from './fixtures/pages/v2-atlas.ts';
+import { RELOAD_HOLD_MS, RELOAD_HOLD_PATH } from './fixtures/pages/v2-reload.ts';
 
 let fx: Fixture;
 const made: string[] = [];
@@ -127,6 +128,15 @@ const MARKERS: Record<string, string[]> = {
   '/v2/hang/deep/ok/one/two': ['<h1>Step two</h1>', 'href="/v2/hang/deep/ok/one/two/three">Step three</a>'],
   '/v2/hang/deep/ok/one/two/three': ['<h1>Step three</h1>'],
   '/v2/hang/pair/': ['<h1>Pair hub</h1>', 'href="/v2/hang/pair/one">One</a>', 'href="/v2/hang/pair/two">Two</a>'],
+  '/v2/reload/': ['<h1>Reload hub</h1>', 'href="/v2/reload/once">Once</a>', 'href="/v2/reload/steady">Steady</a>'],
+  '/v2/reload/once': ['<h1>Once</h1>', 'href="/v2/reload/once/detail">Detail</a>', 'location.replace(location.href)', "'/v2/reload/hold?page='", 'seen.reads >= 2 && seen.reloads < 1;'],
+  '/v2/reload/once/detail': ['<h1>Detail</h1>', 'href="/v2/reload/">Reload hub</a>'],
+  '/v2/reload/steady': ['<h1>Steady</h1>', 'href="/v2/reload/">Reload hub</a>'],
+  '/v2/reload/loop/': ['<h1>Loop hub</h1>', 'href="/v2/reload/loop/always">Always</a>', 'href="/v2/reload/loop/storm">Storm</a>', 'href="/v2/reload/loop/notes">Notes</a>'],
+  '/v2/reload/loop/always': ['<h1>Always</h1>', 'href="/v2/reload/loop/always/more">More</a>', 'seen.reads >= 1 && seen.reloads < 1000000000;'],
+  '/v2/reload/loop/always/more': ['<h1>More</h1>'],
+  '/v2/reload/loop/storm': ['<h1>Storm</h1>', "window.addEventListener('load', function () { setTimeout(selfReload, 0); });"],
+  '/v2/reload/loop/notes': ['<h1>Notes</h1>', 'href="/v2/reload/loop/">Loop hub</a>'],
   '/v2/atlas/': ['<nav aria-label="Main">', 'href="/v2/atlas/st*r">Star</a>', 'action="/v2/atlas/regions"><button type="submit">New region</button>'],
   ...Object.fromEntries(Object.entries(ATLAS_REGIONS).flatMap(([slug, label]) => [
     [`/v2/atlas/${slug}`, [`<h1>${label} region</h1>`, 'href="/v2/atlas/">Atlas hub</a>']],
@@ -333,6 +343,43 @@ test('every hit has method, path, search and at', async () => {
 });
 
 // ---------- AC5: v2Url and the cross-origin listener ----------
+
+test('/v2/reload/ (t-056): a page loading its own URL again gets its new document only once its blocking request is in, on the build of that moment; that request is answered RELOAD_HOLD_MS later', async () => {
+  const f = await startFixture();
+  try {
+    const url = `${f.url}v2/reload/once`;
+    // An ordinary load (no Referer, or another page's) is answered at once.
+    assert.equal((await fetch(url)).status, 200);
+    assert.equal((await fetch(url, { headers: { referer: `${f.url}v2/reload/` } })).status, 200);
+    const reloaded: string[] = [];
+    f.onSelfReload = (path) => {
+      reloaded.push(path);
+      f.appVersion = 'fixture-2';
+    };
+    let docAt = 0;
+    const doc = fetch(url, { headers: { referer: url } }).then(async (r) => {
+      docAt = Date.now();
+      return r.text();
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(docAt, 0, 'the reloading document waits for the blocking request');
+    assert.deepEqual(reloaded, []);
+    // Another page's blocking request does not release it.
+    // (Still held when the test ends: dropped when the fixture closes.)
+    void fetch(`${f.url}${RELOAD_HOLD_PATH.slice(1)}?page=${encodeURIComponent('/v2/reload/loop/always')}`).catch(() => null);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(docAt, 0);
+    const held = await fetch(`${f.url}${RELOAD_HOLD_PATH.slice(1)}?page=${encodeURIComponent('/v2/reload/once')}`);
+    const heldAt = Date.now();
+    assert.equal(held.status, 204);
+    assert.match(await doc, /<meta name="app-version" content="fixture-2">/, 'served on the build set as it reloaded');
+    assert.deepEqual(reloaded, ['/v2/reload/once']);
+    assert.ok(docAt > 0 && heldAt - docAt >= RELOAD_HOLD_MS - 50, `the blocking request was held ${heldAt - docAt} ms after the document`);
+    assert.ok(f.hits.every((h) => h.method === 'GET'));
+  } finally {
+    await f.close();
+  }
+});
 
 test('v2Url is the hub, and crossOriginUrl is a second listener serving the 900 px sheet', async () => {
   assert.equal(fx.v2Url, `${fx.url}v2/`);

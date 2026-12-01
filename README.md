@@ -631,7 +631,11 @@ the session ends (the job then fails `internal`, "page timeouts: 5 in a row") an
 during those 5 are refunded. An attempt counts only once a page has loaded after it, and only those
 are saved in the checkpoint, so an outage never gives a state up. Known limit: a
 timeout on the start page in a member's first session is still an error (the job fails `internal`;
-re-add the set). A manual `crawl --resume` compares the start page with the version the snapshot last
+re-add the set). A page that reloads itself under the crawler (an app that reloads its pages onto a
+new build) no longer fails the chunk either: it is recorded in `stats.pageReloadLog`, not as a
+timeout, the state is reached again in a fresh page and the action tried again (2 more times, then the
+state stays queued like one lost to a timeout), and the start page's version is read at once, with
+`queue.appVersionChange` applied. A manual `crawl --resume` compares the start page with the version the snapshot last
 recorded on, and under `refuse` exits 1.
 
 **Measure from the UI.** The States table has a **Measure** button ("Re-measure" when scores exist)

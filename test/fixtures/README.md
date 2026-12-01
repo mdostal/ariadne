@@ -22,6 +22,7 @@ fx.appVersion = 'fixture-2'      // the app-version meta of every page from now 
 fx.appVersionOnlyAt = ['/']      // only these paths carry the meta (default null: every page)
 fx.hang = true                   // every app-origin request is held open from now on, never answered: the app is down (t-042)
 fx.hangUnder = '/v2/hang/deep/a' // the same, for paths that start with this prefix only: one section hangs, the rest answers (default null)
+fx.onSelfReload = (path) => {}   // called just before a /v2/reload/ page that reloads itself gets its new document (t-056; default null)
 await fx.close()   // closes both listeners (and drops every held request)
 ```
 
@@ -40,6 +41,8 @@ other section is `/depth` (depth-semantics-best-first), which nothing links to: 
 `<fixture>/v2/quest/`. The same holds for `/v2/atlas/` (flow-suggester): crawls start at
 `<fixture>/v2/atlas/`. And for `/v2/hang/` (triage t-042, page timeouts): crawls start at
 `<fixture>/v2/hang/`, `<fixture>/v2/hang/shot/`, `<fixture>/v2/hang/deep/` or `<fixture>/v2/hang/pair/`.
+And for `/v2/reload/` (triage t-056, a page that reloads itself under the crawler): crawls start at
+`<fixture>/v2/reload/` or `<fixture>/v2/reload/loop/`.
 
 ## Route table
 
@@ -172,6 +175,15 @@ other section is `/depth` (depth-semantics-best-first), which nothing links to: 
 | `/v2/hang/pair/` | html | "Pair hub": links "One" and "Two"; reachable only as startUrl `<fixture>/v2/hang/pair/` | crawler-timeouts tests |
 | `/v2/hang/pair/one` | hang | "One": answered once, then every later request hangs | crawler-timeouts tests |
 | `/v2/hang/pair/two` | hang | "Two": answered once, then every later request hangs; with "One", the only states queued at the end, both waiting to be retried | crawler-timeouts tests |
+| `/v2/reload/` | html | reload hub (t-056): links "Once" and "Steady"; reachable only as startUrl `<fixture>/v2/reload/` | crawler-reload tests |
+| `/v2/reload/once` | html | "Once": link "Reload hub", link "Detail"; reloads itself one time per browser profile, right after its app version was read for the second time (the crawler about to explore it), so the reload lands in the control lookup of "Detail" | crawler-reload tests |
+| `/v2/reload/once/detail` | html | "Detail": link "Reload hub"; found only through the page that reloaded | crawler-reload tests |
+| `/v2/reload/steady` | html | "Steady": link "Reload hub" (an ordinary page) | crawler-reload tests |
+| `/v2/reload/loop/` | html | "Loop hub" (t-056): links "Always", "Storm" and "Notes"; reachable only as startUrl `<fixture>/v2/reload/loop/` | crawler-reload tests |
+| `/v2/reload/loop/always` | html | "Always": link "Loop hub", link "More"; reloads itself after every read of its app version, so it never holds still for "More" | crawler-reload tests |
+| `/v2/reload/loop/always/more` | html | "More": link "Loop hub"; behind the page that never holds still, so a crawl never reaches it | crawler-reload tests |
+| `/v2/reload/loop/storm` | html | "Storm": link "Loop hub"; reloads itself as soon as it has loaded, every time: it can never be collected | crawler-reload tests |
+| `/v2/reload/loop/notes` | html | "Notes": link "Loop hub" (must still be explored after the two above) | crawler-reload tests |
 | `/v2/hang/docs` | hang | "Docs": answered once (the first visit), then every later request hangs: a page.goto to its entry URL times out | crawler-timeouts tests |
 | `/v2/hang/flaky` | hang | "Flaky": answered on its first request, held on the next two, answered from the fourth on: its entry URL times out twice and the click replay works | crawler-timeouts tests |
 | `/v2/hang/never` | hang | never answered: the "Never loads" link's navigation never commits | crawler-timeouts tests |
@@ -194,6 +206,20 @@ Type `hang` rows (`hangRoutes` in `pages/index.ts`, triage t-042) answer their f
 with their page and then hold later requests open without an answer, until the fixture closes: a
 page that hangs on load. With `answersFrom`, requests from that index on are answered again. The
 counts are per fixture instance, so a test that depends on them starts its own fixture.
+
+The `/v2/reload/` pages that reload themselves (triage t-056, `pages/v2-reload.ts`) stage a race so
+that it happens on every run. The page loads its own URL again (`location.replace(location.href)`: a
+new document at the same URL, as `location.reload()` gives) and then blocks its main thread in a
+synchronous `GET /v2/reload/hold?page=<its path>`. The fixture recognises the reloading document
+request by its `Referer` (the page itself) and serves it only once that blocking request is in, so
+the page's main thread is held when the new document arrives; it answers the blocking request (204)
+`RELOAD_HOLD_MS` (1.2 s) later. A page call the crawler makes in between is queued behind the new
+document and fails with Playwright's "Execution context was destroyed, most likely because of a
+navigation". Neither request waits for the other longer than `RELOAD_PAIR_WAIT_MS` (5 s), and both are
+GETs. `/v2/reload/hold` is not a page and is not in the table. `fx.onSelfReload(path)` runs just
+before the new document is served: a test that sets `fx.appVersion` there makes the page reload onto a
+new build, which is what a redeploy does to an app that reloads its pages. The counts behind "one
+time" and "second time" are kept in the browser profile's `localStorage`, so each crawl starts fresh.
 
 Type `redirect` rows answer `302` (or the status given) with an empty body and the listed `Location`
 (`redirectRoutes` and `crossOriginRedirectRoutes` in `pages/index.ts`). Playwright routes only the first hop of a redirect chain, so these prove the

@@ -25,7 +25,7 @@ import { APP_VERSION_SCRIPT, normalizeAppVersion } from './crawl/app-version.ts'
 import { OverlayBusyError, overlayFlows, overlayHash, overlayRules, readOverlay, type Overlay } from './crawl/overlay-format.ts';
 import { LiveFeatureMap, walkableFlows, WalkthroughTracker, writeWalkthroughs } from './crawl/walkthrough.ts';
 import { deriveFeatures, writeFeatures } from './measure/features.ts';
-import { captureState, cssRejectedByBrowser, SCREENS_DIR, typedField, type TypedField } from './crawl/screenshot.ts';
+import { captureState, cssRejectedByBrowser, DocumentReloadedError, SCREENS_DIR, typedField, type TypedField } from './crawl/screenshot.ts';
 import {
   GUARD_BINDING, guardScript, newTunnelSecret, proxyArgs, startBlackhole, startTunnel, TUNNEL_USER, tunnelOrigins, withoutUnroutedHeaders, type LocalProxy,
 } from './crawl/unrouted.ts';
@@ -35,7 +35,7 @@ import {
 } from './crawl/robots.ts';
 import {
   SCHEMA_VERSION,
-  type ActionRef, type AppVersionChange, type Control, type CrawlMode, type CrawlStats, type Edge, type Graph, type PageTimeout, type RawControl, type RawPage,
+  type ActionRef, type AppVersionChange, type Control, type CrawlMode, type CrawlStats, type Edge, type Graph, type PageReload, type PageTimeout, type RawControl, type RawPage,
   type Screenshot, type SnapshotMeta, type State,
 } from './model.ts';
 import { makeSafety, type SafetyRules } from './safety.ts';
@@ -164,9 +164,10 @@ export async function interruptibleSleep(ms: number, stop: () => boolean, nap: (
  */
 export const MAX_CONSECUTIVE_PAGE_TIMEOUTS = 5;
 /**
- * Triage t-042: a state whose reaching or exploring ended in a page timeout stays queued (its untried
- * actions pending) and is tried again, up to this many attempts over all sessions
- * (CheckpointV2.timeoutAttempts). Then it is given up: stats.givenUpStates, counted unreachable. An
+ * Triage t-042: a state whose reaching or exploring ended in a page timeout (or, t-056, in the page
+ * reloading under the crawler) stays queued (its untried actions pending) and is tried again, up to
+ * this many attempts over all sessions (CheckpointV2.timeoutAttempts). Then it is given up:
+ * stats.givenUpStates, counted unreachable. An
  * attempt counts (is confirmed) once a page loaded after its last timeout: the attempts of a run of
  * timeouts that ends the session (MAX_CONSECUTIVE_PAGE_TIMEOUTS and no start page: the app is down) are
  * refunded, and only confirmed attempts are written to the checkpoint.
@@ -203,14 +204,30 @@ export function pickNextToExplore(order: readonly string[], retryTurn: ReadonlyM
 export const PAGE_TIMEOUT_LOG_MAX = 200;
 /** How long the page a timeout left behind may take to close before the fresh page is used anyway. */
 const PAGE_CLOSE_WAIT_MS = 10_000;
+/** t-056: how long a page that reloaded under the crawler may take to answer from its new document before it is closed anyway (reloadCommitted). */
+const RELOAD_COMMIT_WAIT_MS = 1000;
 /**
  * Triage t-044: the start page's app version is read again once this many states were recorded since
  * the last reading that confirmed the build. A page that itself carries the version confirms it, so on
  * an app whose every page does (a Vercel `dpl=`, a Next buildId, a meta tag) this never fires.
  */
 export const APP_VERSION_CHECK_EVERY_STATES = 10;
-/** At most this many start-page readings per session are caused by pages that carry another version (a second app on the origin). */
+/**
+ * At most this many start-page readings per session are caused by pages that carry another version (a
+ * second app on the origin); and, counted apart, at most as many by pages that reloaded under the
+ * crawler (t-056).
+ */
 const MAX_VERSION_PROBES_PER_SESSION = 20;
+/**
+ * Triage t-056: an action whose control lookup found the page reloaded (or navigated) under the crawler
+ * is tried again, once the state is reached again in a fresh page, up to this many times. One more
+ * reload and the attempt at the state is over: it stays queued like a state lost to a page timeout
+ * (MAX_STATE_TIMEOUT_ATTEMPTS, TIMEOUT_RETRY_SPACING). A page that reloads itself on every visit is
+ * therefore given up after (1 + this) x MAX_STATE_TIMEOUT_ATTEMPTS reloads, and the crawl moves on.
+ */
+export const MAX_RELOAD_RETRIES_PER_ACTION = 2;
+/** stats.pageReloadLog keeps the first this many reloads under the crawler (stats.pageReloads counts them all). */
+export const PAGE_RELOAD_LOG_MAX = 200;
 
 /**
  * Triage t-042: an error one page can recover from by loading again in a fresh page: a Playwright
@@ -225,6 +242,24 @@ export function isPageTimeout(e: unknown): boolean {
   const m = (e as Error)?.message ?? '';
   return /net::ERR_(?!BLOCKED_BY_CLIENT\b)[A-Z_]+/.test(m) || /page crashed|Target crashed/i.test(m)
     || /Navigation to ".*" is interrupted by another navigation to "/s.test(m);
+}
+
+/**
+ * Triage t-056: an error from a page call whose document was replaced while it ran: the page reloaded
+ * or navigated by itself under the crawler (an app whose pages reload onto a new build, a late
+ * redirect). The wording is Playwright 1.64.1's: "Execution context was destroyed, most likely because
+ * of a navigation" (a frame's context torn down, and its rewrite of a failed evaluate; with or without
+ * a full stop), "Frame was detached" (Frame._onDetached), "Unable to retrieve content because the page
+ * is navigating and changing the content." (page.content); and Chromium's "Cannot find context with
+ * specified id", for a protocol call Playwright does not rewrite. The page is still there: the crawl
+ * goes on in a fresh one (pageReloaded). It is not a page timeout and does not count toward
+ * MAX_CONSECUTIVE_PAGE_TIMEOUTS. A closed page, context or browser ("Target page, context or browser
+ * has been closed") is none of these and stays fatal.
+ */
+export function isPageReloaded(e: unknown): boolean {
+  if (e instanceof errors.TimeoutError) return false;
+  const m = (e as Error)?.message ?? '';
+  return /Execution context was destroyed, most likely because of a navigation|Cannot find context with specified id|Frame was detached|Unable to retrieve content because the page is navigating and changing the content/.test(m);
 }
 
 /** A pause was cut short by a stop request, the session limit or the time limit: the action it preceded is not taken. */
@@ -498,8 +533,23 @@ export class Crawler {
 
   /** t-042: page timeouts since the last page load that succeeded (at MAX_CONSECUTIVE_PAGE_TIMEOUTS the start page decides: startPageLoads). */
   private consecutiveTimeouts = 0;
-  /** t-042: set by every recorded page timeout; explore() clears it before reaching a state, to tell a timeout from an unreachable state. */
+  /**
+   * t-042: set by every recorded page timeout, and (t-056) by every reload under the crawler that cost
+   * the page (pageReloaded); explore() clears it before reaching a state, to tell a state lost to one
+   * of those from an unreachable state.
+   */
   private timedOut = false;
+  /**
+   * t-056: the URL of a page that reloaded under the crawler since the start page's version was last
+   * read for that reason (null: none). Set by every recorded reload; the version is read at the next
+   * point where leaving the page loses nothing (reloadVersionRead): before the next action, or the
+   * next state.
+   */
+  private reloadSeen: string | null = null;
+  /** t-056: start-page readings caused by reloads under the crawler this session (MAX_VERSION_PROBES_PER_SESSION). */
+  private reloadVersionReads = 0;
+  /** t-056: what `timedOut` was last set by: a reload under the crawler (true) or a page timeout (the log says which). */
+  private lostToReload = false;
   /** t-042: attempts per state that ended in a page timeout, unconfirmed ones included (CheckpointV2.timeoutAttempts holds the confirmed ones); cleared when the state is explored. */
   private timeoutAttempts = new Map<string, number>();
   /**
@@ -1130,6 +1180,7 @@ export class Crawler {
     if (log.length < PAGE_TIMEOUT_LOG_MAX) log.push({ kind, stateId, action, url, at: new Date().toISOString(), message });
     this.consecutiveTimeouts++;
     this.timedOut = true;
+    this.lostToReload = false;
     this.log(`  ! ${kind} timeout${stateId ? ` on ${stateId}` : ''}${action ? ` (${action})` : ''} at ${url}: ${message} [${this.consecutiveTimeouts} in a row]`);
     if (this.consecutiveTimeouts >= MAX_CONSECUTIVE_PAGE_TIMEOUTS) {
       // Final review of t-042 (F1): a state three levels into a hanging section spends all of these in
@@ -1154,6 +1205,66 @@ export class Crawler {
   private pageLoaded(): void {
     this.consecutiveTimeouts = 0;
     this.unconfirmedAttempts.clear();
+  }
+
+  /**
+   * Triage t-056: records that the page reloaded (or navigated) by itself under a page call, against
+   * its state (and edge), as its own kind (stats.pageReloads, stats.pageReloadLog): never a page
+   * timeout, and no part of the run that MAX_CONSECUTIVE_PAGE_TIMEOUTS counts. That stop asks whether
+   * the app is down, and a page that has just been served again says it is up; the loops a reload could
+   * cause are bounded on their own (MAX_RELOAD_RETRIES_PER_ACTION, MAX_STATE_TIMEOUT_ATTEMPTS). The
+   * start page's version is read at the next safe point (reloadSeen, reloadVersionRead).
+   */
+  private noteReload(during: PageReload['during'], stateId: string | null, action: string | null, url: string, e: unknown): void {
+    const message = ((e as Error)?.message ?? String(e)).split('\n')[0].slice(0, 300);
+    const s = this.stats;
+    s.pageReloads = (s.pageReloads ?? 0) + 1;
+    const log = (s.pageReloadLog ??= []);
+    if (log.length < PAGE_RELOAD_LOG_MAX) log.push({ during, stateId, action, url, at: new Date().toISOString(), message });
+    this.reloadSeen = url;
+    this.log(`  ! page reloaded under the crawler (${during})${stateId ? ` on ${stateId}` : ''}${action ? ` (${action})` : ''} at ${url}: ${message}`);
+  }
+
+  /**
+   * Triage t-056: noteReload, then the recovery. The page may be reloading still, or about to again, so
+   * it is replaced by a fresh one with every layer (freshPage: openPage): whatever the caller does next
+   * starts from a page load of its own. `timedOut` is set: the state the crawler was on is lost to the
+   * reload, not unreachable. A browser that is gone rethrows `e`, as in pageTimeout, which ends the
+   * session as an error; so does a closed context (openPage fails).
+   */
+  private async pageReloaded(during: PageReload['during'], stateId: string | null, action: string | null, url: string, e: unknown): Promise<void> {
+    if (!this.browser.isConnected()) throw e;
+    this.noteReload(during, stateId, action, url, e);
+    this.timedOut = true;
+    this.lostToReload = true;
+    await this.reloadCommitted();
+    await this.freshPage('after the page reloaded under the crawler');
+  }
+
+  /**
+   * Triage t-056: waits, at most RELOAD_COMMIT_WAIT_MS, until the page answers from the document it
+   * reloaded onto. The error that reports a reload arrives while the browser is still committing the
+   * new document, and Chromium loses a close that races that commit: the page then stays open until
+   * the browser closes (seen on the fixture: freshPage waited out PAGE_CLOSE_WAIT_MS every other time).
+   * A page call can only be sent once the new document has its context, which is after the commit.
+   * Read-only: it evaluates a constant. A page that is still busy, or reloading again, is closed anyway.
+   */
+  private async reloadCommitted(): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      this.page.evaluate('0').catch(() => {}),
+      new Promise<void>((r) => { timer = setTimeout(r, RELOAD_COMMIT_WAIT_MS); }),
+    ]);
+    clearTimeout(timer);
+  }
+
+  /** The page's URL, or '' when it has none to give. */
+  private pageUrl(): string {
+    try {
+      return this.page.url();
+    } catch {
+      return '';
+    }
   }
 
   /**
@@ -1918,7 +2029,18 @@ export class Crawler {
    * (remembered, never checked again). Either way the page was left: 'moved'.
    */
   private async versionGate(): Promise<'confirmed' | 'unknown' | 'moved' | 'stop'> {
-    const seen = await this.detectAppVersion();
+    let seen: string | null = null;
+    try {
+      seen = normalizeAppVersion(await this.page.evaluate(APP_VERSION_SCRIPT));
+    } catch (e) {
+      // t-056: the page reloaded under the read. What was collected belongs to the document that is
+      // gone: nothing is recorded from it, and the page was left ('moved'), in a fresh page.
+      if (isPageReloaded(e)) {
+        await this.pageReloaded('version-read', this.exploring, null, this.pageUrl(), e);
+        return 'moved';
+      }
+      // Anything else: a page whose version cannot be read says nothing, as before.
+    }
     if (seen === null || this.foreignVersions.has(seen)) return 'unknown';
     if (seen === this.versionBaseline) {
       this.versionConfirmedStates = this.graph.states.length;
@@ -1947,6 +2069,23 @@ export class Crawler {
   /** True when APP_VERSION_CHECK_EVERY_STATES states were recorded since the build was last confirmed or checked. */
   private versionCheckDue(): boolean {
     return this.graph.states.length - Math.max(this.versionConfirmedStates, this.versionCheckedStates) >= APP_VERSION_CHECK_EVERY_STATES;
+  }
+
+  /**
+   * Triage t-056: a page reloaded under the crawler (reloadSeen), which is what an app does when it is
+   * redeployed. The start page's version is read at once, not at the next periodic check, and
+   * queue.appVersionChange applies as to any other change ('warn': recorded, the crawl goes on;
+   * 'refuse': 'stop'). The page is left on the start page. At most MAX_VERSION_PROBES_PER_SESSION such
+   * readings per session: past that, a page that keeps reloading costs no more start-page loads (the
+   * gate on every page and the periodic check still apply).
+   */
+  private async reloadVersionRead(): Promise<'ok' | 'stop'> {
+    const url = this.reloadSeen ?? '';
+    this.reloadSeen = null;
+    if (this.reloadVersionReads >= MAX_VERSION_PROBES_PER_SESSION) return 'ok';
+    this.reloadVersionReads++;
+    this.log(`  app version: ${url || 'a page'} reloaded under the crawler; reading the start page's version at once${this.reloadVersionReads === MAX_VERSION_PROBES_PER_SESSION ? ` (the last such reading this session: ${MAX_VERSION_PROBES_PER_SESSION})` : ''}`);
+    return (await this.checkStartVersion('page-reload', url)) === 'stop' ? 'stop' : 'ok';
   }
 
   /**
@@ -2005,7 +2144,7 @@ export class Crawler {
       confirmedStates: this.versionConfirmedStates, suspectStates: this.graph.states.slice(this.versionConfirmedStates).map((s) => s.id), action,
     };
     (this.graph.snapshot.appVersionChanges ??= []).push(change);
-    const what = `app version changed during the session (${change.from} -> ${v}, seen ${via === 'page' ? `on ${url}` : `at ${via}`} after ${n} states; ${change.confirmedStates} confirmed on ${change.from}, ${change.suspectStates.length} unconfirmed)`;
+    const what = `app version changed during the session (${change.from} -> ${v}, seen ${via === 'page' ? `on ${url}` : via === 'page-reload' ? `on the start page once ${url || 'a page'} reloaded` : `at ${via}`} after ${n} states; ${change.confirmedStates} confirmed on ${change.from}, ${change.suspectStates.length} unconfirmed)`;
     if (action === 'refuse') {
       this.abandon = true;
       this.stopFor(`${what}; queue.appVersionChange is "refuse"`);
@@ -2140,6 +2279,10 @@ export class Crawler {
       });
     } catch (e) {
       this.log(`  ! no screenshot for ${stateId}: ${(e as Error).message.split('\n')[0]}`);
+      // t-056: the page reloaded during the capture (its document was replaced, or a page call found
+      // its context gone). The state is kept without an image, as before; the reload is recorded and
+      // the start page's version read before the next action. Nothing is loaded from here.
+      if (e instanceof DocumentReloadedError || isPageReloaded(e)) this.noteReload('screenshot', stateId, null, raw.url, e);
       if (!isPageTimeout(e)) return null;
       timedOut = e;
     } finally {
@@ -2449,6 +2592,8 @@ export class Crawler {
     while (this.frontier.size > 0 && !this.flowsDone) {
       if (this.mustStop()) return;
       if (!(await this.politeLoadWait())) continue; // session ended while waiting; top of loop stops
+      // t-056: a page reloaded under the crawler: the start page's version is read before anything else.
+      if (this.reloadSeen !== null && (await this.reloadVersionRead()) === 'stop') return;
       // t-044: too many states recorded without their build confirmed: read the start page's version.
       if (this.versionCheckDue() && (await this.checkStartVersion('periodic')) === 'stop') return;
       // t-042: states whose attempts are confirmed used up are given up before the next pick.
@@ -2461,7 +2606,7 @@ export class Crawler {
       try {
         finished = await this.explore(st);
       } catch (e) {
-        if (e instanceof PauseInterrupted || !isPageTimeout(e)) throw e;
+        if (e instanceof PauseInterrupted || (!isPageTimeout(e) && !isPageReloaded(e))) throw e;
         // t-042: a timeout explore() did not handle itself ends this attempt at the state, recorded against
         // it; the crawl goes on in a fresh page. After too many in a row it stops (abandon), unless the
         // start page loaded: then the attempt is charged like any other, never left at the head uncharged.
@@ -2471,14 +2616,19 @@ export class Crawler {
         } catch {
           /* no page */
         }
-        await this.pageTimeout('page', st.id, null, url || (st.entryUrl ?? st.url), e);
+        // t-056: so does a page that reloaded under a page call explore() did not handle itself (a
+        // replayed action's control lookup, a collect that kept failing while the state was reached).
+        if (isPageReloaded(e)) await this.pageReloaded('explore', st.id, null, url || (st.entryUrl ?? st.url), e);
+        else await this.pageTimeout('page', st.id, null, url || (st.entryUrl ?? st.url), e);
         finished = this.abandon ? false : 'timeout';
       }
       this.exploring = null;
       if (finished === 'timeout') {
         // t-042: the attempt is charged. A page that loaded after its last timeout (the start-page check
         // among them) confirms it now; otherwise it is unconfirmed until one does (refunded if the run of
-        // timeouts ends the session, and never written to the checkpoint).
+        // timeouts ends the session, and never written to the checkpoint). t-056: an attempt lost to a
+        // reload under the crawler is charged the same way, and is confirmed at once unless a run of
+        // timeouts is under way: the page did load.
         const n = (this.timeoutAttempts.get(id) ?? 0) + 1;
         this.timeoutAttempts.set(id, n);
         if (this.consecutiveTimeouts > 0) this.unconfirmedAttempts.set(id, (this.unconfirmedAttempts.get(id) ?? 0) + 1);
@@ -2488,7 +2638,7 @@ export class Crawler {
         }
         // It stays queued with its untried actions (not pinned at the head) and waits TIMEOUT_RETRY_SPACING turns.
         this.retryTurn.set(id, this.turns + TIMEOUT_RETRY_SPACING + 1);
-        this.log(`  ! ${id}: attempt ${n} of ${MAX_STATE_TIMEOUT_ATTEMPTS} ended in a page timeout; it stays queued${this.unconfirmedAttempts.has(id) ? ' (unconfirmed until a page loads)' : ''}`);
+        this.log(`  ! ${id}: attempt ${n} of ${MAX_STATE_TIMEOUT_ATTEMPTS} ended in ${this.lostToReload ? 'the page reloading under the crawler' : 'a page timeout'}; it stays queued${this.unconfirmedAttempts.has(id) ? ' (unconfirmed until a page loads)' : ''}`);
         this.checkpoint();
         continue;
       }
@@ -2539,7 +2689,7 @@ export class Crawler {
     const url = st.entryUrl ?? st.url;
     this.stats.unreachableStates++;
     (this.stats.givenUpStates ??= []).push({ stateId: st.id, url, attempts: n, at: new Date().toISOString() });
-    this.log(`  ! ${st.id}: given up after ${n} attempts ended in page timeouts (${url})`);
+    this.log(`  ! ${st.id}: given up after ${n} attempts ended in page timeouts${this.stats.pageReloads ? ' or reloads' : ''} (${url})`);
     this.doneWith(st);
   }
 
@@ -2573,7 +2723,8 @@ export class Crawler {
 
   /**
    * Try every candidate action on `st`. Returns false if interrupted before the end, 'timeout' when
-   * reaching the state (at the start, or again between actions) ended in a page timeout (t-042).
+   * reaching the state (at the start, or again between actions) ended in a page timeout (t-042), or
+   * when the page kept reloading under one action's control lookup (t-056): the attempt is over.
    */
   private async explore(st: State): Promise<boolean | 'timeout'> {
     const b = this.cfg.budget;
@@ -2632,9 +2783,17 @@ export class Crawler {
 
     /** t-044: candidates already performed again after a start-page version check moved the page. */
     const retried = new Set<number>();
+    /** t-056: per candidate, the times the page reloaded under its control lookup (MAX_RELOAD_RETRIES_PER_ACTION). */
+    const reloads = new Map<number, number>();
     for (let i = 0; i < candidates.length; i++) {
       const { action, control } = candidates[i];
       if (this.mustStop()) return false;
+      // t-056: the page reloaded under the crawler: the start page's version is read at once, before
+      // the next action. That leaves the state, which is reached again below.
+      if (this.reloadSeen !== null) {
+        if ((await this.reloadVersionRead()) === 'stop') return false;
+        onState = false;
+      }
       const label = actionLabel(action, control);
 
       // A link to a URL that is already a known entry point needs no click.
@@ -2670,7 +2829,26 @@ export class Crawler {
       this.navBlocked.clear();
       this.popupNavs = [];
       const pagesBefore = this.livePages().length;
-      const ok = await this.perform(action, st);
+      let ok: boolean;
+      try {
+        ok = await this.perform(action, st);
+      } catch (e) {
+        if (!isPageReloaded(e)) throw e;
+        // t-056: the page reloaded (or navigated) by itself while the action's control was looked up:
+        // nothing was pressed. Recorded against the edge; the state is reached again in a fresh page and
+        // the action tried again, a bounded number of times. Past that the page will not hold still:
+        // this attempt at the state is over, and it stays queued like a state lost to a page timeout.
+        await this.pageReloaded('action', st.id, label, this.pageUrl() || raw.url, e);
+        const n = (reloads.get(i) ?? 0) + 1;
+        reloads.set(i, n);
+        if (n > MAX_RELOAD_RETRIES_PER_ACTION) {
+          this.log(`  x ${label}: the page reloaded under the crawler ${n} times; this attempt at ${st.id} is over`);
+          return 'timeout';
+        }
+        onState = false;
+        i--;
+        continue;
+      }
       // robots.txt (D11) is checked right after the action, and again once the page settled (a late pushState).
       let hit = this.robotsHit(st, action, label);
       if (!ok && !hit) {
@@ -2697,7 +2875,19 @@ export class Crawler {
           }
         }
         if (!hit) {
-          after = await this.settle();
+          try {
+            after = await this.settle();
+          } catch (e) {
+            if (!isPageReloaded(e)) throw e;
+            // t-056: the page the action led to kept reloading while it was collected. Nothing of it
+            // is recorded; the reload is recorded against the edge, and the crawl goes on with this
+            // state's next action in a fresh page (the action is not tried again: collectSafe already
+            // waited out several reloads).
+            await this.pageReloaded('settle', st.id, label, this.pageUrl() || raw.url, e);
+            this.log(`  x ${label}: the page it led to kept reloading; nothing recorded`);
+            onState = false;
+            continue;
+          }
           hit = this.robotsHit(st, action, label);
         }
         // A popup whose page Playwright had not reported yet still left its URL behind.
