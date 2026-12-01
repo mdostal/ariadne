@@ -56,9 +56,9 @@ export interface CheckpointV2 {
    */
   flowProgress?: FlowProgress[];
   /**
-   * Additive to C8 (triage t-042): per queued state, the attempts at it that ended in a page timeout
-   * (MAX_STATE_TIMEOUT_ATTEMPTS confirmed ones give it up; those of a run of timeouts that stopped the
-   * session are refunded first). Written only when one is pending; absent otherwise.
+   * Additive to C8 (triage t-042): per queued state, the confirmed attempts at it that ended in a page
+   * timeout (MAX_STATE_TIMEOUT_ATTEMPTS give it up). An attempt no page load has confirmed yet is never
+   * written, whatever ends the session. Written only when one is pending; absent otherwise.
    */
   timeoutAttempts?: Record<string, number>;
   /**

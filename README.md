@@ -623,9 +623,13 @@ fails `stale-graph`; with `warn` the snapshot records where it happened (`snapsh
 docs/graph-schema.md). `jobs list` shows the version each member's last chunk saw. One page that
 times out (its load, or its screenshot) costs that state or edge, recorded in
 `stats.pageTimeoutLog`, never the chunk: the crawl goes on in a fresh page, a state it could not
-reach stays queued for up to 3 attempts, spaced 3 other states apart (then `stats.givenUpStates`),
-and only 5 page timeouts in a row end the session (the job then fails `internal`, "page timeouts: 5 in
-a row"); the attempts charged during those 5 are refunded, so an outage never gives a state up. Known limit: a
+reach stays queued for up to 3 attempts, spaced 3 other states apart (then `stats.givenUpStates`).
+At 5 page timeouts in a row the crawler loads the start page once, in a fresh page. If it loads, the
+app is up and only a part of it hangs: the session goes on and the attempt counts, so a state in a
+hanging section is given up after 3 attempts and the rest of the app is crawled. If it does not load,
+the session ends (the job then fails `internal`, "page timeouts: 5 in a row") and the attempts charged
+during those 5 are refunded. An attempt counts only once a page has loaded after it, and only those
+are saved in the checkpoint, so an outage never gives a state up. Known limit: a
 timeout on the start page in a member's first session is still an error (the job fails `internal`;
 re-add the set). A manual `crawl --resume` compares the start page with the version the snapshot last
 recorded on, and under `refuse` exits 1.
