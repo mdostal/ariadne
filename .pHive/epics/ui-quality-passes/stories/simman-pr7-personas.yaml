@@ -1,0 +1,366 @@
+id: simman-pr7-personas
+epic: ui-quality-passes
+title: "SimMan PR 7: personas at run time"
+status: pending
+complexity: medium
+methodology: bdd
+step: 7
+depends_on: [simman-pr6-look-step]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: simman.personas_loadable_by_run
+  direction: up
+  unit: count
+  baseline: 0
+  target: 5
+  window: "the baseline-full-capture session"
+  source:
+    kind: manual
+    ref: "Count the persona files under scenarios/ui-quality/personas/ that `simman run --persona <file>` at the pinned SHA accepts and whose device the run report names. Before this PR `run` takes no persona (0). The five files exist once roster-full-act-scenarios has landed, so the read is taken when baseline-full-capture runs."
+  verify_at: "baseline-full-capture integrate step"
+  owner: tester
+description: |
+  The last of seven stacked SimMan PRs. Since PR 5, `simman judge --persona <file>` reads a persona file
+  (contract C3) and puts it in the judge prompt as a header. This PR gives a persona its run-time use:
+  `simman run --persona <file>` takes the browser's device and, when the file names one, its signed-in state
+  from the persona, so a capture run for `phone-check-in` is a phone run without a `--device` flag.
+
+  What is built:
+  - `--persona <file>` on `simman run`.
+  - Precedence, documented: an explicit flag beats the persona; the persona's `device` and optional
+    `storage_state` beat the config file's.
+  - The persona enters a prompt as a header only. A test shows the criterion questions are byte-identical
+    across two personas.
+  - A public example persona that uses SimMan's own fixture.
+
+  It uses the C3 schema that PR 5 owns and adds no field to it.
+
+  The code lives in SimMan (/pantheon/code/simman, remote firefly-events/simman). This story file, its review
+  verdict and its done state live in Ariadne's .pHive/.
+
+  Branches and the pin.
+  - Base branch: PR 6's branch (`feat/look-step`). PR branch: proposed name `feat/personas`. The PR is opened
+    on top of PR 6's branch, seventh and last in the stack.
+  - Integration branch: the one append-only branch `simman-branch-proto-judge` cut from c7d8643 (proposed name
+    `integration/judge`). It takes this PR's branch by a merge commit after PR 6's, with a plain push. It is
+    never rebased, reset or force-pushed. The candidate SHA is the integration head after the merge.
+  - The pin (C7, scenarios/ui-quality/simman.pin, one 40-character SHA) moves to the candidate SHA only after
+    the smoke run of C17, run by scripts/ui-quality/simman-smoke.ts: (1) `npm test` holds in the integration
+    worktree at the candidate SHA; (2) a sandbox instance is started in `look` mode with `data: fixture`;
+    (3) scenarios/ui-quality/smoke/simman-pr7-personas.yaml runs against the base URL from the instance's
+    state file (C6), with a phone persona and no `--device` flag; (4) the exit code is 0 and the run report
+    names the persona's device; (5) a ledger line of kind `smoke` is appended (C14), with `calls: 0`;
+    (6) one commit on feat/ui-quality-passes writes the SHA to the pin.
+  - After this story the seven PRs are open in stacked order and Ariadne runs from the pin. Nobody's merge to
+    SimMan `main` gates anything in this plan.
+
+  Public repository. firefly-events/simman is public, and its release workflow publishes to npm when a `v*`
+  tag is pushed. Nothing this story pushes there (code, fixtures, commit messages, PR title or body) may
+  contain an Ariadne screenshot, a `/pantheon` path or a vault entry name. The example persona is written for
+  SimMan's own example scenario (scenarios/example.yaml) and is not a copy of an Ariadne persona. The
+  `scenarios/` folder is part of the npm package, so the example ships with the next release someone else
+  cuts; this story pushes no `v*` tag and does not run `npm version`.
+
+  DO: engine/persona.mjs, `--persona` on `run`, the precedence in resolveBrowserOptions, the header test, the
+  public example, the precedence section in docs/judge.md, the PR, the merge, the smoke scenario, the ledger
+  line and the pin commit.
+  DO NOT: add or rename a field of C3; give a persona a condition (dark mode is a capture condition, and
+  zoom is the `low-vision` persona's size); change criterion questions per persona; copy the C3 schema into a
+  second validator; write Ariadne's five persona files (`rubric-core-two-personas` and
+  `roster-full-act-scenarios`); merge to `main`; push a tag; rewrite the integration branch.
+  All six bdd steps apply.
+acceptance_criteria:
+  - >-
+    Given a persona file that is valid under C3, when `simman run <scenario> --persona <file>` runs, then the
+    file is loaded with the same validator `simman judge --persona` has used since PR 5, and a file that
+    breaks C3 exits 2 with an error that names the file and the fault before any browser starts.
+  - >-
+    Given a persona with a `device` and a config file with another `device`, when a run starts with no
+    `--device` flag, then the browser context has the persona's device; and given the same run with a
+    `--device` flag, then the flag's device is used. The same order holds for the persona's optional
+    `storage_state` against the config file's `storageState` and the `--storage-state` flag.
+  - >-
+    Given docs/judge.md, when its persona section is read, then it states the order: explicit flag, then
+    persona, then config file, then the `VIEWPORT_W`/`VIEWPORT_H` environment values, then the 1280x800
+    default.
+  - >-
+    Given two different personas and one rubric, when the prompt is built for each, then the persona text
+    appears only in the header and the criterion questions are byte-identical between the two prompts; a test
+    in cli/__tests__/persona.test.mjs asserts it.
+  - >-
+    Given the public example scenarios/example-persona.yaml, when it is read, then it is valid under C3, it is
+    written for SimMan's own example scenario, and it holds no Ariadne view id, persona text or path.
+  - >-
+    Given the PR branch, when `scripts/env.sh npm --prefix <worktree> test` runs, then every test holds,
+    including the existing device and storage-state precedence tests in
+    cli/__tests__/phone-auth-block.test.mjs.
+  - >-
+    Given the candidate SHA on the integration branch and a sandbox instance in `look` mode with
+    `data: fixture`, when scenarios/ui-quality/smoke/simman-pr7-personas.yaml runs with a phone persona
+    (`device: "390x844@2,touch"`), with `--read-only --skip-verify --report <file>` and no `--device` flag,
+    then the exit code is 0, the run report names the persona's device, and one ledger line of kind `smoke`
+    is appended to docs/ui-quality/spend-ledger.jsonl.
+  - >-
+    Given a green `npm test` in the integration worktree at the candidate SHA and a succeeded smoke run, when
+    the story is integrated, then one commit on feat/ui-quality-passes sets scenarios/ui-quality/simman.pin to
+    that 40-character SHA, a PR from the PR branch is open on top of PR 6's branch, and the integration branch
+    was only added to (no force-push, rebase or reset).
+  - >-
+    Given the PR branch, its commit messages and the PR title and body, when they are searched, then there is
+    no Ariadne screenshot, no `/pantheon` path and no vault entry name; and `git ls-remote --tags origin` lists
+    exactly the tags it listed before the story (v0.1.1 and v0.2.0): no `v*` tag was pushed.
+steps:
+  - id: research
+    description: >-
+      Read SimMan at PR 6's branch: cli/config.mjs:93-115 (resolveBrowserOptions: flag, then config, then
+      environment, then default), cli/run.mjs (the flag table, how browser options reach runActualFlow at
+      :131-144, and the `device` value PR 3 writes to the report), engine/browser-context.mjs:4-32
+      (parseDevice and validateStorageState), engine/judge.mjs (the exported C3 validator and the prompt
+      builder from PR 5), cli/__tests__/phone-auth-block.test.mjs (the existing precedence tests), README.md
+      "Device emulation" and "Signed-in browser state", docs/judge.md and scenarios/example.yaml.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/simman-pr7-personas.feature in Ariadne from the acceptance
+      criteria: `--persona` on run with the shared validator, the device and storage-state order with and
+      without a flag, the documented order, the persona as a header with byte-identical questions, the public
+      example, the smoke run reporting the persona's device, the pin move and the public-repository rule.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      On `feat/personas` from PR 6's branch, in /pantheon/code/worktrees/simman/feat/personas: write
+      engine/persona.mjs (load a persona through PR 5's validator; return its device and storage state for
+      the browser options); add `--persona` to cli/run.mjs and pass the loaded persona into the option
+      resolution; put the persona between flag and config in resolveBrowserOptions in cli/config.mjs; write
+      scenarios/example-persona.yaml for SimMan's example scenario; add the precedence section to
+      docs/judge.md and an entry to CHANGELOG.md. In Ariadne, write
+      scenarios/ui-quality/smoke/simman-pr7-personas.yaml.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive cli/__tests__/persona.test.mjs from the behavior specs, on the fake browser harness: persona
+      beats config, flag beats persona, for device and for storage state; a broken persona exits 2 before a
+      browser starts; the example persona validates; the question text is byte-identical across two personas.
+      Run `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci` and
+      `scripts/env.sh npm --prefix <worktree> test` from the Ariadne checkout.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that C3 gained no field and has one validator, that the order is flag, persona, config in code,
+      tests and docs, that storage-state contents never reach a report or an error (the existing
+      assertNoSecrets cases still hold), that the persona changes no criterion question, that the example
+      persona holds nothing of Ariadne's, and that the diff, commit messages and PR text hold no Ariadne
+      screenshot, `/pantheon` path or vault entry name.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: >-
+      Push the PR branch and open the PR on top of PR 6's branch. Merge the PR branch into the integration
+      branch with a merge commit and a plain push. Run scripts/ui-quality/simman-smoke.ts through
+      scripts/env.sh for this story's scenario in `look` mode (the six steps of C17). Only when it succeeds,
+      commit the smoke scenario, the ledger line and the new SHA in scenarios/ui-quality/simman.pin to
+      feat/ui-quality-passes. Push no tag.
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/simman
+  ariadne_codebase: /pantheon/code/ariadne
+  path_convention: "A path with the prefix `simman:` is relative to the SimMan worktree (base /pantheon/code/simman at c7d8643). A bare relative path is in the Ariadne repository on feat/ui-quality-passes."
+  tech_stack: {language: "JavaScript ES modules (.mjs), no build step", runtime: "Node 20.19 or later", browser: "playwright ~1.64.1, Chromium only", tests: "node:test through `npm test`", yaml: "js-yaml 4.2.0"}
+  key_files:
+    - {path: "simman:cli/config.mjs", purpose: "resolveBrowserOptions at :93-115 holds today's order: flag, then config file, then environment, then default"}
+    - {path: "simman:cli/run.mjs", purpose: "The flag table at :62-82; providers and browser options are resolved at :109-116 and passed to the run at :131-144"}
+    - {path: "simman:engine/browser-context.mjs", purpose: "parseDevice at :6-20 fixes the form of a persona's `device` string; validateStorageState at :22-32 checks a state file before any browser work"}
+    - {path: "simman:engine/judge.mjs", purpose: "NEW in simman-pr5-judge-stored-image (not at c7d8643): the C3 validator and the prompt builder that engine/persona.mjs and the header test reuse"}
+    - {path: "simman:cli/__tests__/phone-auth-block.test.mjs", purpose: "Existing precedence tests for --device and --storage-state against config and environment; they must keep holding"}
+    - {path: "simman:scenarios/example.yaml", purpose: "SimMan's own example scenario; the public example persona is written for it"}
+    - {path: "simman:docs/judge.md", purpose: "NEW in PR 5: gains the persona precedence section"}
+    - {path: scenarios/ui-quality/personas/phone-check-in.yaml, purpose: "NEW in rubric-core-two-personas (Ariadne): the phone persona the smoke run uses, with device 390x844@2,touch"}
+    - {path: scripts/ui-quality/simman-smoke.ts, purpose: "NEW in proof-grade-home: runs the six steps of the C17 smoke run"}
+contracts:
+  - id: C3
+    role: "consumes (the schema is owned by simman-pr5-judge-stored-image; this story adds no field)"
+    file: "scenarios/ui-quality/personas/<id>.yaml in Ariadne; any path given to --persona"
+    fields: |
+      schema: 1
+      id: phone-check-in
+      who: "An operator away from the desk"
+      knowledge: returning               # new | returning
+      goal: "Check on a crawl without a desk"
+      tasks: one sentence per view
+      size: phone                        # an id from Ariadne's sizes table; SimMan keeps it as given
+      device: "390x844@2,touch"          # the SimMan device string; must agree with size
+      point_of_view: "You know Ariadne well and are using it one-handed on a phone."
+      storage_state: null                # optional
+      Read at run time by this PR: `device` and `storage_state`.
+      The persona enters the judge prompt as a header only. Criterion questions are identical across personas.
+      A persona has no condition. The dark sweep is a capture condition; the `low-vision` persona's zoom is
+      its size.
+  - id: C15
+    role: "consumes (the values behind the smoke check)"
+    file: "scenarios/ui-quality/sizes.yaml"
+    fields: |
+      phone: 390x844, scale 2, touch. A persona's `device` string must agree with its `size` id; for
+      `phone-check-in` that is "390x844@2,touch". SimMan does not read the sizes table; Ariadne's loader
+      checks the agreement.
+  - id: C5
+    role: "consumes (one field of the run report)"
+    file: "the file named by `simman run --report <file>`"
+    fields: |
+      device: the device the run used. With `--persona` and no `--device` flag it is the persona's device.
+      The allowlist is unchanged: no persona text, no storage-state content.
+  - id: C17
+    role: "consumes (the SimMan smoke run)"
+    file: "scripts/ui-quality/simman-smoke.ts"
+    fields: |
+      1. `npm test` holds in the integration worktree at the candidate SHA.
+      2. A sandbox instance is started in the mode the story names (`look`), with `data: fixture`.
+      3. The story's scenario, scenarios/ui-quality/smoke/simman-pr7-personas.yaml, runs against the
+         instance's base URL.
+      4. The run counts as succeeded when the exit code is 0 and the truth the story names holds (here: a run
+         with a phone persona and no `--device` flag reports the persona's device).
+      5. A ledger line of kind `smoke` is appended.
+      6. Only then does a commit in Ariadne move the pin to that SHA.
+  - id: C7
+    role: "produces (moves the pin)"
+    file: "scenarios/ui-quality/simman.pin"
+    fields: |
+      One line: a 40-character SHA on the integration branch. The integration branch is append-only.
+  - id: C6
+    role: "consumes (through the smoke run)"
+    file: "<instance>/state.json"
+    fields: |
+      base_url, pid: the base URL comes from this file only, after the liveness check (pid alive, GET 200).
+      mode: `look` here (a deny-all stub). data: must be `fixture`.
+  - id: C14
+    role: "produces (appends one line)"
+    file: "docs/ui-quality/spend-ledger.jsonl"
+    fields: |
+      { "schema": 1, "ts": …, "story": "simman-pr7-personas", "kind": "smoke", "provider": …, "model": …,
+        "calls": 0, "input_tokens": 0, "output_tokens": 0, "usd": 0.0, "estimated": false }
+      The smoke run makes no vision call.
+files_to_modify:
+  - file: "simman:engine/persona.mjs"
+    change: "NEW: load a persona file through the C3 validator of engine/judge.mjs and return the browser options it carries (device, storage state)"
+  - file: "simman:cli/config.mjs"
+    change: "resolveBrowserOptions (:93-115) places the persona's `device` and `storage_state` between the flag and the config file"
+  - file: "simman:cli/run.mjs"
+    change: "`persona` in the flag table (:62-82) and USAGE; the file is loaded before providers and browser options are resolved (:109-116), and a broken file exits 2"
+  - file: "simman:cli/__tests__/persona.test.mjs"
+    change: "NEW: precedence for device and storage state; a broken persona; the example persona validates; question text byte-identical across two personas"
+  - file: "simman:docs/judge.md"
+    change: "Created by simman-pr5-judge-stored-image in this epic (not at c7d8643): gains a persona section with what `run` reads from a persona and the documented order"
+  - file: "simman:scenarios/example-persona.yaml"
+    change: "NEW: a public example persona for SimMan's own example scenario"
+  - file: "simman:CHANGELOG.md"
+    change: "`[Unreleased]` entry (SimMan's contributing rule; the outline's file list for this PR does not name the file)"
+  - file: scenarios/ui-quality/smoke/simman-pr7-personas.yaml
+    change: "NEW (Ariadne): `goto` a fixture view and one viewport `capture`, run with a phone persona and no --device flag"
+  - file: scenarios/ui-quality/simman.pin
+    change: "Ariadne, created by proof-grade-home in this epic: its one line becomes the candidate SHA after the smoke run"
+    shared_append: true
+    shared_append_note: "Shared file: many stories move its one line. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
+  - file: docs/ui-quality/spend-ledger.jsonl
+    change: "Ariadne, created by proof-grade-home in this epic: one appended line of kind `smoke` with `calls: 0`"
+    shared_append: true
+    shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
+code_examples:
+  - title: "Today's order for the device: flag, then config file, then environment, then default (cli/config.mjs:93-105)"
+    file: /pantheon/code/simman/cli/config.mjs
+    snippet: |
+      export function resolveBrowserOptions({ flags = {}, data = {}, env = process.env } = {}) {
+        const deviceValue = flags.device !== undefined ? flags.device : data.device;
+        const device = deviceValue !== undefined
+          ? parseDevice(deviceValue)
+          : {
+            viewport: {
+              width: Number(env.VIEWPORT_W ?? 1280),
+              height: Number(env.VIEWPORT_H ?? 800),
+            },
+            deviceScaleFactor: 1,
+            isMobile: false,
+            hasTouch: false,
+          };
+  - title: "The same order for signed-in state (cli/config.mjs:106-108)"
+    file: /pantheon/code/simman/cli/config.mjs
+    snippet: |
+      const selectedState = flags['storage-state'] !== undefined
+        ? flags['storage-state']
+        : data.storageState;
+  - title: "Where the scenario and the options are loaded, and a bad input exits 2 (cli/run.mjs:109-116)"
+    file: /pantheon/code/simman/cli/run.mjs
+    snippet: |
+      let loaded; let providers;
+      try {
+        loaded = loadScenario(file);
+        providers = resolveProviders({ flags: values });
+      } catch (e) {
+        errLog(`error: ${e.message}`);
+        return 2;
+      }
+  - title: "What a persona's `device` string becomes once parsed (engine/browser-context.mjs:11-19)"
+    file: /pantheon/code/simman/engine/browser-context.mjs
+    snippet: |
+      const width = Number(match[1]);
+      const height = Number(match[2]);
+      const deviceScaleFactor = match[3] === undefined ? 1 : Number(match[3]);
+      if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0 ||
+          !Number.isFinite(deviceScaleFactor) || deviceScaleFactor <= 0) {
+        throw new Error(`invalid device "${value}"; width and height must be positive integers and scale must be positive`);
+      }
+      const touch = match[4] === 'touch';
+      return { viewport: { width, height }, deviceScaleFactor, isMobile: touch, hasTouch: touch };
+design_decisions:
+  - decision: "The order is: explicit flag, then persona, then config file, then the VIEWPORT_W and VIEWPORT_H environment values, then the 1280x800 default. It applies to the device and to the storage state alike, and is implemented in resolveBrowserOptions."
+    rationale: "Acceptance criterion 2 and design section 3.3 (PR 7: device and storage-state precedence in resolveBrowserOptions). The persona slots into the one place the existing order lives, so the existing flag and config tests keep their meaning."
+  - decision: "engine/persona.mjs loads a persona through the C3 validator PR 5 exports from engine/judge.mjs. It defines no schema of its own."
+    rationale: "C3: the schema owner is simman-pr5-judge-stored-image, and this story adds no field. Two validators would drift."
+  - decision: "From a persona, a run reads only `device` and `storage_state`. `size` is kept as given and not interpreted; `device` must pass parseDevice; a `storage_state` path goes through validateStorageState."
+    rationale: "C3 says `device` is the SimMan device string and must agree with `size`, an id of Ariadne's sizes table that SimMan cannot read. The agreement is checked by Ariadne's loader."
+  - decision: "The header test builds the prompt for two personas with PR 5's exported prompt builder and compares the question section byte for byte."
+    rationale: "Criterion 3 and C3: the persona enters the prompt as a header only, and criterion questions are identical across personas, so a score difference between personas cannot come from a different question."
+  - decision: "Proposed, where the outline is silent: a judging look step that names a rubric and no persona of its own is judged as the run's `--persona`; and a relative `storage_state` is resolved against the persona file's folder."
+    rationale: "Criterion 1 says `--persona` works on `run` as it does on `judge`; the only prompt a run builds is a judging look's. A persona file must mean the same thing wherever the command is started from."
+  - decision: "The public example persona describes a user of SimMan's own example scenario and uses a generic id and task."
+    rationale: "Criterion 4 and the public-repository rule: public evidence uses SimMan's own fixtures. Ariadne's personas stay in Ariadne."
+  - decision: "The smoke run uses scenarios/ui-quality/personas/phone-check-in.yaml and no key. If that file is not there yet, the smoke run uses a phone persona written in /pantheon scratch with the same device string."
+    rationale: "The file comes from rubric-core-two-personas, which is not a dependency of this story. The smoke truth needs only a C3-valid persona whose device is the phone size."
+cross_cutting:
+  - {concern: documentation, action: "SimMan: docs/judge.md (the persona section and the documented order), the USAGE text in cli/run.mjs, scenarios/example-persona.yaml as the public example, CHANGELOG.md `[Unreleased]`. Ariadne: no document changes."}
+risks:
+  - {severity: medium, description: "A persona silently overrides a device the operator set, or a config device overrides the persona, and a session captures at the wrong size.", mitigation: "One documented order, tested in both directions; the run report names the device used, and the smoke run checks it against the persona."}
+  - {severity: medium, description: "A persona's storage state leaks cookies or tokens into a report or an error.", mitigation: "The path goes through the existing validateStorageState; only the path is ever reported; the existing assertNoSecrets tests must still hold. Ariadne's personas set `storage_state: null`."}
+  - {severity: medium, description: "The persona changes what is asked, so scores differ between personas for a reason other than point of view.", mitigation: "The header-only rule, with a byte-identical test on the question text."}
+  - {severity: medium, description: "Outline risk 16: a public SimMan branch or PR shows Ariadne material, or a tag publishes to npm.", mitigation: "The example persona is generic; the review step searches the diff, the example, commit messages and PR text; criterion 9 checks the tag list."}
+  - {severity: low, description: "PRs 6 and 7 are not on the critical path and slip.", mitigation: "The first grade needs PRs 1 to 5 only; the full-width grade (baseline-full-capture) is the only story that waits for this one."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      `simman-pr7-personas` · Step 7 · medium · Personas at run time
+      Depends on: `simman-pr6-look-step`. Parallel: bounded-slice: SimMan only. Base branch: PR 6's.
+      Contracts: uses the C3 schema that PR 5 owns; adds no field to it.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) `--persona <file>` works on `run`, as it does on `judge` since PR 5. (2) A persona's `device` and
+      optional `storage_state` beat the config file's; an explicit flag beats the persona; the order is
+      documented. (3) The persona enters the prompt as a header; a test shows the criterion questions are
+      byte-identical across two personas. (4) The public example uses SimMan's own fixture. (5) Smoke run in
+      `look` mode: a run with a phone persona and no `--device` flag reports the persona's device; the pin
+      moves (C17).
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      C3. The persona enters the judge prompt as a header only. Criterion questions are identical across
+      personas. A persona has no condition. The dark sweep is a capture condition (C5) named in C2. The
+      `low-vision` persona's zoom is its size.
+      device: "390x844@2,touch"          # the SimMan device string; must agree with size
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      | 7 | Personas | Data plus prompt text, with device and storage-state precedence in
+      `resolveBrowserOptions` |
+      What a SimMan PR may show. No Ariadne screenshots, no `/pantheon` paths, no vault entry names. Public
+      evidence uses SimMan's own fixtures; smoke evidence against Ariadne stays in `/pantheon` scratch.

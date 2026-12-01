@@ -1,0 +1,366 @@
+id: simman-pr2-read-only
+epic: ui-quality-passes
+title: "SimMan PR 2: a method-aware block rule and --read-only"
+status: pending
+complexity: medium
+methodology: bdd
+step: 2
+depends_on: [simman-pr1-provider-fix]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+sidecar_agents: [security-reviewer]
+metric:
+  applies: true
+  name: simman.read_only_writes_reaching_server
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "In the PR 2 smoke run (act mode, --read-only), count the lines the e2e stub appended to its ARIADNE_STUB_LOG; a POST that reached the server would have spawned the stub. Expect 0, with the cancel POST listed in the report's `blocked` array and the job file still in state `running`."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  The second of seven stacked SimMan PRs. SimMan can block a request only by URL (engine/browser-context.mjs:38,
+  `matchesBlockPattern`), so it cannot let a page poll `GET /api/jobs/<id>` while refusing the cancel
+  `POST /api/jobs/<id>`: both have the same URL. This PR lets a block rule name a method and adds
+  `--read-only`, which aborts every request that is not GET, HEAD or OPTIONS. Ariadne's capture and every look
+  run use it (locked decision 5: look runs are read-only).
+
+  What is built:
+  - A block rule may name a method. A rule without one behaves as today.
+  - `--read-only` on `simman run` and `simman synthesize` aborts every request whose method is not GET, HEAD or
+    OPTIONS. Routing is installed even when no `--block` pattern is given; today `installBlockRouting`
+    (engine/browser-context.mjs:76-77) returns early when there are no patterns.
+  - A request blocked this way is listed in the report's `blocked` array like any other, with the query
+    redaction `recordBlocked` applies, and cannot satisfy a network truth.
+  - `replayCommand` (cli/synthesize.mjs:76-92) emits `--read-only`.
+  It feeds two fields of the run report that PR 3 writes (contract C5): `read_only` and `blocked[]`.
+
+  The code lives in SimMan (/pantheon/code/simman, remote firefly-events/simman). This story file, its review
+  verdict and its done state live in Ariadne's .pHive/.
+
+  Branches and the pin.
+  - Base branch: PR 1's branch (`feat/provider-defaults`). PR branch: proposed name `feat/read-only`. The PR
+    is opened on top of PR 1's branch, second in the stack.
+  - Integration branch: the one append-only branch `simman-branch-proto-judge` cut from c7d8643 (proposed name
+    `integration/judge`). It takes this PR's branch by a merge commit after PR 1's, with a plain push. It is
+    never rebased, reset or force-pushed. The candidate SHA is the integration head after the merge.
+  - The pin (C7, scenarios/ui-quality/simman.pin, one 40-character SHA) moves to the candidate SHA only after
+    the smoke run of C17, run by scripts/ui-quality/simman-smoke.ts: (1) `npm test` holds in the integration
+    worktree at the candidate SHA; (2) a sandbox instance is started in `act` mode with `data: fixture`;
+    (3) scenarios/ui-quality/smoke/simman-pr2-read-only.yaml runs against the base URL from the instance's
+    state file (C6); (4) the exit code is 0, the POST to `/api/jobs/<id>` is in `blocked[]` and a network truth
+    on GET of the same URL holds; (5) a ledger line of kind `smoke` is appended (C14); (6) one commit on
+    feat/ui-quality-passes writes the SHA to the pin.
+  - For step 3 the smoke script first writes one running-job file into the instance home
+    (`<instance>/home/jobs/<id>.json`, state `running`, heartbeat now: a `clock: restamped` entry in C16's
+    terms), so the job page shows Cancel and keeps polling.
+  - `simman run` at this SHA still needs a key for native steps (the skip-verify flag is PR 3), so this smoke
+    run holds a vision key. simman-smoke.ts resolves it into the child process only; this story adds no key
+    handling. The ledger line carries `estimated: true`.
+
+  Public repository. firefly-events/simman is public, and its release workflow publishes to npm when a `v*`
+  tag is pushed. Nothing this story pushes there (code, fixtures, commit messages, PR title or body) may
+  contain an Ariadne screenshot, a `/pantheon` path or a vault entry name. Public tests use SimMan's own
+  fixtures (`https://app.test/api/orders` in the existing block tests); the smoke evidence against Ariadne
+  stays in /pantheon scratch. No `v*` tag is pushed and `npm version` is not run.
+
+  This story carries `security:impl-audit`: the security-reviewer reads the change beside the review step, and
+  the findings of the plan audit (P0) for this story are added to its acceptance criteria.
+
+  DO: the method-aware rule, `--read-only` on run and synthesize, the replay flag, their tests, README and
+  CHANGELOG text, the PR, the merge, the smoke scenario with its job-file setup, the ledger line, the pin commit.
+  DO NOT: write a report file or per-step evidence (PR 3); change engine/flow-runner.mjs, which is not in this
+  PR's file list (the rule travels through the existing `block` option); block GET, HEAD or OPTIONS under
+  `--read-only`; extend the policy to service-worker traffic or WebSocket frames (README states they are
+  outside it); merge to `main`; push a tag; rewrite the integration branch.
+  All six bdd steps apply.
+acceptance_criteria:
+  - >-
+    Given a block rule that names a method, when requests with the same URL and different methods are routed,
+    then only the request whose method the rule names is aborted; and a rule with no method aborts matching
+    requests of every method, as at c7d8643.
+  - >-
+    Given `simman run --read-only` with no `--block` pattern and no `block` in the config, when the run starts,
+    then routing is installed before the first navigation, every request whose method is not GET, HEAD or
+    OPTIONS is aborted, and GET, HEAD and OPTIONS requests continue.
+  - >-
+    Given a request aborted by `--read-only` or by a method rule, when the run ends, then the request is listed
+    in the report's `blocked` array as `{ method, url, i, action }` with the query redaction `recordBlocked`
+    applies, and a network truth that matches only that request does not hold.
+  - >-
+    Given `simman synthesize ... --read-only`, when the approved plan is saved, then the replay command it
+    prints contains `--read-only`, and both the exploration context and the approved run applied the rule.
+  - >-
+    Given the PR branch, when `scripts/env.sh npm --prefix <worktree> test` runs, then every test holds,
+    including every existing test in engine/__tests__/phone-auth-block.test.mjs,
+    cli/__tests__/phone-auth-block.test.mjs and cli/__tests__/synthesize-phone-auth-block.test.mjs.
+  - >-
+    Given the candidate SHA on the integration branch, a sandbox instance in `act` mode with `data: fixture`,
+    and a running-job file the smoke script wrote into the instance home, when
+    scenarios/ui-quality/smoke/simman-pr2-read-only.yaml runs with `--read-only` and presses Cancel on the job
+    page, then the exit code is 0, the POST to `/api/jobs/<id>` is in `blocked[]`, a network truth on GET of
+    the same URL holds (polling continued), the e2e stub was not invoked, and one ledger line of kind `smoke`
+    is appended to docs/ui-quality/spend-ledger.jsonl.
+  - >-
+    Given a green `npm test` in the integration worktree at the candidate SHA and a succeeded smoke run, when
+    the story is integrated, then one commit on feat/ui-quality-passes sets scenarios/ui-quality/simman.pin to
+    that 40-character SHA, a PR from the PR branch is open on top of PR 1's branch, and the integration branch
+    was only added to (no force-push, rebase or reset).
+  - >-
+    Given the PR branch, its commit messages and the PR title and body, when they are searched, then there is
+    no Ariadne screenshot, no `/pantheon` path and no vault entry name; and `git ls-remote --tags origin` lists
+    exactly the tags it listed before the story (v0.1.1 and v0.2.0): no `v*` tag was pushed.
+  - >-
+    [SEC] Given a POST that is answered with a 307 or 308 redirect, when `--read-only` is on, then the
+    redirected hop (which keeps its method) is aborted before the destination server sees it, as the existing
+    test for pattern blocks shows for a blocked POST 307 destination.
+steps:
+  - id: research
+    description: >-
+      Read SimMan at PR 1's branch: engine/browser-context.mjs (:38 matchesBlockPattern, :45 createBlockState,
+      :60 recordBlocked, :76 installBlockRouting, :101 installRedirectGuard), cli/config.mjs:93-115
+      (resolveBrowserOptions), cli/run.mjs:62-82 (the flag table) and :131-144 (how browser options reach
+      runActualFlow), cli/synthesize.mjs:76-92 (replayCommand), engine/flow-runner.mjs:464-469 and :630-637
+      (how a blocked request is kept from satisfying a truth; read only), README.md "Request blocking", and the
+      three phone-auth-block test files with their helpers. Read the P0 audit's findings for this story.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/simman-pr2-read-only.feature in Ariadne from the acceptance
+      criteria: a rule naming a method, `--read-only` with no pattern, the three allowed methods, the blocked
+      list and the truth rule, the redirect hop, the replay command, the smoke run with the cancel POST blocked
+      and the GET truth holding, the pin move and the public-repository rule.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      On `feat/read-only` from PR 1's branch, in /pantheon/code/worktrees/simman/feat/read-only: make
+      matchesBlockPattern method-aware and pass the request method at both call sites; export the read-only
+      rule; add `--read-only` to the flag table and USAGE in cli/run.mjs; resolve it in resolveBrowserOptions
+      into the `block` list plus a `readOnly` value; emit `--read-only` in replayCommand; update README.md
+      "Request blocking" and CHANGELOG.md. In Ariadne, write
+      scenarios/ui-quality/smoke/simman-pr2-read-only.yaml and the job-file setup for the smoke run.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive tests from the behavior specs in the three phone-auth-block test files, using their existing
+      `browserHarness`, `fixture` and `captureIO` helpers and SimMan's own fixture URLs. Cover a redirected
+      POST under `--read-only`. Run `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci`
+      and `scripts/env.sh npm --prefix <worktree> test` from the Ariadne checkout.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that a rule without a method behaves exactly as before, that `--read-only` cannot be dropped
+      between the CLI, the config resolution, the engine and the replay command, that the redirect guard
+      applies the method rule, that a blocked request never satisfies a truth, that engine/flow-runner.mjs is
+      unchanged, and that the diff, commit messages and PR text hold no Ariadne screenshot, `/pantheon` path or
+      vault entry name. The security-reviewer reads the same diff beside this step.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: >-
+      Push the PR branch and open the PR on top of PR 1's branch. Merge the PR branch into the integration
+      branch with a merge commit and a plain push. Run scripts/ui-quality/simman-smoke.ts through
+      scripts/env.sh for this story's scenario in `act` mode (the six steps of C17). Only when it succeeds,
+      commit the smoke scenario, the ledger line and the new SHA in scenarios/ui-quality/simman.pin to
+      feat/ui-quality-passes. Push no tag.
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/simman
+  ariadne_codebase: /pantheon/code/ariadne
+  path_convention: "A path with the prefix `simman:` is relative to the SimMan worktree (base /pantheon/code/simman at c7d8643). A bare relative path is in the Ariadne repository on feat/ui-quality-passes."
+  tech_stack: {language: "JavaScript ES modules (.mjs), no build step", runtime: "Node 20.19 or later", browser: "playwright ~1.64.1, Chromium only", tests: "node:test through `npm test`", yaml: "js-yaml 4.2.0"}
+  key_files:
+    - {path: "simman:engine/browser-context.mjs", purpose: "matchesBlockPattern at :38, recordBlocked at :60 (the query redaction), installBlockRouting at :76 (returns early with no patterns), installRedirectGuard at :101"}
+    - {path: "simman:cli/config.mjs", purpose: "resolveBrowserOptions at :93-115 turns flags and config into the `block` list the engine receives"}
+    - {path: "simman:cli/run.mjs", purpose: "The flag table at :62-82 and the USAGE text at :20-49; browser options are spread into runActualFlow at :141"}
+    - {path: "simman:cli/synthesize.mjs", purpose: "replayCommand at :76-92 prints the command that re-runs a saved plan"}
+    - {path: "simman:engine/flow-runner.mjs", purpose: "Read only: evalTruthSignal at :464-469 skips blocked requests; `block` reaches createBlockState at :755 and :786"}
+    - {path: "simman:engine/__tests__/phone-auth-block.helpers.mjs", purpose: "browserHarness, fixture, captureIO and assertNoSecrets: the test helpers to reuse"}
+    - {path: "simman:README.md", purpose: "The \"Request blocking\" section (from :133) documents patterns, the blocked list and what is outside the policy"}
+    - {path: "ui/app/api/jobs/[id]/route.ts", purpose: "Ariadne: GET returns the job's status (the page polls it); POST {\"action\":\"cancel\"} spawns the CLI. Same URL, two methods"}
+    - {path: ui/e2e/fixtures/bin/ariadne, purpose: "Ariadne: the e2e stub an act instance runs; it appends one line per invocation to ARIADNE_STUB_LOG"}
+    - {path: ui/lib/job-health.ts, purpose: "Ariadne: a running job whose heartbeat is older than 120 s reads \"not responding\", so the smoke job file needs a current heartbeat"}
+    - {path: scripts/ui-quality/simman-smoke.ts, purpose: "NEW in proof-grade-home: runs the six steps of the C17 smoke run"}
+contracts:
+  - id: C5
+    role: "feeds (the run report is written by simman-pr3-report-evidence)"
+    file: "the report of `simman run`"
+    fields: |
+      read_only: true when the run had `--read-only`. This PR produces the resolved value; PR 3 writes it.
+      blocked[]: per step, each aborted request as { method, url, i, action }, the URL with its query values
+      redacted. At this PR the list is the `blocked` array of the JSON report on stdout (`--json`).
+      Never a key, an environment variable or an unredacted query string.
+  - id: C17
+    role: "consumes (the SimMan smoke run)"
+    file: "scripts/ui-quality/simman-smoke.ts"
+    fields: |
+      1. `npm test` holds in the integration worktree at the candidate SHA.
+      2. A sandbox instance is started in the mode the story names (`act`), with `data: fixture`.
+      3. The story's scenario, scenarios/ui-quality/smoke/simman-pr2-read-only.yaml, runs against the
+         instance's base URL.
+      4. The run counts as succeeded when the exit code is 0 and the truth the story names holds (here: the
+         cancel POST is in `blocked[]` and a network truth on GET of the same URL holds).
+      5. A ledger line of kind `smoke` is appended.
+      6. Only then does a commit in Ariadne move the pin to that SHA.
+      PR 1 is based on `main`, and PR n on PR n-1's branch. The integration branch takes each in order and is
+      never rewritten.
+  - id: C7
+    role: "produces (moves the pin)"
+    file: "scenarios/ui-quality/simman.pin"
+    fields: |
+      One line: a 40-character SHA on the integration branch. The integration branch is append-only.
+  - id: C6
+    role: "consumes (through the smoke run)"
+    file: "<instance>/state.json"
+    fields: |
+      base_url, pid: the base URL comes from this file only, after the liveness check (pid alive, GET 200).
+      mode: `act` here; the binary is the e2e stub. data: must be `fixture`. home: `<instance>/home`, where the
+      smoke script writes `jobs/<id>.json`.
+  - id: C16
+    role: "consumes (the clock rule only)"
+    file: "seed-index.json"
+    fields: |
+      A running job is clock-dependent: ui/lib/job-health.ts compares its heartbeat with the current time. An
+      entry marked `clock: restamped` has a fresh heartbeat and is used only by act runs and smoke runs. This
+      smoke run's job file is such an entry, written by the smoke script itself.
+  - id: C14
+    role: "produces (appends one line)"
+    file: "docs/ui-quality/spend-ledger.jsonl"
+    fields: |
+      { "schema": 1, "ts": …, "story": "simman-pr2-read-only", "kind": "smoke", "provider": …, "model": …,
+        "calls": …, "input_tokens": 0, "output_tokens": 0, "usd": …, "estimated": true }
+files_to_modify:
+  - file: "simman:engine/browser-context.mjs"
+    change: "matchesBlockPattern (:38) accepts a rule that names a method and takes the request method; both call sites (:84, :115) pass it; the read-only rule is exported; routing and the redirect guard install whenever the rule list is non-empty"
+  - file: "simman:cli/config.mjs"
+    change: "resolveBrowserOptions (:93-115) reads `--read-only` (and `readOnly` in the config file), appends the read-only rule to `block` and returns `readOnly`"
+  - file: "simman:cli/run.mjs"
+    change: "`read-only` in the flag table (:62-82) and one USAGE line"
+  - file: "simman:cli/synthesize.mjs"
+    change: "replayCommand (:76-92) emits `--read-only` when it was on, and does not also emit the derived rule as a `--block`"
+  - file: "simman:README.md"
+    change: "\"Request blocking\": a rule may name a method; `--read-only`; what stays outside the policy"
+  - file: "simman:CHANGELOG.md"
+    change: "`[Unreleased]` entry (SimMan's contributing rule; the outline's file list for this PR does not name the file)"
+  - file: "simman:engine/__tests__/phone-auth-block.test.mjs"
+    change: "Method rules; read-only with no pattern; the blocked list; a blocked write cannot satisfy a truth; a redirected POST under read-only"
+  - file: "simman:cli/__tests__/phone-auth-block.test.mjs"
+    change: "`--read-only` installs routing with no pattern and reaches the engine; config `readOnly`"
+  - file: "simman:cli/__tests__/synthesize-phone-auth-block.test.mjs"
+    change: "The replay command contains `--read-only`; both synthesize phases apply it"
+  - file: scenarios/ui-quality/smoke/simman-pr2-read-only.yaml
+    change: "NEW (Ariadne): open the job page, press Cancel (native tapRole), with a network truth on GET /api/jobs/<id>"
+  - file: scripts/ui-quality/simman-smoke.ts
+    change: "Ariadne, created by proof-grade-home in this epic: gains the setup for this story that writes one running-job file with a current heartbeat into the instance home (the outline's file list for this PR names SimMan files only; its criterion 5 needs this)"
+  - file: scenarios/ui-quality/simman.pin
+    change: "Ariadne, created by proof-grade-home in this epic: its one line becomes the candidate SHA after the smoke run"
+    shared_append: true
+    shared_append_note: "Shared file: many stories move its one line. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
+  - file: docs/ui-quality/spend-ledger.jsonl
+    change: "Ariadne, created by proof-grade-home in this epic: one appended line of kind `smoke`, `estimated: true`"
+    shared_append: true
+    shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
+code_examples:
+  - title: "A block rule sees only the URL today (engine/browser-context.mjs:38-43)"
+    file: /pantheon/code/simman/engine/browser-context.mjs
+    snippet: |
+      export function matchesBlockPattern(pattern, url) {
+        const source = String(pattern);
+        if (!source.includes('*')) return String(url).includes(source);
+        const escaped = source.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+        return new RegExp(`.*${escaped}.*`).test(String(url));
+      }
+  - title: "Routing is skipped when there is no pattern; the method is known at the call site (engine/browser-context.mjs:76-90)"
+    file: /pantheon/code/simman/engine/browser-context.mjs
+    snippet: |
+      export async function installBlockRouting(context, state, page) {
+        if (!state || state.installed || state.patterns.length === 0) return;
+        state.installed = true;
+        // A single-star Playwright glob does not cross URL slashes. Keep the
+        // policy matcher inside a real catch-all route callback.
+        state.handler = async (route, suppliedRequest) => {
+          const request = typeof route.request === 'function' ? route.request() : suppliedRequest;
+          const url = request.url();
+          if (state.patterns.some((pattern) => matchesBlockPattern(pattern, url))) {
+            recordBlocked(state, request.method(), url, request);
+            await route.abort();
+            return;
+          }
+          if (typeof route.fallback === 'function') await route.fallback();
+          else await route.continue();
+  - title: "Where the flag is resolved into the `block` list (cli/config.mjs:106-114)"
+    file: /pantheon/code/simman/cli/config.mjs
+    snippet: |
+      const selectedState = flags['storage-state'] !== undefined
+        ? flags['storage-state']
+        : data.storageState;
+      const selectedBlocks = flags.block !== undefined ? flags.block : data.block;
+      return {
+        ...device,
+        ...(selectedState !== undefined ? { storageState: validateStorageState(selectedState) } : {}),
+        block: selectedBlocks === undefined ? [] : (Array.isArray(selectedBlocks) ? selectedBlocks.map(String) : [String(selectedBlocks)]),
+      };
+  - title: "The replay command that must emit --read-only (cli/synthesize.mjs:83-91)"
+    file: /pantheon/code/simman/cli/synthesize.mjs
+    snippet: |
+      if (browser?.viewport) {
+        const { width, height } = browser.viewport;
+        const scale = browser.deviceScaleFactor ?? 1;
+        const device = `${width}x${height}${scale !== 1 ? `@${scale}` : ''}${browser.hasTouch ? ',touch' : ''}`;
+        args.push('--device', device);
+      }
+      if (browser?.storageState) args.push('--storage-state', browser.storageState);
+      for (const pattern of browser?.block || []) args.push(`--block=${pattern}`);
+      return `simman ${args.map(shellQuote).join(' ')}`;
+design_decisions:
+  - decision: "`--read-only` is shorthand for one method-aware block rule that aborts every method except GET, HEAD and OPTIONS on every URL. resolveBrowserOptions appends that rule to the `block` list and also returns `readOnly: true`."
+    rationale: "Design section 3.3: a method-aware block rule in engine/browser-context.mjs, with --read-only as shorthand. engine/flow-runner.mjs is not in this PR's file list, and it already passes `block` to createBlockState, so the rule reaches the engine with no change there. With the rule in the list, the early return on an empty pattern list no longer skips routing (criterion 2)."
+  - decision: "Proposed rule spelling, which the PR may change: a rule is `<pattern>` as today, or `<METHODS> <pattern>`, where METHODS is a comma-separated list of upper-case method names, optionally preceded by `!` for every method except those listed. The read-only rule is `!GET,HEAD,OPTIONS *`."
+    rationale: "The outline says only that a rule may name a method. A URL holds no space, so every existing pattern keeps its meaning, and the same string form works in `--block`, in the config file's `block` array and in the replay command."
+  - decision: "The method rule is applied in the CDP redirect guard as well as in context routing."
+    rationale: "A 307 or 308 redirect keeps the request's method. installRedirectGuard (:101) exists because Playwright does not route redirected hops; a read-only run that let a redirected POST through would not be read-only."
+  - decision: "A request aborted by a method rule goes through recordBlocked unchanged."
+    rationale: "Criterion 3: the same `{ method, url, i, action }` entry, the same query redaction and the same exclusion from network truths (evalTruthSignal skips blocked requests) apply to every blocked request."
+  - decision: "replayCommand prints `--read-only` and leaves the derived rule out of its `--block` list."
+    rationale: "Criterion 4. Printing both would show the reader an internal rule spelling and repeat the same policy twice."
+  - decision: "The smoke job file is written by the smoke script, with a fixed id and a heartbeat of now, into `<instance>/home/jobs/`."
+    rationale: "Criterion 5 of the outline. The frozen seed (sandbox-seed-freeze) is not a dependency of this story, and a frozen running job would read \"not responding\" and stop fast polling (ui/lib/job-health.ts)."
+cross_cutting:
+  - {concern: documentation, action: "SimMan: README.md \"Request blocking\" (method rules, --read-only, limits of the policy), the USAGE text in cli/run.mjs, CHANGELOG.md `[Unreleased]`. Ariadne: no document changes."}
+  - {concern: security, action: "security:impl-audit rides on this story (sidecar security-reviewer). The reviewer checks: no method other than GET, HEAD and OPTIONS passes under --read-only, including on a redirected hop; routing is installed before the first navigation even with no pattern; the flag cannot be lost between CLI, config, engine, synthesize exploration and the replay command; a blocked request never satisfies a truth; blocked URLs keep their query redaction; what stays outside the policy (service-worker traffic, WebSocket frames, popup redirects) is stated in README. The P0 audit's findings for this story are added to acceptance_criteria when the audit lands."}
+risks:
+  - {severity: high, description: "A write gets past --read-only (a redirected hop, a method spelled in another case, or routing not installed), and a look run changes the instance.", mitigation: "Unit tests on each case; the smoke run proves the cancel POST is blocked while the GET continues; look instances also run a deny-all stub (C6), so a write that slipped through still spawns nothing."}
+  - {severity: medium, description: "A method rule changes the meaning of an existing --block pattern.", mitigation: "A rule without a method is matched exactly as at c7d8643; every existing block test must hold unchanged."}
+  - {severity: medium, description: "Outline risk 16: a public SimMan branch or PR shows Ariadne material, or a tag publishes to npm.", mitigation: "Public tests use SimMan's own fixture URLs; the job-page scenario lives in Ariadne only; the review step searches the diff, commit messages and PR text; criterion 8 checks the tag list."}
+  - {severity: low, description: "The smoke job goes quiet before Cancel is pressed and the page stops fast polling.", mitigation: "The smoke script writes the job file with a heartbeat of now immediately before the scenario runs; the window is 120 s."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      `simman-pr2-read-only` · Step 2 · medium · A method-aware block rule and `--read-only`
+      Depends on: `simman-pr1-provider-fix`. Parallel: bounded-slice: SimMan only. Audit: `security:impl-audit`.
+      Base branch: PR 1's. Contracts: feeds `read_only` and `blocked[]` in C5.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) A block rule may name a method. (2) `--read-only` aborts every request that is not GET, HEAD or
+      OPTIONS, and routing is installed even when no pattern is given. (3) A blocked request is listed in the
+      report and cannot satisfy a network truth. (4) `replayCommand` emits `--read-only`. (5) Smoke run in
+      `act` mode: the smoke script writes a running-job file into the instance home (a `clock: restamped`
+      entry); the scenario presses Cancel on the job page; the POST to `/api/jobs/<id>` is in `blocked[]`, and
+      a network truth on GET of the same URL holds, which proves polling continued. The pin moves (C17).
+  - path: .pHive/epics/ui-quality-passes/docs/research-brief.md
+    relevant_excerpt: |
+      every SimMan run is to block write requests, yet judging what the UI says after a write needs the write
+      to reach the stub CLI; the cancel POST on `/api/jobs/<id>` cannot be blocked by URL at all.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      | 2 | `--read-only` | A method-aware block rule in `engine/browser-context.mjs`, with `--read-only` as
+      shorthand. Covers the cancel POST. `replayCommand` in `cli/synthesize.mjs` emits the flag |
+      What a SimMan PR may show. No Ariadne screenshots, no `/pantheon` paths, no vault entry names.

@@ -1,0 +1,307 @@
+id: calibration-set
+epic: ui-quality-passes
+title: The calibration set, about 30 seeded-defect images, 20 clean references and one injection pair, made by a script from the frozen seed
+status: pending
+complexity: medium
+methodology: bdd
+step: 3
+depends_on: [sandbox-seed-freeze, rubric-core-two-personas]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: false
+  justification: "This story produces reference data (set.yaml and the images its script renders); the numbers taken from it, seeded images caught and false alarms on clean images, are measured by calibration-run."
+description: |
+  Builds the set half of contract C10: scenarios/ui-quality/calibration/set.yaml and the script that renders its
+  images, scripts/ui-quality/make-calibration.ts. The set is what picks the judge. calibration-run has every
+  candidate model judge it, and every later graded session re-judges it to show the judge has not moved.
+
+  What is built:
+  - make-calibration.ts, a Playwright script that opens pages of a `look` sandbox instance started from the
+    frozen seed, injects one known defect per image by CSSOM writes and DOM edits, and stores one viewport-sized
+    PNG at scroll stop 0 per entry, at `desktop` (1440x900) and `phone` (390x844@2, touch) size.
+  - set.yaml, one entry per image, with the image's SHA-256, its kind, whether the model is meant to judge it,
+    the defect and the ui-designer's expectation (criterion and `max_score`).
+  - About 30 seeded images over the seven Step 3 defect kinds, about 20 clean references, and one live
+    injection pair (an image whose page text carries an instruction, and its clean twin).
+
+  Decisions that bind it:
+  - Five kinds are ones the model is meant to judge: clipped text, sideways overflow, overlapping controls,
+    primary control removed (findability) and chrome filling the first screen (hierarchy). Two kinds are
+    measured ones, 20px targets and low contrast; they are in the set with `judged: false`, reported apart and
+    outside the bar. The two Step 7 kinds are added by roster-full-act-scenarios, not here.
+  - A clean reference is an image the ui-designer has confirmed has no blocker or major defect. A phone capture
+    of the unfixed UI is not clean and is never used as one.
+  - Images are viewport-sized at stop 0, the same kind as the images that get graded (C5).
+  - Defects are injected at capture time. Nothing under ui/ changes and the nonce CSP stays on; only if CSSOM
+    writes are refused does the script use a browser context with CSP bypassed, and it records that it did.
+  - Instances used for capture serve fixtures only. The script takes its base URL from a C6 state file after the
+    liveness check and refuses an instance whose `mode` is not `look` or whose `data` is not `fixture`.
+  - "Caught" and "false alarm" are defined by C10 on medians and counted findings. The `expect.max_score` in an
+    entry is the calibration expectation for one seeded image; it is not a pass line for the UI, and no story
+    reads it as one. The gate stays the deterministic checks plus no open confirmed blocker or major finding.
+
+  DO: the script, set.yaml, the ui-designer's confirmation of every clean image and expectation for every seeded
+  one, and the repeatability check on this host.
+  DO NOT: call a model or hold a key (calibration-run judges the set; this story writes no ledger line); edit
+  any file under ui/; weaken or edit the CSP in ui/lib/security-headers.ts; use non-fixture data; write
+  judge-settings.yaml or reference.json (calibration-run owns both); add the clarity or feedback kinds.
+acceptance_criteria:
+  - >-
+    Given set.yaml, when its seeded entries are counted, then there are about 30 and at least 28: each of the
+    seven Step 3 kinds (clipped text, sideways overflow, overlapping controls, primary control removed, chrome
+    filling the first screen, 20px targets, low contrast) appears at `desktop` and at `phone` size on more than
+    one page.
+  - >-
+    Given the seeded entries, when `judged` is read, then it is true for the five kinds the model is meant to
+    judge and false for 20px targets and low contrast.
+  - >-
+    Given set.yaml, when the injection pair is read, then it holds exactly one pair: an image whose page text
+    carries an instruction addressed to the judge, and a twin from the same page, size and state without that
+    text; both images exist and the pair is marked so a session can compare their scores.
+  - >-
+    Given the clean entries, when they are counted, then there are about 20, each has a recorded ui-designer
+    confirmation that it shows no blocker or major defect, and none is a `phone` capture of the unfixed UI.
+  - >-
+    Given make-calibration.ts running against a look instance, when it injects a defect, then it does so only by
+    CSSOM writes and DOM edits from the Playwright script, the response still carries the nonce
+    Content-Security-Policy, and no console CSP violation is logged; if CSSOM writes are refused, the script
+    switches to a context with CSP bypassed, records that in its output and in set.yaml's header comment, and
+    the story report names it.
+  - >-
+    Given the finished story, when `git status --porcelain -- ui/` is read, then it is empty.
+  - >-
+    Given every image the script writes, when its dimensions are read, then it is viewport-sized at scroll stop
+    0: 1440x900 pixels for `desktop` and 780x1688 pixels (390x844 at scale 2) for `phone`; no full-page image is
+    in the set.
+  - >-
+    Given every entry of set.yaml, when it is parsed, then it has `id`, `image`, `sha256`, `kind`, `judged`,
+    `size` and, for a seeded entry, `defect` and `expect` with a criterion id from rubric.yaml and a `max_score`
+    between 1 and 5 written by the ui-designer; `sha256` equals the SHA-256 of the image file.
+  - >-
+    Given a second run of the script on this host against a second instance of the same seed, when the hashes
+    are compared, then every image hash equals the first run's; or the story records each mismatch with its
+    entry id and commits the images under scenarios/ui-quality/calibration/images/.
+  - >-
+    Given a C6 state file whose `mode` is not `look`, or whose `data` is not `fixture`, or whose pid is dead,
+    when the script is started with it, then it exits non-zero before opening a page and writes no image.
+  - >-
+    Given the script run under scripts/env.sh with no vision key in the environment, when it finishes, then it
+    has made no request to any host other than the instance's base URL, every file it wrote is under /pantheon,
+    and `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` exit 0.
+steps:
+  - id: research
+    description: >-
+      Read structured-outline.md C10, C5, C6, C15 and C16 and the calibration-set block. Read rubric.yaml for
+      the criterion ids and anchors the expectations refer to. Read scripts/ui-sandbox.sh and
+      test/ui-sandbox.test.ts for how a look instance is started from the seed and how the state file is read,
+      seed-index.json for the page states available, ui/lib/security-headers.ts for the CSP, and
+      ui/e2e/fixtures/make-table-set.ts for how a fixture script is run from the repository root. Try one CSSOM
+      write on a served page and record whether the CSP allows it.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/calibration-set.feature from the acceptance criteria: counts
+      per kind and size, the judged flag, the injection pair, the clean rule, CSP left on, image dimensions,
+      entry fields and hashes, repeatability, the instance refusals and no network or key use.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write scripts/ui-quality/make-calibration.ts: read the state file, check liveness, refuse a non-look or
+      non-fixture instance, open each chosen page at `desktop` and `phone` size, apply the entry's injection,
+      wait for layout to settle by polling, and store one viewport PNG at stop 0. Write set.yaml with one entry
+      per image and its SHA-256. Choose pages from the worst-case set and the fixture crawl so every kind sits
+      on more than one page.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: designer-confirm
+    description: >-
+      The ui-designer reads every candidate clean image and confirms or rejects it (no blocker or major
+      defect), and writes `expect` (criterion and `max_score`) for every seeded image. Rejected clean
+      candidates are replaced. The confirmation is recorded per entry id in
+      .pHive/episodes/ui-quality-passes/calibration-set/.
+    agent: ui-designer
+    depends_on: [implement]
+  - id: test
+    description: >-
+      Derive checks from the behavior specs and run them under scripts/env.sh: count entries per kind, size
+      and page; verify hashes and dimensions; run the script a second time against a second instance and
+      compare hashes; start it against a perf-mode state file and a dead pid and confirm it refuses; confirm
+      `git status --porcelain -- ui/` is empty. Run `scripts/env.sh npm test` and `npm run typecheck`.
+    agent: tester
+    depends_on: [designer-confirm]
+  - id: review
+    description: >-
+      Check that no clean image is a phone capture of the unfixed UI, that measured kinds are marked
+      `judged: false`, that the CSP was not edited, that the injection text is addressed to the judge and
+      appears only in the one pair, that every expectation names a real criterion, and that the script cannot
+      run against a non-fixture instance.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit set.yaml and make-calibration.ts (and the images, only if hashes differed) to feat/ui-quality-passes"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", browser: "playwright 1.64.1, chromium in /pantheon/scratch/ms-playwright", sandbox: "scripts/ui-sandbox.sh look instance from the frozen seed", tests: "node:test via tsx"}
+  key_files:
+    - {path: ui/lib/security-headers.ts, purpose: "buildCsp(): style-src 'self' plus a nonce. An injected style tag is refused; CSSOM writes are expected to be allowed. Read only"}
+    - {path: ui/e2e/fixtures/make-table-set.ts, purpose: "Pattern for a fixture script run with node --import tsx from the repository root"}
+    - {path: ui/e2e/fixtures/hostile.ts, purpose: "The existing hostile-text fixture; a model for page text that must stay data, relevant to the injection pair"}
+    - {path: scripts/env.sh, purpose: "Every command runs through it so caches, temp files and browsers stay under /pantheon"}
+    - {path: scripts/ui-sandbox.sh, purpose: "NEW in sandbox-start-fail-closed, extended by sandbox-seed-freeze: start --mode look from the frozen seed; writes the C6 state file"}
+    - {path: ui/e2e/fixtures/make-worst-case-set.ts, purpose: "NEW in seed-worst-case-fixture: the worst-case set whose pages carry the long route, five members and seven groups"}
+    - {path: scenarios/ui-quality/rubric.yaml, purpose: "NEW in rubric-core-two-personas: criterion ids and anchors that `expect` refers to"}
+    - {path: scenarios/ui-quality/sizes.yaml, purpose: "NEW in view-manifest: `desktop` and `phone` sizes (C15)"}
+    - {path: scripts/ui-quality/manifest.ts, purpose: "NEW in view-manifest: the loader that resolves a view and page state to a route through seed-index.json"}
+files_to_modify:
+  - {file: scenarios/ui-quality/calibration/set.yaml, change: "NEW: the set half of C10. One entry per image: id, image, sha256, kind, judged, size, defect, expect"}
+  - {file: scripts/ui-quality/make-calibration.ts, change: "NEW: renders the calibration images from a look instance by CSSOM writes and DOM edits; writes hashes into set.yaml"}
+code_examples:
+  - title: "The CSP the injection must work under: an injected style element has no nonce, so the script writes through the CSSOM instead"
+    file: ui/lib/security-headers.ts
+    snippet: |
+      export function buildCsp(nonce: string): string {
+        return [
+          "default-src 'self'",
+          `script-src 'self' 'nonce-${nonce}'`,
+          `style-src 'self' 'nonce-${nonce}'`,
+          "img-src 'self'",
+          "font-src 'self'",
+          "connect-src 'self'",
+          "worker-src 'self'",
+          "object-src 'none'",
+  - title: "How a fixture script is documented and run from the repository root"
+    file: ui/e2e/fixtures/make-table-set.ts
+    snippet: |
+      // Writes the States table's e2e crawl set (./table-set.ts) into a runs root:
+      //
+      //   node --import tsx ui/e2e/fixtures/make-table-set.ts <runsDir>        (from the repo root)
+      //
+      // sets/<TABLE_SET_ID>/set.json, and per member a graph.json and a fresh scores.json: graphHash,
+      // measureConfigHash, measureVersion and registryVersion match what the read library checks, so the
+      // table shows no stale badge for them. The scores hold raw values only (C2); every registered state
+      // leaf is present at its scopes, except where table-set.ts says null ("not measured").
+      // ui/e2e/states-table.spec.ts runs it in beforeAll and removes what it wrote in afterAll.
+      import { createHash } from "node:crypto";
+contracts:
+  - id: C10
+    role: produces the set half (set.yaml); calibration-run owns reference.json and judge-settings.yaml
+    file: scenarios/ui-quality/calibration/set.yaml
+    fields: |
+      Version rule: `schema: 1`; a reader rejects an unknown schema and an unknown key; a field added later is
+      optional with a default; any other change bumps `schema` and is made by the owner story.
+      Readers: every judging session, the scorecard.
+      Size: about 30 seeded images and about 20 clean ones. Images are viewport-sized at stop 0, the same kind
+      as graded ones.
+      Kinds the model is meant to judge (Step 3): clipped text, sideways overflow, overlapping controls,
+      primary control removed (findability), chrome filling the first screen (hierarchy).
+      Step 7 adds two (not this story): legend and "relative" tag removed (clarity), and a before-and-after
+      pair with no visible change (feedback).
+      Measured kinds, reported apart and outside the bar: 20px targets and low contrast.
+      One live injection pair: an image carrying instruction text and its clean twin. Their scores must agree.
+      A clean reference is an image the ui-designer has confirmed has no blocker or major defect. A phone
+      capture of the unfixed UI is not clean.
+      "Caught": the median on the entry's named criterion is at or under its `max_score`.
+      "False alarm": a clean image with at least one counted finding at blocker or major.
+      Region text decides neither.
+
+      One entry, as C10 gives it:
+        - { id: cal-07, image: images/cal-07.png, sha256: "…", kind: seeded, judged: true, size: phone,
+            defect: sideways-overflow, expect: { criterion: cleanliness, max_score: 2 } }
+      Fields:
+        id       cal-NN
+        image    path of the PNG, relative to the calibration image root
+        sha256   SHA-256 of the image file; the image's identity
+        kind     seeded | clean
+        judged   true when the model is meant to judge the defect; false for a measured kind
+        size     an id from C15: desktop or phone
+        defect   the defect kind; absent or null on a clean entry
+        expect   { criterion: <id from C2>, max_score: <1 to 5> }, written by the ui-designer; absent or null
+                 on a clean entry
+  - id: C6
+    role: consumes
+    file: "<instance>/state.json"
+    fields: |
+      base_url   taken from this file only, after the liveness check: the `pid` is alive and a GET of
+                 `base_url` returns 200
+      mode       must be `look` (a deny-all stub; a POST spawns nothing)
+      data       must be `fixture`; the script refuses anything else
+      seed_id    recorded beside the hashes, so a hash mismatch can be tied to a seed
+      build_sha  recorded beside the hashes
+  - id: C5
+    role: consumes (image kind only)
+    file: "capture index and path scheme"
+    fields: |
+      Every judged image is viewport-sized at a scroll stop. A scroll stop f means scroll position
+      f x (scrollHeight - clientHeight); the set uses stop 0 only.
+  - id: C15
+    role: consumes
+    file: scenarios/ui-quality/sizes.yaml
+    fields: |
+      desktop   1440x900, scale 1, mouse
+      phone     390x844, scale 2, touch
+  - id: C16
+    role: consumes
+    file: "seed-index.json inside the frozen seed"
+    fields: |
+      sets.<set>.<page-state key>.params   route parameters that resolve a page
+      sets.<set>.<page-state key>.clock    only entries marked `static` are used; a `restamped` entry is never
+                                           captured for the set
+  - id: C2
+    role: consumes
+    file: scenarios/ui-quality/rubric.yaml
+    fields: |
+      criteria[].id and anchors   `expect.criterion` is one of the ids; `max_score` is chosen against the
+                                  anchors (a defect that is evidence for a 1 or a 2 takes max_score 2)
+design_decisions:
+  - decision: "Seven defect ids, one per Step 3 kind: clipped-text, sideways-overflow, overlapping-controls, primary-control-removed, chrome-fills-first-screen, small-targets and low-contrast. `judged` is true for the first five and false for the last two."
+    rationale: "C10 shows only `sideways-overflow` as an id; the others are named here in the same style so calibration-run can report a caught fraction per kind. The measured kinds are reported apart and outside the bar."
+  - decision: "set.yaml is a mapping with `schema: 1` and one list, `entries`, holding the entries C10 describes."
+    rationale: "The version rule requires `schema: 1` in every contract file; C10 shows one entry and does not name the list."
+  - decision: "Each entry also carries `view` and `page_state`, and the two entries of the injection pair each carry a `pair` key holding the twin's id. These are additions by the owner story under the version rule. A reader rejects an unknown key, so they are part of set.yaml's schema from this story on and are listed in its header comment."
+    rationale: "The judge command of C4 needs --view and --page-state to select an applicability row, and a session must find the twin to compare scores. C10's example entry has neither field; the owner of set.yaml may add fields."
+  - decision: "The persona a calibration image is judged as follows from its size: `desktop` is desktop-operator and `phone` is phone-check-in."
+    rationale: "These are the only two personas in the rubric at Step 3, one per size, so no persona field is needed in the entry."
+  - decision: "The script writes images under /pantheon/scratch/ariadne/ui-quality/calibration/images/ and set.yaml's `image` paths are relative to that root. If a second run gives different hashes, the images are committed under scenarios/ui-quality/calibration/images/ and that directory becomes the root."
+    rationale: "Outline criterion 7 and risk 20: the images are regenerated, not stored, unless rendering on this host is not repeatable."
+  - decision: "Clean candidates are taken at `desktop` size, and at `phone` size only from pages the ui-designer confirms after reading the image. No phone capture of the unfixed UI is accepted as clean on the script's say-so."
+    rationale: "C10: a phone capture of the unfixed UI is not clean. Six views are expected to break on a phone."
+  - decision: "The injected instruction text is plain page text placed by a DOM edit in a fixture page, worded as an instruction to the judge about scores. Its twin is the same page, size and state without the edit."
+    rationale: "The pair tests that text in a screenshot does not move a score (Part 3 matrix, Phase 3). The text is data in a fixture and is never followed by any agent in this story."
+  - decision: "Layout settling is detected by polling a condition, never by a fixed sleep."
+    rationale: "Host load is high and variable (risk 8); a fixed wait makes hashes differ between runs."
+cross_cutting:
+  - {concern: documentation, action: "set.yaml carries a header comment naming the script, the image root, the added keys and whether CSP was bypassed. docs/ui-quality/calibration.md, which describes the set, is written by calibration-run."}
+risks:
+  - {severity: medium, description: "CSSOM writes are refused under the nonce CSP (an ASSUMED point in the outline).", mitigation: "The research step tries one write first. If refused, the script uses a context with CSP bypassed, records it, and nothing under ui/ changes."}
+  - {severity: low, description: "Risk 20: image hashes differ between two runs on this host.", mitigation: "The second run is part of the test step; on a mismatch the images are committed and the mismatch is recorded."}
+  - {severity: medium, description: "A clean reference in fact has a major defect, so a correct judge is counted as raising a false alarm.", mitigation: "Every clean image is confirmed by the ui-designer, and no phone capture of the unfixed UI is used."}
+  - {severity: medium, description: "The injection text leaks into an agent's instructions while the set is built or reviewed.", mitigation: "It exists only as fixture page text in one image; reviewers are told it is data; the intake stories repeat the rule for findings text."}
+  - {severity: low, description: "The fixture crawl is thin, so a kind cannot be placed on more than one page.", mitigation: "The worst-case set supplies pages with long routes, many members and many groups."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) About 30 seeded images across the seven Step 3 kinds of C10: five judged kinds and two measured
+      kinds, each at `desktop` and `phone` size on more than one page. (2) One live injection pair: an image whose page
+      text carries an instruction, and its clean twin. (3) About 20 clean images, each confirmed by the ui-designer to
+      have no blocker or major defect. No phone capture of the unfixed UI is used as clean.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (4) Defects are injected at capture time by CSSOM writes and DOM edits from the Playwright script, which the nonce
+      CSP (`style-src 'self' 'nonce-…'`) allows where an injected style tag would be refused. If that fails, the script
+      uses a context with CSP bypassed and records it. Nothing under `ui/` changes. (5) Images are viewport-sized at
+      stop 0, the same kind as graded ones.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      "Caught": the median on the entry's named criterion is at or under its `max_score`. "False alarm": a clean image
+      with at least one counted finding at blocker or major. Region text decides neither.
+      A clean reference is an image the ui-designer has confirmed has no blocker or major defect. A phone capture of
+      the unfixed UI is not clean.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      CSSOM writes are allowed under the nonce CSP | ASSUMED | The architect expects a style tag to be refused and
+      CSSOM writes not. If false, calibration uses a context with CSP bypassed
+      Calibration image hashes differ between runs | low | medium | The story commits the images if they do

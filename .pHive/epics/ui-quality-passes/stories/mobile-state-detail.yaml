@@ -1,0 +1,563 @@
+id: mobile-state-detail
+epic: ui-quality-passes
+title: "State detail in the phone layout: one scroll owner, a fit-width preview cropped to the fold, a full-screen viewer, two-line metric-tree rows"
+status: pending
+complexity: high
+methodology: bdd
+step: 6
+depends_on: [mobile-foundation, drift-measure-action]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui.known_failure_files.state_detail
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the files ui/e2e/known-failures/*/state-detail.*.json that name mobile-state-detail as fix_story, at the story's commit (the view's check-6 file is counted with the rest: this story deletes it when it makes the view's images lazy); the starting count is the one docs/ui-quality/intake-round-1.md records for this view. Reported beside it, not targeted: this view's cells on docs/ui-quality/scorecard-regrade.json with the paired comparison (changed, direction) from regrade-round-1."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  State detail (/snapshots/[id]/states/[stateId], G1 view 12a) shows a full-page screenshot with overlay
+  boxes in an 80vh scroll region, an items list in a 60vh scroll region per layer, facts and the metric-tree
+  panel. On a phone that is three vertical scroll owners on one screen, a 1440px screenshot scaled to 358px
+  whose boxes are a quarter of their size, and a six-column leaf table in a 358px column. This story builds
+  the addendum's layouts:
+
+  - Phone layout: the page is the one vertical scroll owner; the 80vh and 60vh inner regions are gone. The
+    inline screenshot is a fit-width preview cropped to the fold. The items list is the primary control.
+  - "Open full screen" opens a viewer that is a modal dialog: the screenshot at real size with native pan
+    and pinch, previous and next buttons that step through the boxes, a 44px close control. Fit width, 100%
+    and Jump to fold live in the viewer. Activating a list row whose box is below the cropped preview opens
+    the viewer on that box.
+  - Metric-tree leaves are two-line rows, and `.mt-table` does not overflow at 390. The 0.7rem header size
+    becomes 0.75rem.
+  - Tablet layout: as the addendum states (default: single column, inner scroll regions kept, viewer
+    available).
+  - Overlay boxes stay `<button>` elements mirrored by the list, as brief rule (d) requires.
+
+  It depends on drift-measure-action because both edit ui/app/snapshots/[id]/states/[stateId]/page.tsx (that
+  story puts "Measure this snapshot" in the page's "not measured" state). mobile-flow-detail runs after this
+  story because it uses the `thumb` variant of ScreenshotOverlay.
+
+  LAYOUT CONDITIONS, written this way in every rule this story adds:
+  - Phone layout applies at `(max-width: 720px)`, for any pointer. A half-width desktop window, 720 wide with
+    a mouse, takes it too.
+  - Tablet layout rules apply from 721px to 1100px, the existing second breakpoint:
+    `(min-width: 721px) and (max-width: 1100px)`.
+  - Target sizes apply at 720px and under, or with a coarse pointer: `(max-width: 720px), (pointer: coarse)`.
+
+  SHARED PATTERNS AND MOTION. Cards, the sort select, the phone context bar and the edge hint are the shared
+  classes mobile-foundation put in ui/app/globals.css, listed in the comment that heads that section. This
+  story adds no card or sort-select rule of its own and does not edit globals.css, layout.tsx or a shared
+  component (PrimaryNav, LeafCells, ColumnPicker, SetTabs, FeaturesMemberTabs, ScoreScale, ViewportSwitcher);
+  a shell change it needs is asked for in the story report. "Nothing animates beyond the progress bar"
+  stands: no `transition`, no `animation`, no `scroll-behavior: smooth`, no `behavior: "smooth"`, no
+  `.animate(`. The motion guard (test/ui-motion-guard.test.ts) and the Epic 1 source guards (no style
+  attribute in server-rendered markup, no colour literal, no new palette token) must hold.
+
+  THE VIEWER AND MOTION. The viewer opens and closes instantly. Stepping to the previous or next box and
+  "Jump to fold" scroll instantly: `scrollIntoView` is called without `behavior: "smooth"`, as line 277 of
+  ScreenshotOverlay.tsx does today. Pan and pinch are the browser's own; the story adds no gesture code.
+  Box positions keep being set through React's style prop after mount (the CSSOM, which the nonce CSP
+  allows); no style attribute is server-rendered.
+
+  OWNERSHIP. This story owns: ui/app/snapshots/[id]/states/[stateId]/page.tsx,
+  ui/app/components/ScreenshotOverlay.tsx and ScreenshotOverlay.css, MetricTree.tsx, MetricTreeFamily.tsx,
+  ui/app/components/metric-tree.css, ui/lib/overlay-layers.ts, ui/e2e/state-detail.spec.ts,
+  ui/e2e/metric-tree.spec.ts, ui/e2e/mobile/state-detail.spec.ts,
+  scenarios/ui-quality/views/state-detail.yaml and the known-failure files for `state-detail`, the
+  `check-6` file included. No other story of wave 2 that runs beside it lists any of them. It leaves the `thumb` variant
+  of ScreenshotOverlay (lines 112-121 and 208-231) behaving as it does today; mobile-flow-detail changes
+  that branch afterwards. It does not edit ViewportSwitcher.* (mobile-foundation) or ScreenshotThumb.tsx and
+  the screenshot route (perf-screenshot-route).
+
+  CONTRACTS (each contract's fields are inlined in the `contracts` block below). The mobile addendum is
+  consumed for every layout statement and for the named assertions: where a criterion says "as the addendum
+  states", the answer is read from the addendum and is not invented here; if the addendum does not answer a
+  statement, the story stops on that statement and reports it. The story owns its C1 file from Step 6,
+  deletes its C8 files, the `check-6` file included, reads C9 and never copies a threshold into a spec, and runs at the C15 sizes
+  against a C6 look instance with fixture data.
+  - For this view the overlay boxes (`.ov-box`) are excepted from check 2 by the `equivalent` rule: a
+    1440px screenshot fitted to 358px scales every box to a quarter, so they cannot reach a minimum size. The
+    mirror is the list's reference buttons (the outline's example: `.items-scroll .item-ref`), measured at
+    44px. Check 9 exempts `.ov-box`, because the controls it marks nest. Check 5 excepts the full-screen
+    viewer from the one-scroll-owner rule.
+  - Check 6 on this view (planner ruling): the story that makes a check hold deletes that check's
+    known-failure file, whoever created it and whatever its fix_story field says. This view's image is
+    drawn by the `full` variant of ScreenshotOverlay.tsx, which only this story edits. If
+    ui/e2e/known-failures/gesture-lazy/state-detail.check-6.json exists, this story makes the view's images
+    lazy as check 6 states (`loading="lazy"` on the `<img>`, a box that reserves the aspect ratio, nothing
+    further below the viewport than C9's `lazy_distance_px` requested on first load) and deletes the file
+    in the commit that makes the check hold. perf-screenshot-route deletes only the compare view's check-6
+    file, and mobile-flow-detail deletes Flow detail's. No story leaves a known-failure file in place while
+    its check holds.
+
+  DO: one scroll owner in the phone layout; the cropped preview; the viewer as a modal dialog with close,
+  Escape, focus return, previous and next; the zoom controls moved into the viewer; opening the viewer from
+  a list row; two-line leaf rows; 0.75rem; the tablet layout the addendum states; the phone spec; the C1
+  entry; `loading="lazy"` on the view's image where a `check-6` file says check 6 fails; delete the C8
+  files, the `check-6` file included.
+  DO NOT: turn overlay boxes into anything but buttons, or drop the parallel text list; add a new route or a
+  new parameter to /api/screenshot; add caching or parse changes to the screenshot route, or edit
+  ScreenshotThumb.tsx (perf-screenshot-route); write gesture handling for pan or pinch; animate the viewer or a scroll; change
+  the `thumb` variant; change the desktop layout; invent the tablet layout or whether the fold line shows in
+  the preview.
+acceptance_criteria:
+  - >-
+    Given the State detail page in the phone layout, when its vertical scroll owners are counted at `phone`
+    size (check 5), then there is at most `scroll_owners_max_phone` (1): `.shot-scroll` no longer has
+    `max-height: 80vh` with its own vertical scroll and `.items-scroll` no longer has `max-height: 60vh`
+    (ScreenshotOverlay.css:82-84 and 175 do not apply), and a synthesized scroll gesture that starts on the
+    screenshot changes `window.scrollY` in the `phone` and the `tablet` project.
+  - >-
+    Given a state with a screenshot in the phone layout, when the page renders, then the inline screenshot
+    is a fit-width preview cropped to the fold (the snapshot's viewport height), the items list is the
+    primary control and follows it in the page, and whether the fold line shows in the preview is as the
+    addendum states.
+  - >-
+    Given the preview, when "Open full screen" is activated, then a viewer opens that is a modal dialog
+    (role `dialog`, modal, with an accessible name), focus moves into it, Tab does not leave it, its close
+    control measures at least 44x44, Escape closes it, and on close focus returns to the control that opened
+    it.
+  - >-
+    Given the open viewer, when it is used, then the screenshot is shown at real size and pans and pinches
+    with the browser's native gestures; previous and next buttons step through the drawn boxes in reading
+    order and bring each into view without animation; and "Fit width", "100 %" and "Jump to fold" are in the
+    viewer and no longer in the inline toolbar in the phone layout.
+  - >-
+    Given a list row whose box lies below the cropped preview, when its reference button is activated in the
+    phone layout, then the viewer opens with that box selected and in view; a row whose box is inside the
+    preview selects the box as today.
+  - >-
+    Given a viewport from 721px to 1100px wide, when the page renders, then the layout is as the addendum
+    states (default: single column, the inner scroll regions kept, the viewer available), and target sizes
+    follow the pointer rule.
+  - >-
+    Given the metric-tree panel at `phone` size with a family open, when it is measured, then each leaf is a
+    two-line row, `.mt-table` does not overflow its panel (scrollWidth is at most clientWidth plus 1px), every
+    value keeps its column name for assistive technology, and the assertions at
+    ui/e2e/metric-tree.spec.ts:175 and :399 still hold at desktop size.
+  - >-
+    Given metric-tree.css:53 (0.7rem), when the stylesheet is read after this story, then the size is
+    0.75rem and no text on the view computes under `text_min_rem` at any size check 3 runs.
+  - >-
+    Given the overlay, when it renders in any layout, then each drawn box is still a `<button
+    type="button">` named by its label, in reading order, mirrored by a row of the items list; the
+    reference button of each row (`.item-ref`) measures at least 44x44 under the target-size condition; and
+    the C1 entry excepts `.ov-box` from check 2 with `rule: equivalent` and the list's reference buttons as
+    `mirror`.
+  - >-
+    Given the page's "not measured" state from drift-measure-action, when it renders in the phone layout,
+    then "Measure this snapshot" is still present, measures at least 44x44, and its inline job state does
+    not push the page into sideways scroll.
+  - >-
+    Given /snapshots/<id>/states/<stateId> at `desktop` size, when ui/e2e/state-detail.spec.ts and
+    ui/e2e/metric-tree.spec.ts run, then the two-column layout, the overlay alignment at Fit width and at
+    100 %, the keyboard path, the layer API test and the CSP test hold, with assertions changed only where
+    markup differs.
+  - >-
+    Given ui/e2e/mobile/state-detail.spec.ts, when it runs through ui/playwright.sandbox.config.ts in the `phone`
+    and `tablet` projects against a look instance seeded with the worst-case set, then it asserts each of the
+    addendum's named assertions for this view, with the assertion's name in the test title, and every test
+    holds.
+  - >-
+    Given the story's diff, when it is searched, then it adds no card or sort-select rule (cards use the
+    shared classes of ui/app/globals.css), edits no file outside this story's files_to_modify, and adds no
+    `transition`, `animation` or smooth scrolling; `scripts/env.sh npm test`, which runs the motion guard and
+    the source guards, exits 0.
+  - >-
+    Given the branch tip, when `scripts/env.sh npm run typecheck`, the existing suite
+    (`scripts/env.sh npm run test:ui`) and the full run of ui/playwright.sandbox.config.ts are run, then each
+    exits 0; every check and every test listed in scenarios/ui-quality/views/state-detail.yaml that exists at this
+    commit holds at the sizes C9's `check_sizes` and the entry give, the desktop tree snapshot included; and
+    no file ui/e2e/known-failures/*/state-detail.*.json remains whose check holds: none that names this story, and not
+    gesture-lazy/state-detail.check-6.json, which this story deletes when it makes the view's images lazy.
+steps:
+  - id: research
+    description: >-
+      Read the State detail section of the mobile addendum at 390 and 768 and list its named assertions,
+      the tablet layout, whether the fold line shows in the preview, the `primary` selector and the
+      exceptions. Read ScreenshotOverlay.tsx (zoom state and controls at 84 and 269-281, selectBox,
+      revealRow and selectRow at 137-156, the `thumb` branch at 208-231, the style-prop uses at 187, 200 and
+      319), ScreenshotOverlay.css, MetricTree.tsx (LeafRow and the table at 175), metric-tree.css, the page
+      as drift-measure-action left it, and the known-failure files for `state-detail`. Read
+      test/ui-guard-exceptions.ts to see how the three style-prop uses are identified.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write Given/When/Then specifications from the acceptance criteria and the addendum's named
+      assertions before implementing: one scroll owner; cropped preview; the viewer's dialog behaviour
+      (open, focus in, trap, 44px close, Escape, focus return); previous and next; zoom controls in the
+      viewer; a row below the preview opens the viewer on its box; the tablet layout; two-line leaf rows
+      with no overflow at 390; 0.75rem; boxes still buttons with a mirrored list.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Build to the State detail section of the mobile addendum
+      (.pHive/design/ariadne-ui-g1/mobile-addendum.md), which this step cites for the tablet layout and
+      the fold line in the preview. In ScreenshotOverlay.tsx add the preview crop, the "Open full screen"
+      control and the viewer dialog with close, previous and next, and move Fit width, 100 % and Jump to
+      fold into it for the phone layout; make selectRow open the viewer when the box is below the preview.
+      In ScreenshotOverlay.css drop the 80vh and 60vh regions in the phone layout, bring `.item-ref` to
+      44x44 under the target-size condition and add the viewer's layout. In MetricTree.tsx and
+      metric-tree.css make leaves two-line rows and set 0.75rem. Keep the `thumb` branch as it is. Write
+      ui/e2e/mobile/state-detail.spec.ts, update the C1 entry, and delete the known-failure files once
+      their checks hold, the check-6 file included (if that file exists, add `loading="lazy"` to the full
+      variant's image first so that check 6 holds).
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive the tests from the behaviour specifications. Run ui/e2e/mobile/state-detail.spec.ts in the `phone` and
+      `tablet` projects of ui/playwright.sandbox.config.ts against a look instance (scripts/ui-sandbox.sh
+      start --mode look; base URL from its state.json) seeded with the worst-case set. Run the sweep, geometry
+      and gesture-lazy specs for this view and confirm each check in its C1 entry holds with its
+      known-failure file deleted. Run ui/e2e/state-detail.spec.ts and ui/e2e/metric-tree.spec.ts in the existing suite, `scripts/env.sh npm test` and
+      `scripts/env.sh npm run typecheck`. Include a phone aria snapshot of the open viewer and of an open metric-tree family. Run the gesture test 20 times on the loaded host; a test that fails only sometimes goes to triage.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check against the addendum statement by statement, and against the ownership line: no file outside
+      files_to_modify, no edit to globals.css or a shared component, no card or sort-select rule, no
+      `transition` or `animation`, no style attribute in server-rendered markup, no colour literal. Check
+      the three layout conditions are written as the outline gives them, that no threshold number is copied
+      into a spec, and that the C1 entry's `primary` and `exceptions` are the addendum's. Check that boxes are still buttons mirrored by the list, that the viewer returns focus to its opener, that no scroll is smooth, that the thumb branch is unchanged and that no new file was added to the source guards' exception list.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: >-
+      Commit to feat/ui-quality-passes as one commit, so the story can be reverted alone. The story report
+      lists any shell change asked for, any addendum statement the build could not meet as written, and the
+      known-failure files deleted. After wave 2 merges, one full browser-suite run (both configs) and one
+      `npm test` run on the branch tip must hold before wave 3 is dispatched.
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx)", ui: "Next.js 16.4.6 standalone (ui/), React 19.2.8, plain CSS with tokens, nonce CSP (no style attributes)", test: "@playwright/test 1.64.1, @axe-core/playwright 4.14.0, node:test via tsx", run: "scripts/env.sh for every command; sandbox instances from scripts/ui-sandbox.sh"}
+  key_files:
+    - {path: .pHive/design/ariadne-ui-g1/mobile-addendum.md, purpose: "Created by mobile-addendum. The State detail section at 390 and 768, its named assertions, its primary selector and exceptions"}
+    - {path: ui/app/globals.css, purpose: "Not edited. Holds the shared card, sort-select, context-bar and edge-hint classes and the pointer rule, from mobile-foundation"}
+    - {path: "scenarios/ui-quality/views/state-detail.yaml", purpose: "Created by view-manifest (C1). This story owns it from Step 6"}
+    - {path: scenarios/ui-quality/thresholds.yaml, purpose: "Created by mobile-projects-harness (C9), values from mobile-foundation. Read by the specs; not edited"}
+    - {path: ui/playwright.sandbox.config.ts, purpose: "Created by mobile-projects-harness. Runs ui/e2e/mobile/ in the phone and tablet projects with no web server"}
+    - {path: ui/e2e/mobile/shell.spec.ts, purpose: "Created by mobile-foundation. The pattern for a phone spec: one test per named assertion, values read from C9"}
+    - {path: test/ui-motion-guard.test.ts, purpose: "Created by hive-wiring-and-guards. Fails on any transition or added animation under ui/"}
+    - {path: "ui/app/snapshots/[id]/states/[stateId]/page.tsx", purpose: "Server page. Renders ScreenshotOverlay at 359-387 with the switcher slot before and facts and the metric-tree panel after; drift-measure-action edits its not-measured state first"}
+    - {path: ui/app/components/ScreenshotOverlay.tsx, purpose: "Client component. Zoom controls 269-281; screenshot region 303-325; items list 331-408; selectRow 153-156; thumb branch 208-231; style-prop uses at 187, 200 and 319"}
+    - {path: ui/app/components/ScreenshotOverlay.css, purpose: "1100px breakpoint 17-19; .shot-scroll 80vh at 82-84; .ov-box 97-102; .items-scroll 60vh at 175; .item-ref 181-191; phone target rule 198-200"}
+    - {path: ui/app/components/MetricTree.tsx, purpose: "The leaf table at line 175 (Leaf, Raw, Scope, Coverage, Anchor, Score), one row per leaf"}
+    - {path: ui/app/components/MetricTreeFamily.tsx, purpose: "The family disclosure button and its region; its toggle follows the target-size condition"}
+    - {path: ui/app/components/metric-tree.css, purpose: ".mt-table at 49; the 0.7rem header size at 53; .mt-raw nowrap at 63; phone target rule at 70-72"}
+    - {path: ui/lib/overlay-layers.ts, purpose: "placeBox, inFold and readingOrder: where a box sits against the fold decides whether a row opens the viewer"}
+    - {path: ui/e2e/state-detail.spec.ts, purpose: "Desktop spec: alignment, keyboard path, layer API, hostile data, CSP. Updated only where markup differs"}
+    - {path: ui/e2e/metric-tree.spec.ts, purpose: "Desktop spec; the no-overflow assertions at 175 and 399 must keep holding"}
+    - {path: test/ui-guard-exceptions.ts, purpose: "Created by hive-wiring-and-guards. The exception list holds exactly the three style-prop uses in ScreenshotOverlay.tsx"}
+    - {path: ui/app/components/MeasureButton.tsx, purpose: "Not edited. The button drift-measure-action placed in the not-measured state"}
+contracts:
+  - id: mobile-addendum
+    role: consumes
+    file: .pHive/design/ariadne-ui-g1/mobile-addendum.md
+    fields: >-
+      The State detail section at 390 and 768: order of regions, what collapses, exceptions, page states and a
+      named assertion per statement; the `primary` selector and the exceptions for this view; the
+      cross-cutting rules. Every "as the addendum states" in the acceptance criteria is answered there and
+      nowhere else. Sign-off is pending in .pHive/design/index.yaml; this story starts on the architect's
+      verdict and the independent design review.
+  - id: C1
+    role: consumes; owns the file from Step 6
+    file: "scenarios/ui-quality/views/state-detail.yaml"
+    fields: >-
+      schema (1); id; kind (route); source; route; seed (worst-case); page_states (name to C16 key); primary
+      (what check 11 treats as the primary content; this story writes the addendum's); scroll_stops; sizes
+      (C15 ids); checks; tests; exceptions, each {check, selector, rule, mirror} with rule a key of C9's
+      exception_rules, where `equivalent` exempts a target because an equivalent control exists and `mirror`
+      names the selector measured in its place (this story writes the addendum's); budgets. The loader
+      scripts/ui-quality/manifest.ts rejects an unknown key or schema.
+  - id: C8
+    role: consumes; deletes its own files
+    file: "ui/e2e/known-failures/<family>/state-detail.<check-id>.json"
+    fields: >-
+      schema (1); family (sweep | geometry | gesture-lazy | keyboard | a11y-tree | viewer-guide); view; check
+      (check-1 to check-11 or a test id); sizes; scheme; fix_story; recorded; note. While a file exists its
+      check is expected to fail at the listed sizes, and the run fails if it holds there; with no file, a
+      failing check fails the run. This story deletes every file for view state-detail that names it as
+      fix_story, and the view's check-6 file when it makes the view's images lazy (planner ruling: the story that
+      makes a check hold deletes that check's file).
+  - id: C9
+    role: consumes
+    file: scenarios/ui-quality/thresholds.yaml
+    fields: >-
+      schema (1); source (mobile-addendum, after mobile-foundation); target_min_px; target_gap_px;
+      text_min_rem; control_text_min_px_touch; sticky_max_fraction {phone, tablet}; scroll_owners_max_phone;
+      chrome_max_fraction_phone; map_max_fraction_phone; lazy_distance_px; exception_rules (inline-link: 24px
+      for an anchor with display inline whose parent block holds other text, global; equivalent: measure the
+      mirror, per view); check_sizes. Specs read these values; no number is copied into a spec. A null
+      threshold makes its test a listed skip, never a hold.
+  - id: C15
+    role: consumes
+    file: scenarios/ui-quality/sizes.yaml
+    fields: "phone 390x844 scale 2 touch; tablet 768x1024 scale 2 touch; tablet-landscape 1024x768 scale 2 touch (check 2); half-window 720x900 scale 1 mouse; reflow 320x844 scale 2 touch (check 1); desktop 1440x900 scale 1 mouse; desktop-suite 1280x720 scale 1 mouse (the existing suite)."
+  - id: C6
+    role: consumes
+    file: "<instance>/state.json, written by scripts/ui-sandbox.sh start"
+    fields: "base_url, pid, mode (look), stub (deny-all), data (fixture), build_sha, seed_id. The sandbox config takes its base URL from this file only, after the liveness check: the pid is alive and a GET of base_url returns 200."
+files_to_modify:
+  - {file: "ui/app/snapshots/[id]/states/[stateId]/page.tsx", change: "Region order for the phone layout as the addendum states; no change to reads or to the Measure action"}
+  - {file: ui/app/components/ScreenshotOverlay.tsx, change: "Preview cropped to the fold; Open full screen; the viewer dialog (close, Escape, focus return, previous, next); Fit width, 100 % and Jump to fold in the viewer for the phone layout; selectRow opens the viewer for a box below the preview. The thumb branch (112-121, 208-231) is left as it is"}
+  - {file: ui/app/components/ScreenshotOverlay.css, change: "17-19: tablet layout as the addendum states. 82-84 and 175: no 80vh and 60vh regions in the phone layout. 97-102: .ov-box unchanged. 181-191 and 198-200: .item-ref 44x44 under the target-size condition. Viewer layout"}
+  - {file: ui/app/components/MetricTree.tsx, change: "Line 175: leaf rows that lay out as two lines in the phone layout, each value keeping its column name"}
+  - {file: ui/app/components/MetricTreeFamily.tsx, change: "Toggle size under the target-size condition; class hooks for the two-line rows"}
+  - {file: ui/app/components/metric-tree.css, change: "49: .mt-table without overflow at 390. 53: 0.7rem becomes 0.75rem. 63: .mt-raw may wrap in the phone layout. 70-72: target sizes on the pointer rule"}
+  - {file: ui/lib/overlay-layers.ts, change: "A pure helper that says whether a box lies inside the cropped preview, beside inFold"}
+  - {file: ui/e2e/state-detail.spec.ts, change: "Desktop assertions updated only where markup differs"}
+  - {file: ui/e2e/metric-tree.spec.ts, change: "Lines 175 and 399: the no-overflow assertions keep holding; updated only where markup differs"}
+  - {file: test/ui-guard-exceptions.ts, change: "Created by hive-wiring-and-guards. Only if the entries for ScreenshotOverlay.tsx must follow moved lines; no new file and no new kind of exception is added"}
+  - {file: "ui/e2e/mobile/state-detail.spec.ts", change: "NEW. The addendum's named assertions for this view, in the phone and tablet projects of the sandbox config; a phone aria snapshot of the viewer and of the metric tree"}
+  - {file: "scenarios/ui-quality/views/state-detail.yaml", change: "Created by view-manifest. Write the addendum's primary selector and exceptions; this story owns the file from Step 6"}
+  - {file: "ui/e2e/known-failures/<family>/state-detail.<check-id>.json", change: "Created by the Step 4 check stories. Delete every file for this view once its check holds: each one that names this story, and gesture-lazy/state-detail.check-6.json when this story makes the view's images lazy"}
+code_examples:
+  - title: "The two inner scroll regions that go in the phone layout: the screenshot at 80vh and the items list at 60vh"
+    file: ui/app/components/ScreenshotOverlay.css
+    snippet: |
+      .shot-scroll {
+        max-height: 80vh;
+        overflow: auto;
+        border: 1px solid var(--hair);
+        background: var(--paper-raised);
+        /* room for the tags of boxes at the very top of the page */
+        padding-top: 1.1rem;
+      }
+      .items-scroll { max-height: 60vh; overflow: auto; }
+  - title: "The list's reference button, the mirror for overlay boxes: 2rem wide today, 44x44 under the target-size condition"
+    file: ui/app/components/ScreenshotOverlay.css
+    snippet: |
+      .item-ref {
+        min-width: 2rem;
+        min-height: 1.5rem;
+        padding: 0 0.3rem;
+        border: 1px solid var(--brass);
+        background: var(--paper-raised);
+        color: var(--brass-text);
+        font-family: var(--font-mono);
+        font-size: 0.8rem;
+        cursor: pointer;
+      }
+
+      .state-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.35rem 0.9rem; margin: 0; }
+      .state-facts dt { font-family: var(--font-mono); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--steel-text); padding-top: 0.15rem; }
+      .state-facts dd { margin: 0; overflow-wrap: anywhere; }
+      .state-facts ul { margin: 0; padding-left: 1.1rem; }
+
+      @media (max-width: 720px) {
+        .item-ref, .ov-layer-toggle { min-height: 2.75rem; }
+      }
+  - title: "The zoom controls that move into the viewer; Jump to fold scrolls instantly and stays that way"
+    file: ui/app/components/ScreenshotOverlay.tsx
+    snippet: |
+      {hasImage && (
+        <div className="ov-view" role="group" aria-label="Zoom">
+          <button type="button" className="btn" aria-pressed={zoom === "fit"} onClick={() => setZoom("fit")}>
+            Fit width
+          </button>
+          <button type="button" className="btn" aria-pressed={zoom === "actual"} onClick={() => setZoom("actual")}>
+            100 %
+          </button>
+          {foldDrawn && (
+            <button type="button" className="btn" onClick={() => foldLine.current?.scrollIntoView({ block: "center" })}>
+              Jump to fold
+            </button>
+          )}
+        </div>
+      )}
+  - title: "Row and box selection today; a row whose box is below the preview opens the viewer on that box"
+    file: ui/app/components/ScreenshotOverlay.tsx
+    snippet: |
+      function selectBox(key: string) {
+        setSelected(key);
+        revealRow(key);
+      }
+
+      function selectRow(key: string) {
+        setSelected(key);
+        boxes.current.get(key)?.focus();
+      }
+  - title: "The leaf table that becomes two-line rows"
+    file: ui/app/components/MetricTree.tsx
+    snippet: |
+      <table className="mt-table">
+        <caption className="sr-only">{label} leaves</caption>
+        <thead>
+          <tr>
+            <th scope="col">Leaf</th>
+            <th scope="col">Raw</th>
+            <th scope="col">Scope</th>
+            {coverageCol && <th scope="col">Coverage</th>}
+            <th scope="col">Anchor</th>
+            <th scope="col">Score</th>
+          </tr>
+        </thead>
+        <tbody>
+  - title: "The leaf table's rules: the 0.7rem header size becomes 0.75rem"
+    file: ui/app/components/metric-tree.css
+    snippet: |
+      .mt-table { width: 100%; border-collapse: collapse; background: var(--paper-raised); border: 1px solid var(--hair); font-size: 0.85rem; }
+      .mt-table th[scope="col"] {
+        text-align: left;
+        font-family: var(--font-mono);
+        font-size: 0.7rem;
+        font-weight: normal;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--steel-text);
+        padding: 0.3rem 0.4rem;
+        border-bottom: 1px solid var(--hair);
+      }
+      .mt-table th[scope="row"], .mt-table td { padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--hair); vertical-align: top; text-align: left; }
+      .mt-leaf-name { font-weight: normal; overflow-wrap: anywhere; min-width: 7rem; }
+      .mt-raw { white-space: nowrap; }
+  - title: "C1 entry for this view, from the structured outline: the equivalent exception with its mirror"
+    file: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    snippet: |
+      schema: 1
+      id: state-detail
+      kind: route                        # route | viewer | guide
+      source: ui/app/snapshots/[id]/states/[stateId]/page.tsx
+      route: /snapshots/{snapshotId}/states/{stateId}
+      seed: worst-case
+      page_states: { loaded: state-detail.loaded, not-measured: state-detail.not-measured }
+      primary: ".state-detail"           # what check 11 treats as the primary content
+      scroll_stops: [0, 0.5, 1]
+      sizes: [desktop, phone, tablet, half-window]
+      checks: [1, 2, 3, 5, 6, 7, 8, 9, 10, 11]
+      tests: [tree, modes]
+      exceptions:
+        - { check: 2, selector: ".ov-box", rule: equivalent, mirror: ".items-scroll .item-ref" }
+      budgets: []
+design_decisions:
+  - decision: >-
+      In the phone layout the page is the only vertical scroll owner; the full-screen viewer is the one
+      written exception to check 5.
+    rationale: >-
+      Three nested scroll regions on a 390x844 screen trap the thumb. The viewer is a modal over the page,
+      so while it is open the page behind does not scroll.
+  - decision: >-
+      The viewer is a modal dialog with a 44px close control, Escape and focus returned to the opener.
+    rationale: >-
+      Fixed by the outline from the ui-designer's statement (outline review, comment 15), so the builder
+      does not choose between a new route, a disclosure and a dialog.
+  - decision: >-
+      Overlay boxes stay buttons and are excepted from check 2 by `equivalent`, with the list's reference
+      buttons as the mirror measured at 44px.
+    rationale: >-
+      Boxes cannot reach 24px either at this scale, so the 24px rule was the wrong exception (outline
+      review, comment 2). Brief rule (d) already makes the view fully usable from the list alone.
+  - decision: >-
+      Fit width, 100 % and Jump to fold move into the viewer in the phone layout.
+    rationale: >-
+      A fit-width preview has nothing to zoom, and a toolbar above it is chrome that counts against check
+      11's 40% limit.
+  - decision: >-
+      The `thumb` variant is not touched here.
+    rationale: >-
+      mobile-flow-detail depends on this story and changes that branch afterwards; keeping it out of this
+      diff keeps the two stories' edits to ScreenshotOverlay.tsx apart.
+  - decision: >-
+      Metric-tree leaves become two-line rows from the same DOM, with each value keeping its column name.
+    rationale: >-
+      A six-column table cannot fit 358px. Keeping one DOM keeps the desktop tree snapshot and the
+      assertions at metric-tree.spec.ts:175 and :399 valid.
+cross_cutting:
+  # documentation applies. crawl-safety and snapshot-schema-sync were evaluated and do not apply: nothing
+  # under src/ changes, the screenshot route is not edited and no snapshot field changes.
+  - concern: documentation
+    action: >-
+      Update the header comment of ui/app/components/ScreenshotOverlay.tsx, which documents the component's
+      props, variants and behaviour, with the preview and the viewer. The mobile addendum describes this
+      layout and is not edited; a statement the build cannot meet as written is listed in the story report
+      for visual-qa-mobile and the owner's sign-off.
+risks:
+  - severity: medium
+    description: >-
+      The addendum's pattern needs markup or a component nobody foresaw and the story doubles in size
+      (outline risk 9).
+    mitigation: >-
+      The addendum answers a named list of statements for this view. If the story is still open after two
+      days or needs a file outside its ownership line, it is split by region; the second half becomes a
+      round-1 placeholder or a round-2 item. It is not stretched.
+  - severity: low
+    description: >-
+      The owner amends the addendum after this story has built from it (sign-off is pending while wave 2
+      runs).
+    mitigation: >-
+      visual-qa-mobile compares the built layout with the addendum as signed; a difference is a finding for
+      fix-round-2-intake.
+  - severity: medium
+    description: >-
+      The source guards' exception list holds exactly the three style-prop uses in ScreenshotOverlay.tsx
+      (lines 187, 200 and 319). The viewer moves those lines and may draw boxes a second time.
+    mitigation: >-
+      Reuse `boxesOf` so no new style-prop site is written where possible. If the entries must follow moved
+      lines, only the entries for this file change in test/ui-guard-exceptions.ts, no file is added to the
+      list, and the story report says so.
+  - severity: medium
+    description: >-
+      A modal dialog built by hand leaks focus or leaves the page scrollable behind it.
+    mitigation: >-
+      The phone spec asserts focus in, Tab containment, Escape, focus return and that `window.scrollY` does
+      not change while the viewer is open; axe runs with the viewer open in light and dark (check 7).
+  - severity: low
+    description: >-
+      Controls that exist only for the phone layout change the desktop accessibility tree and break the
+      tree snapshot from a11y-tree-snapshots.
+    mitigation: >-
+      Such controls are not rendered into the desktop accessibility tree. The tree test for this view runs
+      in the test step; a snapshot change that cannot be avoided is reported, not made silently.
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Layout conditions are written one way in every story. Phone layout applies at (max-width: 720px), for
+      any pointer. Tablet layout rules apply from 721px to 1100px, the existing second breakpoint. Target
+      sizes apply at 720px and under, or with a coarse pointer.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Each view story's phone spec, ui/e2e/mobile/<view>.spec.ts, runs in the phone and tablet projects of
+      the sandbox config and asserts the addendum's named assertions for that view. Where a criterion says
+      "as the addendum states", the statement is one of those listed in mobile-addendum criterion 3.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      A view story owns its page, its own components, its stylesheet, its desktop spec, its phone spec, its
+      C1 file and its C8 files; it asks for shell changes in its report. After each wave merges, one full
+      browser-suite run (both configs) and one npm test run on the branch tip must hold before the next wave
+      is dispatched.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) In the phone layout the page has one vertical scroll owner; the 80vh and 60vh inner regions are
+      gone. (2) The inline screenshot is a fit-width preview cropped to the fold, and the items list is the
+      primary control. (3) "Open full screen" opens a viewer that is a modal dialog: a 44px close control,
+      Escape closes it, and focus returns to the opener.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (4) The viewer shows the screenshot at real size with native pan and pinch, and previous and next
+      buttons that step through the boxes. Fit width, 100% and Jump to fold live in the viewer. (5)
+      Activating a list row whose box is below the cropped preview opens the viewer on that box. (7)
+      Metric-tree leaves are two-line rows and .mt-table does not overflow at 390.
+  - path: /pantheon/scratch/ariadne/plan-ui-quality/reviews/ui-designer-outline-review.md
+    relevant_excerpt: |
+      2. Only links inside a sentence take the 24px rule. Overlay boxes and graph nodes cannot reach 24px
+      (a 1440px screenshot fitted to 358px scales every box to a quarter). They are exempt because an
+      equivalent control exists. Give a C1 exception two rule values: 24px, and equivalent, which names
+      the mirror selector whose targets are measured instead (items-list rows, graph-list rows).
+  - path: .pHive/design/ariadne-ui-g1/brief.md
+    relevant_excerpt: |
+      Keyboard-focusable boxes. Each box is a <button type="button">. Tab order is reading order (top,
+      then left). Its accessible name is its label.
+      Parallel text list. Beside the image, one list section per visible layer holds the same items in the
+      same order, including the ones not drawn. The view is fully usable from the list alone.

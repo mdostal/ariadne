@@ -1,0 +1,331 @@
+id: mobile-projects-harness
+epic: ui-quality-passes
+title: The sandbox Playwright config, its projects, the sweep and the known-failure mechanism
+status: pending
+complexity: medium
+methodology: bdd
+step: 4
+depends_on: [e2e-per-lane-ports, sandbox-seed-freeze, view-manifest]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui_quality.known_failure_files.sweep
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "epic-close"
+  source:
+    kind: manual
+    ref: "ls ui/e2e/known-failures/sweep/*.json | wc -l. The count at this story's integrate step is the first recorded value (the outline's metric: the count at landing). At epic close every file is gone or its view and check carry a triage id."
+  verify_at: "epic close"
+  owner: tester
+description: |
+  Builds the second way to run a browser spec. The existing suite keeps its own server, fixtures and
+  config (ui/playwright.config.ts). Every spec that reads the view manifest runs through a new config,
+  ui/playwright.sandbox.config.ts, which starts no web server and takes its base URL from a sandbox
+  state file (C6). This story also writes the first manifest-driven spec, the sweep (checks 1, 7 and 8 on
+  every view), the known-failure mechanism (C8) that every later check story uses, and the first
+  thresholds file (C9) with the design discussion's values.
+
+  Why: the UI is tested at one desktop size only (one project at 1280x720), and no spec asserts overflow.
+  Step 4 records every current failure against a fix story and repairs nothing. A failing check lands
+  with a known-failure file naming its fix story; the run fails if the check holds while the file exists,
+  so a fix cannot land without deleting its file and a revert cannot hide.
+
+  Contracts: consumes C1 (view manifest), C6 (sandbox state file), C15 (sizes table) and C16 (seed index).
+  Produces the C8 mechanism and the first C9. The fields this story touches are inlined under `contracts`.
+
+  Decisions that bind it:
+  - The sandbox config has no web server and never falls back to port 3200 or to the suite's ports
+    (3301 to 3309). Sandbox instances take 3310 to 3399.
+  - Projects are named for C15 size ids. A check runs at the sizes C9's check_sizes gives for it; where
+    C9 is silent (checks 7 and 8), at every size the view's manifest entry lists.
+  - Geometry does not change with colour scheme, so check 1 runs once per size. Only axe (check 7) runs
+    in light and dark.
+  - A null threshold makes its test skipped and listed. A skipped test never counts as holding.
+  - A check that fails only under load goes to triage. It is not retried until it holds.
+
+  DO: the sandbox config and its seven projects; the ignore rule in the existing config; the WCAG 2.2 AA
+  tag in the axe helper; sweep.spec.ts; known-failures.ts with its unit tests; the sweep family's C8
+  files; thresholds.yaml.
+  DO NOT: fix any view (every failure gets a C8 file instead); write checks 2 to 6 or 9 to 11
+  (clean-checks-geometry, clean-checks-gesture-lazy); add a C1 field (owner: view-manifest); edit
+  scripts/ui-sandbox.sh, scripts/ui-quality/manifest.ts or ui/e2e/env.ts; write a C8 file outside
+  ui/e2e/known-failures/sweep/; add retries to make a test hold; write anything outside /pantheon.
+acceptance_criteria:
+  - >-
+    Given ui/playwright.sandbox.config.ts, when it is loaded, then it declares no webServer, reads
+    base_url from a C6 state file, and before the first test checks liveness (the state file's pid is
+    alive and a GET of base_url returns 200). When the state file is missing or either check fails, the
+    run stops before the first test and names the reason. Nothing falls back to port 3200 or to ports
+    3301 to 3309.
+  - >-
+    Given the sandbox config, when `playwright test --config playwright.sandbox.config.ts --list` runs
+    in ui/, then its projects are exactly phone, tablet, tablet-landscape, half-window, reflow, desktop
+    and perf, each of the first six with the width, height, scale and input of its C15 row, and perf
+    matching e2e/perf/.
+  - >-
+    Given ui/playwright.config.ts after this story, when the existing suite lists its tests, then no
+    test under e2e/mobile/, e2e/a11y-tree/, e2e/a11y-modes/ or e2e/perf/ is listed, and every test it
+    listed before is still listed.
+  - >-
+    Given the sandbox config, when its first test runs, then
+    `matchMedia("(pointer: coarse)").matches` is true in the phone, tablet and tablet-landscape
+    projects and false in the half-window project.
+  - >-
+    Given the 18 view entries of C1 and a sandbox instance served from the frozen seed, when
+    ui/e2e/mobile/sweep.spec.ts runs, then for each view and each of its page states it runs check 1 (no
+    sideways page scroll, 1px tolerance) at phone, tablet, reflow and half-window, and again after
+    opening each picker on the page; check 7 (axe with the WCAG 2.2 AA tag, in light and in dark); and
+    check 8 (no console error and no failed request). A view runs only the checks its entry lists. Each
+    result is one named test per view, check and size.
+  - >-
+    Given a C8 file for a view, check and size, when that check fails there, then the run holds; when
+    that check holds there, then the run fails and names the file to delete. Given no C8 file, when a
+    check fails, then the run fails. Unit tests cover both directions, one file per view and check, and
+    a `scheme` of light or dark on check 7 files.
+  - >-
+    Given a threshold in scenarios/ui-quality/thresholds.yaml whose value is null, when a test that
+    needs it runs, then the test is reported as skipped and is listed with the threshold's name; it is
+    never reported as holding, and a C8 file for it is not treated as satisfied.
+  - >-
+    Given scenarios/ui-quality/thresholds.yaml, when it is read, then it holds `schema: 1`,
+    `source: design-discussion-3.5` and every key and value listed under contract C9 in this story,
+    with `lazy_distance_px: null`; a reader rejects an unknown key and an unknown schema.
+  - >-
+    Given the sweep, when it runs against one sandbox instance, then it runs with more than one worker;
+    its wall time and the load average at start and end are recorded, and a budget for the sweep is
+    written beside the recorded value.
+  - >-
+    Given the axe helper in ui/e2e/helpers.ts, when the sweep calls it, then the scan includes the
+    WCAG 2.2 AA tag. The existing desktop suite's own tag list gains that tag only if
+    `scripts/env.sh npm --prefix ui run test:e2e` still holds with it; the outcome (changed, or not
+    changed and which rules failed) is recorded.
+  - >-
+    Given every sweep failure found at landing, when the story closes, then each has exactly one C8
+    file under ui/e2e/known-failures/sweep/ named <view>.<check-id>.json, with a fix_story that is a
+    Step 6 story id or `intake`, and the sandbox run holds with those files in place.
+  - >-
+    Given the story's changes, when `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck`,
+    `scripts/env.sh npm --prefix ui run test:e2e` and the sandbox config's run finish, then each exits
+    0, `git status --porcelain` shows only this story's files, and every cache and artifact is under
+    /pantheon.
+steps:
+  - id: research
+    description: >-
+      Read ui/playwright.config.ts and ui/e2e/env.ts as e2e-per-lane-ports left them (slot ports and
+      root), ui/e2e/helpers.ts (the axe helper near line 110), scripts/ui-sandbox.sh (start, stop, the
+      state file it prints), scripts/ui-quality/manifest.ts (the C1 loader and its cross-reference
+      report), scenarios/ui-quality/sizes.yaml, the 18 files under scenarios/ui-quality/views/, and the
+      frozen seed's seed-index.json. Confirm how Playwright 1.64.1 sets touch, scale and pointer per
+      project.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write Given/When/Then specs from the acceptance criteria before any code: config without a web
+      server and its liveness refusal, the seven projects, the pointer assertion, the sweep's three
+      checks and their sizes, the C8 rule in both directions, the null-threshold skip, the thresholds
+      file, the duration budget and the axe-tag outcome.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write ui/playwright.sandbox.config.ts (state file, liveness check, seven projects, more than one
+      worker), add the ignore rule to ui/playwright.config.ts, add the WCAG 2.2 AA tag to the axe helper
+      in ui/e2e/helpers.ts, write ui/e2e/mobile/known-failures.ts and ui/e2e/mobile/sweep.spec.ts, and
+      create scenarios/ui-quality/thresholds.yaml with the C9 values. Start a sandbox instance from the
+      frozen seed, run the sweep, and write one C8 file per failing view and check under
+      ui/e2e/known-failures/sweep/. Fix no view.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive the tests from the behavior specs: the unit tests of the C8 rule in both directions, the
+      pointer test, the null-threshold skip, and a full sweep run. Run both configs and `npm test`
+      through scripts/env.sh. Record the sweep's wall time, the load average and the budget.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that the config can reach only a sandbox instance, that every C8 file names one view and
+      one check and a fix story, that no test is retried into holding, that a null threshold is a listed
+      skip, that the existing suite lists the same tests as before, and that the axe-tag outcome is
+      recorded.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes with the recorded sweep duration, budget, axe-tag outcome and the count of sweep known-failure files in the commit message."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", runtime: "Node >= 22.5", browser: "playwright 1.64.1 and @playwright/test 1.64.1", ui: "Next.js 16.4.6 standalone (ui/)", a11y: "@axe-core/playwright 4.14.0", tests: "Playwright Test in ui/, node:test via tsx at the root"}
+  key_files:
+    - {path: ui/playwright.config.ts, purpose: "The existing suite's config: one chromium project, its own webServer and root. Gains only an ignore rule for the manifest-driven folders"}
+    - {path: ui/e2e/env.ts, purpose: "The suite's ports and root (slot-based after e2e-per-lane-ports). Read only; the sandbox config does not use its ports"}
+    - {path: ui/e2e/helpers.ts, purpose: "The axe helper at line 110 with the tags wcag2a, wcag2aa, wcag21a, wcag21aa; gains the WCAG 2.2 AA tag"}
+    - {path: ui/e2e/jobs.spec.ts, purpose: "Pattern for scanning in both colour schemes with page.emulateMedia (expectAxeClean, lines 15-22)"}
+    - {path: ui/e2e/graph.spec.ts, purpose: "Pattern for console and pageerror listeners (lines 559-562), reused for check 8"}
+    - {path: scripts/env.sh, purpose: "Wrapper every command runs through; keeps TMPDIR and caches under /pantheon"}
+    - {path: scripts/ui-sandbox.sh, purpose: "From sandbox-start-fail-closed and its followers: start prints the path of the C6 state file. NEW in this plan, not in the tree at 7567073; read only"}
+    - {path: scripts/ui-quality/manifest.ts, purpose: "From view-manifest: the only reader of the C1 YAML. NEW in this plan, not in the tree at 7567073; read only"}
+contracts:
+  - id: C1
+    role: consumes
+    file: "scenarios/ui-quality/views/<view>.yaml, read only through scripts/ui-quality/manifest.ts"
+    fields: >-
+      schema (1); id (one of the 18: home, set, features, flows-table, flow-detail, suggestions,
+      viewport-compare, states-table, state-detail, app-overview, app-graph, progress, job, priorities,
+      not-found, viewer-graph, viewer-table, guide-card); kind (route | viewer | guide); route with
+      {snapshotId}, {setId}, {stateId}, {flowId}, {target} and job id parameters; seed; page_states
+      (name to C16 key); sizes (C15 ids); checks (numbers 1 to 11); tests; exceptions. viewer-graph and
+      viewer-table list checks 1, 2, 3, 7 and 8; guide-card lists 1, 2, 3 and 7.
+  - id: C6
+    role: consumes
+    file: "<instance>/state.json, written by scripts/ui-sandbox.sh start"
+    fields: >-
+      schema (1), instance, base_url, port, pid, pgid, started_at, mode (look | act | perf), stub, data
+      (fixture | local-real), build_sha, build_dir, seed_id, home, runs, viewer_url, guide_url,
+      guide_host_url. A consumer takes the base URL from this file only and checks liveness first: the
+      pid is alive and a GET of base_url returns 200.
+  - id: C15
+    role: consumes
+    file: scenarios/ui-quality/sizes.yaml
+    fields: >-
+      desktop 1440x900 scale 1 mouse; desktop-suite 1280x720 scale 1 mouse; phone 390x844 scale 2 touch;
+      tablet 768x1024 scale 2 touch; tablet-landscape 1024x768 scale 2 touch; half-window 720x900 scale 1
+      mouse; reflow 320x844 scale 2 touch; zoom 720x450 scale 2 mouse. The sandbox projects use phone,
+      tablet, tablet-landscape, half-window, reflow and desktop.
+  - id: C16
+    role: consumes
+    file: "seed-index.json inside the frozen seed"
+    fields: >-
+      schema (1), seed_id, sets.<set>.<page-state key>.params (route parameters) and .clock (static |
+      restamped). The sweep resolves each view's route parameters here and uses only entries marked
+      clock: static.
+  - id: C8
+    role: produces (the mechanism; and the files of family sweep)
+    file: "ui/e2e/known-failures/<family>/<view>.<check-id>.json"
+    fields: >-
+      schema (1); family (sweep | geometry | gesture-lazy | keyboard | a11y-tree | viewer-guide); view
+      (a C1 id); check (check-1 to check-11, or a test id such as keyboard.tab-order, tree.landmarks or
+      viewer.axe); sizes (C15 ids); scheme (light | dark | null; set for check 7); fix_story; recorded
+      (date); note. Rule: while the file exists the named check is expected to fail at the listed sizes;
+      the run fails if it holds there while the file exists; with no file, a failing check fails the run.
+      One file per view and check. A check story writes only its own family's folder; a fix story
+      deletes the files for its view and its checks. A reader rejects an unknown schema and an unknown
+      key.
+  - id: C9
+    role: produces (first values)
+    file: scenarios/ui-quality/thresholds.yaml
+    fields: >-
+      schema: 1; source: design-discussion-3.5; target_min_px: 44; target_gap_px: 8; text_min_rem: 0.75;
+      control_text_min_px_touch: 16; sticky_max_fraction: {phone: 0, tablet: 0.34};
+      scroll_owners_max_phone: 1; chrome_max_fraction_phone: 0.40; map_max_fraction_phone: 0.60;
+      lazy_distance_px: null (set by clean-checks-gesture-lazy); exception_rules: inline-link {min_px:
+      24, scope: global}, equivalent {measure: mirror, scope: per-view}; check_sizes: check-1 [phone,
+      tablet, reflow, half-window], check-2 [phone, tablet, tablet-landscape], check-5 [phone, tablet],
+      check-9 [phone, tablet, half-window], check-10 [phone, tablet, half-window], check-11 [phone].
+      mobile-foundation later replaces the values with the addendum's and re-records the C8 files.
+files_to_modify:
+  - {file: ui/playwright.sandbox.config.ts, change: "NEW: no webServer; base URL from a C6 state file after the liveness check; projects phone, tablet, tablet-landscape, half-window, reflow, desktop and perf; more than one worker; the sweep's recorded duration and budget in its header comment"}
+  - {file: ui/playwright.config.ts, change: "add an ignore rule for e2e/mobile/, e2e/a11y-tree/, e2e/a11y-modes/ and e2e/perf/; nothing else changes"}
+  - {file: ui/e2e/helpers.ts, change: "the axe helper at line 110 can scan with the WCAG 2.2 AA tag (wcag22aa); the suite's default tag list gains it only if the suite still holds"}
+  - {file: ui/e2e/mobile/sweep.spec.ts, change: "NEW: the pointer assertion first, then checks 1, 7 and 8 over C1, and the unit tests of the C8 rule"}
+  - {file: ui/e2e/mobile/known-failures.ts, change: "NEW: reads C8 files and applies the rule in both directions; lists skipped tests with the null threshold that caused them"}
+  - {file: ui/e2e/known-failures/sweep/, change: "NEW folder: one <view>.<check-id>.json per failing view and check found at landing"}
+  - {file: scenarios/ui-quality/thresholds.yaml, change: "NEW: the first C9, with the design discussion's values"}
+code_examples:
+  - title: "The existing config this one sits beside: one project, one worker, its own web server"
+    file: ui/playwright.config.ts
+    snippet: |
+      export default defineConfig({
+        testDir: "./e2e",
+        // Wipes and regenerates E2E_RUNS (the fixture crawl and the synthetic xss-fixture snapshot).
+        globalSetup: "./e2e/global-setup.ts",
+        fullyParallel: false,
+        workers: 1,
+        forbidOnly: !!process.env.CI,
+        retries: 0,
+        reporter: "line",
+        outputDir: "test-results",
+        use: {
+          baseURL: BASE_URL,
+          trace: "off",
+        },
+        projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  - title: "The axe helper that gains the WCAG 2.2 AA tag"
+    file: ui/e2e/helpers.ts
+    snippet: |
+      /** An axe scan with the story's tags; returns the violations (id and target) for a readable assertion. */
+      export async function axe(page: Page): Promise<{ id: string; nodes: string[] }[]> {
+        const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        axeTotal += result.violations.length;
+        return result.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target.join(" ")) }));
+      }
+  - title: "Scanning in both colour schemes, the pattern check 7 follows"
+    file: ui/e2e/jobs.spec.ts
+    snippet: |
+      const SCHEMES = ["light", "dark"] as const;
+
+      /** Scans the page in both colour schemes; the story's metric is the sum over every scan. */
+      async function expectAxeClean(page: Page, what: string) {
+        for (const colorScheme of SCHEMES) {
+          await page.emulateMedia({ colorScheme });
+          expect(await axe(page), `${what} (${colorScheme})`).toEqual([]);
+        }
+        await page.emulateMedia({ colorScheme: "light" });
+      }
+design_decisions:
+  - decision: "The path of the C6 state file reaches the config in one environment variable. The name is this story's to fix and is written in the config's header comment (proposal: ARIADNE_SANDBOX_STATE). With it unset the config throws before any test."
+    rationale: "C6 says a consumer takes the base URL from the state file only, and `scripts/ui-sandbox.sh start` prints the file's path. The outline does not name how the path reaches Playwright."
+  - decision: "Projects map to folders, so later stories add spec files and never edit the config: phone, tablet, tablet-landscape, half-window, reflow and desktop match e2e/mobile/; desktop also matches e2e/a11y-tree/ and e2e/a11y-modes/; perf matches e2e/perf/. A spec skips itself in a project whose size it does not use."
+    rationale: "The outline places a11y-tree-snapshots and a11y-motion-forced-colors in the desktop project, the Step 6 phone specs in phone and tablet, and the budget specs in perf, and none of those stories lists the config in its files."
+  - decision: "Where a check runs: at the sizes C9's check_sizes gives; where C9 is silent (check 7 and check 8), at every size the view's entry lists. Check 1 is measured on the document's scrolling element as scrollWidth minus clientWidth of at most 1."
+    rationale: "C1's rule for where a check runs; the 1px tolerance is check 1's definition in design discussion 3.5."
+  - decision: "Pickers are found on the page, not listed in C1: each control with aria-expanded=\"false\" in the main region is opened in turn and check 1 is measured again. The story adds no C1 field."
+    rationale: "ColumnPicker.tsx:62 and ViewportSwitcher.tsx:125 mark their pickers with aria-expanded. C1 has no picker field and belongs to view-manifest."
+  - decision: "The axe helper takes the tag list as an optional argument. The sweep always passes the list with the WCAG 2.2 AA tag; the default list used by the existing suite changes only if that suite still holds."
+    rationale: "Criterion 4 needs the tag in the sweep regardless; criterion 8 makes the existing suite's change conditional."
+  - decision: "The C8 rule is one pure function in ui/e2e/mobile/known-failures.ts (file present or absent, check held or failed), and its unit tests are page-less tests in ui/e2e/mobile/sweep.spec.ts."
+    rationale: "The outline requires unit tests in both directions and lists no separate test file for them."
+  - decision: "fix_story in a sweep C8 file is the Step 6 story that owns the view (mobile-app-graph, mobile-state-detail, mobile-states-table, mobile-flows-table, mobile-viewport-compare, mobile-flow-detail, viewer-fixes, guide-fixes), mobile-foundation for a shell-wide rule, or `intake` when no story is named for it."
+    rationale: "Step 4's goal is that every current failure is recorded against a fix story; clean-checks-geometry states the `intake` fallback and fix-round-1-intake attaches every C8 file."
+  - decision: "The sweep's duration, load average, budget and the axe-tag outcome are recorded in the config's header comment and the integrate commit message. docs/ui-quality/README.md is not edited."
+    rationale: "The outline says they are recorded and names no file; docs/ui-quality/README.md belongs to epic-base-and-timing, whose suite wall time is the baseline for this budget."
+cross_cutting:
+  - {concern: documentation, action: "The sandbox config's header comment states how to run it (state-file variable, projects, that it needs a running sandbox instance). README.md is not edited here: `final-grade-scorecard` writes the section on the two Playwright configs."}
+risks:
+  - {severity: medium, description: "Risk 14: a known-failure file hides a regression.", mitigation: "One file per view and check; a file can only expect failure, and the run fails when the check holds; a null threshold is a listed skip, never a hold."}
+  - {severity: medium, description: "The tablet project may not match pointer: coarse (an assumption of the plan). Check 2 would then test nothing on tablets.", mitigation: "The first test asserts it per project. If it is false, the story stops and reports; target rules on tablets need another trigger."}
+  - {severity: medium, description: "Risk 8: host load slows the sweep and its recorded duration says little.", mitigation: "The load average is recorded beside the duration; the budget is set from the measured value and the suite wall time of epic-base-and-timing; no assertion depends on wall time."}
+  - {severity: low, description: "The WCAG 2.2 AA tag breaks tests in the existing desktop suite.", mitigation: "The suite's default tag list changes only if the suite still holds; otherwise only the sweep uses the tag and the failing rules are recorded."}
+  - {severity: low, description: "A page state marked clock: restamped renders 'not responding' on a look instance.", mitigation: "The sweep uses only entries marked clock: static."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      **Two ways to run a browser spec.** The existing suite keeps its own server, fixtures and config
+      (`ui/playwright.config.ts`). Every spec that reads the manifest runs through a second config,
+      `ui/playwright.sandbox.config.ts` (new), which has no web server and takes its base URL from a C6
+      state file. "One full browser-suite run" in this outline means both.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      - **Rule:** while the file exists the named check is expected to fail at the listed sizes. The run
+        fails if it holds there while the file exists. With no file, a failing check fails the run.
+      { "schema": 1, "family": "geometry", "view": "flows-table", "check": "check-4",
+        "sizes": ["phone"], "scheme": null, "fix_story": "mobile-flows-table",
+        "recorded": "2026-12-02", "note": "sticky column forced to 12rem" }
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      - **Where a check runs.** At the sizes C9's `check_sizes` gives for it; where C9 is silent, at
+        every size the entry lists.
+      - A reader that meets a `null` threshold skips that test and lists it as skipped. A skipped test
+        never counts as holding.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      1. No sideways page scroll, with 1px tolerance, at 390, 768 and 320 wide, including after opening
+         pickers.
+      7. axe reports zero violations in light and dark, with the WCAG 2.2 AA tag.
+      8. No console error and no failed request.

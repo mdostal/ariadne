@@ -1,0 +1,328 @@
+id: baseline-first-grade
+epic: ui-quality-passes
+title: Judge the stored baseline images as two personas in one session and commit the first scorecard
+status: pending
+complexity: medium
+methodology: bdd
+step: 3
+depends_on: [calibration-run, capture-route-views, sandbox-viewer-guide, scorecard-builder]
+metric:
+  applies: true
+  name: ui_quality.views_with_grade
+  direction: up
+  unit: count
+  baseline: 0
+  target: 18
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the views in docs/ui-quality/scorecard-baseline.json that have at least one cell with a median or the status unscored from this session. 18 is every view of the manifest; if sandbox-viewer-guide slipped, the count is 15 and the three missing views are named on the scorecard."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Runs the first graded judging session and commits its result: docs/ui-quality/scorecard-baseline.md and
+  scorecard-baseline.json (contract C13, baseline). The session judges the images that capture-route-views and
+  sandbox-viewer-guide stored for the unfixed build, as `desktop-operator` and `phone-check-in`, on the five
+  single-image criteria the rubric's applicability table allows: findability, hierarchy-density, cleanliness,
+  readability and, for the phone, touch-comfort. Nothing is captured here and no browser is used.
+
+  How the session runs:
+  - scripts/ui-quality/judge-session.ts, in index mode, walks the capture index of the baseline build against
+    rubric.yaml's applicability table and calls `simman judge` at the pinned SHA: five asks per image and
+    persona, one C4 report per image and persona.
+  - The calibration set is re-judged in the same session and compared with reference.json. The session is
+    usable only if that re-judge is inside `recal_tolerance`.
+  - One reported model version, one prompt hash, one rubric hash and one SimMan SHA hold across the whole
+    session. If the reported model version changes, the session stops and restarts from the first image.
+  - If the share of unscored cells is above `rejudge_unscored_fraction` (0.05 by default), the session is
+    re-judged from the stored images; that needs no browser.
+  - scripts/ui-quality/scorecard.ts then builds the scorecard from the C4 reports.
+
+  What the scorecard says and does not say:
+  - Each applicable cell is a median with its range and the scroll stop, or the word "unscored".
+  - Each view's gate reads `not-evaluated` where no check result exists at the build SHA, because this story
+    does not wait for Step 4. The gate is the deterministic checks and tests plus no open confirmed blocker or
+    major finding; this story cannot set a gate to met or leftovers from a score, and adds no numeric pass line.
+  - Counted findings are listed with their region and image hash. None is written to docs/ui-quality/findings.json
+    here; fix-round-1-intake records and confirms them.
+  - If calibration-run found no usable judge, the scorecard's first line says the grade is advisory-only.
+
+  Spend. The ceiling is USD 100 for the whole plan (owner default). Before the session starts,
+  judge-session.ts computes its projected cost from `cost_per_image_usd` in judge-settings.yaml, sums
+  docs/ui-quality/spend-ledger.jsonl under its lock, and refuses to start if the total would exceed the ceiling
+  or if the ledger is missing. Stop-and-report rule: if the session is refused, or a re-judge would take the
+  total over the ceiling, the story stops, reports the options (fewer scroll stops, three asks, a tighter
+  applicability table, no judging of a view whose final image hash equals its baseline hash) and waits. It does
+  not raise the ceiling or judge part of the index to stay under it. The scorecard prints the ledger total.
+
+  DO: one judging session over the baseline capture index and the calibration set; the two scorecard files; one
+  ledger line.
+  DO NOT: capture or re-capture anything; judge a non-fixture image; write findings.json, a triage entry or a
+  story file; change judge-settings.yaml, reference.json, the rubric or the personas; set a gate from a score;
+  edit judge-session.ts or scorecard.ts beyond a defect fix reported to their owner stories.
+acceptance_criteria:
+  - >-
+    Given the capture index of the baseline build and rubric.yaml, when the session ends, then every applicable
+    cell (keyed by view, page state, persona, criterion and condition, for desktop-operator at size desktop and
+    phone-check-in at size phone, condition light) is present in scorecard-baseline.json as a median with its
+    range and scroll stop, or as "unscored"; no applicable cell is missing and no cell exists that the
+    applicability table does not allow.
+  - >-
+    Given the session's cells, when the unscored share is computed, then it is at or under
+    `rejudge_unscored_fraction` from judge-settings.yaml, or the session was re-judged from the stored images
+    and the scorecard records how many times.
+  - >-
+    Given the calibration set, when it is re-judged inside the same session and compared with
+    scenarios/ui-quality/calibration/reference.json, then the `usable_if` bar still holds and at most
+    `recal_tolerance.max_status_changes` images changed their caught or false-alarm status; the scorecard prints
+    the result, and a session outside tolerance is not committed as a scorecard but stopped and reported.
+  - >-
+    Given all C4 reports of the session, when their `model.reported`, `prompt_hash`, `rubric_hash` and
+    `simman_sha` are compared, then each has exactly one value across the session; and if the reported model
+    version changed during a run, that run was stopped and restarted, which the scorecard header records.
+  - >-
+    Given the C4 reports, when the scorecard is built, then every counted finding is listed with its criterion,
+    severity, region and image SHA-256, its text shown as quoted data; and `git status --porcelain` shows no
+    docs/ui-quality/findings.json and no change under .pHive/triage/.
+  - >-
+    Given the baseline build SHA, when the scorecard is built with no suite record at that SHA, then every
+    view's gate reads `not-evaluated`; where a suite record and C8 files already exist at that SHA, the gate
+    comes from them and never from a score.
+  - >-
+    Given docs/ui-quality/spend-ledger.jsonl, when the session ends, then one line of kind `judge` with story
+    `baseline-first-grade` was appended, the ledger total is under USD 100, and the scorecard header prints
+    that total as spend to date.
+  - >-
+    Given a capture index without viewer-graph, viewer-table and guide-card (sandbox-viewer-guide slipped), when
+    the scorecard is built, then those three views are named as not captured and the other 15 are graded.
+  - >-
+    Given the scorecard header, when it is read, then it carries the build SHA, the seed id, the capture SimMan
+    SHA and the judging SimMan SHA, the prompt, rubric and persona hashes, the reported model version, the judge
+    settings, the sizes tested with the words "emulation only", spend to date, and the advisory-only label if
+    calibration-run recorded that no candidate met the bar.
+  - >-
+    Given the session's start, when the pin differs from the SimMan worktree's SHA, the worktree is dirty, the
+    capture index's `data` is not `fixture`, the ledger is missing or the projected total would exceed USD 100,
+    then the session does not start, no provider call is made, and the story stops and reports.
+  - >-
+    Given the two committed files, when they are searched, then they hold no mean, no total, no pass mark and no
+    threshold on a score; and scorecard-baseline.md and scorecard-baseline.json agree cell for cell.
+  - >-
+    Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` are run, then
+    both exit 0, and the only repository changes are the two scorecard files and the ledger line.
+steps:
+  - id: research
+    description: >-
+      Read structured-outline.md C1 to C5, C7, C10, C13, C14 and C17 and the baseline-first-grade block. Read
+      judge-settings.yaml, reference.json and docs/ui-quality/calibration.md for the chosen judge, the measured
+      cost per image and whether the grade is advisory-only. Read the baseline capture index under
+      /pantheon/scratch/ariadne/ui-quality/captures/<build_sha>/index.json and count the image and persona
+      pairs the applicability table allows; compute the session's projected cost and the ledger total before
+      anything is run. Confirm whether the three viewer and guide views are in the index.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/baseline-first-grade.feature from the acceptance criteria:
+      every applicable cell present, the unscored fraction and re-judge, the calibration re-judge inside
+      tolerance, one set of ids across the session, findings listed and not written to C12, gates
+      not-evaluated, the ledger line and total, missing views named, header fields, the start refusals and no
+      pass line.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Render the calibration images with make-calibration.ts if they are not on disk. Run one session with
+      judge-session.ts in index mode over the baseline capture index, with the calibration set re-judged in
+      the same session and the session name `baseline-first-grade`. Re-judge if the unscored share is over the
+      fraction. Build docs/ui-quality/scorecard-baseline.md and .json with scorecard.ts, kind baseline.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive checks from the behavior specs and run them on the stored C4 reports and the two files: recount
+      applicable cells from the rubric and the index and compare with the JSON; recompute the unscored share
+      and the calibration status changes; check one value each of model version, prompt hash, rubric hash and
+      SimMan SHA; sum the ledger; search the files for a pass line. Run `scripts/env.sh npm test` and
+      `npm run typecheck`.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that every image judged came from an index with `data: fixture`, that no gate was derived from a
+      score, that unscored cells are shown as such, that findings text is quoted and nothing was written to
+      findings.json or triage, that the header is complete and says "emulation only", and that the key appears
+      in no report, log or committed file.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit scorecard-baseline.md, scorecard-baseline.json and the ledger line to feat/ui-quality-passes"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", judge: "simman judge at the SHA in scenarios/ui-quality/simman.pin, five asks per image", session: "scripts/ui-quality/judge-session.ts, the only code that holds the vision key", output: "Markdown plus JSON under docs/ui-quality/"}
+  key_files:
+    - {path: scripts/ui-quality/judge-session.ts, purpose: "NEW in proof-grade-home, index mode added by calibration-run: runs the session with every start check of C17"}
+    - {path: scripts/ui-quality/scorecard.ts, purpose: "NEW in scorecard-builder: builds the two scorecard files from the C4 reports"}
+    - {path: scenarios/ui-quality/judge-settings.yaml, purpose: "NEW in calibration-run: chosen judge, request settings, asks, unscored fraction, change rule, tolerance, cost per image"}
+    - {path: scenarios/ui-quality/calibration/reference.json, purpose: "NEW in calibration-run: per-image medians and status the in-session re-judge is compared with"}
+    - {path: scenarios/ui-quality/calibration/set.yaml, purpose: "NEW in calibration-set: the images re-judged in the session"}
+    - {path: scenarios/ui-quality/rubric.yaml, purpose: "NEW in rubric-core-two-personas: the applicability table that decides which cells exist"}
+    - {path: scenarios/ui-quality/simman.pin, purpose: "NEW in proof-grade-home: the judging SimMan SHA; the capture SHA is in the capture index"}
+    - {path: docs/ui-quality/spend-ledger.jsonl, purpose: "NEW in proof-grade-home: summed before the session; one line appended after"}
+    - {path: docs/ui-quality/calibration.md, purpose: "NEW in calibration-run: says whether the grade is advisory-only and gives the projected spend"}
+    - {path: ui/lib/job-health.ts, purpose: "Why only `clock: static` page states were captured: a frozen running job reads as not responding (:12)"}
+    - {path: scripts/env.sh, purpose: "Every command runs through it; nothing is written outside /pantheon"}
+files_to_modify:
+  - {file: docs/ui-quality/scorecard-baseline.md, change: "NEW: the first scorecard, C13 baseline, built by scorecard.ts"}
+  - {file: docs/ui-quality/scorecard-baseline.json, change: "NEW: the same scorecard as JSON"}
+  - {file: docs/ui-quality/spend-ledger.jsonl, change: "NEW in proof-grade-home; append one line of kind judge for this session (through ledger.ts only)", shared_append: true, shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."}
+code_examples:
+  - title: "Why a running job is never captured or judged: its state depends on the clock"
+    file: ui/lib/job-health.ts
+    snippet: |
+      /** A running job whose last heartbeat (else its start) is older than NOT_RESPONDING_MS. */
+      export function notResponding(job: { state: string; heartbeatAt: string | null; startedAt: string | null; queuedAt: string }, now = Date.now()): boolean {
+        if (job.state !== "running") return false;
+        const beat = Date.parse(job.heartbeatAt ?? job.startedAt ?? job.queuedAt);
+        return !Number.isFinite(beat) || now - beat > NOT_RESPONDING_MS;
+      }
+  - title: "One judge report as the session writes it (C4, outline section 2.1)"
+    file: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    snippet: |
+      { "schema": 1, "session": "baseline-first-grade", "judged_at": "2026-12-03T10:00:00Z",
+        "images": [ { "role": "subject", "path": "states-table/loaded/phone/light/0.png", "sha256": "…" } ],
+        "view": "states-table", "page_state": "loaded",
+        "context": { "size": "phone", "scroll_stop": 0, "condition": "light", "build_sha": "…" },
+        "persona": "phone-check-in", "persona_hash": "…",
+        "simman_sha": "…", "prompt_hash": "…", "rubric_hash": "…",
+        "model": { "requested": "…", "reported": "…" },
+        "request": { "temperature": null, "thinking": null, "max_output_tokens": 2048, "structured_output": true },
+        "cells": [ { "criterion": "cleanliness", "scores": [3, 3, null, 3, 4], "median": 3, "range": [3, 4],
+                     "valid_asks": 4, "status": "scored" } ],
+contracts:
+  - id: C13
+    role: produces (the baseline files; scorecard-builder owns the tool)
+    file: "docs/ui-quality/scorecard-baseline.md and scorecard-baseline.json"
+    fields: |
+      Header: build SHAs; seed id; the two SimMan SHAs (capture and judge); prompt, rubric and persona hashes;
+        reported model version; judge settings; the browser-suite run at each build SHA; the sizes tested, with
+        the words "emulation only"; spend to date; upstream changes listed as "not this epic's change".
+      Gate per view: met | leftovers | not-evaluated. The first scorecard may be not-evaluated, because this
+        story does not wait for Step 4.
+      Where check results come from: with a green suite at the build SHA, the failing checks are exactly the C8
+        files present at that SHA.
+      Cells: keyed by view, page state, persona, criterion and condition. Across scroll stops a cell reports the
+        lowest per-image median and names the stop. Nothing is averaged.
+      Beside each readability and touch-comfort cell: the measured values from checks 2 and 3, axe and the
+        contrast report, or "not yet measured".
+      Also: unscored cells, the calibration re-judge result, findings from C12 and C4, triage ids.
+      A baseline scorecard has no paired comparison, so its cells carry `baseline` only.
+  - id: C4
+    role: consumes
+    file: "one JSON file per subject image and persona, written by the session"
+    fields: |
+      session, judged_at, images[] { role, path, sha256 }, view, page_state,
+      context { size, scroll_stop, condition, build_sha }, persona, persona_hash,
+      simman_sha, prompt_hash, rubric_hash, model { requested, reported }, request { ... },
+      cells[] { criterion, scores, median, range, valid_asks, status: scored | unscored }
+      findings[] { ask, criterion, severity, region, text }
+      counted_findings[] { criterion, severity, asks }: the same criterion at major or worse in at least three of
+        five asks, or in a majority of the valid asks when fewer than five are valid. Counted findings are
+        listed apart.
+      usage { calls, retries, input_tokens, output_tokens }
+      A cell with fewer than `min_valid_asks` valid asks is unscored. A reply that is not strict JSON is never
+      turned into a number.
+  - id: C10
+    role: consumes
+    file: "scenarios/ui-quality/judge-settings.yaml, calibration/reference.json, calibration/set.yaml"
+    fields: |
+      judge { provider, model, reported_version }, request { ... }, asks (5), retries (3), min_valid_asks (3)
+      rejudge_unscored_fraction (0.05): above it the session is re-judged
+      usable_if { min_caught_fraction 0.80, min_caught_fraction_per_kind 0.50, max_false_alarms 2,
+                  of_clean_images 20 }
+      recal_tolerance { max_status_changes 3 }: the re-judge is inside tolerance when the bar still holds and no
+        more than that many images change their caught or false-alarm status against reference.json
+      on_model_version_change: stop-and-rejudge
+      cost_per_image_usd: the projection's input
+  - id: C2
+    role: consumes
+    file: scenarios/ui-quality/rubric.yaml
+    fields: |
+      applicability: view -> page state -> persona -> criteria; it alone decides which cells exist.
+      criteria[].stops: clarity, findability and hierarchy-density are asked at stop 0 only.
+      The rubric hash is the SHA-256 of the file's bytes.
+  - id: C3
+    role: consumes
+    file: "scenarios/ui-quality/personas/desktop-operator.yaml and phone-check-in.yaml"
+    fields: |
+      id, size (desktop, phone), point_of_view (prompt header), tasks (findability is judged against the view's
+      task). The persona hash covers the file.
+  - id: C1
+    role: consumes, through scripts/ui-quality/manifest.ts
+    file: "scenarios/ui-quality/views/<view>.yaml"
+    fields: |
+      The 18 ids; page_states; checks and tests (what the gate would cover once check results exist).
+  - id: C5
+    role: consumes
+    file: "index.json at /pantheon/scratch/ariadne/ui-quality/captures/<build_sha>/"
+    fields: |
+      build_sha, seed_id, simman_sha (the capture SHA), manifest_sha256, mode "look", data "fixture" (required)
+      images[] { path, sha256, kind: "viewport", view, page_state, size, condition, scroll_stop }
+      Path scheme: <view>/<page_state>/<size>/<condition>/<stop>.png. full.png is never judged.
+      Step 2 stored one viewport image at stop 0 per view, page state and size, condition light.
+  - id: C7
+    role: consumes
+    file: scenarios/ui-quality/simman.pin
+    fields: |
+      The judging SHA. A session refuses to start when the worktree's SHA differs from the pin or the worktree
+      is dirty. A scorecard records two SimMan SHAs, capture and judging, because the pin moves between them.
+  - id: C14
+    role: consumes and appends
+    file: docs/ui-quality/spend-ledger.jsonl
+    fields: |
+      { schema: 1, ts, story, kind: judge, provider, model, calls, input_tokens, output_tokens, usd, estimated }
+      A session computes its projected cost from `cost_per_image_usd`, sums the ledger, and refuses to start if
+      the total would exceed the ceiling, or if the ledger is missing. No cumulative figure is stored.
+design_decisions:
+  - decision: "The session judges only images at size desktop (as desktop-operator) and size phone (as phone-check-in), condition light, scroll stop 0. The tablet and half-window images that Step 2 stored are not judged here."
+    rationale: "Locked decision 7: the first grade is narrow. The rubric at Step 3 has two personas whose sizes are desktop and phone; tablet-reviewer and low-vision arrive in Step 7."
+  - decision: "The calibration re-judge is part of the same session, under the same session name and the same ids, and is covered by the session's one ledger line of kind judge."
+    rationale: "C10 requires the set to be re-judged in every graded session; C14 writes one line per session."
+  - decision: "A session outside recal_tolerance, or one whose reported model version changed, produces no committed scorecard. The story reports it and, within the ceiling, runs the session again from the first image."
+    rationale: "Outline criteria 3 and 4; C10 on_model_version_change: stop-and-rejudge."
+  - decision: "Counted findings are printed on the scorecard from the C4 reports only. findings.json is not created here."
+    rationale: "Outline criterion 5: none is written to C12 before intake. fix-round-1-intake creates the file and confirms each finding."
+  - decision: "C4 reports are kept under /pantheon/scratch/ariadne/ui-quality/ beside the capture root until the final scorecard is signed; the scorecard cites each image by its SHA-256."
+    rationale: "Intake reads the C4 reports and the stored images; an image's identity is its hash (C4)."
+cross_cutting:
+  - {concern: documentation, action: "The two scorecard files are the documentation. Their header names the tool, the session and the inputs, so no other document changes in this story; the README section is written by final-grade-scorecard."}
+risks:
+  - {severity: medium, description: "Risk 5: the session's cost takes the ledger over USD 100, for example after a forced re-judge.", mitigation: "The ledger pre-check runs before every session and every re-judge; over the ceiling the story stops and reports the options."}
+  - {severity: medium, description: "Risk 10: the narrow first grade steers intake badly.", mitigation: "The scorecard is labelled as two personas, first screen, five criteria; intake also takes failed checks and the review reports."}
+  - {severity: medium, description: "Risk 13: the provider changes the model version mid-session, so cells are not comparable.", mitigation: "The session stops on a reported-version change and restarts; the header shows one version."}
+  - {severity: high, description: "Risk 4: a non-fixture image reaches the provider.", mitigation: "judge-session.ts refuses a capture index whose data is not fixture; the reviewer checks the index of every image judged."}
+  - {severity: low, description: "sandbox-viewer-guide slipped, so three views have no images.", mitigation: "The scorecard names the three views; the full-width baseline in Step 7 grades them."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) Every applicable cell, keyed as C13 says, is a median with a range and its stop, or "unscored".
+      (2) Unscored cells are at or under the fraction in C10, or the session was re-judged. (3) The calibration set was
+      re-judged in the same session and is inside `recal_tolerance` against `reference.json`. (4) One model version,
+      prompt hash, rubric hash and SimMan SHA across the session; a model-version change stopped and restarted it.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (5) Counted findings are listed with region and image hash; none is written to C12 before intake. (6) Each
+      view's gate reads `not-evaluated` where no check result exists at the build SHA. (7) The ledger total is under
+      the ceiling. (8) If `sandbox-viewer-guide` slipped, the three missing views are named.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      The judging session. `scripts/ui-quality/judge-session.ts` is the only code that holds the vision key. It checks
+      the pin and a clean worktree, refuses a capture index whose `data` is not `fixture`, pre-checks the ledger,
+      resolves the key from Portunus into the child process only, walks the capture index against C2's applicability,
+      writes one C4 file per image and persona, and stops if the reported model version changes.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      When a cell cannot be scored. The judge parses strict JSON and fails to "unscored", never to a number. A failed
+      ask is retried three times with backoff. A cell with fewer than three valid asks is "unscored" and shown as
+      such. A session with more than 5% unscored cells is re-judged, which costs no browser time.

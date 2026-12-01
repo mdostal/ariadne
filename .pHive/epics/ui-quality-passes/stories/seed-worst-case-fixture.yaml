@@ -1,0 +1,225 @@
+id: seed-worst-case-fixture
+epic: ui-quality-passes
+title: A fixture that stresses every layout
+status: pending
+complexity: medium
+methodology: bdd
+step: 2
+depends_on: [epic-base-and-timing, sandbox-start-fail-closed]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: false
+  justification: "This story adds a test fixture (the worst-case crawl set and its home tree); it changes no behaviour of the product and moves no number, and the checks that later run on it carry their own metrics."
+description: |
+  Adds the synthetic crawl set named `worst-case`, the data every "clean" check, capture and judged image is
+  taken on. The existing fixtures hold 3 to 5 short states and cannot show the density problems the mobile
+  pass is about. This one is built to break layouts: a 120-character route, five members, seven information
+  groups in the States table, states with no screenshot (triage t-032), and the empty page state of each
+  view. It is the set contract C1 names in `seed: worst-case` and contract C16 indexes under
+  `sets.worst-case`.
+
+  It follows the two-file pattern of the States table fixture: `worst-case-set.ts` holds ids and values only,
+  so a spec or the seed can import it; `make-worst-case-set.ts` writes the files.
+
+  Decisions that bind it:
+  - Ids are fixed and the generator uses no clock, so a route parameter recorded in the seed index stays
+    valid and two runs write identical files.
+  - It writes a `home/` tree as well as `runs/`, because the `job`, `progress` and `priorities` views read
+    ARIADNE_HOME: terminal and stale jobs, a queue and priorities.
+  - Clock rule (C16). ui/lib/job-health.ts compares a running job's heartbeat with the current time, so a
+    frozen "running" job reads "not responding". The fixture's jobs are terminal (done, failed, cancelled) or
+    deliberately stale; each page state it exports carries `clock: static`. If it also writes a running job
+    for act and smoke runs, that entry is marked `clock: restamped` and is never captured or judged.
+  - The existing browser suite is unchanged: the generator is not added to ui/e2e/global-setup.ts and no
+    existing spec imports it.
+
+  DO: the two new files; a summary on stdout listing every page-state key the fixture provides with its
+  route parameters and clock value, in the shape sandbox-seed-freeze copies into seed-index.json.
+  DO NOT: edit ui/e2e/global-setup.ts, any existing fixture module or any spec; write seed-index.json
+  (sandbox-seed-freeze owns C16); crawl anything; use the current time or a random value for an id, a
+  timestamp or a file name; add data to the e2e runs root of the suite; change src/ or ui/app.
+acceptance_criteria:
+  - >-
+    Given `node --import tsx ui/e2e/fixtures/make-worst-case-set.ts <runsDir> <homeDir> <fromSnapshotId>` run
+    into an instance that already holds a crawled fixture snapshot, when the set is read back, then it has:
+    one state whose route is exactly 120 characters long; five members (five viewports in set.json, each with
+    a graph.json); scores that fill seven information groups in the States table (the State group, the Scores
+    group and five leaf families); at least one state per member whose `screenshot` is null (t-032) beside
+    states that have one; and it includes the hostile fixture text from ui/e2e/fixtures/hostile.ts in one
+    title.
+  - >-
+    Given the fixture, when each route view's empty page state is looked for, then the fixture provides it
+    wherever the empty state belongs to a set, a snapshot or a target (for example a set with no flows, no
+    features and no suggestions, a snapshot that is not measured, a target with no priorities), each under a
+    page-state key `<view>.<state>`. The two views whose empty state is the whole root being empty (home: "No
+    crawl sets yet"; progress: "Nothing is running and the queue is empty") are named in the generator's
+    summary as not provided by this fixture, with that reason.
+  - "Given two runs of the generator into two empty instances with the same source snapshot, when the two `runs/sets/<worst-case id>` trees, the members' graph.json and scores.json files and the two `home/` trees are compared, then they are byte-identical: every id and timestamp is a constant from worst-case-set.ts, and the generator's source contains no `Date.now`, `new Date()` without an argument or `Math.random`."
+  - "Given the generator's `home/` output, when it is listed, then it holds job files for a done, a failed, a cancelled and a stale job (a job in state `running` whose heartbeat is a fixed past time, which the UI shows as 'not responding'), a queue with at least one queued job, and priorities for the fixture's target (`targets/<target>/overlay.json`), all written with private modes as src/paths.ts does."
+  - "Given the generator's stdout, when its last line is parsed as JSON, then it lists every page-state key the fixture provides, each with its route parameters (`snapshotId`, `setId`, `stateId`, `flowId`, `target` or a job `id`, as the view's route needs) and its `clock` value (`static`, or `restamped` for a running job written for act and smoke runs)."
+  - "Given the finished story, when ui/e2e/global-setup.ts and every file under ui/e2e other than the two new ones are diffed against the story's base, then none changed, and `scripts/env.sh npm --prefix ui run test:e2e` still exits 0."
+  - >-
+    Given a look instance (scripts/ui-sandbox.sh start --mode look) into which make-runs.ts and then this
+    generator were run, when each of the 15 route views is opened at 1280x720 (the `desktop-suite` size) with
+    the fixture's route parameters, in its loaded page state and in each empty page state the fixture
+    provides, then every response is 200 and the browser console holds no error; the check is a script or
+    spec run by hand against the instance's base URL from state.json and its output is in the story report.
+  - "Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` run, then both exit 0, and `git status --porcelain` shows only the two new files."
+steps:
+  - id: research
+    description: >-
+      Read ui/e2e/fixtures/table-set.ts and make-table-set.ts (the pattern), then the generators that write
+      the other artifacts a full set needs: make-flows-set.ts (flows and walkthroughs; it takes the home
+      folder and a source snapshot for screenshot bytes), make-features-set.ts, make-suggestions-set.ts
+      (including its empty set), make-compare-set.ts (states marked noScreenshot), make-overview-set.ts,
+      make-graph-color-set.ts and make-tree-snapshot.ts. Read src/jobs.ts (JobStatus), src/crawl/queue-types.ts
+      and src/crawl/overlay.ts for the home tree's file shapes, ui/lib/job-health.ts for the clock rule, and
+      the 15 route pages under ui/app for the route parameters and the wording of each empty state. List the
+      leaf families in src/measure/leaves/registry.ts to choose the five that fill seven information groups.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria: the 120-character route, five members, seven groups and missing screenshots; an empty page state per view where a parameter can select it, and the two root-wide ones named as not provided; byte-identical output with no clock; the home tree's jobs, queue and priorities; the summary line; the suite untouched; every route view 200 with no console error on a look instance."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write ui/e2e/fixtures/worst-case-set.ts (the set id, five member ids and viewports, states with routes,
+      titles, coverage and hand-set values, flows, features, suggestions, job ids, the target name, and the
+      page-state keys with their parameters; no runtime import beyond hostile.ts) and
+      ui/e2e/fixtures/make-worst-case-set.ts (`makeWorstCaseSet(runsDir, homeDir, fromSnapshotId)` plus the
+      command-line entry, in the style of make-table-set.ts; screenshot bytes are copied from the source
+      snapshot's start state as make-compare-set.ts does). Reuse exported helpers of the existing generators
+      by import where they fit; change none of them.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive the checks from the specs: run the generator twice into two scratch instances and compare the
+      trees; grep its source for clock and random calls; parse the summary line; start a look instance, run
+      make-runs.ts and the generator into it, and open every route view and provided empty state at 1280x720
+      collecting status codes and console errors. Run `scripts/env.sh npm --prefix ui run test:e2e` once to
+      show the suite is unchanged, and `scripts/env.sh npm test`.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check that the fixture really stresses layouts (the long route is unbroken text, the five members have distinct widths, seven groups show in the States table), that nothing in it depends on the clock, that every page-state key has parameters and a clock value, that no existing file changed, and that the two root-wide empty states are reported rather than faked."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes. Hand the summary line's shape to sandbox-seed-freeze in the story report."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx; ui/ is CommonJS to tsx and Playwright)", storage: "graph.json, scores.json and set.json under a runs root; job, queue and overlay JSON under ARIADNE_HOME", ui: "Next.js 16 standalone served by a look instance of scripts/ui-sandbox.sh"}
+  key_files:
+    - {path: ui/e2e/fixtures/table-set.ts, purpose: "pattern: ids and values only, importable by a spec"}
+    - {path: ui/e2e/fixtures/make-table-set.ts, purpose: "pattern: writes set.json, graph.json and a fresh scores.json per member, with a command-line entry checked by file name"}
+    - {path: ui/e2e/fixtures/make-compare-set.ts, purpose: "pattern: copies a source snapshot's screenshot file per state, except states marked noScreenshot"}
+    - {path: ui/e2e/fixtures/make-flows-set.ts, purpose: "pattern: flows and walkthroughs for a set, with files under the home folder"}
+    - {path: ui/e2e/fixtures/make-features-set.ts, purpose: "pattern: features.json per member"}
+    - {path: ui/e2e/fixtures/make-suggestions-set.ts, purpose: "pattern: suggestions, and a second set that is the suggestions view's empty state"}
+    - {path: ui/e2e/fixtures/make-overview-set.ts, purpose: "pattern: app-level leaves for the overview view"}
+    - {path: ui/e2e/fixtures/hostile.ts, purpose: "HOSTILE_TEXT and the payloads; one title in the worst-case set carries it"}
+    - {path: ui/e2e/fixtures/make-runs.ts, purpose: "crawls the fixture app; its desktop snapshot is the source of screenshot bytes (fromSnapshotId)"}
+    - {path: ui/e2e/global-setup.ts, purpose: "runs make-runs.ts for the suite; must not gain this generator"}
+    - {path: ui/lib/job-health.ts, purpose: "a running job whose heartbeat is older than 120 s reads 'not responding'; the reason every captured job state is terminal or stale"}
+    - {path: src/jobs.ts, purpose: "JobStatus: the shape of ARIADNE_HOME/jobs/<id>.json"}
+    - {path: src/measure/leaves/registry.ts, purpose: "leaf families; five of them plus the State and Scores groups make the seven information groups"}
+    - {path: scripts/ui-sandbox.sh, purpose: "NEW in sandbox-start-fail-closed: starts the look instance criterion 7 runs against"}
+files_to_modify:
+  - {file: ui/e2e/fixtures/worst-case-set.ts, change: "NEW: ids, viewports, states, values, flows, features, suggestions, jobs, target and page-state keys of the worst-case set; data only"}
+  - {file: ui/e2e/fixtures/make-worst-case-set.ts, change: "NEW: writes the set under <runsDir> and the home tree under <homeDir>; prints the page-state summary"}
+code_examples:
+  - title: "Ids and values in one importable module (ui/e2e/fixtures/table-set.ts)"
+    file: ui/e2e/fixtures/table-set.ts
+    snippet: |
+      export const TABLE_SET_ID = "table-signed-out-set-20261121T000000Z";
+      export const TABLE_DESKTOP_ID = "table-signed-out-desktop-20261121T000000Z";
+      export const TABLE_MOBILE_ID = "table-signed-out-mobile-20261121T000000Z";
+
+      /** A raw value: a number (ok), 'n/a', 'failed', or null (the leaf is absent: "not measured"). */
+      export type Raw = number | "n/a" | "failed" | null;
+
+      export interface TableState {
+        id: string;
+        route: string;
+        title: string;
+        coverage: "complete" | "partial" | "unexplored";
+  - title: "Fixed timestamps and a manifest written by hand (ui/e2e/fixtures/make-table-set.ts)"
+    file: ui/e2e/fixtures/make-table-set.ts
+    snippet: |
+      const manifest: CrawlSetManifest = {
+        setVersion: 1, id: TABLE_SET_ID, target: TARGET, role: "signed-out", mode: "bounded", configPath: "configs/table.json",
+        configHash: "0".repeat(64), createdAt: "2026-11-21T00:00:00.000Z", viewports: VIEWPORTS, status: "complete", breakpoints: null,
+        members: members.map((m) => ({ viewportName: m.vp.name, snapshotId: m.id, runDir: join(root, m.id), status: "complete" as const })),
+      };
+      mkdirSync(setDir, { recursive: true, mode: 0o700 });
+      writeFileSync(join(setDir, "set.json"), JSON.stringify(manifest, null, 2));
+      return { setId: TABLE_SET_ID, members: Object.fromEntries(members.map((m) => [m.vp.name, m.id])) };
+  - title: "The command-line entry, checked by file name because ui/ is CommonJS to tsx (ui/e2e/fixtures/make-table-set.ts)"
+    file: ui/e2e/fixtures/make-table-set.ts
+    snippet: |
+      const runsArg = process.argv[2];
+      // ui/ is CommonJS to tsx and Playwright (no "type": "module"), so the entry check is by file name.
+      if (process.argv[1] && /make-table-set\.ts$/.test(process.argv[1])) {
+        if (!runsArg) {
+          console.error("usage: node --import tsx ui/e2e/fixtures/make-table-set.ts <runsDir>");
+          process.exit(2);
+        }
+        console.log(JSON.stringify(makeTableSet(runsArg)));
+      }
+  - title: "The clock rule's source (ui/lib/job-health.ts): a frozen running job turns into 'not responding'"
+    file: ui/lib/job-health.ts
+    snippet: |
+      export function notResponding(job: { state: string; heartbeatAt: string | null; startedAt: string | null; queuedAt: string }, now = Date.now()): boolean {
+        if (job.state !== "running") return false;
+        const beat = Date.parse(job.heartbeatAt ?? job.startedAt ?? job.queuedAt);
+        return !Number.isFinite(beat) || now - beat > NOT_RESPONDING_MS;
+      }
+design_decisions:
+  - decision: "Two files, as the States table fixture has: worst-case-set.ts is data only (ids, values, page-state keys) and make-worst-case-set.ts writes files. The generator's signature is `makeWorstCaseSet(runsDir, homeDir, fromSnapshotId)`."
+    rationale: "Outline Files line ('Pattern: make-table-set.ts and table-set.ts'). The seed, the manifest loader's tests and later specs import the ids without running the generator. Screenshot bytes come from a crawled snapshot, as make-compare-set.ts and make-flows-set.ts already do, so the generator itself needs no browser and no clock."
+  - decision: "Every id and timestamp is a constant. Snapshot and set ids follow the existing id patterns with a fixed stamp (for example `...-set-20261201T000000Z`); job ids match the job id pattern with a fixed stamp."
+    rationale: "Outline criterion 2. The seed index (C16) maps page-state keys to these ids; a crawl stamps ids from the clock, which is why the seed must be frozen and archived, and the synthetic part of it must not add to that."
+  - decision: "Page-state keys are `<view id>.<state>` using the 18 view ids of contract C1 (for example `states-table.loaded`, `state-detail.not-measured`, `job.failed`, `flows-table.empty`). The generator's summary gives each key its `params` and its `clock` value, the same two fields a C16 entry has."
+    rationale: "C16's example (`states-table.loaded`, `job.failed`, `job.running`) and C1's `page_states` map. sandbox-seed-freeze copies the summary into seed-index.json; view-manifest's entries name the same keys."
+  - decision: "The home view's and the progress view's empty states are not in this fixture: both are empty only when the whole runs root or home is empty, which no route parameter can select inside a seed that holds data. An instance started without a seed already shows them. The generator's summary names them as not provided."
+    rationale: "The outline asks for each view's empty page state, and C16 selects a page state by route parameters only. Faking an empty home inside a populated root is impossible; hiding the gap would make the capture count wrong. It is flagged to the planner."
+  - decision: "A running job is written only as a `clock: restamped` entry, for act runs and smoke runs (simman-pr2-read-only's smoke run presses Cancel on a running job). Captured and judged page states use `clock: static` entries only."
+    rationale: "C16, clock-dependent page states: a frozen running job misreports itself, and `start` rewrites the heartbeat of restamped entries (sandbox-seed-freeze)."
+  - decision: "The generator is not wired into ui/e2e/global-setup.ts or any spec."
+    rationale: "Outline criterion 4. The suite's fixture root is regenerated per run and its specs assert exact counts on the home view; a new set there would change them."
+cross_cutting:
+  - {concern: documentation, action: "A header comment in each new file states the usage line, what is written under runs/ and home/, and the page-state summary. No existing document changes."}
+risks:
+  - {severity: medium, description: "The fixture is too thin to show density problems (outline assumption: 'A larger crawl of the fixture app shows real density' may be false, in which case this fixture carries the density checks alone).", mitigation: "The review step checks the long route, five widths and seven groups in the rendered views; states per member and controls per state are stated in worst-case-set.ts and can be raised without changing ids."}
+  - {severity: medium, description: "A view returns an error or logs to the console on the fixture because a file shape is slightly wrong (scores hashes, set manifest, overlay).", mitigation: "Follow the existing generators' shapes and reuse their helpers; criterion 7 opens every route view and every provided empty state on a look instance."}
+  - {severity: medium, description: "home.empty and progress.empty cannot be selected by route parameters, so the manifest and the capture cannot reach them from this seed.", mitigation: "Named in the generator's summary and in the story report; the planner decides whether an unseeded instance captures them."}
+  - {severity: low, description: "A leftover Date or random call makes two runs differ and breaks the seed id.", mitigation: "Criterion 3 compares two runs byte for byte and greps the source."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) The set has a 120-character route, five members, seven information groups, states with no
+      screenshot (t-032) and, for each view, its empty page state. (2) Ids are fixed; the generator uses no clock. (3) It
+      writes a `home/` tree as well as `runs/`: terminal and stale jobs, a queue and priorities. (4) The existing suite
+      is unchanged: the generator is not added to `ui/e2e/global-setup.ts`.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (5) Run into a look instance, every route view returns 200 at `desktop-suite` size with no console error.
+      Files: `ui/e2e/fixtures/make-worst-case-set.ts` (new), `ui/e2e/fixtures/worst-case-set.ts` (new). Pattern:
+      `ui/e2e/fixtures/make-table-set.ts` and `ui/e2e/fixtures/table-set.ts`.
+      Contracts: it is the set named `worst-case` in C1 and C16.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Clock-dependent page states. `ui/lib/job-health.ts:12` compares a job's heartbeat with `Date.now()`, so a frozen
+      "running" job turns into "not responding". Captured and judged page states use only entries marked `clock: static`
+      (terminal and stale jobs). An entry marked `clock: restamped` has its heartbeat rewritten by `start`; only act runs
+      and smoke runs use those.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      "Clean" is deterministic only. Every item is a Playwright assertion, run on a worst-case fixture (a 120-character
+      route, five members, seven groups, missing screenshots, each empty state).
+      Fixtures only. The default data is the in-repo fixture app crawled at a larger budget, because fixtures of 3 to 5
+      states cannot show the density problems ranked below.

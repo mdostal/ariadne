@@ -1,0 +1,276 @@
+id: perf-scripts-restore
+epic: ui-quality-passes
+title: Restore the performance audit's 12 scripts and show they reproduce its structure counts
+status: pending
+complexity: medium
+methodology: bdd
+step: 4
+depends_on: [epic-base-and-timing, sandbox-start-fail-closed]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: perf.audit_structure_rows_reproduced_exactly
+  direction: up
+  unit: count
+  baseline: 0
+  target: 2
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run the restored scripts on the flayr copy and count the audit rows whose structure counts match exactly: B8 (10.5 drawn edges per state on flayr desktop, from graph-view.mjs) and B12 (57 DOM nodes per row, from states-client.mjs), with states per member at 153 desktop, 156 tablet and 122 mobile."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Restores the 12 scripts the Epic 1 performance audit used, from the text kept in
+  .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md (script sources at lines
+  294-704, the commands that ran them at lines 234-288), into a new folder scripts/perf/, with a README
+  that maps each script to the audit's baseline rows. It then shows the restored scripts measure what the
+  audit measured: on a copy of the same flayr crawl set, the structure counts match exactly.
+
+  Why: the audit deleted its scratch directory, so the only copy of the scripts is prose in a report.
+  The performance pass (t-038, t-047, t-048, t-049) needs the same instruments to re-baseline on the
+  merged tree, and perf-baseline-budgets builds on these files.
+
+  Contracts: feeds C11 (the performance budgets file, owned by perf-baseline-budgets). This story writes
+  no contract file; the C11 row shape is inlined under `contracts` so the scripts' outputs line up
+  with it.
+
+  Decisions that bind it:
+  - Performance acceptance is on counts and bytes. Structure counts must match the audit exactly; byte
+    differences are recorded with their cause and do not fail the story; timings are re-measured and
+    never matched or asserted.
+  - Two edits to the audit's text are allowed and no others: paths (the scratch root is taken as an
+    argument), and a `--states N` option on make-synth-set.mjs, because multiplying a set by K cannot
+    give exactly 5,000 states.
+  - The flayr set is copied as the audit copied it: graph.json, checkpoint.json and robots.json, with no
+    screens/, so the copy holds no pixels. It is served only by a `perf` sandbox instance with
+    `data: local-real`, and never to capture, judging or SimMan.
+  - The sandbox script (scripts/ui-sandbox.sh, from sandbox-start-fail-closed in Step 1) is needed to
+    serve the copy. sandbox-start-fail-closed is in this story's depends_on (planner ruling).
+
+  DO: the 12 scripts, scripts/perf/README.md, and the reproduction record in that README.
+  DO NOT: change any file under src/ or ui/; rewrite a script beyond the two allowed edits; copy
+  screens/ from the flayr set; serve the flayr copy from a look or act instance; write budgets.json,
+  ab.mjs, cdp-profile.mjs, task-measure.mjs or docs/ui-quality/perf-baseline.md (perf-baseline-budgets);
+  assert any wall time; write outside the scratch root or outside /pantheon.
+acceptance_criteria:
+  - >-
+    Given the audit text at audit.md lines 294-704, when the story lands, then scripts/perf/ holds the
+    twelve scripts make-synth-set.mjs, time-pages.sh, states-client.mjs, graph-view.mjs, bench-read.ts,
+    bench-list.ts, axe-cost.mjs, reencode.mjs, bench-checkpoint.ts, bench-betweenness.ts,
+    run-fixtures.mts and cpu-tree.sh, and a diff of each against the audit's text shows only path
+    changes (the scratch root as an argument, imports resolved from this repository) and, in
+    make-synth-set.mjs, a `--states N` option that yields exactly N states per member.
+  - >-
+    Given the flayr set at
+    /pantheon/code/worktrees/ariadne/lane-measure/runs/sets/flayr-signed-out-set-20261124T035351Z, when
+    it is copied under the scratch root, then the copy holds set.json and, per member, graph.json,
+    checkpoint.json and robots.json only, with no screens/ directory and no image file; `ariadne measure`
+    then writes scores.json into the copy, and after that the copy is read-only (no write bit).
+  - >-
+    Given the flayr copy, when a sandbox instance serves it, then the instance's state file reads
+    `mode: perf` and `data: local-real`; a start in look or act mode with that copy is refused.
+  - >-
+    Given the copy served by the perf instance, when the restored scripts run, then the structure counts
+    equal the audit's exactly: 153, 156 and 122 states for the desktop, tablet and mobile members; 57
+    DOM nodes per row on the states table (row B12); and 10.5 drawn edges per state on flayr desktop
+    (row B8).
+  - >-
+    Given a byte figure that differs from the audit's (for example the states-table HTML bytes of row
+    B12), when the story records it, then scripts/perf/README.md lists the audit's value, the new value
+    and the cause (such as the measures the merge added to scores.json). A difference with a named cause
+    does not fail the story; a difference with no cause does.
+  - >-
+    Given timing rows B7, B10, B11, B13, B14 and B15, when the scripts run, then each is re-measured and
+    written with the 1-minute load average beside it; no test or script compares a timing with the
+    audit's value. Row B9 is a build figure and is produced by no script.
+  - >-
+    Given the flayr set is no longer at its path, when the story runs, then it records that, checks the
+    scripts on the fixture seed instead, and reports criterion 4 as not reproducible with the reason.
+  - >-
+    Given each of the twelve scripts, when it is run through `scripts/env.sh` with the scratch root as
+    its argument, then it exits 0 and creates files only under that scratch root; and
+    scripts/perf/README.md maps every script to the audit rows it produces (B1 to B22).
+  - >-
+    Given the story's changes, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`
+    finish, then both exit 0 and `git status --porcelain` shows only files under scripts/perf/.
+steps:
+  - id: research
+    description: >-
+      Read audit.md: the baseline table (rows B1 to B22, lines 166-191), the reproduction commands
+      (lines 234-288) and the twelve script sources (lines 294-704). Note every hard-coded path
+      (/pantheon/scratch/ariadne/perf-audit, the lane-ops node_modules and src imports, the lane-ui2
+      build). Confirm the flayr set is still on disk and how the audit copied it. Read
+      scripts/ui-sandbox.sh for `start --mode perf` with data local-real, and scripts/env.sh.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write Given/When/Then specs from the acceptance criteria before restoring anything: the
+      twelve-file list and the two allowed edits, the copy without screens/ made read-only, the
+      perf-only serving rule, the three structure counts, named byte differences, re-measured timings,
+      the missing-set fallback and the scratch-only rule.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Restore the twelve scripts from the audit text into scripts/perf/ with the two allowed edits.
+      Copy the flayr set without screens/ under the scratch root, run measure on the copy, make it
+      read-only, serve it from a perf instance with data local-real, and run the scripts. Write
+      scripts/perf/README.md: the script-to-row map, how to run each script, and the reproduction
+      record (structure counts, byte differences with causes, re-measured timings with load).
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive the checks from the behavior specs: diff each script against the audit text; list the
+      copy for image files and write bits; read the instance's state file; compare the three structure
+      counts with the audit; confirm each script wrote only under the scratch root. Run
+      `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that no script was rewritten beyond the two allowed edits, that the copy holds no pixels
+      and is read-only, that it was served only in perf mode, that every byte difference has a cause,
+      that no timing is asserted anywhere, and that nothing under src/ or ui/ changed.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit scripts/perf/ to feat/ui-quality-passes. Stop the perf instance. The read-only flayr copy stays under the scratch root for perf-baseline-budgets; its path is in the README."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build), node .mjs scripts and bash", runtime: "Node >= 22.5", browser: "playwright 1.64.1 (root package)", ui: "Next.js 16.4.6 standalone (ui/), served by a perf sandbox instance", tests: "node:test via tsx for the repository; the scripts are run by hand through scripts/env.sh"}
+  key_files:
+    - {path: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md, purpose: "The source text: baseline rows B1 to B22 (lines 166-191), commands (lines 234-288), the twelve scripts (lines 294-704)"}
+    - {path: scripts/env.sh, purpose: "Every script runs through it; it refuses paths outside /pantheon"}
+    - {path: ui/app/components/AppGraph.tsx, purpose: "The canvas attributes graph-view.mjs reads: data-layout, data-layout-ms, data-interactive-ms (lines 772-775) and data-layout-runs (line 790)"}
+    - {path: "ui/app/snapshots/[id]/states/page.tsx", purpose: "The states table states-client.mjs loads; 57 DOM nodes per row in the audit"}
+    - {path: src/read/scores.ts, purpose: "loadScores and leafQuantiles, timed by bench-read.ts (row B13). Read only"}
+    - {path: src/read/sets.ts, purpose: "listRuns, timed by bench-list.ts (row B14). Read only"}
+    - {path: src/config.ts, purpose: "MAX_HARD_MAX_STATES = 5000 (line 72): why 5,000 is the top data size and why make-synth-set.mjs needs --states"}
+    - {path: /pantheon/code/worktrees/ariadne/lane-measure/runs/sets/flayr-signed-out-set-20261124T035351Z, purpose: "Read-only input: the flayr crawl set the audit used (desktop 153, tablet 156, mobile 122 states)"}
+contracts:
+  - id: C11
+    role: feeds (owner perf-baseline-budgets; this story writes no contract file)
+    file: "scripts/perf/budgets.json and docs/ui-quality/perf-baseline.md"
+    fields: >-
+      Every budget row has one shape: id, metric, view, comparator, then value or reference with an
+      optional factor, then seed, at_states and asserted_in. The metrics these scripts must be able to
+      report are html_bytes and dom_nodes (states-client.mjs, time-pages.sh), layout_runs
+      (graph-view.mjs, from data-layout-runs) and the bytes hashed per warm request (bench-read.ts). A
+      row whose value is null is reported, not asserted.
+  - id: C6
+    role: consumes
+    file: "<instance>/state.json, written by scripts/ui-sandbox.sh start"
+    fields: >-
+      mode (look | act | perf) and data (fixture | local-real). `local-real` is allowed only in `perf`
+      mode. In perf mode the binary is a deny-all stub that exits non-zero and spawns nothing. base_url,
+      pid and port are read from the file; the scripts take the base URL as an argument.
+files_to_modify:
+  - {file: scripts/perf/make-synth-set.mjs, change: "NEW: restored from audit.md lines 433-472; paths as arguments; adds --states N for an exact state count per member"}
+  - {file: scripts/perf/time-pages.sh, change: "NEW: restored from audit.md lines 525-537 (rows B10, B15)"}
+  - {file: scripts/perf/states-client.mjs, change: "NEW: restored from audit.md lines 541-562 (rows B11, B12); the playwright import resolves from this repository"}
+  - {file: scripts/perf/graph-view.mjs, change: "NEW: restored from audit.md lines 566-601 (rows B7, B8); the playwright import resolves from this repository"}
+  - {file: scripts/perf/bench-read.ts, change: "NEW: restored from audit.md lines 476-500 (row B13); the read-library import resolves from this repository"}
+  - {file: scripts/perf/bench-list.ts, change: "NEW: restored from audit.md lines 504-521 (row B14)"}
+  - {file: scripts/perf/axe-cost.mjs, change: "NEW: restored from audit.md lines 649-675 (row B22)"}
+  - {file: scripts/perf/reencode.mjs, change: "NEW: restored from audit.md lines 679-704 (row B19)"}
+  - {file: scripts/perf/bench-checkpoint.ts, change: "NEW: restored from audit.md lines 296-356 (rows B1 to B3)"}
+  - {file: scripts/perf/bench-betweenness.ts, change: "NEW: restored from audit.md lines 360-429 (rows B5, B6)"}
+  - {file: scripts/perf/run-fixtures.mts, change: "NEW: restored from audit.md lines 605-619 (fixture apps for rows B17, B20, B21)"}
+  - {file: scripts/perf/cpu-tree.sh, change: "NEW: restored from audit.md lines 623-645 (row B20)"}
+  - {file: scripts/perf/README.md, change: "NEW: script-to-row map, how to run each through scripts/env.sh with a scratch root, and the reproduction record (structure counts, byte differences with causes, re-measured timings with load)"}
+code_examples:
+  - title: "make-synth-set.mjs as the audit wrote it: K copies of a set, which cannot give exactly 5,000 states (hence --states N)"
+    file: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md
+    snippet: |
+      // Builds a synthetic crawl set K times the size of a real one, for read-path timing only.
+      // Each member's graph.json is copied K times (new 16-hex state ids, routes prefixed /c<k>), every
+      // edge remapped inside its copy, and 1 in 8 traversable edges re-pointed at the same state in the
+      // next copy, so the copies form one connected app. Usage:
+      //   node make-synth-set.mjs <runsRoot> <srcSetId> <newSetId> <K> <newSuffixTs>
+      import { createHash } from 'node:crypto';
+      import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+      import { join } from 'node:path';
+      const [root, srcSet, newSet, Kstr, ts] = process.argv.slice(2);
+      const K = Number(Kstr);
+  - title: "A hard-coded path that becomes a path edit: the playwright import in states-client.mjs"
+    file: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md
+    snippet: |
+      // Client timing of /snapshots/<id>/states: a fresh Chromium context per load; navigation timing
+      // (responseEnd, DOMContentLoaded, load), rows rendered, total main-thread long-task ms, JS heap.
+      // Usage: node states-client.mjs <base> <loads> <id>...
+      import { chromium } from '/pantheon/code/worktrees/ariadne/lane-ops/node_modules/playwright/index.mjs';
+      import { loadavg } from 'node:os';
+      const [base, loadsStr, ...ids] = process.argv.slice(2);
+      const browser = await chromium.launch();
+  - title: "How the audit copied the flayr set: three files per member, no screens"
+    file: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md
+    snippet: |
+      # 0. Inputs: copy one real 3-viewport set read-only (graph.json, checkpoint.json, robots.json; no screens), then measure it.
+      mkdir -p $PA/{scripts,out,runs/sets}
+      cp -r $RM/sets/flayr-signed-out-set-20261124T035351Z $PA/runs/sets/
+      for d in flayr-signed-out-desktop-20261124T035424Z flayr-signed-out-tablet-20261124T043952Z flayr-signed-out-mobile-20261124T050958Z; do
+        mkdir -p $PA/runs/$d && cp $RM/$d/{graph.json,checkpoint.json,robots.json} $PA/runs/$d/; done
+      sed -i "s#$RM/#$PA/runs/#" $PA/runs/sets/flayr-signed-out-set-20261124T035351Z/set.json
+  - title: "time-pages.sh, restored unchanged: the load average is printed beside every timing"
+    file: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md
+    snippet: |
+      #!/usr/bin/env bash
+      # time-pages.sh <base-url> <reps> <path>...   one cold + <reps> warm GETs per path; prints ms, bytes, load
+      base="$1"; reps="$2"; shift 2
+      for p in "$@"; do
+        for i in $(seq 0 "$reps"); do
+          r=$(curl -s -o /dev/null -w '%{http_code} %{time_starttransfer} %{time_total} %{size_download}' "$base$p")
+          echo "$p run=$i $r load1=$(cut -d' ' -f1 /proc/loadavg)"
+        done
+      done
+design_decisions:
+  - decision: "The scratch root is an argument to every script and is a directory under /pantheon/scratch/ariadne/ (proposal: /pantheon/scratch/ariadne/ui-quality/perf/). No script holds /pantheon/scratch/ariadne/perf-audit or a lane-ops path."
+    rationale: "The audit's scratch was deleted and its paths point at worktrees of the previous plan; the outline allows path edits with the scratch root taken as an argument."
+  - decision: "The reproduction record (structure counts, byte differences with causes, re-measured timings) is a section of scripts/perf/README.md."
+    rationale: "The README is the only document in this story's slice; docs/ui-quality/perf-baseline.md belongs to perf-baseline-budgets."
+  - decision: "The copy is made read-only after `measure` writes scores.json, with chmod on the copy only. The source set under lane-measure is never written."
+    rationale: "Criterion 2 of the outline; the source is another plan's worktree and is listed as a read-only input."
+  - decision: "`--states N` on make-synth-set.mjs yields exactly N states per member, with every edge endpoint present in the output. How the last partial copy is cut is the story's choice and is described in the README. Without the option the script behaves as the audit's."
+    rationale: "The outline allows this one functional edit because K copies of 153, 156 or 122 states cannot total exactly 5,000; perf-baseline-budgets needs exactly 5,000 per member."
+  - decision: "Timings are printed with the 1-minute load average and are never compared with the audit's values."
+    rationale: "Host load doubled a timing during the audit; acceptance is on counts and bytes, and wall time is reported as an interleaved comparison by perf-baseline-budgets."
+cross_cutting:
+  - {concern: documentation, action: "scripts/perf/README.md is the documentation: each script, the audit rows it produces, its arguments, and the reproduction record. No other document changes."}
+  - {concern: crawl-safety, action: "No real target is crawled. The flayr data is a copy of stored graph files. run-fixtures.mts and cpu-tree.sh crawl only the local fixture apps on 127.0.0.1, with ARIADNE_LOCK, ARIADNE_RUNS and the home under the scratch root, so the machine-wide crawl lock and the real home are never touched."}
+risks:
+  - {severity: medium, description: "The sandbox script needed to serve the copy (`start --mode perf` with data local-real) comes from sandbox-start-fail-closed and refuses a perf instance with data local-real.", mitigation: "sandbox-start-fail-closed is in depends_on, so the script is on the branch; if `start --mode perf` refuses the copy, the developer stops and reports, and the copy is not served any other way."}
+  - {severity: medium, description: "Risk 4: real data reaches a model. The flayr set is real crawl data.", mitigation: "Copied without screens/, so it holds no pixels; made read-only; served only by a perf instance with data local-real, which capture, judging and SimMan refuse."}
+  - {severity: low, description: "The flayr set has been removed from lane-measure by the time the story runs.", mitigation: "The story records that and checks the scripts on the fixture seed; the metric is then reported as not reproducible with the reason."}
+  - {severity: low, description: "Structure counts differ because the merged tree renders the states table differently from the audited build.", mitigation: "A structure difference is a finding, not a named byte difference: it is reported with the DOM diff and the story does not close as reproduced."}
+  - {severity: low, description: "Risk 8: host load distorts the re-measured timings.", mitigation: "Load is printed beside every timing; nothing asserts a timing."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) The twelve scripts are restored from the audit text. Two edits are allowed: paths, with the
+      scratch root taken as an argument; and a `--states N` option on `make-synth-set.mjs`, because
+      multiplying a set by K cannot give exactly 5,000. (2) The flayr set is copied as the audit copied
+      it: `graph.json`, `checkpoint.json` and `robots.json`, with no `screens/`, so the copy holds no
+      pixels.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (4) On that copy the structure counts match the audit exactly: states per member, 57 DOM nodes per
+      row (row B12), drawn edges per state (row B8). (5) Bytes may differ; each difference is recorded
+      with its cause, such as the measures the merge added to `scores.json`. A named difference does not
+      fail the story. (6) Timing rows B7, B10, B11 and B13 to B15 are re-measured, not matched.
+  - path: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md
+    relevant_excerpt: |
+      | # | Metric | Value | load1 | Source |
+      [...]
+      | B8 | Graph view, edges per state at which the cap hits | flayr desktop 10.5 drawn/state → cap at ~380 states | — | graph-view.mjs |
+      [...]
+      | B12 | States table, HTML | 1.38 MB @153 (42 KB gz) · 13.4 MB @1,530 · 44.3 MB @5,049 (1.07 MB gz); 57 DOM nodes/row | — | states-client.mjs |
+  - path: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md
+    relevant_excerpt: |
+      All commands ran on dragon through the lane wrapper, with scratch at
+      `/pantheon/scratch/ariadne/perf-audit/` (deleted after the audit).
+      `lane-env.sh ops` sets TMPDIR, ARIADNE_HOME and the sandbox HOME under `/pantheon`.

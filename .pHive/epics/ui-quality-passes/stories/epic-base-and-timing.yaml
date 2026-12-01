@@ -1,0 +1,160 @@
+id: epic-base-and-timing
+epic: ui-quality-passes
+title: Bring the epic branch onto the base and take the first measurements
+status: pending
+complexity: low
+methodology: bdd
+step: 1
+depends_on: []
+metric:
+  applies: true
+  name: e2e.full_suite_wall_time_recorded
+  direction: up
+  unit: count
+  baseline: 0
+  target: 1
+  window: "story integrate step"
+  source:
+    kind: manual
+    ref: "Count the full browser-suite wall-time figures (seconds, each with the load average at the start and at the end of the run) in docs/ui-quality/README.md. The outline's metric is the first recorded value of that wall time; it has no target of its own and becomes the baseline for the sweep's budget in mobile-projects-harness"
+  verify_at: "story integrate step"
+  owner: tester
+description: |
+  First story of the epic. It makes `feat/ui-quality-passes` contain the merged tree (commit 7567073 on
+  lane/merge-main) and the contrast-port commit (89f0e44 on lane/contrast-port, or its landed equivalent),
+  runs both test suites once, and writes the first measurements to docs/ui-quality/README.md. Every lane
+  branches from the commit this story leaves, and every scorecard header (contract C13) cites the base SHA it
+  records. The suite duration it records becomes the baseline for the sweep's time budget
+  (mobile-projects-harness), and the slot count it writes is the number e2e-per-lane-ports builds for.
+
+  Why it is serial: every lane branches from it, and its timing run uses the browser suite's fixed ports
+  (3301 to 3303), so nothing else may run the suite while it measures.
+
+  It has no security surface and may start while the P0 security:plan-audit phase is still running.
+
+  Steps: this story produces a branch state and a record, not code. The bdd steps `research` and
+  `behavior-spec` are dropped because there is no behaviour to specify; `implement`, `test`, `review` and
+  `integrate` remain.
+
+  DO: merge (never rebase or rewrite) so that 7567073 and the contrast port are ancestors of the branch;
+  run `scripts/env.sh npm test` and `scripts/env.sh npm --prefix ui run test:e2e` once each; record results,
+  wall time, load average, the slot count with its rule, the base SHAs and the re-pinned `src/` line numbers
+  in docs/ui-quality/README.md.
+  DO NOT: change any source file; fix a failing test (name it in the record instead); retry a suite until it
+  holds; write anything outside /pantheon (run every command through scripts/env.sh); run the browser suite
+  while another process uses ports 3301 to 3303.
+acceptance_criteria:
+  - "Given the branch feat/ui-quality-passes after this story, when `git merge-base --is-ancestor 7567073 HEAD` runs, then it exits 0."
+  - "Given the same branch, when `grep -n CONTRAST_ENABLED src/contrast.ts` runs, then it finds nothing, and `scripts/env.sh node --import tsx src/cli.ts contrast` (no arguments) prints the contrast usage and exits 2 instead of printing the disabled message and exiting 1: the branch contains 89f0e44 or its landed equivalent, and docs/ui-quality/README.md names the SHA that brought it in."
+  - "Given the branch tip, when `scripts/env.sh npm test` and `scripts/env.sh npm --prefix ui run test:e2e` are each run once, then docs/ui-quality/README.md records for each the command, the tip SHA, the exit code and the pass and fail counts, and names every failing test by file and title (an empty list is written as 'none')."
+  - "Given the one full browser-suite run of the criterion above, when it is timed, then docs/ui-quality/README.md records its wall time in seconds (from the start of the command to its exit, so it includes npm ci, the production build and the server start that ui/playwright.config.ts runs) and the 1-minute load average read from /proc/loadavg at its start and at its end."
+  - "Given the recorded wall time and load, when the number of suite slots is chosen, then docs/ui-quality/README.md states the number (1, 2 or 3; the default is 3) and the rule used to reach it in one sentence, and states that slot k uses ports 3301 + 3(k-1) to 3303 + 3(k-1), so the highest slot stays under 3310."
+  - "Given the branch tip, when the `src/` citations of the outline are re-pinned, then docs/ui-quality/README.md lists the current file and line for: t-048 in src/read/scores.ts (the line that hashes the scores bytes, 372 at 7567073) and src/read/sets.ts (summarizeRun, 207 at 7567073, and the RunCache block from 292); t-051 in src/crawl/screenshot.ts (the format and quality lines of the page.screenshot call, 275 to 279 at 7567073); and the per-member cap MAX_HARD_MAX_STATES in src/config.ts (line 72 at 7567073). Each entry quotes the line so a later reader can find it after it moves."
+  - "Given the finished story, when `git diff --stat <tip before>..HEAD -- . ':!docs/ui-quality/README.md'` is read, then the only changes are those the two merges brought in: this story's own commit adds docs/ui-quality/README.md and nothing else."
+steps:
+  - id: implement
+    description: >-
+      In a worktree of feat/ui-quality-passes under /pantheon/code/worktrees/ariadne/, merge lane/merge-main at
+      or above 7567073 and then the contrast port (89f0e44 on lane/contrast-port, or the commit that landed it),
+      resolving nothing by hand unless git reports a conflict (record any conflict and its resolution). Then,
+      with nothing else using ports 3301 to 3303, run `scripts/env.sh npm test` once and, timed with the load
+      average read before and after, `scripts/env.sh npm --prefix ui run test:e2e` once. Write
+      docs/ui-quality/README.md with the sections: base SHAs (7567073, the contrast-port SHA, the branch tip),
+      test results, suite duration and host load, suite slots and the rule, re-pinned `src/` lines.
+    agent: developer
+  - id: test
+    description: >-
+      Check each acceptance criterion with its command: the two `git merge-base --is-ancestor` calls, the grep
+      for CONTRAST_ENABLED, `ariadne contrast` with no arguments exiting 2, every quoted `src/` line found at
+      the file and line the record gives (`sed -n '<line>p' <file>`), and `git status --porcelain` clean after
+      the commit. Do not re-run the suites: one run each is the measurement.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check that no source file changed, that failing tests are named and not hidden, that the wall time includes build and server start and has both load figures beside it, that the slot rule is stated and the count is 1 to 3, and that every command in the record went through scripts/env.sh."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit docs/ui-quality/README.md to feat/ui-quality-passes (the merges are already on it). Do not push a rewritten history."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", tests: "node:test via tsx; @playwright/test 1.64.1 on the Next.js 16 standalone build", host: "dragon, 32 cores, shared; every command through scripts/env.sh"}
+  key_files:
+    - {path: package.json, purpose: "the `test` script (node --test over test/**/*.test.ts) with its pretest and posttest host-rule checks"}
+    - {path: ui/package.json, purpose: "`test:e2e` (playwright test) with pretest:e2e and posttest:e2e"}
+    - {path: ui/playwright.config.ts, purpose: "one project, one worker; the web-server command runs npm ci, the production build and the standalone server, so the timed run includes all three"}
+    - {path: ui/e2e/env.ts, purpose: "the fixed ports 3301 to 3303 and the root $TMPDIR/ariadne-ui-e2e that make this story serial"}
+    - {path: scripts/env.sh, purpose: "wraps every command so caches, temp files and HOME stay under /pantheon"}
+    - {path: src/contrast.ts, purpose: "at 7567073 it has CONTRAST_ENABLED = false at line 28; after the contrast port the constant is gone"}
+    - {path: src/cli/contrast.ts, purpose: "at 7567073 the command exits 1 as disabled; after the port it prints usage and exits 2 with no arguments"}
+    - {path: src/config.ts, purpose: "MAX_HARD_MAX_STATES = 5000 at line 72 (the per-member cap)"}
+    - {path: src/read/scores.ts, purpose: "t-048 citation to re-pin (sha256 of the scores bytes, line 372 at 7567073)"}
+    - {path: src/read/sets.ts, purpose: "t-048 citation to re-pin (summarizeRun at 207 and RunCache from 292 at 7567073)"}
+    - {path: src/crawl/screenshot.ts, purpose: "t-051 citation to re-pin (format and quality of page.screenshot, 275 to 279 at 7567073)"}
+    - {path: .pHive/triage/queue.yaml, purpose: "t-048 and t-051, whose citations are re-pinned; read only"}
+files_to_modify:
+  - {file: docs/ui-quality/README.md, change: "NEW: base SHAs, test results with failing tests named, browser-suite wall time and load average, suite slots with the rule, re-pinned `src/` line numbers"}
+code_examples:
+  - title: "What one browser-suite run does before the first test (ui/playwright.config.ts): it is all inside the timed run"
+    file: ui/playwright.config.ts
+    snippet: |
+      webServer: {
+        // npm ci (never npm install; SEC MOD-8), then the production build, then the standalone server.
+        // Its stderr goes to SERVER_LOG, where guards.spec.ts reads the proxy's rejection lines.
+        command: `npm ci --prefer-offline --no-audit --no-fund && npm run build && npm run start:standalone 2>> "${SERVER_LOG}"`,
+        url: `${BASE_URL}/`,
+        reuseExistingServer: false,
+        timeout: 300_000,
+        stdout: "ignore",
+        stderr: "pipe",
+  - title: "The fixed ports and root that make the timing run exclusive (ui/e2e/env.ts)"
+    file: ui/e2e/env.ts
+    snippet: |
+      /** The UI under test (production standalone build). Fixed, in 3300-3399, away from `ariadne ui`'s 3200. */
+      export const E2E_PORT = 3301;
+      /** The second local origin that tries to frame the UI (headers.spec.ts). */
+      export const FRAMER_PORT = 3302;
+      export const BASE_URL = `http://127.0.0.1:${E2E_PORT}`;
+      /** A second standalone server started by scores-curves.spec.ts without ARIADNE_CURVES_REPO (fail closed). */
+      export const NO_REPO_CURVES_PORT = 3303;
+      /** The repo curves source the main e2e server gets (ARIADNE_CURVES_REPO): the test curves file only. */
+      export const E2E_CURVES_REPO = path.resolve(__dirname, "..", "..", "test", "fixtures", "curves");
+
+      export const E2E_ROOT = path.join(os.tmpdir(), "ariadne-ui-e2e");
+design_decisions:
+  - decision: "The base is commit 7567073 on lane/merge-main plus the contrast-port commit 89f0e44 (lane/contrast-port, one commit above 7567073) or the commit that landed it. Both arrive by merge; the branch is never rebased."
+    rationale: "Outline header and acceptance criteria 1 and 2. Locked decision 11 turns the contrast stage on, and at 7567073 `ariadne contrast` still exits 1 as disabled. Lanes branch from this story's commit, so its history must not be rewritten."
+  - decision: "One run of each suite. A failing test is named in the record and left failing."
+    rationale: "Outline criterion 3. The story measures the starting state; a check that fails only under load goes to triage and is not retried until it holds (Part 3b, error handling)."
+  - decision: "The suite's wall time is the whole command, including npm ci, the build and the server start, with the load average at both ends."
+    rationale: "Outline criterion 4. That is what a lane waits for when it takes a slot, and host load doubled a timing during the performance audit, so a duration without its load figure cannot be compared later."
+  - decision: "The slot count is 1, 2 or 3 and defaults to 3; the record states the rule that produced it."
+    rationale: "Outline criterion 5 and Part 8 (team default: three slots, ports 3301 to 3309). Three slots of three ports is the most the range under 3310 holds; sandbox instances start at 3310 (contract C6)."
+  - decision: "The record lives in docs/ui-quality/README.md and is the first file of that folder."
+    rationale: "Outline Files line. Later stories add proof.md, calibration.md, perf-baseline.md, the ledger, the findings file and the scorecards beside it."
+cross_cutting:
+  - {concern: documentation, action: "docs/ui-quality/README.md is the deliverable. No existing document describes behaviour this story changes; the repository README is updated by final-grade-scorecard."}
+risks:
+  - {severity: medium, description: "Host load from other teams' jobs (49.8 on 32 cores when the plan was written) inflates the recorded duration or fails a time-based test.", mitigation: "Record the load average at both ends; name any failing test and do not retry; the slot rule states how the load was taken into account."}
+  - {severity: medium, description: "lane/merge-main or lane/contrast-port moves while the story runs, so the recorded base is not what later lanes see.", mitigation: "Record the exact SHAs merged and the branch tip; criterion 1 and 2 are checked against the tip the record names."}
+  - {severity: low, description: "The merge brings a conflict in a file a later story cites by line.", mitigation: "Record the conflict and its resolution in the README; the re-pinned lines are taken after the merges."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) `git merge-base --is-ancestor 7567073 HEAD` succeeds on `feat/ui-quality-passes`. (2) The branch
+      also contains `89f0e44` or its landed equivalent: `src/contrast.ts` has no `CONTRAST_ENABLED` constant and
+      `ariadne contrast` no longer exits 1 as disabled. (3) `scripts/env.sh npm test` and
+      `scripts/env.sh npm --prefix ui run test:e2e` are each run once; the result is recorded, with any failing test named.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (4) The wall time of the full browser-suite run and the load average at its start and end are recorded. (5) The
+      number of suite slots is written with the rule used; the default is three. (6) Current line numbers are recorded
+      for the `src/` citations of t-048 (`src/read/scores.ts`, `src/read/sets.ts`), t-051 (`src/crawl/screenshot.ts`)
+      and the cap (`src/config.ts:72`).
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Ariadne paths are relative to the repository root and were checked against `7567073`. `ui/` is byte-identical at
+      `54d23a7` and `7567073`, so `ui/` line numbers hold. `src/` line numbers marked "re-pin" are from `54d23a7`.
+      `epic-base-and-timing` has no security surface and may start during the audit.

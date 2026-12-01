@@ -1,0 +1,277 @@
+id: view-manifest
+epic: ui-quality-passes
+title: 18 view entries, the sizes table, a loader and a schema test
+status: pending
+complexity: medium
+methodology: bdd
+step: 2
+depends_on: [epic-base-and-timing]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui_quality.views_with_manifest_entry
+  direction: up
+  unit: count
+  baseline: 0
+  target: 18
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the files scenarios/ui-quality/views/*.yaml that scripts/ui-quality/manifest.ts loads without error (`scripts/env.sh node --import tsx --test test/ui-quality-manifest.test.ts` asserts the 18 ids)"
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Writes the one manifest of views the whole epic reads: one YAML file per view (contract C1), the sizes
+  table every tool takes its device sizes from (contract C15), the loader that is the only reader of those
+  files, and a schema test. Four consumers read it (the capture runner and scenario generator, the Playwright
+  sweeps, the performance scripts, the scorecard builder), and from Step 6 each view's fix story owns its own
+  file. One file per view exists so two lanes never edit the same file.
+
+  A view is a manifest entry. There are 18: 15 route views of ui/ (the 14 `page.tsx` files and
+  `not-found.tsx`), the chart viewer's graph and table, and the guide client's card.
+
+  Decisions that bind it (outline section 2.1, C1, C15 and the version rule):
+  - Personas are not listed in a view entry. The rubric's applicability table (C2) alone says which persona
+    sees which view; an entry with a `personas` key is rejected.
+  - Every contract file carries `schema: 1`. The loader rejects an unknown schema and an unknown key.
+  - Size ids come only from the sizes table. Page-state keys point into the seed index (C16), budget ids into
+    scripts/perf/budgets.json (C11), exception rules into scenarios/ui-quality/thresholds.yaml (C9).
+  - A cross-reference whose target file does not exist yet is reported "not yet checkable", never as valid.
+    The seed index, the budgets and the thresholds do not exist when this story lands.
+  - The route walk matches route files to entries by `source`, and a route file with no entry fails the test.
+
+  DO: 18 view files, sizes.yaml, the loader, the schema test, and one pinned YAML parser in the root package
+  (the repository has none; see design_decisions).
+  DO NOT: write thresholds.yaml, the rubric, a persona, the seed index or budgets.json; add a `personas`
+  key; read the YAML anywhere but the loader; change any file under ui/, src/viewer or src/guide-client;
+  invent a page state the seed cannot provide.
+acceptance_criteria:
+  - "Given scenarios/ui-quality/views/, when the loader reads it, then it returns exactly 18 entries with the ids home, set, features, flows-table, flow-detail, suggestions, viewport-compare, states-table, state-detail, app-overview, app-graph, progress, job, priorities, not-found, viewer-graph, viewer-table and guide-card; each file is named `<id>.yaml`, has `schema: 1`, and has no `personas` key."
+  - >-
+    Given the 15 route entries, when the test walks ui/app/**/page.tsx plus ui/app/not-found.tsx, then every
+    route file is the `source` of exactly one entry and every route entry's `source` is one of those files;
+    and given a planted route file with no entry (the test passes the walk a scratch copy of the tree with one
+    extra page.tsx), then the check fails and names the file.
+  - "Given each entry, when it is validated, then `kind` is route, viewer or guide; `page_states` is a map from a state name to a seed-index key of the form `<view id>.<state>`; `primary` is a non-empty selector; `scroll_stops` is a list of fractions from 0 to 1 that starts with 0; `sizes`, `checks` and `tests` are lists; `exceptions` and `budgets` are lists that may be empty."
+  - "Given the three non-route entries, when their checks are read, then viewer-graph and viewer-table list checks 1, 2, 3, 7 and 8, guide-card lists checks 1, 2, 3 and 7, and all three list the sizes desktop and phone."
+  - >-
+    Given the schema test, when it loads, in turn, a view file with an unknown key, one with `schema: 2`, one
+    whose `sizes` holds an id that is not in sizes.yaml, one with a `personas` key, and one whose exception
+    names a rule that is not a key of `exception_rules` in a thresholds file the test supplies, then the loader
+    rejects each and names the file and the reason.
+  - >-
+    Given the loader's cross-reference report for the committed files, when no seed index, thresholds file or
+    budgets file is passed, then every page-state key, exception rule and budget id is reported "not yet
+    checkable" and none is reported valid; given stand-in files in the test, then each reference is reported
+    valid or invalid correctly; and a search of the repository finds no other code that parses a file under
+    scenarios/ui-quality/views/ or sizes.yaml.
+  - >-
+    Given each route entry, when its `page_states` are read against brief rule (g) (empty, loading, error,
+    partial coverage, stale), then it lists every one of those states its view has and stored data can show
+    (plus `not-measured` and the job states where the view has them), and a comment in the file names any
+    state the view has that no seed can select by route parameters (the root-wide empty states of home and
+    progress; loading and the route-level error panel, which do not exist at 7567073).
+  - "Given scenarios/ui-quality/sizes.yaml, when it is loaded, then it has `schema: 1` and exactly the eight ids of contract C15 with these values: desktop 1440x900 scale 1 mouse; desktop-suite 1280x720 scale 1 mouse; phone 390x844 scale 2 touch; tablet 768x1024 scale 2 touch; tablet-landscape 1024x768 scale 2 touch; half-window 720x900 scale 1 mouse; reflow 320x844 scale 2 touch; zoom 720x450 scale 2 mouse."
+  - "Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` run, then both exit 0; `npm ci` succeeds from the committed package-lock.json; and `git status --porcelain` shows only the files listed in files_to_modify."
+steps:
+  - id: research
+    description: >-
+      Read contracts C1, C15, C16, C9 and C11 in the structured outline. Open each of the 14 page.tsx files
+      and ui/app/not-found.tsx to fix its route template, its route parameters, the selector of its primary
+      content, and which page states it renders (empty, not measured, partial coverage, stale, job states).
+      Read brief rule (g) in .pHive/design/ariadne-ui-g1/brief.md (lines 258 to 266). Read
+      src/viewer/index.html and src/viewer/viewer.js (the table is toggled by the `#table-btn` button; the
+      hash keeps only run, q, n and flow) and src/guide-client/guide.js (the card appears after
+      AriadneGuide.start). Read the page-state keys ui/e2e/fixtures/worst-case-set.ts exports if
+      seed-worst-case-fixture has landed; the two stories agree on the key form `<view id>.<state>`. Check
+      which YAML parser to add (SimMan pins js-yaml 4.2.0) and that it passes `npm audit`.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria: 18 ids and no personas key; the route walk by source and the planted route; the entry's field shapes; the non-route checks and sizes; each rejected file; the three-way cross-reference report; page states per rule (g); the eight sizes."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Add the YAML parser to the root package (exact version, lock file updated through scripts/env.sh). Write
+      scenarios/ui-quality/sizes.yaml and the 18 files under scenarios/ui-quality/views/ in the C1 shape.
+      Write scripts/ui-quality/manifest.ts: load and validate sizes and views (strict keys, schema 1), walk the
+      route files, check cross-references against the sizes table and, when given, the seed index, the
+      thresholds file and the budgets file, and report each as valid, invalid or not yet checkable; export the
+      typed entries, the resolved sizes, a function that fills a route template from seed-index params, and
+      the SHA-256 of the manifest's bytes (the `manifest_sha256` the capture index records).
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive test/ui-quality-manifest.test.ts (node:test) from the specs, with stand-in seed-index, thresholds and budgets files written by the test under $TMPDIR and a scratch copy of the route tree for the planted page. Run `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check every route file has one entry and the sources are exact paths; that selectors in `primary` and `exceptions` exist in the page they name; that no entry lists a persona; that the loader is strict and is the only YAML reader; that 'not yet checkable' is never counted as valid; that the sizes match C15 number for number; that the parser is pinned and the lock file is consistent."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes. Report to the orchestrator the page-state keys each entry names, so sandbox-seed-freeze's index and seed-worst-case-fixture's summary can be checked against them."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build; the root package is an ES module)", data: "YAML files under scenarios/ui-quality/, read by one loader", tests: "node:test via tsx, through scripts/env.sh"}
+  key_files:
+    - {path: ui/app/page.tsx, purpose: "home: route `/`"}
+    - {path: "ui/app/sets/[setId]/page.tsx", purpose: "set: route `/sets/{setId}`"}
+    - {path: "ui/app/sets/[setId]/features/page.tsx", purpose: "features: route `/sets/{setId}/features`"}
+    - {path: "ui/app/sets/[setId]/flows/page.tsx", purpose: "flows-table: route `/sets/{setId}/flows`"}
+    - {path: "ui/app/sets/[setId]/flows/[flowId]/page.tsx", purpose: "flow-detail: route `/sets/{setId}/flows/{flowId}`"}
+    - {path: "ui/app/sets/[setId]/suggestions/page.tsx", purpose: "suggestions: route `/sets/{setId}/suggestions`"}
+    - {path: "ui/app/sets/[setId]/compare/page.tsx", purpose: "viewport-compare: route `/sets/{setId}/compare`"}
+    - {path: "ui/app/snapshots/[id]/states/page.tsx", purpose: "states-table: route `/snapshots/{snapshotId}/states`"}
+    - {path: "ui/app/snapshots/[id]/states/[stateId]/page.tsx", purpose: "state-detail: route `/snapshots/{snapshotId}/states/{stateId}`"}
+    - {path: "ui/app/snapshots/[id]/overview/page.tsx", purpose: "app-overview: route `/snapshots/{snapshotId}/overview`"}
+    - {path: "ui/app/graph/[id]/page.tsx", purpose: "app-graph: route `/graph/{snapshotId}`"}
+    - {path: ui/app/progress/page.tsx, purpose: "progress: route `/progress`"}
+    - {path: "ui/app/jobs/[id]/page.tsx", purpose: "job: route `/jobs/{id}`"}
+    - {path: "ui/app/targets/[target]/priorities/page.tsx", purpose: "priorities: route `/targets/{target}/priorities`"}
+    - {path: ui/app/not-found.tsx, purpose: "not-found: any path with no route"}
+    - {path: src/viewer/index.html, purpose: "the chart viewer page: the graph view and, behind the Table button, the table view (viewer-graph, viewer-table)"}
+    - {path: src/viewer/viewer.js, purpose: "the viewer's hash state holds run, q, n and flow only (lines 576 to 579); the table has no URL of its own"}
+    - {path: src/guide-client/guide.js, purpose: "the guide client; its card is the guide-card view"}
+    - {path: .pHive/design/ariadne-ui-g1/brief.md, purpose: "rule (g), lines 258 to 266: the page states every view must cover"}
+    - {path: test/ui-source-guards.test.ts, purpose: "pattern: a node:test that walks ui/ and plants files in a scratch copy"}
+    - {path: package.json, purpose: "the root package; it has no YAML parser at 7567073"}
+files_to_modify:
+  - {file: scenarios/ui-quality/sizes.yaml, change: "NEW: contract C15, the eight size ids"}
+  - {file: scenarios/ui-quality/views/home.yaml, change: "NEW: C1 entry"}
+  - {file: scenarios/ui-quality/views/set.yaml, change: "NEW: C1 entry"}
+  - {file: scenarios/ui-quality/views/features.yaml, change: "NEW: C1 entry"}
+  - {file: scenarios/ui-quality/views/flows-table.yaml, change: "NEW: C1 entry"}
+  - {file: scenarios/ui-quality/views/flow-detail.yaml, change: "NEW: C1 entry"}
+  - {file: scenarios/ui-quality/views/suggestions.yaml, change: "NEW: C1 entry"}
+  - {file: scenarios/ui-quality/views/viewport-compare.yaml, change: "NEW: C1 entry"}
+  - {file: scenarios/ui-quality/views/states-table.yaml, change: "NEW: C1 entry"}
+  - {file: scenarios/ui-quality/views/state-detail.yaml, change: "NEW: C1 entry"}
+  - {file: scenarios/ui-quality/views/app-overview.yaml, change: "NEW: C1 entry"}
+  - {file: scenarios/ui-quality/views/app-graph.yaml, change: "NEW: C1 entry"}
+  - {file: scenarios/ui-quality/views/progress.yaml, change: "NEW: C1 entry"}
+  - {file: scenarios/ui-quality/views/job.yaml, change: "NEW: C1 entry"}
+  - {file: scenarios/ui-quality/views/priorities.yaml, change: "NEW: C1 entry"}
+  - {file: scenarios/ui-quality/views/not-found.yaml, change: "NEW: C1 entry"}
+  - {file: scenarios/ui-quality/views/viewer-graph.yaml, change: "NEW: C1 entry, kind viewer"}
+  - {file: scenarios/ui-quality/views/viewer-table.yaml, change: "NEW: C1 entry, kind viewer"}
+  - {file: scenarios/ui-quality/views/guide-card.yaml, change: "NEW: C1 entry, kind guide"}
+  - {file: scripts/ui-quality/manifest.ts, change: "NEW: the only reader of the view files and the sizes table; strict validation; route walk; cross-reference report; route-template fill; manifest hash"}
+  - {file: test/ui-quality-manifest.test.ts, change: "NEW: the schema and walk test"}
+  - {file: package.json, change: "add one YAML parser at an exact version to devDependencies (js-yaml 4.2.0, the version SimMan pins, with its type package if typecheck needs it). Not in the outline's Files line; see design_decisions"}
+  - {file: package-lock.json, change: "updated for the parser, through scripts/env.sh; `npm ci` must succeed from it"}
+code_examples:
+  - title: "A view entry, complete (contract C1, structured-outline section 2.1)"
+    file: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    snippet: |
+      schema: 1
+      id: state-detail
+      kind: route                        # route | viewer | guide
+      source: ui/app/snapshots/[id]/states/[stateId]/page.tsx
+      route: /snapshots/{snapshotId}/states/{stateId}
+      seed: worst-case
+      page_states: { loaded: state-detail.loaded, not-measured: state-detail.not-measured }
+      primary: ".state-detail"           # what check 11 treats as the primary content
+      scroll_stops: [0, 0.5, 1]
+      sizes: [desktop, phone, tablet, half-window]
+      checks: [1, 2, 3, 5, 6, 7, 8, 9, 10, 11]
+      tests: [tree, modes]
+      exceptions:
+        - { check: 2, selector: ".ov-box", rule: equivalent, mirror: ".items-scroll .item-ref" }
+      budgets: []
+  - title: "A test that walks ui/ and resolves the repository root (test/ui-source-guards.test.ts): the pattern for the route walk"
+    file: test/ui-source-guards.test.ts
+    snippet: |
+      import { after, test } from 'node:test';
+      import assert from 'node:assert/strict';
+      import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+      import { tmpdir } from 'node:os';
+      import { dirname, join, relative, resolve } from 'node:path';
+      import { fileURLToPath } from 'node:url';
+
+      const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+      const UI = join(REPO, 'ui');
+      const SKIP_DIRS = new Set(['node_modules', '.next', 'test-results', 'playwright-report']);
+      const SOURCE_RE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
+  - title: "Why viewer-table has no URL of its own: the viewer's hash state (src/viewer/viewer.js)"
+    file: src/viewer/viewer.js
+    snippet: |
+      function readHash() {
+        var p = new URLSearchParams(location.hash.slice(1));
+        return { run: p.get('run'), q: p.get('q'), n: p.get('n'), flow: p.get('flow') };
+      }
+design_decisions:
+  - decision: >-
+      Contract C1, the view manifest entry, owned here. File `scenarios/ui-quality/views/<id>.yaml`, one per
+      view, with exactly these keys: `schema` (1); `id` (one of the 18); `kind` (route | viewer | guide);
+      `source` (the file that renders the view; required for a route entry); `route` (a path template whose
+      `{name}` parts are seed-index params); `seed` (a set name in the seed index); `page_states` (a map from a
+      state name to a C16 key); `primary` (the selector check 11 treats as the primary content); `scroll_stops`
+      (fractions: stop `f` means scroll position f x (scrollHeight - clientHeight); in file names and in judge
+      reports a stop is its index in this list); `sizes` (C15 ids); `checks` (numbers 1 to 11); `tests` (ids
+      such as keyboard, tree, modes); `exceptions` (each `{check, selector, rule, mirror}`, where `rule` is a
+      key of C9's `exception_rules` and `mirror` names the selector measured in the excepted target's place);
+      `budgets` (C11 ids). No `personas` key.
+    rationale: "Outline section 2.1, C1. Capture, the sweeps, the performance scripts and the scorecard all read it; a field any of them needs is asked of this story, added as optional with a default."
+  - decision: "What the gate covers and where a check runs, as the loader exposes them: a view's gate is the numbered checks in `checks` plus the tests in `tests` (and each budget); a check runs at the sizes C9's `check_sizes` gives for it and, where C9 is silent, at every size the entry lists."
+    rationale: "C1 ('What the gate covers', 'Where a check runs'). The scorecard builder and the sweeps must compute the same set from the same loader."
+  - decision: >-
+      Contract C15, the sizes table, owned here. `scenarios/ui-quality/sizes.yaml` has `schema: 1` and a `sizes`
+      map from id to `{width, height, scale, touch}`: desktop 1440x900 scale 1 mouse (capture; desktop personas;
+      tree and modes specs); desktop-suite 1280x720 scale 1 mouse (the existing browser suite and the keyboard
+      specs); phone 390x844 scale 2 touch (capture; phone-check-in; every clean check); tablet 768x1024 scale 2
+      touch (capture; tablet-reviewer; every clean check); tablet-landscape 1024x768 scale 2 touch (check 2
+      only); half-window 720x900 scale 1 mouse (capture; checks 1, 9 and 10); reflow 320x844 scale 2 touch
+      (check 1 only); zoom 720x450 scale 2 mouse (the low-vision persona; a stand-in for 200% zoom on
+      1440x900). These ids are the only size names used in C1, C3, C5, C8, C9 and C13.
+    rationale: "Outline section 2.1, C15. The resolved shape (width, height, scale, touch) is the one the capture index records under `sizes` (C5); `mouse` is `touch: false`."
+  - decision: "Route entries list the sizes desktop, phone, tablet and half-window and use `seed: worst-case`. The three non-route entries list desktop and phone and use `seed: default` (the set name sandbox-seed-freeze gives the fixture-app crawl)."
+    rationale: "capture-route-views captures route views at those four sizes and sandbox-viewer-guide captures the other three at desktop and phone. The clean checks run on the worst-case fixture; the chart site and the guide are built from the fixture snapshot."
+  - decision: "Checks per route entry: 1, 2, 3, 5, 7, 8, 9, 10 and 11 on every route view; check 4 only where the view has a table with a sticky column; check 6 only where the view shows a screenshot or thumbnails. `tests` lists tree and modes on every route view, and keyboard on the views the seven new keyboard specs of a11y-keyboard-specs cover. The story records, per view, why a check or test is left out."
+    rationale: "The outline gives the lists for the three non-route views and one example (state-detail, without check 4) and requires that `checks` and `tests` are listed. The eleven checks are defined in design-discussion section 3.5; a check that cannot apply to a view would otherwise be a permanent failure with no fix story."
+  - decision: "Initial exceptions: `.ov-box` on state-detail (rule equivalent, mirrored by the items list, as the C1 example gives) and the canvas graph nodes on app-graph (rule equivalent, mirrored by the list rows that drive the graph). Links inside a sentence are a global rule in C9 and are never listed per view. Every other entry starts with `exceptions: []`."
+    rationale: "C1 ('Exceptions') and clean-checks-geometry criterion 3. Further exceptions and corrected `primary` selectors come from the mobile addendum and are written by each view's fix story."
+  - decision: "Budgets per entry are the C11 ids whose `view` the outline gives: states-table lists states-html-bytes and states-dom-nodes, app-graph lists graph-second-visit-layout-runs, progress lists progress-polls-per-minute. Every other entry has `budgets: []`."
+    rationale: "C11's rows. The outline does not say which view read-warm-bytes-hashed and screenshot-graph-parses-per-view belong to; perf-baseline-budgets, which owns C11, asks for them to be added."
+  - decision: "For the three non-route entries `route` is the path under the instance URL of their kind in the sandbox state file (`viewer_url` for kind viewer, `guide_host_url` for kind guide): `/` for viewer-graph and guide-card, `/table/` for viewer-table. `source` names src/viewer/index.html or src/guide-client/guide.js."
+    rationale: "The capture generator emits `goto` and `capture` only, and the viewer's table and the guide's card have no URL at 7567073 (the viewer's hash keeps run, q, n and flow; the card appears after AriadneGuide.start). sandbox-viewer-guide makes the sandbox answer those paths with the view already open. The path `/table/` is fixed here so the two stories agree; it is flagged to the planner."
+  - decision: "The loader takes the paths of the seed index, the thresholds file and the budgets file as optional arguments and reports each cross-reference as valid, invalid or not yet checkable; a missing target file gives 'not yet checkable'."
+    rationale: "C1 ('Loader') and outline criterion 6. The seed index lives in scratch inside the frozen seed, and C9 and C11 are written in Step 4, so the manifest must load before its targets exist without calling an unchecked reference valid."
+  - decision: "Add one YAML parser to the root package: js-yaml at the exact version SimMan pins (4.2.0) in devDependencies, with package-lock.json updated."
+    rationale: "The root package and ui/ have no YAML parser at 7567073 (neither lock file names one), and the outline makes the loader the only reader of YAML files. SimMan reads the rubric, persona and scenario files with js-yaml, so the same parser reads them the same way on both sides. The outline's Files line does not list package.json; this is flagged."
+cross_cutting:
+  - {concern: documentation, action: "A header comment in scripts/ui-quality/manifest.ts documents the entry's keys, the cross-reference report and the 'not yet checkable' rule; a comment at the top of sizes.yaml says the ids are the only size names in the epic. README.md is updated by final-grade-scorecard."}
+risks:
+  - {severity: medium, description: "viewer-table and guide-card have no URL that shows them, so a goto-and-capture scenario cannot reach them from the files as they are.", mitigation: "The entries name paths the sandbox will answer (`/table/` under viewer_url; `/` under guide_host_url); sandbox-viewer-guide provides them; flagged to the planner as a gap in the outline."}
+  - {severity: medium, description: "An entry lists a page state the seed cannot provide (the root-wide empty states of home and progress), so the manifest's count and the capture's count disagree.", mitigation: "Such states are named in a comment, not in `page_states`; the loader reports an unknown key as invalid once a seed index is passed."}
+  - {severity: medium, description: "A `primary` or exception selector is wrong or goes stale when a fix story changes the markup.", mitigation: "The review step checks each selector against its page; from Step 6 the view's fix story owns its file and updates it with the markup."}
+  - {severity: low, description: "The per-view lists of checks and tests are a judgement the outline does not spell out.", mitigation: "The rule is fixed in design_decisions and each omission is recorded; mobile-projects-harness and the check stories read the lists through the loader and report a mismatch."}
+  - {severity: low, description: "A new dependency changes the lock file while other lanes run npm ci.", mitigation: "One exact-version devDependency; the lock change is in this story's commit only; `npm ci` is run from the committed lock in the test step."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) 18 entries with the ids listed under C1, each with `schema: 1` and no `personas` key. (2) Each
+      route entry has `source`; the walk of `ui/app/**/page.tsx` plus `ui/app/not-found.tsx` matches files to entries by
+      `source` and fails when a route has no entry. (3) `page_states` is a map to C16 keys; `primary` is set; `checks`
+      and `tests` are listed. (4) The three non-route entries list the checks C1 gives for them.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (5) The schema test rejects an unknown key, an unknown `schema`, an unknown size id and an exception rule that is
+      not in C9. (6) The loader is the only reader of the YAML, and reports each cross-reference as valid, invalid or
+      "not yet checkable". (7) Each entry lists the page states of brief rule (g) that its view has.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Loader: `scripts/ui-quality/manifest.ts` (new). It validates cross-references: size ids against C15, page-state
+      keys against C16, budget ids against C11, exception rules against C9. A cross-reference whose target file does not
+      exist yet is reported as "not yet checkable", not as valid.
+      Personas are not listed here. C2's applicability table alone says which persona sees which view.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      The version rule, for every contract file. Each carries `schema: 1`. A reader rejects an unknown schema and an
+      unknown key. A field added later is optional with a default. Any other change bumps `schema` and is made by the
+      owner story.
+      The three non-route entries. `viewer-graph` and `viewer-table` list checks 1, 2, 3, 7 and 8. `guide-card` lists
+      checks 1, 2, 3 and 7.

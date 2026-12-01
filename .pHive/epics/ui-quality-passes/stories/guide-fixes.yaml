@@ -1,0 +1,210 @@
+id: guide-fixes
+epic: ui-quality-passes
+title: "Guide client: no transition under reduced motion, a 44x44 hit area and a visible focus style on \"Stop\", and a card clamped to the screen"
+status: pending
+complexity: low
+methodology: bdd
+step: 6
+depends_on: [fix-round-1-intake]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui_quality.known_failure_files.guide
+  direction: down
+  unit: count
+  # The count is whatever viewer-guide-checks recorded at the end of Step 4 for guide-card; read it
+  # from ui/e2e/known-failures/viewer-guide/ at the research step.
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "ls ui/e2e/known-failures/viewer-guide/guide-card.*.json | wc -l, after `scripts/env.sh npm test` holds with test/guide-client-quality.test.ts"
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Narrow fixes to the guide client's built-in card (src/guide-client/guide.js). The guide client is
+  a guest in another app's page: it injects a ring around the next control and a small card with a
+  title, a sentence and a "Stop" control. It stays visually neutral; it does not take Pantheon's
+  look.
+
+  What is wrong today, at commit 7567073:
+    - The ring has `transition:all .15s` with no reduced-motion check (:147).
+    - "Stop" is a text-sized button with `padding:0` (:161), far under 44x44.
+    - "Stop" has no focus style of its own; what shows on focus depends on the host page.
+    - The card has `max-width:320px` (:151), wider than a 320px screen once margins are counted.
+
+  This story removes the transition under reduced motion, gives "Stop" a hit area of at least
+  44x44 and a visible focus style, and clamps the card's width to the screen at 390 and 320 wide.
+  Escape still stops the walk. Everything else about the card's look is unchanged. It then deletes
+  the guide's known-failure files, so the phone-size tests from viewer-guide-checks hold.
+
+  Decisions that bind it: locked decision 10 (narrow accessibility and phone fixes; no rebuild).
+  Design discussion 3.8: the guide client keeps its neutral look, and its inline `cssText` is a
+  written exception to ui/'s source guards, which do not cover src/guide-client.
+
+  DO: the four fixes in the built-in highlighter, a line in docs/guide.md, an Escape assertion, and
+  deleting the guide's C8 files.
+  DO NOT: restyle the card (colours, font, radius, shadow, z-index stay); apply Pantheon tokens;
+  change the Driver.js highlighter or anything Driver.js draws; change how a walk resolves, advances,
+  re-routes or reports drift; inject a style element or a stylesheet into the host page; add a
+  transition or an animation; edit src/guide-server.ts or test/guide-client.test.ts; touch
+  src/viewer (viewer-fixes).
+
+  Paths are relative to the repository root and were checked at commit 7567073.
+acceptance_criteria:
+  - "Given a browser context with reduced motion emulated, when the built-in highlighter shows the ring and the card, then the computed `transition-duration` of both is 0s (no transition); without the emulation the ring keeps its 0.15s transition."
+  - "Given the card on a host page at `phone` size (390x844, touch), when the 'Stop' control is measured, then its hit area is at least 44px wide and 44px high, and a click anywhere inside that area stops the walk."
+  - "Given keyboard focus on 'Stop', when its computed style is read, then it shows a visible focus indicator (an outline of at least 2px whose colour differs from the card's background) that is absent when it is not focused, and the indicator does not depend on the host page's stylesheet."
+  - "Given a host page 390px wide and one 320px wide, when the card is shown for a control near the left edge, near the right edge and with no target, then the card's box lies entirely inside the viewport horizontally and the page gains no sideways scroll."
+  - "Given a walk in progress, when Escape is pressed, then the walk stops with reason 'escape', the ring and the card are removed, and `onStop` is called, as before."
+  - "Given the card in a context without reduced motion at a desktop size, when its computed styles are compared with the values at 7567073, then background (#111827), text colour (#f9fafb), font, padding, border radius, shadow and z-index are unchanged, and the ring's outline and shadow are unchanged: the neutral look is otherwise as it was."
+  - "Given the fixed client, when test/guide-client-quality.test.ts runs, then its hit-area, focus, card-width (390 and 320), reduced-motion and axe tests hold, every file ui/e2e/known-failures/viewer-guide/guide-card.*.json has been deleted, and test/guide-client.test.ts passes unchanged."
+  - "Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` run, then both exit 0 and every artifact is under /pantheon."
+steps:
+  - id: research
+    description: >-
+      Read src/guide-client/guide.js: the built-in highlighter's place() at :114-132, show() at :141-170 (the ring's
+      cssText at :146-147, the card's at :151-152, the Stop button at :158-162) and the Escape handler at :243. Read
+      test/guide-client-quality.test.ts and test/known-failures.ts (from viewer-guide-checks), list the files
+      ui/e2e/known-failures/viewer-guide/guide-card.*.json and copy their count into this story's metric baseline.
+      Read docs/guide.md (:149-161) and test/guide-client.test.ts, which must stay unchanged.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria before implementing: no transition under reduced motion and the 0.15s transition without it; the 44x44 hit area; the focus indicator on and off; the card inside the viewport at 390 and 320 for three placements; Escape; the unchanged look."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      In the built-in highlighter only: leave `transition` out of the ring's cssText when
+      `matchMedia('(prefers-reduced-motion: reduce)')` matches at show time; give the Stop button a minimum width and
+      height of 44px without changing its text style; set and clear an outline on it from focus and blur listeners,
+      through the element's style object; clamp the card's `max-width` to the viewport less its 8px margins, and
+      keep place() from positioning it past either edge. Add one sentence to docs/guide.md. Delete the guide's C8
+      files once their checks hold.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive tests from the behavior specs: run test/guide-client-quality.test.ts with the known-failure files deleted (hit area, focus, width at 390 and 320, reduced motion, axe); add to it the Escape assertion and the unchanged-look assertion; run test/guide-client.test.ts unchanged. Everything through scripts/env.sh."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check only the built-in highlighter changed, no style element is injected, the Driver.js path is untouched, the card's colours and font are as before, Escape still stops the walk, every guide C8 file is gone and none of the viewer's was touched, and nothing outside files_to_modify changed."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "One commit on feat/ui-quality-passes; its message describes the four changes for whoever owns the guide client."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "plain browser JavaScript, no build step (src/guide-client); typescript for tests", browser: "playwright 1.64.1, @axe-core/playwright 4.14.0", test: "node:test via tsx, through scripts/env.sh"}
+  key_files:
+    - {path: src/guide-client/guide.js, purpose: "the built-in highlighter: place() at :114-132, show() at :141-170, the Escape handler at :243"}
+    - {path: docs/guide.md, purpose: "the client's behaviour (:149-161): 'a small built-in ring and card that let clicks through'; 'Escape or the close button stops the walk'"}
+    - {path: test/guide-client.test.ts, purpose: "affected, unchanged: the walk tests; must pass"}
+    - {path: src/guide-server.ts, purpose: "affected, unchanged: serves the client"}
+    - {path: test/guide-client-quality.test.ts, purpose: "NEW in viewer-guide-checks: Stop hit area, focus style, card width at 390 and 320, no transition under reduced motion, axe; gains the Escape and unchanged-look assertions"}
+    - {path: test/known-failures.ts, purpose: "NEW in viewer-guide-checks: applies the C8 rule in node:test; read, not edited"}
+    - {path: test/guide-helpers.ts, purpose: "the host-page and guide-server helpers the tests use"}
+files_to_modify:
+  - {file: src/guide-client/guide.js, change: "built-in highlighter: no transition under reduced motion (:147), 44x44 Stop with a focus outline (:158-162), card width clamped to the screen (:151 and place())"}
+  - {file: docs/guide.md, change: "one sentence near :149-161: the built-in card honours reduced motion, its Stop control is 44x44 with a focus style, and the card fits a 320px screen"}
+  - {file: test/guide-client-quality.test.ts, change: "NEW in viewer-guide-checks (Step 4), so it exists when this story runs: add the Escape assertion and the unchanged-look assertion. Not on the outline's Files line (see design_decisions)"}
+  - {file: "ui/e2e/known-failures/viewer-guide/guide-card.<check-id>.json", change: "DELETE each file once its check holds"}
+contracts:
+  - id: C8
+    role: consumes
+    fields: >-
+      ui/e2e/known-failures/viewer-guide/guide-card.<check-id>.json with {schema: 1, family: "viewer-guide", view:
+      "guide-card", check: check-2 | check-3 | a test id such as guide.reduced-motion, guide.stop-focus,
+      guide.card-width or guide.axe, sizes: C15 ids, scheme, fix_story: "guide-fixes", recorded, note}. While the
+      file exists the check is expected to fail at the listed sizes and the run fails if it holds there; with no
+      file, a failing check fails the run. This story deletes the files for guide-card.
+  - id: C9
+    role: consumes
+    fields: >-
+      target_min_px 44, used by the guide test as a named constant.
+  - id: C15
+    role: consumes
+    fields: >-
+      Sizes the tests run at: phone 390x844 scale 2 touch; reflow 320x844 scale 2 touch.
+code_examples:
+  - title: "The ring's transition and the card's fixed maximum width"
+    file: src/guide-client/guide.js
+    snippet: |
+      ring = document.createElement('div');
+      ring.setAttribute('data-ariadne-guide', 'ring');
+      ring.style.cssText = 'position:absolute;z-index:2147483646;pointer-events:none;border-radius:8px;' +
+        'outline:3px solid #2563eb;outline-offset:0;box-shadow:0 0 0 4px rgba(37,99,235,.25);transition:all .15s';
+      card = document.createElement('div');
+      card.setAttribute('data-ariadne-guide', 'card');
+      card.setAttribute('role', 'status');
+      card.style.cssText = 'position:absolute;z-index:2147483647;max-width:320px;padding:10px 12px;border-radius:8px;' +
+        'background:#111827;color:#f9fafb;font:14px/1.4 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.3)';
+  - title: "The Stop control: no padding, no focus style"
+    file: src/guide-client/guide.js
+    snippet: |
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = text.stop;
+      b.style.cssText = 'margin-top:8px;font:inherit;background:none;color:#93c5fd;border:0;padding:0;cursor:pointer';
+      b.addEventListener('click', function (e) { e.stopPropagation(); onClose(); });
+  - title: "How the card is placed (the clamp must hold here too)"
+    file: src/guide-client/guide.js
+    snippet: |
+      var below = r.bottom + 12 + card.offsetHeight < window.innerHeight;
+      card.style.left = Math.max(8, Math.min(r.left + window.scrollX, window.scrollX + window.innerWidth - card.offsetWidth - 8)) + 'px';
+      card.style.top = (below ? r.bottom + window.scrollY + 12 : r.top + window.scrollY - card.offsetHeight - 12) + 'px';
+  - title: "Escape stops the walk (must keep working)"
+    file: src/guide-client/guide.js
+    snippet: |
+      this.hl = makeHighlighter(opt, function () { self.stop('closed'); });
+      this.onKey = function (e) { if (e.key === 'Escape') self.stop('escape'); };
+      document.addEventListener('keydown', this.onKey, true);
+design_decisions:
+  - decision: "The guide client stays visually neutral. Only the four named defects change; colours, font, radius, shadow and z-index stay as they are."
+    rationale: "Outline criterion 6 and design discussion 3.8: it is a guest in another app, so it does not take Pantheon's look."
+  - decision: "Reduced motion is read with `matchMedia('(prefers-reduced-motion: reduce)')` when the ring is created; when it matches, the cssText carries no transition."
+    rationale: "Outline criterion 1. The client has no stylesheet, so a media query in CSS is not available; the check from viewer-guide-checks reads the computed transition of the ring and the card."
+  - decision: "The focus style is set and cleared from focus and blur listeners on the Stop button, through the element's style object. No style element or stylesheet is injected into the host page."
+    rationale: "A `:focus-visible` rule needs a stylesheet, and a host page's Content-Security-Policy may refuse an injected style element, while styles set through the element's style object are allowed. The client already styles everything that way (the written cssText exception)."
+  - decision: "The hit area is made by a minimum width and height of 44px on the Stop button, with its text style unchanged."
+    rationale: "Outline criterion 2 asks for a real hit area, not a larger look. The button keeps its link-like text so the neutral look holds."
+  - decision: "The card's width is clamped to the viewport less the 8px margins place() already keeps, and place() keeps the card inside both edges at 390 and 320."
+    rationale: "Outline criterion 4. place() already uses 8px margins on the left and right; a 320px maximum width cannot fit a 320px screen with them."
+  - decision: "Only the built-in highlighter changes. A page that loads Driver.js gets Driver.js's own popover, which this story does not style."
+    rationale: "The outline's line references (:144-162, :147) are all inside the built-in highlighter, and Driver.js is third-party code the host page chose."
+  - decision: "The Escape and unchanged-look assertions are added to test/guide-client-quality.test.ts, though the outline's Files line names no test file."
+    rationale: "Outline criteria 5 and 6 need a check, test/guide-client.test.ts is to stay unchanged and has no Escape test, and the quality test from viewer-guide-checks already opens the card on a host page."
+cross_cutting:
+  - {concern: documentation, action: "docs/guide.md, in the client section (:149-161): one sentence saying the built-in card drops its transition under reduced motion, that Stop is a 44x44 control with a focus style, and that the card fits a 320px screen. 'Escape or the close button stops the walk' stays true."}
+risks:
+  - {severity: medium, description: "The host page's own CSS overrides or hides the focus outline.", mitigation: "The outline is set on the element's style object on focus, which outranks a page stylesheet rule without `!important`; the test reads the computed outline on the fixture host page."}
+  - {severity: low, description: "A 44px-high Stop makes the card taller and it covers the control it points at on a short phone screen.", mitigation: "place() already puts the card above the control when it does not fit below; the width test runs three placements at 390 and 320."}
+  - {severity: low, description: "The setting for reduced motion changes while a card is shown.", mitigation: "The setting is read each time a step is shown, so the next step follows it; the outline asks for no more."}
+  - {severity: low, description: "The fix restyles the card by accident.", mitigation: "Acceptance criterion 6 compares the card's computed styles with the 7567073 values."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) No transition under reduced motion. (2) The "Stop" hit area is at least 44x44. (3) "Stop" has a visible
+      focus style. (4) The card's width is clamped to the screen at 390 and 320. (5) Escape still stops the walk.
+      (6) The neutral look is otherwise unchanged.
+      Metric: `viewer-guide` known-failure files for the guide, to 0.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      | Guide client | No transition under reduced motion; a real hit area on "Stop"; a visible focus style; card
+      width clamped to the screen; a phone-size test | Its neutral look. It is a guest in another app |
+      The viewer takes token values but is not put under those guards; the guide client's inline `cssText` is a
+      written exception.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      viewer-guide-checks (5) Guide: the "Stop" hit area is at least 44x44 at phone size, it has a visible focus
+      style, and the card fits inside 390 and 320 wide. (6) Each failure has a C8 file naming `viewer-fixes` or
+      `guide-fixes`.
+  - path: docs/guide.md
+    relevant_excerpt: |
+      4. **Highlights** with Driver.js when it is loaded. ... Otherwise it uses a small built-in ring
+         and card that let clicks through.
+      Escape or the close button stops the walk.

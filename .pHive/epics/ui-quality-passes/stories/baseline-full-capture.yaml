@@ -1,0 +1,303 @@
+id: baseline-full-capture
+epic: ui-quality-passes
+title: Serve the kept unfixed build from the frozen seed again and capture it at full width, with look images at every roster size and before-and-after pairs per write flow
+status: pending
+complexity: medium
+methodology: bdd
+step: 7
+depends_on: [simman-pr7-personas, roster-full-act-scenarios, baseline-first-grade]
+parallel_allowed: true
+parallel_rationale: read-only
+metric:
+  applies: true
+  name: ui_quality.capture.baseline_full_width_images_fraction
+  direction: up
+  unit: ratio
+  baseline: 0
+  target: 1
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Divide the number of images listed in the capture index under /pantheon/scratch/ariadne/ui-quality/captures/<baseline_build_sha>/full/ by the number the manifest, the roster's sizes, the conditions and the scroll stops require, plus two images per act flow. Record both counts; the outline's metric is the image count going from 0 to that number."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Captures the unfixed (baseline) build a second time, now at the full width of the roster, so that
+  regrade-round-1 can judge the unfixed build and the round-1 build side by side in one session. The first
+  capture in Step 2 stored one viewport image at stop 0 per view, page state and size in the light scheme. This
+  capture adds every scroll stop of each view, the dark scheme where the rubric asks for it, the sizes of all
+  five personas, and a before-and-after pair for each of the five write flows.
+
+  It changes no file in the repository. Its output is images, run reports and a capture index in scratch:
+  /pantheon/scratch/ariadne/ui-quality/captures/<baseline_build_sha>/full/.
+
+  How it runs:
+  - `scripts/ui-sandbox.sh start` serves the kept baseline build directory (builds/<baseline_build_sha>/) from
+    the frozen seed. The state file's `build_sha` and `seed_id` must equal the ones the first grade recorded.
+  - Look captures: an instance in `look` mode (deny-all stub). scripts/ui-quality/capture.ts runs the scenarios
+    that gen-scenarios.ts generates, each with --read-only, --skip-verify and --build-id, with no vision key in
+    the environment, at every size the roster uses and in both colour schemes where rubric.yaml asks for dark.
+  - Act captures: an instance in `act` mode (the e2e stub), started from the same seed. Each of the five act
+    scenarios (measure, queue, priorities, accept, reject) gives one image before its write and one after.
+    The write reaches the e2e stub only.
+  - Only page states marked `clock: static` are captured on look instances. A `clock: restamped` entry (a
+    running job) is used by act runs only.
+
+  Decisions that bind it:
+  - Capture, judging and SimMan instances serve fixtures only. The capture runner refuses an instance whose
+    `data` is not `fixture`.
+  - Capture needs no key and writes no ledger line. Planned vision calls in this story: none. Spend rule, in
+    case one would be needed: the ceiling is USD 100 for the whole plan; if an act scenario carries a vision
+    step (a control with no role and name), that run needs a key, so the story does not run it from the capture
+    runner. It stops that scenario, reports it, and the run is made only through the session rules of
+    judge-session.ts or simman-smoke.ts, which pre-check the ledger and refuse above the ceiling.
+  - Nothing here is judged, so this story reports no score and no gate. The gate stays the deterministic checks
+    plus no open confirmed blocker or major finding.
+
+  The bdd steps are kept except integrate: this story commits nothing, so there is no integrate step. Its
+  record is the capture index and the story's test record under .pHive/episodes/.
+
+  DO: start and stop the instances; run the look and act captures of the baseline build; verify the counts and
+  that the sandbox guard tests still hold.
+  DO NOT: rebuild the baseline build or regenerate the seed (both are kept and immutable); capture the round-1
+  build (regrade-round-1 does); judge anything; change capture.ts, gen-scenarios.ts or any repository file;
+  write outside /pantheon; reuse the act instance for look captures; delete the Step 2 capture root.
+acceptance_criteria:
+  - >-
+    Given the kept baseline build directory and the frozen seed, when the look and act instances are started,
+    then each state file's `build_sha` equals the build SHA in docs/ui-quality/scorecard-baseline.json and its
+    `seed_id` equals the seed id recorded there, `start` verified the seed against its id, and a mismatch in
+    either stops the story before any capture.
+  - >-
+    Given the look instance, when the look captures run, then every SimMan run has --read-only, --skip-verify
+    and --build-id, takes its base URL from the state file after the liveness check, runs with none of
+    GEMINI_API_KEY, GOOGLE_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY in the
+    environment, and succeeds; no request other than GET, HEAD or OPTIONS reaches the instance and the deny-all
+    stub is never invoked.
+  - >-
+    Given the roster and rubric.yaml, when the look captures finish, then images exist at every size a persona
+    uses (desktop, phone, tablet, zoom) for each view and page state the applicability table names at that size,
+    at every scroll stop of the view's C1 entry, in the light scheme, and in the dark scheme for exactly the
+    views and page states the dark condition covers at size desktop; the three non-route views are captured at
+    desktop and phone.
+  - >-
+    Given the act instance in `act` mode, when each of the five act scenarios runs, then its network truth on
+    the write route holds, one viewport image is stored before the write and one after it, the stub log shows
+    the write reached the e2e stub, and no process other than the stub and its worker was spawned by the server.
+  - >-
+    Given any instance whose `data` is not `fixture`, or a look capture pointed at an instance whose `mode` is
+    not `look`, when the capture runner is started, then it refuses before the first request (the refusal
+    tests of test/ui-quality-capture.test.ts still hold).
+  - >-
+    Given the capture index under .../captures/<baseline_build_sha>/full/, when its images are counted, then
+    the count equals the manifest multiplied by the roster's sizes, conditions and stops as the applicability
+    table requires, plus two images per act flow; the expected number is computed from the manifest and the
+    rubric by a command, and both numbers are recorded.
+  - >-
+    Given the index, when it is parsed, then it carries every field of C5 (`schema`, `build_sha`, `seed_id`,
+    `simman_sha`, `captured_at`, `manifest_sha256`, `mode`, `data: fixture`, the resolved sizes) and each image
+    entry has path, sha256, kind `viewport`, view, page_state, size, condition and scroll_stop as an index;
+    every judged image is viewport-sized; each run has a report naming the SimMan SHA.
+  - >-
+    Given the look captures, when the page states captured are compared with seed-index.json, then every one is
+    marked `clock: static`; a `restamped` entry appears only in an act capture.
+  - >-
+    Given the finished captures, when `scripts/env.sh npm test` is run, then test/ui-sandbox.test.ts and
+    test/ui-quality-capture.test.ts hold; after `stop`, no process of either instance's group remains and both
+    state files are gone.
+  - >-
+    Given the finished story, when `git status --porcelain` is read in the repository, then it is empty apart
+    from the story's own .pHive records; nothing was written under /home or /tmp; the Step 2 capture root for
+    the same build SHA is unchanged.
+steps:
+  - id: research
+    description: >-
+      Read structured-outline.md C1, C2, C3, C5, C6, C7, C15 and C16 and the baseline-full-capture block. Read
+      docs/ui-quality/scorecard-baseline.json for the baseline build SHA and seed id. Confirm the build
+      directory and the seed (or its archive under /pantheon/shared/ariadne/ui-quality/seed-archive/) are
+      present. Read capture.ts and gen-scenarios.ts as roster-full-act-scenarios left them, the five act
+      scenarios and their header comments (any vision step), and the pin. Compute the expected image count
+      from the manifest and the rubric and the disk space it needs before anything runs.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/baseline-full-capture.feature from the acceptance criteria:
+      same build SHA and seed id, read-only keyless look captures, sizes, stops and the dark scheme, act pairs
+      on an act instance, the two refusals, the image count, the index fields, static page states only, the
+      guard tests and a clean repository.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Start a look instance and an act instance of the baseline build from the frozen seed with
+      scripts/ui-sandbox.sh. Generate the scenarios and run the look captures with capture.ts into
+      .../captures/<baseline_build_sha>/full/, then the five act captures against the act instance. Stop both
+      instances. Nothing in the repository is edited.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive checks from the behavior specs and run them: compare state-file ids with the baseline scorecard;
+      recount expected images from the manifest and rubric and compare with the index; check every image's
+      size, hash and index fields; read each run report for the flags used and for blocked or failed requests;
+      read the stub log of the act instance; run `scripts/env.sh npm test`; confirm no process and no state
+      file remains and `git status --porcelain` is clean.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that the build and seed are the first grade's, that no look capture could write, that act writes
+      reached only the stub on fixture data, that no key was in any capture environment, that the count is
+      complete, and that the Step 2 captures were not overwritten.
+    agent: reviewer
+    depends_on: [test]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "no code change; runs typescript scripts with tsx under scripts/env.sh", capture: "simman run --read-only --skip-verify --report --build-id at the SHA in scenarios/ui-quality/simman.pin, with the look act and --color-scheme from PR 6 and --persona from PR 7", sandbox: "scripts/ui-sandbox.sh, one look and one act instance of the kept baseline build"}
+  key_files:
+    - {path: scripts/ui-sandbox.sh, purpose: "NEW in sandbox-start-fail-closed, completed by the sandbox track: start --mode look|act from a build directory and the frozen seed; stop by process group"}
+    - {path: scripts/ui-quality/capture.ts, purpose: "NEW in capture-route-views: the capture runner; refuses a non-look or non-fixture instance; writes the capture index"}
+    - {path: scripts/ui-quality/gen-scenarios.ts, purpose: "NEW in capture-route-views, extended by roster-full-act-scenarios: scroll stops, the dark run and act runs with pairs"}
+    - {path: scenarios/ui-quality/act/, purpose: "NEW in roster-full-act-scenarios: the five act scenarios"}
+    - {path: scenarios/ui-quality/rubric.yaml, purpose: "NEW in rubric-core-two-personas, completed by roster-full-act-scenarios: the applicability table and the dark condition that decide which sizes, page states and schemes are captured"}
+    - {path: scenarios/ui-quality/personas/, purpose: "NEW in proof-grade-home, rubric-core-two-personas and roster-full-act-scenarios: the five personas; their `size` values are the sizes captured"}
+    - {path: docs/ui-quality/scorecard-baseline.json, purpose: "NEW in baseline-first-grade: the baseline build SHA and seed id this capture must match"}
+    - {path: test/ui-sandbox.test.ts, purpose: "NEW in sandbox-start-fail-closed: the sandbox guard tests that must still hold"}
+    - {path: test/ui-quality-capture.test.ts, purpose: "NEW in capture-route-views: the refusal tests of the capture runner"}
+    - {path: ui/e2e/fixtures/bin/ariadne, purpose: "The e2e stub an act instance runs; it logs every invocation, which is how the test shows where a write went"}
+    - {path: ui/lib/job-health.ts, purpose: "Why a running job is captured only on act runs: its state depends on the clock"}
+    - {path: scripts/env.sh, purpose: "Every command runs through it; TMPDIR, caches and browsers stay under /pantheon"}
+files_to_modify:
+  - {file: "/pantheon/scratch/ariadne/ui-quality/captures/<baseline_build_sha>/full/", change: "NEW, outside the repository: viewport images by the C5 path scheme, run reports, before-and-after pairs and index.json. No repository file is created or changed"}
+code_examples:
+  - title: "What the act instance's stub records, so a test can show a write reached the stub and nothing else"
+    file: ui/e2e/fixtures/bin/ariadne
+    snippet: |
+      #!/usr/bin/env node
+      // Stand-in for the real `ariadne` CLI in the e2e (playwright.config.ts points ARIADNE_BIN here by
+      // absolute path; PATH is not modified). It appends one JSON line per invocation to ARIADNE_STUB_LOG,
+      // { argv, caller }, so a spec can assert exactly what the UI spawned, or that it spawned nothing.
+      // `jobs cancel --json -- <id>` marks ARIADNE_HOME/jobs/<id>.json cancelled and prints a CliEnvelope.
+      //
+      // `measure --background --json -- <id>` (ui-measure-action) registers a measure job the way the real
+      // CLI does (ARIADNE_HOME/jobs/<jobId>.json, state 'queued', lastRunDir = the run or set directory),
+      // prints {ok: true, jobId} and starts a detached worker (this file again, with ARIADNE_STUB_WORKER=1,
+      // which is not logged) that walks the job queued -> running (0 of 4, 2 of 4) -> its outcome, one step
+  - title: "The capture index this story writes (C5, outline section 2.1)"
+    file: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    snippet: |
+      { "schema": 1, "build_sha": "…", "seed_id": "…", "simman_sha": "…", "captured_at": "…",
+        "manifest_sha256": "…", "mode": "look", "data": "fixture",
+        "sizes": { "phone": { "width": 390, "height": 844, "scale": 2, "touch": true } },
+        "images": [ { "path": "states-table/loaded/phone/light/0.png", "sha256": "…", "kind": "viewport",
+                      "view": "states-table", "page_state": "loaded", "size": "phone",
+                      "condition": "light", "scroll_stop": 0 } ] }
+contracts:
+  - id: C5
+    role: produces (a capture index and run reports for the baseline build at full width)
+    file: "index.json at /pantheon/scratch/ariadne/ui-quality/captures/<baseline_build_sha>/full/"
+    fields: |
+      Capture index: schema 1, build_sha, seed_id, simman_sha, captured_at, manifest_sha256, mode, data
+        ("fixture"), sizes (each resolved to width, height, scale, touch),
+        images[] { path, sha256, kind: "viewport", view, page_state, size, condition, scroll_stop }
+      Path scheme: <view>/<page_state>/<size>/<condition>/<stop>.png, condition light or dark; a stop is its
+        index in the view's list.
+      Image kind: every judged image is viewport-sized at a scroll stop. Each capture also stores one full-page
+        image, full.png, which is never judged.
+      Image roles are subject, before and after; pairs arrive in this step.
+      Run report (simman run --report): schema, scenario, result, simman_sha (from --build-id), model names per
+        role, device, read_only, skip_verify, and per step action, result, basis, screenshot, console[],
+        page_errors[], failed_requests[], blocked[], timing_ms. Never a key, an environment variable or an
+        unredacted query string. A step screenshot is viewport-sized and stored in <report>.steps/NN.png.
+  - id: C6
+    role: consumes
+    file: "<instance>/state.json"
+    fields: |
+      base_url    read from this file only, after the liveness check (the pid is alive and a GET returns 200)
+      mode        look (deny-all stub) for look captures; act (e2e stub) for act captures
+      data        must be fixture; capture.ts refuses anything else
+      build_sha, build_dir   must be the baseline build
+      seed_id     a hash over the seed's file hashes; `start` verifies the seed against it
+      pid, pgid   `stop` kills the process group and deletes the file
+      Ports: sandbox instances take 3310 to 3399 under a lock. Port 3200 is never used.
+  - id: C1
+    role: consumes, through scripts/ui-quality/manifest.ts
+    file: "scenarios/ui-quality/views/<view>.yaml"
+    fields: |
+      id, kind, route, seed, page_states, sizes
+      scroll_stops   a stop f means scroll position f x (scrollHeight - clientHeight)
+  - id: C2
+    role: consumes
+    file: scenarios/ui-quality/rubric.yaml
+    fields: |
+      applicability   which view, page state and persona pairs exist, and so which sizes are captured
+      conditions.dark { persona: desktop-operator, criteria: [cleanliness, readability] }: where a dark capture
+                      is taken
+  - id: C3
+    role: consumes
+    file: "scenarios/ui-quality/personas/<id>.yaml"
+    fields: |
+      size and device of each of the five personas: desktop (desktop-operator, first-visit-reviewer), phone
+      (phone-check-in), tablet (tablet-reviewer), zoom (low-vision). With simman-pr7-personas a run takes the
+      device from --persona.
+  - id: C7
+    role: consumes
+    file: scenarios/ui-quality/simman.pin
+    fields: |
+      The capture runs at the pinned SHA; the wrapper passes --build-id <sha>, and the index records it as
+      simman_sha. A run refuses to start when the worktree's SHA differs from the pin or the worktree is dirty.
+  - id: C15
+    role: consumes
+    file: scenarios/ui-quality/sizes.yaml
+    fields: |
+      desktop 1440x900 scale 1 mouse; phone 390x844 scale 2 touch; tablet 768x1024 scale 2 touch;
+      zoom 720x450 scale 2 mouse
+  - id: C16
+    role: consumes
+    file: "seed-index.json inside the frozen seed"
+    fields: |
+      sets.<set>.<page-state key> { params, clock }. Captured and judged page states use only entries marked
+      `clock: static`. An entry marked `clock: restamped` has its heartbeat rewritten by `start`; only act runs
+      and smoke runs use those.
+design_decisions:
+  - decision: "The full-width capture goes into a `full/` folder under the baseline build's capture root, with its own index.json. The Step 2 images and index beside it are left as they are."
+    rationale: "Outline Files line: scratch only, .../captures/<baseline_build_sha>/full/. The first grade's images keep their hashes, which the baseline scorecard cites."
+  - decision: "Look captures and act captures use two separate instances started from the same seed. The act instance is stopped and discarded after the five flows."
+    rationale: "An act write changes the instance's data (a done measure runs the real measure on the fixture run directory), which would change later look images."
+  - decision: "If the baseline build directory is missing, the story stops and reports; it does not rebuild from the SHA. If the seed is missing, it is restored from the archive and its seed id is checked."
+    rationale: "sandbox-build-by-sha keeps builds immutable and a rebuild is not guaranteed byte-identical; sandbox-seed-freeze provides the archive and a restore test."
+  - decision: "Expected image count is computed by a command from the manifest loader and rubric.yaml, not typed by hand."
+    rationale: "Outline criterion 5 defines the count as a product; the number depends on the table roster-full-act-scenarios wrote."
+  - decision: "There is no integrate step and no commit."
+    rationale: "The outline lists no repository file for this story; the story-writer brief lets a story that produces no code drop the steps that do not apply."
+cross_cutting:
+  - {concern: crawl-safety, action: "No crawler file changes and no crawl runs. The related controls are checked instead: look captures are read-only against a deny-all stub, act writes reach only the e2e stub on fixture data, and the sandbox guard tests still hold."}
+risks:
+  - {severity: high, description: "The kept build or the seed is not the first grade's, so the re-grade compares different pages.", mitigation: "The state file's build_sha and seed_id are compared with the baseline scorecard before any capture; a mismatch stops the story."}
+  - {severity: medium, description: "Risk 19: the full-width images exceed the disk budget.", mitigation: "The research step computes the count and size first; the capture root is owned by this story and deleted only after the final scorecard is signed."}
+  - {severity: medium, description: "An act scenario needs a vision step and so a key.", mitigation: "The story does not run it from the keyless capture runner; it stops that scenario and reports, under the USD 100 ceiling and the stop-and-report rule."}
+  - {severity: medium, description: "Risk 8: host load makes a capture time out mid-run and the count comes up short.", mitigation: "The count check names the missing images; capture.ts is re-run for those only, since scenarios are per view and page state."}
+  - {severity: high, description: "Risk 4: a capture runs against real data.", mitigation: "capture.ts refuses a non-fixture instance, and the refusal tests are re-run in this story."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) The baseline build directory and the frozen seed are served again; the state file's `build_sha`
+      and `seed_id` equal the first grade's. (2) Look captures run read-only with no key, at every size the roster
+      uses and in both colour schemes where C2 asks for dark. (3) Act captures run on an instance in `act` mode whose
+      writes reach the e2e stub only, and give a before-and-after pair per flow.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (4) Every instance has `data: fixture`; the capture runner refuses any other. (5) The image count equals the
+      manifest multiplied by the roster's sizes, conditions and stops. (6) The sandbox guard tests still hold.
+      Files: none in the repository. Scratch: `/pantheon/scratch/ariadne/ui-quality/captures/<baseline_build_sha>/full/`.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Clock-dependent page states. `ui/lib/job-health.ts:12` compares a job's heartbeat with `Date.now()`, so a frozen
+      "running" job turns into "not responding". Captured and judged page states use only entries marked
+      `clock: static` (terminal and stale jobs). An entry marked `clock: restamped` has its heartbeat rewritten by
+      `start`; only act runs and smoke runs use those.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Rollback. The unfixed build directory, the frozen seed and its archive are kept until the final scorecard is
+      signed, so the old UI can be served again at any time.
+      `kind` is `smoke`, `calibration` or `judge`. Capture makes no vision call and writes no line.

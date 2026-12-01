@@ -1,0 +1,255 @@
+id: perf-screenshot-route
+epic: ui-quality-passes
+title: "t-038: one graph parse per snapshot behind the screenshot route, and lazy thumbnails that reserve their size"
+status: pending
+complexity: medium
+methodology: bdd
+step: 6
+depends_on: [fix-round-1-intake]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui.compare_view.graph_parses_per_distinct_snapshot
+  direction: down
+  unit: count
+  # Today the route parses graph.json once per thumbnail, so the figure is the number of thumbnails that
+  # share a snapshot. The measured baseline per view is in docs/ui-quality/perf-baseline.md.
+  baseline: null
+  target: 1
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/perf/screenshot-budget.spec.ts in the `perf` project of ui/playwright.sandbox.config.ts: load a compare view and a flow-detail view, take the screenshot requests each view makes, count the graph parses they cause in process through the read library, and divide by the number of distinct snapshots on the view."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Closes triage item t-038 ("Screenshot route re-parses the whole graph for every thumbnail",
+  .pHive/triage/queue.yaml). GET /api/screenshot/<snapshot>/<state> calls loadScreenshot, which
+  calls screenshotPath, which calls loadGraph (src/read/index.ts:329): a full parse of graph.json
+  with no cache, on every request. The viewport compare view and the Flow detail page request many
+  thumbnails of the same few snapshots, so one view costs one parse per thumbnail.
+
+  This story makes the number of graph parses on a view equal the number of distinct snapshots on
+  it, by keeping a bounded lookup of each snapshot's stored screenshot paths in the read library.
+  Every request still validates the stored path and still opens the file through the
+  descriptor-checked reader. `Cache-Control` stays `private, no-store`. The compare view's
+  thumbnails (ui/app/components/ScreenshotThumb.tsx:47) get `loading="lazy"` and keep the box their
+  SVG spacer reserves, so check 6 holds there. A new spec, ui/e2e/perf/screenshot-budget.spec.ts,
+  asserts the C11 row `screenshot-graph-parses-per-view`.
+
+  Known-failure files for check 6 (planner ruling, which replaces the outline's "deletes the `check-6`
+  C8 files" for views this story does not edit): the story that makes a check hold deletes that
+  check's known-failure file, whoever created it and whatever its fix_story field says. This story
+  makes the compare view's thumbnails lazy, so it deletes
+  ui/e2e/known-failures/gesture-lazy/viewport-compare.check-6.json in the commit that makes check 6
+  hold there. Flow detail's step thumbnails and State detail's screenshot are drawn by
+  ScreenshotOverlay.tsx, which this story does not edit: mobile-flow-detail and mobile-state-detail
+  each make their own view's images lazy and delete their own view's check-6 file. No story leaves a
+  known-failure file in place while its check holds.
+
+  Audit rows: the Epic 1 performance audit has no row for this route. t-038 came from the
+  ui-viewport-compare review, and the research brief notes that the planning researchers did not
+  check it against the code (this story's research step does). Its before-figure is therefore the
+  `screenshot-graph-parses-per-view` row that perf-baseline-budgets measures. The nearest audit row is B18 (0.59 MB per image), which is why
+  bytes and requests per view are reported here.
+
+  Decisions that bind it: locked decision 8 (counts asserted; bytes and requests per view
+  reported; no timing asserted). Outline Part 3b, security: `perf-screenshot-route` keeps
+  `no-store` unless it records a reason. The read library stays the only path resolver, and
+  nothing reachable from src/read may import the lock, the writers, the crawler, the store,
+  node:sqlite or playwright.
+
+  DO: the bounded per-snapshot lookup in src/read/screenshot.ts, its one call site in
+  screenshotPath (src/read/index.ts:327-340), `loading="lazy"` on ScreenshotThumb's image, the unit
+  tests, the new budget spec, deleting the `check-6` known-failure file of the compare view (the view
+  whose images this story makes lazy).
+  DO NOT: weaken or skip isSnapshotId, isStateId, isScreenshotPath, isFileIn or the openIn
+  descriptor check; cache image bytes or an opened descriptor; take anything from the query string;
+  change the 404 for every failure; change `Cache-Control` without a recorded reason; edit
+  src/read/graph-json.ts, src/read/validate.ts, src/read/scores.ts or src/read/sets.ts
+  (perf-read-caches owns the last two); edit ScreenshotOverlay.tsx, compare.css or any page file
+  (view stories); delete a `check-5` file (view stories); add a transition or an animation; assert a
+  wall time.
+
+  Paths are relative to the repository root and were checked at commit 7567073.
+acceptance_criteria:
+  - "Given a viewport compare view or a flow-detail view on the sandbox instance the budget spec runs against, when the view and all its thumbnails have loaded, then the number of graph parses caused by the screenshot requests the view made equals the number of distinct snapshots among those requests. ui/e2e/perf/screenshot-budget.spec.ts asserts this against the C11 row `screenshot-graph-parses-per-view` (reference: the number of distinct snapshots on the view) read from scripts/perf/budgets.json; it replays the view's screenshot requests in process through the read library on the instance's runs root (C6) and reads the parse counter this story exports for tests."
+  - "Given two loadScreenshot calls for two states of one snapshot with graph.json unchanged, when the second call runs, then graph.json is not parsed again (a node:test case in test/read-screenshot.test.ts counts parses); when graph.json is rewritten, the next call parses it again and serves the new stored path."
+  - "Given the screenshot route, when it answers 200 or 404, then `Cache-Control` is `private, no-store` as today (ui/app/api/screenshot/[snapshot]/[state]/route.ts:17), ui/e2e/headers.spec.ts holds, and the header assertion at ui/e2e/state-detail.spec.ts:113 holds unchanged. If the story changes the header it records the reason in its report and both specs still hold."
+  - "Given every case that test/read-screenshot.test.ts refuses today (a malformed or unknown snapshot or state id, a stored path that leaves the snapshot, a symlink inside or outside the runs root, a file swapped for a symlink after the path was resolved, a file above 64 MiB, a FIFO, bytes of the wrong type), when the same case runs on a warm lookup, then it is still refused; path validation is unchanged and the hostile-fixture tests in ui/e2e/state-detail.spec.ts hold unchanged."
+  - "Given the compare view's thumbnails, when the page is rendered, then every `img[data-thumb]` carries `loading=\"lazy\"` and sits in a frame whose size is reserved before the image loads (the SVG spacer's width, height and viewBox), so the layout does not move when an image arrives."
+  - "Given check 6 (thumbnails carry `loading=\"lazy\"`; images further below the viewport than `lazy_distance_px` are not requested on first load; placeholders reserve their aspect ratio), when ui/e2e/mobile/gesture-lazy.spec.ts runs after this story, then check 6 holds on every view whose thumbnails are drawn by ScreenshotThumb.tsx (at 7567073 the compare view only), and ui/e2e/known-failures/gesture-lazy/viewport-compare.check-6.json does not exist: this story deletes it in the commit that makes the check hold. No `check-5` file is touched."
+  - "Given a `check-6` known-failure file for a view whose images are drawn by ScreenshotOverlay.tsx (flow-detail's step thumbnails, state-detail's screenshot), when this story ends, then that file is unchanged and its check still fails as the file expects: mobile-flow-detail deletes flow-detail's check-6 file and mobile-state-detail deletes state-detail's, each when it makes its own view's images lazy. At this story's commit the sandbox run finds no known-failure file whose check holds."
+  - "Given the import guards, when `scripts/env.sh npm test` runs, then the two import-guard tests (test/read.test.ts, test/read-sets.test.ts) and the export allowlist test for src/read/index.ts hold with no export added."
+  - "Given the finished story, when `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck` and `scripts/env.sh npm run test:ui` run, then each exits 0; bytes and requests per compare view and per flow-detail view are written to the story's report with the load average, and no test asserts a wall time."
+  - "Given scripts/perf/budgets.json (C11), when this story's budget spec runs, then every row for this story's view whose `value` or `reference` is not null is asserted, whatever its metric: counts and bytes in the outline's rows, and a CPU-time row too if perf-baseline-budgets recorded one with a value. A row whose value is null is reported, not asserted. CPU time is otherwise measured with `process.cpuUsage()` and reported beside its baseline. Wall time is reported, never asserted."
+steps:
+  - id: research
+    description: >-
+      Read ui/app/api/screenshot/[snapshot]/[state]/route.ts (CACHE at :17, the loadScreenshot call at :31),
+      src/read/index.ts (readRunGraph at :281, screenshotPath at :327-340, loadScreenshot at :343-347),
+      src/read/screenshot.ts (readScreenshotIn), src/read/validate.ts (isScreenshotPath, isFileIn, openIn; not edited)
+      and ui/app/components/ScreenshotThumb.tsx (:47). Find which views draw thumbnails with ScreenshotThumb (the
+      compare page, :279) and which with ScreenshotOverlay's 'thumb' variant (Flow detail). Read
+      test/read-screenshot.test.ts, the screenshot-route tests in ui/e2e/state-detail.spec.ts (:100-170),
+      ui/e2e/headers.spec.ts, the C11 row and how perf-baseline-budgets counted parses, and the `check-6` files
+      under ui/e2e/known-failures/gesture-lazy/.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria before implementing: parses equal distinct snapshots on a compare and a flow-detail view; no second parse for a second state of the same snapshot; a rewritten graph.json is parsed again; every refusal still refused on a warm lookup; the header unchanged; lazy thumbnails with a reserved box; the compare view's check-6 file deleted, and the check-6 files of flow-detail and state-detail left to their view stories."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      In src/read/screenshot.ts add a bounded per-snapshot lookup from state id to the stored screenshot path, filled
+      from one parse of the snapshot's graph and dropped when the graph file changes (inode, size and modification
+      time read with fstat on the descriptor openIn() returns). Call it from screenshotPath in src/read/index.ts in
+      place of the per-request loadGraph; keep every check that follows it. Add `loading="lazy"` to ScreenshotThumb's
+      image and keep the broken-image fallback working for an image that has not started loading. Write
+      ui/e2e/perf/screenshot-budget.spec.ts. Delete ui/e2e/known-failures/gesture-lazy/viewport-compare.check-6.json once check 6 holds on the compare view; touch no other known-failure file.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive tests from the behavior specs: node:test cases in test/read-screenshot.test.ts (parse count, rewrite, every refusal on a warm lookup); ui/e2e/perf/screenshot-budget.spec.ts in the sandbox config's `perf` project; ui/e2e/mobile/gesture-lazy.spec.ts for check 6 in the `phone` and `tablet` projects; ui/e2e/viewport-compare.spec.ts, ui/e2e/state-detail.spec.ts and ui/e2e/headers.spec.ts unchanged. Record bytes and requests per view. Run through scripts/env.sh."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check that the lookup stores only the stored path string and never bytes or a descriptor, that every request still runs isScreenshotPath, isFileIn and the openIn read, that the lookup is bounded and dropped when the graph changes, that the header is unchanged or its change is recorded, that the only known-failure file deleted is the compare view's check-6 file and that no known-failure file remains whose check holds, that no file outside files_to_modify changed, and that no test asserts a wall time."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "One commit on feat/ui-quality-passes that names t-038."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", browser: playwright 1.64.1, storage: "graph.json + node:sqlite (never reachable from src/read)", ui: "Next.js 16.4.6 standalone (ui/), React 19.2.8, @playwright/test 1.64.1 + @axe-core/playwright 4.14.0"}
+  key_files:
+    - {path: "ui/app/api/screenshot/[snapshot]/[state]/route.ts", purpose: "the route: `private, no-store` at :17, loadScreenshot at :31, one 404 for every failure"}
+    - {path: src/read/index.ts, purpose: "screenshotPath (:327-340) calls loadGraph on every request; loadScreenshot (:343-347)"}
+    - {path: src/read/screenshot.ts, purpose: "readScreenshotIn: the descriptor-checked reader; the lookup goes here"}
+    - {path: src/read/graph-json.ts, purpose: "affected, unchanged: parseGraphJson, the parse being counted"}
+    - {path: src/read/validate.ts, purpose: "affected, unchanged: isScreenshotPath, isFileIn, resolveIn, openIn"}
+    - {path: ui/app/components/ScreenshotThumb.tsx, purpose: "the compare view's thumbnail: image at :47, SVG spacer that reserves the box at :46"}
+    - {path: ui/app/components/ScreenshotOverlay.tsx, purpose: "draws State detail's screenshot and Flow detail's step thumbnails (variant 'thumb', image at :221); owned by view stories; not edited"}
+    - {path: test/read-screenshot.test.ts, purpose: "the refusal cases that must still hold; gains the parse-count cases"}
+    - {path: ui/e2e/state-detail.spec.ts, purpose: "the route's header and hostile-fixture tests (:100-170); must hold unchanged"}
+    - {path: ui/e2e/headers.spec.ts, purpose: "the header set; must hold"}
+    - {path: ui/e2e/mobile/gesture-lazy.spec.ts, purpose: "NEW in clean-checks-gesture-lazy: check 6; run, not edited"}
+    - {path: scripts/perf/budgets.json, purpose: "NEW in perf-baseline-budgets (C11): the row `screenshot-graph-parses-per-view`; read, not edited"}
+files_to_modify:
+  - {file: "ui/app/api/screenshot/[snapshot]/[state]/route.ts", change: "no behaviour change expected; edited only if the header decision changes, with the reason recorded"}
+  - {file: src/read/screenshot.ts, change: "add the bounded per-snapshot lookup of stored screenshot paths, dropped when the graph file changes, and a parse counter exported for tests"}
+  - {file: src/read/index.ts, change: "screenshotPath (:327-340) uses the lookup instead of loadGraph per request; every later check stays. Call site only; no export added. This file is not on the outline's Files line (see design_decisions)"}
+  - {file: ui/app/components/ScreenshotThumb.tsx, change: "`loading=\"lazy\"` on the image; the reserved box and the broken-image fallback keep working"}
+  - {file: test/read-screenshot.test.ts, change: "add parse-count, rewrite and warm-lookup refusal cases"}
+  - {file: ui/e2e/perf/screenshot-budget.spec.ts, change: "NEW: asserts `screenshot-graph-parses-per-view` from budgets.json"}
+  - {file: "ui/e2e/known-failures/gesture-lazy/viewport-compare.check-6.json", change: "DELETE once check 6 holds on the compare view (created by clean-checks-gesture-lazy). The check-6 files of flow-detail and state-detail are deleted by mobile-flow-detail and mobile-state-detail, each when it makes its own view's images lazy"}
+contracts:
+  - id: C11
+    role: consumes
+    fields: >-
+      scripts/perf/budgets.json row `screenshot-graph-parses-per-view`: its limit is a reference, the number of
+      distinct snapshots on the view; asserted_in ui/e2e/perf/screenshot-budget.spec.ts. Every row has one shape: id,
+      metric, view, comparator, value or reference with an optional factor, seed, at_states, asserted_in. `schema: 1`.
+  - id: C8
+    role: consumes
+    fields: >-
+      ui/e2e/known-failures/gesture-lazy/<view>.check-6.json, one file per view and check: {schema, family:
+      "gesture-lazy", view, check: "check-6", sizes, scheme: null, fix_story, recorded, note}. While the file exists
+      the check is expected to fail at the listed sizes, and the run fails if it holds there. With no file, a failing
+      check fails the run. This story deletes the compare view's check-6 file. The check-6 files of flow-detail and
+      state-detail, and every check-5 file, belong to the view stories.
+  - id: C6
+    role: consumes
+    fields: >-
+      The budget spec takes its base URL only from the sandbox state file (`base_url`), after the liveness check
+      (`pid` alive and a GET of `base_url` returns 200), and the instance's `runs` directory for the in-process count.
+code_examples:
+  - title: "Where the parse happens on every request"
+    file: src/read/index.ts
+    snippet: |
+      function screenshotPath(snapshotId: string, stateId: string): string {
+        if (!isStateId(stateId)) throw new NotFoundError(`No state ${shown(stateId)}`);
+        const state = loadGraph(snapshotId).states.find((s) => s.id === stateId);
+        if (!state) throw new NotFoundError(`No state ${shown(stateId)} in snapshot ${shown(snapshotId)}`);
+        const refused = (): NotFoundError => new NotFoundError(`No screenshot for state ${stateId} in snapshot ${snapshotId}`);
+        const stored = state.screenshot?.path;
+        if (!isScreenshotPath(stored)) throw refused();
+        try {
+          if (isFileIn(root, snapshotId, stored)) return resolveIn(root, snapshotId, stored);
+  - title: "The route: both ids checked, one 404 for every failure, no-store"
+    file: "ui/app/api/screenshot/[snapshot]/[state]/route.ts"
+    snippet: |
+      const CACHE = "private, no-store";
+      ...
+      export async function GET(_req: Request, ctx: { params: Promise<{ snapshot: string; state: string }> }): Promise<Response> {
+        let file: ScreenshotFile;
+        try {
+          const { snapshot, state } = await ctx.params;
+          if (!isSnapshotId(snapshot) || !isStateId(state)) return notFound();
+          file = loadScreenshot(snapshot, state);
+        } catch {
+          return notFound();
+        }
+  - title: "The thumbnail: the spacer reserves the box; the image gains loading=\"lazy\""
+    file: ui/app/components/ScreenshotThumb.tsx
+    snippet: |
+      const w = foldWidth > 0 ? foldWidth : 16;
+      const h = foldHeight > 0 ? foldHeight : 10;
+      return (
+        <a className="thumb" href={href} data-ready={ready ? "" : undefined}>
+          <span className="thumb-frame">
+            <svg className="thumb-spacer" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" focusable="false" />
+            <img ref={image} src={src} alt={alt} onError={() => setBroken(true)} data-thumb />
+          </span>
+        </a>
+      );
+design_decisions:
+  - decision: "The lookup holds, per snapshot, a map from state id to the stored screenshot path string, in a bounded cache. It is dropped when the graph file's (inode, size, modification time) changes, read with fstat on the descriptor openIn() returns. It never holds image bytes, a resolved absolute path or a descriptor."
+    rationale: "t-038 asks for a bounded screenshot-path cache in src/read. Validating by stat instead of by hashing keeps a thumbnail request from re-reading a graph.json of hundreds of megabytes (the cost t-048 removes elsewhere). Storing only the untrusted stored string means every request still runs the full validation."
+  - decision: "src/read/index.ts is edited at one call site, screenshotPath (:327-340). The outline's Files line names src/read/screenshot.ts and not index.ts."
+    rationale: "The per-request parse is `loadGraph(snapshotId)` inside screenshotPath, which lives in src/read/index.ts; src/read/screenshot.ts only reads bytes from a path it is given. The outline's goal cannot be met without changing that call. No other Step 6 story lists src/read/index.ts, so the slice stays disjoint."
+  - decision: "`Cache-Control` stays `private, no-store`."
+    rationale: "Outline criterion 2 and Part 3b keep it unless a reason is recorded. A screenshot can be re-captured under the same state id, and the UI is loopback-only, so a browser cache buys little. ui/e2e/state-detail.spec.ts:113 asserts the header and belongs to another story."
+  - decision: "Lazy loading is added to ScreenshotThumb.tsx only. Flow detail's step thumbnails and State detail's screenshot are drawn by ScreenshotOverlay.tsx, which this story does not edit; the check-6 files of those views are deleted by mobile-flow-detail and mobile-state-detail, each when it makes its own view's images lazy (planner ruling: the story that makes a check hold deletes that check's known-failure file)."
+    rationale: "The outline gives this story ScreenshotThumb.tsx and says check 6 holds on every view that shows thumbnails; at 7567073 only the compare page uses ScreenshotThumb, and ScreenshotOverlay.tsx belongs to mobile-state-detail and then mobile-flow-detail (whose criterion 3 makes its thumbnails lazy). The file ownership line is followed, and the planner's ruling gives each remaining check-6 file to the view story that edits its image."
+  - decision: "The budget spec counts graph parses in process: it collects the screenshot requests a view makes (the baseline counted these, one parse each), replays them through the read library on the instance's runs root from the C6 state file, and reads a parse counter that src/read/screenshot.ts exports for tests. No route, header or log line is added to expose the count over HTTP, and src/read/index.ts gains no export."
+    rationale: "The baseline story counts graph parses from the screenshot requests a view makes, which is exact only while every request parses. After this story a request no longer implies a parse, so the count has to come from the lookup itself; the baseline story records that a count needing a source change is exposed by its fix story."
+  - decision: "What is asserted is decided by C11: a budgets.json row with a value or a reference is asserted, a row whose value is null is reported. In the outline those rows are counts and bytes; CPU time is measured with `process.cpuUsage()` and reported beside its baseline unless the baseline story gave it a row with a value. Wall time is never asserted; it is reported, as an interleaved A/B ratio where one is taken."
+    rationale: "Locked decision 8 and outline Part 3 say counts and bytes are asserted and CPU and wall time are reported; the design discussion's done item 4 speaks of count, byte and CPU budgets. Letting the committed budget file decide keeps one rule for all four performance stories and never asserts a figure that host load can double."
+cross_cutting: []
+# documentation: the outline's documentation table lists no document for this story. crawl-safety: no
+# crawler file is touched. snapshot-schema-sync: Screenshot fields are read, not changed.
+risks:
+  - {severity: high, description: "The lookup becomes a way around path validation: a cached entry is served without the checks.", mitigation: "The lookup returns only the stored string from graph.json; isScreenshotPath, isFileIn, resolveIn and readScreenshotIn (openIn, fstat, type sniff) run on every request. Acceptance criterion 4 reruns every refusal case on a warm lookup."}
+  - {severity: medium, description: "A snapshot whose graph comes from checkpoint.json (a crawl still running) is served a stale path.", mitigation: "The lookup is keyed on the file readRun actually read (graph.json, else checkpoint.json) and dropped when that file's stat changes; a node:test case rewrites the file between calls."}
+  - {severity: medium, description: "`loading=\"lazy\"` breaks ScreenshotThumb's broken-image check, which treats a complete image with no pixels as broken.", mitigation: "The existing check runs on hydration; the spec covers a missing screenshot above and below the fold and expects 'No screenshot for this state.' in both."}
+  - {severity: medium, description: "Check 6 cannot hold on flow-detail or state-detail from this story's files.", mitigation: "Design decision 4: those check-6 files stay until mobile-flow-detail and mobile-state-detail make their views' images lazy and delete them; nothing is deleted while its check still fails, and nothing is left in place while its check holds."}
+  - {severity: low, description: "The outline cites ui/e2e/headers.spec.ts for the header, but the `private, no-store` assertion is in ui/e2e/state-detail.spec.ts:113.", mitigation: "Both specs are named in acceptance criterion 3 and both are run; neither is edited."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) On a compare or flow-detail view, graph parses equal the number of distinct snapshots on the view.
+      (2) `Cache-Control` stays `private, no-store` unless the story records a reason and `ui/e2e/headers.spec.ts`
+      holds. (3) Thumbnails carry `loading="lazy"` and reserve their size. (4) Path validation is unchanged and the
+      hostile-fixture tests hold. (5) Check 6 holds on every view that shows thumbnails.
+  - path: .pHive/triage/queue.yaml
+    relevant_excerpt: |
+      id: t-038
+      title: Screenshot route re-parses the whole graph for every thumbnail
+      description: /api/screenshot calls loadScreenshot -> screenshotPath -> loadGraph, which parses graph.json with
+        no cache, and responses are no-store. ... Add a hash-keyed screenshot-path cache in src/read (bounded) and
+        consider a private cache header for immutable screenshots.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Contracts: consumes C11; asserts `screenshot-graph-parses-per-view`. Deletes the `check-6` C8 files; the
+      `check-5` files belong to the view stories.
+      Check 6: thumbnails carry `loading="lazy"`; images further below the viewport than `lazy_distance_px` are not
+      requested on first load; placeholders reserve their aspect ratio.
+  - path: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md
+    relevant_excerpt: |
+      | B18 | Screenshot bytes | 0.59 MB/img mean; WebP 389 KB mean (n=636), PNG 2.2 MB mean, 12.6 MB max (n=72) |
+      The other read paths scale with file bytes: whole-file sha256 per request, uncached home-listing parses, and
+      an unpaginated table of 9 KB per row.

@@ -1,0 +1,253 @@
+id: viewer-guide-checks
+epic: ui-quality-passes
+title: Axe, size and reduced-motion tests for the chart viewer and the guide client
+status: pending
+complexity: medium
+methodology: bdd
+step: 4
+depends_on: [epic-base-and-timing]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui_quality.viewer_guide_views_under_axe
+  direction: up
+  unit: count
+  baseline: 0
+  target: 3
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the non-route views with an axe test that ran (held, or failed as its C8 file expects) in `scripts/env.sh npm test`: viewer-graph and viewer-table in test/chart-site-quality.test.ts, guide-card in test/guide-client-quality.test.ts."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Adds the deterministic checks for the two interfaces outside ui/: the chart viewer (src/viewer, built
+  into a static site by `ariadne chart`) and the guide client (src/guide-client/guide.js, a card injected
+  into another app's page). Two new node:test files open them in Chromium and assert axe, target size,
+  text size and reduced-motion behaviour. A small reader, test/known-failures.ts, applies the
+  known-failure rule (C8) to node:test. Every current failure is recorded in a known-failure file under
+  ui/e2e/known-failures/viewer-guide/ naming `viewer-fixes` or `guide-fixes`. Nothing is repaired here.
+
+  Why: the epic grades 18 views, and three of them are these: viewer-graph, viewer-table and guide-card.
+  They have no axe test today. The viewer has 10px and 11px text (legend, tags, footer), animates with
+  cy.animate at 250 ms with no reduced-motion check (viewer.js lines 315 and 445), and the guide client
+  has `transition:all .15s` (guide.js line 147) and a "Stop" button with zero padding. The locked
+  decision is narrow accessibility, phone and colour fixes with no rebuild; this story supplies the
+  checks those fixes must turn.
+
+  Contracts: produces C8 files in family `viewer-guide`. The fields are inlined under `contracts`.
+
+  Decisions that bind it:
+  - These tests run under `npm test` (node:test with Playwright), not under either Playwright config.
+  - test/chart-site.test.ts and test/guide-client.test.ts are not edited; the new tests sit beside them
+    and reuse test/chart-helpers.ts and test/guide-helpers.ts.
+  - Check 3 on the viewer is expected to fail on the 10px and 11px legend, tags and footer in
+    src/viewer/viewer.css, and that failure is recorded, not fixed.
+  - A failing check lands with a C8 file; the test fails if the check holds while the file exists.
+  - Epic 1's source guards stay scoped to ui/. The viewer and the guide client are not put under them.
+
+  DO: the two test files, test/known-failures.ts, and the C8 files of family `viewer-guide`.
+  DO NOT: change anything under src/viewer or src/guide-client (viewer-fixes and guide-fixes do that);
+  edit test/chart-site.test.ts, test/guide-client.test.ts, test/chart-helpers.ts or
+  test/guide-helpers.ts; import from ui/e2e/mobile/ (mobile-projects-harness is not a dependency);
+  change the viewer's colour encoding or its Dark toggle; write a C8 file outside
+  ui/e2e/known-failures/viewer-guide/.
+acceptance_criteria:
+  - >-
+    [Axe, viewer] Given a chart site built from synthetic runs with test/chart-helpers.ts, when
+    test/chart-site-quality.test.ts scans the graph view and the table view with
+    @axe-core/playwright using the WCAG 2.1 AA and WCAG 2.2 AA tags, in the light and in the dark
+    theme, at `desktop-suite` size (1280x720) and at `phone` size (390x844, touch), then each scan
+    reports zero violations or its failure is recorded in a C8 file.
+  - >-
+    [Targets, viewer] Given the viewer at `phone` size, when every control (buttons, selects, inputs,
+    chips, the close button) is measured, then each is at least 44px wide and 44px high.
+  - >-
+    [Check 3, viewer] Given the viewer's graph and table views, when computed font sizes are read, then
+    no text is under 0.75rem. At landing this fails on the 10px and 11px legend, tags and footer of
+    src/viewer/viewer.css (lines 73, 99, 104 and 119), and that failure is recorded in a C8 file naming
+    `viewer-fixes`.
+  - >-
+    [Reduced motion] Given a browser context with reduced motion emulated, when the viewer selects and
+    centres a node and fits a flow, then no `cy.animate` call runs with a duration above zero; and given
+    the guide card shown under the same emulation, when the ring's and the card's computed styles are
+    read, then neither has a transition.
+  - >-
+    [Guide] Given the guide card on a host page at `phone` size, when the "Stop" control is measured and
+    focused, then its hit area is at least 44x44, it shows a visible focus style, and the card's box
+    lies inside the viewport at 390 wide and at 320 wide. Given the same card, when axe scans it, then
+    it reports zero violations or the failure is recorded.
+  - >-
+    Given every failure found at landing, when the story closes, then each has one C8 file under
+    ui/e2e/known-failures/viewer-guide/ named <view>.<check-id>.json with `family: viewer-guide`, `view`
+    one of viewer-graph, viewer-table and guide-card, and `fix_story` equal to `viewer-fixes` or
+    `guide-fixes`.
+  - >-
+    Given test/known-failures.ts, when a check fails and its C8 file exists, then the test passes; when
+    a check holds and its C8 file exists, then the test fails and names the file to delete; when a check
+    fails and no file exists, then the test fails. A unit test in one of the two new files covers the
+    three cases with a temporary folder.
+  - >-
+    Given the story's changes, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`
+    finish, then both exit 0, test/chart-site.test.ts and test/guide-client.test.ts still pass
+    unchanged, `git status --porcelain` shows only the three new files under test/ and the folder
+    ui/e2e/known-failures/viewer-guide/, and every artifact is under /pantheon.
+steps:
+  - id: research
+    description: >-
+      Read test/chart-site.test.ts (how it builds a site with buildSite and opens it from file:// at
+      desktop and phone sizes, lines 1-75) and test/guide-client.test.ts (how it serves the guide and
+      injects client.js), test/chart-helpers.ts, test/guide-helpers.ts, src/viewer/viewer.css,
+      src/viewer/viewer.js (cy.animate at lines 315 and 445; window.ariadneViewer.cy), and
+      src/guide-client/guide.js lines 143-162 (the ring, the card and the Stop button). Confirm the root
+      package has @axe-core/playwright 4.14.0.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write Given/When/Then specs from the acceptance criteria before any code: axe per view, theme and
+      size; viewer control sizes at phone size; check 3 with its expected failure; reduced motion in the
+      viewer and on the guide card; the guide's Stop target, focus style and width at 390 and 320; and
+      the C8 rule in its three cases.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write test/known-failures.ts, test/chart-site-quality.test.ts and
+      test/guide-client-quality.test.ts. Run them, and write one C8 file per failing view and check
+      under ui/e2e/known-failures/viewer-guide/. Change nothing under src/.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive the tests from the behavior specs. Run `scripts/env.sh npm test` and
+      `scripts/env.sh npm run typecheck`. Confirm the run holds with the C8 files and that a held check
+      with its file present fails. Record the metric (views under axe, 0 to 3).
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that nothing under src/ changed, that the two existing tests are untouched, that the check 3
+      failure on the viewer is recorded and not worked around, that each C8 file names one view, one
+      check and viewer-fixes or guide-fixes, and that the reader applies the same rule and field list as
+      contract C8.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes with the list of recorded failures per view in the commit message."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", runtime: "Node >= 22.5", browser: "playwright 1.64.1 (root package)", a11y: "@axe-core/playwright 4.14.0 (root package)", tests: "node:test via tsx: `scripts/env.sh npm test` runs test/**/*.test.ts with --test-concurrency=1"}
+  key_files:
+    - {path: test/chart-site.test.ts, purpose: "Builds a site from two synthetic runs and opens it from file:// at 1280x800 and 390x844 with touch. The pattern to follow. Not edited"}
+    - {path: test/guide-client.test.ts, purpose: "Serves the guide and walks a person through the fixture app with client.js. The pattern to follow. Not edited"}
+    - {path: test/chart-helpers.ts, purpose: "demoGraph and the small synthetic graphs the viewer tests build a site from. Read only"}
+    - {path: test/guide-helpers.ts, purpose: "guideGraph and guideConfig, a hand-built snapshot for guide tests. Read only"}
+    - {path: src/viewer/viewer.css, purpose: "The text sizes check 3 fails on: legend 11px (line 73) and 10px on a phone (line 119), tags 11px (line 99), footer 11px (line 104); the 32px close button (line 102)"}
+    - {path: src/viewer/viewer.js, purpose: "cy.animate with duration 250 at lines 315 and 445, with no reduced-motion check"}
+    - {path: src/guide-client/guide.js, purpose: "The ring with `transition:all .15s` (line 147), the card with max-width 320px (line 151) and the Stop button with padding 0 (lines 158-161)"}
+    - {path: src/chart-site.ts, purpose: "buildSite, used to build the site under test. Read only"}
+    - {path: src/guide-server.ts, purpose: "createGuideServer and listen, used to serve client.js. Read only"}
+contracts:
+  - id: C8
+    role: produces (files of family viewer-guide, and a node:test reader of the format)
+    file: "ui/e2e/known-failures/viewer-guide/<view>.<check-id>.json"
+    fields: >-
+      schema (1); family (viewer-guide); view (viewer-graph, viewer-table or guide-card); check (check-1
+      to check-11 for a numbered check, or a test id such as viewer.axe); sizes (C15 ids: desktop-suite
+      is 1280x720 with a mouse, phone is 390x844 at scale 2 with touch, reflow is 320x844 at scale 2 with
+      touch); scheme (light | dark | null; set for an axe test that fails in one theme); fix_story
+      (viewer-fixes or guide-fixes); recorded (date); note. Rule: while the file exists the named check
+      is expected to fail at the listed sizes; the run fails if it holds there while the file exists;
+      with no file, a failing check fails the run. One file per view and check. A reader rejects an
+      unknown schema and an unknown key. The mechanism's owner is mobile-projects-harness;
+      test/known-failures.ts reads the same files with the same rule for node:test.
+files_to_modify:
+  - {file: test/chart-site-quality.test.ts, change: "NEW: axe (WCAG 2.1 AA and 2.2 AA) on the graph and table views in both themes at desktop-suite and phone size; viewer control sizes at phone size; check 3; cy.animate under reduced motion"}
+  - {file: test/guide-client-quality.test.ts, change: "NEW: the Stop hit area, its focus style, the card's width at 390 and 320, no transition under reduced motion, and an axe scan of the card"}
+  - {file: test/known-failures.ts, change: "NEW: reads C8 files and applies the rule for node:test (expected failure passes, a hold with a file fails, a failure without a file fails)"}
+  - {file: ui/e2e/known-failures/viewer-guide/, change: "NEW folder: one <view>.<check-id>.json per failing view and check found at landing"}
+code_examples:
+  - title: "Building the chart site under test from synthetic runs"
+    file: test/chart-site.test.ts
+    snippet: |
+      const runs: string[] = [];
+      for (const [name, w, h] of [['desktop', 1280, 800], ['phone', 390, 844]] as const) {
+        const g = demoGraph(`demo-${name}`, { name, width: w, height: h });
+        g.states.find((s) => s.id === 'settings')!.screenshot = { path: 'screens/settings.png', kind: 'full-page', format: 'png', width: 320, height: 200, scrollX: 0, scrollY: 0 };
+        // A path that leaves screens/ is never copied into the site.
+        g.states.find((s) => s.id === 'home')!.screenshot = { path: '../graph.json', kind: 'full-page', format: 'png', width: 320, height: 200, scrollX: 0, scrollY: 0 };
+        const dir = join(root, `run-${name}`);
+        mkdirSync(join(dir, 'screens'), { recursive: true });
+        writeFileSync(join(dir, 'graph.json'), JSON.stringify(g));
+        writeFileSync(join(dir, 'screens/settings.png'), png);
+        runs.push(dir);
+      }
+  - title: "Opening the viewer at phone size with touch and waiting for the graph"
+    file: test/chart-site.test.ts
+    snippet: |
+      const ctx = await browser.newContext({ viewport, acceptDownloads: true, hasTouch: name === 'phone' });
+      const page = await ctx.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await page.goto('file://' + join(site, 'index.html'));
+      await page.waitForFunction(() => (window as any).ariadneViewer?.cy?.nodes('[!stub]').length > 0);
+  - title: "The guide client's ring, card and Stop button: the transition, the 320px card and the zero-padding button the tests measure"
+    file: src/guide-client/guide.js
+    snippet: |
+      ring.style.cssText = 'position:absolute;z-index:2147483646;pointer-events:none;border-radius:8px;' +
+        'outline:3px solid #2563eb;outline-offset:0;box-shadow:0 0 0 4px rgba(37,99,235,.25);transition:all .15s';
+      card = document.createElement('div');
+      card.setAttribute('data-ariadne-guide', 'card');
+      card.setAttribute('role', 'status');
+      card.style.cssText = 'position:absolute;z-index:2147483647;max-width:320px;padding:10px 12px;border-radius:8px;' +
+        'background:#111827;color:#f9fafb;font:14px/1.4 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.3)';
+  - title: "The viewer text sizes check 3 fails on, and the 32px close button (lines 99, 102 and 104)"
+    file: src/viewer/viewer.css
+    snippet: |
+      .panel .tag { display: inline-block; font-size: 11px; border: 1px solid var(--border); border-radius: 10px; padding: 0 6px; margin: 2px 4px 0 0; }
+      .close { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; padding: 0; font-size: 20px; line-height: 1; }
+      .foot { font-size: 11px; color: var(--text-secondary); padding: 4px 12px; border-top: 1px solid var(--border); }
+design_decisions:
+  - decision: "The numbers 44 (px) and 0.75 (rem) are named constants at the top of each test file, with a comment naming the C9 keys target_min_px and text_min_rem. The tests do not read scenarios/ui-quality/thresholds.yaml."
+    rationale: "The outline states both numbers in this story's criteria and gives it no dependency on mobile-projects-harness, which creates the thresholds file."
+  - decision: "test/known-failures.ts is a separate, small reader for node:test. It implements the C8 rule and field list exactly and imports nothing from ui/e2e/mobile/."
+    rationale: "The outline lists it as a new file that reads C8, and this story depends only on epic-base-and-timing."
+  - decision: "C8 `check` values: check-2 for target size and check-3 for text size (the numbered checks the manifest lists for these views), viewer.axe for an axe scan of a viewer view, and dotted test ids of the same form for the rest (for example viewer.reduced-motion, guide.axe, guide.reduced-motion, guide.stop-focus, guide.card-width)."
+    rationale: "C8 allows check-1 to check-11 or a test id, and names viewer.axe. The other ids are this story's to fix, one per assertion, so each C8 file names one check."
+  - decision: "The guide card gets an axe scan as well as the size, focus and motion tests."
+    rationale: "The story's metric is views under axe, 0 to 3, and guide-card's manifest entry lists check 7; criterion 1 of the outline names only the viewer's two views."
+  - decision: "The viewer's themes are reached by emulating the colour scheme of the browser context (the viewer starts from the OS setting); the Dark toggle is not changed."
+    rationale: "Design discussion 3.8 leaves the Dark toggle alone; it starts from the OS setting."
+  - decision: "cy.animate is observed by wrapping the method on window.ariadneViewer.cy in the page before the action, and recording each call's duration option."
+    rationale: "The viewer exposes its Cytoscape instance as window.ariadneViewer.cy, which test/chart-site.test.ts already uses; no source change is needed."
+cross_cutting: []
+risks:
+  - {severity: medium, description: "test/guide-helpers.ts builds a snapshot of https://app.test/, which no server answers, so the guide card needs a host page that matches a graph.", mitigation: "Follow test/guide-client.test.ts (the fixture app from test/fixtures/server.ts as host page) or serve a page that matches guideGraph; neither existing file is edited."}
+  - {severity: medium, description: "Two readers of C8 (this one and ui/e2e/mobile/known-failures.ts) drift apart.", mitigation: "Both follow the field list and rule inlined here; a reader rejects an unknown key; the reviewer compares them when both have landed."}
+  - {severity: low, description: "The new tests lengthen `npm test`, which runs with concurrency 1.", mitigation: "One browser per file, sites built once in before(); the added time is recorded."}
+  - {severity: low, description: "The viewer's owners see their interface failing checks they did not ask for.", mitigation: "Failures are recorded, not fixed; viewer-fixes and guide-fixes describe each change in the PR text."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (3) Check 3 on the viewer: no text under 0.75rem. It is expected to fail on the 10px and 11px
+      legend, tags and footer in `src/viewer/viewer.css`, and that failure is recorded. (4) Under
+      reduced motion no `cy.animate` call runs with a duration above zero, and the guide card has no
+      transition.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      - **Files:** `test/chart-site-quality.test.ts` (new), `test/guide-client-quality.test.ts` (new),
+        `test/known-failures.ts` (new, reads C8), `ui/e2e/known-failures/viewer-guide/` (new). Reads
+        `test/chart-helpers.ts` and `test/guide-helpers.ts`. `test/chart-site.test.ts` and
+        `test/guide-client.test.ts` are not edited.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      - **The three non-route entries.** `viewer-graph` and `viewer-table` list checks 1, 2, 3, 7 and 8.
+        `guide-card` lists checks 1, 2, 3 and 7.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      It animates with `cy.animate` at 250 ms (`viewer.js:315`, `:445`) with no reduced-motion check.
+      Its look runs through ten custom properties. The guide client has `transition:all .15s`
+      (`guide.js:147`), no reduced-motion fallback, and a "Stop" button with zero padding.

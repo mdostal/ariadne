@@ -1,0 +1,234 @@
+id: perf-states-pagination
+epic: ui-quality-passes
+title: "t-049: paginate the States table by a page URL parameter, with a shared Pager and asserted byte and node budgets"
+status: pending
+complexity: high
+methodology: bdd
+step: 6
+depends_on: [fix-round-1-intake]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui.states_table.html_bytes_ratio_vs_one_page
+  direction: down
+  unit: ratio
+  # No ratio was measured before this story. The audit measured the absolute figures: 44.3 MB of HTML
+  # and 288,691 DOM nodes at 5,049 states (row B12). perf-baseline-budgets records the baseline ratio
+  # in docs/ui-quality/perf-baseline.md; copy it here at the research step.
+  baseline: null
+  target: 1.10
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/perf/states-budget.spec.ts in the `perf` project of ui/playwright.sandbox.config.ts against a `perf` sandbox instance serving `synthetic-5000`; read HTML bytes at 5,000 states divided by the `states-html-bytes@one-page` reference, and DOM nodes divided by `states-dom-nodes@one-page`. Both must be at or under 1.10."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Closes triage item t-049 ("Paginate or virtualize the states table", .pHive/triage/queue.yaml).
+  Today ui/app/snapshots/[id]/states/page.tsx renders one <tr> per state with no limit. The Epic 1
+  performance audit measured 9 KB and 57 DOM nodes per row: 44.3 MB of HTML and 288,691 nodes at
+  5,049 states (row B12), and a browser load of 15.3 to 15.6 s (row B11).
+
+  This story renders one page of rows. The page is the URL parameter `page`; the sort, the columns
+  and every other view parameter survive a page change. Rows are sorted across all states first and
+  sliced after, so page 2 continues page 1's order. A new shared component, ui/app/components/Pager.tsx
+  with pager.css, draws the range and the Previous and Next links; its pattern is the Flows table's
+  pager (ui/app/sets/[setId]/flows/page.tsx:752) and page size constant (ui/lib/flows-view.ts:11).
+  A new spec, ui/e2e/perf/states-budget.spec.ts, asserts the two C11 budget rows `states-html-bytes`
+  and `states-dom-nodes`.
+
+  Audit rows this story must improve: B12 (HTML bytes and DOM nodes; asserted). Reported beside
+  them, never asserted: B10 (server time, warm), B11 (browser load), server CPU and browser task,
+  script and layout time.
+
+  Decisions that bind it: locked decision 8 (acceptance is on counts and bytes; timings are
+  reported, never asserted, because host load doubled a timing during the audit). Migration rule
+  (outline Part 3b): an old URL without `page` opens page one. `mobile-states-table` depends on
+  this story and will serve cards from the same DOM, so this story must not render a second copy
+  of the rows.
+
+  DO: the `page` parameter (parsed and clamped), slice after sort, Pager.tsx and pager.css, the
+  page-size constant and page parsing in ui/lib/columns.ts, the updated ui/e2e/states-table.spec.ts,
+  the new budget spec, the task-level measure and the CPU and A/B report.
+  DO NOT: virtualize rows in the browser; add a client component for paging (the pager is links);
+  change the read library (perf-read-caches owns src/read/scores.ts and src/read/sets.ts); build the
+  phone cards or the sort select (mobile-states-table); edit ui/app/globals.css or any shared
+  component (shell track); edit the Flows table or flows.css; add a transition or an animation;
+  assert a wall time in any test; edit scripts/perf/budgets.json or docs/ui-quality/perf-baseline.md
+  (perf-baseline-budgets owns C11).
+
+  Paths are relative to the repository root and were checked at commit 7567073.
+acceptance_criteria:
+  - "Given a snapshot with more states than one page, when /snapshots/<id>/states is opened with no `page` parameter, then page one renders and the table body holds at most one page of state rows; an old URL without `page` therefore still opens. The h1 ('States · N') and the partial-crawl counts still count all states, not the rows on the page."
+  - "Given the `page` parameter, when its value is not a positive integer or is above the last page, then the page falls back to page one or is clamped to the last page, the value is never echoed into the markup, and the response is 200; an unknown or malformed snapshot id still returns 404."
+  - "Given a sort (for example `sort=items.controls:desc`) and a non-default `cols` value, when Next page or Previous page is followed, then the new URL keeps `sort`, `cols`, `scope`, `curves` and `group` unchanged and differs only in `page`, and the table shows the same columns in the same sort."
+  - "Given a set of states larger than one page and a sort by one raw leaf, when pages 1, 2 and the last page are read in order, then the concatenated rows are in exactly the order that sorting all states gives: sorting applies across all states, not within a page, and rows with no value ('n/a', 'failed', 'not measured') are last overall, on the final pages."
+  - "Given the `synthetic-5000` set (5,000 states per member) served by a `perf` sandbox instance, when ui/e2e/perf/states-budget.spec.ts runs in the `perf` project of ui/playwright.sandbox.config.ts, then the states-table HTML bytes are at or under 1.10 times the `states-html-bytes@one-page` reference and the DOM nodes are at or under 1.10 times the `states-dom-nodes@one-page` reference. Both rows, their factor and their reference are read from scripts/perf/budgets.json (C11), not written in the spec."
+  - "Given the task-level measure defined by perf-baseline-budgets (sort across all states by one leaf and reach the state ranked N), when scripts/perf/task-measure.mjs runs against the paginated build on `synthetic-5000`, then the requests and the bytes for the task are no worse than the baseline values in docs/ui-quality/perf-baseline.md."
+  - "Given the pager, when it is used by keyboard, then Previous page and Next page are reached by Tab in reading order, each is activated by Enter, the focused link has a visible outline, the pager is a `nav` with an accessible name and a text range ('States a–b of n'), and `@axe-core/playwright` reports zero violations on the page in light and in dark."
+  - "Given the round-1 build and the baseline build served side by side by scripts/perf/ab.mjs, when at least 10 alternating pairs are run, then the story's test report gives the median ratio and the minimum, the server CPU from `process.cpuUsage()`, and the browser task, script and layout time, each with the load average beside it. These are reported; no test asserts a wall time."
+  - "Given scripts/perf/budgets.json (C11), when this story's budget spec runs, then every row for this story's view whose `value` or `reference` is not null is asserted, whatever its metric: counts and bytes in the outline's rows, and a CPU-time row too if perf-baseline-budgets recorded one with a value. A row whose value is null is reported, not asserted. CPU time is otherwise measured with `process.cpuUsage()` and reported beside its baseline. Wall time is reported, never asserted."
+  - "Given the finished story, when `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck` and `scripts/env.sh npm run test:ui` run, then each exits 0; the source guards and the motion guard (test/ui-motion-guard.test.ts) hold for Pager.tsx and pager.css with no exception added; `git status --porcelain` is unchanged by the test runs."
+steps:
+  - id: research
+    description: >-
+      Read ui/app/snapshots/[id]/states/page.tsx (the View type and queryOf at :60-82, parseSort at :112, sortRows at
+      :217, the row build at :370, the sort form at :558 and the table at :566), ui/lib/columns.ts, and the pattern to
+      copy: FLOWS_PAGE_SIZE at ui/lib/flows-view.ts:11, the `page` handling at ui/app/sets/[setId]/flows/page.tsx:422
+      and :442-444, and the pager at :751-767 with its rule at flows.css:18. Read scripts/perf/budgets.json and
+      docs/ui-quality/perf-baseline.md (both from perf-baseline-budgets) for the two budget rows, the row count behind
+      the `@one-page` reference, the task-level measure and the baseline ratio; copy the baseline ratio into this
+      story's metric. Read audit rows B10 to B12 in
+      .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria before implementing: page one by default and for old URLs; an invalid or too-large `page`; parameters kept across a page change; order across pages equals the order of sorting all states; the two budget rows read from budgets.json; the task-level measure; pager by keyboard and axe in light and dark; what is reported and not asserted."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Add the page-size constant and a pure page parser to ui/lib/columns.ts (pattern: FLOWS_PAGE_SIZE and intParam).
+      In the states page add `page` to View and queryOf (left out when it is 1), sort all rows, then slice one page,
+      and group by route only the rows of the page (as the Flows table groups after its slice). A new sort or a new
+      column choice opens page one: the sort form and the picker omit `page`. Build ui/app/components/Pager.tsx and
+      pager.css (a `nav` with the range text and Previous and Next links, no client code, no inline style, tokens
+      from globals.css only) and render it under the table. Write ui/e2e/perf/states-budget.spec.ts so that it takes
+      its base URL from the C6 state file and its limits from budgets.json.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive tests from the behavior specs: extend ui/e2e/states-table.spec.ts (paging, kept parameters, cross-page order, keyboard, axe in light and dark, 404 unchanged) on a fixture set larger than one page; run ui/e2e/perf/states-budget.spec.ts in the sandbox config's `perf` project against a `perf` instance serving `synthetic-5000`; run scripts/perf/task-measure.mjs and scripts/perf/ab.mjs and record requests, bytes, CPU, browser times, the A/B median ratio and minimum, and the load average. Run everything through scripts/env.sh."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check that the slice happens after the sort, that no second copy of the rows is rendered, that `page` is validated and never echoed, that the pager is plain links with a visible focus style, that the budget spec reads its numbers from budgets.json and asserts every row that has a value, that no test asserts a wall time, that no file outside files_to_modify changed, and that t-049 is cited in the commit."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "One commit on feat/ui-quality-passes that names t-049, so the story can be reverted alone."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", browser: playwright 1.64.1, storage: "graph.json + node:sqlite", ui: "Next.js 16.4.6 standalone (ui/), React 19.2.8, @playwright/test 1.64.1 + @axe-core/playwright 4.14.0"}
+  key_files:
+    - {path: "ui/app/snapshots/[id]/states/page.tsx", purpose: "the States table; renders every row today (table at :566, rows built at :370); gains `page`"}
+    - {path: ui/lib/columns.ts, purpose: "pure column model shared by the page, the picker and test/ui-states-columns.test.ts; gains the page size and the page parser"}
+    - {path: ui/lib/flows-view.ts, purpose: "pattern: FLOWS_PAGE_SIZE = 100 at :11"}
+    - {path: "ui/app/sets/[setId]/flows/page.tsx", purpose: "pattern: page clamp and slice at :442-444, the pager markup at :751-767"}
+    - {path: "ui/app/sets/[setId]/flows/flows.css", purpose: "pattern: the `.pager` rule at :18; not edited"}
+    - {path: ui/e2e/states-table.spec.ts, purpose: "the view's desktop spec; gains paging assertions"}
+    - {path: ui/e2e/helpers.ts, purpose: "the axe helper used by every spec"}
+    - {path: scripts/perf/budgets.json, purpose: "NEW in perf-baseline-budgets (C11): the two rows this story asserts; read, not edited"}
+    - {path: docs/ui-quality/perf-baseline.md, purpose: "NEW in perf-baseline-budgets: baseline values, the `@one-page` references and the task-level measure; read, not edited"}
+    - {path: scripts/perf/task-measure.mjs, purpose: "NEW in perf-baseline-budgets: the task-level measure; run, not edited"}
+    - {path: scripts/perf/ab.mjs, purpose: "NEW in perf-baseline-budgets: the interleaved A/B harness; run, not edited"}
+    - {path: ui/playwright.sandbox.config.ts, purpose: "NEW in mobile-projects-harness: the config whose `perf` project runs ui/e2e/perf/"}
+    - {path: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md, purpose: "rows B10, B11, B12 and recommendation 5"}
+files_to_modify:
+  - {file: "ui/app/snapshots/[id]/states/page.tsx", change: "add `page` to the URL state; sort all rows, then slice one page; render the Pager; keep totals in the h1 and the notices"}
+  - {file: ui/app/components/Pager.tsx, change: "NEW: `nav` with the range text and Previous and Next links built from hrefs the page passes in; no client code"}
+  - {file: ui/app/components/pager.css, change: "NEW: the pager's layout, from globals.css tokens only; no transition, no animation"}
+  - {file: ui/lib/columns.ts, change: "add the states page-size constant and a pure parser for the `page` value"}
+  - {file: ui/e2e/states-table.spec.ts, change: "add paging, kept-parameter, cross-page order, keyboard and axe assertions; keep the existing ones"}
+  - {file: ui/e2e/perf/states-budget.spec.ts, change: "NEW: asserts `states-html-bytes` and `states-dom-nodes` from budgets.json against `synthetic-5000` on a `perf` instance"}
+contracts:
+  - id: C11
+    role: consumes
+    fields: >-
+      scripts/perf/budgets.json rows `states-html-bytes` (metric html_bytes) and `states-dom-nodes` (metric dom_nodes):
+      view states-table, comparator "<=", reference `states-html-bytes@one-page` / `states-dom-nodes@one-page`,
+      factor 1.10, seed synthetic-5000, at_states 5000, asserted_in ui/e2e/perf/states-budget.spec.ts. `one-page`
+      means the same view on the same seed at one page of rows. A row whose value is null is reported, not asserted.
+      The file carries `schema: 1`; a reader rejects an unknown schema or key.
+  - id: C6
+    role: consumes
+    fields: >-
+      The budget spec takes its base URL only from the sandbox state file (`base_url`), after the liveness check
+      (`pid` alive and a GET of `base_url` returns 200). The instance has `mode: perf`; its binary is the deny-all
+      stub, so nothing can be spawned.
+code_examples:
+  - title: "Pattern to copy: the Flows table's pager"
+    file: "ui/app/sets/[setId]/flows/page.tsx"
+    snippet: |
+      {pages > 1 && (
+        <nav className="pager" aria-label="Pages">
+          <span>
+            Flows {(page - 1) * FLOWS_PAGE_SIZE + 1}–{Math.min(page * FLOWS_PAGE_SIZE, listed.length)} of {listed.length}
+          </span>
+          {page > 1 && (
+            <a className="btn" href={hrefOf(set.id, view, { page: page - 1 })}>
+              Previous page
+            </a>
+          )}
+  - title: "Pattern to copy: sort all rows, clamp the page, then slice"
+    file: "ui/app/sets/[setId]/flows/page.tsx"
+    snippet: |
+      const listed = sortRows(view.auto ? allRows : allRows.filter((r) => r.kind !== "auto"), view.sort);
+      const pages = Math.max(1, Math.ceil(listed.length / FLOWS_PAGE_SIZE));
+      const page = Math.min(view.page, pages);
+      const rows = listed.slice((page - 1) * FLOWS_PAGE_SIZE, page * FLOWS_PAGE_SIZE);
+  - title: "Where the change lands: the States table's URL state"
+    file: "ui/app/snapshots/[id]/states/page.tsx"
+    snippet: |
+      function queryOf(v: View, over: Partial<View> = {}): URLSearchParams {
+        const p = { ...v, ...over };
+        const q = new URLSearchParams();
+        if (p.scope !== "fold") q.set("scope", p.scope);
+        if (p.curves !== "current") q.set("curves", p.curves);
+        const cols = serializeCols(p.cols);
+        if (cols !== DEFAULT_COLS) q.set("cols", cols);
+        if (p.sort) q.set("sort", `${p.sort.col}:${p.sort.dir}`);
+        if (p.group) q.set("group", "route");
+        return q;
+      }
+design_decisions:
+  - decision: "Server-side pagination by a `page` URL parameter, left out of the URL when it is 1. No virtual scrolling and no client paging."
+    rationale: "Outline criterion 1 makes the page a URL parameter, like every other choice on this view (scope, curves, cols, sort, group), so a view can be shared. The audit's cost is the HTML itself, which only a server-side cut removes."
+  - decision: "Sort across all states, then slice. Group by route is applied to the rows of the page, as the Flows table applies group by kind after its slice."
+    rationale: "Outline criterion 2. The grouping rule follows the existing pattern in ui/app/sets/[setId]/flows/page.tsx so the two tables behave alike."
+  - decision: "The page size is one exported constant in ui/lib/columns.ts. Its value is the row count behind C11's `@one-page` reference in docs/ui-quality/perf-baseline.md; t-049 and audit recommendation 5 give about 200 rows. If the baseline records no row count, use 200 and record it in the report."
+    rationale: "The outline does not state the number, and the budget compares the page against a reference measured before this story. The two must use the same row count or the 10% rule compares different things."
+  - decision: "A new sort or a new column choice opens page one; a page change keeps everything else."
+    rationale: "The Flows table resets `page` to 1 when its other controls change, and mobile-states-table criterion 3 says sorting resets the page. Staying on page 7 of a new order would show unrelated rows."
+  - decision: "Pager.tsx is a shared server component under ui/app/components, with its own pager.css. The Flows table keeps its inline pager and its `.pager` rule in flows.css."
+    rationale: "The outline creates Pager.tsx and pager.css here and gives flows/page.tsx only as the pattern. flows/page.tsx and flows.css belong to mobile-flows-table, so this story does not edit them."
+  - decision: "CPU time, browser times and the A/B ratio go into the story's test report. docs/ui-quality/perf-baseline.md is not edited."
+    rationale: "C11's files have one owner, perf-baseline-budgets. Outline criterion 6 asks for the figures to be reported, not for a new baseline."
+  - decision: "What is asserted is decided by C11: a budgets.json row with a value or a reference is asserted, a row whose value is null is reported. In the outline those rows are counts and bytes; CPU time is measured with `process.cpuUsage()` and reported beside its baseline unless the baseline story gave it a row with a value. Wall time is never asserted; it is reported, as an interleaved A/B ratio where one is taken."
+    rationale: "Locked decision 8 and outline Part 3 say counts and bytes are asserted and CPU and wall time are reported; the design discussion's done item 4 speaks of count, byte and CPU budgets. Letting the committed budget file decide keeps one rule for all four performance stories and never asserts a figure that host load can double."
+cross_cutting: []
+# documentation: the outline's documentation table lists no document for this story. crawl-safety: no
+# crawler file is touched. snapshot-schema-sync: no field of graph.json or graph.sqlite changes.
+risks:
+  - {severity: medium, description: "The page size differs from the row count behind the `@one-page` reference, so the 10% budget fails or passes for the wrong reason.", mitigation: "The research step reads the row count from perf-baseline.md and the constant is set to it; the budget spec prints both row counts in its failure message."}
+  - {severity: medium, description: "Pagination moves cost instead of removing it: reaching a far state now takes several requests.", mitigation: "Acceptance criterion 6 asserts the task-level measure (requests and bytes to sort and reach state N) against its baseline; CPU for the same task is reported."}
+  - {severity: medium, description: "A sort applied per page would look right on a small fixture and wrong on a large set.", mitigation: "The desktop spec uses a fixture set larger than one page and compares the concatenated pages with the full sorted order."}
+  - {severity: low, description: "Existing links into the States table (set page, State detail, compare) carry no `page`.", mitigation: "A URL without `page` opens page one; no caller has to change."}
+  - {severity: low, description: "`synthetic-5000` is too large for the suite's per-run root.", mitigation: "The budget spec runs only in the sandbox config's `perf` project against a `perf` instance, as C11 says."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) The page is a URL parameter, and sort and columns survive a page change. (2) Sorting applies across all
+      states, not within a page. (3) HTML bytes and DOM nodes at 5,000 states are within 10% of one page of rows,
+      asserted against `synthetic-5000` on a `perf` instance. (4) The task-level measure (requests and bytes to sort
+      across all states and reach state N) is no worse than its baseline. (5) The pager works by keyboard and is
+      axe-clean. (6) CPU and an interleaved A/B ratio are reported.
+  - path: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md
+    relevant_excerpt: |
+      | B11 | States table, browser load | 0.27–0.31 s @153 · 3.1 s @1,530 · 15.3–15.6 s @5,049 |
+      | B12 | States table, HTML | 1.38 MB @153 (42 KB gz) · 13.4 MB @1,530 · 44.3 MB @5,049 (1.07 MB gz); 57 DOM nodes/row |
+      5. (Moderate.) Paginate or virtualize the states table, for example 200 rows per page. That cuts the HTML from
+      9 KB per row (44 MB at 5k) and the 57 DOM nodes per row, and with them the 15 s client load at ×33.
+  - path: .pHive/triage/queue.yaml
+    relevant_excerpt: |
+      id: t-049
+      title: Paginate or virtualize the states table
+      description: 'Audit rec 5: unpaginated HTML is about 9 KB and 57 DOM nodes per row (44 MB at 5k rows); browser
+        load 15.3-15.6 s at x33 the flayr set. Paginate at about 200 rows.'
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Migration. There is no data migration. Two things change shape. Pagination adds a `page` URL parameter to the
+      states table; old URLs without it open page one.
+      Wall-time budgets. Reported, never asserted, because host load doubled a timing during the audit.

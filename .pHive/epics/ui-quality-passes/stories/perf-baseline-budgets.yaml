@@ -1,0 +1,315 @@
+id: perf-baseline-budgets
+epic: ui-quality-passes
+title: Re-baseline at three data sizes, write the budgets, add the phone profile and the A/B harness
+status: pending
+complexity: high
+methodology: bdd
+step: 4
+depends_on: [perf-scripts-restore, sandbox-seed-freeze, view-manifest, mobile-projects-harness]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: perf.budget_rows_with_baseline_value
+  direction: up
+  unit: count
+  baseline: 0
+  target: 6
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the rows of scripts/perf/budgets.json that have a recorded baseline value in docs/ui-quality/perf-baseline.md: states-html-bytes, states-dom-nodes, graph-second-visit-layout-runs, progress-polls-per-minute, read-warm-bytes-hashed, screenshot-graph-parses-per-view."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Measures the merged UI before any performance fix and writes the budgets the four performance fix
+  stories must meet. It builds three synthetic sets from the fixture seed (1x, 10x and exactly 5,000
+  states per member, the last named `synthetic-5000`), measures every budget row at each data size on a
+  `perf` sandbox instance, writes the rows to scripts/perf/budgets.json (contract C11) and the baseline
+  table to docs/ui-quality/perf-baseline.md, and adds three instruments: a CDP profile script (with a
+  phone profile at 4x CPU throttling), a task-level measure, and an interleaved A/B harness for wall
+  time.
+
+  Why: the audit measured 44 MB of HTML at 5,049 states, graph layout on every visit, and 515 + 272 ms
+  of hashing per request. Its numbers come from a build of the previous plan and a real crawl set that
+  may disappear. The fix stories (t-049, t-047, t-048, t-038) need baseline values and budgets taken on
+  the merged tree, from data this epic owns.
+
+  Contracts: consumes C1, C6 and C16. Produces C11, with the full row list inlined under `contracts`.
+
+  Decisions that bind it:
+  - Performance acceptance is on counts, bytes and CPU time. Counts and bytes are asserted; CPU time is
+    reported. Wall time is reported only as an interleaved A/B comparison and is never asserted, because
+    host load doubled a timing during the audit.
+  - The 5,000-state set is built from the fixture seed, not from the flayr copy, so the budget specs
+    still run when the flayr copy is gone. 5,000 is the top data size because the per-member cap is
+    5,000 (src/config.ts line 72).
+  - The set is too large for the browser suite's per-run root, so the budget specs run in the sandbox
+    config's `perf` project against a `perf` sandbox instance that serves `synthetic-5000`. The specs
+    themselves (ui/e2e/perf/*.spec.ts) are written by the four Step 6 performance stories, each for its
+    own row; this story names them in `asserted_in`.
+  - A row whose `value` is null is reported, not asserted.
+  - The story holds the timing lock while it measures.
+
+  DO: budgets.json, perf-baseline.md, ab.mjs, cdp-profile.mjs, task-measure.mjs, the three synthetic
+  sets and the disk budget for them.
+  DO NOT: change any file under src/ or ui/, including adding counters or attributes; write a spec under
+  ui/e2e/perf/ (the Step 6 performance stories do); edit the twelve restored scripts or
+  scripts/perf/README.md; assert a wall time anywhere; build a set from the flayr copy; serve
+  `synthetic-5000` or the flayr copy to capture, judging or SimMan; write wait measurements
+  (drift-skeletons-error owns scripts/perf/wait-measure.mjs).
+acceptance_criteria:
+  - >-
+    Given the two large sets (10x and 5,000 states per member) are not yet generated, when the story
+    starts, then a disk budget for them is written in docs/ui-quality/perf-baseline.md and the free
+    space on /pantheon is checked against it; generation does not start if the free space is under the
+    budget.
+  - >-
+    Given the frozen fixture seed, when the sets are built, then there are three: 1x, 10x and one with
+    exactly 5,000 states per member, none built from the flayr copy. The top set is named
+    `synthetic-5000`, its seed id is recorded in perf-baseline.md, and the document names this story as
+    its owner and gives the command that deletes it.
+  - >-
+    Given a `perf` instance serving each set, when the baseline runs, then docs/ui-quality/perf-baseline.md
+    has, per C11 row and data size: HTML bytes, DOM nodes, requests, bytes hashed per request, graph
+    parses per view, layout runs, polls per minute, server CPU from `process.cpuUsage()`, and browser
+    task, script and layout time read over CDP, with the 1-minute load average beside every timing.
+  - >-
+    Given the same rows, when scripts/perf/cdp-profile.mjs runs them at `phone` size (390x844) with 4x
+    CPU throttling, then the table gives each as a ratio to the same row's unthrottled value.
+  - >-
+    Given two build directories, when scripts/perf/ab.mjs runs, then it serves both side by side on two
+    sandbox ports, runs at least 10 alternating pairs of the same request, and reports the median ratio
+    and the minimum; it asserts nothing.
+  - >-
+    Given scripts/perf/task-measure.mjs, when it runs on a set, then it performs the defined task (sort
+    across all states by one leaf and reach the state ranked N) and reports the requests and bytes it
+    took, with CPU time beside them; the leaf and N are written in perf-baseline.md.
+  - >-
+    Given scripts/perf/budgets.json, when it is read, then it holds `schema: 1` and one row per budget
+    in the single row shape of C11 (id, metric, view, comparator, then value or reference with an
+    optional factor, then seed, at_states and asserted_in), each naming the spec that will assert it. A
+    row whose value is null is reported and not asserted, and its asserted_in is null. A reader rejects
+    an unknown key and an unknown schema.
+  - >-
+    Given a `perf` instance serving `synthetic-5000` and the sandbox config, when
+    `playwright test --config playwright.sandbox.config.ts --project perf --list` runs in ui/, then the
+    project resolves the instance's base URL from its state file and matches e2e/perf/, the folder
+    every `asserted_in` path of budgets.json lies in.
+  - >-
+    Given the measuring runs, when they execute, then the timing lock is held from the first
+    measurement to the last and is released afterwards, including when a run fails.
+  - >-
+    Given the story's changes, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`
+    finish, then both exit 0, `git status --porcelain` shows only scripts/perf/budgets.json,
+    scripts/perf/ab.mjs, scripts/perf/cdp-profile.mjs, scripts/perf/task-measure.mjs and
+    docs/ui-quality/perf-baseline.md, and every set and artifact is under /pantheon.
+steps:
+  - id: research
+    description: >-
+      Read scripts/perf/ and its README as perf-scripts-restore left them (make-synth-set.mjs with
+      --states, states-client.mjs, graph-view.mjs, bench-read.ts, time-pages.sh), scripts/ui-sandbox.sh
+      (seed, build by SHA, `start --mode perf`, two builds side by side), the frozen seed and its
+      seed-index.json, the C1 entries for states-table, app-graph, progress, viewport-compare and
+      flow-detail, and the code the rows measure: AppGraph.tsx lines 772-790 (data-layout-runs),
+      src/read/scores.ts and src/read/sets.ts (hashing), the screenshot route, and ui/lib/use-job.ts
+      (POLL_MS = 1000). Check free space on /pantheon.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write Given/When/Then specs from the acceptance criteria before measuring: the disk budget gate,
+      the three sets and the exact 5,000, the table's columns per row and size, the phone ratio, the
+      A/B harness's pairs and outputs, the task-level measure, the budgets file's row shape and the
+      null rule, and the perf project's target.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write the disk budget and check free space. Build the 1x, 10x and synthetic-5000 sets from the
+      fixture seed. Write scripts/perf/cdp-profile.mjs, task-measure.mjs and ab.mjs. Take the timing
+      lock, serve each set from a perf instance, measure every row at each size, then the phone
+      profile, then an A/B run. Write scripts/perf/budgets.json and docs/ui-quality/perf-baseline.md.
+      Change no file under src/ or ui/.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive the checks from the behavior specs: validate budgets.json against the row shape; confirm
+      every C11 row has a baseline value at each size or a stated reason; run ab.mjs with the same
+      build on both sides and confirm it completes 10 pairs and prints a median ratio and a minimum;
+      list the perf project. Run `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that no wall time is asserted, that every budget names its spec or is null and reported,
+      that the 5,000 set came from the fixture seed and its seed id and owner are recorded, that the
+      disk budget was written before generation, that load is beside every timing, and that nothing
+      under src/ or ui/ changed.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit the five files to feat/ui-quality-passes. Release the timing lock and stop the perf instances. Keep synthetic-5000 on disk for the Step 6 budget specs. Delete the 1x and 10x sets once the table is written; perf-baseline.md gives the command that rebuilds them from the fixture seed."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build) and node .mjs scripts", runtime: "Node >= 22.5", browser: "playwright 1.64.1 (Chromium, CDP for task, script and layout time and CPU throttling)", ui: "Next.js 16.4.6 standalone (ui/), served by perf sandbox instances", tests: "node:test via tsx; Playwright Test through ui/playwright.sandbox.config.ts, perf project"}
+  key_files:
+    - {path: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md, purpose: "The audit's baseline rows B7 to B15 (lines 176-184) and the scripts this story extends"}
+    - {path: ui/app/components/AppGraph.tsx, purpose: "data-layout-ms and data-interactive-ms (lines 774-775) and data-layout-runs (line 790): the layout-runs count for the graph row"}
+    - {path: src/read/scores.ts, purpose: "loadScores: reads and hashes scores.json and graph.json per request (t-048). Read only"}
+    - {path: src/read/sets.ts, purpose: "The set and run listing whose hashing t-048 changes. Read only"}
+    - {path: "ui/app/api/screenshot/[snapshot]/[state]/route.ts", purpose: "The screenshot route: one graph parse per thumbnail request today (t-038). Read only"}
+    - {path: ui/lib/use-job.ts, purpose: "POLL_MS = 1000 (line 10): the polling the progress row counts. Measured, not changed"}
+    - {path: src/config.ts, purpose: "MAX_HARD_MAX_STATES = 5000 (line 72): why 5,000 is the top data size"}
+    - {path: scripts/perf/make-synth-set.mjs, purpose: "From perf-scripts-restore, with --states N. NEW in this plan, not in the tree at 7567073; read only"}
+    - {path: scripts/ui-sandbox.sh, purpose: "From the sandbox stories: seed, build by SHA, start --mode perf. NEW in this plan, not in the tree at 7567073; read only"}
+contracts:
+  - id: C11
+    role: produces
+    file: "scripts/perf/budgets.json and docs/ui-quality/perf-baseline.md"
+    fields: >-
+      File shape: {"schema": 1, "budgets": [row, ...]}. Every row has one shape: id, metric, view,
+      comparator, then `value` or `reference` with an optional `factor`, then seed, at_states and
+      asserted_in. A row whose value is null is reported, not asserted. `one-page` in a reference means
+      the same view on the same seed at one page of rows. The six rows:
+      (1) id states-html-bytes, metric html_bytes, view states-table, comparator "<=", reference
+      "states-html-bytes@one-page", factor 1.10, seed synthetic-5000, at_states 5000, asserted_in
+      ui/e2e/perf/states-budget.spec.ts.
+      (2) id states-dom-nodes, metric dom_nodes, view states-table, comparator "<=", reference
+      "states-dom-nodes@one-page", factor 1.10, seed synthetic-5000, at_states 5000, asserted_in
+      ui/e2e/perf/states-budget.spec.ts.
+      (3) id graph-second-visit-layout-runs, metric layout_runs, view app-graph, comparator "<=", value
+      0, seed sandbox, at_states null, asserted_in ui/e2e/perf/graph-budget.spec.ts.
+      (4) id progress-polls-per-minute, metric polls_per_minute, view progress, comparator "<=", value
+      null, seed sandbox, at_states null, asserted_in null.
+      (5) id read-warm-bytes-hashed, value 0, asserted in ui/e2e/perf/read-cache-budget.spec.ts (the
+      spec perf-read-caches adds).
+      (6) id screenshot-graph-parses-per-view, reference: the number of distinct snapshots on the view,
+      asserted in ui/e2e/perf/screenshot-budget.spec.ts (the spec perf-screenshot-route adds).
+      Readers: the four performance fix stories, the manifest loader (it checks C1 budget ids against
+      these ids) and the scorecard. The version rule applies: a reader rejects an unknown schema and an
+      unknown key; a field added later is optional with a default.
+  - id: C1
+    role: consumes
+    file: "scenarios/ui-quality/views/<view>.yaml, read only through scripts/ui-quality/manifest.ts"
+    fields: >-
+      id (the `view` of a budget row: states-table, app-graph, progress, and the compare and flow-detail
+      views for the screenshot row); route and its parameters; seed; page_states; budgets (the list of
+      budget ids a view carries, cross-checked by the loader against budgets.json; until this file
+      exists the loader reports them as "not yet checkable").
+  - id: C6
+    role: consumes
+    file: "<instance>/state.json, written by scripts/ui-sandbox.sh start"
+    fields: >-
+      base_url, port, pid (liveness: the pid is alive and a GET of base_url returns 200); mode, which
+      must be `perf` for every measurement here (the binary is a deny-all stub); data (fixture for the
+      synthetic sets); build_sha and build_dir (the A/B harness serves two build directories on two
+      ports); seed_id (recorded for synthetic-5000). Sandbox instances take ports 3310 to 3399.
+  - id: C16
+    role: consumes
+    file: "seed-index.json inside the frozen seed"
+    fields: >-
+      schema (1), seed_id, sets.<set>.<page-state key>.params and .clock. The synthetic sets are built
+      from the frozen fixture seed, and the route parameters of the measured views are resolved through
+      this index.
+files_to_modify:
+  - {file: scripts/perf/budgets.json, change: "NEW: C11, six rows in the one row shape, each with the spec that will assert it or null"}
+  - {file: scripts/perf/ab.mjs, change: "NEW: serves two build directories side by side, at least 10 alternating pairs, prints the median ratio and the minimum; asserts nothing"}
+  - {file: scripts/perf/cdp-profile.mjs, change: "NEW: browser task, script and layout time over CDP per view, and the phone profile (390x844, 4x CPU throttling) as a ratio"}
+  - {file: scripts/perf/task-measure.mjs, change: "NEW: the task-level measure: sort across all states by one leaf and reach the state ranked N; reports requests, bytes and CPU"}
+  - {file: docs/ui-quality/perf-baseline.md, change: "NEW: the disk budget; the three sets with seed ids, owner and delete command; the baseline table per C11 row and data size with load beside every timing; the phone ratios; the A/B result; the method used for each count"}
+code_examples:
+  - title: "The audit's client timing script that cdp-profile.mjs extends: fresh context per load, load average printed with every row"
+    file: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md
+    snippet: |
+      const [base, loadsStr, ...ids] = process.argv.slice(2);
+      const browser = await chromium.launch();
+      for (const id of ids) for (let i = 0; i < Number(loadsStr); i++) {
+        const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+        const page = await ctx.newPage();
+        await page.addInitScript(() => { window.__lt = 0; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__lt += e.duration; }).observe({ type: 'longtask', buffered: true }); });
+        await page.goto(`${base}/snapshots/${id}/states`, { waitUntil: 'load', timeout: 180000 });
+        await page.waitForTimeout(1000);
+  - title: "Reading the graph canvas's counters, as graph-view.mjs does (data-layout-runs is on the same element)"
+    file: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md
+    snippet: |
+      const canvas = page.locator('[data-graph-canvas]');
+      let phase = null;
+      for (let k = 0; k < 900; k++) {
+        phase = await canvas.getAttribute('data-layout').catch(() => null);
+        if (phase && phase !== 'layout' && phase !== 'loading' && phase !== 'idle') break;
+        await page.waitForTimeout(100);
+      }
+      const a = await canvas.evaluate((el) => ({ layoutMs: el.dataset.layoutMs, interactiveMs: el.dataset.interactiveMs, nodes: el.dataset.stateNodes, routes: el.dataset.routeNodes, edges: el.dataset.edges }));
+  - title: "Bytes hashed per request, measured in process through the read library (bench-read.ts)"
+    file: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md
+    snippet: |
+      const cold = t(() => api.loadScores(id));
+      const warm = [t(() => api.loadScores(id)), t(() => api.loadScores(id)), t(() => api.loadScores(id))];
+      const qCold = t(() => api.leafQuantiles(setId, { viewportClass: cls, scope: 'page' }));
+      const qWarm = [t(() => api.leafQuantiles(setId, { viewportClass: cls, scope: 'page' })), t(() => api.leafQuantiles(setId, { viewportClass: cls, scope: 'page' }))];
+      const hashMs = t(() => { for (const f of ['scores.json', 'graph.json']) createHash('sha256').update(readFileSync(join(root, id, f))).digest('hex'); });
+  - title: "The counters the graph row reads from the page"
+    file: ui/app/components/AppGraph.tsx
+    snippet: |
+      data-graph-canvas
+      data-layout={phase}
+      data-layout-ms={timing ? Math.round(timing.layoutMs) : undefined}
+      data-interactive-ms={timing ? Math.round(timing.interactiveMs) : undefined}
+design_decisions:
+  - decision: "The three data sizes are 1x (the fixture seed as it is), 10x, and exactly 5,000 states per member, all generated with scripts/perf/make-synth-set.mjs from the frozen fixture seed. Only the top set has a fixed name, `synthetic-5000`."
+    rationale: "C11 names synthetic-5000 and says this story builds it from the fixture seed so the budget specs still run when the flayr copy is gone."
+  - decision: "No counter is added to src/ or ui/. Each count is taken from outside: HTML bytes, DOM nodes and requests from the browser; layout runs from data-layout-runs; bytes hashed in process through the read library, as bench-read.ts does; graph parses from the screenshot requests a view makes; polls from the request log. The method per row is written in perf-baseline.md. A count that cannot be read without a source change is recorded as such with the fix story that will expose it."
+    rationale: "The story's slice is the five new files. The Step 6 performance stories own the source files and add each budget spec."
+  - decision: "Browser task, script and layout time come from CDP Performance.getMetrics (TaskDuration, ScriptDuration, LayoutDuration); the phone profile uses Emulation.setCPUThrottlingRate at 4 with the `phone` size of C15 (390x844, scale 2, touch) and is reported only as a ratio."
+    rationale: "The outline asks for these three times over CDP and for the phone profile as a ratio; a ratio survives host load better than an absolute time."
+  - decision: "The A/B harness alternates A, B, A, B on two instances that are up at the same time, at least 10 pairs, and prints the median of the per-pair ratios and the minimum. In this story it is checked with the same build on both sides."
+    rationale: "Both sides see the same load, so a loaded host does not void the pair. No fixed build exists yet in Step 4."
+  - decision: "progress-polls-per-minute has value null and asserted_in null: it is measured and reported, and no spec asserts it."
+    rationale: "C11 gives the row this way, and the plan lists ui/lib/use-job.ts and ProgressLive.tsx as measured, not changed."
+  - decision: "The timing lock is one lock file under /pantheon/scratch/ariadne/ui-quality/ beside the suite slot locks (proposal: timing.lock), taken before the first measurement and released after the last."
+    rationale: "The outline says the story holds the timing lock while it measures and does not define the lock; the slot locks of e2e-per-lane-ports live under /pantheon/scratch/ariadne/ui-quality/slots/."
+  - decision: "synthetic-5000 stays on disk after this story, because the Step 6 budget specs run against it. perf-baseline.md names this story as its owner and gives the delete command, to be run when the epic's kept directories are cleaned up."
+    rationale: "The outline says this story owns and later deletes the set, and that the budgets are asserted against it in Step 6."
+cross_cutting:
+  - {concern: documentation, action: "docs/ui-quality/perf-baseline.md is new and is the record: disk budget, sets, baseline table, phone ratios, A/B result and the method per count. scripts/perf/README.md (perf-scripts-restore) is not edited; the three new scripts document their usage in their header comments."}
+risks:
+  - {severity: medium, description: "Risk 19: the synthetic sets exceed the disk. /pantheon had 36 GB free when the plan was written.", mitigation: "The disk budget is written first and free space is checked against it before generation; the story owns the sets and records how to delete them."}
+  - {severity: medium, description: "Risk 8: host load makes timings meaningless.", mitigation: "Acceptance is on counts and bytes; load is beside every timing; wall time is reported only as an interleaved A/B ratio; the timing lock keeps this epic's own runs from overlapping."}
+  - {severity: medium, description: "A count the table needs (bytes hashed per request, graph parses, server CPU from process.cpuUsage()) is not exposed by the server today, and no source file is in this slice.", mitigation: "Counts are taken from outside the server where possible and the method is recorded per row; a row that cannot be measured without a source change is recorded with its reason and the fix story that will expose it."}
+  - {severity: low, description: "The sandbox config's perf project comes from mobile-projects-harness and does not match e2e/perf/.", mitigation: "mobile-projects-harness is in depends_on (planner ruling), so the config is on the branch; criterion 8 lists the project's tests and fails if the perf project matches no file under e2e/perf/."}
+  - {severity: low, description: "The polls-per-minute row needs a running job, and the seed index marks running jobs clock: restamped.", mitigation: "The row is reported, not asserted; perf-baseline.md records the instance and the page state used for it."}
+  - {severity: low, description: "The story is sized high and may not fit one session.", mitigation: "The instruments (ab.mjs, cdp-profile.mjs, task-measure.mjs) and the baseline run are separable; a split is reported, not stretched."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      - Every row has one shape: `id`, `metric`, `view`, `comparator`, then `value` or `reference` with
+        an optional `factor`, then `seed`, `at_states` and `asserted_in`. A row whose `value` is `null`
+        is reported, not asserted.
+      - **The 5,000-state set** is `synthetic-5000`. `perf-baseline-budgets` owns it and builds it from
+        the fixture seed, so the budget specs still run when the flayr copy is gone.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      { "id": "states-html-bytes", "metric": "html_bytes", "view": "states-table", "comparator": "<=",
+        "reference": "states-html-bytes@one-page", "factor": 1.10, "seed": "synthetic-5000",
+        "at_states": 5000, "asserted_in": "ui/e2e/perf/states-budget.spec.ts" },
+      { "id": "progress-polls-per-minute", "metric": "polls_per_minute", "view": "progress",
+        "comparator": "<=", "value": null, "seed": "sandbox", "at_states": null, "asserted_in": null }
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (4) The phone profile gives the same rows at `phone` size with 4x CPU throttling as a ratio. (5)
+      The A/B harness serves two build directories side by side, runs at least 10 alternating pairs, and
+      reports the median ratio and the minimum. (6) The task-level measure is defined: sort across all
+      states by one leaf and reach the state ranked N.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      Wall time is taken only as an interleaved A/B: baseline and candidate builds served side by side,
+      at least 10 alternating pairs, median ratio and minimum reported. Both sides see the same load, so
+      a loaded host does not void the pair.
+  - path: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md
+    relevant_excerpt: |
+      | B11 | States table, browser load | 0.27–0.31 s @153 · 3.1 s @1,530 · 15.3–15.6 s @5,049 | 3.5 / 10.2 / 12.3–13.1 | states-client.mjs |
+      | B12 | States table, HTML | 1.38 MB @153 (42 KB gz) · 13.4 MB @1,530 · 44.3 MB @5,049 (1.07 MB gz); 57 DOM nodes/row | — | states-client.mjs |
+      | B13 | loadScores warm / of which read + sha256 | 15 ms / 7 ms @153 · 155 ms / 127 ms @1,530 · 680 ms / 515 ms @5,049 | 3.4–3.9 | bench-read |

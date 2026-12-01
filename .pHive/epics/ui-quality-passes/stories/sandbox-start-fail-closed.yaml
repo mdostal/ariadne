@@ -1,0 +1,292 @@
+id: sandbox-start-fail-closed
+epic: ui-quality-passes
+title: ui-sandbox.sh with a fail-closed start, stop and a minimal build
+status: pending
+complexity: medium
+methodology: bdd
+step: 1
+depends_on: [epic-base-and-timing]
+requires_phase: security:plan-audit
+parallel_allowed: true
+parallel_rationale: bounded-slice
+sidecar_agents: [security-reviewer]
+metric:
+  applies: false
+  justification: "This story is a safety control (the fail-closed start, the stop and the minimal build of scripts/ui-sandbox.sh, and the deny-all stub); its guard tests in test/ui-sandbox.test.ts are the evidence, and no number moves."
+description: |
+  Builds the sandbox that every capture, judging session, sweep and SimMan run in this epic points at:
+  `scripts/ui-sandbox.sh` with three of its four verbs (`start`, `stop` and a minimal `build`; `seed` and the
+  SHA-keyed build arrive in Step 2), a deny-all stub CLI, and the guard tests. It owns contract C6, the state
+  file `<instance>/state.json`, which is the only place a consumer may take a base URL from.
+
+  Why it exists: a model will click inside this UI, and the UI's write paths spawn the `ariadne` CLI
+  (ui/lib/ariadne.ts). `scripts/env.sh` hands every command the real home (`/pantheon/shared/ariadne/home`)
+  by default. So `start` must fail closed: it serves nothing unless the binary the server will spawn is one
+  of the two stubs and the home and runs folders it will read are inside the instance folder. It also starts
+  the server from an environment that holds no vision key, because the server passes its environment to the
+  stub and the stub passes it to its workers.
+
+  Decisions that bind it (outline section 2.1 C6, locked decisions 5 and 6, Part 3b security):
+  - Modes. `look` and `perf` instances run the deny-all stub, which exits non-zero and spawns nothing. `act`
+    instances run the e2e stub (ui/e2e/fixtures/bin/ariadne).
+  - Data. `data` is `fixture` or `local-real`; `local-real` is accepted only with `--mode perf`.
+  - Ports. Instances take 3310 to 3399 under a lock, or the port given by `start --port N`. The browser suite
+    keeps 3301 to 3309. Port 3200 (`ariadne ui`) is never used, and nothing falls back to it.
+  - `stop` ends the whole process group, not one pid.
+  - The P0 security:plan-audit findings addressed to this story become acceptance criteria of it; the story
+    does not start before that phase reports.
+
+  DO: scripts/ui-sandbox.sh (start, stop, minimal build), ui/e2e/fixtures/bin/ariadne-deny-all,
+  test/ui-sandbox.test.ts; the state file with every C6 field.
+  DO NOT: add `seed`, SHA-keyed build directories or seed verification (sandbox-build-by-sha,
+  sandbox-seed-freeze); serve the chart site or the guide (sandbox-viewer-guide); edit ui/e2e/fixtures/bin/ariadne,
+  scripts/env.sh, scripts/check-sandbox-home.mjs, ui/playwright.config.ts or any file under ui/app or ui/lib;
+  add an option that lets a caller name another binary, home or runs folder; resolve, read or print any API
+  key; write outside /pantheon.
+acceptance_criteria:
+  - >-
+    Given a caller environment in which ARIADNE_BIN names a file that is neither ui/e2e/fixtures/bin/ariadne nor
+    ui/e2e/fixtures/bin/ariadne-deny-all (the test uses the repository's bin/ariadne.js, which is never run), when
+    `scripts/ui-sandbox.sh start` runs in any mode, then it exits non-zero, writes no state.json, leaves no
+    listener on a port from 3310 to 3399 that was free before, and names the rule on stderr.
+  - >-
+    Given an instance folder in which `home` (first case) or `runs` (second case) resolves, after symbolic
+    links, to a folder outside the instance folder, when `start` runs for that instance, then it exits
+    non-zero and serves nothing, and the folder the link points at holds the same listing as before.
+  - >-
+    Given a caller environment in which ARIADNE_HOME is a canary folder standing in for the real home, as
+    `scripts/env.sh` would hand `start` /pantheon/shared/ariadne/home, when `start` and then `stop` run, then
+    the canary's recursive listing (names, sizes, modification times) is identical before `start` and after
+    `stop`, and while the server ran its ARIADNE_HOME and ARIADNE_RUNS (read from /proc/<pid>/environ) were
+    `<instance>/home` and `<instance>/runs`.
+  - >-
+    Given `start --mode look`, `start --mode perf` and `start --mode act`, when each instance's state.json and
+    the server's environment are read, then `mode` is the mode asked for; on look and perf `stub` is `deny-all`
+    and ARIADNE_BIN is the deny-all stub; on act the stub is the e2e stub and ARIADNE_BIN is
+    ui/e2e/fixtures/bin/ariadne; and a caller-set ARIADNE_BIN that is a stub but not the one the mode calls for
+    is refused as in the first criterion.
+  - >-
+    Given a look instance, when a POST that passes the proxy guard reaches a write route of the server, then no
+    process is left behind by it: the deny-all stub exits non-zero, the set of pids in the instance's process
+    group is the same before the request and after it has returned, and no file appears under
+    `<instance>/home`. Run directly with any argv (the test uses `measure --background --json -- x` and
+    `queue add --set=x --source=ui --json`), the deny-all stub exits non-zero, starts no child and writes
+    nothing but its one log line.
+  - "Given `start --data local-real`, when the mode is look or act, then `start` exits non-zero and serves nothing; with `--mode perf` it starts and state.json reads `data: local-real`. With no `--data` option state.json reads `data: fixture`."
+  - "Given two `start` calls made at the same moment, when both return, then their state files name two different ports, both from 3310 to 3399. Given `start --port N`, then the instance listens on N, or `start` exits non-zero when N is in use; N equal to 3200, in 3301 to 3309, or outside 3310 to 3399 is refused."
+  - >-
+    Given a successful `start`, when its output is read, then it has written `<instance>/state.json` with every
+    field of contract C6 (schema 1; instance, base_url, port, pid, pgid, started_at, mode, stub, data, home,
+    runs; and build_sha, build_dir, seed_id, viewer_url, guide_url and guide_host_url all null in this step),
+    printed that file's absolute path as its last line of stdout, and a GET of base_url returns 200 while the
+    pid is alive.
+  - "Given a running instance, when `stop <state file or instance folder>` runs, then every process of the group named by `pgid` is ended, state.json is deleted, and a second `stop` exits 0 and changes nothing."
+  - >-
+    Given an act instance on which the e2e stub has started a detached worker (it starts them with
+    `detached: true`, which gives each its own process group), when `stop` returns, then no process of the
+    instance's group remains and no process whose environment names `<instance>/home` as ARIADNE_HOME remains.
+  - >-
+    Given a caller shell that holds a canary value in each of GEMINI_API_KEY, GOOGLE_API_KEY,
+    GOOGLE_GENERATIVE_AI_API_KEY, OPENAI_API_KEY and ANTHROPIC_API_KEY, when an instance is started from it,
+    then /proc/<pid>/environ of every process in the instance's group, and of a stub process the server
+    spawns, holds none of the five names.
+  - "Given a clean working tree, when `scripts/env.sh scripts/ui-sandbox.sh build` runs, then it produces a standalone build (a `server.js` with `.next/static` beside it) that `start` serves with a 200 on `/`. Given a tree in which `git status --porcelain` prints anything, then `build` exits non-zero and builds nothing."
+  - "Given the P0 security:plan-audit report, when this story is reviewed, then every finding it addresses to this story is met by a named test in test/ui-sandbox.test.ts or recorded in the story's report as not applicable with the reason."
+  - "Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` run, then both exit 0, every instance the tests made is stopped and removed, nothing was written under /home, /root, /tmp or /var/tmp, and `git status --porcelain` shows only this story's three files."
+steps:
+  - id: research
+    description: >-
+      Read ui/playwright.config.ts (the environment the standalone server needs and the web-server command),
+      ui/package.json (`build`, `postbuild`, `start:standalone`), ui/scripts/copy-standalone-assets.mjs,
+      scripts/env.sh (which variables it exports and that ARIADNE_HOME defaults to the real home),
+      ui/lib/ariadne.ts (how ARIADNE_BIN is spawned and how a failure reads), ui/e2e/fixtures/bin/ariadne (its
+      log line and its detached workers), ui/proxy.ts and ui/lib/host-guard.ts (what a POST needs to pass the
+      guard), and test/host-rule.test.ts (the pattern for driving a shell script from node:test with a
+      controlled environment). Read the P0 security:plan-audit findings addressed to this story.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria before implementing: the non-stub binary refusal; the outside-home and outside-runs refusals; the canary home; mode to stub; a POST on a look instance; local-real only with perf; concurrent ports and --port; the state file's fields and the printed path; stop by process group, including detached workers; the five key names absent from every process; build on a clean and on a dirty tree."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write ui/e2e/fixtures/bin/ariadne-deny-all (appends one JSON line `{argv, caller}` to ARIADNE_STUB_LOG
+      when that is set, as the e2e stub does, then exits non-zero; no child process, no file under
+      ARIADNE_HOME). Write scripts/ui-sandbox.sh with `build` (refuse a dirty tree; `npm ci` then
+      `npm run build` in ui/, as the browser suite's web-server command does), `start [--mode look|act|perf]
+      [--data fixture|local-real] [--port N]` and `stop`. `start` creates the instance folder
+      `<root>/i-<port>` with `home/` and `runs/` (mode 0700) under a lock, builds the server's environment
+      from an allowlist with the instance's own home, runs and stub, runs one guard over that final
+      environment (resolved binary is the mode's stub; resolved home and runs are inside the resolved
+      instance), starts the server as the leader of its own process group, waits for a 200 on `/`, writes
+      state.json and prints its path. `stop` ends the group and any worker the e2e stub detached (found by
+      ARIADNE_HOME in /proc/<pid>/environ), then deletes state.json.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive test/ui-sandbox.test.ts (node:test) from the specs. Refusal tests need no build. Tests that need
+      a live server use a stand-in `server.js` in a build folder under $TMPDIR, so `npm test` needs no Next
+      build and never rewrites ui/.next. Run once by hand on a clean tree and record the output: the real
+      `build`, a look instance on it, a guarded POST to a write route, and `stop`. Run
+      `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check every refusal has a test and exits before anything listens; that no option or variable lets a
+      caller choose the binary, home or runs; that the server's environment is built from an allowlist; that
+      nothing falls back to port 3200; that stop leaves no process; that state.json carries every C6 field and
+      no other; that the P0 findings are answered. The security reviewer runs beside this step (see
+      cross_cutting).
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes. The three files are new, so there is nothing to rebase over."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "bash (the script), node (the stub, CommonJS), typescript via tsx (the test)", ui: "Next.js 16 standalone server (ui/.next/standalone/ui/server.js)", tests: "node:test, run through scripts/env.sh"}
+  key_files:
+    - {path: scripts/env.sh, purpose: "exports ARIADNE_HOME=/pantheon/shared/ariadne/home by default and refuses any value outside /pantheon; the sandbox must replace that value with the instance's home"}
+    - {path: ui/playwright.config.ts, purpose: "the web-server command and the environment the standalone server needs (PORT, ARIADNE_HOME, ARIADNE_RUNS, ARIADNE_CURVES_REPO, ARIADNE_BIN, ARIADNE_STUB_LOG, NEXT_TELEMETRY_DISABLED)"}
+    - {path: ui/package.json, purpose: "`build`, `postbuild` and `start:standalone` (HOSTNAME=127.0.0.1 node .next/standalone/ui/server.js)"}
+    - {path: ui/scripts/copy-standalone-assets.mjs, purpose: "postbuild copy of .next/static and public/ beside the standalone server.js"}
+    - {path: ui/e2e/fixtures/bin/ariadne, purpose: "the e2e stub used on act instances; logs {argv, caller} to ARIADNE_STUB_LOG and starts detached workers; read, not edited"}
+    - {path: ui/lib/ariadne.ts, purpose: "the UI's only write path: spawns the absolute path in ARIADNE_BIN with the server's environment; a non-zero exit or unparseable output comes back as a failure"}
+    - {path: ui/lib/host-guard.ts, purpose: "the UI answers only to loopback names, so base_url is always http://127.0.0.1:<port>"}
+    - {path: ui/proxy.ts, purpose: "the write guard every POST passes before a route handler runs; unchanged"}
+    - {path: scripts/check-sandbox-home.mjs, purpose: "posttest check that the env.sh sandbox HOME is still empty; the sandbox script must write nothing there. Affected, unchanged"}
+    - {path: test/host-rule.test.ts, purpose: "pattern: node:test driving scripts/env.sh with spawnSync and a controlled environment, temp folders under $TMPDIR removed in after()"}
+    - {path: bin/ariadne.js, purpose: "the real CLI entry; used only as the non-stub path in the refusal test, never executed"}
+files_to_modify:
+  - {file: scripts/ui-sandbox.sh, change: "NEW: `build` (minimal, refuses a dirty tree), `start` (fail closed, locked port, state file) and `stop` (process group)"}
+  - {file: ui/e2e/fixtures/bin/ariadne-deny-all, change: "NEW: the deny-all stub for look and perf instances; logs its argv, exits non-zero, spawns nothing"}
+  - {file: test/ui-sandbox.test.ts, change: "NEW: the guard tests of the acceptance criteria"}
+code_examples:
+  - title: "The trap: scripts/env.sh defaults ARIADNE_HOME to the real home"
+    file: scripts/env.sh
+    snippet: |
+      _ariadne_env() {
+        # 1. Validate everything before creating or exporting anything.
+        _ae_tmp="$(_ariadne_env_value TMPDIR /pantheon/scratch/tmp)" || return 1
+        _ae_home="$(_ariadne_env_value ARIADNE_HOME /pantheon/shared/ariadne/home)" || return 1
+        _ae_pw="$(_ariadne_env_value PLAYWRIGHT_BROWSERS_PATH /pantheon/scratch/ms-playwright)" || return 1
+        _ae_npm="$(_ariadne_env_value npm_config_cache /pantheon/cache/npm)" || return 1
+        _ae_uv="$(_ariadne_env_value UV_CACHE_DIR /pantheon/cache/uv)" || return 1
+        _ae_sandbox="$(_ariadne_env_value ARIADNE_SANDBOX_HOME /pantheon/scratch/ariadne/sandbox-home)" || return 1
+  - title: "The environment the standalone server is given in the browser suite: the model for start's allowlist"
+    file: ui/playwright.config.ts
+    snippet: |
+      env: {
+        PORT: String(E2E_PORT),
+        ARIADNE_HOME: E2E_HOME,
+        ARIADNE_RUNS: E2E_RUNS,
+        // The repo curves source, read by the server at run time (D7 part 2): the test curves file only.
+        ARIADNE_CURVES_REPO: E2E_CURVES_REPO,
+        ARIADNE_BIN: STUB_BIN,
+        ARIADNE_STUB_LOG: STUB_LOG,
+        NEXT_TELEMETRY_DISABLED: "1",
+      },
+  - title: "Why stop cannot rely on the server's process group alone: the e2e stub detaches its workers"
+    file: ui/e2e/fixtures/bin/ariadne
+    snippet: |
+      fs.mkdirSync(path.join(HOME, "jobs"), { recursive: true, mode: 0o700 });
+      writeJob(job);
+      const child = spawn(process.execPath, [__filename, "__measure-worker", jobId], {
+        detached: true, stdio: "ignore", shell: false, env: { ...process.env, ARIADNE_STUB_WORKER: "1" },
+      });
+      child.unref();
+      out({ ok: true, jobId }, 0);
+  - title: "The log line both stubs write, so a later story can prove the deny-all stub was never invoked"
+    file: ui/e2e/fixtures/bin/ariadne
+    snippet: |
+      const argv = process.argv.slice(2);
+      const isWorker = process.env.ARIADNE_STUB_WORKER === "1";
+      if (process.env.ARIADNE_STUB_LOG && !isWorker) {
+        fs.appendFileSync(process.env.ARIADNE_STUB_LOG, `${JSON.stringify({ argv, caller: process.env.ARIADNE_CALLER ?? null })}\n`);
+      }
+  - title: "Loopback only: the reason base_url is always 127.0.0.1"
+    file: ui/lib/host-guard.ts
+    snippet: |
+      const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+      function hostnameOf(host: string): string {
+        // Only a bare host[:port]: anything with userinfo, a path or a query is not a Host header.
+        if (!/^[A-Za-z0-9.\-\[\]:]+$/.test(host)) return "";
+        try {
+          return new URL(`http://${host}`).hostname;
+        } catch {
+          return "";
+        }
+      }
+design_decisions:
+  - decision: >-
+      Contract C6, owned here. `<instance>/state.json`, written by `start` and deleted by `stop`:
+      `schema` (1); `instance` (absolute folder, /pantheon/scratch/ariadne/ui-sandbox/i-<port>); `base_url`
+      (http://127.0.0.1:<port>); `port`; `pid`; `pgid`; `started_at` (ISO 8601, UTC); `mode`
+      (look | act | perf); `stub` (`deny-all` on look and perf, `e2e` on act); `data` (fixture | local-real);
+      `build_sha` and `build_dir` (null here; sandbox-build-by-sha); `seed_id` (null here; sandbox-seed-freeze);
+      `home` (<instance>/home); `runs` (<instance>/runs); `viewer_url`, `guide_url`, `guide_host_url` (null
+      here; sandbox-viewer-guide). A reader rejects an unknown `schema` and an unknown key; a field added later
+      is optional with a default; any other change bumps `schema` and is made by this story's owner line.
+    rationale: "Outline section 2.1, C6 and the version rule. The three later sandbox stories extend the file by filling the null fields, not by adding keys."
+  - decision: "A consumer takes the base URL from state.json only, and checks liveness first: the `pid` is alive and a GET of `base_url` returns 200. No consumer, and no branch of the script, uses port 3200."
+    rationale: "C6. Port 3200 is `ariadne ui` on the real home; a fallback to it would serve real data to a model."
+  - decision: >-
+      How the refusal rule is read. `start` never passes on the caller's ARIADNE_HOME or ARIADNE_RUNS: it sets
+      both to `<instance>/home` and `<instance>/runs` and sets ARIADNE_BIN from `--mode`. One guard then checks
+      the final environment just before the server is started: the resolved binary must be the stub the mode
+      calls for, and the resolved home and runs must be inside the resolved instance folder. A caller-set
+      ARIADNE_BIN that is anything else is a refusal, not an override. The canary test is the env.sh case: the
+      inherited home is ignored and stays untouched.
+    rationale: "The outline says both that start refuses when the home resolves outside the instance and that the sandbox must override the home scripts/env.sh hands it (Part 4, unchanged files). env.sh always exports ARIADNE_HOME, so refusing the inherited value would refuse every start; refusing on the value the server would actually receive keeps the rule and the canary test both true. env.sh never sets ARIADNE_BIN, so a caller that sets it has asked for another binary and is refused."
+  - decision: "The server's environment is built from an allowlist (PATH, HOME, TMPDIR, HOSTNAME=127.0.0.1, PORT, ARIADNE_HOME, ARIADNE_RUNS, ARIADNE_BIN, ARIADNE_STUB_LOG, ARIADNE_CURVES_REPO=test/fixtures/curves, NEXT_TELEMETRY_DISABLED, NODE_ENV), not by removing five names from the caller's."
+    rationale: "Criterion 8 names five key variables; the server hands its whole environment to the stub and its workers (ui/lib/ariadne.ts spawns with `...process.env`). An allowlist meets the five-name test and also keeps out a key under a name nobody listed."
+  - decision: "The server is started as the leader of its own process group (`setsid`), so `pid` equals `pgid`. `stop` signals the group, then ends any process whose environment names `<instance>/home` as ARIADNE_HOME, then deletes state.json."
+    rationale: "C6 and criteria 6 and 7. The e2e stub starts workers with `detached: true`, which puts each in its own session and group, so a group kill alone would leave an act instance's workers running against a deleted instance."
+  - decision: "The deny-all stub logs its argv to ARIADNE_STUB_LOG (`<instance>/stub.log`) and exits non-zero with no output on stdout. The UI then shows its existing failure message for unparseable CLI output."
+    rationale: "C6: on look and perf the binary exits non-zero and spawns nothing. The log lets sandbox-self-crawl prove the stub was never invoked during a crawl."
+  - decision: "The sandbox root is /pantheon/scratch/ariadne/ui-sandbox. Instance folders are `i-<port>`; the port lock lives in the root. The tests point the script at a root under $TMPDIR through one variable the story names (it must resolve under /pantheon/), and at a build folder holding a stand-in `server.js`, so `npm test` needs no Next build."
+    rationale: "C6's example path. `build` refuses a dirty tree and `npm run build` rewrites ui/.next under a running browser suite, so a test that built the real UI could not run during development and would break a suite running in the same checkout."
+  - decision: "The minimal `build` runs `npm ci` and `npm run build` in ui/, as the browser suite's web-server command does, and `start` serves ui/.next/standalone/ui/server.js with HOSTNAME=127.0.0.1. state.json's `build_sha` and `build_dir` stay null until sandbox-build-by-sha."
+    rationale: "Outline criterion 9 and C6 ('In Step 1, build_sha, build_dir, seed_id and the three URLs at the end are null'). npm ci, never npm install (SEC MOD-8)."
+  - decision: "`--port N` must be free and inside 3310 to 3399."
+    rationale: "C6 gives instances 3310 to 3399 and the suite 3301 to 3309 and forbids 3200. The outline does not say whether N may lie outside the range; the stricter reading keeps a fixed-port instance (sandbox-self-crawl) from colliding with a suite slot."
+cross_cutting:
+  - {concern: documentation, action: "The usage header at the top of scripts/ui-sandbox.sh documents the verbs, modes, data values, the port range and each refusal rule. README.md gains its sandbox section in final-grade-scorecard, not here."}
+  - {concern: security, action: "security:impl-audit rides beside this story. The security reviewer checks: every refusal exits before a listener exists; no option or variable lets a caller choose the binary, home or runs; the server environment is an allowlist and the five key names are absent from every process of the group and from a spawned stub; a look instance cannot leave a process behind; stop leaves nothing running; the script prints no environment and no secret; each P0 security:plan-audit finding addressed to this story has a named test."}
+risks:
+  - {severity: high, description: "Outline risk 4: a missed override serves the real home, or a key reaches a process a model can drive.", mitigation: "The guard runs on the final environment, not on the options; the canary test feeds the env.sh case; the environment is an allowlist; the security reviewer rides beside the story."}
+  - {severity: medium, description: "The e2e stub's workers are detached into their own process groups, so 'no process of the group remains' can be true while a worker still runs.", mitigation: "stop also ends processes that name the instance's home in their environment; criterion 10 asserts none remains."}
+  - {severity: medium, description: "The two readings of the home rule (refuse the inherited value, or override it and refuse on the resolved value) lead to different scripts.", mitigation: "The reading is fixed in design_decisions with its reason and flagged to the planner; if P0 rules the other way, only the guard's input changes and the tests stay."}
+  - {severity: low, description: "Two starts race for a port, or a stale lock blocks every start.", mitigation: "The lock is taken around choose-port-and-create-instance only and records its holder's pid; a lock whose holder is dead is taken over. Criterion 7 runs two starts at once."}
+  - {severity: low, description: "A test instance outlives a failed test run and holds a port.", mitigation: "The tests stop and remove every instance in after(), and use a root under $TMPDIR so a leftover cannot be mistaken for a real instance."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) `start` exits non-zero and serves nothing when `ARIADNE_BIN` is neither of the two stubs. (2) The
+      same when `ARIADNE_HOME` or `ARIADNE_RUNS` resolves outside the instance directory. The test hands `start` a canary
+      directory standing in for the real home, as `scripts/env.sh` would hand it `/pantheon/shared/ariadne/home`, and the
+      canary's listing is identical before `start` and after `stop`. (3) `start --mode look|act|perf` sets the stub as C6
+      says. On a look instance, a POST that reaches the server spawns no process.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (4) `data: local-real` is accepted only with `--mode perf`. (5) Two concurrent `start` calls get different ports
+      between 3310 and 3399; `start --port N` takes that port or fails. (6) `start` writes C6 with `pid`, `pgid` and
+      `started_at`, and prints its path. `stop` kills the process group and deletes the file. (7) After `stop`, no
+      process of the group remains. (8) `/proc/<pid>/environ` of every process in the group holds none of
+      `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      `mode` is `look`, `act` or `perf`. In `look` and `perf` the binary is a deny-all stub that exits non-zero and spawns
+      nothing. In `act` it is the e2e stub. `data` is `fixture` or `local-real`. `local-real` is allowed only in `perf`
+      mode. Ports. Sandbox instances take 3310 to 3399 under a lock, or the port given by `start --port N`. The browser
+      suite's slots take 3301 to 3309, three ports per slot. Port 3200 is never used.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      Fail closed. `start` refuses unless `ARIADNE_BIN` is the stub and the home and runs directories are inside the
+      instance directory. Consumers read the base URL only from the state file and never use port 3200. The server is
+      started from a process that does not hold the vision key, because it hands its environment to the stub and its
+      workers.

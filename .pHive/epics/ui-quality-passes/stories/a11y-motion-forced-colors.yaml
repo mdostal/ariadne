@@ -1,0 +1,371 @@
+id: a11y-motion-forced-colors
+epic: ui-quality-passes
+title: "Forced-colors and reduced-motion rules with named assertions on all 15 route views"
+status: pending
+complexity: medium
+methodology: bdd
+step: 6
+depends_on: [mobile-foundation]
+metric:
+  applies: true
+  name: ui.route_views_with_modes_assertions
+  direction: up
+  unit: count
+  baseline: 0
+  target: 15
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/a11y-modes/modes.spec.ts in the `desktop` project of ui/playwright.sandbox.config.ts and count the route views (C1 entries with kind: route) for which both the forced-colors assertions and the reduced-motion assertions ran and held; a skipped view does not count."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Second writer on the shell track, after mobile-foundation and before polish-non-motion. The UI has no
+  `forced-colors` rule at all today, and its one reduced-motion rule (globals.css:303) has no test. This
+  story adds the rules and a spec with named assertions that walks the view manifest:
+
+  - Under forced colors (Windows High Contrast and the like): every focusable control type shows a focus
+    outline; relative chips and score pills keep their text; badges keep their icon and their word.
+  - Under reduced motion: the progress bar does not animate.
+  - Axe is clean under both emulations on every route view.
+  - The motion guard from hive-wiring-and-guards still holds.
+
+  "Nothing animates beyond the progress bar" stands. This story adds no `transition` and no `animation`.
+  The only animation under ui/ remains `.job-bar .sweep` (globals.css:301), and `prefers-reduced-motion`
+  stops it. Hover and pressed states belong to polish-non-motion.
+
+  LAYOUT CONDITIONS do not change here. For reference, as every story writes them: phone layout at
+  `(max-width: 720px)`, for any pointer; tablet layout rules from 721px to 1100px; target sizes at 720px and
+  under, or with a coarse pointer. The spec runs at `desktop` size (1440x900, C15), where geometry is the
+  desktop layout.
+
+  OWNERSHIP (one shell writer at a time). This story owns: ui/app/globals.css, for the focus rule at
+  127-130, the reduced-motion rule at 303 and one new `@media (forced-colors: active)` block;
+  ui/app/components/JobProgress.tsx; ui/e2e/a11y-modes/modes.spec.ts. It runs while the wave 2 view stories
+  run, and none of them edits these files. Every forced-colors rule goes in the one block in globals.css,
+  selected by class; this story does not edit score-scale.css, Badges.tsx, a per-view stylesheet or a page
+  file. polish-non-motion is the next writer of globals.css and waits for this story.
+
+  CONTRACTS:
+  - Consumes C1 (scenarios/ui-quality/views/<view>.yaml, one per view; loader
+    scripts/ui-quality/manifest.ts). The spec walks the 15 entries with `kind: route`, opens each at its
+    `route` with parameters resolved through the seed index (C16) for `seed: worst-case`, in its `loaded`
+    page state and in the page states that show a control type or a badge the loaded state lacks. `modes`
+    is the test id the entries list under `tests: [tree, modes]`; a view's gate is met only when the tests
+    it lists hold.
+  - C16 (seed-index.json inside the frozen seed): page-state keys map to route parameters, each with
+    `clock: static` or `clock: restamped`. A running job is `restamped`: `start` rewrites its heartbeat,
+    and after 120 seconds without a new one the UI reads "not responding" (ui/lib/job-health.ts). The
+    progress bar renders only for a `running` or `cancel-requested` job (JobProgress.tsx:220), so the
+    reduced-motion test needs one of those page states; see the risk below.
+  - C15: the `desktop` size, 1440x900, scale 1, mouse. C6: the sandbox config takes its base URL from the
+    instance's state.json after the liveness check; `data` is `fixture`.
+  - C8: a failure this story cannot fix in its own files gets a known-failure file
+    ui/e2e/known-failures/<family>/<view>.<check-id>.json with `check` set to a test id such as
+    `modes.forced-colors-focus`, naming a fix story or `intake`. The family folders are fixed by C8; the
+    story report says which one it used.
+
+  DO: the forced-colors block; the focus rule for every focusable control type; the reduced-motion rule and
+  its test; modes.spec.ts with one named test per assertion per view; axe under both emulations.
+  DO NOT: add a transition or an animation; add a colour literal or a palette token (system colour keywords
+  such as CanvasText and Highlight are what forced colors uses); remove the focus outline anywhere; edit a
+  page, a per-view stylesheet or score-scale.css; change the progress bar's markup beyond what reduced
+  motion needs; add layout rules.
+acceptance_criteria:
+  - >-
+    Given each of the 15 route views with `forcedColors: "active"` emulated, when each focusable control
+    type present on the view (link, button, text or search input, select, checkbox, radio, disclosure
+    button, a focusable scroll region with `tabindex="0"`, the main landmark's skip target excepted) is
+    focused by keyboard, then it shows a focus outline: its computed `outline-style` is not `none` and its
+    `outline-width` is at least 2px.
+  - >-
+    Given a view that shows relative chips and score pills (`.scale-chip`, `.scale-pill`) with forced
+    colors emulated, when they render, then each keeps its text (the quintile tag and value, or the score)
+    visible against its background, and its "relative" or "score" label is still present.
+  - >-
+    Given a view that shows badges (`.badge`: job states, coverage, stale, resolved, not found) with forced
+    colors emulated, when they render, then each badge keeps both its icon (the svg is rendered with a
+    non-zero box and a visible stroke or fill) and its word.
+  - >-
+    Given a page state that renders the indeterminate progress bar (`.job-bar .sweep`) with `reducedMotion:
+    "reduce"` emulated, when its animations are read, then the computed `animation-name` is `none` and
+    `getAnimations()` on the element is empty, the bar still has `role="progressbar"` with its
+    `aria-valuetext`, and without the emulation the same element reports the `job-sweep` animation.
+  - >-
+    Given each of the 15 route views with reduced motion emulated, when `document.getAnimations()` is read
+    after load, then it is empty on every view.
+  - >-
+    Given each of the 15 route views, when axe runs with the WCAG 2.2 AA tag set under forced colors and
+    again under reduced motion, then it reports zero violations in both.
+  - >-
+    Given ui/e2e/a11y-modes/modes.spec.ts, when it runs through ui/playwright.sandbox.config.ts in the
+    `desktop` project, then each assertion above is one named test per view (the view id and the
+    assertion's name in the title), views come from the manifest and none is listed by hand, and a view the
+    spec could not open fails the run instead of being skipped.
+  - >-
+    Given the branch tip, when `scripts/env.sh npm test` runs, then the motion guard
+    (test/ui-motion-guard.test.ts) still holds: no `transition`, no `animation` other than `.job-bar
+    .sweep`, no `scroll-behavior: smooth`, no `behavior: "smooth"` and no `.animate(` under ui/; and the
+    source guards hold, with no colour literal added.
+  - >-
+    Given the story's diff, when it is read, then it touches only ui/app/globals.css,
+    ui/app/components/JobProgress.tsx, ui/e2e/a11y-modes/modes.spec.ts and known-failure files this story
+    recorded; `scripts/env.sh npm run typecheck`, the existing suite (`scripts/env.sh npm run test:ui`) and
+    the full run of ui/playwright.sandbox.config.ts each exit 0.
+steps:
+  - id: research
+    description: >-
+      List every focusable control type under ui/app and the rule that gives it a focus style
+      (globals.css:127-130 covers a, button, input, select and [tabindex]; `main:focus` at 223 and
+      `.items-list:focus` in ScreenshotOverlay.css are special cases). List every element whose meaning
+      rides on a background fill that forced colors removes: chips, pills, badges, tabs with
+      `aria-current`, pressed buttons, the progress bar's track and fill, overlay outlines. Read
+      JobProgress.tsx (ProgressBar at 39-80, the render condition at 220) and the seed index for the page
+      states that render the bar. Read mobile-foundation's report for the shared classes it added.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write Given/When/Then specifications from the acceptance criteria before any CSS changes, one per
+      named assertion: forced-colors focus outline per control type; chips and pills keep text; badges keep
+      icon and word; the sweep does not animate under reduced motion; no running animation on any view;
+      axe clean under both emulations.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      In ui/app/globals.css add one `@media (forced-colors: active)` block: a focus outline for every
+      focusable control type, borders or outlines where a fill carried the shape (chips, pills, badges, the
+      current tab, pressed buttons, the progress bar), using system colour keywords and no literal. Extend
+      the focus rule at 127-130 to any control type research found uncovered. Keep the reduced-motion rule
+      at 303 and change JobProgress.tsx only if the indeterminate bar needs a static state that still reads
+      as in progress. Write ui/e2e/a11y-modes/modes.spec.ts over the manifest with
+      `page.emulateMedia({ forcedColors: "active" })` and `page.emulateMedia({ reducedMotion: "reduce" })`.
+      This story needs no layout statement from the mobile addendum; where a control it styles is one of
+      the addendum's new phone components, it follows the addendum's pressed and selected states.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Run modes.spec.ts in the `desktop` project against a look instance seeded with the worst-case set
+      (base URL from its state.json). Run `scripts/env.sh npm test` for the motion guard and the source
+      guards, `scripts/env.sh npm run typecheck` and the existing suite. Read the metric: route views with
+      both sets of assertions held, out of 15.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check: no transition or animation added; no colour literal; the focus outline is never removed under
+      forced colors; every forced-colors rule is in the one block in globals.css; the spec takes its views
+      from the manifest; each test title names its view and assertion; the diff touches only this story's
+      files.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: >-
+      Commit to feat/ui-quality-passes as one commit. The story report lists the control types covered, any
+      view with a known-failure file and why, and which page state rendered the progress bar.
+      polish-non-motion may start on globals.css only after this merges.
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx)", ui: "Next.js 16.4.6 standalone (ui/), React 19.2.8, plain CSS with tokens, nonce CSP (no style attributes)", test: "@playwright/test 1.64.1, @axe-core/playwright 4.14.0, node:test via tsx", run: "scripts/env.sh for every command; sandbox instances from scripts/ui-sandbox.sh"}
+  key_files:
+    - {path: ui/app/globals.css, purpose: "The focus rule at 127-130; main:focus at 223; badges at 241-257; the progress bar at 297-303 with the one animation at 301 and the reduced-motion rule at 303. No forced-colors rule exists"}
+    - {path: ui/app/components/JobProgress.tsx, purpose: "ProgressBar at 39-80: a determinate bar with aria-valuenow, or the indeterminate sweep with aria-valuetext; rendered only for running and cancel-requested jobs (220)"}
+    - {path: ui/app/components/score-scale.css, purpose: "Not edited. Chips and pills: a background fill with text on it, which forced colors replaces"}
+    - {path: ui/app/components/Icon.tsx, purpose: "Not edited. Icons draw with currentColor, so they follow the forced text colour"}
+    - {path: ui/lib/job-health.ts, purpose: "Not edited. A running job with no heartbeat for 120 s reads 'not responding' and shows no bar"}
+    - {path: ui/playwright.sandbox.config.ts, purpose: "Created by mobile-projects-harness. modes.spec.ts runs in its desktop project"}
+    - {path: scripts/ui-quality/manifest.ts, purpose: "Created by view-manifest. The loader the spec uses to walk the 15 route views and resolve their page states"}
+    - {path: ui/e2e/helpers.ts, purpose: "The axe helper at 110-115; mobile-projects-harness adds the WCAG 2.2 AA tag"}
+    - {path: test/ui-motion-guard.test.ts, purpose: "Created by hive-wiring-and-guards. The animation rule as a source guard over ui/"}
+    - {path: ui/e2e/state-detail.spec.ts, purpose: "Pattern for emulation in a spec: page.emulateMedia({ colorScheme }) at lines 47-50"}
+contracts:
+  - id: C1
+    role: consumes
+    file: "scenarios/ui-quality/views/<view>.yaml, read only through scripts/ui-quality/manifest.ts"
+    fields: "id; kind (the spec walks the 15 entries with kind route); route; seed (worst-case); page_states (name to C16 key); tests (the list that holds `modes`, the test id of this spec; a view's gate is met only when the tests it lists hold)."
+  - id: C16
+    role: consumes
+    file: seed-index.json inside the frozen seed
+    fields: "sets.<set>.<page-state key>.params (route parameters) and .clock (static | restamped). A running job is restamped: start rewrites its heartbeat, and 120 s later the UI reads 'not responding' and shows no progress bar."
+  - id: C15
+    role: consumes
+    file: scenarios/ui-quality/sizes.yaml
+    fields: "desktop 1440x900 scale 1 mouse: the one size this spec runs at."
+  - id: C6
+    role: consumes
+    file: "<instance>/state.json, written by scripts/ui-sandbox.sh start"
+    fields: "base_url, pid, mode, data (fixture), seed_id. The sandbox config takes its base URL from this file only, after the liveness check."
+  - id: C8
+    role: produces a file only for a failure it cannot fix in its own files
+    file: "ui/e2e/known-failures/<family>/<view>.<check-id>.json"
+    fields: "schema (1); family; view; check (a test id such as modes.forced-colors-focus); sizes ([desktop]); scheme (null); fix_story (a story id or intake); recorded; note. While the file exists the named test is expected to fail, and the run fails if it holds."
+files_to_modify:
+  - {file: ui/app/globals.css, change: "127-130: the focus rule covers every focusable control type. 303: the reduced-motion rule stays and is tested. New: one @media (forced-colors: active) block for focus outlines, chips, pills, badges, the current tab, pressed buttons and the progress bar, with system colour keywords"}
+  - {file: ui/app/components/JobProgress.tsx, change: "Only if the indeterminate bar needs a static state under reduced motion; role, aria-valuetext and the live region are unchanged"}
+  - {file: ui/e2e/a11y-modes/modes.spec.ts, change: "NEW. Named assertions per route view under forced colors and reduced motion, and axe under both; runs in the sandbox config's desktop project"}
+  - {file: "ui/e2e/known-failures/<family>/<view>.<check-id>.json", change: "Created by the Step 4 check stories (the mechanism). A file is added here only for a modes failure this story cannot fix in its own files, naming a fix story or intake"}
+code_examples:
+  - title: "The one focus rule today: five selectors, a brass outline; forced colors replaces the colour, the outline must remain"
+    file: ui/app/globals.css
+    snippet: |
+      button, input, select { font-family: inherit; font-size: inherit; color: inherit; }
+
+      a { color: var(--brass-text); }
+
+      a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+        outline: 2px solid var(--brass);
+        outline-offset: 2px;
+      }
+  - title: "The only animation under ui/, and the reduced-motion rule that stops it"
+    file: ui/app/globals.css
+    snippet: |
+      .job-bar { width: min(26rem, 100%); }
+      .job-bar svg { display: block; width: 100%; height: 0.75rem; }
+      .job-bar .track { fill: var(--paper-raised); stroke: var(--ink); stroke-width: 0.6; }
+      .job-bar .fill { fill: var(--ink); }
+      .job-bar .sweep { fill: var(--ink); animation: job-sweep 1.6s linear infinite; }
+      @keyframes job-sweep { from { transform: translateX(-30px); } to { transform: translateX(100px); } }
+      @media (prefers-reduced-motion: reduce) { .job-bar .sweep { animation: none; } }
+  - title: "The indeterminate bar: the sweep rect is what animates; its text is in aria-valuetext and beside it"
+    file: ui/app/components/JobProgress.tsx
+    snippet: |
+      const text = p
+        ? `${p.states ?? p.done} states explored${typeof p.frontier === "number" ? ` · frontier ${p.frontier}` : ""}`
+        : "Starting";
+      return (
+        <div className="job-bar-row">
+          <div className="job-bar" role="progressbar" aria-label="Job progress" aria-valuetext={text}>
+            <svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              <rect className="track" x="0" y="0" width="100" height="8" />
+              <rect className="sweep" x="0" y="0" width="30" height="8" />
+            </svg>
+          </div>
+          <span className="job-count">{text}</span>
+        </div>
+      );
+  - title: "Badges are a background fill plus icon and word; under forced colors the fill goes and icon and word must stay"
+    file: ui/app/globals.css
+    snippet: |
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.1rem 0.6rem;
+        border-radius: 999px;
+        font-family: var(--font-mono);
+        font-size: 0.8rem;
+        line-height: 1.4;
+        white-space: nowrap;
+      }
+      .badge svg { flex: none; }
+      .badge-queued, .badge-cancelled { background: var(--neutral-state-bg); color: var(--neutral-text); }
+      .badge-running { background: var(--request-bg); color: var(--request-text); }
+      .badge-cancel-requested { background: var(--warn-bg); color: var(--warn-text); }
+      .badge-done { background: var(--ok-bg); color: var(--ok-text); }
+      .badge-failed { background: var(--crit-bg); color: var(--crit-text); }
+  - title: "How a spec emulates a media feature today (colour scheme); forcedColors and reducedMotion use the same call"
+    file: ui/e2e/state-detail.spec.ts
+    snippet: |
+      const SCHEMES = ["light", "dark"] as const;
+      async function expectAxeClean(page: Page, what: string): Promise<void> {
+        for (const colorScheme of SCHEMES) {
+          await page.emulateMedia({ colorScheme });
+          expect(await axe(page), `${what} (${colorScheme})`).toEqual([]);
+        }
+        await page.emulateMedia({ colorScheme: "light" });
+      }
+design_decisions:
+  - decision: >-
+      Forced colors and reduced motion get named assertions, not only an axe scan.
+    rationale: >-
+      Axe does not test whether a focus outline survives forced colors or whether a chip still shows its
+      text. A screenshot would show only whether focus is visible; the gate needs deterministic assertions
+      (ui-designer review, comment 2; design discussion 3.5).
+  - decision: >-
+      The spec runs in the sandbox config's `desktop` project and walks the manifest.
+    rationale: >-
+      Neither mode changes geometry, so one size is enough, and the manifest is the one list of the 15
+      route views; a view added later is covered without editing the spec.
+  - decision: >-
+      Reduced motion is asserted on computed style and `getAnimations()`, not by comparing frames.
+    rationale: >-
+      The host is loaded and time-based checks are flaky there (outline risk 8). The computed
+      `animation-name` is exact and needs no wait.
+  - decision: >-
+      All forced-colors rules live in one block in globals.css, selected by class, with system colour
+      keywords.
+    rationale: >-
+      One shell writer at a time; the component stylesheets belong to other stories. Literals are barred by
+      the Epic 1 guards and would be overridden by the forced palette anyway.
+  - decision: >-
+      This story is serial and second on the shell track.
+    rationale: >-
+      It edits ui/app/globals.css, which mobile-foundation writes first and polish-non-motion last
+      (outline, rules for Phase 6).
+cross_cutting:
+  # Evaluated: documentation, crawl-safety, snapshot-schema-sync. None applies: no workflow, schema,
+  # configuration file or reference document changes; nothing under src/ changes; no snapshot field
+  # changes. The brief's accessibility baseline (rule (i)) already requires what this story tests.
+  []
+risks:
+  - severity: medium
+    description: >-
+      The reduced-motion test needs a page state that renders the progress bar, and the bar shows only for
+      a running or cancel-requested job. In the seed a running job is `clock: restamped` (C16), which
+      turns into "not responding", with no bar, 120 seconds after the instance starts.
+    mitigation: >-
+      The test for the bar runs first, on an instance started for this spec, reads computed style and so
+      needs no wait. The story report names the page state it used and its `clock` value. If no page state
+      renders the bar on a look instance, the story records that, asserts the rule on the stylesheet (the
+      rule at globals.css:303 is present and matches `.job-bar .sweep`) and sends the missing page state to
+      intake.
+  - severity: medium
+    description: >-
+      Wave 2 view stories add controls (the viewer dialog, selects, the Explore switch) after this spec was
+      written, and one of them lacks a focus outline under forced colors.
+    mitigation: >-
+      The spec walks the manifest and focuses every control type present, so a new control is tested when
+      its story's branch is run through the sandbox config. `modes` is in each view's C1 `tests`, so the
+      view's gate fails until it holds.
+  - severity: low
+    description: >-
+      A forced-colors rule changes the normal rendering.
+    mitigation: >-
+      Every rule sits inside `@media (forced-colors: active)`. The existing suite and the desktop captures
+      are unaffected; the test step runs the existing suite.
+  - severity: low
+    description: >-
+      Chromium's forced-colors emulation differs from a real high-contrast theme.
+    mitigation: >-
+      Accepted, as for phone emulation (outline risk 15). The report says "emulation only".
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      a11y-motion-forced-colors. Depends on: mobile-foundation. Parallel: serial: shell track, second.
+      Files: ui/app/globals.css (:127-130, :303), ui/app/components/JobProgress.tsx,
+      ui/e2e/a11y-modes/modes.spec.ts (new; it runs in the sandbox config's desktop project).
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) Under forced colors every focusable control type shows a focus outline, chips and pills keep
+      their text, and badges keep icon and word. (2) Under reduced motion the progress bar does not
+      animate. (3) Axe is clean under both emulations on every route view. (4) The motion guard of
+      hive-wiring-and-guards still holds.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (6) The motion guard walks ui/ and fails on any transition, any animation other than .job-bar .sweep
+      (ui/app/globals.css:301), scroll-behavior: smooth, behavior: "smooth" and .animate(. A planted
+      example of each is caught.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Clock-dependent page states. ui/lib/job-health.ts:12 compares a job's heartbeat with Date.now(), so a
+      frozen "running" job turns into "not responding". Captured and judged page states use only entries
+      marked clock: static. An entry marked clock: restamped has its heartbeat rewritten by start; only act
+      runs and smoke runs use those.
+  - path: .pHive/design/ariadne-ui-g1/brief.md
+    relevant_excerpt: |
+      Everything works by keyboard. Focus is always visible: 2 px brass outline, 2 px offset.
+      Nothing animates beyond the progress bar. prefers-reduced-motion stops that too.
+      Status is never colour alone: every badge is an icon plus a word.

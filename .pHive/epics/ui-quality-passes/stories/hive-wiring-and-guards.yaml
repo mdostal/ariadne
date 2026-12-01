@@ -1,0 +1,260 @@
+id: hive-wiring-and-guards
+epic: ui-quality-passes
+title: Refresh the project profile, add three concerns, make the source guards walk the tree, and guard the animation rule
+status: pending
+complexity: low
+methodology: bdd
+step: 4
+depends_on: [epic-base-and-timing]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui_quality.guard_coverage_ratio
+  direction: up
+  unit: ratio
+  baseline: 0.17
+  target: 1.0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Files under ui/app and ui/lib (ts, tsx, css) read by the inline-style and colour-literal guards, divided by all such files. At 7567073 the named lists cover 17 of 102 (TABLE_SOURCES 12, NEW_SOURCES 4, AppGraph.tsx). After the story the guards print the number of files walked; it must equal `git ls-files ui/app ui/lib | wc -l`."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Four small pieces of wiring that every later UI story relies on.
+
+  1. Hive's project profile still says Ariadne's UI "is not built yet". It is refreshed so the review
+     skills (design review, polish audit, visual QA) treat the project as one with a built UI.
+  2. Three cross-cutting concerns are added to .pHive/cross-cutting-concerns.yaml: ui-sandbox-only,
+     mobile-clean-checks and ui-guard-coverage.
+  3. Epic 1's source guards (no inline style, no colour literal, palette tokens only) work from named
+     file lists, so a new file is unguarded until someone names it. They are changed to find files by
+     walking ui/app and ui/lib, with one written exception list.
+  4. A new guard enforces the locked rule "nothing animates beyond the progress bar" on all of ui/.
+
+  Why: Step 6 adds many files under ui/ (cards, a pager, skeletons, phone variants). With list-based
+  guards each would need a list edit, and a forgotten edit leaves a file unguarded. The animation rule
+  is a locked decision of this plan and had no check at all.
+
+  Contracts: none.
+
+  The motion guard fails on exactly these patterns, anywhere under ui/:
+  - any `transition`
+  - any `animation` other than `.job-bar .sweep` (ui/app/globals.css line 301)
+  - `scroll-behavior: smooth`
+  - `behavior: "smooth"`
+  - `.animate(`
+
+  Decisions that bind it:
+  - The guards stay scoped to ui/. The chart viewer (src/viewer) and the guide client
+    (src/guide-client) are not put under them.
+  - Exceptions are written in one file, test/ui-guard-exceptions.ts, each with a reason. A new file
+    under ui/ is guarded without any list edit.
+  - Instant state changes (hover, pressed, selected) are not animation and are not this guard's
+    business; it reads source text for the five patterns only.
+
+  DO: the profile edit; the three concerns; the walking guards with the exception list and planted
+  tests; the motion guard with five planted examples.
+  DO NOT: change any file under ui/ or src/ (if a guard finds a real violation, report it; do not fix
+  it here and do not hide it with an exception that is not listed in this story); put src/viewer or
+  src/guide-client under the guards; weaken or delete an existing guard assertion that is specific to
+  one file (the ScoreScale class maps, the ten palette tokens in globals.css, the AppGraph token
+  reads); remove the three existing concerns or change their text.
+acceptance_criteria:
+  - >-
+    Given .pHive/project-profile.yaml, when it is read after the story, then line 7 says the UI is
+    built (it no longer says "not built yet" or "CLI only today"), `tech_stack.frameworks` lists
+    Next.js beside playwright, and the profile names the three interface paths ui/, src/viewer and
+    src/guide-client.
+  - >-
+    Given .pHive/cross-cutting-concerns.yaml, when it is read, then three concerns with the ids
+    `ui-sandbox-only`, `mobile-clean-checks` and `ui-guard-coverage` exist, each with a name, a
+    description, `applies_when`, a `planning_prompt` and an `implementation_checklist`; the three
+    existing concerns (documentation, crawl-safety, snapshot-schema-sync) are unchanged; the file
+    parses as YAML.
+  - >-
+    Given the inline-style, colour-literal and palette-token guards, when they run, then they find
+    their files by walking ui/app and ui/lib (ts, tsx and css), not from TABLE_SOURCES or NEW_SOURCES,
+    and they assert that the walk saw at least one file in each directory.
+  - >-
+    Given test/ui-guard-exceptions.ts, when its inline-style exceptions are read, then they are exactly
+    the three style-prop uses in ui/app/components/ScreenshotOverlay.tsx (lines 187, 200 and 319 at
+    7567073), each with a reason; a fourth `style={` anywhere under ui/app or ui/lib fails the guard.
+  - >-
+    Given a temporary copy of ui/app and ui/lib, when a test plants one new file with an inline style
+    (`style={`) and one new file with a colour literal (for example `#ff0000`), then each is reported
+    by the guard as "<rule>: <relative path>" and no list or exception file was edited to make that
+    happen; the unplanted copy scans clean.
+  - >-
+    Given test/ui-motion-guard.test.ts, when it walks ui/ (outside node_modules, .next, test-results and
+    playwright-report), then it fails on any `transition`, any `animation` other than
+    `.job-bar .sweep` in ui/app/globals.css, `scroll-behavior: smooth`, `behavior: "smooth"` and
+    `.animate(`; and the tree at the story's base passes it.
+  - >-
+    Given a temporary copy of ui/, when the motion guard's test plants one example of each of the five
+    patterns in turn (a CSS transition, a second animation, `scroll-behavior: smooth`, a
+    `scrollIntoView({ behavior: "smooth" })` call and an `el.animate(` call), then each is caught and
+    named with its file.
+  - >-
+    Given the story's changes, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`
+    finish, then both exit 0, `git status --porcelain` shows only the seven files of this story, and no
+    file under ui/ or src/ changed.
+steps:
+  - id: research
+    description: >-
+      Read test/ui-source-guards.test.ts (the walker `files`, `scan`, `cleanCopy` and the planted test),
+      test/ui-states-columns.test.ts lines 92-141 (TABLE_SOURCES, COLOUR_LITERAL and the three guard
+      tests), test/ui-graph-color-filter.test.ts lines 106-122 (NEW_SOURCES and its guard), the three
+      style props in ScreenshotOverlay.tsx, ui/app/globals.css lines 301-303 (the one animation), and
+      the profile and concerns files. List every colour literal and every `style={` the walk will meet
+      under ui/app and ui/lib, and every match of the five motion patterns under ui/.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write Given/When/Then specs from the acceptance criteria before any code: the profile's three
+      facts, the three concerns' fields, the walk, the exact exception list, the two planted source
+      violations, the five motion patterns with the single allowance, and the five planted motion
+      examples.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Edit .pHive/project-profile.yaml and add the three concerns. Write test/ui-guard-exceptions.ts.
+      Move the generic rules of the two list-based guard files onto the walker and extend the planted
+      test in test/ui-source-guards.test.ts with an inline style and a colour literal. Write
+      test/ui-motion-guard.test.ts with its five planted examples. Change no file under ui/ or src/.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive the tests from the behavior specs and run `scripts/env.sh npm test` and
+      `scripts/env.sh npm run typecheck`. Record the number of files the guards walk against
+      `git ls-files ui/app ui/lib | wc -l` (the metric).
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that no file list bounds a generic rule any more, that the inline-style exceptions are
+      exactly the three named uses, that every colour-literal exception is one of the five files named
+      in this story with a reason, that the motion guard does not match React's useTransition or
+      startTransition, that each planted example is caught without a list edit, and that the three
+      existing concerns are unchanged.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit the seven files to feat/ui-quality-passes with the count of files walked in the commit message."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", runtime: "Node >= 22.5", ui: "Next.js 16.4.6 standalone (ui/)", tests: "node:test via tsx: `scripts/env.sh npm test` runs test/**/*.test.ts with --test-concurrency=1; temporary copies go under os.tmpdir(), which scripts/env.sh keeps under /pantheon"}
+  key_files:
+    - {path: test/ui-source-guards.test.ts, purpose: "Already walks ui/app and ui/lib for the raw-HTML, eval and Function rules (files, scan, cleanCopy, lines 36-72) and plants violations in a temporary copy (lines 81-98). The pattern for the walk and for planting"}
+    - {path: test/ui-states-columns.test.ts, purpose: "TABLE_SOURCES at line 94 (12 named files), COLOUR_LITERAL at line 110, and the guards at lines 112-141 (no colour literal, palette tokens only, no inline style, the ten tokens in globals.css)"}
+    - {path: test/ui-graph-color-filter.test.ts, purpose: "NEW_SOURCES at line 108 (4 named files) and the guard at lines 111-119 (no inline style, no colour literal), plus AppGraph-specific assertions"}
+    - {path: ui/app/components/ScreenshotOverlay.tsx, purpose: "The only three style props in ui/app and ui/lib: lines 187 and 200 (box and tag position) and 319 (fold line)"}
+    - {path: ui/app/globals.css, purpose: "The one allowed animation: `.job-bar .sweep` at line 301, its keyframes at line 302 and its reduced-motion override at line 303. Also the home of every palette token"}
+    - {path: ui/app/components/AppGraph.tsx, purpose: "Colour literals as canvas fallback values (lines 150-163) and React's useTransition (lines 47, 299, 329), which is not a CSS transition"}
+    - {path: .pHive/project-profile.yaml, purpose: "Line 7 says the UI is not built yet; tech_stack.frameworks lists only playwright; Next.js sits under `planned`"}
+    - {path: .pHive/cross-cutting-concerns.yaml, purpose: "Three concerns today: documentation, crawl-safety, snapshot-schema-sync. Gains three"}
+files_to_modify:
+  - {file: .pHive/project-profile.yaml, change: "line 7 and tech_stack: the UI is built; Next.js under frameworks; the paths ui/, src/viewer and src/guide-client named"}
+  - {file: .pHive/cross-cutting-concerns.yaml, change: "add ui-sandbox-only, mobile-clean-checks and ui-guard-coverage, each with a planning prompt and a checklist; existing entries untouched"}
+  - {file: test/ui-source-guards.test.ts, change: "the walker also serves the inline-style, colour-literal and palette-token rules (ts, tsx, css under ui/app and ui/lib), reading test/ui-guard-exceptions.ts; the planted test gains an inline style and a colour literal"}
+  - {file: test/ui-states-columns.test.ts, change: "TABLE_SOURCES (line 94) no longer bounds the generic rules of lines 112-133; the file-specific assertions (ScoreScale class maps, score-scale.css mapping, the ten tokens in globals.css) stay"}
+  - {file: test/ui-graph-color-filter.test.ts, change: "NEW_SOURCES no longer bounds the generic rules of lines 111-116; the AppGraph-specific assertions (lines 117-121) stay"}
+  - {file: test/ui-guard-exceptions.ts, change: "NEW: the written exception list, each entry with file, rule and reason"}
+  - {file: test/ui-motion-guard.test.ts, change: "NEW: walks ui/ for the five motion patterns with the single allowance, and plants one example of each in a temporary copy"}
+code_examples:
+  - title: "The walker the guards already have, to be reused for the inline-style and colour rules (it skips build output and reads only script files today)"
+    file: test/ui-source-guards.test.ts
+    snippet: |
+      const SKIP_DIRS = new Set(['node_modules', '.next', 'test-results', 'playwright-report']);
+      const SOURCE_RE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
+
+      function files(dir: string): string[] {
+        const out: string[] = [];
+        for (const name of readdirSync(dir)) {
+          if (SKIP_DIRS.has(name)) continue;
+          const p = join(dir, name);
+          if (statSync(p).isDirectory()) out.push(...files(p));
+          else if (SOURCE_RE.test(name)) out.push(p);
+        }
+        return out;
+      }
+  - title: "Planting a violation in a temporary copy and expecting exactly one report: the pattern for criteria 5 and 7"
+    file: test/ui-source-guards.test.ts
+    snippet: |
+      for (const [path, code, rule] of plants) {
+        const copy = cleanCopy();
+        assert.deepEqual(scan(copy), [], 'the copy starts clean');
+        writeFileSync(join(copy, path), code);
+        assert.deepEqual(scan(copy), [`${rule}: ${path}`], path);
+      }
+  - title: "The list-based guard that is replaced by the walk: a named list and the colour-literal pattern"
+    file: test/ui-states-columns.test.ts
+    snippet: |
+      const PALETTE_VARS = [1, 2, 3, 4, 5].flatMap((n) => [`--relative-q${n}`, `--score-${n}`]);
+      const COLOUR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\boklch\(|\boklab\(|\blab\(|\blch\(/;
+
+      test('AC7: ScoreScale and the States table sources hold no colour literal and reference only the ten palette tokens', () => {
+        for (const rel of TABLE_SOURCES) {
+          const text = readFileSync(join(UI, rel), 'utf8');
+          assert.doesNotMatch(text, COLOUR_LITERAL, `${rel} has a colour literal`);
+          for (const m of text.matchAll(/var\((--(?:relative|score)[\w-]*)\)/g)) assert.ok(PALETTE_VARS.includes(m[1]), `${rel}: ${m[1]} is not a palette token`);
+  - title: "The one animation the motion guard allows, with its keyframes and reduced-motion override"
+    file: ui/app/globals.css
+    snippet: |
+      .job-bar .sweep { fill: var(--ink); animation: job-sweep 1.6s linear infinite; }
+      @keyframes job-sweep { from { transform: translateX(-30px); } to { transform: translateX(100px); } }
+      @media (prefers-reduced-motion: reduce) { .job-bar .sweep { animation: none; } }
+design_decisions:
+  - decision: "test/ui-guard-exceptions.ts has two sections. Inline style: exactly the three style props of ScreenshotOverlay.tsx. Colour literal: exactly the five files that hold literals at 7567073, each with its reason: ui/app/globals.css (the home of the tokens), ui/app/components/graph.css, ui/app/components/ScreenshotOverlay.css and ui/app/sets/[setId]/flows/flows.css (component token declarations and overlay inks), and ui/app/components/AppGraph.tsx lines 150-163 (fallback values for tokens read on a canvas)."
+    rationale: "The outline's criterion 4 names only the style props. But a colour-literal guard that walks ui/app and ui/lib meets literals in those five files (86, 6, 6, 1 and 12 lines matching COLOUR_LITERAL), which the named lists never covered, so `npm test` cannot hold with no colour exceptions. The reviewer checks that no sixth file is excepted."
+  - decision: "The walker reads css as well as ts and tsx for the colour-literal and palette-token rules; the inline-style rule reads tsx. The existing raw-HTML, eval and Function rules keep their current file set."
+    rationale: "Three of the twelve TABLE_SOURCES entries are stylesheets (score-scale.css, states-table.css, compare.css), so the old guard read css; the existing walker's SOURCE_RE leaves css out."
+  - decision: "The generic rules move to the walk; assertions that name one file stay where they are (the ScoreScale class maps, the score-scale.css mapping, the ten palette tokens and two scale inks in globals.css, AppGraph's token reads)."
+    rationale: "Those assertions pin a specific design decision of Epic 1 and are not coverage rules."
+  - decision: "The motion guard matches the five patterns as they appear in source: `transition` as a CSS property (`transition` or `transition-*` followed by a colon, in a stylesheet, a style object or a style string), `animation` likewise, and the three literal strings. It does not match the identifiers useTransition and startTransition."
+    rationale: "React's useTransition is used in AppGraph.tsx, PrioritiesEditor.tsx and SuggestionList.tsx and animates nothing; the rule is about motion. A guard that matched the bare word would fail on the tree at the base."
+  - decision: "The allowance for `.job-bar .sweep` covers the rule at globals.css line 301, its `@keyframes job-sweep` at line 302 and the `animation: none` override on the same selector at line 303. Any other selector with an animation fails."
+    rationale: "The outline allows the animation of `.job-bar .sweep`; the keyframes and the reduced-motion override belong to the same animation."
+  - decision: "The three concerns' ids are fixed; their wording is this story's. ui-sandbox-only: capture, judging, SimMan runs and manifest-driven specs use only a sandbox instance read from its state file, with data fixture, never port 3200. mobile-clean-checks: a story that changes a view keeps its listed clean checks holding at the sizes table's sizes and deletes the known-failure files it turns. ui-guard-coverage: a new file under ui/ is covered by the walking guards and the motion guard; an exception is a written entry with a reason."
+    rationale: "The outline names the three ids and requires a planning prompt and a checklist for each; the content follows the plan's own rules for the sandbox, the clean checks and the guards."
+  - decision: "The profile names the three interface paths in its existing `ui_plan` block (brought up to date as built) and moves Next.js from `tech_stack.planned` to `tech_stack.frameworks`."
+    rationale: "The outline asks for line 7 and tech_stack to change and for the three paths to be named; ui_plan is where the profile describes the UI."
+cross_cutting:
+  - {concern: documentation, action: ".pHive/project-profile.yaml and .pHive/cross-cutting-concerns.yaml are the documents this story changes (the plan's documentation table assigns both to it). No README or docs/ change."}
+risks:
+  - {severity: medium, description: "The colour-literal walk meets literals the outline's exception list does not name (five files at 7567073).", mitigation: "They are written as a separate, closed section of the exception list with reasons; the reviewer checks that the list is exactly those five and that a planted literal in a new file is still caught."}
+  - {severity: medium, description: "The motion guard matches React's useTransition and fails on the base tree, or is written so loosely that a real transition passes.", mitigation: "Patterns match CSS properties and the three literal strings; the base tree must pass and five planted examples must each fail."}
+  - {severity: low, description: "A later story adds a spec under ui/e2e/ that mentions a motion pattern in a string or a comment and trips the guard.", mitigation: "The guard names the file and the pattern; the fix is to reword, or a written exception with a reason in test/ui-guard-exceptions.ts."}
+  - {severity: low, description: "Walking finds a real violation in a file the lists never covered.", mitigation: "The story reports it and stops; it does not fix ui/ and does not add an unlisted exception."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (3) The guards find files by walking `ui/app` and `ui/lib`. (4) The exception list holds exactly
+      the style-prop uses in `ui/app/components/ScreenshotOverlay.tsx` (`:187`, `:200`, `:319`). (5) A
+      test plants a file with an inline style and one with a colour literal in a temporary copy, and
+      both are caught with no list edited.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (6) The motion guard walks `ui/` and fails on any `transition`, any `animation` other than
+      `.job-bar .sweep` (`ui/app/globals.css:301`), `scroll-behavior: smooth`, `behavior: "smooth"` and
+      `.animate(`. A planted example of each is caught. (7) `npm test` holds.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      9. "Nothing animates beyond the progress bar" stands, and a source guard enforces it. Polish is
+         the non-motion list.
+      10. The chart viewer and guide client get narrow accessibility, phone and colour fixes; no rebuild.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      **Hive state is stale in places.** `project-profile.yaml` says the UI "is not built yet";
+      `/hive:polish-audit` waits on a `ui-audit/latest.yaml` that does not exist; Hive 2.16.0 logs
+      `ui:major` and skips it.
+  - path: .pHive/epics/ui-quality-passes/docs/horizontal-plan.md
+    relevant_excerpt: |
+      - `test/ui-source-guards.test.ts`, `test/ui-states-columns.test.ts:94` (`TABLE_SOURCES`) and
+        `test/ui-graph-color-filter.test.ts`: source guards that work from named file lists, so a new
+        file is unguarded until someone names it.

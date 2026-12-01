@@ -1,0 +1,495 @@
+id: mobile-foundation
+epic: ui-quality-passes
+title: "Mobile foundation: the pointer rule, shared card, sort-select, context-bar and edge-hint patterns, and shared rules moved to the shell"
+status: pending
+complexity: high
+methodology: bdd
+step: 6
+depends_on: [fix-round-1-intake, mobile-addendum]
+metric:
+  applies: true
+  name: ui.min_standalone_control_px_at_768_touch
+  direction: up
+  unit: px
+  baseline: 24
+  target: 44
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run check 2 (ui/e2e/mobile/geometry.spec.ts) in the `tablet` project of ui/playwright.sandbox.config.ts over the 15 route views and read the smallest width or height of a standalone control; today it is 24 to 28px, because the 2.75rem rule keys on width only. Second read, same run: the number of route views with a C8 file for check-2 or check-3 at `phone` or `tablet`, which goes to 0 apart from the files this story names for a view story."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  First story of wave 1 on the shell track, and the first writer of ui/app/globals.css in fix round 1. It
+  does four things so that the six view stories that follow own disjoint files and invent no pattern.
+
+  1. THE POINTER RULE. Today every 44px rule sits inside `@media (max-width: 720px)` (globals.css:281-284 and
+     377-380, and the per-view files), so a 768 touch tablet gets 24 to 28px controls. Target-size rules move
+     to `@media (max-width: 720px), (pointer: coarse)`. Layout rules stay on width.
+  2. THE SHARED PHONE PATTERNS, built once in globals.css from the mobile addendum: the card and sort-select
+     classes; the phone context bar; the static edge hint on tables that scroll sideways. Phone variants of
+     the shared components several views import (PrimaryNav, LeafCells, ColumnPicker, SetTabs,
+     FeaturesMemberTabs, ScoreScale, ViewportSwitcher) are built here too.
+  3. THE MOVE. states-table.css is imported by four views (States table, Flows table, Flow detail, Viewport
+     compare) and flows.css by two. Every rule in them that a page other than its own uses moves to
+     globals.css, so each view story then owns its stylesheet alone.
+  4. THE THRESHOLDS. The addendum's values replace the design-discussion values in
+     scenarios/ui-quality/thresholds.yaml (C9), `source` becomes `mobile-addendum`, and the known-failure
+     files (C8) are re-recorded against the new values in this same story.
+
+  LAYOUT CONDITIONS, written this way in every rule this story adds:
+  - Phone layout applies at `(max-width: 720px)`, for any pointer.
+  - Tablet layout rules apply from 721px to 1100px, the existing second breakpoint:
+    `(min-width: 721px) and (max-width: 1100px)`.
+  - Target sizes apply at 720px and under, or with a coarse pointer:
+    `(max-width: 720px), (pointer: coarse)`.
+
+  THE CONTEXT BAR. Default (Part 8, team default): a CSS-only wrap in a fixed order, built here, because
+  the bar's markup sits in three page files this story does not edit (states/page.tsx:462,
+  flows/page.tsx:526, compare/page.tsx:302). The order is the one the addendum states. The legend
+  (`.scale-legend`) stays outside the collapsed part and visible, as brief rule (a) requires. If the addendum
+  chose a "View options" disclosure with a summary line instead, this story builds its classes and the three
+  view stories adopt the markup in their own page files; this story still edits no page file.
+
+  NO MOTION. "Nothing animates beyond the progress bar" stands. No rule added here has `transition`,
+  `animation` or `scroll-behavior: smooth`; the edge hint is static. The motion guard
+  (test/ui-motion-guard.test.ts, from hive-wiring-and-guards) must hold. Hover and pressed states belong to
+  polish-non-motion, not to this story.
+
+  OWNERSHIP (the files line is the contract; one shell writer at a time). This story owns:
+  ui/app/globals.css, ui/app/layout.tsx, the seven shared components and their two stylesheets listed in
+  files_to_modify, ui/e2e/mobile/shell.spec.ts, scenarios/ui-quality/thresholds.yaml and the C8 files it
+  re-records. It removes rules from states-table.css and flows.css and adds none there. It changes no
+  page.tsx file. After it merges: mobile-states-table owns states-table.css; mobile-flows-table owns the
+  Flows table section of flows.css and mobile-flow-detail, which runs after it, the Flow detail and Engine
+  A/B sections; mobile-viewport-compare owns compare.css; mobile-app-graph owns graph.css;
+  mobile-state-detail owns ScreenshotOverlay.css and metric-tree.css. a11y-motion-forced-colors is the next
+  writer of globals.css, then polish-non-motion.
+
+  CONTRACTS:
+  - C9 (scenarios/ui-quality/thresholds.yaml; created by mobile-projects-harness). This story writes the
+    addendum's values and sets `source: mobile-addendum`. Keys: `target_min_px` (44), `target_gap_px` (8),
+    `text_min_rem` (0.75), `control_text_min_px_touch` (16), `sticky_max_fraction: {phone: 0, tablet: 0.34}`,
+    `scroll_owners_max_phone` (1), `chrome_max_fraction_phone` (0.40), `map_max_fraction_phone` (0.60); the
+    figures in brackets are the design-discussion values the addendum may change. It does not touch
+    `lazy_distance_px` (clean-checks-gesture-lazy), `exception_rules` shape or `check_sizes`. A reader that
+    meets a `null` threshold skips the test and lists it; a skip never counts as holding.
+  - C8 (ui/e2e/known-failures/<family>/<view>.<check-id>.json, one file per view and check; fields `schema`,
+    `family`, `view`, `check`, `sizes`, `scheme`, `fix_story`, `recorded`, `note`). While a file exists its
+    check is expected to fail at the listed sizes, and the run fails if it holds there. This story deletes
+    the files whose check now holds, and creates or updates files where the new values change a result; each
+    names a fix story or `intake`.
+  - C1 (scenarios/ui-quality/views/<view>.yaml), read only here: `checks`, `sizes`, `primary`, `exceptions`.
+    The view stories write the addendum's `primary` and `exceptions` into their own files.
+  - C15 sizes used by shell.spec.ts: `phone` 390x844 touch, `tablet` 768x1024 touch, `half-window` 720x900
+    mouse. C6: the sandbox config takes its base URL from a state file after the liveness check.
+
+  DO: the pointer rule; shared classes and the comment that lists them; context bar; edge hint; touch-size
+  rules for breadcrumb links, the running-jobs badge, `.set-link` and links in notices; the move of shared
+  rules; C9 values; C8 re-record; shell.spec.ts.
+  DO NOT: edit any page.tsx; add a rule to a per-view stylesheet; build a view's card markup (the view
+  stories do); add `transition`, `animation` or hover and pressed rules; use `!important` to out-rank a
+  per-view rule; add a palette token or a colour literal; change desktop layout except where listed in the
+  story report.
+acceptance_criteria:
+  - >-
+    Given ui/app/globals.css and the stylesheets of the shared components this story owns, when their media
+    queries are read, then every target-size rule (a `min-height` or `min-width` of 2.75rem on a control) sits
+    under `(max-width: 720px), (pointer: coarse)`, and every layout rule (grid columns, margins, stacking)
+    stays under a width-only condition; `.topbar-right { margin-left: 0 }` stays on `(max-width: 720px)`.
+  - >-
+    Given the 15 route views on a look instance seeded with the worst-case set, when checks 2 and 3 of
+    ui/e2e/mobile/geometry.spec.ts run in the `phone` and `tablet` projects, then both hold on every view
+    through shared selectors in globals.css, including form controls whose sizes are set in per-view files
+    such as overview.css:27 (`.overview-field select`, 0.8rem and 1.75rem) and metric-tree.css:20
+    (`.mt-field select`); check 2 also holds at `tablet-landscape`, where C9's `check_sizes` runs it.
+  - >-
+    Given a check-3 failure whose cause is a text size in a per-view file a view story owns (the 0.7rem at
+    metric-tree.css:53), when shared selectors cannot reach it, then this story does not edit that file, the
+    view's check-3 known-failure file stays and names the view story, and the story report lists it; a 0.7rem
+    rule that this story moves to globals.css (`.th-note`, flows.css:14) takes the C9 `text_min_rem` value in
+    the move.
+  - >-
+    Given check 11 (chrome above the view's `primary` selector, at most `chrome_max_fraction_phone` of the
+    phone height), when it runs on the 15 route views after this story, then every view still failing it is
+    listed in the story report for the next intake, with its known-failure file naming a view story or
+    `intake`.
+  - >-
+    Given breadcrumb links (globals.css:225-227), the running-jobs badge (layout.tsx:46), `.set-link`
+    (globals.css:356) and links inside `.notice`, when measured at `phone` and `tablet` size, then each has a
+    touch-size rule: a standalone link measures at least 44x44 with 8px to its neighbour, and a link inside a
+    sentence falls under C9's global `inline-link` rule (24px).
+  - >-
+    Given ui/app/globals.css, when it is read, then card rules and sort-select rules exist as shared classes
+    in one section headed by a comment that lists each class and its use; `grep` finds no card or sort-select
+    rule in any per-view stylesheet; and mobile-states-table, mobile-flows-table and mobile-flow-detail can
+    build their cards from those classes alone.
+  - >-
+    Given the States table, the Flows table and Viewport compare in the phone layout, when the context bar
+    renders, then it is a CSS-only wrap in the fixed order the addendum states, built in globals.css with no
+    page file changed, and `.scale-legend` is outside it and visible on the first screen; or, if the addendum
+    chose the "View options" disclosure, its classes exist in globals.css and the story report tells the three
+    view stories to adopt the markup.
+  - >-
+    Given a table inside `.table-scroll` whose content is wider than its region, when the page renders at
+    `phone` or `tablet` size, then the region shows the static edge hint the addendum defines, and a table
+    that fits shows none; the hint has no `transition` and no `animation`.
+  - >-
+    Given states-table.css and flows.css after this story, when each remaining selector is searched for under
+    ui/app, then no rule left in states-table.css is used by a page other than the States table, no rule left
+    in flows.css is used by a page outside ui/app/sets/[setId]/flows/, and the moved rules sit in globals.css
+    with the same declarations; `git diff --stat` shows no page.tsx file.
+  - >-
+    Given a capture of the 15 route views at `desktop` size from a build of this story's tip, when its images
+    are compared with the baseline capture index by SHA-256, then the images that differ are exactly the ones
+    the story report lists, each with its reason.
+  - >-
+    Given scenarios/ui-quality/thresholds.yaml, when it is parsed, then `source` is `mobile-addendum`, every
+    value equals the addendum's, `schema` is 1, and the known-failure files have been re-recorded against
+    the new values in the same commit, so the sandbox run fails neither on a check that holds while its file
+    exists nor on a failing check with no file.
+  - >-
+    Given ui/e2e/mobile/shell.spec.ts, when it runs through ui/playwright.sandbox.config.ts in the `phone`,
+    `tablet` and `half-window` projects, then it asserts each of the addendum's named assertions for the
+    shell, with the assertion's name in the test title, and every test holds.
+  - >-
+    Given the branch tip, when `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck`,
+    `scripts/env.sh npm run test:ui` and the full run of ui/playwright.sandbox.config.ts are run, then each
+    exits 0, and the motion guard (test/ui-motion-guard.test.ts) reports no `transition`, no `animation`
+    other than `.job-bar .sweep`, and no smooth scrolling under ui/.
+steps:
+  - id: research
+    description: >-
+      Read the mobile addendum's cross-cutting section (pointer rule, tabs, breadcrumb, table-to-card,
+      context bar, edge hint, check values) and its named assertions for the shell. List every rule in
+      states-table.css and flows.css with the pages that use its selector (compare, flows, flow detail,
+      features, overview and graph components use several). List every 2.75rem rule and its media
+      condition across ui/app. Read the known-failure files for checks 2, 3 and 11 and the intake record
+      docs/ui-quality/intake-round-1.md for findings attached to this story.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write Given/When/Then specifications from the acceptance criteria and the addendum's shell
+      assertions, before any CSS changes: target-size condition, checks 2 and 3 on 15 views, the touch-size
+      rules for four link kinds, shared classes present and listed, context-bar order with the legend
+      visible, edge hint present only when the table overflows, no cross-page rule left in the two
+      stylesheets, desktop unchanged except where listed.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Build to the mobile addendum (.pHive/design/ariadne-ui-g1/mobile-addendum.md), which this step cites
+      for every value, order and class behaviour. In globals.css: change the target-size condition to
+      `(max-width: 720px), (pointer: coarse)`; add the shared control-size and control-text selectors that
+      reach per-view form controls; add the touch-size rules; add the card, sort-select, context-bar and
+      edge-hint classes with their comment; receive the rules moved out of states-table.css and flows.css.
+      Build the phone variants of the seven shared components. Write the addendum's values into
+      thresholds.yaml and re-record the known-failure files. Write ui/e2e/mobile/shell.spec.ts. If the
+      addendum is not yet through review, do the pointer rule and the move first and stop there.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Run shell.spec.ts in the `phone`, `tablet` and `half-window` projects; run geometry.spec.ts and
+      sweep.spec.ts over all 15 route views; run the existing suite (`scripts/env.sh npm run test:ui`) and
+      `scripts/env.sh npm test`. Capture the 15 route views at `desktop` size and compare hashes with the
+      baseline index. Read the metric: the smallest standalone control at 768 touch.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check: no page.tsx in the diff; no rule added to a per-view stylesheet; no `!important`; no
+      `transition` or `animation`; no colour literal or new palette token; the legend is outside the context
+      bar; the three layout conditions are written exactly as the outline gives them; thresholds.yaml says
+      `source: mobile-addendum`; every re-recorded known-failure file names a fix story or `intake`.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: >-
+      Commit to feat/ui-quality-passes as one commit. The story report lists: the shared class names, the
+      desktop images that changed and why, views still failing check 11, any check-3 file left for a view
+      story, and whether the context bar is the CSS wrap or the disclosure. One full browser-suite run
+      (both configs) and one `npm test` run on the branch tip must hold before wave 2 is dispatched.
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx)", ui: "Next.js 16.4.6 standalone (ui/), React 19.2.8, plain CSS with tokens, nonce CSP (no style attributes)", test: "@playwright/test 1.64.1, @axe-core/playwright 4.14.0, node:test via tsx", run: "scripts/env.sh for every command; sandbox instances from scripts/ui-sandbox.sh"}
+  key_files:
+    - {path: .pHive/design/ariadne-ui-g1/mobile-addendum.md, purpose: "Created by mobile-addendum. The source of every value, order and named assertion this story builds and tests"}
+    - {path: ui/app/globals.css, purpose: "The shell stylesheet. Breadcrumb 225-227; width-only target rules 281-284 and 377-380; .set-link 356; .table-scroll 325; .tab 192"}
+    - {path: ui/app/layout.tsx, purpose: "The shell. The running-jobs badge link at line 46; .shell at 37 and .page at 54 scope shared selectors"}
+    - {path: "ui/app/snapshots/[id]/states/states-table.css", purpose: "Imported by four pages. Context bar, member tabs, view form, picker, sort button and table rules that other pages use move out; rules only the States table uses stay"}
+    - {path: "ui/app/sets/[setId]/flows/flows.css", purpose: "Imported by the Flows table and Flow detail. Rules used outside the flows folder (the two flow badges, .flow-id) or by both views (.th-note, .flow-error) move out"}
+    - {path: "ui/app/snapshots/[id]/overview/overview.css", purpose: "Not edited. Its select at 20-27 is 0.8rem and 1.75rem; shared selectors must reach it"}
+    - {path: ui/app/components/metric-tree.css, purpose: "Not edited (mobile-state-detail owns it). Its select at line 20 must be reached by shared selectors"}
+    - {path: ui/app/components/ViewportSwitcher.css, purpose: "Width-only target rule at 49-51; becomes the pointer rule"}
+    - {path: ui/app/components/score-scale.css, purpose: "Chip, pill and legend rules; the legend must stay visible beside the phone context bar"}
+    - {path: scenarios/ui-quality/thresholds.yaml, purpose: "Created by mobile-projects-harness (C9). Takes the addendum's values here"}
+    - {path: ui/playwright.sandbox.config.ts, purpose: "Created by mobile-projects-harness. No web server; projects phone, tablet, tablet-landscape, half-window, reflow, desktop, perf"}
+    - {path: ui/e2e/mobile/geometry.spec.ts, purpose: "Created by clean-checks-geometry. Checks 2, 3, 4, 9, 10 and 11, read from C9"}
+    - {path: test/ui-motion-guard.test.ts, purpose: "Created by hive-wiring-and-guards. Fails on any transition, or any animation other than .job-bar .sweep, under ui/"}
+    - {path: test/ui-source-guards.test.ts, purpose: "Epic 1 guards: no inline style, no colour literal outside tokens; they walk ui/app and ui/lib"}
+contracts:
+  - id: mobile-addendum
+    role: consumes
+    file: .pHive/design/ariadne-ui-g1/mobile-addendum.md
+    fields: "The cross-cutting rules (pointer rule, tabs, breadcrumb, table-to-card with the card and the sort select, one scroll owner, the phone context bar and its order, the edge hint), the check values under their C9 key names, and the named assertions for the shell. Sign-off is pending; this story starts on the architect's verdict and the independent design review."
+  - id: C9
+    role: produces (final values)
+    file: scenarios/ui-quality/thresholds.yaml
+    fields: "schema: 1; source: mobile-addendum (was design-discussion-3.5); target_min_px; target_gap_px; text_min_rem; control_text_min_px_touch; sticky_max_fraction {phone, tablet}; scroll_owners_max_phone; chrome_max_fraction_phone; map_max_fraction_phone, each set to the addendum's value. Not touched: lazy_distance_px (clean-checks-gesture-lazy), exception_rules (inline-link min_px 24 global; equivalent measure mirror per view), check_sizes. A null threshold makes its test a listed skip, never a hold."
+  - id: C8
+    role: consumes; re-records against the new C9 values
+    file: "ui/e2e/known-failures/<family>/<view>.<check-id>.json"
+    fields: "schema (1); family (sweep | geometry | gesture-lazy | keyboard | a11y-tree | viewer-guide); view; check; sizes; scheme; fix_story; recorded; note. While a file exists its check is expected to fail at the listed sizes, and the run fails if it holds there; with no file a failing check fails the run. This story deletes files whose check now holds and creates or updates files where a new value changes a result, each naming a fix story or intake."
+  - id: C1
+    role: consumes (read only)
+    file: "scenarios/ui-quality/views/<view>.yaml"
+    fields: "id; kind (route for the 15 route views); route; seed; page_states; sizes; checks; tests; primary; exceptions. The view stories write the addendum's primary and exceptions into their own files; this story writes none."
+  - id: C15
+    role: consumes
+    file: scenarios/ui-quality/sizes.yaml
+    fields: "phone 390x844 scale 2 touch; tablet 768x1024 scale 2 touch; tablet-landscape 1024x768 scale 2 touch (check 2); half-window 720x900 scale 1 mouse; desktop 1440x900 scale 1 mouse. shell.spec.ts runs at phone, tablet and half-window."
+  - id: C6
+    role: consumes
+    file: "<instance>/state.json, written by scripts/ui-sandbox.sh start"
+    fields: "base_url, pid, mode (look), data (fixture), build_sha, seed_id. The sandbox config takes its base URL from this file only, after the liveness check."
+files_to_modify:
+  - {file: ui/app/globals.css, change: "Pointer rule at 281-284 and 377-380; touch-size rules for breadcrumb links (225-227), .set-link (356), notice links and the badge; shared control-size and control-text selectors; card, sort-select, context-bar and edge-hint classes with a comment listing them; the rules moved in from states-table.css and flows.css"}
+  - {file: ui/app/layout.tsx, change: "Line 46: the running-jobs badge link gets the class its touch-size rule needs"}
+  - {file: ui/app/components/PrimaryNav.tsx, change: "Phone variant of the primary tabs, as the addendum's tabs rule states"}
+  - {file: ui/app/components/LeafCells.tsx, change: "Value marks usable inside a card: each value can carry its column name (shared by States table, Viewport compare and Flows table)"}
+  - {file: ui/app/components/ColumnPicker.tsx, change: "Phone variant of the Columns disclosure and its panel; target sizes on the pointer rule"}
+  - {file: ui/app/components/SetTabs.tsx, change: "Phone variant of the set section tabs, as the addendum's tabs rule states"}
+  - {file: ui/app/components/FeaturesMemberTabs.tsx, change: "Member tabs follow the same tabs rule"}
+  - {file: ui/app/components/ScoreScale.tsx, change: "Legend markup that stays visible outside the phone context bar"}
+  - {file: ui/app/components/score-scale.css, change: "Legend layout in the phone layout; no fill or token changes"}
+  - {file: ui/app/components/ViewportSwitcher.tsx, change: "Phone variant of the switcher entries; no change to the entry states of brief rule (e)"}
+  - {file: ui/app/components/ViewportSwitcher.css, change: "Lines 49-51: target sizes move to the pointer rule"}
+  - {file: "ui/app/snapshots/[id]/states/states-table.css", change: "Remove only: rules used by a page other than the States table move to globals.css. No rule is added here"}
+  - {file: "ui/app/sets/[setId]/flows/flows.css", change: "Remove only: rules used outside the flows folder or by both the Flows table and Flow detail move to globals.css. No rule is added here"}
+  - {file: ui/e2e/mobile/shell.spec.ts, change: "NEW. The addendum's named assertions for the shell at phone, tablet and half-window"}
+  - {file: scenarios/ui-quality/thresholds.yaml, change: "Created by mobile-projects-harness. Values replaced by the addendum's; source: mobile-addendum"}
+  - {file: "ui/e2e/known-failures/<family>/<view>.<check-id>.json", change: "Created by the Step 4 check stories. Re-recorded against the new C9 values: delete where the check now holds, create or update where a result changed"}
+code_examples:
+  - title: "The width-only target rule that becomes `(max-width: 720px), (pointer: coarse)`; the margin stays on width"
+    file: ui/app/globals.css
+    snippet: |
+      .btn[aria-disabled="true"] { border-style: dashed; color: var(--steel-text); border-color: var(--steel); cursor: not-allowed; }
+      .btn-solid { background: var(--btn-solid-bg); color: var(--btn-solid-ink); border-color: var(--btn-solid-bg); }
+
+      @media (max-width: 720px) {
+        .btn, .tab { min-height: 2.75rem; min-width: 2.75rem; }
+        .topbar-right { margin-left: 0; }
+      }
+  - title: "Four link kinds that need a touch-size rule: breadcrumb links have none today, .set-link is 1.5rem"
+    file: ui/app/globals.css
+    snippet: |
+      .breadcrumb ol { display: flex; flex-wrap: wrap; gap: 0.4rem; list-style: none; margin: 0; padding: 0; font-family: var(--font-mono); font-size: 0.8rem; color: var(--steel-text); }
+      .breadcrumb li + li::before { content: "›"; margin-right: 0.4rem; }
+      .breadcrumb [aria-current="page"] { color: var(--ink-soft); }
+      .open-set { margin-left: auto; display: inline-flex; align-items: center; min-height: 1.5rem; }
+      .set-link { display: inline-flex; align-items: center; min-height: 1.5rem; } /* ui-priorities-editor */
+      @media (max-width: 720px) {
+        .facts td a, .facts th a, .open-set { min-height: 2.75rem; }
+        .open-set { margin-left: 0; }
+      }
+  - title: "Shared rules that sit in the States table's stylesheet and are used by three other pages: these move"
+    file: "ui/app/snapshots/[id]/states/states-table.css"
+    snippet: |
+      .context-bar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.8rem 1.2rem; }
+      .context-bar .scale-legend { margin-left: auto; max-width: 34rem; }
+      .member-tabs ul { display: flex; gap: 0.4rem; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
+      .member-tabs .tab[aria-current="page"] { color: var(--brass-text); border-color: var(--brass); border-bottom-width: 3px; font-weight: 600; }
+      .tab-off { border-style: dashed; color: var(--steel-text); }
+
+      .view-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; }
+      .scope-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; border: 0; margin: 0; padding: 0; }
+  - title: "The same file's phone block: a target-size rule and a layout rule under one width condition, to be split"
+    file: "ui/app/snapshots/[id]/states/states-table.css"
+    snippet: |
+      @media (max-width: 720px) {
+        .context-bar .scale-legend { margin-left: 0; }
+        .radio, .field, .picker-option, .sort-btn { min-height: 2.75rem; }
+        .states-table th[scope="row"] { max-width: 10rem; }
+      }
+  - title: "A per-view form control this story does not edit but must bring to 44px and 16px on touch"
+    file: "ui/app/snapshots/[id]/overview/overview.css"
+    snippet: |
+      .overview-field select {
+        min-height: 1.75rem;
+        padding: 0.1rem 0.4rem;
+        border: 1px solid var(--field-border);
+        background: var(--paper-raised);
+        font-family: var(--font-mono);
+        font-size: 0.8rem;
+      }
+  - title: "The context bar's markup lives in a page file (one of three); this story styles it and does not edit it"
+    file: "ui/app/snapshots/[id]/states/page.tsx"
+    snippet: |
+      <section className="context-bar panel" aria-label="View options">
+        {set && (
+          <nav className="member-tabs" aria-label="Members">
+            <ul>
+              {set.viewports.map((v) => (
+                <li key={v.name}>
+                  {v.snapshotId && isSnapshotId(v.snapshotId) ? (
+                    <a className="tab" href={hrefOf(v.snapshotId, view)} aria-current={v.snapshotId === id ? "page" : undefined} data-member={v.name}>
+                      {v.name} {v.width}×{v.height}
+                    </a>
+  - title: "The running-jobs badge link in the shell"
+    file: ui/app/layout.tsx
+    snippet: |
+      <div className="topbar-right">
+        {running > 0 && (
+          <a className="badge badge-running" href="/progress">
+            <Icon name="play" />
+            {running === 1 ? "1 job running" : `${running} jobs running`}
+          </a>
+        )}
+        <span className="loopback-tag">loopback only · 127.0.0.1:{port}</span>
+      </div>
+  - title: "C9 as mobile-projects-harness creates it (structured outline, section 2.1); this story replaces the values and the source"
+    file: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    snippet: |
+      schema: 1
+      source: design-discussion-3.5      # becomes: mobile-addendum
+      target_min_px: 44
+      target_gap_px: 8
+      text_min_rem: 0.75
+      control_text_min_px_touch: 16
+      sticky_max_fraction: { phone: 0, tablet: 0.34 }
+      scroll_owners_max_phone: 1
+      chrome_max_fraction_phone: 0.40
+      map_max_fraction_phone: 0.60
+      lazy_distance_px: null              # set by clean-checks-gesture-lazy
+      exception_rules:
+        inline-link: { min_px: 24, scope: global }
+        equivalent:  { measure: mirror, scope: per-view }
+      check_sizes:
+        check-1:  [phone, tablet, reflow, half-window]
+        check-2:  [phone, tablet, tablet-landscape]
+        check-5:  [phone, tablet]
+        check-9:  [phone, tablet, half-window]
+        check-10: [phone, tablet, half-window]
+        check-11: [phone]
+design_decisions:
+  - decision: >-
+      Target size keys on width or a coarse pointer; layout keys on width only.
+    rationale: >-
+      A 768 touch tablet is wider than 720px and gets 24 to 28px controls today. The tablet project matches
+      `pointer: coarse` (asserted by mobile-projects-harness), so the rule is testable there. A half-width
+      desktop window, 720 wide with a mouse, takes the phone layout and its target sizes by width.
+  - decision: >-
+      Card, sort-select, context-bar and edge-hint rules are shared classes in globals.css, listed in a
+      comment that heads their section. The view stories add no card rule of their own.
+    rationale: >-
+      Without one shared pattern each parallel lane invents its own (outline review, comment 11; risk 3). The
+      comment is how a view story finds the class names without guessing.
+  - decision: >-
+      The phone context bar is a CSS-only wrap in a fixed order unless the addendum chose the disclosure.
+      The legend stays outside it and visible.
+    rationale: >-
+      Its markup is in three page files this story does not edit. Brief rule (a) requires the legend
+      wherever either palette shows.
+  - decision: >-
+      The static edge hint is built here, not in polish-non-motion.
+    rationale: >-
+      Polish is on the "could cut" list, and on a phone the hint is the only sign that a table scrolls
+      sideways (outline review, comment 11). It is the seventh item of the polish list, moved.
+  - decision: >-
+      Checks 2 and 3 are met on all 15 route views through shared selectors in globals.css, scoped tightly
+      enough to out-rank per-view rules (for example under `.shell .page`), never with `!important`.
+    rationale: >-
+      Nine views outside the six have no fix story, and their control sizes live in per-view files this
+      story does not own, such as overview.css and metric-tree.css (outline review, comment 12). Per-view
+      stylesheets load after globals.css, so equal specificity would lose.
+  - decision: >-
+      This story changes no page.tsx and leaves the pages' `import` lines for states-table.css and flows.css
+      as they are. Each view story owns the import lines in its own page.
+    rationale: >-
+      Keeping page files out of the shell track is what lets the view stories run side by side on disjoint
+      files.
+  - decision: >-
+      "Its own" page: states-table.css belongs to the States table; flows.css belongs to the two views in
+      ui/app/sets/[setId]/flows/. After the move flows.css keeps a Flows table section (mobile-flows-table)
+      and a Flow detail section (mobile-flow-detail, which depends on mobile-flows-table).
+    rationale: >-
+      The outline's criterion 8 says no remaining rule serves another page, while mobile-flow-detail still
+      lists flows.css. Both hold when rules used by both flows views move out and each remaining rule
+      serves one of them.
+cross_cutting:
+  # documentation applies. crawl-safety and snapshot-schema-sync were evaluated and do not apply: nothing
+  # under src/ changes and no snapshot field changes. The concerns hive-wiring-and-guards adds in Step 4 are
+  # evaluated at execute time from the concerns file.
+  - concern: documentation
+    action: >-
+      scenarios/ui-quality/thresholds.yaml changes `source` to `mobile-addendum` and takes its values. The
+      comment that heads the shared-pattern section of globals.css documents each shared class. The header
+      comments of states-table.css and flows.css are updated to say which rules moved to globals.css. No
+      README or docs/ file changes here; the mobile addendum is not edited.
+risks:
+  - severity: high
+    description: >-
+      Shared files collide in fix round 1: states-table.css is imported by four views and flows.css by two
+      (outline risk 3).
+    mitigation: >-
+      This story runs alone and first on the shell track, moves the shared rules, and changes no page file.
+      After it merges, one full run of both Playwright configs and one `npm test` run must hold before wave 2
+      is dispatched.
+  - severity: medium
+    description: >-
+      A shared selector wide enough to reach per-view controls also changes desktop.
+    mitigation: >-
+      Every such rule sits under `(max-width: 720px), (pointer: coarse)`. Desktop captures are compared with
+      the baseline by hash and every difference is listed with its reason.
+  - severity: medium
+    description: >-
+      Moving a rule changes its position in the cascade and a page renders differently.
+    mitigation: >-
+      Moved rules keep their declarations and their relative order; the existing desktop suite and the
+      desktop capture comparison catch a change.
+  - severity: low
+    description: >-
+      The CSS-only context bar cannot meet the order the addendum states (outline risk 22).
+    mitigation: >-
+      The addendum may choose the disclosure. This story then builds its classes and reports that the three
+      view stories adopt the markup.
+  - severity: low
+    description: >-
+      Re-recording known-failure files hides a regression (outline risk 14).
+    mitigation: >-
+      One file per view and check; a file can only expect a failure; the diff of ui/e2e/known-failures/ is
+      reviewed file by file, and each file names a fix story or `intake`.
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (5) Card and sort-select rules exist as shared classes in globals.css. mobile-states-table,
+      mobile-flows-table and mobile-flow-detail use them and add no card rule of their own.
+      (6) The phone context bar is a CSS-only wrap in a fixed order, built here, because its markup sits in
+      three page files this story does not edit. The legend stays outside it and visible.
+      (7) Tables that scroll sideways show a static edge hint.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) Target-size rules apply at (max-width: 720px) or (pointer: coarse); layout rules stay on width.
+      (2) Checks 2 and 3 hold on all 15 route views at phone and tablet size through shared selectors in
+      globals.css, including form controls whose sizes are set in per-view files such as overview.css:27
+      and metric-tree.css:20. (3) Any view still failing check 11 is listed for the next intake.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Rules for this phase: one writer at a time for the shell (mobile-foundation, then
+      a11y-motion-forced-colors, then polish-non-motion). A view story owns its page, its own components, its
+      stylesheet, its desktop spec, its phone spec, its C1 file and its C8 files; it asks for shell changes
+      in its report.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      C9. Owner: mobile-projects-harness creates it with the design discussion's values;
+      clean-checks-gesture-lazy sets lazy_distance_px; mobile-foundation replaces the values with the
+      addendum's and, in the same story, re-records the C8 files against the new values.
+  - path: /pantheon/scratch/ariadne/plan-ui-quality/reviews/ui-designer-outline-review.md
+    relevant_excerpt: |
+      11. mobile-foundation acceptance names no shared phone pattern, so parallel lanes will each invent one.
+      Add: Card and sort-select rules as shared classes in globals.css. The phone context bar. Its markup is
+      in three page files (states/page.tsx:462, flows/page.tsx:526, compare/page.tsx:302) and this story
+      edits no page. The static edge hint on tables that scroll sideways, moved here from polish-non-motion.

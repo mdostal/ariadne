@@ -1,0 +1,167 @@
+name: ui-quality-passes
+title: "Ariadne: every UI quality pass on its own interfaces, graded by SimMan visual users"
+description: >-
+  The product owner asked that Ariadne's own UI go through every quality pass and be graded: SimMan
+  with "visual users", a mobile pass, a performance pass, and the other UI passes. The epic covers 18
+  views across three interfaces: 15 route views in ui/, the chart viewer's graph and table, and the
+  guide client's card. It is two halves:
+  - the tool half teaches SimMan to judge a stored screenshot against a rubric from a persona's point
+    of view, through seven stacked PRs on one pinned, append-only integration branch in
+    firefly-events/simman (no merge to its main gates anything; no tag is pushed)
+  - the product half uses that grade beside deterministic checks to find and fix what is wrong, in at
+    most two fix rounds: shared mobile rules first, then one story per view, beside the performance
+    fixes (t-038, t-047, t-048, t-049; t-051 only if its check holds)
+  The gate per view is the deterministic checks and tests plus no open confirmed blocker or major
+  finding; the grade advises. The epic ends with a committed before-and-after scorecard over all 18
+  views, with total vision spend under USD 100 from a committed ledger. Out of scope: SimMan as a
+  scoring family for other apps, access from a real phone, crawler and queue items t-045, t-046 and
+  t-050, rebuilding the chart viewer, a third fix round.
+target_codebase: /pantheon/code/ariadne
+methodology: bdd
+version_bump: minor
+sidecar_retention: committed
+
+git_flow:
+  base_branch: dev
+  branch_strategy: per-epic
+
+depends_on_epic: ui-complexity-scoring
+# The base moves when the previous plan lands: it becomes the landed equivalent of 7567073 (the merged
+# tree on lane/merge-main) plus the contrast-port commit (89f0e44 on lane/contrast-port, or its landed
+# equivalent). epic-base-and-timing re-pins it.
+planned_base_ref: "7567073"   # 7567073a9b10ac474ec9015449e047eb407dd324
+
+planning_team:
+  matched_tags: [ui, testing, performance, accessibility, cross-repo, security]
+  roster: [researcher, technical-writer, tpm, architect, ui-designer]
+  per_tag_reasoning:
+    ui: "Eighteen views across three interfaces get phone and tablet layouts, design review, visual QA and polish."
+    testing: "The epic is a test and grading effort: SimMan visual users, eleven deterministic clean checks, keyboard specs, accessibility-tree snapshots and a calibration set."
+    performance: "Four open findings of the Epic 1 performance audit are fixed against measured budgets on counts, bytes and CPU."
+    accessibility: "Keyboard assertions, accessibility-tree snapshots, reduced-motion and forced-colours modes, target sizes and the contrast stage report."
+    cross-repo: "Seven stacked PRs go to the public firefly-events/simman repository, and Ariadne runs SimMan from a pinned SHA of its integration branch."
+    security: "Screenshots and report evidence leave the host for a hosted model, a Portunus key enters a tool whose report can carry its config, and a model picks click targets in a UI whose writes spawn processes."
+  confidence: matched
+  gate_decisions:
+    ui: included          # has_ui: true
+    testing: included
+    performance: included
+    accessibility: included
+    cross-repo: included
+    security: included
+  planning_gates:
+    - "Design discussion: revised (rev 2) after the grill (round 1, 31 findings) and the team review by the architect and the ui-designer."
+    - "Delivery plans: a horizontal plan and a vertical plan were both written; the structured outline supersedes them where they differ."
+    - "Structured outline: reviewed twice (architect, 34 comments; ui-designer, 27 comments) and revised to rev 2."
+    - "Owner questions: the seven open decisions in the outline's Part 8 proceed on their defaults; none blocks a story."
+
+specialist_phases:
+  - {trigger: "security:plan-audit", placement: pre-exec, raised_by: architect, stories: [sandbox-start-fail-closed, proof-grade-home, simman-pr2-read-only, simman-pr3-report-evidence, simman-pr5-judge-stored-image, fix-round-1-intake, fix-round-2-intake, simman-branch-proto-judge], note: "Phase P0. simman-branch-proto-judge waits for it; its findings become acceptance criteria on the seven security-reviewed stories."}
+  - {trigger: "performance:audit", placement: post-exec, raised_by: architect, stories: [perf-states-pagination, perf-graph-layout-cache, perf-read-caches, perf-screenshot-route, perf-lossy-webp-check, perf-baseline-budgets], note: "Phase P-post. An independent re-measurement of the before-and-after numbers."}
+  - {trigger: "security:impl-audit", placement: append, raised_by: tpm, stories: [sandbox-start-fail-closed, proof-grade-home, simman-pr2-read-only, simman-pr3-report-evidence, simman-pr5-judge-stored-image, fix-round-1-intake, fix-round-2-intake], note: "Appended to these seven stories as sidecar_agents: [security-reviewer]."}
+  - {trigger: "ui:major", placement: story, raised_by: ui-designer, stories: [mobile-addendum], note: "This Hive version has no specialist phase for the trigger, so it is carried as the mobile-addendum story, with mobile-foundation and the six mobile view stories behind it."}
+
+docs:
+  research_brief: docs/research-brief.md
+  design_discussion: docs/design-discussion.md
+  grill_record: docs/grill-record.md
+  horizontal_plan: docs/horizontal-plan.md
+  vertical_plan: docs/vertical-plan.md
+  structured_outline: docs/structured-outline.md   # rev 2: the source of truth
+
+# 63 stories written up front, in step order. A depends_on id that starts fix-r1- or fix-r2- is a
+# placeholder (see `placeholders` below). `parallel` repeats the story's parallel_rationale; serial
+# stories carry none.
+stories:
+  # step 1
+  - {id: epic-base-and-timing, step: 1, complexity: low, depends_on: [], title: "Bring the epic branch onto the base and take the first measurements"}
+  - {id: simman-branch-proto-judge, step: 1, complexity: medium, depends_on: [], parallel: bounded-slice, title: "SimMan integration branch and a prototype judge of a stored image"}
+  - {id: sandbox-start-fail-closed, step: 1, complexity: medium, depends_on: [epic-base-and-timing], parallel: bounded-slice, title: "ui-sandbox.sh with a fail-closed start, stop and a minimal build"}
+  - {id: e2e-per-lane-ports, step: 1, complexity: medium, depends_on: [epic-base-and-timing], parallel: bounded-slice, title: "The browser suite takes its ports and root from a slot number"}
+  - {id: proof-grade-home, step: 1, complexity: medium, depends_on: [simman-branch-proto-judge, sandbox-start-fail-closed], title: "desktop-operator scores the home view against the sandbox"}
+  # step 2
+  - {id: simman-pr1-provider-fix, step: 2, complexity: medium, depends_on: [proof-grade-home], parallel: bounded-slice, title: "SimMan PR 1: a default model per provider, a provider-aware doctor, raised output tokens, configurable temperature and thinking"}
+  - {id: simman-pr2-read-only, step: 2, complexity: medium, depends_on: [simman-pr1-provider-fix], parallel: bounded-slice, title: "SimMan PR 2: a method-aware block rule and --read-only"}
+  - {id: simman-pr3-report-evidence, step: 2, complexity: high, depends_on: [simman-pr2-read-only], parallel: bounded-slice, title: "SimMan PR 3: --report, evidence per step, the build id, a viewport capture option and the skip-verify flag"}
+  - {id: sandbox-build-by-sha, step: 2, complexity: medium, depends_on: [sandbox-start-fail-closed], parallel: bounded-slice, title: "build keyed by SHA, with its own stubs"}
+  - {id: seed-worst-case-fixture, step: 2, complexity: medium, depends_on: [epic-base-and-timing, sandbox-start-fail-closed], parallel: bounded-slice, title: "A fixture that stresses every layout"}
+  - {id: sandbox-seed-freeze, step: 2, complexity: medium, depends_on: [sandbox-build-by-sha, seed-worst-case-fixture], parallel: bounded-slice, title: "A frozen, indexed and archived seed"}
+  - {id: view-manifest, step: 2, complexity: medium, depends_on: [epic-base-and-timing], parallel: bounded-slice, title: "18 view entries, the sizes table, a loader and a schema test"}
+  - {id: capture-route-views, step: 2, complexity: medium, depends_on: [simman-pr3-report-evidence, sandbox-seed-freeze, view-manifest], parallel: bounded-slice, title: "Scenario generator and capture runner; 15 route views, read-only, with no key"}
+  - {id: sandbox-self-crawl, step: 2, complexity: medium, depends_on: [sandbox-seed-freeze], parallel: bounded-slice, title: "A snapshot of Ariadne's own UI from a look instance"}
+  - {id: sandbox-viewer-guide, step: 2, complexity: medium, depends_on: [sandbox-seed-freeze, capture-route-views], parallel: bounded-slice, title: "Serve the chart site and the guide server from the seed; capture their three views"}
+  # step 3
+  - {id: simman-pr4-provider-shape-judge-role, step: 3, complexity: high, depends_on: [simman-pr3-report-evidence], parallel: bounded-slice, title: "SimMan PR 4: every adapter returns text, usage and model version; a judge role"}
+  - {id: simman-pr5-judge-stored-image, step: 3, complexity: high, depends_on: [simman-pr4-provider-shape-judge-role], parallel: bounded-slice, title: "SimMan PR 5: simman judge, hardened: score a stored image against a rubric as a persona"}
+  - {id: rubric-core-two-personas, step: 3, complexity: medium, depends_on: [proof-grade-home, view-manifest], parallel: bounded-slice, title: "The rubric file with seven anchored criteria, severity and first-grade applicability, plus the desktop-operator and phone-check-in personas"}
+  - {id: calibration-set, step: 3, complexity: medium, depends_on: [sandbox-seed-freeze, rubric-core-two-personas], parallel: bounded-slice, title: "The calibration set, about 30 seeded-defect images, 20 clean references and one injection pair, made by a script from the frozen seed"}
+  - {id: scorecard-builder, step: 3, complexity: medium, depends_on: [proof-grade-home, view-manifest], parallel: bounded-slice, title: "Scorecard builder that turns judge reports, known-failure files and the view manifest into a Markdown and JSON scorecard, with the finding id rule"}
+  - {id: calibration-run, step: 3, complexity: medium, depends_on: [simman-pr5-judge-stored-image, calibration-set], title: "Judge the calibration set with each candidate model, choose the judge on evidence, write the judge settings and reference, and state the projected spend"}
+  - {id: baseline-first-grade, step: 3, complexity: medium, depends_on: [calibration-run, capture-route-views, sandbox-viewer-guide, scorecard-builder], title: "Judge the stored baseline images as two personas in one session and commit the first scorecard"}
+  # step 4
+  - {id: mobile-projects-harness, step: 4, complexity: medium, depends_on: [e2e-per-lane-ports, sandbox-seed-freeze, view-manifest], parallel: bounded-slice, title: "The sandbox Playwright config, its projects, the sweep and the known-failure mechanism"}
+  - {id: clean-checks-geometry, step: 4, complexity: high, depends_on: [mobile-projects-harness], parallel: bounded-slice, title: "Clean checks 2, 3, 4, 9, 10 and 11 as geometry assertions on every view"}
+  - {id: clean-checks-gesture-lazy, step: 4, complexity: medium, depends_on: [mobile-projects-harness], parallel: bounded-slice, title: "Clean checks 5 and 6, the two time-based ones (scroll ownership with a synthesized gesture, lazy thumbnails)"}
+  - {id: a11y-keyboard-specs, step: 4, complexity: medium, depends_on: [e2e-per-lane-ports, mobile-projects-harness], parallel: bounded-slice, title: "Keyboard assertions for the seven views that lack them, in seven new spec files"}
+  - {id: a11y-tree-snapshots, step: 4, complexity: medium, depends_on: [mobile-projects-harness], parallel: bounded-slice, title: "Aria-snapshot assertions for the 15 route views (a tree review, not a screen-reader pass)"}
+  - {id: viewer-guide-checks, step: 4, complexity: medium, depends_on: [epic-base-and-timing], parallel: bounded-slice, title: "Axe, size and reduced-motion tests for the chart viewer and the guide client"}
+  - {id: perf-scripts-restore, step: 4, complexity: medium, depends_on: [epic-base-and-timing, sandbox-start-fail-closed], parallel: bounded-slice, title: "Restore the performance audit's 12 scripts and show they reproduce its structure counts"}
+  - {id: perf-baseline-budgets, step: 4, complexity: high, depends_on: [perf-scripts-restore, sandbox-seed-freeze, view-manifest, mobile-projects-harness], parallel: bounded-slice, title: "Re-baseline at three data sizes, write the budgets, add the phone profile and the A/B harness"}
+  - {id: hive-wiring-and-guards, step: 4, complexity: low, depends_on: [epic-base-and-timing], parallel: bounded-slice, title: "Refresh the project profile, add three concerns, make the source guards walk the tree, and guard the animation rule"}
+  - {id: design-review-polish-audit, step: 4, complexity: medium, depends_on: [hive-wiring-and-guards], parallel: read-only, title: "Implementation design review of the built UI, then the polish audit, as two reports"}
+  - {id: visual-qa-report, step: 4, complexity: medium, depends_on: [hive-wiring-and-guards, capture-route-views], parallel: read-only, title: "Visual QA of the built desktop views, paired with the stored captures and the approved wireframes"}
+  - {id: a11y-contrast-stage-report, step: 4, complexity: low, depends_on: [sandbox-self-crawl], parallel: read-only, title: "Ariadne's contrast stage run on its own pages, as a report that informs the readability cells"}
+  # step 5
+  - {id: mobile-addendum, step: 5, complexity: high, depends_on: [capture-route-views], parallel: read-only, title: "Write the mobile addendum: six views at 390 and 768, cross-cutting rules and proposed brief edits, drawn against the stored captures"}
+  # step 6
+  - {id: fix-round-1-intake, step: 6, complexity: medium, depends_on: [baseline-first-grade, clean-checks-geometry, clean-checks-gesture-lazy, a11y-keyboard-specs, a11y-tree-snapshots, viewer-guide-checks, perf-baseline-budgets, design-review-polish-audit, visual-qa-report], title: "Round-1 intake that turns known-failure files and confirmed findings into fix stories, creates the findings file and fills at most eight placeholders"}
+  - {id: mobile-foundation, step: 6, complexity: high, depends_on: [fix-round-1-intake, mobile-addendum], title: "Mobile foundation: the pointer rule, shared card, sort-select, context-bar and edge-hint patterns, and shared rules moved to the shell"}
+  - {id: perf-states-pagination, step: 6, complexity: high, depends_on: [fix-round-1-intake], parallel: bounded-slice, title: "t-049: paginate the States table by a page URL parameter, with a shared Pager and asserted byte and node budgets"}
+  - {id: perf-graph-layout-cache, step: 6, complexity: medium, depends_on: [fix-round-1-intake], parallel: bounded-slice, title: "t-047: cache the App graph's layout positions in the browser by graphHash, so a second visit runs no layout"}
+  - {id: perf-read-caches, step: 6, complexity: medium, depends_on: [fix-round-1-intake], parallel: bounded-slice, title: "t-048: validate the read caches with stat before hashing, and cache summarizeRun by the same key"}
+  - {id: perf-screenshot-route, step: 6, complexity: medium, depends_on: [fix-round-1-intake], parallel: bounded-slice, title: "t-038: one graph parse per snapshot behind the screenshot route, and lazy thumbnails that reserve their size"}
+  - {id: perf-lossy-webp-check, step: 6, complexity: medium, depends_on: [fix-round-1-intake], parallel: bounded-slice, title: "t-051, conditional: store screenshots as lossy WebP at quality 0.8 only if the mask and overlay checks hold on re-encoded images"}
+  - {id: drift-measure-action, step: 6, complexity: low, depends_on: [fix-round-1-intake], parallel: bounded-slice, title: "Show the Measure action, labelled \"Measure this snapshot\", in place of CLI text on State detail and App overview"}
+  - {id: viewer-fixes, step: 6, complexity: medium, depends_on: [fix-round-1-intake, mobile-addendum], parallel: bounded-slice, title: "Chart viewer: a neutral ramp labelled \"digest score (uncalibrated)\", type sizes, 44px targets, reduced motion, Pantheon token values and square corners"}
+  - {id: guide-fixes, step: 6, complexity: low, depends_on: [fix-round-1-intake], parallel: bounded-slice, title: "Guide client: no transition under reduced motion, a 44x44 hit area and a visible focus style on \"Stop\", and a card clamped to the screen"}
+  - {id: mobile-app-graph, step: 6, complexity: high, depends_on: [mobile-foundation, perf-graph-layout-cache], parallel: bounded-slice, title: "App graph in the phone layout: list first, a List / Map switch in the URL, a capped map with Explore mode"}
+  - {id: mobile-state-detail, step: 6, complexity: high, depends_on: [mobile-foundation, drift-measure-action], parallel: bounded-slice, title: "State detail in the phone layout: one scroll owner, a fit-width preview cropped to the fold, a full-screen viewer, two-line metric-tree rows"}
+  - {id: mobile-states-table, step: 6, complexity: medium, depends_on: [mobile-foundation, perf-states-pagination], parallel: bounded-slice, title: "States table in the phone layout: ranked cards from one DOM, sort as a select, 44px rows on touch"}
+  - {id: mobile-flows-table, step: 6, complexity: medium, depends_on: [mobile-foundation], parallel: bounded-slice, title: "Flows table in the phone layout: one member at a time, a card per flow, sort as a select"}
+  - {id: mobile-viewport-compare, step: 6, complexity: medium, depends_on: [mobile-foundation], parallel: bounded-slice, title: "Viewport compare in the phone layout: keep the comparison, leaf name on its own row, up to three equal columns"}
+  - {id: a11y-motion-forced-colors, step: 6, complexity: medium, depends_on: [mobile-foundation], title: "Forced-colors and reduced-motion rules with named assertions on all 15 route views"}
+  - {id: mobile-flow-detail, step: 6, complexity: medium, depends_on: [mobile-state-detail, mobile-flows-table], parallel: bounded-slice, title: "Flow detail in the phone layout: steps as cards with cropped, lazy thumbnails and a full-width seam band"}
+  - {id: drift-skeletons-error, step: 6, complexity: medium, depends_on: [mobile-app-graph, mobile-states-table, mobile-viewport-compare, mobile-flow-detail, perf-read-caches, perf-screenshot-route], title: "A route-level error panel (error.tsx), static image placeholders, and a static skeleton only on views with a measured wait of over one second"}
+  - {id: polish-non-motion, step: 6, complexity: medium, depends_on: [a11y-motion-forced-colors, drift-skeletons-error], title: "The non-motion polish list: hover inside (hover: hover), the addendum's pressed state, tabular numerals, per-page titles, scroll margins and one shared SnapshotTabs"}
+  - {id: visual-qa-mobile, step: 6, complexity: medium, depends_on: [mobile-app-graph, mobile-state-detail, mobile-states-table, mobile-flows-table, mobile-viewport-compare, mobile-flow-detail, mobile-addendum], parallel: read-only, title: "Visual QA of the built phone and tablet layouts against the mobile addendum"}
+  # step 7
+  - {id: simman-pr6-look-step, step: 7, complexity: medium, depends_on: [simman-pr5-judge-stored-image], parallel: bounded-slice, title: "SimMan PR 6: a look step with scroll stops, and colour-scheme emulation"}
+  - {id: simman-pr7-personas, step: 7, complexity: medium, depends_on: [simman-pr6-look-step], parallel: bounded-slice, title: "SimMan PR 7: personas at run time"}
+  - {id: roster-full-act-scenarios, step: 7, complexity: medium, depends_on: [rubric-core-two-personas, simman-pr6-look-step, calibration-run, capture-route-views], parallel: bounded-slice, title: "Five personas, the dark sweep, the full applicability table, five act scenarios, scroll stops in the generator and two more calibration kinds"}
+  - {id: baseline-full-capture, step: 7, complexity: medium, depends_on: [simman-pr7-personas, roster-full-act-scenarios, baseline-first-grade], parallel: read-only, title: "Serve the kept unfixed build from the frozen seed again and capture it at full width, with look images at every roster size and before-and-after pairs per write flow"}
+  - {id: regrade-round-1, step: 7, complexity: medium, depends_on: [baseline-full-capture, fix-round-1-intake, mobile-foundation, perf-states-pagination, perf-graph-layout-cache, perf-read-caches, perf-screenshot-route, perf-lossy-webp-check, drift-measure-action, viewer-fixes, guide-fixes, mobile-app-graph, mobile-state-detail, mobile-states-table, mobile-flows-table, mobile-viewport-compare, a11y-motion-forced-colors, mobile-flow-detail, drift-skeletons-error, polish-non-motion, visual-qa-mobile, fix-r1-01, fix-r1-02, fix-r1-03, fix-r1-04, fix-r1-05, fix-r1-06, fix-r1-07, fix-r1-08], title: "Capture the round-1 build at full width, judge it beside the unfixed build in one session, commit the re-grade scorecard and apply the stop rule"}
+  # step 8
+  - {id: fix-round-2-intake, step: 8, complexity: low, depends_on: [regrade-round-1, visual-qa-mobile], title: "Round-2 intake that takes only failed checks and open confirmed blocker and major findings, closes round-1 findings on evidence and fills at most six placeholders"}
+  # step 9
+  - {id: final-grade-scorecard, step: 9, complexity: medium, depends_on: [regrade-round-1, fix-r2-01, fix-r2-02, fix-r2-03, fix-r2-04, fix-r2-05, fix-r2-06], title: "Final capture, one paired judging session with the baseline images re-judged, the before-and-after scorecard, the design of record and the closing of findings"}
+  # step 10
+  - {id: stretch-self-complexity, step: 10, complexity: high, depends_on: [final-grade-scorecard, sandbox-self-crawl], title: "Ariadne's own raw complexity values for its own UI, baseline and final, as one column on the final scorecard outside the gate"}
+
+# 14 placeholder fix stories. They have no file until their intake story runs. A placeholder that its
+# intake story closes as deferred counts as satisfied for the stories that depend on it.
+placeholder_sizing_rule: "One view or one shared file set, and one class of defect; low or medium (a finding that would be high is split by view or goes to triage); no new component; no transition or animation; done when the named check holds and its known-failure file is gone, or the confirming agent answers `fixed` on a new capture; a placeholder that touches ui/app/globals.css, ui/app/layout.tsx or a shared component loses its parallel marker and joins the shell track; eight in round 1 and six in round 2, never raised mid-round."
+placeholders:
+  - {id: fix-r1-01, step: 6, written_by: fix-round-1-intake, depends_on: [fix-round-1-intake], parallel: variation}
+  - {id: fix-r1-02, step: 6, written_by: fix-round-1-intake, depends_on: [fix-round-1-intake], parallel: variation}
+  - {id: fix-r1-03, step: 6, written_by: fix-round-1-intake, depends_on: [fix-round-1-intake], parallel: variation}
+  - {id: fix-r1-04, step: 6, written_by: fix-round-1-intake, depends_on: [fix-round-1-intake], parallel: variation}
+  - {id: fix-r1-05, step: 6, written_by: fix-round-1-intake, depends_on: [fix-round-1-intake], parallel: variation}
+  - {id: fix-r1-06, step: 6, written_by: fix-round-1-intake, depends_on: [fix-round-1-intake], parallel: variation}
+  - {id: fix-r1-07, step: 6, written_by: fix-round-1-intake, depends_on: [fix-round-1-intake], parallel: variation}
+  - {id: fix-r1-08, step: 6, written_by: fix-round-1-intake, depends_on: [fix-round-1-intake], parallel: variation}
+  - {id: fix-r2-01, step: 8, written_by: fix-round-2-intake, depends_on: [fix-round-2-intake], parallel: variation}
+  - {id: fix-r2-02, step: 8, written_by: fix-round-2-intake, depends_on: [fix-round-2-intake], parallel: variation}
+  - {id: fix-r2-03, step: 8, written_by: fix-round-2-intake, depends_on: [fix-round-2-intake], parallel: variation}
+  - {id: fix-r2-04, step: 8, written_by: fix-round-2-intake, depends_on: [fix-round-2-intake], parallel: variation}
+  - {id: fix-r2-05, step: 8, written_by: fix-round-2-intake, depends_on: [fix-round-2-intake], parallel: variation}
+  - {id: fix-r2-06, step: 8, written_by: fix-round-2-intake, depends_on: [fix-round-2-intake], parallel: variation}

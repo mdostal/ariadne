@@ -1,0 +1,349 @@
+id: simman-pr4-provider-shape-judge-role
+epic: ui-quality-passes
+title: "SimMan PR 4: every adapter returns text, usage and model version; a judge role"
+status: pending
+complexity: high
+methodology: bdd
+step: 3
+depends_on: [simman-pr3-report-evidence]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: simman.runs_reporting_token_usage
+  direction: up
+  unit: ratio
+  baseline: 0
+  target: 1
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Share of SimMan runs with at least one vision call whose run report carries non-zero `usage`. Before this PR it is 0 (no adapter returns tokens). Read it from the report of the PR 4 smoke run (1 of 1 expected) and from the unit tests that assert the return shape for every adapter."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  The fourth of seven stacked SimMan PRs. Two changes that the judge (PR 5) and the spend ledger need:
+  1. Every adapter in engine/providers.mjs returns `{ text, usage, model_version }` where it returns a bare
+     string today (:116, :133, :154). The three callers read `.text`: locate and verify in
+     engine/flow-runner.mjs (through `ask()` at :67-76; the reply is parsed at :139 and :162) and the plan
+     synthesis in agent/synthesize.mjs:206. Every existing test holds unchanged.
+  2. A `judge` role joins grounding, verify and synth in cli/config.mjs (`ROLES` at :28), with its own
+     provider and model. The run report names the model per role, and carries total usage.
+
+  It feeds three fields of the judge report (contract C4): `usage`, `model.reported` and `request`; and
+  `usage` in the run report (C5). With it, a judging session can stop when the reported model version changes,
+  and ledger lines hold measured tokens where they held estimates.
+
+  The code lives in SimMan (/pantheon/code/simman, remote firefly-events/simman). This story file, its review
+  verdict and its done state live in Ariadne's .pHive/.
+
+  Branches and the pin.
+  - Base branch: PR 3's branch (`feat/report-evidence`, or the second PR on top of it if PR 3 was split). PR
+    branch: proposed name `feat/provider-return-shape`. The PR is opened on top of PR 3's branch, fourth in the
+    stack.
+  - Integration branch: the one append-only branch `simman-branch-proto-judge` cut from c7d8643 (proposed name
+    `integration/judge`). It takes this PR's branch by a merge commit after PR 3's, with a plain push. It is
+    never rebased, reset or force-pushed. The candidate SHA is the integration head after the merge.
+  - The pin (C7, scenarios/ui-quality/simman.pin, one 40-character SHA) moves to the candidate SHA only after
+    the smoke run of C17, run by scripts/ui-quality/simman-smoke.ts: (1) `npm test` holds in the integration
+    worktree at the candidate SHA; (2) a sandbox instance is started in `look` mode with `data: fixture`;
+    (3) scenarios/ui-quality/smoke/simman-pr4-provider-shape-judge-role.yaml (one `vision` step against a
+    fixture page) runs against the base URL from the instance's state file (C6); (4) the exit code is 0 and
+    the report has non-zero usage; (5) a ledger line of kind `smoke` is appended (C14), now with measured
+    tokens; (6) one commit on feat/ui-quality-passes writes the SHA to the pin.
+  - This smoke run has a vision step, so it holds a vision key (locked decision 6). simman-smoke.ts resolves
+    it into the child process only; this story adds no key handling.
+  - Split rule from the outline: if the story runs longer than a day and a half, it is split into two PRs,
+    "return shape" first and "judge role" on top. The integration branch takes both in order, the smoke run
+    and the pin move follow the second, and PR 5 is based on the second.
+
+  Public repository. firefly-events/simman is public, and its release workflow publishes to npm when a `v*`
+  tag is pushed. Nothing this story pushes there (code, fixtures, commit messages, PR title or body) may
+  contain an Ariadne screenshot, a `/pantheon` path or a vault entry name. Public tests use a faked `fetch`
+  and SimMan's own fixtures; the smoke evidence stays in /pantheon scratch. No `v*` tag is pushed and
+  `npm version` is not run.
+
+  DO: the return shape of all three adapters and `askVision`, the three callers, the usage total in the run
+  report, the `judge` role, tests and docs, the PR, the merge, the smoke scenario, the ledger line, the pin.
+  DO NOT: call the judge role from a run (the look step is PR 6); add `simman judge` (PR 5); change what a
+  run prints on stdout; add a field to the report allowlist (PR 3 already names `usage` and writes a model for
+  every role); change request settings (PR 1); merge to `main`; push a tag; rewrite the integration branch.
+  All six bdd steps apply.
+acceptance_criteria:
+  - >-
+    Given any adapter in engine/providers.mjs and a provider response, when `askVision` resolves, then its
+    value is an object `{ text, usage, model_version }`: `text` is the string returned today, `usage` holds
+    the input and output token counts the provider reported, and `model_version` is the model version the
+    provider reported.
+  - >-
+    Given the new return shape, when locate, verify and the plan synthesis run, then each reads `.text`, and
+    every test that held on PR 3's branch holds with no change to the test.
+  - >-
+    Given a config file with a `judge` block, when providers are resolved, then the `judge` role has its own
+    provider and model, separate from grounding, verify and synth, and its per-role temperature and thinking
+    from PR 1 apply to it only.
+  - >-
+    Given a run with `--report`, when the report is written, then it names the model for every role, the
+    `judge` role included, and no role's key.
+  - >-
+    Given a run with `--report` that made vision calls, when the report is written, then it carries the total
+    usage of the run: the number of calls and the summed input and output tokens.
+  - >-
+    Given the PR branch, when `scripts/env.sh npm --prefix <worktree> test` runs, then every test holds.
+  - >-
+    Given the candidate SHA on the integration branch and a sandbox instance in `look` mode with
+    `data: fixture`, when scenarios/ui-quality/smoke/simman-pr4-provider-shape-judge-role.yaml (one `vision`
+    step against a fixture page) runs with `--read-only --report <file> --build-id <sha>`, then the exit code
+    is 0, the report's usage is non-zero, and one ledger line of kind `smoke` with the measured tokens is
+    appended to docs/ui-quality/spend-ledger.jsonl.
+  - >-
+    Given a green `npm test` in the integration worktree at the candidate SHA and a succeeded smoke run, when
+    the story is integrated, then one commit on feat/ui-quality-passes sets scenarios/ui-quality/simman.pin to
+    that 40-character SHA, a PR from the PR branch is open on top of PR 3's branch, and the integration branch
+    was only added to (no force-push, rebase or reset).
+  - >-
+    Given the PR branch, its commit messages and the PR title and body, when they are searched, then there is
+    no Ariadne screenshot, no `/pantheon` path and no vault entry name; and `git ls-remote --tags origin` lists
+    exactly the tags it listed before the story (v0.1.1 and v0.2.0): no `v*` tag was pushed.
+  - >-
+    Given the story has run for a day and a half and is not done, when the builder reports, then it is split
+    into a "return shape" PR and a "judge role" PR on top of it, and the smoke run and the pin move follow the
+    second.
+steps:
+  - id: research
+    description: >-
+      Read SimMan at PR 3's branch: engine/providers.mjs (what each adapter reads from its response at :116,
+      :133 and :154, and `askVision` at :165-200), engine/flow-runner.mjs (:67-76 `ask`, :127-143 locate,
+      :151-176 verify, and PR 3's evidence sink), agent/synthesize.mjs:199-208, cli/config.mjs (:28 ROLES,
+      :65-90 resolveProviders, :122-127 missingKeyRoles), cli/report.mjs (PR 3's allowlisted builder). Read the
+      prototype judge on the integration branch for where each provider puts token counts and its model
+      version, and docs/ui-quality/proof.md for the providers measured.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/simman-pr4-provider-shape-judge-role.feature in Ariadne from
+      the acceptance criteria: the return shape per adapter, the three callers reading `.text` with existing
+      tests untouched, the `judge` role and its settings, the model per role in the report, total usage, the
+      smoke run with non-zero usage, the pin move and the public-repository rule.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      On `feat/provider-return-shape` from PR 3's branch, in
+      /pantheon/code/worktrees/simman/feat/provider-return-shape: return `{ text, usage, model_version }` from
+      the three adapters and `askVision`; make `ask()` in engine/flow-runner.mjs add each call's usage to the
+      run's evidence sink and hand `.text` to locate and verify; read `.text` in agent/synthesize.mjs; add
+      `judge` to ROLES in cli/config.mjs; update docs/providers.md and CHANGELOG.md. In Ariadne, write
+      scenarios/ui-quality/smoke/simman-pr4-provider-shape-judge-role.yaml.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive tests from the behavior specs: engine/__tests__/providers.test.mjs (the return shape for each
+      adapter through a faked `fetch`, including a response with no usage), cli/__tests__/config.test.mjs (the
+      `judge` role), and the usage total and the model per role in the report. Confirm no existing test file
+      needed an edit to keep holding. Run
+      `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci` and
+      `scripts/env.sh npm --prefix <worktree> test` from the Ariadne checkout.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that every caller of `askVision` reads `.text` (a caller left on the old shape would stringify an
+      object), that existing tests are unchanged, that the run's stdout is unchanged, that the canary-key test
+      of PR 3 still holds with usage and the judge model in the report, that `simman run` does not ask for a
+      judge key, and that the diff, commit messages and PR text hold no Ariadne screenshot, `/pantheon` path
+      or vault entry name.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: >-
+      Push the PR branch and open the PR on top of PR 3's branch. Merge the PR branch into the integration
+      branch with a merge commit and a plain push. Run scripts/ui-quality/simman-smoke.ts through
+      scripts/env.sh for this story's scenario in `look` mode (the six steps of C17). Only when it succeeds,
+      commit the smoke scenario, the ledger line and the new SHA in scenarios/ui-quality/simman.pin to
+      feat/ui-quality-passes. Push no tag.
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/simman
+  ariadne_codebase: /pantheon/code/ariadne
+  path_convention: "A path with the prefix `simman:` is relative to the SimMan worktree (base /pantheon/code/simman at c7d8643). A bare relative path is in the Ariadne repository on feat/ui-quality-passes."
+  tech_stack: {language: "JavaScript ES modules (.mjs), no build step", runtime: "Node 20.19 or later", browser: "playwright ~1.64.1, Chromium only", tests: "node:test through `npm test`", yaml: "js-yaml 4.2.0"}
+  key_files:
+    - {path: "simman:engine/providers.mjs", purpose: "The three adapters return a bare string at :116, :133 and :154; askVision at :165-200 passes it on"}
+    - {path: "simman:engine/flow-runner.mjs", purpose: "`ask` at :67-76 is the one place locate (:127-143, parse at :139) and verify (:151-176) call the provider"}
+    - {path: "simman:agent/synthesize.mjs", purpose: "The plan synthesis calls askVision at :206 and stringifies the result at :207"}
+    - {path: "simman:cli/config.mjs", purpose: "ROLES at :28; resolveProviders builds one config per role at :65-90; missingKeyRoles at :122-127"}
+    - {path: "simman:cli/report.mjs", purpose: "PR 3's allowlisted report builder: it already names `usage` and writes a model for every resolved role"}
+    - {path: "simman:engine/__tests__/providers.test.mjs", purpose: "Adapter tests; the return-shape tests join it"}
+    - {path: "simman:cli/__tests__/config.test.mjs", purpose: "Role resolution tests; the judge-role tests join it"}
+    - {path: "simman:docs/providers.md", purpose: "Documents roles and per-role configuration"}
+    - {path: scripts/ui-quality/simman-smoke.ts, purpose: "NEW in proof-grade-home: runs the six steps of the C17 smoke run"}
+contracts:
+  - id: C4
+    role: "feeds (the judge report is produced by simman-pr5-judge-stored-image)"
+    file: "the report of `simman judge`"
+    fields: |
+      usage:   { calls, retries, input_tokens, output_tokens }  - token counts come from the adapter's `usage`
+      model:   { requested, reported }                           - `reported` is the adapter's `model_version`
+      request: { temperature, thinking, max_output_tokens: 2048, structured_output } - the judge role's settings
+      A session stops and is re-judged when the reported model version changes, so every adapter must return it.
+  - id: C5
+    role: "extends (adds a value for a key the allowlist already names)"
+    file: "the file named by `simman run --report <file>`"
+    fields: |
+      `usage` is absent before PR 4. From this PR the run report carries total usage, and "model names per
+      role" includes the `judge` role. Nothing else in the allowlist changes: schema, scenario, result,
+      simman_sha, model names per role, device, read_only, skip_verify, and per step action, result, basis,
+      screenshot, console[], page_errors[], failed_requests[], blocked[], timing_ms. Never a key, an
+      environment variable or an unredacted query string.
+  - id: C14
+    role: "produces (appends one line)"
+    file: "docs/ui-quality/spend-ledger.jsonl"
+    fields: |
+      { "schema": 1, "ts": …, "story": "simman-pr4-provider-shape-judge-role", "kind": "smoke",
+        "provider": …, "model": …, "calls": …, "input_tokens": …, "output_tokens": …, "usd": …,
+        "estimated": false }
+      Before PR 4 no adapter returns tokens, so earlier lines carry `estimated: true`. From this PR the
+      tokens are the ones the report carries.
+  - id: C17
+    role: "consumes (the SimMan smoke run)"
+    file: "scripts/ui-quality/simman-smoke.ts"
+    fields: |
+      1. `npm test` holds in the integration worktree at the candidate SHA.
+      2. A sandbox instance is started in the mode the story names (`look`), with `data: fixture`.
+      3. The story's scenario, scenarios/ui-quality/smoke/simman-pr4-provider-shape-judge-role.yaml, runs
+         against the instance's base URL.
+      4. The run counts as succeeded when the exit code is 0 and the truth the story names holds (here: the
+         report has non-zero usage).
+      5. A ledger line of kind `smoke` is appended.
+      6. Only then does a commit in Ariadne move the pin to that SHA.
+  - id: C7
+    role: "produces (moves the pin)"
+    file: "scenarios/ui-quality/simman.pin"
+    fields: |
+      One line: a 40-character SHA on the integration branch. The integration branch is append-only.
+  - id: C6
+    role: "consumes (through the smoke run)"
+    file: "<instance>/state.json"
+    fields: |
+      base_url, pid: the base URL comes from this file only, after the liveness check (pid alive, GET 200).
+      mode: `look` here (a deny-all stub, so a vision click on a write control spawns nothing). data: must be
+      `fixture`; vision clicks happen only on fixtures inside the sandbox.
+files_to_modify:
+  - file: "simman:engine/providers.mjs"
+    change: "Each adapter (:104-117, :120-134, :137-155) and askVision (:165-200) return `{ text, usage, model_version }`; the JSDoc return type changes with it"
+  - file: "simman:engine/flow-runner.mjs"
+    change: "`ask` (:67-76) adds each call's usage to the run's evidence sink and returns the text, so locate (:139) and verify (:162) keep parsing a string; runActualFlow (:711-751) accepts a `judge` role block"
+  - file: "simman:agent/synthesize.mjs"
+    change: "Read `.text` from the askVision result at :206-207"
+  - file: "simman:cli/config.mjs"
+    change: "`judge` joins ROLES (:28) and is resolved like every other role, with its own provider, model, temperature and thinking"
+  - file: "simman:docs/providers.md"
+    change: "The return shape of the provider layer and the `judge` role"
+  - file: "simman:engine/__tests__/providers.test.mjs"
+    change: "The return shape for the OpenAI-compatible, Anthropic and Google adapters through a faked fetch; a response with no usage"
+  - file: "simman:cli/__tests__/config.test.mjs"
+    change: "The `judge` role resolves its own provider and model; existing assertions unchanged"
+  - file: "simman:cli/__tests__/report-file.test.mjs"
+    change: "Created by PR 3: add the usage total and the judge model in the report, with the canary-key test still holding (the test for criterion 4; the outline's file list for this PR does not name the file)"
+  - file: "simman:CHANGELOG.md"
+    change: "`[Unreleased]` entry (SimMan's contributing rule; the outline's file list for this PR does not name the file)"
+  - file: scenarios/ui-quality/smoke/simman-pr4-provider-shape-judge-role.yaml
+    change: "NEW (Ariadne): `goto` a fixture view, then one `vision` step on it"
+  - file: scenarios/ui-quality/simman.pin
+    change: "Ariadne, created by proof-grade-home in this epic: its one line becomes the candidate SHA after the smoke run"
+    shared_append: true
+    shared_append_note: "Shared file: many stories move its one line. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
+  - file: docs/ui-quality/spend-ledger.jsonl
+    change: "Ariadne, created by proof-grade-home in this epic: one appended line of kind `smoke` with measured tokens"
+    shared_append: true
+    shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
+code_examples:
+  - title: "An adapter returns a bare string and drops the response's usage and model (engine/providers.mjs:109-116)"
+    file: /pantheon/code/simman/engine/providers.mjs
+    snippet: |
+      const body = {
+        model,
+        temperature: 0,
+        max_tokens: maxTokens,
+        messages: [{ role: 'user', content }],
+      };
+      const j = await postJson(endpoint, headers, body, timeoutMs, 'openai-compat');
+      return j.choices?.[0]?.message?.content ?? '';
+  - title: "The one call site for locate and verify, where `.text` is read and usage is added up (engine/flow-runner.mjs:67-76)"
+    file: /pantheon/code/simman/engine/flow-runner.mjs
+    snippet: |
+      async function ask(b64, text, opts = {}, role = 'grounding') {
+        const cfg = resolveProviderConfig(opts, role);
+        // Legacy local defaults when the caller specified neither endpoint nor model.
+        if ((cfg.provider === 'mlx' || cfg.provider === 'local')) {
+          if (!cfg.endpoint) cfg.endpoint = opts.mlx || DEFAULTS.mlx;
+          if (!cfg.model) cfg.model = opts.model || DEFAULTS.model;
+        }
+        if (cfg.timeoutMs == null) cfg.timeoutMs = opts.timeoutMs ?? DEFAULTS.timeoutMs;
+        return askVision(b64, text, cfg);
+      }
+  - title: "A caller that stringifies the result, which must read `.text` (engine/flow-runner.mjs:139-142)"
+    file: /pantheon/code/simman/engine/flow-runner.mjs
+    snippet: |
+      const ints = (String(raw).match(/-?\d+/g) || []).map(Number);
+      const ix = ints[0] ?? 0;
+      const iy = ints[1] ?? 0;
+      return { found: ix > 0 && iy > 0, ix, iy, W, H, raw: String(raw).trim().slice(0, 140) };
+  - title: "The third caller (agent/synthesize.mjs:206-208)"
+    file: /pantheon/code/simman/agent/synthesize.mjs
+    snippet: |
+      const raw = await askVision(withScreenshot ? ctx.screenshot : null, prompt, cfg);
+      lastRaw = String(raw);
+      const plan = parsePlan(raw);
+  - title: "Roles are a fixed list today (cli/config.mjs:25-28)"
+    file: /pantheon/code/simman/cli/config.mjs
+    snippet: |
+      const HOSTED_MODEL = 'gemini-2.5-flash';
+      const LOCAL_ENDPOINT = 'http://127.0.0.1:8089/v1/chat/completions';
+      const LOCAL_MODEL = 'mlx-community/Qwen2.5-VL-7B-Instruct-4bit';
+      const ROLES = ['grounding', 'verify', 'synth'];
+design_decisions:
+  - decision: "`askVision` and all three adapters return `{ text, usage, model_version }`. `usage` is `{ input_tokens, output_tokens }`, or null when the response carried none; `model_version` is the string the provider reported, or null."
+    rationale: "Acceptance criterion 1, and C4's field names. A local server may report no usage; null says so without inventing a zero. The prototype judge on the integration branch already reads these values from each provider's response, so the mapping is taken from it."
+  - decision: "The engine's `ask` helper unwraps `.text` and adds usage to the evidence sink PR 3 introduced. locate and verify keep receiving a string."
+    rationale: "Criterion 2: existing tests hold unchanged. One unwrap point means a caller cannot be missed inside the engine; the only caller outside it is agent/synthesize.mjs."
+  - decision: "Total usage in the run report is `{ calls, input_tokens, output_tokens }`, summed over every provider call of the run. A call whose response had no usage is counted in `calls` and adds no tokens. stdout is unchanged."
+    rationale: "Criterion 4 and C5. PR 3's allowlist already names `usage`, so this PR supplies the value through the sink and edits no allowlist."
+  - decision: "`judge` is a role like the others: resolved by the same code in cli/config.mjs, with its own provider, model, temperature and thinking. `simman run` does not require a key for it."
+    rationale: "Criterion 3. The role is first called by `simman judge` in PR 5 and by a judging look step in PR 6; a run that never calls it must not fail on its key."
+  - decision: "If the story passes a day and a half it is split into \"return shape\" and \"judge role\"."
+    rationale: "The outline's stated split, and risk 7: the first grade needs PRs 1 to 5, so the track must not stall on one large PR."
+cross_cutting:
+  - {concern: documentation, action: "SimMan: docs/providers.md (the provider layer's return shape; the `judge` role and how to configure it), CHANGELOG.md `[Unreleased]`. Ariadne: no document changes."}
+risks:
+  - {severity: high, description: "A caller is left on the old shape and passes an object where a string was expected, so locate reads no coordinates or synthesis parses no plan.", mitigation: "One unwrap point in the engine; the synthesis caller is changed in the same PR; every existing test must hold unchanged; the smoke run executes a real vision step."}
+  - {severity: medium, description: "Outline risk 7: the SimMan track is slower than planned, and this PR sits on the longest chain.", mitigation: "The stated split into two PRs after a day and a half; the prototype judge can stand in for the first grade."}
+  - {severity: medium, description: "A provider's response puts usage or the model version somewhere else, or leaves it out.", mitigation: "Unit tests per adapter on recorded response shapes, a null value when absent, and the smoke run's non-zero usage on the provider in use."}
+  - {severity: medium, description: "The vision step of the smoke run clicks something that writes.", mitigation: "The instance is in `look` mode with a deny-all stub and `data: fixture`, and the run has `--read-only`."}
+  - {severity: medium, description: "Outline risk 16: a public SimMan branch or PR shows Ariadne material, or a tag publishes to npm.", mitigation: "Tests use a faked fetch; the review step searches the diff, commit messages and PR text; criterion 9 checks the tag list."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      `simman-pr4-provider-shape-judge-role` · Step 3 · high · Every adapter returns text, usage and model
+      version; a `judge` role
+      Depends on: `simman-pr3-report-evidence`. Parallel: bounded-slice: SimMan only. Base branch: PR 3's.
+      Contracts: feeds `usage`, `model.reported` and `request` in C4, and `usage` in C5.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) Every adapter returns `{ text, usage, model_version }`. (2) Locate, verify and synthesize read
+      `.text`, and every existing test holds unchanged. (3) A `judge` role has its own provider and model; the
+      report names the model per role. (4) The run report carries total usage. (5) Smoke run in `look` mode:
+      one `vision` step against a fixture page; the report has non-zero usage; the pin moves (C17). If the
+      story runs longer than a day and a half, it is split into "return shape" and "judge role".
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      C14. Before PR 4 no adapter returns tokens, so those lines carry `estimated: true`.
+      C10. If the reported model version changes mid-session, the session stops and is re-judged from the start.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      | 4 | Provider return shape and a `judge` role | Token usage and the resolved model version returned by
+      every adapter; the judge model pinned and reported separately |
+      What a SimMan PR may show. No Ariadne screenshots, no `/pantheon` paths, no vault entry names.

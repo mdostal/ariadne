@@ -1,0 +1,286 @@
+id: simman-branch-proto-judge
+epic: ui-quality-passes
+title: SimMan integration branch and a prototype judge of a stored image
+status: pending
+complexity: medium
+methodology: bdd
+step: 1
+depends_on: []
+requires_phase: security:plan-audit
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: false
+  justification: "Enabler story: it cuts the SimMan integration branch and adds a prototype judge that only unit tests on a fake provider exercise; the first measured values (cost per judged image, seconds per call) are recorded by proof-grade-home."
+description: |
+  Creates the one integration branch in the SimMan repository (firefly-events/simman), cut from `main` at
+  c7d8643, and puts a prototype `simman judge` on it: a new engine/judge.mjs, its unit tests on a fake provider,
+  and one command entry in cli/run.mjs. `proof-grade-home` uses it once, at a pinned SHA, to score the home view
+  as `desktop-operator`. The prototype is a draft: `simman-pr5-judge-stored-image` replaces it with the hardened
+  judge, and its output is a draft of contract C4 until then.
+
+  The code lives in SimMan (/pantheon/code/simman, remote firefly-events/simman). This story file, its review
+  verdict and its done state live in Ariadne's .pHive/.
+
+  Why the prototype has its own call path to the provider. At c7d8643 every adapter in engine/providers.mjs
+  returns a bare string (:116, :133, :154) and hardcodes `temperature: 0` (:111, :129, :148), and
+  cli/config.mjs:77 gives every hosted provider the Gemini model name, so `--provider anthropic` resolves to a
+  Gemini model. PRs 1 and 4 fix those. Until they land, the prototype calls the provider itself, returns token
+  usage and the reported model version, and takes provider, model, temperature and thinking as flags.
+
+  Branches and the pin.
+  - Base branch: `main` at c7d8643.
+  - Integration branch: created here, in firefly-events/simman (no fork). Proposed name `integration/judge`;
+    the outline does not fix a name, so this story sets it and the seven PR stories use the name it set. The
+    branch is append-only from its first push: every later push is a fast-forward, and it is never rebased,
+    reset or force-pushed, so a SHA a baseline was judged at is never orphaned (C7).
+  - This story opens no PR. The prototype commit lives only on the integration branch. The seven PRs are
+    stacked from `main` by the later stories and merged into this branch in order.
+  - The pin (C7, scenarios/ui-quality/simman.pin) is not written by this story. The file does not exist yet,
+    and the smoke run of C17 is built by `proof-grade-home`, which depends on this story. This story hands over
+    the 40-character head SHA of the integration branch with a green `npm test`; `proof-grade-home` writes that
+    SHA as the first pin (its acceptance criterion 9). From PR 1 on, every SimMan story moves the pin itself
+    after a green unit run and a smoke run (C17).
+  - Work happens in a detached worktree under /pantheon/code/worktrees/simman/ (proposed path
+    /pantheon/code/worktrees/simman/integration-judge). Nothing is written under /home or /tmp; SimMan
+    commands run through Ariadne's scripts/env.sh.
+
+  Public repository. firefly-events/simman is public, and its release workflow publishes to npm when a `v*`
+  tag is pushed. Nothing this story pushes there (code, fixtures, commit messages) may contain an Ariadne
+  screenshot, a `/pantheon` path or a vault entry name. Test fixtures are generic and written inline in the
+  test file. No `v*` tag is pushed and `npm version` is not run. Because this is the plan's first push to a
+  public repository, the story waits for the pre-execution security audit (P0, `security:plan-audit`).
+
+  DO: cut and push the integration branch; add engine/judge.mjs, engine/__tests__/judge.test.mjs and the one
+  `judge` entry in cli/run.mjs; run SimMan's unit tests under scripts/env.sh; report the head SHA.
+  DO NOT: edit engine/providers.mjs, cli/config.mjs or the shared flag table at cli/run.mjs:62-82 (PRs 1 to 4
+  edit them and are merged into this branch later); extend `verify()`; add `--view`, `--page-state`,
+  `--context`, `--build-id`, schema hardening or retries (all PR 5); open a PR; push a tag; write the pin; make
+  a live provider call (the first live call is `proof-grade-home`'s).
+  All six bdd steps apply.
+acceptance_criteria:
+  - >-
+    Given firefly-events/simman with `main` at c7d8643, when the story is integrated, then exactly one new
+    integration branch exists on the remote, `git merge-base origin/main <integration-branch>` prints the
+    commit c7d8643, and every push after the first was a fast-forward (the branch is append-only from its first
+    push; no force-push, rebase or reset).
+  - >-
+    Given the release workflow publishes to npm on a `v*` tag, when the story is integrated, then
+    `git ls-remote --tags origin` lists exactly the tags it listed before the story (v0.1.1 and v0.2.0): no
+    `v*` tag was pushed.
+  - >-
+    Given a PNG file, a hand-written draft rubric file (C2) and a hand-written draft persona file (C3), when
+    `simman judge <png> --rubric <file> --persona <file>` runs, then it prints one JSON object in the C4 draft
+    shape inlined under `contracts`: the image with its SHA-256, the persona id, the requested and the reported
+    model, the request settings, one cell per criterion asked, the findings and the usage.
+  - >-
+    Given the adapters at c7d8643 return a bare string, hardcode temperature and resolve `--provider anthropic`
+    to a Gemini model, when the prototype calls a provider, then it uses its own call path in engine/judge.mjs
+    (it does not go through `askVision`), that path returns token usage and the reported model version, and
+    provider, model, temperature and thinking are taken from the flags `--provider`, `--model`, `--temperature`
+    and `--thinking`.
+  - >-
+    Given the unit tests in engine/__tests__/judge.test.mjs run against a fake provider, when the fake returns
+    a reply that is not strict JSON, then the cell's `status` is `unscored` and no number is produced; and when
+    the prompt the judge sends is inspected, then it asks for findings before scores.
+  - >-
+    Given the integration worktree, when `scripts/env.sh npm --prefix <worktree> test` runs after
+    `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci`, then every test holds,
+    including every test that held at c7d8643.
+  - >-
+    Given the integration branch, when `git log -p c7d8643..<integration-branch>` is searched, then it contains
+    no Ariadne screenshot (no image file is added), no `/pantheon` path and no vault entry name, and
+    `git diff --name-only c7d8643..<integration-branch>` lists only engine/judge.mjs,
+    engine/__tests__/judge.test.mjs and cli/run.mjs.
+steps:
+  - id: research
+    description: >-
+      Read SimMan at c7d8643: cli/run.mjs (the USAGE text at :20-49, the strict `parseArgs` call at :60-87 and
+      the command dispatch at :99-107), engine/providers.mjs (what each adapter sends and returns),
+      cli/config.mjs:30-35 (the key variables) and :77 (the model default), engine/flow-runner.mjs:151-176
+      (`verify()` and its regex fallbacks, which the judge must not reuse) and one existing test file for the
+      node:test style. Read contracts C2, C3 and C4 as inlined below, and the P0 audit's findings for this story.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/simman-branch-proto-judge.feature in Ariadne (never in SimMan)
+      from the acceptance criteria: the branch cut and append-only rule, no tag, the C4 draft printed, the
+      prototype's own call path with usage, model version and the four flags, a non-JSON reply giving
+      `unscored`, findings asked before scores, green unit tests, and the public-repository rule.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Create the detached worktree from c7d8643 and the integration branch. Add engine/judge.mjs (load a draft
+      rubric and persona with pure exported functions, build the prompt with findings before scores, call the
+      provider through its own path with an injectable fetch, parse the reply with `JSON.parse` only, print the
+      C4 draft). Add one `judge` line to the USAGE text and one early dispatch in cli/run.mjs that hands the
+      remaining arguments to the judge before the shared `parseArgs` call.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive engine/__tests__/judge.test.mjs from the behavior specs, on a fake provider only: a non-JSON reply
+      gives `unscored`; the prompt asks for findings before scores; usage and the reported model version reach
+      the output; the four flags reach the request. Run
+      `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci` and
+      `scripts/env.sh npm --prefix <worktree> test` from the Ariadne checkout. No live provider call.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that only the three files changed, that the judge does not call `askVision` or `verify()` and has no
+      regex fallback, that no reply other than strict JSON can become a number, that the shared flag table in
+      cli/run.mjs is untouched, and that the diff and commit messages hold no Ariadne screenshot, `/pantheon`
+      path or vault entry name. Check each P0 finding recorded for this story.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: >-
+      Commit to the integration branch and push it to firefly-events/simman with a plain `git push` (no force,
+      no tag). Record the branch name and its 40-character head SHA in the story's episode record for
+      `proof-grade-home`. Do not write scenarios/ui-quality/simman.pin and open no PR.
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/simman
+  ariadne_codebase: /pantheon/code/ariadne
+  path_convention: "A path with the prefix `simman:` is relative to the SimMan worktree (base /pantheon/code/simman at c7d8643). A bare relative path is in the Ariadne repository on feat/ui-quality-passes."
+  tech_stack: {language: "JavaScript ES modules (.mjs), no build step", runtime: "Node 20.19 or later", browser: "playwright ~1.64.1, Chromium only (not used by this story)", tests: "node:test through `npm test`", yaml: "js-yaml 4.2.0"}
+  key_files:
+    - {path: "simman:cli/run.mjs", purpose: "USAGE text at :20-49, strict parseArgs at :60-87, command dispatch at :99-107; the `judge` entry goes here"}
+    - {path: "simman:engine/providers.mjs", purpose: "Read only: adapters return a bare string and hardcode temperature 0, which is why the prototype has its own call path"}
+    - {path: "simman:cli/config.mjs", purpose: "Read only: KEY_ENVS at :30-35 names the key variable per provider; :77 gives every hosted provider the Gemini model"}
+    - {path: "simman:engine/flow-runner.mjs", purpose: "Read only: verify() at :151-176 falls back to regexes on the reply; the judge must not reuse it"}
+    - {path: "simman:engine/__tests__/providers.test.mjs", purpose: "Pattern for node:test files in this repository"}
+    - {path: "simman:.github/workflows/release.yml", purpose: "Publishes to npm on a pushed `v*` tag; the reason no tag is pushed"}
+    - {path: scripts/env.sh, purpose: "Ariadne's host-rule wrapper: every npm and node command for SimMan runs through it so nothing is written outside /pantheon"}
+    - {path: scenarios/ui-quality/simman.pin, purpose: "NEW in proof-grade-home, not in this story: receives this story's head SHA as the first pin"}
+contracts:
+  - id: C4
+    role: "produces (draft; simman-pr5-judge-stored-image produces the final contract)"
+    file: "stdout of `simman judge`"
+    fields: |
+      The prototype prints one JSON object per run. Fields it fills, in C4's names:
+        schema: 1
+        images:   [ { role: "subject", path: <as given>, sha256: <SHA-256 of the file's bytes> } ]
+        persona:  <persona id>
+        model:    { requested: <--model>, reported: <the version the provider returned> }
+        request:  { temperature: <number or null>, thinking: <value or null>, max_output_tokens: 2048,
+                    structured_output: <true or false> }
+        cells:    [ { criterion, scores: [<one entry per ask, null when that ask was invalid>], median, range,
+                      valid_asks, status: "scored" | "unscored" } ]
+        findings: [ { ask, criterion, severity, region, text } ]
+        usage:    { calls, retries, input_tokens, output_tokens }
+      Rule kept from C4: a reply that is not strict JSON is never turned into a number.
+      Left to PR 5: session, judged_at, view, page_state, context, persona_hash, simman_sha, prompt_hash,
+      rubric_hash, counted_findings, the median and counted-findings rules, schema hardening and retries.
+  - id: C2
+    role: "consumes (a hand-written draft)"
+    file: "any path given to --rubric"
+    fields: |
+      Read by the prototype: scale { min, max }; criteria[] with id, question, note and anchors { 1, 3, 5 }.
+      The fixed criterion ids are clarity, findability, hierarchy-density, cleanliness, readability,
+      touch-comfort, feedback-recovery. The prototype asks every criterion the draft lists; choosing an
+      applicability row by view and page state arrives with PR 5.
+  - id: C3
+    role: "consumes (a hand-written draft)"
+    file: "any path given to --persona"
+    fields: |
+      Read by the prototype: id, who, knowledge (new | returning), goal (one sentence), point_of_view.
+      The persona enters the prompt as a header only; criterion questions do not change with the persona.
+  - id: C7
+    role: "feeds (does not write the file)"
+    file: "scenarios/ui-quality/simman.pin"
+    fields: |
+      One line: a 40-character SHA on the integration branch. The integration branch is append-only. This
+      story supplies the first SHA; proof-grade-home writes the file.
+files_to_modify:
+  - file: "simman:engine/judge.mjs"
+    change: "NEW: prototype judge of one stored image. Pure exported loaders for a draft rubric and persona; prompt with findings before scores; its own provider call with usage and reported model version; strict JSON parse; prints the C4 draft"
+  - file: "simman:engine/__tests__/judge.test.mjs"
+    change: "NEW: unit tests on a fake provider (non-JSON reply gives unscored; findings asked before scores; usage, model version and the four flags)"
+  - file: "simman:cli/run.mjs"
+    change: "One `judge` line in the USAGE text (:20-49) and one early dispatch to the judge before the shared parseArgs call; the flag table at :62-82 is not touched"
+code_examples:
+  - title: "The command dispatch the `judge` entry joins (cli/run.mjs:99-107)"
+    file: /pantheon/code/simman/cli/run.mjs
+    snippet: |
+      if (values.help || !cmd) { log(USAGE); return values.help ? 0 : 2; }
+      if (cmd === 'doctor') return doctor({ local: values.local, fix: values.fix }, { log });
+      if (cmd === 'synthesize') {
+        const { synthesizeCommand } = await import('./synthesize.mjs');
+        const [, url, goal] = positionals;
+        return synthesizeCommand({ url, goal, values }, io);
+      }
+      if (cmd !== 'run') { errLog(`unknown command "${cmd}".`); errLog(USAGE); return 2; }
+      if (!file) { errLog('run: a scenario file path is required'); errLog(USAGE); return 2; }
+  - title: "Why the prototype has its own call path: the adapter fixes temperature and returns a bare string (engine/providers.mjs:126-133)"
+    file: /pantheon/code/simman/engine/providers.mjs
+    snippet: |
+      const body = {
+        model: model || HOSTED_DEFAULT_MODELS.anthropic,
+        max_tokens: maxTokens,
+        temperature: 0,
+        messages: [{ role: 'user', content }],
+      };
+      const j = await postJson('https://api.anthropic.com/v1/messages', headers, body, timeoutMs, 'anthropic');
+      return (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('') ?? '';
+  - title: "What the judge must not do: verify() guesses a verdict from loose text (engine/flow-runner.mjs:162-171)"
+    file: /pantheon/code/simman/engine/flow-runner.mjs
+    snippet: |
+      const s = String(raw);
+      const passFalse =
+        /"?pass"?\s*[:=]\s*false/i.test(s) ||
+        /^\s*```?\s*(json)?\s*false/i.test(s) ||
+        /\bnot (shown|visible|present|happen|posted|confirmed|enabled|completed)\b/i.test(s) ||
+        /\bno confirmation\b/i.test(s);
+      const passTrue =
+        /"?pass"?\s*[:=]\s*true/i.test(s) ||
+        /\b(confirmed|success|is shown|does appear|did happen|now shows)\b/i.test(s);
+      const pass = passFalse ? false : passTrue;
+design_decisions:
+  - decision: "The integration branch is cut from c7d8643 in firefly-events/simman itself, with the proposed name `integration/judge`, and is append-only from its first push."
+    rationale: "Locked decision 4 and C7: Ariadne runs SimMan from a pinned SHA of one append-only branch, so a SHA a baseline was judged at always still exists. The outline names no branch; this story sets the name once."
+  - decision: "This story does not write the pin and runs no smoke run. It hands the head SHA to proof-grade-home."
+    rationale: "The pin file and scripts/ui-quality/simman-smoke.ts are both created by proof-grade-home, which depends on this story; the story's acceptance list in the outline has no smoke criterion."
+  - decision: "The judge is a new file, engine/judge.mjs, and does not extend verify()."
+    rationale: "Design section 3.3, PR 5 row: verify()'s regex fallbacks would misread findings text. A findings sentence such as 'the banner is not shown' would flip a verdict."
+  - decision: "The reply is parsed with JSON.parse on the whole text. Anything else gives status `unscored`. The prompt asks for findings first, each naming a region, and scores after."
+    rationale: "C4: a reply that is not strict JSON is never turned into a number. Design 3.2: findings come before the number."
+  - decision: "The prototype calls the provider itself, through an injectable fetch, and does not import askVision."
+    rationale: "Acceptance criterion 4: the adapters at c7d8643 return a bare string, hardcode temperature and resolve --provider anthropic to a Gemini model. An injectable fetch lets the unit tests use a fake provider with no network."
+  - decision: "cli/run.mjs gets one USAGE line and one dispatch placed before the shared parseArgs call; the judge parses its own flags."
+    rationale: "parseArgs at :62-82 is strict and would reject --rubric and --persona. PRs 2, 3 and 4 all edit that flag table and are merged into this branch later, so the prototype leaves it alone to keep those merges clean."
+  - decision: "Proposed, where the outline is silent: the prototype asks every criterion the draft rubric lists, takes `--asks N` (default 5, as C10's `asks`), and its rubric and persona loaders are exported pure functions that make no provider call."
+    rationale: "`--view` and `--page-state` arrive with PR 5, so there is no applicability row to select yet. C4's `scores` holds one entry per ask. rubric-core-two-personas validates its files with the judge's loader at the pin and must be able to do so without a vision call."
+cross_cutting:
+  - {concern: documentation, action: "SimMan: the USAGE text in cli/run.mjs gains the `judge` line, marked as a prototype. No other SimMan document changes; docs/judge.md is written by simman-pr5-judge-stored-image. Ariadne: no document changes."}
+  - {concern: security, action: "Starts only after security:plan-audit (P0), because it is the first push to a public repository. The reviewer checks the diff and commit messages for Ariadne screenshots, `/pantheon` paths and vault entry names, checks that no `v*` tag was pushed, and checks each P0 finding recorded for this story."}
+risks:
+  - {severity: medium, description: "Outline risk 16: a public SimMan branch shows Ariadne material, or a tag publishes to npm.", mitigation: "Fixtures are generic and inline; the review step greps the diff and commit messages; acceptance criteria 2 and 7 check the tag list and the changed files; the story waits for P0."}
+  - {severity: medium, description: "The prototype's files collide with the PR stack when the PRs are merged into the integration branch (cli/run.mjs in PRs 2 to 4, engine/judge.mjs in PR 5).", mitigation: "The prototype touches only the USAGE text and one dispatch line in cli/run.mjs and leaves the flag table alone; PR 5's version of engine/judge.mjs replaces the prototype in its merge commit."}
+  - {severity: medium, description: "Outline risk 13: a provider rejects a setting such as temperature or thinking.", mitigation: "Both are flags, are left out of the request when not given, and are echoed in the output's `request` object so proof-grade-home can record what each provider accepted."}
+  - {severity: low, description: "The prototype is taken for the final judge.", mitigation: "USAGE marks it as a prototype; its output is a C4 draft; PR 5 owns the contract."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      `simman-branch-proto-judge` · Step 1 · medium · SimMan integration branch and a prototype judge of a stored image
+      Depends on: P0. Parallel: bounded-slice: SimMan only.
+      Files: simman:engine/judge.mjs (new), simman:engine/__tests__/judge.test.mjs (new), simman:cli/run.mjs
+      (one command entry in :20-49). A detached worktree under /pantheon/code/worktrees/simman/. Base branch: main at c7d8643.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      C7. The integration branch is append-only. PR branches may be restacked after review; the integration
+      branch only gains commits, so a SHA a baseline was judged at is never orphaned.
+      A session refuses to start when the worktree's SHA differs from the pin, or when the worktree is dirty.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      `epic-base-and-timing` has no security surface and may start during the audit.
+      `simman-branch-proto-judge` pushes to a public repository, so it waits for P0.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      What a SimMan PR may show. No Ariadne screenshots, no `/pantheon` paths, no vault entry names. Public
+      evidence uses SimMan's own fixtures; smoke evidence against Ariadne stays in `/pantheon` scratch.
+      How a SimMan story is tracked. Its story file, review verdict and done state live in Ariadne's `.pHive/`;
+      its code lives on a branch in the SimMan repository.

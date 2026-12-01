@@ -1,0 +1,232 @@
+id: sandbox-viewer-guide
+epic: ui-quality-passes
+title: Serve the chart site and the guide server from the seed; capture their three views
+status: pending
+complexity: medium
+methodology: bdd
+step: 2
+depends_on: [sandbox-seed-freeze, capture-route-views]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: capture.views_captured
+  direction: up
+  unit: count
+  baseline: 15
+  target: 18
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the distinct `view` values among the images of /pantheon/scratch/ariadne/ui-quality/captures/<build_sha>/index.json: 15 after capture-route-views, 18 when viewer-graph, viewer-table and guide-card are added"
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Brings the two other interfaces into the sandbox and the capture: the static chart viewer (src/viewer,
+  built by `ariadne chart`) with its graph and table views, and the embeddable guide client
+  (src/guide-client, served by `ariadne guide serve`) with its card. After this story a sandbox instance can
+  serve all 18 views of the manifest, and the capture index holds them. It completes contract C6 by filling
+  `viewer_url`, `guide_url` and `guide_host_url`.
+
+  The outline's shape: `seed` builds the chart site from the fixture snapshot with the real `ariadne chart`;
+  `start` serves that site over HTTP and runs `ariadne guide serve` on 127.0.0.1 with the fixture app
+  (test/fixtures/server.ts) as the host page; the three views are captured at desktop and phone size; `stop`
+  ends every process `start` started.
+
+  Facts from the merged tree that shape the work (checked at 7567073):
+  - The viewer is one page. Its table opens with the `Table` button (`#table-btn`); the hash keeps only
+    run, q, n and flow, so the table has no URL of its own.
+  - The guide card appears only after `AriadneGuide.start(goal, {server})` runs on a page that has loaded
+    `/client.js`. The fixture app does not load the client; the tests inject it with page.addScriptTag.
+  - The guide server allows cross-origin calls only from `guide.server.corsOrigins`, binds 127.0.0.1:8790 by
+    default, and appends to a drift log.
+  - The capture generator emits `goto` and `capture` only, and resolves the base URL by the entry's kind.
+
+  So the sandbox must offer, for each of the three views, a loopback URL that shows the view with a `goto`
+  alone; see design_decisions. This is on the sandbox track, last.
+
+  DO: the chart site kept per seed and build; `start` serving the viewer, the guide server and a host page;
+  the three URLs in state.json; `stop` ending all of it; the guide config; the capture of the three views
+  through capture.ts.
+  DO NOT: edit src/viewer, src/guide-client, src/chart-site.ts, src/guide-server.ts, src/cli/chart.ts,
+  src/cli/guide.ts or test/fixtures/server.ts; change the frozen seed or its `seed_id`; edit capture.ts,
+  gen-scenarios.ts, manifest.ts or any view file (if one of them must change, stop and report); bind
+  anything to a non-loopback address; weaken any refusal of sandbox-start-fail-closed; make the route-view
+  capture need this story.
+acceptance_criteria:
+  - "Given the frozen seed and a clean tree at a commit that has a build folder (builds/<sha>/), when `scripts/ui-sandbox.sh seed` runs after this story, then it builds the chart site from the fixture crawl's snapshot with `ariadne chart <runDir> --out <dir>` (the real command, not a copy of its code), keeps it outside the hashed seed tree in a folder named by the seed id and that SHA, and changes no file under the seed's `home/`, `runs/` or `seed-index.json`: `seed_id` is the same before and after, and a second run rebuilds nothing."
+  - >-
+    Given a look instance started with the viewer and guide switched on, when its state file is read, then
+    `viewer_url`, `guide_url` and `guide_host_url` are all `http://127.0.0.1:<port>` URLs on ports from 3310 to
+    3399 that differ from each other and from `port`; a GET of `viewer_url` returns the chart site's
+    index.html; a GET of `<guide_url>/health` returns `{ ok: true, ... }` from `ariadne guide serve`; and a GET
+    of `guide_host_url` returns a page of the fixture app. Started without the switch, the three fields are
+    null, as before.
+  - >-
+    Given the three URLs, when each view's manifest route is opened with a `goto` and nothing else, then
+    `viewer_url` + `/` shows the viewer's graph, `viewer_url` + `/table/` shows the viewer with its table open
+    (`#table-view` is not hidden), and `guide_host_url` + `/` shows the fixture app with the guide's card on it
+    (an element matching `[data-ariadne-guide="card"]` is visible).
+  - "Given that instance, when capture.ts runs for the same build, seed, SimMan SHA and manifest hash as the route capture, then viewer-graph, viewer-table and guide-card are each stored at the sizes desktop and phone, one viewport image at stop 0 and one full.png per size (12 images), the index lists 18 views, no image that was already listed changed, and the run held no key and was read-only."
+  - "Given a running instance with the viewer and guide on, when `stop` runs, then every process `start` started is ended (the UI server, the chart site's server, the guide server, the fixture app and the host page's server), no process whose environment names the instance's folders remains, every port it held is free, and state.json is deleted."
+  - "Given an instance started without the viewer and guide switch, or before the chart site exists, when capture.ts runs, then the 15 route views are captured as in capture-route-views and the three other entries are listed as skipped: the route-view capture does not depend on this story."
+  - "Given the processes `start` adds, when their environments and listeners are inspected, then each listens on 127.0.0.1 only, each has the allowlisted environment of sandbox-start-fail-closed (none of the five key variables), the guide server's drift log is inside the instance folder, and nothing is written outside the instance folder."
+  - "Given an instance on build <sha>, when the viewer and the guide client it serves are compared with the source at <sha>, then the chart site's viewer files and the client script are those `ariadne chart` and `ariadne guide serve` produce from that commit, and they are kept so that an instance started later on the same build serves the same bytes even after src/viewer or src/guide-client has changed in the working tree."
+  - "Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` run, then both exit 0, every earlier test in test/ui-sandbox.test.ts still passes, and nothing was written under /home, /root, /tmp or /var/tmp."
+steps:
+  - id: research
+    description: >-
+      Read src/cli/chart.ts and src/chart-site.ts (what `ariadne chart` writes: index.html, the viewer files,
+      vendored libraries, data.js, screenshots), src/viewer/index.html and src/viewer/viewer.js (the Table
+      button, the hash state, `window.ariadneViewer`), src/cli/guide.ts and src/guide-server.ts (`guide serve`
+      options, /route, /client.js, /health, CORS from guide.server.corsOrigins, the drift log),
+      src/guide-client/guide.js (AriadneGuide.start and the built-in card), test/guide-client.test.ts (how a
+      test serves the guide beside the fixture app and starts a walk), test/fixtures/server.ts (startFixture
+      listens on an ephemeral 127.0.0.1 port) and test/fixtures/configs/joined-segment-a.json (a config for
+      the fixture app). Read scripts/ui-sandbox.sh, the seed index's `default` entries for the three views,
+      their manifest files, and capture.ts's kind-to-URL and add-only rules.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria: the chart site built once by the real command outside the hashed seed; three loopback URLs in the state file, null without the switch; each view shown by a goto alone; 12 images added and 18 views in the index; stop ends every process; the route capture works without this story; loopback-only, key-free, drift log inside the instance; viewer and guide tied to the build SHA."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write test/fixtures/configs/sandbox-guide.json (a guide config for the fixture app with one goal the
+      seed's fixture crawl can route to). In scripts/ui-sandbox.sh: extend `seed` to build the chart site with
+      `ariadne chart` and save the guide's client script, both into a derived folder named by seed id and
+      build SHA, never inside the hashed seed; extend `start` with a switch that also starts, in the
+      instance's process group and with the allowlisted environment, a loopback static server for the chart
+      site (answering `/table/` with the same page plus one script that presses the Table button), the fixture
+      app, `ariadne guide serve --host 127.0.0.1 --port <p>` with a per-instance copy of the config, and a
+      loopback host page that passes the fixture app's pages through with the client script and one
+      `AriadneGuide.start` call added; write the three URLs into state.json. Then start such an instance on
+      the baseline build and run capture.ts for the three views.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Extend test/ui-sandbox.test.ts with tests that use stand-in servers and a stand-in chart folder: the
+      three URLs present with the switch and null without it, distinct ports in range, stop ending every
+      added process and freeing its ports, the environment of each added process, the seed id unchanged by
+      the chart build. Check the real instance by hand with a Playwright script: each of the three manifest
+      routes shows its view after a goto alone. Check the capture: 12 new images, 18 views, hashes of earlier
+      images unchanged. Run `scripts/env.sh npm test`.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check that `ariadne chart` and `ariadne guide serve` are the real commands, that no source file under src/ or test/fixtures/server.ts changed, that the seed and its id are untouched, that every added listener is loopback-only and inside the sandbox port range, that stop leaves nothing, that the added script and pass-through change nothing a person would see in the captured view, and that the route-view capture still runs alone."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes. Report to the orchestrator the 18-view count, or, if the pin had moved and the add-only rule refused the capture, that the three views are not in the index and why, so baseline-first-grade names them."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "bash (the script, with small inline node programs), a JSON guide config, typescript via tsx (the test)", viewer: "the static chart site built by `ariadne chart` (src/viewer, vendored Cytoscape and ELK)", guide: "`ariadne guide serve` (src/guide-server.ts) and the client script it serves at /client.js", tests: "node:test, through scripts/env.sh"}
+  key_files:
+    - {path: scripts/ui-sandbox.sh, purpose: "NEW in sandbox-start-fail-closed, extended by sandbox-build-by-sha and sandbox-seed-freeze: this story adds the chart site, the guide and the host page"}
+    - {path: test/ui-sandbox.test.ts, purpose: "NEW in sandbox-start-fail-closed: this story adds its tests here"}
+    - {path: src/cli/chart.ts, purpose: "`ariadne chart <runDir|graph.json>... --out <dir> [--config <file>] [--title <text>] [--no-layout]`; read, not edited"}
+    - {path: src/chart-site.ts, purpose: "builds the static site: index.html, the viewer, vendored libraries, data.js and screenshots; read, not edited"}
+    - {path: src/viewer/index.html, purpose: "the viewer page; `#table-btn` (line 44) toggles `#table-view` (line 53)"}
+    - {path: src/viewer/viewer.js, purpose: "the hash keeps run, q, n and flow only (lines 576 to 579); init exposes window.ariadneViewer"}
+    - {path: src/cli/guide.ts, purpose: "`ariadne guide serve --config <file> <runDir|graph.json>... [--host H] [--port N]`; read, not edited"}
+    - {path: src/guide-server.ts, purpose: "GET /route, GET /client.js, GET /health; CORS only for guide.server.corsOrigins; the drift log; read, not edited"}
+    - {path: src/guide-client/guide.js, purpose: "AriadneGuide.start(goal, {server}); the built-in card is the element with data-ariadne-guide='card'"}
+    - {path: test/guide-client.test.ts, purpose: "pattern: serve the guide beside the fixture app with corsOrigins set to the fixture's origin, load /client.js into the page and start a walk"}
+    - {path: test/fixtures/server.ts, purpose: "the fixture app: `startFixture()` on an ephemeral 127.0.0.1 port; the guide's host page. Read only"}
+    - {path: test/fixtures/configs/joined-segment-a.json, purpose: "pattern: a committed config for the fixture app with a placeholder startUrl (http://127.0.0.1:1/...)"}
+    - {path: scripts/ui-quality/capture.ts, purpose: "NEW in capture-route-views: resolves the base URL by kind from the state file and adds views to an existing index; run, not edited"}
+    - {path: scenarios/ui-quality/views/viewer-table.yaml, purpose: "NEW in view-manifest: kind viewer, route `/table/`, sizes desktop and phone; read only"}
+files_to_modify:
+  - {file: scripts/ui-sandbox.sh, change: "exists from sandbox-start-fail-closed (new in this epic); `seed` builds and keeps the chart site and the guide client script per seed id and build SHA, outside the hashed seed; `start` optionally serves the viewer, the guide server and the host page and writes viewer_url, guide_url, guide_host_url; `stop` ends them"}
+  - {file: test/fixtures/configs/sandbox-guide.json, change: "NEW: the guide config for the fixture app (one goal, loopback server, placeholder startUrl); `start` uses a per-instance copy with the host origin and the drift log path filled in"}
+  - {file: test/ui-sandbox.test.ts, change: "exists from sandbox-start-fail-closed (new in this epic); add: the three URLs with and without the switch, stop ending every added process, their environments, the seed id unchanged (not in the outline's Files line; the story's tests need a home. Every other story that edits this file, sandbox-start-fail-closed and proof-grade-home, is an ancestor of this story, so the edit is ordered)"}
+code_examples:
+  - title: "How a test serves the guide beside the fixture app today (test/guide-client.test.ts): CORS is opened for the fixture's origin only"
+    file: test/guide-client.test.ts
+    snippet: |
+      ({ graph } = await crawl({ config: cfg, viewport: 'desktop', log: () => {} }));
+      server = createGuideServer({ graphs: [graph], settings: cfg, server: { ...cfg.guide.server, corsOrigins: [new URL(fx.url).origin] }, driftLog });
+      base = await listen(server, '127.0.0.1', 0);
+      browser = await chromium.launch();
+  - title: "The client is injected by the test, not loaded by the fixture app (test/guide-client.test.ts): the sandbox's host page must add it"
+    file: test/guide-client.test.ts
+    snippet: |
+      await page.goto(new URL(path, fx.url).href);
+      if (driver) {
+        await page.addStyleTag({ url: `${base}/driver.css` });
+        await page.addScriptTag({ url: `${base}/driver.js` });
+      }
+      await page.addScriptTag({ url: `${base}/client.js` });
+      return page;
+  - title: "A committed config for the fixture app with a placeholder start URL (test/fixtures/configs/joined-segment-a.json)"
+    file: test/fixtures/configs/joined-segment-a.json
+    snippet: |
+      {
+        "target": "fixture",
+        "startUrl": "http://127.0.0.1:1/v2/",
+        "role": { "name": "anon" },
+        "budget": { "maxStates": 6, "maxDepth": 2, "timeLimitSec": 300, "perRouteCap": 6, "maxActionsPerState": 20, "maxSelectOptions": 2 },
+        "politeness": { "actionDelayMs": 250, "settleTimeoutMs": 1500, "navigationTimeoutMs": 10000, "maxLoadAvg": 0, "loadWaitSec": 1 },
+  - title: "The viewer's Table button and table container (src/viewer/index.html)"
+    file: src/viewer/index.html
+    snippet: |
+      <button id="table-btn" aria-pressed="false">Table</button>
+  - title: "Every listener the sandbox adds must be a loopback one, as the UI itself requires (ui/lib/host-guard.ts)"
+    file: ui/lib/host-guard.ts
+    snippet: |
+      /** True for localhost, 127.0.0.1 and [::1], with or without a port. */
+      export function isLoopbackHost(host: string | null | undefined): boolean {
+        return typeof host === "string" && LOOPBACK_HOSTNAMES.has(hostnameOf(host));
+      }
+design_decisions:
+  - decision: "Contract C6 fields this story fills, completing the state file: `viewer_url` (the loopback URL of the static chart site), `guide_url` (the base URL of `ariadne guide serve`) and `guide_host_url` (the loopback URL of the host page: the fixture app with the guide client loaded). All three stay null unless `start` is asked to serve them. No key is added to state.json."
+    rationale: "Outline: 'extends C6 with viewer_url, guide_url and guide_host_url'; C6: 'In Step 1 ... the three URLs at the end are null'. capture.ts picks the base URL by the entry's kind and skips an entry whose URL is null."
+  - decision: "Serving the viewer and guide is a switch on `start` (a proposed name: `--with-viewer-guide`); the default start is unchanged."
+    rationale: "Outline criterion 5: the route-view capture does not depend on this story. Sweeps and judging sessions that need only route views should not pay for four more processes and ports."
+  - decision: "Each of the three views gets a URL that shows it after a `goto` alone, provided by the sandbox: `viewer_url/` is the chart site as built; `viewer_url/table/` is the same site answered with one added inline script that presses `#table-btn` once the viewer has initialised; `guide_host_url/` is the fixture app passed through a loopback server that adds the `/client.js` script tag and one `AriadneGuide.start(<the config's goal>, {server: guide_url})` call. Neither addition changes what the captured view looks like."
+    rationale: "Not in the outline: it says the three views are captured but gives one viewer URL for two views, and capture scenarios use goto and capture only. At 7567073 the table has no URL and the card needs a script call. Doing it in the sandbox keeps the generator, the manifest contract and the source files unchanged and inside this story's file list. Flagged to the planner; the alternative (a native act before capture) needs a new field in contract C1."
+  - decision: "The chart site and the guide's client script are built once per seed id and build SHA, from a clean tree at that SHA, into /pantheon/scratch/ariadne/ui-sandbox/derived/<seed_id>/<build_sha>/, and are never rebuilt or stored inside the hashed seed tree. `start` serves the folder that matches the instance's seed_id and build_sha and refuses the switch when it does not exist."
+    rationale: "Two constraints the outline does not reconcile: the seed is frozen under an id before this story runs (a second `seed` is a no-op and baseline-full-capture requires the same seed_id as the first grade), and viewer-fixes and guide-fixes change src/viewer and src/guide-client in Step 6 while the re-grade must serve the unfixed viewer and guide again. Keeping the built files per seed and build satisfies both. Flagged to the planner."
+  - decision: "`start` writes a per-instance copy of test/fixtures/configs/sandbox-guide.json with `guide.server.corsOrigins` set to the host page's origin and `guide.server.driftLog` set to a file in the instance folder, and passes that copy to `ariadne guide serve --host 127.0.0.1 --port <p>`."
+    rationale: "The guide server answers cross-origin calls only for listed origins, and the host page's port is allocated at start, so the committed file cannot name it. The drift log is the one file the guide server writes; it must stay inside the instance (fail-closed rule of the sandbox)."
+  - decision: "The added processes join the instance's process group, take their ports from 3310 to 3399 under the same lock as the UI port, bind 127.0.0.1 only, and get the same allowlisted environment as the UI server."
+    rationale: "Outline criterion 4 (stop ends every process it started) and sandbox-start-fail-closed criteria 5, 7 and 8: the port range, the process group and the absence of key variables hold for every process of the group."
+  - decision: "The three views are captured by running capture.ts against this instance; it adds them to the existing index under its add-only rule (same build_sha, seed_id, simman_sha and manifest_sha256)."
+    rationale: "Outline: 'Adds three views to the capture index'; capture-route-views owns the index (C5) and its writer. One writer keeps hashes and paths consistent."
+cross_cutting:
+  - {concern: documentation, action: "Update the usage header of scripts/ui-sandbox.sh: the switch, the three URLs, what the `/table/` path and the host page add, and where the derived chart site is kept. docs/chart.md and docs/guide.md are not changed here (viewer-fixes and guide-fixes own their changes)."}
+risks:
+  - {severity: medium, description: "The outline gives no way to show the viewer's table or the guide's card by URL; the sandbox-side additions here are a default the planner has not seen.", mitigation: "Stated in design_decisions and flagged; the additions are one script each, change nothing visible, and live only in the sandbox script. If the planner prefers a native act, contract C1 gains an optional field through view-manifest's loader."}
+  - {severity: medium, description: "The pin has moved since capture-route-views ran, so capture.ts refuses to add the three views to an index that records another SimMan SHA.", mitigation: "Run this story's capture before the next pin move where possible; otherwise record the refusal, leave the index at 15 views, and report: baseline-first-grade names the three missing views (its criterion 8)."}
+  - {severity: medium, description: "`ariadne guide serve` with the fixture app as host has never been run (outline: 'integration points not yet validated'); the seed's fixture snapshot records the crawl-time origin, an ephemeral port that differs from the host page's.", mitigation: "The guide resolves the current page to a route, not an origin (src/guide.ts normalises against the snapshot's start URL); the research step proves one route answer and one visible card before the rest is built, and the story reports if it cannot."}
+  - {severity: low, description: "Four more processes and ports per instance exhaust the sandbox port range or outlive stop.", mitigation: "Opt-in switch; same lock and process group as the UI server; criterion 5 checks every port is free after stop."}
+  - {severity: low, description: "The captured guide card differs between runs because the walk's first step depends on timing.", mitigation: "One fixed goal whose first step is on the start page; the capture settles the page first; the card's presence is asserted before the story reports."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) `seed` builds the chart site from the fixture snapshot with the real `ariadne chart`. (2) `start`
+      can serve that site over HTTP and run `ariadne guide serve` on 127.0.0.1, with the fixture app as the host page;
+      all three URLs are in C6. (3) `viewer-graph`, `viewer-table` and `guide-card` are captured at `desktop` and
+      `phone` size. (4) `stop` ends every process it started. (5) The route-view capture does not depend on this story.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Files: `scripts/ui-sandbox.sh`, `test/fixtures/configs/sandbox-guide.json` (new). Reads `src/cli/chart.ts`
+      (`ariadne chart <runDir|graph.json>... --out <dir> [--config <file>] [--title <text>] [--no-layout]`),
+      `src/cli/guide.ts` (`ariadne guide serve --config <file> <runDir|graph.json>... [--host H] [--port N]`),
+      `src/chart-site.ts`, `src/guide-server.ts`, `test/fixtures/server.ts`.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Contracts: extends C6 with `viewer_url`, `guide_url` and `guide_host_url`. Adds three views to the capture index.
+      Metric: views captured, 15 to 18.
+      The three non-route entries. `viewer-graph` and `viewer-table` list checks 1, 2, 3, 7 and 8. `guide-card` lists
+      checks 1, 2, 3 and 7.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      Viewer and guide. `seed` also runs the real `ariadne chart` on the fixture snapshot and the script serves that
+      static site over HTTP. `ariadne guide serve` runs against the same snapshot with the fixture app as its host page.
+      The exact flags are unverified. Neither has a persona goal: the viewer gets looks from `desktop-operator` and
+      `phone-check-in` on its two views, and the guide gets two looks (phone and desktop).

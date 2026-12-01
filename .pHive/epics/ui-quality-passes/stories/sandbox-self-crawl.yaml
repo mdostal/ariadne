@@ -1,0 +1,211 @@
+id: sandbox-self-crawl
+epic: ui-quality-passes
+title: A snapshot of Ariadne's own UI from a look instance
+status: pending
+complexity: medium
+methodology: bdd
+step: 2
+depends_on: [sandbox-seed-freeze]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: self_crawl.route_views_reached
+  direction: up
+  unit: count
+  baseline: 0
+  target: 1
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the distinct route views of the manifest (the 15 `kind: route` ids) that at least one state of the self-crawl's desktop member belongs to, by matching each state's route against the entries' route templates. The outline's target is 'the number reached'; 1 is the lowest figure that shows the crawler can read its own UI, and the number reached is written in docs/runs/<date>-ariadne-ui-sandbox.md. If the story closes under criterion 6 the metric is recorded as not met, with the reason"
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Points Ariadne's own crawler at Ariadne's own UI, served by a look instance of the sandbox, and keeps the
+  resulting crawl set. Two later stories read it: a11y-contrast-stage-report runs the contrast stage on its
+  members, and stretch-self-complexity measures it beside a crawl of the final build. It is small in scope
+  and carries one unknown: whether Ariadne can crawl its own UI at all. That has never been tried, which is
+  why it is tried early, in Step 2, where failing costs nothing else.
+
+  Decisions that bind it:
+  - The instance is a look instance (deny-all stub, `data: fixture`) on the baseline build and the frozen
+    seed, started on a fixed port that is written in the crawl config. The contrast stage revisits states by
+    entry URL, so the origin must be the same after a restart.
+  - The crawl runs with its own lock file (ARIADNE_LOCK), home and runs folders under scratch, so it never
+    holds the machine-wide crawl lock or touches the real home.
+  - The crawler's safety layers are used as they are: risky controls are mapped and never pressed, and every
+    request that is not GET, HEAD or OPTIONS is aborted before it leaves the browser. On this target a
+    pressed write control would spawn the CLI; the deny-all stub is the second line, and it must never be
+    invoked.
+  - If the crawl cannot be made to work, the story closes with the reason, and both dependants record it. It
+    does not change the crawler to make it work.
+
+  DO: configs/ariadne-ui-sandbox.json; one crawl set at desktop, tablet and mobile at a small recorded
+  budget; the run summary docs/runs/<date>-ariadne-ui-sandbox.md; the crawl set copied beside the seed
+  archive.
+  DO NOT: edit anything under src/, ui/ or scripts/ (including src/safety.ts, src/crawler.ts and
+  src/browser/collect.js); loosen `safety` in the config (no allowed mutating pattern, no extra origin);
+  crawl an act or perf instance, port 3200 or any instance whose data is not fixture; run the contrast stage
+  (a11y-contrast-stage-report); measure the set (stretch-self-complexity); commit graph.json or screenshots.
+acceptance_criteria:
+  - "Given configs/ariadne-ui-sandbox.json, when it is read, then its `startUrl` is `http://127.0.0.1:<N>/` with N a fixed port from 3310 to 3399, and the look instance the crawl ran against was started with `scripts/ui-sandbox.sh start --mode look --port <N>` on the baseline build and the frozen seed; its state file read `mode: look`, `stub: deny-all`, `data: fixture`, and stopping and starting it again on the same port serves the snapshot's entry URLs again with status 200."
+  - "Given the instance, when `scripts/env.sh node --import tsx src/cli.ts crawl --config configs/ariadne-ui-sandbox.json --viewports desktop,tablet,mobile` runs with ARIADNE_LOCK, ARIADNE_HOME and ARIADNE_RUNS all set to paths under /pantheon/scratch/ariadne/ui-quality/self-crawl/, then it crawls at the budget written in the config, the machine-wide lock under /pantheon/shared/ariadne/home is neither created nor held by it, and the budget, the wall time and the load average are recorded in the run summary."
+  - >-
+    Given the crawl, when it has finished, then no request other than GET, HEAD or OPTIONS reached the
+    instance: the crawl's own record shows every other request aborted in the browser; the hashed listing of
+    `<instance>/home` and `<instance>/runs` is identical before and after the crawl; and the instance's stub log
+    is empty, so the deny-all stub was never invoked.
+  - "Given the crawl's result, when it is listed, then one crawl set exists with a set.json and, for each of the three members, a graph.json; the config's `validate` passes; and the whole set (set folder and member folders) is copied to /pantheon/shared/ariadne/ui-quality/self-crawl/, beside the seed archive, with a file giving the SHA-256 of each graph.json."
+  - "Given the kept crawl set, when docs/runs/<date>-ariadne-ui-sandbox.md is read, then it holds, per member, the summary `ariadne summarize` writes plus: the instance's port, build SHA and seed id, the crawl budget, the number of states and edges, the number of edges mapped and never pressed, the number of requests aborted, and the list of the manifest's route views that at least one state reached; it holds no screenshot and no path outside the repository other than the kept set's folder."
+  - "Given a crawl that cannot be made to work without changing the crawler or the UI, when the story closes, then docs/runs/<date>-ariadne-ui-sandbox.md states what was tried and the exact failure, no crawl set is kept, and the story report tells the orchestrator that a11y-contrast-stage-report closes as deferred and stretch-self-complexity's column carries this reason."
+  - "Given the finished story, when the instance is stopped, then no process of it remains, nothing was written under /home, /root, /tmp or /var/tmp, `scripts/env.sh npm test` exits 0, and `git status --porcelain` shows only the files listed in files_to_modify."
+steps:
+  - id: research
+    description: >-
+      Read configs/flayr-signed-out.json (the shape of a crawl config) and src/config.ts (validate, the
+      viewport presets desktop 1440x900, tablet 768x1024, mobile 390x844, budget and politeness keys, the
+      `contrast` block a11y-contrast-stage-report will need). Read src/cli.ts for the crawl usage, src/lock.ts
+      (ARIADNE_LOCK) and src/paths.ts. Read the crawl-safety concern in .pHive/cross-cutting-concerns.yaml and
+      docs/decisions.md D3 and D4. Look at the UI as a crawl target: ui/proxy.ts and ui/lib/security-headers.ts
+      (the nonce CSP and frame rules), the write controls (Measure, Cancel, Requeue, Accept, Reject, the
+      priorities and enqueue forms) and the routes under /api. Read docs/runs/README.md for the summary
+      format. Confirm the state file fields with scripts/ui-sandbox.sh.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria: the fixed port in the config and the restart; the crawl's own lock, home and runs; no write request and an empty stub log; the kept crawl set with a graph.json per member; the run summary's contents; the close-with-reason path."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write configs/ariadne-ui-sandbox.json (target `ariadne-ui`, the fixed-port startUrl, a small budget,
+      politeness values for a local server, `safety` with mutating requests blocked and no allow pattern,
+      `excludeRoutes` for `/api/`, screenshots on). Start the look instance on that port from the baseline
+      build and the frozen seed; hash the instance's home and runs; run the crawl at desktop, tablet and
+      mobile with the three variables under scratch; hash again; read the stub log; stop the instance. Copy
+      the set beside the seed archive with its hashes. Write the run summary with `ariadne summarize` and the
+      added table. If the crawler cannot read the UI, stop after a bounded effort (half a day), keep nothing,
+      and write the reason.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Check each criterion from the evidence the run left: the config validates
+      (`node --import tsx src/cli.ts crawl` rejects an invalid one); the two hashed listings are equal; the
+      stub log is empty; each member's graph.json parses and names the fixed-port origin in its entry URLs;
+      restart the instance on the same port and GET three entry URLs; count the route views reached against
+      the manifest. Run `scripts/env.sh npm test`.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check that the config blocks every mutating request and allows no extra origin, that the instance was look and fixture, that no source file changed, that the crawl could not have taken the machine-wide lock, that the summary holds no screenshot and no secret, and, if the story closed without a set, that the reason is specific enough for the two dependants to quote."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit the config and the run summary (and the docs/runs/README.md row) to feat/ui-quality-passes. Report the kept set's path, its set id, the fixed port and the number of route views reached, or the reason for closing without a set, to the orchestrator."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build); a JSON crawl config", crawl: "`ariadne crawl` (playwright 1.64.1, chromium) against the Next.js 16 standalone UI on a look instance", storage: "graph.json per member and set.json under a runs root in scratch, copied to /pantheon/shared"}
+  key_files:
+    - {path: configs/flayr-signed-out.json, purpose: "pattern: the shape of a crawl config (target, startUrl, role, budget, politeness, safety, excludeRoutes, screenshots, contrast themes)"}
+    - {path: src/config.ts, purpose: "validate(), the viewport presets at lines 356 to 358, and the keys a config may carry"}
+    - {path: src/cli.ts, purpose: "`ariadne crawl --config <file> --viewports desktop,tablet,mobile` and the budget options"}
+    - {path: src/lock.ts, purpose: "the crawl lock: ARIADNE_LOCK, else ARIADNE_HOME/crawl.lock"}
+    - {path: src/safety.ts, purpose: "the classification that maps risky controls as never pressed and the block on mutating requests; read, never edited"}
+    - {path: scripts/ui-sandbox.sh, purpose: "NEW in sandbox-start-fail-closed, extended in Step 2: `start --mode look --port N` from a build and the seed; prints the state file's path"}
+    - {path: ui/e2e/fixtures/bin/ariadne-deny-all, purpose: "NEW in sandbox-start-fail-closed: logs one line per invocation to the instance's stub log; an empty log proves it was never invoked"}
+    - {path: ui/proxy.ts, purpose: "the write guard and the place the security headers are applied; what the crawler meets on every request"}
+    - {path: ui/lib/security-headers.ts, purpose: "the nonce CSP and frame-ancestors rule the crawler's in-page collector has to work under"}
+    - {path: ui/lib/host-guard.ts, purpose: "the UI answers only to loopback host names; the config's startUrl must use 127.0.0.1"}
+    - {path: docs/runs/README.md, purpose: "the index of run summaries and the 'Timings and storage' convention"}
+    - {path: scripts/env.sh, purpose: "passes ARIADNE_LOCK and ARIADNE_RUNS through only when they are under /pantheon"}
+    - {path: .pHive/cross-cutting-concerns.yaml, purpose: "the crawl-safety concern this story's config and run are checked against"}
+files_to_modify:
+  - {file: configs/ariadne-ui-sandbox.json, change: "NEW: the crawl config for Ariadne's own UI on a look instance, with the fixed port in startUrl"}
+  - {file: "docs/runs/<date>-ariadne-ui-sandbox.md", change: "NEW: the run summary (or, if the crawl cannot work, what was tried and the failure); <date> is the crawl's date as YYYY-MM-DD"}
+  - {file: docs/runs/README.md, change: "one row in the index table for the new summary (not in the outline's Files line; the table lists every run summary)"}
+code_examples:
+  - title: "The shape of a crawl config (configs/flayr-signed-out.json): the self-crawl config keeps `blockMutatingRequests` true and the allow lists empty"
+    file: configs/flayr-signed-out.json
+    snippet: |
+      "politeness": {
+        "actionDelayMs": 1000,
+        "settleTimeoutMs": 5000,
+        "navigationTimeoutMs": 30000,
+        "maxLoadAvg": 30,
+        "loadWaitSec": 60
+      },
+      "safety": {
+        "allowedOrigins": [],
+        "blockMutatingRequests": true,
+        "mutatingAllowPatterns": [],
+        "respectRobots": true
+      },
+  - title: "scripts/env.sh passes the crawl's own lock and runs root through, under /pantheon only"
+    file: scripts/env.sh
+    snippet: |
+      # Optional overrides (src/lock.ts, src/paths.ts): no default, but when set they obey the same rule.
+      _ae_lock=""
+      _ae_runs=""
+      if [ -n "${ARIADNE_LOCK:-}" ]; then _ae_lock="$(_ariadne_env_value ARIADNE_LOCK "")" || return 1; fi
+      if [ -n "${ARIADNE_RUNS:-}" ]; then _ae_runs="$(_ariadne_env_value ARIADNE_RUNS "")" || return 1; fi
+  - title: "The target answers only to loopback names (ui/lib/host-guard.ts), so startUrl is http://127.0.0.1:<N>/"
+    file: ui/lib/host-guard.ts
+    snippet: |
+      // The loopback names the UI answers to (grill H6, D8). Checked by proxy.ts on every method and every
+      // path, because GET serves screenshots: a DNS-rebinding page reaches the server under its own
+      // hostname, and only the Host header tells. There is no override (no ARIADNE_UI_HOST) in Epic 1.
+
+      const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+  - title: "What the e2e stub logs per invocation; the deny-all stub writes the same line, so an empty log means no spawn (ui/e2e/fixtures/bin/ariadne)"
+    file: ui/e2e/fixtures/bin/ariadne
+    snippet: |
+      const argv = process.argv.slice(2);
+      const isWorker = process.env.ARIADNE_STUB_WORKER === "1";
+      if (process.env.ARIADNE_STUB_LOG && !isWorker) {
+        fs.appendFileSync(process.env.ARIADNE_STUB_LOG, `${JSON.stringify({ argv, caller: process.env.ARIADNE_CALLER ?? null })}\n`);
+      }
+design_decisions:
+  - decision: "The instance is started with `--port N`, and N is the port in the config's `startUrl`. The fields of the sandbox state file (contract C6) this story reads: `base_url` and `port` (must equal the config's), `pid` (liveness, with a GET of base_url returning 200), `mode` (must be look), `stub` (must be deny-all), `data` (must be fixture), `build_sha` and `seed_id` (recorded in the run summary), `home` and `runs` (hashed before and after)."
+    rationale: "Outline criterion 1 and C6 ('or the port given by start --port N, so a crawl's origin survives a restart'). The snapshot stores entry URLs with the origin in them, and the contrast stage revisits states by entry URL."
+  - decision: "The crawl's ARIADNE_LOCK, ARIADNE_HOME and ARIADNE_RUNS are /pantheon/scratch/ariadne/ui-quality/self-crawl/crawl.lock, .../home and .../runs. The finished set is copied to /pantheon/shared/ariadne/ui-quality/self-crawl/ with the SHA-256 of each graph.json."
+    rationale: "Outline criteria 2 and 4. The crawler's home is not the instance's home: the instance serves the seed, and the crawler writes its own lock and snapshot elsewhere. The set is kept beside the seed archive because the final build is crawled the same way in Step 10 and compared with it."
+  - decision: "The budget is small and written in the config (states per member in the low tens, a time limit of minutes); the story records the figures it used."
+    rationale: "Outline criterion 2 ('a small recorded budget'). The aim is to learn whether the crawl works and to give the contrast stage one state per view, not to map the UI exhaustively on a loaded host."
+  - decision: "Evidence that no write reached the instance is threefold: the crawler's own record of aborted requests, an identical hashed listing of the instance's home and runs before and after, and an empty stub log."
+    rationale: "Outline criterion 3. The standalone server keeps no access log, so the instance-side proof is that nothing it could write changed and the only binary it could spawn was never run."
+  - decision: "No source file changes to make the crawl work. If the crawler cannot read its own UI (for example because the in-page collector cannot run under the UI's content security policy), the story closes with the reason."
+    rationale: "Outline criterion 5 and risk 18. A crawler change is a crawl-safety change with its own tests and is out of this epic's scope; both dependants are written to close cleanly on a recorded reason."
+cross_cutting:
+  - {concern: documentation, action: "docs/runs/<date>-ariadne-ui-sandbox.md is new, in the format docs/runs/README.md describes, and README's index table gains its row. No other document describes behaviour this story changes."}
+  - {concern: crawl-safety, action: "The story sets politeness values and a target in a new crawl config, and the target's write controls spawn a CLI. The config keeps `blockMutatingRequests` true with empty allow lists and excludes `/api/`; the unchanged crawler maps Measure, Cancel, Requeue, Accept, Reject and the form submits as `activated: false` and never presses them; typing never presses Enter; there is no sign-in. The run proves it: aborted non-GET requests in the crawl's record, an unchanged instance home and runs, an empty deny-all stub log. No file named in the concern is edited, so no new fixture test is needed."}
+risks:
+  - {severity: medium, description: "Outline risk 18: Ariadne cannot crawl its own UI.", mitigation: "Tried here, early, with a bounded effort; the story closes with the reason and a11y-contrast-stage-report and stretch-self-complexity record it. The outline lists both as cuttable."}
+  - {severity: medium, description: "A control the safety rules do not classify as risky is pressed and its request is a write.", mitigation: "The network layer aborts every non-GET request whatever was pressed; the instance is a look instance whose only binary denies everything; the three-part evidence of criterion 3 would show it."}
+  - {severity: medium, description: "The fixed port is taken when the instance must be started again for the contrast stage.", mitigation: "`start --port N` fails instead of choosing another port; the port is recorded in the config and the summary so the later story frees or waits for it."}
+  - {severity: low, description: "Host load trips the crawl's load wait and the small time budget ends with very few states.", mitigation: "Politeness values are set for a local server; the summary records the load average and the states reached; a second run uses a new scratch runs root."}
+  - {severity: low, description: "The crawled pages show the hostile fixture strings and long routes of the seed.", mitigation: "They are data in graph.json like any crawled text; nothing reads them as instructions, and no screenshot or graph is committed."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) A look instance is started on a fixed port recorded in the config, so the snapshot's entry URLs
+      stay valid across restarts. (2) Ariadne crawls it at three viewports at a small recorded budget, with
+      `ARIADNE_LOCK` and a home under scratch. (3) No request other than GET, HEAD or OPTIONS reaches the instance during
+      the crawl, and the deny-all stub is never invoked.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (4) A crawl set with `graph.json` per member exists and is kept beside the seed archive. (5) If the crawl cannot be
+      made to work, the story closes with the reason, and both dependants record it.
+      Metric: route views of Ariadne's own UI reached by its own crawler, 0 to the number reached.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Files: `configs/ariadne-ui-sandbox.json` (new), `docs/runs/<date>-ariadne-ui-sandbox.md` (new). Uses
+      `scripts/ui-sandbox.sh start --mode look --port N`.
+      Contracts: consumes C6. Produces a crawl set that `a11y-contrast-stage-report` and `stretch-self-complexity` read.
+  - path: .pHive/cross-cutting-concerns.yaml
+    relevant_excerpt: |
+      The crawler must never cause a real side effect on the target app (post, payment,
+      invite, delete, sign-out). Safety is a classification before every action plus a
+      network-level block on mutating requests (docs/decisions.md D3, D4).

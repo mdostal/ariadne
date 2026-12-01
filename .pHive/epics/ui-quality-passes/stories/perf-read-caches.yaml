@@ -1,0 +1,239 @@
+id: perf-read-caches
+epic: ui-quality-passes
+title: "t-048: validate the read caches with stat before hashing, and cache summarizeRun by the same key"
+status: pending
+complexity: medium
+methodology: bdd
+step: 6
+depends_on: [fix-round-1-intake]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: read.warm_request_bytes_hashed
+  direction: down
+  unit: bytes
+  # About 678 MB at 5,049 states in the audit: scores.json (369 MB) plus graph.json (309 MB) are read and
+  # hashed on every states-table request. The measured baseline is in docs/ui-quality/perf-baseline.md.
+  baseline: 678000000
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/perf/read-cache-budget.spec.ts in the `perf` project of ui/playwright.sandbox.config.ts against a `perf` sandbox instance: read one member's states-table data twice with unchanged files and read the bytes hashed by the second (warm) read, counted in process through the read library as perf-baseline-budgets measured the `read-warm-bytes-hashed` row. The node:test cases in test/read.test.ts and test/read-sets.test.ts check the same count."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Closes triage item t-048 ("Read caches: validate with stat before hashing; cache summarizeRun",
+  .pHive/triage/queue.yaml). The read library caches parsed and scored results by the SHA-256 of
+  the file's bytes, so every request still reads and hashes whole files to find its cache key:
+  src/read/scores.ts:372 hashes scores.json, the staleness check hashes graph.json, and
+  memberQuantiles hashes each member's scores.json again (:533). At 5,049 states that is 515 ms of
+  a 680 ms warm loadScores (audit row B13). The home listing parses every graph.json and hashes
+  every scores.json on each request through summarizeRun (src/read/sets.ts:207), about 5 ms per MB:
+  9.3 to 13.0 s for 12 runs of 2.35 GB (audit row B14).
+
+  This story puts a cheap check in front of the hash. A file's (inode, size, modification time) is
+  read from its opened descriptor; when it matches the last one seen for that path, the SHA-256
+  recorded for it is reused and no byte is read or hashed. The SHA-256 stays the content key of
+  every existing cache. summarizeRun's result is cached by the same key. A new spec,
+  ui/e2e/perf/read-cache-budget.spec.ts, asserts the C11 row `read-warm-bytes-hashed` (value 0).
+
+  Audit rows this story must improve: B13 (bytes read and hashed per warm loadScores; the count is
+  asserted, the time is reported) and B14 (the home listing; `process.cpuUsage()` per request is
+  reported). B10 improves as a side effect and is reported.
+
+  Decisions that bind it: locked decision 8 (counts and bytes asserted; timings reported). The read
+  library rule holds: nothing reachable from src/read may import the lock, the writers, the crawler,
+  the store, node:sqlite or playwright. Files are still opened through openIn(), so a symlinked
+  file is still refused. The configHash pin is untouched.
+
+  DO: the stat check in src/read/scores.ts and src/read/sets.ts, the cache of summarizeRun, a
+  bytes-hashed counter exported for tests from its own module (never from src/read/index.ts), the
+  unit tests, the new budget spec.
+  DO NOT: change what any ReadApi function returns; change a cache's content key away from the
+  SHA-256; stat by path instead of by descriptor; edit src/read/validate.ts, src/read/index.ts,
+  src/read/screenshot.ts (perf-screenshot-route), src/read/set-scores.ts or ui/lib/read.ts; add an
+  export to src/read/index.ts; write any file from the read library; import anything the import
+  guard forbids; assert a wall time.
+
+  Paths are relative to the repository root and were checked at commit 7567073. The outline's line
+  numbers for src/ were from 54d23a7; they are re-pinned here.
+acceptance_criteria:
+  - "Given a cached entry for scores.json or graph.json, when the file is requested again, then the entry is validated by the file's inode, size and modification time, read with fstat on the descriptor openIn() returned, before any byte is hashed; the SHA-256 of the bytes stays the key of scoredCache, parsedCache, quantilesCache and graphTargets."
+  - "Given a `perf` sandbox instance and two reads of one member's states-table data with unchanged files (loadScores and leafQuantiles, as one states-table request makes them), when the second (warm) read runs, then the bytes hashed by it are 0. ui/e2e/perf/read-cache-budget.spec.ts asserts this against the C11 row `read-warm-bytes-hashed` (comparator <=, value 0) read from scripts/perf/budgets.json; it takes the instance's runs root and home from the C6 state file and counts in process through the read library, as scripts/perf/bench-read.ts does. A node:test case asserts the same count for loadScores and for leafQuantiles."
+  - "Given a cached scores.json, when the file is rewritten with different content of exactly the same size, both in place and by an atomic rename, then the next read re-hashes it and serves the new content; a node:test case covers both ways of rewriting."
+  - "Given listRuns, listCrawlSets or listSnapshots called twice with unchanged files, when the second call runs, then summarizeRun's result for each run comes from a cache keyed by the same (inode, size, modification time) check, no graph.json is parsed and no byte is hashed; when a run's graph.json, scores.json or checkpoint.json changes, that run alone is summarised again."
+  - "Given a scores.json, graph.json or run directory that is a symlink or resolves outside the runs root, when it is read through the new check, then it is refused exactly as before (NotFoundError, or absent in a listing): the [SEC MOD-4] cases in test/read.test.ts and test/read-sets.test.ts hold unchanged."
+  - "Given the import guards, when `scripts/env.sh npm test` runs, then 'import graph: nothing reachable from src/read/index.ts imports node:sqlite or src/store.ts' (test/read.test.ts) and 'import guard: nothing reachable from src/read (index.ts, sets.ts) imports node:sqlite, store.ts, crawler.ts, lock.ts or playwright' (test/read-sets.test.ts) hold, the export allowlist test for src/read/index.ts holds with no export added, and the configHash pin in test/config.test.ts (888a02c1…) is unchanged."
+  - "Given staleness (C2), when graph.json changes after a measure, then loadScores still reports 'graph-changed' on the next call, and a listing still shows the stale badge: the stat check never serves a staleness result computed for other bytes."
+  - "Given the round-1 build, when the test step runs, then `process.cpuUsage()` per warm states-table request and per home-listing request, with the load average, are written to the story's report beside their baseline values. No test asserts a wall time."
+  - "Given scripts/perf/budgets.json (C11), when this story's budget spec runs, then every row for this story's view whose `value` or `reference` is not null is asserted, whatever its metric: counts and bytes in the outline's rows, and a CPU-time row too if perf-baseline-budgets recorded one with a value. A row whose value is null is reported, not asserted. CPU time is otherwise measured with `process.cpuUsage()` and reported beside its baseline. Wall time is reported, never asserted."
+  - "Given the finished story, when `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck` and `scripts/env.sh npm run test:ui` run, then each exits 0."
+steps:
+  - id: research
+    description: >-
+      Read src/read/scores.ts: stalenessOf at :101, graphTargetOf at :137, LruCache at :245, scoredCache at :284,
+      parsedCache at :302, loadScoresIn at :357 (the hash at :372, the graph.json read at :379) and memberQuantiles at
+      :518 (the hash at :533). Read src/read/sets.ts: readRun at :126, summarizeRun at :207 (its two hashes at
+      :244-245), the per-call RunCache at :287-311. Read src/read/validate.ts for openIn (:139) and readBytesIn (:164);
+      it is not edited. Read the import guards (test/read.test.ts:101, test/read-sets.test.ts:388), the export
+      allowlist test (test/read.test.ts:205) and 'listRuns: ... reading each graph.json once' (test/read-sets.test.ts:468).
+      Read how perf-baseline-budgets measured `read-warm-bytes-hashed` in docs/ui-quality/perf-baseline.md and
+      scripts/perf/, and audit rows B13 and B14.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the acceptance criteria before implementing: stat before hash; zero bytes hashed on a warm request; a same-size rewrite in place and by rename is re-hashed; summarizeRun cached and invalidated per run; symlinks still refused; staleness still correct; the import guards, the export allowlist and the configHash pin."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Add one small helper inside the read library that opens a file with openIn(), reads (ino, size, mtimeNs) with
+      fstat on that descriptor, and returns the recorded SHA-256 when the triple matches, else reads the bytes,
+      hashes them and records the triple. Count hashed bytes in a module-level counter exported for tests like
+      scoredCache. Use the helper in loadScoresIn (scores.json and graph.json), in memberQuantiles and in
+      summarizeRun; cache summarizeRun's SummarizedRun by run id plus the triples of the files it reads. The check
+      sits in summarized() (src/read/sets.ts:300), before readRun, so an unchanged run is neither parsed nor hashed.
+      Keep every cache bounded (LruCache). Write ui/e2e/perf/read-cache-budget.spec.ts.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive tests from the behavior specs: node:test cases in test/read.test.ts and test/read-sets.test.ts (counter is 0 on a warm call, same-size rewrite both ways, per-run invalidation, symlink refusal, staleness), then ui/e2e/perf/read-cache-budget.spec.ts in the sandbox config's `perf` project. Record `process.cpuUsage()` per request and the load average. Run through scripts/env.sh; fixtures go under os.tmpdir(), which scripts/env.sh puts under /pantheon."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check the stat is taken on the opened descriptor, the SHA-256 is still every cache's key, no cache is unbounded, nothing new is imported into src/read, src/read/index.ts has no new export, no ReadApi result changed shape, staleness is never served from a stale key, no file outside files_to_modify changed, and no test asserts a wall time."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "One commit on feat/ui-quality-passes that names t-048."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", browser: playwright 1.64.1, storage: "graph.json + node:sqlite (never reachable from src/read)", ui: "Next.js 16.4.6 standalone (ui/), @playwright/test 1.64.1"}
+  key_files:
+    - {path: src/read/scores.ts, purpose: "loadScoresIn (:357, hash at :372), memberQuantiles (:518, hash at :533), the content-keyed caches (:273-302)"}
+    - {path: src/read/sets.ts, purpose: "readRun (:126), summarizeRun (:207, hashes at :244-245), the per-call RunCache (:287-311)"}
+    - {path: src/read/validate.ts, purpose: "openIn (:139) and readBytesIn (:164): the one confinement mechanism; used, not edited"}
+    - {path: src/read/index.ts, purpose: "the read library's front door and export allowlist; not edited"}
+    - {path: src/read/set-scores.ts, purpose: "affected, unchanged: reads scores-set.json beside the same files"}
+    - {path: ui/lib/read.ts, purpose: "affected, unchanged: the UI's only door to the read library"}
+    - {path: test/read.test.ts, purpose: "the import-graph test (:101), the export allowlist (:205), the confinement cases; gains the warm-call cases"}
+    - {path: test/read-sets.test.ts, purpose: "the import guard (:388), listRuns reading each graph.json once (:468); gains the summarizeRun cache cases"}
+    - {path: test/config.test.ts, purpose: "the configHash pin (:215); must hold unchanged"}
+    - {path: scripts/perf/budgets.json, purpose: "NEW in perf-baseline-budgets (C11): the row `read-warm-bytes-hashed`; read, not edited"}
+    - {path: docs/ui-quality/perf-baseline.md, purpose: "NEW in perf-baseline-budgets: how the row was measured and its baseline value"}
+    - {path: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md, purpose: "rows B13 and B14 and recommendation 4"}
+files_to_modify:
+  - {file: src/read/scores.ts, change: "stat check before hashing in loadScoresIn and memberQuantiles (scores.json and graph.json); the bytes-hashed counter exported for tests"}
+  - {file: src/read/sets.ts, change: "stat check before hashing in summarizeRun; cache SummarizedRun by run id and stat key"}
+  - {file: test/read-sets.test.ts, change: "add: summarizeRun cached on a second listing, invalidated per run; symlink and import-guard cases unchanged"}
+  - {file: test/read.test.ts, change: "add: zero bytes hashed on a warm loadScores and leafQuantiles; same-size rewrite in place and by rename; staleness after a graph change"}
+  - {file: ui/e2e/perf/read-cache-budget.spec.ts, change: "NEW: asserts `read-warm-bytes-hashed` from budgets.json against a `perf` instance"}
+contracts:
+  - id: C11
+    role: consumes
+    fields: >-
+      scripts/perf/budgets.json row `read-warm-bytes-hashed`: comparator "<=", value 0, asserted_in
+      ui/e2e/perf/read-cache-budget.spec.ts. Every row has one shape: id, metric, view, comparator, value or reference
+      with an optional factor, seed, at_states, asserted_in. The file carries `schema: 1`; a reader rejects an unknown
+      schema or key.
+  - id: C6
+    role: consumes
+    fields: >-
+      The budget spec takes its base URL only from the sandbox state file (`base_url`), after the liveness check,
+      and the instance's `runs` and `home` directories for the in-process count. The instance has `mode: perf`; `data` may be `fixture` or `local-real` (a read-only local copy with no
+      `screens/`), and only a `perf` instance may serve `local-real`.
+code_examples:
+  - title: "Where every request hashes scores.json today"
+    file: src/read/scores.ts
+    snippet: |
+      const file = curves.resolve(sel);
+      const hash = sha256(bytes);
+      const key = `${hash}|${file ? `${file.name}|${file.contentHash}` : 'none'}`;
+      let scored = scoredCache.get(key);
+      if (scored === undefined) {
+        scored = deepFreeze(scoreSnapshot(parsedScores(bytes, hash), file, sel));
+        scoredCache.set(key, scored);
+      }
+      const graphBytes = confined(notFound, () => readBytesIn(runsRoot, id, 'graph.json'));
+      return { ...scored, selection: sel, stale: stalenessOf(scored.raw, graphBytes, overlayOf) };
+  - title: "Where every listing hashes both files of every run"
+    file: src/read/sets.ts
+    snippet: |
+      return {
+        summary,
+        startedAt: Date.parse(String(s.startedAt)) || 0,
+        graphHash: run.graphBytes === null ? null : sha256(run.graphBytes),
+        scoresHash: scoresBytes === null ? null : sha256(scoresBytes),
+      };
+  - title: "The per-call cache that becomes a cache across calls, validated by stat"
+    file: src/read/sets.ts
+    snippet: |
+      /**
+       * Each run directory read and summarised at most once per listing call, shared by the sets and the
+       * snapshot list (listRunsIn). null: not a readable, summarisable v2 snapshot of this runs root.
+       * Never kept across calls: every listing reads the files again.
+       */
+      type RunCache = Map<string, SummarizedRun | null>;
+  - title: "The existing pattern for a bounded cache exported for tests"
+    file: src/read/scores.ts
+    snippet: |
+      /**
+       * Scored snapshots by `${sha256(scores.json bytes)}|${curves name}|${curves contentHash}` ('none' for
+       * ...
+       * not cached. @internal Exported for tests.
+       */
+      export const scoredCache = new LruCache<string, ScoredSnapshot>(SCORED_CACHE_MAX);
+design_decisions:
+  - decision: "The stat key is (inode, size, modification time in nanoseconds), read with fstat on the descriptor that openIn() returns. A path stat is never used."
+    rationale: "Outline criterion 1 and audit recommendation 4 name the three fields. Taking them from the opened descriptor keeps the SEC MOD-4 rule: the file checked is the file that would be read, and a symlink is still refused. src/read/validate.ts already exports openIn, so it does not have to change."
+  - decision: "The SHA-256 of the bytes stays the key of every existing cache. The stat key only answers 'is the hash I recorded for this path still right?'."
+    rationale: "Outline criterion 1. Content keys make two runs with identical files share an entry and keep staleness (C2) tied to bytes, not to a path."
+  - decision: "summarizeRun's result is cached by run id plus the stat keys of graph.json, scores.json and checkpoint.json, in a bounded LruCache."
+    rationale: "Outline criterion 4. The listing's cost is one parse and two hashes per run per request; a change to any of the three files must drop that run's entry and no other."
+  - decision: "Hashed bytes are counted in a module-level counter exported for tests from the module that hashes, in the way scoredCache is exported. src/read/index.ts gains no export."
+    rationale: "The budget is a count, so the code must be able to report it. test/read.test.ts checks src/read/index.ts's exports against an allowlist, and index.ts is not in this story's files."
+  - decision: "The budget spec counts bytes hashed in process through the read library, the way perf-baseline-budgets measured the `read-warm-bytes-hashed` row (as scripts/perf/bench-read.ts does): it takes the runs root and home of the `perf` instance from the C6 state file, makes the same reads a states-table request makes, twice, and reads this story's counter. No route, header or log line is added to expose the count over HTTP."
+    rationale: "The baseline story takes each count from outside the product and measures bytes hashed in process through the read library; it records that a count needing a source change is exposed by its fix story. Using the same method keeps before and after comparable, and an in-process counter exported for tests adds nothing to the served UI."
+  - decision: "What is asserted is decided by C11: a budgets.json row with a value or a reference is asserted, a row whose value is null is reported. In the outline those rows are counts and bytes; CPU time is measured with `process.cpuUsage()` and reported beside its baseline unless the baseline story gave it a row with a value. Wall time is never asserted; it is reported, as an interleaved A/B ratio where one is taken."
+    rationale: "Locked decision 8 and outline Part 3 say counts and bytes are asserted and CPU and wall time are reported; the design discussion's done item 4 speaks of count, byte and CPU budgets. Letting the committed budget file decide keeps one rule for all four performance stories and never asserts a figure that host load can double."
+cross_cutting: []
+# documentation: the outline's documentation table lists no document for this story. crawl-safety: no
+# crawler file is touched and src/read imports none. snapshot-schema-sync: no field of graph.json or
+# graph.sqlite changes; nothing is written.
+risks:
+  - {severity: high, description: "A file rewritten with the same size inside one timestamp tick and on the same inode is served from the old hash.", mitigation: "The key uses nanosecond modification time and the inode; Ariadne's writers replace files by atomic rename, which changes the inode. Acceptance criterion 3 tests an in-place rewrite and a rename. If the in-place case cannot be made reliable on this file system, the story reports it and re-hashes when the modification time is within the file system's resolution of now."}
+  - {severity: medium, description: "A stale summary shows a snapshot as fresh after a re-measure or a crawl chunk.", mitigation: "The summary's key includes the stat keys of all three files it reads; criterion 4 changes each file in turn and expects that run alone to be summarised again; criterion 7 checks staleness after a graph change."}
+  - {severity: medium, description: "The new helper pulls a forbidden module into the read library's import graph.", mitigation: "It uses node:fs, node:crypto and src/read/validate.ts only; both import-guard tests run in `npm test`."}
+  - {severity: medium, description: "The outline does not say how a spec under ui/e2e/perf reads bytes hashed on the server; an in-process count measures the read library, not one HTTP request.", mitigation: "The spec makes exactly the reads one states-table request makes (loadScores, then leafQuantiles for the member), against the instance's own runs root, as the baseline did; the method is written in the spec's header comment and the facade rule in test/ui-read-bridge.test.ts still holds."}
+  - {severity: low, description: "A cache kept across calls grows with the number of runs.", mitigation: "Every cache is an LruCache with a fixed maximum, like the existing ones."}
+  - {severity: low, description: "Comments in src/read/sets.ts ('Never kept across calls') and ui/lib/read.ts ('Each call reads the files again') become stale.", mitigation: "The sets.ts comment is updated in this story; ui/lib/read.ts is not in this story's files, so its comment is reported for the shell track."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      (1) A cache entry is validated by inode, size and modification time before any hashing; the SHA-256 stays the
+      content key. (2) A warm request with unchanged files hashes 0 bytes. (3) A file rewritten at the same size is
+      re-hashed and its new content is served. (4) `summarizeRun` is cached by the same key. (5) The read-library
+      import rule and the configHash pin hold.
+  - path: .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md
+    relevant_excerpt: |
+      | B13 | loadScores warm / of which read + sha256 | 15 ms / 7 ms @153 · 155 ms / 127 ms @1,530 · 680 ms / 515 ms @5,049 |
+      | B14 | Home listing (listRuns) | 168–321 ms @3 runs / 33 MB · 9.3–13.0 s @12 runs / 2.35 GB (≈5 ms/MB) |
+      4. (Moderate.) Validate the read caches with `stat` (ino, size, mtimeNs) before hashing. Hash only when the stat
+      changes, and keep the sha256 as the content key. Cache `summarizeRun` per stat key in the same way.
+  - path: .pHive/triage/queue.yaml
+    relevant_excerpt: |
+      id: t-048
+      title: 'Read caches: validate with stat before hashing; cache summarizeRun'
+      description: 'Audit rec 4: every states-table request reads and hashes whole files (about 515 + 272 ms at 5k
+        states per member); the crawl-sets listing parses every graph.json and hashes every scores.json per request
+        (about 5 ms per MB, 9.3-13 s at 2.35 GB). Key on (ino, size, mtimeNs), hash only on change.'
+  - path: test/read-sets.test.ts
+    relevant_excerpt: |
+      test('import guard: nothing reachable from src/read (index.ts, sets.ts) imports node:sqlite, store.ts, crawler.ts, lock.ts or playwright', () => {
+        for (const entry of [src('read', 'index.ts'), src('read', 'sets.ts'), src('read', 'queue.ts')]) {
+          for (const banned of ['store.ts', 'crawler.ts', 'lock.ts'].map((f) => src(f))) assert.ok(!files.includes(banned), `${banned} is not reachable from ${entry}`);
+          assert.ok(!files.includes(src('crawl', 'crawl-set.ts')), 'the crawl-set runner (Playwright, sqlite) is not reachable');
+          assert.deepEqual(bare.filter((s) => /sqlite|playwright/i.test(s)), [], `${entry}: no sqlite or playwright module`);

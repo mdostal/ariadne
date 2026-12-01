@@ -1,0 +1,367 @@
+id: rubric-core-two-personas
+epic: ui-quality-passes
+title: The rubric file with seven anchored criteria, severity and first-grade applicability, plus the desktop-operator and phone-check-in personas
+status: pending
+complexity: medium
+methodology: bdd
+step: 3
+depends_on: [proof-grade-home, view-manifest]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: false
+  justification: "This story writes content only (rubric.yaml and two persona files); the numbers that depend on it, seeded defects caught and cells graded, are measured by calibration-run and baseline-first-grade."
+description: |
+  Writes the content of two shared contracts: C2, the rubric file at scenarios/ui-quality/rubric.yaml, and C3,
+  the persona files for `desktop-operator` and `phone-check-in`. The judge (`simman judge`), the scenario
+  generator and the scorecard builder all read these files, so they are written once here and extended only by
+  `roster-full-act-scenarios` in Step 7.
+
+  What is built:
+  - rubric.yaml with `schema: 1`, the scale 1 to 5, all seven criteria with the fixed ids, anchors at 1, 3 and 5
+    copied verbatim from design-discussion.md section 3.2, a `note`, a `needs` list and a `stops` value each;
+    the severity definitions; and the applicability table for the first grade.
+  - personas/desktop-operator.yaml (replaces the draft that proof-grade-home wrote) and
+    personas/phone-check-in.yaml, each with one `goal` sentence and a `tasks` map of one sentence per view.
+
+  Decisions that bind it:
+  - The first grade is narrow (locked decision 7): two personas and five single-image criteria. The applicability
+    table therefore covers `desktop-operator` and `phone-check-in` on findability, hierarchy-density, cleanliness
+    and readability, plus touch-comfort for the phone persona. Clarity and feedback-recovery are present as
+    criteria and have no applicability entry yet.
+  - The three non-route views (`viewer-graph`, `viewer-table`, `guide-card`) list only the two personas, with
+    cleanliness, readability and, on the phone, touch-comfort.
+  - The model never chooses applicability. Every "n/a" is the absence of an entry. A view with no task for a
+    persona has no findability entry for that persona.
+  - Measured values lead. The readability and touch-comfort notes tell the judge not to estimate pixel sizes or
+    contrast ratios; size and contrast come from checks 2 and 3, axe and the contrast report.
+  - The gate is the deterministic checks and tests of a view's C1 entry plus no open confirmed blocker or major
+    finding. Scores advise and are reported with their spread. This story writes no numeric pass line: severity
+    ties a finding to an anchor, it does not turn a score into a pass or a fail.
+  - SimMan owns the schema of both files (`simman-pr5-judge-stored-image`). Until PR 5 lands the files are
+    checked against the prototype judge's loader at the pinned SHA; `calibration-run` re-checks them after PR 5.
+
+  DO: write the three files; agree the applicability table, the criterion questions and the per-view tasks with
+  the ui-designer and record that verdict; validate the files with SimMan's loader at the pin.
+  DO NOT: change an anchor's wording; add a criterion id or a key outside C2 and C3; add `first-visit-reviewer`,
+  `tablet-reviewer`, `low-vision`, the dark condition or any clarity or feedback-recovery applicability (all
+  belong to roster-full-act-scenarios); put a persona list in a view manifest file (C1 has no `personas` key);
+  give a persona a condition; call a model (this story makes no vision call, holds no key and writes no ledger
+  line); edit SimMan, the outline or any file under ui/.
+acceptance_criteria:
+  - >-
+    Given scenarios/ui-quality/rubric.yaml, when it is parsed, then it has `schema: 1`, `scale: { min: 1, max: 5 }`
+    and exactly seven criteria with the ids clarity, findability, hierarchy-density, cleanliness, readability,
+    touch-comfort and feedback-recovery, each with a `question`, a `note`, a `needs` list, a `stops` value and
+    `anchors` with the keys 1, 3 and 5 only.
+  - >-
+    Given the table in .pHive/epics/ui-quality-passes/docs/design-discussion.md section 3.2, when each criterion's
+    anchors 1, 3 and 5 in rubric.yaml are compared with the table's cells character for character, then all 21
+    strings are identical (the comparison is run as a command and its output is kept in the story's test record).
+  - >-
+    Given the criteria, when `needs` and `stops` are read, then every `needs` value is one of single-image,
+    before-after or state-page and every `stops` value is first or all; clarity, findability and
+    hierarchy-density have `stops: first`; feedback-recovery's `needs` lists before-after and state-page.
+  - >-
+    Given the readability and touch-comfort criteria, when their `note` is read, then each tells the judge not to
+    estimate pixel sizes or contrast ratios and to judge truncation, wrapping, crowding and reach; the cleanliness
+    note says to judge as if all text were placeholder.
+  - >-
+    Given the `severity` block, when it is read, then blocker is "evidence for a 1", major is "evidence for a 2 or
+    3" and minor is "evidence for a 4", and no other severity is defined.
+  - >-
+    Given personas/desktop-operator.yaml and personas/phone-check-in.yaml, when each is parsed, then it has
+    `schema: 1`, `id`, `who`, `knowledge` (new or returning), exactly one `goal` sentence, a `tasks` map keyed by
+    view id, `size` (an id from sizes.yaml: desktop for the operator, phone for the check-in persona), a `device`
+    string that agrees with that size, `point_of_view` and `storage_state`, and no other key and no condition.
+  - >-
+    Given the applicability table, when it is read, then it is keyed by view id, then page-state key, then persona
+    id; every view id is one of the 18 ids of C1; every page-state key is one that view's C1 entry lists; the only
+    personas are desktop-operator and phone-check-in; the only criteria used are findability, hierarchy-density,
+    cleanliness, readability and, for phone-check-in only, touch-comfort.
+  - >-
+    Given a view that has no entry in a persona's `tasks` map, when that persona's row for the view is read, then
+    it has no findability entry; and every findability entry in the table has a task in the persona file.
+  - >-
+    Given the rows for viewer-graph, viewer-table and guide-card, when they are read, then desktop-operator has
+    cleanliness and readability only and phone-check-in has cleanliness, readability and touch-comfort only.
+  - >-
+    Given clarity and feedback-recovery, when the applicability table is searched, then neither appears in any
+    row, and `conditions` holds no dark entry.
+  - >-
+    Given the three files and the SimMan worktree at the SHA in scenarios/ui-quality/simman.pin, when the judge's
+    rubric and persona loader reads them, then all three load without error and a deliberately broken copy (an
+    unknown criterion id, an unknown key) is rejected; the command and its output are kept in the story's test
+    record, and the story names calibration-run as the re-check after PR 5.
+  - >-
+    Given the story's ui-designer step, when it finishes, then the ui-designer's verdict on the criterion
+    questions, the per-view tasks and the applicability table is recorded in
+    .pHive/episodes/ui-quality-passes/rubric-core-two-personas/, with every change the designer asked for either
+    made or answered.
+  - >-
+    Given the finished story, when `git status --porcelain` is read, then only the three files under
+    scenarios/ui-quality/ and the story's own .pHive records changed; `scripts/env.sh npm test` and
+    `scripts/env.sh npm run typecheck` exit 0, and test/ui-quality-manifest.test.ts still holds.
+steps:
+  - id: research
+    description: >-
+      Read design-discussion.md sections 3.1 and 3.2 and structured-outline.md section 2.1 (C1, C2, C3, C15).
+      Read the 18 view manifest files under scenarios/ui-quality/views/ and sizes.yaml (both from view-manifest)
+      for view ids, page-state keys and size ids. Read the draft personas/desktop-operator.yaml and
+      docs/ui-quality/proof.md from proof-grade-home, and the prototype judge's rubric and persona loader in the
+      SimMan worktree at the pinned SHA (engine/judge.mjs) to learn exactly which keys it accepts today.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/rubric-core-two-personas.feature from the acceptance criteria:
+      seven criteria and their fields, anchors verbatim, notes, severity, persona fields, the applicability
+      rules (two personas, five criteria, no findability without a task, the three non-route views, nothing for
+      clarity or feedback-recovery), and the loader accepting the files and rejecting a broken copy.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write scenarios/ui-quality/rubric.yaml, rewrite scenarios/ui-quality/personas/desktop-operator.yaml and
+      write scenarios/ui-quality/personas/phone-check-in.yaml. Copy the 21 anchor strings from design section 3.2
+      (inlined under `contracts` below) without changing a character. Build the applicability table view by
+      view from the manifest's page states. Leave `conditions` empty.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: designer-verdict
+    description: >-
+      The ui-designer reads the three files against design section 3.2 and the G1 brief, and returns a verdict
+      on the criterion questions, the notes, the per-view tasks and the applicability table. Changes asked for
+      are made by the developer before the test step. The verdict is the record acceptance criterion 12 names.
+    agent: ui-designer
+    depends_on: [implement]
+  - id: test
+    description: >-
+      Derive checks from the behavior specs and run them as commands under scripts/env.sh: parse the three
+      files; compare the 21 anchors with the design table; check every key, id and cross-reference against the
+      manifest and sizes.yaml; load the files with SimMan's loader at the pin and confirm a broken copy is
+      rejected. No vision call is made. Run `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`.
+    agent: tester
+    depends_on: [designer-verdict]
+  - id: review
+    description: >-
+      Check that no anchor was reworded, that the table holds only what the narrow first grade needs, that no
+      persona has a condition, that no criterion applies to a view and persona without a reason the designer
+      agreed, that nothing in the files reads as a pass line, and that only the three files changed.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit the three files to feat/ui-quality-passes in one commit"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "YAML content, checked with node (tsx) under scripts/env.sh", judge: "SimMan at the SHA in scenarios/ui-quality/simman.pin (Node 20.19 or later, js-yaml 4.2.0)", tests: "node:test via tsx"}
+  key_files:
+    - {path: .pHive/epics/ui-quality-passes/docs/design-discussion.md, purpose: "Section 3.2 holds the seven criteria and their anchors at 1, 3 and 5; section 3.1 holds the persona roster"}
+    - {path: .pHive/epics/ui-quality-passes/docs/structured-outline.md, purpose: "Section 2.1: C2 (rubric), C3 (persona), C1 (view ids and page states), C15 (size ids)"}
+    - {path: scenarios/ui-quality/views/, purpose: "NEW in view-manifest: 18 view files; the source of view ids and page-state keys for the applicability table"}
+    - {path: scenarios/ui-quality/sizes.yaml, purpose: "NEW in view-manifest: the only size ids a persona may name (C15)"}
+    - {path: scenarios/ui-quality/personas/desktop-operator.yaml, purpose: "NEW in proof-grade-home as a draft; this story replaces its content"}
+    - {path: scenarios/ui-quality/simman.pin, purpose: "NEW in proof-grade-home: the SimMan SHA whose loader validates the files"}
+    - {path: docs/ui-quality/proof.md, purpose: "NEW in proof-grade-home: what the prototype judge accepted and returned on the home view"}
+    - {path: .pHive/design/ariadne-ui-g1/brief.md, purpose: "The approved brief the ui-designer reads when agreeing tasks and applicability (rule (a) relative vs score, rule (g) page states)"}
+    - {path: /pantheon/code/simman/engine/flow-runner.mjs, purpose: "SimMan at c7d8643: verify() at :151-176 is today's one-voice pass/why judge, which the rubric judge does not extend"}
+    - {path: /pantheon/code/simman/engine/browser-context.mjs, purpose: "SimMan at c7d8643: parseDevice at :6 fixes the form of a persona's `device` string"}
+files_to_modify:
+  - {file: scenarios/ui-quality/rubric.yaml, change: "NEW: C2 content. Seven criteria with verbatim anchors, notes, needs and stops; severity; empty conditions; the first-grade applicability table"}
+  - {file: scenarios/ui-quality/personas/desktop-operator.yaml, change: "NEW in proof-grade-home as a draft; replace its content with the full C3 persona: one goal sentence, a tasks map, size desktop"}
+  - {file: scenarios/ui-quality/personas/phone-check-in.yaml, change: "NEW: C3 persona for the phone, size phone, device 390x844@2,touch"}
+code_examples:
+  - title: "Today's SimMan judge: one tester voice, pass or fail (the rubric judge is separate code and does not extend this)"
+    file: /pantheon/code/simman/engine/flow-runner.mjs
+    snippet: |
+      export async function verify(page, expected, opts = {}) {
+        await settle(page);
+        const buf = await page.screenshot({ fullPage: true });
+        const raw = await ask(
+          buf.toString('base64'),
+          `A tester just performed an action. The EXPECTED result is: "${expected}". ` +
+          'Look at the screenshot. Did that expected result actually happen / is it shown now? ' +
+          'Reply ONLY JSON {"pass":true|false,"why":"<short reason>"}.',
+          opts,
+          'verify',
+        );
+  - title: "What parseDevice returns for a persona's `device` string (form: <width>x<height>[@<scale>][,touch])"
+    file: /pantheon/code/simman/engine/browser-context.mjs
+    snippet: |
+      const width = Number(match[1]);
+      const height = Number(match[2]);
+      const deviceScaleFactor = match[3] === undefined ? 1 : Number(match[3]);
+      if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0 ||
+          !Number.isFinite(deviceScaleFactor) || deviceScaleFactor <= 0) {
+        throw new Error(`invalid device "${value}"; width and height must be positive integers and scale must be positive`);
+      }
+      const touch = match[4] === 'touch';
+      return { viewport: { width, height }, deviceScaleFactor, isMobile: touch, hasTouch: touch };
+contracts:
+  - id: C2
+    role: produces (content owner; schema owner is simman-pr5-judge-stored-image)
+    file: scenarios/ui-quality/rubric.yaml
+    fields: |
+      Version rule (every contract file): carries `schema: 1`; a reader rejects an unknown schema and an unknown
+      key; a field added later is optional with a default; any other change bumps `schema` and is made by the
+      owner story.
+      Readers: the judge, the scenario generator, the scorecard.
+      schema: 1
+      scale: { min: 1, max: 5 }
+      criteria: a list; each item has
+        id        one of the fixed list: clarity, findability, hierarchy-density, cleanliness, readability,
+                  touch-comfort, feedback-recovery
+        question  one sentence; identical for every persona (the persona is a prompt header only)
+        note      what to ignore
+        needs     a list of: single-image (the judge gets one image) | before-after (the generator takes a pair
+                  around a write on an act run; the judge gets both with roles) | state-page (the criterion
+                  applies only to a view's empty, error, stale or job page states)
+        stops     first | all. Clarity, findability and hierarchy-density are anchored on the first screen and
+                  are asked at stop 0 only
+        anchors   { 1: "...", 3: "...", 5: "..." }, verbatim from design section 3.2
+      severity: { blocker: "evidence for a 1", major: "evidence for a 2 or 3", minor: "evidence for a 4" }
+                defined here, tied to the anchors; the judge assigns it and the gate reads it
+      conditions: holds the dark sweep, { dark: { persona: desktop-operator, criteria: [cleanliness,
+                readability] } }. Empty in this story; roster-full-act-scenarios adds dark
+      applicability: view id -> page-state key -> persona id -> list of criterion ids. The model never chooses
+                it; every "n/a" is the absence of an entry
+      The rubric hash is the SHA-256 of the file's bytes.
+
+      Anchors, verbatim from design-discussion.md section 3.2 (2 and 4 fall between):
+      clarity
+        1: Cannot say what the screen is for, or reads a relative chip as a score, or "not yet calibrated" as zero or broken
+        3: Purpose is right, but a number on the first screen has no unit, label or legend where it is read
+        5: Purpose, every visible number (unit, relative or score, scope) and every no-value state can be stated from the screenshot alone
+      findability
+        1: The next step toward the goal is absent or not recognisable as a control
+        3: It is there but needs a scroll, a disclosure, or a choice between two similar controls
+        5: On the first screen, worded like the goal, and the most prominent control of its kind
+      hierarchy-density
+        1: Chrome and controls fill the first screen; content starts below it
+        3: Primary content is on the first screen but at equal weight with secondary; a row needs every value read
+        5: The eye lands on the title, then the primary content; one value per row or card dominates
+      cleanliness
+        1: Content cut by the screen edge, elements overlapping, or sideways page scroll
+        3: Nothing cut or overlapping, but misalignment, uneven gaps, an orphaned wrapped control, or a scroll region inside another
+        5: One grid, even gutters, wrapping that looks deliberate, one scroll owner
+      readability
+        1: Needed text too small, too faint, or truncated so meaning is lost
+        3: All readable, but long runs at the size floor, mid-token wraps, or truncation with meaning recoverable
+        5: Comfortable at this size and zoom, nothing truncated, numbers aligned for comparison
+      touch-comfort
+        1: A needed target cannot be hit reliably, or a swipe is captured by the map or screenshot
+        3: All hittable, but packed tight, at the screen edge, or a small text link where a button is expected
+        5: Every needed target plainly finger-sized and separated; the primary action in thumb reach
+      feedback-recovery
+        1: Screen looks unchanged, or shows a raw error; cannot tell if it worked
+        3: Outcome shown, but away from the control or with no retry or undo offered
+        5: Outcome in words beside the control, saying what was saved or not, with the next action offered
+
+      Notes fixed by C2:
+        cleanliness                  "judge as if all text were placeholder"
+        readability, touch-comfort   "do not estimate pixel sizes or contrast ratios; judge truncation, wrapping,
+                                     crowding and reach"
+        findability (C2's example)   "Judge the first screen only."
+      The one question C2 gives, as an illustration only: findability, "Is the next step toward this user's
+      task visible and recognisable as a control?"
+  - id: C3
+    role: produces (content owner; schema owner is simman-pr5-judge-stored-image)
+    file: "scenarios/ui-quality/personas/<id>.yaml"
+    fields: |
+      schema: 1
+      id              the persona id; here desktop-operator or phone-check-in
+      who             a short phrase
+      knowledge       new | returning
+      goal            one sentence
+      tasks           a map of view id -> one sentence; findability is judged against it
+      size            an id from C15
+      device          the SimMan device string; must agree with size
+      point_of_view   the header the judge prompt carries
+      storage_state   optional; null here
+      A persona has no condition. The dark sweep is a capture condition named in C2. The persona enters the
+      judge prompt as a header only; criterion questions are identical across personas.
+
+      The phone persona as C3 gives it:
+        schema: 1
+        id: phone-check-in
+        who: "An operator away from the desk"
+        knowledge: returning
+        goal: "Check on a crawl without a desk"
+        tasks:
+          progress: "See whether the crawl is still running"
+          job: "Cancel or requeue this job"
+          states-table: "Open the top-ranked state"
+        size: phone
+        device: "390x844@2,touch"
+        point_of_view: "You know Ariadne well and are using it one-handed on a phone."
+        storage_state: null
+
+      desktop-operator, from design section 3.1: a returning operator who queues a crawl, watches progress,
+      measures and sets a priority; 1440x900 with a mouse, which is size `desktop`.
+  - id: C1
+    role: consumes
+    file: "scenarios/ui-quality/views/<view>.yaml"
+    fields: |
+      id            one of the 18: home, set, features, flows-table, flow-detail, suggestions, viewport-compare,
+                    states-table, state-detail, app-overview, app-graph, progress, job, priorities, not-found,
+                    viewer-graph, viewer-table, guide-card
+      page_states   a map of page-state name -> seed-index key; the names are the applicability table's second key
+      kind          route | viewer | guide; the three non-route views are viewer-graph, viewer-table, guide-card
+      Personas are not listed in C1. C2's applicability table alone says which persona sees which view.
+  - id: C15
+    role: consumes
+    file: scenarios/ui-quality/sizes.yaml
+    fields: |
+      desktop   1440x900, scale 1, mouse   (desktop personas)
+      phone     390x844, scale 2, touch    (phone-check-in)
+      A persona's `size` is one of these ids and its `device` string states the same width, height, scale and
+      touch.
+design_decisions:
+  - decision: "The applicability table covers exactly two personas and five criteria: findability, hierarchy-density, cleanliness and readability for both, touch-comfort for phone-check-in. Clarity and feedback-recovery are defined as criteria and appear in no row."
+    rationale: "Locked decision 7: the first grade is narrow so it can run after SimMan PRs 1 to 5. C2's shortened example shows a feedback-recovery row on states-table.empty; that row belongs to Step 7 and is not written here, because acceptance criterion 5 of the outline says the two criteria have no applicability yet."
+  - decision: "`conditions` is present and empty. The dark entry is added by roster-full-act-scenarios."
+    rationale: "Colour-scheme emulation arrives with SimMan PR 6, and Step 2's capture stores light images only. An entry here would name images that do not exist."
+  - decision: "Clarity, findability and hierarchy-density take `stops: first`; cleanliness, readability, touch-comfort and feedback-recovery take `stops: all`."
+    rationale: "C2 names the first three as anchored on the first screen and gives only the two values. Step 2 stores stop 0 only, so the value has no effect until the generator learns scroll stops in Step 7."
+  - decision: "`needs` is [single-image] for the six criteria other than feedback-recovery, and [before-after, state-page] for feedback-recovery."
+    rationale: "Design section 3.2: feedback is scored only from a before-and-after pair on an act run, or from a look at an empty, error, stale or job page state."
+  - decision: "The criterion `question` sentences and the per-view task sentences are written with the ui-designer in this story. Only the findability question in C2 is given, and it is marked illustrative."
+    rationale: "The outline fixes ids, anchors, notes, needs, stops and severity. Questions and tasks are design content, which follows the ui-designer (outline header, revision 2)."
+  - decision: "Validation uses the loader of the judge in the SimMan worktree at the pinned SHA, with no provider call. If that loader cannot be called without a provider, the story stops and reports instead of making a vision call."
+    rationale: "The outline lists three YAML files and no test file for this story, and says calibration-run re-checks after PR 5. The story holds no key."
+  - decision: "A row is written for every page state a view's C1 entry lists that was captured, or is deliberately left out; nothing is marked n/a."
+    rationale: "C2: every n/a is the absence of an entry, so a missing row must be a decision the designer agreed, not an oversight."
+cross_cutting:
+  - {concern: documentation, action: "None in this story. The rubric and personas are described by docs/ui-quality/calibration.md (calibration-run) and the README section that final-grade-scorecard adds; this story changes no existing document."}
+risks:
+  - {severity: medium, description: "An anchor is paraphrased while being copied, so the judge and the scorecard no longer describe the design's criteria.", mitigation: "The 21 strings are inlined in this story; the test step compares them with the design table character for character."}
+  - {severity: medium, description: "The prototype judge's loader accepts a looser file than PR 5's schema will, and the files break after PR 5.", mitigation: "Keys are limited to the C2 and C3 lists; calibration-run re-checks the files after PR 5 before any graded session."}
+  - {severity: medium, description: "The applicability table is wider than the first grade needs, which raises the call count and the spend of baseline-first-grade.", mitigation: "The table is limited to two personas and five criteria; calibration-run projects the spend from it against the USD 100 ceiling."}
+  - {severity: low, description: "A task sentence names a control that only exists on desktop, so findability on the phone is judged against the wrong step.", mitigation: "Tasks are written per persona and agreed by the ui-designer against the manifest's views."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) Seven criteria with the fixed ids, each with anchors at 1, 3 and 5 copied verbatim from design
+      section 3.2, a `note`, a `needs` list and a `stops` value. (2) The readability and touch-comfort notes tell the
+      judge not to estimate pixel sizes or contrast. (3) Severity definitions are present. (4) Each persona has one
+      `goal` sentence and a `tasks` map; a view with no task has no findability entry for that persona.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Applicability is keyed by view, then page state, then persona. The model never chooses it; every "n/a" is the
+      absence of an entry. A view with no task for a persona (C3) has no findability entry for that persona. The three
+      non-route views list only `desktop-operator` and `phone-check-in`, with cleanliness, readability and, on the
+      phone, touch comfort.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      Seven criteria on a 1 to 5 scale, with the ui-designer's behavioural anchors. 2 and 4 fall between.
+      Findings first. The model writes findings before the number, in a fixed order, each naming a region of the
+      screenshot. Criterion questions are identical across personas; the persona is a header only.
+      Fixed applicability. Which criteria apply to which view and persona, including every "n/a", is written in the
+      rubric file.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      The gate, per view:
+      1. Every deterministic check listed for the view in the manifest holds.
+      2. No confirmed blocker or major finding is open.
+      The grade advises: it is reported with its spread and the paired comparison.

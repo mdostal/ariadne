@@ -1,0 +1,337 @@
+id: simman-pr1-provider-fix
+epic: ui-quality-passes
+title: "SimMan PR 1: a default model per provider, a provider-aware doctor, raised output tokens, configurable temperature and thinking"
+status: pending
+complexity: medium
+methodology: bdd
+step: 2
+depends_on: [proof-grade-home]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: simman.providers_completing_proof_scenario
+  direction: up
+  unit: count
+  baseline: 1
+  target: 1
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the providers for which the PR 1 smoke run (scenarios/ui-quality/smoke/simman-pr1-provider-fix.yaml, run once per provider) exits 0. The outline's range is 1 (Gemini, the only adapter proven) to the number docs/ui-quality/proof.md lists as working; 1 is the floor, and the story records the count reached."
+  verify_at: "story test step"
+  owner: tester
+description: |
+  The first of seven stacked SimMan PRs. It removes the three provider faults the proof had to work around, so
+  that a judged image (contract C4) is possible on more than one provider:
+  - cli/config.mjs:77 gives every hosted provider the Gemini model (`HOSTED_MODEL` at :25), so
+    `--provider anthropic` asks Anthropic for a Gemini model. After this PR each provider has its own default.
+  - `simman doctor` (cli/doctor.mjs:58-66) knows only the two Gemini key variables. After this PR it names
+    every key variable of cli/config.mjs:30-35 and prints no value.
+  - The adapters default to 300 output tokens (engine/providers.mjs:104, :120, :137) and hardcode
+    `temperature: 0` (:111, :129, :148). After this PR every adapter's default output-token limit is at least
+    2048, and temperature and thinking are settable per role and left out of the request when unset.
+
+  The code lives in SimMan (/pantheon/code/simman, remote firefly-events/simman). This story file, its review
+  verdict and its done state live in Ariadne's .pHive/. `docs/ui-quality/proof.md` (from `proof-grade-home`)
+  records which providers answered from this host and which settings each accepted; this PR starts from that.
+
+  Branches and the pin.
+  - Base branch: `main` (c7d8643). PR branch: proposed name `feat/provider-defaults`, after SimMan's
+    `feat/<short-desc>` convention. The PR is opened against `main` and is first in the stack.
+  - Integration branch: the one append-only branch `simman-branch-proto-judge` cut from c7d8643 (proposed name
+    `integration/judge`). It takes this PR's branch by a merge commit and a plain push. It is never rebased,
+    reset or force-pushed; if the PR branch is restacked after review, the integration branch gains a further
+    merge. The candidate SHA is the integration head after the merge.
+  - The pin (C7, scenarios/ui-quality/simman.pin, one 40-character SHA) moves to the candidate SHA only after
+    the smoke run of C17, run by scripts/ui-quality/simman-smoke.ts: (1) `npm test` holds in the integration
+    worktree at the candidate SHA; (2) a sandbox instance is started in `look` mode with `data: fixture`;
+    (3) scenarios/ui-quality/smoke/simman-pr1-provider-fix.yaml runs against the base URL from the instance's
+    state file (C6); (4) the exit code is 0 for each provider the proof found working; (5) a ledger line of
+    kind `smoke` is appended (C14); (6) one commit on feat/ui-quality-passes writes the SHA to the pin.
+  - A `simman run` at this SHA still needs a key even for native steps (cli/run.mjs:118-123, and one verify
+    call per native step), so this smoke run holds a vision key. simman-smoke.ts resolves it into the child
+    process only; this story adds no key handling. No adapter returns tokens before PR 4, so the ledger line
+    carries `estimated: true`.
+
+  Public repository. firefly-events/simman is public, and its release workflow publishes to npm when a `v*`
+  tag is pushed. Nothing this story pushes there (code, fixtures, commit messages, PR title or body) may
+  contain an Ariadne screenshot, a `/pantheon` path or a vault entry name. Public evidence uses SimMan's own
+  fixtures; smoke evidence stays in /pantheon scratch. No `v*` tag is pushed and `npm version` is not run.
+
+  DO: the per-provider default model, the provider-aware doctor, the output-token default, per-role
+  temperature and thinking, their tests and documents, the PR, the merge into the integration branch, the smoke
+  scenario, the ledger line and the pin commit.
+  DO NOT: change what an adapter returns (PR 4); add a `judge` role (PR 4); touch cli/run.mjs or
+  engine/flow-runner.mjs (PRs 2 and 3); merge to `main`; push a tag; rewrite the integration branch.
+  All six bdd steps apply.
+acceptance_criteria:
+  - >-
+    Given no config file, when providers are resolved with `--provider anthropic`, then every hosted role's
+    model is an Anthropic model name and not a Gemini one; and the same holds for `--provider openai` with an
+    OpenAI model name. With no `--provider`, the model is still `gemini-2.5-flash`.
+  - >-
+    Given `simman doctor`, when it prints its provider check, then it names every key variable of
+    cli/config.mjs:30-35 (`GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`,
+    `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`) and prints no value: a test sets each variable to a marker string and
+    finds the marker nowhere in the output.
+  - >-
+    Given any adapter in engine/providers.mjs called with no `maxTokens`, when it builds its request, then the
+    output-token limit it sends is at least 2048.
+  - >-
+    Given a role block in the config file, when it sets `temperature` or `thinking`, then that value reaches
+    that role's request and no other role's; and when either is unset, then the matching field is absent from
+    the request body (not sent as 0 or null).
+  - >-
+    Given the PR branch, when `scripts/env.sh npm --prefix <worktree> test` runs, then every test holds,
+    including the tests that held at c7d8643 in cli/__tests__/config.test.mjs, cli/__tests__/doctor.test.mjs
+    and engine/__tests__/providers.test.mjs.
+  - >-
+    Given the candidate SHA on the integration branch and a sandbox instance in `look` mode with
+    `data: fixture`, when scripts/ui-quality/simman-smoke.ts runs
+    scenarios/ui-quality/smoke/simman-pr1-provider-fix.yaml (the proof scenario's steps: native `goto` and
+    `capture` only) once per provider that docs/ui-quality/proof.md records as working, then the exit code is 0
+    for each of them and one ledger line of kind `smoke` with `estimated: true` is appended to
+    docs/ui-quality/spend-ledger.jsonl.
+  - >-
+    Given a green `npm test` in the integration worktree at the candidate SHA and a succeeded smoke run, when
+    the story is integrated, then one commit on feat/ui-quality-passes sets scenarios/ui-quality/simman.pin to
+    that 40-character SHA, the SHA is on the integration branch, and the integration branch was only added to
+    (no force-push, rebase or reset).
+  - >-
+    Given the stack, when the story is integrated, then a PR from the PR branch is open against `main` in
+    firefly-events/simman and is the first of the stack.
+  - >-
+    Given the PR branch, its commit messages and the PR title and body, when they are searched, then there is
+    no Ariadne screenshot, no `/pantheon` path and no vault entry name; and `git ls-remote --tags origin` lists
+    exactly the tags it listed before the story (v0.1.1 and v0.2.0): no `v*` tag was pushed.
+steps:
+  - id: research
+    description: >-
+      Read docs/ui-quality/proof.md (which providers answered, and the temperature, thinking and
+      structured-output settings each accepted). Read SimMan at `main`: cli/config.mjs (:25 HOSTED_MODEL,
+      :30-35 KEY_ENVS, :65-90 resolveProviders, :77 the model default), cli/doctor.mjs:58-66 checkProvider,
+      engine/providers.mjs (:43-47 HOSTED_DEFAULT_MODELS, the three adapters, :165-200 askVision) and the three
+      test files. Read docs/providers.md and simman.config.example.yaml for what they promise today.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/simman-pr1-provider-fix.feature in Ariadne from the acceptance
+      criteria: the model resolved per provider with no config file, the doctor naming five key variables and
+      no value, the 2048 default, temperature and thinking set per role and absent when unset, the smoke run per
+      provider, the pin move and the public-repository rule.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      On `feat/provider-defaults` from `main`, in /pantheon/code/worktrees/simman/feat/provider-defaults:
+      replace the single HOSTED_MODEL in cli/config.mjs with a default per provider and read per-role
+      `temperature` and `thinking`; make checkProvider in cli/doctor.mjs report by key-variable name for every
+      provider; raise the three adapters' `maxTokens` default to 2048 and send temperature and thinking only
+      when set; update docs/providers.md, simman.config.example.yaml and CHANGELOG.md (an `[Unreleased]`
+      section). Write scenarios/ui-quality/smoke/simman-pr1-provider-fix.yaml in Ariadne.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive tests from the behavior specs in cli/__tests__/config.test.mjs, cli/__tests__/doctor.test.mjs and
+      engine/__tests__/providers.test.mjs (request bodies captured through a faked `fetch`; no network). Run
+      `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci` and
+      `scripts/env.sh npm --prefix <worktree> test` from the Ariadne checkout.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that the Gemini default and the existing config assertions are unchanged, that the doctor prints
+      names and never values, that an unset temperature or thinking is absent from the request and not sent as
+      a default, that no adapter's return value changed, that only the listed files changed, and that the
+      diff, commit messages and PR text hold no Ariadne screenshot, `/pantheon` path or vault entry name.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: >-
+      Push the PR branch and open the PR against `main`. Merge the PR branch into the integration branch with a
+      merge commit and a plain push. Run scripts/ui-quality/simman-smoke.ts through scripts/env.sh for this
+      story's scenario in `look` mode (the six steps of C17). Only when it succeeds, commit the smoke scenario,
+      the ledger line and the new SHA in scenarios/ui-quality/simman.pin to feat/ui-quality-passes. Push no
+      tag.
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/simman
+  ariadne_codebase: /pantheon/code/ariadne
+  path_convention: "A path with the prefix `simman:` is relative to the SimMan worktree (base /pantheon/code/simman at c7d8643). A bare relative path is in the Ariadne repository on feat/ui-quality-passes."
+  tech_stack: {language: "JavaScript ES modules (.mjs), no build step", runtime: "Node 20.19 or later", browser: "playwright ~1.64.1, Chromium only", tests: "node:test through `npm test`", yaml: "js-yaml 4.2.0"}
+  key_files:
+    - {path: "simman:cli/config.mjs", purpose: "HOSTED_MODEL at :25, KEY_ENVS at :30-35, resolveProviders at :65-90 with the model default at :77 and the Google-only settings at :79"}
+    - {path: "simman:cli/doctor.mjs", purpose: "checkProvider at :58-66 looks at GEMINI_API_KEY and GOOGLE_API_KEY only"}
+    - {path: "simman:engine/providers.mjs", purpose: "The three adapters (maxTokens = 300 at :104, :120, :137; temperature 0 at :111, :129, :148) and askVision at :165-200"}
+    - {path: "simman:cli/__tests__/config.test.mjs", purpose: "Asserts the Gemini default, thinkingBudget 0 and maxTokens 2048 for Google; these assertions must keep holding"}
+    - {path: "simman:cli/__tests__/doctor.test.mjs", purpose: "Asserts checkProvider's ok, fail and skip results; these assertions must keep holding"}
+    - {path: "simman:CONTRIBUTING.md", purpose: "Branch names (`feat/<short-desc>`), tests with every change, CHANGELOG under `[Unreleased]`"}
+    - {path: docs/ui-quality/proof.md, purpose: "NEW in proof-grade-home: providers that answered from this host and the settings each accepted"}
+    - {path: scripts/ui-quality/simman-smoke.ts, purpose: "NEW in proof-grade-home: runs the six steps of the C17 smoke run and resolves the key into the child process only"}
+    - {path: scripts/env.sh, purpose: "Ariadne's host-rule wrapper for every npm and node command"}
+contracts:
+  - id: C17
+    role: "consumes (the SimMan smoke run)"
+    file: "scripts/ui-quality/simman-smoke.ts"
+    fields: |
+      1. `npm test` holds in the integration worktree at the candidate SHA.
+      2. A sandbox instance is started in the mode the story names (`look`), with `data: fixture`.
+      3. The story's scenario, scenarios/ui-quality/smoke/simman-pr1-provider-fix.yaml, runs against the
+         instance's base URL.
+      4. The run counts as succeeded when the exit code is 0 and the truth the story names holds (here: exit
+         code 0 for each provider the proof found working).
+      5. A ledger line of kind `smoke` is appended.
+      6. Only then does a commit in Ariadne move the pin to that SHA.
+      PR 1 is based on `main`, and PR n on PR n-1's branch. The integration branch takes each in order and is
+      never rewritten.
+  - id: C7
+    role: "produces (moves the pin)"
+    file: "scenarios/ui-quality/simman.pin"
+    fields: |
+      One line: a 40-character SHA on the integration branch. The integration branch is append-only. SimMan
+      learns its SHA from the wrapper, which passes `--build-id <sha>` after checking the pin; SimMan does not
+      shell out to git.
+  - id: C6
+    role: "consumes (through the smoke run)"
+    file: "<instance>/state.json"
+    fields: |
+      base_url, pid: the smoke run takes the base URL from this file only, after checking that the pid is alive
+      and a GET of base_url returns 200. mode: `look` here (the binary is a deny-all stub that exits non-zero
+      and spawns nothing). data: must be `fixture`; any other value is refused.
+  - id: C14
+    role: "produces (appends one line)"
+    file: "docs/ui-quality/spend-ledger.jsonl"
+    fields: |
+      { "schema": 1, "ts": …, "story": "simman-pr1-provider-fix", "kind": "smoke", "provider": …, "model": …,
+        "calls": …, "input_tokens": 0, "output_tokens": 0, "usd": …, "estimated": true }
+      Before PR 4 no adapter returns tokens, so the line carries `estimated: true`. No cumulative figure is
+      stored.
+  - id: C4
+    role: "enables (no field written)"
+    file: "none"
+    fields: |
+      `model.requested` and `request.temperature`, `request.thinking`, `request.max_output_tokens` (2048) of a
+      judge report can only be honest on a provider whose default model, token limit and settings resolve
+      correctly; this PR makes that true for every provider.
+files_to_modify:
+  - file: "simman:cli/config.mjs"
+    change: "A default model per provider replaces the single HOSTED_MODEL (:25, :77); per-role `temperature` and `thinking` are read in resolveProviders (:65-90) and are absent from the role's config when unset; KEY_ENVS is exported for the doctor"
+  - file: "simman:cli/doctor.mjs"
+    change: "checkProvider (:58-66) reports for every provider which of its key variables is set, by name only, and its failure text names all five variables"
+  - file: "simman:engine/providers.mjs"
+    change: "Default maxTokens of every adapter is at least 2048 (:104, :120, :137); temperature and thinking are sent only when set (:111, :129, :148); askVision (:165-200) passes both through"
+  - file: "simman:docs/providers.md"
+    change: "The default model per provider, the per-role `temperature` and `thinking` keys, and the note that an unset value is not sent"
+  - file: "simman:simman.config.example.yaml"
+    change: "Show `temperature` and `thinking` on a role, and correct the zero-config line that says every role uses Gemini whatever the provider"
+  - file: "simman:CHANGELOG.md"
+    change: "An `[Unreleased]` section with this PR's entries, including the note that temperature is no longer sent unless set"
+  - file: "simman:cli/__tests__/config.test.mjs"
+    change: "Model resolved for anthropic and openai with no config file; per-role temperature and thinking; the existing Google assertions unchanged"
+  - file: "simman:cli/__tests__/doctor.test.mjs"
+    change: "Every key variable named; a marker value never printed; existing assertions unchanged"
+  - file: "simman:engine/__tests__/providers.test.mjs"
+    change: "Request bodies through a faked fetch: token limit at least 2048 by default; temperature and thinking present when set and absent when unset"
+  - file: scenarios/ui-quality/smoke/simman-pr1-provider-fix.yaml
+    change: "NEW (Ariadne): the proof scenario's steps, native `goto` and `capture` only, run once per working provider"
+  - file: scenarios/ui-quality/simman.pin
+    change: "Ariadne, created by proof-grade-home in this epic: its one line becomes the candidate SHA after the smoke run"
+    shared_append: true
+    shared_append_note: "Shared file: many stories move its one line. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
+  - file: docs/ui-quality/spend-ledger.jsonl
+    change: "Ariadne, created by proof-grade-home in this epic: one appended line of kind `smoke`, `estimated: true`"
+    shared_append: true
+    shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
+code_examples:
+  - title: "Every hosted provider gets the Gemini model today (cli/config.mjs:69-82)"
+    file: /pantheon/code/simman/cli/config.mjs
+    snippet: |
+      const build = (role) => {
+        const fileRole = data[role] || {};
+        const provider = forceLocal ? 'mlx' : (fileRole.provider || flags.provider || data.provider || 'google');
+        const cfg = { provider };
+        if (isLocal(provider)) {
+          cfg.endpoint = fileRole.endpoint || data.endpoint || LOCAL_ENDPOINT;
+          cfg.model = fileRole.model || LOCAL_MODEL;
+        } else {
+          cfg.model = fileRole.model || HOSTED_MODEL;
+          cfg.apiKey = keyFor(provider, env);
+          if (provider === 'google' || provider === 'gemini') { cfg.thinkingBudget = 0; cfg.maxTokens = 2048; }
+        }
+        return cfg;
+      };
+  - title: "The key variables the doctor must name (cli/config.mjs:30-35)"
+    file: /pantheon/code/simman/cli/config.mjs
+    snippet: |
+      const KEY_ENVS = {
+        google: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY'],
+        gemini: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY'],
+        openai: ['OPENAI_API_KEY'],
+        anthropic: ['ANTHROPIC_API_KEY'],
+      };
+  - title: "The doctor checks two Gemini variables only (cli/doctor.mjs:58-66)"
+    file: /pantheon/code/simman/cli/doctor.mjs
+    snippet: |
+      export function checkProvider(env = process.env, { local = false } = {}) {
+        if (local) {
+          return { name: 'vision provider', required: false, status: 'skip', detail: 'local mode — hosted key not required' };
+        }
+        const which = env.GEMINI_API_KEY ? 'GEMINI_API_KEY' : env.GOOGLE_API_KEY ? 'GOOGLE_API_KEY' : null;
+        return which
+          ? { name: 'hosted vision key', required: true, status: 'ok', detail: `${which} set` }
+          : { name: 'hosted vision key', required: true, status: 'fail', detail: 'no GEMINI_API_KEY / GOOGLE_API_KEY', fix: 'export GEMINI_API_KEY=… (or run with --local)' };
+      }
+  - title: "Temperature is fixed and thinking is Google-only today (engine/providers.mjs:148-153)"
+    file: /pantheon/code/simman/engine/providers.mjs
+    snippet: |
+      const generationConfig = { temperature: 0, maxOutputTokens: maxTokens };
+      if (thinkingBudget != null && /2\.5/.test(m)) {
+        generationConfig.thinkingConfig = { thinkingBudget };
+      }
+      const body = { contents: [{ parts }], generationConfig };
+      const j = await postJson(url, { 'x-goog-api-key': apiKey }, body, timeoutMs, 'google');
+design_decisions:
+  - decision: "cli/config.mjs resolves the model from a table keyed by provider. Google and gemini keep `gemini-2.5-flash`. For openai and anthropic the value is the one engine/providers.mjs:43-47 already holds (`gpt-4o`, `claude-sonnet-4-6`), unless docs/ui-quality/proof.md records that name as no longer answering, in which case it is the model the proof used."
+    rationale: "Acceptance criterion 1 needs a provider's own model name with no config file. The engine already carries a per-provider table; reusing its names avoids a third list. The proof is the only measured source for which names answer from this host."
+  - decision: "Temperature and thinking are optional per-role config values. An adapter adds the field to its request only when the value is set. The existing Google defaults in cli/config.mjs:79 (`thinkingBudget: 0`, `maxTokens: 2048`) stay."
+    rationale: "Acceptance criterion 4 (omitted when unset), and outline risk 13: a provider may reject a setting, so nothing is sent that was not asked for. The existing config test asserts the Google defaults."
+  - decision: "The doctor reports key variables by name for every provider in KEY_ENVS and never reads a value into its output."
+    rationale: "Acceptance criterion 2. A run from Ariadne may hold an Anthropic or OpenAI key and no Gemini key; today's doctor calls that not ready."
+  - decision: "This PR does not change what an adapter returns and adds no `judge` role."
+    rationale: "Both belong to simman-pr4-provider-shape-judge-role. Keeping the return value a string keeps PRs 2 and 3 small."
+  - decision: "The integration branch takes the PR branch by a merge commit; the smoke run decides the pin."
+    rationale: "C7 and C17: the integration branch only gains commits, and the pin moves only after a green unit run and a succeeded smoke run."
+cross_cutting:
+  - {concern: documentation, action: "SimMan: docs/providers.md (default model per provider, per-role temperature and thinking), simman.config.example.yaml, CHANGELOG.md `[Unreleased]`. Ariadne: no document changes; the pin commit message names the SimMan SHA and the story."}
+risks:
+  - {severity: medium, description: "Outline risk 13: a provider retires a model or rejects a setting, so a default written here stops answering.", mitigation: "Defaults are overridable per role in the config file; settings are sent only when set; the smoke run exercises every provider the proof found working before the pin moves."}
+  - {severity: medium, description: "Temperature is no longer sent unless set, so grounding and verify calls that relied on the hardcoded 0 now use the provider's default.", mitigation: "The example config and docs/providers.md show `temperature: 0` for grounding and verify; CHANGELOG.md states the change; the smoke run must still exit 0."}
+  - {severity: medium, description: "Outline risk 16: a public SimMan branch or PR shows Ariadne material, or a tag publishes to npm.", mitigation: "The review step searches the diff, commit messages and PR text; acceptance criterion 9 checks the tag list; the smoke scenario and its evidence stay in Ariadne and /pantheon scratch."}
+  - {severity: low, description: "The smoke run spends vision calls before any adapter reports tokens.", mitigation: "The ledger line is written with `estimated: true` from the cost per call that proof-grade-home measured."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      `simman-pr1-provider-fix` · Step 2 · medium · A default model per provider, a provider-aware `doctor`,
+      raised output tokens, configurable temperature and thinking
+      Depends on: `proof-grade-home`. Parallel: bounded-slice: SimMan only. Base branch: `main`.
+      Contracts: none directly. It makes C4 possible on more than one provider.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      Acceptance: (1) `--provider anthropic` with no config file resolves to an Anthropic model name; the same
+      for `openai`. (2) `doctor` names every key variable of `config.mjs:30-35` and prints no value. (3) Every
+      adapter's default output-token limit is at least 2048. (4) Temperature and thinking are settable per role
+      and are omitted from the request when unset. (5) Smoke run in `look` mode ... the pin moves (C17).
+      (6) A PR is open against `main`, first in the stack.
+  - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
+    relevant_excerpt: |
+      The SimMan smoke run. Every SimMan story ends with "smoke run; the pin moves".
+      Each PR story names its base branch: PR 1 is based on `main`, and PR n on PR n-1's branch. The
+      integration branch takes each in order and is never rewritten.
+  - path: .pHive/epics/ui-quality-passes/docs/design-discussion.md
+    relevant_excerpt: |
+      | 1 | Provider fix | Default model per provider; provider-aware `doctor`; `maxTokens` raised for every
+      adapter; temperature and thinking made configurable |
+      What a SimMan PR may show. No Ariadne screenshots, no `/pantheon` paths, no vault entry names.
