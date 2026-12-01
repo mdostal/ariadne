@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // ariadne crawl --config <file> --viewport <name> [--resume <runDir>] [--app-version <v>] [--max-states N] ...
 // ariadne auth --config <file>
+// ariadne diff <old runDir|graph.json> <new runDir|graph.json> [--out diff.md] [--json f] [--expect-route RE]... [--fail-on-notable]
 // ariadne summarize <graph.json> [--out <file.md>] [--top N]
 // ariadne contrast --config <file> <runDir|graph.json> [--out contrast.json] [--max-states N] [--session-limit SEC]
 // ariadne measure --config <file> <runDir|graph.json> [--contrast <file>] [--out measures.json] [--md <file>] [--top N]
@@ -22,6 +23,7 @@ import { signInTestUser } from './auth.ts';
 import { acquireLock } from './lock.ts';
 import { readGraphJson } from './store.ts';
 import { summaryMarkdown } from './summary.ts';
+import { diffGraphs, diffIsNotable, diffMarkdown } from './diff.ts';
 import { routeText } from './guide.ts';
 import { ask, createGuideServer, listen } from './guide-server.ts';
 import { serveMcp } from './guide-mcp.ts';
@@ -33,6 +35,8 @@ const USAGE = `Usage:
                 [--max-states N] [--max-depth N] [--time-limit SEC] [--per-route-cap N] [--session-limit SEC]
   ariadne auth --config <file>            (sign the role's test user in; writes role.storageState)
   ariadne summarize <graph.json> [--out <file.md>] [--top N]
+  ariadne diff <old runDir|graph.json> <new runDir|graph.json> [--out <diff.md>] [--json <diff.json>]
+               [--expect-route <regex>]... [--title T] [--fail-on-notable]   (measures.json next to each graph is used if present)
   ariadne contrast --config <file> <runDir|graph.json> [--out <contrast.json>] [--max-states N] [--session-limit SEC]
   ariadne measure --config <file> <runDir|graph.json> [--contrast <contrast.json>] [--out <measures.json>]
                   [--md <measures.md>] [--top N] [--no-sqlite]
@@ -115,6 +119,29 @@ async function main(argv: string[]): Promise<number> {
       release();
     }
     return 0;
+  }
+  if (cmd === 'diff') {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: {
+        out: { type: 'string' },
+        json: { type: 'string' },
+        title: { type: 'string' },
+        'expect-route': { type: 'string', multiple: true },
+        'fail-on-notable': { type: 'boolean', default: false },
+      },
+    });
+    if (positionals.length !== 2) {
+      console.error(USAGE);
+      return 2;
+    }
+    const [[ga, da], [gb, db]] = positionals.map(graphPaths);
+    const measures = (dir: string) => (existsSync(join(dir, 'measures.json')) ? (JSON.parse(readFileSync(join(dir, 'measures.json'), 'utf8')) as MeasuresReport) : null);
+    const d = diffGraphs(readGraphJson(ga), readGraphJson(gb), { measuresOld: measures(da), measuresNew: measures(db), expectRoutes: values['expect-route'] ?? [] });
+    if (values.json) writeOut(values.json, JSON.stringify(d, null, 2) + '\n');
+    writeOut(values.out, diffMarkdown(d, values.title));
+    return values['fail-on-notable'] && diffIsNotable(d) ? 4 : 0;
   }
   if (cmd === 'summarize') {
     const { values, positionals } = parseArgs({
