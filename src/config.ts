@@ -36,8 +36,8 @@ export interface BudgetConfig {
   /**
    * The per-member state ceiling of every mode that ignores maxStates (`full`): the crawl stops,
    * budget-exhausted with stopReason 'hard state ceiling', once the graph holds this many states.
-   * A positive integer, default 20000; it cannot be switched off (SEC MOD-7). `--total-states`
-   * stops earlier, never later. Bounded mode keeps maxStates as its cap.
+   * A positive integer up to MAX_HARD_MAX_STATES (5000), default 5000; it cannot be switched off
+   * (SEC MOD-7). `--total-states` stops earlier, never later. Bounded mode keeps maxStates as its cap.
    */
   hardMaxStates: number;
 }
@@ -62,8 +62,14 @@ export interface QueueConfig {
   appVersionChange: 'warn' | 'refuse';
 }
 
-/** The highest budget.hardMaxStates a config may set: a ceiling above it would not be a ceiling (SEC MOD-7). */
-export const MAX_HARD_MAX_STATES = 1_000_000;
+/**
+ * The highest budget.hardMaxStates a config may set (SEC MOD-7: a ceiling above it would not be a
+ * ceiling). 5000 because graph.json and checkpoint.json are each written as one JSON string, and V8
+ * caps a string at 2^29-24 characters: at flayr desktop density graph.json passes it between 8,200 and
+ * 8,500 states and checkpoint.json between 13,600 and 13,750 (performance audit, Epic 1). At 5000
+ * states they are about 59% and 37% of it. Streaming the writes (triage t-046) would lift this.
+ */
+export const MAX_HARD_MAX_STATES = 5000;
 
 /**
  * Why `v` is not a valid budget.hardMaxStates, or null. SEC MOD-7: a full crawl is never unbounded, so
@@ -71,11 +77,12 @@ export const MAX_HARD_MAX_STATES = 1_000_000;
  */
 function hardMaxStatesError(v: unknown): string | null {
   if (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= MAX_HARD_MAX_STATES) return null;
-  return `budget.hardMaxStates must be a positive integer up to ${MAX_HARD_MAX_STATES} (the full-mode state ceiling cannot be switched off)`;
+  return `budget.hardMaxStates must be a positive integer up to ${MAX_HARD_MAX_STATES}: the full-mode state ceiling cannot be switched off, ` +
+    `and above ${MAX_HARD_MAX_STATES} states graph.json and checkpoint.json, each written as one JSON string, can pass V8's maximum string length (docs/graph-schema.md, "Size limit")`;
 }
 
 /**
- * The state ceiling full mode enforces for `budget`: its hardMaxStates, or the default (20000) when a
+ * The state ceiling full mode enforces for `budget`: its hardMaxStates, or the default (5000) when a
  * caller that skipped validate() left it out. A value that is present but invalid throws ConfigError,
  * so a crawl never runs without a ceiling (SEC MOD-7).
  */
@@ -246,7 +253,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     maxActionsPerState: 60,
     maxSelectOptions: 3,
     replayChainLimit: 10,
-    hardMaxStates: 20000,
+    hardMaxStates: 5000,
   },
   politeness: {
     actionDelayMs: 750,

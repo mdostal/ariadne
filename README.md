@@ -213,9 +213,12 @@ ignores those three and needs `--session-limit SEC`, which is one chunk: each in
 session and stops, `interrupted`, to be resumed with `--resume-set` (or `--resume`) and the same
 `--mode full`. `--chunk-states N` also ends a chunk after N new states. `--total-states N` and
 `--total-time SEC` (crawl time) are optional overall caps across every chunk; without them a member
-still stops at `budget.hardMaxStates` (config only, default 20000, at most 1,000,000, cannot be switched off). A capped
-member is `budget-exhausted` (`total states N`, `total time Ns` or `hard state ceiling`) and a further
-resume stops at once; an empty frontier is `complete`. In full mode `maxDepth` is only the frontier's
+still stops at `budget.hardMaxStates` (config only, default 5000, at most 5000, cannot be switched off: graph.json and
+checkpoint.json are each one JSON string, and past about 8,000 states they can pass V8's maximum string length;
+docs/graph-schema.md, "Size limit"). Every mode also stops at a size ceiling, once checkpoint.json reaches 80% of
+that limit in characters or UTF-8 bytes (`size-ceiling: ...`), so a denser site still ends with both files written. A capped
+member is `budget-exhausted` (`total states N`, `total time Ns`, `hard state ceiling` or `size-ceiling: ...`) and a further
+resume stops at once (after a refused size-ceiling write it redoes that one step first); an empty frontier is `complete`. In full mode `maxDepth` is only the frontier's
 depth penalty (`frontier.depthPenalty x depth`) and never prunes. `--chunk-states`, `--total-states`
 and `--total-time` need `--mode full`; `--max-states`, `--max-depth` and `--time-limit` are refused with
 it, and a checkpoint or set is resumed only in the mode it was started in. These errors exit 2 before

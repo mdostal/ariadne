@@ -133,7 +133,8 @@ function plan(opts: CrawlSetOptions & CrawlSetExtras, cfg: CrawlConfig, root: st
     const dir = resumeDirFor(cfg, opts.resumeDir); // confined to the runs root, before the lock
     const file = join(dir, 'checkpoint.json');
     if (!existsSync(file)) throw new Error(`No checkpoint at ${file}`);
-    const cp: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    // Decoded from bytes: readFileSync(file, 'utf8') refuses a file over V8's string limit in UTF-8 bytes (docs/graph-schema.md, "Size limit").
+    const cp: unknown = JSON.parse(readFileSync(file).toString('utf8'));
     // A v1 checkpoint is refused here, before the lock, a set or any write (priority-frontier, D10),
     // and so is a checkpoint written in another mode (crawl-mode-full).
     assertResumableCheckpoint(cp, file);
@@ -178,7 +179,7 @@ function plan(opts: CrawlSetOptions & CrawlSetExtras, cfg: CrawlConfig, root: st
     if (next?.snapshotId != null) {
       const cpFile = join(confine(root, next.snapshotId), 'checkpoint.json');
       if (existsSync(cpFile)) {
-        const cp: unknown = JSON.parse(readFileSync(cpFile, 'utf8'));
+        const cp: unknown = JSON.parse(readFileSync(cpFile).toString('utf8'));
         assertResumableCheckpoint(cp, cpFile);
         assertCheckpointMode(cp, opts.mode, cpFile, opts.flowsFirst);
       }

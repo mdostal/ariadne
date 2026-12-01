@@ -702,7 +702,8 @@ interface ChunkPrep { args: CrawlArgs; cfg: CrawlConfig; manifest: CrawlSetManif
 function memberCheckpoint(root: string, snapshotId: string | null): Checkpoint | null {
   if (snapshotId === null) return null;
   try {
-    return JSON.parse(readFileSync(join(confine(root, snapshotId), 'checkpoint.json'), 'utf8')) as Checkpoint;
+    // Decoded from bytes: readFileSync(path, 'utf8') refuses a file over V8's string limit in UTF-8 bytes.
+    return JSON.parse(readFileSync(join(confine(root, snapshotId), 'checkpoint.json')).toString('utf8')) as Checkpoint;
   } catch {
     return null;
   }

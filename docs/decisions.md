@@ -1037,7 +1037,7 @@ recorded in `Snapshot.mode`, `CheckpointV2.mode` and `set.json`'s `mode`.
 | Mode | Budget | `maxDepth` | Ends when |
 |---|---|---|---|
 | `bounded` (default; the crawl before this story) | `maxStates` and `timeLimitSec` are hard overall caps, counted across resumes. `--session-limit` is optional and only splits the run. | Hard prune: a state at `depth >= maxDepth` is not expanded and gets `depthCapped: true`. | The frontier is empty (`complete`, or `budget-exhausted` "caps hit" when `budgetSkips` or `actionsCapped` kept something out) or a budget is spent (`budget-exhausted`). |
-| `full` | `maxStates`, `maxDepth` and `timeLimitSec` (DEFAULTS 200 / 6 / 1800) are ignored. Per chunk: `chunk.timeSec` = `--session-limit` (required, wall time, `sessionOver()`) and optional `chunk.maxNewStates` = `--chunk-states`. Overall, optional: `--total-states` and `--total-time` (crawl time, `elapsedSec`, counted across sessions), and always `budget.hardMaxStates` (default 20000 per member, SEC MOD-7). | Soft: only `frontier.depthPenalty x depth` in the priority (`effectiveWeights('full')` returns the configured weights, novelty included). Never prunes, never sets `depthCapped`. | The frontier is empty (`complete`) or an overall cap is reached (`budget-exhausted`, stopReason `total states N`, `total time Ns` or `hard state ceiling`). A chunk that ends with work left is `interrupted` (resumable). |
+| `full` | `maxStates`, `maxDepth` and `timeLimitSec` (DEFAULTS 200 / 6 / 1800) are ignored. Per chunk: `chunk.timeSec` = `--session-limit` (required, wall time, `sessionOver()`) and optional `chunk.maxNewStates` = `--chunk-states`. Overall, optional: `--total-states` and `--total-time` (crawl time, `elapsedSec`, counted across sessions), and always `budget.hardMaxStates` (default and maximum 5000 per member, SEC MOD-7 and the size limit below). | Soft: only `frontier.depthPenalty x depth` in the priority (`effectiveWeights('full')` returns the configured weights, novelty included). Never prunes, never sets `depthCapped`. | The frontier is empty (`complete`) or an overall cap is reached (`budget-exhausted`, stopReason `total states N`, `total time Ns` or `hard state ceiling`), or the size ceiling (`size-ceiling: ...`, every mode). A chunk that ends with work left is `interrupted` (resumable). |
 | `flows` | As `bounded`: `maxStates` and `timeLimitSec` are hard overall caps, counted across resumes; `--session-limit` is optional and only splits the run; no chunks are counted. New states stop at `min(maxStates, budget.hardMaxStates)`, so flows mode has the SEC MOD-7 ceiling too. | Soft: `frontier.depthPenalty x depth` only (`effectiveWeights('flows')` keeps goal and depthPenalty, zeroes novelty). Never prunes, never sets `depthCapped`. | Every declared flow is reached (`complete`, stopReason `every declared flow reached`), or the frontier is empty or a budget is spent (as `bounded`). Part 4. |
 | `full --flows-first` | As `full` (it is a full-mode crawl): a `flows` phase, then `full`. | Soft, as `full`. | As `full`. Part 4. |
 
@@ -1046,11 +1046,27 @@ recorded in `Snapshot.mode`, `CheckpointV2.mode` and `set.json`'s `mode`.
   mutating requests stay aborted, the unrouted-request block, the tunnel, `guard.js`,
   `actionDelayMs`, `maxLoadAvg` and the lock. Full mode removes caps, never safety.
 - **Full mode is never unbounded (SEC MOD-7).** `budget.hardMaxStates` is a positive integer up
-  to 1,000,000 (null, 0, `"unlimited"` and anything larger fail validation, `invalid-config`) with no
+  to 5,000 (null, 0, `"unlimited"` and anything larger fail validation, `invalid-config`) with no
   CLI flag. A library caller whose config skipped `validate()` and has no `hardMaxStates` gets the
   default ceiling; an invalid one is refused when the `Crawler` is built. A `--total-states` above it is
   held to it. On third-party sites it is a safety control against crawler traps: Epic 2 may lower
   it per target but may not remove it. At its default it is left out of `configHash`.
+- **The size limit (performance audit, Epic 1, 2026-11-30).** graph.json and checkpoint.json are
+  each one JSON string, and V8 caps a string at 2^29-24 characters (and `readFileSync(path, 'utf8')`
+  a file at as many UTF-8 bytes, so readers decode from a Buffer). At flayr desktop density
+  graph.json (pretty) throws between 8,200 and 8,500 states and checkpoint.json between 13,600 and
+  13,750, both below the old 20,000 default, so a full or queued crawl past them threw at every
+  session end and then wedged. Decided: `hardMaxStates` defaults to 5,000 and may not exceed it
+  (`MAX_HARD_MAX_STATES`; graph.json 59% and the checkpoint 37% of the limit there), and every mode
+  stops `budget-exhausted` at a size ceiling (`size-ceiling: ...`) once the last checkpoint reaches
+  80% of the limit in characters or UTF-8 bytes, so the final checkpoint and graph.json (compact when
+  the pretty form would not fit) are still written. A write that would pass the limit is never
+  written or thrown. A resume of a member that stopped at 80% stops at once; one whose last write was
+  refused redoes that one step and stops again, `budget-exhausted` each time, never a loop. The default moved, so a default config keeps its
+  `configHash`; a config that set `hardMaxStates: 5000` explicitly now hashes as the default (it
+  logs the "config changed since checkpoint" warning once), and one above 5,000 is refused.
+  Streaming the writes, which would lift the cap, is triage t-046. Details: docs/graph-schema.md,
+  "Size limit".
 - **Checks before the lock** (exit 2, `CrawlModeError`, code `invalid-config`): `--mode full`
   without `--session-limit` (`--mode full requires --session-limit`); `--chunk-states`,
   `--total-states` or `--total-time` without `--mode full`; `--max-states`, `--max-depth` or

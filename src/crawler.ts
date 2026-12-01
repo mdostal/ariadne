@@ -45,7 +45,7 @@ import {
   betweennessEntries, betweennessInterval, parseSuggestionsFile, suggestForState, SuggestionSet, suggestionsFile, type BetweennessResult, type Suggestion, type SuggestContext,
 } from './measure/suggest.ts';
 import { isNearDuplicate, signatureOf, signatureParts, type SignatureParts } from './signature.ts';
-import { writeFileAtomic, writeGraphJson, writeGraphSqlite } from './store.ts';
+import { encodeJsonWithin, JsonSizeError, MAX_JSON_CHARS, SIZE_CEILING_FRACTION, writeFileAtomic, writeGraphJson, writeGraphSqlite } from './store.ts';
 import { waitForLoad } from './lock.ts';
 import { confine, ensurePrivateDir, runsRoot } from './paths.ts';
 
@@ -91,6 +91,12 @@ export interface CrawlOptions {
   totals?: { states: number | null; timeSec: number | null };
   /** Override the clock (tests). */
   now?: () => number;
+  /**
+   * The limit the size-ceiling guard works against, in characters and in UTF-8 bytes (tests): a
+   * positive integer, held to MAX_JSON_CHARS (V8's own, the default). A checkpoint.json or graph.json
+   * over it in either count is treated as V8 and readFileSync treat one over theirs.
+   */
+  stringLimitChars?: number;
   /** Overrides the frontier's goal heuristic (tests); default: the walkthrough tracker in flows modes, else none (0). */
   goalScorer?: GoalScorer;
 }
@@ -98,6 +104,16 @@ export interface CrawlOptions {
 export interface CrawlResult {
   graph: Graph;
   runDir: string;
+}
+
+/**
+ * CrawlOptions.stringLimitChars as the size-ceiling limit: MAX_JSON_CHARS when unset; a positive
+ * integer, held to MAX_JSON_CHARS; anything else is a ConfigError.
+ */
+export function stringLimitOf(v: number | undefined): number {
+  if (v === undefined) return MAX_JSON_CHARS;
+  if (!Number.isInteger(v) || v < 1) throw new ConfigError(`stringLimitChars must be a positive integer, not ${String(v)}`);
+  return Math.min(MAX_JSON_CHARS, v);
 }
 
 /** A UTC stamp for ids: yyyymmddThhmmssZ. */
@@ -278,7 +294,7 @@ export class Crawler {
   private statesAtSessionStart = 0;
   /** D10 mode of this crawl. */
   private readonly mode: CrawlMode;
-  /** The per-member state ceiling (budget.hardMaxStates, default 20000) in full and flows mode; Infinity in bounded (capped by maxStates). */
+  /** The per-member state ceiling (budget.hardMaxStates, default 5000) in full and flows mode; Infinity in bounded (capped by maxStates). */
   private readonly hardMax: number;
   /** --flows-first (full mode): a flows phase, then full. */
   private readonly flowsFirst: boolean;
@@ -335,6 +351,13 @@ export class Crawler {
   /** stats.screenshotSec and stats.checkpointSec in ms. Crawl time, never a pause: both count against the budget. */
   private screenshotMs = 0;
   private checkpointMs = 0;
+  /**
+   * Size-ceiling guard (performance audit, Epic 1): the size of the last checkpoint.json written, as
+   * max(characters, UTF-8 bytes) (its byte size when read on resume), and whether a write would have
+   * passed the limit.
+   */
+  private lastCheckpointSize = 0;
+  private sizeCapped = false;
   /** Fields filled through a typing rule in the current document: masked in every shot of it (SEC MOD-6). */
   private typed: TypedField[] = [];
   /** robots.txt policy per allowed origin (D11). Empty while safety.respectRobots is false. */
@@ -407,6 +430,7 @@ export class Crawler {
     // validate() (missing: the default; invalid: ConfigError). Flows mode stops new states at
     // min(maxStates, hardMaxStates); bounded mode is capped by maxStates alone, as before.
     this.hardMax = this.mode === 'bounded' ? Infinity : hardStateCeiling(this.cfg.budget);
+    stringLimitOf(opts.stringLimitChars); // refused here, not at the first checkpoint
     this.live = new LiveFeatureMap(this.cfg.startUrl);
     // The overlay as it is now (target-overlay-cli): its priorities join the user rules and its
     // accepted flows the walked flows from the start, so two crawls with the same config and overlay
@@ -627,6 +651,23 @@ export class Crawler {
     return null;
   }
 
+  /** The size-ceiling limit: CrawlOptions.stringLimitChars (validated) or MAX_JSON_CHARS. */
+  private get stringLimit(): number {
+    return stringLimitOf(this.opts.stringLimitChars);
+  }
+
+  /**
+   * Every mode's size ceiling, or null: the last checkpoint.json reached SIZE_CEILING_FRACTION of the
+   * limit in characters or UTF-8 bytes, or a write would have passed it. Stopping there keeps the final checkpoint
+   * and graph.json writable (docs/graph-schema.md, "Size limit"); budget-exhausted, never retried.
+   */
+  private sizeCeiling(): string | null {
+    const limit = this.stringLimit;
+    if (!this.sizeCapped && this.lastCheckpointSize < SIZE_CEILING_FRACTION * limit) return null;
+    const pct = Math.round((100 * this.lastCheckpointSize) / limit);
+    return `size-ceiling: checkpoint.json ${this.sizeCapped ? 'would pass' : `reached ${pct}% of`} the string limit (${limit} characters or UTF-8 bytes) at ${this.graph.states.length} states`;
+  }
+
   /**
    * True when the crawl must stop now: a stop request, the end of the session, or a spent budget.
    * Bounded: the session limit or timeLimitSec. Full: the session limit, an overall cap, or the
@@ -635,6 +676,11 @@ export class Crawler {
   private mustStop(): boolean {
     const out = this.timeUp();
     if (this.stopRequested) return true;
+    const size = this.sizeCeiling();
+    if (size !== null) {
+      this.graph.snapshot.stopReason = size;
+      return true;
+    }
     if (this.boundedCaps) {
       if (out) this.graph.snapshot.stopReason = `time limit ${this.cfg.budget.timeLimitSec}s`;
       return out;
@@ -679,8 +725,8 @@ export class Crawler {
       if (this.walk.size === 0) this.log(`walkthroughs: no declared flows to walk; ${this.mode === 'flows' ? 'flows mode orders like bounded' : 'the flows phase ends at once'}`);
     }
     // Full mode: an overall cap reached in an earlier session stops this one at once, before any
-    // browser or request.
-    const capped = this.opts.resumeDir ? this.overallCap() : null;
+    // browser or request. So does the size ceiling, in every mode (the loaded checkpoint's length).
+    const capped = this.opts.resumeDir ? this.sizeCeiling() ?? this.overallCap() : null;
     if (capped !== null) {
       this.graph.snapshot.stopReason = capped;
       this.log(`  ! ${capped}: nothing to do`);
@@ -1255,7 +1301,11 @@ export class Crawler {
     const dir = resumeDirFor(this.cfg, resumeDir);
     const file = join(dir, 'checkpoint.json');
     if (!existsSync(file)) throw new Error(`No checkpoint at ${file}`);
-    const cp: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    // Decoded from bytes: readFileSync(file, 'utf8') refuses a file over V8's string limit in UTF-8
+    // bytes. Its byte size (never fewer than its characters) seeds the size-ceiling guard.
+    const bytes = readFileSync(file);
+    this.lastCheckpointSize = bytes.length;
+    const cp: unknown = JSON.parse(bytes.toString('utf8'));
     // Before anything else: a v1 checkpoint has no frontier to continue the same order from (D10).
     assertResumableCheckpoint(cp, file);
     // One snapshot is crawled in one mode: its budgets and chunk counts mean nothing in another (D10).
@@ -1381,7 +1431,21 @@ export class Crawler {
       // file's tail (crawl-run-queue) without parsing the graph.
       totals: { states: this.graph.states.length, timeSec: this.stats.elapsedSec },
     };
-    writeFileAtomic(join(this.runDir, 'checkpoint.json'), JSON.stringify(cp));
+    // Size ceiling: a string over the limit is never written (nor thrown out of the crawl). The
+    // previous checkpoint.json stays, and the crawl stops at the next safe point (sizeCeiling()).
+    // Encoded once: the bytes written are the bytes measured.
+    let enc: { bytes: Buffer; size: number } | null = null;
+    try {
+      enc = encodeJsonWithin(cp, this.stringLimit, 'checkpoint.json');
+    } catch (e) {
+      if (!(e instanceof JsonSizeError)) throw e;
+      if (!this.sizeCapped) this.log(`  ! ${e.message}: kept the previous checkpoint.json; stopping (size-ceiling)`);
+      this.sizeCapped = true;
+    }
+    if (enc !== null) {
+      writeFileAtomic(join(this.runDir, 'checkpoint.json'), enc.bytes);
+      this.lastCheckpointSize = enc.size;
+    }
     this.checkpointMs += performance.now() - t0;
     this.stats.checkpointSec = toSec(this.checkpointMs);
   }
@@ -1432,7 +1496,14 @@ export class Crawler {
     }
     this.finishSuggestions();
     this.checkpoint();
-    writeGraphJson(this.graph, join(this.runDir, 'graph.json'));
+    try {
+      const g = writeGraphJson(this.graph, join(this.runDir, 'graph.json'), this.stringLimit);
+      if (!g.pretty) this.log(`  graph.json written as compact JSON: pretty-printed it would pass the string limit (${this.stringLimit} characters or UTF-8 bytes)`);
+    } catch (e) {
+      // Only after checkpoint() refused a write: compact graph.json is smaller than the checkpoint.
+      if (!(e instanceof JsonSizeError)) throw e;
+      this.log(`  ! ${e.message}: kept the previous graph.json`);
+    }
     writeGraphSqlite(this.graph, join(this.runDir, 'graph.sqlite'));
     this.writeArtifacts();
     this.log(`done: ${s.status}${s.stopReason ? ` (${s.stopReason})` : ''}; ${this.graph.states.length} states, ${this.graph.edges.length} edges -> ${this.runDir}`);

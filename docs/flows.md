@@ -290,9 +290,9 @@ graph's state count then), and once at the end of every session. Each pass is lo
 (`suggest: betweenness pass (25 new states) over 25 states in 1.0 ms: ...`).
 
 Measured cost is about 14 ns x V x E: about 1 ms on the 28-state fixture, well under a second at a
-few hundred states, and about 65 s at 20,000 states (budget.hardMaxStates) with flayr's edge
-density. A fixed 25-state interval would run 800 passes on such a crawl, about 5 hours of CPU in
-all. With the interval growing at 10% of the graph, a small crawl still passes exactly every 25
+few hundred states, about 3.4 s at 5,000 states (budget.hardMaxStates' cap) and about 65 s at
+20,000 states with flayr's edge density. A fixed 25-state interval would run 800 passes on such a
+crawl, about 5 hours of CPU in all. With the interval growing at 10% of the graph, a small crawl still passes exactly every 25
 states (until 250 states), and the passes of a large crawl add up to about 6 times the final one.
 The cadence is a pure function of the state count, so the same states in the same order give the
 same passes (R2). Incremental Brandes was not chosen: it adds a lot of code, and the growing

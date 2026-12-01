@@ -17,8 +17,12 @@ export function parseGraphJson(text: string): Graph {
   return checked(JSON.parse(text) as Graph | null, '');
 }
 
+/**
+ * Decoded from bytes: readFileSync(path, 'utf8') refuses a file of more UTF-8 bytes than V8's string
+ * limit, which a non-ASCII graph within the limit in characters can have (docs/graph-schema.md, "Size limit").
+ */
 export function readGraphJson(path: string): Graph {
-  return parseGraphJson(readFileSync(path, 'utf8'));
+  return parseGraphJson(readFileSync(path).toString('utf8'));
 }
 
 /** The graph inside the text of a run directory's checkpoint.json (a crawl has graph.json only once it finishes). */

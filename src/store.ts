@@ -1,16 +1,86 @@
 // Persists a snapshot graph as JSON and as SQLite. Schema: docs/graph-schema.md.
+import { constants as bufferConstants } from 'node:buffer';
 import { closeSync, renameSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { Graph } from './model.ts';
 import { openPrivateExclusive, writePrivateAtomic } from './paths.ts';
 
 /** Atomic write: a crash mid-write never leaves a half-written file behind. The file is private (0600). */
-export function writeFileAtomic(path: string, data: string): void {
+export function writeFileAtomic(path: string, data: string | Uint8Array): void {
   writePrivateAtomic(path, data);
 }
 
-export function writeGraphJson(graph: Graph, path: string): void {
-  writeFileAtomic(path, JSON.stringify(graph, null, 2));
+/**
+ * V8's maximum string length (2^29-24 on 64-bit Node). graph.json and checkpoint.json are each built
+ * as one JSON string, so neither can have more characters; and Node's `readFileSync(path, 'utf8')`
+ * refuses a file of more UTF-8 bytes (ERR_STRING_TOO_LONG). So both counts are held to it
+ * (docs/graph-schema.md, "Size limit"). Readers of these files decode with
+ * `readFileSync(path).toString('utf8')`, which has no byte limit.
+ */
+export const MAX_JSON_CHARS: number = bufferConstants.MAX_STRING_LENGTH;
+
+/**
+ * The share of the limit at which a crawl stops exploring (stopReason `size-ceiling`): the last
+ * checkpoint.json reached it in characters or UTF-8 bytes, so the final checkpoint and graph.json
+ * (written compact when the pretty form would not fit) still fit.
+ */
+export const SIZE_CEILING_FRACTION = 0.8;
+
+/** A JSON file over the limit in characters or UTF-8 bytes: V8's `RangeError: Invalid string length`, or over an injected (test) limit. */
+export class JsonSizeError extends RangeError {
+  constructor(what: string, limit: number) {
+    super(`Invalid string length: ${what} would pass the string limit (${limit} characters or UTF-8 bytes)`);
+    this.name = 'JsonSizeError';
+  }
+}
+
+/** True for V8's string-length RangeError (from JSON.stringify or a concatenation) and for JsonSizeError. */
+export function isStringLengthError(e: unknown): boolean {
+  return e instanceof JsonSizeError || (e instanceof RangeError && /Invalid string length/.test(e.message));
+}
+
+/** A JSON document encoded once: its UTF-8 bytes, and its size, max(characters, bytes). */
+export interface EncodedJson {
+  bytes: Buffer;
+  size: number;
+}
+
+/**
+ * `value` as JSON, encoded to UTF-8 once, or JsonSizeError when its characters or its bytes would pass
+ * `limit` (V8 throws at MAX_JSON_CHARS characters itself; a smaller limit is a test hook). Never throws
+ * a bare RangeError.
+ */
+export function encodeJsonWithin(value: unknown, limit: number, what: string, indent?: number): EncodedJson {
+  let s: string;
+  try {
+    s = JSON.stringify(value, null, indent);
+  } catch (e) {
+    if (isStringLengthError(e)) throw new JsonSizeError(what, limit);
+    throw e;
+  }
+  if (s.length > limit) throw new JsonSizeError(what, limit);
+  // Measure before allocating, so a too-large pretty attempt never builds a buffer it throws away.
+  if (Buffer.byteLength(s, 'utf8') > limit) throw new JsonSizeError(what, limit);
+  const bytes = Buffer.from(s, 'utf8');
+  return { bytes, size: Math.max(s.length, bytes.length) };
+}
+
+/**
+ * Writes graph.json: pretty-printed (2 spaces) while that fits the limit, else compact JSON (about 0.6x
+ * the size; readers parse either). Throws JsonSizeError when neither fits; the file is then unchanged.
+ */
+export function writeGraphJson(graph: Graph, path: string, limit: number = MAX_JSON_CHARS): { size: number; pretty: boolean } {
+  let enc: EncodedJson;
+  let pretty = true;
+  try {
+    enc = encodeJsonWithin(graph, limit, 'graph.json', 2);
+  } catch (e) {
+    if (!(e instanceof JsonSizeError)) throw e;
+    enc = encodeJsonWithin(graph, limit, 'graph.json');
+    pretty = false;
+  }
+  writeFileAtomic(path, enc.bytes);
+  return { size: enc.size, pretty };
 }
 
 // The reader lives in src/read (JSON only, no node:sqlite) so the UI can import it; see D2.

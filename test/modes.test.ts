@@ -8,20 +8,21 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { buildConfig, ConfigError, DEFAULTS, type CrawlConfig } from '../src/config.ts';
-import { Crawler, type CrawlOptions } from '../src/crawler.ts';
+import { Crawler, stringLimitOf, type CrawlOptions } from '../src/crawler.ts';
 import { runCrawlSet, type CrawlSetOptions } from '../src/crawl/crawl-set.ts';
 import { CrawlModeError, type CheckpointV2, type FrontierEntry } from '../src/crawl/frontier.ts';
 import { acquireLock, acquireLockHandle } from '../src/lock.ts';
 import { validateMeasureConfig, type MeasureConfig } from '../src/measure/config.ts';
 import type { Graph } from '../src/model.ts';
-import { readGraphJson } from '../src/store.ts';
-import { startFixture, type Fixture } from './fixtures/server.ts';
+import { MAX_JSON_CHARS, readGraphJson } from '../src/store.ts';
+import { closeServer, listen, startFixture, type Fixture } from './fixtures/server.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ROBOTS = ['User-agent: Ariadne-crawler', 'Disallow: /about?from=', ''].join('\n');
@@ -329,6 +330,181 @@ test('[SEC MOD-7] full mode without --total-states stops at budget.hardMaxStates
   assert.deepEqual([r3.graph.snapshot.status, r3.graph.snapshot.stopReason, r3.graph.states.length], ['budget-exhausted', 'hard state ceiling', 4]);
 });
 
+// ---------- size ceiling (performance audit, Epic 1; spec perf-string-ceiling.feature) ----------
+// graph.json and checkpoint.json are each one JSON string, capped by V8 at 2^29-24 characters. The
+// fixture is tiny, so the limit is injected (CrawlOptions.stringLimitChars) from a reference crawl's
+// checkpoint sizes: the length of checkpoint.json as each explore began.
+
+/** checkpoint.json's length as each explore began, and the uninterrupted crawl's state count. */
+let sizeRef: { sizes: number[]; states: number } | null = null;
+async function checkpointSizes(): Promise<{ sizes: number[]; states: number }> {
+  if (sizeRef) return sizeRef;
+  const sizes: number[] = [];
+  const r = await recordCrawl(depthCfg(tmp('size-ref')), { ...FULL, onLog: (m, rec) => { if (/^explore /.test(m)) sizes.push(statSync(join(rec.runDir, 'checkpoint.json')).size); } });
+  assert.equal(r.graph.snapshot.status, 'complete');
+  sizeRef = { sizes, states: r.graph.states.length };
+  return sizeRef;
+}
+
+test('size ceiling: once checkpoint.json reaches 80% of the string limit the crawl stops budget-exhausted "size-ceiling"; both files are written and parse; a resume stops at once', async () => {
+  const { sizes, states } = await checkpointSizes();
+  // The first k whose next checkpoint lands between 80% of the limit and the limit with room for
+  // finish(): 0.8 L is midway between sizes[k] and sizes[k + 1].
+  const k = sizes.findIndex((s, i) => i >= 1 && i + 1 < sizes.length && (s + sizes[i + 1]) / 1.6 - sizes[i + 1] >= 500);
+  assert.ok(k >= 1, `a usable step in ${sizes}`);
+  const limit = Math.floor((sizes[k] + sizes[k + 1]) / 1.6);
+  const cfg = depthCfg(tmp('size'));
+  const r1 = await recordCrawl(cfg, { ...FULL, stringLimitChars: limit });
+  const s = r1.graph.snapshot;
+  assert.equal(r1.explore.length, k + 1, 'explores stop once the last checkpoint reached 80% of the limit');
+  assert.equal(s.status, 'budget-exhausted');
+  assert.match(s.stopReason ?? '', new RegExp(`^size-ceiling: checkpoint\\.json reached \\d+% of the string limit \\(${limit} characters or UTF-8 bytes\\) at ${r1.graph.states.length} states$`));
+  assert.ok(r1.graph.states.length < states, 'stopped early, with work left');
+  assert.ok(!r1.logs.some((m) => /kept the previous/.test(m)), 'no write was refused: the estimate stopped first');
+  // The final checkpoint and graph.json were written within the limit and parse; readers read them.
+  const cpText = readFileSync(join(r1.runDir, 'checkpoint.json'), 'utf8');
+  const gText = readFileSync(join(r1.runDir, 'graph.json'), 'utf8');
+  assert.ok(cpText.length <= limit && gText.length <= limit, `${cpText.length} / ${gText.length} <= ${limit}`);
+  const cp = JSON.parse(cpText) as CheckpointV2;
+  assert.ok(cpText.startsWith('{"checkpointVersion":2,'), 'checkpointVersion stays the first key');
+  assert.deepEqual(Object.keys(cp).at(-1), 'totals', 'totals stays the last key');
+  assert.deepEqual([cp.graph.snapshot.status, cp.graph.snapshot.stopReason, cp.totals.states], [s.status, s.stopReason, r1.graph.states.length]);
+  const g = readGraphJson(join(r1.runDir, 'graph.json'));
+  assert.deepEqual([g.snapshot.status, g.snapshot.stopReason, g.states.length], [s.status, s.stopReason, r1.graph.states.length]);
+  // Pretty-printed graph.json would not fit: it was written compact, and said so.
+  if (JSON.stringify(g, null, 2).length > limit) assert.ok(r1.logs.some((m) => /graph\.json written as compact JSON/.test(m)), 'compact graph.json logged');
+  // A resume with the same limit stops at once: no browser, no request, no new state, no chunk.
+  const chunk = chunkOf(r1.runDir);
+  fx.hits.length = 0;
+  const r2 = await recordCrawl(cfg, { ...FULL, stringLimitChars: limit, resumeDir: r1.runDir });
+  assert.deepEqual(r2.explore, []);
+  assert.deepEqual(fx.hits, [], 'no browser, no request');
+  assert.equal(r2.graph.snapshot.status, 'budget-exhausted');
+  assert.match(r2.graph.snapshot.stopReason ?? '', /^size-ceiling: /);
+  assert.equal(r2.graph.states.length, r1.graph.states.length);
+  assert.deepEqual(chunkOf(r1.runDir), [chunk[0] + 1, chunk[1]], 'the empty resume counts no chunk');
+  JSON.parse(readFileSync(join(r1.runDir, 'checkpoint.json'), 'utf8'));
+  readGraphJson(join(r1.runDir, 'graph.json'));
+});
+
+test('size ceiling: a checkpoint that would pass the string limit is never written or thrown; the previous one stays and the crawl stops "size-ceiling"', async () => {
+  const { sizes } = await checkpointSizes();
+  // A step that grows the checkpoint by more than a quarter: the estimate cannot catch it, the write does.
+  const j = sizes.findIndex((s, i) => i + 1 < sizes.length && s < 0.8 * (sizes[i + 1] - 100) - 50);
+  assert.ok(j >= 0, `a step growing over 25% in ${sizes}`);
+  const limit = sizes[j + 1] - 100;
+  const cfg = depthCfg(tmp('size-write'));
+  const r1 = await recordCrawl(cfg, { ...FULL, stringLimitChars: limit });
+  assert.equal(r1.explore.length, j + 1);
+  assert.equal(r1.graph.snapshot.status, 'budget-exhausted');
+  assert.match(r1.graph.snapshot.stopReason ?? '', new RegExp(`^size-ceiling: checkpoint\\.json would pass the string limit \\(${limit} characters or UTF-8 bytes\\) at \\d+ states$`));
+  assert.equal(r1.logs.filter((m) => /checkpoint\.json would pass the string limit \(\d+ characters or UTF-8 bytes\): kept the previous checkpoint\.json; stopping \(size-ceiling\)/.test(m)).length, 1, 'logged once');
+  // The previous checkpoint is on disk, whole and resumable; graph.json, when it fit, parses.
+  const cpText = readFileSync(join(r1.runDir, 'checkpoint.json'), 'utf8');
+  assert.ok(cpText.length <= 0.8 * limit);
+  assert.equal((JSON.parse(cpText) as CheckpointV2).checkpointVersion, 2);
+  if (existsSync(join(r1.runDir, 'graph.json'))) assert.equal(readGraphJson(join(r1.runDir, 'graph.json')).snapshot.stopReason, r1.graph.snapshot.stopReason);
+  else assert.ok(r1.logs.some((m) => /graph\.json would pass .*: kept the previous graph\.json/.test(m)));
+  // A resume with the same limit redoes the one step, is refused the same write and ends budget-exhausted:
+  // a terminal outcome each time (the queue counts the member finished), never a loop.
+  const r2 = await recordCrawl(cfg, { ...FULL, stringLimitChars: limit, resumeDir: r1.runDir });
+  assert.equal(r2.explore.length, 1);
+  assert.equal(r2.graph.snapshot.status, 'budget-exhausted');
+  assert.match(r2.graph.snapshot.stopReason ?? '', /^size-ceiling: checkpoint\.json would pass /);
+});
+
+/**
+ * A five-page chain of Japanese pages (CJK: 3 UTF-8 bytes per character), so checkpoint.json has far
+ * more bytes than characters. '/' links to /p1, each /pN to /p(N+1) and back to '/'. No robots.txt (404).
+ */
+async function startCjkSite(): Promise<{ url: string; close: () => Promise<void> }> {
+  const K = '地図状態画面遷移記録確認設定一覧詳細検索保存編集削除追加表示';
+  const text = (n: number, i: number): string => (K.slice(i % K.length) + K.repeat(8)).slice(0, n);
+  const link = (href: string, i: number): string => `<a href="${href}">${text(150, i)}</a>`;
+  const page = (title: string, body: string): string => `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
+  const server = createServer((req, res) => {
+    const path = new URL(req.url ?? '/', 'http://x').pathname;
+    const m = /^\/p([1-5])$/.exec(path);
+    if (path !== '/' && !m) {
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      res.end('not found');
+      return;
+    }
+    const n = m ? Number(m[1]) : 0;
+    const heads = Array.from({ length: 9 }, (_, i) => `<h2>${text(150, n * 9 + i)}</h2>`).join('');
+    const next = n < 5 ? link(`/p${n + 1}`, n) : '';
+    const body = `<main><h1>${text(150, n)}</h1>${heads}<nav>${next}${n > 0 ? link('/', 99) : ''}</nav></main>`;
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(page(`${text(60, n)} ${n}`, body));
+  });
+  const url = await listen(server);
+  return { url, close: () => closeServer(server) };
+}
+
+test('size ceiling counts UTF-8 bytes: on a CJK site the crawl stops "size-ceiling" when bytes reach 80% of the limit, before characters do; the resume reads the files back', async () => {
+  const site = await startCjkSite();
+  try {
+    const cfgOf = (out: string): CrawlConfig => cfgFor(out, { startUrl: site.url, excludeRoutes: [] });
+    // Reference: checkpoint.json's bytes and characters as each explore began.
+    const ref: { bytes: number; chars: number }[] = [];
+    const r0 = await recordCrawl(cfgOf(tmp('cjk-ref')), { ...FULL, onLog: (m, rec) => {
+      if (/^explore /.test(m)) {
+        const buf = readFileSync(join(rec.runDir, 'checkpoint.json'));
+        ref.push({ bytes: buf.length, chars: buf.toString('utf8').length });
+      }
+    } });
+    assert.equal(r0.graph.snapshot.status, 'complete');
+    assert.ok(ref.every((x) => x.bytes > 1.5 * x.chars), `bytes well over characters: ${JSON.stringify(ref)}`);
+    // The first k (k >= 1) where 80% of a limit L sits above checkpoint k's bytes and checkpoint k+1's
+    // characters, and at or below checkpoint k+1's bytes, with room left for finish().
+    let k = -1;
+    let limit = 0;
+    for (let i = 1; i + 1 < ref.length && k < 0; i++) {
+      const lo = Math.max(ref[i].bytes, ref[i + 1].chars);
+      const at = lo + (ref[i + 1].bytes - lo) / 2;
+      const L = Math.floor(at / 0.8);
+      if (ref[i + 1].bytes - lo > 200 && L - ref[i + 1].bytes >= 1000) [k, limit] = [i, L];
+    }
+    assert.ok(k >= 1, `a usable step in ${JSON.stringify(ref)}`);
+    assert.ok(ref[k + 1].chars < 0.8 * limit && ref[k + 1].bytes >= 0.8 * limit, 'bytes, not characters, reach 80% at checkpoint k+1');
+    const cfg = cfgOf(tmp('cjk'));
+    const r1 = await recordCrawl(cfg, { ...FULL, stringLimitChars: limit });
+    const s = r1.graph.snapshot;
+    assert.equal(r1.explore.length, k + 1, 'stopped once the bytes reached 80% (counting characters it would have gone on)');
+    assert.equal(s.status, 'budget-exhausted');
+    assert.match(s.stopReason ?? '', new RegExp(`^size-ceiling: checkpoint\\.json reached \\d+% of the string limit \\(${limit} characters or UTF-8 bytes\\) at ${r1.graph.states.length} states$`));
+    assert.ok(!r1.logs.some((m) => /kept the previous/.test(m)), 'no write was refused');
+    // Both files are within the limit in bytes (so in characters too), and the readers read them.
+    const cpBuf = readFileSync(join(r1.runDir, 'checkpoint.json'));
+    const gBuf = readFileSync(join(r1.runDir, 'graph.json'));
+    assert.ok(cpBuf.length <= limit && gBuf.length <= limit, `${cpBuf.length} / ${gBuf.length} bytes <= ${limit}`);
+    assert.equal((JSON.parse(cpBuf.toString('utf8')) as CheckpointV2).graph.snapshot.stopReason, s.stopReason);
+    const g = readGraphJson(join(r1.runDir, 'graph.json'));
+    assert.equal(g.snapshot.stopReason, s.stopReason);
+    assert.ok(g.states.some((st) => /[\u3000-\u9fff]/.test(st.title ?? '')), 'the CJK titles read back');
+    // The resume seeds the guard from the checkpoint's byte size: it stops at once, reading it back.
+    fx.hits.length = 0;
+    const r2 = await recordCrawl(cfg, { ...FULL, stringLimitChars: limit, resumeDir: r1.runDir });
+    assert.deepEqual(r2.explore, []);
+    assert.equal(r2.graph.snapshot.status, 'budget-exhausted');
+    assert.match(r2.graph.snapshot.stopReason ?? '', /^size-ceiling: checkpoint\.json reached /);
+    assert.deepEqual(r2.graph.states.map((st) => st.title), r1.graph.states.map((st) => st.title));
+    readGraphJson(join(r1.runDir, 'graph.json'));
+  } finally {
+    await site.close();
+  }
+});
+
+test('stringLimitChars must be a positive integer and is held to V8\'s limit', () => {
+  assert.equal(stringLimitOf(undefined), MAX_JSON_CHARS);
+  assert.equal(stringLimitOf(1), 1);
+  assert.equal(stringLimitOf(MAX_JSON_CHARS * 4), MAX_JSON_CHARS);
+  const cfg = depthCfg(tmp('limit-rules'));
+  for (const v of [0, -1, 1.5, Number.NaN, Infinity]) {
+    assert.throws(() => new Crawler({ config: cfg, viewport: 'desktop', log: quiet, ...FULL, stringLimitChars: v }), ConfigError, String(v));
+  }
+});
+
 test('the mode rules: full needs a session limit, totals and the chunk cap need full, each a positive number, flowsFirst needs full', () => {
   const cfg = depthCfg(tmp('rules'));
   const bad: Partial<CrawlOptions>[] = [
@@ -349,14 +525,14 @@ test('the mode rules: full needs a session limit, totals and the chunk cap need 
 });
 
 test('[SEC MOD-7] a direct caller whose config has no hardMaxStates still stops at the default ceiling', async () => {
-  // The fixture cannot reach 20000 states, so the ceiling is read back where the crawler applies it:
-  // a resumed snapshot already holding >= 20000 states stops at once with 'hard state ceiling'.
+  // The fixture cannot reach 5000 states, so the ceiling is read back where the crawler applies it:
+  // a resumed snapshot already holding >= 5000 states stops at once with 'hard state ceiling'.
   const cfg = depthCfg(tmp('no-ceiling'));
   const r1 = await recordCrawl(cfg, { ...FULL, chunkMaxNewStates: 1 });
   const file = join(r1.runDir, 'checkpoint.json');
   const cp = cpOf(r1.runDir);
   const root = cp.graph.states[0];
-  cp.graph.states = Array.from({ length: 20000 }, (_, i) => ({ ...root, id: i === 0 ? root.id : `pad${String(i).padStart(12, '0')}` }));
+  cp.graph.states = Array.from({ length: 5000 }, (_, i) => ({ ...root, id: i === 0 ? root.id : `pad${String(i).padStart(12, '0')}` }));
   writeFileSync(file, JSON.stringify(cp));
   const { hardMaxStates: _h, ...noCeiling } = cfg.budget;
   fx.hits.length = 0;

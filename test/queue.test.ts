@@ -599,6 +599,40 @@ test('AC9: a job whose members all reach complete is done after that cycle and n
   assert.ok((s.progress?.done ?? 0) >= 1);
 });
 
+test('size ceiling (performance audit, Epic 1): a member that stops "size-ceiling" is budget-exhausted, the job is done and the member is never run again', async () => {
+  // Spec: .pHive/epics/ui-complexity-scoring/specs/perf-string-ceiling.feature. Cycle 1 ends its chunk
+  // after the start state; cycle 2 resumes with an injected string limit its checkpoint already
+  // passes 80% of (CrawlOptions.stringLimitChars), so the member stops at once, size-ceiling.
+  const home = newHome();
+  const out = tmp('runs-size');
+  const id = await add(['--config', cfgFile(out, { startUrl: `${fx.url}depth` }), '--viewports', 'desktop', '--mode', 'full', '--session-limit', '300', '--chunk-states', '1', '--repeat', 'until-empty']);
+  const rec = newRec();
+  const limits: (number | undefined)[] = [];
+  const deps = crawlDeps(rec, (o) => {
+    const limit = o.resumeDir ? Math.ceil(statSync(join(o.resumeDir, 'checkpoint.json')).size * 1.1) : undefined;
+    limits.push(limit);
+    return limit === undefined ? o : { ...o, stringLimitChars: limit };
+  });
+  const r = await runWorker(workerOpts(rec, { deps, maxCycles: 5 }));
+  assert.deepEqual(r.cycles.map((c) => c.cycle), [0, 1], 'two cycles, then nothing left to run');
+  assert.equal(limits[0], undefined);
+  const [first, second] = rec.results.map((x) => x.graph.snapshot);
+  assert.deepEqual([first.status, first.stopReason], ['interrupted', 'chunk states 1 (resume to continue)']);
+  assert.equal(second.status, 'budget-exhausted');
+  assert.match(second.stopReason ?? '', new RegExp(`^size-ceiling: checkpoint\\.json reached \\d+% of the string limit \\(${limits[1]} characters or UTF-8 bytes\\) at 1 states$`));
+  const set = readSet(out, readQueueJob(id).setId!);
+  assert.equal(set.members[0].status, 'budget-exhausted');
+  const s = status(home, id);
+  assert.deepEqual([s.state, s.error, s.exitCode], ['done', null, 0]);
+  // Readers parse what was written.
+  const runDir = set.members[0].runDir!;
+  assert.equal(cpOf(runDir).graph.snapshot.stopReason, second.stopReason);
+  assert.equal(JSON.parse(readFileSync(join(runDir, 'graph.json'), 'utf8')).snapshot.stopReason, second.stopReason);
+  // Nothing is re-queued: another worker run finds no job to run.
+  const again = await runWorker(workerOpts(newRec(), { deps, maxCycles: 5 }));
+  assert.deepEqual(again.cycles, []);
+});
+
 // ---------- SEC MOD-5: queue files are untrusted ----------
 
 test('[SEC MOD-5] a tampered queue file (unknown option, other --config, schema) or a group/world-writable one fails invalid-config before any browser', async () => {

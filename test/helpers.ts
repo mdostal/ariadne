@@ -5,7 +5,7 @@ import { SCHEMA_VERSION, type Graph, type RawControl, type RawPage } from '../sr
  * The object configHash(cfg) hashes (canonicalJson, sha256), written out from the documented rule so
  * the hand-built formulas in the tests share one oracle: minus outDir and role.storageState; a null
  * measureConfig, empty priorityRules and default frontier weights left out; budget fields added after
- * configHash existed left out at their defaults (replayChainLimit 10, hardMaxStates 20000); the
+ * configHash existed left out at their defaults (replayChainLimit 10, hardMaxStates 5000); the
  * run-queue settings (`queue`) always left out; each `suggest` field left out at its default
  * (enabled true, betweennessEvery 25). The defaults are literals here on purpose: the
  * oracle must not read them from the code it checks.
@@ -22,7 +22,7 @@ export function hashedConfigFields(cfg: CrawlConfig): Record<string, unknown> {
   return {
     ...rest,
     role,
-    budget: { ...budget, ...(replayChainLimit !== 10 ? { replayChainLimit } : {}), ...(hardMaxStates !== 20000 ? { hardMaxStates } : {}) },
+    budget: { ...budget, ...(replayChainLimit !== 10 ? { replayChainLimit } : {}), ...(hardMaxStates !== 5000 ? { hardMaxStates } : {}) },
     ...(measureConfig != null ? { measureConfig } : {}),
     ...(priorityRules.length > 0 ? { priorityRules } : {}),
     ...(canonicalJson(weights) !== canonicalJson({ goal: 1, novelty: 0.5, depthPenalty: 0.1 }) ? { frontier: weights } : {}),

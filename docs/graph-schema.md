@@ -5,7 +5,7 @@ time. A run writes these files to `runs/<snapshot-id>/`:
 
 | File | What it is |
 |---|---|
-| `graph.json` | The canonical snapshot (shape below). |
+| `graph.json` | The canonical snapshot (shape below). Pretty-printed (2 spaces) while that fits V8's string limit, else compact JSON; see [Size limit](#size-limit). |
 | `graph.sqlite` | The same data as SQLite, for queries. |
 | `checkpoint.json` | `CheckpointV2` (`checkpointVersion` 2): everything needed to `--resume`, the frontier included. `graph` is a v2 graph. See [Checkpoint v2](#checkpoint-v2-checkpointjson-c8). |
 | `screens/<stateId>.webp` or `.png` | One full-page screenshot per state (Screenshot, below). The directory is 0700 and each image 0600. It is absent when `screenshots.enabled` is false or no capture succeeded. |
@@ -47,10 +47,11 @@ and there is no version 3 planned: a missing field is a founder decision, not a 
     "status": "complete",           // running | complete | budget-exhausted | interrupted
     "stopReason": null,             // e.g. "time limit 1800s", "caps hit: 12 new states skipped, 40 actions capped", "session limit 500s (resume to continue)"
                                     // full mode also: "chunk states 100 (resume to continue)", "total states 5000", "total time 36000s", "hard state ceiling"
+                                    // every mode, budget-exhausted: "size-ceiling: checkpoint.json reached 80% of the string limit (536870888 characters or UTF-8 bytes) at 4210 states" (Size limit)
                                     // flows mode, with status complete: "every declared flow reached; 12 states left unexplored"
                                     //   (the walkthroughs are done; the app is not fully mapped)
     "ariadneVersion": "0.1.0",
-    "budget": { "maxStates": 150, "maxDepth": 5, "timeLimitSec": 1800, "perRouteCap": 6, "maxActionsPerState": 60, "maxSelectOptions": 2, "replayChainLimit": 10, "hardMaxStates": 20000 },
+    "budget": { "maxStates": 150, "maxDepth": 5, "timeLimitSec": 1800, "perRouteCap": 6, "maxActionsPerState": 60, "maxSelectOptions": 2, "replayChainLimit": 10, "hardMaxStates": 5000 },
     "stats": {
       "actionsPerformed": 0, "actionsFailed": 0, "replays": 0, "unreachableStates": 0,
       "blockedRequests": 0, "nearDuplicateMerges": 0, "budgetSkips": 0,
@@ -87,7 +88,7 @@ unchanged and shown in the example above. Version 2 adds:
 | `exemplar` | `'good' \| null` | Set by the exemplar batch on a snapshot of a site chosen as a good example. | Epic 2 (6a, exemplar batch) |
 | `robots` | `RobotsMeta \| null` | What the crawler learned from the start origin's robots.txt, or the reasoned opt-out (D11). Every crawl since `robots-txt-respect` fills it; `null` only in snapshots written before it. | `robots-txt-respect` (1b) |
 
-On `--resume`, `budget` is refreshed from the current config. In full mode only `perRouteCap`, `maxActionsPerState`, `maxSelectOptions`, `replayChainLimit` and `hardMaxStates` apply; `maxStates`, `maxDepth` and `timeLimitSec` are recorded but ignored (D10 part 3). `hardMaxStates` (default 20000, a positive integer up to 1,000,000 that cannot be switched off) is the per-member state ceiling of full mode, and of flows mode as `min(maxStates, hardMaxStates)` (SEC MOD-7). `configHash` on the snapshot keeps its first-run value (as `measureConfigHash` does). `CheckpointV2.configHash` holds the hash of the session that wrote the checkpoint, and a resume whose config differs from it logs `warning: config changed since checkpoint (configHash <old> -> <new>)`. That happens once per change, and the crawl continues (D10).
+On `--resume`, `budget` is refreshed from the current config. In full mode only `perRouteCap`, `maxActionsPerState`, `maxSelectOptions`, `replayChainLimit` and `hardMaxStates` apply; `maxStates`, `maxDepth` and `timeLimitSec` are recorded but ignored (D10 part 3). `hardMaxStates` (default 5000, a positive integer up to 5000 that cannot be switched off; see [Size limit](#size-limit)) is the per-member state ceiling of full mode, and of flows mode as `min(maxStates, hardMaxStates)` (SEC MOD-7). `configHash` on the snapshot keeps its first-run value (as `measureConfigHash` does). `CheckpointV2.configHash` holds the hash of the session that wrote the checkpoint, and a resume whose config differs from it logs `warning: config changed since checkpoint (configHash <old> -> <new>)`. That happens once per change, and the crawl continues (D10).
 
 **RobotsMeta**
 
@@ -683,6 +684,55 @@ interface FlowProgress {                   // src/crawl/walkthrough.ts
 | `totals` | States in the graph and `stats.elapsedSec` so far, across sessions. Full mode's `--total-states` and `--total-time` compare with these. |
 | `walkthroughs` | The walkthroughs (C7, as in walkthroughs.json) of a `--mode flows` or `--flows-first` crawl, `null` otherwise. Restored on `--resume`, by flow id: a flow declared since starts pending, one no longer declared is dropped. |
 | `flowProgress` | The plateau bookkeeping per flow (explores since its best goal score rose, whether it fell back and to which feature), so a resumed crawl continues the same count. Written by crawls that walk flows only; absent otherwise. |
+
+A crawl that stops at the size ceiling ([Size limit](#size-limit)) writes a normal CheckpointV2: no
+new field, `graph.snapshot.status` `budget-exhausted` and `stopReason` `size-ceiling: ...`.
+
+### Size limit
+
+`graph.json` and `checkpoint.json` are each built as one JSON string (`JSON.stringify` of the whole
+graph) before they are written, and V8 caps a string at 2^29-24 = 536,870,888 characters
+(`MAX_JSON_CHARS` in `src/store.ts`, from `buffer.constants.MAX_STRING_LENGTH`). Past it
+`JSON.stringify` throws `RangeError: Invalid string length`. The same number caps the file in UTF-8
+bytes: Node's `readFileSync(path, 'utf8')` refuses a larger file (`ERR_STRING_TOO_LONG`), and a
+non-ASCII site (CJK text is 3 bytes per character) passes it in bytes well before it does in
+characters. So every reader of these files decodes with `readFileSync(path).toString('utf8')`, which
+has no byte limit, and the guard below counts both. The Epic 1 performance audit measured
+where that happens at flayr desktop density
+(`.pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md`):
+
+| File | Characters per state | Throws between | At 5,000 states |
+|---|---|---|---|
+| `graph.json` (pretty-printed) | about 64 KB | 8,200 states (526.7 MB, written) and 8,500 | 321 MB, 59% of the limit |
+| `checkpoint.json` (compact) | about 39 KB | 13,600 states (534.3 MB, written) and 13,750 | 196 MB, 37% of the limit |
+
+At mobile density (33 KB per state in the checkpoint) the limits are about 10,000 and 16,000 states.
+Before this was fixed, the default ceiling of 20,000 states let a full or queued crawl pass both:
+every session end threw after about 8,400 states, and past about 13,700 the first checkpoint of every
+session threw, so the crawl wedged. Two rules keep every write below the limit until the writes
+stream (triage t-046):
+
+- **The cap.** `budget.hardMaxStates` defaults to 5,000 and may not exceed 5,000
+  (`MAX_HARD_MAX_STATES`); a config asking for more fails `invalid-config`, naming the limit and the
+  reason. At its default it is left out of `configHash`, so a default config keeps its hash.
+- **The guard.** A denser site can reach the limit before 5,000 states, and bounded mode's
+  `maxStates` has no upper bound, so every mode also stops at a **size ceiling**. After each
+  checkpoint the crawler keeps its size, the larger of its characters and its UTF-8 bytes (the JSON
+  is encoded once, and those bytes are what is written); once that reaches 80%
+  (`SIZE_CEILING_FRACTION`) of the limit, exploring stops at the next safe point, `budget-exhausted`
+  with stopReason `size-ceiling: checkpoint.json reached N% of the string limit (L characters or
+  UTF-8 bytes) at S states`. The final checkpoint and `graph.json` are then still written: one step grows the graph by
+  a few states, far less than the 20% left. `graph.json` is pretty-printed while that fits and
+  compact JSON otherwise (about 0.6 times the size, and smaller than the checkpoint, which holds the
+  same graph plus the frontier and signatures); readers parse either. JSON that would pass the limit
+  anyway, in characters or bytes, is never written and never thrown out of the crawl: the previous
+  `checkpoint.json` (or `graph.json`) stays as it was, the refusal is logged, and the crawl stops the
+  same way (`size-ceiling: checkpoint.json would pass ...`). A `--resume` seeds the guard with the
+  byte size of the checkpoint it loads, so a member that stopped at 80% stops at once, like one at an
+  overall cap. A member whose last write was refused resumes from the checkpoint before it: the
+  resume redoes that one step, is refused the same write and stops again (`budget-exhausted` each
+  time, never a loop). The run queue counts a `budget-exhausted` member as finished and never runs it
+  again.
 
 **v1 is not resumable.** A checkpoint without `checkpointVersion` (the v1 shape `{ graph, queue,
 sigParts }`) carries no frontier, `seq` or seen set, so it cannot continue the same order. `ariadne
