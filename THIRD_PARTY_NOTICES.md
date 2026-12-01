@@ -86,8 +86,8 @@ Upstream's notice, from its `LICENSE` file:
   https://github.com/dequelabs/axe-core-npm)
 - **Use:** the contrast pass (`src/contrast.ts`, PANT-1388) injects axe-core, unmodified, into the
   page it audits and reads the `color-contrast` results. Nothing of it is copied into this
-  repository or into any file Ariadne writes. The pass is disabled until it runs inside the crawl
-  safety layers.
+  repository or into any file Ariadne writes. The page is the probe browser's
+  (`src/crawl/probe-browser.ts`), inside the crawl safety layers.
 
 ## colorjs.io
 

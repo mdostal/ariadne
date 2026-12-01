@@ -1,39 +1,34 @@
 // Contrast pass: revisit each recorded state once per theme and run axe-core's color-contrast rule.
 // Each failing element is kept with its box, colours, WCAG 2 ratio and APCA Lc (colorjs.io).
-// Polite like the crawler: one browser, one page, a delay after every load/action, the host-load
-// pause, and the same network guards. It only replays actions the crawler already performed.
+//
+// It runs inside the crawl safety layers (D3, D11, D13). Every page it loads is the one page of a
+// probe browser (openProbePage, src/crawl/probe-browser.ts): one probe per theme, opened when the
+// first state of that theme needs it. Nothing here launches a browser, opens a context or opens a
+// page by itself, and axe runs in the probe's page (legacy mode: no helper page). So a revisit obeys
+// the crawl's config: safety.respectRobots and safety.allowedOrigins, excludeRoutes, the host-load
+// wait and the polite pause (raised by Crawl-delay) before every load, blockRequestPatterns, and no
+// request but GET, HEAD and OPTIONS, whatever safety.mutatingAllowPatterns says.
+//
+// It is read-only. A state is revisited by its entry URL alone; the pass never clicks, types or
+// selects, so nothing has to pass the crawler's risk checks again. A state without an entry URL (a
+// menu or dialog a click opened) is skipped and counted, as is one whose entry URL the config or
+// robots.txt refuses now.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, devices, type Browser, type Page } from 'playwright';
+import type { Page } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import Color from 'colorjs.io';
 import type { CrawlConfig, ThemeConfig } from './config.ts';
-import type { ActionRef, Box, Graph, RawPage, State } from './model.ts';
-import { collectPage, installRequestGuards, performAction } from './actions.ts';
+import type { Box, Graph, RawPage, State } from './model.ts';
+import { collectPage } from './actions.ts';
+import { openProbePage, ProbeRefusedError, type ProbePage } from './crawl/probe-browser.ts';
+import { uaDeviceFor } from './crawler.ts';
 import { signatureOf, signatureParts } from './signature.ts';
 import { waitForLoad } from './lock.ts';
 import { writeFileAtomic } from './store.ts';
 
-export const CONTRAST_VERSION = 1;
-
-/**
- * Off until this pass runs inside the crawl safety layers (merge of main into ui-complexity-scoring,
- * design point 5). Today it launches a plain Chromium behind installRequestGuards (src/actions.ts)
- * only: no robots.txt check, no allowed-origin check, no WebSocket block and no proxy black hole.
- * So it must not load a target: ContrastPass.run() refuses before any browser starts, and so do
- * `ariadne contrast` and `ariadne digest --contrast` (src/cli/contrast.ts, src/cli/digest.ts).
- * Follow-up: port the pass onto openProbePage (src/crawl/probe-browser.ts), then remove this switch
- * and un-skip test/contrast.test.ts.
- */
-export const CONTRAST_ENABLED: boolean = false;
-export const CONTRAST_DISABLED_MESSAGE = 'contrast is disabled until it runs inside the crawl safety layers';
-
-/** Thrown by ContrastPass.run() while CONTRAST_ENABLED is false. */
-export class ContrastDisabledError extends Error {
-  constructor() {
-    super(CONTRAST_DISABLED_MESSAGE);
-  }
-}
+/** 2: states are revisited by entry URL only (`skipped`, `skip`, the report's `skipped` and `blockedRequests`). */
+export const CONTRAST_VERSION = 2;
 
 export interface ContrastNode {
   /** axe target selector (CSS). */
@@ -52,10 +47,28 @@ export interface ContrastNode {
   fontWeight: string | null;
 }
 
-export type ContrastStatus = 'ok' | 'unreachable' | 'theme-not-applied' | 'error';
+/**
+ * `ok` audited; `skipped` not audited on purpose (see `skip`); `unreachable` the entry URL loaded
+ * another state, or robots.txt got no answer; `theme-not-applied` the theme's class is not on
+ * <html>; `error` the load or the audit failed.
+ */
+export type ContrastStatus = 'ok' | 'skipped' | 'unreachable' | 'theme-not-applied' | 'error';
+
+/**
+ * Why a state was skipped. `no-entry-url`: a click reached it and clicks are never replayed, so
+ * nothing was requested. The others are the probe's refusals of the entry URL, of a redirect hop
+ * of it, or of the URL the page ended on: `off-origin` outside the start origin and
+ * safety.allowedOrigins, `excluded-route` on excludeRoutes, `robots` disallowed by robots.txt,
+ * `blocked` a redirect hop safety refuses (blockRequestPatterns).
+ */
+export type ContrastSkip = 'no-entry-url' | 'off-origin' | 'excluded-route' | 'robots' | 'blocked';
+
+export const CONTRAST_SKIPS: readonly ContrastSkip[] = ['no-entry-url', 'off-origin', 'excluded-route', 'robots', 'blocked'];
 
 export interface ContrastResult {
   status: ContrastStatus;
+  /** Set when status is `skipped`, else null. */
+  skip: ContrastSkip | null;
   /** How the revisited page matched the recorded state: exact signature, or same route + dialogs. */
   match: 'exact' | 'route' | null;
   /** Failing elements (all counted; `nodes` keeps at most contrast.maxNodesPerState). */
@@ -74,6 +87,10 @@ export interface ContrastReport {
   rules: string[];
   startedAt: string;
   finishedAt: string | null;
+  /** States skipped, by reason. A state counts once per reason, however many themes skipped it. */
+  skipped: Record<ContrastSkip, number>;
+  /** Requests the probe's safety layers refused while the pass ran (every session of a resumed run). */
+  blockedRequests: number;
   /** states[stateId][themeName] */
   states: Record<string, Record<string, ContrastResult>>;
 }
@@ -81,30 +98,17 @@ export interface ContrastReport {
 export interface ContrastOptions {
   config: CrawlConfig;
   graph: Graph;
-  /** Report file. An existing report for the same snapshot is resumed (done states are skipped). */
+  /** Report file. An existing report of the same snapshot and CONTRAST_VERSION is resumed: states already in it are not revisited. */
   outFile: string;
   maxStates?: number;
   sessionLimitSec?: number;
   log?: (m: string) => void;
+  /** Tests: the probe browser (default openProbePage). Every page of the pass comes from it. */
+  openProbe?: typeof openProbePage;
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
-}
-
-/** The navigation plan for a state: the nearest ancestor with an entry URL, then replayed actions. */
-export function planFor(st: State, byId: Map<string, State>): { url: string; actions: { action: ActionRef; from: State }[] } | null {
-  const actions: { action: ActionRef; from: State }[] = [];
-  let cur: State | undefined = st;
-  for (let guard = 0; cur && guard < 50; guard++) {
-    if (cur.entryUrl) return { url: cur.entryUrl, actions };
-    if (!cur.parent || !cur.via) return null;
-    const parent = byId.get(cur.parent);
-    if (!parent) return null;
-    actions.unshift({ action: cur.via, from: parent });
-    cur = parent;
-  }
-  return null;
 }
 
 export function apcaLc(fg: string | null, bg: string | null): number | null {
@@ -121,12 +125,26 @@ export function themeInitScript(t: ThemeConfig): string | null {
   return `(() => { try { const e = ${JSON.stringify(t.localStorage)}; for (const k in e) localStorage.setItem(k, e[k]); } catch (_) {} })();`;
 }
 
+const SKIP_OF: Record<Exclude<ProbeRefusedError['kind'], 'unreachable'>, ContrastSkip> = {
+  origin: 'off-origin', excluded: 'excluded-route', robots: 'robots', blocked: 'blocked',
+};
+
+/** `skipped` of a report: per reason, the states at least one theme skipped for it. */
+export function countSkipped(states: ContrastReport['states']): Record<ContrastSkip, number> {
+  const out = Object.fromEntries(CONTRAST_SKIPS.map((k) => [k, 0])) as Record<ContrastSkip, number>;
+  for (const themes of Object.values(states)) {
+    for (const k of new Set(Object.values(themes).flatMap((r) => (r.skip ? [r.skip] : [])))) out[k]++;
+  }
+  return out;
+}
+
 export class ContrastPass {
   private cfg: CrawlConfig;
   private g: Graph;
   private log: (m: string) => void;
   private report!: ContrastReport;
-  private browser!: Browser;
+  /** The current theme's probe browser: the only source of pages. Null until a state needs a load. */
+  private probe: ProbePage | null = null;
   private startMs = Date.now();
 
   constructor(private opts: ContrastOptions) {
@@ -139,106 +157,138 @@ export class ContrastPass {
     return !!this.opts.sessionLimitSec && (Date.now() - this.startMs) / 1000 >= this.opts.sessionLimitSec;
   }
 
+  /** Resumes a report of this snapshot and this CONTRAST_VERSION; anything else starts a new one. */
   private loadOrInit(): void {
     const themes = this.cfg.contrast.themes.map((t) => t.name);
     if (existsSync(this.opts.outFile)) {
       const r = JSON.parse(readFileSync(this.opts.outFile, 'utf8')) as ContrastReport;
-      if (r.snapshotId === this.g.snapshot.id) {
+      if (r.snapshotId === this.g.snapshot.id && r.contrastVersion === CONTRAST_VERSION) {
         this.report = { ...r, themes: [...new Set([...r.themes, ...themes])], finishedAt: null };
         return;
       }
     }
     this.report = {
       contrastVersion: CONTRAST_VERSION, snapshotId: this.g.snapshot.id, themes, rules: this.cfg.contrast.rules,
-      startedAt: new Date().toISOString(), finishedAt: null, states: {},
+      startedAt: new Date().toISOString(), finishedAt: null, skipped: countSkipped({}), blockedRequests: 0, states: {},
     };
   }
 
   private save(): void {
+    this.report.skipped = countSkipped(this.report.states);
     writeFileAtomic(this.opts.outFile, JSON.stringify(this.report, null, 2));
   }
 
   async run(): Promise<ContrastReport> {
-    if (!CONTRAST_ENABLED) throw new ContrastDisabledError();
     this.loadOrInit();
-    const byId = new Map(this.g.states.map((s) => [s.id, s]));
     const max = this.opts.maxStates ?? this.cfg.contrast.maxStates;
-    const states = [...this.g.states].sort((a, b) => a.depth - b.depth).slice(0, max);
-    this.browser = await chromium.launch({ headless: this.cfg.headless });
+    // The budget goes to states that can be audited: those with an entry URL first (shallowest
+    // first), then, if any of it is left, the ones a click reached, which are only recorded as skipped.
+    const states = [...this.g.states].sort((a, b) => Number(!a.entryUrl) - Number(!b.entryUrl) || a.depth - b.depth).slice(0, max);
     let stopped = false;
-    try {
-      for (const theme of this.cfg.contrast.themes) {
-        const todo = states.filter((s) => !this.report.states[s.id]?.[theme.name]);
-        if (!todo.length) continue;
-        this.log(`theme ${theme.name}: ${todo.length} states`);
-        const page = await this.newPage(theme);
-        try {
-          for (const st of todo) {
-            if (this.sessionOver()) { stopped = true; break; }
-            const ok = await waitForLoad(this.cfg.politeness, this.log, undefined, () => this.sessionOver());
-            if (!ok) { stopped = true; break; }
-            const res = await this.auditState(page, st, theme, byId);
-            (this.report.states[st.id] ??= {})[theme.name] = res;
-            this.log(`  ${theme.name} ${st.id} ${st.route}: ${res.status}${res.status === 'ok' ? ` ${res.failures} failing, ${res.needsReview} to review` : res.error ? ` (${res.error})` : ''}`);
-            this.save();
-          }
-        } finally {
-          await page.context().close().catch(() => {});
+    for (const theme of this.cfg.contrast.themes) {
+      const todo = states.filter((s) => !this.report.states[s.id]?.[theme.name]);
+      if (!todo.length) continue;
+      this.log(`theme ${theme.name}: ${todo.length} states`);
+      try {
+        for (const st of todo) {
+          if (this.sessionOver()) { stopped = true; break; }
+          const res = await this.auditState(st, theme);
+          if (res === null) { stopped = true; break; }
+          (this.report.states[st.id] ??= {})[theme.name] = res;
+          this.log(`  ${theme.name} ${st.id} ${st.route}: ${res.status}${res.status === 'ok' ? ` ${res.failures} failing, ${res.needsReview} to review` : res.error ? ` (${res.error})` : ''}`);
+          this.save();
         }
-        if (stopped) break;
+      } finally {
+        // A theme's settings are fixed per browser context, so each theme gets its own probe.
+        await this.closeProbe();
       }
-    } finally {
-      await this.browser.close().catch(() => {});
+      if (stopped) break;
     }
     if (!stopped) this.report.finishedAt = new Date().toISOString();
     this.save();
     return this.report;
   }
 
-  private async newPage(theme: ThemeConfig): Promise<Page> {
+  /**
+   * The theme's probe page, opened on first use: the snapshot's viewport, touch and user-agent
+   * class, the theme's colour scheme and localStorage entries, contrast.reducedMotion. The probe's
+   * allowed origins are the config's alone (its first URL is the config's start URL).
+   */
+  private async openProbe(theme: ThemeConfig): Promise<ProbePage> {
+    if (this.probe) return this.probe;
     const vp = this.g.snapshot.viewport;
-    const base = vp.isMobile ? devices['iPhone 13'] : devices['Desktop Chrome'];
-    const context = await this.browser.newContext({
-      viewport: { width: vp.width, height: vp.height },
-      isMobile: vp.isMobile ?? false,
-      hasTouch: vp.hasTouch ?? false,
-      deviceScaleFactor: 1,
-      userAgent: `${base.userAgent} ${this.cfg.userAgentSuffix}`.trim(),
-      acceptDownloads: false,
-      storageState: this.cfg.role.storageState ?? undefined,
-      serviceWorkers: 'block',
+    this.probe = await (this.opts.openProbe ?? openProbePage)(this.cfg, {
+      url: this.cfg.startUrl,
+      viewport: { width: vp.width, height: vp.height, isMobile: vp.isMobile ?? false, hasTouch: vp.hasTouch ?? false },
+      device: uaDeviceFor(vp),
       colorScheme: theme.colorScheme ?? 'no-preference',
       reducedMotion: this.cfg.contrast.reducedMotion,
+      initScript: themeInitScript(theme) ?? undefined,
+      log: this.log,
     });
-    context.setDefaultNavigationTimeout(this.cfg.politeness.navigationTimeoutMs);
-    context.setDefaultTimeout(this.cfg.politeness.settleTimeoutMs + 2000);
-    await installRequestGuards(context, this.cfg, () => {});
-    const init = themeInitScript(theme);
-    if (init) await context.addInitScript(init);
-    const page = await context.newPage();
-    page.on('dialog', (d) => d.dismiss().catch(() => {}));
-    return page;
+    return this.probe;
   }
 
-  private async settle(page: Page): Promise<RawPage> {
-    await page.waitForLoadState('domcontentloaded').catch(() => {});
-    await page.waitForLoadState('networkidle', { timeout: this.cfg.politeness.settleTimeoutMs }).catch(() => {});
-    await sleep(this.cfg.politeness.actionDelayMs);
-    return collectPage(page, this.cfg.signature.ignoreSelectors);
+  /** Closes the current probe browser, if any, and adds what it blocked to the report. */
+  private async closeProbe(): Promise<void> {
+    const probe = this.probe;
+    if (!probe) return;
+    this.probe = null;
+    this.report.blockedRequests += probe.blocked;
+    await probe.close().catch(() => {});
   }
 
-  private async auditState(page: Page, st: State, theme: ThemeConfig, byId: Map<string, State>): Promise<ContrastResult> {
-    const res: ContrastResult = { status: 'ok', match: null, failures: 0, needsReview: 0, nodes: [], error: null, checkedAt: new Date().toISOString() };
-    const plan = planFor(st, byId);
-    if (!plan) return { ...res, status: 'unreachable', error: 'no entry URL on the path to this state' };
-    try {
-      await page.goto(plan.url, { waitUntil: 'domcontentloaded' });
-      let raw = await this.settle(page);
-      for (const step of plan.actions) {
-        const r = await performAction(page, step.action, step.from.controls.find((c) => c.key === step.action.controlKey));
-        if (!r.ok) return { ...res, status: 'unreachable', error: `replay failed: ${r.error}` };
-        raw = await this.settle(page);
+  private async collect(page: Page): Promise<RawPage> {
+    for (let i = 0; ; i++) {
+      try {
+        return await collectPage(page, this.cfg.signature.ignoreSelectors);
+      } catch (e) {
+        // The execution context went away (a client-side redirect): look again, twice at most.
+        if (i >= 2) throw e;
+        await sleep(200);
       }
+    }
+  }
+
+  /**
+   * Waits until the loaded page stops changing, as the crawler does: network quiet (bounded by
+   * settleTimeoutMs), then two identical signatures in a row. The polite pause is before the load,
+   * in the probe's goto.
+   */
+  private async settle(page: Page): Promise<RawPage> {
+    const sig = (raw: RawPage): string => signatureOf(signatureParts(raw, this.cfg.signature));
+    const deadline = Date.now() + this.cfg.politeness.settleTimeoutMs;
+    await page.waitForLoadState('networkidle', { timeout: this.cfg.politeness.settleTimeoutMs }).catch(() => {});
+    let raw = await this.collect(page);
+    let last = sig(raw);
+    while (Date.now() < deadline) {
+      await sleep(250);
+      raw = await this.collect(page);
+      const id = sig(raw);
+      if (id === last) break;
+      last = id;
+    }
+    return raw;
+  }
+
+  /** The result for one state in one theme; null when the session limit ended the host-load wait. */
+  private async auditState(st: State, theme: ThemeConfig): Promise<ContrastResult | null> {
+    const res: ContrastResult = { status: 'ok', skip: null, match: null, failures: 0, needsReview: 0, nodes: [], error: null, checkedAt: new Date().toISOString() };
+    const skipped = (skip: ContrastSkip, error: string): ContrastResult => ({ ...res, status: 'skipped', skip, error });
+    const refused = (e: ProbeRefusedError): ContrastResult => (e.kind === 'unreachable' ? { ...res, status: 'unreachable', error: e.reason } : skipped(SKIP_OF[e.kind], e.reason));
+    if (!st.entryUrl) return skipped('no-entry-url', 'no entry URL: a click reached this state, and clicks are never replayed');
+    // D4: wait while the host is overloaded; the session limit can end the wait.
+    if (!(await waitForLoad(this.cfg.politeness, this.log, undefined, () => this.sessionOver()))) return null;
+    try {
+      const probe = await this.openProbe(theme);
+      // Refused before any request (allowed origins, excludeRoutes, robots.txt) or at a redirect hop.
+      await probe.goto(st.entryUrl, { hostLoadWait: false });
+      const page = probe.page;
+      const raw = await this.settle(page);
+      // Where it ended up. A navigation the page started itself was judged (and, if refused, aborted)
+      // by the probe; a client-side route change sends no request, so its URL is judged here.
+      const landed = probe.navigationRefused ?? (await probe.refusalFor(raw.url));
+      if (landed !== null) return refused(landed);
       const parts = signatureParts(raw, this.cfg.signature);
       const dialogsSame = JSON.stringify([...raw.dialogs].sort()) === JSON.stringify([...st.dialogs].sort());
       res.match = signatureOf(parts) === st.id ? 'exact' : parts.route === st.route && dialogsSame ? 'route' : null;
@@ -249,7 +299,9 @@ export class ContrastPass {
           return { ...res, status: 'theme-not-applied', error: `<html class="${cls}"> lacks ${theme.expectHtmlClass}` };
         }
       }
-      const axe = await new AxeBuilder({ page }).withRules(this.cfg.contrast.rules).analyze();
+      // Legacy mode runs axe in this page. The default mode opens a second, blank page in the
+      // context to merge per-frame results; the probe has one page and never loads a sub-frame.
+      const axe = await new AxeBuilder({ page }).withRules(this.cfg.contrast.rules).setLegacyMode(true).analyze();
       const violations = axe.violations.flatMap((v) => v.nodes);
       res.failures = violations.length;
       res.needsReview = axe.incomplete.reduce((n, v) => n + v.nodes.length, 0);
@@ -272,6 +324,13 @@ export class ContrastPass {
       }
       return res;
     } catch (e) {
+      if (e instanceof ProbeRefusedError) return refused(e);
+      // The page redirected itself somewhere the probe refuses while it was still loading.
+      const late = this.probe?.navigationRefused ?? null;
+      if (late !== null) return refused(late);
+      // A load that timed out stays pending in its page, and a failed audit may leave axe mid-run:
+      // the next state gets a new probe browser.
+      await this.closeProbe();
       return { ...res, status: 'error', error: (e as Error).message.split('\n')[0] };
     }
   }

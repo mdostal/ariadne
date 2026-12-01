@@ -318,7 +318,8 @@ export async function probeAppVersion(
 ): Promise<string | null> {
   // D4: the probe is a page load like any other, so it waits for the host load first (maxLoadAvg).
   if (!(await waitForLoad(cfg.politeness, log, undefined, giveUp))) return null;
-  const probe = await openProbePage(cfg, { url: cfg.startUrl, viewport: { width: vp.width, height: vp.height }, log });
+  // startUrlAsRoot: the version is read from the page the crawl's root() will load, redirects included.
+  const probe = await openProbePage(cfg, { url: cfg.startUrl, viewport: { width: vp.width, height: vp.height }, startUrlAsRoot: true, log });
   try {
     await probe.goto(cfg.startUrl);
     await probe.page.waitForLoadState('load', { timeout: cfg.politeness.settleTimeoutMs }).catch(() => {});

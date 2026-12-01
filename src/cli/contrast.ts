@@ -1,25 +1,21 @@
 // `ariadne contrast --config <file> <runDir|graph.json> ...` (PANT-1388): the post-crawl contrast pass
-// (src/contrast.ts). Disabled: the pass revisits the target in a browser that is not behind the crawl
-// safety layers yet (see CONTRAST_ENABLED), so this command refuses before it reads the config, takes
-// the crawl lock or starts a browser. The handler below the refusal is main's, kept for the port.
+// (src/contrast.ts). It revisits the snapshot's states by entry URL in the probe browser
+// (src/crawl/probe-browser.ts), so it obeys the config like a crawl does (robots.txt, allowed origins,
+// excludeRoutes, the polite pauses, GET/HEAD/OPTIONS only) and takes the crawl lock.
 import { parseArgs } from 'node:util';
 import { join } from 'node:path';
 import { loadConfig, validate } from '../config.ts';
-import { CONTRAST_DISABLED_MESSAGE, CONTRAST_ENABLED, runContrast } from '../contrast.ts';
+import { CONTRAST_SKIPS, runContrast } from '../contrast.ts';
 import { acquireLock } from '../lock.ts';
 import { readGraphJson } from '../store.ts';
 import { graphPaths } from './run-paths.ts';
 
 export const CONTRAST_USAGE =
   `  ariadne contrast --config <file> <runDir|graph.json> [--out <contrast.json>] [--max-states N] [--session-limit SEC]
-                (disabled: ${CONTRAST_DISABLED_MESSAGE})`;
+                (revisits each state by its entry URL, per theme, inside the crawl safety layers: docs/measures.md)`;
 
-/** Exit codes: 1 while contrast is disabled; then 0 report written, 2 usage. */
+/** Exit codes: 0 report written (complete or partial), 2 usage; any error is the CLI's exit 1. */
 export async function contrastCommand(rest: string[]): Promise<number> {
-  if (!CONTRAST_ENABLED) {
-    console.error(CONTRAST_DISABLED_MESSAGE);
-    return 1;
-  }
   const { values, positionals } = parseArgs({
     args: rest,
     allowPositionals: true,
@@ -47,7 +43,8 @@ export async function contrastCommand(rest: string[]): Promise<number> {
       maxStates: values['max-states'] ? Number(values['max-states']) : undefined,
       sessionLimitSec: values['session-limit'] ? Number(values['session-limit']) : undefined,
     });
-    console.log(`contrast: ${outFile} (${r.finishedAt ? 'complete' : 'partial, run again to resume'})`);
+    const skipped = CONTRAST_SKIPS.filter((k) => r.skipped[k] > 0).map((k) => `${r.skipped[k]} ${k}`).join(', ');
+    console.log(`contrast: ${outFile} (${r.finishedAt ? 'complete' : 'partial, run again to resume'}; states skipped: ${skipped || 'none'}; requests blocked: ${r.blockedRequests})`);
   } finally {
     release();
   }

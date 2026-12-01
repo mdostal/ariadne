@@ -10,7 +10,7 @@ import { deadEnds, measure, measureFlow, measureScreens, scoreTerms } from '../s
 import { measuresMarkdown, writeMeasuresSqlite } from '../src/digest-out.ts';
 import { writeGraphSqlite } from '../src/store.ts';
 import type { ContrastReport } from '../src/contrast.ts';
-import { apcaLc, planFor, themeInitScript } from '../src/contrast.ts';
+import { apcaLc, countSkipped, themeInitScript } from '../src/contrast.ts';
 
 function ctl(name: string, over: Partial<Control> = {}): Control {
   const role = over.role ?? 'button';
@@ -189,10 +189,11 @@ test('flow by steps and via; a modal on the same route is not a new screen', () 
 });
 
 function contrast(id = 'snap-m'): ContrastReport {
-  const ok = (failures: number) => ({ status: 'ok' as const, match: 'exact' as const, failures, needsReview: 0, error: null, checkedAt: 'x',
+  const ok = (failures: number) => ({ status: 'ok' as const, skip: null, match: 'exact' as const, failures, needsReview: 0, error: null, checkedAt: 'x',
     nodes: failures ? [{ target: '.muted', html: '<p class="muted">x</p>', box: { x: 1, y: 2, width: 3, height: 4 }, fg: '#777777', bg: '#ffffff', ratio: 4.48, required: 4.5, apca: 71.1, fontSize: '12pt', fontWeight: '400' }] : [] });
   return {
-    contrastVersion: 1, snapshotId: id, themes: ['light', 'dark'], rules: ['color-contrast'], startedAt: 'x', finishedAt: 'x',
+    contrastVersion: 2, snapshotId: id, themes: ['light', 'dark'], rules: ['color-contrast'], startedAt: 'x', finishedAt: 'x',
+    skipped: countSkipped({}), blockedRequests: 0,
     states: {
       home: { light: ok(2), dark: ok(0) },
       pricing: { light: ok(1), dark: { ...ok(0), status: 'theme-not-applied' } },
@@ -236,17 +237,17 @@ test('measures markdown and SQLite tables', () => {
   q.close();
 });
 
-test('contrast helpers: APCA, theme init script, replay plan', () => {
+test('contrast helpers: APCA, theme init script, skip counts', () => {
   assert.equal(apcaLc('#777777', '#ffffff'), 71.1);
   assert.equal(apcaLc(null, '#fff'), null);
   assert.equal(themeInitScript({ name: 'x' }), null);
   assert.match(themeInitScript({ name: 'dark', localStorage: { theme: 'flare' } })!, /"theme":"flare"/);
-  const g = graph();
-  const byId = new Map(g.states.map((s) => [s.id, s]));
-  const p = planFor(byId.get('menu')!, byId)!;
-  assert.equal(p.url, 'https://app.test/');
-  assert.deepEqual(p.actions.map((a) => a.action.controlKey), ['button|Menu|0']);
-  assert.equal(planFor({ ...byId.get('menu')!, parent: null }, byId), null);
+  // A state counts once per reason, however many themes skipped it; audited states count nowhere.
+  const r = contrast();
+  const skip = (k: 'no-entry-url' | 'robots') => ({ ...r.states.home.light, status: 'skipped' as const, skip: k, match: null, failures: 0, nodes: [] });
+  const counts = countSkipped({ ...r.states, menu: { light: skip('no-entry-url'), dark: skip('no-entry-url') }, priv: { light: skip('robots'), dark: skip('no-entry-url') } });
+  assert.deepEqual(counts, { 'no-entry-url': 2, 'off-origin': 0, 'excluded-route': 0, robots: 1, blocked: 0 });
+  assert.deepEqual(countSkipped(r.states), { 'no-entry-url': 0, 'off-origin': 0, 'excluded-route': 0, robots: 0, blocked: 0 });
 });
 
 test('config validates measure and contrast settings', () => {

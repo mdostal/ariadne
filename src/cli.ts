@@ -10,7 +10,7 @@
 // ariadne priorities list|set|rm --target=<t> ... (the uncommitted overlay, src/cli/priorities.ts)
 // ariadne flows list|accept|reject|rename|export ... (suggestions into the overlay, src/cli/flows.ts)
 // ariadne digest --config <file> <runDir|graph.json> [--out measures.json] [--md <file>] [--top N] (src/cli/digest.ts)
-// ariadne contrast ... (disabled until it runs inside the crawl safety layers, src/cli/contrast.ts)
+// ariadne contrast --config <file> <runDir|graph.json> [--out contrast.json] [--max-states N] [--session-limit SEC] (src/cli/contrast.ts)
 // ariadne chart <runDir|graph.json>... --out <dir> [--config <target config>] [--title T] [--no-layout] (src/cli/chart.ts)
 // ariadne guide route|serve|mcp --config <file> <runDir|graph.json>... (docs/guide.md, src/cli/guide.ts)
 // ariadne ui [--port N]
