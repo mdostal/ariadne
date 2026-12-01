@@ -269,3 +269,31 @@ that the two still agree.
   path, because query strings can carry personal data.
 - **Deferred:** a step-by-step flow view in the chart, ranking with drift history, and guide
   answers across roles (for example, "sign in first"). Today each answer comes from one snapshot.
+
+## D11. Signed-in crawls of flayr production with the shared test accounts (2026-12-01, PANT-1574)
+
+- **One account list, in Portunus.** The founder asked for the same test emails everywhere, so
+  Ariadne reads `flayr-test-accounts-profile` (`FLAYR_TEST_ACCOUNTS`) and keeps no list of its own.
+  The profile names the user id and the org to use, and Ariadne checks both against Clerk before
+  signing in.
+- **Production sign-in by ticket, held to stricter rules than D9.** D9 refused production
+  outright. A crawl of what customers actually see needs the production instance, and the shared
+  accounts live there, so production sign-in is now allowed only through a separate path,
+  `ticketSignIn`. It works for one origin only (`https://flayr.social`), only `@ff.events`
+  addresses, only an `sk_live_`/`pk_live_` pair, and only for a user id that Clerk confirms has
+  that address and belongs to `use_org_id`. The token lives 120 s. The secret key is read into
+  memory and never logged. The D9 dev path is unchanged.
+- **Org guard, because one test user is an admin of a real customer.** beta-test-1 is also an
+  admin of All That Technology. Route and button rules lower the risk but cannot rule it out, so
+  the crawler checks Clerk's live org after every settle. A forbidden org, an org other than the
+  expected one, or (when no org is expected) a change from the first org seen stops the run as
+  `interrupted` with the reason. Org switching (`/touch`) stays blocked; only token refresh is
+  let through.
+- **Chunks, not one long session.** A full production crawl outlives a Clerk session. The runner
+  crawls in 15-minute `--session-limit` chunks and re-checks the 6-hour storageState before each
+  one, so a sign-in never goes stale mid-chunk.
+- **Diff against the last complete run.** States match by signature id, routes and flows by
+  name. "Notable" means a person should look: a main-nav section was not reached, a route went
+  away, a new risky control appeared, a flow that used to be found is not found any more, or the
+  two snapshots can't be compared. Added screens and score changes are reported but are not
+  notable on their own.

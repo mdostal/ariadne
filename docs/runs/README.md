@@ -9,6 +9,7 @@ One file per snapshot, written by `ariadne summarize` (or `ariadne measure --md`
 | 2026-11-17 | flayr.social | signed-out | phone 390x844 | 113 | 1110 | budget-exhausted (30 min) | [phone](2026-11-17-flayr-signed-out-phone.md) |
 | 2026-11-24 | flayr.social | signed-out | desktop 1280x800 | 33 | 298 | budget-exhausted (8 min, depth 2; Measure validation) | [measures + contrast](2026-11-24-flayr-signed-out-desktop-measures.md) |
 | 2026-11-24 | flayr.social | signed-out | desktop 1280x800 | 40 | 213 | budget-exhausted (8 min, depth 2; report validation) | [report validation](2026-11-24-flayr-signed-out-report-validation.md) |
+| 2026-12-01 | flayr.social | test-user (signed in) | desktop, tablet, mobile | — | — | **not run yet**: needs dragon's Portunus and gcloud | [pending](2026-12-01-flayr-signed-in-test-user-pending.md) |
 
 ## Notes on the first flayr runs (2026-11-17)
 

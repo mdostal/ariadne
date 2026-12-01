@@ -69,7 +69,7 @@ re-routes when the control is gone and reports drift and breaks. An MCP server g
 same answer. The guide never presses anything; risky final steps are left to the person. See
 [docs/guide.md](docs/guide.md).
 
-Diff comes next and reads the same snapshots.
+Diff is built (PANT-1574, below).
 
 **Main flows and the report** (PANT-1390, D9): signed-in crawls of dev.flayr.social as our own
 Clerk test users ([docs/auth.md](docs/auth.md)), a typical path next to the shortest one for every
@@ -77,6 +77,12 @@ flow, and `ariadne report`, a one-page ranking of the screens and flows that mos
 simplifying, grouped by clean-up epic ([docs/report.md](docs/report.md)). flayr's six main flows
 are in `configs/flayr-dev-trial.json` and `configs/flayr-dev-paid.json`. Reports live in
 [docs/reports/](docs/reports/).
+
+**Signed-in production crawls and diff** (PANT-1574, D11): `scripts/signin-flayr.ts` signs in to
+flayr.social as the shared QA test accounts from the Portunus profile `flayr-test-accounts-profile`.
+`scripts/recrawl-signed-in.sh` crawls in chunks at desktop, tablet and mobile, measures the
+result, and runs `ariadne diff` against the previous run, checking every main-nav section. An org guard
+stops the crawl if it ever sees a real customer's org. See [docs/signed-in-crawls.md](docs/signed-in-crawls.md).
 
 Run summaries live in [docs/runs/](docs/runs/).
 
