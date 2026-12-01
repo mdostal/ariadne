@@ -1,0 +1,285 @@
+{
+  "$comment": "Signed-in flayr production crawl (PANT-1574, docs/signed-in-crawls.md). storageState from `tsx scripts/signin-flayr.ts primary`; account primary of the Portunus profile flayr-test-accounts-profile. Org: QA Beta Bakery Org; never All That Technology (a real customer the same user administers).",
+  "target": "flayr",
+  "startUrl": "https://flayr.social/home",
+  "role": {
+    "name": "test-user",
+    "storageState": "$ARIADNE_HOME/auth/flayr-primary.json",
+    "orgGuard": {
+      "expectOrgId": "org_3KpU3Ccz5cKbLBxuygvHVMOS9Fz",
+      "forbiddenOrgIds": [
+        "org_3D2Imw6SrkJIelwMjrFNMhwsuJO"
+      ]
+    }
+  },
+  "viewports": {
+    "desktop": {
+      "name": "desktop",
+      "width": 1280,
+      "height": 800,
+      "device": "Desktop Chrome"
+    },
+    "tablet": {
+      "name": "tablet",
+      "width": 768,
+      "height": 1024,
+      "isMobile": true,
+      "hasTouch": true,
+      "device": "iPad Mini"
+    },
+    "mobile": {
+      "name": "mobile",
+      "width": 390,
+      "height": 844,
+      "isMobile": true,
+      "hasTouch": true,
+      "device": "iPhone 13"
+    }
+  },
+  "budget": {
+    "maxStates": 150,
+    "maxDepth": 5,
+    "timeLimitSec": 1800,
+    "perRouteCap": 6,
+    "maxActionsPerState": 60,
+    "maxSelectOptions": 2
+  },
+  "politeness": {
+    "actionDelayMs": 1000,
+    "settleTimeoutMs": 5000,
+    "navigationTimeoutMs": 30000,
+    "maxLoadAvg": 30,
+    "loadWaitSec": 60
+  },
+  "safety": {
+    "allowedOrigins": [],
+    "blockMutatingRequests": true,
+    "mutatingAllowPatterns": [
+      "/v1/client/sessions/[^/]+/tokens(/[^/?]*)?(\\?|$)"
+    ],
+    "actionPatterns": [
+      "\\bpost\\b",
+      "subscribe",
+      "upgrade",
+      "start (free )?trial",
+      "discard",
+      "archive",
+      "invite",
+      "\\bsend\\b",
+      "submit",
+      "confirm",
+      "schedule",
+      "share",
+      "boost",
+      "report",
+      "save",
+      "create",
+      "add to cart",
+      "\\bbook\\b",
+      "reserve",
+      "apply",
+      "\\bjoin\\b",
+      "\\bfollow\\b",
+      "\\blike\\b",
+      "\\bvote\\b",
+      "claim",
+      "redeem",
+      "organi[sz]ation switcher",
+      "switch (to|organi[sz]ation|workspace|account|brand)",
+      "all that technology",
+      "personal (account|workspace)",
+      "create (an )?organi[sz]ation",
+      "manage organi[sz]ation",
+      "leave organi[sz]ation",
+      "set (as )?active",
+      "make (it )?active",
+      "\\bbilling\\b",
+      "manage (plan|subscription)"
+    ]
+  },
+  "typing": [],
+  "excludeRoutes": [
+    "^/api/",
+    "^/sign-(in|up|out)",
+    "^/super-admin",
+    "^/admin",
+    "^/connect/",
+    "^/connectors/(consent|confirm-publish|preview)",
+    "^/oauth",
+    "^/billing",
+    "^/checkout",
+    "^/settings/billing",
+    "^/settings/organization/create",
+    "^/create-organization",
+    "^/org-selection",
+    "^/join",
+    "^/redeem",
+    "^/shopify/link",
+    "^/approve/lapsed/",
+    "^/invitation",
+    "^/accept-invite",
+    "org_3D2Imw6SrkJIelwMjrFNMhwsuJO"
+  ],
+  "outDir": "runs",
+  "screenshots": true,
+  "measure": {
+    "flows": [
+      {
+        "name": "sign up \u2192 first post approved",
+        "epic": "FFE-1640",
+        "description": "From the first signed-in screen to approving the first post. Sign-up itself (email + code) is done by `ariadne auth` and is not in the graph; Approve is mapped, never pressed.",
+        "goal": {
+          "route": "^/(publish|dashboard/approvals|approve/[^/]+)$"
+        },
+        "finalAction": "^approve|approve( and| &) (schedule|post)|send for (review|approval)",
+        "typicalVia": [
+          {
+            "route": "^/(create/post|studio(/.*)?)$"
+          }
+        ],
+        "observedMedianSteps": null
+      },
+      {
+        "name": "build a campaign",
+        "epic": "FFE-1631",
+        "description": "Home to the campaign builder; the create/launch control is mapped, never pressed.",
+        "goal": {
+          "route": "^/(campaigns/new|create/campaign)$"
+        },
+        "finalAction": "create|launch|generate|build|next|continue",
+        "typicalVia": [
+          {
+            "route": "^/campaigns$"
+          }
+        ],
+        "observedMedianSteps": null
+      },
+      {
+        "name": "connect an ad account",
+        "epic": "FFE-1631",
+        "description": "Home to the ad-network connect control (OAuth leaves the app, so it is mapped, never pressed).",
+        "goal": {
+          "route": "^/(connect|settings/integrations|ads)$"
+        },
+        "finalAction": "connect|ad account|meta|facebook|google ads|tiktok",
+        "typicalVia": [
+          {
+            "route": "^/ads$"
+          }
+        ],
+        "observedMedianSteps": null
+      },
+      {
+        "name": "create a carousel",
+        "epic": "FFE-1640",
+        "description": "Home to the carousel creator; Generate/Create is mapped, never pressed.",
+        "goal": {
+          "route": "^/create/carousel$"
+        },
+        "finalAction": "generate|create|next|continue",
+        "typicalVia": [
+          {
+            "route": "^/studio(/.*)?$"
+          }
+        ],
+        "observedMedianSteps": null
+      },
+      {
+        "name": "approve a week",
+        "epic": "FFE-1637",
+        "description": "Home to the week of scheduled posts (campaign 'Approve by week' when a campaign exists, else the schedule); Approve is mapped, never pressed.",
+        "goal": {
+          "route": "^/(campaigns/[^/]+/review|schedule(/calendar|/queue)?|publish)$"
+        },
+        "finalAction": "approve",
+        "typicalVia": [
+          {
+            "route": "^/(schedule|publish)$"
+          }
+        ],
+        "observedMedianSteps": null
+      },
+      {
+        "name": "find a lead",
+        "epic": "FFE-1631",
+        "description": "Home to the leads inbox.",
+        "goal": {
+          "route": "^/ads/leads(/[^/]+)?$"
+        },
+        "typicalVia": [
+          {
+            "route": "^/ads$"
+          }
+        ],
+        "observedMedianSteps": null
+      }
+    ],
+    "epics": [
+      {
+        "id": "FFE-1637",
+        "name": "Navigation clean-up",
+        "routes": [
+          "^/home$",
+          "^/dashboard",
+          "^/schedule",
+          "^/publish",
+          "^/library",
+          "^/insights",
+          "^/settings",
+          "^/chat",
+          "^/brand",
+          "^/automate",
+          "^/workflows",
+          "^/help"
+        ]
+      },
+      {
+        "id": "FFE-1631",
+        "name": "Ads clean-up",
+        "routes": [
+          "^/ads",
+          "^/campaigns",
+          "^/create/campaign",
+          "^/connect",
+          "^/settings/integrations",
+          "^/audiences"
+        ]
+      },
+      {
+        "id": "FFE-1640",
+        "name": "Studio clean-up",
+        "routes": [
+          "^/studio",
+          "^/create/",
+          "^/compose",
+          "^/voice",
+          "^/video-creator",
+          "^/assets",
+          "^/content",
+          "^/approve/"
+        ]
+      }
+    ]
+  },
+  "contrast": {
+    "themes": [
+      {
+        "name": "light",
+        "localStorage": {
+          "theme": "twilight"
+        },
+        "colorScheme": "light",
+        "expectHtmlClass": "twilight"
+      },
+      {
+        "name": "dark",
+        "localStorage": {
+          "theme": "flare"
+        },
+        "colorScheme": "dark",
+        "expectHtmlClass": "flare"
+      }
+    ],
+    "maxStates": 120
+  }
+}

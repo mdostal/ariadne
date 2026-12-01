@@ -134,13 +134,15 @@ export function candidateActions(
 
 export class OrgGuardError extends Error {}
 
-/** Why the live Clerk state breaks role.orgGuard, or null if it is fine. Pure (unit-tested). */
-export function orgViolation(g: OrgGuardConfig, live: { user: string | null; org: string | null }): string | null {
+/**
+ * Why the live Clerk state breaks the guard, or null. With no expectOrgId, the org is pinned to the
+ * first one seen (`pinned`): it must not change during the crawl.
+ */
+export function orgViolation(g: OrgGuardConfig, live: { user: string | null; org: string | null }, pinned?: string | null): string | null {
   if (live.org && g.forbiddenOrgIds.includes(live.org)) return `active organization ${live.org} is forbidden`;
   if ((g.requireSignedIn ?? true) && !live.user) return 'no signed-in user (session expired? re-run the sign-in)';
-  if (g.expectOrgId !== undefined && live.org !== g.expectOrgId) {
-    return `active organization is ${live.org ?? 'none (personal)'}, expected ${g.expectOrgId ?? 'none (personal)'}`;
-  }
+  const want = g.expectOrgId !== undefined ? g.expectOrgId : pinned;
+  if (want !== undefined && live.org !== want) return `active organization is ${live.org ?? 'none (personal)'}, expected ${want ?? 'none (personal)'}`;
   return null;
 }
 
@@ -403,9 +405,10 @@ export class Crawler {
       .catch(() => null);
     if (!live) return; // no Clerk on this page (or mid-navigation): nothing to check
     const meta = (this.graph.snapshot.orgGuard ??= { expectOrgId: g.expectOrgId, forbiddenOrgIds: g.forbiddenOrgIds, seen: [], checks: 0 });
+    const pinned = meta.seen.length ? meta.seen[0] : undefined;
     meta.checks++;
     if (!meta.seen.includes(live.org)) meta.seen.push(live.org);
-    const why = orgViolation(g, live);
+    const why = orgViolation(g, live, pinned);
     if (why) {
       this.stopNote = `org guard: ${why}`;
       throw new OrgGuardError(`org guard: ${why} (at ${this.page.url()})`);
