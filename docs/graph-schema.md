@@ -23,6 +23,12 @@ in the "Filled by" columns below. Later stories fill fields. They never add, ren
 and there is no version 3 planned: a missing field is a founder decision, not a quiet bump.
 `null` always means "not collected", never "collected and empty".
 
+**One addition since: two optional State fields.** `wordCount` and `sectionCount` came with the
+merge of main (PANT-1388, D13). They are optional, not nullable: the crawler writes both on every
+new state, a snapshot taken before the merge has neither key, and every reader must accept their
+absence. No existing field was renamed or retyped, so the version is still 2. The owner is asked to
+confirm this in the merge PR.
+
 ## JSON
 
 ```jsonc
@@ -256,6 +262,8 @@ setting.
 | `entryUrl` | URL that reproduces the state on a fresh load, or `null` if it is reachable only by replay. | v1 |
 | `parent`, `via` | The state and action (`ActionRef`) that first reached this state. Replay = reach(parent) + via. Never rewritten when `depth` falls: this path is known to replay. A replay chain longer than `budget.replayChainLimit` (default 10; in bounded mode never below `maxDepth + 2`) makes the state unreachable. | v1 |
 | `textLength`, `pageHeight` | Body text length and document height (px). Rough "weight" measures. | v1 |
+| `wordCount` | Optional. Words of visible body text: `innerText` tokens that hold a letter or digit. Absent in snapshots taken before the merge of main; `ariadne digest` then estimates words as `textLength / 6`. | merge of main (PANT-1388, D13) |
+| `sectionCount` | Optional. Visible landmarks and sectioning elements (`header`, `nav`, `main`, `aside`, `footer`, `section`, `article`, `form` and their ARIA roles), or the number of visible h2/h3 headings if that is larger. A separate count from `landmarks` (which lists landmark regions with their names and boxes). Absent in snapshots taken before the merge of main. | merge of main (PANT-1388, D13) |
 | `controls` | Every interactive control on the screen (Control, below). | v1 |
 | `discoveredAt` | ISO time. | v1 |
 | `explored` | The crawler finished with this state: every candidate action was tried, capped by `maxActionsPerState`, or cut off by the depth cap. | v1 |
@@ -511,7 +519,8 @@ Actions that do not change the state (no-ops, and toggles that reverted) produce
 copies it into a State and its Controls. `RawPage` has `url`, `title`, `headings`, `dialogs`,
 `selectedTabs`, `textLength`, `pageHeight` and `controls` (`RawControl[]`), and in version 2 also
 `landmarks`, `stepMarkers`, `styles` and `contrastSamples`, copied to the State fields of the same
-name.
+name. Since the merge of main it also has `wordCount` and `sectionCount` (always numbers), copied
+the same way.
 
 A `RawControl` has the Control facts (`key`, `role`, `name`, `nth`, `tag`, `href`, `testId`, `css`,
 `box`, `visibility`, `disabled`, `inDialog`) plus what the safety rules and the action picker read:
@@ -605,7 +614,7 @@ states(snapshot_id, id, url, route, title, headings_json, dialogs_json, selected
        entry_url, parent, via_json, text_length, page_height, control_count,
        visible_control_count, discovered_at, explored, actions_capped, depth_capped,
        screenshot_json, landmarks_json, step_markers_json, styles_json, contrast_samples_json,
-       audits_json,  PK(snapshot_id, id))
+       audits_json, word_count, section_count,  PK(snapshot_id, id))
 controls(snapshot_id, state_id, key, role, name, tag, selector_nth, test_id, css, x, y, width,
          height, visibility, disabled, in_dialog, href, risk, risk_reason, required, group_id,
          landmark, nav_landmark,  PK(snapshot_id, state_id, key))
@@ -639,6 +648,8 @@ The exact DDL is `SQL_SCHEMA` in `src/store.ts`.
 | `states` | `styles_json` | TEXT | `styles` as JSON |
 | `states` | `contrast_samples_json` | TEXT | `contrastSamples` as JSON |
 | `states` | `audits_json` | TEXT | `audits` as JSON |
+| `states` | `word_count` | INTEGER | `wordCount`; NULL when absent (merge of main, PANT-1388) |
+| `states` | `section_count` | INTEGER | `sectionCount`; NULL when absent (merge of main, PANT-1388) |
 | `controls` | `required` | INTEGER | `required`: 1, 0 or NULL |
 | `controls` | `group_id` | TEXT | `groupId` |
 | `controls` | `landmark` | INTEGER | `landmark` |
@@ -660,11 +671,38 @@ Example: states the depth cap cut off.
 SELECT route, title, depth FROM states WHERE snapshot_id = ? AND depth_capped = 1;
 ```
 
+### Measures tables
+
+`ariadne digest` (PANT-1388, D13) adds (drops and recreates) three tables in the run's
+`graph.sqlite`. They are not part of `SQL_SCHEMA`: the DDL is `MEASURES_SQL` in
+`src/digest-out.ts`, and definitions are in [measures.md](measures.md). The crawler writes a fresh
+`graph.sqlite` at every checkpoint, so a resumed crawl drops them; run `ariadne digest` again.
+`contrast_failures` stays empty while the contrast pass is disabled.
+
+```sql
+screen_measures(snapshot_id, state_id, route, score, heavy, heavy_reasons_json, controls,
+                controls_above_fold, controls_hidden, words, words_estimated, sections, fields,
+                required_fields, optional_fields, depth, modals, links_out, contrast_json,
+                contrast_failures, dead_end, terms_json,  PK(snapshot_id, state_id))
+flow_measures(snapshot_id, name, found, reason, steps, clicks, typing_fields, screens, branches,
+              dead_ends, long, long_reasons_json, path_json,  PK(snapshot_id, name))
+contrast_failures(snapshot_id, state_id, theme, target, html, x, y, width, height, fg, bg, ratio,
+                  required, apca)
+```
+
+Example: heavy screens and what makes them heavy.
+
+```sql
+SELECT route, score, heavy_reasons_json, terms_json FROM screen_measures
+ WHERE heavy = 1 ORDER BY score DESC;
+```
+
 ## Sibling artifacts
 
 Files derived from a finished `graph.json` and written next to it in `runs/<snapshot-id>/`
 (`suggestions.json` is kept current during the crawl too). Each has its own format version; readers
-reject other versions. None changes graph.json or SQL_SCHEMA.
+reject other versions. None changes graph.json or SQL_SCHEMA (`ariadne digest` adds its own tables
+to `graph.sqlite`, see [Measures tables](#measures-tables)).
 
 | File | Written by | Format |
 |---|---|---|
@@ -672,6 +710,15 @@ reject other versions. None changes graph.json or SQL_SCHEMA.
 | `features.json` | the end of every crawl session (any mode; `Feature.flows` from its walkthroughs), and `ariadne features` | below (C7) |
 | `walkthroughs.json` | the end of every `--mode flows` or `--mode full --flows-first` crawl session | below (C7) |
 | `suggestions.json` | the crawler only (the flow suggester), while the crawl runs and at the end of every session; never the CLI or the UI | below (C6) |
+| `measures.json` (`measuresVersion` 1) | `ariadne digest` (PANT-1388, D13; `ariadne measure` on main before the merge) | `MeasuresReport` in `src/digest.ts`: per-screen measures and score terms, per-flow measures, dead ends. [measures.md](measures.md). It also adds the [Measures tables](#measures-tables) to `graph.sqlite` |
+| `contrast.json` (`contrastVersion` 1) | `ariadne contrast`, which is disabled until it runs inside the crawl safety layers (D13) | `ContrastReport` in `src/contrast.ts`: `states[stateId][theme]` = status, failure count and failing elements with box, colours, WCAG ratio and APCA Lc. [measures.md](measures.md#contrast-pass) |
+
+The guide (`ariadne guide`, [guide.md](guide.md), D15) reads `graph.json` only. Its drift reports go
+to one JSON-lines file for all snapshots (`guide.server.driftLog`, default `runs/guide-drift.jsonl`,
+relative to the working directory). Each line is
+`{ at, kind, via, goal, snapshotId, stateId, controlKey, role, name, step, url }`. The chart
+(`ariadne chart`, [chart.md](chart.md), D14) reads `graph.json`, `measures.json` when present and the
+images in `screens/`, and writes a static site to the directory it is given.
 
 One derived file sits in the set directory instead, next to `set.json`:
 

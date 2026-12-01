@@ -1,6 +1,6 @@
 # Run summaries
 
-One file per snapshot, written by `ariadne summarize`. The graphs themselves (`graph.json` and
+One file per snapshot, written by `ariadne summarize` (or `ariadne digest --md`). The graphs themselves (`graph.json` and
 `graph.sqlite`) and the screenshots stay in `runs/` on dragon and are not committed. Since 2026-11-22
 each summary ends with a hand-appended "Timings and storage" table (sessions, crawl and wall time,
 load pauses, screenshot and checkpoint time, blocked edges by kind, size of `screens/`).
@@ -12,6 +12,7 @@ load pauses, screenshot and checkpoint time, blocked edges by kind, size of `scr
 | 2026-11-22 | flayr.social | signed-out | desktop 1440x900 | 115 | 1042 | budget-exhausted (30 min) | [desktop](2026-11-22-flayr-signed-out-desktop.md) |
 | 2026-11-22 | flayr.social | signed-out | tablet 768x1024 | 122 | 1163 | budget-exhausted (30 min) | [tablet](2026-11-22-flayr-signed-out-tablet.md) |
 | 2026-11-22 | flayr.social | signed-out | mobile 390x844 | 119 | 1044 | budget-exhausted (30 min) | [mobile](2026-11-22-flayr-signed-out-mobile.md) |
+| 2026-11-24 | flayr.social | signed-out | desktop 1280x800 | 33 | 298 | budget-exhausted (8 min, depth 2; Measure validation) | [measures + contrast](2026-11-24-flayr-signed-out-desktop-measures.md) |
 
 ## Notes on the first flayr runs (2026-11-17)
 

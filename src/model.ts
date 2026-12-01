@@ -135,6 +135,10 @@ export interface RawPage {
   dialogs: string[];
   selectedTabs: string[];
   textLength: number;
+  /** Words of rendered (visible) body text. */
+  wordCount: number;
+  /** Distinct visible sections: landmarks and sectioning elements, or h2/h3 headings if more. */
+  sectionCount: number;
   pageHeight: number;
   controls: RawControl[];
   landmarks: Landmark[] | null;
@@ -199,6 +203,10 @@ export interface State {
   /** The action on `parent` that first reached this state. Replay = reach(parent) + via. */
   via: ActionRef | null;
   textLength: number;
+  /** Optional: words of visible text. Absent in snapshots taken before the merge of main (PANT-1388, D13). */
+  wordCount?: number;
+  /** Optional: distinct visible sections. Absent in snapshots taken before the merge of main (PANT-1388, D13). */
+  sectionCount?: number;
   pageHeight: number;
   controls: Control[];
   discoveredAt: string;

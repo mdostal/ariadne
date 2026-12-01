@@ -107,6 +107,23 @@ test('SQLite holds snapshot, states, controls and edges', () => {
   db.close();
 });
 
+// PANT-1388 (merged from main): the optional wordCount and sectionCount of a state.
+test('wordCount and sectionCount round-trip through graph.json and the word_count / section_count columns; absent is NULL', () => {
+  const d = mkdtempSync(join(tmpdir(), 'ariadne-store-'));
+  const g = sampleGraph();
+  g.states[0].wordCount = 42;
+  g.states[0].sectionCount = 3;
+  writeGraphJson(g, join(d, 'g.json'));
+  const back = readGraphJson(join(d, 'g.json'));
+  assert.deepEqual(back, g);
+  assert.ok(!('wordCount' in back.states[1]) && !('sectionCount' in back.states[1]), 'an older state keeps neither key');
+  writeGraphSqlite(g, join(d, 'g.sqlite'));
+  const db = new DatabaseSync(join(d, 'g.sqlite'));
+  const rows = db.prepare('SELECT id, word_count, section_count FROM states ORDER BY id').all() as { id: string; word_count: number | null; section_count: number | null }[];
+  db.close();
+  assert.deepEqual(rows.map((r) => ({ ...r })), [{ id: 'a', word_count: 42, section_count: 3 }, { id: 'b', word_count: null, section_count: null }]);
+});
+
 test('summary counts and ranks the heaviest screens', () => {
   const s = summarize(sampleGraph());
   assert.equal(s.states, 2);

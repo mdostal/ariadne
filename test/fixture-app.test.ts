@@ -118,6 +118,9 @@ const MARKERS: Record<string, string[]> = {
   '/v2/hang/shot/': ['href="/v2/hang/shot/long">Long read</a>', 'href="/v2/hang/shot/short">Short read</a>'],
   '/v2/hang/shot/long': ['<h1>Long read</h1>', '3600. Lorem ipsum'],
   '/v2/hang/shot/short': ['<h1>Short read</h1>'],
+  '/v2/contrast/': ["localStorage.getItem('theme') || 'light'", '<nav aria-label="Themed">', '<label>Email <input name="email" required></label><button>Get started</button>', '>Open menu</button>'],
+  '/v2/contrast/pricing': ['html.light .fine{color:#aaa}', 'html.dark .fine{color:#ddd}', '<p class="fine">Fine print: prices exclude tax</p>', 'role="tablist"', 'href="/v2/contrast/checkout">Checkout</a>'],
+  '/v2/contrast/about': ['<h1>About</h1>', "localStorage.getItem('theme') || 'light'"],
   '/v2/atlas/': ['<nav aria-label="Main">', 'href="/v2/atlas/st*r">Star</a>', 'action="/v2/atlas/regions"><button type="submit">New region</button>'],
   ...Object.fromEntries(Object.entries(ATLAS_REGIONS).flatMap(([slug, label]) => [
     [`/v2/atlas/${slug}`, [`<h1>${label} region</h1>`, 'href="/v2/atlas/">Atlas hub</a>']],

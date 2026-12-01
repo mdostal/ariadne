@@ -9,6 +9,10 @@
 // ariadne queue add|list|rm|run [--watch] ... [--json]
 // ariadne priorities list|set|rm --target=<t> ... (the uncommitted overlay, src/cli/priorities.ts)
 // ariadne flows list|accept|reject|rename|export ... (suggestions into the overlay, src/cli/flows.ts)
+// ariadne digest --config <file> <runDir|graph.json> [--out measures.json] [--md <file>] [--top N] (src/cli/digest.ts)
+// ariadne contrast ... (disabled until it runs inside the crawl safety layers, src/cli/contrast.ts)
+// ariadne chart <runDir|graph.json>... --out <dir> [--config <target config>] [--title T] [--no-layout] (src/cli/chart.ts)
+// ariadne guide route|serve|mcp --config <file> <runDir|graph.json>... (docs/guide.md, src/cli/guide.ts)
 // ariadne ui [--port N]
 import { spawn } from 'node:child_process';
 import { existsSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -28,6 +32,10 @@ import { featuresCommand, FEATURES_USAGE } from './cli/features.ts';
 import { breakpointsCommand, BREAKPOINTS_USAGE } from './cli/breakpoints.ts';
 import { prioritiesCommand, PRIORITIES_USAGE } from './cli/priorities.ts';
 import { flowsCommand, FLOWS_USAGE } from './cli/flows.ts';
+import { digestCommand, DIGEST_USAGE } from './cli/digest.ts';
+import { contrastCommand, CONTRAST_USAGE } from './cli/contrast.ts';
+import { chartCommand, CHART_USAGE } from './cli/chart.ts';
+import { guideCommand, GUIDE_USAGE } from './cli/guide.ts';
 import { runMeasureJob, startMeasureJob } from './cli/measure-job.ts';
 import { crawlSetRefFor, measureConfigChanged, measureRun, measureSet, type CrawlSetRef, type MeasureOptions } from './measure/index.ts';
 import { requiresRemeasure, type SetScoresFile } from './measure/scores.ts';
@@ -65,6 +73,10 @@ ${FEATURES_USAGE}
 ${BREAKPOINTS_USAGE}
 ${PRIORITIES_USAGE}
 ${FLOWS_USAGE}
+${DIGEST_USAGE}
+${CONTRAST_USAGE}
+${CHART_USAGE}
+${GUIDE_USAGE}
   ariadne jobs list [--active] [--json]   (marks crashed jobs failed)
   ariadne jobs cancel [--json] [--] <job id>
 ${QUEUE_USAGE}
@@ -382,6 +394,10 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'queue') return queueCommand(rest);
   if (cmd === 'priorities') return prioritiesCommand(rest);
   if (cmd === 'flows') return flowsCommand(rest, { configsDir: resolve(REPO_ROOT, 'configs') });
+  if (cmd === 'digest') return digestCommand(rest);
+  if (cmd === 'contrast') return contrastCommand(rest);
+  if (cmd === 'chart') return chartCommand(rest);
+  if (cmd === 'guide') return guideCommand(rest);
   if (cmd === 'ui') return uiCommand(rest);
   console.error(USAGE);
   return cmd ? 2 : 0;

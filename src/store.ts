@@ -141,6 +141,8 @@ CREATE TABLE IF NOT EXISTS states (
   styles_json TEXT,
   contrast_samples_json TEXT,
   audits_json TEXT,
+  word_count INTEGER,
+  section_count INTEGER,
   PRIMARY KEY (snapshot_id, id)
 );
 CREATE TABLE IF NOT EXISTS controls (
@@ -223,7 +225,7 @@ export function writeGraphSqlite(graph: Graph, path: string): void {
       // t-044: absent (no change seen) is NULL.
       s.appVersionChanges && s.appVersionChanges.length > 0 ? JSON.stringify(s.appVersionChanges) : null,
     );
-    const insState = db.prepare(`INSERT INTO states VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    const insState = db.prepare(`INSERT INTO states VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
     const insControl = db.prepare(`INSERT OR IGNORE INTO controls VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
     for (const st of graph.states) {
       insState.run(
@@ -234,6 +236,7 @@ export function writeGraphSqlite(graph: Graph, path: string): void {
         st.depthCapped ? 1 : 0,
         jsonOrNull(st.screenshot), jsonOrNull(st.landmarks), jsonOrNull(st.stepMarkers), jsonOrNull(st.styles),
         jsonOrNull(st.contrastSamples), jsonOrNull(st.audits),
+        st.wordCount ?? null, st.sectionCount ?? null,
       );
       for (const c of st.controls) {
         insControl.run(

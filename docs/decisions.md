@@ -1560,3 +1560,136 @@ commit, so stored timings say which table produced them.
 
 **Time spent:** about 1.3 hours of agent time in all (2026-11-23: 19:36Z to 20:14Z for the spike,
 then the amendment after the execution review), under 0.1 day of the 2-day timebox.
+## D13. The digest (`ariadne digest`) and the contrast pass (2026-11-24, PANT-1388)
+
+Written on main as D7, where the command was `ariadne measure`. Renumbered and renamed when main
+was merged into `ui-complexity-scoring` (2026-12-01): D7 here is the metric tree, and
+`ariadne measure` is `src/measure` (raw leaves in `scores.json`, scored at read time). The two
+score models stay side by side for now: the digest is one weighted 0-100 number per screen, in
+`measures.json`. What the merge changed:
+
+- **The command is `ariadne digest`** (`src/digest.ts`, `src/digest-out.ts`, `src/cli/digest.ts`).
+  Its settings keep the `measure` config key, its output stays `measures.json`, and
+  `docs/measures.md` is still its reference. `measure`, `contrast` and `guide` are left out of
+  `configHash`: they say how a finished snapshot is read, not what is crawled.
+- **One `required`.** `Control.required` is the collector's `boolean | null` (true or false on a
+  form field, null on anything else); main's `boolean` is gone. The digest counts a field as
+  required when it is true.
+- **`wordCount` and `sectionCount` are optional v2 fields** of `State` (columns `word_count`,
+  `section_count`). The collector reports both on every page.
+- **The digest reuses the two graph rules of `src/measure`.** A dead end is judged only on a state
+  whose coverage is complete (`stateCoverage`), and flows follow only traversable edges
+  (`isTraversable`). On main the depth cap was read as `depth >= maxDepth`; schema v2 lowers
+  `depth` after discovery and records the cap in `State.depthCapped`.
+- **The contrast pass is disabled** (`CONTRAST_ENABLED` in `src/contrast.ts`) until it is ported onto
+  the probe browser (`openProbePage`, D3 and D11). As merged it would load the target in a plain
+  Chromium behind the pre-D3 request guards only: no robots.txt check, no allowed-origin check, no
+  WebSocket block and no proxy black hole. `ariadne contrast` and `ariadne digest --contrast` refuse
+  with "contrast is disabled until it runs inside the crawl safety layers". Whether its
+  `contrast.json` sidecar replaces the in-crawl contrast samples planned for Epic 2
+  (`State.contrastSamples`, `StateAudits.contrast`) is open.
+
+The decisions as written on main:
+
+- **Measure is a pure function of a snapshot.** `measure(graph, config, contrast?)` needs no
+  browser, so weights and thresholds can be retuned and rerun on old snapshots in milliseconds.
+  The crawl now records the three facts it can only get from the live page: `wordCount`,
+  `sectionCount`, and `required` on fields. Snapshots without them still measure: words are
+  estimated from `textLength`, and sections are left out of the score.
+- **Contrast is a separate pass, not part of the crawl.** Each state costs a fresh load, a replay and an axe run per
+  theme, and themes need their own browser context (the init script and `colorScheme` are fixed
+  per context). Keeping it out of the crawl keeps the crawl fast and lets contrast run, resume and
+  be capped (`contrast.maxStates`) on its own. It reaches states only by replaying actions the
+  crawler already performed safely, with the same request guards. It refuses to report a pass
+  unless the page matches the recorded state and the theme class is really on `<html>`.
+- **flayr themes from the source, not the browser.** flayr uses next-themes with
+  `enableSystem={false}`, `defaultTheme="flare"` and storage key `theme`
+  (`apps/dashboard/src/app/layout.tsx`, `providers/theme.tsx`). Emulating `prefers-color-scheme`
+  alone would audit dark twice. So the config writes `localStorage.theme` (twilight for light,
+  flare for dark) in an init script, as D0 planned.
+- **WCAG 2 decides and APCA informs.** Failures are axe's WCAG 2 AA verdicts. Each failing
+  element also gets its APCA Lc from colorjs.io (not apca-w3, per D0), so the WCAG 3 picture is
+  there when it is wanted.
+- **Score: squashed, weighted mean over present measures.** `n = x/(x+scale)` bounds every
+  measure, so one runaway count cannot swamp the rest. Missing measures leave the denominator
+  instead of counting as zero. Every screen stores each term's points, so the score is always
+  explainable. Rejected: z-scores per snapshot. They would make scores incomparable across
+  snapshots, which the Diff stage needs.
+- **Dead end.** A completely explored state with no edge onward except to itself.
+  Mapped-but-unpressed edges count as onward, because a user can take them. Unexplored,
+  depth-capped and action-capped states are not judged, so the crawl budget does not create false
+  dead ends.
+
+## D14. Chart viewer (2026-11-24, PANT-1389)
+
+Written on main as D8; renumbered in the merge (D8 here is the UI). Screenshots in the chart are
+the crawler's masked full-page images (`State.screenshot.path`, `screens/<id>.webp|png`, D8): main's
+unmasked JPEG capture and its `screenshots: boolean` and `screenshot` config keys were dropped, so
+"a stored image is always masked" still holds. The site builder copies an image only through the
+read library's confined reader.
+
+- **One static site per build, no server.** `ariadne chart` writes HTML, plain JS, vendored
+  libraries and a `data.js` that sets `window.ARIADNE_DATA`. It is a script rather than JSON
+  because `fetch()` is blocked on `file://`. So the same folder opens from disk, attaches to a
+  ticket, or publishes to any static host.
+- **Cytoscape.js with ELK, as D0 planned.** ELK layered runs at build time in Node, so the page
+  opens laid out, and the same options run again in the browser on Re-layout. That runs in a Web
+  Worker over http(s), and on the main thread with `elk.bundled.js` from `file://`, where browsers
+  refuse workers. Sections (nav areas) are compound nodes.
+- **Our own SVG exporter instead of cytoscape-svg.** cytoscape-svg is GPL-3.0, which we do not
+  want in a vendored, published bundle. `shared.js` draws the SVG from node positions (about 100
+  lines). The build uses the same code for report SVGs, so Graphviz (`@hpcc-js/wasm`) is not
+  needed yet. PNG uses Cytoscape's own renderer.
+- **One scoring model.** The chart reads `measures.json` from `ariadne digest` (D13). When that is
+  missing, it calls the same pure `measure()` at build time with the target config's `measure`
+  block. It does not keep a second, graph-only score. A first draft did, and it disagreed with D13
+  on dead ends. Computed snapshots have no contrast audit, and the viewer labels them "computed".
+- **Colour is a single-hue ordinal ramp in 5 bins, with separate light and dark steps**, checked
+  with the dataviz validator (docs/chart.md, Palette). Heavy, dead end and highlight are rings, not
+  colours. A sortable table view carries the same data, so nothing depends on colour alone.
+- **Filters are a small text language plus chips**, not a query builder. "controls > 100", "flows
+  > 10 steps" and "dead ends" read the way the ticket wrote them, and they fit on a phone. Role and
+  viewport are pickers, because each snapshot is one role and one viewport.
+- **Deferred:** Sigma.js with Graphology (D0's fallback past about 5k nodes; flayr signed-out is
+  far below that), and React Flow drill-downs for a single flow (the Flows panel highlights the
+  path in place for now). The Guide stage can add React Flow when it needs step-by-step views.
+
+## D15. Guide API (2026-11-24, PANT-1391)
+
+Written on main as D10; renumbered in the merge (D10 here is the priority frontier). Two points are
+left as main had them and are open for the owner: `ariadne guide serve --host` can bind a
+non-loopback address (the UI of D8 has no such option), and the drift log is appended at
+`guide.server.driftLog` relative to the working directory, not through `src/paths.ts`.
+
+- **Routes come from the snapshot, not from a live crawl.** BFS gives the fewest steps over edges
+  that lead to a known state. When two routes are equally short, the one that was performed beats
+  one inferred from an href, because it was seen to work. The answer is a plain JSON
+  `RouteAnswer`, and the HTTP API, the MCP tool, the CLI and the client all share it.
+- **Goal matching is ours and boring on purpose.** It checks configured goals and aliases first,
+  then key flows (`measure.flows`, so a flow is defined once), then word overlap with screens and
+  controls, with stop words and light stemming. There is no embedding model. Answers are
+  explainable, cheap and testable, and an agent in chat can rephrase. Anything below `minScore`
+  comes back as "did you mean".
+- **`from` maps to the base state of a route.** A URL cannot tell which menu or dialog is open.
+  The base state (no dialog, default tab) is what the person sees after a page load, and the
+  client re-routes from the live URL if that guess is wrong.
+- **The live check reuses the crawler's collector.** The client bundles `collect.js`, so roles and
+  accessible names are computed exactly as they were at crawl time. The fallback ladder runs
+  key → test id → CSS path → role+name → href → loose name. Anything past the test id is drift, and
+  no match is a break. Both go to a JSON-lines log that becomes the re-crawl list.
+- **Driver.js for highlighting, wrapped, with a built-in fallback (D0).** Driver.js `highlight()`
+  takes `element` as a function, so it draws around the element we resolved; we never hand it our
+  selectors. The built-in ring lets clicks through and needs no dependency, so the client works on
+  pages that do not ship Driver.js. Shepherd.js and Intro.js are AGPL and are not used.
+- **The guide never presses anything.** The client highlights and waits for the person's own click
+  or change. Risky controls stay mapped but never pressed (D3). When one finishes a route, the
+  step says `agentMayActivate: false`, so an agent using Playwright MCP must leave it to the
+  person.
+- **A hand-rolled MCP stdio server, not the SDK.** Three tools and four methods fit in under 200
+  lines and add no dependency. If we need resources, prompts or HTTP transport, switch to
+  `@modelcontextprotocol/sdk`.
+- **The server binds to localhost, has an explicit CORS list, and stores no personal data.** Drift
+  reports are reduced to known fields with bounded strings, and the URL keeps only origin and
+  path, because query strings can carry personal data.
+- **Deferred:** a step-by-step flow view in the chart, ranking with drift history, and guide
+  answers across roles (for example, "sign in first"). Today each answer comes from one snapshot.

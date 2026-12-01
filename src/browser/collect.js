@@ -2,9 +2,11 @@
 // string, so it must not depend on any transpiler helpers.
 //
 // Called as `(collect)(opts)`. Returns a page snapshot:
-//   { url, title, headings[], dialogs[], selectedTabs[], textLength, pageHeight, controls[],
-//     landmarks[], stepMarkers }
-// or, when opts.findKey is set, the DOM element whose control key matches (for clicking).
+//   { url, title, headings[], dialogs[], selectedTabs[], textLength, wordCount, sectionCount,
+//     pageHeight, controls[], landmarks[], stepMarkers }
+// or, when opts.findKey is set, the DOM element whose control key matches (for clicking),
+// or, when opts.resolve is set, { element, via } for the guide client (src/guide-client/guide.js):
+// the live control for a recorded step, and which rung of the fallback ladder found it.
 //
 // Read-only: it never clicks, focuses, scrolls or changes the DOM. The structure facts (landmarks,
 // step markers, and per control required / groupId / landmark / navLandmark) are raw facts; every
@@ -222,12 +224,16 @@
   var counts = {};
   var controls = [];
   var found = null, byBase = null, byCss = null, byHref = null;
+  var rv = opts.resolve || null;
+  var hits = rv ? {} : null;
+  function looseName(s) { return clean(s).toLowerCase().replace(/\d+/g, '#'); }
+  var rvLoose = rv ? looseName(rv.name) : '';
 
-  // Structure facts are only needed for a snapshot, not for finding a control to click.
+  // Structure facts are only needed for a snapshot, not for finding a control (to click, or for the guide).
   var landmarks = [];
   var landmarkIndex = new Map();
   var groupIds = new Map();
-  if (!opts.findKey) {
+  if (!opts.findKey && !rv) {
     Array.prototype.forEach.call(document.querySelectorAll('header,nav,main,aside,footer,search,form,section,[role]'), function (el) {
       var lr = landmarkRole(el);
       if (!lr || isHidden(el)) return;
@@ -241,12 +247,29 @@
     });
   }
   elems.forEach(function (el) {
+    // The guide's own overlay was not on the page when it was mapped; skip it so nth counts match.
+    if (rv && ignoreSel && el.closest(ignoreSel)) return;
     var r = role(el);
     var name = accessibleName(el);
     var base = r + '|' + name;
     var nth = counts[base] || 0;
     counts[base] = nth + 1;
     var key = base + '|' + nth;
+    if (rv) {
+      // Only visible (rendered) controls count: the guide highlights what a person can press.
+      if (isHidden(el)) return;
+      var sameRole = r === rv.role;
+      if (!hits.key && key === rv.key) hits.key = el;
+      if (!hits.testId && rv.testId && (el.getAttribute('data-testid') || el.getAttribute('data-test')) === rv.testId) hits.testId = el;
+      if (!hits.css && rv.css && sameRole && cssPath(el) === rv.css) hits.css = el;
+      if (!hits.roleName && sameRole && name === rv.name) hits.roleName = el;
+      if (!hits.href && rv.href && sameRole && el.href === rv.href) hits.href = el;
+      if (!hits.loose && sameRole && rvLoose) {
+        var ln = looseName(name);
+        if (ln && (ln === rvLoose || (ln.length >= 3 && rvLoose.indexOf(ln) >= 0) || (rvLoose.length >= 3 && ln.indexOf(rvLoose) >= 0))) hits.loose = el;
+      }
+      return;
+    }
     if (opts.findKey) {
       if (key === opts.findKey) found = el;
       if (!byBase && opts.findBase && base === opts.findBase && !isHidden(el)) byBase = el;
@@ -304,6 +327,14 @@
   // Fallbacks when the exact key moved (content above it changed): same CSS path and role, then the
   // first visible control with the same role and name, then a visible link with the same href.
   if (opts.findKey) return found || byCss || byBase || byHref;
+  if (rv) {
+    // Ladder: exact role+name+nth, test id, CSS path (same role), role+name at another index,
+    // link href (same role), then a loose name match (case, digits, containment). Anything past
+    // `testId` means the screen drifted from the snapshot; null means the control is gone.
+    var order = ['key', 'testId', 'css', 'roleName', 'href', 'loose'];
+    for (var i = 0; i < order.length; i++) if (hits[order[i]]) return { element: hits[order[i]], via: order[i] };
+    return null;
+  }
 
   var dialogs = Array.prototype.slice.call(document.querySelectorAll('dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"]'))
     .filter(function (d) { return !isHidden(d); })
@@ -317,8 +348,16 @@
     .filter(Boolean)
     .slice(0, 10);
 
-  // Step markers: any aria-current="step", and the first "Step n of m" in the rendered text.
+  // Sections: visible landmarks and sectioning elements, or h2/h3 headings when a page is built
+  // from plain divs and has more headings than landmarks.
+  var SECTIONS = 'header,nav,main,aside,footer,section,article,form,[role="banner"],[role="navigation"],' +
+    '[role="main"],[role="complementary"],[role="contentinfo"],[role="region"],[role="form"],[role="search"]';
+  var sectionSet = new Set(Array.prototype.slice.call(document.querySelectorAll(SECTIONS)).filter(function (el) { return !isHidden(el); }));
+  var subHeadings = Array.prototype.slice.call(document.querySelectorAll('h2,h3')).filter(function (h) { return !isHidden(h); }).length;
   var bodyText = document.body ? document.body.innerText : '';
+  var words = bodyText.split(/\s+/).filter(function (w) { return /[\p{L}\p{N}]/u.test(w); }).length;
+
+  // Step markers: any aria-current="step", and the first "Step n of m" in the rendered text.
   var step = /Step\s+(\d+)\s+of\s+(\d+)/i.exec(bodyText);
 
   return {
@@ -328,6 +367,8 @@
     dialogs: dialogs,
     selectedTabs: selectedTabs,
     textLength: bodyText.length,
+    wordCount: words,
+    sectionCount: Math.max(sectionSet.size, subHeadings),
     pageHeight: Math.round(document.documentElement.scrollHeight),
     controls: controls,
     landmarks: landmarks,

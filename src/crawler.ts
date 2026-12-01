@@ -2094,6 +2094,8 @@ export class Crawler {
       parent,
       via,
       textLength: raw.textLength,
+      wordCount: raw.wordCount,
+      sectionCount: raw.sectionCount,
       pageHeight: raw.pageHeight,
       controls: raw.controls.map((c) => toControl(c, this.safety)),
       discoveredAt: new Date().toISOString(),

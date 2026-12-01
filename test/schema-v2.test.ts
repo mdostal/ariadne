@@ -41,6 +41,8 @@ const RAW_CONTROL_KEYS = [
 const RAW_PAGE_KEYS = [
   'url', 'title', 'headings', 'dialogs', 'selectedTabs', 'textLength', 'pageHeight', 'controls',
   'landmarks', 'stepMarkers', 'styles', 'contrastSamples',
+  // PANT-1388 (merged from main): the collector reports both on every page.
+  'wordCount', 'sectionCount',
 ] as const;
 const CONTROL_KEYS = [
   'key', 'role', 'name', 'tag', 'selector', 'box', 'visibility', 'disabled', 'inDialog', 'href', 'risk', 'riskReason',
@@ -63,6 +65,12 @@ const CRAWL_STATS_KEYS = [
 /** Optional keys, present only when there is something to say (absent from these samples): t-044 and t-042. */
 const OPTIONAL_SNAPSHOT_META_KEYS = ['appVersionChanges'] as const;
 const OPTIONAL_CRAWL_STATS_KEYS = ['pageTimeouts', 'pageTimeoutLog', 'givenUpStates'] as const;
+/**
+ * Optional State keys (PANT-1388, merged from main): the crawler writes both on every new state; a
+ * snapshot taken before the merge has neither (absent from these samples), and `ariadne digest` then
+ * estimates words from textLength and leaves sections out.
+ */
+const OPTIONAL_STATE_KEYS = ['wordCount', 'sectionCount'] as const;
 
 export const C1_PARITY: {
   schemaVersion: Same<typeof SCHEMA_VERSION, 2>;
@@ -97,7 +105,9 @@ export const C1_PARITY: {
   rawControlKeys: Same<keyof RawControl, (typeof RAW_CONTROL_KEYS)[number]>;
   rawPageKeys: Same<keyof RawPage, (typeof RAW_PAGE_KEYS)[number]>;
   controlKeys: Same<keyof Control, (typeof CONTROL_KEYS)[number]>;
-  stateKeys: Same<keyof State, (typeof STATE_KEYS)[number]>;
+  stateKeys: Same<keyof State, (typeof STATE_KEYS)[number] | (typeof OPTIONAL_STATE_KEYS)[number]>;
+  optionalState: Same<Fields<State, 'wordCount' | 'sectionCount'>, { wordCount?: number; sectionCount?: number }>;
+  rawPageCounts: Same<Fields<RawPage, 'wordCount' | 'sectionCount'>, { wordCount: number; sectionCount: number }>;
   snapshotMetaKeys: Same<keyof SnapshotMeta, (typeof SNAPSHOT_META_KEYS)[number] | (typeof OPTIONAL_SNAPSHOT_META_KEYS)[number]>;
   crawlStatsKeys: Same<keyof CrawlStats, (typeof CRAWL_STATS_KEYS)[number] | (typeof OPTIONAL_CRAWL_STATS_KEYS)[number]>;
 } = {
@@ -106,6 +116,7 @@ export const C1_PARITY: {
   stateAudits: true, robotsMeta: true, rawControl: true, rawPage: true, control: true, state: true,
   snapshotMeta: true, crawlStats: true,
   rawControlKeys: true, rawPageKeys: true, controlKeys: true, stateKeys: true, snapshotMetaKeys: true, crawlStatsKeys: true,
+  optionalState: true, rawPageCounts: true,
 };
 
 // ---------- samples ----------

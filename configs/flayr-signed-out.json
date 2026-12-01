@@ -1,7 +1,9 @@
 {
   "target": "flayr",
   "startUrl": "https://flayr.social/",
-  "role": { "name": "signed-out" },
+  "role": {
+    "name": "signed-out"
+  },
   "budget": {
     "maxStates": 150,
     "maxDepth": 5,
@@ -26,5 +28,52 @@
   "typing": [],
   "excludeRoutes": ["^/api/", "^/sign-out"],
   "screenshots": { "enabled": true, "maskSelectors": [] },
-  "outDir": "runs"
+  "outDir": "runs",
+  "measure": {
+    "flows": [
+      {
+        "name": "see pricing",
+        "description": "Home to the pricing page.",
+        "goal": {
+          "route": "^/pricing$"
+        }
+      },
+      {
+        "name": "start sign-up from pricing",
+        "description": "Home to pricing, then the sign-up call to action (mapped, never pressed).",
+        "goal": {
+          "route": "^/pricing$"
+        },
+        "finalAction": "get started|sign up|start free|try"
+      },
+      {
+        "name": "learn Post Studio",
+        "description": "Home to the Post Studio help article.",
+        "goal": {
+          "route": "^/help/features/post-studio$"
+        }
+      }
+    ]
+  },
+  "contrast": {
+    "themes": [
+      {
+        "name": "light",
+        "localStorage": {
+          "theme": "twilight"
+        },
+        "colorScheme": "light",
+        "expectHtmlClass": "twilight"
+      },
+      {
+        "name": "dark",
+        "localStorage": {
+          "theme": "flare"
+        },
+        "colorScheme": "dark",
+        "expectHtmlClass": "flare"
+      }
+    ],
+    "maxStates": 120
+  }
 }

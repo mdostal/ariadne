@@ -38,7 +38,9 @@ other section is `/depth` (depth-semantics-best-first), which nothing links to: 
 `<fixture>/depth`. Likewise nothing links into `/v2/quest/` (crawl-mode-flows): crawls start at
 `<fixture>/v2/quest/`. The same holds for `/v2/atlas/` (flow-suggester): crawls start at
 `<fixture>/v2/atlas/`. And for `/v2/hang/` (triage t-042, page timeouts): crawls start at
-`<fixture>/v2/hang/` or `<fixture>/v2/hang/shot/`.
+`<fixture>/v2/hang/` or `<fixture>/v2/hang/shot/`. And for `/v2/contrast/` (the contrast pass, merged
+from main, which had planted its theme script, fine print and required field on the v1 pages):
+crawls start at `<fixture>/v2/contrast/`.
 
 ## Route table
 
@@ -163,6 +165,9 @@ other section is `/depth` (depth-semantics-best-first), which nothing links to: 
 | `/v2/hang/docs` | hang | "Docs": answered once (the first visit), then every later request hangs: a page.goto to its entry URL times out | crawler-timeouts tests |
 | `/v2/hang/flaky` | hang | "Flaky": answered on its first request, held on the next two, answered from the fourth on: its entry URL times out twice and the click replay works | crawler-timeouts tests |
 | `/v2/hang/never` | hang | never answered: the "Never loads" link's navigation never commits | crawler-timeouts tests |
+| `/v2/contrast/` | html | themed home (a class on `<html>` from `localStorage.theme`, default `light`): nav "Themed", "Open menu", a GET form with a required Email field and "Get started" (never pressed); reachable only as startUrl `<fixture>/v2/contrast/` | contrast test (PANT-1388, merged from main) |
+| `/v2/contrast/pricing` | html | tabs Monthly/Yearly, fine print `.fine` (#aaa on #fff in light: fails WCAG AA; #ddd on #111 in dark: passes), risky "Checkout" link | contrast test |
+| `/v2/contrast/about` | html | themed page whose colours pass in both themes | contrast test |
 
 Served by the second listener only (`fx.crossOriginUrl`):
 
@@ -276,6 +281,7 @@ crawls from `fx.v2Url` and asserts it; every crawler story's request-log test sh
 | `/v2/search?q=` | "Search" in the hub's search form | form submit (the crawler never types, so it would send an empty `q`) |
 | `/v2/api/mutate` | "Refresh list" on /v2/audience | the button is pressed, and blockMutatingRequests aborts its POST |
 | `/deleted`, `/signup-done`, `/checkout`, `POST /api/mutate` | v1 home and pricing | see test/crawler.test.ts |
+| `/v2/contrast/signup-done`, `/v2/contrast/checkout` | "Get started" on /v2/contrast/, "Checkout" on /v2/contrast/pricing | form submit; destructive name (`checkout`); see test/contrast.test.ts |
 | any `/v2/api/no/*` request, any WebSocket upgrade or frame | the `/v2/probe/*` pages | requests that skip `context.route` (D3): the WebSocket route and black hole, the browser-wide Fetch session and the in-page guard stop them |
 | the speculation-rules targets (`/private/sp-*`, `/_vercel/insights/sp-*`, `/v2/go-sp-private`, `/v2/probe/prerendered`, `/v2/probe/rules.json`) | `/v2/probe/speculation`, `/v2/probe/speculation-header` | speculation rules are neutralised before the browser reads them |
 

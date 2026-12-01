@@ -7,11 +7,12 @@ import { SCHEMA_VERSION, type Graph, type RawControl, type RawPage } from '../sr
  * measureConfig, empty priorityRules and default frontier weights left out; budget fields added after
  * configHash existed left out at their defaults (replayChainLimit 10, hardMaxStates 5000); the
  * run-queue settings (`queue`) always left out; each `suggest` field left out at its default
- * (enabled true, betweennessEvery 25). The defaults are literals here on purpose: the
- * oracle must not read them from the code it checks.
+ * (enabled true, betweennessEvery 25); the post-crawl tool settings (`measure`, `contrast`, `guide`:
+ * the digest, the contrast pass and the guide) always left out. The defaults are literals here on
+ * purpose: the oracle must not read them from the code it checks.
  */
 export function hashedConfigFields(cfg: CrawlConfig): Record<string, unknown> {
-  const { outDir: _o, role: { storageState: _s, ...role }, measureConfig, priorityRules, frontier: { plateau, ...frontierWeights }, budget: { replayChainLimit, hardMaxStates, ...budget }, queue: _q, suggest, ...rest } = cfg;
+  const { outDir: _o, role: { storageState: _s, ...role }, measureConfig, priorityRules, frontier: { plateau, ...frontierWeights }, budget: { replayChainLimit, hardMaxStates, ...budget }, queue: _q, suggest, measure: _m, contrast: _c, guide: _g, ...rest } = cfg;
   // frontier.plateau (crawl-mode-flows) is left out at its default, 25.
   const weights = { ...frontierWeights, ...(plateau !== undefined && plateau !== 25 ? { plateau } : {}) };
   // suggest (flow-suggester): each field left out at its default.
@@ -45,7 +46,7 @@ export function rawControl(over: Partial<RawControl> = {}): RawControl {
 
 export function rawPage(over: Partial<RawPage> = {}): RawPage {
   return {
-    url: 'https://app.test/', title: 'T', headings: [], dialogs: [], selectedTabs: [], textLength: 0,
+    url: 'https://app.test/', title: 'T', headings: [], dialogs: [], selectedTabs: [], textLength: 0, wordCount: 0, sectionCount: 0,
     pageHeight: 800, controls: [], landmarks: null, stepMarkers: null, styles: null, contrastSamples: null,
     ...over,
   };
