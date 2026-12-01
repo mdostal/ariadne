@@ -6,8 +6,8 @@ import { createSocket } from 'node:dgram';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import {
-  assetRoutes, cookieGates, crossOriginAssetRoutes, crossOriginRedirectRoutes, htmlRoutes, pageHeaders, redirectRoutes, ROBOTS_STANDARD, streamRoutes,
-  type RedirectRoutes, type StreamRoute,
+  assetRoutes, cookieGates, crossOriginAssetRoutes, crossOriginRedirectRoutes, hangRoutes, htmlRoutes, pageHeaders, redirectRoutes, ROBOTS_STANDARD, streamRoutes,
+  type HtmlBody, type RedirectRoutes, type StreamRoute,
 } from './pages/index.ts';
 
 export { ROBOTS_STANDARD };
@@ -67,8 +67,23 @@ export interface Fixture {
   readonly udpPackets: number;
   /** Body bytes the streamed routes (/v2/big-download, /v2/slow-page) have written so far. */
   readonly streamedBytes: number;
+  /**
+   * The `<meta name="app-version">` every HTML page's shell carries (default 'fixture-1'). Set it during
+   * a crawl to simulate a redeploy (t-044); null: no such meta at all.
+   */
+  appVersion: string | null;
+  /** When set, only these paths carry the app-version meta (a version signal on the start page alone). Default null: every page. */
+  appVersionOnlyAt: string[] | null;
+  /** While true, every request to the app origin is held open and never answered: the app is down (t-042). */
+  hang: boolean;
   /** Closes both listeners. */
   close(): Promise<void>;
+}
+
+/** The shared HTML document shell around a page body. */
+function shell(path: string, body: string, appVersion: string | null): string {
+  const meta = appVersion === null ? '' : `<meta name="app-version" content="${appVersion}">`;
+  return `<!doctype html><html><head><title>Fixture ${path}</title>${meta}</head><body>${body}</body></html>`;
 }
 
 function record(hits: Hit[], req: IncomingMessage): URL {
@@ -174,6 +189,10 @@ function acceptWebSocket(req: IncomingMessage, socket: Socket, path: string, fra
   });
 }
 
+function bodyOf(page: HtmlBody, ctx: { url: URL; crossOriginUrl: string; udpPort: number }): string {
+  return typeof page === 'string' ? page : page(ctx);
+}
+
 export async function listen(server: Server): Promise<string> {
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address() as AddressInfo;
@@ -197,6 +216,15 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
   await new Promise<void>((r) => udp.bind(0, '127.0.0.1', () => r()));
   const udpPort = udp.address().port;
   let streamedBytes = 0;
+  const live = { appVersion: 'fixture-1' as string | null, appVersionOnlyAt: null as string[] | null, hang: false };
+  /** Requests each hang route has answered; and the responses held open (ended when the fixture closes). */
+  const hangServed = new Map<string, number>();
+  const held = new Set<ServerResponse>();
+  const hold = (res: ServerResponse): void => {
+    held.add(res);
+    res.on('close', () => held.delete(res));
+  };
+  const versionFor = (path: string): string | null => (live.appVersionOnlyAt === null || live.appVersionOnlyAt.includes(path) ? live.appVersion : null);
 
   let appUrl = ''; // set once the app listener is up; the second listener redirects back to it
   const xo: Server = createServer((req, res) => {
@@ -212,7 +240,18 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
 
   const server: Server = createServer((req, res) => {
     const u = record(hits, req);
+    if (live.hang) return hold(res);
     if (u.pathname === '/robots.txt') return serveRobots(res, robots);
+    const hangRoute = hangRoutes[u.pathname];
+    if (hangRoute) {
+      const n = hangServed.get(u.pathname) ?? 0;
+      hangServed.set(u.pathname, n + 1);
+      const answered = n < hangRoute.served || (hangRoute.answersFrom !== undefined && n >= hangRoute.answersFrom);
+      if (!answered || hangRoute.body === null) return hold(res);
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(shell(u.pathname, bodyOf(hangRoute.body, { url: u, crossOriginUrl, udpPort }), versionFor(u.pathname)));
+      return;
+    }
     const to = redirectRoutes[u.pathname];
     if (to !== undefined) return redirect(res, to, undefined, req.method);
     const stream = streamRoutes[u.pathname];
@@ -228,9 +267,9 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
     }
     const page = htmlRoutes[u.pathname];
     if (page === undefined) return notFound(res);
-    const body = typeof page === 'string' ? page : page({ url: u, crossOriginUrl, udpPort });
+    const body = bodyOf(page, { url: u, crossOriginUrl, udpPort });
     res.writeHead(200, { 'content-type': 'text/html', ...pageHeaders[u.pathname], ...(gate ? { 'set-cookie': `${gate.cookie}; Path=/` } : {}) });
-    res.end(`<!doctype html><html><head><title>Fixture ${u.pathname}</title><meta name="app-version" content="fixture-1"></head><body>${body}</body></html>`);
+    res.end(shell(u.pathname, body, versionFor(u.pathname)));
   });
   // WebSocket endpoint (crawl-unrouted-request-block): any path is accepted and recorded.
   server.on('upgrade', (req: IncomingMessage, socket: Socket) => {
@@ -257,8 +296,27 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
     get streamedBytes() {
       return streamedBytes;
     },
+    get appVersion() {
+      return live.appVersion;
+    },
+    set appVersion(v: string | null) {
+      live.appVersion = v;
+    },
+    get appVersionOnlyAt() {
+      return live.appVersionOnlyAt;
+    },
+    set appVersionOnlyAt(v: string[] | null) {
+      live.appVersionOnlyAt = v;
+    },
+    get hang() {
+      return live.hang;
+    },
+    set hang(v: boolean) {
+      live.hang = v;
+    },
     close: async () => {
       for (const s of upgraded) s.destroy();
+      for (const r of held) r.socket?.destroy();
       await Promise.all([closeServer(server), closeServer(xo), new Promise<void>((r) => udp.close(() => r()))]);
     },
   };

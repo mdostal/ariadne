@@ -289,6 +289,74 @@ export interface SnapshotMeta {
   ariadneVersion: string;
   budget: Record<string, number>;
   stats: CrawlStats;
+  /**
+   * Triage t-044: app version changes the crawler saw during a session, in order (absent: none). The
+   * version is re-read on every page it records from and from the start page every
+   * APP_VERSION_CHECK_EVERY_STATES states and at session end (src/crawler.ts). Additive and optional:
+   * graphs written before it, and graphs that saw no change, have no such key.
+   */
+  appVersionChanges?: AppVersionChange[];
+}
+
+/** One app version change seen during a session (t-044, SnapshotMeta.appVersionChanges). */
+export interface AppVersionChange {
+  /** The version this session crawled until then (the start page's, or the version the run queue admitted the chunk on). */
+  from: string;
+  /** The version the start page reports now. */
+  to: string;
+  /** When it was seen (ISO). */
+  detectedAt: string;
+  /** CheckpointV2.chunk.index of the session (0 in bounded and flows mode). */
+  session: number;
+  /**
+   * How it was seen: 'page' (a page the crawler was about to record from carried another version and
+   * the start page confirmed it), 'periodic' (the every-N-states start-page check), 'session-end'
+   * (the check after the last state), 'session-start' (the start page of a session the run queue
+   * admitted on `from`).
+   */
+  via: 'page' | 'periodic' | 'session-end' | 'session-start';
+  /** The page that showed `to` (the start URL for the start-page checks). */
+  url: string;
+  /**
+   * The state count at the last check that confirmed `from`: states[0..confirmedStates) were recorded
+   * on `from`. States are recorded in order, and a deployment only moves forward in time.
+   */
+  confirmedStates: number;
+  /**
+   * Ids of the states recorded after that check and before the change was seen. Their pages carried
+   * no version, so they may belong to either build. Empty when the change was caught before anything
+   * unconfirmed was recorded (every page carries the version).
+   */
+  suspectStates: string[];
+  /**
+   * queue.appVersionChange in force. 'refuse': the session ended there, before anything else was
+   * recorded (status interrupted, stopReason "app version changed ..."). 'warn': the crawl went on
+   * and every state from the next one on was recorded on `to`.
+   */
+  action: 'warn' | 'refuse';
+}
+
+/**
+ * Triage t-042: one page timeout the crawler recovered from instead of ending the session, recorded
+ * against the state (and, for a replayed or performed action, the edge) it happened on.
+ */
+export interface PageTimeout {
+  /**
+   * 'navigation': loading a state's entry URL, or a navigate action, timed out or failed at the network
+   * level; 'screenshot': a state's capture timed out (the state is kept, without an image);
+   * 'page': anything else on the page timed out while a state was explored.
+   */
+  kind: 'navigation' | 'screenshot' | 'page';
+  /** The state being reached, recorded or explored (null: none yet). */
+  stateId: string | null;
+  /** The edge's action label when an action was being replayed or performed, else null. */
+  action: string | null;
+  /** The URL being loaded, or the page's URL. */
+  url: string;
+  /** When (ISO). */
+  at: string;
+  /** The error's first line, at most 300 characters. */
+  message: string;
 }
 
 export interface CrawlStats {
@@ -305,6 +373,29 @@ export interface CrawlStats {
   styleSec: number | null;
   /** Time spent writing checkpoint.json. */
   checkpointSec: number;
+  /**
+   * Triage t-042: page timeouts the crawler recorded and recovered from, summed across sessions
+   * (absent: none). Each one is in pageTimeoutLog while it holds fewer than PAGE_TIMEOUT_LOG_MAX.
+   */
+  pageTimeouts?: number;
+  /** The first PAGE_TIMEOUT_LOG_MAX (200) page timeouts, in order (absent: none). */
+  pageTimeoutLog?: PageTimeout[];
+  /**
+   * Triage t-042: states given up after MAX_STATE_TIMEOUT_ATTEMPTS (3) attempts ended in page timeouts,
+   * in order (absent: none). Each is also counted in unreachableStates and marked explored.
+   */
+  givenUpStates?: GivenUpState[];
+}
+
+/** One state the crawler gave up on after its attempts ended in page timeouts (t-042, CrawlStats.givenUpStates). */
+export interface GivenUpState {
+  stateId: string;
+  /** Its entry URL, else its URL. */
+  url: string;
+  /** Attempts that ended in a page timeout, over every session. */
+  attempts: number;
+  /** When it was given up (ISO). */
+  at: string;
 }
 
 export interface Graph {

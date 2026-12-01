@@ -10,7 +10,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  chromium, devices, request as apiRequest, type APIRequestContext, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type Page,
+  chromium, devices, errors, request as apiRequest, type APIRequestContext, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type Page,
   type Route,
 } from 'playwright';
 import {
@@ -21,6 +21,7 @@ import {
   assertCheckpointMode, assertResumableCheckpoint, CHECKPOINT_VERSION, CrawlModeError, effectiveWeights, Frontier, userPart, type CheckpointV2, type GoalContext,
   priorityOf, type GoalScorer, type PriorityRule,
 } from './crawl/frontier.ts';
+import { APP_VERSION_SCRIPT, normalizeAppVersion } from './crawl/app-version.ts';
 import { OverlayBusyError, overlayFlows, overlayHash, overlayRules, readOverlay, type Overlay } from './crawl/overlay-format.ts';
 import { LiveFeatureMap, walkableFlows, WalkthroughTracker, writeWalkthroughs } from './crawl/walkthrough.ts';
 import { deriveFeatures, writeFeatures } from './measure/features.ts';
@@ -34,7 +35,7 @@ import {
 } from './crawl/robots.ts';
 import {
   SCHEMA_VERSION,
-  type ActionRef, type Control, type CrawlMode, type CrawlStats, type Edge, type Graph, type RawControl, type RawPage,
+  type ActionRef, type AppVersionChange, type Control, type CrawlMode, type CrawlStats, type Edge, type Graph, type PageTimeout, type RawControl, type RawPage,
   type Screenshot, type SnapshotMeta, type State,
 } from './model.ts';
 import { makeSafety, type SafetyRules } from './safety.ts';
@@ -89,6 +90,14 @@ export interface CrawlOptions {
    * but budget.hardMaxStates (SEC MOD-7).
    */
   totals?: { states: number | null; timeSec: number | null };
+  /**
+   * Triage t-044: the app version the run queue admitted this session on (its probe of the start page
+   * just before the chunk). The session compares what it sees with it from the first page on. Unset or
+   * null: the session's own first reading of the start page is the reference.
+   */
+  expectedAppVersion?: string | null;
+  /** Override the screenshot capture timeout, CAPTURE_TIMEOUT_MS (tests). */
+  captureTimeoutMs?: number;
   /** Override the clock (tests). */
   now?: () => number;
   /**
@@ -141,6 +150,56 @@ export async function interruptibleSleep(ms: number, stop: () => boolean, nap: (
     left -= step;
   }
   return !stop();
+}
+
+/**
+ * Triage t-042: this many page timeouts in a row (no page load succeeded between them) end the session,
+ * resumably (status interrupted, stopReason "page timeouts: ..."). One timeout is recorded against its
+ * state or edge and the crawl goes on with a fresh page; reaching a state tries its entry URL twice, so
+ * 5 is two states that will not load plus one more failure, or the app being down. At the default
+ * navigationTimeoutMs (30 s) that is about 2.5 minutes without a page.
+ */
+export const MAX_CONSECUTIVE_PAGE_TIMEOUTS = 5;
+/**
+ * Triage t-042: a state whose reaching or exploring ended in a page timeout stays queued (its untried
+ * actions pending) and is tried again, up to this many attempts over all sessions
+ * (CheckpointV2.timeoutAttempts). Then it is given up: stats.givenUpStates, counted unreachable. An
+ * attempt counts once a page loaded after its last timeout: the attempts of a run of timeouts that ends
+ * the session (MAX_CONSECUTIVE_PAGE_TIMEOUTS, the app being down) are refunded.
+ */
+export const MAX_STATE_TIMEOUT_ATTEMPTS = 3;
+/**
+ * Triage t-042: a state whose attempt ended in a page timeout is tried again only after this many other
+ * states had their turn (when the frontier has them), so a few slow minutes cannot use every attempt
+ * back to back. Session-local; a resume tries it again in frontier order.
+ */
+export const TIMEOUT_RETRY_SPACING = 3;
+/** stats.pageTimeoutLog keeps the first this many page timeouts (stats.pageTimeouts counts them all). */
+export const PAGE_TIMEOUT_LOG_MAX = 200;
+/** How long the page a timeout left behind may take to close before the fresh page is used anyway. */
+const PAGE_CLOSE_WAIT_MS = 10_000;
+/**
+ * Triage t-044: the start page's app version is read again once this many states were recorded since
+ * the last reading that confirmed the build. A page that itself carries the version confirms it, so on
+ * an app whose every page does (a Vercel `dpl=`, a Next buildId, a meta tag) this never fires.
+ */
+export const APP_VERSION_CHECK_EVERY_STATES = 10;
+/** At most this many start-page readings per session are caused by pages that carry another version (a second app on the origin). */
+const MAX_VERSION_PROBES_PER_SESSION = 20;
+
+/**
+ * Triage t-042: an error one page can recover from by loading again in a fresh page: a Playwright
+ * timeout (navigation, screenshot, any page call), a navigation that failed at the network level
+ * (net::ERR_* other than ERR_BLOCKED_BY_CLIENT, which is our own block), a navigation another one
+ * interrupted (Playwright's `Navigation to "<url>" is interrupted by another navigation to "<url>"`: a
+ * load the old page still had pending, such as one held behind a timed-out capture) or a crashed page.
+ * Each counts toward MAX_CONSECUTIVE_PAGE_TIMEOUTS like a timeout.
+ */
+export function isPageTimeout(e: unknown): boolean {
+  if (e instanceof errors.TimeoutError) return true;
+  const m = (e as Error)?.message ?? '';
+  return /net::ERR_(?!BLOCKED_BY_CLIENT\b)[A-Z_]+/.test(m) || /page crashed|Target crashed/i.test(m)
+    || /Navigation to ".*" is interrupted by another navigation to "/s.test(m);
 }
 
 /** A pause was cut short by a stop request, the session limit or the time limit: the action it preceded is not taken. */
@@ -412,6 +471,46 @@ export class Crawler {
   /** A suggester error is logged once; it never stops the crawl. */
   private suggestErrorLogged = false;
 
+  /** t-042: page timeouts since the last page load that succeeded (MAX_CONSECUTIVE_PAGE_TIMEOUTS ends the session). */
+  private consecutiveTimeouts = 0;
+  /** t-042: set by every recorded page timeout; explore() clears it before reaching a state, to tell a timeout from an unreachable state. */
+  private timedOut = false;
+  /** t-042: attempts per state that ended in a page timeout (CheckpointV2.timeoutAttempts); cleared when the state is explored. */
+  private timeoutAttempts = new Map<string, number>();
+  /**
+   * t-042: of timeoutAttempts, those charged while no page has loaded since their last timeout (part of
+   * the current run of timeouts). The next page load confirms them (the map empties); a run that ends
+   * the session (MAX_CONSECUTIVE_PAGE_TIMEOUTS) refunds them, so an outage never uses up a state.
+   */
+  private unconfirmedAttempts = new Map<string, number>();
+  /** t-042: loop turns this session (one per state picked to explore). */
+  private turns = 0;
+  /** t-042: per state whose attempt ended in a page timeout, the first turn it may be picked again (TIMEOUT_RETRY_SPACING). */
+  private retryTurn = new Map<string, number>();
+  /**
+   * t-042: pages being closed after a timeout (freshPage) that have not closed yet. They are not the
+   * crawler's page and not popups: left out of the popup and new-tab accounting, their events ignored.
+   */
+  private closing = new Set<Page>();
+  /** t-044: a manual resume's reference version came from the checkpoint: the start page is checked once, first. */
+  private versionCheckAtStart = false;
+  /**
+   * Set when the session must end without recording anything more: too many page timeouts in a row
+   * (t-042) or an app version change under queue.appVersionChange 'refuse' (t-044). A state cut short
+   * by it stays queued (at the head), never counted unreachable.
+   */
+  private abandon = false;
+  /** t-044: the app version this session records on (null: not known yet). */
+  private versionBaseline: string | null;
+  /** t-044: the state count at the last reading that confirmed versionBaseline; states from here on are unconfirmed. */
+  private versionConfirmedStates = 0;
+  /** t-044: the state count at the last start-page reading, whatever it found (the periodic check's clock). */
+  private versionCheckedStates = 0;
+  /** t-044: versions pages carried that the start page did not confirm (another app on the origin): never checked again. */
+  private foreignVersions = new Set<string>();
+  /** t-044: start-page readings caused by a page's version this session (MAX_VERSION_PROBES_PER_SESSION). */
+  private versionProbes = 0;
+
   private readonly startOrigin: string;
 
   constructor(private opts: CrawlOptions) {
@@ -453,6 +552,7 @@ export class Crawler {
     if (this.suggestCfg.enabled) this.suggestions = new SuggestionSet();
     this.cfgHash = configHash(this.cfg);
     this.mcHash = this.cfg.measureConfig ? hashMeasureConfig(this.cfg.measureConfig) : null;
+    this.versionBaseline = opts.expectedAppVersion ?? null;
   }
 
   /** configHash(cfg) of this session: CheckpointV2.configHash. The snapshot keeps its first-run value. */
@@ -740,15 +840,18 @@ export class Crawler {
     }
     await this.launch();
     try {
-      if (!this.opts.resumeDir) await this.initRoot();
-      else if (this.graph.states.length === 0) await this.root(); // a start URL robots refused before: check again
-      else {
-        const stop = await this.loadRobots();
-        if (stop) this.stopFor(stop);
-      }
-      await this.loop();
-    } catch (err) {
-      if (err instanceof PauseInterrupted) {
+      try {
+        if (!this.opts.resumeDir) await this.initRoot();
+        else if (this.graph.states.length === 0) await this.root(); // a start URL robots refused before: check again
+        else {
+          const stop = await this.loadRobots();
+          if (stop) this.stopFor(stop);
+          // t-044: a manual resume compares the start page with the version the snapshot last recorded on.
+          else if (this.versionCheckAtStart) await this.checkStartVersion('session-start');
+        }
+        await this.loop();
+      } catch (err) {
+        if (!(err instanceof PauseInterrupted)) throw err;
         // A pause was cut short: the action after it was never taken. Stop as at the top of the loop:
         // a session limit is a resumable stop (interrupted), the time limit exhausts the budget. A
         // state cut short mid-exploration stays the head, as in loop(), so a resume runs in order.
@@ -759,9 +862,10 @@ export class Crawler {
           if (this.graph.states.length === 0) this.stopFor(why);
           else this.graph.snapshot.stopReason = why;
         }
-        this.finish();
-        return { graph: this.graph, runDir: this.runDir };
       }
+      // t-044: the states recorded since the build was last confirmed are checked once more.
+      await this.sessionEndVersionCheck();
+    } catch (err) {
       this.graph.snapshot.status = 'interrupted';
       this.graph.snapshot.stopReason = `error: ${(err as Error).message}`;
       this.checkpoint();
@@ -902,7 +1006,9 @@ export class Crawler {
       // crawled, and its redirect hops could not be checked (the CDP session covers this page).
       // Its first URL is recorded as the new-tab edge's target.
       if (nav && pageOf(req) !== this.page) {
-        this.popupNavs.push(url);
+        // A page being closed after a timeout (freshPage) is no popup: its navigation is aborted, never an edge.
+        const from = pageOf(req);
+        if (from === null || !this.closing.has(from)) this.popupNavs.push(url);
         return route.abort('blockedbyclient');
       }
       // A navigation streams: the browser reads its body itself. Its redirect hops are checked at
@@ -914,21 +1020,13 @@ export class Crawler {
       if (mutating && this.cfg.safety.blockMutatingRequests) return this.routeMutating(route, url, startOrigin);
       return route.continue();
     });
-    this.page = await this.context.newPage();
-    // Redirect hops of this page's document requests (main frame and in-process frames) pause here
-    // at the response-headers stage: the body is never read, so downloads and streamed pages pass
-    // through as they arrive. Playwright's route layer only ever sees a chain's first request.
-    this.cdp = await this.context.newCDPSession(this.page);
-    this.cdp.on('Fetch.requestPaused', (e) => void this.onPausedResponse(e, startOrigin));
-    await this.cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Response' }] });
-    // A prerendered page never activates or runs (its speculation rules are neutralised anyway).
-    await this.cdp.send('Page.setPrerenderingAllowed', { isAllowed: false });
-    // Never accept a native confirm()/prompt(): dismiss is the safe answer.
-    this.page.on('dialog', (d) => d.dismiss().catch(() => {}));
+    await this.openPage();
     // A top-level navigation (this page's, or a popup's) the interceptor aborted for robots.txt or a
     // refused redirect hop: a blocked edge, not a failed action.
     this.context.on('requestfailed', (req) => {
       try {
+        const from = pageOf(req);
+        if (from !== null && this.closing.has(from)) return;
         if (req.failure()?.errorText === 'net::ERR_BLOCKED_BY_CLIENT' && req.isNavigationRequest()
           && isTopLevel(req) && (this.robotsAborted.has(req.url()) || this.navBlocked.has(req.url()))) this.abortedNavs.push(req.url());
       } catch {
@@ -941,6 +1039,96 @@ export class Crawler {
     if (rejected.length > 0) {
       throw new ConfigError(`Invalid config:\n  - signature.ignoreSelectors: ${JSON.stringify(rejected[0])} is not CSS the browser can parse`);
     }
+  }
+
+  /**
+   * Opens the crawl's one page with its page-level layers in place before it loads anything: the
+   * redirect-hop check of its document requests (CDP, response stage), no prerendering, native dialogs
+   * dismissed. The context-level layers (routes, init scripts, the browser-wide Fetch session) already
+   * cover every page. Used at launch and by freshPage().
+   */
+  private async openPage(): Promise<void> {
+    const page = await this.context.newPage();
+    // Redirect hops of this page's document requests (main frame and in-process frames) pause here
+    // at the response-headers stage: the body is never read, so downloads and streamed pages pass
+    // through as they arrive. Playwright's route layer only ever sees a chain's first request.
+    const cdp = await this.context.newCDPSession(page);
+    cdp.on('Fetch.requestPaused', (e) => void this.onPausedResponse(cdp, e, this.startOrigin));
+    await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Response' }] });
+    // A prerendered page never activates or runs (its speculation rules are neutralised anyway).
+    await cdp.send('Page.setPrerenderingAllowed', { isAllowed: false });
+    // Never accept a native confirm()/prompt(): dismiss is the safe answer.
+    page.on('dialog', (d) => d.dismiss().catch(() => {}));
+    this.page = page;
+    this.cdp = cdp;
+  }
+
+  /**
+   * Triage t-042: replaces the page after a timeout. A timed-out page.screenshot leaves its capture
+   * running in the renderer, and the page's next navigation waits for it (a 54,566 px page held a
+   * page.goto past its 30 s timeout on flayr); a timed-out navigation leaves a load pending. The old
+   * page is closed (given PAGE_CLOSE_WAIT_MS) and a new one opened with every layer (openPage). Fields
+   * typed into belong to the old page's documents and are dropped. A browser that is gone throws.
+   */
+  private async freshPage(why: string): Promise<void> {
+    const old = this.page;
+    this.log(`  ~ fresh page (${why})`);
+    this.closing.add(old);
+    old.once('close', () => this.closing.delete(old));
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      old.close({ runBeforeUnload: false }).catch(() => {}),
+      new Promise<void>((r) => { timer = setTimeout(r, PAGE_CLOSE_WAIT_MS); }),
+    ]);
+    clearTimeout(timer);
+    await this.openPage();
+    this.typed = [];
+  }
+
+  /**
+   * Triage t-042: records a page timeout against its state (and edge), then recovers with a fresh page.
+   * Returns true to go on; false once MAX_CONSECUTIVE_PAGE_TIMEOUTS are reached in a row, which stops the
+   * session (resumably). A browser that is gone rethrows `e`: that ends the session as an error.
+   */
+  private async pageTimeout(kind: PageTimeout['kind'], stateId: string | null, action: string | null, url: string, e: unknown): Promise<boolean> {
+    if (!this.browser.isConnected()) throw e;
+    const message = ((e as Error)?.message ?? String(e)).split('\n')[0].slice(0, 300);
+    const s = this.stats;
+    s.pageTimeouts = (s.pageTimeouts ?? 0) + 1;
+    const log = (s.pageTimeoutLog ??= []);
+    if (log.length < PAGE_TIMEOUT_LOG_MAX) log.push({ kind, stateId, action, url, at: new Date().toISOString(), message });
+    this.consecutiveTimeouts++;
+    this.timedOut = true;
+    this.log(`  ! ${kind} timeout${stateId ? ` on ${stateId}` : ''}${action ? ` (${action})` : ''} at ${url}: ${message} [${this.consecutiveTimeouts} in a row]`);
+    if (this.consecutiveTimeouts >= MAX_CONSECUTIVE_PAGE_TIMEOUTS) {
+      this.abandon = true;
+      this.refundUnconfirmedAttempts();
+      this.stopFor(`page timeouts: ${this.consecutiveTimeouts} in a row, the last a ${kind} timeout at ${url} (resume to continue)`);
+      return false;
+    }
+    await this.freshPage(`after a ${kind} timeout`);
+    return true;
+  }
+
+  /** t-042: a page load succeeded: the run of timeouts is over, and the attempts charged during it count. */
+  private pageLoaded(): void {
+    this.consecutiveTimeouts = 0;
+    this.unconfirmedAttempts.clear();
+  }
+
+  /**
+   * t-042: the session stops on MAX_CONSECUTIVE_PAGE_TIMEOUTS in a row, which looks like the app being
+   * down: the attempts charged since the last page that loaded are given back, so the states keep them
+   * for when the app answers again.
+   */
+  private refundUnconfirmedAttempts(): void {
+    for (const [id, k] of this.unconfirmedAttempts) {
+      const left = (this.timeoutAttempts.get(id) ?? 0) - k;
+      if (left > 0) this.timeoutAttempts.set(id, left);
+      else this.timeoutAttempts.delete(id);
+      this.log(`  ${id}: ${k} attempt${k === 1 ? '' : 's'} charged during the run of timeouts refunded (${Math.max(left, 0)} of ${MAX_STATE_TIMEOUT_ATTEMPTS} used)`);
+    }
+    this.unconfirmedAttempts.clear();
   }
 
   private newSnapshot(): SnapshotMeta {
@@ -1023,8 +1211,7 @@ export class Crawler {
    * never requests it, and requestfailed reports the hop's own URL. Anything else continues at once
    * and the browser streams the body. Each next hop pauses here again.
    */
-  private async onPausedResponse(e: PausedResponse, startOrigin: string): Promise<void> {
-    const cdp = this.cdp;
+  private async onPausedResponse(cdp: CDPSession, e: PausedResponse, startOrigin: string): Promise<void> {
     const fail = (): Promise<unknown> => cdp.send('Fetch.failRequest', { requestId: e.requestId, errorReason: 'BlockedByClient' });
     try {
       const status = e.responseStatusCode ?? 0;
@@ -1187,8 +1374,17 @@ export class Crawler {
       // The start URL may redirect: robots.txt is checked where it landed too.
       why = this.robotsBlock(raw.url);
       if (why === null) {
-        if (!this.graph.snapshot.appVersion) this.graph.snapshot.appVersion = await this.detectAppVersion();
+        const version = await this.detectAppVersion();
+        if (!this.graph.snapshot.appVersion) this.graph.snapshot.appVersion = version;
+        // t-044: the start page's version is this session's reference, or is compared with the one the
+        // run queue admitted the session on.
+        const v = version === null ? 'ok' : this.compareVersion(version, 'session-start', raw.url);
+        if (v === 'stop') {
+          this.checkpoint();
+          return;
+        }
         const root = await this.addState(raw, 0, null, null, raw.url);
+        if (version !== null && version === this.versionBaseline) this.versionConfirmedStates = this.graph.states.length;
         this.frontier.push(root.id, root.depth, root.route);
       }
     }
@@ -1334,6 +1530,21 @@ export class Crawler {
     this.frontier = Frontier.fromJSON(cp.frontier, this.frontierOptions());
     this.sigParts = cp.sigParts;
     this.statesAtSessionStart = this.graph.states.length;
+    // t-044: the states of earlier sessions were checked by those sessions (and the run queue between chunks).
+    this.versionConfirmedStates = this.versionCheckedStates = this.graph.states.length;
+    // A manual resume (no version from the run queue) takes the version the last session recorded on,
+    // CheckpointV2.appVersion, which is always read from the pages (src/crawl/app-version.ts). The start
+    // page is checked first. A checkpoint without one (older, or no page carried a version) seeds the
+    // reference from that first start-page reading instead: snapshot.appVersion may be an --app-version
+    // label, which is not a version a page reports, and comparing the two would read as a change.
+    if (this.opts.expectedAppVersion == null) {
+      if (typeof cp.appVersion === 'string' && cp.appVersion.length > 0) this.versionBaseline = cp.appVersion;
+      this.versionCheckAtStart = true;
+    }
+    // t-042: attempts at states that ended in page timeouts carry over.
+    for (const [id, n] of Object.entries(cp.timeoutAttempts ?? {})) {
+      if (this.frontier.has(id) && Number.isSafeInteger(n) && n > 0) this.timeoutAttempts.set(id, n);
+    }
     // This session is the next chunk; completed carries over (the one chunk counter, C9).
     const count = (v: unknown): number => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : 0);
     this.chunkIndex = count(cp.chunk?.index) + 1;
@@ -1427,6 +1638,10 @@ export class Crawler {
       walkthroughs: this.walk?.walkthroughs() ?? null,
       // Additive (crawl-mode-flows): only crawls that walk flows write their plateau progress.
       ...(this.walk !== null ? { flowProgress: this.walk.progressList() } : {}),
+      // Additive (t-042, t-044): attempts that ended in a page timeout, per state still queued; the app
+      // version this session records on (a manual resume's reference).
+      ...(this.timeoutAttempts.size > 0 ? { timeoutAttempts: Object.fromEntries(this.timeoutAttempts) } : {}),
+      ...(this.versionBaseline !== null ? { appVersion: this.versionBaseline } : {}),
       // totals is the LAST key (checkpointVersion the first): a reader can find it by scanning the
       // file's tail (crawl-run-queue) without parsing the graph.
       totals: { states: this.graph.states.length, timeSec: this.stats.elapsedSec },
@@ -1541,6 +1756,7 @@ export class Crawler {
     if (why !== null) throw new RobotsBlockedError(url, why);
     await this.politePause();
     await this.page.goto(url, { waitUntil: 'domcontentloaded' });
+    this.pageLoaded();
   }
 
   private async collect(): Promise<RawPage> {
@@ -1589,22 +1805,155 @@ export class Crawler {
     return await this.collect();
   }
 
+  /** The app version the current page reports (APP_VERSION_SCRIPT, shared with the run queue's probe), or null. Read-only. */
   private async detectAppVersion(): Promise<string | null> {
     try {
-      return (await this.page.evaluate(`(() => {
-        const meta = document.querySelector('meta[name="app-version"],meta[name="version"],meta[name="build-id"]');
-        if (meta && meta.content) return meta.content;
-        if (window.__NEXT_DATA__ && window.__NEXT_DATA__.buildId) return 'next:' + window.__NEXT_DATA__.buildId;
-        for (const s of document.querySelectorAll('script[src]')) {
-          const m = s.src.match(/\\/_next\\/static\\/([^/]+)\\/_(build|ssg)Manifest\\.js/);
-          if (m) return 'next:' + m[1];
-        }
-        const dpl = document.documentElement.outerHTML.match(/[?&;]dpl=(dpl_[A-Za-z0-9]+)/);
-        if (dpl) return 'vercel:' + dpl[1];
-        return null;
-      })()`)) as string | null;
+      return normalizeAppVersion(await this.page.evaluate(APP_VERSION_SCRIPT));
     } catch {
       return null;
+    }
+  }
+
+  // ---------- app version during a session (t-044) ----------
+
+  /**
+   * reach(), then the version gate on the page reached: null when the state cannot be reached (or the
+   * gate moved the page twice), 'stop' when the session must end (queue.appVersionChange 'refuse').
+   */
+  private async reachGated(st: State): Promise<RawPage | null | 'stop'> {
+    for (let i = 0; i < 2; i++) {
+      const raw = await this.reach(st);
+      if (raw === null) return null;
+      const gate = await this.versionGate();
+      if (gate === 'stop') return 'stop';
+      if (gate !== 'moved') return raw;
+    }
+    return null;
+  }
+
+  /**
+   * Before anything is recorded from the page the crawler is on. Its version (the same reader as the
+   * run queue's probe) is compared with the session's: 'confirmed' when they match, 'unknown' when the
+   * page carries none (or a version already known to be another app's). Another version is checked
+   * on the start page, which is what the run queue compares between chunks: the build changed (warn:
+   * recorded, the crawl goes on; refuse: 'stop'), or the page belongs to another app on the origin
+   * (remembered, never checked again). Either way the page was left: 'moved'.
+   */
+  private async versionGate(): Promise<'confirmed' | 'unknown' | 'moved' | 'stop'> {
+    const seen = await this.detectAppVersion();
+    if (seen === null || this.foreignVersions.has(seen)) return 'unknown';
+    if (seen === this.versionBaseline) {
+      this.versionConfirmedStates = this.graph.states.length;
+      return 'confirmed';
+    }
+    if (this.versionProbes >= MAX_VERSION_PROBES_PER_SESSION) return 'unknown';
+    this.versionProbes++;
+    if (this.versionProbes === MAX_VERSION_PROBES_PER_SESSION) this.log(`  app version: ${MAX_VERSION_PROBES_PER_SESSION} start-page checks this session; other versions on pages are no longer checked`);
+    let url = '';
+    try {
+      url = this.page.url();
+    } catch {
+      /* no page */
+    }
+    const checked = await this.checkStartVersion('page', url);
+    if (checked === 'stop') return 'stop';
+    // A start page that did not load says nothing: the version is not written off (a later page, or the
+    // periodic check, asks again).
+    if (checked === 'ok' && seen !== this.versionBaseline) {
+      this.foreignVersions.add(seen);
+      this.log(`  app version: ${url} reports ${seen}, the start page ${this.versionBaseline ?? 'none'}; treated as another app's and not checked again`);
+    }
+    return 'moved';
+  }
+
+  /** True when APP_VERSION_CHECK_EVERY_STATES states were recorded since the build was last confirmed or checked. */
+  private versionCheckDue(): boolean {
+    return this.graph.states.length - Math.max(this.versionConfirmedStates, this.versionCheckedStates) >= APP_VERSION_CHECK_EVERY_STATES;
+  }
+
+  /**
+   * Reads the start page's version (it leaves the page there) and compares it with the session's. A
+   * start page that reports none says nothing ('ok'); one that did not load, 'unloaded'.
+   */
+  private async checkStartVersion(via: AppVersionChange['via'], url?: string): Promise<'ok' | 'stop' | 'unloaded'> {
+    this.versionCheckedStates = this.graph.states.length;
+    const v = await this.startPageVersion(via !== 'session-end');
+    if (v === undefined) return 'unloaded';
+    if (v === null) return 'ok';
+    return this.compareVersion(v, via, url || this.cfg.startUrl);
+  }
+
+  /**
+   * The start page, loaded like any page (robots.txt, the polite pause, every safety layer), and its
+   * version (null: it reports none; undefined: it did not load). At session end the session limit has
+   * passed, so the pause is a plain one, never cut short.
+   */
+  private async startPageVersion(interruptible: boolean): Promise<string | null | undefined> {
+    const url = this.cfg.startUrl;
+    if (this.robotsBlock(url) !== null) return undefined;
+    try {
+      if (interruptible) {
+        await this.goto(url);
+      } else {
+        await sleep(this.delayMs);
+        await this.page.goto(url, { waitUntil: 'domcontentloaded' });
+        this.pageLoaded();
+      }
+    } catch (e) {
+      if (e instanceof PauseInterrupted || (!isBlockedNavigation(e) && !isPageTimeout(e))) throw e;
+      if (!isBlockedNavigation(e)) await this.pageTimeout('navigation', null, 'app version check', url, e);
+      return undefined;
+    }
+    await this.page.waitForLoadState('load', { timeout: this.cfg.politeness.settleTimeoutMs }).catch(() => {});
+    return this.detectAppVersion();
+  }
+
+  /**
+   * Compares a start-page version with the session's. The first one known becomes the session's. A
+   * different one is a change: recorded in snapshot.appVersionChanges with the states recorded since
+   * the build was last confirmed (suspect: they may belong to either build); under
+   * queue.appVersionChange 'refuse' the session stops at once ('stop'), under 'warn' it records on.
+   */
+  private compareVersion(v: string, via: AppVersionChange['via'], url: string): 'ok' | 'stop' {
+    const n = this.graph.states.length;
+    if (this.versionBaseline === null || v === this.versionBaseline) {
+      this.versionBaseline = v;
+      this.versionConfirmedStates = n;
+      return 'ok';
+    }
+    const action = this.cfg.queue?.appVersionChange === 'refuse' ? 'refuse' : 'warn';
+    const change: AppVersionChange = {
+      from: this.versionBaseline, to: v, detectedAt: new Date().toISOString(), session: this.boundedCaps ? 0 : this.chunkIndex, via, url,
+      confirmedStates: this.versionConfirmedStates, suspectStates: this.graph.states.slice(this.versionConfirmedStates).map((s) => s.id), action,
+    };
+    (this.graph.snapshot.appVersionChanges ??= []).push(change);
+    const what = `app version changed during the session (${change.from} -> ${v}, seen ${via === 'page' ? `on ${url}` : `at ${via}`} after ${n} states; ${change.confirmedStates} confirmed on ${change.from}, ${change.suspectStates.length} unconfirmed)`;
+    if (action === 'refuse') {
+      this.abandon = true;
+      this.stopFor(`${what}; queue.appVersionChange is "refuse"`);
+      return 'stop';
+    }
+    this.log(`  warning: ${what}; queue.appVersionChange is "warn": recording on ${v}`);
+    this.versionBaseline = v;
+    this.versionConfirmedStates = n;
+    return 'ok';
+  }
+
+  /**
+   * After the last state of a session: the start page is read once more when states were recorded
+   * since the build was last confirmed (pages that carry the version confirm themselves; a change
+   * after the last of those reaches no recorded state, and the run queue checks before the next
+   * chunk). Skipped after a stop request (a cancel, a signal), an abandoned session or an error. A
+   * failure here never fails the session.
+   */
+  private async sessionEndVersionCheck(): Promise<void> {
+    if (!this.graph || this.abandon || this.graph.snapshot.status !== 'running') return;
+    if (this.stoppedEarly || this.graph.states.length <= this.versionConfirmedStates) return;
+    try {
+      if (!this.browser.isConnected()) return;
+      await this.checkStartVersion('session-end');
+    } catch (e) {
+      this.log(`  app version: the session-end check failed (${(e as Error).message.split('\n')[0]})`);
     }
   }
 
@@ -1700,6 +2049,7 @@ export class Crawler {
       return null;
     }
     const t0 = performance.now();
+    let timedOut: unknown = null;
     try {
       return await captureState(this.page, {
         dir: join(this.runDir, SCREENS_DIR),
@@ -1708,14 +2058,20 @@ export class Crawler {
         maxHeightPx: sc.maxHeightPx,
         masks: [...this.cfg.signature.ignoreSelectors, ...sc.maskSelectors],
         typed: this.typed,
+        timeoutMs: this.opts.captureTimeoutMs,
       });
     } catch (e) {
       this.log(`  ! no screenshot for ${stateId}: ${(e as Error).message.split('\n')[0]}`);
-      return null;
+      if (!isPageTimeout(e)) return null;
+      timedOut = e;
     } finally {
       this.screenshotMs += performance.now() - t0;
       this.stats.screenshotSec = toSec(this.screenshotMs);
     }
+    // t-042: the timed-out capture may still be running in the page and would hold its next navigation:
+    // recorded against the state (kept, without an image), and the crawl goes on in a fresh page.
+    await this.pageTimeout('screenshot', stateId, null, raw.url, timedOut);
+    return null;
   }
 
   /**
@@ -1920,17 +2276,26 @@ export class Crawler {
    */
   private async reach(st: State, chain = 0): Promise<RawPage | null> {
     if (chain > effectiveReplayChainLimit(this.mode, this.cfg.budget)) return null;
+    /** A try loaded another state, or the URL is blocked now: the URL no longer reaches this state. */
+    let urlFailed = false;
     if (st.entryUrl) {
       // Two tries: a slow or half-hydrated load must not cost the state its entry URL.
       for (let i = 0; i < 2; i++) {
         try {
           await this.goto(st.entryUrl);
         } catch (e) {
-          if (!isBlockedNavigation(e)) throw e;
-          break; // the entry URL is blocked now: try the replay
+          if (isBlockedNavigation(e)) {
+            urlFailed = true;
+            break; // the entry URL is blocked now: try the replay
+          }
+          if (!isPageTimeout(e)) throw e;
+          // t-042: a load that timed out is recorded against the state, in a fresh page the next try.
+          if (!(await this.pageTimeout('navigation', st.id, null, st.entryUrl, e))) return null;
+          continue;
         }
         const raw = await this.settle();
         if (this.isOn(st, raw)) return raw;
+        urlFailed = true;
       }
     }
     if (!st.parent || !st.via) return null;
@@ -1943,8 +2308,9 @@ export class Crawler {
     if (!ok) return null;
     const raw = await this.settle();
     if (!this.isOn(st, raw)) return null;
-    // The URL alone does not reproduce this state but the replay does: replay from now on.
-    st.entryUrl = null;
+    // The URL alone does not reproduce this state but the replay does: replay from now on. Tries that
+    // only timed out (t-042) say nothing about the URL: it is kept.
+    if (urlFailed) st.entryUrl = null;
     return raw;
   }
 
@@ -1955,8 +2321,10 @@ export class Crawler {
       try {
         await this.goto(a.value!);
       } catch (e) {
-        if (!isBlockedNavigation(e)) throw e;
+        if (!isBlockedNavigation(e) && !isPageTimeout(e)) throw e;
         this.lastError = (e as Error).message.split('\n')[0];
+        // t-042: recorded against the edge (its source state and action); the action failed.
+        if (!isBlockedNavigation(e)) await this.pageTimeout('navigation', from?.id ?? null, actionLabel(a), a.value!, e);
         return false;
       }
       return true;
@@ -2003,12 +2371,46 @@ export class Crawler {
     while (this.frontier.size > 0 && !this.flowsDone) {
       if (this.mustStop()) return;
       if (!(await this.politeLoadWait())) continue; // session ended while waiting; top of loop stops
-      const id = this.frontier.peek()!.stateId;
+      // t-044: too many states recorded without their build confirmed: read the start page's version.
+      if (this.versionCheckDue() && (await this.checkStartVersion('periodic')) === 'stop') return;
+      // t-042: states whose attempts are confirmed used up are given up before the next pick.
+      if (this.giveUpUsedStates()) continue;
+      const id = this.nextToExplore();
       const st = this.states.get(id)!;
       this.cutShortHead = null; // popped: no longer pinned
       this.exploring = id;
-      const finished = await this.explore(st);
+      let finished: boolean | 'timeout';
+      try {
+        finished = await this.explore(st);
+      } catch (e) {
+        if (e instanceof PauseInterrupted || !isPageTimeout(e)) throw e;
+        // t-042: a timeout explore() did not handle itself ends this attempt at the state, recorded against
+        // it; the crawl goes on in a fresh page (or stops after too many in a row).
+        let url = '';
+        try {
+          url = this.page.url();
+        } catch {
+          /* no page */
+        }
+        finished = (await this.pageTimeout('page', st.id, null, url || (st.entryUrl ?? st.url), e)) ? 'timeout' : false;
+      }
       this.exploring = null;
+      if (finished === 'timeout') {
+        // t-042: the attempt is charged. A page that loaded after its last timeout confirms it now;
+        // otherwise it is unconfirmed until one does (refunded if the run of timeouts ends the session).
+        const n = (this.timeoutAttempts.get(id) ?? 0) + 1;
+        this.timeoutAttempts.set(id, n);
+        if (this.consecutiveTimeouts > 0) this.unconfirmedAttempts.set(id, (this.unconfirmedAttempts.get(id) ?? 0) + 1);
+        if (this.confirmedAttempts(id) >= MAX_STATE_TIMEOUT_ATTEMPTS) {
+          this.giveUp(st);
+          continue;
+        }
+        // It stays queued with its untried actions (not pinned at the head) and waits TIMEOUT_RETRY_SPACING turns.
+        this.retryTurn.set(id, this.turns + TIMEOUT_RETRY_SPACING + 1);
+        this.log(`  ! ${id}: attempt ${n} of ${MAX_STATE_TIMEOUT_ATTEMPTS} ended in a page timeout; it stays queued${this.unconfirmedAttempts.has(id) ? ' (unconfirmed until a page loads)' : ''}`);
+        this.checkpoint();
+        continue;
+      }
       if (!finished) {
         // Time ran out mid-state: it stays at the head, ahead of anything it queued, for --resume.
         // Pinned, so an overlay re-score at the checkpoint below cannot move it off the head.
@@ -2017,30 +2419,94 @@ export class Crawler {
         this.checkpoint();
         continue;
       }
-      // By id: what the state queued may now outrank it.
-      this.frontier.remove(id);
-      this.exploredThisSession++;
-      this.exploredTotal++;
-      st.explored = true;
-      if (this.walk !== null && this.phase !== 'full') {
-        const fell = this.walk.onExploreDone(id);
-        if (fell.length > 0) this.rescore(`fallback ${fell.join(', ')}`);
-      }
-      this.walkCheckpoint();
-      this.checkpoint();
+      this.timeoutAttempts.delete(id);
+      this.unconfirmedAttempts.delete(id);
+      this.retryTurn.delete(id);
+      this.doneWith(st);
     }
   }
 
-  /** Try every candidate action on `st`. Returns false if interrupted before the end. */
-  private async explore(st: State): Promise<boolean> {
+  /** The state leaves the frontier, explored (or given up, t-042), and the checkpoint is written. */
+  private doneWith(st: State): void {
+    // By id: what the state queued may now outrank it.
+    this.frontier.remove(st.id);
+    this.exploredThisSession++;
+    this.exploredTotal++;
+    st.explored = true;
+    if (this.walk !== null && this.phase !== 'full') {
+      const fell = this.walk.onExploreDone(st.id);
+      if (fell.length > 0) this.rescore(`fallback ${fell.join(', ')}`);
+    }
+    this.walkCheckpoint();
+    this.checkpoint();
+  }
+
+  /** t-042: a state's attempts that ended in a page timeout and a page load has confirmed since. */
+  private confirmedAttempts(id: string): number {
+    return (this.timeoutAttempts.get(id) ?? 0) - (this.unconfirmedAttempts.get(id) ?? 0);
+  }
+
+  /**
+   * t-042: gives up a state after MAX_STATE_TIMEOUT_ATTEMPTS confirmed attempts ended in page timeouts:
+   * stats.givenUpStates (with its URL), counted unreachable, marked explored; the crawl moves on.
+   */
+  private giveUp(st: State): void {
+    const n = this.timeoutAttempts.get(st.id) ?? 0;
+    this.timeoutAttempts.delete(st.id);
+    this.unconfirmedAttempts.delete(st.id);
+    this.retryTurn.delete(st.id);
+    const url = st.entryUrl ?? st.url;
+    this.stats.unreachableStates++;
+    (this.stats.givenUpStates ??= []).push({ stateId: st.id, url, attempts: n, at: new Date().toISOString() });
+    this.log(`  ! ${st.id}: given up after ${n} attempts ended in page timeouts (${url})`);
+    this.doneWith(st);
+  }
+
+  /**
+   * t-042: gives up every queued state whose last attempt was unconfirmed when it was charged and that
+   * a page load since has brought to MAX_STATE_TIMEOUT_ATTEMPTS. Returns true when one was given up.
+   */
+  private giveUpUsedStates(): boolean {
+    let any = false;
+    for (const id of [...this.timeoutAttempts.keys()]) {
+      if (this.confirmedAttempts(id) < MAX_STATE_TIMEOUT_ATTEMPTS || !this.frontier.has(id)) continue;
+      this.giveUp(this.states.get(id)!);
+      any = true;
+    }
+    return any;
+  }
+
+  /**
+   * The state to explore next: the frontier's head, unless it is waiting out TIMEOUT_RETRY_SPACING after
+   * a page timeout (t-042); then the first entry that is not waiting. When every entry waits, the head.
+   */
+  private nextToExplore(): string {
+    this.turns++;
+    const head = this.frontier.peek()!.stateId;
+    if (this.retryTurn.size === 0) return head;
+    for (const [id, turn] of this.retryTurn) if (turn <= this.turns) this.retryTurn.delete(id);
+    if (!this.retryTurn.has(head)) return head;
+    return this.frontier.list().find((e) => !this.retryTurn.has(e.stateId))?.stateId ?? head;
+  }
+
+  /**
+   * Try every candidate action on `st`. Returns false if interrupted before the end, 'timeout' when
+   * reaching the state (at the start, or again between actions) ended in a page timeout (t-042).
+   */
+  private async explore(st: State): Promise<boolean | 'timeout'> {
     const b = this.cfg.budget;
     this.log(`explore ${st.id} d${st.depth} ${st.route} (${this.states.size} states, ${this.frontier.size} queued, ${Math.round(this.elapsedSec())}s, wall ${Math.round((this.now() - this.startMs) / 1000)}s, paused ${Math.round(this.pausedMs / 1000)}s)`);
-    let raw = await this.reach(st);
-    if (!raw) {
+    this.timedOut = false;
+    const first = await this.reachGated(st);
+    if (first === 'stop') return false;
+    if (!first) {
+      if (this.abandon) return false;
+      if (this.timedOut) return 'timeout';
       this.stats.unreachableStates++;
       this.log(`  ! unreachable, skipping`);
       return true;
     }
+    let raw: RawPage = first;
 
     this.addRiskyEdges(st);
     // Links to excluded routes become blocked edges too: never fetched, never traversed (D11). One
@@ -2082,7 +2548,10 @@ export class Crawler {
     const hrefResult = new Map<string, string | null>();
     let onState = true;
 
-    for (const { action, control } of candidates) {
+    /** t-044: candidates already performed again after a start-page version check moved the page. */
+    const retried = new Set<number>();
+    for (let i = 0; i < candidates.length; i++) {
+      const { action, control } = candidates[i];
       if (this.mustStop()) return false;
       const label = actionLabel(action, control);
 
@@ -2099,11 +2568,17 @@ export class Crawler {
       }
 
       if (!onState) {
-        raw = await this.reach(st);
-        if (!raw) {
+        this.timedOut = false;
+        const back = await this.reachGated(st);
+        if (back === 'stop') return false;
+        if (!back) {
+          if (this.abandon) return false;
+          // t-042: lost to a timeout, not to the app: the state stays queued with its untried actions.
+          if (this.timedOut) return 'timeout';
           this.log(`  ! lost state ${st.id}; stopping its exploration`);
           return true;
         }
+        raw = back;
         onState = true;
       }
 
@@ -2112,7 +2587,7 @@ export class Crawler {
       this.redirectBlocked.clear();
       this.navBlocked.clear();
       this.popupNavs = [];
-      const pagesBefore = this.context.pages().length;
+      const pagesBefore = this.livePages().length;
       const ok = await this.perform(action, st);
       // robots.txt (D11) is checked right after the action, and again once the page settled (a late pushState).
       let hit = this.robotsHit(st, action, label);
@@ -2128,7 +2603,7 @@ export class Crawler {
       if (!hit) {
         // New tab: record and close it; the action left this page. Its first navigation is walked
         // like any other, so it is given the time to load (or be aborted) first.
-        const fresh = this.context.pages().slice(pagesBefore);
+        const fresh = this.livePages().slice(pagesBefore);
         if (fresh.length > 0) {
           await Promise.all(fresh.map((p) => p.waitForLoadState('domcontentloaded', { timeout: this.cfg.politeness.settleTimeoutMs }).catch(() => {})));
           hit = this.robotsHit(st, action, label);
@@ -2149,7 +2624,7 @@ export class Crawler {
         }
       }
       // A popup the action opened never outlives it.
-      for (const p of this.context.pages().slice(pagesBefore)) await p.close().catch(() => {});
+      for (const p of this.livePages().slice(pagesBefore)) await p.close().catch(() => {});
       if (hit || !after) {
         // The page is on an error page or a disallowed URL: nothing of it is recorded or shot.
         onState = false;
@@ -2170,6 +2645,17 @@ export class Crawler {
       }
       if (this.isOn(st, after)) continue;
       onState = false;
+      // t-044: nothing is recorded from a page of another build. 'moved': the start page was loaded to
+      // check, so the action is performed once more on the build now in force.
+      const gate = await this.versionGate();
+      if (gate === 'stop') return false;
+      if (gate === 'moved') {
+        if (!retried.has(i)) {
+          retried.add(i);
+          i--;
+        }
+        continue;
+      }
 
       const { id: newId, parts } = this.sig(after);
       const existing = this.match(newId, parts);
@@ -2188,6 +2674,7 @@ export class Crawler {
         // A new URL is probably addressable; reach() verifies and falls back to replay if not.
         const entryUrl = stripHash(after.url) !== stripHash(st.url) || !st.entryUrl ? after.url : null;
         const ns = await this.addState(after, st.depth + 1, st.id, action, entryUrl);
+        if (gate === 'confirmed') this.versionConfirmedStates = this.graph.states.length;
         this.frontier.push(ns.id, ns.depth, ns.route);
         toId = ns.id;
       }
@@ -2208,6 +2695,11 @@ export class Crawler {
         activated: false, risk: c.risk, targetUrl: c.href, note: c.riskReason,
       });
     }
+  }
+
+  /** The context's pages but those being closed after a timeout: the crawler's page, then any popups. */
+  private livePages(): Page[] {
+    return this.context.pages().filter((p) => !this.closing.has(p));
   }
 
   private stateByEntryUrl(url: string): string | null {

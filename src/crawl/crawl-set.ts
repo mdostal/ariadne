@@ -38,6 +38,11 @@ export interface CrawlSetExtras {
   /** Recorded as CrawlSetManifest.configPath (the CLI passes the absolute --config path). */
   configPath?: string;
   appVersion?: string;
+  /**
+   * Triage t-044: the app version the run queue's probe read just before this session (the member it
+   * runs). Each member session compares what it sees with it from its first page on (CrawlOptions.expectedAppVersion).
+   */
+  expectedAppVersion?: string | null;
   /** Full mode: end each member session after this many new states (chunk.maxNewStates, `--chunk-states`). */
   chunkMaxNewStates?: number | null;
   /**
@@ -381,6 +386,7 @@ export async function runCrawlSet(opts: CrawlSetOptions & CrawlSetExtras & { loc
         try {
           const crawlOpts: CrawlOptions = {
             config: cfg, viewport: vp.name, resolvedViewport: vp, crawlSet: manifest.id, resumeDir, appVersion: opts.appVersion,
+            ...(opts.expectedAppVersion != null ? { expectedAppVersion: opts.expectedAppVersion } : {}),
             sessionLimitSec: opts.sessionLimitSec ?? undefined, log,
             mode: opts.mode, flowsFirst: opts.flowsFirst, chunkMaxNewStates: opts.chunkMaxNewStates ?? null, totals: opts.totals ?? { states: null, timeSec: null },
             onRunDir: (snapshotId, newDir) => {

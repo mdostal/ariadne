@@ -1,0 +1,4 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-11-30T17:05:36Z"
+artifacts: [.pHive/epics/ui-complexity-scoring/specs/triage-t042-t044.feature]

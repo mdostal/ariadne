@@ -231,6 +231,19 @@ Before each chunk the worker waits for the host load, then reads the app version
 page reports (a read-only probe page) and warns about, or refuses (`queue.appVersionChange`), a change
 since the member's previous chunk (triage t-031). Reading it from the crawler's own start-page load
 instead is a follow-up.
+Triage t-044 (2026-11-30): the crawler also reads it during the session, with the same page script:
+on every page it records from (the same version confirms the build; another one is checked on the
+start page, which tells a redeploy from a second app on the origin), on the start page every 10
+unconfirmed states and at session end. Under `refuse` the session ends before anything of the new
+build is recorded and the job fails `stale-graph`; states recorded without a version of their own since
+the last confirmation are marked in `snapshot.appVersionChanges`, not rolled back (a rollback would
+have to undo the frontier, depths, suggestions and walkthroughs). Triage t-042 (same day): a page
+timeout (a load, a replay or a screenshot) is recorded against its state or edge and the session goes
+on in a fresh page; five in a row end it resumably and the job fails `internal`. Fix round 3
+(2026-12-01): the attempts charged during those five are refunded (no page loaded after them, so the
+app is the likelier cause than the state), and a retry waits for 3 other states' turns rather than
+running back to back at the head. A manual resume from a checkpoint without `appVersion` seeds its
+reference from the start page, never from `snapshot.appVersion`, which may be an `--app-version` label.
 
 **Amended 2026-11-23 (measure jobs, ui-measure-action).** Measure registers a job and never locks.
 `ariadne measure --background` writes a `kind: 'measure'` JobStatus in `ARIADNE_HOME/jobs` and runs

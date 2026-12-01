@@ -60,6 +60,9 @@ const CRAWL_STATS_KEYS = [
   'actionsPerformed', 'actionsFailed', 'replays', 'unreachableStates', 'blockedRequests', 'nearDuplicateMerges', 'budgetSkips', 'elapsedSec',
   'screenshotSec', 'auditSec', 'styleSec', 'checkpointSec',
 ] as const;
+/** Optional keys, present only when there is something to say (absent from these samples): t-044 and t-042. */
+const OPTIONAL_SNAPSHOT_META_KEYS = ['appVersionChanges'] as const;
+const OPTIONAL_CRAWL_STATS_KEYS = ['pageTimeouts', 'pageTimeoutLog', 'givenUpStates'] as const;
 
 export const C1_PARITY: {
   schemaVersion: Same<typeof SCHEMA_VERSION, 2>;
@@ -95,8 +98,8 @@ export const C1_PARITY: {
   rawPageKeys: Same<keyof RawPage, (typeof RAW_PAGE_KEYS)[number]>;
   controlKeys: Same<keyof Control, (typeof CONTROL_KEYS)[number]>;
   stateKeys: Same<keyof State, (typeof STATE_KEYS)[number]>;
-  snapshotMetaKeys: Same<keyof SnapshotMeta, (typeof SNAPSHOT_META_KEYS)[number]>;
-  crawlStatsKeys: Same<keyof CrawlStats, (typeof CRAWL_STATS_KEYS)[number]>;
+  snapshotMetaKeys: Same<keyof SnapshotMeta, (typeof SNAPSHOT_META_KEYS)[number] | (typeof OPTIONAL_SNAPSHOT_META_KEYS)[number]>;
+  crawlStatsKeys: Same<keyof CrawlStats, (typeof CRAWL_STATS_KEYS)[number] | (typeof OPTIONAL_CRAWL_STATS_KEYS)[number]>;
 } = {
   schemaVersion: true, riskKind: true, viewportClass: true, crawlMode: true, screenshot: true, landmark: true,
   stepMarkers: true, styleSample: true, contrastSample: true, auditViolation: true, auditEngineResult: true,
@@ -353,6 +356,7 @@ test('AC3: the v2 columns exist, with depth_capped INTEGER NOT NULL', () => {
       snapshots: {
         viewport_class: { type: 'TEXT', notnull: 1 }, crawl_set: { type: 'TEXT', notnull: 0 }, theme: { type: 'TEXT', notnull: 1 }, mode: { type: 'TEXT', notnull: 1 },
         config_hash: { type: 'TEXT', notnull: 1 }, measure_config_hash: { type: 'TEXT', notnull: 0 }, exemplar: { type: 'TEXT', notnull: 0 }, robots_json: { type: 'TEXT', notnull: 0 },
+        app_version_changes_json: { type: 'TEXT', notnull: 0 },
       },
     };
     for (const [table, cols] of Object.entries(want)) {

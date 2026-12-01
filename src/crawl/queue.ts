@@ -24,7 +24,9 @@
 // App versions (triage t-031): before each chunk the worker reads the app version the member's start
 // page reports (a read-only probe page, src/crawl/probe-browser.ts) and compares it with the member's
 // previous chunk; a change is warned about, or refused (queue.appVersionChange), and shown in
-// JobStatus.appVersion.
+// JobStatus.appVersion. During the chunk the crawler compares what it sees with that version (t-044,
+// CrawlOptions.expectedAppVersion): a change it records is the member's version and the job's last
+// change; under 'refuse' the session ends there and the job fails 'stale-graph'.
 import { closeSync, constants, fstatSync, openSync, readFileSync, readSync, rmSync, statfsSync, writeSync, existsSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -34,12 +36,14 @@ import {
   cancelJob, cancelRequested, createJobStatus, heartbeat, isStale, JobLog, jobCancelPath, jobLogPath, jobStatusPath, markCrashed, newJobId,
   newJobStatus, updateJob, type AppVersionRecord, type JobErrorCode, type JobStatus,
 } from '../jobs.ts';
+import type { AppVersionChange } from '../model.ts';
 import { acquireLock, acquireLockHandle, LockError, waitForLoad, type LockHandle } from '../lock.ts';
 import { ariadneHome, confine, ensurePrivateDir, homePath, isSlug, openPrivateExclusive, runsRoot as runsRootOf } from '../paths.ts';
 import { listJobsIn, loadJobIn } from '../read/queue.ts';
 import { readCrawlSetManifest } from '../read/sets.ts';
 import { isJobId, NotFoundError } from '../read/validate.ts';
 import type { Checkpoint } from '../crawler.ts';
+import { APP_VERSION_SCRIPT, normalizeAppVersion } from './app-version.ts';
 import { CrawlModeError } from './frontier.ts';
 import { openProbePage } from './probe-browser.ts';
 import { isSetId, runCrawlSet, type CrawlerHandle, type CrawlSetDeps, type CrawlSetManifest } from './crawl-set.ts';
@@ -308,24 +312,6 @@ export function freeBytesAt(path: string): number {
   return Number(st.bavail) * Number(st.bsize);
 }
 
-/**
- * The page script that reads an app version from a loaded page. MIRRORS Crawler.detectAppVersion() in
- * src/crawler.ts (keep the two in step): meta app-version / version / build-id, Next's buildId, a
- * Vercel deployment id.
- */
-const APP_VERSION_SCRIPT = `(() => {
-  const meta = document.querySelector('meta[name="app-version"],meta[name="version"],meta[name="build-id"]');
-  if (meta && meta.content) return meta.content;
-  if (window.__NEXT_DATA__ && window.__NEXT_DATA__.buildId) return 'next:' + window.__NEXT_DATA__.buildId;
-  for (const s of document.querySelectorAll('script[src]')) {
-    const m = s.src.match(/\\/_next\\/static\\/([^/]+)\\/_(build|ssg)Manifest\\.js/);
-    if (m) return 'next:' + m[1];
-  }
-  const dpl = document.documentElement.outerHTML.match(/[?&;]dpl=(dpl_[A-Za-z0-9]+)/);
-  if (dpl) return 'vercel:' + dpl[1];
-  return null;
-})()`;
-
 /** Reads the app version the start page reports, at `vp`, through the read-only probe page (every crawl safety layer, robots.txt, the polite pause). */
 export async function probeAppVersion(
   cfg: CrawlConfig, vp: Pick<ResolvedViewport, 'width' | 'height'>, log: (m: string) => void = () => {}, giveUp: () => boolean = () => false,
@@ -336,8 +322,7 @@ export async function probeAppVersion(
   try {
     await probe.goto(cfg.startUrl);
     await probe.page.waitForLoadState('load', { timeout: cfg.politeness.settleTimeoutMs }).catch(() => {});
-    const v = (await probe.page.evaluate(APP_VERSION_SCRIPT)) as unknown;
-    return typeof v === 'string' && v.length > 0 ? v.slice(0, 200) : null;
+    return normalizeAppVersion(await probe.page.evaluate(APP_VERSION_SCRIPT));
   } finally {
     await probe.close();
   }
@@ -818,6 +803,9 @@ export const crawlSetChunkHandler: QueueHandler = {
     }, ctx.progressMs);
     poller.unref?.();
     let after: { checkpointSec: number; elapsedSec: number; states: number; status: string; stopReason: string | null; endedAt: number } | null = null;
+    /** t-044: app version changes the member's session saw (snapshot.appVersionChanges beyond those it had before). */
+    const changesBefore = before?.graph?.snapshot?.appVersionChanges?.length ?? 0;
+    let midChunk: AppVersionChange[] = [];
     let out: CrawlSetManifest;
     const t0 = Date.now();
     try {
@@ -829,6 +817,8 @@ export const crawlSetChunkHandler: QueueHandler = {
         // crawl-mode-full carryover: the job's caps go with every chunk (only the mode is in the checkpoint).
         sessionLimitSec: args.sessionLimitSec, totals: args.totals, chunkMaxNewStates: args.chunkMaxNewStates,
         configPath: args.configPath, appVersion: args.appVersion,
+        // t-044: the session compares the versions it sees with the one this chunk was admitted on.
+        expectedAppVersion: seen,
         lockHeld: ctx.lock, log: ctx.log,
         onCrawler: (c) => ctx.crawler(c),
         onMemberRunDir: (_name, dir) => {
@@ -837,6 +827,7 @@ export const crawlSetChunkHandler: QueueHandler = {
         onMemberDone: (_m, r) => {
           const s = r.graph.snapshot;
           after = { checkpointSec: s.stats.checkpointSec, elapsedSec: s.stats.elapsedSec, states: r.graph.states.length, status: s.status, stopReason: s.stopReason ?? null, endedAt: Date.now() };
+          midChunk = (s.appVersionChanges ?? []).slice(changesBefore);
         },
       }, {
         // runCrawlSet never acquires when handed lockHeld (R22); if it ever tried, this fails loudly.
@@ -856,6 +847,17 @@ export const crawlSetChunkHandler: QueueHandler = {
     const completedAfter = cp?.chunk?.completed ?? completedBefore;
     const statesAfter = a?.states ?? statesBefore;
     ctx.log(`member ${member}: ${done.status}${a?.stopReason ? ` (${a.stopReason})` : ''}; states ${statesBefore} -> ${statesAfter}; chunk.completed ${completedBefore} -> ${completedAfter}`);
+    // t-044: a change during the session is the member's latest version and the job's last change.
+    for (const c of midChunk) {
+      // Under refuse nothing of the new build was recorded: the member keeps the version it recorded on,
+      // and the change (with its refused version) is in record.change.
+      if (c.action !== 'refuse') record.members[member] = c.to;
+      record.change = { member, from: c.from, to: c.to, cycle: status.cycle, refused: c.action === 'refuse' };
+      const where = `after ${c.confirmedStates} confirmed state${c.confirmedStates === 1 ? '' : 's'}${c.suspectStates.length > 0 ? `, ${c.suspectStates.length} unconfirmed (snapshot.appVersionChanges)` : ''}`;
+      ctx.log(c.action === 'refuse'
+        ? `app version of member ${member} changed during the chunk (${c.from} -> ${c.to}, ${where}); queue.appVersionChange is "refuse": the session ended there`
+        : `warning: app version of member ${member} changed during the chunk (${c.from} -> ${c.to}, ${where}); the snapshot now mixes two builds`);
+    }
     const progress = { phase: 'crawl', done: statesAfter - statesBefore, total: args.chunkMaxNewStates, states: statesAfter, ...(cp ? { frontier: cp.frontier?.entries?.length ?? undefined } : {}) };
     const common = { member, lastRunDir: done.runDir, checkpointSec, appVersion: record, progress: JSON.parse(JSON.stringify(progress)) as JobStatus['progress'] };
     // The worker's own stops (cancel, disk floor, signal) are settled by the worker.
@@ -948,12 +950,16 @@ export function sessionPausedSec(cp: Pick<Checkpoint, 'chunk'> | null, endedAt: 
  * Why a member that ran must not be run again, or null: it ended interrupted for a reason other than
  * the end of its session (the session limit or the chunk state cap, which the crawler records as
  * "session limit ..." / "chunk states ..."). robots.txt and blocked starts are 'invalid-config' (the
- * target or config must change); anything else is 'internal'.
+ * target or config must change); an app version change during the session under
+ * queue.appVersionChange 'refuse' is 'stale-graph' (t-044); anything else is 'internal' (page timeouts
+ * in a row, t-042, among them).
  */
 export function memberRefusal(status: string, stopReason: string | null): { code: JobErrorCode; message: string } | null {
   if (status !== 'interrupted') return null;
   const why = stopReason ?? '';
   if (/^(session limit|chunk states) /.test(why)) return null;
+  // t-044: the build changed during the session under queue.appVersionChange 'refuse'.
+  if (/^app version changed /.test(why)) return { code: 'stale-graph', message: why };
   const userMustFix = /^(robots|blocked):/.test(why) || /Crawl-delay \S+ exceeds cap/.test(why);
   return { code: userMustFix ? 'invalid-config' : 'internal', message: why || 'the member stopped without a reason' };
 }

@@ -740,21 +740,92 @@ for (const policy of ['warn', 'refuse'] as const) {
     const home = newHome();
     const id = await add(['--config', cfgFile(tmp('runs-av'), { queue: { minFreeBytes: 1, appVersionChange: policy } }), '--viewports', 'desktop', '--mode', 'full', '--session-limit', '60', '--chunk-states', '1', '--max-chunks', '2']);
     const rec = newRec();
-    const versions = ['v1', 'v2'];
-    await runWorker(workerOpts(rec, { detectAppVersion: async (_c, vp) => { rec.probes.push(vp.name); return versions[rec.probes.length - 1]; } }));
+    // The app is redeployed between the two chunks: the real probe reads fixture-1, then fixture-2 (t-044:
+    // each chunk's crawler compares its pages with what the probe read, so the probe and the pages agree).
+    try {
+      await runWorker(workerOpts(rec, {
+        detectAppVersion: async (c, vp, l) => {
+          rec.probes.push(vp.name);
+          fx.appVersion = rec.probes.length === 1 ? 'fixture-1' : 'fixture-2';
+          return probeAppVersion(c, vp, l);
+        },
+      }));
+    } finally {
+      fx.appVersion = 'fixture-1';
+    }
     const s = status(home, id);
     const log = readFileSync(join(home, 'jobs', `${id}.log`), 'utf8');
+    assert.deepEqual(rec.opts.map((o) => o.expectedAppVersion), policy === 'warn' ? ['fixture-1', 'fixture-2'] : ['fixture-1']);
     if (policy === 'warn') {
       assert.equal(s.state, 'done');
       assert.equal(rec.opts.length, 2, 'both chunks ran');
-      assert.deepEqual(s.appVersion, { members: { desktop: 'v2' }, change: { member: 'desktop', from: 'v1', to: 'v2', cycle: 1, refused: false } });
-      assert.match(log, /warning: app version of member desktop changed between chunks \(v1 -> v2\)/);
+      assert.deepEqual(s.appVersion, { members: { desktop: 'fixture-2' }, change: { member: 'desktop', from: 'fixture-1', to: 'fixture-2', cycle: 1, refused: false } });
+      assert.match(log, /warning: app version of member desktop changed between chunks \(fixture-1 -> fixture-2\)/);
     } else {
       assert.equal(s.state, 'failed');
       assert.equal(s.error?.code, 'stale-graph');
       assert.equal(rec.opts.length, 1, 'the second chunk did not run');
-      assert.deepEqual(s.appVersion?.change, { member: 'desktop', from: 'v1', to: 'v2', cycle: 1, refused: true });
+      assert.deepEqual(s.appVersion?.change, { member: 'desktop', from: 'fixture-1', to: 'fixture-2', cycle: 1, refused: true });
     }
+    // No chunk saw a change during its session.
+    assert.ok(rec.results.every((r) => r.graph.snapshot.appVersionChanges === undefined));
+    assert.ok(!existsSync(LOCK));
+  });
+}
+
+// ---------- t-044: app version during a chunk ----------
+
+for (const policy of ['refuse', 'warn'] as const) {
+  test(`t-044: a redeploy during a chunk is ${policy === 'refuse' ? 'refused at once: the job fails stale-graph and the member holds no state of the new build' : 'recorded where it happened; the job goes on'} (queue.appVersionChange ${policy})`, async () => {
+    const home = newHome();
+    const out = tmp('runs-av-mid');
+    const id = await add(['--config', cfgFile(out, { queue: { minFreeBytes: 1, appVersionChange: policy } }), '--viewports', 'desktop', '--mode', 'full', '--session-limit', '120', '--max-chunks', '1']);
+    const rec = newRec();
+    let added = 0;
+    let flippedAt = '';
+    // The fixture is redeployed once the session has recorded three states.
+    const deps = crawlDeps(rec, (o) => ({
+      ...o,
+      log: (m: string) => {
+        if (/^\s+\+ state /.test(m) && ++added === 3) {
+          fx.appVersion = 'fixture-2';
+          flippedAt = new Date().toISOString();
+        }
+        o.log?.(m);
+      },
+    }));
+    try {
+      await runWorker(workerOpts(rec, { deps, maxCycles: 1 }));
+    } finally {
+      fx.appVersion = 'fixture-1';
+    }
+    const s = status(home, id);
+    const log = readFileSync(join(home, 'jobs', `${id}.log`), 'utf8');
+    assert.ok(flippedAt, 'the version flipped during the chunk');
+    // The crawler was told what the probe read before the chunk.
+    assert.equal(rec.opts[0].expectedAppVersion, 'fixture-1');
+    const g = rec.results[0].graph;
+    const change = g.snapshot.appVersionChanges?.[0];
+    assert.ok(change, 'the snapshot records the change');
+    assert.deepEqual([change.from, change.to, change.action, change.confirmedStates, change.suspectStates], ['fixture-1', 'fixture-2', policy, 3, []]);
+    // Under refuse nothing of fixture-2 was recorded: the member keeps fixture-1; the refused version is in the change.
+    assert.deepEqual(s.appVersion, { members: { desktop: policy === 'refuse' ? 'fixture-1' : 'fixture-2' }, change: { member: 'desktop', from: 'fixture-1', to: 'fixture-2', cycle: 0, refused: policy === 'refuse' } });
+    const cp = cpOf(s.lastRunDir!);
+    if (policy === 'refuse') {
+      assert.equal(s.state, 'failed');
+      assert.equal(s.error?.code, 'stale-graph');
+      assert.match(s.error?.message ?? '', /^app version changed during the session \(fixture-1 -> fixture-2, /);
+      assert.equal(g.states.length, 3, 'nothing after the change was recorded');
+      for (const st of g.states) assert.ok(st.discoveredAt <= flippedAt);
+      assert.equal(cp.chunk.completed, 0, 'not a finished chunk');
+      assert.match(log, /app version of member desktop changed during the chunk \(fixture-1 -> fixture-2, after 3 confirmed states\); queue\.appVersionChange is "refuse"/);
+    } else {
+      assert.equal(s.state, 'done');
+      assert.ok(g.states.length > 3, 'the crawl went on');
+      assert.equal(cp.chunk.completed, 1);
+      assert.match(log, /warning: app version of member desktop changed during the chunk \(fixture-1 -> fixture-2, after 3 confirmed states\); the snapshot now mixes two builds/);
+    }
+    assertSafe(rec);
     assert.ok(!existsSync(LOCK));
   });
 }
@@ -803,6 +874,10 @@ test('a member whose start URL robots.txt disallows fails the job invalid-config
 });
 
 test('memberRefusal: only a session end (session limit, chunk states) lets an interrupted member run again', () => {
+  // t-044: a refused mid-session change is stale-graph; t-042: page timeouts in a row are internal.
+  const changed = 'app version changed during the session (a -> b, seen on http://x.test/ after 3 states; 3 confirmed on a, 0 unconfirmed); queue.appVersionChange is "refuse"';
+  assert.deepEqual(memberRefusal('interrupted', changed), { code: 'stale-graph', message: changed });
+  assert.equal(memberRefusal('interrupted', 'page timeouts: 5 in a row, the last a navigation timeout at http://x.test/ (resume to continue)')?.code, 'internal');
   assert.equal(memberRefusal('interrupted', 'session limit 5s (resume to continue)'), null);
   assert.equal(memberRefusal('interrupted', 'chunk states 2 (resume to continue)'), null);
   assert.equal(memberRefusal('complete', null), null);

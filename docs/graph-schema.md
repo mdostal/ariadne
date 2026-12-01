@@ -50,6 +50,8 @@ and there is no version 3 planned: a missing field is a founder decision, not a 
                                     // every mode, budget-exhausted: "size-ceiling: checkpoint.json reached 80% of the string limit (536870888 characters or UTF-8 bytes) at 4210 states" (Size limit)
                                     // flows mode, with status complete: "every declared flow reached; 12 states left unexplored"
                                     //   (the walkthroughs are done; the app is not fully mapped)
+                                    // status interrupted: "page timeouts: 5 in a row, the last a navigation timeout at <url> (resume to continue)" (t-042),
+                                    //   "app version changed during the session (<from> -> <to>, ...); queue.appVersionChange is \"refuse\"" (t-044)
     "ariadneVersion": "0.1.0",
     "budget": { "maxStates": 150, "maxDepth": 5, "timeLimitSec": 1800, "perRouteCap": 6, "maxActionsPerState": 60, "maxSelectOptions": 2, "replayChainLimit": 10, "hardMaxStates": 5000 },
     "stats": {
@@ -57,7 +59,10 @@ and there is no version 3 planned: a missing field is a founder decision, not a 
       "blockedRequests": 0, "nearDuplicateMerges": 0, "budgetSkips": 0,
       "elapsedSec": 0,              // crawl time, summed across resumes, excluding host-load pauses
       "screenshotSec": 0, "auditSec": null, "styleSec": null, "checkpointSec": 0
+      // "pageTimeouts": 2, "pageTimeoutLog": [PageTimeout]   only after a page timeout (t-042)
+      // "givenUpStates": [GivenUpState]                     only after a state was given up (t-042)
     }
+    // "appVersionChanges": [AppVersionChange]              only after an app version change (t-044)
   },
   "states": [ /* State */ ],
   "edges":  [ /* Edge */ ]
@@ -87,6 +92,7 @@ unchanged and shown in the example above. Version 2 adds:
 | `measureConfigHash` | `string \| null` | sha256 (64 hex chars) of the target's measure config (`hashMeasureConfig()` in `src/measure/config.ts`: `canonicalJson()` of its six C4 fields, the same value `measureConfigHash()` in `src/measure/scores.ts` gives for it), or `null` when the crawl had none. Its flows' `to` matchers are the goals the crawler checks each new state against ([docs/flows.md](flows.md)). On `--resume` it keeps its first-run value, like `configHash`. A measure config that changed since the checkpoint is logged as a warning once, in the first session under it, because `CheckpointV2.measureConfigHash` records the measure config of the session that wrote it (it changes `configHash` too, so the crawl-set runner warns as well). | `statematcher-flow-config` (2a) fills it whenever a measure config is present; no field change. `crawl-mode-flows` (2c) uses the same flows to steer a `flows`-mode crawl. |
 | `exemplar` | `'good' \| null` | Set by the exemplar batch on a snapshot of a site chosen as a good example. | Epic 2 (6a, exemplar batch) |
 | `robots` | `RobotsMeta \| null` | What the crawler learned from the start origin's robots.txt, or the reasoned opt-out (D11). Every crawl since `robots-txt-respect` fills it; `null` only in snapshots written before it. | `robots-txt-respect` (1b) |
+| `appVersionChanges` | `AppVersionChange[]`, optional | App version changes seen during a session, in order ([below](#app-version-during-a-session-t-044)). The key is absent when no change was seen, so older graphs and graphs without a change are unchanged. In `graph.sqlite` it is `snapshots.app_version_changes_json` (NULL when absent). | triage t-044 |
 
 On `--resume`, `budget` is refreshed from the current config. In full mode only `perRouteCap`, `maxActionsPerState`, `maxSelectOptions`, `replayChainLimit` and `hardMaxStates` apply; `maxStates`, `maxDepth` and `timeLimitSec` are recorded but ignored (D10 part 3). `hardMaxStates` (default 5000, a positive integer up to 5000 that cannot be switched off; see [Size limit](#size-limit)) is the per-member state ceiling of full mode, and of flows mode as `min(maxStates, hardMaxStates)` (SEC MOD-7). `configHash` on the snapshot keeps its first-run value (as `measureConfigHash` does). `CheckpointV2.configHash` holds the hash of the session that wrote the checkpoint, and a resume whose config differs from it logs `warning: config changed since checkpoint (configHash <old> -> <new>)`. That happens once per change, and the crawl continues (D10).
 
@@ -122,6 +128,119 @@ seconds, summed across resumes:
 Both filled timers are kept to the microsecond and are crawl time: they are part of `elapsedSec`
 and count against `budget.timeLimitSec`, unlike a host-load pause. `checkpoint.json` cannot hold the
 time of its own write, so its `checkpointSec` is one write behind the value in `graph.json`.
+
+Triage t-042 adds three optional fields, each absent until it has something to hold (so `stats_json`
+of every other graph is unchanged):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `pageTimeouts` | `number`, optional | Page timeouts the crawler recorded and recovered from, summed across sessions. |
+| `pageTimeoutLog` | `PageTimeout[]`, optional | The first 200 (`PAGE_TIMEOUT_LOG_MAX`) of them, in order. |
+| `givenUpStates` | `GivenUpState[]`, optional | States given up after 3 (`MAX_STATE_TIMEOUT_ATTEMPTS`) attempts ended in page timeouts, in order: `{ stateId, url, attempts, at }`, `url` being its entry URL (else its URL). Each is also counted in `unreachableStates` and marked explored. |
+
+#### Page timeouts (t-042)
+
+A page that does not load, or a screenshot that does not finish, costs one state or edge, never the
+session. **PageTimeout** is `{ kind, stateId, action, url, at, message }`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | `'navigation' \| 'screenshot' \| 'page'` | `navigation`: loading a state's entry URL, a replayed or performed `navigate` action, or the start page for a version check timed out, failed at the network level (`net::ERR_*` other than our own `ERR_BLOCKED_BY_CLIENT`, or a crashed page) or was interrupted by another navigation (Playwright's `Navigation to "<url>" is interrupted by another navigation to "<url>"`, a load the old page still had pending). `screenshot`: the state's capture timed out (30 s); the state is kept with `screenshot: null`. `page`: any other page timeout while a state was explored; its exploration ends there. |
+| `stateId` | `string \| null` | The state being reached, recorded or explored (for a replayed action, its source state). |
+| `action` | `string \| null` | The edge's action label for a replayed or performed action (`"app version check"` for the start-page version check), else `null`. |
+| `url` | `string` | The URL being loaded, or the page's URL. |
+| `at` | `string` | ISO time. |
+| `message` | `string` | The error's first line, at most 300 characters. |
+
+After each one the crawler closes the page (it waits at most 10 s) and opens a fresh one with every
+page-level safety layer (the redirect-hop check, no prerendering, dialogs dismissed) before it loads
+anything; the context-level layers (routes, init scripts, the browser-wide request check) are never
+touched. A timed-out `page.screenshot` leaves its capture running in the renderer, and that page's
+next navigation waits for it: on flayr a 30 s capture timeout on a 54,566 px page was followed by a
+30 s `page.goto` timeout on the same page. A page still closing when the fresh one opens (after
+10 s) is left out of the popup and new-tab accounting and its events are ignored, so its aborted
+navigations never become edges.
+
+Reaching a state tries its entry URL twice, then replays the action that first led to it. A replay
+that works clears the entry URL only when a try loaded another state or the URL is blocked; tries
+that only timed out keep it. A replayed `navigate` action whose load times out is recorded with its
+source state and action label, and the replay fails. When reaching a state (at the start of its
+exploration, or again between two of its actions) ends in a page timeout, or a page timeout cuts its
+exploration short, the state is not explored: it stays in the frontier, every action it has not tried
+still pending, and is tried again, from its first action, once 3 (`TIMEOUT_RETRY_SPACING`) other
+states had their turn (at once when nothing else is queued), so a few slow minutes cannot use up its
+attempts back to back. The spacing is per session; a resume tries it in frontier order. After 3
+(`MAX_STATE_TIMEOUT_ATTEMPTS`) such attempts, counted over every session in
+`CheckpointV2.timeoutAttempts`, it is given up (`stats.givenUpStates`, `stats.unreachableStates`) and
+the crawl moves on. An attempt counts once a page has loaded after its last timeout (at once when one
+did within the attempt, such as the parent a replay went through); until then it is unconfirmed, and
+a state whose third attempt is unconfirmed is given up only when the next page loads. A state that
+cannot be reached for any other reason counts in `stats.unreachableStates` at once, as before.
+
+**Known limit.** The start page of a new snapshot is loaded once, before any state exists: a timeout
+there still ends the session as an error (`stopReason` `error: page.goto: Timeout ...`), and a queued
+job fails `internal`. Re-adding the set retries it.
+
+`MAX_CONSECUTIVE_PAGE_TIMEOUTS` (5) page timeouts with no page load succeeding between them end the
+session, resumably: `status: 'interrupted'`, `stopReason` `page timeouts: 5 in a row, the last a
+<kind> timeout at <url> (resume to continue)`. The state being explored stays queued, unexplored,
+ahead of everything but the states that were waiting out their retry spacing (a resume does not hold
+those back); the session is not a finished chunk, and the run queue fails the job `internal` with that
+message. The attempts charged during that run of timeouts (unconfirmed: no page loaded after them) are
+refunded before the checkpoint is written, so an outage never uses up a state's attempts and a resume
+once the app is back tries every state as if the outage had not happened. Five is two states whose pages will not load plus one more failure, or the app being down: at
+the default `navigationTimeoutMs` (30 s) about 2.5 minutes without a page. It is a constant, not a
+config field. A browser that is gone still ends the session as an error.
+
+#### App version during a session (t-044)
+
+The run queue reads the app version before each chunk (t-031). The crawler also reads it during the
+session, with the same page script (`src/crawl/app-version.ts`: the app-version / version / build-id
+meta, Next's buildId, a Vercel `dpl=` id):
+
+- on every page it is about to record from (a state it reached, and each action's result unless the
+  action left the state unchanged). The same version confirms the build; a page without one says
+  nothing. Another version is checked on the start page (the page the queue's probe reads): if the
+  start page has it too, the build changed; if not, it is another app on the origin, and that version
+  is ignored from then on. A start-page check moves the page, so the state is reached again and the
+  action performed again;
+- on the start page once `APP_VERSION_CHECK_EVERY_STATES` (10) states were recorded since the build
+  was last confirmed (between two explores);
+- on the start page at session end, when states were recorded since the build was last confirmed;
+- on the start page of a new snapshot, against the version the run queue admitted the chunk on.
+
+A session's reference version is the one the run queue's probe read just before it
+(`CrawlOptions.expectedAppVersion`). A manual `--resume` takes the version the snapshot last recorded
+on (`CheckpointV2.appVersion`, always read from the pages) and reads the start page first, so a
+redeploy between two manual sessions is caught before anything is recorded (`via: 'session-start'`).
+A checkpoint without `appVersion` (written before t-044, or no page carried a version) seeds the
+reference from that first start-page reading instead, never from `snapshot.appVersion`: that may be
+an `--app-version` label, which is not a version a page reports, and a label against a page's version
+would read as a change. A redeploy between such a checkpoint's session and the resume is therefore
+not detected (the run queue's own check between chunks still applies). A new snapshot
+uses its own first reading of the start page. Each change is
+recorded as an **AppVersionChange**:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `from` | `string` | The version the session recorded on until then. |
+| `to` | `string` | The version the start page reports now. |
+| `detectedAt` | `string` | ISO time. |
+| `session` | `number` | `CheckpointV2.chunk.index` of the session (0 in bounded and flows mode). |
+| `via` | `'page' \| 'periodic' \| 'session-end' \| 'session-start'` | How it was seen (the four bullets above). |
+| `url` | `string` | The page that showed `to` (the start URL for the start-page checks). |
+| `confirmedStates` | `number` | The state count at the last reading that confirmed `from`: `states[0..confirmedStates)` were recorded on `from` (states are recorded in order, and a deployment only moves forward in time). |
+| `suspectStates` | `string[]` | Ids of the states recorded after that reading and before the change was seen. Their pages carried no version, so they may belong to either build. Empty when every page carries the version. |
+| `action` | `'warn' \| 'refuse'` | `queue.appVersionChange` in force (default `warn`). |
+
+With `refuse` the session ends at once, before anything else is recorded: `status: 'interrupted'`,
+`stopReason` `app version changed during the session (<from> -> <to>, seen ...); queue.appVersionChange
+is "refuse"`, not a finished chunk, and the state being explored stays queued. A queued job then fails
+`stale-graph`, and `ariadne crawl` exits 1 with the stop reason. On an app whose pages all carry the version (flayr's `dpl=`), no state of the new build
+is ever recorded and `suspectStates` is empty; otherwise the suspect states are marked, never rolled
+back. With `warn` the crawl goes on: states from `confirmedStates + suspectStates.length` on were
+recorded on `to`, and `snapshot.appVersion` keeps its first-run value. A manual crawl applies the same
+setting.
 
 ### State
 
@@ -481,7 +600,7 @@ into one database for diffing. Each run writes a fresh file. JSON-valued columns
 snapshots(id PK, schema_version, target, start_url, app_version, role, viewport_name,
           viewport_width, viewport_height, viewport_class, crawl_set, mode, theme, config_hash,
           measure_config_hash, exemplar, started_at, finished_at, status, stop_reason,
-          ariadne_version, budget_json, stats_json, robots_json)
+          ariadne_version, budget_json, stats_json, robots_json, app_version_changes_json)
 states(snapshot_id, id, url, route, title, headings_json, dialogs_json, selected_tabs_json, depth,
        entry_url, parent, via_json, text_length, page_height, control_count,
        visible_control_count, discovered_at, explored, actions_capped, depth_capped,
@@ -511,7 +630,8 @@ The exact DDL is `SQL_SCHEMA` in `src/store.ts`.
 | `snapshots` | `measure_config_hash` | TEXT | `measureConfigHash` |
 | `snapshots` | `exemplar` | TEXT | `exemplar` |
 | `snapshots` | `robots_json` | TEXT | `robots` as JSON |
-| `snapshots` | `stats_json` | TEXT NOT NULL | `stats`, now with `screenshotSec`, `auditSec`, `styleSec` and `checkpointSec` |
+| `snapshots` | `stats_json` | TEXT NOT NULL | `stats`, now with `screenshotSec`, `auditSec`, `styleSec` and `checkpointSec` (and, after a page timeout, `pageTimeouts` and `pageTimeoutLog`, and once a state was given up, `givenUpStates`, t-042) |
+| `snapshots` | `app_version_changes_json` | TEXT | `appVersionChanges` as JSON; NULL when absent (t-044) |
 | `states` | `depth_capped` | INTEGER NOT NULL | `depthCapped`: 1 for true, 0 for false |
 | `states` | `screenshot_json` | TEXT | `screenshot` as JSON |
 | `states` | `landmarks_json` | TEXT | `landmarks` as JSON |
@@ -662,6 +782,8 @@ interface CheckpointV2 {
            usage: { timeSec: number; newStates: number } };
   walkthroughs: Walkthrough[] | null;
   flowProgress?: FlowProgress[];           // additive (crawl-mode-flows); only crawls that walk flows
+  timeoutAttempts?: Record<string, number>; // additive (t-042); only while an attempt is pending
+  appVersion?: string;                     // additive (t-044); only when the session knew one
   totals: { states: number; timeSec: number };   // always the LAST key
 }
 interface FlowProgress {                   // src/crawl/walkthrough.ts
@@ -683,6 +805,8 @@ interface FlowProgress {                   // src/crawl/walkthrough.ts
 | `chunk` | One chunk is one full-mode session (one invocation or queue cycle) of this snapshot; in bounded and flows mode `index` and `completed` stay 0. `index` is the session's number: it rises by one when each session starts (1 for a new snapshot). `completed` rises by one, once, when a session finishes: it ended by the session limit, `--chunk-states`, an empty frontier or an overall cap; a stop request, a signal, a robots stop or an error leaves it unchanged, and so does a session that explored no state and found none. `completed` is the ONE chunk counter (C9): the queue, `SnapshotSummary.chunksCompleted` and the progress view read it and keep no count of their own. `startedAt` is this session's start; `usage` its crawl time (s) and new states (a new snapshot's first session counts its start state; `--chunk-states` caps this number). Checkpoints written before crawl-mode-full, and bounded ones, have `index` and `completed` 0. |
 | `totals` | States in the graph and `stats.elapsedSec` so far, across sessions. Full mode's `--total-states` and `--total-time` compare with these. |
 | `walkthroughs` | The walkthroughs (C7, as in walkthroughs.json) of a `--mode flows` or `--flows-first` crawl, `null` otherwise. Restored on `--resume`, by flow id: a flow declared since starts pending, one no longer declared is dropped. |
+| `timeoutAttempts` | Triage t-042: per queued state, the attempts at it that ended in a page timeout ([Page timeouts](#page-timeouts-t-042)). At 3 confirmed attempts the state is given up; those of a run of timeouts that stopped the session are refunded before it is written. Written only while one is pending. |
+| `appVersion` | Triage t-044: the app version the session that wrote the checkpoint recorded on, read from the pages (never an `--app-version` label). A manual resume takes it as its reference. Absent when none was known. |
 | `flowProgress` | The plateau bookkeeping per flow (explores since its best goal score rose, whether it fell back and to which feature), so a resumed crawl continues the same count. Written by crawls that walk flows only; absent otherwise. |
 
 A crawl that stops at the size ceiling ([Size limit](#size-limit)) writes a normal CheckpointV2: no
@@ -932,7 +1056,11 @@ start and before each pick (both rules). The read library itself never writes.
 `{ members: { <viewport>: <app version or null> }, change: null | { member, from, to, cycle, refused } }`:
 the app version each member's latest chunk saw, and the last change seen between two chunks of one
 member (`refused: true` when `queue.appVersionChange: 'refuse'` stopped the job there, with
-`error.code: 'stale-graph'`).
+`error.code: 'stale-graph'`). Since t-044 a change the member's crawler saw during the chunk
+(`snapshot.appVersionChanges`) is recorded the same way, with that cycle. Under `warn`
+`members[<viewport>]` becomes its `to`; under `refuse` it keeps the version the member recorded on
+(nothing of the new build was recorded), `change.to` holds the refused version, and the job fails
+`stale-graph` with the crawler's stop reason as the message.
 
 ## Run queue (`ARIADNE_HOME/queue/`, C9)
 
@@ -978,8 +1106,13 @@ the member's `stats.checkpointSec`.
 No unattended loops. A member that ends `interrupted` for any reason but the end of its session
 (robots.txt disallows the start URL or its Crawl-delay is over the cap, a start redirect is blocked,
 ...) fails the job at once: `invalid-config` for robots (a disallowed start, a Crawl-delay over the
-cap) and blocked starts, else `internal`, with the crawler's stop reason as the message (as a manual
-crawl reports it). The worker waits for the host load (`maxLoadAvg`) before it takes the crawl lock. A
+cap) and blocked starts, `stale-graph` for an app version change during the session under
+`queue.appVersionChange: 'refuse'` (t-044), else `internal` (page timeouts in a row among them,
+t-042), with the crawler's stop reason as the message (as a manual crawl reports it). Known limit
+(t-042): a timeout on the start page in a member's first session, before any state exists, is still an
+error, and the job fails `internal`; re-adding the set retries it. Before each
+chunk the worker passes the app version its probe read to the crawler, which compares the pages it
+records from with it ([App version during a session](#app-version-during-a-session-t-044)). The worker waits for the host load (`maxLoadAvg`) before it takes the crawl lock. A
 cycle that adds no state and completes no chunk is re-queued with `backoff: { stalls, loadWaits?,
 notBefore }` (additive to C9) and not run before `notBefore`. If the session was spent paused for the
 host load (the crawler paused, i.e. the session's wall time from `chunk.startedAt` minus its crawl

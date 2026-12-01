@@ -55,6 +55,18 @@ export interface CheckpointV2 {
    * crawls that walk flows (after `walkthroughs`); absent otherwise.
    */
   flowProgress?: FlowProgress[];
+  /**
+   * Additive to C8 (triage t-042): per queued state, the attempts at it that ended in a page timeout
+   * (MAX_STATE_TIMEOUT_ATTEMPTS confirmed ones give it up; those of a run of timeouts that stopped the
+   * session are refunded first). Written only when one is pending; absent otherwise.
+   */
+  timeoutAttempts?: Record<string, number>;
+  /**
+   * Additive to C8 (triage t-044): the app version the session that wrote this checkpoint recorded on
+   * (read from the pages, never a --app-version label). A manual resume takes it as its reference.
+   * Absent when none was known, and from checkpoints written before it.
+   */
+  appVersion?: string;
   /** Serialized LAST (checkpointVersion first): tail readers find it without parsing the graph. */
   totals: { states: number; timeSec: number };
 }

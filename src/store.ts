@@ -111,7 +111,8 @@ CREATE TABLE IF NOT EXISTS snapshots (
   ariadne_version TEXT NOT NULL,
   budget_json TEXT NOT NULL,
   stats_json TEXT NOT NULL,
-  robots_json TEXT
+  robots_json TEXT,
+  app_version_changes_json TEXT
 );
 CREATE TABLE IF NOT EXISTS states (
   snapshot_id TEXT NOT NULL REFERENCES snapshots(id),
@@ -211,7 +212,7 @@ export function writeGraphSqlite(graph: Graph, path: string): void {
     db.exec('BEGIN');
     const s = graph.snapshot;
     db.prepare(
-      `INSERT INTO snapshots VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO snapshots VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     ).run(
       s.id, s.schemaVersion, s.target, s.startUrl, s.appVersion, s.role, s.viewport.name,
       s.viewport.width, s.viewport.height,
@@ -219,6 +220,8 @@ export function writeGraphSqlite(graph: Graph, path: string): void {
       s.startedAt, s.finishedAt, s.status, s.stopReason,
       s.ariadneVersion, JSON.stringify(s.budget), JSON.stringify(s.stats),
       jsonOrNull(s.robots),
+      // t-044: absent (no change seen) is NULL.
+      s.appVersionChanges && s.appVersionChanges.length > 0 ? JSON.stringify(s.appVersionChanges) : null,
     );
     const insState = db.prepare(`INSERT INTO states VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
     const insControl = db.prepare(`INSERT OR IGNORE INTO controls VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);

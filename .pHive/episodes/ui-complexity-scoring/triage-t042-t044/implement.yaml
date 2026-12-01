@@ -1,0 +1,10 @@
+step_id: implement
+status: completed
+round: 3
+timestamp: "2026-12-01T20:01:28Z"
+artifacts: [src/crawler.ts, src/crawl/frontier.ts, docs/graph-schema.md, docs/decisions.md, README.md, .pHive/epics/ui-complexity-scoring/specs/triage-t042-t044.feature]
+notes: >-
+  Fix round 3 (review round 2 needs_optimization): attempts charged during a run of timeouts that stops the
+  session are refunded, retries wait TIMEOUT_RETRY_SPACING (3) other turns, give-up needs confirmed attempts;
+  interrupted navigations are recoverable page timeouts; a manual resume without CheckpointV2.appVersion seeds
+  its reference from the start page (never a label); stats_json row lists givenUpStates.

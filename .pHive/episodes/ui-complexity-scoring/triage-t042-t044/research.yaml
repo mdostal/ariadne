@@ -1,0 +1,4 @@
+step_id: research
+status: completed
+timestamp: "2026-11-30T17:05:36Z"
+artifacts: [src/crawler.ts]

@@ -10,7 +10,7 @@ import { chromium } from 'playwright';
 import { buildConfig } from '../src/config.ts';
 import { crawl } from '../src/crawler.ts';
 import { startFixture, ROBOTS_STANDARD, type Fixture } from './fixtures/server.ts';
-import { assetRoutes, crossOriginAssetRoutes, crossOriginRedirectRoutes, htmlRoutes, redirectRoutes, streamRoutes } from './fixtures/pages/index.ts';
+import { assetRoutes, crossOriginAssetRoutes, crossOriginRedirectRoutes, hangRoutes, htmlRoutes, redirectRoutes, streamRoutes } from './fixtures/pages/index.ts';
 import { startExemplarSite } from './fixtures/exemplar-site.ts';
 import { ATLAS_LEAVES, ATLAS_PLACES, ATLAS_REGIONS } from './fixtures/pages/v2-atlas.ts';
 
@@ -111,6 +111,13 @@ const MARKERS: Record<string, string[]> = {
   '/v2/quest/east/cellar-tour/six': ['Wine cellar vault tour', 'href="/v2/quest/east">Back to the wing</a>'],
   '/v2/quest/east/passage': ['href="/v2/quest/east/cellar">Go down</a>'],
   '/v2/quest/east/cellar': ['<h1>Wine cellar vault</h1>'],
+  '/v2/hang/': ['<nav aria-label="Hang">', 'href="/v2/hang/docs">Docs</a>', 'href="/v2/hang/flaky">Flaky</a>', 'href="/v2/hang/never">Never loads</a>'],
+  '/v2/hang/guide': ['<h1>Guide</h1>', 'href="/v2/hang/guide/part-2">Part two</a>'],
+  '/v2/hang/guide/part-2': ['<h1>Guide part two</h1>'],
+  '/v2/hang/notes': ['<h1>Notes</h1>'],
+  '/v2/hang/shot/': ['href="/v2/hang/shot/long">Long read</a>', 'href="/v2/hang/shot/short">Short read</a>'],
+  '/v2/hang/shot/long': ['<h1>Long read</h1>', '3600. Lorem ipsum'],
+  '/v2/hang/shot/short': ['<h1>Short read</h1>'],
   '/v2/atlas/': ['<nav aria-label="Main">', 'href="/v2/atlas/st*r">Star</a>', 'action="/v2/atlas/regions"><button type="submit">New region</button>'],
   ...Object.fromEntries(Object.entries(ATLAS_REGIONS).flatMap(([slug, label]) => [
     [`/v2/atlas/${slug}`, [`<h1>${label} region</h1>`, 'href="/v2/atlas/">Atlas hub</a>']],
@@ -169,12 +176,12 @@ test('every route in the README route table is served, and every served route is
   const listed: string[] = [];
   for (const line of section.split('\n')) {
     if (!line.startsWith('|') || /^\| (Route|---) \|/.test(line)) continue;
-    const m = line.match(/^\| `(\/[^`]*)` \| (html|css|svg|json|redirect|stream) \| [^|]+ \| [^|]+ \|$/);
+    const m = line.match(/^\| `(\/[^`]*)` \| (html|css|svg|json|redirect|stream|hang) \| [^|]+ \| [^|]+ \|$/);
     assert.ok(m, `unparseable route-table row: ${line}`);
     listed.push(m[1]);
   }
   assert.equal(new Set(listed).size, listed.length, 'no route listed twice');
-  assert.deepEqual([...listed].sort(), [...allRoutes, ...Object.keys(redirectRoutes), ...Object.keys(crossOriginRedirectRoutes), ...Object.keys(streamRoutes)].sort());
+  assert.deepEqual([...listed].sort(), [...allRoutes, ...Object.keys(redirectRoutes), ...Object.keys(crossOriginRedirectRoutes), ...Object.keys(streamRoutes), ...Object.keys(hangRoutes)].sort());
   assert.deepEqual(Object.keys(MARKERS).sort(), [...allRoutes].sort(), 'every route has planted markers in this test');
 });
 

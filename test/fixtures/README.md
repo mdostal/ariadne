@@ -18,7 +18,10 @@ fx.udpPort         // a UDP listener on 127.0.0.1 (WebTransport target: QUIC run
 fx.udpPackets      // datagrams it has received
 fx.streamedBytes   // body bytes the stream routes have written
 fx.crossOriginHits // the same, for the second listener
-await fx.close()   // closes both listeners
+fx.appVersion = 'fixture-2'      // the app-version meta of every page from now on (default 'fixture-1'; null: none), a redeploy (t-044)
+fx.appVersionOnlyAt = ['/']      // only these paths carry the meta (default null: every page)
+fx.hang = true                   // every app-origin request is held open from now on, never answered: the app is down (t-042)
+await fx.close()   // closes both listeners (and drops every held request)
 ```
 
 `path` is the pathname, `search` the query string including `?` (or `''`), and `at` the arrival time
@@ -34,7 +37,8 @@ page starts at `fx.v2Url` or at that page. Add new pages under `/v2/`, never to 
 other section is `/depth` (depth-semantics-best-first), which nothing links to: crawls start at
 `<fixture>/depth`. Likewise nothing links into `/v2/quest/` (crawl-mode-flows): crawls start at
 `<fixture>/v2/quest/`. The same holds for `/v2/atlas/` (flow-suggester): crawls start at
-`<fixture>/v2/atlas/`.
+`<fixture>/v2/atlas/`. And for `/v2/hang/` (triage t-042, page timeouts): crawls start at
+`<fixture>/v2/hang/` or `<fixture>/v2/hang/shot/`.
 
 ## Route table
 
@@ -149,6 +153,16 @@ other section is `/depth` (depth-semantics-best-first), which nothing links to: 
 | `/v2/atlas/centre/delta` | html | place "Centre delta": link "Up to Centre", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
 | `/v2/atlas/harbor` | html | leaf region "Harbor region": link "Atlas hub" only (the hub's unexplored entry the 25-state betweenness pass suggests) | flow-suggester |
 | `/v2/atlas/st*r` | html | leaf region "Star region": link "Atlas hub" only (its route holds '*': a betweenness-entry the suggester skips, SEC MOD-9) | flow-suggester |
+| `/v2/hang/` | html | hang hub (t-042): nav "Hang" with links Docs, Flaky, Guide, Notes, Never loads; reachable only as startUrl `<fixture>/v2/hang/` | crawler-timeouts tests |
+| `/v2/hang/guide` | html | "Guide": link "Hang hub", link "Part two" to /v2/hang/guide/part-2 | crawler-timeouts tests |
+| `/v2/hang/guide/part-2` | html | "Guide part two": link "Hang hub" (explored after the hub's failures) | crawler-timeouts tests |
+| `/v2/hang/notes` | html | "Notes": link "Hang hub" (must still be found after the app was down) | crawler-timeouts tests |
+| `/v2/hang/shot/` | html | "Reading list": links "Long read" and "Short read"; reachable only as startUrl `<fixture>/v2/hang/shot/` | crawler-timeouts tests |
+| `/v2/hang/shot/long` | html | "Long read": about 65,000 px of plain text; its full-page capture takes seconds, and a timed-out capture holds the same page's next navigation | crawler-timeouts tests |
+| `/v2/hang/shot/short` | html | "Short read": one paragraph, link "Reading list" | crawler-timeouts tests |
+| `/v2/hang/docs` | hang | "Docs": answered once (the first visit), then every later request hangs: a page.goto to its entry URL times out | crawler-timeouts tests |
+| `/v2/hang/flaky` | hang | "Flaky": answered on its first request, held on the next two, answered from the fourth on: its entry URL times out twice and the click replay works | crawler-timeouts tests |
+| `/v2/hang/never` | hang | never answered: the "Never loads" link's navigation never commits | crawler-timeouts tests |
 
 Served by the second listener only (`fx.crossOriginUrl`):
 
@@ -163,6 +177,11 @@ of the probe pages answer 404, but are still recorded in `fx.hits`). HTML pages 
 
 Type `stream` rows are generated as they are written (`streamRoutes`), so a crawl that buffers
 navigations shows up in `fx.streamedBytes` and in its timing.
+
+Type `hang` rows (`hangRoutes` in `pages/index.ts`, triage t-042) answer their first `served` requests
+with their page and then hold later requests open without an answer, until the fixture closes: a
+page that hangs on load. With `answersFrom`, requests from that index on are answered again. The
+counts are per fixture instance, so a test that depends on them starts its own fixture.
 
 Type `redirect` rows answer `302` (or the status given) with an empty body and the listed `Location`
 (`redirectRoutes` and `crossOriginRedirectRoutes` in `pages/index.ts`). Playwright routes only the first hop of a redirect chain, so these prove the

@@ -616,7 +616,19 @@ load"). An unreadable `<lock>.takeover` file (`ARIADNE_HOME/crawl.lock.takeover`
 (`lock-held`). A job created with `--source ui` must have `--max-chunks`. The crawl config's
 `queue.minFreeBytes` (default 10 GiB) stops the worker, resumably, when the runs root's disk runs low,
 and `queue.appVersionChange` (`warn` or `refuse`) decides what happens when the app's version changes
-between two chunks of one member; `jobs list` shows the version each member's last chunk saw.
+between two chunks of one member, or during a chunk: the crawler re-reads the version on every page it
+records from, on the start page every 10 states not confirmed by their own page and at session end.
+With `refuse` a change ends the session before anything of the new build is recorded and the job
+fails `stale-graph`; with `warn` the snapshot records where it happened (`snapshot.appVersionChanges`,
+docs/graph-schema.md). `jobs list` shows the version each member's last chunk saw. One page that
+times out (its load, or its screenshot) costs that state or edge, recorded in
+`stats.pageTimeoutLog`, never the chunk: the crawl goes on in a fresh page, a state it could not
+reach stays queued for up to 3 attempts, spaced 3 other states apart (then `stats.givenUpStates`),
+and only 5 page timeouts in a row end the session (the job then fails `internal`, "page timeouts: 5 in
+a row"); the attempts charged during those 5 are refunded, so an outage never gives a state up. Known limit: a
+timeout on the start page in a member's first session is still an error (the job fails `internal`;
+re-add the set). A manual `crawl --resume` compares the start page with the version the snapshot last
+recorded on, and under `refuse` exits 1.
 
 **Measure from the UI.** The States table has a **Measure** button ("Re-measure" when scores exist)
 beside the stale badge, and the crawl set page a **Measure set** / **Re-measure set** button. It

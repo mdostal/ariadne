@@ -22,7 +22,7 @@ export const MASK_COLOR = '#FF00FF';
 export const WEBP_MAX_PX = 16383;
 
 /** Upper bound for a single capture; a page that never settles must not stall the crawl. */
-const CAPTURE_TIMEOUT_MS = 30_000;
+export const CAPTURE_TIMEOUT_MS = 30_000;
 
 /**
  * Masked in every frame of every shot, open shadow roots included, whatever the config says
@@ -60,6 +60,8 @@ export interface CaptureOptions {
   masks: string[];
   /** Fields the crawler typed into. Only those of the current document are masked. */
   typed?: TypedField[];
+  /** The page.screenshot timeout (default CAPTURE_TIMEOUT_MS; tests shorten it). */
+  timeoutMs?: number;
 }
 
 /**
@@ -282,7 +284,7 @@ export async function captureState(page: Page, opts: CaptureOptions): Promise<Sc
       clip: { x: 0, y: 0, width: WEBP_MAX_PX, height },
       mask,
       maskColor: MASK_COLOR,
-      timeout: CAPTURE_TIMEOUT_MS,
+      timeout: opts.timeoutMs ?? CAPTURE_TIMEOUT_MS,
     });
     // 4. The masks were placed a moment before the pixels were read. If anything they depend on
     //    moved in between, the image may show a field beside its mask: drop it. That is a frame

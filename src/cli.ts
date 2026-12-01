@@ -332,6 +332,8 @@ async function crawlCommand(rest: string[]): Promise<number> {
         console.log(`graph: ${runDir}/graph.json, ${runDir}/graph.sqlite (${graph.snapshot.status})`);
         // robots.txt or safety refused the start URL (D11): nothing was crawled, and that is a failure.
         if (graph.states.length === 0 && /^(robots|blocked):/.test(graph.snapshot.stopReason ?? '')) refused ??= graph.snapshot.stopReason;
+        // t-044: the app version changed under queue.appVersionChange "refuse": the member was refused.
+        if (graph.snapshot.status === 'interrupted' && /^app version changed /.test(graph.snapshot.stopReason ?? '')) refused ??= graph.snapshot.stopReason;
       },
     });
   } catch (e) {
