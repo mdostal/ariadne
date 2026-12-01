@@ -147,6 +147,9 @@ export interface Viewport {
   height: number;
   isMobile?: boolean;
   hasTouch?: boolean;
+  /** Playwright device whose user agent the crawl sends (e.g. "iPad Mini"). Default: iPhone 13
+   * when isMobile, else Desktop Chrome. */
+  device?: string;
 }
 
 export interface SnapshotMeta {
@@ -164,6 +167,8 @@ export interface SnapshotMeta {
   ariadneVersion: string;
   budget: Record<string, number>;
   stats: CrawlStats;
+  /** Active Clerk organizations seen at every settle, when role.orgGuard is set (PANT-1574). */
+  orgGuard?: { expectOrgId: string | null | undefined; forbiddenOrgIds: string[]; seen: (string | null)[]; checks: number };
 }
 
 export interface CrawlStats {

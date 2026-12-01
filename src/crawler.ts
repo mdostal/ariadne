@@ -2,7 +2,7 @@
 import { readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, devices, type Browser, type BrowserContext, type Page } from 'playwright';
-import type { CrawlConfig } from './config.ts';
+import type { CrawlConfig, OrgGuardConfig } from './config.ts';
 import {
   SCHEMA_VERSION,
   type ActionRef, type Control, type CrawlStats, type Edge, type Graph, type RawControl, type RawPage,
@@ -132,6 +132,18 @@ export function candidateActions(
   return out;
 }
 
+export class OrgGuardError extends Error {}
+
+/** Why the live Clerk state breaks role.orgGuard, or null if it is fine. Pure (unit-tested). */
+export function orgViolation(g: OrgGuardConfig, live: { user: string | null; org: string | null }): string | null {
+  if (live.org && g.forbiddenOrgIds.includes(live.org)) return `active organization ${live.org} is forbidden`;
+  if ((g.requireSignedIn ?? true) && !live.user) return 'no signed-in user (session expired? re-run the sign-in)';
+  if (g.expectOrgId !== undefined && live.org !== g.expectOrgId) {
+    return `active organization is ${live.org ?? 'none (personal)'}, expected ${g.expectOrgId ?? 'none (personal)'}`;
+  }
+  return null;
+}
+
 export class Crawler {
   private cfg: CrawlConfig;
   private vp: Viewport;
@@ -222,7 +234,9 @@ export class Crawler {
 
   private async launch(): Promise<void> {
     this.browser = await chromium.launch({ headless: this.cfg.headless });
-    const base = this.vp.isMobile ? devices['iPhone 13'] : devices['Desktop Chrome'];
+    const deviceName = this.vp.device ?? (this.vp.isMobile ? 'iPhone 13' : 'Desktop Chrome');
+    const base = devices[deviceName];
+    if (!base) throw new Error(`viewport ${this.vp.name}: unknown Playwright device "${deviceName}"`);
     this.context = await this.browser.newContext({
       viewport: { width: this.vp.width, height: this.vp.height },
       isMobile: this.vp.isMobile ?? false,
@@ -368,7 +382,34 @@ export class Crawler {
       last = id;
     }
     await sleep(this.cfg.politeness.actionDelayMs);
+    await this.checkOrg();
     return raw;
+  }
+
+  /**
+   * role.orgGuard: the page's active Clerk organization must be the expected one and never a
+   * forbidden one. Runs before any state is recorded, so a violation leaves nothing from the wrong
+   * org in the graph. A violation is fatal: the crawl stops (interrupted) with the reason.
+   */
+  private async checkOrg(): Promise<void> {
+    const g = this.cfg.role.orgGuard;
+    if (!g) return;
+    const live = await this.page
+      .evaluate(() => {
+        const c = (window as unknown as { Clerk?: { loaded?: boolean; user?: { id?: string } | null; organization?: { id?: string } | null } }).Clerk;
+        if (!c?.loaded) return null;
+        return { user: c.user?.id ?? null, org: c.organization?.id ?? null };
+      })
+      .catch(() => null);
+    if (!live) return; // no Clerk on this page (or mid-navigation): nothing to check
+    const meta = (this.graph.snapshot.orgGuard ??= { expectOrgId: g.expectOrgId, forbiddenOrgIds: g.forbiddenOrgIds, seen: [], checks: 0 });
+    meta.checks++;
+    if (!meta.seen.includes(live.org)) meta.seen.push(live.org);
+    const why = orgViolation(g, live);
+    if (why) {
+      this.stopNote = `org guard: ${why}`;
+      throw new OrgGuardError(`org guard: ${why} (at ${this.page.url()})`);
+    }
   }
 
   private async collectSafe(): Promise<RawPage> {

@@ -11,6 +11,20 @@ export interface RoleConfig {
   /** How `ariadne auth` signs this role's test user in and writes storageState (docs/auth.md).
    * Fields not given take SIGN_IN_DEFAULTS from src/auth.ts. */
   signIn?: Partial<SignInConfig> & { email: string };
+  /** Checked after every page settles (PANT-1574). Reads the page's Clerk state; the crawl stops
+   * at once (status interrupted) if the active organization is forbidden, differs from
+   * `expectOrgId` (null = personal, no org), or the session is gone. Pages without Clerk pass. */
+  orgGuard?: OrgGuardConfig | null;
+}
+
+export interface OrgGuardConfig {
+  /** The organization the crawl must stay in. null = no active org. Omit to only check forbidden ones. */
+  expectOrgId?: string | null;
+  /** Organizations the crawl must never be in (a real customer the test user also belongs to). */
+  forbiddenOrgIds: string[];
+  /** Stop when Clerk is loaded but no user is signed in (session expired: the rest would be
+   * signed-out pages). Default true. */
+  requireSignedIn?: boolean;
 }
 
 export interface BudgetConfig {
@@ -382,6 +396,11 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
   for (const [k, v] of Object.entries(cfg.budget)) {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) errs.push(`budget.${k} must be a non-negative number`);
   }
+  if (cfg.role.orgGuard) {
+    const g = cfg.role.orgGuard;
+    if (!Array.isArray(g.forbiddenOrgIds)) errs.push('role.orgGuard.forbiddenOrgIds must be an array');
+    else if (g.expectOrgId && g.forbiddenOrgIds.includes(g.expectOrgId)) errs.push('role.orgGuard.expectOrgId is in forbiddenOrgIds');
+  }
   if (!(cfg.screenshot.quality >= 1 && cfg.screenshot.quality <= 100)) errs.push('screenshot.quality must be 1..100');
   if (cfg.budget.maxStates < 1) errs.push('budget.maxStates must be >= 1');
   if (cfg.politeness.actionDelayMs < 250) errs.push('politeness.actionDelayMs must be >= 250 (crawls are polite)');
@@ -462,9 +481,19 @@ export function buildConfig(partial: DeepPartial<CrawlConfig> & { target: string
   return validate(merge(DEFAULTS as CrawlConfig, partial));
 }
 
+/** Ariadne's home: $ARIADNE_HOME, else the working directory. Holds auth/ (storageState, git-ignored). */
+export function ariadneHome(env: NodeJS.ProcessEnv = process.env): string {
+  return resolve(env.ARIADNE_HOME || '.');
+}
+
+/** `$ARIADNE_HOME` / `${ARIADNE_HOME}` at the start of a path -> ariadneHome(). */
+export function expandHome(p: string, env: NodeJS.ProcessEnv = process.env): string {
+  return p.replace(/^\$\{?ARIADNE_HOME\}?(?=\/|$)/, ariadneHome(env));
+}
+
 export function loadConfig(path: string): CrawlConfig {
   const raw = JSON.parse(readFileSync(path, 'utf8'));
   const cfg = buildConfig(raw);
-  if (cfg.role.storageState) cfg.role.storageState = resolve(dirname(path), cfg.role.storageState);
+  if (cfg.role.storageState) cfg.role.storageState = resolve(dirname(path), expandHome(cfg.role.storageState));
   return cfg;
 }
