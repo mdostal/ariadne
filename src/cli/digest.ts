@@ -3,22 +3,22 @@
 // writes measures.json, a markdown digest and the measures tables in graph.sqlite (src/digest.ts,
 // src/digest-out.ts, docs/measures.md). Takes no lock and starts no browser.
 //
-// `--contrast <file>` is refused while the contrast pass is disabled (CONTRAST_ENABLED in
-// src/contrast.ts). A contrast.json already in the run directory is still joined: that only reads a file.
+// `--contrast <file>` joins that contrast report (`ariadne contrast`, src/contrast.ts); without it,
+// a contrast.json in the run directory is joined when there is one. Either way it only reads a file.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadConfig, validate } from '../config.ts';
-import { CONTRAST_DISABLED_MESSAGE, CONTRAST_ENABLED, readContrast } from '../contrast.ts';
+import { readContrast } from '../contrast.ts';
 import { measure } from '../digest.ts';
 import { measuresMarkdown, writeMeasuresSqlite } from '../digest-out.ts';
 import { readGraphJson, writeFileAtomic } from '../store.ts';
 import { graphPaths } from './run-paths.ts';
 
 export const DIGEST_USAGE =
-  `  ariadne digest --config <file> <runDir|graph.json> [--out <measures.json>] [--md <measures.md>] [--top N] [--no-sqlite]
+  `  ariadne digest --config <file> <runDir|graph.json> [--contrast <contrast.json>] [--out <measures.json>] [--md <measures.md>] [--top N] [--no-sqlite]
                 (one weighted 0-100 score per screen, key flows and dead ends: docs/measures.md;
-                 --contrast <contrast.json> is refused: ${CONTRAST_DISABLED_MESSAGE})`;
+                 joins <runDir>/contrast.json when present)`;
 
 function writeOut(path: string | undefined, text: string): void {
   if (!path) {
@@ -29,7 +29,7 @@ function writeOut(path: string | undefined, text: string): void {
   writeFileSync(path, text);
 }
 
-/** Exit codes: 0 digest written; 2 usage; 1 `--contrast` while contrast is disabled, or any error. */
+/** Exit codes: 0 digest written; 2 usage; any error (a `--contrast` file that is missing) is the CLI's exit 1. */
 export function digestCommand(rest: string[]): number {
   const { values, positionals } = parseArgs({
     args: rest,
@@ -43,10 +43,6 @@ export function digestCommand(rest: string[]): number {
       'no-sqlite': { type: 'boolean', default: false },
     },
   });
-  if (values.contrast !== undefined && !CONTRAST_ENABLED) {
-    console.error(CONTRAST_DISABLED_MESSAGE);
-    return 1;
-  }
   if (!values.config || !positionals[0]) {
     console.error(`Usage:\n${DIGEST_USAGE}`);
     return 2;

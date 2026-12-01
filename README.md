@@ -54,8 +54,8 @@ it reports controls (total and above the fold), words, sections, form fields (re
 optional), depth, modals and links out. A 0-100 complexity score is built from those, with weights
 and scales in config. Per flow it reports steps, clicks, typing fields, screens, branches and dead
 ends. Thresholds flag heavy screens and long flows. [docs/measures.md](docs/measures.md) has every
-definition and the reasons for the weights. Its contrast pass (axe contrast failures in light and
-dark) is disabled until it runs inside the crawl safety layers.
+definition and the reasons for the weights. Its contrast pass (`ariadne contrast`: axe contrast
+failures in light and dark) revisits each state by its entry URL inside the crawl safety layers.
 
 **Chart** is built (PANT-1389, D14). `ariadne chart` turns snapshots into a static, publishable
 site. Screens are nodes, coloured by complexity score and sized by control count. Actions are
@@ -291,8 +291,17 @@ npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport deskt
 npx tsx src/cli.ts digest --config configs/flayr-signed-out.json runs/<snapshot-id> --md docs/runs/<date>-measures.md [--top 20]
 ```
 
-The contrast pass (`ariadne contrast`, and `--contrast <file>` on `digest`) is disabled until it
-runs inside the crawl safety layers: both refuse with that message.
+```sh
+# Contrast: revisits each state by its entry URL, once per theme, and writes runs/<id>/contrast.json.
+# Takes the crawl lock; resumable. The digest joins the report (or one named with --contrast <file>).
+npx tsx src/cli.ts contrast --config configs/flayr-signed-out.json runs/<snapshot-id> [--max-states 50] [--session-limit 500]
+```
+
+The contrast pass loads the target again, so it runs inside the crawl safety layers: every page is
+the probe browser's (`src/crawl/probe-browser.ts`). It obeys the config like a crawl (robots.txt,
+`safety.allowedOrigins`, `excludeRoutes`, the polite pauses), sends GET, HEAD and OPTIONS only,
+and never clicks: a state without an entry URL is skipped and counted
+([docs/measures.md](docs/measures.md#contrast-pass)).
 
 ### Charting snapshots
 

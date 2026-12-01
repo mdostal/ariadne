@@ -12,16 +12,16 @@ This is not `ariadne measure`. On main this command had that name; since the mer
 (`scores.json`, scored at read time), and this one is `ariadne digest`. Its config key is still
 `measure`, and its output is still `measures.json`.
 
-**The contrast pass is disabled.** `ariadne contrast` and `ariadne digest --contrast <file>` refuse
-with "contrast is disabled until it runs inside the crawl safety layers" until the pass is ported
-onto the probe browser (D13). The Contrast pass section below describes it as written on main.
+The contrast pass (`ariadne contrast`) loads the target again, so it runs inside the crawl safety
+layers: every page is the probe browser's (D13, and [Contrast pass](#contrast-pass) below). The
+digest itself starts no browser.
 
 ```sh
 # 1. Crawl (as before)
 npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport desktop
-# 2. Contrast (disabled for now, see above): revisit each state in each theme and run axe (polite, resumable, takes the crawl lock)
+# 2. Contrast: revisit each state by its entry URL in each theme and run axe (read-only, polite, resumable, takes the crawl lock)
 npx tsx src/cli.ts contrast --config configs/flayr-signed-out.json runs/<snapshot-id> [--max-states 50] [--session-limit 500]
-# 3. Digest: pure computation, no browser. Picks up runs/<id>/contrast.json if present.
+# 3. Digest: pure computation, no browser. Picks up runs/<id>/contrast.json if present (or --contrast <file>).
 npx tsx src/cli.ts digest --config configs/flayr-signed-out.json runs/<snapshot-id> --md docs/runs/<date>-measures.md
 ```
 
@@ -128,7 +128,7 @@ edges only (`isTraversable` in `src/measure/graph.ts`).
 
 `ariadne contrast` revisits each state once per theme (shallowest first, up to
 `contrast.maxStates`) and runs axe-core's `contrast.rules` (default `color-contrast`) through
-`@axe-core/playwright`.
+`@axe-core/playwright`. It is read-only: it loads entry URLs and never clicks, types or selects.
 
 - **Themes** (`contrast.themes`): `colorScheme` emulation, plus `localStorage` entries written by
   an init script before any page script runs. flayr ignores `prefers-color-scheme` (next-themes,
@@ -139,19 +139,50 @@ edges only (`isTraversable` in `src/measure/graph.ts`).
   animations that honour it are finished. axe audits at the top of the page. Scroll-driven
   effects (flayr's home card stack fades cards by scroll position) are measured as they are at
   that moment, so treat failures on such elements as "at rest, scrolled to top".
-- **Reaching a state:** load the nearest ancestor with an `entryUrl`, then replay the recorded
-  actions. These are only actions the crawler already performed safely. The revisited page must
-  match the state's signature (`match: exact`) or at least its route and open dialogs
-  (`match: route`); otherwise it is `unreachable`.
+- **Reaching a state:** load the state's own `entryUrl`, nothing else. A state without one (a
+  menu, dialog or tab a click opened on the same URL) is `skipped` with `skip: no-entry-url`: the
+  pass does not replay clicks, because a replayed click would have to pass the crawler's risk
+  checks again and the pass has none of its own. The revisited page must match the state's
+  signature (`match: exact`) or at least its route and open dialogs (`match: route`); otherwise it
+  is `unreachable`.
+- **Skipped states are counted, not hidden.** A result with `status: skipped` carries `skip`:
+  `no-entry-url`, `off-origin` (outside the start origin and `safety.allowedOrigins`),
+  `excluded-route` (`excludeRoutes`), `robots` (robots.txt disallows it) or `blocked` (a redirect
+  hop into `safety.blockRequestPatterns`). The origin, route and robots rules apply to the entry
+  URL, to every redirect hop of it and to the URL the page ends on; a refused URL is never
+  requested. An entry URL that itself matches `blockRequestPatterns` is aborted and recorded as
+  `error`. The report's
+  `skipped` holds the number of states per reason, and `ariadne contrast` prints it. The digest
+  treats a skipped state like any other unaudited one: its contrast is `null`, not zero.
 - **Per failing element:** the axe target, an HTML snippet, its box in page coordinates,
   foreground and background, the WCAG 2 ratio and the required ratio, and the APCA Lc (colorjs.io,
   informational; WCAG 2 decides pass/fail). Every failure is counted; at most
   `contrast.maxNodesPerState` are kept. `needsReview` counts axe's undecided elements (text over
   images or gradients).
-- **Polite and safe:** one browser, one page, the same request guards as the crawler (analytics
-  and every mutating request aborted), `actionDelayMs` after each load and action, a pause while
-  the load is above `maxLoadAvg`, and the crawl lock. The report is written after every state, so
-  a stopped run resumes where it left off (`--session-limit` stops cleanly).
+- **Inside the crawl safety layers.** Every page is the one page of a probe browser
+  (`openProbePage` in `src/crawl/probe-browser.ts`, D3 and D11), opened once per theme with the
+  snapshot's viewport, touch and user-agent class, the theme's `colorScheme` and `localStorage`
+  init script, and `contrast.reducedMotion`. The pass opens no browser, context or page of its
+  own, and axe runs in the probe's page (legacy mode, so axe opens no helper page). It obeys the
+  same config as a crawl:
+  - `safety.respectRobots`: robots.txt is fetched and obeyed for every navigation and redirect
+    hop; a reasoned opt-out applies as it does in a crawl.
+  - `safety.allowedOrigins` and `excludeRoutes`: a URL outside the start origin and the allowed
+    origins, or on an excluded route, is refused before any request (its robots.txt included).
+  - `safety.blockRequestPatterns`, and no request but GET, HEAD and OPTIONS. This is stricter
+    than a crawl: `safety.mutatingAllowPatterns` does not apply, and `blockMutatingRequests:
+    false` does not switch it off. `blockedRequests` in the report counts what was refused.
+  - WebSockets, WebTransport, SharedWorkers, beacons, speculation rules, prerendering, service
+    workers, downloads, popups and sub-frame navigations are blocked as in the probe browser
+    (an iframe loaded from a URL stays empty, so its text is not audited); native dialogs are
+    dismissed.
+  - `politeness`: the pause while the host load is above `maxLoadAvg`, then `actionDelayMs`
+    (raised by robots.txt's Crawl-delay) before every load, one page at a time.
+  - `role.storageState`, `userAgentSuffix` and `signature.*`, as in the crawl.
+- **Resumable.** It takes the crawl lock. The report is written after every state (atomically,
+  mode 0600), so a stopped run resumes where it left off (`--session-limit` stops cleanly). A
+  report of another snapshot or another `contrastVersion` is not resumed: the pass starts a new
+  one. `contrastVersion` is 2 since states are revisited by entry URL only.
 
 ## Outputs
 

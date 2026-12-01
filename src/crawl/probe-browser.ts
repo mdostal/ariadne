@@ -1,5 +1,6 @@
 // A read-only probe browser: one short-lived Chromium page with the crawl's safety layers (D3, D11),
-// for tools that load a target page without crawling it (breakpoint detection, src/crawl/breakpoints.ts).
+// for tools that load a target page without crawling it: breakpoint detection (src/crawl/breakpoints.ts),
+// the run queue's app-version probe (src/crawl/queue.ts) and the contrast pass (src/contrast.ts).
 //
 // MIRRORS src/crawler.ts (keep the two in step until they share one module; triage item
 // "extract launchLayers"):
@@ -14,6 +15,10 @@
 //   Crawler.onPausedResponse() redirect hops of a document (safety, robots) and withoutUnroutedHeaders
 //   Crawler.hopBlock()         a redirect hop's safety verdict
 //   Crawler.robotsBlock(), loadRobots(), goto()   robots.txt before any navigation, Crawl-delay
+//   SafetyRules.isAllowedUrl (src/safety.ts), candidateActions' excludeRoutes test: a crawl never
+//                              follows a link off its allowed origins or onto an excluded route, and
+//                              records nothing from a page that left them. The probe follows no links,
+//                              so it applies both to every main-frame navigation instead (configBlock).
 // The building blocks themselves are imported, not copied: src/crawl/unrouted.ts and src/crawl/robots.ts.
 // test/breakpoints.test.ts runs this browser against every hostile /v2/probe/* fixture page the
 // crawl's safety tests use (table-driven), so a page added for a new crawl layer fails there until
@@ -23,8 +28,13 @@
 // - every non-GET/HEAD/OPTIONS request is aborted; safety.mutatingAllowPatterns does not apply, so
 //   no request is ever sent on the page's behalf (no routeMutating walker) and every beacon is dropped;
 // - every popup and every sub-frame navigation is aborted (iframes keep their box, not their page);
+// - a main-frame navigation (goto, a redirect hop, one the page starts itself) is refused before any
+//   request, robots.txt included, unless its origin is the probe's first URL's, the config's start
+//   origin or one of safety.allowedOrigins, and its pathname matches none of excludeRoutes. A crawl
+//   lets such a page load and then leaves it (a `left-app` edge); the probe never requests it.
+//   Sub-resources (style sheets, images, scripts) are not origin-checked, as in a crawl;
 // - robots.txt is checked for the origin of every main-frame navigation and redirect hop, fetched on
-//   first use, whether or not the origin is an allowed origin. A reasoned opt-out
+//   first use, whether or not the origin is one of the config's. A reasoned opt-out
 //   (safety.respectRobots false) covers only the config's start origin and safety.allowedOrigins, the
 //   targets it was written for; robots.txt is honoured on every other origin.
 import { devices, chromium, type Browser, type BrowserContext, type CDPSession, type Page, type Request, type Response } from 'playwright';
@@ -41,19 +51,42 @@ const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS'];
 const TUNNEL_ORIGIN_RE = /^(https?:\/\/)?127\.0\.0\.1:(\d+)$/;
 
 /**
- * The probe refused to load a URL: robots.txt disallows it (or a hop of it), safety refused a hop, or
- * robots.txt could not be reached at all (no answer: the origin is down, so it fails closed).
+ * Why the probe refused a URL: `origin` it (or a hop of it) is outside the allowed origins;
+ * `excluded` its pathname (or a hop's) matches excludeRoutes; `robots` robots.txt disallows it (or a
+ * hop of it); `blocked` safety refused a hop; `unreachable` robots.txt could not be reached at all
+ * (no answer: the origin is down, so it fails closed).
  */
+export type ProbeRefusedKind = 'origin' | 'excluded' | 'robots' | 'blocked' | 'unreachable';
+
+/** The probe refused to load a URL (see ProbeRefusedKind). */
 export class ProbeRefusedError extends Error {
-  constructor(readonly kind: 'robots' | 'blocked' | 'unreachable', readonly url: string, readonly reason: string) {
+  constructor(readonly kind: ProbeRefusedKind, readonly url: string, readonly reason: string) {
     super(`${kind}: ${url} refused (${reason})`);
   }
 }
 
+/** The user-agent bases a crawl uses (uaDeviceFor in src/crawler.ts, D9). */
+export type ProbeDevice = 'Desktop Chrome' | 'iPad (gen 7)' | 'iPhone 13';
+
 export interface ProbeOptions {
-  /** The first URL the probe will load: its origin is a tunnel destination. */
+  /**
+   * The first URL the probe will load: its origin is a tunnel destination and, with the config's
+   * start origin and safety.allowedOrigins, one of the origins the page may navigate to.
+   */
   url: string;
-  viewport: { width: number; height: number };
+  /** The page size. `isMobile` and `hasTouch` are a crawl viewport's (default false: a desktop page without touch). */
+  viewport: { width: number; height: number; isMobile?: boolean; hasTouch?: boolean };
+  /** The user-agent base (default 'Desktop Chrome'); userAgentSuffix is appended to it. */
+  device?: ProbeDevice;
+  /** prefers-color-scheme emulation (default: Playwright's, 'light'). */
+  colorScheme?: 'light' | 'dark' | 'no-preference';
+  /** prefers-reduced-motion emulation (default: Playwright's, 'no-preference'). */
+  reducedMotion?: 'reduce' | 'no-preference';
+  /**
+   * A script run in every frame before the page's own scripts, after the guard script (so it cannot
+   * undo a guard). The contrast pass sets a theme's localStorage entries with it.
+   */
+  initScript?: string;
   log?: (m: string) => void;
 }
 
@@ -66,7 +99,19 @@ export interface ProbePage {
    * `hostLoadWait: false` skips the host-load wait (the caller waited already).
    */
   goto(url: string, opts?: { hostLoadWait?: boolean }): Promise<Response | null>;
-  /** Requests the safety layers refused so far (route layer, browser-wide session, guard, WebSockets, popups). */
+  /**
+   * Why goto(url) would refuse `url` before any page request (allowed origins, excludeRoutes,
+   * robots.txt), or null. It requests nothing but, on first use of an allowed origin, its robots.txt.
+   * For a caller to check where a page ended up (a client-side route change sends no request).
+   */
+  refusalFor(url: string): Promise<ProbeRefusedError | null>;
+  /**
+   * The latest main-frame navigation or redirect hop refused since the last goto began, or null. After
+   * a goto that succeeded, it is a navigation the page started itself (a script or meta redirect): the
+   * probe aborted it, and the page now shows the browser's error page, not the target.
+   */
+  readonly navigationRefused: ProbeRefusedError | null;
+  /** Requests the safety layers refused so far (route layer, browser-wide session, guard, WebSockets, popups, navigations off the allowed origins or onto excludeRoutes). */
   readonly blocked: number;
   close(): Promise<void>;
 }
@@ -135,6 +180,27 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
       return [];
     }
   }));
+  /** The origins a main-frame navigation may go to: the probe's first URL's and the config's. */
+  const allowedOrigins = new Set([startOrigin, ...optedOut]);
+  const excludeRes = cfg.excludeRoutes.map((p) => new RegExp(p, 'i'));
+  /**
+   * Why the config refuses a main-frame navigation to `url`, or null: not http(s), outside the
+   * allowed origins (SafetyRules.isAllowedUrl, plus the probe's first origin), or a pathname on
+   * excludeRoutes (the test candidateActions applies to links). Decided without any request.
+   */
+  const configBlock = (url: string): { kind: 'origin' | 'excluded'; reason: string } | null => {
+    let u: URL;
+    try {
+      u = new URL(url);
+    } catch {
+      return { kind: 'origin', reason: 'not a URL' };
+    }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return { kind: 'origin', reason: `a ${u.protocol} URL is never loaded` };
+    if (!allowedOrigins.has(u.origin)) return { kind: 'origin', reason: `${u.origin} is outside the allowed origins (${[...allowedOrigins].join(', ')})` };
+    const ex = excludeRes.find((r) => r.test(u.pathname));
+    if (ex) return { kind: 'excluded', reason: `${u.pathname} matches excludeRoutes /${ex.source}/` };
+    return null;
+  };
   /** Origins whose robots.txt got no answer at all (network error, timeout): refused as unreachable. */
   const silent = new Set<string>();
   /** Why robots.txt refuses `url` (or its Crawl-delay is above the cap), or null. */
@@ -154,6 +220,14 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
     delayMs = Math.max(delayMs, effectiveActionDelayMs(cfg.politeness.actionDelayMs, policy.crawlDelaySec));
     const v = robotsVerdict(policy, url);
     return v.allowed ? null : v.reason;
+  };
+
+  /** Why goto(url) refuses `url` before any page request: the config first (no request at all), then robots.txt. */
+  const refusalFor = async (url: string): Promise<ProbeRefusedError | null> => {
+    const cb = configBlock(url);
+    if (cb !== null) return new ProbeRefusedError(cb.kind, url, cb.reason);
+    const why = await robotsBlock(url);
+    return why === null ? null : new ProbeRefusedError(silent.has(new URL(url).origin) ? 'unreachable' : 'robots', url, why);
   };
 
   /** Main-frame navigations and hops refused: first URL of the chain -> why. */
@@ -205,19 +279,24 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
     await browserCdp.send('Fetch.enable', { handleAuthRequests: true, patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
 
     const context: BrowserContext = await browser.newContext({
-      viewport: opts.viewport,
-      isMobile: false,
-      hasTouch: false,
+      viewport: { width: opts.viewport.width, height: opts.viewport.height },
+      isMobile: opts.viewport.isMobile ?? false,
+      hasTouch: opts.viewport.hasTouch ?? false,
       deviceScaleFactor: 1,
-      userAgent: `${devices['Desktop Chrome'].userAgent} ${cfg.userAgentSuffix}`.trim(),
+      userAgent: `${devices[opts.device ?? 'Desktop Chrome'].userAgent} ${cfg.userAgentSuffix}`.trim(),
       acceptDownloads: false,
       storageState: cfg.role.storageState ?? undefined,
       serviceWorkers: 'block',
+      ...(opts.colorScheme !== undefined ? { colorScheme: opts.colorScheme } : {}),
+      ...(opts.reducedMotion !== undefined ? { reducedMotion: opts.reducedMotion } : {}),
     });
     context.setDefaultNavigationTimeout(cfg.politeness.navigationTimeoutMs);
     context.setDefaultTimeout(cfg.politeness.settleTimeoutMs + 2000);
     await context.exposeBinding(GUARD_BINDING, count);
     await context.addInitScript(guardScript({ dropBeacons: true, beaconAllow: [] }));
+    // The caller's script comes second: init scripts run in the order they were added, so the guard
+    // has already captured every built-in it relies on.
+    if (opts.initScript !== undefined) await context.addInitScript(opts.initScript);
     await context.routeWebSocket(() => true, async (ws) => {
       count();
       await ws.close({ code: 1008, reason: 'blocked by the probe' }).catch(() => {});
@@ -240,6 +319,14 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
       }
       if (!main) {
         count();
+        return route.abort('blockedbyclient');
+      }
+      // A navigation the page started itself (location, a meta refresh, a GET form) is judged like goto's.
+      const cb = configBlock(url);
+      if (cb !== null) {
+        count();
+        refused.set(url, new ProbeRefusedError(cb.kind, url, cb.reason));
+        log(`  ${cb.kind}: ${url} (${cb.reason}); aborted`);
         return route.abort('blockedbyclient');
       }
       const why = await robotsBlock(url);
@@ -275,6 +362,14 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
                 await fail();
                 return;
               }
+              const cb = configBlock(next);
+              if (cb !== null) {
+                count();
+                refused.set(url, new ProbeRefusedError(cb.kind, url, `redirect to ${next}: ${cb.reason}`));
+                log(`  ${cb.kind}: ${url} redirects to ${next} (${cb.reason}); aborted`);
+                await fail();
+                return;
+              }
               const why = await robotsBlock(next);
               if (why !== null) {
                 refused.set(url, new ProbeRefusedError('robots', url, `redirect to ${next}: ${why}`));
@@ -306,14 +401,18 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
       get blocked() {
         return blocked;
       },
+      get navigationRefused() {
+        return [...refused.values()].at(-1) ?? null;
+      },
       close,
+      refusalFor,
       async goto(url: string, gotoOpts: { hostLoadWait?: boolean } = {}): Promise<Response | null> {
-        // D4: wait while the host is overloaded, then robots.txt, then the pause, then the page.
-        if (gotoOpts.hostLoadWait !== false) await waitForLoad(cfg.politeness, log);
-        const why = await robotsBlock(url);
-        if (why !== null) throw new ProbeRefusedError(silent.has(new URL(url).origin) ? 'unreachable' : 'robots', url, why);
-        await sleep(delayMs);
+        // D4: wait while the host is overloaded, then the config and robots.txt, then the pause, then the page.
         refused.clear();
+        if (gotoOpts.hostLoadWait !== false) await waitForLoad(cfg.politeness, log);
+        const refusal = await refusalFor(url);
+        if (refusal !== null) throw refusal;
+        await sleep(delayMs);
         try {
           return await thePage.goto(url, { waitUntil: 'load' });
         } catch (e) {

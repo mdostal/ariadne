@@ -677,7 +677,8 @@ SELECT route, title, depth FROM states WHERE snapshot_id = ? AND depth_capped = 
 `graph.sqlite`. They are not part of `SQL_SCHEMA`: the DDL is `MEASURES_SQL` in
 `src/digest-out.ts`, and definitions are in [measures.md](measures.md). The crawler writes a fresh
 `graph.sqlite` at every checkpoint, so a resumed crawl drops them; run `ariadne digest` again.
-`contrast_failures` stays empty while the contrast pass is disabled.
+`contrast_failures` is filled from the contrast report the digest joins (`contrast.json` in the run
+directory, or `--contrast <file>`), and is empty when there is none.
 
 ```sql
 screen_measures(snapshot_id, state_id, route, score, heavy, heavy_reasons_json, controls,
@@ -711,7 +712,7 @@ to `graph.sqlite`, see [Measures tables](#measures-tables)).
 | `walkthroughs.json` | the end of every `--mode flows` or `--mode full --flows-first` crawl session | below (C7) |
 | `suggestions.json` | the crawler only (the flow suggester), while the crawl runs and at the end of every session; never the CLI or the UI | below (C6) |
 | `measures.json` (`measuresVersion` 1) | `ariadne digest` (PANT-1388, D13; `ariadne measure` on main before the merge) | `MeasuresReport` in `src/digest.ts`: per-screen measures and score terms, per-flow measures, dead ends. [measures.md](measures.md). It also adds the [Measures tables](#measures-tables) to `graph.sqlite` |
-| `contrast.json` (`contrastVersion` 1) | `ariadne contrast`, which is disabled until it runs inside the crawl safety layers (D13) | `ContrastReport` in `src/contrast.ts`: `states[stateId][theme]` = status, failure count and failing elements with box, colours, WCAG ratio and APCA Lc. [measures.md](measures.md#contrast-pass) |
+| `contrast.json` (`contrastVersion` 2, mode 0600) | `ariadne contrast` (D13): a read-only revisit of each state's entry URL inside the crawl safety layers | `ContrastReport` in `src/contrast.ts`: `skipped` (states per skip reason), `blockedRequests`, and `states[stateId][theme]` = status (`ok`, `skipped` with its `skip` reason, `unreachable`, `theme-not-applied`, `error`), failure count and failing elements with box, colours, WCAG ratio and APCA Lc. [measures.md](measures.md#contrast-pass) |
 
 The guide (`ariadne guide`, [guide.md](guide.md), D15) reads `graph.json` only. Its drift reports go
 to one JSON-lines file for all snapshots (`guide.server.driftLog`, default `runs/guide-drift.jsonl`,

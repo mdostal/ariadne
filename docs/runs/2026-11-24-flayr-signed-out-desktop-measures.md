@@ -6,8 +6,9 @@ covered the 12 shallowest states, in light (`twilight`) and dark (`flare`). The 
 3 to 11 at each check before a step (limit 30). One browser, the flayr config's politeness (1 s between actions), and mutating requests aborted
 by the request guards.
 
-Reproduce (as run on main; the last command is now `ariadne digest`, and the contrast pass is
-disabled until it runs inside the crawl safety layers, D13):
+Reproduce (as run on main; the last command is now `ariadne digest`. Since 2026-12-01 the contrast
+pass revisits states by entry URL only, inside the crawl safety layers (D13), so states a click
+opened are skipped and its numbers can differ from the ones below):
 
 ```sh
 npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport desktop --max-states 40 --max-depth 2 --time-limit 480
