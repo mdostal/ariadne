@@ -1,7 +1,7 @@
 # Proof: the home view judged end to end (story proof-grade-home)
 
 Checkpoint C1 reads this file. Everything below was run once on 2026-12-02 (UTC) on the shared host.
-Sections 2 to 4 were committed before the first model call (commit `9b8b4db`), as the audit requires
+Sections 2 to 4 were committed before the first model call (commit `631f636`), as the audit requires
 (MOD-9, MAJ-4). The vault entries are named here only as "the shared Gemini entry", "the GCP-backed
 Gemini entry" and "the Claude entry".
 
@@ -27,7 +27,10 @@ HTTP 400 is known (section 5, last row).
 ## 2. The owner's answer that applies (MAJ-4)
 
 `docs/ui-quality/owner-decisions.md`, entry "Provider-side budget": **answered 2026-12-01: proceed on the
-local controls**, with the plan's ceiling of USD 100 and no provider-side budget set. The runner reads that
+local controls**, with the plan's ceiling of USD 100 and no provider-side budget set. How it was given: the
+orchestrator told the owner on 2026-12-02 (about 01:54Z) that it would treat that as answered unless told
+otherwise, and the owner's next message did not object; it is not an explicit confirmation, and one is
+requested before calibration-run spends (owner-decisions.md). The runner reads that
 entry before it resolves a key (`checkOwnerDecision`). Every session record of this story carries it as
 `owner_decision: { date: 2026-12-01, answer: proceed on the local controls … }`. The local controls in
 force: a reservation before the first call and a settled line after (host ledger
@@ -123,7 +126,8 @@ process group.
 ## 7. The image
 
 - Instance: `scripts/ui-sandbox.sh start --mode look` (started by the smoke run, from the build of
-  `69b77ed`; `build` passed its trace check with `0ff7397` cherry-picked as `118a0a1`).
+  `69b77ed`, now `b060145` after the rebase; `build` passed its trace check with `0ff7397`, then
+  cherry-picked, now on the integration branch).
   `state.json`: `data: fixture`, `stub: deny-all`, `content_sha256: 83d32bcb1d2a643079a5627681b792366c048f5231971130f038ea91c436a221`,
   `seed_id: null`, `build_dir: null`. `start` populated it by running `ui/e2e/fixtures/make-runs.ts`;
   this story ran no generator and wrote nothing under its `home/` or `runs/`.
@@ -203,7 +207,7 @@ No file stores that figure; `ledger.ts sum` prints it.
 
 | Run (session id) | Kind | Settled calls | Settled USD | What really happened |
 |---|---|---|---|---|
-| `…064338Z-4f2d8c17` | smoke | 1 (estimated) | 0.06 | **No call**: the key was not resolved. The smoke run counted its call before resolving the key; fixed in `69b77ed` (it now settles 0). The line stays: the ledger is append-only. |
+| `…064338Z-4f2d8c17` | smoke | 1 (estimated) | 0.06 | **No call**: the key was not resolved. The smoke run counted its call before resolving the key; fixed in `b060145` (it now settles 0). The line stays: the ledger is append-only. |
 | `…064936Z-dd61a947` | smoke | 1 (estimated) | 0.06 | One Gemini verify call (no token figures at this SimMan) |
 | `…065405Z-1ad0b649` | judge, google | 5 (measured) | 0.004238 | 5 Gemini calls |
 | `…065426Z-6f5ec78d` | judge, anthropic | 5 (estimated) | 0.30 | 5 requests refused with HTTP 400, not billed |
@@ -218,7 +222,7 @@ overstates. Plan total against the USD 100 ceiling: USD 0.484238 counted.
 All Ariadne commands ran through the lane wrapper (`scripts/env.sh`). Entry names are replaced.
 
 1. `scripts/ui-sandbox.sh build`: refused by its postbuild trace check at `635c579`; passed after
-   `0ff7397` (cherry-picked as `118a0a1`).
+   `0ff7397` (cherry-picked at the time; the lane is now rebased on the integration branch, which holds it).
 2. `node --import tsx scripts/ui-quality/ledger.ts init`: created the host ledger, mode 0600.
 3. `node --import tsx scripts/ui-quality/simman-smoke.ts --story proof-grade-home --mode look --scenario
    scenarios/ui-quality/proof/home.yaml --simman /pantheon/code/worktrees/simman/pin-c81d15e --candidate
@@ -257,18 +261,50 @@ All Ariadne commands ran through the lane wrapper (`scripts/env.sh`). Entry name
 
 ## 13. Writes outside /pantheon
 
-Compared against a marker taken before the first live command (`find -newer`). `/root` is not readable
-by this account; nothing here writes there. Entries owed to this story:
+Compared against a marker taken before the first live command (`find -newer`); corrected after the
+security review. `/root` is not readable by this account; nothing here writes there. Caused by this story's
+code or commands:
 
-- `~/.portunus/audit.log`, `.clock`: existing files of Portunus's tamper-evident audit chain, appended by
-  every resolution and search, by design.
-- `~/.portunus/liveness-status.json` (and its `.lock`): **new**, created by one
+- **Portunus's audit log** (`~/.portunus/audit.log`, `.clock`): every resolution through the runner's
+  resolver appends to Portunus's tamper-evident audit chain, by design. At the time of the live run the
+  resolver passed no `USER`, so those entries name the actor `unknown`; the resolver now passes `USER` and
+  `DOSTAL_TASK=<session id>` (security review fix 6).
+- **gcloud's `~/.config/gcloud/gce`**: rewritten during the refused attempt with the GCP-backed Gemini
+  entry, when gcloud probed for the GCE metadata server. The resolver now sets
+  `CLOUDSDK_CORE_CHECK_GCE_METADATA=false` (fix 6). The earlier text of this section said no file under
+  gcloud's folder changed; that was wrong.
+- `~/.portunus/liveness-status.json` (and its `.lock`): **new**, created by one manual
   `portunus liveness check` of the Claude entry while looking into the HTTP 400 (it has no Anthropic
   adapter). It is Portunus's own state file; left in place.
-- gcloud's state for the GCP-backed Gemini entry: the refused attempt ran gcloud with its config
-  directory and file logging off; no new file appeared under it.
 
 Not owed to this story: two new entries in `/tmp/node-compile-cache` at 00:52:36 local are npm's own
 (`@npmcli/…`, `open-url.js`) in a cache of 45,095 entries shared by the host. This story's npm runs were
 at 00:44 and 00:49, with `TMPDIR` inside the session folder. The rest is other applications' caches
 (browser, chat client, T3).
+
+## 14. Security review fixes (after the live run; no model call)
+
+The security review (`.pHive/episodes/ui-quality-passes/proof-grade-home/review.yaml`) found no leak of the
+real key. Its fixes, with their tests in `test/ui-sandbox.test.ts` ("security review fixes"):
+
+1. **A key written as `\uXXXX` escapes.** The session-wide key search now also reads files with escapes
+   as decoded JSON; every child JSON the runner parses is checked again after parsing (`readChildJson`);
+   runner messages name a report field (`flowPassed`, `steps[i].page_origin`, `model.reported`), never its
+   value; `smoke.json` goes through the checked writer before the key is dropped.
+2. **The runner's own core dumps.** `main` runs `prlimit --pid <self> --core=0:0` first, and `resolveKey`
+   refuses (exit 3, `core-dumps-on`) unless `/proc/self/limits` then reads 0.
+3. **Worst-case settling.** A judge invocation is charged its worst case (asks x 4) before it starts and
+   keeps it unless its report gives the usage; the key is resolved before any charge. A smoke step counts
+   its worst case (a vision step 10: 3 tap attempts of up to 3 grounding calls, and a verify), and a run
+   whose report does not account for every step settles the whole reservation.
+4. **The ledger lock** is a kernel lock (`flock -x -o`) held by a helper process; a stale or planted lock
+   file is never taken over.
+5. **The resolver's interpreter** is `<passwd home>/.local/share/uv/tools/pantheon-portunus/bin/python`,
+   never looked up on PATH.
+6. **Resolver writes**: as section 13.
+7. **Owner-decision provenance**: section 2 and owner-decisions.md.
+8. Nits: a leading newline when the ledger's last line lacks one; an estimated line must carry
+   usd = calls x max_cost_per_call_usd on read; a multi-line owner answer is kept whole; a resolver error
+   repeats no entry name, account e-mail or project id.
+
+The live figures above (sections 1 to 12) were measured before these fixes and are unchanged by them.

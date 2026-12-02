@@ -48,14 +48,23 @@
 // At the end (and on SIGINT, SIGTERM or a failure) the child's process group is ended, any process left with
 // the session's HOME is killed, and the `settled` line of kind `judge` is appended.
 //
+// The runner's own core dumps. It holds the key in its memory, so `main` first runs `prlimit --pid <self>
+// --core=0:0` and resolveKey refuses (exit 3, rule core-dumps-on) unless /proc/self/limits then reads 0.
+//
 // The resolver. Portunus's CLI has no form that hands a value to a child's environment without an argument
 // vector (`resolve --exec`) or a temp file (`resolve` text mode, the file target of `inject`), so none is
-// used. The runner starts the Portunus tool's own Python (the interpreter on the `portunus` command's first
-// line) with `-I -B -c <RESOLVER_PY>`, in its own session (no controlling terminal), core dumps off (prlimit), gcloud
-// prompts disabled, and the entry name on stdin; it calls Resolver.resolve_call and writes the value to its
-// stdout, a pipe this process reads (it refuses a terminal). A prompt, a refusal, a missing entry or no answer
-// within 90 s exits 3 (`no unattended key`) before any child starts. The entry name is a flag, never written
-// to a committed file.
+// used. The runner starts the Portunus tool's own Python at its fixed install location
+// (<passwd home>/.local/share/uv/tools/pantheon-portunus/bin/python; never looked up on PATH) with
+// `-I -B -c <RESOLVER_PY>`, in its own session (no controlling terminal), core dumps off (prlimit), gcloud
+// prompts and its GCE metadata probe off, USER and DOSTAL_TASK=<session id> set for Portunus's audit log,
+// and the entry name on stdin; it calls Resolver.resolve_call and writes the value to its stdout, a pipe this
+// process reads (it refuses a terminal). A prompt, a refusal, a missing entry or no answer within 90 s exits 3
+// (`no unattended key`) before any child starts; the error text repeats no entry name, account or project.
+// The entry name is a flag, never written to a committed file.
+//
+// Leaks in escaped form. The key search reads every session file as bytes and, for a file with \u escapes,
+// as decoded JSON; every child JSON the runner parses is checked again after parsing, and the runner's own
+// messages name a report field, never its value.
 //
 // Exit codes: 0 judged · 1 refused before the key · 2 usage · 3 no unattended key · 4 a judge invocation
 // failed, or an image hash changed · 5 ceiling reached inside the session · 6 key value found in output ·
@@ -134,23 +143,29 @@ export interface Deps {
   say: (line: string) => void;
   /** The sandbox script, for stop (and for start, in simman-smoke.ts). */
   sandboxScript: string;
+  /** util-linux prlimit (PRLIMIT); a test points it elsewhere to show the refusal when it fails. */
+  prlimit: string;
 }
 
-/** The interpreter of the `portunus` command (its first line), or null. */
-export function portunusPython(pathVar: string | undefined): string | null {
-  for (const dir of (pathVar ?? '').split(':')) {
-    if (!dir) continue;
-    const f = join(dir, 'portunus');
-    let head = '';
-    try {
-      head = readFileSync(f, 'utf8').split('\n', 1)[0] ?? '';
-    } catch {
-      continue;
-    }
-    const m = head.match(/^#!(\/\S+\/python[0-9.]*)\s*$/);
-    return m && m[1] && existsSync(m[1]) ? m[1] : null;
+/** Where the Portunus tool is installed (uv), relative to the account's passwd home. Never taken from PATH. */
+export const PORTUNUS_TOOL_REL = '.local/share/uv/tools/pantheon-portunus';
+/**
+ * The Portunus tool's own interpreter, at its fixed location <home>/<PORTUNUS_TOOL_REL>/bin/python, or null
+ * when it is not there. The caller's PATH is never consulted, so a `portunus` planted earlier on PATH changes
+ * nothing. (The venv's python is a link to the system interpreter; -I and the venv's own folder make it load
+ * the tool's site-packages.)
+ */
+export function portunusPython(home: string = userInfo().homedir): string | null {
+  const tool = join(home, PORTUNUS_TOOL_REL);
+  const py = join(tool, 'bin', 'python');
+  try {
+    if (!existsSync(join(tool, 'pyvenv.cfg')) || !lstatSync(join(tool, 'bin')).isDirectory()) return null;
+    const st = lstatSync(py);
+    if (!st.isFile() && !st.isSymbolicLink()) return null;
+    return existsSync(py) ? py : null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 /**
@@ -186,7 +201,7 @@ except BaseException as e:
 export function productionDeps(): Deps {
   const home = userInfo().homedir;
   const node = process.execPath;
-  const python = portunusPython(process.env.PATH);
+  const python = portunusPython(home);
   const browsers = process.env.PLAYWRIGHT_BROWSERS_PATH;
   return {
     repoRoot: REPO_ROOT,
@@ -204,12 +219,18 @@ export function productionDeps(): Deps {
         CLOUDSDK_CONFIG: join(home, '.config', 'gcloud'),
         CLOUDSDK_CORE_DISABLE_PROMPTS: '1',
         CLOUDSDK_CORE_DISABLE_FILE_LOGGING: 'true',
+        // No probe of the GCE metadata server (it rewrites ~/.config/gcloud/gce on every run).
+        CLOUDSDK_CORE_CHECK_GCE_METADATA: 'false',
+        // Portunus's audit log names the actor and the task.
+        USER: userInfo().username,
+        DOSTAL_TASK: basename(s.dir),
       },
     }),
     childPath: `${dirname(node)}:/usr/bin:/bin`,
     playwrightBrowsers: browsers && resolve(browsers).startsWith('/pantheon/') ? resolve(browsers) : undefined,
     say: (l) => process.stderr.write(`judge-session: ${l}\n`),
     sandboxScript: join(REPO_ROOT, 'scripts', 'ui-sandbox.sh'),
+    prlimit: PRLIMIT,
   };
 }
 
@@ -263,6 +284,27 @@ function procStat(pid: number): { state: string; pgid: number } | null {
 }
 const allPids = (): number[] => readdirSync('/proc').filter((n) => /^\d+$/.test(n)).map(Number);
 
+// ------------------------------------------------------------------------------------------ the runner's own core dumps
+
+/** True when this process's core-file limit is 0 (soft and hard), from /proc/self/limits. */
+export function ownCoreDumpsOff(): boolean {
+  try {
+    const line = readFileSync('/proc/self/limits', 'utf8').split('\n').find((l) => l.startsWith('Max core file size')) ?? '';
+    return /^Max core file size\s+0\s+0\s/.test(line);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * [review fix 2] The runner holds the key in its memory, so its own core dumps go off before any key is
+ * resolved: `prlimit --pid <self> --core=0:0`. Returns whether it took effect; resolveKey refuses otherwise.
+ */
+export function disableOwnCoreDumps(deps: Pick<Deps, 'prlimit'>): boolean {
+  spawnSync(deps.prlimit, ['--pid', String(process.pid), '--core=0:0'], { stdio: 'ignore', env: { PATH: '/usr/bin:/bin' }, timeout: 10_000 });
+  return ownCoreDumpsOff();
+}
+
 // ------------------------------------------------------------------------------------------ checks
 
 /** [SEC MAJ-4] The owner's answer on the provider-side budget, with its date. */
@@ -277,7 +319,15 @@ export function checkOwnerDecision(repoRoot: string): { answer: string; date: st
   const start = text.search(/^## Provider-side budget\b/m);
   if (start < 0) throw new Refusal('owner-decision-open', `${OWNER_REL} has no 'Provider-side budget' entry`);
   const section = text.slice(start).split(/\n## /)[0] ?? '';
-  const state = section.match(/^- \*\*State:\*\*\s*(.+)$/m)?.[1]?.trim() ?? '';
+  // The State bullet and its continuation lines (indented, up to the next bullet or a blank line), joined.
+  const lines = section.split('\n');
+  const at = lines.findIndex((l) => /^- \*\*State:\*\*/.test(l));
+  const parts: string[] = [];
+  if (at >= 0) {
+    parts.push((lines[at] ?? '').replace(/^- \*\*State:\*\*\s*/, ''));
+    for (let i = at + 1; i < lines.length && /^\s+\S/.test(lines[i] ?? ''); i++) parts.push((lines[i] ?? '').trim());
+  }
+  const state = parts.join(' ').replace(/\s+/g, ' ').trim();
   const answered = state.match(/^answered (\d{4}-\d{2}-\d{2})\b[:.]?\s*(.*)$/);
   if (!answered || !answered[1] || !answered[2]) {
     throw new Refusal('owner-decision-open', `the 'Provider-side budget' entry of ${OWNER_REL} is not answered with a date (state: ${state || 'none'})`);
@@ -493,11 +543,14 @@ export async function resolveKey(s: Session, provider: string, keyRef: string): 
   const keyVar = PROVIDER_KEY_VAR[provider];
   if (!keyVar) throw new Refusal('usage', `unknown provider ${provider}`, EXIT.usage);
   if (s.key !== null && s.keyVar === keyVar && s.keyRef === keyRef) return;
+  if (!ownCoreDumpsOff()) {
+    throw new Refusal('core-dumps-on', 'this process\'s core-file limit is not 0 (prlimit --pid failed), so no key is resolved', EXIT.noKey);
+  }
   const cmd = s.deps.resolver(s);
   const [bin, ...args] = cmd.argv;
   if (!bin) throw new Refusal('no-unattended-key', 'no resolver', EXIT.noKey);
   const value = await new Promise<string>((res, rej) => {
-    const child = spawn(PRLIMIT, ['--core=0:0', '--', bin, ...args], {
+    const child = spawn(s.deps.prlimit, ['--core=0:0', '--', bin, ...args], {
       env: cmd.env, cwd: s.tmp, detached: true, stdio: ['pipe', 'pipe', 'pipe'],
     });
     const chunks: Buffer[] = [];
@@ -526,7 +579,7 @@ export async function resolveKey(s: Session, provider: string, keyRef: string): 
         return;
       }
       // The resolver's error text never holds the value; the entry name is replaced all the same.
-      const why = (err.trim().split('\n').pop() ?? '').split(keyRef).join('<vault entry>');
+      const why = sanitizeBackendText(err.trim().split('\n').pop() ?? '', keyRef);
       rej(new Refusal('no-unattended-key', `no unattended key: the resolver exited ${code ?? signal}${why ? ` (${why.slice(0, 300)})` : ''}`, EXIT.noKey));
     });
     child.stdin?.on('error', () => {});
@@ -538,6 +591,20 @@ export async function resolveKey(s: Session, provider: string, keyRef: string): 
   s.key = value;
   s.keyVar = keyVar;
   s.keyRef = keyRef;
+}
+
+/**
+ * [review fix 8] A resolver's error text, with the entry name, account e-mail addresses, project ids and
+ * resource paths replaced, so a refusal repeats none of them.
+ */
+export function sanitizeBackendText(text: string, keyRef: string): string {
+  let t = keyRef ? text.split(keyRef).join('<vault entry>') : text;
+  t = t.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<account>');
+  t = t.replace(/\bprojects\/[^\s/'",;)]+/gi, 'projects/<project>');
+  t = t.replace(/\b(project|projects|resource project)(\s*[=: ]\s*)(?!<project>)[A-Za-z0-9][A-Za-z0-9._-]*/gi, '$1$2<project>');
+  t = t.replace(/\bsecrets\/[^\s/'",;)]+/gi, 'secrets/<secret>');
+  t = t.replace(/This command is authenticated as[^.]*\.?/gi, '');
+  return t.replace(/\s+/g, ' ').trim();
 }
 
 /** Every regular file under `dir` (links are not followed). */
@@ -565,18 +632,73 @@ function filesUnder(dir: string): string[] {
   return out;
 }
 
-/** [SEC MAJ-3] Files under the session folder holding the key value (plain or JSON-escaped). */
+/** True when `value`, serialized, holds the key: what JSON.parse decoded from escapes is caught here. */
+export function holdsKey(key: string | null, value: unknown): boolean {
+  if (key === null) return false;
+  try {
+    return JSON.stringify(value).includes(key);
+  } catch {
+    return false;
+  }
+}
+
+/** The decoded JSON documents of a text: the whole text, else each line that parses. */
+function jsonDocs(text: string): unknown[] {
+  try {
+    return [JSON.parse(text)];
+  } catch {
+    const out: unknown[] = [];
+    for (const line of text.split('\n')) {
+      const t = line.trim();
+      if (!t.startsWith('{') && !t.startsWith('[') && !t.startsWith('"')) continue;
+      try {
+        out.push(JSON.parse(t));
+      } catch {
+        // not JSON
+      }
+    }
+    return out;
+  }
+}
+
+/**
+ * [SEC MAJ-3, review fix 1] Files under the session folder holding the key: as bytes (plain or
+ * JSON-escaped), or, for a file with \u escapes, once its JSON is decoded (a key written as \uXXXX escapes
+ * reads back as the key).
+ */
 export function filesHoldingKey(s: Session): string[] {
   if (s.key === null) return [];
-  const forms = [...new Set([s.key, JSON.stringify(s.key).slice(1, -1)])].map((f) => Buffer.from(f, 'utf8'));
+  const key = s.key;
+  const forms = [...new Set([key, JSON.stringify(key).slice(1, -1)])].map((f) => Buffer.from(f, 'utf8'));
   return filesUnder(s.dir).filter((f) => {
     try {
       const b = readFileSync(f);
-      return forms.some((k) => b.includes(k));
+      if (forms.some((k) => b.includes(k))) return true;
+      if (b.length > 64 * 1024 * 1024 || !b.includes('\\u')) return false;
+      return jsonDocs(b.toString('utf8')).some((d) => holdsKey(key, d));
     } catch {
       return false;
     }
   });
+}
+
+/**
+ * Read a child's JSON output file. When the decoded value holds the key, the file is deleted and the run
+ * fails as a leak; nothing of the value is printed.
+ */
+export function readChildJson(s: Session, file: string): Record<string, unknown> | null {
+  let v: unknown;
+  try {
+    v = JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+  if (holdsKey(s.key, v)) {
+    rmSync(file, { force: true });
+    leakCheck(s);
+    throw new Refusal('key-in-output', LEAK_MESSAGE, EXIT.keyLeak);
+  }
+  return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
 /** Processes of an instance: its recorded group, plus any whose environ names its home and instance. */
@@ -737,7 +859,7 @@ export async function runChild(
   if (o.provider !== null && s.key !== null && s.keyVar !== null) env[s.keyVar] = s.key;
   const bin = join(o.worktree, 'bin', 'simman');
   const t0 = process.hrtime.bigint();
-  const child = spawn(PRLIMIT, ['--core=0:0', '--', process.execPath, bin, ...o.args], {
+  const child = spawn(s.deps.prlimit, ['--core=0:0', '--', process.execPath, bin, ...o.args], {
     env, cwd, detached: true, stdio: ['ignore', fdOut, fdErr],
   });
   closeSync(fdOut);
@@ -792,6 +914,10 @@ export function leakCheck(s: Session): void {
 
 /** Write a JSON file of mode 0600, then search the session again (it must hold no key). */
 export function writeSessionJson(s: Session, file: string, value: unknown): void {
+  if (holdsKey(s.key, value)) {
+    leakCheck(s);
+    throw new Refusal('key-in-output', LEAK_MESSAGE, EXIT.keyLeak);
+  }
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
   leakCheck(s);
 }
@@ -844,6 +970,9 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
     record.rubric_hash = sha256(readFileSync(rubric));
     record.persona_hash = sha256(readFileSync(persona));
 
+    // The key, once, before any invocation is charged: a session whose key is refused made no call and
+    // settles calls 0.
+    await resolveKey(s, p.provider, p.keyRef);
     let reported: string | null = null;
     let failed = false;
     for (const [n, im] of index.images.entries()) {
@@ -863,26 +992,31 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
       if (p.model !== null) args.push('--model', p.model);
       if (p.temperature !== null) args.push('--temperature', p.temperature);
       if (p.thinking !== null) args.push('--thinking', p.thinking);
+      // [review fix 3] The invocation's worst case is charged before it starts, so a run that ends without a
+      // usable report (killed, timed out, leaking, no JSON) settles at the worst case the reservation allowed.
+      const worstCalls = p.asks * ATTEMPTS;
+      const before = { calls: r.calls, input: r.input, output: r.output, usd: r.usd, estimated: r.estimated };
+      r.calls += worstCalls;
+      r.usd += worstCalls * limits.max_cost_per_call_usd;
+      r.estimated = true;
       const run = await runChild(s, { label: `judge-${n}`, worktree: wt, args, provider: p.provider, keyRef: p.keyRef, instance: inst });
-      let rep: Record<string, unknown> | null = null;
-      try {
-        rep = JSON.parse(readFileSync(run.stdout, 'utf8')) as Record<string, unknown>;
-      } catch {
-        rep = null;
-      }
+      const rep = readChildJson(s, run.stdout);
       const usage = (rep?.usage ?? {}) as Record<string, unknown>;
-      const calls = Number.isInteger(usage.calls) ? (usage.calls as number) : p.asks;
-      const input = Number.isInteger(usage.input_tokens) ? (usage.input_tokens as number) : 0;
-      const output = Number.isInteger(usage.output_tokens) ? (usage.output_tokens as number) : 0;
+      const known = rep !== null && Number.isInteger(usage.calls) && Number.isInteger(usage.input_tokens) && Number.isInteger(usage.output_tokens);
+      const calls = known ? (usage.calls as number) : worstCalls;
+      const input = known ? (usage.input_tokens as number) : 0;
+      const output = known ? (usage.output_tokens as number) : 0;
       const m = (rep?.model ?? {}) as Record<string, unknown>;
       const repModel = typeof m.reported === 'string' ? m.reported : null;
-      const priced = rep !== null && (input > 0 || output > 0) ? (priceOf(repModel ?? model, input, output) ?? priceOf(model, input, output)) : null;
+      const priced = known && (input > 0 || output > 0) ? (priceOf(repModel ?? model, input, output) ?? priceOf(model, input, output)) : null;
       const usd = priced ?? calls * limits.max_cost_per_call_usd;
-      r.calls += calls;
-      r.input += input;
-      r.output += output;
-      r.usd += usd;
-      if (priced === null) r.estimated = true;
+      if (known) {
+        r.calls = before.calls + calls;
+        r.input = before.input + input;
+        r.output = before.output + output;
+        r.usd = before.usd + usd;
+        r.estimated = before.estimated || priced === null;
+      }
       const inv = {
         label: run.label, image: im.path, exit: run.code, seconds: Number(run.seconds.toFixed(2)),
         seconds_per_call: Number((run.seconds / Math.max(calls, 1)).toFixed(2)), calls, input_tokens: input,
@@ -897,7 +1031,7 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
         continue;
       }
       if (reported !== null && repModel !== null && repModel !== reported) {
-        throw new Refusal('model-changed', `the reported model changed within the session (${reported} -> ${repModel})`, EXIT.modelChanged);
+        throw new Refusal('model-changed', 'the reported model (field model.reported) changed within the session', EXIT.modelChanged);
       }
       reported = repModel ?? reported;
       // The C4 file (draft shape until simman-pr5-judge-stored-image): the judge's report with the wrapper's fields.
@@ -977,6 +1111,8 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeParams {
 
 export async function main(argv: readonly string[], deps: Deps = productionDeps()): Promise<number> {
   process.umask(0o077);
+  // Before anything else, and before any key: this process's own core dumps off (resolveKey checks it).
+  if (!disableOwnCoreDumps(deps)) deps.say('could not set this process\'s core-file limit to 0; no key will be resolved');
   installSignalHandlers();
   let p: JudgeParams;
   try {

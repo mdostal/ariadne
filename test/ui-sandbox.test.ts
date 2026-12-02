@@ -25,14 +25,16 @@ import {
   statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { createServer, request } from 'node:http';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo as osUserInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
-  checkIndex, checkState, EXIT, instanceHash, LEAK_MESSAGE, type InstanceState,
+  checkIndex, checkOwnerDecision, checkState, EXIT, instanceHash, LEAK_MESSAGE, PORTUNUS_TOOL_REL, portunusPython,
+  productionDeps, sanitizeBackendText, type InstanceState, type Session,
 } from '../scripts/ui-quality/judge-session.ts';
 import {
-  canaryPassed, checkPageOrigins, checkPinMove, deniedIn, instanceOrigins, pageTextCheck, runArgs,
+  canaryPassed, checkPageOrigins, checkPinMove, deniedIn, instanceOrigins, pageTextCheck, reportCalls, runArgs,
+  scenarioSteps, VISION_STEP_CALLS,
 } from '../scripts/ui-quality/simman-smoke.ts';
 import {
   LINE_KEYS, LedgerError, ledgerSum, parseLine, readLimits, reserve, settle, sumLines, writeCopy, type LedgerPaths,
@@ -1025,6 +1027,8 @@ const clearProbes = (): void => rmSync(UIQ_PROBES, { recursive: true, force: tru
 const uiqPaths: LedgerPaths = { host: UIQ_LEDGER, repoRoot: UIQ_REPO };
 let baseSha = '';
 let candidate = '';
+/** The prlimit the runner entry uses ('/usr/bin/prlimit'; a test points it at /bin/false). */
+let entryPrlimit = '/usr/bin/prlimit';
 
 /** The stand-in `simman`: does what control.json says and writes a probe of what it was given. */
 const STAND_SIMMAN = `"use strict";
@@ -1037,7 +1041,10 @@ const argvHolders = [];
 if (key) for (const p of fs.readdirSync("/proc").filter((n) => /^\\d+$/.test(n))) {
   try { if (fs.readFileSync("/proc/" + p + "/cmdline").includes(key)) argvHolders.push(Number(p)); } catch {}
 }
-const probe = { argv, envNames: Object.keys(process.env).sort(), keyVar: keyVar || null, keyValue: key, cwd: process.cwd(),
+const esc = (t) => Array.from(t).map((ch) => "\\\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0")).join("");
+let runnerCore = null;
+try { runnerCore = fs.readFileSync("/proc/" + process.ppid + "/limits", "utf8").split("\\n").find((l) => l.startsWith("Max core file size")); } catch {}
+const probe = { runnerCore, argv, envNames: Object.keys(process.env).sort(), keyVar: keyVar || null, keyValue: key, cwd: process.cwd(),
   cwdEntries: fs.readdirSync(process.cwd()), core: fs.readFileSync("/proc/self/limits", "utf8").split("\\n").find((l) => l.startsWith("Max core file size")),
   argvHolders, ledger: fs.existsSync(c.ledger || "") ? fs.readFileSync(c.ledger, "utf8") : null, pin: c.pin && fs.existsSync(c.pin) ? fs.readFileSync(c.pin, "utf8") : null };
 fs.mkdirSync(${JSON.stringify(UIQ_PROBES)}, { recursive: true });
@@ -1051,6 +1058,16 @@ for (const n of ["simman.config.yaml", ".simmanrc.json"]) {
 const done = (code) => setTimeout(() => process.exit(code), c.delayMs || 0);
 if (argv[0] === "--help") { process.stdout.write(c.usage || "usage: simman run <scenario> [--base-url] [--device] [--captures] [--json]\\n"); done(0); }
 else if (c.mode === "sleep") { spawn("sleep", ["300"], { detached: true, stdio: "ignore" }).unref(); setInterval(() => {}, 1000); }
+else if (c.mode === "noreport") { done(0); }
+else if (c.mode === "leak-escaped") {
+  // The key only as escapes: no byte of the output holds it; JSON.parse gives it back.
+  const body = argv[0] === "run"
+    ? '{"scenario":"proof-home","flowPassed":false,"stepsPassed":"' + esc(key) + '","steps":[{"i":0,"how":"native","pass":true,"page_origin":"' + esc(key) + '"}]}'
+    : '{"schema":1,"persona":"desktop-operator","model":{"requested":"gemini-2.5-flash","reported":"' + esc(key) + '"},"cells":[],"findings":[],"usage":{"calls":5,"retries":0,"input_tokens":1,"output_tokens":1}}';
+  fs.writeFileSync(path.join(process.cwd(), "escaped-report.json"), body);
+  process.stdout.write(body + "\\n");
+  done(0);
+}
 else if (argv[0] === "judge") {
   if (c.mode === "leak") {
     process.stdout.write(JSON.stringify({ leaked: key }) + "\\n");
@@ -1072,7 +1089,7 @@ else if (argv[0] === "judge") {
   fs.writeFileSync(path.join(cap, "home.png"), Buffer.from(${JSON.stringify(PNG.toString('hex'))}, "hex"));
   const first = { i: 0, how: "native", pass: true };
   if (c.pageOrigin) first.page_origin = c.pageOrigin;
-  process.stdout.write(JSON.stringify({ scenario: "proof-home", flowPassed: true, stepsPassed: "2/2", steps: [first, { i: 1, how: "native", pass: true, capture: path.join(cap, "home.png") }] }) + "\\n");
+  process.stdout.write(JSON.stringify({ scenario: "proof-home", flowPassed: c.flowPassed === undefined ? true : c.flowPassed, stepsPassed: c.stepsPassed || "2/2", steps: [first, { i: 1, how: "native", pass: true, capture: path.join(cap, "home.png") }] }) + "\\n");
   done(c.runExit || 0);
 } else done(2);
 `;
@@ -1148,6 +1165,7 @@ const deps = {
   simmanRoot: cfg.simmanRoot, scratchRoot: cfg.scratchRoot, resolver: () => ({ argv: [cfg.resolver], env: { PATH: cfg.childPath } }),
   childPath: cfg.childPath, playwrightBrowsers: undefined, say: (l: string) => process.stderr.write('runner: ' + l + '\\n'),
   sandboxScript: cfg.sandboxScript, remote: 'origin', integrationBranch: 'integration/judge', baseSha: cfg.baseSha,
+  prlimit: cfg.prlimit,
 };
 const code = await (cfg.which === 'judge' ? judgeMain : smokeMain)(process.argv.slice(4), deps as never);
 process.exit(code);
@@ -1160,6 +1178,7 @@ function runRunner(which: 'judge' | 'smoke', args: string[], env: Record<string,
   writeFileSync(cfgFile, JSON.stringify({
     which, repoRoot: UIQ_REPO, ledgerHost: UIQ_LEDGER, sandboxRoot: UIQ_SANDBOX, simmanRoot: UIQ_SIMMAN, scratchRoot: UIQ_SCRATCH,
     resolver: UIQ_STAND_RESOLVER, childPath: `${dirname(process.execPath)}:/usr/bin:/bin`, sandboxScript: UIQ_STAND_SANDBOX, baseSha,
+    prlimit: entryPrlimit,
   }));
   const child = spawn(process.execPath, ['--import', TSX, UIQ_ENTRY, cfgFile, '--', ...args], {
     cwd, env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TMPDIR: process.env.TMPDIR ?? '', npm_config_cache: process.env.npm_config_cache ?? '', ...env },
@@ -1893,6 +1912,213 @@ catch (e) { console.log(e.rule); }`;
       assert.ok(!existsSync(pinFile));
       writeFileSync(pinFile, `${candidate}\n`);
       setControl({});
+    });
+  });
+
+  // ------------------------------------------------------------------------------------ security review fixes
+
+  describe('security review fixes', () => {
+    const pinFile = join(UIQ_REPO, 'scenarios', 'ui-quality', 'simman.pin');
+    const smokeArgs = (): string[] => ['--story', 'proof-grade-home', '--mode', 'look',
+      '--scenario', join(UIQ_REPO, 'scenarios', 'ui-quality', 'proof', 'home.yaml'), '--simman', UIQ_WT, '--candidate', candidate,
+      '--device', '1440x900', '--out', UIQ_OUT, '--key-ref', 'stand-in-entry'];
+    const escaped = (t: string): string => Array.from(t).map((ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`).join('');
+    /** No file under `dir` holds the key: as bytes, as escapes, or once decoded. */
+    function assertNoKeyIn(dir: string): void {
+      for (const f of filesIn(dir)) {
+        const t = readFileSync(f, 'utf8');
+        assert.ok(!t.includes(CANARY_KEY) && !t.includes(escaped(CANARY_KEY)), `${f} holds the key`);
+        try {
+          assert.ok(!JSON.stringify(JSON.parse(t)).includes(CANARY_KEY), `${f} holds the key once decoded`);
+        } catch (e) {
+          if (e instanceof assert.AssertionError) throw e;
+        }
+      }
+    }
+    const settledOf = (sid: string | undefined) => ledgerText().trim().split('\n').map(parseLine).filter((l) => l.session_id === sid && l.phase === 'settled');
+
+    test('[review 1] a key the judge child writes only as \\u escapes: exit 6, every file that holds it deleted, no C4 file, nothing printed', async () => {
+      setControl({ mode: 'leak-escaped' });
+      writeIndex(ANY_CONTENT);
+      const r = await runRunner('judge', judgeArgs());
+      assert.equal(r.status, EXIT.keyLeak, r.stderr);
+      assert.ok(r.stderr.includes(LEAK_MESSAGE));
+      assert.ok(!r.stdout.includes(CANARY_KEY) && !r.stderr.includes(CANARY_KEY) && !r.stderr.includes(escaped(CANARY_KEY)));
+      const dir = newest();
+      assertNoKeyIn(dir);
+      assert.ok(!existsSync(join(dir, 'judge-0.stdout')), 'the escaped report on stdout was not deleted');
+      assert.ok(!existsSync(join(dir, 'cwd-judge-0', 'escaped-report.json')), 'the escaped report file was not deleted');
+      assert.deepEqual(readdirSync(dir).filter((n) => /^judge-\d+\.json$/.test(n) || n === 'session.json'), []);
+      setControl({});
+    });
+
+    test('[review 1] smoke: an escaped key in the run report fails with exit 6; smoke.json is written checked; no pin', async () => {
+      writeFileSync(pinFile, `${baseSha}\n`);
+      setControl({ mode: 'leak-escaped' });
+      const r = await runRunner('smoke', smokeArgs());
+      assert.equal(r.status, EXIT.keyLeak, r.stderr);
+      assert.ok(!r.stderr.includes(CANARY_KEY) && !r.stderr.includes(escaped(CANARY_KEY)));
+      const dir = newest();
+      assertNoKeyIn(dir);
+      assert.ok(existsSync(join(dir, 'smoke.json')), 'the run record was not written');
+      assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`);
+      writeFileSync(pinFile, `${candidate}\n`);
+      setControl({});
+    });
+
+    test('[review 1] runner messages name a report field, never its value (flowPassed, page_origin)', async () => {
+      writeFileSync(pinFile, `${baseSha}\n`);
+      setControl({ flowPassed: false, stepsPassed: 'uiq-report-value-marker' });
+      const r = await runRunner('smoke', smokeArgs());
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /refused \[run-failed\]: .*field flowPassed/);
+      assert.ok(!r.stderr.includes('uiq-report-value-marker'));
+      setControl({ pageOrigin: 'http://uiq-origin-value-marker.invalid' });
+      const o = await runRunner('smoke', smokeArgs());
+      assert.match(o.stderr, /refused \[foreign-origin\]: the field steps\[0\]\.page_origin/);
+      assert.ok(!o.stderr.includes('uiq-origin-value-marker'));
+      writeFileSync(pinFile, `${candidate}\n`);
+      setControl({});
+    });
+
+    test('[review 2] the runner\'s own core dumps are off before a key is held; if prlimit fails, no key is resolved', async () => {
+      clearProbes();
+      setControl({});
+      writeIndex(ANY_CONTENT);
+      const ok = await runRunner('judge', judgeArgs());
+      assert.equal(ok.status, 0, ok.stderr);
+      const p = probes().find((x) => (x.argv as string[])[0] === 'judge');
+      assert.ok(p, 'the stand-in did not run');
+      assert.match(String(p.runnerCore), /^Max core file size\s+0\s+0\s/, 'the runner holding the key may dump core');
+      entryPrlimit = '/bin/false';
+      try {
+        clearProbes();
+        const calls = resolverCalls();
+        const r = await runRunner('judge', judgeArgs());
+        assert.equal(r.status, EXIT.noKey, r.stderr);
+        assert.match(r.stderr, /refused \[core-dumps-on\]/);
+        assert.equal(resolverCalls(), calls, 'the resolver was started');
+        assert.deepEqual(probes(), []);
+        assert.deepEqual(settledOf(newest().split('/').pop()).map((l) => l.calls), [0], 'a refused key settles calls 0');
+      } finally {
+        entryPrlimit = '/usr/bin/prlimit';
+      }
+    });
+
+    test('[review 3] unknown call counts settle at the worst case: judge without a report, smoke without a report; vision steps count their retries', async () => {
+      setControl({ mode: 'noreport' });
+      writeIndex(ANY_CONTENT);
+      const limits = readLimits(UIQ_REPO);
+      const j = await runRunner('judge', judgeArgs({ '--asks': '5' }));
+      assert.equal(j.status, EXIT.failed, j.stderr);
+      const js = settledOf(newest().split('/').pop());
+      assert.deepEqual(js.map((l) => [l.calls, l.estimated, l.usd]), [[5 * 4, true, Math.round(20 * limits.max_cost_per_call_usd * 1e6) / 1e6]]);
+      writeFileSync(pinFile, `${baseSha}\n`);
+      const sm = await runRunner('smoke', smokeArgs());
+      assert.notEqual(sm.status, 0);
+      const ss = settledOf(newest().split('/').pop());
+      assert.deepEqual(ss.map((l) => [l.kind, l.calls, l.estimated]), [['smoke', 1 * 4, true]], 'the smoke run without a report settles its reservation');
+      writeFileSync(pinFile, `${candidate}\n`);
+      setControl({});
+      // A vision step counts 3 tap attempts of up to 3 grounding calls, and its verify; a fatal entry is unknown.
+      const steps = scenarioSteps({ steps: [{ do: { goto: '/' } }, { do: { vision: 'the Measure button' } }, { do: { capture: 'x' } }] });
+      assert.equal(VISION_STEP_CALLS, 10);
+      assert.equal(reportCalls({ steps: [{ how: 'native' }, { how: 'vision' }, { how: 'native', capture: 'x' }] }, steps), 1 + 10 + 0);
+      assert.equal(reportCalls({ steps: [{ how: 'native' }, { fatal: 'boom' }] }, steps), null);
+      assert.equal(reportCalls(null, steps), null);
+    });
+
+    test('[review 4] two takers of a planted stale lock never hold the ledger lock at the same time', async () => {
+      const dead = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
+      writeFileSync(`${UIQ_LEDGER}.lock`, `${dead}\n`);
+      const log = join(UIQ, 'lock-log.txt');
+      rmSync(log, { force: true });
+      const src = `import { appendFileSync } from 'node:fs';
+import { withLock } from ${JSON.stringify(join(REPO, 'scripts', 'ui-quality', 'ledger.ts'))};
+withLock(${JSON.stringify(UIQ_LEDGER)}, () => {
+  appendFileSync(${JSON.stringify(log)}, 'in ' + process.pid + ' ' + Date.now() + '\\n');
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400);
+  appendFileSync(${JSON.stringify(log)}, 'out ' + process.pid + ' ' + Date.now() + '\\n');
+});`;
+      writeFileSync(join(UIQ, 'taker.mts'), src);
+      const one = (): Promise<number | null> => new Promise((res) => {
+        const c = spawn(process.execPath, ['--import', TSX, join(UIQ, 'taker.mts')], { stdio: 'ignore' });
+        c.on('close', (code) => res(code));
+      });
+      assert.deepEqual(await Promise.all([one(), one(), one()]), [0, 0, 0]);
+      const events = readFileSync(log, 'utf8').trim().split('\n').map((l) => l.split(' '));
+      assert.equal(events.length, 6);
+      // Strictly nested in/out pairs: every "in" is followed by the "out" of the same process.
+      for (let i = 0; i < events.length; i += 2) {
+        assert.equal(events[i]?.[0], 'in');
+        assert.equal(events[i + 1]?.[0], 'out');
+        assert.equal(events[i]?.[1], events[i + 1]?.[1], 'two takers held the lock at once');
+      }
+      // The lock is free again: a ledger sum still works.
+      assert.ok(Number.isFinite(ledgerSum(uiqPaths)));
+    });
+
+    test('[review 5] the resolver interpreter is fixed: a portunus planted earlier on PATH is never used', () => {
+      const planted = join(UIQ, 'planted-bin');
+      mkdirSync(planted, { recursive: true });
+      writeFileSync(join(planted, 'fake-python'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+      writeFileSync(join(planted, 'portunus'), `#!${join(planted, 'fake-python')}\n`, { mode: 0o700 });
+      const saved = process.env.PATH;
+      process.env.PATH = `${planted}:${saved ?? ''}`;
+      let argv0 = '';
+      try {
+        argv0 = productionDeps().resolver({ dir: join(UIQ, 'sessions', 's-1'), home: join(UIQ, 'h'), tmp: join(UIQ, 't') } as Session).argv[0] ?? '';
+      } finally {
+        process.env.PATH = saved;
+      }
+      assert.ok(!argv0.startsWith(planted), 'the planted interpreter was chosen');
+      assert.ok([join(osUserInfo().homedir, PORTUNUS_TOOL_REL, 'bin', 'python'), '/nonexistent/portunus-python'].includes(argv0), argv0);
+      // portunusPython looks only at <home>/<tool folder>: missing → null; present → that path.
+      const fake = join(UIQ, 'fake-home');
+      assert.equal(portunusPython(fake), null);
+      mkdirSync(join(fake, PORTUNUS_TOOL_REL, 'bin'), { recursive: true });
+      writeFileSync(join(fake, PORTUNUS_TOOL_REL, 'pyvenv.cfg'), 'home = /usr/bin\n');
+      writeFileSync(join(fake, PORTUNUS_TOOL_REL, 'bin', 'python'), '', { mode: 0o700 });
+      assert.equal(portunusPython(fake), join(fake, PORTUNUS_TOOL_REL, 'bin', 'python'));
+    });
+
+    test('[review 6] the resolver environment: no GCE metadata probe, USER and DOSTAL_TASK name the actor and the session', () => {
+      const env = productionDeps().resolver({ dir: join(UIQ, 'sessions', 'proof-grade-home-x-1'), home: join(UIQ, 'h'), tmp: join(UIQ, 't') } as Session).env;
+      assert.equal(env.CLOUDSDK_CORE_CHECK_GCE_METADATA, 'false');
+      assert.equal(env.CLOUDSDK_CORE_DISABLE_PROMPTS, '1');
+      assert.equal(env.USER, osUserInfo().username);
+      assert.equal(env.DOSTAL_TASK, 'proof-grade-home-x-1');
+      for (const k of KEYS) assert.equal(env[k], undefined);
+    });
+
+    test('[review 8] a resolver error repeats no entry name, account or project', () => {
+      const t = sanitizeBackendText('resolver: BackendError: gcloud access failed for my-entry: ERROR: (gcloud.secrets.versions.access) PERMISSION_DENIED: Permission denied on resource project some-project-42. This command is authenticated as someone@example.com which is the active account; projects/some-project-42/secrets/my-secret', 'my-entry');
+      for (const x of ['my-entry', 'some-project-42', 'someone@example.com', 'my-secret']) assert.ok(!t.includes(x), `${x} in: ${t}`);
+      assert.match(t, /PERMISSION_DENIED/);
+    });
+
+    test('[review 8] the owner\'s answer keeps its continuation lines', () => {
+      const a = checkOwnerDecision(REPO);
+      assert.equal(a.date, '2026-12-01');
+      assert.match(a.answer, /proceed on the local controls/);
+      assert.match(a.answer, /USD 100/);
+      assert.match(a.answer, /no provider-side budget/);
+    });
+
+    test('[review 8] a line appended after a last line without its newline starts a line of its own; an estimated line with a wrong usd is refused', () => {
+      const dir = join(UIQ, 'ledger-nl');
+      mkdirSync(dir, { recursive: true });
+      const host = join(dir, 'spend-ledger.jsonl');
+      const limits = readLimits(UIQ_REPO);
+      const first = { schema: 1, ts: new Date().toISOString(), session_id: 'cut-short', phase: 'settled', story: 's', kind: 'judge', provider: 'p', model: 'm', calls: 1, input_tokens: 0, output_tokens: 0, usd: limits.max_cost_per_call_usd, estimated: true };
+      writeFileSync(host, JSON.stringify(first), { mode: 0o600 });
+      const paths = { host, repoRoot: UIQ_REPO };
+      reserve(paths, { story: 's', kind: 'judge', provider: 'p', model: 'm', calls: 1 });
+      const lines = readFileSync(host, 'utf8').trim().split('\n');
+      assert.equal(lines.length, 2);
+      lines.forEach(parseLine);
+      writeFileSync(host, `${JSON.stringify({ ...first, session_id: 'wrong-usd', calls: 2, usd: 0.01 })}\n`, { mode: 0o600 });
+      assert.throws(() => ledgerSum(paths), (e: unknown) => e instanceof LedgerError && e.rule === 'bad-line');
     });
   });
 });

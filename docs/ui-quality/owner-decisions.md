@@ -21,6 +21,10 @@ the owner's commit and is noted here with its date.
   proceed on the local controls.
 - **State:** answered 2026-12-01: proceed on the local controls. The plan's ceiling is USD 100 (read from
   `scenarios/ui-quality/spend-limits.json`), and no provider-side budget is set.
+- **How the answer was given:** The orchestrator told the owner on 2026-12-02 (about 01:54Z) that it
+  would treat 'proceed on the local controls, USD 100 ceiling, no provider-side budget' as answered unless
+  told otherwise. The owner's next message ('naw that's fine … just keep at it') did not object. An explicit
+  confirmation is requested before calibration-run spends.
 - **Gates:** this story's first model call only (the keyed capture run of the proof). The local spend
   controls are required whatever the answer is.
 

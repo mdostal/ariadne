@@ -34,9 +34,11 @@
 //      the host name, /pantheon/shared/ or a line of scenarios/ui-quality/page-text-deny.txt (SEC MOD-9; on a
 //      hit its PNG is deleted). The PNGs and a capture index (C5, `data: fixture`) go to <out>/capture/.
 //      With --index, judging smoke runs come later (simman-pr5-judge-stored-image); this version checks it.
-//   5. The ledger: a `reserved` line (steps that call a model x 4 attempts x max_cost_per_call_usd) before
-//      step 3, and its `settled` line of kind `smoke` (estimated, as no adapter reports tokens yet) after;
-//      a run that holds no key appends only a settled line with calls 0.
+//   5. The ledger: a `reserved` line (the scenario's worst-case calls x 4 attempts x max_cost_per_call_usd;
+//      a vision step counts 10: 3 tap attempts of up to 3 grounding calls, and a verify) before step 3, and
+//      its `settled` line of kind `smoke` after (estimated, as no adapter reports tokens yet): the worst-case
+//      calls of the steps the report accounts for, or the whole reservation when the report is missing or
+//      does not account for every step. A run that holds no key appends only a settled line with calls 0.
 //   6. Only then scenarios/ui-quality/simman.pin is written: one line, the candidate SHA. The commit that adds
 //      it moves the pin. Without --keep-instance the instance it started is stopped.
 // Exit codes: as judge-session.ts (0 ok, 1 refused, 2 usage, 3 no unattended key, 4 failed, 6 key in output,
@@ -52,7 +54,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
   checkIndex, checkOwnerDecision, checkState, checkStorageStatePath, checkWorktree, closeSession, envWithoutKeys, EXIT,
-  installSignalHandlers, LOCK_HASH_REL, openSession, PIN_REL, productionDeps, Refusal, resolveKey, runChild, sha256, track,
+  installSignalHandlers, LOCK_HASH_REL, openSession, PIN_REL, productionDeps, readChildJson, Refusal, resolveKey, runChild, sha256, track,
+  writeSessionJson, disableOwnCoreDumps,
   type Deps, type InstanceState, type Session,
 } from './judge-session.ts';
 import { ATTEMPTS, LedgerError, newSessionId, reserve, settle } from './ledger.ts';
@@ -270,7 +273,8 @@ export function checkPageOrigins(report: Record<string, unknown>, origins: reado
       if (required) throw new Refusal('page-origin-missing', `step ${i} of the run report has no page_origin`, EXIT.failed);
       continue;
     }
-    if (!origins.includes(String(st.page_origin))) throw new Refusal('foreign-origin', `step ${i} ran on ${String(st.page_origin)}, not an instance origin`, EXIT.failed);
+    // The value is never repeated: it came from the child and could hold anything.
+    if (!origins.includes(String(st.page_origin))) throw new Refusal('foreign-origin', `the field steps[${i}].page_origin of the run report is not an instance origin`, EXIT.failed);
   }
 }
 
@@ -299,8 +303,25 @@ export function scenarioSteps(doc: unknown): Step[] {
   });
 }
 
-/** Model calls a step makes at this SimMan: a hosted verify for every step but capture, plus grounding for vision. */
-export const callsOf = (steps: readonly Step[]): number => steps.reduce((n, s) => n + (s.act === 'capture' ? 0 : s.act === 'vision' ? 2 : 1), 0);
+/**
+ * Model calls a step can make at this SimMan, at the worst case: `capture` none; every other native step one
+ * hosted verify; a `vision` step up to 3 tap attempts (flow-runner.mjs visionTap, retryLimit 3), each with up
+ * to 3 grounding calls (viewport, full page, re-ground), plus its verify: 10.
+ */
+export const VISION_STEP_CALLS = 3 * 3 + 1;
+const callsOfAct = (act: string): number => (act === 'capture' ? 0 : act === 'vision' ? VISION_STEP_CALLS : 1);
+export const callsOf = (steps: readonly Step[]): number => steps.reduce((n, s) => n + callsOfAct(s.act), 0);
+
+/**
+ * [review fix 3] The calls a run report accounts for, at the worst case per step, or null when the report
+ * does not account for every step (missing, a fatal entry, fewer steps than the scenario): the caller then
+ * settles at the reservation's worst case.
+ */
+export function reportCalls(report: Record<string, unknown> | null, steps: readonly Step[]): number | null {
+  const rs = report && Array.isArray(report.steps) ? (report.steps as Record<string, unknown>[]) : null;
+  if (!rs || rs.length !== steps.length || rs.some((r) => r === null || typeof r !== 'object' || Object.hasOwn(r, 'fatal'))) return null;
+  return rs.reduce((n, r, i) => n + (r.how === 'vision' ? VISION_STEP_CALLS : callsOfAct(steps[i]?.act ?? 'vision')), 0);
+}
 
 // ------------------------------------------------------------------------------------------ the procedure
 
@@ -364,6 +385,12 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
   let started = false;
   let indexOut: string | null = null;
   let ok = false;
+  let wroteRecord = false;
+  const writeRecord = (): void => {
+    if (!s || wroteRecord || !existsSync(s.dir)) return;
+    wroteRecord = true;
+    writeSessionJson(s, join(s.dir, 'smoke.json'), record);
+  };
   try {
     // 0. checks
     if (!['look', 'act'].includes(p.mode)) throw new Refusal('usage', '--mode is look or act', EXIT.usage);
@@ -422,8 +449,9 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
 
     // 5a. reserve
     const calls = needsKey ? callsOf(steps) : 0;
+    const reserved = Math.max(calls, 1) * ATTEMPTS;
     if (needsKey) {
-      const res = reserve(deps.ledger, { story: p.story, kind: 'smoke', provider: 'google', model: 'gemini-2.5-flash', calls: Math.max(calls, 1) * ATTEMPTS, sessionId: id });
+      const res = reserve(deps.ledger, { story: p.story, kind: 'smoke', provider: 'google', model: 'gemini-2.5-flash', calls: reserved, sessionId: id });
       s.reservation = { session_id: id, kind: 'smoke', provider: 'google', model: 'gemini-2.5-flash', settled: false, calls: 0, input: 0, output: 0, usd: 0, estimated: true };
       record.reserved_usd = res.line.usd;
       deps.say(`step 5: reserved USD ${res.line.usd.toFixed(4)} (${Math.max(calls, 1) * ATTEMPTS} worst-case calls)`);
@@ -435,22 +463,24 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     const args = runArgs({ scenario: p.scenario, st, device: p.device, captures, usage, storageState: storage });
     record.run_flags = args.filter((a) => a.startsWith('--'));
     // The key first: a run whose key cannot be resolved made no call and settles calls 0. Once it is held,
-    // the calls are counted before the run, so a run that fails after its calls still settles them.
+    // the reservation's worst case is charged before the run, so a run that ends without a report that
+    // accounts for every step settles at that worst case.
     if (needsKey && p.keyRef !== null) await resolveKey(s, 'google', p.keyRef);
-    if (s.reservation) s.reservation.calls = calls;
+    if (s.reservation) s.reservation.calls = reserved;
     const run = await runChild(s, { label: 'run', worktree: wt, args, provider: needsKey ? 'google' : null, keyRef: p.keyRef, instance: st, timeoutMs: 900_000 });
     record.run = { exit: run.code, seconds: Number(run.seconds.toFixed(2)), env_checks: s.envChecks };
     deps.say(`step 3: simman run exited ${run.code} in ${run.seconds.toFixed(1)} s`);
 
     // 4. succeeded?
-    let report: Record<string, unknown>;
-    try {
-      report = JSON.parse(readFileSync(run.stdout, 'utf8')) as Record<string, unknown>;
-    } catch {
-      throw new Refusal('bad-report', 'simman run printed no JSON report', EXIT.failed);
-    }
+    // Read through the checked reader: a key the child wrote in escaped form fails the run here.
+    const parsed = readChildJson(s, run.stdout);
+    const counted = reportCalls(parsed, steps);
+    if (s.reservation && counted !== null) s.reservation.calls = counted;
+    if (parsed === null) throw new Refusal('bad-report', 'simman run printed no JSON report', EXIT.failed);
+    const report: Record<string, unknown> = parsed;
     record.report = { flowPassed: report.flowPassed, stepsPassed: report.stepsPassed, model: report.model };
-    if (run.code !== 0 || report.flowPassed !== true) throw new Refusal('run-failed', `simman run exited ${run.code}; steps passed ${String(report.stepsPassed)}`, EXIT.failed);
+    // Runner messages name a report field, never its value.
+    if (run.code !== 0 || report.flowPassed !== true) throw new Refusal('run-failed', `simman run exited ${run.code}, or the report's field flowPassed is not true`, EXIT.failed);
     checkPageOrigins(report, instanceOrigins(st), hasReport);
     if (st.mode === 'look') await checkState(stateFile, deps, false);
     const deny = denyStrings(deps.repoRoot);
@@ -472,15 +502,12 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     if (shots.length === 0) throw new Refusal('no-capture', 'the scenario captured no image', EXIT.failed);
 
     // 5b. settle (also done by closeSession on any failure above)
-    if (s.reservation) {
-      s.reservation.calls = calls;
-      record.settled = { calls, estimated: true };
-    }
     const r5 = s.reservation;
     s.reservation = null;
     if (r5) {
       r5.settled = true;
-      const line = settle(deps.ledger, id, { story: p.story, kind: 'smoke', provider: r5.provider, model: r5.model, calls, input_tokens: 0, output_tokens: 0, estimated: true });
+      record.settled = { calls: r5.calls, estimated: true };
+      const line = settle(deps.ledger, id, { story: p.story, kind: 'smoke', provider: r5.provider, model: r5.model, calls: r5.calls, input_tokens: 0, output_tokens: 0, estimated: true });
       record.settled_usd = line.usd;
     } else {
       settle(deps.ledger, id, { story: p.story, kind: 'smoke', provider: 'none', model: 'none', calls: 0, input_tokens: 0, output_tokens: 0, estimated: true });
@@ -505,28 +532,33 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     renameSync(`${indexOut}.tmp`, indexOut);
     record.images = entries;
 
-    // 6. the pin, last
+    // 6. the pin, last; the run record first, through the checked writer while the key is still held.
     checkWorktree(wt, p.candidate, deps, { lockHash: true });
-    writeFileSync(pinFile, `${p.candidate}\n`);
     record.pin = { file: PIN_REL, sha: p.candidate };
+    writeRecord();
+    writeFileSync(pinFile, `${p.candidate}\n`);
     deps.say(`step 6: ${PIN_REL} = ${p.candidate}`);
     ok = true;
     if (p.keepInstance && started) s.stopInstance = null;
     return { code: EXIT.ok, state: stateFile, index: indexOut, images, record };
   } catch (e) {
-    const code = e instanceof Refusal ? e.code : e instanceof LedgerError ? EXIT.refused : EXIT.failed;
+    let code: number = e instanceof Refusal ? e.code : e instanceof LedgerError ? EXIT.refused : EXIT.failed;
     deps.say(e instanceof Refusal || e instanceof LedgerError ? e.message : `failed: ${(e as Error).message}`);
-    record.failure = (e as Error).message;
+    record.failure = e instanceof Refusal || e instanceof LedgerError ? e.message : 'failed';
+    // The run record, through the checked writer, before the key is dropped.
+    try {
+      writeRecord();
+    } catch (w) {
+      if (w instanceof Refusal && w.code === EXIT.keyLeak) {
+        code = EXIT.keyLeak;
+        deps.say(w.message);
+      }
+    }
     return { code, state: ok ? stateFile : null, index: null, images: [], record };
   } finally {
     if (s) {
       if (!ok && started && stateFile) s.stopInstance = stateFile;
       closeSession(s);
-      try {
-        writeFileSync(join(s.dir, 'smoke.json'), `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
-      } catch {
-        // the folder is gone
-      }
     }
   }
 }
@@ -564,6 +596,8 @@ export function parseSmokeArgs(argv: readonly string[]): SmokeParams {
 
 export async function main(argv: readonly string[], deps: SmokeDeps = productionSmokeDeps()): Promise<number> {
   process.umask(0o077);
+  // This process can come to hold the key (through runChild): its own core dumps go off first.
+  if (!disableOwnCoreDumps(deps)) deps.say('could not set this process\'s core-file limit to 0; no key will be resolved');
   installSignalHandlers();
   let p: SmokeParams;
   try {
