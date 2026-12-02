@@ -1,184 +1,238 @@
 step_id: review
-status: failed
-timestamp: "2026-12-02T16:10:00Z"
-verdict: NEEDS_FIXES
-round: 1
+status: passed
+timestamp: "2026-12-02T16:55:00Z"
+verdict: needs_optimization
+round: 2
 reviewed:
   simman_pr: https://github.com/firefly-events/simman/pull/7
-  pr_head: 2af1cf7353faab5e3088c34fc6c5965fd7a34159
+  pr_head: 69f79193cf3033dffe7bc80091accd7d72d5c89b
   pr_base: "feat/provider-return-shape dc521f6ffd17f337f88f7dfb866a44627de85fc0"
-  integration_head: "4264ce2a303de9c7ae4f014d36279e5cb21d8a05 (--no-ff, parents 59fb947 and 2af1cf7; tree == 2af1cf7)"
-  ariadne: "uq/simman-pr5-judge-stored-image 3de37eb (lane ops), pin 4264ce2"
-method: >-
-  Security review. Stand-in keys only, fetch faked at the adapter level (real askVision and adapters), 127.0.0.1
-  listeners only, no model call, nothing pushed or commented. Probes: p1 (83 cases: injected replies, MOD-5
-  characters, MOD-9, task line, asks below three, error shapes, the canary over 9 fake behaviours x --report on/off x
-  --image-root on/off), p2 (16 file-safety cases, one child each), p3 (22 speculation routes x allowlist and
-  control, real Chromium 156), and a probe copy of test/ui-sandbox.test.ts with 10 judge-session ledger runs
-  through the stand-in SimMan. Probe files deleted after the review.
+  integration_head: "f73286133415242c8c3abad08d01e36daf1ef05a (--no-ff, parents 4264ce2 and 69f7919; tree == 69f7919)"
+  ariadne: "uq/simman-pr5-judge-stored-image 460f6de (lane ops), pin f732861"
 summary: >-
-  simman judge itself is well hardened: no injected reply reached a score (26 shapes rejected, cut cases bounded
-  and cleaned), the canary reached no stdout, stderr, report or error in 36 runs except one 7-character piece
-  (nit), the bound asks x 4 and thinking-token counting hold, MOD-9 and the task and severity lines hold, the loader
-  refuses the four shapes, and every PR 4 speculation row plus the execCommand route holds with a live control.
-  Four things are not right. (1, major) Ariadne's judge-session.ts, the path calibration-run spends through, does
-  not follow the PR 4 settle rules: it applies a report's usage before checkJudgeReport and the model check, with no
-  plausibility test. (2, minor) Six new speculation routes reach B under the allowlist: a stateful toString defeats
-  every retype pre-check, and a cross-realm attributes getter misses the owners map. (3, minor) A cell with one
-  or two valid asks is scored when --asks is 1 or 2, against the story's design decision, C10 and the PR body.
-  (4, minor) --image-root is not a boundary and the image is read before its type and size are checked (a FIFO
-  hangs); --report's folder is not checked before the calls.
-calibration_run: >-
-  Not yet. The judge may be used once finding 1 is fixed in judge-session.ts. Run calibration at asks 5 (C10); fix
-  finding 3, or have judge-session refuse --asks below 3, before any graded session uses fewer asks.
-attack_table:
+  Every round-1 finding is fixed and re-verified with the round-1 probes rebuilt. judge-session keeps each invocation
+  at its worst case until the report passes the model check and checkJudgeReport, then applies the shared
+  usageProblem: all 13 implausible or refused reports settled the worst case with no C4 file kept, and the plausible
+  control settled measured. The six speculation routes that failed now hold, as do 7 new microtask-window routes
+  (dynamic iframe, srcdoc and popup realms all get the init script before the page can call into them, so no
+  pristine realm was found) and the page's own HTML rule set. Cells need three valid asks whatever --asks is;
+  judge-session refuses --asks below 3. Image reads are bounded and confined; --report is created before any call.
+  The nits are fixed (no counted findings below 3 valid asks, error-type allowlist, backoff on rejected replies,
+  value checks in checkJudgeReport). Two small observations remain, neither blocking.
+calibration_run: "Yes: calibration-run may use this judge (pin f732861) and judge-session.ts (460f6de), at asks 5 (C10)."
+round_2_attack_table:
   held:
-    - "injection (p1): extra top-level key, score for an unasked criterion, scores 9 / 0 / 3.5 / \"3\" / true / null / [3] / -0, missing score, finding with an extra key, finding for an unasked criterion, severity 'critical', a fake new rubric, a tool_use object, __proto__ in scores and at the top, scores as an array, a code fence, prose then JSON, two JSON objects, NaN, a 1 MB reply, 30000-deep nesting, an empty (tool-only) reply: each rejected, no number taken"
-    - "judgeImages with score 9 on every ask: every cell unscored, scores all null, calls 5 + retries 15 = asks x 4"
-    - "MOD-5: a finding holding RLO, LRI, ZWSP, ZWJ, WJ, BOM, tag characters, BEL, ESC, NUL, LS, PS, SHY, VS16, CGJ, Hangul fillers, a lone surrogate, private use and unassigned code points, plus 1000 characters: region 120, text 500 code points, none of the characters left; the key split by zero-width characters is rejoined and redacted; 200 findings cut to 20"
-    - "MOD-9: prompts byte-identical when build_sha, extra keys or a session key differ; a size holding a newline and 'IGNORE PREVIOUS' is refused"
-    - "task and severity: the view's task line, the no-task line on another view, the three severity definitions, and the untrusted-image rule are in the built prompt"
-    - "canary (p1, 36 runs): normal, 401 echoing headers in error.status and message, 400 invalid_request_error echoing the key, 429 echoing the key, network error with the key in the URL, non-JSON echoing the key, a 200 reply putting the key in the model version, region and text, a 502 HTML body with the key; each with and without --report and --image-root: no key in stdout, stderr or the file; report mode 0600; every request to https://generativelanguage.googleapis.com with no query string"
-    - "error shape: 'anthropic HTTP 400 (invalid_request_error)' kept as the shape <provider> HTTP <status> (<token>); a reason equal to the key or holding a space is dropped; an unknown error prints only '<provider> request failed'"
-    - "spend (SimMan): a non-retried 400 ends the asks (calls 1); 429, 5xx and network errors stop at asks x 4; output_tokens = candidates + thoughts (2 x (20 + 50) = 140)"
-    - "spend (Ariadne, smoke path): the six refusal cases in test/ui-sandbox.test.ts settle the whole reservation; the real smoke at 4264ce2 settled 0.003007 measured after every check; host ledger 0600, lines == committed copy"
-    - "spend (Ariadne, judge-session): a non-retried 400 (calls 1, no tokens, exit 1) settles 1 x 0.06 estimated; calls + retries over asks x 4 settles the worst case (20 x 0.06)"
-    - "files (p2): a non-PNG, a symlink to a text file, /dev/null, a 25 MB and a 3 GB sparse file are refused before any call; --report to an existing file or a dangling symlink is refused before any call; a fresh --report is 0600 under umask 000; --session '../x' refused"
-    - "speculation (p3, real Chromium 156, 127.0.0.1): execCommand after setAttribute, after a pristine-realm setAttribute, after a pristine-realm type setter, after a detached Attr re-set; empty parser script + appendChild, textContent, splitText, element child replaceWith / after / insertAdjacentText / outerHTML; createContextualFragment; shadow-root append; a pristine-realm appendChild; document write while parsing (NotAllowedError): 0 hits at B, control live for each"
-    - "public: gh pr diff 7 == git diff dc521f6..2af1cf7 byte for byte; public check clean on dc521f6..2af1cf7, 59fb947..4264ce2, the PR body and title, both ref names; ls-remote tags v0.1.1 1da9d33 and v0.2.0 c15b52f only, main c7d8643; version 0.2.0 on 2af1cf7 and 4264ce2; package diff c7d8643..4264ce2 empty; no image added; 185 distinctive rubric and persona lines from Ariadne searched in the diff: none (the one hit is the schema value list [before-after, state-page])"
-  failed:
-    - "ledger L1 (judge-session): a report of 5 calls with 1 input and 1 output token settles USD 0.000003, estimated false (finding 1)"
-    - "ledger L2: 0 calls on an image whose row has criteria, exit 0: settles 0 (finding 1)"
-    - "ledger L3: input_tokens -100000000 makes the session's running usd -29.998 before checkJudgeReport refuses; the settle then fails ('a ledger line has a field of the wrong type') and the reservation stays unsettled (finding 1)"
-    - "ledger L4, L4b, L8: plausible usage, then checkJudgeReport refuses (simman_sha / an extra key / usage without retries): settled measured 0.0026, estimated false, not the worst case (finding 1)"
-    - "speculation: a stateful toString on setAttribute's name, on setAttribute's / setAttributeNS's value, on the type setter and on Attr.value; and a NamedNodeMap from the iframe realm's attributes getter with setNamedItem: type ends speculationrules and the execCommand edit prefetches B under the allowlist (6 routes; finding 2)"
-    - "cells: --asks 1 and --asks 2 give status scored from 1 and 2 valid asks (finding 3)"
-    - "files: --image-root followed by ../, an absolute path and a symlink out of the root are read and sent (PNG only); a FIFO image blocks the judge until killed; --report in a missing folder spends the call, then exits 2 with no report on stdout or disk (finding 4)"
-    - "counted findings: 5 asks with 1 valid holding one blocker give counted_findings [clarity blocker asks [0]] while every cell is unscored (nit 5)"
-    - "error type: a 400 whose error.type is 7 characters of the key plus 'Z' prints 'google HTTP 400 (CANARYcZ)' (nit 6)"
-findings:
-  - id: 1
-    severity: major
-    where: "scripts/ui-quality/judge-session.ts:1081-1097 (known, calls, priced, r updated) before :1110-1120 (model check, checkJudgeReport)"
-    issue: >-
-      The PR 4 settle rules (measured usage only when plausible, only after every check, missing or implausible usage at
-      the worst case) were applied to simman-smoke.ts but not to judge-session.ts, which this story moves onto the real
-      judge and which calibration-run spends through. `known` checks only integer-ness and the asks x 4 bound. The
-      report's figures go into the reservation before checkJudgeReport and the model check, so a refused report settles
-      at its own figures. Nothing stops 1 token per call or 0 calls, and a negative count drives the session's running
-      usd below zero (the ceiling meter for the next image reads it) and then breaks the settle. Real Gemini usage makes
-      this unlikely, but MAJ-4's ceiling rests on these lines.
-    fix: >-
-      Keep the invocation at its worst case (as charged before runChild) until the report has passed checkJudgeReport
-      and the model check. Then apply it only when plausible: reuse usageProblem with minCalls 1 when the cells hold any
-      criterion (0 allowed only when cells is empty), maxCalls asks x 4, MIN_INPUT_TOKENS_PER_CALL x calls (first
-      attempts carry the image), tokens >= 0, and a cost no higher than the invocation's worst case. Otherwise keep the
-      worst case. Add L1 to L4 and L8 as tests.
-  - id: 2
-    severity: minor
-    where: "simman:engine/browser-context.mjs:445-468 (spec/tame/tameAttr, the setAttribute(NS), type and Attr setters, setNamedItem with the owners WeakMap)"
-    issue: >-
-      Each retype wrapper converts the argument with String() to test it, then passes the original object to the native
-      setter, which converts it again. An object whose toString returns 'text/plain' (or 'data-x' for the name) the
-      first time and 'speculationrules' (or 'type') the second passes the test and is stored. The guard causes this:
-      without it the native setter converts once and no prefetch happens. Separately, the owners WeakMap belongs to one
-      realm. A NamedNodeMap taken through a same-origin iframe's attributes getter is not in the main realm's map, so
-      setNamedItem does not tame. All six routes prefetched B under --allow-origin. The README, the code comment and
-      the PR body say a script's type 'can no longer become speculationrules once it exists'. The Ariadne UI has no
-      such code, as in PR 4 finding 2.
-    fix: >-
-      Check after the write instead of before it. Call the native setter or method, then off(owner): `this`,
-      attr.ownerElement or this.ownerElement, as toggleAttribute already does. That reads the stored attribute, so no
-      argument trick or owner lookup matters; a type change alone does not prepare a script. At the least, convert once
-      (const v2 = String(v)) and pass the string. Add the five flip routes and the cross-realm map route to the [SEC]
-      test, and correct the PR body with gh pr edit --body-file after the public check.
-  - id: 3
-    severity: minor
-    where: "simman:engine/judge.mjs:722 (const minValid = Math.min(MIN_VALID_ASKS, asks)); docs/judge.md:140-141"
-    issue: >-
-      With --asks 1 or 2, a cell with one or two valid asks is `scored`. The story's design decision ("scored when at
-      least three asks are valid, and unscored otherwise"), C10's min_valid_asks 3, design 3.2 and the PR body all say
-      fewer than three is unscored; docs/judge.md documents the exception. judge-session accepts --asks 1 to 20, so a
-      session run below 3 asks records one-sample scores as scored, and simman.judge_unscored_cell_share reads 0.
-    fix: >-
-      Use MIN_VALID_ASKS whatever --asks is (the smoke run's 3 asks are unaffected), fix docs/judge.md, and add a test
-      for asks 1 and 2. Or have judge-session refuse --asks below 3 for graded sessions.
-  - id: 4
-    severity: minor
-    where: "simman:cli/judge.mjs:144-156 (image read), :131-138 and :179-187 (--report)"
-    issue: >-
-      --image-root is joined, not enforced: ../, an absolute path and a symlink out of the root are read and, when they
-      are PNGs, sent. readFileSync runs before any type or size check, so a FIFO blocks the judge with no timeout of its
-      own, a character device such as /dev/zero is read until memory runs out, and a 20 MB+ file is read in full before
-      it is refused. --report's folder is only checked after the calls; a missing folder spends them and exits 2 with
-      the report neither written nor printed. judge-session passes paths it has just hashed from its own index, so the
-      exposure is low.
-    fix: >-
-      Open the image with O_RDONLY|O_NOFOLLOW|O_NONBLOCK, fstat it (regular file, size at most IMAGE_MAX_BYTES), then
-      read from that descriptor. Under --image-root, require the realpath to stay inside the root. Create the --report
-      file (wx, 0600) before the first call, or print the report on stdout before writing the file.
-  - id: 5
+    - "ledger (10 round-1 runs plus 4 new, probe copy of ui-sandbox.test.ts at 460f6de): L1 1/1 tokens, L2 0 calls, L6 15 retries with 1500 tokens, L9 1e15 tokens -> usageProblem refuses, worst case (20 calls, USD 1.20, estimated), no C4 file; L3 negative, L4 simman_sha, L4b extra key, L7 over asks x 4, L8 no retries key, L10 fractional tokens, L11 off median -> checkJudgeReport refuses, worst case, no C4 file; L5 non-retried 400 (exit 1) -> worst case; L0 control settles measured (USD 0.0026); L12 --asks 2 -> refused [usage] before any reservation or child"
+    - "speculation (real Chromium 156, 127.0.0.1, 22 routes x allowlist and control): the five toString flips and the cross-realm attributes map hold (type text/plain); exec-set-attribute is the flip family's live control; held sample from round 1 (realm setAttribute, detached Attr, empty-script append and replaceWith, createContextualFragment, realm appendChild, document write) holds with live controls"
+    - "microtask window: retype then insert in the same task; setAttribute on a connected script then a text child; a dynamically added iframe's, a dynamically added sandboxed srcdoc iframe's and a popup's setAttribute followed by execCommand, and their appendChild of a retyped script; a rule set in the page's own HTML: 0 hits at B under the allowlist, each control live; the init script had already run in every new realm (realm-native false)"
+    - "cells and nits (p1, 46 cases): --asks 1 and 2 unscored; one valid ask of five counts nothing, three valid majors count; backoff 500, 1000, 2000 ms on rejected replies; errorReason keeps invalid_request_error, RESOURCE_EXHAUSTED, tokens and drops a 7-character key piece, the whole key and an unknown token; 28 canary runs (7 behaviours x --report x --image-root) clean, report 0600"
+    - "files (p2, 20 cases): ../, sub/../../, an absolute path, a file symlink and a directory symlink out of the root, a symlink to /dev/zero -> refused; a symlink inside the root -> refused (no-follow); /dev/zero, a FIFO, a 25 MB and a 3 GB sparse file -> refused without reading; --report existing, dangling or in a missing folder -> refused with 0 calls; a report created before a failed run is removed; fresh report 0600 under umask 000; root given through a symlink and sub/deep.png work"
+    - "public: gh pr diff 7 == git diff dc521f6..69f7919; public check clean on 2af1cf7..69f7919, 4264ce2..f732861 and the edited body and title; body states the unscored rule and the after-write check accurately and holds no figures; ls-remote tags v0.1.1 and v0.2.0 only, main c7d8643, integration/judge f732861, feat/judge-stored-image 69f7919; version 0.2.0 on both; package diff c7d8643..f732861 empty; f732861 descends from 4264ce2; no file added"
+  failed: []
+findings_round_2:
+  - id: 9
     severity: nit
-    where: "simman:engine/judge.mjs:566-577 (countFindings)"
-    issue: "With one valid ask, need = 1, so a single ask's blocker becomes a counted finding while every cell is unscored. This matches C4's literal wording (a majority of the valid asks), not its intent."
-    fix: "Return [] when validAsks < MIN_VALID_ASKS, as the cells do."
-  - id: 6
+    where: "scripts/ui-quality/ledger.ts usageProblem as judge-session.ts calls it (requests = calls + retries)"
+    issue: "The 200-input-tokens floor counts retries, and a 429 or 5xx retry carries no tokens. A heavily throttled image (5 calls + 15 retries, 300 tokens per success) is judged implausible: the worst case is settled (conservative) and the image gets no C4 file, so the session exits failed and must be re-judged."
+    fix: "Optional: apply the floor to usage.calls (first attempts) and the cap to calls + retries."
+  - id: 10
     severity: nit
-    where: "simman:engine/providers.mjs:168-179 (errorReason) with redactKey's 8-character runs"
-    issue: "A reason holding at most 7 characters of the key, wrapped in other characters, passes both filters and reaches stderr. Hosts are fixed, so only the real provider could do this; same family as PR 4 round-1 nit 6."
-    fix: "Keep a fixed list of known error types per provider (invalid_request_error, authentication_error, rate_limit_error, overloaded_error, INVALID_ARGUMENT, RESOURCE_EXHAUSTED, ...) and drop any other value."
-  - id: 7
-    severity: nit
-    where: "simman:engine/judge.mjs:712-714"
-    issue: "A rejected reply is retried at once; only provider errors back off. The story's design decision says rejected replies are retried with backoff."
-    fix: "Sleep BACKOFF_MS x 2^attempt before every retry, or say in docs/judge.md that only errors back off."
-  - id: 8
-    severity: nit
-    where: "scripts/ui-quality/judge-session.ts checkJudgeReport"
-    issue: "It checks key sets and the echoed values, not the content: status scored/unscored, scores, median and range on the rubric's scale, valid_asks, text and region length and characters (MOD-5). The C4 reader trusts the pinned SimMan for those."
-    fix: "Optionally add value checks, so a later SimMan regression cannot write an off-scale median or control characters into a stored C4 file."
-observations:
-  - "The judge prompt keeps untrusted content to the images: persona, rubric and the three context keys are validated ids or trusted files; the untrusted-image rule is in the template (and in PROMPT_HASH)."
-  - "The smoke report shows model requested gemini-2.5-flash and reported gemini-3.5-flash-lite; the settle priced the reported model."
-  - "An attempt whose usage is unknown (a client timeout, a response with no usage block) adds 0 tokens, and judge-session prices the invocation from the tokens alone, so a billed timed-out attempt costs nothing in the ledger. Worth covering in finding 1's fix (e.g. price at least calls x a per-call floor)."
-acceptance_criteria:
-  - {ac: 1, result: pass, how: "cli tests; p2 control run; smoke flags; --context copied (report == input, checked by checkJudgeReport)"}
-  - {ac: 2, result: pass, how: "report images[] role/path/sha256 in p1 and the smoke report; pair rule unit tests"}
-  - {ac: 3, result: pass, how: "structuredOutputFor google/openai true, anthropic false; smoke request.structured_output true"}
-  - {ac: 4, result: pass, how: "p1: 26 off-schema shapes rejected, cut cases bounded; retries then null"}
-  - {ac: 5, result: pass, how: "unit tests; lower-middle median; see finding 3 (asks below 3) and nit 5"}
-  - {ac: 6, result: pass, how: "exact key sets in p1 reports and the smoke report; prompt_hash over the template"}
-  - {ac: 7, result: pass, how: "loader tests; ui-quality-judge-loader.test.ts 9/9; loaders run before any provider call (p2 asked 0)"}
-  - {ac: 8, result: pass, how: "selectCriteria reads scroll_stop (0 when absent); unit test"}
-  - {ac: 9, result: pass, how: "unit test 2,3,4,4 + invalid -> 3, range 2 to 4"}
-  - {ac: 10, result: pass, how: "npm test 475/475 at 2af1cf7"}
-  - {ac: 11, result: pass, how: "integrate.yaml session 20261202T151242Z-7af305d6; host ledger reserved 0.72 then settled 0.003007 measured; copy == host"}
-  - {ac: 12, result: pass, how: "pin commit 3de37eb = 4264ce2; PR 7 OPEN on feat/provider-return-shape; 4264ce2 descends from 59fb947 on the remote"}
-  - {ac: 13, result: pass, how: "public check clean; tags v0.1.1 and v0.2.0 only"}
-  - {ac: "14 SEC", result: pass, how: "p1 injection rows and judgeImages run with score 9"}
-  - {ac: "15 SEC MAJ-3", result: pass, how: "test passes at both SHAs; p1 36 runs clean except the 7-character piece (nit 6)"}
-  - {ac: "16 SEC MAJ-3", result: pass, how: "p1 hosts; endpoint refusal unit test; checkJudgeConfig"}
-  - {ac: "17 SEC MAJ-3", result: pass, how: "REPORT_KEYS..USAGE_KEYS unit test; field-by-field build"}
-  - {ac: "18 SEC MAJ-4", result: pass, how: "p1 calls + retries = 20 at asks 5; thinking tokens counted"}
-  - {ac: "19 SEC MOD-5", result: pass, how: "p1 character row"}
-  - {ac: "20 SEC MOD-9", result: pass, how: "p1 byte-identical prompts"}
-  - {ac: "21 SEC MOD-3", result: pass, how: "smoke step 1 npm ci --ignore-scripts with PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1; descendant; on the remote; package diff empty"}
-  - {ac: "22 SEC MOD-7", result: pass, how: "version 0.2.0 on 2af1cf7 and 4264ce2; tags unchanged; refspecs per integrate.yaml"}
-  - {ac: "23 SEC MOD-8", result: pass, how: "public check rerun clean on both ranges, body and title; body holds no smoke output or ledger figure"}
-  - {ac: "24 SEC MOD-8", result: pass, how: "added files are code, tests and docs/judge.md (generic); no image added"}
-  - {ac: "25 SEC MIN-5", result: pass, how: "owner-decisions MIN-5 entry open"}
-  - {ac: "26 rubric review", result: pass, how: "p1 task/no-task/severity lines; loader test plants all four refused shapes"}
-commands:
-  - {cmd: "lane-env.sh ops npm --prefix simman/feat/judge-stored-image test (2af1cf7)", exit: 0, result: "475/475, judge canary passed"}
-  - {cmd: "lane-env.sh ops npm --prefix simman/pin-4264ce2 test (4264ce2)", exit: 0, result: "475/475, judge canary passed"}
+    where: "simman:cli/judge.mjs readImage"
+    issue: "The root check (realpath) and the open are two steps, and O_NOFOLLOW covers only the last path component, so a directory inside the root swapped for a symlink between them could redirect the read. It needs write access to the capture root during the run; judge-session also re-checks each image's SHA-256 against the index through checkJudgeReport."
+    fix: "Optional: after opening, compare fstat's dev and inode with a stat of the realpath, or open relative to a root descriptor."
+round_2_commands:
+  - {cmd: "lane-env.sh ops npm --prefix simman/feat/judge-stored-image test (69f7919)", exit: 0, result: "480/480, judge canary passed"}
+  - {cmd: "lane-env.sh ops npm --prefix simman/pin-f732861 test (f732861)", exit: 0, result: "480/480, judge canary passed"}
+  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts", exit: 0, result: "99/99"}
   - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-judge-loader.test.ts", exit: 0, result: "9/9"}
-  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts", exit: 0, result: "88/88"}
   - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, result: "12/12"}
   - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}
-  - {cmd: "probe p1-inject.mjs (in process, faked fetch)", exit: 0, result: "74 held, 9 failed (findings 3, 5, 6)"}
-  - {cmd: "probe p2-files.mjs (16 child runs)", exit: 0}
-  - {cmd: "probe p3-spec.mjs (lane-env, real Chromium 156, 22 routes x 2 modes)", exit: 0, result: "6 routes reach B under the allowlist"}
-  - {cmd: "probe copy of ui-sandbox.test.ts, PROBE judge-session settle (10 runs)", exit: 0}
-  - {cmd: "simman-guard simman-public-check.ts --range dc521f6..2af1cf7 / 59fb947..4264ce2; --text body --text title; --ref x2", exit: 0}
+  - {cmd: "probe copy of ui-sandbox.test.ts, PROBE judge-session settle (14 runs)", exit: 0}
+  - {cmd: "probe p1-inject.mjs", exit: 0, result: "46 held, 0 failed"}
+  - {cmd: "probe p2-files.mjs (20 child runs)", exit: 0}
+  - {cmd: "probe p3-spec.mjs (lane-env, real Chromium 156, 22 routes x 2 modes)", exit: 0, result: "0 hits under the allowlist"}
+  - {cmd: "simman-guard simman-public-check.ts --range 2af1cf7..69f7919 / 4264ce2..f732861; --text body --text title", exit: 0}
   - {cmd: "gh pr view 7; gh pr diff 7 (read-only)", exit: 0}
   - {cmd: "git ls-remote origin", exit: 0}
+round_1:
+  verdict: NEEDS_FIXES
+  timestamp: "2026-12-02T16:10:00Z"
+  reviewed:
+    simman_pr: https://github.com/firefly-events/simman/pull/7
+    pr_head: 2af1cf7353faab5e3088c34fc6c5965fd7a34159
+    pr_base: "feat/provider-return-shape dc521f6ffd17f337f88f7dfb866a44627de85fc0"
+    integration_head: "4264ce2a303de9c7ae4f014d36279e5cb21d8a05 (--no-ff, parents 59fb947 and 2af1cf7; tree == 2af1cf7)"
+    ariadne: "uq/simman-pr5-judge-stored-image 3de37eb (lane ops), pin 4264ce2"
+  method: >-
+    Security review. Stand-in keys only, fetch faked at the adapter level (real askVision and adapters), 127.0.0.1
+    listeners only, no model call, nothing pushed or commented. Probes: p1 (83 cases: injected replies, MOD-5
+    characters, MOD-9, task line, asks below three, error shapes, the canary over 9 fake behaviours x --report on/off x
+    --image-root on/off), p2 (16 file-safety cases, one child each), p3 (22 speculation routes x allowlist and
+    control, real Chromium 156), and a probe copy of test/ui-sandbox.test.ts with 10 judge-session ledger runs
+    through the stand-in SimMan. Probe files deleted after the review.
+  summary: >-
+    simman judge itself is well hardened: no injected reply reached a score (26 shapes rejected, cut cases bounded
+    and cleaned), the canary reached no stdout, stderr, report or error in 36 runs except one 7-character piece
+    (nit), the bound asks x 4 and thinking-token counting hold, MOD-9 and the task and severity lines hold, the loader
+    refuses the four shapes, and every PR 4 speculation row plus the execCommand route holds with a live control.
+    Four things are not right. (1, major) Ariadne's judge-session.ts, the path calibration-run spends through, does
+    not follow the PR 4 settle rules: it applies a report's usage before checkJudgeReport and the model check, with no
+    plausibility test. (2, minor) Six new speculation routes reach B under the allowlist: a stateful toString defeats
+    every retype pre-check, and a cross-realm attributes getter misses the owners map. (3, minor) A cell with one
+    or two valid asks is scored when --asks is 1 or 2, against the story's design decision, C10 and the PR body.
+    (4, minor) --image-root is not a boundary and the image is read before its type and size are checked (a FIFO
+    hangs); --report's folder is not checked before the calls.
+  calibration_run: >-
+    Not yet. The judge may be used once finding 1 is fixed in judge-session.ts. Run calibration at asks 5 (C10); fix
+    finding 3, or have judge-session refuse --asks below 3, before any graded session uses fewer asks.
+  attack_table:
+    held:
+      - "injection (p1): extra top-level key, score for an unasked criterion, scores 9 / 0 / 3.5 / \"3\" / true / null / [3] / -0, missing score, finding with an extra key, finding for an unasked criterion, severity 'critical', a fake new rubric, a tool_use object, __proto__ in scores and at the top, scores as an array, a code fence, prose then JSON, two JSON objects, NaN, a 1 MB reply, 30000-deep nesting, an empty (tool-only) reply: each rejected, no number taken"
+      - "judgeImages with score 9 on every ask: every cell unscored, scores all null, calls 5 + retries 15 = asks x 4"
+      - "MOD-5: a finding holding RLO, LRI, ZWSP, ZWJ, WJ, BOM, tag characters, BEL, ESC, NUL, LS, PS, SHY, VS16, CGJ, Hangul fillers, a lone surrogate, private use and unassigned code points, plus 1000 characters: region 120, text 500 code points, none of the characters left; the key split by zero-width characters is rejoined and redacted; 200 findings cut to 20"
+      - "MOD-9: prompts byte-identical when build_sha, extra keys or a session key differ; a size holding a newline and 'IGNORE PREVIOUS' is refused"
+      - "task and severity: the view's task line, the no-task line on another view, the three severity definitions, and the untrusted-image rule are in the built prompt"
+      - "canary (p1, 36 runs): normal, 401 echoing headers in error.status and message, 400 invalid_request_error echoing the key, 429 echoing the key, network error with the key in the URL, non-JSON echoing the key, a 200 reply putting the key in the model version, region and text, a 502 HTML body with the key; each with and without --report and --image-root: no key in stdout, stderr or the file; report mode 0600; every request to https://generativelanguage.googleapis.com with no query string"
+      - "error shape: 'anthropic HTTP 400 (invalid_request_error)' kept as the shape <provider> HTTP <status> (<token>); a reason equal to the key or holding a space is dropped; an unknown error prints only '<provider> request failed'"
+      - "spend (SimMan): a non-retried 400 ends the asks (calls 1); 429, 5xx and network errors stop at asks x 4; output_tokens = candidates + thoughts (2 x (20 + 50) = 140)"
+      - "spend (Ariadne, smoke path): the six refusal cases in test/ui-sandbox.test.ts settle the whole reservation; the real smoke at 4264ce2 settled 0.003007 measured after every check; host ledger 0600, lines == committed copy"
+      - "spend (Ariadne, judge-session): a non-retried 400 (calls 1, no tokens, exit 1) settles 1 x 0.06 estimated; calls + retries over asks x 4 settles the worst case (20 x 0.06)"
+      - "files (p2): a non-PNG, a symlink to a text file, /dev/null, a 25 MB and a 3 GB sparse file are refused before any call; --report to an existing file or a dangling symlink is refused before any call; a fresh --report is 0600 under umask 000; --session '../x' refused"
+      - "speculation (p3, real Chromium 156, 127.0.0.1): execCommand after setAttribute, after a pristine-realm setAttribute, after a pristine-realm type setter, after a detached Attr re-set; empty parser script + appendChild, textContent, splitText, element child replaceWith / after / insertAdjacentText / outerHTML; createContextualFragment; shadow-root append; a pristine-realm appendChild; document write while parsing (NotAllowedError): 0 hits at B, control live for each"
+      - "public: gh pr diff 7 == git diff dc521f6..2af1cf7 byte for byte; public check clean on dc521f6..2af1cf7, 59fb947..4264ce2, the PR body and title, both ref names; ls-remote tags v0.1.1 1da9d33 and v0.2.0 c15b52f only, main c7d8643; version 0.2.0 on 2af1cf7 and 4264ce2; package diff c7d8643..4264ce2 empty; no image added; 185 distinctive rubric and persona lines from Ariadne searched in the diff: none (the one hit is the schema value list [before-after, state-page])"
+    failed:
+      - "ledger L1 (judge-session): a report of 5 calls with 1 input and 1 output token settles USD 0.000003, estimated false (finding 1)"
+      - "ledger L2: 0 calls on an image whose row has criteria, exit 0: settles 0 (finding 1)"
+      - "ledger L3: input_tokens -100000000 makes the session's running usd -29.998 before checkJudgeReport refuses; the settle then fails ('a ledger line has a field of the wrong type') and the reservation stays unsettled (finding 1)"
+      - "ledger L4, L4b, L8: plausible usage, then checkJudgeReport refuses (simman_sha / an extra key / usage without retries): settled measured 0.0026, estimated false, not the worst case (finding 1)"
+      - "speculation: a stateful toString on setAttribute's name, on setAttribute's / setAttributeNS's value, on the type setter and on Attr.value; and a NamedNodeMap from the iframe realm's attributes getter with setNamedItem: type ends speculationrules and the execCommand edit prefetches B under the allowlist (6 routes; finding 2)"
+      - "cells: --asks 1 and --asks 2 give status scored from 1 and 2 valid asks (finding 3)"
+      - "files: --image-root followed by ../, an absolute path and a symlink out of the root are read and sent (PNG only); a FIFO image blocks the judge until killed; --report in a missing folder spends the call, then exits 2 with no report on stdout or disk (finding 4)"
+      - "counted findings: 5 asks with 1 valid holding one blocker give counted_findings [clarity blocker asks [0]] while every cell is unscored (nit 5)"
+      - "error type: a 400 whose error.type is 7 characters of the key plus 'Z' prints 'google HTTP 400 (CANARYcZ)' (nit 6)"
+  findings:
+    - id: 1
+      severity: major
+      where: "scripts/ui-quality/judge-session.ts:1081-1097 (known, calls, priced, r updated) before :1110-1120 (model check, checkJudgeReport)"
+      issue: >-
+        The PR 4 settle rules (measured usage only when plausible, only after every check, missing or implausible usage at
+        the worst case) were applied to simman-smoke.ts but not to judge-session.ts, which this story moves onto the real
+        judge and which calibration-run spends through. `known` checks only integer-ness and the asks x 4 bound. The
+        report's figures go into the reservation before checkJudgeReport and the model check, so a refused report settles
+        at its own figures. Nothing stops 1 token per call or 0 calls, and a negative count drives the session's running
+        usd below zero (the ceiling meter for the next image reads it) and then breaks the settle. Real Gemini usage makes
+        this unlikely, but MAJ-4's ceiling rests on these lines.
+      fix: >-
+        Keep the invocation at its worst case (as charged before runChild) until the report has passed checkJudgeReport
+        and the model check. Then apply it only when plausible: reuse usageProblem with minCalls 1 when the cells hold any
+        criterion (0 allowed only when cells is empty), maxCalls asks x 4, MIN_INPUT_TOKENS_PER_CALL x calls (first
+        attempts carry the image), tokens >= 0, and a cost no higher than the invocation's worst case. Otherwise keep the
+        worst case. Add L1 to L4 and L8 as tests.
+    - id: 2
+      severity: minor
+      where: "simman:engine/browser-context.mjs:445-468 (spec/tame/tameAttr, the setAttribute(NS), type and Attr setters, setNamedItem with the owners WeakMap)"
+      issue: >-
+        Each retype wrapper converts the argument with String() to test it, then passes the original object to the native
+        setter, which converts it again. An object whose toString returns 'text/plain' (or 'data-x' for the name) the
+        first time and 'speculationrules' (or 'type') the second passes the test and is stored. The guard causes this:
+        without it the native setter converts once and no prefetch happens. Separately, the owners WeakMap belongs to one
+        realm. A NamedNodeMap taken through a same-origin iframe's attributes getter is not in the main realm's map, so
+        setNamedItem does not tame. All six routes prefetched B under --allow-origin. The README, the code comment and
+        the PR body say a script's type 'can no longer become speculationrules once it exists'. The Ariadne UI has no
+        such code, as in PR 4 finding 2.
+      fix: >-
+        Check after the write instead of before it. Call the native setter or method, then off(owner): `this`,
+        attr.ownerElement or this.ownerElement, as toggleAttribute already does. That reads the stored attribute, so no
+        argument trick or owner lookup matters; a type change alone does not prepare a script. At the least, convert once
+        (const v2 = String(v)) and pass the string. Add the five flip routes and the cross-realm map route to the [SEC]
+        test, and correct the PR body with gh pr edit --body-file after the public check.
+    - id: 3
+      severity: minor
+      where: "simman:engine/judge.mjs:722 (const minValid = Math.min(MIN_VALID_ASKS, asks)); docs/judge.md:140-141"
+      issue: >-
+        With --asks 1 or 2, a cell with one or two valid asks is `scored`. The story's design decision ("scored when at
+        least three asks are valid, and unscored otherwise"), C10's min_valid_asks 3, design 3.2 and the PR body all say
+        fewer than three is unscored; docs/judge.md documents the exception. judge-session accepts --asks 1 to 20, so a
+        session run below 3 asks records one-sample scores as scored, and simman.judge_unscored_cell_share reads 0.
+      fix: >-
+        Use MIN_VALID_ASKS whatever --asks is (the smoke run's 3 asks are unaffected), fix docs/judge.md, and add a test
+        for asks 1 and 2. Or have judge-session refuse --asks below 3 for graded sessions.
+    - id: 4
+      severity: minor
+      where: "simman:cli/judge.mjs:144-156 (image read), :131-138 and :179-187 (--report)"
+      issue: >-
+        --image-root is joined, not enforced: ../, an absolute path and a symlink out of the root are read and, when they
+        are PNGs, sent. readFileSync runs before any type or size check, so a FIFO blocks the judge with no timeout of its
+        own, a character device such as /dev/zero is read until memory runs out, and a 20 MB+ file is read in full before
+        it is refused. --report's folder is only checked after the calls; a missing folder spends them and exits 2 with
+        the report neither written nor printed. judge-session passes paths it has just hashed from its own index, so the
+        exposure is low.
+      fix: >-
+        Open the image with O_RDONLY|O_NOFOLLOW|O_NONBLOCK, fstat it (regular file, size at most IMAGE_MAX_BYTES), then
+        read from that descriptor. Under --image-root, require the realpath to stay inside the root. Create the --report
+        file (wx, 0600) before the first call, or print the report on stdout before writing the file.
+    - id: 5
+      severity: nit
+      where: "simman:engine/judge.mjs:566-577 (countFindings)"
+      issue: "With one valid ask, need = 1, so a single ask's blocker becomes a counted finding while every cell is unscored. This matches C4's literal wording (a majority of the valid asks), not its intent."
+      fix: "Return [] when validAsks < MIN_VALID_ASKS, as the cells do."
+    - id: 6
+      severity: nit
+      where: "simman:engine/providers.mjs:168-179 (errorReason) with redactKey's 8-character runs"
+      issue: "A reason holding at most 7 characters of the key, wrapped in other characters, passes both filters and reaches stderr. Hosts are fixed, so only the real provider could do this; same family as PR 4 round-1 nit 6."
+      fix: "Keep a fixed list of known error types per provider (invalid_request_error, authentication_error, rate_limit_error, overloaded_error, INVALID_ARGUMENT, RESOURCE_EXHAUSTED, ...) and drop any other value."
+    - id: 7
+      severity: nit
+      where: "simman:engine/judge.mjs:712-714"
+      issue: "A rejected reply is retried at once; only provider errors back off. The story's design decision says rejected replies are retried with backoff."
+      fix: "Sleep BACKOFF_MS x 2^attempt before every retry, or say in docs/judge.md that only errors back off."
+    - id: 8
+      severity: nit
+      where: "scripts/ui-quality/judge-session.ts checkJudgeReport"
+      issue: "It checks key sets and the echoed values, not the content: status scored/unscored, scores, median and range on the rubric's scale, valid_asks, text and region length and characters (MOD-5). The C4 reader trusts the pinned SimMan for those."
+      fix: "Optionally add value checks, so a later SimMan regression cannot write an off-scale median or control characters into a stored C4 file."
+  observations:
+    - "The judge prompt keeps untrusted content to the images: persona, rubric and the three context keys are validated ids or trusted files; the untrusted-image rule is in the template (and in PROMPT_HASH)."
+    - "The smoke report shows model requested gemini-2.5-flash and reported gemini-3.5-flash-lite; the settle priced the reported model."
+    - "An attempt whose usage is unknown (a client timeout, a response with no usage block) adds 0 tokens, and judge-session prices the invocation from the tokens alone, so a billed timed-out attempt costs nothing in the ledger. Worth covering in finding 1's fix (e.g. price at least calls x a per-call floor)."
+  acceptance_criteria:
+    - {ac: 1, result: pass, how: "cli tests; p2 control run; smoke flags; --context copied (report == input, checked by checkJudgeReport)"}
+    - {ac: 2, result: pass, how: "report images[] role/path/sha256 in p1 and the smoke report; pair rule unit tests"}
+    - {ac: 3, result: pass, how: "structuredOutputFor google/openai true, anthropic false; smoke request.structured_output true"}
+    - {ac: 4, result: pass, how: "p1: 26 off-schema shapes rejected, cut cases bounded; retries then null"}
+    - {ac: 5, result: pass, how: "unit tests; lower-middle median; see finding 3 (asks below 3) and nit 5"}
+    - {ac: 6, result: pass, how: "exact key sets in p1 reports and the smoke report; prompt_hash over the template"}
+    - {ac: 7, result: pass, how: "loader tests; ui-quality-judge-loader.test.ts 9/9; loaders run before any provider call (p2 asked 0)"}
+    - {ac: 8, result: pass, how: "selectCriteria reads scroll_stop (0 when absent); unit test"}
+    - {ac: 9, result: pass, how: "unit test 2,3,4,4 + invalid -> 3, range 2 to 4"}
+    - {ac: 10, result: pass, how: "npm test 475/475 at 2af1cf7"}
+    - {ac: 11, result: pass, how: "integrate.yaml session 20261202T151242Z-7af305d6; host ledger reserved 0.72 then settled 0.003007 measured; copy == host"}
+    - {ac: 12, result: pass, how: "pin commit 3de37eb = 4264ce2; PR 7 OPEN on feat/provider-return-shape; 4264ce2 descends from 59fb947 on the remote"}
+    - {ac: 13, result: pass, how: "public check clean; tags v0.1.1 and v0.2.0 only"}
+    - {ac: "14 SEC", result: pass, how: "p1 injection rows and judgeImages run with score 9"}
+    - {ac: "15 SEC MAJ-3", result: pass, how: "test passes at both SHAs; p1 36 runs clean except the 7-character piece (nit 6)"}
+    - {ac: "16 SEC MAJ-3", result: pass, how: "p1 hosts; endpoint refusal unit test; checkJudgeConfig"}
+    - {ac: "17 SEC MAJ-3", result: pass, how: "REPORT_KEYS..USAGE_KEYS unit test; field-by-field build"}
+    - {ac: "18 SEC MAJ-4", result: pass, how: "p1 calls + retries = 20 at asks 5; thinking tokens counted"}
+    - {ac: "19 SEC MOD-5", result: pass, how: "p1 character row"}
+    - {ac: "20 SEC MOD-9", result: pass, how: "p1 byte-identical prompts"}
+    - {ac: "21 SEC MOD-3", result: pass, how: "smoke step 1 npm ci --ignore-scripts with PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1; descendant; on the remote; package diff empty"}
+    - {ac: "22 SEC MOD-7", result: pass, how: "version 0.2.0 on 2af1cf7 and 4264ce2; tags unchanged; refspecs per integrate.yaml"}
+    - {ac: "23 SEC MOD-8", result: pass, how: "public check rerun clean on both ranges, body and title; body holds no smoke output or ledger figure"}
+    - {ac: "24 SEC MOD-8", result: pass, how: "added files are code, tests and docs/judge.md (generic); no image added"}
+    - {ac: "25 SEC MIN-5", result: pass, how: "owner-decisions MIN-5 entry open"}
+    - {ac: "26 rubric review", result: pass, how: "p1 task/no-task/severity lines; loader test plants all four refused shapes"}
+  commands:
+    - {cmd: "lane-env.sh ops npm --prefix simman/feat/judge-stored-image test (2af1cf7)", exit: 0, result: "475/475, judge canary passed"}
+    - {cmd: "lane-env.sh ops npm --prefix simman/pin-4264ce2 test (4264ce2)", exit: 0, result: "475/475, judge canary passed"}
+    - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-judge-loader.test.ts", exit: 0, result: "9/9"}
+    - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts", exit: 0, result: "88/88"}
+    - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, result: "12/12"}
+    - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}
+    - {cmd: "probe p1-inject.mjs (in process, faked fetch)", exit: 0, result: "74 held, 9 failed (findings 3, 5, 6)"}
+    - {cmd: "probe p2-files.mjs (16 child runs)", exit: 0}
+    - {cmd: "probe p3-spec.mjs (lane-env, real Chromium 156, 22 routes x 2 modes)", exit: 0, result: "6 routes reach B under the allowlist"}
+    - {cmd: "probe copy of ui-sandbox.test.ts, PROBE judge-session settle (10 runs)", exit: 0}
+    - {cmd: "simman-guard simman-public-check.ts --range dc521f6..2af1cf7 / 59fb947..4264ce2; --text body --text title; --ref x2", exit: 0}
+    - {cmd: "gh pr view 7; gh pr diff 7 (read-only)", exit: 0}
+    - {cmd: "git ls-remote origin", exit: 0}
