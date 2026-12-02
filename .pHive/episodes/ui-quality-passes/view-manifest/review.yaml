@@ -1,0 +1,18 @@
+step_id: review
+status: failed
+timestamp: "2026-12-02T06:10:00Z"
+verdict: NEEDS_FIXES
+reviewed_commit: 2f493f6
+findings:
+  - "major: test/ui-quality-manifest.test.ts:344 bans any file that mentions js-yaml, so scorecard-builder (design decision: parse judge-settings.yaml and set.yaml with the parser manifest.ts uses) fails this test. Match the manifest paths only, or export a bounded YAML reader from manifest.ts and allow its import."
+  - "minor: scripts/ui-quality/manifest.ts:189,197,198,284,286,299,305,317 put JSON.stringify of parsed values in error text. A 2,186-byte view file with a 9x9 alias bomb under schema or page_states takes 19-22 s and ends in RangeError 'Invalid string length', which does not name the file. Bound the rendering of values in messages and cap the node count after parsing."
+  - "minor: seed-worst-case-fixture promises only empty states and done/failed/cancelled/stale/queued jobs. The manifest names error, stale, partial, not-measured, flow-detail.not-found, job.error, job.running and no-param keys, which no seed story promises. The story text needs fixing; see the review report."
+  - "minor: primary is absent in empty, error and flow-detail.not-found page states; consumers of check 11 need a rule."
+  - "nit: readBounded stats and then reads (a symlink to /dev/zero hangs); JSON seed index and budgets are unbounded."
+  - "nit: the flows-table and flow-detail comments each name both keyboard/flows and keyboard/engine-ab; a11y-keyboard-specs maps flows to flows-table and engine-ab to flow-detail."
+commands:
+  - "lane-env.sh ui2 node --import tsx --test test/ui-quality-manifest.test.ts: exit 0, 49/49"
+  - "lane-env.sh ui2 npm run typecheck: exit 0"
+  - "lane-env.sh ui2 npm audit: exit 0, 0 vulnerabilities"
+  - "npm ci --ignore-scripts from the committed lock (scratch copy): exit 0; npm ls js-yaml 4.3.2"
+  - "npm audit on js-yaml 4.2.0 and 4.3.1 (scratch): 1 high (GHSA-52cp-r559-cp3m, GHSA-5p4m-2wfm-xmqj, GHSA-2883-xcg3-v3hh)"

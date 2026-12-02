@@ -1,6 +1,8 @@
 # Contract C1, one view of plan ui-quality-passes. Owner: view-manifest; from Step 6 this view's fix
 # story owns this file. Read only through scripts/ui-quality/manifest.ts. Personas are not listed here:
-# the rubric's applicability table (C2) alone says which persona sees which view.
+# the rubric's applicability table (C2) alone says which persona sees which view. `primary` is the
+# main content of the loaded page state; where it does not match (an empty, error or not-found panel),
+# check 11 and capture use #main instead (scripts/ui-quality/manifest.ts, PRIMARY_FALLBACK).
 #
 # View: one crawl set, its badges, fact tiles and members table (G1 view 1b).
 # Page states (brief rule (g)):

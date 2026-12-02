@@ -62,6 +62,31 @@ Feature: The view manifest (contracts C1 and C15)
     When the loader reads it
     Then it throws and names the file and the size limit
 
+  Scenario: The walk sees every route file name Next.js accepts
+    Given a scratch copy of ui/app with a page.js, a page.jsx, a page.ts and a nested not-found.tsx
+    When the walk runs over the copy
+    Then each of the four is named as a route file with no entry
+
+  Scenario: An alias bomb is refused quickly and by name
+    Given a view file under 4 KiB holding nine levels of nine aliases each
+    When the loader reads it
+    Then it throws a ManifestError naming the file and the node budget within 2 seconds
+
+  Scenario: Only regular files are read, and JSON targets are bounded
+    Given a view file, a YAML file and a budgets file that are links to /dev/zero
+    And a seed index over 1 MiB
+    When the loader reads each
+    Then it refuses each without reading it and names the file
+
+  Scenario: Messages never serialise a parsed value
+    Given a view file whose schema is a 5000-character string
+    When the loader reads it
+    Then the message describes the value by type and at most 80 characters
+
+  Scenario: primary and the page states without it
+    Then check 11 and capture use an entry's primary where it matches and #main otherwise
+    And every view file says so
+
   Scenario: Cross-references without their target files are not yet checkable
     Given no seed index, thresholds file or budgets file is passed
     When the loader builds the cross-reference report for the committed files
@@ -78,7 +103,10 @@ Feature: The view manifest (contracts C1 and C15)
 
   Scenario: The loader is the only reader of the manifest files
     When the repository's code is searched for a reader of scenarios/ui-quality/views/ or sizes.yaml
-    Then the only file that parses them is scripts/ui-quality/manifest.ts
+      and for an import of the YAML parser
+    Then no file but scripts/ui-quality/manifest.ts names a manifest path or imports the parser
+    And a script that parses its own YAML through the exported readYaml passes the search
+    And a planted file that imports the parser or names a manifest path is found
 
   Scenario: Page states per brief rule (g)
     Given each route entry

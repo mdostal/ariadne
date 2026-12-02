@@ -4,13 +4,14 @@
 // Spec: .pHive/epics/ui-quality-passes/specs/view-manifest.feature
 import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  assertRouteWalk, crossReferences, fillRoute, gateOf, loadManifest, loadSizes, loadThresholds, loadViews, ManifestError,
-  manifestSha256, MAX_FILE_BYTES, routeFiles, routeWalk, sizesForCheck, VIEW_IDS, type ViewEntry,
+  assertRouteWalk, crossReferences, describe as describeValue, fillRoute, gateOf, loadManifest, loadSizes, loadThresholds, loadViews,
+  ManifestError, manifestSha256, MAX_FILE_BYTES, MAX_JSON_BYTES, MAX_YAML_NODES, PRIMARY_FALLBACK, primarySelectors, readYaml, routeFiles,
+  routeWalk, sizesForCheck, VIEW_IDS, type ViewEntry,
 } from '../scripts/ui-quality/manifest.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -118,6 +119,17 @@ describe('the route walk matches route files to entries by source', () => {
     assert.throws(() => assertRouteWalk(entries, copy), /route file ui\/app\/planted\/\[x\]\/page\.tsx has no view entry/);
   });
 
+  test('the walk also sees page.ts, page.js and page.jsx and a nested not-found file', () => {
+    const copy = join(scratch(), 'app');
+    cpSync(join(REPO, 'ui', 'app'), copy, { recursive: true });
+    for (const [dir, name] of [['a', 'page.js'], ['b', 'page.jsx'], ['c', 'page.ts'], ['sets', 'not-found.tsx']]) {
+      mkdirSync(join(copy, dir), { recursive: true });
+      writeFileSync(join(copy, dir, name), 'export default function P() { return null; }\n');
+    }
+    assert.deepEqual(routeWalk(entries, copy).unclaimed, ['ui/app/a/page.js', 'ui/app/b/page.jsx', 'ui/app/c/page.ts', 'ui/app/sets/not-found.tsx']);
+    assert.throws(() => assertRouteWalk(entries, copy), /route file ui\/app\/sets\/not-found\.tsx has no view entry/);
+  });
+
   test('a route entry whose source is not a route file fails the check, which names it', () => {
     const moved = entries.map((e) => (e.id === 'job' ? { ...e, source: 'ui/app/jobs/[id]/JobPageView.tsx' } : e));
     assert.throws(() => assertRouteWalk(moved), /view job names source ui\/app\/jobs\/\[id\]\/JobPageView\.tsx, which is not a route file/);
@@ -216,7 +228,7 @@ describe('the loader rejects a bad view file and names the file and the reason',
   });
 
   test('schema: 2', () => {
-    rejects(viewsWith((t) => t.replace(/^schema: 1$/m, 'schema: 2')).dir, undefined, /unknown schema 2/);
+    rejects(viewsWith((t) => t.replace(/^schema: 1$/m, 'schema: 2')).dir, undefined, /unknown schema number 2/);
   });
 
   test('a size id that is not in sizes.yaml', () => {
@@ -323,9 +335,18 @@ describe('the cross-reference report', () => {
 });
 
 describe('the loader is the only reader of the manifest files', () => {
-  test('no other code parses a file under scenarios/ui-quality/views/ or sizes.yaml', () => {
-    const SKIP = new Set(['node_modules', '.next', 'test-results', 'playwright-report', '.git']);
-    const CODE = /\.(ts|tsx|js|jsx|mjs|cjs|sh|py)$/;
+  const SKIP = new Set(['node_modules', '.next', 'test-results', 'playwright-report', '.git']);
+  const CODE = /\.(ts|tsx|js|jsx|mjs|cjs|sh|py)$/;
+  const PARSER = ['js', 'yaml'].join('-');
+  /** An import or require of the YAML parser (built from pieces so this file holds no such import). */
+  const PARSER_IMPORT = new RegExp(`(from\\s*|require\\(\\s*|import\\(\\s*)['"]${PARSER}['"]`);
+  /** A path into the manifest: the views folder or the sizes table. */
+  const MANIFEST_PATH = /ui-quality\/views|ui-quality['"]?\s*,\s*['"]views|sizes\.yaml/;
+  const LOADER = 'scripts/ui-quality/manifest.ts';
+  const THIS_TEST = 'test/ui-quality-manifest.test.ts';
+
+  /** Each code file under `root` that reads the manifest paths or imports the parser other than through the loader. */
+  function readers(root: string): string[] {
     const files: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
@@ -335,14 +356,114 @@ describe('the loader is the only reader of the manifest files', () => {
         else if (CODE.test(name)) files.push(p);
       }
     };
-    for (const top of ['src', 'scripts', 'test', 'ui', 'bin', 'spikes']) if (existsSync(join(REPO, top))) walk(join(REPO, top));
-    assert.ok(files.length > 100, 'the search sees the repository');
-    const ALLOWED = new Set(['scripts/ui-quality/manifest.ts', 'test/ui-quality-manifest.test.ts']);
-    const readers = files
-      .map((f) => relative(REPO, f).split(sep).join('/'))
-      .filter((rel) => !ALLOWED.has(rel))
-      .filter((rel) => /js-yaml|ui-quality\/views|ui-quality\/sizes|sizes\.yaml/.test(readFileSync(join(REPO, rel), 'utf8')));
-    assert.deepEqual(readers, []);
+    for (const top of ['src', 'scripts', 'test', 'ui', 'bin', 'spikes']) if (existsSync(join(root, top))) walk(join(root, top));
+    const out: string[] = [];
+    for (const f of files) {
+      const rel = relative(root, f).split(sep).join('/');
+      if (rel === LOADER) continue;
+      const text = readFileSync(f, 'utf8');
+      if (PARSER_IMPORT.test(text)) out.push(`${rel}: imports ${PARSER}`);
+      if (rel !== THIS_TEST && MANIFEST_PATH.test(text)) out.push(`${rel}: names a manifest path`);
+    }
+    return out.sort();
+  }
+
+  test('no other code reads scenarios/ui-quality/views/ or sizes.yaml, and only the loader imports the parser', () => {
+    assert.deepEqual(readers(REPO), []);
+  });
+
+  test('the search finds a planted reader and allows a script that uses readYaml', () => {
+    const root = scratch();
+    mkdirSync(join(root, 'scripts', 'ui-quality'), { recursive: true });
+    const w = (name: string, text: string) => writeFileSync(join(root, 'scripts', 'ui-quality', name), text);
+    w('scorecard.ts', `// Parses judge-settings.yaml with the ${PARSER} rules of the loader.\nimport { readYaml } from './manifest.ts';\nreadYaml('scenarios/ui-quality/judge-settings.yaml');\n`);
+    w('direct.ts', `import { load } from '${PARSER}';\nload('a: 1');\n`);
+    w('required.cjs', `const y = require('${PARSER}');\n`);
+    w('views.ts', `readFileSync(join('scenarios', 'ui-quality', 'views', 'home.yaml'));\n`);
+    w('sizes.ts', `readFileSync('scenarios/ui-quality/sizes.yaml');\n`);
+    assert.deepEqual(readers(root), [
+      `scripts/ui-quality/direct.ts: imports ${PARSER}`,
+      `scripts/ui-quality/required.cjs: imports ${PARSER}`,
+      'scripts/ui-quality/sizes.ts: names a manifest path',
+      'scripts/ui-quality/views.ts: names a manifest path',
+    ]);
+  });
+});
+
+describe('bounded reading and parsing', () => {
+  /** A 9x9 alias bomb: 9 levels, each a list of 9 aliases to the level below (9^9 leaves). */
+  const BOMB = ['l0: &l0 [x, x, x, x, x, x, x, x, x]', ...Array.from({ length: 8 }, (_, i) => `l${i + 1}: &l${i + 1} [${Array(9).fill(`*l${i}`).join(', ')}]`)].join('\n');
+
+  test('a view file with an alias bomb is refused quickly, naming the file', () => {
+    const { dir } = viewsWith((t) => t.replace(/^page_states: .*$/m, `${BOMB}\npage_states: *l8`));
+    assert.ok(statSync(join(dir, 'state-detail.yaml')).size < 4096);
+    const t0 = process.hrtime.bigint();
+    assert.throws(
+      () => loadViews({ viewsDir: dir }),
+      (err: unknown) => err instanceof ManifestError && /state-detail\.yaml$/.test(err.file) && new RegExp(`over ${MAX_YAML_NODES} nodes`).test(err.reason),
+    );
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    assert.ok(ms < 2000, `refused in ${ms.toFixed(0)} ms`);
+  });
+
+  test('readYaml is exported with the same rules: byte cap, node budget, file named', () => {
+    const d = scratch();
+    const ok = join(d, 'ok.yaml');
+    writeFileSync(ok, 'schema: 1\nlist: [1, 2, 3]\n');
+    assert.deepEqual(readYaml(ok), { schema: 1, list: [1, 2, 3] });
+    assert.throws(() => readYaml(ok, { maxBytes: 10 }), (e: unknown) => e instanceof ManifestError && e.file.endsWith('ok.yaml') && /over the 10-byte/.test(e.reason));
+    assert.throws(() => readYaml(ok, { maxNodes: 3 }), /over 3 nodes/);
+    const bomb = join(d, 'bomb.yaml');
+    writeFileSync(bomb, `${BOMB}\n`);
+    assert.throws(() => readYaml(bomb), (e: unknown) => e instanceof ManifestError && e.file.endsWith('bomb.yaml'));
+    const tagged = join(d, 'tagged.yaml');
+    writeFileSync(tagged, 'f: !!js/function "function () {}"\n');
+    assert.throws(() => readYaml(tagged), /not valid YAML/);
+  });
+
+  test('a file that is not a regular file is refused without reading it', () => {
+    const d = scratch();
+    const link = join(d, 'zero.yaml');
+    symlinkSync('/dev/zero', link);
+    const t0 = process.hrtime.bigint();
+    assert.throws(() => readYaml(link), /is not a regular file/);
+    assert.throws(() => readYaml(d), /is not a regular file/);
+    assert.ok(Number(process.hrtime.bigint() - t0) / 1e6 < 2000);
+    const { dir } = viewsWith((t) => `${t}\n`);
+    rmSync(join(dir, 'home.yaml'));
+    symlinkSync('/dev/zero', join(dir, 'home.yaml'));
+    assert.throws(() => loadViews({ viewsDir: dir }), (e: unknown) => e instanceof ManifestError && /home\.yaml$/.test(e.file) && /not a regular file/.test(e.reason));
+  });
+
+  test('the JSON targets are bounded too: a seed index over 1 MiB or a link to /dev/zero is refused', () => {
+    const d = scratch();
+    const big = join(d, 'seed-index.json');
+    writeFileSync(big, `{"schema":1,"sets":{},"pad":"${'x'.repeat(MAX_JSON_BYTES)}"}`);
+    assert.throws(() => crossReferences(entries, { sizes: manifest.sizes, seedIndexPath: big }), /seed-index\.json: file is over the 1048576-byte/);
+    const link = join(d, 'budgets.json');
+    symlinkSync('/dev/zero', link);
+    assert.throws(() => crossReferences(entries, { sizes: manifest.sizes, budgetsPath: link }), /budgets\.json: is not a regular file/);
+  });
+
+  test('messages describe a parsed value by type and at most 80 characters', () => {
+    assert.equal(describeValue(2), 'number 2');
+    assert.equal(describeValue('ab'), 'string "ab"');
+    assert.equal(describeValue('y'.repeat(500)), `string "${'y'.repeat(80)}…"`);
+    assert.equal(describeValue([1, 2]), 'a list of 2 items');
+    assert.equal(describeValue({ a: 1 }), 'a mapping of 1 key');
+    assert.equal(describeValue(null), 'null');
+    const { dir } = viewsWith((t) => t.replace(/^schema: 1$/m, `schema: "${'z'.repeat(5000)}"`));
+    assert.throws(() => loadViews({ viewsDir: dir }), (e: unknown) => e instanceof ManifestError && e.message.length < 300 && /unknown schema string/.test(e.reason));
+  });
+});
+
+describe('primary and page states', () => {
+  test('check 11 and capture use primary where it matches, else #main', () => {
+    assert.equal(PRIMARY_FALLBACK, '#main');
+    for (const e of entries) {
+      assert.deepEqual(primarySelectors(e), [e.primary, '#main']);
+      assert.match(readFileSync(join(VIEWS, `${e.id}.yaml`), 'utf8'), /check 11 and capture use #main instead/, e.id);
+    }
   });
 });
 
@@ -410,7 +531,7 @@ describe('the sizes table (C15)', () => {
     const d = scratch();
     const text = readFileSync(join(REPO, 'scenarios', 'ui-quality', 'sizes.yaml'), 'utf8');
     writeFileSync(join(d, 'a.yaml'), text.replace(/^schema: 1$/m, 'schema: 2'));
-    assert.throws(() => loadSizes(join(d, 'a.yaml')), /unknown schema 2/);
+    assert.throws(() => loadSizes(join(d, 'a.yaml')), /unknown schema number 2/);
     writeFileSync(join(d, 'b.yaml'), text.replace('zoom:             { width: 720,', 'zoom:             { dpi: 2, width: 720,'));
     assert.throws(() => loadSizes(join(d, 'b.yaml')), /unknown key "dpi" in size "zoom"/);
   });

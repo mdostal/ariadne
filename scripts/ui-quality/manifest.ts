@@ -9,14 +9,15 @@
 //   id            one of the 18 VIEW_IDS below; equals the file name without .yaml.
 //   kind          route | viewer | guide.
 //   source        the repository file that renders the view. For a route entry it is one of the route
-//                 files (ui/app/**/page.tsx or ui/app/not-found.tsx); routeWalk() matches route files to
-//                 entries by this path.
+//                 files (every page.{tsx,ts,jsx,js} and not-found.{tsx,ts,jsx,js} under ui/app);
+//                 routeWalk() matches route files to entries by this path.
 //   route         a path template whose {name} parts are seed-index params (snapshotId, setId,
 //                 stateId, flowId, target, id); fillRoute() fills it. For viewer and guide entries it is
 //                 the path under the instance URL of their kind in the sandbox state file (C6).
 //   seed          a set name in the seed index (C16).
 //   page_states   a map from a state name to the seed-index key "<id>.<state name>".
-//   primary       the selector check 11 treats as the primary content.
+//   primary       the selector check 11 treats as the primary content of the loaded page state
+//                 (see `primary` and page states below).
 //   scroll_stops  fractions from 0 to 1, starting with 0, increasing. Stop f is the scroll position
 //                 f x (scrollHeight - clientHeight); in file names and judge reports a stop is its index.
 //   sizes         size ids of the sizes table (C15).
@@ -44,10 +45,21 @@
 // file was not passed or does not exist is "not yet checkable", never "valid". When a thresholds file is
 // passed and exists, an exception rule that is not one of its keys is rejected at load, as a size id is.
 //
+// `primary` and page states. The `primary` selector names the main content of the view's loaded page
+// state; the empty, error and not-found panels of the other page states do not contain it. Check 11 and
+// capture use `primary` where it matches on the page, and otherwise `#main`, the shell's main element
+// (PRIMARY_FALLBACK; primarySelectors gives both, in that order).
+//
 // Parser rules (SEC MIN-3): js-yaml at an exact version, its default schema, no custom tag, and no
-// file over 64 KiB is read.
+// file over 64 KiB is read. readYaml() is exported so other ui-quality scripts parse their own YAML
+// files (judge settings, the calibration set, the rubric) with the same rules instead of importing
+// js-yaml: a file is opened once, refused unless it is a regular file, read to at most its byte limit
+// plus one, parsed with the default schema, and its parsed tree is walked with a node budget, so an
+// alias bomb (anchors repeated inside anchors) is refused by name instead of expanding. Error messages
+// describe a parsed value by its type and at most 80 characters (describe()), never by serialising it.
+// The JSON files (seed index, budgets) are read with the same open-and-bound rule, up to 1 MiB.
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_SCHEMA, load } from 'js-yaml';
@@ -62,6 +74,12 @@ export const UI_APP_DIR = join(REPO_ROOT, 'ui', 'app');
 
 /** No manifest, sizes or thresholds file larger than this is read (SEC MIN-3). */
 export const MAX_FILE_BYTES = 64 * 1024;
+/** No seed index or budgets file larger than this is read. */
+export const MAX_JSON_BYTES = 1024 * 1024;
+/** Most nodes (mappings, lists, scalars, each visit counted) a parsed YAML file may hold. */
+export const MAX_YAML_NODES = 10_000;
+/** What check 11 and capture use as the primary content where an entry's `primary` does not match. */
+export const PRIMARY_FALLBACK = '#main';
 
 export const VIEW_IDS = [
   'home', 'set', 'features', 'flows-table', 'flow-detail', 'suggestions', 'viewport-compare', 'states-table',
@@ -148,27 +166,82 @@ function shown(path: string): string {
   return rel.startsWith('..') || rel === '' ? path : rel.split(sep).join('/');
 }
 
-function readBounded(path: string): Buffer {
-  const size = statSync(path).size;
-  if (size > MAX_FILE_BYTES) throw new ManifestError(shown(path), `file is ${size} bytes, over the ${MAX_FILE_BYTES}-byte (64 KiB) limit`);
-  return readFileSync(path);
-}
-
-/** Parses one YAML file with the parser's default schema and no custom tag. */
-function readYaml(path: string): unknown {
-  const text = readBounded(path).toString('utf8');
+/**
+ * Reads a file of at most `maxBytes` bytes. The file is opened once (no stat-then-read race), refused
+ * unless the opened file is a regular file (a FIFO or a link to /dev/zero is never read), and read to
+ * at most `maxBytes` + 1 bytes, so an over-size file is refused without reading it all.
+ */
+function readBounded(path: string, maxBytes: number = MAX_FILE_BYTES): Buffer {
+  const file = shown(path);
+  let fd: number;
   try {
-    return load(text, { schema: DEFAULT_SCHEMA, filename: shown(path) });
+    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
   } catch (e) {
-    throw new ManifestError(shown(path), `not valid YAML: ${(e as Error).message.split('\n')[0]}`);
+    throw new ManifestError(file, `cannot be opened: ${(e as NodeJS.ErrnoException).code ?? 'error'}`);
+  }
+  try {
+    if (!fstatSync(fd).isFile()) throw new ManifestError(file, 'is not a regular file');
+    const buf = Buffer.alloc(maxBytes + 1);
+    let got = 0;
+    while (got < buf.length) {
+      const n = readSync(fd, buf, got, buf.length - got, null);
+      if (n === 0) break;
+      got += n;
+    }
+    if (got > maxBytes) throw new ManifestError(file, `file is over the ${maxBytes}-byte (${maxBytes / 1024} KiB) limit`);
+    return buf.subarray(0, got);
+  } finally {
+    closeSync(fd);
   }
 }
 
-function readJson(path: string): unknown {
+/** A parsed value for an error message: its type and at most 80 characters; never a serialisation. */
+export function describe(v: unknown): string {
+  if (v === null) return 'null';
+  if (Array.isArray(v)) return `a list of ${v.length} item${v.length === 1 ? '' : 's'}`;
+  if (v instanceof Date) return 'a timestamp';
+  if (typeof v === 'object') return `a mapping of ${Object.keys(v).length} key${Object.keys(v).length === 1 ? '' : 's'}`;
+  const text = typeof v === 'string' ? JSON.stringify(v.length > 80 ? `${v.slice(0, 80)}…` : v) : String(v).slice(0, 80);
+  return `${typeof v} ${text}`;
+}
+
+/** Throws unless walking `root` (every visit counted, shared nodes once per path) stays within `budget`. */
+function withinNodeBudget(file: string, root: unknown, budget: number): void {
+  let left = budget;
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const v = stack.pop();
+    if (--left < 0) throw new ManifestError(file, `parsed YAML has over ${budget} nodes (anchors and aliases count once per use); refused`);
+    if (Array.isArray(v)) for (let i = v.length - 1; i >= 0; i--) stack.push(v[i]);
+    else if (typeof v === 'object' && v !== null && !(v instanceof Date)) for (const x of Object.values(v)) stack.push(x);
+  }
+}
+
+/**
+ * Reads and parses one YAML file under the parser rules of this module (SEC MIN-3): at most `maxBytes`
+ * bytes of a regular file, the parser's default schema with no custom tag, and at most `maxNodes`
+ * parsed nodes. Throws ManifestError naming the file and the reason. Other ui-quality scripts use this
+ * for their own YAML files; nothing else imports the parser.
+ */
+export function readYaml(path: string, opts: { maxBytes?: number; maxNodes?: number } = {}): unknown {
+  const file = shown(path);
+  const text = readBounded(path, opts.maxBytes ?? MAX_FILE_BYTES).toString('utf8');
+  let doc: unknown;
   try {
-    return JSON.parse(readFileSync(path, 'utf8'));
+    doc = load(text, { schema: DEFAULT_SCHEMA, filename: file });
   } catch (e) {
-    throw new ManifestError(shown(path), `not valid JSON: ${(e as Error).message}`);
+    throw new ManifestError(file, `not valid YAML: ${(e as Error).message.split('\n')[0].slice(0, 200)}`);
+  }
+  withinNodeBudget(file, doc, opts.maxNodes ?? MAX_YAML_NODES);
+  return doc;
+}
+
+function readJson(path: string): unknown {
+  const text = readBounded(path, MAX_JSON_BYTES).toString('utf8');
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    throw new ManifestError(shown(path), `not valid JSON: ${(e as Error).message.slice(0, 200)}`);
   }
 }
 
@@ -186,7 +259,7 @@ function strictKeys(file: string, where: string, obj: Record<string, unknown>, a
 }
 
 function checkSchema(file: string, doc: Record<string, unknown>): void {
-  if (doc.schema !== 1) throw new ManifestError(file, `unknown schema ${JSON.stringify(doc.schema)}; this reader knows schema 1`);
+  if (doc.schema !== 1) throw new ManifestError(file, `unknown schema ${describe(doc.schema)}; this reader knows schema 1`);
 }
 
 function uniqueList<T>(file: string, key: string, v: unknown, item: (x: unknown) => x is T, what: string, nonEmpty: boolean): T[] {
@@ -194,8 +267,8 @@ function uniqueList<T>(file: string, key: string, v: unknown, item: (x: unknown)
   if (nonEmpty && v.length === 0) throw new ManifestError(file, `${key} is empty`);
   const seen = new Set<unknown>();
   for (const x of v) {
-    if (!item(x)) throw new ManifestError(file, `${key} holds ${JSON.stringify(x)}, which is not ${what}`);
-    if (seen.has(x)) throw new ManifestError(file, `${key} lists ${JSON.stringify(x)} twice`);
+    if (!item(x)) throw new ManifestError(file, `${key} holds ${describe(x)}, which is not ${what}`);
+    if (seen.has(x)) throw new ManifestError(file, `${key} lists ${describe(x)} twice`);
     seen.add(x);
   }
   return v as T[];
@@ -281,9 +354,9 @@ function validateEntry(file: string, stem: string, doc: unknown, sizes: SizesTab
   strictKeys(file, 'entry', doc, ENTRY_KEYS);
   checkSchema(file, doc);
   const id = doc.id;
-  if (typeof id !== 'string' || !(VIEW_IDS as readonly string[]).includes(id)) throw new ManifestError(file, `unknown view id ${JSON.stringify(id)}`);
+  if (typeof id !== 'string' || !(VIEW_IDS as readonly string[]).includes(id)) throw new ManifestError(file, `unknown view id ${describe(id)}`);
   if (id !== stem) throw new ManifestError(file, `id "${id}" does not match the file name ${stem}.yaml`);
-  if (!(VIEW_KINDS as readonly unknown[]).includes(doc.kind)) throw new ManifestError(file, `kind ${JSON.stringify(doc.kind)} is not route, viewer or guide`);
+  if (!(VIEW_KINDS as readonly unknown[]).includes(doc.kind)) throw new ManifestError(file, `kind ${describe(doc.kind)} is not route, viewer or guide`);
   const kind = doc.kind as ViewKind;
   if (!isText(doc.source) || doc.source.startsWith('/') || doc.source.split('/').includes('..') || doc.source.includes('\\')) {
     throw new ManifestError(file, 'source is not a repository-relative path');
@@ -296,13 +369,13 @@ function validateEntry(file: string, stem: string, doc: unknown, sizes: SizesTab
   if (!isMap(doc.page_states) || Object.keys(doc.page_states).length === 0) throw new ManifestError(file, 'page_states is not a non-empty map');
   for (const [state, key] of Object.entries(doc.page_states)) {
     if (!NAME_RE.test(state)) throw new ManifestError(file, `page state "${state}" is not a lower-case name`);
-    if (key !== `${id}.${state}`) throw new ManifestError(file, `page state "${state}" maps to ${JSON.stringify(key)}, not the seed-index key "${id}.${state}"`);
+    if (key !== `${id}.${state}`) throw new ManifestError(file, `page state "${state}" maps to ${describe(key)}, not the seed-index key "${id}.${state}"`);
   }
   if (!isText(doc.primary)) throw new ManifestError(file, 'primary is not a non-empty selector');
   const stops = doc.scroll_stops;
   if (!Array.isArray(stops) || stops.length === 0) throw new ManifestError(file, 'scroll_stops is not a non-empty list');
   stops.forEach((f, i) => {
-    if (typeof f !== 'number' || !(f >= 0 && f <= 1)) throw new ManifestError(file, `scroll stop ${JSON.stringify(f)} is not a fraction from 0 to 1`);
+    if (typeof f !== 'number' || !(f >= 0 && f <= 1)) throw new ManifestError(file, `scroll stop ${describe(f)} is not a fraction from 0 to 1`);
     if (i === 0 && f !== 0) throw new ManifestError(file, 'scroll_stops does not start with 0');
     if (i > 0 && f <= (stops[i - 1] as number)) throw new ManifestError(file, 'scroll_stops is not increasing');
   });
@@ -314,7 +387,7 @@ function validateEntry(file: string, stem: string, doc: unknown, sizes: SizesTab
   const exceptions = doc.exceptions.map((x, i): ViewException => {
     if (!isMap(x)) throw new ManifestError(file, `exception ${i} is not a mapping`);
     strictKeys(file, `exception ${i}`, x, EXCEPTION_KEYS);
-    if (!isCheck(x.check) || !checks.includes(x.check)) throw new ManifestError(file, `exception ${i} names check ${JSON.stringify(x.check)}, which the entry does not list`);
+    if (!isCheck(x.check) || !checks.includes(x.check)) throw new ManifestError(file, `exception ${i} names check ${describe(x.check)}, which the entry does not list`);
     if (!isText(x.selector) || !isText(x.mirror)) throw new ManifestError(file, `exception ${i} has an empty selector or mirror`);
     if (!isName(x.rule)) throw new ManifestError(file, `exception ${i} rule is not a name`);
     if (thresholds && !thresholds.exceptionRules.has(x.rule)) {
@@ -448,9 +521,19 @@ export function sizesForCheck(entry: ViewEntry, check: number, thresholds: Thres
   return thresholds?.checkSizes[`check-${check}`] ?? [...entry.sizes];
 }
 
+/** The selectors check 11 and capture try for an entry's primary content, in order: `primary`, then `#main`. */
+export function primarySelectors(entry: ViewEntry): [string, string] {
+  return [entry.primary, PRIMARY_FALLBACK];
+}
+
+/** A Next.js route file name: page or not-found, in any of the four source extensions. */
+const PAGE_RE = /^page\.(tsx|ts|jsx|js)$/;
+const NOT_FOUND_RE = /^not-found\.(tsx|ts|jsx|js)$/;
+
 /**
- * The route files under a ui/app folder, as repository paths: every page.tsx below it and not-found.tsx
- * at its top. `prefix` is the repository path of `appDir` (a scratch copy is walked under the same name).
+ * The route files under a ui/app folder, as repository paths: every page.{tsx,ts,jsx,js} and every
+ * not-found.{tsx,ts,jsx,js} at any depth. `prefix` is the repository path of `appDir` (a scratch copy
+ * is walked under the same name).
  */
 export function routeFiles(appDir: string = UI_APP_DIR, prefix = 'ui/app'): string[] {
   const out: string[] = [];
@@ -460,11 +543,10 @@ export function routeFiles(appDir: string = UI_APP_DIR, prefix = 'ui/app'): stri
       const p = join(dir, name);
       const r = rel === '' ? name : `${rel}/${name}`;
       if (statSync(p).isDirectory()) walk(p, r);
-      else if (name === 'page.tsx') out.push(`${prefix}/${r}`);
+      else if (PAGE_RE.test(name) || NOT_FOUND_RE.test(name)) out.push(`${prefix}/${r}`);
     }
   };
   walk(appDir, '');
-  if (existsSync(join(appDir, 'not-found.tsx'))) out.push(`${prefix}/not-found.tsx`);
   return out.sort();
 }
 
