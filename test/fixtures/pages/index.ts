@@ -17,6 +17,8 @@ export interface PageContext {
   crossOriginUrl: string;
   /** The UDP port the fixture counts packets on (fx.udpPackets): a WebTransport target. */
   udpPort: number;
+  /** The build the app is on as the page is served (fx.appVersion): a page may differ from build to build (t-056). */
+  appVersion: string | null;
 }
 
 /** An HTML body (the server wraps it in the shared document shell), static or built per request. */

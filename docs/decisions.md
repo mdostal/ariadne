@@ -261,6 +261,17 @@ main document was replaced during the capture (a mask that merely moved is not a
 self-reload is what a redeploy looks like from inside the page. A reload does not count toward the 5
 page timeouts in a row: that stop asks whether the app is down, and a page that was just served again
 says it is up. A closed page, context or browser stays an error.
+Review of t-056 (2026-12-01): the retry pressed a stale action. Candidates are judged when a state
+is collected, and the lookup of a recorded control falls back to the same CSS path and role, so on a
+page loaded again (the reload retry, the t-044 repeat after a version check, any action after the
+state was reached again, the replay that leads to a state) a control that had become "Delete account"
+on a new build was clicked. `perform`, the one place that presses anything, now gets the element with
+its control record as it is at that moment and applies the first attempt's rules to it (safety,
+excludeRoutes, robots.txt, still a candidate), and refuses a fallback match under another name. A
+risky control found that way is mapped as a blocked edge, never pressed. Also from that review: a
+child frame that detaches during a capture is not a reload (only the main document counts), a page
+that would not close is asked again between two states, and a version read that failed after a reload
+is made again instead of being dropped.
 
 **Amended 2026-11-23 (measure jobs, ui-measure-action).** Measure registers a job and never locks.
 `ariadne measure --background` writes a `kind: 'measure'` JobStatus in `ARIADNE_HOME/jobs` and runs

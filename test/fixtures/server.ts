@@ -7,7 +7,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo, Socket } from 'node:net';
 import {
   assetRoutes, cookieGates, crossOriginAssetRoutes, crossOriginRedirectRoutes, hangRoutes, htmlRoutes, pageHeaders, redirectRoutes, ROBOTS_STANDARD, streamRoutes,
-  type HtmlBody, type RedirectRoutes, type StreamRoute,
+  type HtmlBody, type PageContext, type RedirectRoutes, type StreamRoute,
 } from './pages/index.ts';
 import { RELOAD_HOLD_MS, RELOAD_HOLD_PATH, RELOAD_PAIR_WAIT_MS } from './pages/v2-reload.ts';
 
@@ -88,6 +88,12 @@ export interface Fixture {
    * redeploy and the reload are one event. Default null.
    */
   onSelfReload: ((path: string) => void) | null;
+  /**
+   * Called for every request to the app origin once it is recorded in `hits`, before it is answered. A
+   * test changes a knob at an exact request here (a redeploy as one page is asked for), or returns
+   * 'hold' to leave that request unanswered, as fx.hang does for all of them. Default null.
+   */
+  onRequest: ((hit: Hit) => 'hold' | void) | null;
   /** Closes both listeners. */
   close(): Promise<void>;
 }
@@ -201,7 +207,7 @@ function acceptWebSocket(req: IncomingMessage, socket: Socket, path: string, fra
   });
 }
 
-function bodyOf(page: HtmlBody, ctx: { url: URL; crossOriginUrl: string; udpPort: number }): string {
+function bodyOf(page: HtmlBody, ctx: PageContext): string {
   return typeof page === 'string' ? page : page(ctx);
 }
 
@@ -231,6 +237,7 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
   const live = {
     appVersion: 'fixture-1' as string | null, appVersionOnlyAt: null as string[] | null, hang: false, hangUnder: null as string | null,
     onSelfReload: null as ((path: string) => void) | null,
+    onRequest: null as ((hit: Hit) => 'hold' | void) | null,
   };
   /** Requests each hang route has answered; and the responses held open (ended when the fixture closes). */
   const hangServed = new Map<string, number>();
@@ -300,6 +307,7 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
   const server: Server = createServer((req, res) => {
     const u = record(hits, req);
     if (live.hang || (live.hangUnder !== null && u.pathname.startsWith(live.hangUnder))) return hold(res);
+    if (live.onRequest?.(hits[hits.length - 1]) === 'hold') return hold(res);
     if (u.pathname === '/robots.txt') return serveRobots(res, robots);
     if (u.pathname === RELOAD_HOLD_PATH) {
       return parkReload('hold', u.searchParams.get('page') ?? '', res, () => {
@@ -314,7 +322,7 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
       const answered = n < hangRoute.served || (hangRoute.answersFrom !== undefined && n >= hangRoute.answersFrom);
       if (!answered || hangRoute.body === null) return hold(res);
       res.writeHead(200, { 'content-type': 'text/html' });
-      res.end(shell(u.pathname, bodyOf(hangRoute.body, { url: u, crossOriginUrl, udpPort }), versionFor(u.pathname)));
+      res.end(shell(u.pathname, bodyOf(hangRoute.body, { url: u, crossOriginUrl, udpPort, appVersion: live.appVersion }), versionFor(u.pathname)));
       return;
     }
     const to = redirectRoutes[u.pathname];
@@ -332,10 +340,10 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
     }
     const page = htmlRoutes[u.pathname];
     if (page === undefined) return notFound(res);
-    const body = bodyOf(page, { url: u, crossOriginUrl, udpPort });
+    // The body is built as the page is served: a page may differ from build to build.
     const serve = (): void => {
       res.writeHead(200, { 'content-type': 'text/html', ...pageHeaders[u.pathname], ...(gate ? { 'set-cookie': `${gate.cookie}; Path=/` } : {}) });
-      res.end(shell(u.pathname, body, versionFor(u.pathname)));
+      res.end(shell(u.pathname, bodyOf(page, { url: u, crossOriginUrl, udpPort, appVersion: live.appVersion }), versionFor(u.pathname)));
     };
     // t-056: a /v2/reload/ page loading its own URL again (the request's Referer is the page itself).
     if (u.pathname.startsWith('/v2/reload/') && req.headers.referer === new URL(req.url ?? '/', appUrl).href) {
@@ -400,6 +408,12 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
     },
     set onSelfReload(v: ((path: string) => void) | null) {
       live.onSelfReload = v;
+    },
+    get onRequest() {
+      return live.onRequest;
+    },
+    set onRequest(v: ((hit: Hit) => 'hold' | void) | null) {
+      live.onRequest = v;
     },
     close: async () => {
       for (const s of upgraded) s.destroy();

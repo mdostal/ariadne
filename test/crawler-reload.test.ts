@@ -6,6 +6,10 @@
 // tried again (MAX_RELOAD_RETRIES_PER_ACTION), and the start page's app version is read at once, with
 // queue.appVersionChange applied. The pages are the fixture's /v2/reload/ section, which stages the
 // race so it happens on every run (test/fixtures/pages/v2-reload.ts). Each test starts its own fixture.
+//
+// Review of t-056: an action performed again (after a reload, after a start-page version check) or
+// replayed to reach a state is judged on the page as it is then. /v2/reload/swap/ holds, on another
+// build, a "Delete account" control at the place of a harmless one: it is never pressed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -18,7 +22,7 @@ import { Crawler, isPageReloaded, isPageTimeout, MAX_RELOAD_RETRIES_PER_ACTION, 
 import type { CheckpointV2 } from '../src/crawl/frontier.ts';
 import { memberRefusal } from '../src/crawl/queue.ts';
 import type { AppVersionChange, Graph, PageReload } from '../src/model.ts';
-import { RELOAD_HOLD_MS, RELOAD_HOLD_PATH } from './fixtures/pages/v2-reload.ts';
+import { RELOAD_HOLD_MS, RELOAD_HOLD_PATH, SWAP_DELETE_PATH } from './fixtures/pages/v2-reload.ts';
 import { startFixture, type Fixture, type Hit } from './fixtures/server.ts';
 
 function out(t: { after(fn: () => void): void }): string {
@@ -242,7 +246,15 @@ test(`t-056: a page that reloads itself on every visit is given up after ${MAX_S
   // Storm is collected while it reloads, again and again, until the collect gives up: a settle time
   // longer than one of its reloads, so the collect is always tried again while it does.
   const politeness = { actionDelayMs: ACTION_DELAY_MS, settleTimeoutMs: 3000, navigationTimeoutMs: 20000, maxLoadAvg: 0, loadWaitSec: 1 };
-  const { graph, runDir } = await new Crawler({ ...full, config: cfgFor(fx, dir, 'v2/reload/loop/', { politeness }), log: (m) => lines.push(m) }).run();
+  /** When the crawl went on from Storm (Date.now() at its "x click link" line: the fresh page is up by then). */
+  const stormLeftAt: number[] = [];
+  const { graph, runDir } = await new Crawler({
+    ...full, config: cfgFor(fx, dir, 'v2/reload/loop/', { politeness }),
+    log: (m) => {
+      lines.push(m);
+      if (m.includes('x click link "Storm"')) stormLeftAt.push(Date.now());
+    },
+  }).run();
   const s = graph.snapshot;
   const text = lines.join('\n');
   assert.equal(s.status, 'complete', `${s.status}: ${s.stopReason}\n${text}`);
@@ -282,6 +294,14 @@ test(`t-056: a page that reloads itself on every visit is given up after ${MAX_S
   assert.match(of('settle')[0].message, /^page\.evaluate: Execution context was destroyed, most likely because of a navigation/);
   assert.ok(lines.some((l) => l.includes('x click link "Storm": the page it led to kept reloading; nothing recorded')), text);
   assert.ok(hub.explored && notes.explored && notes.screenshot, 'the crawl moved on');
+  // Review: the page that never stops reloading is not left running. Once the crawl has gone on in a
+  // fresh page nothing more of Storm is requested, and if its close was lost it was asked again.
+  const movedOn = lines.findIndex((l) => l.includes('x click link "Storm"'));
+  const freshAt = stormLeftAt[0];
+  assert.ok(movedOn >= 0 && freshAt > 0, text);
+  assert.deepEqual(fx.hits.filter((h) => h.path === '/v2/reload/loop/storm' && h.at > freshAt + 250).map((h) => h.at - freshAt), [], 'Storm was requested after the crawl left it');
+  const leftOpen = lines.filter((l) => l.includes('~ the page left open '));
+  assert.ok(leftOpen.length === 0 || leftOpen[leftOpen.length - 1].includes('is closed now'), text);
   assert.ok(graph.states.every((st) => st.explored), 'nothing left queued');
   assert.deepEqual(graph.states.map((st) => st.route).sort(), ['/v2/reload/loop', '/v2/reload/loop/always', '/v2/reload/loop/notes']);
 
@@ -318,22 +338,39 @@ for (const gone of ['browser', 'context'] as const) {
 }
 
 /**
- * Makes the next full-page capture (every page of this process: the crawler's fresh pages too) see its
- * document replaced under it: once the pixels are read, `during()` runs and the page is reloaded,
- * before the capture compares its masks. That is what flayr's four "a masked element or its document
+ * Makes the `nth` full-page capture from now (every page of this process: the crawler's fresh pages
+ * too) see its document replaced under it: once the pixels are read, `during()` runs and the page is
+ * reloaded, before the capture compares its masks. That is what flayr's four "a masked element or its document
  * changed during the capture" lines were. Returns the undo.
  */
-function reloadDuringNextCapture(page: Page, during: () => void): () => void {
+function reloadDuringNextCapture(page: Page, during: () => void, nth = 1): () => void {
   const proto = Object.getPrototypeOf(page) as { screenshot: Page['screenshot'] };
   const orig = proto.screenshot;
-  let left = 1;
+  let left = nth;
   proto.screenshot = async function screenshot(this: Page, o?: Parameters<Page['screenshot']>[0]) {
     const buf = await orig.call(this, o);
-    if (left-- > 0) {
+    if (--left === 0) {
       during();
       await this.reload({ waitUntil: 'domcontentloaded' });
     }
     return buf;
+  };
+  return () => {
+    proto.screenshot = orig;
+  };
+}
+
+/**
+ * Makes the next full-page capture lose a child frame under it: the page's iframe is removed just
+ * before the pixels are read, with the masks of its frame already built. Returns the undo.
+ */
+function detachFrameDuringNextCapture(page: Page): () => void {
+  const proto = Object.getPrototypeOf(page) as { screenshot: Page['screenshot'] };
+  const orig = proto.screenshot;
+  let left = 1;
+  proto.screenshot = async function screenshot(this: Page, o?: Parameters<Page['screenshot']>[0]) {
+    if (left-- > 0) await this.evaluate(() => document.querySelector('iframe')?.remove());
+    return orig.call(this, o);
   };
   return () => {
     proto.screenshot = orig;
@@ -410,3 +447,195 @@ for (const policy of ['warn', 'refuse'] as const) {
     assert.ok(!fx.hits.some((h) => h.path === '/depth/api/delete'), 'the risky button was never pressed');
   });
 }
+
+// ---------- review of 514c26f ----------
+
+/** The blocked edge a control that became "Delete account" gets from `from`: mapped, never pressed. */
+function deleteEdge(graph: Graph, from: string) {
+  return graph.edges.find((e) => e.from === from && e.risk === 'destructive' && /Delete account/.test(e.label));
+}
+
+test('t-056 review: the action a reload interrupted is not performed again when its place holds a risky control on the new build: nothing is pressed, nothing of it is requested', async (t) => {
+  const fx = await fixture(t);
+  const dir = out(t);
+  const lines: string[] = [];
+  // "Panel" reloads itself onto fixture-2, where the link at #act (same CSS path, same role) is "Delete account".
+  fx.onSelfReload = () => {
+    fx.appVersion = 'fixture-2';
+  };
+  const { graph } = await new Crawler({ ...full, config: cfgFor(fx, dir, 'v2/reload/swap/', { queue: { appVersionChange: 'warn' } }), log: (m) => lines.push(m) }).run();
+  const s = graph.snapshot;
+  const text = lines.join('\n');
+  assert.equal(s.status, 'complete', `${s.status}: ${s.stopReason}\n${text}`);
+  const panel = byRoute(graph, '/v2/reload/swap/panel');
+  assert.ok(panel, text);
+  // The reload was seen under the lookup of "Open report", the redeploy read at once, and the state reached again.
+  assert.deepEqual(s.stats.pageReloadLog?.map((x) => [x.during, x.stateId, x.action]), [['action', panel.id, 'click link "Open report"']]);
+  assert.deepEqual(s.appVersionChanges?.map((c) => [c.from, c.to, c.via, c.action]), [['fixture-1', 'fixture-2', 'page-reload', 'warn']]);
+  assert.equal(docs(fx.hits).filter((p) => p === '/v2/reload/swap/panel').length, 4, 'its link, the load to explore it, its own reload, the load again');
+  // Before the fix the retry fell back to the control at the same CSS path and clicked "Delete account".
+  assert.deepEqual(fx.hits.filter((h) => h.path === SWAP_DELETE_PATH), [], 'the planted target was requested');
+  assert.deepEqual(fx.hits.filter((h) => h.path === '/v2/reload/swap/report'), [], '"Open report" is not on the new build: nothing stood in for it');
+  assert.ok(lines.some((l) => l.includes('x click link "Open report": not pressed: link "Delete account" is risky on the page as it is now (name matches destructive pattern')), text);
+  // Recorded like any other unpressed risky control: a blocked edge from the state, with where it would lead.
+  const e = deleteEdge(graph, panel.id);
+  assert.ok(e, JSON.stringify(graph.edges));
+  assert.deepEqual([e.to, e.activated, e.targetUrl, e.action.type, e.action.controlKey], [null, false, `${fx.url}${SWAP_DELETE_PATH.slice(1)}`, 'click', 'link|Delete account|0']);
+  assert.match(e.note ?? '', /destructive pattern/);
+  assert.equal(byRoute(graph, '/v2/reload/swap/report'), undefined);
+  assert.equal(byRoute(graph, SWAP_DELETE_PATH), undefined);
+  assertSafe(fx, graph, '/v2/reload/');
+});
+
+test('t-056 review: the action repeated after a start-page version check (t-044) is judged the same way: a control that became risky on the new build is not pressed', async (t) => {
+  const fx = await fixture(t);
+  const dir = out(t);
+  const lines: string[] = [];
+  // The app is redeployed as "Open report" is followed: the report is of fixture-2, the page gate reads the
+  // start page ('moved'), and the action is performed a second time on the panel as fixture-2 serves it.
+  fx.onRequest = (h) => {
+    if (h.path === '/v2/reload/swap/report') fx.appVersion = 'fixture-2';
+  };
+  const { graph } = await new Crawler({ ...full, config: cfgFor(fx, dir, 'v2/reload/swap/quiet/', { queue: { appVersionChange: 'warn' } }), log: (m) => lines.push(m) }).run();
+  const s = graph.snapshot;
+  const text = lines.join('\n');
+  assert.equal(s.status, 'complete', `${s.status}: ${s.stopReason}\n${text}`);
+  const panel = byRoute(graph, '/v2/reload/swap/quiet/panel');
+  assert.ok(panel, text);
+  assert.deepEqual(s.appVersionChanges?.map((c) => [c.from, c.to, c.via, c.action]), [['fixture-1', 'fixture-2', 'page', 'warn']]);
+  assert.equal(s.stats.pageReloads, undefined, 'no page reloaded here');
+  // The first press happened (fixture-1); the repeat found "Delete account" in its place and pressed nothing.
+  assert.equal(fx.hits.filter((h) => h.path === '/v2/reload/swap/report').length, 1);
+  assert.equal(docs(fx.hits).filter((p) => p === '/v2/reload/swap/quiet/panel').length, 3, 'its link, the load to explore it, the load to repeat the action');
+  assert.deepEqual(fx.hits.filter((h) => h.path === SWAP_DELETE_PATH), [], 'the planted target was requested');
+  assert.ok(lines.some((l) => l.includes('x click link "Open report": not pressed: link "Delete account" is risky on the page as it is now')), text);
+  const e = deleteEdge(graph, panel.id);
+  assert.ok(e, JSON.stringify(graph.edges));
+  assert.deepEqual([e.to, e.activated, e.targetUrl], [null, false, `${fx.url}${SWAP_DELETE_PATH.slice(1)}`]);
+  assertSafe(fx, graph, '/v2/reload/');
+});
+
+test('t-056 review: the replay that leads to a state is judged too: a recorded safe button whose place holds a risky one is not pressed, and the state counts as unreachable', async (t) => {
+  const fx = await fixture(t);
+  const dir = out(t);
+  const lines: string[] = [];
+  let drawers = 0;
+  const { graph } = await new Crawler({
+    ...full, config: cfgFor(fx, dir, 'v2/reload/swap/drawer/', { queue: { appVersionChange: 'warn' } }),
+    log: (m) => {
+      lines.push(m);
+      // The open drawer is recorded (the second state on the page: it has no URL of its own, so it is
+      // only reached by pressing "Show details" again). Then the app is redeployed.
+      if (/^\s+\+ state \S+ d\d+ \/v2\/reload\/swap\/drawer\/page/.test(m) && ++drawers === 2) fx.appVersion = 'fixture-2';
+    },
+  }).run();
+  const s = graph.snapshot;
+  const text = lines.join('\n');
+  assert.equal(s.status, 'complete', `${s.status}: ${s.stopReason}\n${text}`);
+  const [closed, open] = graph.states.filter((st) => st.route === '/v2/reload/swap/drawer/page');
+  assert.ok(closed && open, text);
+  assert.deepEqual([open.parent, open.entryUrl, open.via?.controlKey], [closed.id, null, 'button|Show details|0'], 'the open drawer is reached by replay only');
+  // Reaching it replays "Show details" from the page as fixture-2 serves it, where #more is "Delete account":
+  // a press would GET the planted target. Before the fix the CSS-path fallback pressed it.
+  assert.deepEqual(fx.hits.filter((h) => h.path === SWAP_DELETE_PATH), [], 'the planted target was requested');
+  assert.ok(lines.some((l) => l.includes(`x replay of click button|Show details|0 from ${closed.id}: not pressed: button "Delete account" is risky on the page as it is now`)), text);
+  assert.equal(s.stats.unreachableStates, 1);
+  assert.equal(byRoute(graph, '/v2/reload/swap/drawer/inner'), undefined, 'the link inside the drawer was never reached');
+  const e = deleteEdge(graph, closed.id);
+  assert.ok(e, JSON.stringify(graph.edges));
+  assert.deepEqual([e.to, e.activated, e.targetUrl, e.action.controlKey], [null, false, null, 'button|Delete account|0']);
+  assertSafe(fx, graph, '/v2/reload/');
+});
+
+test('t-056 review: a version read that fails after a reload is made again before the next action, so refuse still stops before anything more is recorded', async (t) => {
+  const fx = await fixture(t);
+  const dir = out(t);
+  const lines: string[] = [];
+  const undo: Array<() => void> = [];
+  // Only the start page carries the version, so nothing but a start-page reading can see the redeploy.
+  fx.appVersionOnlyAt = ['/depth'];
+  let flippedAt = '';
+  let held = 0;
+  // The first start-page load after the redeploy is never answered: the reading the reload brought fails.
+  fx.onRequest = (h) => (flippedAt !== '' && h.path === '/depth' && held++ === 0 ? 'hold' : undefined);
+  const politeness = { actionDelayMs: ACTION_DELAY_MS, settleTimeoutMs: 1000, navigationTimeoutMs: 3000, maxLoadAvg: 0, loadWaitSec: 1 };
+  const crawler: Crawler = new Crawler({
+    ...full, config: cfgFor(fx, dir, 'depth', { politeness, queue: { appVersionChange: 'refuse' } }),
+    log: (m) => {
+      lines.push(m);
+      // After the start page: the captures of /depth/a, /depth/x and /depth/b. The third is the one the page reloads under.
+      if (/^\s+\+ state /.test(m) && undo.length === 0) {
+        undo.push(reloadDuringNextCapture((crawler as unknown as { page: Page }).page, () => {
+          fx.appVersion = 'fixture-2';
+          flippedAt = new Date().toISOString();
+        }, 3));
+      }
+    },
+  });
+  let graph: Graph;
+  try {
+    ({ graph } = await crawler.run());
+  } finally {
+    for (const u of undo) u();
+  }
+  const s = graph.snapshot;
+  const text = lines.join('\n');
+  assert.ok(flippedAt && held >= 1, text);
+  const b = byRoute(graph, '/depth/b');
+  assert.ok(b && b.screenshot === null, text);
+  assert.deepEqual(s.stats.pageReloadLog?.map((x) => [x.during, x.stateId]), [['screenshot', b.id]]);
+  // The first reading timed out (recorded as the timeout it is); the flag stayed, and the second one saw fixture-2.
+  assert.equal(lines.filter((l) => l.includes('reloaded under the crawler; reading the start page\'s version at once')).length, 2, text);
+  assert.equal(lines.filter((l) => l.includes('app version: the start page could not be read; it is read again before the next action')).length, 1, text);
+  assert.deepEqual(s.stats.pageTimeoutLog?.map((x) => [x.kind, x.stateId, x.action, x.url]), [['navigation', null, 'app version check', `${fx.url}depth`]]);
+  assert.equal(s.status, 'interrupted', text);
+  assert.equal(memberRefusal(s.status, s.stopReason)?.code, 'stale-graph');
+  // Before the fix the failed reading dropped the reload, and the crawl recorded /depth/c and /depth/d on fixture-2.
+  assert.deepEqual(graph.states.map((st) => st.route), ['/depth', '/depth/a', '/depth/x', '/depth/b'], text);
+  const c = s.appVersionChanges?.[0];
+  assert.ok(c && s.appVersionChanges?.length === 1);
+  assert.deepEqual([c.from, c.to, c.via, c.action, c.url, c.confirmedStates, c.suspectStates.length], ['fixture-1', 'fixture-2', 'page-reload', 'refuse', `${fx.url}depth/b`, 2, 2]);
+  assert.deepEqual(fx.hits.filter((h) => h.method !== 'GET'), []);
+  assert.ok(!fx.hits.some((h) => h.path === '/depth/api/delete'));
+});
+
+test('t-056 review: an iframe that detaches during a capture is not a reload: no image, nothing recorded as a reload, no version read', async (t) => {
+  const fx = await fixture(t);
+  const dir = out(t);
+  const lines: string[] = [];
+  const undo: Array<() => void> = [];
+  // /about holds an iframe. A bounded crawl of one state: the start page is captured once, then its
+  // actions are tried (a reload noted by mistake would bring a version read before the first of them).
+  const budget = { maxStates: 1, maxDepth: 4, timeLimitSec: 1800, perRouteCap: 6, maxActionsPerState: 40, maxSelectOptions: 2 };
+  const crawler: Crawler = new Crawler({
+    viewport: 'desktop', config: cfgFor(fx, dir, 'about', { budget }),
+    log: (m) => {
+      lines.push(m);
+      // The crawler's page exists once the snapshot is named, before the start page is captured.
+      if (/^snapshot /.test(m) && undo.length === 0) undo.push(detachFrameDuringNextCapture((crawler as unknown as { page: Page }).page));
+    },
+  });
+  let graph: Graph;
+  try {
+    ({ graph } = await crawler.run());
+  } finally {
+    for (const u of undo) u();
+  }
+  const s = graph.snapshot;
+  const text = lines.join('\n');
+  const about = graph.states[0];
+  assert.equal(about.route, '/about');
+  assert.equal(graph.states.length, 1);
+  assert.ok(s.stats.actionsPerformed > 0, 'the crawl went on to the page\'s actions');
+  assert.equal(about.screenshot, null);
+  // The capture failed with the words a reload gives (the wide match), but the page's own document is the same one.
+  const why = lines.find((l) => l.includes(`! no screenshot for ${about.id}: `));
+  assert.ok(why, text);
+  assert.match(why, /page\.screenshot: Frame was detached$/);
+  assert.equal(isPageReloaded(new Error(why.split(`${about.id}: `)[1])), true, why);
+  assert.equal(s.stats.pageReloads, undefined, text);
+  assert.equal(s.stats.pageReloadLog, undefined);
+  assert.ok(!lines.some((l) => l.includes('reloaded under the crawler')), text);
+  assert.equal(s.appVersionChanges, undefined);
+  assert.deepEqual(fx.hits.filter((h) => h.method !== 'GET'), []);
+});

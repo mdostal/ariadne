@@ -10,7 +10,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  chromium, devices, errors, request as apiRequest, type APIRequestContext, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type Page,
+  chromium, devices, errors, request as apiRequest, type APIRequestContext, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type JSHandle, type Page,
   type Route,
 } from 'playwright';
 import {
@@ -206,6 +206,8 @@ export const PAGE_TIMEOUT_LOG_MAX = 200;
 const PAGE_CLOSE_WAIT_MS = 10_000;
 /** t-056: how long a page that reloaded under the crawler may take to answer from its new document before it is closed anyway (reloadCommitted). */
 const RELOAD_COMMIT_WAIT_MS = 1000;
+/** t-056: a page that did not close is asked again at most this many times, one between two states (closeLeftBehind). */
+const MAX_CLOSE_RETRIES = 3;
 /**
  * Triage t-044: the start page's app version is read again once this many states were recorded since
  * the last reading that confirmed the build. A page that itself carries the version confirms it, so on
@@ -260,6 +262,14 @@ export function isPageReloaded(e: unknown): boolean {
   if (e instanceof errors.TimeoutError) return false;
   const m = (e as Error)?.message ?? '';
   return /Execution context was destroyed, most likely because of a navigation|Cannot find context with specified id|Frame was detached|Unable to retrieve content because the page is navigating and changing the content/.test(m);
+}
+
+/** What findControl found for a recorded control key: the element, its control record as it is now, and how it was matched. */
+interface FoundControl {
+  el: ElementHandle<Element>;
+  raw: RawControl;
+  /** 'key': the exact key (role, name and position). The others are fallbacks: same CSS path and role, same role and name, same href. */
+  how: 'key' | 'css' | 'base' | 'href';
 }
 
 /** A pause was cut short by a stop request, the session limit or the time limit: the action it preceded is not taken. */
@@ -568,6 +578,8 @@ export class Crawler {
    * crawler's page and not popups: left out of the popup and new-tab accounting, their events ignored.
    */
   private closing = new Set<Page>();
+  /** t-056: of `closing`, the pages still open after freshPage's wait, with their CDP session and the close attempts made since (closeLeftBehind). */
+  private leftBehind = new Map<Page, { cdp: CDPSession; tries: number }>();
   /** t-044: a manual resume's reference version came from the checkpoint: the start page is checked once, first. */
   private versionCheckAtStart = false;
   /**
@@ -1147,19 +1159,59 @@ export class Crawler {
    * page is closed (given PAGE_CLOSE_WAIT_MS) and a new one opened with every layer (openPage). Fields
    * typed into belong to the old page's documents and are dropped. A browser that is gone throws.
    */
-  private async freshPage(why: string): Promise<void> {
+  private async freshPage(why: string, closeWaitMs = PAGE_CLOSE_WAIT_MS): Promise<void> {
     const old = this.page;
+    const cdp = this.cdp;
     this.log(`  ~ fresh page (${why})`);
     this.closing.add(old);
-    old.once('close', () => this.closing.delete(old));
+    old.once('close', () => {
+      this.closing.delete(old);
+      this.leftBehind.delete(old);
+    });
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
       old.close({ runBeforeUnload: false }).catch(() => {}),
-      new Promise<void>((r) => { timer = setTimeout(r, PAGE_CLOSE_WAIT_MS); }),
+      new Promise<void>((r) => { timer = setTimeout(r, closeWaitMs); }),
     ]);
     clearTimeout(timer);
+    // Still open: the browser is asked again between two states (closeLeftBehind).
+    if (!old.isClosed()) this.leftBehind.set(old, { cdp, tries: 0 });
     await this.openPage();
     this.typed = [];
+  }
+
+  /**
+   * Triage t-056 (review): a page freshPage could not close is asked to close again, between two
+   * states. Chromium loses a close that races the commit of a navigation, so a page that never stops
+   * reloading would otherwise stay in the context until the session ends. By now the crawler has
+   * another page, and the route layer aborts every navigation of the one left behind: it has stopped
+   * replacing its document, and the close holds. The browser is asked directly (Target.closeTarget:
+   * Playwright sends a page's close only once), at most MAX_CLOSE_RETRIES times per page, waiting
+   * RELOAD_COMMIT_WAIT_MS each. Nothing is loaded; a failure is logged and never stops the crawl.
+   */
+  private async closeLeftBehind(): Promise<void> {
+    for (const [page, left] of [...this.leftBehind]) {
+      if (page.isClosed() || left.tries >= MAX_CLOSE_RETRIES) {
+        if (page.isClosed()) this.leftBehind.delete(page);
+        continue;
+      }
+      left.tries++;
+      let timer: NodeJS.Timeout | undefined;
+      const again = async (): Promise<void> => {
+        const closed = new Promise<void>((r) => page.once('close', () => r()));
+        const { targetInfo } = await left.cdp.send('Target.getTargetInfo');
+        const browser = await this.browser.newBrowserCDPSession();
+        try {
+          await browser.send('Target.closeTarget', { targetId: targetInfo.targetId });
+          await closed;
+        } finally {
+          await browser.detach().catch(() => {});
+        }
+      };
+      await Promise.race([again().catch(() => {}), new Promise<void>((r) => { timer = setTimeout(r, RELOAD_COMMIT_WAIT_MS); })]);
+      clearTimeout(timer);
+      this.log(`  ~ the page left open ${page.isClosed() ? 'is closed now' : `is still open (close attempt ${left.tries + 1} of ${MAX_CLOSE_RETRIES + 1})`}`);
+    }
   }
 
   /**
@@ -1237,8 +1289,10 @@ export class Crawler {
     this.noteReload(during, stateId, action, url, e);
     this.timedOut = true;
     this.lostToReload = true;
-    await this.reloadCommitted();
-    await this.freshPage('after the page reloaded under the crawler');
+    // A page that did not answer is reloading still: its close would be lost (reloadCommitted), so it
+    // is not waited for. It is asked again between two states (closeLeftBehind).
+    const settled = await this.reloadCommitted();
+    await this.freshPage('after the page reloaded under the crawler', settled ? PAGE_CLOSE_WAIT_MS : RELOAD_COMMIT_WAIT_MS);
   }
 
   /**
@@ -1247,15 +1301,26 @@ export class Crawler {
    * new document, and Chromium loses a close that races that commit: the page then stays open until
    * the browser closes (seen on the fixture: freshPage waited out PAGE_CLOSE_WAIT_MS every other time).
    * A page call can only be sent once the new document has its context, which is after the commit.
-   * Read-only: it evaluates a constant. A page that is still busy, or reloading again, is closed anyway.
+   * Read-only: it evaluates a constant. Returns false for a page that is still busy or reloading
+   * again: it is closed anyway.
    */
-  private async reloadCommitted(): Promise<void> {
+  private async reloadCommitted(): Promise<boolean> {
+    return (await this.mainDocument()) !== null;
+  }
+
+  /**
+   * The identity of the page's own document (the main frame's performance.timeOrigin: a reload or a
+   * navigation gives another one), or null when the page does not answer within RELOAD_COMMIT_WAIT_MS
+   * or is replacing its document right now. Read-only.
+   */
+  private async mainDocument(): Promise<number | null> {
     let timer: NodeJS.Timeout | undefined;
-    await Promise.race([
-      this.page.evaluate('0').catch(() => {}),
-      new Promise<void>((r) => { timer = setTimeout(r, RELOAD_COMMIT_WAIT_MS); }),
+    const doc = await Promise.race([
+      this.page.evaluate('performance.timeOrigin').then((v) => (typeof v === 'number' ? v : null), () => null),
+      new Promise<null>((r) => { timer = setTimeout(() => r(null), RELOAD_COMMIT_WAIT_MS); }),
     ]);
     clearTimeout(timer);
+    return doc;
   }
 
   /** The page's URL, or '' when it has none to give. */
@@ -2034,7 +2099,10 @@ export class Crawler {
       seen = normalizeAppVersion(await this.page.evaluate(APP_VERSION_SCRIPT));
     } catch (e) {
       // t-056: the page reloaded under the read. What was collected belongs to the document that is
-      // gone: nothing is recorded from it, and the page was left ('moved'), in a fresh page.
+      // gone: nothing is recorded from it, and the page was left ('moved'), in a fresh page. As after
+      // any 'moved', the caller does its step again: reachGated reaches the state again, and explore
+      // PERFORMS THE ACTION A SECOND TIME (once per action), so a control can be pressed twice. The
+      // repeat goes through perform(), which judges the element as it is then (liveRefusal).
       if (isPageReloaded(e)) {
         await this.pageReloaded('version-read', this.exploring, null, this.pageUrl(), e);
         return 'moved';
@@ -2076,16 +2144,24 @@ export class Crawler {
    * redeployed. The start page's version is read at once, not at the next periodic check, and
    * queue.appVersionChange applies as to any other change ('warn': recorded, the crawl goes on;
    * 'refuse': 'stop'). The page is left on the start page. At most MAX_VERSION_PROBES_PER_SESSION such
-   * readings per session: past that, a page that keeps reloading costs no more start-page loads (the
-   * gate on every page and the periodic check still apply).
+   * readings per session, failed ones included: past that, a page that keeps reloading costs no more
+   * start-page loads (the gate on every page and the periodic check still apply).
    */
   private async reloadVersionRead(): Promise<'ok' | 'stop'> {
     const url = this.reloadSeen ?? '';
-    this.reloadSeen = null;
-    if (this.reloadVersionReads >= MAX_VERSION_PROBES_PER_SESSION) return 'ok';
+    if (this.reloadVersionReads >= MAX_VERSION_PROBES_PER_SESSION) {
+      this.reloadSeen = null;
+      return 'ok';
+    }
     this.reloadVersionReads++;
     this.log(`  app version: ${url || 'a page'} reloaded under the crawler; reading the start page's version at once${this.reloadVersionReads === MAX_VERSION_PROBES_PER_SESSION ? ` (the last such reading this session: ${MAX_VERSION_PROBES_PER_SESSION})` : ''}`);
-    return (await this.checkStartVersion('page-reload', url)) === 'stop' ? 'stop' : 'ok';
+    const read = await this.checkStartVersion('page-reload', url);
+    // A start page that did not load, or whose version could not be read, says nothing: the reload is
+    // still unanswered, and the reading is made again before the next action or state (up to the cap
+    // above), so a redeploy is not recorded past because one reading failed.
+    if (read === 'unloaded') this.log('  app version: the start page could not be read; it is read again before the next action');
+    else this.reloadSeen = null;
+    return read === 'stop' ? 'stop' : 'ok';
   }
 
   /**
@@ -2102,7 +2178,7 @@ export class Crawler {
 
   /**
    * The start page, loaded like any page (robots.txt, the polite pause, every safety layer), and its
-   * version (null: it reports none; undefined: it did not load). At session end the session limit has
+   * version (null: it reports none; undefined: it did not load, or its version could not be read). At session end the session limit has
    * passed, so the pause is a plain one, never cut short.
    */
   private async startPageVersion(interruptible: boolean): Promise<string | null | undefined> {
@@ -2122,7 +2198,12 @@ export class Crawler {
       return undefined;
     }
     await this.page.waitForLoadState('load', { timeout: this.cfg.politeness.settleTimeoutMs }).catch(() => {});
-    return this.detectAppVersion();
+    try {
+      return normalizeAppVersion(await this.page.evaluate(APP_VERSION_SCRIPT));
+    } catch {
+      // t-056 (review): a version that could not be read is not "the start page reports none".
+      return undefined;
+    }
   }
 
   /**
@@ -2174,15 +2255,73 @@ export class Crawler {
     }
   }
 
-  private async findControl(key: string, css?: string, href?: string | null): Promise<ElementHandle<Element> | null> {
+  /**
+   * The element a recorded control key names on the page as it is now, with its control record as the
+   * collector reports it at this moment and how it was matched: by its key, or by a fallback (the same
+   * CSS path and role, the same role and name, the same href). Element and record come from one pass
+   * of the collector, so the record describes exactly the element that would be pressed (liveRefusal).
+   */
+  private async findControl(key: string, css?: string, href?: string | null): Promise<FoundControl | null> {
     const findBase = key.slice(0, key.lastIndexOf('|'));
-    const h = await this.page.evaluateHandle(`(${COLLECT_SRC})(${JSON.stringify({ findKey: key, findBase, findCss: css ?? null, findHref: href ?? null })})`);
-    const el = h.asElement();
-    if (!el) {
-      await h.dispose();
-      return null;
+    const src = `(${COLLECT_SRC})(${JSON.stringify({ findKey: key, findBase, findCss: css ?? null, findHref: href ?? null })})`;
+    const h = (await this.page.evaluateHandle(src)) as JSHandle<{ el: Element; control: RawControl; how: FoundControl['how'] } | null>;
+    try {
+      // Runs in the page: keep it one arrow function with no named inner function (see typedField).
+      const info = await h.evaluate((o) => (o ? { control: o.control, how: o.how } : null));
+      const el = info === null ? null : (await h.getProperty('el')).asElement();
+      return info === null || el === null ? null : { el: el as ElementHandle<Element>, raw: info.control, how: info.how };
+    } finally {
+      await h.dispose().catch(() => {});
     }
-    return el as ElementHandle<Element>;
+  }
+
+  /**
+   * Triage t-056 (review): why a recorded action must not be performed on the element found for it,
+   * or null. Candidates are judged when a state is collected, but an action is also performed later,
+   * on a page loaded again: the retry after a reload under the crawler, the repeat after a start-page
+   * version check (t-044), every action after the state was reached again, and the replay of the
+   * action that leads to a state. That page may be another build's, and the lookup falls back to the
+   * control at the same CSS path and role, whatever its name. So the element is judged as it is now,
+   * with the code a first attempt uses (the safety rules; candidateActions for excludeRoutes,
+   * robots.txt, disabled and hidden controls and the action's kind):
+   * - risky now: not pressed, and mapped as the blocked edge any unpressed risky control gets;
+   * - a link to an excluded route or one robots.txt disallows: not followed, mapped likewise;
+   * - found by a fallback under another accessible name: it is not the recorded control;
+   * - no longer a candidate for this kind of action: not pressed.
+   * Nothing is requested or changed: it reads the record the lookup returned.
+   */
+  private liveRefusal(a: ActionRef, found: FoundControl, from?: State): string | null {
+    const live = toControl(found.raw, this.safety);
+    const what = `${live.role} "${live.name || '(unnamed)'}"`;
+    const blocked = (risk: NonNullable<Edge['risk']>, note: string | null): void => {
+      if (!from) return;
+      this.addEdge({
+        from: from.id, to: null, action: { type: 'click', controlKey: live.key, value: live.href }, label: actionLabel({ type: 'click', controlKey: live.key, value: null }, live),
+        activated: false, risk, targetUrl: live.href, note,
+      });
+    };
+    if (live.risk) {
+      blocked(live.risk, live.riskReason);
+      return `not pressed: ${what} is risky on the page as it is now (${live.riskReason})`;
+    }
+    if (live.href && !live.href.startsWith('javascript:')) {
+      const pattern = this.excludedBy(live.href);
+      if (pattern !== null) {
+        blocked('excluded', `excluded: matches excludeRoutes /${pattern}/`);
+        return `not followed: ${what} leads to an excluded route now (${live.href})`;
+      }
+      if (this.robotsBlock(live.href) !== null) {
+        blocked('robots', 'robots:href');
+        return `not followed: robots.txt disallows where ${what} leads now (${live.href})`;
+      }
+    }
+    // The key is role|name|nth, and a name may hold '|': the name is what lies between the first and the last.
+    const key = a.controlKey ?? '';
+    const recorded = key.slice(key.indexOf('|') + 1, key.lastIndexOf('|'));
+    if (found.how !== 'key' && found.raw.name !== recorded) return `not pressed: its place holds ${what} now, not "${recorded || '(unnamed)'}"`;
+    const still = candidateActions([found.raw], [live], this.pageUrl(), this.cfg, (u) => this.robotsBlock(u) !== null);
+    if (!still.some((c) => c.action.type === a.type && (a.type !== 'select' || c.action.value === a.value))) return `not pressed: ${what} is no longer a control to ${a.type} on the page as it is now`;
+    return null;
   }
 
   // ---------- graph helpers ----------
@@ -2267,7 +2406,10 @@ export class Crawler {
     }
     const t0 = performance.now();
     let timedOut: unknown = null;
+    /** t-056: the page's own document before the capture (undefined: not read yet). */
+    let doc: number | undefined;
     try {
+      doc = (await this.page.evaluate('performance.timeOrigin')) as number;
       return await captureState(this.page, {
         dir: join(this.runDir, SCREENS_DIR),
         stateId,
@@ -2279,10 +2421,16 @@ export class Crawler {
       });
     } catch (e) {
       this.log(`  ! no screenshot for ${stateId}: ${(e as Error).message.split('\n')[0]}`);
-      // t-056: the page reloaded during the capture (its document was replaced, or a page call found
-      // its context gone). The state is kept without an image, as before; the reload is recorded and
-      // the start page's version read before the next action. Nothing is loaded from here.
-      if (e instanceof DocumentReloadedError || isPageReloaded(e)) this.noteReload('screenshot', stateId, null, raw.url, e);
+      // t-056: the page reloaded during the capture. The state is kept without an image, as before; the
+      // reload is recorded and the start page's version read before the next action. Nothing is loaded
+      // from here. Only the page's own document counts: the capture reads every frame, and a child
+      // frame that detaches or navigates fails its read with the same words (Playwright gives every
+      // evaluate that lost its context the "Execution context was destroyed" text). So a reload is the
+      // capture finding the main document replaced (DocumentReloadedError), the read of that document
+      // above failing, or the main document being another one now, or not answering.
+      if (e instanceof DocumentReloadedError || (isPageReloaded(e) && (doc === undefined || (await this.mainDocument()) !== doc))) {
+        this.noteReload('screenshot', stateId, null, raw.url, e);
+      }
       if (!isPageTimeout(e)) return null;
       timedOut = e;
     } finally {
@@ -2526,7 +2674,11 @@ export class Crawler {
     if (!praw) return null;
     this.stats.replays++;
     const ok = await this.perform(st.via, parent);
-    if (!ok) return null;
+    if (!ok) {
+      // t-056 (review): the replay found something else in the control's place (liveRefusal). Said here: explore() only logs its own actions.
+      if (this.refusedLive) this.log(`  x replay of ${actionLabel(st.via)} from ${parent.id}: ${this.lastError}`);
+      return null;
+    }
     const raw = await this.settle();
     if (!this.isOn(st, raw)) return null;
     // The URL alone does not reproduce this state but the replay does: replay from now on. Tries that
@@ -2536,8 +2688,11 @@ export class Crawler {
   }
 
   private lastError = '';
+  /** t-056 (review): the last perform() ended in liveRefusal: the element found was not pressed. */
+  private refusedLive = false;
 
   private async perform(a: ActionRef, from?: State): Promise<boolean> {
+    this.refusedLive = false;
     if (a.type === 'navigate') {
       try {
         await this.goto(a.value!);
@@ -2552,14 +2707,24 @@ export class Crawler {
     }
     await this.politePause();
     const known = from?.controls.find((c) => c.key === a.controlKey);
-    let el = a.controlKey ? await this.findControl(a.controlKey, known?.selector.css, known?.href) : null;
-    if (!el && a.controlKey) {
+    let found = a.controlKey ? await this.findControl(a.controlKey, known?.selector.css, known?.href) : null;
+    if (!found && a.controlKey) {
       // Client-rendered pages may re-render right after a load; look once more after a beat.
       await this.page.waitForTimeout(1000);
-      el = await this.findControl(a.controlKey, known?.selector.css, known?.href);
+      found = await this.findControl(a.controlKey, known?.selector.css, known?.href);
     }
-    if (!el) {
+    if (!found) {
       this.lastError = 'control not found';
+      return false;
+    }
+    const el = found.el;
+    // t-056 (review): the one place a control is pressed. The element is judged as it is now, whatever
+    // the action was judged as when it was recorded: a first attempt, a retry and a replay alike.
+    const refused = this.liveRefusal(a, found, from);
+    if (refused !== null) {
+      this.lastError = refused;
+      this.refusedLive = true;
+      await el.dispose().catch(() => {});
       return false;
     }
     try {
@@ -2592,6 +2757,8 @@ export class Crawler {
     while (this.frontier.size > 0 && !this.flowsDone) {
       if (this.mustStop()) return;
       if (!(await this.politeLoadWait())) continue; // session ended while waiting; top of loop stops
+      // t-056: a page that did not close when it was replaced is asked again.
+      if (this.leftBehind.size > 0) await this.closeLeftBehind();
       // t-056: a page reloaded under the crawler: the start page's version is read before anything else.
       if (this.reloadSeen !== null && (await this.reloadVersionRead()) === 'stop') return;
       // t-044: too many states recorded without their build confirmed: read the start page's version.
@@ -2918,7 +3085,10 @@ export class Crawler {
       if (this.isOn(st, after)) continue;
       onState = false;
       // t-044: nothing is recorded from a page of another build. 'moved': the start page was loaded to
-      // check, so the action is performed once more on the build now in force.
+      // check (or, t-056, the page reloaded under the version read), so the action is PERFORMED A
+      // SECOND TIME, once per action, on the build now in force: a control that was pressed is pressed
+      // again. The state is reached again first, and perform() judges the element it finds then
+      // (liveRefusal): on a new build the same place may hold a risky control, which is not pressed.
       const gate = await this.versionGate();
       if (gate === 'stop') return false;
       if (gate === 'moved') {

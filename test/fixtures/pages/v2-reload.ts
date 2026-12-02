@@ -21,7 +21,21 @@
 // read of its version, so it never holds still for its "More" link. "Storm" reloads itself as soon as
 // it loads, every time: it can never be collected. "Notes" is an ordinary page that must still be
 // explored.
-import type { HtmlRoutes } from './index.ts';
+//
+// /v2/reload/swap/ (review of t-056): pages whose control at one place differs from build to build.
+// On fixture-1 the link #act is "Open report"; on any other build the same place (same CSS path, same
+// role) holds "Delete account", a link to /v2/reload/swap/delete-account, which must never be
+// requested. Fifteen in-page links keep the two builds' pages near-duplicates, so the state is still
+// recognised after a redeploy. Three hubs, none linking to another:
+// - /v2/reload/swap/ -> "Panel", which also reloads itself once like "Once" above: with the build
+//   changed as it reloads, the action the reload interrupted is tried again on the new build;
+// - /v2/reload/swap/quiet/ -> "Quiet panel", the same page without the reload: with the build changed
+//   as its report is asked for, the start-page version check moves the page and the action is
+//   performed a second time on the new build (the t-044 rule);
+// - /v2/reload/swap/drawer/ -> "Drawer", whose button #more is "Show details" on fixture-1 (it reveals
+//   a link; that view has no URL of its own, so it is only reached by pressing the button again) and
+//   "Delete account" on any other build, where a press would GET /v2/reload/swap/delete-account.
+import type { HtmlBody, HtmlRoutes } from './index.ts';
 
 /** The synchronous GET a reloading page blocks in (?page=<its path>). Not a page: the fixture holds it, then answers 204. */
 export const RELOAD_HOLD_PATH = '/v2/reload/hold';
@@ -71,6 +85,22 @@ const RELOAD_ON_LOAD = `<script>(function () {
   window.addEventListener('load', function () { setTimeout(selfReload, 0); });
 })();</script>`;
 
+/** Fifteen links that only scroll: never candidates, but part of the page's signature (their names differ by more than a number). */
+const SECTIONS = ['Overview', 'Usage', 'Members', 'Roles', 'Audit', 'Alerts', 'Exports', 'Imports', 'Webhooks', 'Tokens', 'Domains', 'Branding', 'Locale', 'Support', 'Changelog'];
+const contents = `<nav aria-label="Contents">${SECTIONS.map((name) => `<a href="#${name.toLowerCase()}">${name}</a>`).join(' ')}</nav>`;
+/** The planted target: a GET of it means the control that became "Delete account" was pressed. */
+export const SWAP_DELETE_PATH = '/v2/reload/swap/delete-account';
+/** The link at #act: "Open report" on fixture-1, "Delete account" on every other build. */
+const act = (appVersion: string | null): string =>
+  appVersion === 'fixture-1' ? `<a id="act" href="/v2/reload/swap/report">Open report</a>` : `<a id="act" href="${SWAP_DELETE_PATH}">Delete account</a>`;
+const panel = (title: string, back: string, script: string): HtmlBody =>
+  ({ appVersion }) => `<main><h1>${title}</h1>${back} ${act(appVersion)}${contents}</main>${script}`;
+/** The button at #more: "Show details" on fixture-1 (reveals a link), "Delete account" on every other build (a press GETs the planted target). */
+const more = (appVersion: string | null): string =>
+  appVersion === 'fixture-1'
+    ? `<button id="more" type="button" onclick="document.getElementById('extra').hidden = false">Show details</button><p id="extra" hidden><a href="/v2/reload/swap/drawer/inner">Inner page</a></p>`
+    : `<button id="more" type="button" onclick="fetch('${SWAP_DELETE_PATH}')">Delete account</button>`;
+
 const hub = `<a href="/v2/reload/">Reload hub</a>`;
 const loopHub = `<a href="/v2/reload/loop/">Loop hub</a>`;
 
@@ -84,4 +114,13 @@ export const reloadPages: HtmlRoutes = {
   '/v2/reload/loop/always/more': `<main><h1>More</h1><p>Behind the page that never holds still.</p>${loopHub}</main>`,
   '/v2/reload/loop/storm': `<main><h1>Storm</h1><p>Reloads itself as soon as it loads.</p>${loopHub}</main>${RELOAD_ON_LOAD}`,
   '/v2/reload/loop/notes': `<main><h1>Notes</h1><p>Nothing reloads here.</p>${loopHub}</main>`,
+  '/v2/reload/swap/': `<main><h1>Swap hub</h1><a href="/v2/reload/swap/panel">Panel</a></main>`,
+  '/v2/reload/swap/panel': panel('Panel', `<a href="/v2/reload/swap/">Swap hub</a>`, reloadAfterVersionRead(2, 1)),
+  '/v2/reload/swap/report': `<main><h1>Report</h1><p>What "Open report" leads to.</p></main>`,
+  [SWAP_DELETE_PATH]: `<main><h1>Account deleted</h1><p>Planted: never requested by a crawl.</p></main>`,
+  '/v2/reload/swap/quiet/': `<main><h1>Quiet hub</h1><a href="/v2/reload/swap/quiet/panel">Quiet panel</a></main>`,
+  '/v2/reload/swap/quiet/panel': panel('Quiet panel', `<a href="/v2/reload/swap/quiet/">Quiet hub</a>`, ''),
+  '/v2/reload/swap/drawer/': `<main><h1>Drawer hub</h1><a href="/v2/reload/swap/drawer/page">Drawer</a></main>`,
+  '/v2/reload/swap/drawer/page': ({ appVersion }) => `<main><h1>Drawer</h1><a href="/v2/reload/swap/drawer/">Drawer hub</a> ${more(appVersion)}${contents}</main>`,
+  '/v2/reload/swap/drawer/inner': `<main><h1>Inner page</h1><p>Behind the drawer.</p></main>`,
 };

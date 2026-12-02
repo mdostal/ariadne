@@ -257,7 +257,7 @@ attempt at a state, never the session, and it is recorded as its own kind, not a
 
 - `action`: the page reloaded while the control of an action was looked up, so nothing was pressed.
   The state is reached again in a fresh page and the action tried again, up to 2 more times
-  (`MAX_RELOAD_RETRIES_PER_ACTION`). A third reload ends the attempt at the state: it stays queued
+  (`MAX_RELOAD_RETRIES_PER_ACTION`), each time judged on the page as it is then (below). A third reload ends the attempt at the state: it stays queued
   with every untried action, spaced and counted exactly like a state lost to a page timeout
   (`TIMEOUT_RETRY_SPACING`, `MAX_STATE_TIMEOUT_ATTEMPTS`, `CheckpointV2.timeoutAttempts`). A page that
   reloads itself on every visit is therefore given up after 3 attempts of 3 tries
@@ -266,13 +266,18 @@ attempt at a state, never the session, and it is recorded as its own kind, not a
   times). Nothing of that page is recorded and the action is not tried again; the state's next action
   follows. The source state is not charged.
 - `version-read`: the page reloaded under the read of its app version. Nothing is recorded from what
-  was collected before; the state is reached again (or the action performed once more), as after a
-  start-page version check.
-- `screenshot`: the page reloaded during a state's capture: a page call of the capture failed as
-  above, or the capture found the main document replaced (it logs `no screenshot for <id>: a masked
+  was collected before. When that read followed an action, **the action is performed a second time**
+  (once per action), exactly as after a start-page version check (t-044): the state is reached
+  again, and a control that was already pressed is pressed again. The repeat is judged on the page as
+  it is then (below). When the read followed reaching a state, the state is reached again.
+- `screenshot`: the page's own document was replaced during a state's capture. That is the capture
+  finding the main document another one after the shot (it logs `no screenshot for <id>: a masked
   element or its document changed during the capture`; a masked element that merely moved gives the
-  same line but is no reload and records nothing here). The state is kept with `screenshot: null`,
-  as before, and the page is not replaced.
+  same line but is no reload and records nothing here), or a page call of the capture failing as
+  above while the main document is another one afterwards (or no longer answers within 1 s). A child
+  frame that detaches or navigates during the capture fails with the same words (`page.screenshot:
+  Frame was detached`) and is not a reload: no image, nothing recorded here, no version read. The
+  state is kept with `screenshot: null`, as before, and the page is not replaced.
 - `explore`: anywhere else while a state was reached or explored (the control lookup of a replayed
   action, a collect that kept failing on the state's own page). The attempt at the state is over, as
   for `action` past its retries.
@@ -280,9 +285,37 @@ attempt at a state, never the session, and it is recorded as its own kind, not a
 Except for `screenshot`, the crawl goes on in a fresh page opened like every other (every page-level
 safety layer, before it loads anything), because the old one may be reloading still. The crawler
 first waits, at most 1 s, until the old page answers from its new document: Chromium loses a close
-that races the commit of a navigation, and the page would stay open until the browser closes.
+that races the commit of a navigation, and the page would stay open until the browser closes. A
+page that does not answer (it is reloading still) is not waited for longer than 1 s more. Any page
+that is still open after that is asked to close again between two states (the browser is asked
+directly, at most 3 more times per page): by then the crawler has another page and every navigation
+of the old one is aborted, so it has stopped replacing its document and the close holds.
 Reaching the state again is the usual load of its entry URL (or the replay): GET requests only, and
-an action is only ever performed after its control was found again.
+an action is only ever performed after its control was found again and judged.
+
+**An action is judged on the page as it is when it is performed.** Candidates are judged when a
+state is collected, but a control is also pressed later, on a page that was loaded again: the retry
+after a reload, the repeat after a version check, every remaining action once the state was reached
+again, and the replay of the action that leads to a state. That page may be another build's, and
+the lookup of a recorded control falls back to the control at the same CSS path and role, whatever
+its name. So the one place that presses anything (`perform`) asks the collector for the element
+together with its control record as it is now, and applies what a first attempt applies:
+
+- the safety rules on that record: a control that is risky now is not pressed, and is mapped as the
+  blocked edge any unpressed risky control gets (from the state, `activated: false`, its `risk`,
+  `targetUrl` and reason; its `controlKey` is the live control's, which the state's recorded
+  `controls` may not hold when the page changed under it);
+- `excludeRoutes` and robots.txt on a link's present target: not followed, mapped as the `excluded`
+  or `robots` edge;
+- a fallback match under another accessible name is not the recorded control: not pressed;
+- a control that is disabled or hidden now, or no longer one to click, select or type into: not
+  pressed.
+
+A refusal is a failed action (`x <label>: not pressed: ...` in the log, `stats.actionsFailed`); a
+refused replay makes its state unreachable. Before this check (review of t-056, 2026-12-01) all four
+paths pressed whatever the fallback found: with the app redeployed mid-chunk under `warn`, a link
+whose place held "Delete account" on the new build was clicked. A control whose name changes between
+two visits (a counter in its label) is no longer pressed through the CSS-path fallback either.
 
 **The app version is read at once.** A page reloading itself is a strong sign of a redeploy, so after
 every recorded reload the start page's version is read before the next action (or the next state),
@@ -290,9 +323,11 @@ not at the next periodic check, and `queue.appVersionChange` applies as to any o
 (`via: 'page-reload'`, `url` the page that reloaded): `warn` records it and goes on, `refuse` ends
 the session with stale-graph before anything of the new build is recorded. At most 20 such readings
 per session; past that a page that keeps reloading costs no more start-page loads (the gate on every
-page and the periodic check still apply). A reload that ends the last state of a session is followed
-by no reading: nothing is recorded after it, and the run queue reads the version before the next
-chunk.
+page and the periodic check still apply). A reading that fails (the start page does not load, or its
+version cannot be read) does not answer the reload: it is made again before the next action or
+state, within the same 20, so `refuse` does not record on past a redeploy because one load failed.
+A reload that ends the last state of a session is followed by no reading: nothing is recorded after
+it, and the run queue reads the version before the next chunk.
 
 **Not a page timeout.** A reload is counted in `pageReloads`, never in `pageTimeouts`, and neither
 adds to nor resets the count behind the `MAX_CONSECUTIVE_PAGE_TIMEOUTS` stop. That stop asks whether
@@ -303,7 +338,11 @@ did load), unless a run of timeouts is under way.
 **Known limits.** A closed page, context or browser is not a reload and still ends the session as
 an error. So does a start page that reloads under its first collect, before any state exists (as
 for a start-page timeout). An error from the click, select or fill itself is left as it was (the
-action failed, the state is checked again): the action may have caused the navigation.
+action failed, the state is checked again): the action may have caused the navigation. The match is
+by Playwright's wording, which it gives to every evaluate that lost its context, so outside a
+capture a page call that fails that way for another reason is handled as a reload too (the crawl
+goes on in a fresh page and reads the version once). A page whose close is lost four times stays
+open, with its navigations aborted, until the session ends.
 
 #### App version during a session (t-044)
 
