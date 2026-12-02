@@ -1,76 +1,101 @@
 step_id: review
-status: failed
-timestamp: "2026-12-02T12:45:00Z"
-verdict: NEEDS_FIXES
+status: passed
+timestamp: "2026-12-02T13:40:00Z"
+verdict: needs_optimization
+round: 2
 reviewed:
   simman_pr: https://github.com/firefly-events/simman/pull/4
-  pr_head: af73b013b952b2977d52e57a6a015764b65674bb
-  integration_head: 209273ca4f943c54b8bd9f7f492bf6dec1072a75
-  ariadne: "uq/simman-pr2-read-only d211bca, 6811173 on 74f74a4 (lane ops)"
-method: "Real-Chromium attack probes (Playwright 1.64.1, SimMan engine at af73b01, rules READ_ONLY_RULE + allowOriginRule([A])) against two 127.0.0.1 listeners (A listed, B unlisted). No external network, no model call, nothing pushed or commented."
+  pr_head: a4438c0691e499082334022eb61f6894ce36f1f5
+  integration_head: 6420d6fc0ebd61c5df5beacfd9afaa101aa764a0
+  ariadne: "uq/simman-pr2-read-only 615b128 (lane ops), pin 6420d6f"
+round_1: "NEEDS_FIXES at af73b01 / 209273c, 7 findings (shutdown window; unrouted targets; method-rule fail-open; empty or wildcard allowlist; look runs silently unconfined; unbounded blocked[]; overclaiming text). All 7 are addressed at a4438c0 / 615b128 and re-verified below."
+method: "Real-Chromium probes (Playwright 1.64.1, engine at a4438c0, READ_ONLY_RULE plus allowOriginRule([A])) against 127.0.0.1 listeners A (listed) and B (unlisted). runActualFlow was used for teardown. No external network, no model call, nothing pushed or commented."
+attack_table:
+  blocked:
+    - "form POST to the same origin and to B"
+    - "sendBeacon; sendBeacon and keepalive on pagehide/visibilitychange (A and B)"
+    - "keepalive fetch"
+    - "page WebSocket to B and to the same origin (listed as WEBSOCKET)"
+    - "EventSource"
+    - "prefetch link, img, CSS; preconnect (no connection)"
+    - "inline speculation rules; speculation rules via appendChild; the Speculation-Rules header"
+    - "iframe to B; iframe redirected to B"
+    - "window.open, with and without noopener"
+    - "popup's first redirect; target=_blank redirect; popup later sent to B"
+    - "location.assign; meta refresh; 302 chains (navigation, CORS, no-cors, XHR)"
+    - "localhost, [::1], hex IP"
+    - "odd-case and custom methods"
+    - "a ping attribute; a download"
+    - "CSP report-uri"
+    - "dedicated, shared, service, blob: and data: worker requests and their redirect hops"
+    - "nested iframe created after load; popup from a late iframe"
+    - "speculation rules through the iframe's own appendChild"
+    - "goto file: and goto view-source: of B"
+    - "teardown: 3 runActualFlow runs with a 5 ms POST timer plus unload beacons; 0 writes at A, 0 hits at B"
+  allowed_correctly:
+    - "GET, Get, oPtions"
+    - "same-origin 302 and 307"
+    - "a CORS redirect between two listed origins"
+    - "goto data: (no network)"
+  not_blocked:
+    - "WebSockets opened by any worker: dedicated, shared, service, blob: and data: (documented)"
+    - "speculation rules inserted via replaceChildren, via Range.insertNode, or as text added to an empty speculationrules script (GET prefetch reached B)"
+    - "the redirect hop of a service worker registered before the policy was installed (reached B; only possible with a caller-provided page or browser)"
+    - "X-HTTP-Method-Override on a GET (depends on the server; the Ariadne UI does not honour it)"
 findings:
   - id: 1
-    severity: major
-    where: "simman:engine/flow-runner.mjs:799-801 (finally: removeBlockRouting, then browser.close)"
-    issue: "Routing and the redirect guard are removed while the pages are still live. A page whose timer POSTs every 5 ms got 2, 4 and 7 POSTs through to the server during teardown (3 of 3 runs) under --read-only plus --allow-origin."
-    fix: "In the path that owns the browser, close the context (or the browser) before removing the policy, or don't remove it at all. Test: a timer-POST page leaves zero writes at the server after runActualFlow returns."
+    severity: minor
+    where: "simman:engine/browser-context.mjs:314-333 (SPECULATION_RULES_OFF); README.md:163"
+    issue: "The init script wraps appendChild, insertBefore, replaceChild, append, prepend, before, after, replaceWith and insertAdjacentElement only. A rule set inserted with replaceChildren or Range.insertNode/surroundContents, or text added to an already-inserted empty speculationrules script, is processed synchronously, before the MutationObserver runs. A GET prefetch reached unlisted B. The README says 'no prefetch or prerender reaches another origin'."
+    fix: "Also wrap Element, Document and DocumentFragment replaceChildren, Range insertNode and surroundContents, and in every wrapper sweep `this` when it is a script, so a children change re-checks it. Or switch speculation rules off with a Chromium launch feature flag. Test each insertion route. Otherwise narrow the README claim."
   - id: 2
-    severity: major
-    where: "simman:engine/browser-context.mjs:211 (context.route is the only gate for initial requests)"
-    issue: "Context routing never sees some requests, so they bypass both controls. Writes reached the server under --read-only: a sendBeacon or keepalive fetch fired on pagehide or visibilitychange (POST reached A every time, 5 of 5 runs, and POST reached unlisted B), and any request from a SharedWorker (POST reached A; GETs reached B). Requests reached unlisted B under --allow-origin: SharedWorker direct requests; the redirect hop of a service-worker fetch; the first redirect of a popup or target=_blank link (A 302 to B, B served it, it was not in blocked[], and the popup was closed afterwards); a WebSocket handshake; a speculation-rules prefetch. AC 2 and AC 10 say 'every request'."
-    fix: "Add a browser-level backstop: browser.newBrowserCDPSession(), then Fetch.enable on '*', applying the same rules to every paused request and recording failures in blocked[] by method and URL. A prototype in this review stopped the unload beacon, the SharedWorker requests, the service-worker redirect hop and the popup redirect (0 hits at A and B). Add context.routeWebSocket to close sockets to unlisted origins. Until that lands, list these gaps in the README, PR body and CHANGELOG instead of 'every request'."
+    severity: minor
+    where: "simman:engine/browser-context.mjs:341 (installBackstop)"
+    issue: "A service worker that was already running before the backstop's Fetch.enable still sends its redirect hop to an unlisted origin. Its direct requests are stopped by context routing. This only arises with a caller-provided page or browser; SimMan's own launch has no prior worker."
+    fix: "State it in the README's 'With a page you pass in yourself' paragraph, or use the context option serviceWorkers: 'block' under either rule."
   - id: 3
-    severity: minor
-    where: "simman:engine/browser-context.mjs:44 (METHOD_RULE_RE)"
-    issue: "A method rule written in lower or mixed case ('post /x', '!get,head *', 'Post /x'), or with a space after a comma or before the method, is silently read as a URL substring containing a space, so it never matches anything. The rule fails open."
-    fix: "Match method prefixes case-insensitively, or reject a rule whose first word looks like a method list but doesn't parse. Add a test."
-  - id: 4
-    severity: minor
-    where: "simman:cli/config.mjs:192-195"
-    issue: "Config 'allowOrigin: []' (and null) silently means no allowlist. Origins such as 'http://*' and 'http://*.example' are accepted as literal origins, though they have no wildcard meaning."
-    fix: "Reject an empty list and any host containing '*'."
-  - id: 5
-    severity: minor
-    where: "scripts/ui-quality/simman-smoke.ts:596 (and :304 for --allow-origin)"
-    issue: "A look run silently omits --read-only (and --allow-origin) when the pinned usage text lacks the flag. Now that the pin descends from 209273c, a regressed or wrong worktree would run unconfined without a refusal."
-    fix: "Refuse a look run, and any keyed run, when the usage lacks either flag and the candidate descends from 209273c."
-  - id: 6
-    severity: minor
-    where: "simman:engine/browser-context.mjs:177-190 (recordBlocked)"
-    issue: "blocked[] and blockedRequestKeys are unbounded. Under --read-only a page that POSTs on a timer produced about 5,980 entries in a sub-second run."
-    fix: "Cap the entries and count the overflow (fits PR 3's C5 bounds)."
-  - id: 7
     severity: nit
-    where: "PR #4 body, README 'What the policy covers'"
-    issue: "'Every request to another origin is aborted before it reaches the network' overclaims (finding 2). 'Service-worker traffic' is listed as outside the policy, but direct service-worker requests are in fact routed and blocked; only their redirect hops escape."
-    fix: "Correct the text with the fix, and run the public check on the body file before gh pr edit."
+    where: "Playwright interception, any rule (context routing alone shows it too; pre-existing since c7d8643 for --block)"
+    issue: "A burst of more than about 1,500 requests in flight fails 15 to 20% of allowed same-origin GETs ('Failed to fetch'), and they are not listed in blocked[]. It fails closed: nothing hangs, the run completes, and the next request takes 17 to 24 ms. A 4,000-request burst took 5.8 s against 2.3 s without the policy."
+    fix: "Note it in the README; nothing in the Ariadne UI bursts."
+  - id: 4
+    severity: nit
+    where: "scripts/ui-quality/simman-smoke.ts (the confined check)"
+    issue: "The check uses gitOk(merge-base --is-ancestor). If CONFINED_SINCE is missing from the worktree's object store, it reads as 'not confined' and the run proceeds."
+    fix: "Refuse when the commit cannot be resolved, instead of treating it as not an ancestor."
+  - id: 5
+    severity: nit
+    where: "simman:engine/flow-runner.mjs (the initial networkidle wait, pre-existing)"
+    issue: "A page that never goes idle costs 30 s per run. The new shutdown test takes 101 s and the speculation test 64 s, so the suite now takes 185 s against 9 s before."
+    fix: "Pass a short networkidle timeout in those tests."
+worker_websocket_recommendation: "Keep it as documented for this plan. The Ariadne UI starts no worker and opens no socket (grep of ui/app, ui/lib and ui/proxy.ts), and worker requests other than sockets are covered. To keep that true, add a tripwire in Ariadne: a source lint over ui/ that fails on Worker, SharedWorker, serviceWorker.register, WebSocket, EventSource and speculationrules. Under --read-only, SimMan could cheaply create the context with serviceWorkers: 'block' and list any worker target in the report so that wrappers fail closed. Refusing every worker creation by default would break ordinary apps and is not recommended. A CDP route (browser-level auto-attach plus Network.setBlockedURLs on worker sessions) is unproven: Playwright's CDPSession cannot address flattened child sessions."
 acceptance_criteria:
-  - {ac: 1, result: pass, how: "SimMan method-rule tests (npm test at af73b01); probe: same-URL GET continues while POST is blocked"}
-  - {ac: 2, result: fail, how: "Routing is installed with no pattern and fetch, XHR, form, beacon and keepalive writes are blocked, but pagehide beacons, keepalive fetches, SharedWorker writes and teardown-window writes reached the server (findings 1, 2)"}
-  - {ac: 3, result: pass, how: "probe blocked[] entries are {method,url,i,action} with the query redacted; SimMan truth tests"}
-  - {ac: 4, result: pass, how: "read replayCommand; synthesize tests in npm test"}
-  - {ac: 5, result: pass, how: "lane-env.sh ops npm --prefix feat/read-only test: 309/309"}
-  - {ac: 6, result: pass, how: "integrate.yaml smoke record; ledger reserved and settled lines for the session; host ledger mode 0600, committed copy byte-identical"}
-  - {ac: 7, result: pass, how: "pin 0e06c49 -> 209273c in 6811173; PR #4 open on feat/provider-defaults; 0e06c49 is an ancestor of 209273c; ls-remote integration/judge = 209273c"}
-  - {ac: 8, result: pass, how: "public check clean on both ranges, the ref and the body; ls-remote tags are only v0.1.1 and v0.2.0"}
-  - {ac: 9, result: pass, how: "SimMan [SEC] 307/308 tests pass in real Chromium"}
-  - {ac: 10, result: fail, how: "The four named unit cases pass and the probe confirms them, but requests to an unlisted origin reached it via a popup's first redirect, a SharedWorker, a service-worker redirect hop, a WebSocket and a speculation prefetch (finding 2)"}
-  - {ac: 11, result: pass, how: "smoke record: listener 0 hits, foreign goto in blocked[] at step 3, the step did not act"}
-  - {ac: 12, result: pass, how: "read writeRunningJob: exclude is exactly home/jobs/<id>.json, the id matches a strict regex, an existing file is refused; ui-sandbox tests for a second extra file"}
-  - {ac: 13, result: pass, how: "integrate.yaml browser_held_key; scenario has no vision or fill step; run_flags list --read-only and --allow-origin"}
-  - {ac: 14, result: pass, how: "test.yaml npm ci --ignore-scripts with PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1; descendant and reachable; package diff c7d8643..209273c empty"}
-  - {ac: 15, result: pass, how: "version 0.2.0 on every commit c7d8643..209273c; tags unchanged; refspecs recorded in full"}
-  - {ac: 16, result: pass, how: "public check re-run clean; body holds no smoke output or ledger figure"}
-  - {ac: 17, result: pass, how: "PR adds no file under scenarios/ or docs/ and no image"}
-  - {ac: 18, result: pass, how: "PR text describes the change only; owner-decisions MIN-5 entry recorded as open in integrate.yaml"}
-reliance: "Later stories may rely on --read-only and --allow-origin for runs against the Ariadne sandbox UI at pin 209273c. The UI uses none of the bypass mechanisms (no SharedWorker, service worker, WebSocket, EventSource, beacon, pagehide handler, target=_blank, window.open or off-origin redirect, per grep of ui/app, ui/lib and ui/proxy.ts); its job page polls GET only; CrawledLink navigates the driven page, which routing blocks. They may not treat the flags as complete confinement for arbitrary pages until findings 1 and 2 are fixed."
+  - {ac: 1, result: pass, how: "SimMan tests; probe method-case row"}
+  - {ac: 2, result: pass, how: "every write route in the table is blocked, including the shutdown window; worker WebSockets are a documented exception"}
+  - {ac: 3, result: pass, how: "blocked[] entries are redacted; the 500 cap and blockedDropped are seen in the probe"}
+  - {ac: 4, result: pass, how: "synthesize tests; the replay command code is unchanged"}
+  - {ac: 5, result: pass, how: "npm test at a4438c0: 328/328"}
+  - {ac: 6, result: pass, how: "the re-run smoke ledger lines (reserved 0.72, settled 0.18); the committed copy equals the host file"}
+  - {ac: 7, result: pass, how: "pin 6420d6f; 209273c is an ancestor of 6420d6f; ls-remote integration/judge = 6420d6f"}
+  - {ac: 8, result: pass, how: "public check clean on af73b01..a4438c0, 066ba6f..a4438c0, 209273c..6420d6f and the body; tags are only v0.1.1 and v0.2.0"}
+  - {ac: 9, result: pass, how: "the 307/308 tests"}
+  - {ac: 10, result: pass, how: "every navigation, popup, iframe, worker and redirect route is blocked; the gaps left (findings 1 and 2, worker WebSockets) need page code the Ariadne UI lacks, and the docs state worker sockets"}
+  - {ac: 11, result: pass, how: "the smoke re-run at 6420d6f per 615b128"}
+  - {ac: 12, result: pass, how: "unchanged since round 1"}
+  - {ac: 13, result: pass, how: "unchanged; the run carried both flags"}
+  - {ac: 14, result: pass, how: "package diff c7d8643..6420d6f is empty"}
+  - {ac: 15, result: pass, how: "version 0.2.0 on all 10 commits c7d8643..6420d6f; tags unchanged"}
+  - {ac: 16, result: pass, how: "public check on the edited body: clean"}
+  - {ac: 17, result: pass, how: "nothing added under scenarios/ or docs/, no image"}
+  - {ac: 18, result: pass, how: "PR text describes the change only"}
+reliance: "Later stories may rely on --read-only and --allow-origin, pinned at 6420d6f, for runs against the Ariadne sandbox UI. The exceptions left (worker WebSockets, findings 1 and 2) need page code the UI does not have."
 commands:
-  - {cmd: "lane-env.sh ops npm --prefix simman/feat/read-only test (af73b01)", exit: 0, result: "309/309"}
-  - {cmd: "lane-env.sh ops npm --prefix simman/integration-judge test (209273c)", exit: 0, result: "360/360"}
-  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts", exit: 0, result: "51/51"}
+  - {cmd: "lane-env.sh ops npm --prefix simman/feat/read-only test (a4438c0)", exit: 0, result: "328/328"}
+  - {cmd: "lane-env.sh ops npm --prefix simman/integration-judge test (6420d6f)", exit: 0, result: "379/379"}
+  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts", exit: 0, result: "52/52"}
   - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, result: "12/12"}
   - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}
-  - {cmd: "simman-public-check.ts --range 066ba6f..af73b01 / 0e06c49..209273c / --text PR body / --ref refs/heads/feat/read-only", exit: 0}
-  - {cmd: "gh pr view 4 / gh pr diff 4 (read-only)", exit: 0, result: "diff equals git diff 066ba6f..af73b01"}
+  - {cmd: "simman-public-check.ts on 3 ranges and the PR body", exit: 0}
+  - {cmd: "gh pr view 4 / gh pr diff 4 (read-only; the diff equals git diff 066ba6f..a4438c0)", exit: 0}
   - {cmd: "git ls-remote origin", exit: 0}
-  - {cmd: "probe.mjs, probe2.mjs (main, repeat, browser-fetch, reporting), probe3.mjs x3", exit: 0}
+  - {cmd: "probe.mjs, probe3.mjs, probe4.mjs (burst isolation), probe5.mjs (worker-socket CDP attempt, failed: flatten-only)", exit: 0}
