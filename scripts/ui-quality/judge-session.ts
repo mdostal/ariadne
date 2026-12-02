@@ -929,6 +929,21 @@ export function writeSessionJson(s: Session, file: string, value: unknown): void
 // ------------------------------------------------------------------------------------------ the judge report (C4)
 
 /** [C4, SEC MAJ-3] The judge report's exact key sets (simman-pr5-judge-stored-image). */
+/**
+ * [simman-pr6 review nit 2] How many asks of a C4 report got a valid score in any cell: the asks index the scores of
+ * every cell, and an ask with a valid score made at least its first request.
+ */
+export function asksWithScore(cells: unknown): number {
+  if (!Array.isArray(cells)) return 0;
+  const asked = new Set<number>();
+  for (const c of cells) {
+    const scores = (c as { scores?: unknown } | null)?.scores;
+    if (!Array.isArray(scores)) continue;
+    scores.forEach((v, k) => { if (typeof v === 'number') asked.add(k); });
+  }
+  return asked.size;
+}
+
 export const C4_KEYS = ['schema', 'session', 'judged_at', 'images', 'view', 'page_state', 'context', 'persona', 'persona_hash', 'simman_sha',
   'prompt_hash', 'rubric_hash', 'model', 'request', 'cells', 'findings', 'counted_findings', 'usage'] as const;
 export const C4_IMAGE_KEYS = ['role', 'path', 'sha256'] as const;
@@ -1147,7 +1162,12 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
       // The input-token floor applies to first attempts only (u.calls): a retry after a 429 or 5xx carries none.
       const used = { calls: u.calls + u.retries, input_tokens: u.input_tokens, output_tokens: u.output_tokens };
       const priceModel = [repModel, model].find((x): x is string => x !== null && priceOf(x, 0, 0) !== null) ?? null;
-      const problem = usageProblem({ ...used, firstCalls: u.calls }, { minCalls: (c4.cells as unknown[]).length > 0 ? 1 : 0, maxCalls: worstCalls, maxUsd: worstUsd, model: priceModel });
+      // [simman-pr6 review nit 2] First attempts are bounded by the report: at least the asks with a valid score,
+      // at most --asks.
+      const problem = usageProblem({ ...used, firstCalls: u.calls }, {
+        minCalls: (c4.cells as unknown[]).length > 0 ? 1 : 0, maxCalls: worstCalls, maxUsd: worstUsd, model: priceModel,
+        minFirstCalls: asksWithScore(c4.cells), maxFirstCalls: p.asks,
+      });
       if (problem !== null) {
         // Not plausible: the worst case stands, and no C4 file is kept for this image.
         inv.usage_problem = problem;

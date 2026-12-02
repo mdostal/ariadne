@@ -3,7 +3,7 @@
 //
 //   node --import tsx scripts/ui-quality/simman-smoke.ts --story <story id> --mode look|act \
 //     --scenario <scenarios/ui-quality/...yaml> --simman <SimMan worktree> --candidate <40-hex SHA> \
-//     --device <WxH[@scale][,touch]> --out <folder under /pantheon/scratch/ariadne/ui-quality/> \
+//     (--device <WxH[@scale][,touch]> | --persona <persona file>) --out <folder under /pantheon/scratch/ariadne/ui-quality/> \
 //     [--key-ref <vault entry>] [--state <state.json of a running instance>] [--index <capture index.json>] \
 //     [--storage-state <file inside the instance>] [--keep-instance]
 //     [--read-only] [--running-job <job id>] [--expect-blocked '<METHOD> <path>']... [--foreign-listener]
@@ -94,6 +94,15 @@
 //   must exist, be exactly the device's viewport, and differ from the look's other images (a page that did not
 //   scroll gives identical images), and the folder must hold nothing else. The scenario lint refuses a look that
 //   names a rubric or a persona: a look run holds no key, and judging is done later on the stored images.
+// Story option (simman-pr7-personas):
+//   --persona <file>     In place of --device: `simman run` gets `--persona <a copy of the file>` and no --device, so
+//                        the browser's device comes from the persona (C3). The pinned usage must list `--persona` for
+//                        `run`. The persona must be a mapping with a device string that agrees with its `size` in the
+//                        sizes table (C15); the size checks of step 4 use that device; and the run report's `device`
+//                        must be the persona's device. [SEC MOD-4] A `storage_state` that is not null is resolved
+//                        from the persona file's folder and must be a file inside the instance folder (else refused
+//                        before SimMan starts); it is then passed as --storage-state, so SimMan reads exactly the
+//                        checked path. A persona committed under scenarios/ui-quality/ is linted (storage_state null).
 // Exit codes: as judge-session.ts (0 ok, 1 refused, 2 usage, 3 no unattended key, 4 failed, 6 key in output,
 // 7 a sandbox process held a key, 128+n on a signal). Files: umask 077.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -106,7 +115,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-  checkIndex, checkJudgeReport, checkOwnerDecision, checkState, checkStorageStatePath, checkWorktree, closeSession, envWithoutKeys, EXIT,
+  asksWithScore, checkIndex, checkJudgeReport, checkOwnerDecision, checkState, checkStorageStatePath, checkWorktree, closeSession, envWithoutKeys, EXIT,
   installSignalHandlers, instanceHash, LOCK_HASH_REL, openSession, PIN_REL, productionDeps, readChildJson, Refusal, resolveKey, runChild, sha256, track,
   writeSessionJson, disableOwnCoreDumps,
   type Deps, type InstanceState, type Session,
@@ -344,9 +353,12 @@ export function checkPageOrigins(report: Record<string, unknown>, origins: reado
  */
 export function runArgs(o: {
   scenario: string; st: InstanceState; device: string; captures: string; usage: string; storageState: string | null; readOnly?: boolean;
-  report?: { file: string; buildId: string } | null; skipVerify?: boolean; colorScheme?: string | null;
+  report?: { file: string; buildId: string } | null; skipVerify?: boolean; colorScheme?: string | null; persona?: string | null;
 }): string[] {
-  const args = ['run', o.scenario, '--base-url', o.st.base_url, '--device', o.device, '--captures', o.captures, '--json'];
+  // [simman-pr7-personas] With a persona the device comes from it: no --device.
+  const args = o.persona != null
+    ? ['run', o.scenario, '--base-url', o.st.base_url, '--persona', o.persona, '--captures', o.captures, '--json']
+    : ['run', o.scenario, '--base-url', o.st.base_url, '--device', o.device, '--captures', o.captures, '--json'];
   if (o.storageState !== null) args.push('--storage-state', o.storageState);
   if (o.readOnly === true) args.push('--read-only');
   if (/--allow-origin\b/.test(o.usage)) for (const origin of instanceOrigins(o.st)) args.push('--allow-origin', origin);
@@ -438,6 +450,42 @@ export function measuredModel(report: Record<string, unknown>): string | null {
 export function deviceSize(device: string): { width: number; height: number; scale: number } | null {
   const m = /^(\d+)x(\d+)(?:@(\d+(?:\.\d+)?))?(,touch)?$/.exec(device);
   return m ? { width: Number(m[1]), height: Number(m[2]), scale: Number(m[3] ?? 1) } : null;
+}
+
+/** `WxH[@scale][,touch]` as SimMan's run report writes it (the scale only when it is not 1), or null. */
+export function deviceText(device: string): string | null {
+  const m = /^(\d+)x(\d+)(?:@(\d+(?:\.\d+)?))?(,touch)?$/.exec(device);
+  if (!m) return null;
+  const scale = Number(m[3] ?? 1);
+  return `${Number(m[1])}x${Number(m[2])}${scale !== 1 ? `@${scale}` : ''}${m[4] ?? ''}`;
+}
+
+/** The usage text of a SimMan whose `run` takes --persona (simman-pr7-personas) lists it as a run option. */
+export const RUN_PERSONA_USAGE_RE = /--persona <file>\s+\(run\)/;
+
+export interface RunPersona { bytes: Buffer; id: string; device: string; size: string | null; storageState: string | null }
+
+/**
+ * [simman-pr7-personas] The run's persona, read once: a mapping with an id, a device string that agrees with its
+ * `size` in the sizes table when the table has that size (C15), and `storage_state` null or a path, resolved from
+ * the persona file's folder. SimMan checks the rest of C3 itself (exit 2 before a browser). Messages name a field,
+ * never a value.
+ */
+export function readRunPersona(file: string, sizeOf: (device: string) => string | null): RunPersona {
+  const bad = (what: string): Refusal => new Refusal('bad-persona', `the persona ${basename(file)}: ${what}`, EXIT.usage);
+  if (!existsSync(file)) throw bad('the file is missing');
+  const bytes = readFileSync(file);
+  const doc = readYaml(file);
+  if (!isPlain(doc)) throw bad('not a mapping');
+  if (typeof doc.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(doc.id)) throw bad('the field id is not a persona id');
+  if (typeof doc.device !== 'string' || deviceText(doc.device) === null) throw bad('the field device is not a device string (a run with --persona takes its device from it)');
+  const size = typeof doc.size === 'string' ? doc.size : null;
+  const sized = sizeOf(doc.device);
+  if (size !== null && sized !== null && sized !== size) throw bad('the field device does not agree with the field size in the sizes table');
+  const st = doc.storage_state;
+  if (st !== undefined && st !== null && (typeof st !== 'string' || st.trim() === '')) throw bad('the field storage_state is not null or a path');
+  const storageState = typeof st === 'string' ? resolve(dirname(file), st) : null;
+  return { bytes, id: doc.id, device: doc.device, size, storageState };
 }
 
 /** The pixel size in a PNG's header. */
@@ -647,6 +695,8 @@ export interface SmokeParams {
   keyRef: string | null; state: string | null; index: string | null; storageState: string | null; keepInstance: boolean;
   readOnly?: boolean; runningJob?: string | null; expectBlocked?: string[]; foreignListener?: boolean; expectUsage?: boolean;
   judgePersona?: string | null; judgeAsks?: number; colorSchemes?: string[];
+  /** [simman-pr7-personas] The run's persona: `simman run --persona`, and no --device (`device` is then ''). */
+  persona?: string | null;
 }
 
 /** The rubric a judging smoke run judges against (simman-pr5-judge-stored-image). */
@@ -724,6 +774,17 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     const faults = lintScenario(scenarioRel, doc);
     if (scenarioRel.startsWith('..') || faults.length > 0) throw new Refusal('scenario-lint', `${scenarioRel}: ${faults.map((f) => `${f.rule} at ${f.where}`).join('; ') || 'outside the repository'}`);
     const steps = scenarioSteps(doc);
+    // [simman-pr7-personas] The run's persona: its device in place of --device, read once (its bytes are what the
+    // run gets). A persona inside this repository is linted like a scenario file (SEC MOD-4: storage_state null).
+    const runPersona = p.persona != null ? readRunPersona(p.persona, sizeIdOf) : null;
+    if ((runPersona === null) === (p.device === '')) throw new Refusal('usage', 'give exactly one of --device and --persona (a persona names its device)', EXIT.usage);
+    if (runPersona !== null) {
+      const personaRel = relative(deps.repoRoot, p.persona as string);
+      const pf = personaRel.startsWith('..') ? [] : lintScenario(personaRel, readYaml(p.persona as string));
+      if (pf.length > 0) throw new Refusal('scenario-lint', `${personaRel}: ${pf.map((f) => `${f.rule} at ${f.where}`).join('; ')}`);
+      record.persona = { id: runPersona.id, device: runPersona.device, size: runPersona.size, storage_state: runPersona.storageState === null ? null : 'named' };
+    }
+    const device = runPersona?.device ?? p.device;
     const expectBlocked = (p.expectBlocked ?? []).map(parseExpectBlocked);
     if (p.runningJob != null && (p.mode !== 'act' || !JOB_ID_RE.test(p.runningJob))) throw new Refusal('usage', '--running-job needs --mode act and a job id', EXIT.usage);
     const foreignStep = p.foreignListener === true ? foreignStepIndex(doc) : null;
@@ -780,6 +841,11 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     const st = await checkState(stateFile, deps);
     record.instance = { state: stateFile, base_url: st.base_url, mode: st.mode, data: st.data, content_sha256: st.content_sha256 };
     const storage = p.storageState === null ? null : checkStorageStatePath(p.storageState, st.instance);
+    // [SEC MOD-4] A persona's storage state must be a file inside the instance folder, checked before SimMan starts;
+    // it is then passed as --storage-state, so SimMan reads exactly the checked path (an explicit --storage-state of
+    // this script still wins, as the flag does in SimMan).
+    const personaState = runPersona?.storageState != null ? checkStorageStatePath(runPersona.storageState, st.instance) : null;
+    const storageArg = storage ?? personaState;
     deps.say(`step 2: instance ${st.base_url} (data fixture, content ${st.content_sha256.slice(0, 12)})`);
     // [SEC MAJ-2] The running-job file: written only now that the marker and hash checks passed, and the
     // only path allowed to differ from content_sha256. Refused here, before SimMan starts.
@@ -818,6 +884,7 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     if (judging && needsKey) throw new Refusal('usage', '--judge-persona needs a run that holds no key', EXIT.usage);
     if (colorSchemes.length > 0 && !/--color-scheme\b/.test(usage)) throw new Refusal('color-scheme-unsupported', 'the pinned SimMan\'s usage does not list --color-scheme', EXIT.refused);
     if (colorSchemes.length > 0 && needsKey) throw new Refusal('usage', '--color-scheme needs a run that holds no key', EXIT.usage);
+    if (runPersona !== null && !RUN_PERSONA_USAGE_RE.test(usage)) throw new Refusal('persona-unsupported', 'the pinned SimMan\'s usage does not list --persona for `simman run`', EXIT.refused);
 
     // From SimMan PR 3 on every run gets --skip-verify: native steps make no model call, a vision step is
     // still verified.
@@ -861,13 +928,19 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     let counted: number | null = null;
     const runs: Record<string, unknown>[] = [];
     mkdirSync(join(s.dir, 'captures'), { mode: 0o700 });
+    // [simman-pr7-personas] The persona the run reads: a copy of the bytes read and checked above.
+    let personaCopy: string | null = null;
+    if (runPersona !== null) {
+      personaCopy = join(s.dir, 'run-persona.yaml');
+      writeFileSync(personaCopy, runPersona.bytes, { mode: 0o600, flag: 'wx' });
+    }
     for (const scheme of schemes) {
       const captures = scheme === null ? join(s.dir, 'captures') : join(s.dir, 'captures', scheme);
       if (scheme !== null) mkdirSync(captures, { mode: 0o700 });
       const reportFile = join(s.dir, scheme === null ? 'run-report.json' : `run-report-${scheme}.json`);
       const args = runArgs({
-        scenario: scenarioFile, st, device: p.device, captures, usage, storageState: storage, readOnly,
-        report: hasReport ? { file: reportFile, buildId: p.candidate } : null, skipVerify, colorScheme: scheme,
+        scenario: scenarioFile, st, device, captures, usage, storageState: storageArg, readOnly,
+        report: hasReport ? { file: reportFile, buildId: p.candidate } : null, skipVerify, colorScheme: scheme, persona: personaCopy,
       });
       if (record.run_flags === undefined) record.run_flags = args.filter((a) => a.startsWith('--'));
       const label = scheme === null ? 'run' : `run-${scheme}`;
@@ -913,6 +986,11 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
         const rsteps = Array.isArray(runReport.steps) ? (runReport.steps as Record<string, unknown>[]) : [];
         record.run_report = { simman_sha: 'the candidate', result: runReport.result, read_only: runReport.read_only, skip_verify: runReport.skip_verify, steps: rsteps.length, step_images: rsteps.filter((x) => typeof x?.screenshot === 'string').length };
         if (rsteps.length !== steps.length) throw new Refusal('bad-run-report', `the run report has ${rsteps.length} step(s), the scenario ${steps.length}`, EXIT.failed);
+        // [simman-pr7-personas] With --persona and no --device the run used the persona's device.
+        if (runPersona !== null) {
+          if (runReport.device !== deviceText(runPersona.device)) throw new Refusal('device-not-persona', 'the field device of the run report is not the persona\'s device', EXIT.failed);
+          (record.run_report as Record<string, unknown>).device = deviceText(runPersona.device);
+        }
       } else {
         checkPageOrigins(report, instanceOrigins(st), false);
       }
@@ -951,7 +1029,7 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
         for (const x of found) {
           if (!existsSync(x.file)) throw new Refusal('no-capture', `the capture ${x.rel} was not written`, EXIT.failed);
           // The image kinds of C5 exist from the SimMan that writes a run report on.
-          if (hasReport) checkCaptureSize(readFileSync(x.file), x.kind, p.device, x.rel.replace(/\.png$/, ''));
+          if (hasReport) checkCaptureSize(readFileSync(x.file), x.kind, device, x.rel.replace(/\.png$/, ''));
         }
         const hits = await pageTextCheck(new URL(lastPath, st.base_url).href, deny);
         if (hits.length > 0) {
@@ -966,7 +1044,7 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
 
     // the images and their capture index
     mkdirSync(capDir, { recursive: true, mode: 0o700 });
-    const size = sizeIdOf(p.device);
+    const size = sizeIdOf(device);
     const entries = shots.map((x) => {
       const dest = join(capDir, x.rel);
       mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
@@ -976,7 +1054,7 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     });
     const index = {
       schema: 1, build_sha: null, seed_id: st.seed_id, simman_sha: p.candidate, captured_at: new Date().toISOString(),
-      manifest_sha256: null, mode: st.mode, data: 'fixture', content_sha256: st.content_sha256, device: p.device, images: entries,
+      manifest_sha256: null, mode: st.mode, data: 'fixture', content_sha256: st.content_sha256, device, images: entries,
     };
     indexOut = join(capDir, 'index.json');
     writeFileSync(`${indexOut}.tmp`, `${JSON.stringify(index, null, 2)}\n`, { mode: 0o600 });
@@ -1026,7 +1104,8 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
         if (s.reservation) s.reservation.calls = reserved;
         throw new Refusal('no-usage', 'the field usage of the judge report does not show a call with input and output tokens', EXIT.failed);
       }
-      const problem = usageProblem({ ...used, firstCalls: u.calls }, { minCalls: 1, maxCalls: reserved, maxUsd: reservedUsd, model: priced });
+      // [simman-pr6 review nit 2] First attempts: at least the asks with a valid score, at most --judge-asks.
+      const problem = usageProblem({ ...used, firstCalls: u.calls }, { minCalls: 1, maxCalls: reserved, maxUsd: reservedUsd, model: priced, minFirstCalls: asksWithScore(rep.cells), maxFirstCalls: judgeAsks });
       if (problem !== null) {
         if (s.reservation) s.reservation.calls = reserved;
         record.usage_problem = problem;
@@ -1094,7 +1173,7 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
 // ------------------------------------------------------------------------------------------ CLI
 
 export const USAGE = `usage: simman-smoke.ts --story <id> --mode look|act --scenario <file> --simman <worktree> --candidate <sha>
-  --device <WxH[@scale][,touch]> --out <folder> [--key-ref <vault entry>] [--state <state.json>]
+  (--device <WxH[@scale][,touch]> | --persona <file>) --out <folder> [--key-ref <vault entry>] [--state <state.json>]
   [--index <index.json>] [--storage-state <file>] [--keep-instance]
   [--read-only] [--running-job <job id>] [--expect-blocked '<METHOD> <path>']... [--foreign-listener] [--expect-usage]
   [--judge-persona <file>] [--judge-asks <n>] [--color-scheme light|dark]...`;
@@ -1111,13 +1190,16 @@ export function parseSmokeArgs(argv: readonly string[]): SmokeParams {
         'read-only': { type: 'boolean' }, 'running-job': { type: 'string' }, 'expect-blocked': { type: 'string', multiple: true },
         'foreign-listener': { type: 'boolean' }, 'expect-usage': { type: 'boolean' },
         'judge-persona': { type: 'string' }, 'judge-asks': { type: 'string' }, 'color-scheme': { type: 'string', multiple: true },
+        persona: { type: 'string' },
       },
     });
   } catch (e) {
     throw new Refusal('usage', `${(e as Error).message}\n${USAGE}`, EXIT.usage);
   }
   const v = parsed.values;
-  for (const k of ['story', 'mode', 'scenario', 'simman', 'candidate', 'device', 'out'] as const) if (!v[k]) throw new Refusal('usage', USAGE, EXIT.usage);
+  for (const k of ['story', 'mode', 'scenario', 'simman', 'candidate', 'out'] as const) if (!v[k]) throw new Refusal('usage', USAGE, EXIT.usage);
+  // A device comes from --device or from the --persona file, never both.
+  if ((v.device === undefined || v.device === '') === (v.persona === undefined || v.persona === '')) throw new Refusal('usage', `give exactly one of --device and --persona\n${USAGE}`, EXIT.usage);
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(v.story ?? '')) throw new Refusal('usage', '--story is a story id', EXIT.usage);
   const abs = (x: string | undefined): string | null => (x === undefined ? null : resolve(x));
   return {
@@ -1128,6 +1210,7 @@ export function parseSmokeArgs(argv: readonly string[]): SmokeParams {
     foreignListener: v['foreign-listener'] === true, expectUsage: v['expect-usage'] === true,
     judgePersona: abs(v['judge-persona']), judgeAsks: v['judge-asks'] === undefined ? 3 : Number(v['judge-asks']),
     colorSchemes: v['color-scheme'] ?? [],
+    persona: abs(v.persona),
   };
 }
 

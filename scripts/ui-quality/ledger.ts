@@ -401,10 +401,14 @@ export const MIN_INPUT_TOKENS_PER_CALL = 200;
  * were first attempts (a judge report's `calls`): the input-token floor applies to those only, since a retry after
  * a 429 or a 5xx carries no billed tokens (simman-pr5 review round 2, nit 9). It must be a whole number from
  * min(1, calls) to calls. Without it every request counts toward the floor, as before.
+ *
+ * `minFirstCalls` and `maxFirstCalls` bound the first attempts by what the report itself shows (simman-pr6 review,
+ * nit 2): every ask that got a valid score made a first attempt, so a judge report's `calls` is at least the number
+ * of asks with any valid score, and at most `--asks`.
  */
 export function usageProblem(
   u: { calls: number; input_tokens: number; output_tokens: number; firstCalls?: number },
-  o: { minCalls: number; maxCalls: number; maxUsd: number; model: string | null },
+  o: { minCalls: number; maxCalls: number; maxUsd: number; model: string | null; minFirstCalls?: number; maxFirstCalls?: number },
 ): string | null {
   for (const k of ['calls', 'input_tokens', 'output_tokens'] as const) {
     if (!Number.isSafeInteger(u[k]) || u[k] < 0) return `${k} is not a whole number of zero or more`;
@@ -413,6 +417,8 @@ export function usageProblem(
   if (!Number.isSafeInteger(first) || first > u.calls || first < Math.min(1, u.calls)) return 'first attempts is not a whole number from 1 to calls';
   if (u.calls < o.minCalls) return `fewer calls than the ${o.minCalls} its steps imply`;
   if (u.calls > o.maxCalls) return 'more calls than the reservation allowed';
+  if (o.minFirstCalls !== undefined && !(first >= o.minFirstCalls)) return `fewer first attempts than the ${o.minFirstCalls} asks with a valid score`;
+  if (o.maxFirstCalls !== undefined && !(first <= o.maxFirstCalls)) return `more first attempts than the ${o.maxFirstCalls} asks`;
   if (u.calls > 0 && (u.input_tokens < 1 || u.output_tokens < 1)) return 'calls with no input or output tokens';
   if (u.input_tokens < MIN_INPUT_TOKENS_PER_CALL * first) return `fewer than ${MIN_INPUT_TOKENS_PER_CALL} input tokens per call`;
   const usd = o.model === null ? null : priceOf(o.model, u.input_tokens, u.output_tokens);

@@ -1,0 +1,18 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T23:10:00Z"
+artifacts:
+  - "simman:cli/config.mjs (resolveProviders :118-168 calls resolveBrowserOptions :171-208; today's order flag, config, VIEWPORT_W/H, 1280x800; only the selected storage state is validated)"
+  - "simman:cli/run.mjs (flag table :86-109, scenario and providers loaded :140-146 with exit 2, judging-look files loaded before the browser :160-177, run options :240-256)"
+  - "simman:engine/browser-context.mjs (parseDevice :6-20, validateStorageState :37-47)"
+  - "simman:engine/judge.mjs (parsePersona :220-247 returns id, who, knowledge, goal, tasks, size, device, point_of_view: it checks storage_state but drops it; loadPersonaFile :281 prefixes every fault with the file path; buildPrompt :401-446)"
+  - "simman:cli/report.mjs (C5: device from deviceText(browser) :95-100; nothing of a persona)"
+  - "simman:cli/__tests__/phone-auth-block.test.mjs (device and storage-state precedence tests, assertNoSecrets)"
+  - "simman:engine/flow-runner.mjs (settle :153-163; look :529-558 with mkdir/lstat once and writeNew per stop; judgeLook :561-605 writes <k>.judge.json through writeNew; scrollToStop :496-503 result discarded)"
+  - "simman:README.md 'Device emulation' :119-125 and 'Signed-in browser state' :127-133; docs/judge.md persona section; docs/overlay-schema.md :100-102 ('a symbolic link is never followed'); scenarios/example.yaml (id example-publish-post, /compose)"
+  - "scripts/ui-quality/simman-smoke.ts (runArgs always passes --device; checkCaptureSize and sizeIdOf read p.device; checkStorageStatePath from judge-session.ts); ledger.ts usageProblem :400-421; judge-session.ts :1145-1150; simman-smoke.ts judge step :1029"
+findings:
+  - "parsePersona drops storage_state, so the run-time loader needs it returned; returning it adds no C3 field and leaves the prompt untouched (buildPrompt reads named fields only)."
+  - "The smoke runner always passes --device: this story's run needs a --persona option that passes --persona and no --device, reads the persona's device for the size checks, and checks the report's device against it."
+  - "PR 6 review finding 1: the look's folder is checked once; O_NOFOLLOW covers only the file name. Nits 2-4 as listed in the PR 6 review marker."
+  - "The story's proposed 'a judging look with a rubric and no persona is judged as --persona' would loosen PR 6's both-or-neither rule in compileLook and lookArgsProblem; it is a proposal with no criterion, and the Ariadne lint refuses judging looks, so it is not built (a judging look names its own persona; --persona on run sets the browser only)."

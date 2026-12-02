@@ -1,0 +1,41 @@
+step_id: integrate
+status: completed
+timestamp: "2026-12-03T01:00:00Z"
+artifacts:
+  - scenarios/ui-quality/simman.pin
+  - docs/ui-quality/spend-ledger.jsonl
+  - scenarios/ui-quality/smoke/simman-pr7-personas.yaml
+simman:
+  repository: firefly-events/simman
+  pr: https://github.com/firefly-events/simman/pull/9
+  pr_base: "feat/look-step 84639ad (PR 6, #8)"
+  pr_branch: feat/personas
+  pr_head_sha: 761d40d2476873fd7066cc2920bbf3afc959066d
+  integration_branch: integration/judge
+  previous_pin: 896d03faf218ed65cc9559503a83cc466d9f0056
+  candidate_sha: b260b746fdcb1cadb0e28fc562013bdc16deef53
+  merge: "git merge --no-ff feat/personas; parents 896d03f and 761d40d; no conflict; tree == 761d40d"
+  package: "version 0.2.0 on 761d40d and b260b74; git diff c7d8643..b260b74 -- package.json package-lock.json is empty"
+  t3_link: "link_pull_request called with the PR URL"
+  pr8_text: "PR 8 body edited (gh pr edit 8 --body-file, after the public check on the file): 'a symbolic link is never followed' narrowed to a link at the file's own name, with a pointer to #9 for the folder swap"
+pushes:
+  - {refspec: "HEAD:refs/heads/feat/personas", kind: "new branch, no force", resulting_sha: 761d40d, guard_check: "simman-guard --check held", public_check: "--range 84639ad..761d40d and --ref refs/heads/feat/personas clean before the push; the hook's own check clean"}
+  - {refspec: "HEAD:refs/heads/integration/judge", kind: "fast-forward 896d03f..b260b74 (merge commit), no force", resulting_sha: b260b74, guard_check: held, public_check: "--range 896d03f..b260b74 --ref refs/heads/integration/judge clean before the push; the hook's own check clean"}
+pr_text_check: "simman-public-check.ts --text body.md --text title.txt: clean, before gh pr create --body-file; the body holds no smoke output and no ledger figure (only the npm test count)"
+owner_decision_min5: "docs/ui-quality/owner-decisions.md 'Advisory for weaknesses in published SimMan (MIN-5)': state open, read before gh pr create. The look-folder and settle changes concern the unreleased look act and settle hang; the PR text describes the change."
+remote_tags_before: ["v0.1.1 1da9d3385639d13b1c2694b05a930e0d9bc45718", "v0.2.0 c15b52fb4aaafb9b390cd6fb17caa5c3c9916e9b"]
+remote_tags_after: ["v0.1.1 1da9d3385639d13b1c2694b05a930e0d9bc45718", "v0.2.0 c15b52fb4aaafb9b390cd6fb17caa5c3c9916e9b"]
+ls_remote_diff: "added refs/heads/feat/personas (761d40d), refs/pull/9/head and /merge; integration/judge 896d03f -> b260b74; HEAD and main (c7d8643), every other branch and both tags unchanged (read before and after each push)"
+smoke:
+  command: "simman-smoke.ts --story simman-pr7-personas --mode look --scenario scenarios/ui-quality/smoke/simman-pr7-personas.yaml --simman <detached worktree at b260b74> --candidate b260b74 --persona scenarios/ui-quality/personas/phone-check-in.yaml --out <scratch> --state <look instance of build 5c08eca> (no --device, no --key-ref)"
+  instance: "started with 'start --build 5c08eca --mode look' (seed 88105fd5, data fixture, 127.0.0.1:3312), passed with --state, stopped after"
+  session: simman-pr7-personas-20261202T172513Z-80855dc4
+  exit: 0
+  steps: "1 npm ci --ignore-scripts (PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1) + npm test 540/540 with the canary; 2 look instance, content hash checked; 3 simman run exit 0 in 3.4 s, flags --persona --read-only --allow-origin --report --build-id --skip-verify, no --device, no --storage-state, no key (env checks: no holder); 4 run report device 390x844@2,touch (the persona's), home.png 780x1688 viewport, page text clean; 6 worktree check, record, settle, pin written"
+metric: {name: simman.personas_loadable_by_run, value_now: "1 of the 2 committed personas run (phone-check-in); the read of 5 is taken at baseline-full-capture", target: 5}
+spend:
+  ledger_lines: "settled only (no key, no reservation): calls 0, usd 0.0, kind smoke"
+  story_usd_counted: 0
+  ledger_sum_before: 0.915716
+  ledger_sum_after: 0.915716
+  committed_copy: "ledger.ts copy; byte-identical to the host ledger (0600)"

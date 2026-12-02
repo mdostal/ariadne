@@ -21,7 +21,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import {
-  chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync,
+  chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync,
   statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { createServer, request } from 'node:http';
@@ -29,14 +29,14 @@ import { tmpdir, userInfo as osUserInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
-  checkIndex, checkJudgeReport, checkOwnerDecision, checkState, EXIT, instanceHash, judgeConfigYaml, LEAK_MESSAGE, PORTUNUS_TOOL_REL, portunusPython,
+  asksWithScore, checkIndex, checkJudgeReport, checkOwnerDecision, checkState, EXIT, instanceHash, judgeConfigYaml, LEAK_MESSAGE, PORTUNUS_TOOL_REL, portunusPython,
   productionDeps, sanitizeBackendText, type InstanceState, type Session,
 } from '../scripts/ui-quality/judge-session.ts';
 import {
   canaryPassed, checkCaptureSize, checkPageOrigins, checkPinMove, checkRunReport, deniedIn, instanceOrigins, jobFileRel, pageTextCheck, parseExpectBlocked,
   pngSize, reportCalls, runArgs, scenarioSteps, VISION_STEP_CALLS, writeRunningJob,
   callsOf, checkUsage, impliedCalls, measuredModel, MIN_INPUT_TOKENS_PER_CALL, reportUsage, usageProblem, JUDGE_USAGE_RE, lintScenario,
-  checkLookImages, parseSmokeArgs,
+  checkLookImages, parseSmokeArgs, deviceText, readRunPersona, RUN_PERSONA_USAGE_RE,
 } from '../scripts/ui-quality/simman-smoke.ts';
 import {
   LINE_KEYS, LedgerError, ledgerSum, parseLine, priceOf, readLimits, reserve, settle, sumLines, writeCopy, type LedgerPaths,
@@ -1192,6 +1192,28 @@ else if (argv[0] === "judge") {
   process.stdout.write(JSON.stringify({ scenario: "smoke-pr6-look-step", flowPassed: !fail, stepsPassed: fail ? "1/2" : "2/2", steps: [
     { i: 0, how: "native", acted: true, pass: true }, { i: 1, how: "native", acted: true, pass: !fail, look: { images: [0, 1, 2].map((k) => path.join(dir, k + ".png")) } }] }) + "\\n");
   done(fail ? 1 : 0);
+} else if (argv[0] === "run" && c.pr7) {
+  // simman-pr7-personas: the device comes from --persona when no --device is given; a goto and a viewport capture.
+  const at = (f) => argv[argv.indexOf(f) + 1];
+  const cap = at("--captures");
+  const fromPersona = argv.includes("--persona") ? ((fs.readFileSync(at("--persona"), "utf8").match(/^device:\\s*"?([^"\\n]+)"?\\s*$/m) || [])[1] || null) : null;
+  const device = argv.includes("--device") ? at("--device") : (fromPersona || "1280x800");
+  const m = /^(\\d+)x(\\d+)(?:@(\\d+(?:\\.\\d+)?))?/.exec(device);
+  const sc = Number(m[3] || 1);
+  const png = (pw, ph) => { const b = Buffer.alloc(24); Buffer.from("89504e470d0a1a0a0000000d49484452", "hex").copy(b); b.writeUInt32BE(pw, 16); b.writeUInt32BE(ph, 20); return b; };
+  fs.mkdirSync(cap, { recursive: true });
+  const size = c.pr7.size || [Math.round(Number(m[1]) * sc), Math.round(Number(m[2]) * sc)];
+  fs.writeFileSync(path.join(cap, "home.png"), png(size[0], size[1]));
+  const origin = new URL(at("--base-url")).origin;
+  const file = at("--report");
+  fs.mkdirSync(file + ".steps", { mode: 0o700 });
+  const step = (action) => ({ action, result: "pass", basis: "native-act", screenshot: null, page_origin: origin, console: [], page_errors: [], failed_requests: [], blocked: [], timing_ms: 5 });
+  fs.writeFileSync(file, JSON.stringify({ schema: 1, scenario: "smoke-pr7-personas", result: "pass", simman_sha: at("--build-id"),
+    models: { grounding: "gemini-2.5-flash", verify: "gemini-2.5-flash", synth: "gemini-2.5-flash", judge: "gemini-2.5-flash" }, device: c.pr7.device || device,
+    read_only: argv.includes("--read-only"), skip_verify: argv.includes("--skip-verify"), steps: [step("Open the home view"), step("Store the view")] }), { mode: 0o600 });
+  process.stdout.write(JSON.stringify({ scenario: "smoke-pr7-personas", flowPassed: true, stepsPassed: "2/2", steps: [
+    { i: 0, how: "native", acted: true, pass: true }, { i: 1, how: "native", acted: true, pass: true, capture: path.join(cap, "home.png") }] }) + "\\n");
+  done(0);
 } else if (argv[0] === "run" && c.pr4) {
   // simman-pr4-provider-shape-judge-role: a goto, one vision step and a viewport capture; the run report carries usage.
   const at = (f) => argv[argv.indexOf(f) + 1];
@@ -2515,6 +2537,22 @@ catch (e) { console.log(e.rule); }`;
       assert.match(String(usageProblem({ calls: 21, firstCalls: 5, input_tokens: 5000, output_tokens: 10 }, o)), /more calls/);
     });
 
+    test('[simman-pr7-personas, PR 6 review nit 2] usageProblem: first attempts at least the asks with a valid score and at most --asks', () => {
+      const o = { minCalls: 1, maxCalls: 20, maxUsd: 1.2, model: 'gemini-2.5-flash' };
+      // The case the review built: a report claiming 1 call and 19 retries with 200 input tokens.
+      const claim = { calls: 20, firstCalls: 1, input_tokens: 200, output_tokens: 1 };
+      assert.equal(usageProblem(claim, o), null, 'without the bounds the claim passes (the review\'s p7)');
+      assert.match(String(usageProblem(claim, { ...o, minFirstCalls: 5, maxFirstCalls: 5 })), /fewer first attempts than the 5 asks with a valid score/);
+      assert.match(String(usageProblem({ calls: 6, firstCalls: 6, input_tokens: 2000, output_tokens: 10 }, { ...o, minFirstCalls: 5, maxFirstCalls: 5 })), /more first attempts than the 5 asks/);
+      assert.equal(usageProblem({ calls: 20, firstCalls: 5, input_tokens: 1500, output_tokens: 100 }, { ...o, minFirstCalls: 5, maxFirstCalls: 5 }), null);
+      // Fewer valid asks lower the floor: 3 of 5 asks valid, 4 first attempts.
+      assert.equal(usageProblem({ calls: 8, firstCalls: 4, input_tokens: 900, output_tokens: 50 }, { ...o, minFirstCalls: 3, maxFirstCalls: 5 }), null);
+      // asksWithScore counts the asks that hold a valid score in any cell.
+      assert.equal(asksWithScore([{ scores: [3, null, null, 4, null] }, { scores: [null, 2, null, null, null] }]), 3);
+      assert.equal(asksWithScore([{ scores: [null, null] }]), 0);
+      assert.equal(asksWithScore('x'), 0);
+    });
+
     /** The settled line of the newest smoke session, its reservation, and the ledger sum after it. */
     const settledOf = (): { reserved: ReturnType<typeof parseLine>; settled: ReturnType<typeof parseLine>; sum: number } => {
       const sid = String(readJson(join(newest(), 'smoke.json')).session_id);
@@ -2689,6 +2727,10 @@ catch (e) { console.log(e.rule); }`;
       ['L4: plausible usage, but another simman_sha', { judgeExtra: { simman_sha: 'f'.repeat(40) } }, /refused \[bad-judge-report\].*simman_sha/],
       ['L4b: plausible usage, but a key C4 does not name', { judgeExtra: { debug: true } }, /refused \[bad-judge-report\].*keys C4 names/],
       ['L8: usage without retries', { judgeUsage: { calls: 5, input_tokens: 2000, output_tokens: 800 } }, /refused \[bad-judge-report\]/],
+      // [simman-pr7-personas, PR 6 review nit 2] First attempts are bounded by the report: every ask with a valid score
+      // made one (here all five asks hold a valid score), and there are at most --asks (5) of them.
+      ['nit 2: 1 first attempt and 19 retries for five asks with a valid score', { judgeUsage: { calls: 1, retries: 19, input_tokens: 2000, output_tokens: 400 } }, /not plausible \(fewer first attempts than the 5 asks with a valid score\)/],
+      ['nit 2: 6 first attempts for 5 asks', { judgeUsage: { calls: 6, retries: 0, input_tokens: 2000, output_tokens: 400 } }, /not plausible \(more first attempts than the 5 asks\)/],
       ['a cost above the invocation\'s worst case (50M output tokens)', { mode: 'high' }, /not plausible \(a cost above the reservation\)/],
       ['an off-scale median', { judgeExtra: { cells: [{ criterion: 'clarity', scores: [3, 3, 3, 3, 3], median: 9, range: [3, 3], valid_asks: 5, status: 'scored' }] } }, /refused \[bad-judge-report\].*median or range/],
       ['a finding with a bidirectional control', { judgeExtra: { findings: [{ ask: 0, criterion: 'clarity', severity: 'minor', region: 'top', text: 'a‮finding' }] } }, /refused \[bad-judge-report\].*findings\[0\]/],
@@ -2968,6 +3010,174 @@ catch (e) { console.log(e.rule); }`;
       assert.match(j.stderr, /--color-scheme needs a run that holds no key/);
       assert.deepEqual(runProbes(), []);
       assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`);
+      writeFileSync(pinFile, `${candidate}\n`);
+      setControl({});
+    });
+  });
+
+  // ------------------------------------------------------------------------------------ simman-pr7-personas
+
+  describe('simman-pr7-personas: a run with --persona and no --device, its storage-state rule, and the smoke run', () => {
+    const STORY = 'simman-pr7-personas';
+    const rel = `scenarios/ui-quality/smoke/${STORY}.yaml`;
+    const scen = join(UIQ_REPO, rel);
+    const pinFile = join(UIQ_REPO, 'scenarios', 'ui-quality', 'simman.pin');
+    const phone = join(REPO, 'scenarios', 'ui-quality', 'personas', 'phone-check-in.yaml');
+    const USAGE_PR7 = 'usage: simman run <scenario> [--read-only] [--allow-origin <origin>] [--report <file>] [--build-id <id>] [--skip-verify] [--color-scheme <light|dark>] [--json]\n'
+      + '  --persona <file>      (run) take the device and, when the file names one, the\n';
+    const pr7Args = (persona = phone, extra: string[] = []): string[] => ['--story', STORY, '--mode', 'look', '--scenario', scen, '--simman', UIQ_WT, '--candidate', candidate,
+      '--persona', persona, '--out', UIQ_OUT, ...extra];
+    const runProbes = (): Record<string, unknown>[] => probes().filter((p) => (p.argv as string[])[0] === 'run');
+    const flag = (argv: string[], f: string): string | undefined => argv[argv.indexOf(f) + 1];
+    /** A persona file in scratch (outside the repository) from the phone persona, with `extra` lines. */
+    const scratchPersona = (name: string, replace: [RegExp, string][] = []): string => {
+      const dir = join(UIQ_SCRATCH, 'pr7-personas');
+      mkdirSync(dir, { recursive: true });
+      const f = join(dir, name);
+      writeFileSync(f, replace.reduce((t, [re, to]) => t.replace(re, to), readFileSync(phone, 'utf8')));
+      return f;
+    };
+    before(() => {
+      mkdirSync(dirname(scen), { recursive: true });
+      copyFileSync(join(REPO, rel), scen);
+    });
+
+    test('[AC 7, SEC MOD-4] the scenario is a goto and a viewport capture; it and the phone persona pass the lint; the persona names no storage state', () => {
+      const doc = readYaml(join(REPO, rel));
+      assert.deepEqual(lintScenario(rel, doc), []);
+      assert.deepEqual(scenarioSteps(doc).map((x) => [x.act, x.name, x.viewport]), [['goto', null, undefined], ['capture', 'home', true]]);
+      const prel = 'scenarios/ui-quality/personas/phone-check-in.yaml';
+      assert.deepEqual(lintScenario(prel, readYaml(phone)), []);
+      const p = readRunPersona(phone, () => 'phone');
+      assert.deepEqual([p.id, p.device, p.size, p.storageState], ['phone-check-in', '390x844@2,touch', 'phone', null]);
+      // The lint refuses a committed persona that names a storage state.
+      assert.deepEqual(lintScenario(prel, { ...(readYaml(phone) as object), storage_state: 'secrets/state.json' }).map((f) => f.rule), ['storage-state']);
+    });
+
+    test('[C17] --persona in place of --device: parseSmokeArgs, runArgs and the usage pattern', () => {
+      assert.equal(parseSmokeArgs(pr7Args()).persona, phone);
+      assert.equal(parseSmokeArgs(pr7Args()).device, '');
+      assert.throws(() => parseSmokeArgs([...pr7Args(), '--device', '1440x900']), /exactly one of --device and --persona/);
+      assert.throws(() => parseSmokeArgs(pr7Args().filter((a, i, all) => a !== '--persona' && all[i - 1] !== '--persona')), /exactly one of --device and --persona/);
+      const st: InstanceState = { file: '', instance: '', base_url: 'http://127.0.0.1:3311', port: 3311, pid: 1, pgid: 1, mode: 'look', data: 'fixture', content_sha256: '', seed_id: null, viewer_url: null, guide_url: null, guide_host_url: null };
+      const args = runArgs({ scenario: 's.yaml', st, device: '390x844@2,touch', captures: '/c', usage: USAGE_PR7, storageState: null, readOnly: true, report: { file: '/r/run-report.json', buildId: candidate }, skipVerify: true, persona: '/s/run-persona.yaml' });
+      assert.ok(!args.includes('--device'), 'a persona run got --device');
+      assert.equal(flag(args, '--persona'), '/s/run-persona.yaml');
+      for (const f of ['--read-only', '--skip-verify', '--report', '--allow-origin']) assert.ok(args.includes(f), f);
+      assert.ok(runArgs({ scenario: 's.yaml', st, device: '1440x900', captures: '/c', usage: USAGE_PR7, storageState: null }).includes('--device'));
+      assert.ok(RUN_PERSONA_USAGE_RE.test(USAGE_PR7));
+      // A usage that lists --persona only for `simman judge` is not enough.
+      assert.ok(!RUN_PERSONA_USAGE_RE.test('  simman judge <image>... --rubric <file> --persona <file> --view <id>\n'));
+      assert.equal(deviceText('390x844@2,touch'), '390x844@2,touch');
+      assert.equal(deviceText('390x844@1,touch'), '390x844,touch');
+      assert.equal(deviceText('1440x900@2.0'), '1440x900@2');
+      assert.equal(deviceText('phone'), null);
+    });
+
+    test('[C15] readRunPersona refuses a persona whose device is missing or disagrees with its size', () => {
+      assert.throws(() => readRunPersona(scratchPersona('no-device.yaml', [[/^device:.*$/m, 'device: null']]), () => 'phone'), /bad-persona.*device is not a device string/);
+      assert.throws(() => readRunPersona(scratchPersona('wrong-size.yaml', [[/^device:.*$/m, 'device: "1440x900"']]), (d) => (d === '1440x900' ? 'desktop' : null)), /bad-persona.*does not agree with the field size/);
+      assert.throws(() => readRunPersona(join(UIQ_SCRATCH, 'no-such-persona.yaml'), () => null), /bad-persona.*missing/);
+      const rel2 = readRunPersona(scratchPersona('relative.yaml', [[/^storage_state:.*$/m, 'storage_state: state.json']]), () => 'phone');
+      assert.equal(rel2.storageState, join(UIQ_SCRATCH, 'pr7-personas', 'state.json'), 'a relative storage_state is read from the persona folder');
+    });
+
+    test('[C17, AC 7, 8] the PR 7 smoke run: --persona and no --device, the report names the persona\'s device, one settled calls-0 line, then the pin', async () => {
+      rmSync(pinFile, { force: true });
+      clearProbes();
+      setControl({ usage: USAGE_PR7, ledger: UIQ_LEDGER, pin: pinFile, pr7: {} });
+      const r = await runRunner('smoke', pr7Args());
+      assert.equal(r.status, 0, r.stderr);
+      const runs = runProbes();
+      assert.equal(runs.length, 1);
+      const argv = runs[0].argv as string[];
+      assert.ok(!argv.includes('--device'), 'the run got --device');
+      for (const f of ['--persona', '--read-only', '--skip-verify', '--report', '--build-id', '--allow-origin']) assert.ok(argv.includes(f), f);
+      assert.equal(readFileSync(flag(argv, '--persona') ?? '', 'utf8'), readFileSync(phone, 'utf8'), 'the run did not get the persona\'s bytes');
+      assert.ok(!argv.includes('--storage-state'));
+      assert.equal(runs[0].keyVar, null, 'the run held a key');
+      const rec = readJson(join(newest(), 'smoke.json'));
+      assert.deepEqual(rec.persona, { id: 'phone-check-in', device: '390x844@2,touch', size: 'phone', storage_state: null });
+      assert.equal((rec.run_report as Record<string, unknown>).device, '390x844@2,touch');
+      const images = rec.images as Record<string, unknown>[];
+      assert.deepEqual(images.map((x) => [x.path, x.kind, x.size]), [['home.png', 'viewport', 'phone']]);
+      assert.deepEqual(pngSize(readFileSync(join(UIQ_OUT, 'capture', 'home.png'))), { width: 780, height: 1688 });
+      assert.equal(readJson(join(UIQ_OUT, 'capture', 'index.json')).device, '390x844@2,touch');
+      const sid = String(rec.session_id);
+      const lines = ledgerText().trim().split('\n').map(parseLine).filter((l) => l.session_id === sid);
+      assert.deepEqual(lines.map((l) => [l.phase, l.kind, l.story, l.calls, l.usd]), [['settled', 'smoke', STORY, 0, 0]]);
+      assert.equal(readFileSync(pinFile, 'utf8'), `${candidate}\n`);
+      setControl({});
+    });
+
+    const failures: [string, Record<string, unknown>, RegExp][] = [
+      ['the run report names another device', { pr7: { device: '1440x900' } }, /refused \[device-not-persona\]/],
+      ['the capture is not the persona\'s viewport', { pr7: { size: [1440, 900] } }, /refused \[capture-size\]/],
+      ['the pinned SimMan\'s run has no --persona', { pr7: {}, usage: USAGE_PR7.split('\n')[0] + '\n  simman judge <image>... --rubric <file> --persona <file> --view <id>\n' }, /refused \[persona-unsupported\]/],
+    ];
+    for (const [what, ctl, re] of failures) {
+      test(`[C17] the PR 7 smoke run fails and moves no pin when ${what}`, async () => {
+        writeFileSync(pinFile, `${baseSha}\n`);
+        setControl({ usage: USAGE_PR7, ...ctl });
+        const r = await runRunner('smoke', pr7Args());
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, re);
+        assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`, 'the pin moved');
+        writeFileSync(pinFile, `${candidate}\n`);
+        setControl({});
+      });
+    }
+
+    test('[SEC MOD-4] a persona whose storage state resolves outside the instance folder is refused before SimMan starts', async () => {
+      writeFileSync(pinFile, `${baseSha}\n`);
+      const st = standStart();
+      const outside = join(UIQ_SCRATCH, 'pr7-personas', 'state.json');
+      mkdirSync(dirname(outside), { recursive: true });
+      writeFileSync(outside, '{}');
+      // Relative to the persona's folder, and absolute: both outside the instance.
+      for (const [name, value] of [['out-rel.yaml', 'state.json'], ['out-abs.yaml', outside], ['out-up.yaml', '../../repo/x.json']] as const) {
+        clearProbes();
+        setControl({ usage: USAGE_PR7, pr7: {} });
+        const r = await runRunner('smoke', pr7Args(scratchPersona(name, [[/^storage_state:.*$/m, `storage_state: ${JSON.stringify(value)}`]]), ['--state', st]));
+        assert.notEqual(r.status, 0, name);
+        assert.match(r.stderr, /refused \[storage-state-outside-instance\]/, name);
+        assert.deepEqual(runProbes(), [], `${name}: simman run was started`);
+      }
+      assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`);
+      writeFileSync(pinFile, `${candidate}\n`);
+      setControl({});
+    });
+
+    test('[SEC MOD-4] a persona inside the repository that names a storage state is refused by the lint before SimMan starts', async () => {
+      writeFileSync(pinFile, `${baseSha}\n`);
+      const committed = join(UIQ_REPO, 'scenarios', 'ui-quality', 'personas', 'pr7-signed-in.yaml');
+      mkdirSync(dirname(committed), { recursive: true });
+      writeFileSync(committed, readFileSync(phone, 'utf8').replace(/^storage_state:.*$/m, 'storage_state: state.json'));
+      clearProbes();
+      setControl({ usage: USAGE_PR7, pr7: {} });
+      const r = await runRunner('smoke', pr7Args(committed));
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /refused \[scenario-lint\].*storage-state/);
+      assert.deepEqual(runProbes(), []);
+      rmSync(committed, { force: true });
+      writeFileSync(pinFile, `${candidate}\n`);
+      setControl({});
+    });
+
+    test('[SEC MOD-4] a persona storage state inside the instance folder is checked and passed as --storage-state', async () => {
+      writeFileSync(pinFile, `${baseSha}\n`);
+      const st = standStart();
+      const inst = dirname(st);
+      const inside = join(inst, 'pr7-state.json');
+      writeFileSync(inside, '{}');
+      clearProbes();
+      setControl({ usage: USAGE_PR7, ledger: UIQ_LEDGER, pin: pinFile, pr7: {} });
+      const r = await runRunner('smoke', pr7Args(scratchPersona('inside.yaml', [[/^storage_state:.*$/m, `storage_state: ${JSON.stringify(inside)}`]]), ['--state', st]));
+      assert.equal(r.status, 0, r.stderr);
+      const argv = runProbes()[0].argv as string[];
+      assert.equal(flag(argv, '--storage-state'), realpathSync(inside));
+      assert.equal((readJson(join(newest(), 'smoke.json')).persona as Record<string, unknown>).storage_state, 'named');
+      rmSync(inside, { force: true });
       writeFileSync(pinFile, `${candidate}\n`);
       setControl({});
     });
