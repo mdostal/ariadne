@@ -1,0 +1,17 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T06:35:12Z"
+artifacts:
+  - scripts/ui-sandbox.sh
+notes: >-
+  build: refuses a dirty tree and an existing builds/<sha>; exports the commit with git archive into
+  <root>/builds/.tmp-<sha>-*, runs npm ci at the root and in ui/ and npm run build there, assembles
+  standalone/, bin/ (both stubs) and build.json, and renames the result to builds/<sha>; one build at a
+  time (flock on builds/.lock); the workspace is always removed; prints wall time, load average and size.
+  start: --build <sha | folder> (default: the build of HEAD) serves <build>/standalone/ui/server.js with
+  ARIADNE_BIN the build's own copy of the mode's stub; the caller check and the final guard run against
+  that build's bin/; build_sha and build_dir go into state.json (no key added). The test-only
+  UIQ_SANDBOX_BUILD override keeps the working tree's stubs, is refused together with --build, keeps
+  build_sha null and writes the marker <instance>/BUILD-OVERRIDE, so no consumer needs to read build_dir to
+  tell an override apart. New rules: no-commit, build-exists, build-in-progress, builds-not-private,
+  build-failed, build-not-in-root, build-not-private, build-override-with-build.

@@ -7,18 +7,36 @@
 #
 # Usage (run it through scripts/env.sh):
 #   scripts/ui-sandbox.sh build
-#   scripts/ui-sandbox.sh start [--mode look|act|perf] [--port N]
-#   scripts/ui-sandbox.sh start --mode perf --data local-real --source <folder> [--port N]
+#   scripts/ui-sandbox.sh start [--build <sha | folder>] [--mode look|act|perf] [--port N]
+#   scripts/ui-sandbox.sh start [--build <sha | folder>] --mode perf --data local-real --source <folder> [--port N]
 #   scripts/ui-sandbox.sh stop <state file | instance folder>
 #
-# build   Refuses a dirty tree (`git status --porcelain` prints anything); then `npm ci` and `npm run build`
-#         in ui/, as the browser suite's web-server command does. The output is the standalone server
-#         ui/.next/standalone/ui/server.js with .next/static beside it.
+# build   Builds the commit HEAD names into its own immutable folder <root>/builds/<sha> (the full
+#         40-character SHA; story sandbox-build-by-sha). It refuses a dirty tree (`git status --porcelain`
+#         prints anything, untracked files included), so the folder's name is the commit its files came
+#         from, and it refuses an existing builds/<sha>: a build folder is never overwritten, and nothing
+#         here deletes one. The commit is exported (`git archive`) into a workspace <root>/builds/.tmp-<sha>-*
+#         and built there (`npm ci` at the root and in ui/, then `npm run build` in ui/, never `npm
+#         install`), so the checkout's ui/.next and ui/node_modules are never touched and a server running
+#         from another build keeps serving. The finished folder is assembled in the workspace and renamed
+#         into place, so builds/<sha> exists whole or not at all:
+#           standalone/            Next's standalone tree: standalone/ui/server.js with .next/static beside it
+#           bin/ariadne            copies of the two stubs at that commit (ui/e2e/fixtures/bin), the only
+#           bin/ariadne-deny-all   binaries an instance of this build ever runs
+#           build.json             build_sha, built_at, wall_s, load_avg_start, load_avg_end, size_bytes
+#         One build runs at a time (a kernel flock on <root>/builds/.lock). The workspace is removed at the
+#         end, whatever the outcome. build prints the wall time with the load average beside it and the
+#         folder's size on disk (stderr), then the folder's path as its last line of stdout.
 # start   Creates the instance <root>/i-<port> with home/ and runs/, populates it, starts the standalone
-#         server as the leader of its own process group, waits for a 200 on /, writes <instance>/state.json
-#         (contract C6) and prints that file's absolute path as its last line of stdout.
-#   --mode  look (default) and perf run the deny-all stub ui/e2e/fixtures/bin/ariadne-deny-all, which exits
-#           non-zero and starts nothing; act runs the e2e stub ui/e2e/fixtures/bin/ariadne.
+#         server of a build folder as the leader of its own process group, waits for a 200 on /, writes
+#         <instance>/state.json (contract C6) and prints that file's absolute path as its last line of stdout.
+#   --build A 40-character SHA (served from <root>/builds/<sha>) or a folder that resolves to
+#           <root>/builds/<40-character SHA>. Without it, the build of the commit HEAD names. The server is
+#           <build>/standalone/ui/server.js and ARIADNE_BIN is the build's own copy of the mode's stub,
+#           never the working tree's file, so a kept build keeps the stub it was built with.
+#   --mode  look (default) and perf run the deny-all stub (<build>/bin/ariadne-deny-all, a copy of
+#           ui/e2e/fixtures/bin/ariadne-deny-all), which exits non-zero and starts nothing; act runs the e2e
+#           stub (<build>/bin/ariadne, a copy of ui/e2e/fixtures/bin/ariadne).
 #   --data  fixture (default): `start` populates the instance itself by running
 #           `node --import tsx ui/e2e/fixtures/make-runs.ts <instance>/runs` before the server listens, and
 #           writes content_sha256. No option names a source folder for a fixture instance.
@@ -41,9 +59,10 @@
 # Refusals. Each prints "ui-sandbox.sh: refused [<rule>]: <reason>" on stderr and exits 1, before any
 # listener exists (a check that can only run once the server is up stops it and removes the instance):
 #   usage                    an unknown verb or option, a repeated option, a bad value (exit 2)
-#   bin-not-mode-stub        the caller set ARIADNE_BIN to anything but the stub the mode calls for (a link to
-#                            it included), or the final environment's ARIADNE_BIN is not a regular file, not a
-#                            link, in the repository's ui/e2e/fixtures/bin, named as that stub
+#   bin-not-mode-stub        the caller set ARIADNE_BIN to anything but the stub the mode calls for in the build
+#                            being started (a link to it, the working tree's stubs and another build's included),
+#                            or the final environment's ARIADNE_BIN is not a regular executable file, not a
+#                            link, directly in that build's bin/ (no link), named as that stub
 #   home-outside-instance    <instance>/home resolves (after symbolic links) to anything but itself
 #   runs-outside-instance    <instance>/runs resolves (after symbolic links) to anything but itself
 #   instance-not-folder      <root>/i-<port> resolves to anything but itself, or is not a folder
@@ -65,7 +84,12 @@
 #   home-outside-pantheon    HOME does not resolve under /pantheon/
 #   tmpdir-outside-pantheon  TMPDIR is unset or does not resolve under /pantheon/
 #   browsers-outside-pantheon  PLAYWRIGHT_BROWSERS_PATH is set and does not resolve under /pantheon/
-#   no-build                 the server.js to serve is missing (run `build` first)
+#   no-build                 the build folder to serve, its server.js or one of its two stubs is missing (run
+#                            `build` at that commit first), or HEAD names no commit (start without --build)
+#   build-not-in-root        a --build folder that does not resolve to <root>/builds/<40-character SHA>
+#   build-not-private        <root>/builds or the build folder is a link, not a folder, another user's, or
+#                            open to group or others (start never changes its mode)
+#   build-override-with-build  UIQ_SANDBOX_BUILD and --build together
 #   env-not-allowlist        the final environment holds a name outside the allowlist below
 #   hostname-not-loopback    the final environment's HOSTNAME is not 127.0.0.1
 #   not-group-leader         the server's pgid is not its pid
@@ -74,13 +98,20 @@
 #   non-regular-entry        home/ or runs/ holds something other than files and folders (a symbolic link)
 #   populate-failed, server-failed  the generator or the server failed (their log tails are printed)
 #   dirty-tree               `build` on a tree where `git status --porcelain` prints anything
+#   no-commit                (build) HEAD does not name a commit with a 40-character SHA
+#   build-exists             (build) <root>/builds/<sha> exists; it is left exactly as it is
+#   build-in-progress        (build) another build holds <root>/builds/.lock
+#   builds-not-private       (build) an existing <root>/builds is a link, not a folder, another user's or open
+#                            to group or others (build never changes its mode)
+#   build-failed             (build) the export, `npm ci`, `npm run build` or the assembly failed, or the
+#                            output lacks server.js, .next/static or a stub; no builds/<sha> is left
 #   not-an-instance          (stop) the argument is not <root>/i-<port> with a port of 3310 to 3399, is a link,
 #                            names the caller's home, or its state.json is not a regular file
 #
 # The server's environment is built from this allowlist and nothing else (`env -i`): PATH (the folder of
 # node unless it lies under /home, /root or a temp folder, then /usr/bin:/bin), HOME, TMPDIR,
 # HOSTNAME=127.0.0.1, PORT, ARIADNE_HOME=<instance>/home, ARIADNE_RUNS=<instance>/runs, ARIADNE_BIN (the
-# mode's stub), ARIADNE_STUB_LOG=<instance>/stub.log, ARIADNE_CURVES_REPO=<repo>/test/fixtures/curves,
+# build's copy of the mode's stub), ARIADNE_STUB_LOG=<instance>/stub.log, ARIADNE_CURVES_REPO=<repo>/test/fixtures/curves,
 # NEXT_TELEMETRY_DISABLED=1, NODE_ENV=production, UIQ_SANDBOX_INSTANCE=<instance> (the identity stop checks;
 # it also tells the e2e stub it runs in a sandbox, where it never runs bin/ariadne.js). The caller's ARIADNE_HOME and ARIADNE_RUNS (scripts/env.sh
 # always hands the real home) are never passed on. The fixture generator gets the same environment plus
@@ -93,12 +124,19 @@
 # writes are left out; they are listed in HASH_EXCLUDE below, and at this commit that list is empty.
 #
 # Variables: UIQ_SANDBOX_ROOT (default /pantheon/scratch/ariadne/ui-sandbox) is the folder that holds the
-# instances and their port locks <root>/i-<port>.lock; UIQ_SANDBOX_BUILD (default
-# <repo>/ui/.next/standalone/ui) is the folder whose server.js `start` serves; it is honoured only together
-# with a UIQ_SANDBOX_ROOT other than the default, and state.json's build_dir then names it (null for the
-# repository's build). Both must resolve under /pantheon/; the tests point them at $TMPDIR and at a
-# stand-in server.js. Neither reaches the server. An act instance's home/stub-measure.json is written by
-# start (before content_sha256) with the outcome done-simulated, so a measure job ends done and nothing runs.
+# instances, their port locks <root>/i-<port>.lock and the build folders <root>/builds/<sha>.
+# UIQ_SANDBOX_BUILD is a test-only override: a folder whose server.js `start` serves with the working
+# tree's stubs (<repo>/ui/e2e/fixtures/bin). It is honoured only together with a UIQ_SANDBOX_ROOT other
+# than the default, never with --build. Both must resolve under /pantheon/; the tests point them at
+# $TMPDIR and at a stand-in server.js. Neither reaches the server. An act instance's
+# home/stub-measure.json is written by start (before content_sha256) with the outcome done-simulated, so a
+# measure job ends done and nothing runs.
+#
+# Which build an instance serves (C6 build_sha and build_dir; no other key): from a build folder,
+# build_sha is its 40-character SHA and build_dir the folder <root>/builds/<sha>. With the override,
+# build_sha is null, build_dir names the override folder and start writes the empty marker
+# <instance>/BUILD-OVERRIDE. So a non-null build_dir does not mean an override ran: a consumer tells the
+# two apart by build_sha (non-null only for a build folder) or by the marker, never by build_dir.
 #
 # Files: everything runs under umask 077, so the instance folder, home/ and runs/ are 0700 and state.json,
 # stub.log, server.log, populate.log and the lock file are 0600. The port lock is a kernel flock on
@@ -123,7 +161,7 @@ die() { # rule, reason
 }
 usage_die() {
   echo "$PROG: refused [usage]: $1" >&2
-  echo "usage: $PROG build | start [--mode look|act|perf] [--port N] | start --mode perf --data local-real --source <folder> [--port N] | stop <state file | instance folder>" >&2
+  echo "usage: $PROG build | start [--build <sha | folder>] [--mode look|act|perf] [--port N] | start [--build <sha | folder>] --mode perf --data local-real --source <folder> [--port N] | stop <state file | instance folder>" >&2
   exit 2
 }
 note() { echo "$PROG: $*" >&2; }
@@ -319,8 +357,8 @@ switch (cmd) {
     console.log(`${s.pid} ${s.pgid}`);
     break;
   }
-  case 'write-state': { // <file> <instance> <port> <pid> <pgid> <started_at> <mode> <stub> <data> <content_sha256|null> <build_dir|null>
-    const [file, instance, port, pid, pgid, startedAt, mode, stub, data, sha, buildDir] = a;
+  case 'write-state': { // <file> <instance> <port> <pid> <pgid> <started_at> <mode> <stub> <data> <content_sha256|null> <build_sha|null> <build_dir|null>
+    const [file, instance, port, pid, pgid, startedAt, mode, stub, data, sha, buildSha, buildDir] = a;
     const state = {
       schema: 1,
       instance,
@@ -333,7 +371,7 @@ switch (cmd) {
       stub,
       data,
       content_sha256: sha === 'null' ? null : sha,
-      build_sha: null,
+      build_sha: buildSha === 'null' ? null : buildSha,
       build_dir: buildDir === 'null' ? null : buildDir,
       seed_id: null,
       home: `${instance}/home`,
@@ -390,27 +428,123 @@ check_root_private() {
   fi
 }
 
+# The caller's ARIADNE_HOME and ARIADNE_RUNS never lie inside the sandbox root, nor hold it.
+check_root_overlap() {
+  local v vp
+  for v in ARIADNE_HOME ARIADNE_RUNS; do
+    vp="${!v:-}"
+    [ -n "$vp" ] || continue
+    vp="$(realpath -m -- "$vp")"
+    case "$ROOT/" in "$vp"/*) die root-overlaps-home "the sandbox root $ROOT lies inside the caller's $v" ;; esac
+    case "$vp/" in "$ROOT"/*) die root-overlaps-home "the caller's $v lies inside the sandbox root $ROOT" ;; esac
+  done
+}
+# $2 must be a real folder (no link) of this user, closed to group and others; otherwise rule $1. Its mode
+# is never changed here.
+check_private_dir() {
+  [ -d "$2" ] && [ ! -L "$2" ] || die "$1" "$2 is not a folder (or is a link)"
+  [ "$(realpath -- "$2")" = "$2" ] || die "$1" "$2 resolves to $(realpath -- "$2")"
+  [ "$(stat -c %u -- "$2")" = "$(id -u)" ] || die "$1" "$2 belongs to another user"
+  local m
+  m="$(stat -c %a -- "$2")"
+  [ $((8#$m & 8#077)) -eq 0 ] || die "$1" "$2 has mode $m; it must be 0700 (it is not changed)"
+}
+# The commit HEAD names, as a full 40-character SHA, or nothing.
+head_sha() {
+  local sha
+  sha="$(env -i PATH="$PATH" HOME="$CALLER_HOME" git -C "$REPO" rev-parse --verify -q 'HEAD^{commit}' 2>/dev/null)" || return 0
+  if [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then printf '%s\n' "$sha"; fi
+}
+loadavg() { local a b c _; read -r a b c _ </proc/loadavg; printf '%s %s %s\n' "$a" "$b" "$c"; }
+
 # ---------------------------------------------------------------------------------------------- build
+BUILD_WS=""
+build_cleanup() {
+  local rc=$?
+  # Only the workspace this build made (<root>/builds/.tmp-<sha>-*), never a build folder.
+  case "$BUILD_WS" in "$ROOT/builds/.tmp-"*) rm -rf -- "$BUILD_WS" ;; esac
+  exit "$rc"
+}
+
 cmd_build() {
   [ "$#" -eq 0 ] || usage_die "build takes no argument"
   check_home_tmp
   local browsers="" cache=""
   if [ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" ]; then browsers="$(under_pantheon browsers-outside-pantheon "$PLAYWRIGHT_BROWSERS_PATH")"; fi
   if [ -n "${npm_config_cache:-}" ]; then cache="$(under_pantheon home-outside-pantheon "$npm_config_cache" "npm_config_cache=$npm_config_cache")"; fi
-  local dirty
+  resolve_root
+  check_root_overlap
+  check_root_private
+  local builds="$ROOT/builds"
+  if [ -e "$builds" ] || [ -L "$builds" ]; then check_private_dir builds-not-private "$builds"; fi
+
+  # 1. A committed tree only, so builds/<sha> holds exactly what <sha> holds.
+  local dirty sha
   dirty="$(env -i PATH="$PATH" HOME="$CALLER_HOME" git -C "$REPO" status --porcelain)" || die dirty-tree "git status failed in $REPO"
   if [ -n "$dirty" ]; then
     die dirty-tree "git status --porcelain prints something in $REPO; build only builds a committed tree"
   fi
+  sha="$(head_sha)"
+  [ -n "$sha" ] || die no-commit "HEAD in $REPO names no commit with a 40-character SHA"
+  local dest="$builds/$sha"
+  if [ -e "$dest" ] || [ -L "$dest" ]; then die build-exists "$dest exists; a build folder is never overwritten"; fi
+
+  # 2. One build at a time; the workspace lives beside the build folders and is removed at the end.
+  if [ ! -e "$ROOT" ]; then mkdir -p -- "$ROOT"; fi
+  if [ ! -e "$builds" ]; then mkdir -- "$builds"; fi
+  local lock_fd
+  exec {lock_fd}>>"$builds/.lock"
+  flock -n "$lock_fd" || die build-in-progress "another build holds $builds/.lock"
+  if [ -e "$dest" ] || [ -L "$dest" ]; then die build-exists "$dest exists; a build folder is never overwritten"; fi
+  trap build_cleanup EXIT
+  trap 'exit 130' INT TERM
+  BUILD_WS="$(mktemp -d -- "$builds/.tmp-$sha-XXXXXX")"
+  local src="$BUILD_WS/src" out="$BUILD_WS/out" t0=$SECONDS load0 load1
+  load0="$(loadavg)"
+  note "building $sha in $BUILD_WS (load average $load0)"
+  mkdir -- "$src" "$out"
+  env -i PATH="$PATH" HOME="$CALLER_HOME" git -C "$REPO" archive --format=tar "$sha" | tar -x -C "$src" ||
+    die build-failed "exporting $sha with git archive failed"
+
+  # 3. npm ci at the root and in ui/, then the production build (postbuild copies .next/static beside
+  #    server.js and runs check-trace.mjs), all in the workspace.
   local env=(PATH="$PATH" HOME="$CALLER_HOME" TMPDIR="$CALLER_TMP" NEXT_TELEMETRY_DISABLED=1)
   if [ -n "$browsers" ]; then env+=(PLAYWRIGHT_BROWSERS_PATH="$browsers"); fi
   if [ -n "$cache" ]; then env+=(npm_config_cache="$cache"); fi
-  (cd -- "$REPO/ui" && env -i "${env[@]}" npm ci --prefer-offline --no-audit --no-fund >&2 && env -i "${env[@]}" npm run build >&2) ||
-    { echo "$PROG: build failed" >&2; exit 1; }
-  local server="$REPO/ui/.next/standalone/ui/server.js"
-  [ -f "$server" ] && [ -d "$REPO/ui/.next/standalone/ui/.next/static" ] ||
-    { echo "$PROG: build produced no standalone server with .next/static beside it" >&2; exit 1; }
-  printf '%s\n' "$server"
+  (
+    exec {lock_fd}>&-
+    cd -- "$src"
+    env -i "${env[@]}" npm ci --prefer-offline --no-audit --no-fund
+    cd -- "$src/ui"
+    env -i "${env[@]}" npm ci --prefer-offline --no-audit --no-fund
+    env -i "${env[@]}" npm run build
+  ) </dev/null >&2 || die build-failed "npm ci or npm run build failed for $sha (output above)"
+
+  # 4. Assemble: the standalone tree and the two stubs of that commit, then one rename into place.
+  local standalone="$src/ui/.next/standalone" stubs="$src/ui/e2e/fixtures/bin" name
+  [ -f "$standalone/ui/server.js" ] && [ ! -L "$standalone/ui/server.js" ] && [ -d "$standalone/ui/.next/static" ] ||
+    die build-failed "the build left no standalone server.js with .next/static beside it"
+  mv -T -- "$standalone" "$out/standalone" || die build-failed "moving the standalone tree failed"
+  mkdir -- "$out/bin"
+  for name in ariadne ariadne-deny-all; do
+    [ -f "$stubs/$name" ] && [ ! -L "$stubs/$name" ] || die build-failed "$sha holds no regular file ui/e2e/fixtures/bin/$name"
+    cp -- "$stubs/$name" "$out/bin/$name" && chmod 0700 -- "$out/bin/$name" && cmp -s -- "$stubs/$name" "$out/bin/$name" ||
+      die build-failed "copying the stub $name failed"
+  done
+  local size wall
+  size="$(du -s -B1 -- "$out" | cut -f1)"
+  wall=$((SECONDS - t0))
+  load1="$(loadavg)"
+  env -i PATH="$PATH" "$NODE" -e '
+    const [file, sha, builtAt, wall, l0, l1, size] = process.argv.slice(1);
+    const n = (s) => s.split(" ").map(Number);
+    const info = { schema: 1, build_sha: sha, built_at: builtAt, wall_s: Number(wall), load_avg_start: n(l0), load_avg_end: n(l1), size_bytes: Number(size) };
+    require("node:fs").writeFileSync(file, JSON.stringify(info, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+  ' -- "$out/build.json" "$sha" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$wall" "$load0" "$load1" "$size" || die build-failed "writing build.json failed"
+  if [ -e "$dest" ] || [ -L "$dest" ]; then die build-exists "$dest appeared during the build; it is left as it is"; fi
+  mv -T -- "$out" "$dest" || die build-failed "renaming the finished build into $dest failed"
+  note "built $sha in $wall s (load average 1/5/15 min: $load0 at start, $load1 at end); $dest takes $((size / 1048576)) MB on disk ($size bytes)"
+  printf '%s\n' "$dest"
 }
 
 # ---------------------------------------------------------------------------------------------- start
@@ -476,12 +610,12 @@ port_status() {
 }
 
 cmd_start() {
-  local mode="" data="" source="" port="" seen=" "
+  local build_opt="" mode="" data="" source="" port="" seen=" "
   while [ "$#" -gt 0 ]; do
     local opt="$1" val=""
     case "$opt" in
-      --mode=* | --data=* | --source=* | --port=*) val="${opt#*=}"; opt="${opt%%=*}"; shift ;;
-      --mode | --data | --source | --port)
+      --build=* | --mode=* | --data=* | --source=* | --port=*) val="${opt#*=}"; opt="${opt%%=*}"; shift ;;
+      --build | --mode | --data | --source | --port)
         [ "$#" -ge 2 ] || usage_die "$opt needs a value"
         val="$2"; shift 2 ;;
       *) usage_die "unknown option or argument: $opt" ;;
@@ -489,6 +623,7 @@ cmd_start() {
     case "$seen" in *" $opt "*) usage_die "$opt given twice" ;; esac
     seen="$seen$opt "
     case "$opt" in
+      --build) build_opt="$val" ;;
       --mode) mode="$val" ;;
       --data) data="$val" ;;
       --source) source="$val" ;;
@@ -499,6 +634,11 @@ cmd_start() {
   case "$seen" in *" --data "*) ;; *) data=fixture ;; esac
   case "$mode" in look | act | perf) ;; *) usage_die "--mode must be look, act or perf" ;; esac
   case "$data" in fixture | local-real) ;; *) usage_die "--data must be fixture or local-real" ;; esac
+  case "$seen" in
+    *" --build "*)
+      [[ "$build_opt" =~ ^[0-9a-f]{40}$ ]] || case "$build_opt" in */*) ;; *) usage_die "--build takes a 40-character commit SHA or a build folder" ;; esac
+      ;;
+  esac
 
   # 1. The options. Caller-supplied data enters only through --data local-real --mode perf --source.
   case "$seen" in
@@ -518,39 +658,67 @@ cmd_start() {
       ;;
   esac
 
-  # 2. The binary: the mode's stub, never the caller's choice.
-  local deny="$REPO/ui/e2e/fixtures/bin/ariadne-deny-all" e2e="$REPO/ui/e2e/fixtures/bin/ariadne" bin stub
-  if [ "$mode" = act ]; then bin="$e2e"; stub=e2e; else bin="$deny"; stub=deny-all; fi
-  if [ -n "${ARIADNE_BIN:-}" ]; then
-    if [ -L "$ARIADNE_BIN" ] || [ "$(realpath -m -- "$ARIADNE_BIN" 2>/dev/null || true)" != "$(realpath -- "$bin")" ]; then
-      die bin-not-mode-stub "ARIADNE_BIN=$ARIADNE_BIN is not the $stub stub that --mode $mode runs ($bin)"
-    fi
-  fi
-
-  # 3. Where things go, all under /pantheon/.
+  # 2. Where things go, all under /pantheon/.
   check_home_tmp
   local browsers=""
   if [ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" ]; then browsers="$(under_pantheon browsers-outside-pantheon "$PLAYWRIGHT_BROWSERS_PATH")"; fi
   resolve_root
-  local v vp
-  for v in ARIADNE_HOME ARIADNE_RUNS; do
-    vp="${!v:-}"
-    [ -n "$vp" ] || continue
-    vp="$(realpath -m -- "$vp")"
-    case "$ROOT/" in "$vp"/*) die root-overlaps-home "the sandbox root $ROOT lies inside the caller's $v" ;; esac
-    case "$vp/" in "$ROOT"/*) die root-overlaps-home "the caller's $v lies inside the sandbox root $ROOT" ;; esac
-  done
-  # Another server.js only with a root of its own: consumers accept instances of the default root only.
-  local build build_dir=null
+  check_root_overlap
+
+  # 3. The build to serve and the folder its stubs come from. A build folder <root>/builds/<sha> brings
+  #    its own copies of both stubs; the test-only override (another server.js, only with a root of its
+  #    own: consumers accept instances of the default root only) runs the working tree's stubs.
+  local build bin_dir build_dir=null build_sha=null kind
   if [ -n "${UIQ_SANDBOX_BUILD:-}" ]; then
     [ "$ROOT_OVERRIDDEN" = 1 ] ||
       die build-override-needs-root "UIQ_SANDBOX_BUILD is honoured only with a UIQ_SANDBOX_ROOT other than $DEFAULT_ROOT"
+    case "$seen" in *" --build "*) die build-override-with-build "UIQ_SANDBOX_BUILD and --build name two builds; give one" ;; esac
+    kind=override
     build="$(under_pantheon no-build "$UIQ_SANDBOX_BUILD" "UIQ_SANDBOX_BUILD=$UIQ_SANDBOX_BUILD")"
     build_dir="$build"
+    bin_dir="$REPO/ui/e2e/fixtures/bin"
+    [ -f "$build/server.js" ] || die no-build "$build/server.js is missing"
   else
-    build="$REPO/ui/.next/standalone/ui"
+    kind=sha
+    local bsha="" p
+    if [ -z "$build_opt" ]; then
+      bsha="$(head_sha)"
+      [ -n "$bsha" ] || die no-build "HEAD in $REPO names no commit; give --build <sha | folder>"
+    elif [[ "$build_opt" =~ ^[0-9a-f]{40}$ ]]; then
+      bsha="$build_opt"
+    else
+      case "$build_opt" in /*) p="$build_opt" ;; *) p="$PWD/$build_opt" ;; esac
+      p="$(realpath -m -- "$p")"
+      [ "${p%/*}" = "$ROOT/builds" ] && [[ "${p##*/}" =~ ^[0-9a-f]{40}$ ]] ||
+        die build-not-in-root "--build $build_opt resolves to $p, not to a folder $ROOT/builds/<40-character SHA>"
+      bsha="${p##*/}"
+    fi
+    build_dir="$ROOT/builds/$bsha"
+    build_sha="$bsha"
+    check_root_private
+    if [ ! -e "$build_dir" ] && [ ! -L "$build_dir" ]; then
+      die no-build "$build_dir is missing; run '$PROG build' at commit $bsha first"
+    fi
+    check_private_dir build-not-private "$ROOT/builds"
+    check_private_dir build-not-private "$build_dir"
+    build="$build_dir/standalone/ui"
+    bin_dir="$build_dir/bin"
+    [ -f "$build/server.js" ] && [ ! -L "$build/server.js" ] && [ "$(realpath -- "$build")" = "$build" ] ||
+      die no-build "$build/server.js is missing, or a link on the way leaves $build_dir"
+    local name
+    for name in ariadne ariadne-deny-all; do
+      [ -e "$bin_dir/$name" ] || [ -L "$bin_dir/$name" ] || die no-build "$build_dir holds no stub bin/$name"
+    done
   fi
-  [ -f "$build/server.js" ] || die no-build "$build/server.js is missing; run '$PROG build' first"
+
+  # 4. The binary: the build's copy of the mode's stub, never the caller's choice.
+  local bin stub
+  if [ "$mode" = act ]; then bin="$bin_dir/ariadne"; stub=e2e; else bin="$bin_dir/ariadne-deny-all"; stub=deny-all; fi
+  if [ -n "${ARIADNE_BIN:-}" ]; then
+    if [ -L "$ARIADNE_BIN" ] || [ "$(realpath -m -- "$ARIADNE_BIN" 2>/dev/null || true)" != "$(realpath -m -- "$bin")" ]; then
+      die bin-not-mode-stub "ARIADNE_BIN=$ARIADNE_BIN is not the $stub stub that --mode $mode runs ($bin)"
+    fi
+  fi
   check_root_private
   # The server's PATH: the folder of the node that runs it, unless that lies under a home or temp folder,
   # then /usr/bin and /bin. The stubs' "#!/usr/bin/env node" must find a node (22.5 or later, as package.json requires) on it.
@@ -569,7 +737,7 @@ cmd_start() {
     [ -d "$source" ] || die source-not-folder "--source $source is not a folder"
   fi
 
-  # 4. The port, under its lock, and a fresh instance folder.
+  # 5. The port, under its lock, and a fresh instance folder.
   # A root start creates is 0700 (umask 077); an existing one was checked above and is left as it is.
   if [ ! -e "$ROOT" ]; then mkdir -p -- "$ROOT"; fi
   trap start_cleanup EXIT
@@ -607,8 +775,10 @@ cmd_start() {
   mkdir -m 700 -- "$INST" "$INST/home" "$INST/runs"
   : >"$INST/stub.log"
   : >"$INST/server.log"
+  # The override is recorded explicitly: build_sha stays null and this marker exists (see the header).
+  if [ "$kind" = override ]; then : >"$INST/BUILD-OVERRIDE"; fi
 
-  # 5. The server's environment: an allowlist, the instance's own home and runs, the mode's stub.
+  # 6. The server's environment: an allowlist, the instance's own home and runs, the build's copy of the mode's stub.
   local server_env=(
     PATH="$server_path"
     HOME="$CALLER_HOME"
@@ -625,7 +795,7 @@ cmd_start() {
     UIQ_SANDBOX_INSTANCE="$INST"
   )
 
-  # 6. Populate. Fixture: start runs the generator itself; local-real: a copy of --source, marked.
+  # 7. Populate. Fixture: start runs the generator itself; local-real: a copy of --source, marked.
   local sha=null
   if [ "$data" = fixture ]; then
     local t0=$SECONDS gen_env=("${server_env[@]}")
@@ -652,7 +822,7 @@ cmd_start() {
   hash_out="$(helper hash "$INST" "${HASH_EXCLUDE[@]}" 2>&1)" || die non-regular-entry "$hash_out"
   if [ "$data" = fixture ]; then sha="$hash_out"; fi
 
-  # 7. One guard over the final environment, just before the server starts.
+  # 8. One guard over the final environment, just before the server starts.
   local kv k val allowed=" PATH HOME TMPDIR HOSTNAME PORT ARIADNE_HOME ARIADNE_RUNS ARIADNE_BIN ARIADNE_STUB_LOG ARIADNE_CURVES_REPO NEXT_TELEMETRY_DISABLED NODE_ENV UIQ_SANDBOX_INSTANCE "
   local inst_real
   inst_real="$(realpath -- "$INST")"
@@ -663,13 +833,15 @@ cmd_start() {
     case "$allowed" in *" $k "*) ;; *) die env-not-allowlist "$k is not in the server allowlist" ;; esac
     case "$k" in
       ARIADNE_BIN)
-        # A regular executable file, not a link, directly in the repository's ui/e2e/fixtures/bin (itself
-        # no link), named as the mode's stub.
-        [ "$val" = "$bin" ] && [ ! -L "$val" ] && [ -f "$val" ] && [ -x "$val" ] &&
-          [ "$(dirname -- "$val")" = "$REPO/ui/e2e/fixtures/bin" ] &&
-          [ "$(realpath -- "$REPO/ui/e2e/fixtures/bin")" = "$REPO/ui/e2e/fixtures/bin" ] &&
+        # A regular executable file, not a link, directly in the stub folder of the build being served
+        # (<build>/bin, or the repository's ui/e2e/fixtures/bin for the override; itself no link), named as
+        # the mode's stub. For a build folder, that stub folder is the build folder's own bin/.
+        { [ "$kind" = override ] || [ "$bin_dir" = "$build_dir/bin" ]; } &&
+          [ "$val" = "$bin" ] && [ ! -L "$val" ] && [ -f "$val" ] && [ -x "$val" ] &&
+          [ "$(dirname -- "$val")" = "$bin_dir" ] &&
+          [ "$(realpath -- "$bin_dir")" = "$bin_dir" ] &&
           [ "$(realpath -- "$val")" = "$val" ] ||
-          die bin-not-mode-stub "the server's ARIADNE_BIN $val is not a regular file in $REPO/ui/e2e/fixtures/bin (a link, or another file)" ;;
+          die bin-not-mode-stub "the server's ARIADNE_BIN $val is not a regular file in $bin_dir (a link, or another file)" ;;
       PATH)
         case ":$val:" in *:/home/* | *:/root/* | *:/tmp/* | *:/var/tmp/* | *::*) die env-not-allowlist "the server's PATH $val holds a home, temp or empty entry" ;; esac ;;
       UIQ_SANDBOX_INSTANCE) [ "$val" = "$inst_real" ] || die instance-not-folder "UIQ_SANDBOX_INSTANCE=$val" ;;
@@ -686,7 +858,7 @@ cmd_start() {
     esac
   done
 
-  # 8. The server, as the leader of its own process group, bound to 127.0.0.1.
+  # 9. The server, as the leader of its own process group, bound to 127.0.0.1.
   (
     exec {LOCK_FD}>&-
     cd -- "$build"
@@ -708,8 +880,8 @@ cmd_start() {
   helper identity "$SERVER_PID" "$INST" || die server-failed "the process on the recorded pid is not this instance's server"
   helper listen-check "$SERVER_PID" "$INST" "$port" || die listener-not-loopback "the instance must listen on 127.0.0.1:$port only"
 
-  # 9. state.json (C6), then its path as the last line of stdout.
-  helper write-state "$INST/state.json" "$INST" "$port" "$SERVER_PID" "$pgid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$mode" "$stub" "$data" "$sha" "$build_dir"
+  # 10. state.json (C6), then its path as the last line of stdout.
+  helper write-state "$INST/state.json" "$INST" "$port" "$SERVER_PID" "$pgid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$mode" "$stub" "$data" "$sha" "$build_sha" "$build_dir"
   STARTED=1
   drop_lock
   note "$mode instance ($stub stub, $data data) at http://127.0.0.1:$port"

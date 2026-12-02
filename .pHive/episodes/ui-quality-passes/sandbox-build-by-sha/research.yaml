@@ -1,0 +1,22 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T06:17:18Z"
+artifacts: []
+notes: >-
+  Read scripts/ui-sandbox.sh and test/ui-sandbox.test.ts (helpers only; not edited), the review marker of
+  sandbox-start-fail-closed, ui/next.config.mjs, ui/package.json, ui/scripts/copy-standalone-assets.mjs,
+  ui/scripts/check-trace.mjs, both stubs, scripts/env.sh and contract C6. Built 635c579 from a clean export
+  (git archive | tar -x into scratch; npm ci at the root, npm ci in ui/, npm run build in ui/), through the
+  lane wrapper: export 1 s, root npm ci 2 s, ui npm ci 12 s, next build about a minute at load 35 to 48.
+  Findings: (1) A clean export builds; the checkout's ui/.next and ui/node_modules are never needed, so
+  `build` works in a workspace under <root>/builds/ and only moves the finished standalone tree. (2) The
+  standalone tree holds ui/ only (server.js, .next with static copied beside it by postbuild, node_modules,
+  package.json); src/read is bundled into the server chunks; no symbolic links; 44 MB. (3) BLOCKER outside
+  this story: at 635c579 postbuild's check-trace.mjs fails ("ui/e2e is in the standalone output"): every
+  page's nft trace lists ../../../e2e/known-failures/viewer-guide/*.json (added by viewer-guide-checks,
+  866dc31), so any real build of the integration branch, the browser suite's web-server build included,
+  fails at postbuild; lane-ui's standalone output at the same commit shows the same e2e folder. (4) Two
+  existing tests constrain the change: AC8 asserts the exact C6 key list (no key may be added) and AC16
+  matches the parser's option list text. (5) The e2e stub resolves the repository from __dirname only on
+  the path that runs bin/ariadne.js, which a sandbox instance never takes, so a copy in the build folder
+  behaves the same.
