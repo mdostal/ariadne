@@ -1,0 +1,32 @@
+step_id: integrate
+status: completed
+timestamp: "2026-12-02T01:46:04Z"
+artifacts:
+  - scripts/ui-quality/simman-public-check.ts
+  - scripts/ui-quality/simman-pre-push.sh
+  - test/ui-quality-simman-public.test.ts
+# For proof-grade-home: the first pin candidate (it writes scenarios/ui-quality/simman.pin; this story does not).
+simman:
+  repository: firefly-events/simman
+  integration_branch: integration/judge
+  base_sha: c7d86435ec949136a93054720089c6fa9eb37c0f
+  head_sha: 9600fbaab8a3ec94722f66c2ded16da925ede2b4
+  worktree: /pantheon/code/worktrees/simman/integration-judge
+  npm_test_at_head: "exit 0, 273 of 273 (227 from the base commit, 46 in engine/__tests__/judge.test.mjs)"
+  canary_test_name: "judge canary: the key reaches no output"
+  package_version: "0.2.0"
+pushes:
+  - remote: "origin (git@github.com:firefly-events/simman.git)"
+    refspec: "HEAD:refs/heads/integration/judge"
+    kind: "new branch, no force"
+    resulting_sha: 9600fbaab8a3ec94722f66c2ded16da925ede2b4
+    public_check: "simman-public-check.ts --range c7d86435ec949136a93054720089c6fa9eb37c0f..9600fbaab8a3ec94722f66c2ded16da925ede2b4: clean, exit 0, run in the same command chain as the push"
+    hook: "simman-pre-push.sh --check held immediately before; a dry run to refs/notes/hook-probe was refused by the hook in this worktree"
+    remote_tags_before: ["v0.1.1 1da9d3385639d13b1c2694b05a930e0d9bc45718", "v0.2.0 c15b52fb4aaafb9b390cd6fb17caa5c3c9916e9b"]
+    remote_tags_after: ["v0.1.1 1da9d3385639d13b1c2694b05a930e0d9bc45718", "v0.2.0 c15b52fb4aaafb9b390cd6fb17caa5c3c9916e9b"]
+remote_heads_after: [feat/fill-wait-file, feat/phone-auth-block, integration/judge, main]
+notes:
+  - "No PR was opened, no tag was pushed, main was not pushed, the pin was not written, and no live provider call was made."
+  - "No workflow ran for the push: CI runs on pushes to main and on PRs to main; the release workflow runs on v* tags."
+  - "The push happened before the story's review step, on the orchestrator's instruction. The branch is append-only, so a review finding is fixed by a further fast-forward commit."
+  - "Author of the SimMan commit: this host's plain git identity (the one already on the account's own public repositories). SimMan's log has a single other author; the commit was not made in that person's name."
