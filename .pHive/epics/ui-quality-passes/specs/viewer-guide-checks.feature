@@ -43,8 +43,9 @@ Feature: Axe, size and reduced-motion checks for the chart viewer and the guide 
   Scenario Outline: Every viewer control is at least 44x44 at phone size
     Given the viewer at phone size with the filters opened
     And the <view> is showing
-    When every visible button, select, text or number input, chip (the label that is a checkbox's
-      hit area) and sortable table header is measured, the close button included
+    When every visible button, link, select, text or number input, chip (the label that is a checkbox's
+      hit area), element with a button or option role and element in the tab order (the sortable table
+      headers among them) is measured, the close button and the panel's route link included
     Then each is at least 44px wide and 44px high
     Or a C8 file viewer-guide/<view>.check-2.json lists phone
 
@@ -72,13 +73,22 @@ Feature: Axe, size and reduced-motion checks for the chart viewer and the guide 
   # ---------- AC4: reduced motion ----------
   Scenario: The viewer runs no animation under reduced motion
     Given the viewer at desktop-suite size in a context with reduced motion emulated
-    And cy.animate on window.ariadneViewer.cy wrapped to record each call's duration
+    And cy.animate, cy.animation and the collection's animate and animation wrapped to record each
+      animation's duration, and cy.animated() and every element's animated() sampled on every frame
     When a node is found by search and opened (it is selected and centred)
     And the flow "help" is chosen from the Flows panel (the graph fits the flow)
     Then the node is selected and the flow is highlighted
-    And no recorded cy.animate call has a duration above zero (a call with no duration counts as
-      Cytoscape's default, which is above zero)
+    And no recorded animation has a duration above zero (one with no duration counts as Cytoscape's
+      default, which is above zero)
+    And nothing is animating on the frame after either action, nor on two frames in a row at any point
     Or viewer-guide/viewer-graph.viewer.reduced-motion.json lists desktop-suite
+
+  Scenario: The reduced-motion check catches a viewer that animates another way
+    Given a scratch copy of the site whose viewer.js starts both animations with
+      cy.animation({..., duration: 250}).play() instead of cy.animate
+    When the same actions run under reduced motion
+    Then the recorder sees two cy.animation calls at 250 ms, the frame sampler sees motion on its own,
+      and the check fails with an assertion error
 
   Scenario: The guide card has no transition under reduced motion
     Given the guide card shown on the host page at phone size with reduced motion emulated
@@ -100,6 +110,12 @@ Feature: Axe, size and reduced-motion checks for the chart viewer and the guide 
     And its computed outline is drawn (style not none, width at least 1px, colour not transparent),
       or its box shadow, border colour or background differs from the unfocused button
     Or viewer-guide/guide-card.guide.stop-focus.json lists phone
+
+  Scenario: The Stop control shows its own focus style when the host page removes outlines
+    Given the guide card on a host page whose stylesheet has ":focus { outline: none }", at phone size
+    When the Stop button is reached with the Tab key
+    Then it shows a visible focus style as above
+    But at landing it shows none, recorded in viewer-guide/guide-card.guide.stop-focus-reset.json naming guide-fixes
 
   Scenario Outline: The card lies inside the viewport
     Given the guide card on the host page at <size> size (<width> wide)
@@ -132,10 +148,22 @@ Feature: Axe, size and reduced-motion checks for the chart viewer and the guide 
       or guide-fixes (guide card), the date recorded and a note naming what fails
     And no other file is in that folder
 
-  Scenario: No known-failure file goes unused
-    Given the known-failure files for the views a test file owns
-    When that file's checks have run
-    Then every file was consulted by its check at every size it lists, in a scheme it names
+  Scenario: No known-failure file is stale, whatever subset of tests runs
+    Given each test file plans the (view, check, size, scheme) runs of its checks as it registers them
+    When the first test of the file starts, under any --test-name-pattern
+    Then every file of the views it owns is covered by a planned run at every size it lists, in its scheme
+    And a file in viewer-guide for any view but viewer-graph, viewer-table and guide-card is rejected
+
+  Scenario: Only an assertion failure is a check failing
+    Given a check whose known-failure file exists
+    When the check throws an error that is not an assertion failure (an axe crash, a closed page)
+    Then the error is rethrown and the test fails, file or no file
+    And the axe scans run outside the check, which only asserts their result
+
+  Scenario: No request leaves the host
+    Given every browser context of both files
+    When a request is made to anything but file:, data:, blob: or http://127.0.0.1
+    Then it is aborted and the test fails, naming it
 
   # ---------- AC7: the C8 rule for node:test ----------
   Scenario: A check that fails with its file present passes

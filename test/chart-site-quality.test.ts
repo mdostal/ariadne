@@ -5,7 +5,7 @@
 // file (contract C8, family viewer-guide) says so; see test/known-failures.ts.
 import { test, before, after, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
@@ -13,7 +13,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import { CHART_DEFAULTS } from '../src/chart-config.ts';
 import { buildSite } from '../src/chart-site.ts';
 import { demoGraph } from './chart-helpers.ts';
-import { KnownFailures, parseKnownFailure, readFamily, type Outcome, type Scheme, type SizeId } from './known-failures.ts';
+import { KnownFailures, parseKnownFailure, readFamily, type CheckRun, type Outcome, type Scheme, type SizeId } from './known-failures.ts';
 
 /** C9 `target_min_px`: the smallest hit area, in CSS pixels, each way. */
 const TARGET_MIN_PX = 44;
@@ -34,15 +34,13 @@ const SCHEMES: readonly Scheme[] = ['light', 'dark'];
 
 const known = new KnownFailures('viewer-guide');
 
-/** Browser checks are registered through this, so the last test knows whether every one of them ran. */
-let planned = 0;
-let ran = 0;
-function checkTest(name: string, fn: (t: TestContext) => Promise<void>): void {
-  planned++;
-  test(name, { timeout: 90_000 }, async (t) => {
-    ran++;
-    await fn(t);
-  });
+/**
+ * Registers a browser check and plans the known-failure runs it makes, so stale files are judged
+ * against the plan whatever subset of the tests a run selects.
+ */
+function checkTest(name: string, runs: Omit<CheckRun, 'family'>[], fn: (t: TestContext) => Promise<void>): void {
+  for (const r of runs) known.plan(r);
+  test(name, { timeout: 90_000 }, fn);
 }
 
 let browser: Browser;
@@ -86,21 +84,41 @@ before(async () => {
   await buildSite({ runs, outDir: site, config: CHART_DEFAULTS, ariadneVersion: 'test' });
 });
 
+// Runs before the first test that runs, whatever --test-name-pattern selects: a known-failure file (or
+// a size it lists) that no planned check covers fails the whole file. node:test can start a root hook
+// while the module is still registering tests, so it waits one turn of the event loop for the plan.
+before(async () => {
+  await new Promise((r) => setImmediate(r));
+  assertFilesPlanned();
+});
+
+function assertFilesPlanned(): void {
+  assert.deepEqual(known.unplanned(VIEWS), [], 'stale known-failure files');
+  for (const kf of known.files.values()) {
+    if ((VIEWS as readonly string[]).includes(kf.view)) assert.equal(kf.fix_story, 'viewer-fixes', `${kf.file} names viewer-fixes`);
+  }
+}
+
 after(async () => {
   await browser?.close();
   if (root) rmSync(root, { recursive: true, force: true });
 });
 
-/** Opens the viewer in a fresh context, runs `fn`, and fails on any page error. */
-async function withViewer(size: Size, scheme: Scheme, extra: { reducedMotion?: 'reduce' }, fn: (page: Page) => Promise<void>): Promise<void> {
-  const ctx: BrowserContext = await browser.newContext({ ...SIZES[size], colorScheme: scheme, ...extra });
+/**
+ * Opens the viewer (from `opts.site`, default the site built above) in a fresh context, runs `fn`, and
+ * fails on any page error and on any request that would leave this host: only file:, data: and blob:
+ * URLs and http://127.0.0.1 are let through; anything else is aborted and fails the test.
+ */
+async function withViewer(size: Size, scheme: Scheme, opts: { reducedMotion?: 'reduce'; site?: string }, fn: (page: Page) => Promise<void>): Promise<void> {
+  const ctx: BrowserContext = await browser.newContext({ ...SIZES[size], colorScheme: scheme, ...(opts.reducedMotion ? { reducedMotion: opts.reducedMotion } : {}) });
   try {
+    const blocked = await guardRequests(ctx);
     // tsx compiles with keepNames, so functions passed to page.evaluate call esbuild's __name helper.
     await ctx.addInitScript('window.__name = (f) => f');
     const page = await ctx.newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.goto('file://' + join(site, 'index.html'));
+    await page.goto('file://' + join(opts.site ?? site, 'index.html'));
     await page.waitForFunction(() => (window as any).ariadneViewer?.cy?.nodes('[!stub]').length > 0);
     // The viewer starts its theme from the OS setting; the Dark toggle is left alone.
     assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-theme')), scheme);
@@ -110,9 +128,23 @@ async function withViewer(size: Size, scheme: Scheme, extra: { reducedMotion?: '
     }
     await fn(page);
     assert.deepEqual(errors, []);
+    assert.deepEqual(blocked, [], 'requests that would leave this host');
   } finally {
     await ctx.close();
   }
+}
+
+/** Aborts every request but file:, data:, blob: and http://127.0.0.1; returns the list of aborted URLs. */
+async function guardRequests(ctx: BrowserContext): Promise<string[]> {
+  const blocked: string[] = [];
+  await ctx.route(() => true, (route) => {
+    const url = new URL(route.request().url());
+    const local = ['file:', 'data:', 'blob:'].includes(url.protocol) || (url.protocol === 'http:' && url.hostname === '127.0.0.1');
+    if (local) return route.fallback();
+    blocked.push(url.href);
+    return route.abort('blockedbyclient');
+  });
+  return blocked;
 }
 
 /** The graph view with a heavy screen's details panel open (its tags, screenshot and close button). */
@@ -145,7 +177,12 @@ test('known-failure rule: an expected failure passes, a hold with a file fails, 
     writeFileSync(join(tmp, 'viewer-guide/viewer-graph.check-3.json'), JSON.stringify(file({ view: 'viewer-graph', check: 'check-3', sizes: ['phone'] })));
     writeFileSync(join(tmp, 'viewer-guide/viewer-graph.viewer.axe.json'), JSON.stringify(file({ view: 'viewer-graph', check: 'viewer.axe', sizes: ['phone'], scheme: 'dark' })));
     const kf = new KnownFailures('viewer-guide', tmp);
-    const fails = () => { throw new Error('legend at 10px'); };
+    for (const size of ['phone', 'desktop-suite'] as const) {
+      for (const scheme of [null, 'light', 'dark'] as const) {
+        for (const view of ['viewer-graph', 'viewer-table']) for (const check of ['check-3', 'viewer.axe']) kf.plan({ view, check, size, scheme });
+      }
+    }
+    const fails = () => assert.fail('legend at 10px');
     const holds = () => {};
 
     // 1. fails, file present: passes
@@ -167,9 +204,56 @@ test('known-failure rule: an expected failure passes, a hold with a file fails, 
     assert.equal((await kf.run({ view: 'viewer-graph', check: 'viewer.axe', size: 'phone', scheme: 'dark' }, fails)).status, 'expected-failure');
     await assert.rejects(kf.run({ view: 'viewer-graph', check: 'viewer.axe', size: 'phone', scheme: 'light' }, fails), /does not list phone in dark/);
     assert.equal((await kf.run({ view: 'viewer-graph', check: 'viewer.axe', size: 'phone', scheme: 'light' }, holds)).status, 'held');
-    // every file was consulted at its sizes; a fresh reader has consulted none
-    assert.deepEqual(kf.unused(['viewer-graph']), []);
-    assert.equal(new KnownFailures('viewer-guide', tmp).unused(['viewer-graph']).length, 2);
+    // a run that was never planned is refused
+    await assert.rejects(kf.run({ view: 'viewer-graph', check: 'check-2', size: 'phone', scheme: null }, holds), /was not planned/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('known-failure rule: only an assertion failure counts; any other error is rethrown, file or no file', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'ariadne-known-failures-'));
+  try {
+    mkdirSync(join(tmp, 'viewer-guide'));
+    writeFileSync(join(tmp, 'viewer-guide/viewer-graph.viewer.axe.json'), JSON.stringify({
+      schema: 1, family: 'viewer-guide', view: 'viewer-graph', check: 'viewer.axe', sizes: ['phone'], scheme: null, fix_story: 'viewer-fixes', recorded: '2026-12-02', note: '',
+    }));
+    const kf = new KnownFailures('viewer-guide', tmp);
+    const withFile = { view: 'viewer-graph', check: 'viewer.axe', size: 'phone', scheme: null } as const;
+    const noFile = { view: 'viewer-table', check: 'viewer.axe', size: 'phone', scheme: null } as const;
+    kf.plan(withFile);
+    kf.plan(noFile);
+    const crash = () => { throw new TypeError('axe.run is not a function'); };
+    // A crash is not the expected failure, even with a file present.
+    await assert.rejects(kf.run(withFile, crash), (e: Error) => e instanceof TypeError && e.message === 'axe.run is not a function');
+    await assert.rejects(kf.run(noFile, crash), (e: Error) => e instanceof TypeError);
+    await assert.rejects(kf.run(withFile, async () => { throw new Error('page closed'); }), /^Error: page closed$/m);
+    // An AssertionError, or anything carrying node:assert's ERR_ASSERTION code, is.
+    assert.equal((await kf.run(withFile, () => assert.equal(1, 2))).status, 'expected-failure');
+    assert.equal((await kf.run(withFile, () => { throw Object.assign(new Error('x'), { code: 'ERR_ASSERTION' }); })).status, 'expected-failure');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('known-failure files: a stale file is found from the plan, and the viewer-guide family takes only its three views', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'ariadne-known-failures-'));
+  try {
+    mkdirSync(join(tmp, 'viewer-guide'));
+    const f = (view: string, check: string, sizes: string[]) => writeFileSync(join(tmp, `viewer-guide/${view}.${check}.json`), JSON.stringify({
+      schema: 1, family: 'viewer-guide', view, check, sizes, scheme: null, fix_story: 'viewer-fixes', recorded: '2026-12-02', note: '',
+    }));
+    f('viewer-graph', 'check-3', ['phone', 'tablet']);
+    f('viewer-graph', 'check-9', ['phone']);
+    const kf = new KnownFailures('viewer-guide', tmp);
+    // Planned, not run: the plan alone decides, so a filtered run cannot hide a stale file.
+    kf.plan({ view: 'viewer-graph', check: 'check-3', size: 'phone', scheme: null });
+    assert.deepEqual(kf.unplanned(['viewer-graph']).map((x) => x.replace(/^.*viewer-guide\//, '')), [
+      'viewer-graph.check-3.json lists tablet, where no check of viewer-graph check-3 is planned',
+      'viewer-graph.check-9.json lists phone, where no check of viewer-graph check-9 is planned',
+    ]);
+    f('home', 'check-2', ['phone']);
+    assert.throws(() => new KnownFailures('viewer-guide', tmp), /viewer-guide\/home\.check-2\.json: view "home" is not in family viewer-guide/);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -209,12 +293,13 @@ test('known-failure reader rejects an unknown schema, an unknown key and other m
 for (const view of VIEWS) {
   for (const size of Object.keys(SIZES) as Size[]) {
     for (const scheme of SCHEMES) {
-      checkTest(`${view}: axe (WCAG 2.1 AA, 2.2 AA) at ${size}, ${scheme}`, async (t) => {
+      checkTest(`${view}: axe (WCAG 2.1 AA, 2.2 AA) at ${size}, ${scheme}`, [{ view, check: 'viewer.axe', size, scheme }], async (t) => {
         await withViewer(size, scheme, {}, async (page) => {
           await show(view, page);
-          note(t, await known.run({ view, check: 'viewer.axe', size, scheme }, async () => {
-            const r = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
-            const found = r.violations.map((v) => `${v.id} (${v.impact}, ${v.nodes.length}): ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`);
+          // The scan runs outside the check: a scanner error fails the test, file or no file.
+          const r = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+          const found = r.violations.map((v) => `${v.id} (${v.impact}, ${v.nodes.length}): ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`);
+          note(t, await known.run({ view, check: 'viewer.axe', size, scheme }, () => {
             assert.deepEqual(found, [], `axe violations:\n${found.join('\n')}`);
           }));
         });
@@ -226,13 +311,15 @@ for (const view of VIEWS) {
 // ---------- check 2: target size at phone ----------
 
 for (const view of VIEWS) {
-  checkTest(`${view}: check 2, every control at least ${TARGET_MIN_PX}x${TARGET_MIN_PX} at phone`, async (t) => {
+  checkTest(`${view}: check 2, every control at least ${TARGET_MIN_PX}x${TARGET_MIN_PX} at phone`, [{ view, check: 'check-2', size: 'phone', scheme: null }], async (t) => {
     await withViewer('phone', 'light', {}, async (page) => {
       await show(view, page);
       const targets = await page.evaluate(() => {
-        // Buttons (the close button and the panel's link buttons among them), selects, text and number
-        // inputs, sortable headers, and chips: a chip's label is the hit area of the checkbox it holds.
-        const sel = 'button, select, input:not([type=checkbox]):not([type=radio]):not([type=hidden]), .chip, th[tabindex], ' +
+        // Buttons (the close button and the panel's link buttons among them), links, selects, text and
+        // number inputs, anything with a button or option role or in the tab order (the sortable headers
+        // among them), and chips: a chip's label is the hit area of the checkbox it holds.
+        const sel = 'button, a[href], select, input:not([type=checkbox]):not([type=radio]):not([type=hidden]), .chip, ' +
+          '[role=button], [role=option], [tabindex]:not([tabindex="-1"]), ' +
           'input[type=checkbox]:not(.chip input), input[type=radio]:not(.chip input)';
         const desc = (e: Element) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.classList.length ? '.' + [...e.classList].join('.') : '') +
           ((e.textContent ?? '').trim() ? ` "${(e.textContent ?? '').trim().slice(0, 24)}"` : (e.getAttribute('aria-label') ? ` [${e.getAttribute('aria-label')}]` : ''));
@@ -243,6 +330,7 @@ for (const view of VIEWS) {
       });
       assert.ok(targets.length >= 5, `found the controls (${targets.length})`);
       if (view === 'viewer-graph') assert.ok(targets.some((x) => x.what.startsWith('button#close-panel')), 'the close button is measured');
+      if (view === 'viewer-graph') assert.ok(targets.some((x) => x.what.startsWith('a "/settings"')), 'the route link is measured');
       if (view === 'viewer-table') assert.ok(targets.some((x) => x.what.startsWith('th')), 'the sort headers are measured');
       note(t, await known.run({ view, check: 'check-2', size: 'phone', scheme: null }, () => {
         const small = targets.filter((x) => x.w < TARGET_MIN_PX || x.h < TARGET_MIN_PX).map((x) => `${x.what} ${x.w}x${x.h}`);
@@ -256,7 +344,7 @@ for (const view of VIEWS) {
 
 for (const view of VIEWS) {
   for (const size of Object.keys(SIZES) as Size[]) {
-    checkTest(`${view}: check 3, no text under ${TEXT_MIN_REM}rem at ${size}`, async (t) => {
+    checkTest(`${view}: check 3, no text under ${TEXT_MIN_REM}rem at ${size}`, [{ view, check: 'check-3', size, scheme: null }], async (t) => {
       await withViewer(size, 'light', {}, async (page) => {
         await show(view, page);
         const read = await page.evaluate((minRem) => {
@@ -291,45 +379,119 @@ for (const view of VIEWS) {
 
 // ---------- reduced motion ----------
 
-checkTest('viewer-graph: under reduced motion, selecting a node and fitting a flow run no cy.animate with a duration', async (t) => {
+interface Motion {
+  /** Each animation started through Cytoscape's API: the method and its duration (null: the default). */
+  anims: { via: string; duration: number | null }[];
+  /** Whether the viewport or an element was animating on two frames in a row at any point. */
+  sawMotion: boolean;
+  /** Whether anything was animating on the next frame after each action. */
+  afterAction: boolean[];
+  /** The recorder and the frame sampler were still in place at the end. */
+  still: boolean;
+}
+
+/**
+ * Selects and centres a node (search, then Enter) and fits a flow (the Flows panel, then the flow's
+ * name), and reports what moved. Two views of motion: every animation started through cy.animate,
+ * cy.animation and a collection's animate and animation (with its duration), and the canvas itself
+ * (cy.animated() and cy.elements().animated(), sampled on every frame and on the frame after each
+ * action). A duration-0 animation ends within one frame, so motion is counted on two frames in a row.
+ */
+async function measureMotion(page: Page): Promise<Motion> {
+  await page.evaluate(() => {
+    const w = window as any;
+    const cy = w.ariadneViewer.cy;
+    w.__anims = [];
+    w.__sawMotion = false;
+    const dur = (a: any, b: any) => (b && b.duration !== undefined ? b.duration : a && a.duration !== undefined ? a.duration : null);
+    let inside = 0; // cy.animate may start its animation through cy.animation: record the call once
+    const wrap = (obj: any, name: string, via: string) => {
+      const orig = obj[name];
+      obj[name] = function (this: unknown, a: any, b: any) {
+        if (!inside) w.__anims.push({ via, duration: dur(a, b) });
+        inside++;
+        try { return orig.apply(this, arguments as any); } finally { inside--; }
+      };
+      obj[name].__recording = true;
+    };
+    wrap(cy, 'animate', 'cy.animate');
+    wrap(cy, 'animation', 'cy.animation');
+    const proto = Object.getPrototypeOf(cy.collection());
+    wrap(proto, 'animate', 'eles.animate');
+    wrap(proto, 'animation', 'eles.animation');
+    let run = 0;
+    const tick = () => {
+      const c = w.ariadneViewer.cy;
+      run = c.animated() || c.elements().animated() || c.elements().some((e: any) => e.animated()) ? run + 1 : 0;
+      if (run >= 2) w.__sawMotion = true;
+      w.__sampling = requestAnimationFrame(tick);
+    };
+    w.__sampling = requestAnimationFrame(tick);
+  });
+  const nextFrame = () => page.evaluate(() => new Promise<boolean>((r) => requestAnimationFrame(() => {
+    const c = (window as any).ariadneViewer.cy;
+    r(c.animated() || c.elements().animated() || c.elements().some((e: any) => e.animated()));
+  })));
+  const afterAction: boolean[] = [];
+  await page.fill('#search', 'sett');
+  await page.press('#search', 'Enter');
+  afterAction.push(await nextFrame());
+  await page.waitForFunction(() => (window as any).ariadneViewer.cy.$(':selected').id() === 'settings');
+  await page.click('#flows-btn');
+  await page.locator('#panel button.link', { hasText: 'help' }).click();
+  afterAction.push(await nextFrame());
+  await page.waitForFunction(() => (window as any).ariadneViewer.state.flow === 'help');
+  // Let a 250 ms animation (the viewer's own) run its course while the sampler watches.
+  await page.waitForTimeout(400);
+  return page.evaluate((after) => {
+    const w = window as any;
+    const cy = w.ariadneViewer.cy;
+    const still = !!(cy.animate.__recording && cy.animation.__recording && Object.getPrototypeOf(cy.collection()).animate.__recording);
+    return { anims: w.__anims, sawMotion: w.__sawMotion, afterAction: after, still };
+  }, afterAction);
+}
+
+function assertNoMotion(m: Motion): void {
+  const timed = m.anims.filter((a) => !(typeof a.duration === 'number' && a.duration <= 0));
+  assert.deepEqual(
+    { timedAnimations: timed, canvasMoved: m.sawMotion, movingAfterAction: m.afterAction.filter(Boolean).length },
+    { timedAnimations: [], canvasMoved: false, movingAfterAction: 0 },
+    `motion under reduced motion: ${timed.length} of ${m.anims.length} animations with a duration (${timed.map((a) => `${a.via} ${a.duration ?? 'default'} ms`).join(', ')}); ` +
+    `canvas animating on consecutive frames: ${m.sawMotion}; animating on the frame after each action: ${JSON.stringify(m.afterAction)}`,
+  );
+}
+
+checkTest('viewer-graph: under reduced motion, selecting a node and fitting a flow animate nothing', [{ view: 'viewer-graph', check: 'viewer.reduced-motion', size: 'desktop-suite', scheme: null }], async (t) => {
   await withViewer('desktop-suite', 'light', { reducedMotion: 'reduce' }, async (page) => {
     assert.equal(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches), true);
-    // Record each cy.animate call's duration (no duration means Cytoscape's default, which is not zero).
-    await page.evaluate(() => {
-      const w = window as any;
-      const cy = w.ariadneViewer.cy;
-      const orig = cy.animate;
-      w.__anims = [];
-      cy.animate = function (this: unknown, a: any, b: any) {
-        const d = b && b.duration !== undefined ? b.duration : a && a.duration !== undefined ? a.duration : null;
-        w.__anims.push(d);
-        return orig.apply(this, arguments as any);
-      };
-      cy.animate.__recording = true;
-    });
-    // Select and centre a node: search, then Enter.
-    await page.fill('#search', 'sett');
-    await page.press('#search', 'Enter');
-    await page.waitForFunction(() => (window as any).ariadneViewer.cy.$(':selected').id() === 'settings');
-    // Fit a flow: the Flows panel, then the flow's name.
-    await page.click('#flows-btn');
-    await page.locator('#panel button.link', { hasText: 'help' }).click();
-    await page.waitForFunction(() => (window as any).ariadneViewer.state.flow === 'help');
-    const rec = await page.evaluate(() => ({ anims: (window as any).__anims as (number | null)[], still: !!(window as any).ariadneViewer.cy.animate.__recording }));
-    assert.ok(rec.still, 'the recorder stayed on the Cytoscape instance');
-    note(t, await known.run({ view: 'viewer-graph', check: 'viewer.reduced-motion', size: 'desktop-suite', scheme: null }, () => {
-      const moving = rec.anims.filter((d) => !(typeof d === 'number' && d <= 0));
-      assert.deepEqual(moving, [], `${moving.length} of ${rec.anims.length} cy.animate calls run with a duration under reduced motion: ${JSON.stringify(rec.anims)} ms`);
-    }));
+    const m = await measureMotion(page);
+    assert.ok(m.still, 'the recorder stayed on the Cytoscape instance');
+    note(t, await known.run({ view: 'viewer-graph', check: 'viewer.reduced-motion', size: 'desktop-suite', scheme: null }, () => assertNoMotion(m)));
   });
 });
 
-test('every viewer known-failure file was used at each size it lists', (t) => {
-  // A filtered run (--test-name-pattern) leaves checks out; their files are then not judged here.
-  if (ran < planned) return t.skip(`${planned - ran} of ${planned} checks did not run`);
-  assert.deepEqual(known.unused(VIEWS), []);
-  for (const kf of known.files.values()) {
-    if (!(VIEWS as readonly string[]).includes(kf.view)) continue;
-    assert.equal(kf.fix_story, 'viewer-fixes', `${kf.file} names viewer-fixes`);
-  }
+test('reduced-motion check: a viewer that animates through cy.animation(...).play() instead is still caught', { timeout: 90_000 }, async () => {
+  // A scratch copy of the site with both cy.animate calls (viewer.js:315 and :445) swapped for
+  // cy.animation({..., duration: 250}).play(); the viewer still animates, so the check must fail.
+  const copy = join(root, 'site-animation-swap');
+  cpSync(site, copy, { recursive: true });
+  const js = readFileSync(join(copy, 'viewer.js'), 'utf8');
+  let swaps = 0;
+  const swapped = js.replace(/cy\.animate\((\{[\s\S]*?\}), \{ duration: 250 \}\)/g, (_all, props: string) => {
+    swaps++;
+    return `cy.animation(Object.assign(${props}, { duration: 250 })).play()`;
+  });
+  assert.equal(swaps, 2, 'both cy.animate calls were swapped');
+  assert.doesNotMatch(swapped, /cy\.animate\(/);
+  writeFileSync(join(copy, 'viewer.js'), swapped);
+  await withViewer('desktop-suite', 'light', { reducedMotion: 'reduce', site: copy }, async (page) => {
+    const m = await measureMotion(page);
+    assert.deepEqual(m.anims, [{ via: 'cy.animation', duration: 250 }, { via: 'cy.animation', duration: 250 }]);
+    assert.equal(m.sawMotion, true, 'the canvas sampler saw the motion on its own');
+    assert.throws(() => assertNoMotion(m), (e: unknown) => e instanceof assert.AssertionError);
+  });
+});
+
+test('every viewer known-failure file is covered by a planned check (judged before the first test too)', () => {
+  assertFilesPlanned();
 });

@@ -15,7 +15,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import { ask, clientBundle } from '../src/guide-server.ts';
 import type { RouteAnswer } from '../src/guide.ts';
 import { guideConfig, guideGraph } from './guide-helpers.ts';
-import { KnownFailures, type Outcome, type Scheme, type SizeId } from './known-failures.ts';
+import { KnownFailures, type CheckRun, type Outcome, type Scheme, type SizeId } from './known-failures.ts';
 
 /** C9 `target_min_px`: the smallest hit area, in CSS pixels, each way. */
 const TARGET_MIN_PX = 44;
@@ -30,10 +30,14 @@ const SIZES = {
 type Size = keyof typeof SIZES;
 const VIEW = 'guide-card';
 
-/** The home screen of guideGraph: its nav links and the two buttons it recorded. */
-const HOST_PAGE = `<!doctype html>
+/**
+ * The home screen of guideGraph: its nav links and the two buttons it recorded. `/reset` serves the
+ * same page with a common host-page reset, `:focus { outline: none }`, so the card cannot lean on the
+ * browser's default focus ring.
+ */
+const hostPage = (head = '') => `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>App home</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>App home</title>${head}</head>
 <body>
 <header><nav aria-label="Main"><a href="/">Home</a> <a href="/pricing">Pricing</a> <a href="/about">About</a></nav></header>
 <main>
@@ -48,15 +52,13 @@ const HOST_PAGE = `<!doctype html>
 
 const known = new KnownFailures('viewer-guide');
 
-/** Browser checks are registered through this, so the last test knows whether every one of them ran. */
-let planned = 0;
-let ran = 0;
-function checkTest(name: string, fn: (t: TestContext) => Promise<void>): void {
-  planned++;
-  test(name, { timeout: 60_000 }, async (t) => {
-    ran++;
-    await fn(t);
-  });
+/**
+ * Registers a browser check and plans the known-failure runs it makes, so stale files are judged
+ * against the plan whatever subset of the tests a run selects.
+ */
+function checkTest(name: string, runs: Omit<CheckRun, 'family'>[], fn: (t: TestContext) => Promise<void>): void {
+  for (const r of runs) known.plan(r);
+  test(name, { timeout: 60_000 }, fn);
 }
 
 let host: Server;
@@ -73,7 +75,9 @@ before(async () => {
   host = createServer((req, res) => {
     const path = new URL(req.url ?? '/', 'http://x').pathname;
     if (path === '/') {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(HOST_PAGE);
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(hostPage());
+    } else if (path === '/reset') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(hostPage('<style>:focus { outline: none; }</style>'));
     } else if (path === '/client.js') {
       res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' }).end(bundle);
     } else {
@@ -85,6 +89,19 @@ before(async () => {
   browser = await chromium.launch();
 });
 
+// Runs before the first test that runs, whatever --test-name-pattern selects: a known-failure file (or
+// a size it lists) that no planned check covers fails the whole file. node:test can start a root hook
+// while the module is still registering tests, so it waits one turn of the event loop for the plan.
+before(async () => {
+  await new Promise((r) => setImmediate(r));
+  assertFilesPlanned();
+});
+
+function assertFilesPlanned(): void {
+  assert.deepEqual(known.unplanned([VIEW]), [], 'stale known-failure files');
+  for (const kf of known.files.values()) if (kf.view === VIEW) assert.equal(kf.fix_story, 'guide-fixes', `${kf.file} names guide-fixes`);
+}
+
 after(async () => {
   await browser?.close();
   if (host) await new Promise<void>((r) => host.close(() => r()));
@@ -92,17 +109,27 @@ after(async () => {
 
 /**
  * Opens the host page in a fresh context, shows the built-in card for step 1, runs `fn`. With `lost`,
- * the step's control is removed first, so the card shows the longer "can't find" message instead.
+ * the step's control is removed first, so the card shows the longer "can't find" message instead; with
+ * `reset`, the host page removes focus outlines. Fails on any page error and on any request that would
+ * leave this host: only file:, data:, blob: and http://127.0.0.1 are let through.
  */
-async function withCard(size: Size, opts: { scheme?: Scheme; reducedMotion?: 'reduce'; lost?: boolean }, fn: (page: Page) => Promise<void>): Promise<void> {
+async function withCard(size: Size, opts: { scheme?: Scheme; reducedMotion?: 'reduce'; lost?: boolean; reset?: boolean }, fn: (page: Page) => Promise<void>): Promise<void> {
   const ctx: BrowserContext = await browser.newContext({ ...SIZES[size], colorScheme: opts.scheme ?? 'light', reducedMotion: opts.reducedMotion ?? 'no-preference' });
   try {
+    const blocked: string[] = [];
+    await ctx.route(() => true, (route) => {
+      const url = new URL(route.request().url());
+      const local = ['file:', 'data:', 'blob:'].includes(url.protocol) || (url.protocol === 'http:' && url.hostname === '127.0.0.1');
+      if (local) return route.fallback();
+      blocked.push(url.href);
+      return route.abort('blockedbyclient');
+    });
     // tsx compiles with keepNames, so functions passed to page.evaluate call esbuild's __name helper.
     await ctx.addInitScript('window.__name = (f) => f');
     const page = await ctx.newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.goto(hostUrl);
+    await page.goto(opts.reset ? `${hostUrl}reset` : hostUrl);
     await page.addScriptTag({ url: `${hostUrl}client.js` });
     if (opts.lost) await page.evaluate(() => document.getElementById('open-menu')!.remove());
     // No server: the walk is the answer above, and nothing is reported anywhere.
@@ -128,6 +155,7 @@ async function withCard(size: Size, opts: { scheme?: Scheme; reducedMotion?: 're
     }, null, { polling: 'raf', timeout: 10_000 });
     await fn(page);
     assert.deepEqual(errors, []);
+    assert.deepEqual(blocked, [], 'requests that would leave this host');
   } finally {
     await ctx.close();
   }
@@ -140,7 +168,7 @@ function note(t: { diagnostic: (m: string) => void }, out: Outcome): void {
   if (out.status === 'expected-failure') t.diagnostic(`expected failure, ${relative(process.cwd(), out.file)}: ${out.message.replace(/\s*\n\s*/g, '; ').slice(0, 400)}`);
 }
 
-checkTest(`guide-card: check 2, the Stop control is at least ${TARGET_MIN_PX}x${TARGET_MIN_PX} at phone`, async (t) => {
+checkTest(`guide-card: check 2, the Stop control is at least ${TARGET_MIN_PX}x${TARGET_MIN_PX} at phone`, [{ view: VIEW, check: 'check-2', size: 'phone', scheme: null }], async (t) => {
   await withCard('phone', {}, async (page) => {
     const b = await stop(page).boundingBox();
     assert.ok(b, 'the Stop control is on screen');
@@ -150,33 +178,44 @@ checkTest(`guide-card: check 2, the Stop control is at least ${TARGET_MIN_PX}x${
   });
 });
 
-checkTest('guide-card: the Stop control shows a visible focus style when reached by keyboard, at phone', async (t) => {
+/** Tabs to the Stop control and asserts it shows a visible focus style (throws an AssertionError if not). */
+async function stopFocus(page: Page): Promise<() => void> {
+  const look = () => stop(page).evaluate((b) => {
+    const s = getComputedStyle(b);
+    return { outlineStyle: s.outlineStyle, outlineWidth: s.outlineWidth, outlineColor: s.outlineColor, boxShadow: s.boxShadow, borderColor: s.borderColor, background: s.backgroundColor };
+  });
+  const before = await look();
+  let reached = false;
+  for (let i = 0; i < 20 && !reached; i++) {
+    await page.keyboard.press('Tab');
+    reached = await stop(page).evaluate((b) => document.activeElement === b);
+  }
+  const focused = await look();
+  const visible = reached && await stop(page).evaluate((b) => b.matches(':focus-visible'));
+  return () => {
+    assert.ok(reached, 'Tab reaches the Stop control');
+    assert.ok(visible, 'the Stop control matches :focus-visible');
+    const transparent = (c: string) => /rgba\(.*,\s*0\)$/.test(c) || c === 'transparent';
+    const outline = focused.outlineStyle !== 'none' && parseFloat(focused.outlineWidth) >= 1 && !transparent(focused.outlineColor);
+    const changed = focused.boxShadow !== before.boxShadow || focused.borderColor !== before.borderColor || focused.background !== before.background;
+    assert.ok(outline || changed, `no visible focus style: ${JSON.stringify({ before, focused })}`);
+  };
+}
+
+checkTest('guide-card: the Stop control shows a visible focus style when reached by keyboard, at phone', [{ view: VIEW, check: 'guide.stop-focus', size: 'phone', scheme: null }], async (t) => {
   await withCard('phone', {}, async (page) => {
-    const look = () => stop(page).evaluate((b) => {
-      const s = getComputedStyle(b);
-      return { outlineStyle: s.outlineStyle, outlineWidth: s.outlineWidth, outlineColor: s.outlineColor, boxShadow: s.boxShadow, borderColor: s.borderColor, background: s.backgroundColor };
-    });
-    const before = await look();
-    let reached = false;
-    for (let i = 0; i < 20 && !reached; i++) {
-      await page.keyboard.press('Tab');
-      reached = await stop(page).evaluate((b) => document.activeElement === b);
-    }
-    const focused = await look();
-    const visible = reached && await stop(page).evaluate((b) => b.matches(':focus-visible'));
-    note(t, await known.run({ view: VIEW, check: 'guide.stop-focus', size: 'phone', scheme: null }, () => {
-      assert.ok(reached, 'Tab reaches the Stop control');
-      assert.ok(visible, 'the Stop control matches :focus-visible');
-      const transparent = (c: string) => /rgba\(.*,\s*0\)$/.test(c) || c === 'transparent';
-      const outline = focused.outlineStyle !== 'none' && parseFloat(focused.outlineWidth) >= 1 && !transparent(focused.outlineColor);
-      const changed = focused.boxShadow !== before.boxShadow || focused.borderColor !== before.borderColor || focused.background !== before.background;
-      assert.ok(outline || changed, `no visible focus style: ${JSON.stringify({ before, focused })}`);
-    }));
+    note(t, await known.run({ view: VIEW, check: 'guide.stop-focus', size: 'phone', scheme: null }, await stopFocus(page)));
+  });
+});
+
+checkTest('guide-card: the Stop control shows its own focus style on a host page that removes outlines, at phone', [{ view: VIEW, check: 'guide.stop-focus-reset', size: 'phone', scheme: null }], async (t) => {
+  await withCard('phone', { reset: true }, async (page) => {
+    note(t, await known.run({ view: VIEW, check: 'guide.stop-focus-reset', size: 'phone', scheme: null }, await stopFocus(page)));
   });
 });
 
 for (const size of Object.keys(SIZES) as Size[]) {
-  checkTest(`guide-card: the card lies inside the viewport at ${size} (${SIZES[size].viewport.width} wide)`, async (t) => {
+  checkTest(`guide-card: the card lies inside the viewport at ${size} (${SIZES[size].viewport.width} wide)`, [{ view: VIEW, check: 'guide.card-width', size, scheme: null }], async (t) => {
     // Two cards: a step beside its control, and the longer message shown, centred, when the control is gone.
     const boxes: { card: string; left: number; top: number; right: number; bottom: number }[] = [];
     for (const lost of [false, true]) {
@@ -196,7 +235,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
   });
 }
 
-checkTest('guide-card: under reduced motion neither the ring nor the card has a transition, at phone', async (t) => {
+checkTest('guide-card: under reduced motion neither the ring nor the card has a transition, at phone', [{ view: VIEW, check: 'guide.reduced-motion', size: 'phone', scheme: null }], async (t) => {
   await withCard('phone', { reducedMotion: 'reduce' }, async (page) => {
     assert.equal(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches), true);
     const read = await page.evaluate(() => ['ring', 'card'].map((k) => {
@@ -211,20 +250,18 @@ checkTest('guide-card: under reduced motion neither the ring nor the card has a 
 });
 
 for (const scheme of ['light', 'dark'] as const) {
-  checkTest(`guide-card: axe (WCAG 2.1 AA, 2.2 AA) of the card at phone, ${scheme}`, async (t) => {
+  checkTest(`guide-card: axe (WCAG 2.1 AA, 2.2 AA) of the card at phone, ${scheme}`, [{ view: VIEW, check: 'guide.axe', size: 'phone', scheme }], async (t) => {
     await withCard('phone', { scheme }, async (page) => {
-      note(t, await known.run({ view: VIEW, check: 'guide.axe', size: 'phone', scheme }, async () => {
-        const r = await new AxeBuilder({ page }).include('[data-ariadne-guide]').withTags(AXE_TAGS).analyze();
-        const found = r.violations.map((v) => `${v.id} (${v.impact}, ${v.nodes.length}): ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`);
+      // The scan runs outside the check: a scanner error fails the test, file or no file.
+      const r = await new AxeBuilder({ page }).include('[data-ariadne-guide]').withTags(AXE_TAGS).analyze();
+      const found = r.violations.map((v) => `${v.id} (${v.impact}, ${v.nodes.length}): ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`);
+      note(t, await known.run({ view: VIEW, check: 'guide.axe', size: 'phone', scheme }, () => {
         assert.deepEqual(found, [], `axe violations:\n${found.join('\n')}`);
       }));
     });
   });
 }
 
-test('every guide-card known-failure file was used at each size it lists', (t) => {
-  // A filtered run (--test-name-pattern) leaves checks out; their files are then not judged here.
-  if (ran < planned) return t.skip(`${planned - ran} of ${planned} checks did not run`);
-  assert.deepEqual(known.unused([VIEW]), []);
-  for (const kf of known.files.values()) if (kf.view === VIEW) assert.equal(kf.fix_story, 'guide-fixes', `${kf.file} names guide-fixes`);
+test('every guide-card known-failure file is covered by a planned check (judged before the first test too)', () => {
+  assertFilesPlanned();
 });

@@ -7,7 +7,9 @@
 // Rule: while a file exists, its check is expected to fail at the sizes it lists (and in its scheme,
 // when one is set). A check that holds there while the file exists fails the run and names the file to
 // delete. With no file, a failing check fails the run. A reader rejects an unknown schema and an
-// unknown key.
+// unknown key. Only an assertion failure counts as the check failing: any other error (a crashed page,
+// a broken scanner) is rethrown, file or no file.
+import { AssertionError } from 'node:assert';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +27,11 @@ export const C1_VIEWS = [
   'home', 'set', 'features', 'flows-table', 'flow-detail', 'suggestions', 'viewport-compare', 'states-table', 'state-detail',
   'app-overview', 'app-graph', 'progress', 'job', 'priorities', 'not-found', 'viewer-graph', 'viewer-table', 'guide-card',
 ] as const;
+
+/** Families whose views are fixed: a file for any other view is rejected. */
+export const FAMILY_VIEWS: Partial<Record<(typeof C8_FAMILIES)[number], readonly string[]>> = {
+  'viewer-guide': ['viewer-graph', 'viewer-table', 'guide-card'],
+};
 
 export type SizeId = (typeof C15_SIZES)[number];
 export type Scheme = 'light' | 'dark';
@@ -56,6 +63,8 @@ export function parseKnownFailure(text: string, family: string, name: string): K
   if (!(C8_FAMILIES as readonly unknown[]).includes(o.family)) fail(`unknown family ${JSON.stringify(o.family)}`);
   if (o.family !== family) fail(`family "${String(o.family)}" is not its folder's ("${family}")`);
   if (!(C1_VIEWS as readonly unknown[]).includes(o.view)) fail(`unknown view ${JSON.stringify(o.view)}`);
+  const views = FAMILY_VIEWS[family as (typeof C8_FAMILIES)[number]];
+  if (views && !views.includes(o.view as string)) fail(`view "${String(o.view)}" is not in family ${family} (${views.join(', ')})`);
   if (typeof o.check !== 'string' || !CHECK_RE.test(o.check)) fail(`check ${JSON.stringify(o.check)} is neither check-1..check-11 nor a dotted test id`);
   if (name !== `${String(o.view)}.${String(o.check)}.json`) fail(`file name must be "${String(o.view)}.${String(o.check)}.json"`);
   if (!Array.isArray(o.sizes) || !o.sizes.length) fail('sizes must be a non-empty list of C15 ids');
@@ -93,20 +102,34 @@ export interface CheckRun {
 
 export type Outcome = { status: 'held' } | { status: 'expected-failure'; file: string; message: string };
 
+/** An assertion failure (node:assert), the only kind of error that counts as a check failing. */
+export function isAssertionFailure(e: unknown): boolean {
+  return e instanceof AssertionError || (typeof e === 'object' && e !== null && (e as { code?: unknown }).code === 'ERR_ASSERTION');
+}
+
+const sameRun = (a: Omit<CheckRun, 'family'>, b: Omit<CheckRun, 'family'>) =>
+  a.view === b.view && a.check === b.check && a.size === b.size && a.scheme === b.scheme;
+
 /**
- * Keeps the files of one family and applies the C8 rule to each check run. It also records which
- * files and sizes were consulted, so a test file can fail on a file (or a listed size) no check used.
+ * Keeps the files of one family and applies the C8 rule to each check run. A test file declares the
+ * runs it will make when it registers its tests (`plan`), so a file or a listed size that no planned
+ * run covers is found whatever subset of the tests actually runs (`unplanned`).
  */
 export class KnownFailures {
   readonly family: string;
   readonly root: string;
   readonly files: Map<string, KnownFailure & { file: string }>;
-  private readonly used = new Map<string, Set<string>>();
+  readonly planned: Omit<CheckRun, 'family'>[] = [];
 
   constructor(family: string, root = KNOWN_FAILURES_ROOT) {
     this.family = family;
     this.root = root;
     this.files = readFamily(family, root);
+  }
+
+  /** Declares a run a test will make. Call it when the test is registered, not when it runs. */
+  plan(run: Omit<CheckRun, 'family'>): void {
+    if (!this.planned.some((p) => sameRun(p, run))) this.planned.push(run);
   }
 
   /** The file that expects this run to fail, or null. */
@@ -119,19 +142,20 @@ export class KnownFailures {
   }
 
   /**
-   * Runs `fn` (which throws when the check fails) under the C8 rule. Resolves when the outcome is
-   * allowed: the check held with no file, or it failed and a file expects that. Rejects when the check
-   * held while a file expects a failure (naming the file to delete), or failed with no file.
+   * Runs `fn` under the C8 rule; `fn` asserts the check and throws an AssertionError when it fails.
+   * Resolves when the outcome is allowed: the check held with no file, or it failed and a file expects
+   * that. Rejects when the check held while a file expects a failure (naming the file to delete), or
+   * failed with no file. Any error that is not an assertion failure is rethrown as it is.
    */
   async run(run: Omit<CheckRun, 'family'>, fn: () => unknown | Promise<unknown>): Promise<Outcome> {
+    if (!this.planned.some((p) => sameRun(p, run))) throw new Error(`check run ${JSON.stringify(run)} was not planned; call plan() when registering its test`);
     const kf = this.expected(run);
     const key = `${run.view}.${run.check}`;
-    if (!this.used.has(key)) this.used.set(key, new Set());
-    this.used.get(key)!.add(`${run.size}|${run.scheme ?? ''}`);
     let err: unknown = null;
     try {
       await fn();
     } catch (e) {
+      if (!isAssertionFailure(e)) throw e;
       err = e;
     }
     const where = `${run.view} ${run.check} at ${run.size}${run.scheme ? ` (${run.scheme})` : ''}`;
@@ -147,27 +171,23 @@ export class KnownFailures {
       const why = other
         ? `${this.family}/${key}.json does not list ${run.size}${other.scheme ? ` in ${other.scheme}` : ''}`
         : `no known-failure file ${this.family}/${key}.json expects it`;
-      throw new Error(`${where} fails, and ${why}:\n${err instanceof Error ? err.message : String(err)}`, { cause: err });
+      throw new Error(`${where} fails, and ${why}:\n${(err as Error).message}`, { cause: err });
     }
-    if (kf) return { status: 'expected-failure', file: kf.file, message: err instanceof Error ? err.message : String(err) };
+    if (kf) return { status: 'expected-failure', file: kf.file, message: (err as Error).message };
     return { status: 'held' };
   }
 
   /**
-   * The files of `views` that no run consulted at one of their listed sizes (and scheme). Call it after
-   * the runs of a test file: a file or size that nothing checks is stale and must be removed.
+   * The files of `views` with a listed size (or scheme) that no planned run covers. Judged against the
+   * plan, not against what ran, so a filtered run (--test-name-pattern) still finds a stale file.
    */
-  unused(views: readonly string[]): string[] {
+  unplanned(views: readonly string[]): string[] {
     const out: string[] = [];
-    for (const [key, kf] of this.files) {
+    for (const kf of this.files.values()) {
       if (!views.includes(kf.view)) continue;
-      const seen = this.used.get(key) ?? new Set<string>();
       for (const size of kf.sizes) {
-        const hit = [...seen].some((s) => {
-          const [sz, sc] = s.split('|');
-          return sz === size && (kf.scheme === null || sc === kf.scheme);
-        });
-        if (!hit) out.push(`${relative(process.cwd(), kf.file) || kf.file} lists ${size}${kf.scheme ? ` (${kf.scheme})` : ''}, where no check of ${kf.check} ran`);
+        const hit = this.planned.some((p) => p.view === kf.view && p.check === kf.check && p.size === size && (kf.scheme === null || p.scheme === kf.scheme));
+        if (!hit) out.push(`${relative(process.cwd(), kf.file) || kf.file} lists ${size}${kf.scheme ? ` (${kf.scheme})` : ''}, where no check of ${kf.view} ${kf.check} is planned`);
       }
     }
     return out;
