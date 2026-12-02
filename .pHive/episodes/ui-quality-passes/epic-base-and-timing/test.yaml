@@ -1,0 +1,11 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T02:53:10Z"
+artifacts: [docs/ui-quality/README.md]
+checks:
+  - "git merge-base --is-ancestor 7567073 HEAD: exit 0 (also 89f0e44, d8c857b, c41b5d2, 2cd5e7d, d9132a9)"
+  - "grep -n CONTRAST_ENABLED src/contrast.ts: no match, exit 1"
+  - "lane-env.sh ui2 node --import tsx src/cli.ts contrast: usage printed, exit 2"
+  - "all 16 quoted src lines equal sed -n '<line>p' <file> at the tip"
+  - "lane-env.sh ui2 npm run typecheck: exit 0"
+  - "suites not re-run: one run each is the measurement"
