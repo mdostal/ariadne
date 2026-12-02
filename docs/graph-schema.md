@@ -321,7 +321,7 @@ whose place held "Delete account" on the new build was clicked.
 
 | Press | Safety rules, `excludeRoutes`, robots.txt, still a candidate | Name rule |
 |---|---|---|
-| First press: the candidates were collected on this visit, and no page reloaded under the crawler and no version check moved the page since | yes | no |
+| First press: the candidates were collected in this exploration of the state (re-reaches between its actions included), and no page reloaded under the crawler and no version check moved the page since | yes | no |
 | Retry after a reload under the crawler | yes | yes |
 | Repeat after a version check moved the page (t-044) | yes | yes |
 | Any later action of the state once either of those happened | yes | yes |

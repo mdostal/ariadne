@@ -1212,19 +1212,24 @@ export class Crawler {
       }
       left.tries++;
       let timer: NodeJS.Timeout | undefined;
+      const waited = new Promise<void>((r) => { timer = setTimeout(r, RELOAD_COMMIT_WAIT_MS); });
+      let onClose: (() => void) | undefined;
+      const closed = new Promise<void>((r) => { onClose = () => r(); page.once('close', onClose); });
       const again = async (): Promise<void> => {
-        const closed = new Promise<void>((r) => page.once('close', () => r()));
         const { targetInfo } = await left.cdp.send('Target.getTargetInfo');
         const browser = await this.browser.newBrowserCDPSession();
         try {
           await browser.send('Target.closeTarget', { targetId: targetInfo.targetId });
-          await closed;
+          // Raced against the timer, so a page that stays open cannot hold this session open: it is
+          // detached once the close lands or the wait runs out, whichever comes first.
+          await Promise.race([closed, waited]);
         } finally {
           await browser.detach().catch(() => {});
         }
       };
-      await Promise.race([again().catch(() => {}), new Promise<void>((r) => { timer = setTimeout(r, RELOAD_COMMIT_WAIT_MS); })]);
+      await Promise.race([again().catch(() => {}), waited]);
       clearTimeout(timer);
+      if (onClose) page.off('close', onClose);
       this.log(`  ~ the page left open ${page.isClosed() ? 'is closed now' : `is still open (close attempt ${left.tries + 1} of ${MAX_CLOSE_RETRIES + 1})`}`);
     }
   }

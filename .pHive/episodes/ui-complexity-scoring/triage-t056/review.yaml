@@ -1,6 +1,15 @@
 step_id: review
-status: failed
-verdict: needs_revision
-round: 1
-timestamp: "2026-12-02T00:04:44Z"
+status: passed
+verdict: pass
+round: 2
+reviewed_commit: c5eb2908ae1bf124546862e6dd99134ad3886329
+base_commit: 248b080
+timestamp: "2026-12-02T03:25:37Z"
+findings:
+  - severity: low
+    where: src/crawler.ts:1215-1224
+    summary: closeLeftBehind leaks a browser CDP session and a close listener per failed attempt (detach waits on a close that never comes); bounded at 3 per page
+  - severity: low
+    where: docs/graph-schema.md:324
+    summary: "candidates collected on this visit" reads as excluding re-reaches between actions; code treats those as first presses (pageMoves unchanged)
 artifacts: []
