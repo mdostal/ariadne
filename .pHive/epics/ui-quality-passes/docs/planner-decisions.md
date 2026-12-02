@@ -43,6 +43,7 @@ unless the owner says otherwise. None of them blocks a story from starting.
 | 19 | The judge model is chosen by a calibration set of about 20 images (clean references plus seeded defects), by defects caught and false alarms. Spend: the calibration story measures cost per judged image; the plan then states the projected total. Default ceiling USD 100 for the whole plan; the loop stops and reports before exceeding it. | OWNER (ceiling; default stands) |
 | 20 | Scorecards are committed under `docs/`. Evidence images stay in /pantheon scratch. One screenshot per view per size at final is committed as the mobile design of record (fixture data only). | team |
 | 21 | One epic. The SimMan PR track runs beside it and never gates, because of the pin. | team |
+| 22 | (2026-12-02, ruling during seed-worst-case-fixture) A manifest page state must be one a stored seed can produce. `flows-table.error` and `viewport-compare.error` leave the manifest: a damaged `set.json` reads as not-found (404) and a damaged member graph is skipped, so the designed error panel appears only on an I/O error inside the reader. The read library's unit tests cover that panel, not capture. | planner |
 
 ## Other changes to fold in
 

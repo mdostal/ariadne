@@ -105,7 +105,8 @@ acceptance_criteria:
     not-responding display and shows it as "Running", with no clock-dependent text; "Not responding." shows on
     /progress, where it is the running job), job.running (a running job whose entry is `clock: restamped`, for
     act and smoke runs only; written as a measure job with no queue file, so neither /progress nor any set page
-    shows it and those pages stay clock-free), job.error (a file under jobs/ at a valid
+    lists it; the header's running-jobs count on every page does include it, but that count does not depend on
+    the clock, so pages stay clock-free; an act run that cancels it changes that count on every page), job.error (a file under jobs/ at a valid
     job id that is not a valid job status: "Could not read job status").
     Every key but job.running is `clock: static`. Damaged files are placed so that no other key changes its
     page state (the job listing and the runs listing skip a damaged entry), and the summary names, for each
@@ -156,7 +157,7 @@ steps:
     agent: tester
     depends_on: [implement]
   - id: review
-    description: "Check that the fixture really stresses layouts (the long route is unbroken text, the five members have distinct widths, six groups show in the States table and seven in the Flows table), that nothing in it depends on the clock, that every page-state key has parameters and a clock value, that no existing file changed, and that the two root-wide empty states are reported rather than faked."
+    description: "Check that the fixture really stresses layouts (the long route is unbroken text, the five members have distinct widths, six groups show in the States table (only with a `cols` query naming all four state-level families; the default Overview preset shows four groups) and seven in the Flows table), that nothing in it depends on the clock, that every page-state key has parameters and a clock value, that no existing file changed, and that the two root-wide empty states are reported rather than faked."
     agent: reviewer
     depends_on: [test]
   - id: integrate

@@ -1,0 +1,11 @@
+step_id: review
+status: passed
+timestamp: "2026-12-02T09:10:50Z"
+verdict: needs_optimization
+notes:
+  - "All 9 acceptance criteria pass. test/ui-quality-manifest.test.ts 57/57; root and ui typecheck exit 0. Full npm test and the browser suite were not re-run, as instructed; the builder reports 275 passed."
+  - "Determinism: two runs into two scratch roots from one source snapshot gave identical trees and stdout. A third run under TZ=Pacific/Kiritimati was also identical. The source has no Date.now, new Date(), Math.random or locale call. Generator folders are 0700 and files 0600. It refuses a second run, and a home holding only one of its job files, before writing anything."
+  - "Keys: the manifest's 15 worst-case entries hold 54 keys and PAGE_STATES has the same 54. Every key has the route parameters its route needs. crossReferences against a seed index built from PAGE_STATES: 54 valid. Only job.running is restamped."
+  - "Look instance i-3310 (make-runs, then the generator), all 54 keys at 1280x720: 53 returned 200 with no console error; not-found.loaded is 404 by design. Each page showed its state: six groups on the States table with ?cols, seven on the Flows table, 'Running' on the stale job page, 'Not responding.' on /progress, 'Could not read suggestions' from the damaged overlay, and job.running as a Measure job that is not on /progress. HOSTILE_TEXT shows as text on 9 pages: window.__xss stays unset, with no img[src=x], no javascript: href and no dialog. The instance was stopped and its folder removed."
+  - "Ruling: justified. A set.json that is damaged, missing, unreadable or a folder becomes ConfigError, then NotFoundError, and the page 404s (src/read/sets.ts readCrawlSetManifest, index.ts readSet, validate.ts openIn). sameRouteIn skips a member graph that does not parse. Nothing else in the plan names flows-table.error or viewport-compare.error."
+  - "MINOR: the ruling is not in planner-decisions.md. MINOR: states-table.loaded shows 4 groups by default; six need a cols query, which seed-index params cannot carry. NIT: the layout's running-jobs indicator counts job.running on every page (the count does not depend on the clock). NIT (UI, not the fixture): the compare view asks for /api/screenshot of a member state that has no screenshot and logs a 404; no manifest key hits it."

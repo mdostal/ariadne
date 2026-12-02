@@ -49,6 +49,11 @@ description: |
   extends the generator in Step 7); judge anything or hold a key; edit the manifest, the sandbox script or
   SimMan; depend on the chart viewer or the guide being served (sandbox-viewer-guide adds those three views);
   overwrite an image that an index already lists; write outside /pantheon.
+# Note from the review of seed-worst-case-fixture (2026-12-02): seed-index entries carry route parameters only.
+# states-table.loaded shows its six groups only with a `cols` query naming the four state-level families
+# (for example ?cols=items.controls,groupings.clusters,levels.minSteps,connectivity.outDegree,families,complexity);
+# the default Overview preset shows four. A density capture adds that query.
+
 acceptance_criteria:
   - "Given the manifest, the sizes table and a seed index, when gen-scenarios.ts runs, then it writes one SimMan scenario per route view, page state and size, each of whose steps is a `goto` of the entry's route with its `{params}` filled from the seed index, or a `capture`; a unit test parses every generated scenario and finds no `vision`, `tapRole`, `tapText`, `fill` or `wait` step."
   - "Given a capture run, when the SimMan command lines it issues are recorded (the unit test uses a stand-in executable that logs its argv), then every one carries `--read-only`, `--skip-verify`, `--build-id <the pin's SHA>`, `--report <file>` and `--base-url <base_url from state.json>`, and the base URL was taken only after the liveness check passed (the state file's pid is alive and a GET of base_url returned 200)."
