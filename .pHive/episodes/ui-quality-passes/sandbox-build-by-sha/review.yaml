@@ -1,0 +1,32 @@
+step_id: review
+status: passed
+timestamp: "2026-12-02T07:05:00Z"
+verdict: needs_optimization
+reviewed_commit: 18f77e0
+base_commit: 635c579
+kind: security review (sandbox)
+checks:
+  - "lane-env.sh ui2 node --import tsx --test test/ui-sandbox-build.test.ts: exit 0, 14/14 pass"
+  - "lane-env.sh ui2 node --import tsx --test test/ui-sandbox.test.ts: exit 0, 37/37 pass (file unchanged since 635c579)"
+  - "lane-env.sh ui2 npm run typecheck: exit 0"
+probes:
+  - "--build with .., an outside folder, builds/<sha> as a link (SHA and folder forms), .tmp-<sha>-* workspace, missing SHA: all refused (build-not-in-root, build-not-private, no-build); a link from outside INTO a real build is accepted and serves that build (by design)"
+  - "builds/ 0750, build folder 0755, root 0750: refused, modes left unchanged; bin/ 0777 inside a 0700 build folder: accepted (unreachable by others)"
+  - "caller ARIADNE_BIN = another build's stub, the working tree's deny-all and e2e stubs, bin/ariadne.js, a link to the right stub, the other mode's stub: all bin-not-mode-stub"
+  - "mode's stub in the build a link (absolute to bin/ariadne.js, relative to the e2e stub) or bin/ a link: refused at the final guard; act refusal comes only after the full fixture populate"
+  - "mode's stub in the build a regular file that is NOT a stub: accepted and served (finding 1); build.json naming another SHA: accepted, state takes the folder name"
+  - "TOCTOU: standalone/ swapped for a link after the step-3 check: the instance served the swapped server.js with state naming the build (finding 2); whole build folder swapped: caught by the final guard"
+  - "build: ignored file not in the archive; fake keys, NODE_OPTIONS and GIT_DIR in the caller env did not reach install scripts (env: PATH, HOME and TMPDIR under /pantheon, npm_config_cache=/pantheon/cache/npm); existing builds/<sha> (folder, link, empty dir) refused, bytes unchanged; failed and SIGTERMed builds left no workspace; SIGKILL leaves .tmp-* that no later build removes (finding 5); concurrent build refused build-in-progress"
+  - "uncommitted .git/info/attributes export-subst: git status clean, build succeeded, stub copy differs from the commit blob (finding 3); builds/.lock as a symlink: followed, target created (finding 4)"
+  - "e2e stub copy from a real `build`: byte-identical to the working tree's, gate present; with UIQ_SANDBOX_INSTANCE and outcome done the job fails and a fake CLI planted where the copy resolves the repo (<parent of root>/bin/ariadne.js) never runs; without the variable it runs"
+  - "earlier controls: stop on a non-instance folder, a link i-<port>, a .. path, and an i-<port> whose state names a setsid sleep: nothing signalled, sleep alive; server environ exactly the 13-name allowlist with keys and NODE_OPTIONS in the caller env; server PATH /usr/bin:/bin; a 0.0.0.0 server refused listener-not-loopback, folder and listener gone; UIQ_SANDBOX_BUILD with the default root refused, with --build refused"
+  - "parser: unknown, positional, repeated (both forms), empty and malformed --build, -b, --build-x, value swallowing (--build --mode): all refused usage"
+findings:
+  - "MINOR scripts/ui-sandbox.sh:708-711,835-844: start never checks that the build's stub copies are the commit's stubs; any regular executable named ariadne-deny-all/ariadne in builds/<sha>/bin is served, and build.json is never cross-checked. Verify git hash-object of each copy against git rev-parse <sha>:ui/e2e/fixtures/bin/<name> (and build.json build_sha == folder name), and check both stubs are regular non-link files at step 3 so a bad build fails before populate."
+  - "MINOR scripts/ui-sandbox.sh:706,864: realpath of <build>/standalone/ui is checked once at step 3; the final guard re-checks only bin/; cd at step 9 follows a link swapped in during populate. Re-check in the guard and cd -P then compare pwd -P inside the server subshell."
+  - "MINOR scripts/ui-sandbox.sh:506: git archive honours an uncommitted .git/info/attributes (export-subst, export-ignore), so a clean tree can build files that differ from <sha>. Verify the extracted tree (at least the stubs) against the commit's blobs, or refuse when info/attributes exists."
+  - "NIT scripts/ui-sandbox.sh:496: builds/.lock is opened through a symlink; refuse a link as take_lock does."
+  - "NIT scripts/ui-sandbox.sh:499-501: a SIGKILLed build leaves .tmp-<sha>-* (a full node_modules); remove stale workspaces while holding the lock."
+  - "NIT scripts/ui-sandbox.sh:544-545: mv -T replaces an empty folder created at builds/<sha> between the check and the rename; use a no-replace rename."
+notes:
+  - "All findings need same-user write access to the sandbox root or the repository's .git; none is reachable by the model through the UI. Real builds failing check-trace.mjs is out of scope (orchestrator fix)."

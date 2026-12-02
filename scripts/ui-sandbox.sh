@@ -16,16 +16,22 @@
 #         prints anything, untracked files included), so the folder's name is the commit its files came
 #         from, and it refuses an existing builds/<sha>: a build folder is never overwritten, and nothing
 #         here deletes one. The commit is exported (`git archive`) into a workspace <root>/builds/.tmp-<sha>-*
-#         and built there (`npm ci` at the root and in ui/, then `npm run build` in ui/, never `npm
-#         install`), so the checkout's ui/.next and ui/node_modules are never touched and a server running
+#         and built there (`npm ci --ignore-scripts` at the root and in ui/, then `npm run build` in ui/,
+#         never `npm install`; no dependency install script runs: at this commit only the root lockfile
+#         has any, esbuild's binary check for tsx and fsevents for macOS, and the UI build uses neither), so the checkout's ui/.next and ui/node_modules are never touched and a server running
 #         from another build keeps serving. The finished folder is assembled in the workspace and renamed
 #         into place, so builds/<sha> exists whole or not at all:
 #           standalone/            Next's standalone tree: standalone/ui/server.js with .next/static beside it
 #           bin/ariadne            copies of the two stubs at that commit (ui/e2e/fixtures/bin), the only
 #           bin/ariadne-deny-all   binaries an instance of this build ever runs
 #           build.json             build_sha, built_at, wall_s, load_avg_start, load_avg_end, size_bytes
-#         One build runs at a time (a kernel flock on <root>/builds/.lock). The workspace is removed at the
-#         end, whatever the outcome. build prints the wall time with the load average beside it and the
+#         git runs with no global or system configuration or attributes file, a non-empty
+#         .git/info/attributes is refused (git archive would apply it), and the exported stubs and their
+#         copies are checked against the commit's blobs. One build runs at a time (a kernel flock on
+#         <root>/builds/.lock, a regular file, held by every process of the build); with it held, stale
+#         .tmp-<sha>-* workspaces of a killed build are removed. The workspace is removed at the end,
+#         whatever the outcome. The final rename never replaces an existing builds/<sha>, not even an empty
+#         folder. build prints the wall time with the load average beside it and the
 #         folder's size on disk (stderr), then the folder's path as its last line of stdout.
 # start   Creates the instance <root>/i-<port> with home/ and runs/, populates it, starts the standalone
 #         server of a build folder as the leader of its own process group, waits for a 200 on /, writes
@@ -33,7 +39,10 @@
 #   --build A 40-character SHA (served from <root>/builds/<sha>) or a folder that resolves to
 #           <root>/builds/<40-character SHA>. Without it, the build of the commit HEAD names. The server is
 #           <build>/standalone/ui/server.js and ARIADNE_BIN is the build's own copy of the mode's stub,
-#           never the working tree's file, so a kept build keeps the stub it was built with.
+#           never the working tree's file, so a kept build keeps the stub it was built with. Before anything
+#           is created, both copies must be regular files whose blobs are the commit's stubs and
+#           build.json must name the folder's SHA; the server folder is re-checked just before the server
+#           starts, and entered with cd -P.
 #   --mode  look (default) and perf run the deny-all stub (<build>/bin/ariadne-deny-all, a copy of
 #           ui/e2e/fixtures/bin/ariadne-deny-all), which exits non-zero and starts nothing; act runs the e2e
 #           stub (<build>/bin/ariadne, a copy of ui/e2e/fixtures/bin/ariadne).
@@ -90,6 +99,14 @@
 #   build-not-private        <root>/builds or the build folder is a link, not a folder, another user's, or
 #                            open to group or others (start never changes its mode)
 #   build-override-with-build  UIQ_SANDBOX_BUILD and --build together
+#   stub-not-commit          a stub copy in <build>/bin (or, in build, the exported stub or its copy) is not a
+#                            regular file, or bin/ is a link, or its blob is not ui/e2e/fixtures/bin/<name>
+#                            at the build's commit
+#   build-json-mismatch      <build>/build.json is not a regular file or does not name the folder's SHA
+#   server-not-in-build      <build>/standalone/ui no longer resolves to itself at the final check, or
+#                            when the server enters it (cd -P; the log tail is printed with server-failed)
+#   test-hooks-need-root     UIQ_SANDBOX_TEST_HOOKS without a root other than the default, or not a folder
+#   test-hook-timeout        a test pause point waited 120 s
 #   env-not-allowlist        the final environment holds a name outside the allowlist below
 #   hostname-not-loopback    the final environment's HOSTNAME is not 127.0.0.1
 #   not-group-leader         the server's pgid is not its pid
@@ -103,6 +120,8 @@
 #   build-in-progress        (build) another build holds <root>/builds/.lock
 #   builds-not-private       (build) an existing <root>/builds is a link, not a folder, another user's or open
 #                            to group or others (build never changes its mode)
+#   local-attributes         (build) .git/info/attributes exists and is not empty
+#   build-lock-not-file      (build) <root>/builds/.lock is a link or not a regular file
 #   build-failed             (build) the export, `npm ci`, `npm run build` or the assembly failed, or the
 #                            output lacks server.js, .next/static or a stub; no builds/<sha> is left
 #   not-an-instance          (stop) the argument is not <root>/i-<port> with a port of 3310 to 3399, is a link,
@@ -127,8 +146,9 @@
 # instances, their port locks <root>/i-<port>.lock and the build folders <root>/builds/<sha>.
 # UIQ_SANDBOX_BUILD is a test-only override: a folder whose server.js `start` serves with the working
 # tree's stubs (<repo>/ui/e2e/fixtures/bin). It is honoured only together with a UIQ_SANDBOX_ROOT other
-# than the default, never with --build. Both must resolve under /pantheon/; the tests point them at
-# $TMPDIR and at a stand-in server.js. Neither reaches the server. An act instance's
+# than the default, never with --build. UIQ_SANDBOX_TEST_HOOKS (test-only, same condition) names a folder
+# for start's pause points before-guard and before-server (see hook()). All must resolve under /pantheon/; the tests point them at
+# $TMPDIR and at a stand-in server.js. None reaches the server. An act instance's
 # home/stub-measure.json is written by start (before content_sha256) with the outcome done-simulated, so a
 # measure job ends done and nothing runs.
 #
@@ -452,10 +472,41 @@ check_private_dir() {
 # The commit HEAD names, as a full 40-character SHA, or nothing.
 head_sha() {
   local sha
-  sha="$(env -i PATH="$PATH" HOME="$CALLER_HOME" git -C "$REPO" rev-parse --verify -q 'HEAD^{commit}' 2>/dev/null)" || return 0
+  sha="$(rgit rev-parse --verify -q 'HEAD^{commit}' 2>/dev/null)" || return 0
   if [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then printf '%s\n' "$sha"; fi
 }
 loadavg() { local a b c _; read -r a b c _ </proc/loadavg; printf '%s %s %s\n' "$a" "$b" "$c"; }
+# git on the repository with no global or system configuration or attributes file: only the
+# repository's own (a local .git/info/attributes is refused by build, see verify_attributes).
+rgit() { env -i PATH="$PATH" HOME="$CALLER_HOME" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1 git -C "$REPO" "$@"; }
+# Rule $1 unless both stubs in folder $2 are regular files (no link, and $2 itself no link) whose
+# bytes are the blobs of ui/e2e/fixtures/bin/<name> at commit $3 (git hash-object --no-filters, so no
+# attribute or filter changes what is hashed).
+verify_stubs() {
+  local rule="$1" dir="$2" sha="$3" name want got
+  [ -d "$dir" ] && [ ! -L "$dir" ] && [ "$(realpath -- "$dir")" = "$dir" ] || die "$rule" "$dir is not a folder of its own (a link, or missing)"
+  for name in ariadne ariadne-deny-all; do
+    [ -f "$dir/$name" ] && [ ! -L "$dir/$name" ] || die "$rule" "$dir/$name is not a regular file (a link, or missing)"
+    want="$(rgit rev-parse --verify -q "$sha:ui/e2e/fixtures/bin/$name" 2>/dev/null)" ||
+      die "$rule" "commit $sha holds no ui/e2e/fixtures/bin/$name in $REPO"
+    got="$(rgit hash-object --no-filters -- "$dir/$name")" || die "$rule" "git hash-object failed on $dir/$name"
+    [ "$got" = "$want" ] || die "$rule" "$dir/$name is not ui/e2e/fixtures/bin/$name at $sha (blob $got, the commit has $want)"
+  done
+}
+# The test-only pause points (UIQ_SANDBOX_TEST_HOOKS=<folder>, honoured only with a root other than the
+# default): at point $1, start writes <folder>/$1.ready and waits up to 120 s for <folder>/$1.go. It lets
+# a test change the build folder between a check and its use. It never reaches the server.
+HOOKS=""
+hook() {
+  [ -n "$HOOKS" ] || return 0
+  : >"$HOOKS/$1.ready"
+  local i
+  for i in $(seq 1 1200); do
+    [ -e "$HOOKS/$1.go" ] && return 0
+    sleep 0.1
+  done
+  die test-hook-timeout "no $HOOKS/$1.go within 120 s"
+}
 
 # ---------------------------------------------------------------------------------------------- build
 BUILD_WS=""
@@ -480,22 +531,39 @@ cmd_build() {
 
   # 1. A committed tree only, so builds/<sha> holds exactly what <sha> holds.
   local dirty sha
-  dirty="$(env -i PATH="$PATH" HOME="$CALLER_HOME" git -C "$REPO" status --porcelain)" || die dirty-tree "git status failed in $REPO"
+  dirty="$(rgit status --porcelain --untracked-files=all)" || die dirty-tree "git status failed in $REPO"
   if [ -n "$dirty" ]; then
     die dirty-tree "git status --porcelain prints something in $REPO; build only builds a committed tree"
   fi
   sha="$(head_sha)"
   [ -n "$sha" ] || die no-commit "HEAD in $REPO names no commit with a 40-character SHA"
+  # git archive honours the uncommitted .git/info/attributes (export-subst, export-ignore), which git
+  # status does not show; a non-empty one is refused, and the exported stubs are checked below anyway.
+  local attrs
+  attrs="$(rgit rev-parse --git-path info/attributes)" || die build-failed "git rev-parse --git-path failed in $REPO"
+  case "$attrs" in /*) ;; *) attrs="$REPO/$attrs" ;; esac
+  if [ -s "$attrs" ]; then die local-attributes "$attrs is not empty; git archive would apply it, so the export could differ from the commit"; fi
   local dest="$builds/$sha"
   if [ -e "$dest" ] || [ -L "$dest" ]; then die build-exists "$dest exists; a build folder is never overwritten"; fi
 
   # 2. One build at a time; the workspace lives beside the build folders and is removed at the end.
   if [ ! -e "$ROOT" ]; then mkdir -p -- "$ROOT"; fi
   if [ ! -e "$builds" ]; then mkdir -- "$builds"; fi
-  local lock_fd
+  local lock_fd ws
+  if [ -L "$builds/.lock" ] || { [ -e "$builds/.lock" ] && [ ! -f "$builds/.lock" ]; }; then
+    die build-lock-not-file "$builds/.lock is a link or not a regular file"
+  fi
   exec {lock_fd}>>"$builds/.lock"
   flock -n "$lock_fd" || die build-in-progress "another build holds $builds/.lock"
   if [ -e "$dest" ] || [ -L "$dest" ]; then die build-exists "$dest exists; a build folder is never overwritten"; fi
+  # Every process of a build holds the lock until it ends, so with the lock held a workspace is a stale
+  # one from a killed build: removed (only .tmp-<sha>-* entries; never a build folder).
+  for ws in "$builds"/.tmp-*; do
+    [ -e "$ws" ] || [ -L "$ws" ] || continue
+    [[ "${ws##*/}" =~ ^\.tmp-[0-9a-f]{40}-[A-Za-z0-9]+$ ]] || continue
+    note "removing the stale workspace of a killed build: $ws"
+    rm -rf -- "$ws"
+  done
   trap build_cleanup EXIT
   trap 'exit 130' INT TERM
   BUILD_WS="$(mktemp -d -- "$builds/.tmp-$sha-XXXXXX")"
@@ -503,20 +571,23 @@ cmd_build() {
   load0="$(loadavg)"
   note "building $sha in $BUILD_WS (load average $load0)"
   mkdir -- "$src" "$out"
-  env -i PATH="$PATH" HOME="$CALLER_HOME" git -C "$REPO" archive --format=tar "$sha" | tar -x -C "$src" ||
-    die build-failed "exporting $sha with git archive failed"
+  rgit archive --format=tar "$sha" | tar -x -C "$src" || die build-failed "exporting $sha with git archive failed"
+  verify_stubs stub-not-commit "$src/ui/e2e/fixtures/bin" "$sha"
 
   # 3. npm ci at the root and in ui/, then the production build (postbuild copies .next/static beside
-  #    server.js and runs check-trace.mjs), all in the workspace.
+  #    server.js and runs check-trace.mjs), all in the workspace. Both installs run with --ignore-scripts:
+  #    no dependency install script runs. At this commit only the root has any (esbuild's postinstall,
+  #    which checks the platform binary of tsx's esbuild, and fsevents, macOS only), and the UI build
+  #    needs neither: it uses ui/'s own dependencies, whose lockfile lists no install script. The lock
+  #    stays held by every process of the build, so a killed build's leftovers keep it until they end.
   local env=(PATH="$PATH" HOME="$CALLER_HOME" TMPDIR="$CALLER_TMP" NEXT_TELEMETRY_DISABLED=1)
   if [ -n "$browsers" ]; then env+=(PLAYWRIGHT_BROWSERS_PATH="$browsers"); fi
   if [ -n "$cache" ]; then env+=(npm_config_cache="$cache"); fi
   (
-    exec {lock_fd}>&-
     cd -- "$src"
-    env -i "${env[@]}" npm ci --prefer-offline --no-audit --no-fund
+    env -i "${env[@]}" npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
     cd -- "$src/ui"
-    env -i "${env[@]}" npm ci --prefer-offline --no-audit --no-fund
+    env -i "${env[@]}" npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
     env -i "${env[@]}" npm run build
   ) </dev/null >&2 || die build-failed "npm ci or npm run build failed for $sha (output above)"
 
@@ -531,6 +602,7 @@ cmd_build() {
     cp -- "$stubs/$name" "$out/bin/$name" && chmod 0700 -- "$out/bin/$name" && cmp -s -- "$stubs/$name" "$out/bin/$name" ||
       die build-failed "copying the stub $name failed"
   done
+  verify_stubs stub-not-commit "$out/bin" "$sha"
   local size wall
   size="$(du -s -B1 -- "$out" | cut -f1)"
   wall=$((SECONDS - t0))
@@ -541,8 +613,13 @@ cmd_build() {
     const info = { schema: 1, build_sha: sha, built_at: builtAt, wall_s: Number(wall), load_avg_start: n(l0), load_avg_end: n(l1), size_bytes: Number(size) };
     require("node:fs").writeFileSync(file, JSON.stringify(info, null, 2) + "\n", { mode: 0o600, flag: "wx" });
   ' -- "$out/build.json" "$sha" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$wall" "$load0" "$load1" "$size" || die build-failed "writing build.json failed"
-  if [ -e "$dest" ] || [ -L "$dest" ]; then die build-exists "$dest appeared during the build; it is left as it is"; fi
-  mv -T -- "$out" "$dest" || die build-failed "renaming the finished build into $dest failed"
+  # A rename that never replaces a target, not even an empty folder: mv -n skips an existing builds/<sha>
+  # (renameat2 RENAME_NOREPLACE), and the workspace's folder still being there shows it was skipped.
+  mv -T --no-clobber -- "$out" "$dest" || true
+  if [ -e "$out" ] || [ -L "$out" ]; then
+    if [ -e "$dest" ] || [ -L "$dest" ]; then die build-exists "$dest appeared during the build; it is left as it is"; fi
+    die build-failed "renaming the finished build into $dest failed"
+  fi
   note "built $sha in $wall s (load average 1/5/15 min: $load0 at start, $load1 at end); $dest takes $((size / 1048576)) MB on disk ($size bytes)"
   printf '%s\n' "$dest"
 }
@@ -664,6 +741,11 @@ cmd_start() {
   if [ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" ]; then browsers="$(under_pantheon browsers-outside-pantheon "$PLAYWRIGHT_BROWSERS_PATH")"; fi
   resolve_root
   check_root_overlap
+  if [ -n "${UIQ_SANDBOX_TEST_HOOKS:-}" ]; then
+    [ "$ROOT_OVERRIDDEN" = 1 ] || die test-hooks-need-root "UIQ_SANDBOX_TEST_HOOKS is honoured only with a UIQ_SANDBOX_ROOT other than $DEFAULT_ROOT"
+    HOOKS="$(under_pantheon test-hooks-need-root "$UIQ_SANDBOX_TEST_HOOKS")"
+    [ -d "$HOOKS" ] || die test-hooks-need-root "$HOOKS is not a folder"
+  fi
 
   # 3. The build to serve and the folder its stubs come from. A build folder <root>/builds/<sha> brings
   #    its own copies of both stubs; the test-only override (another server.js, only with a root of its
@@ -709,6 +791,16 @@ cmd_start() {
     for name in ariadne ariadne-deny-all; do
       [ -e "$bin_dir/$name" ] || [ -L "$bin_dir/$name" ] || die no-build "$build_dir holds no stub bin/$name"
     done
+    # Both copies are the commit's stubs, and build.json names the commit the folder is named by.
+    verify_stubs stub-not-commit "$bin_dir" "$bsha"
+    [ -f "$build_dir/build.json" ] && [ ! -L "$build_dir/build.json" ] ||
+      die build-json-mismatch "$build_dir/build.json is not a regular file"
+    env -i PATH="$PATH" "$NODE" -e '
+      const [file, sha] = process.argv.slice(1);
+      let info;
+      try { info = JSON.parse(require("node:fs").readFileSync(file, "utf8")); } catch { process.exit(1); }
+      process.exit(info && info.build_sha === sha ? 0 : 1);
+    ' -- "$build_dir/build.json" "$bsha" || die build-json-mismatch "$build_dir/build.json does not name build_sha $bsha"
   fi
 
   # 4. The binary: the build's copy of the mode's stub, never the caller's choice.
@@ -822,6 +914,7 @@ cmd_start() {
   hash_out="$(helper hash "$INST" "${HASH_EXCLUDE[@]}" 2>&1)" || die non-regular-entry "$hash_out"
   if [ "$data" = fixture ]; then sha="$hash_out"; fi
 
+  hook before-guard
   # 8. One guard over the final environment, just before the server starts.
   local kv k val allowed=" PATH HOME TMPDIR HOSTNAME PORT ARIADNE_HOME ARIADNE_RUNS ARIADNE_BIN ARIADNE_STUB_LOG ARIADNE_CURVES_REPO NEXT_TELEMETRY_DISABLED NODE_ENV UIQ_SANDBOX_INSTANCE "
   local inst_real
@@ -858,10 +951,25 @@ cmd_start() {
     esac
   done
 
-  # 9. The server, as the leader of its own process group, bound to 127.0.0.1.
+  # The server folder, re-checked as bin/ is: still the folder step 3 checked, inside the build, no link.
+  if [ "$kind" = sha ]; then
+    [ "$build" = "$build_dir/standalone/ui" ] && [ ! -L "$build_dir/standalone" ] && [ ! -L "$build" ] &&
+      [ "$(realpath -- "$build")" = "$build" ] && [ -f "$build/server.js" ] && [ ! -L "$build/server.js" ] ||
+      die server-not-in-build "$build no longer resolves to itself inside $build_dir (a link, or another folder)"
+  else
+    [ "$(realpath -- "$build")" = "$build" ] && [ -f "$build/server.js" ] ||
+      die server-not-in-build "$build no longer resolves to itself"
+  fi
+  hook before-server
+
+  # 9. The server, as the leader of its own process group, bound to 127.0.0.1. Its folder is entered with
+  #    cd -P and compared once more, so a link swapped in after the guard is not followed.
   (
     exec {LOCK_FD}>&-
-    cd -- "$build"
+    cd -P -- "$build" && [ "$(pwd -P)" = "$build" ] || {
+      echo "$PROG: refused [server-not-in-build]: $build resolves to $(pwd -P) at the server's start" >&2
+      exit 1
+    }
     exec setsid env -i "${server_env[@]}" "$NODE" server.js
   ) >"$INST/server.log" 2>&1 </dev/null &
   SERVER_PID=$!

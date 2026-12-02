@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess, type SpawnSyncReturns } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import {
-  chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync,
+  chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync,
   statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { request } from 'node:http';
@@ -208,16 +208,33 @@ function guardedPost(s: State, argv: string[]): Promise<{ status: number; body: 
   });
 }
 
-/** A stand-in build folder <root>/builds/<sha>, laid out as `build` lays one out. */
-function plantBuild(root: string, sha: string): string {
+/** The repository's HEAD: start checks a build's stubs against the blobs of the commit it is named by. */
+const REPO_HEAD = spawnSync('git', ['-C', REPO, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+assert.match(REPO_HEAD, SHA_RE);
+const blob = (sha: string, name: string): Buffer =>
+  spawnSync('git', ['-C', REPO, 'show', `${sha}:ui/e2e/fixtures/bin/${name}`], { encoding: 'buffer', maxBuffer: 1 << 24 }).stdout;
+
+/** A private sandbox root of its own under BASE. */
+function freshRoot(name: string): string {
+  const root = join(BASE, name);
+  mkdirSync(root, { mode: 0o700 });
+  chmodSync(root, 0o700);
+  return root;
+}
+
+/**
+ * A stand-in build folder <root>/builds/<sha> (default: the repository's HEAD), laid out as `build` lays
+ * one out, with the stubs of that commit (git show) and a build.json naming it.
+ */
+function plantBuild(root: string, sha = REPO_HEAD): string {
   const dir = join(root, 'builds', sha);
+  mkdirSync(join(root, 'builds'), { recursive: true, mode: 0o700 });
   mkdirSync(join(dir, 'standalone', 'ui', '.next', 'static'), { recursive: true, mode: 0o700 });
   mkdirSync(join(dir, 'bin'), { mode: 0o700 });
   writeFileSync(join(dir, 'standalone', 'ui', 'server.js'), STAND_IN);
   writeFileSync(join(dir, 'standalone', 'ui', 'package.json'), '{"type":"commonjs"}\n');
-  for (const [from, name] of [[E2E, 'ariadne'], [DENY, 'ariadne-deny-all']]) {
-    copyFileSync(from, join(dir, 'bin', name));
-    chmodSync(join(dir, 'bin', name), 0o700);
+  for (const name of ['ariadne', 'ariadne-deny-all']) {
+    writeFileSync(join(dir, 'bin', name), blob(sha, name), { mode: 0o700 });
   }
   writeFileSync(join(dir, 'build.json'), JSON.stringify({ schema: 1, build_sha: sha }));
   return dir;
@@ -428,6 +445,90 @@ describe('ui-sandbox build: one immutable folder per commit', () => {
     assert.deepEqual(readdirSync(join(root, 'builds')), []);
   });
 
+  test('review fix 3: a non-empty .git/info/attributes is refused, and an export whose stub is not the commit\'s blob is refused', () => {
+    // An uncommitted attributes file (git status does not show it) that git archive would apply.
+    const attrs = join(SCRATCH, git('rev-parse', '--git-path', 'info/attributes').stdout.trim());
+    mkdirSync(dirname(attrs), { recursive: true });
+    writeFileSync(attrs, 'ui/e2e/fixtures/bin/* export-subst\n');
+    try {
+      assert.equal(git('status', '--porcelain').stdout, '');
+      const sha = headSha();
+      const r = run(['build'], buildEnv(), SCRATCH_SCRIPT);
+      assert.notEqual(r.status, 0);
+      assert.ok(r.stderr.includes('refused [local-attributes]'), r.stderr);
+      assert.ok(!existsSync(join(BROOT, 'builds', sha)));
+    } finally {
+      rmSync(attrs);
+    }
+    // A committed export-subst that rewrites a stub on export: the exported stub is checked against
+    // the commit's blob, so the build is refused before anything is installed.
+    const stub = join(SCRATCH, 'ui', 'e2e', 'fixtures', 'bin', 'ariadne-deny-all');
+    const orig = readFileSync(stub);
+    writeFileSync(stub, `${orig.toString('utf8')}// $Format:%H$\n`);
+    writeFileSync(join(SCRATCH, '.gitattributes'), 'ui/e2e/fixtures/bin/ariadne-deny-all export-subst\n');
+    const subst = commitAll('export-subst on a stub');
+    try {
+      const r = run(['build'], buildEnv(), SCRATCH_SCRIPT);
+      assert.notEqual(r.status, 0);
+      assert.ok(r.stderr.includes('refused [stub-not-commit]'), r.stderr);
+      assert.ok(!r.stderr.includes('npm ci') && !/added \d+ packages|up to date/.test(r.stderr), 'npm ran before the stub check');
+      assert.ok(!existsSync(join(BROOT, 'builds', subst)));
+      assert.deepEqual(workspaces(BROOT), []);
+    } finally {
+      writeFileSync(stub, orig);
+      rmSync(join(SCRATCH, '.gitattributes'));
+      commitAll('export-subst removed');
+    }
+  });
+
+  test('review fix 4: a builds/.lock that is a link is refused and its target is not created', () => {
+    const root = freshRoot('lock-link-root');
+    mkdirSync(join(root, 'builds'), { mode: 0o700 });
+    const target = join(BASE, 'lock-target');
+    symlinkSync(target, join(root, 'builds', '.lock'));
+    const r = run(['build'], buildEnv({ UIQ_SANDBOX_ROOT: root }), SCRATCH_SCRIPT);
+    assert.notEqual(r.status, 0);
+    assert.ok(r.stderr.includes('refused [build-lock-not-file]'), r.stderr);
+    assert.ok(!existsSync(target), 'the link was followed');
+  });
+
+  test('review fix 5: a stale workspace of a killed build is removed once the lock is held', () => {
+    const stale = join(BROOT, 'builds', `.tmp-${fakeSha()}-AbC123`);
+    mkdirSync(join(stale, 'src', 'node_modules'), { recursive: true, mode: 0o700 });
+    writeFileSync(join(stale, 'src', 'node_modules', 'big'), 'x');
+    const other = join(BROOT, 'builds', '.tmp-not-a-workspace');
+    mkdirSync(other, { mode: 0o700 });
+    try {
+      // HEAD's build fails (its plan says so), but only after the lock and the clean-up.
+      const r = run(['build'], buildEnv(), SCRATCH_SCRIPT);
+      assert.ok(r.stderr.includes('refused [build-failed]'), r.stderr);
+      assert.match(r.stderr, /removing the stale workspace of a killed build/);
+      assert.ok(!existsSync(stale), 'the stale workspace is still there');
+      assert.ok(existsSync(other), 'an entry that is not a workspace name was removed');
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+    assert.deepEqual(workspaces(BROOT), []);
+  });
+
+  test('review fix 6: an empty builds/<sha> planted during the build is not replaced', async () => {
+    setPlan({ tag: 'R', slowMs: 3000 });
+    const sha = commitAll('slow build R');
+    const dest = join(BROOT, 'builds', sha);
+    const building = runAsync(SCRATCH_SCRIPT, ['build'], buildEnv());
+    // Plant the empty folder once the build is under way (after its own exists checks).
+    for (let i = 0; i < 300 && workspaces(BROOT).length === 0; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(workspaces(BROOT).length, 1, 'the build never made its workspace');
+    await new Promise((r) => setTimeout(r, 500));
+    mkdirSync(dest, { mode: 0o700 });
+    const r = await building;
+    assert.notEqual(r.status, 0, r.stderr);
+    assert.ok(r.stderr.includes('refused [build-exists]'), r.stderr);
+    assert.match(r.stderr, /appeared during the build/);
+    assert.deepEqual(readdirSync(dest), [], 'the planted folder was replaced or filled');
+    assert.deepEqual(workspaces(BROOT), []);
+  });
+
   test('AC3, AC6: an instance of build A runs A\'s own deny-all copy and records build_sha and build_dir', async () => {
     const env = buildEnv();
     stateA = startOk(run(['start', '--build', shaA, '--mode', 'perf', '--data', 'local-real', '--source', SOURCE], env, SCRATCH_SCRIPT), SCRATCH_SCRIPT, env);
@@ -496,16 +597,19 @@ describe('ui-sandbox build: one immutable folder per commit', () => {
 // ============================================================ start --build (planted build folders)
 
 describe('ui-sandbox start --build: the guard runs against the build\'s own stubs', () => {
-  const X = fakeSha();
-  const Y = fakeSha();
+  // X: the build of the repository's HEAD under ROOT. Y: the same commit's build under another root, so
+  // its stubs are "another build's stubs". Every other case plants its build in a root of its own.
+  const X = REPO_HEAD;
+  const ROOT_Y = join(BASE, 'root-y');
   let dirX = '';
   let dirY = '';
   const perf = (...extra: string[]) => ['start', ...extra, '--mode', 'perf', '--data', 'local-real', '--source', SOURCE];
+  const instances = (root: string) => readdirSync(root).filter((e) => e.startsWith('i-') && !e.endsWith('.lock'));
 
   before(() => {
-    dirX = plantBuild(ROOT, X);
-    dirY = plantBuild(ROOT, Y);
-    chmodSync(join(ROOT, 'builds'), 0o700);
+    dirX = plantBuild(ROOT);
+    mkdirSync(ROOT_Y, { mode: 0o700 });
+    dirY = plantBuild(ROOT_Y);
   });
 
   test('AC7: a caller-set ARIADNE_BIN outside the build being started is refused, the working tree\'s stubs included', () => {
@@ -529,35 +633,84 @@ describe('ui-sandbox start --build: the guard runs against the build\'s own stub
     const link = join(BASE, 'x-deny-link');
     symlinkSync(join(dirX, 'bin', 'ariadne-deny-all'), link);
     assertRefused(run(perf('--build', X), scriptEnv({ ARIADNE_BIN: link })), 'bin-not-mode-stub', before);
-    assert.deepEqual(readdirSync(ROOT).filter((e) => e.startsWith('i-') && !e.endsWith('.lock')), [], 'a refused start left an instance folder');
+    assert.deepEqual(instances(ROOT), [], 'a refused start left an instance folder');
   });
 
-  test('AC7: a stub in the build folder that is a link, or missing, is refused', () => {
+  test('review fix 1: a replaced stub, a stub that is a link, a linked bin/ and a lying build.json are refused before anything is created', () => {
     const before = instancePorts();
-    const z = fakeSha();
-    const dirZ = plantBuild(ROOT, z);
-    rmSync(join(dirZ, 'bin', 'ariadne-deny-all'));
-    symlinkSync(DENY, join(dirZ, 'bin', 'ariadne-deny-all'));
-    const r = run(perf('--build', z));
-    assertRefused(r, 'bin-not-mode-stub', before);
-    assert.match(r.stderr, new RegExp(`not a regular file in ${dirZ}/bin`));
-    assert.deepEqual(readdirSync(ROOT).filter((e) => e.startsWith('i-') && !e.endsWith('.lock')), [], 'the refused instance folder was left behind');
-    const w = fakeSha();
-    const dirW = plantBuild(ROOT, w);
-    rmSync(join(dirW, 'bin', 'ariadne'));
-    assertRefused(run(perf('--build', w)), 'no-build', before);
-    // A bin/ folder that is a link to the working tree's stubs.
-    const v = fakeSha();
-    const dirV = plantBuild(ROOT, v);
-    rmSync(join(dirV, 'bin'), { recursive: true });
-    symlinkSync(dirname(DENY), join(dirV, 'bin'));
-    assertRefused(run(perf('--build', v)), 'bin-not-mode-stub', before);
-    // A standalone/ that is a link out of the build folder.
-    const u = fakeSha();
-    const dirU = plantBuild(ROOT, u);
+    // Each in a root of its own, with --mode act: a refusal after the instance folder exists would
+    // first run the fixture generator, so "no instance folder" shows the refusal came at step 3.
+    const cases: Array<[string, (dir: string) => void, string]> = [
+      ['replaced', (d) => writeFileSync(join(d, 'bin', 'ariadne'), '#!/usr/bin/env node\nprocess.exit(0);\n', { mode: 0o700 }), 'stub-not-commit'],
+      ['replaced-deny', (d) => writeFileSync(join(d, 'bin', 'ariadne-deny-all'), `${readFileSync(DENY, 'utf8')}// one more line\n`, { mode: 0o700 }), 'stub-not-commit'],
+      ['link', (d) => { rmSync(join(d, 'bin', 'ariadne')); symlinkSync(E2E, join(d, 'bin', 'ariadne')); }, 'stub-not-commit'],
+      ['bin-link', (d) => { rmSync(join(d, 'bin'), { recursive: true }); symlinkSync(dirname(DENY), join(d, 'bin')); }, 'stub-not-commit'],
+      ['json-lies', (d) => writeFileSync(join(d, 'build.json'), JSON.stringify({ schema: 1, build_sha: fakeSha() })), 'build-json-mismatch'],
+      ['json-missing', (d) => rmSync(join(d, 'build.json')), 'build-json-mismatch'],
+      ['json-link', (d) => { writeFileSync(join(BASE, 'json-target'), JSON.stringify({ build_sha: X })); rmSync(join(d, 'build.json')); symlinkSync(join(BASE, 'json-target'), join(d, 'build.json')); }, 'build-json-mismatch'],
+    ];
+    for (const [name, spoil, rule] of cases) {
+      const root = freshRoot(`spoiled-${name}`);
+      spoil(plantBuild(root));
+      const r = run(['start', '--build', X, '--mode', 'act'], scriptEnv({ UIQ_SANDBOX_ROOT: root }));
+      assertRefused(r, rule, before, root);
+      assert.deepEqual(instances(root), [], `${name}: an instance folder was created`);
+      assert.ok(!r.stderr.includes('populating'), `${name}: the generator ran`);
+    }
+  });
+
+  test('AC7: a missing stub or a standalone/ that leaves the build folder is refused', () => {
+    const before = instancePorts();
+    const rootW = freshRoot('missing-stub');
+    rmSync(join(plantBuild(rootW), 'bin', 'ariadne'));
+    assertRefused(run(perf('--build', X), scriptEnv({ UIQ_SANDBOX_ROOT: rootW })), 'no-build', before, rootW);
+    const rootU = freshRoot('standalone-link');
+    const dirU = plantBuild(rootU);
     rmSync(join(dirU, 'standalone'), { recursive: true });
     symlinkSync(join(dirX, 'standalone'), join(dirU, 'standalone'));
-    assertRefused(run(perf('--build', u)), 'no-build', before);
+    assertRefused(run(perf('--build', X), scriptEnv({ UIQ_SANDBOX_ROOT: rootU })), 'no-build', before, rootU);
+  });
+
+  test('review fix 2: standalone/ swapped for a link after the step-3 check is refused, at the final check and at the server\'s cd -P', async () => {
+    const root = freshRoot('swap');
+    const dir = plantBuild(root);
+    const hooks = join(BASE, 'hooks');
+    const swap = () => {
+      renameSync(join(dir, 'standalone'), join(dir, 'standalone.orig'));
+      symlinkSync(join(dirY, 'standalone'), join(dir, 'standalone'));
+    };
+    const unswap = () => {
+      rmSync(join(dir, 'standalone'));
+      renameSync(join(dir, 'standalone.orig'), join(dir, 'standalone'));
+    };
+    const waitFor = async (f: string) => {
+      for (let i = 0; i < 600 && !existsSync(f); i++) await new Promise((r) => setTimeout(r, 100));
+      assert.ok(existsSync(f), `${f} never appeared`);
+    };
+    const env = scriptEnv({ UIQ_SANDBOX_ROOT: root, UIQ_SANDBOX_TEST_HOOKS: hooks });
+    for (const point of ['before-guard', 'before-server']) {
+      rmSync(hooks, { recursive: true, force: true });
+      mkdirSync(hooks, { mode: 0o700 });
+      if (point === 'before-server') writeFileSync(join(hooks, 'before-guard.go'), '');
+      const before = instancePorts();
+      const starting = runAsync(SCRIPT, perf('--build', X), env);
+      await waitFor(join(hooks, `${point}.ready`));
+      swap();
+      writeFileSync(join(hooks, `${point}.go`), '');
+      const r = await starting;
+      try {
+        assert.notEqual(r.status, 0, `${point}: start served the swapped folder:\n${r.stderr}`);
+        assert.ok(r.stderr.includes('refused [server-not-in-build]'), `${point}: ${r.stderr}`);
+        if (point === 'before-server') assert.ok(r.stderr.includes('refused [server-failed]'), r.stderr);
+        for (const p of instancePorts()) assert.ok(before.has(p), `${point}: port ${p} gained a listener`);
+        assert.deepEqual(instances(root), [], `${point}: the refused instance folder was left behind`);
+      } finally {
+        unswap();
+      }
+    }
+    // The pause points are honoured only with a root other than the default.
+    const r = run(perf('--build', X), scriptEnv({ UIQ_SANDBOX_ROOT: undefined, UIQ_SANDBOX_TEST_HOOKS: hooks }));
+    assert.ok(r.stderr.includes('refused [test-hooks-need-root]'), r.stderr);
   });
 
   test('a --build that is not a private SHA folder of this root is refused', () => {
@@ -569,17 +722,17 @@ describe('ui-sandbox start --build: the guard runs against the build\'s own stub
     mkdirSync(join(ROOT, 'builds', 'not-a-sha'), { mode: 0o700 });
     assertRefused(run(perf('--build', join(ROOT, 'builds', 'not-a-sha'))), 'build-not-in-root', before);
     assertRefused(run(perf('--build', join(ROOT, 'builds', X, 'standalone'))), 'build-not-in-root', before);
-    // Missing: by SHA, and the build of HEAD when no --build is given.
+    // Missing: by SHA, and the build of HEAD when no --build is given (a root with no builds).
     assertRefused(run(perf('--build', fakeSha())), 'no-build', before);
-    const head = spawnSync('git', ['-C', REPO, 'rev-parse', 'HEAD'], { encoding: 'utf8', env: scriptEnv() }).stdout.trim();
-    const r = run(perf());
-    assertRefused(r, 'no-build', before);
-    assert.ok(r.stderr.includes(join(ROOT, 'builds', head)), r.stderr);
+    const empty = freshRoot('no-builds');
+    const r = run(perf(), scriptEnv({ UIQ_SANDBOX_ROOT: empty }));
+    assertRefused(r, 'no-build', before, empty);
+    assert.ok(r.stderr.includes(join(empty, 'builds', REPO_HEAD)), r.stderr);
     // Open to others (left as it is), or a link to another build.
-    const wide = fakeSha();
-    const dirWide = plantBuild(ROOT, wide);
+    const rootWide = freshRoot('wide-build');
+    const dirWide = plantBuild(rootWide);
     chmodSync(dirWide, 0o755);
-    assertRefused(run(perf('--build', wide)), 'build-not-private', before);
+    assertRefused(run(perf('--build', X), scriptEnv({ UIQ_SANDBOX_ROOT: rootWide })), 'build-not-private', before, rootWide);
     assert.equal(mode(dirWide), 0o755);
     const linked = fakeSha();
     symlinkSync(dirX, join(ROOT, 'builds', linked));
@@ -589,7 +742,7 @@ describe('ui-sandbox start --build: the guard runs against the build\'s own stub
     const u = run(perf('--build', 'main'));
     assert.equal(u.status, 2);
     assert.ok(u.stderr.includes('refused [usage]'), u.stderr);
-    assert.equal(run(perf('--build', X, '--build', Y)).status, 2);
+    assert.equal(run(perf('--build', X, '--build', X)).status, 2);
   });
 
   test('AC3: an act instance of build X runs X\'s e2e copy; the folder form of --build serves the same build', async () => {
