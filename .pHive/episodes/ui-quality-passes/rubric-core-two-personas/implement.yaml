@@ -7,4 +7,4 @@ artifacts:
   - scenarios/ui-quality/personas/phone-check-in.yaml
 notes:
   - "Anchors copied from design 3.2; questions start from proof.md section 9's draft and were put to the ui-designer in the next step."
-  - "Applicability: 56 page states minus job.running (clock restamped) = 55 rows per persona, 110 rows, 429 applicable cells."
+  - "Applicability: 57 C1 page-state keys minus job.running (clock restamped) = 56 rows per persona, 112 rows, 427 applicable cells (corrected after review; test.yaml's 427 was right)."

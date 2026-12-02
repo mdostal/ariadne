@@ -39,7 +39,7 @@ criteria:
       5: "The eye lands on the title, then the primary content; one value per row or card dominates"
   - id: cleanliness
     question: "Is the layout clean: nothing cut or overlapping, on one grid with even gaps, and no region scrolling inside another the same way?"
-    note: "Judge as if all text were placeholder: ignore what the words say; judge edges, overlap, alignment, gaps, wrapping and scrolling. A wide table that scrolls sideways in its own labelled region is the designed pattern (brief rule (i)); a region that scrolls the same way as the page inside it is not."
+    note: "Judge as if all text were placeholder: ignore what the words say; judge edges, overlap, alignment, gaps, wrapping and scrolling. A wide table that scrolls sideways in its own labelled region is the designed pattern; a region that scrolls the same way as the page inside it is not."
     needs: [single-image]
     stops: all
     anchors:
@@ -90,7 +90,9 @@ conditions: {}
 #   marks it clock restamped, so capture never stores it (C16).
 # - Findability is listed only where the persona has a task for the view (personas/<id>.yaml `tasks`), and
 #   only in page states where that task's control is designed to be on screen. It is left out of
-#   empty, error and not-found states (nothing to act on; their recovery is feedback-recovery's, Step 7),
+#   empty, error and not-found states (nothing to act on; their recovery is feedback-recovery's, Step 7;
+#   flow-detail.not-found is a flow whose path was not found, not a 404, and is left out because the
+#   task needs a step and that state has none),
 #   of not-measured states whose task needs a measured value, and of job.loaded (a done job offers no
 #   action by design).
 # - Exceptions that follow from those rules: flow-detail.not-found has no findability, but the 404 view
