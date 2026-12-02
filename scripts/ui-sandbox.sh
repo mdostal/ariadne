@@ -7,6 +7,7 @@
 #
 # Usage (run it through scripts/env.sh):
 #   scripts/ui-sandbox.sh build
+#   scripts/ui-sandbox.sh seed
 #   scripts/ui-sandbox.sh start [--build <sha | folder>] [--mode look|act|perf] [--port N]
 #   scripts/ui-sandbox.sh start [--build <sha | folder>] --mode perf --data local-real --source <folder> [--port N]
 #   scripts/ui-sandbox.sh stop <state file | instance folder>
@@ -33,6 +34,37 @@
 #         whatever the outcome. The final rename never replaces an existing builds/<sha>, not even an empty
 #         folder. build prints the wall time with the load average beside it and the
 #         folder's size on disk (stderr), then the folder's path as its last line of stdout.
+# seed    Builds the one data set every capture, sweep, judging session and performance script reads (story
+#         sandbox-seed-freeze; contract C16), once: <root>/seed with home/, runs/ and seed-index.json. A crawl
+#         stamps its ids from the clock, so the seed is frozen under its id and archived, never regenerated:
+#           - a seed exists: it must verify (its files hash to the seed_id its index names, and that is the
+#             committed id when one is committed); then seed does nothing (it only rewrites a missing
+#             archive from it) and prints the id. A seed that does not verify is refused, not rebuilt.
+#           - no seed, an archive: restored. The committed id names the archive (none of it: seed-lost);
+#             with no committed id, the only archive (more than one: archive-ambiguous). The tar must hash to
+#             its .sha256 and hold only folders and regular files under home/, runs/ and seed-index.json; it
+#             is extracted into a workspace, verified as that id, frozen and renamed into place.
+#           - neither: generated. The disk budget (SEED_DISK_BUDGET_BYTES) is written to
+#             <root>/seed-build.json and twice it must be free under the root and the archive folder; then
+#             `node --import tsx ui/e2e/fixtures/make-sandbox-seed.ts <ws>/seed` runs in a workspace
+#             <root>/.seed-tmp-* with an allowlisted environment whose ARIADNE_HOME, ARIADNE_RUNS and
+#             ARIADNE_LOCK are <ws>/seed/home, <ws>/seed/runs and <ws>/seed/crawl.lock (never the caller's
+#             home or the machine-wide lock). It runs the nine e2e generators and the worst-case generator,
+#             then crawls the fixture app on 127.0.0.1 at desktop, tablet and mobile at the budget written in
+#             that file and measures it, and prints the index summary. seed writes seed-index.json from it
+#             (schema 1, seed_id, sets), checks that every params value names an id the seed holds, computes
+#             seed_id, makes the seed read-only (folders 0500, files 0400), writes the archive
+#             <archive>/<seed_id>.tar with <seed_id>.sha256 (and <seed_id>.build.json), and renames the seed
+#             into place. The log is <root>/seed-build.log; the record (budget, free space, wall time, load
+#             average, the crawl's budget and states per member, sizes of the seed and the archive) is
+#             <root>/seed-build.json. Its last line of stdout is the id, to commit as the one line of
+#             scenarios/ui-quality/seed.id. One seed runs at a time (a kernel flock on <root>/seed.lock).
+#         Replacing a seed is a deliberate act outside this script: remove the seed, its archive and the
+#         committed id together, then run seed. Nothing here deletes a seed or an archive.
+#         seed_id: SHA-256 (hex) over the lines "<path> <file SHA-256 hex>\n", one per regular file under
+#         home/ and runs/ (<path> relative to the seed folder, sorted by its UTF-8 bytes), followed by the line
+#         "seed-index.json <SHA-256 hex of seed-index.json with its seed_id value blanked to "">\n".
+#         The archive folder is /pantheon/shared/ariadne/ui-quality/seed-archive (outside the working scratch).
 # start   Creates the instance <root>/i-<port> with home/ and runs/, populates it, starts the standalone
 #         server of a build folder as the leader of its own process group, waits for a 200 on /, writes
 #         <instance>/state.json (contract C6) and prints that file's absolute path as its last line of stdout.
@@ -46,9 +78,18 @@
 #   --mode  look (default) and perf run the deny-all stub (<build>/bin/ariadne-deny-all, a copy of
 #           ui/e2e/fixtures/bin/ariadne-deny-all), which exits non-zero and starts nothing; act runs the e2e
 #           stub (<build>/bin/ariadne, a copy of ui/e2e/fixtures/bin/ariadne).
-#   --data  fixture (default): `start` populates the instance itself by running
-#           `node --import tsx ui/e2e/fixtures/make-runs.ts <instance>/runs` before the server listens, and
-#           writes content_sha256. No option names a source folder for a fixture instance.
+#   --data  fixture (default): `start` populates the instance itself, from the seed, before the server
+#           listens: it copies <root>/seed's home/, runs/ and seed-index.json into the instance (files 0600,
+#           folders 0700), recomputes seed_id over the copy and refuses unless it equals both the id the
+#           copied index names and the committed id (scenarios/ui-quality/seed.id at HEAD; <root>/seed.id
+#           for a test root); refuses a set.json under runs/ whose runDir or configPath resolves outside the
+#           instance; sets heartbeatAt to the start time in each home/jobs/<id>.json that an index entry
+#           marked `clock: restamped` names, and in no other file (the seed itself never changes); then
+#           writes content_sha256 (after the copy and the restamp) and seed_id. The default root always
+#           serves the seed; a root other than the default that holds no seed/ folder is populated as before
+#           the seed existed, by running `node --import tsx ui/e2e/fixtures/make-runs.ts <instance>/runs`,
+#           with seed_id null (consumers accept default-root instances with the committed seed_id only).
+#           No option names a source folder for a fixture instance.
 #           local-real: only with --mode perf and --source <folder>; the folder is copied into
 #           <instance>/runs, the empty marker <instance>/REAL-DATA is written and content_sha256 is null.
 #           This is the only route by which caller-supplied data enters an instance.
@@ -126,6 +167,33 @@
 #                            output lacks server.js, .next/static or a stub; no builds/<sha> is left
 #   not-an-instance          (stop) the argument is not <root>/i-<port> with a port of 3310 to 3399, is a link,
 #                            names the caller's home, or its state.json is not a regular file
+#   no-seed                  (start, fixture) <root>/seed is missing (run `seed` first)
+#   seed-not-folder          <root>/seed is a link or not a folder
+#   seed-id-not-committed    (start, fixture) no seed id is committed (scenarios/ui-quality/seed.id at HEAD)
+#   seed-id-invalid          the committed seed id is not one line of 64 hex characters
+#   seed-mismatch            the seed (seed) or the instance's copy of it (start) does not hash to the
+#                            seed_id its index names, or that id is not the committed one
+#   seed-copy-failed         (start) copying the seed into the instance failed
+#   set-path-outside-instance  (start) a set.json of the copy names a runDir or configPath outside the instance
+#   restamp-failed           (start) a restamped entry names no job, or its job file is not a regular JSON file
+#   seed-in-progress         (seed) another seed holds <root>/seed.lock
+#   seed-lock-not-file       (seed) <root>/seed.lock is a link or not a regular file
+#   seed-lost                (seed) no seed and no archive of the committed id; it is not regenerated
+#   archive-ambiguous        (seed) no seed, no committed id and more than one archive
+#   archive-corrupt          (seed) the archive does not hash to its .sha256, holds a link, a special file or a
+#                            path outside home/, runs/ and seed-index.json, or does not verify as its id
+#   archive-exists           (seed) <archive>/<id>.tar exists when it would be written; it is left as it is
+#   archive-not-private      (seed) the archive folder is a link, another user's or open to group or others
+#   archive-in-root          the archive folder lies inside the sandbox root, or holds it
+#   archive-outside-pantheon the archive folder does not resolve under /pantheon/
+#   archive-override-needs-root    UIQ_SANDBOX_ARCHIVE without a root other than the default
+#   generator-override-needs-root  UIQ_SANDBOX_SEED_GENERATOR without a root other than the default, or not a file
+#   disk-budget              (seed) less than twice the seed's disk budget is free under the root or the archive
+#   seed-failed              (seed) the generator failed (its log tail is printed) or the id could not be written
+#   seed-index-invalid       (seed) the generator's summary is not a C16 `sets` map
+#   seed-params-missing      (seed) an index entry's params value names an id the seed does not hold
+#   seed-over-budget         (seed) the finished seed is larger than its disk budget
+#   seed-exists              (seed) <root>/seed appeared while seed was building or restoring; left as it is
 #
 # The server's environment is built from this allowlist and nothing else (`env -i`): PATH (the folder of
 # node unless it lies under /home, /root or a temp folder, then /usr/bin:/bin), HOME, TMPDIR,
@@ -143,7 +211,10 @@
 # writes are left out; they are listed in HASH_EXCLUDE below, and at this commit that list is empty.
 #
 # Variables: UIQ_SANDBOX_ROOT (default /pantheon/scratch/ariadne/ui-sandbox) is the folder that holds the
-# instances, their port locks <root>/i-<port>.lock and the build folders <root>/builds/<sha>.
+# instances, their port locks <root>/i-<port>.lock, the build folders <root>/builds/<sha> and the seed
+# <root>/seed. Test-only, honoured only with a root other than the default and under /pantheon/:
+# UIQ_SANDBOX_ARCHIVE (the archive folder), UIQ_SANDBOX_SEED_GENERATOR (a script `seed` runs with node in place
+# of make-sandbox-seed.ts, with the same environment), and <root>/seed.id (the committed id of that root).
 # UIQ_SANDBOX_BUILD is a test-only override: a folder whose server.js `start` serves with the working
 # tree's stubs (<repo>/ui/e2e/fixtures/bin). It is honoured only together with a UIQ_SANDBOX_ROOT other
 # than the default, never with --build. UIQ_SANDBOX_TEST_HOOKS (test-only, same condition) names a folder
@@ -181,7 +252,7 @@ die() { # rule, reason
 }
 usage_die() {
   echo "$PROG: refused [usage]: $1" >&2
-  echo "usage: $PROG build | start [--build <sha | folder>] [--mode look|act|perf] [--port N] | start [--build <sha | folder>] --mode perf --data local-real --source <folder> [--port N] | stop <state file | instance folder>" >&2
+  echo "usage: $PROG build | seed | start [--build <sha | folder>] [--mode look|act|perf] [--port N] | start [--build <sha | folder>] --mode perf --data local-real --source <folder> [--port N] | stop <state file | instance folder>" >&2
   exit 2
 }
 note() { echo "$PROG: $*" >&2; }
@@ -284,6 +355,58 @@ function listening() {
   }
   return out;
 }
+const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
+function fail3(msg) {
+  process.stderr.write(`${msg}\n`);
+  process.exit(3);
+}
+const note = (msg) => process.stderr.write(`${msg}\n`);
+function lstatOrNull(p) {
+  try {
+    return fs.lstatSync(p);
+  } catch {
+    return null;
+  }
+}
+// The index's one top-level `"seed_id": "<id or empty>"`, and its bytes with that value blanked (C16 seed_id).
+const SEED_ID_RE = /"seed_id": "([0-9a-f]{64}|)"/g;
+function blankIndex(bytes, file) {
+  const text = bytes.toString('latin1');
+  const found = [...text.matchAll(SEED_ID_RE)];
+  if (found.length !== 1) fail3(`${file} holds ${found.length} "seed_id" fields; it must hold one`);
+  let doc;
+  try {
+    doc = JSON.parse(bytes.toString('utf8'));
+  } catch {
+    fail3(`${file} is not JSON`);
+  }
+  if (!doc || doc.schema !== 1 || typeof doc.seed_id !== 'string' || doc.seed_id !== found[0][1]) fail3(`${file} is not a schema 1 seed index`);
+  const keys = Object.keys(doc).join(',');
+  if (keys !== 'schema,seed_id,sets') fail3(`${file} has the keys ${keys}; a seed index has schema, seed_id and sets`);
+  validSets(doc.sets);
+  return { stored: found[0][1], blanked: Buffer.from(text.replace(SEED_ID_RE, '"seed_id": ""'), 'latin1') };
+}
+// C16 sets: { <set name>: { "<view>.<state>": { params: { <route param>: <id> }, clock: static | restamped } } }.
+const PARAMS = new Set(['snapshotId', 'setId', 'stateId', 'flowId', 'target', 'id']);
+const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+function validSets(sets) {
+  const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  if (!isMap(sets) || Object.keys(sets).length === 0) fail3('sets is not a non-empty object');
+  for (const [name, entries] of Object.entries(sets)) {
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(name) || !isMap(entries)) fail3(`sets.${name} is not a named object`);
+    for (const [key, e] of Object.entries(entries)) {
+      if (!/^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/.test(key)) fail3(`sets.${name}: ${key} is not a page-state key`);
+      if (!isMap(e) || Object.keys(e).sort().join(',') !== 'clock,params' || !isMap(e.params)) fail3(`sets.${name}.${key} is not { params, clock }`);
+      if (e.clock !== 'static' && e.clock !== 'restamped') fail3(`sets.${name}.${key}: clock ${e.clock} is not static or restamped`);
+      for (const [k, v] of Object.entries(e.params)) {
+        if (!PARAMS.has(k)) fail3(`sets.${name}.${key}: ${k} is not a route parameter`);
+        if (typeof v !== 'string' || !ID_RE.test(v)) fail3(`sets.${name}.${key}: params.${k} is not an id`);
+      }
+      if (e.clock === 'restamped' && typeof e.params.id !== 'string') fail3(`sets.${name}.${key} is restamped but names no job id`);
+    }
+  }
+  return sets;
+}
 function walk(inst, rel, files) {
   for (const name of fs.readdirSync(path.join(inst, rel))) {
     const r = `${rel}/${name}`;
@@ -372,14 +495,148 @@ switch (cmd) {
     req.on('error', () => process.exit(1));
     break;
   }
+  case 'seed-id': { // <folder> <strict 0|1>: prints "<computed seed_id> <the index's seed_id or ->"
+    const dir = a[0];
+    if (a[1] === '1') {
+      const names = fs.readdirSync(dir).sort();
+      if (names.join('/') !== 'home/runs/seed-index.json') fail3(`${dir} holds ${names.join(', ') || 'nothing'}; a seed holds exactly home/, runs/ and seed-index.json`);
+    }
+    for (const top of ['home', 'runs']) {
+      const st = lstatOrNull(path.join(dir, top));
+      if (!st || !st.isDirectory()) fail3(`${dir}/${top} is not a folder`);
+    }
+    const idxPath = path.join(dir, 'seed-index.json');
+    const ist = lstatOrNull(idxPath);
+    if (!ist || !ist.isFile()) fail3(`${idxPath} is not a regular file`);
+    const files = [];
+    for (const top of ['home', 'runs']) walk(dir, top, files);
+    const lines = files
+      .map((r) => ({ r, b: Buffer.from(r, 'utf8') }))
+      .sort((x, y) => Buffer.compare(x.b, y.b))
+      .map(({ r }) => `${r} ${sha256(fs.readFileSync(path.join(dir, r)))}\n`);
+    const { stored, blanked } = blankIndex(fs.readFileSync(idxPath), idxPath);
+    lines.push(`seed-index.json ${sha256(blanked)}\n`);
+    console.log(`${sha256(Buffer.from(lines.join(''), 'utf8'))} ${stored || '-'}`);
+    break;
+  }
+  case 'write-index': { // <seed folder> <summary.json>: writes <seed>/seed-index.json from the summary's sets, seed_id ""
+    const doc = JSON.parse(fs.readFileSync(a[1], 'utf8'));
+    const sets = validSets(doc && doc.sets);
+    const index = { schema: 1, seed_id: '', sets };
+    fs.writeFileSync(path.join(a[0], 'seed-index.json'), `${JSON.stringify(index, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+    break;
+  }
+  case 'fill-id': { // <seed folder> <id>: sets the index's blank seed_id to <id>
+    const file = path.join(a[0], 'seed-index.json');
+    if (!/^[0-9a-f]{64}$/.test(a[1])) fail3(`${a[1]} is not a seed id`);
+    const { stored, blanked } = blankIndex(fs.readFileSync(file), file);
+    if (stored !== '') fail3(`${file} already names seed_id ${stored}`);
+    const text = blanked.toString('latin1').replace(SEED_ID_RE, `"seed_id": "${a[1]}"`);
+    fs.writeFileSync(`${file}.tmp`, Buffer.from(text, 'latin1'), { mode: 0o600, flag: 'wx' });
+    fs.renameSync(`${file}.tmp`, file);
+    break;
+  }
+  case 'check-params': { // <seed folder>: every params value of the index names an id that the seed holds
+    const dir = a[0];
+    const index = JSON.parse(fs.readFileSync(path.join(dir, 'seed-index.json'), 'utf8'));
+    const runs = path.join(dir, 'runs');
+    const home = path.join(dir, 'home');
+    const problems = [];
+    const isFile = (p) => { const s = lstatOrNull(p); return !!s && s.isFile(); };
+    const isDir = (p) => { const s = lstatOrNull(p); return !!s && s.isDirectory(); };
+    const json = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return undefined; } };
+    const setTargets = new Set();
+    if (isDir(path.join(runs, 'sets'))) {
+      for (const s of fs.readdirSync(path.join(runs, 'sets'))) {
+        const m = json(path.join(runs, 'sets', s, 'set.json'));
+        if (m && typeof m.target === 'string') setTargets.add(m.target);
+      }
+    }
+    const membersOf = (setId) => {
+      const m = json(path.join(runs, 'sets', setId, 'set.json'));
+      return m && Array.isArray(m.members) ? m.members.map((x) => x.snapshotId).filter((x) => typeof x === 'string') : [];
+    };
+    for (const [set, entries] of Object.entries(index.sets)) {
+      for (const [key, e] of Object.entries(entries)) {
+        const p = e.params;
+        const bad = (why) => problems.push(`sets.${set}.${key}: ${why}`);
+        if (p.snapshotId !== undefined && !isFile(path.join(runs, p.snapshotId, 'graph.json'))) bad(`snapshotId ${p.snapshotId} has no runs/${p.snapshotId}/graph.json`);
+        if (p.setId !== undefined && !isFile(path.join(runs, 'sets', p.setId, 'set.json'))) bad(`setId ${p.setId} has no runs/sets/${p.setId}/set.json`);
+        if (p.id !== undefined && !isFile(path.join(home, 'jobs', `${p.id}.json`))) bad(`id ${p.id} has no home/jobs/${p.id}.json`);
+        if (p.target !== undefined && !isDir(path.join(home, 'targets', p.target)) && !setTargets.has(p.target)) bad(`target ${p.target} is neither home/targets/${p.target} nor the target of a set`);
+        if (p.stateId !== undefined) {
+          if (p.snapshotId === undefined) bad(`stateId ${p.stateId} without a snapshotId`);
+          else {
+            const g = json(path.join(runs, p.snapshotId, 'graph.json'));
+            // A graph.json that does not parse is the error page state's own damaged file: its state cannot be listed.
+            if (g === undefined) note(`sets.${set}.${key}: stateId ${p.stateId} is in ${p.snapshotId}/graph.json, which does not parse (a damaged file on purpose)`);
+            else if (!Array.isArray(g.states) || !g.states.some((s) => s && s.id === p.stateId)) bad(`stateId ${p.stateId} is not a state of ${p.snapshotId}`);
+          }
+        }
+        if (p.flowId !== undefined) {
+          const snaps = p.setId !== undefined ? membersOf(p.setId) : [];
+          const found = snaps.some((s) => { const sc = json(path.join(runs, s, 'scores.json')); return !!(sc && sc.flows && Object.prototype.hasOwnProperty.call(sc.flows, p.flowId)); });
+          if (!found) bad(`flowId ${p.flowId} is in the flows of no member of ${p.setId ?? '(no setId)'}`);
+        }
+      }
+    }
+    for (const x of problems) process.stderr.write(`${x}\n`);
+    process.exit(problems.length === 0 ? 0 : 1);
+    break;
+  }
+  case 'set-paths': { // <instance>: no runDir or configPath of a set.json under runs/ resolves outside the instance
+    const inst = a[0];
+    const runs = path.join(inst, 'runs');
+    const files = [];
+    walk(inst, 'runs', files);
+    const problems = [];
+    for (const r of files.filter((f) => path.basename(f) === 'set.json')) {
+      let m;
+      try { m = JSON.parse(fs.readFileSync(path.join(inst, r), 'utf8')); } catch { continue; } // a damaged set.json names no path
+      const strings = [];
+      if (m && typeof m.configPath === 'string' && m.configPath !== '') strings.push(['configPath', m.configPath]);
+      for (const x of (m && Array.isArray(m.members) ? m.members : [])) if (x && typeof x.runDir === 'string' && x.runDir !== '') strings.push(['runDir', x.runDir]);
+      for (const [k, v] of strings) {
+        const abs = path.resolve(runs, v);
+        if (!abs.startsWith(`${inst}/`)) problems.push(`${r}: ${k} ${v} resolves to ${abs}, outside ${inst}`);
+      }
+    }
+    for (const x of problems) process.stderr.write(`${x}\n`);
+    process.exit(problems.length === 0 ? 0 : 1);
+    break;
+  }
+  case 'restamp': { // <instance> <ISO time>: heartbeatAt of each job an index entry marks restamped, in the instance only
+    const inst = a[0];
+    const index = JSON.parse(fs.readFileSync(path.join(inst, 'seed-index.json'), 'utf8'));
+    const ids = new Set();
+    for (const entries of Object.values(validSets(index.sets))) {
+      for (const [key, e] of Object.entries(entries)) {
+        if (e.clock !== 'restamped') continue;
+        if (typeof e.params.id !== 'string') fail3(`${key} is restamped but names no job id`);
+        ids.add(e.params.id);
+      }
+    }
+    for (const id of ids) {
+      const file = path.join(inst, 'home', 'jobs', `${id}.json`);
+      const st = lstatOrNull(file);
+      if (!st || !st.isFile()) fail3(`${file} is not a regular file`);
+      const job = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!job || typeof job !== 'object' || Array.isArray(job)) fail3(`${file} is not a job`);
+      job.heartbeatAt = a[1];
+      fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(job, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+      fs.renameSync(`${file}.tmp`, file);
+    }
+    console.log(ids.size);
+    break;
+  }
   case 'read-state': { // <state.json>: prints "<pid> <pgid>"
     const s = JSON.parse(fs.readFileSync(a[0], 'utf8'));
     if (!Number.isInteger(s.pid) || !Number.isInteger(s.pgid)) process.exit(1);
     console.log(`${s.pid} ${s.pgid}`);
     break;
   }
-  case 'write-state': { // <file> <instance> <port> <pid> <pgid> <started_at> <mode> <stub> <data> <content_sha256|null> <build_sha|null> <build_dir|null>
-    const [file, instance, port, pid, pgid, startedAt, mode, stub, data, sha, buildSha, buildDir] = a;
+  case 'write-state': { // <file> <instance> <port> <pid> <pgid> <started_at> <mode> <stub> <data> <content_sha256|null> <build_sha|null> <build_dir|null> <seed_id|null>
+    const [file, instance, port, pid, pgid, startedAt, mode, stub, data, sha, buildSha, buildDir, seedId] = a;
     const state = {
       schema: 1,
       instance,
@@ -394,7 +651,7 @@ switch (cmd) {
       content_sha256: sha === 'null' ? null : sha,
       build_sha: buildSha === 'null' ? null : buildSha,
       build_dir: buildDir === 'null' ? null : buildDir,
-      seed_id: null,
+      seed_id: seedId === 'null' || seedId === undefined ? null : seedId,
       home: `${instance}/home`,
       runs: `${instance}/runs`,
       viewer_url: null,
@@ -625,6 +882,296 @@ cmd_build() {
   printf '%s\n' "$dest"
 }
 
+# ----------------------------------------------------------------------------------------------- seed
+# The seed (story sandbox-seed-freeze, contract C16): <root>/seed, its archive folder, the committed id.
+DEFAULT_ARCHIVE="/pantheon/shared/ariadne/ui-quality/seed-archive"
+SEED_ID_FILE="scenarios/ui-quality/seed.id"
+# The disk budget of one seed (written to seed-build.json before the crawl). Free space must hold the seed
+# and its archive: twice the budget, on the root's filesystem and on the archive's.
+SEED_DISK_BUDGET_BYTES=$((2 * 1024 * 1024 * 1024))
+
+# A PATH for node children: the folder of node unless it lies under a home or temp folder, then /usr/bin:/bin.
+node_path() {
+  local node_dir
+  node_dir="$(dirname -- "$NODE")"
+  case "$node_dir/" in
+    /home/* | /root/* | /tmp/* | /var/tmp/*) echo /usr/bin:/bin ;;
+    *) echo "$node_dir:/usr/bin:/bin" ;;
+  esac
+}
+
+# SEED_DIR and ARCHIVE_DIR (canonical) for the resolved root. UIQ_SANDBOX_ARCHIVE is test-only: honoured
+# with a root other than the default, under /pantheon/. The archive never lies inside the sandbox root.
+resolve_seed_paths() {
+  SEED_DIR="$ROOT/seed"
+  if [ -n "${UIQ_SANDBOX_ARCHIVE:-}" ]; then
+    [ "$ROOT_OVERRIDDEN" = 1 ] || die archive-override-needs-root "UIQ_SANDBOX_ARCHIVE is honoured only with a UIQ_SANDBOX_ROOT other than $DEFAULT_ROOT"
+    ARCHIVE_DIR="$(under_pantheon archive-outside-pantheon "$UIQ_SANDBOX_ARCHIVE" "UIQ_SANDBOX_ARCHIVE=$UIQ_SANDBOX_ARCHIVE")"
+  else
+    ARCHIVE_DIR="$(realpath -m -- "$DEFAULT_ARCHIVE")"
+  fi
+  [[ "$ARCHIVE_DIR" =~ ^/pantheon/[A-Za-z0-9._/-]+$ ]] || die archive-outside-pantheon "the archive folder $ARCHIVE_DIR has characters other than [A-Za-z0-9._/-]"
+  case "$ARCHIVE_DIR/" in "$ROOT"/*) die archive-in-root "the archive folder $ARCHIVE_DIR lies inside the sandbox root $ROOT, which is working scratch" ;; esac
+  case "$ROOT/" in "$ARCHIVE_DIR"/*) die archive-in-root "the sandbox root $ROOT lies inside the archive folder $ARCHIVE_DIR" ;; esac
+}
+
+# The committed seed id, or nothing when none is committed: the one line of scenarios/ui-quality/seed.id at
+# HEAD (git, not the working tree), or <root>/seed.id for a root other than the default (the tests' stand-in).
+committed_seed_id() {
+  local v=""
+  if [ "$ROOT_OVERRIDDEN" = 1 ]; then
+    local f="$ROOT/seed.id"
+    if [ ! -e "$f" ] && [ ! -L "$f" ]; then return 0; fi
+    [ -f "$f" ] && [ ! -L "$f" ] || die seed-id-invalid "$f is not a regular file"
+    v="$(cat -- "$f")"
+  else
+    v="$(rgit show "HEAD:$SEED_ID_FILE" 2>/dev/null)" || return 0
+  fi
+  [[ "$v" =~ ^[0-9a-f]{64}$ ]] || die seed-id-invalid "the committed seed id is not one line of 64 hex characters"
+  printf '%s\n' "$v"
+}
+
+# "<computed> <stored>" for a seed folder (strict: exactly home/, runs/, seed-index.json), or rule $1.
+seed_ids() {
+  local out
+  out="$(helper seed-id "$2" "${3:-1}" 2>&1)" || die "$1" "$2 is not a well-formed seed: $out"
+  printf '%s\n' "$out"
+}
+
+# Rule $1 unless the folder $2 is a seed whose files hash to the id its index names, and that id is $3 when
+# $3 is not empty. Prints the id.
+verify_seed() {
+  local ids computed stored
+  ids="$(seed_ids "$1" "$2")"
+  computed="${ids%% *}"
+  stored="${ids##* }"
+  [ "$computed" = "$stored" ] || die "$1" "$2: its files hash to seed_id $computed, its index names $stored"
+  if [ -n "${3:-}" ] && [ "$computed" != "$3" ]; then die "$1" "$2: seed_id $computed is not the committed id $3"; fi
+  printf '%s\n' "$computed"
+}
+
+# Read-only: folders 0500, files 0400 (the seed's own folder last, after any rename).
+freeze() {
+  find "$1" -mindepth 1 -type f -exec chmod 0400 {} +
+  find "$1" -mindepth 1 -type d -exec chmod 0500 {} +
+}
+
+free_bytes() { df -B1 --output=avail -- "$1" | tail -n 1 | tr -d ' '; }
+
+# Writes <archive>/<id>.tar (home/, runs/, seed-index.json) and <id>.sha256 from the seed folder $1.
+archive_seed() {
+  local seed="$1" id="$2" tmp sum
+  if [ ! -e "$ARCHIVE_DIR" ]; then mkdir -p -- "$ARCHIVE_DIR"; fi
+  check_private_dir archive-not-private "$ARCHIVE_DIR"
+  if [ -e "$ARCHIVE_DIR/$id.tar" ] || [ -L "$ARCHIVE_DIR/$id.tar" ]; then die archive-exists "$ARCHIVE_DIR/$id.tar exists; an archive is never overwritten"; fi
+  tmp="$(mktemp -- "$ARCHIVE_DIR/.tmp-$id-XXXXXX")"
+  tar --create --format=posix --sort=name --numeric-owner --owner=0 --group=0 --mode=u+rwX,go-rwx \
+    --pax-option=delete=atime,delete=ctime -f "$tmp" -C "$seed" home runs seed-index.json || { rm -f -- "$tmp"; die seed-failed "writing the archive of $seed failed"; }
+  sum="$(sha256sum -- "$tmp" | cut -d' ' -f1)"
+  chmod 0400 -- "$tmp"
+  mv -T --no-clobber -- "$tmp" "$ARCHIVE_DIR/$id.tar" || true
+  if [ -e "$tmp" ]; then rm -f -- "$tmp"; die archive-exists "$ARCHIVE_DIR/$id.tar appeared meanwhile; left as it is"; fi
+  printf '%s  %s\n' "$sum" "$id.tar" >"$ARCHIVE_DIR/$id.sha256.tmp"
+  chmod 0400 -- "$ARCHIVE_DIR/$id.sha256.tmp"
+  mv -T -- "$ARCHIVE_DIR/$id.sha256.tmp" "$ARCHIVE_DIR/$id.sha256"
+  note "archived the seed as $ARCHIVE_DIR/$id.tar (SHA-256 $sum, $(stat -c %s -- "$ARCHIVE_DIR/$id.tar") bytes)"
+}
+
+# Restores <archive>/<id>.tar into <root>/seed through a workspace; the result must verify as seed $id.
+restore_seed() {
+  local id="$1" tar="$ARCHIVE_DIR/$1.tar" sumf="$ARCHIVE_DIR/$1.sha256" want got names types n
+  [ -f "$tar" ] && [ ! -L "$tar" ] && [ -f "$sumf" ] && [ ! -L "$sumf" ] || die archive-corrupt "$tar or $sumf is missing or not a regular file"
+  want="$(cut -d' ' -f1 <"$sumf")"
+  got="$(sha256sum -- "$tar" | cut -d' ' -f1)"
+  [[ "$want" =~ ^[0-9a-f]{64}$ ]] && [ "$got" = "$want" ] || die archive-corrupt "$tar hashes to $got; $sumf names $want"
+  # Only folders and regular files, only under home/ and runs/ or the index, no ".." segment.
+  types="$(tar -tvf "$tar" | cut -c1 | sort -u | tr -d '\n')" || die archive-corrupt "tar cannot list $tar"
+  [[ "$types" =~ ^[-d]+$ ]] || die archive-corrupt "$tar holds entries that are neither folders nor regular files (types: $types)"
+  names="$(tar -tf "$tar")" || die archive-corrupt "tar cannot list $tar"
+  while IFS= read -r n; do
+    [[ "$n" =~ ^(home|runs)(/.*)?$ || "$n" == seed-index.json ]] || die archive-corrupt "$tar holds the path $n outside home/, runs/ and seed-index.json"
+    case "/$n/" in */../* | */./*) die archive-corrupt "$tar holds the path $n with a . or .. segment" ;; esac
+  done <<<"$names"
+  SEED_WS="$(mktemp -d -- "$ROOT/.seed-tmp-XXXXXX")"
+  mkdir -- "$SEED_WS/seed"
+  tar -x --no-same-owner --no-same-permissions -f "$tar" -C "$SEED_WS/seed" || die archive-corrupt "extracting $tar failed"
+  verify_seed archive-corrupt "$SEED_WS/seed" "$id" >/dev/null
+  freeze "$SEED_WS/seed"
+  mv -T --no-clobber -- "$SEED_WS/seed" "$SEED_DIR" || true
+  if [ -e "$SEED_WS/seed" ]; then die seed-exists "$SEED_DIR appeared during the restore; it is left as it is"; fi
+  chmod 0500 -- "$SEED_DIR"
+  note "restored the seed $id from $tar"
+}
+
+SEED_WS=""
+seed_cleanup() {
+  local rc=$?
+  # Only the workspace this run made (<root>/.seed-tmp-*), never the seed or the archive.
+  case "$SEED_WS" in
+    "$ROOT/.seed-tmp-"*) chmod -R u+w -- "$SEED_WS" 2>/dev/null || true; rm -rf -- "$SEED_WS" ;;
+  esac
+  exit "$rc"
+}
+
+cmd_seed() {
+  [ "$#" -eq 0 ] || usage_die "seed takes no argument"
+  check_home_tmp
+  local browsers=""
+  if [ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" ]; then browsers="$(under_pantheon browsers-outside-pantheon "$PLAYWRIGHT_BROWSERS_PATH")"; fi
+  resolve_root
+  check_root_overlap
+  check_root_private
+  resolve_seed_paths
+  local generator=""
+  if [ -n "${UIQ_SANDBOX_SEED_GENERATOR:-}" ]; then
+    [ "$ROOT_OVERRIDDEN" = 1 ] || die generator-override-needs-root "UIQ_SANDBOX_SEED_GENERATOR is honoured only with a UIQ_SANDBOX_ROOT other than $DEFAULT_ROOT"
+    generator="$(under_pantheon generator-override-needs-root "$UIQ_SANDBOX_SEED_GENERATOR" "UIQ_SANDBOX_SEED_GENERATOR=$UIQ_SANDBOX_SEED_GENERATOR")"
+    [ -f "$generator" ] || die generator-override-needs-root "$generator is not a file"
+  fi
+  local committed
+  committed="$(committed_seed_id)"
+
+  # One seed at a time: a kernel flock on <root>/seed.lock, held to the end.
+  if [ ! -e "$ROOT" ]; then mkdir -p -- "$ROOT"; fi
+  local lock_fd
+  if [ -L "$ROOT/seed.lock" ] || { [ -e "$ROOT/seed.lock" ] && [ ! -f "$ROOT/seed.lock" ]; }; then
+    die seed-lock-not-file "$ROOT/seed.lock is a link or not a regular file"
+  fi
+  exec {lock_fd}>>"$ROOT/seed.lock"
+  flock -n "$lock_fd" || die seed-in-progress "another seed holds $ROOT/seed.lock"
+  trap seed_cleanup EXIT
+  trap 'exit 130' INT TERM
+  # Stale workspaces of a killed seed (with the lock held, no other seed is running).
+  local ws
+  for ws in "$ROOT"/.seed-tmp-*; do
+    [ -e "$ws" ] || [ -L "$ws" ] || continue
+    [[ "${ws##*/}" =~ ^\.seed-tmp-[A-Za-z0-9]+(\.log)?$ ]] || continue
+    note "removing the stale workspace of a killed seed: $ws"
+    chmod -R u+w -- "$ws" 2>/dev/null || true
+    rm -rf -- "$ws"
+  done
+
+  # 1. A seed exists: it must verify (and be the committed one, when one is committed); then nothing is done.
+  if [ -e "$SEED_DIR" ] || [ -L "$SEED_DIR" ]; then
+    [ -d "$SEED_DIR" ] && [ ! -L "$SEED_DIR" ] && [ "$(realpath -- "$SEED_DIR")" = "$SEED_DIR" ] || die seed-not-folder "$SEED_DIR is not a folder of its own"
+    local id
+    id="$(verify_seed seed-mismatch "$SEED_DIR" "$committed")"
+    if [ ! -e "$ARCHIVE_DIR/$id.tar" ]; then
+      note "the archive $ARCHIVE_DIR/$id.tar is missing; writing it from the seed"
+      archive_seed "$SEED_DIR" "$id"
+    fi
+    note "the seed $SEED_DIR verifies as $id; nothing to do"
+    printf '%s\n' "$id"
+    return 0
+  fi
+
+  # 2. No seed: restore it from its archive. A committed id names the archive; without one, the only archive.
+  local tars=() t
+  if [ -d "$ARCHIVE_DIR" ]; then
+    for t in "$ARCHIVE_DIR"/*.tar; do
+      [ -e "$t" ] || continue
+      [[ "${t##*/}" =~ ^[0-9a-f]{64}\.tar$ ]] && tars+=("${t##*/}")
+    done
+  fi
+  if [ -n "$committed" ]; then
+    [ -e "$ARCHIVE_DIR/$committed.tar" ] || [ -L "$ARCHIVE_DIR/$committed.tar" ] ||
+      die seed-lost "no seed at $SEED_DIR and no archive $ARCHIVE_DIR/$committed.tar of the committed id; a new crawl would stamp other ids, so seed does not regenerate it"
+    restore_seed "$committed"
+    printf '%s\n' "$committed"
+    return 0
+  fi
+  if [ "${#tars[@]}" -gt 1 ]; then die archive-ambiguous "$ARCHIVE_DIR holds ${#tars[@]} archives and no seed id is committed; commit the one to restore"; fi
+  if [ "${#tars[@]}" -eq 1 ]; then
+    restore_seed "${tars[0]%.tar}"
+    printf '%s\n' "${tars[0]%.tar}"
+    return 0
+  fi
+
+  # 3. Neither: generate. The disk budget is written and checked before anything runs.
+  local t0=$SECONDS load0 started record="$ROOT/seed-build.json" free_root free_archive
+  load0="$(loadavg)"
+  started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  if [ ! -e "$ARCHIVE_DIR" ]; then mkdir -p -- "$ARCHIVE_DIR"; fi
+  check_private_dir archive-not-private "$ARCHIVE_DIR"
+  free_root="$(free_bytes "$ROOT")"
+  free_archive="$(free_bytes "$ARCHIVE_DIR")"
+  env -i PATH="$PATH" "$NODE" -e '
+    const [file, budget, fr, fa, started, l0] = process.argv.slice(1);
+    const rec = { schema: 1, started_at: started, disk_budget_bytes: Number(budget), free_bytes_root: Number(fr), free_bytes_archive: Number(fa), load_avg_start: l0.split(" ").map(Number) };
+    require("node:fs").writeFileSync(file, JSON.stringify(rec, null, 2) + "\n", { mode: 0o600 });
+  ' -- "$record" "$SEED_DISK_BUDGET_BYTES" "$free_root" "$free_archive" "$started" "$load0"
+  note "disk budget of the seed: $SEED_DISK_BUDGET_BYTES bytes (recorded in $record); free: $free_root bytes under $ROOT, $free_archive under $ARCHIVE_DIR"
+  if [ "$free_root" -lt $((2 * SEED_DISK_BUDGET_BYTES)) ] || [ "$free_archive" -lt $((2 * SEED_DISK_BUDGET_BYTES)) ]; then
+    die disk-budget "less than twice the seed's disk budget ($((2 * SEED_DISK_BUDGET_BYTES)) bytes) is free under $ROOT or $ARCHIVE_DIR"
+  fi
+
+  SEED_WS="$(mktemp -d -- "$ROOT/.seed-tmp-XXXXXX")"
+  local S="$SEED_WS/seed"
+  mkdir -- "$S" "$S/home" "$S/runs"
+  # The generator's environment: an allowlist; its lock, home and runs are the seed folder's own.
+  local gen_env=(
+    PATH="$(node_path)"
+    HOME="$CALLER_HOME"
+    TMPDIR="$CALLER_TMP"
+    ARIADNE_HOME="$S/home"
+    ARIADNE_RUNS="$S/runs"
+    ARIADNE_LOCK="$S/crawl.lock"
+  )
+  if [ -n "$browsers" ]; then gen_env+=(PLAYWRIGHT_BROWSERS_PATH="$browsers"); fi
+  local cmd=("$NODE" --import tsx ui/e2e/fixtures/make-sandbox-seed.ts "$S")
+  if [ -n "$generator" ]; then cmd=("$NODE" "$generator" "$S"); fi
+  note "generating the seed in $S (load average $load0)"
+  # The generator keeps the seed lock (as build's processes keep theirs), so a killed seed's leftovers hold it.
+  if ! (
+    cd -- "$REPO"
+    exec env -i "${gen_env[@]}" timeout 7200 "${cmd[@]}"
+  ) >"$SEED_WS/summary.out" 2>"$SEED_WS.log" </dev/null; then
+    tail -n 30 -- "$SEED_WS.log" >&2 || true
+    cp -f -- "$SEED_WS.log" "$ROOT/seed-build.log" 2>/dev/null || true
+    rm -f -- "$SEED_WS.log"
+    die seed-failed "the seed generator failed (log above, kept in $ROOT/seed-build.log)"
+  fi
+  cp -f -- "$SEED_WS.log" "$ROOT/seed-build.log"
+  rm -f -- "$SEED_WS.log"
+  tail -n 1 -- "$SEED_WS/summary.out" >"$SEED_WS/summary.json"
+  rm -f -- "$S/crawl.lock"
+
+  # 4. Index, id, read-only, archive, then one rename into place.
+  local out
+  out="$(helper write-index "$S" "$SEED_WS/summary.json" 2>&1)" || die seed-index-invalid "the generator's summary is not a seed index: $out"
+  out="$(helper check-params "$S" 2>&1)" || die seed-params-missing "index entries name ids the seed does not hold:
+$out"
+  [ -z "$out" ] || note "$out"
+  local id size asize
+  id="$(seed_ids seed-failed "$S")"
+  id="${id%% *}"
+  helper fill-id "$S" "$id"
+  id="$(verify_seed seed-failed "$S")"
+  size="$(du -s -B1 -- "$S" | cut -f1)"
+  if [ "$size" -gt "$SEED_DISK_BUDGET_BYTES" ]; then die seed-over-budget "the seed takes $size bytes, over its budget of $SEED_DISK_BUDGET_BYTES"; fi
+  freeze "$S"
+  archive_seed "$S" "$id"
+  asize="$(stat -c %s -- "$ARCHIVE_DIR/$id.tar")"
+  mv -T --no-clobber -- "$S" "$SEED_DIR" || true
+  if [ -e "$S" ]; then die seed-exists "$SEED_DIR appeared during the build; it is left as it is (the archive $id stays)"; fi
+  chmod 0500 -- "$SEED_DIR"
+  local wall=$((SECONDS - t0)) load1
+  load1="$(loadavg)"
+  env -i PATH="$PATH" "$NODE" -e '
+    const fs = require("node:fs");
+    const [file, summary, id, wall, l1, size, asize, archive] = process.argv.slice(1);
+    const rec = JSON.parse(fs.readFileSync(file, "utf8"));
+    let s = {};
+    try { s = JSON.parse(fs.readFileSync(summary, "utf8")); } catch {}
+    Object.assign(rec, { seed_id: id, wall_s: Number(wall), load_avg_end: l1.split(" ").map(Number), seed_bytes: Number(size), archive_bytes: Number(asize), archive, crawl: s.crawl ?? null, generators: s.generators ?? null });
+    fs.writeFileSync(file, JSON.stringify(rec, null, 2) + "\n", { mode: 0o600 });
+  ' -- "$record" "$SEED_WS/summary.json" "$id" "$wall" "$load1" "$size" "$asize" "$ARCHIVE_DIR/$id.tar"
+  cp -f -- "$record" "$ARCHIVE_DIR/$id.build.json" && chmod 0400 -- "$ARCHIVE_DIR/$id.build.json" || true
+  note "seeded $id in $wall s (load average 1/5/15 min: $load0 at start, $load1 at end); the seed takes $size bytes, its archive $asize bytes; record: $record"
+  note "commit the id as the one line of $SEED_ID_FILE"
+  printf '%s\n' "$id"
+}
+
 # ---------------------------------------------------------------------------------------------- start
 INST=""
 CREATED=0
@@ -815,12 +1362,8 @@ cmd_start() {
   check_root_private
   # The server's PATH: the folder of the node that runs it, unless that lies under a home or temp folder,
   # then /usr/bin and /bin. The stubs' "#!/usr/bin/env node" must find a node (22.5 or later, as package.json requires) on it.
-  local server_path node_dir stub_node
-  node_dir="$(dirname -- "$NODE")"
-  case "$node_dir/" in
-    /home/* | /root/* | /tmp/* | /var/tmp/*) server_path=/usr/bin:/bin ;;
-    *) server_path="$node_dir:/usr/bin:/bin" ;;
-  esac
+  local server_path stub_node
+  server_path="$(node_path)"
   stub_node="$(env -i PATH="$server_path" sh -c 'command -v node' || true)"
   [ -n "$stub_node" ] && env -i PATH="$server_path" "$stub_node" -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 5) ? 0 : 1)' ||
     die no-node-on-path "no node 22.5 or later on the server's PATH $server_path, so the stubs could not run"
@@ -828,6 +1371,20 @@ cmd_start() {
     [ -d "$source" ] || die source-not-folder "--source $source is not a folder"
     source="$(under_pantheon source-not-folder "$source")"
     [ -d "$source" ] || die source-not-folder "--source $source is not a folder"
+  fi
+  # The seed (story sandbox-seed-freeze): fixture data of the default root always comes from <root>/seed, and
+  # so does that of another root that holds a seed folder. Its id is checked on the instance's copy below.
+  local seed_mode=0 seed_committed="" seed_id=null
+  if [ "$data" = fixture ]; then
+    resolve_seed_paths
+    if [ "$ROOT_OVERRIDDEN" = 0 ] || [ -e "$SEED_DIR" ] || [ -L "$SEED_DIR" ]; then
+      seed_mode=1
+      [ -e "$SEED_DIR" ] || [ -L "$SEED_DIR" ] || die no-seed "$SEED_DIR is missing; run '$PROG seed' first"
+      [ -d "$SEED_DIR" ] && [ ! -L "$SEED_DIR" ] && [ "$(realpath -- "$SEED_DIR")" = "$SEED_DIR" ] ||
+        die seed-not-folder "$SEED_DIR is not a folder of its own (a link, or not a folder)"
+      seed_committed="$(committed_seed_id)"
+      [ -n "$seed_committed" ] || die seed-id-not-committed "no seed id is committed ($SEED_ID_FILE at HEAD, or <root>/seed.id for a test root); start serves only the committed seed"
+    fi
   fi
 
   # 5. The port, under its lock, and a fresh instance folder.
@@ -888,9 +1445,30 @@ cmd_start() {
     UIQ_SANDBOX_INSTANCE="$INST"
   )
 
-  # 7. Populate. Fixture: start runs the generator itself; local-real: a copy of --source, marked.
+  # 7. Populate. Fixture: a verified copy of the seed (or, for a test root without one, the generator run by
+  #    start itself); local-real: a copy of --source, marked.
   local sha=null
-  if [ "$data" = fixture ]; then
+  if [ "$seed_mode" = 1 ]; then
+    local t0=$SECONDS ids computed stored restamped
+    note "populating $INST from the seed $SEED_DIR"
+    cp -R -P --no-preserve=all -- "$SEED_DIR/home/." "$INST/home/" &&
+      cp -R -P --no-preserve=all -- "$SEED_DIR/runs/." "$INST/runs/" &&
+      cp -P --no-preserve=all -- "$SEED_DIR/seed-index.json" "$INST/seed-index.json" ||
+      die seed-copy-failed "copying the seed $SEED_DIR into $INST failed"
+    # The copy is what is served, so the copy is what is verified: its files must hash to the id its index
+    # names, and that id must be the committed one.
+    ids="$(seed_ids seed-mismatch "$INST" 0)"
+    computed="${ids%% *}"
+    stored="${ids##* }"
+    [ "$computed" = "$stored" ] || die seed-mismatch "the seed's files hash to seed_id $computed, its index names $stored ($SEED_DIR was changed after freezing)"
+    [ "$computed" = "$seed_committed" ] || die seed-mismatch "the seed's id $computed is not the committed id $seed_committed"
+    local paths_out
+    paths_out="$(helper set-paths "$INST" 2>&1)" || die set-path-outside-instance "a set.json of the seed names a path outside $INST: $paths_out"
+    # Clock rule (C16): only the jobs of entries marked restamped get a fresh heartbeat, in the copy.
+    restamped="$(helper restamp "$INST" "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)" 2>&1)" || die restamp-failed "$restamped"
+    seed_id="$computed"
+    note "populated from the seed $seed_id in $((SECONDS - t0)) s ($restamped restamped job(s))"
+  elif [ "$data" = fixture ]; then
     local t0=$SECONDS gen_env=("${server_env[@]}")
     if [ -n "$browsers" ]; then gen_env+=(PLAYWRIGHT_BROWSERS_PATH="$browsers"); fi
     note "populating $INST/runs with ui/e2e/fixtures/make-runs.ts"
@@ -995,7 +1573,7 @@ cmd_start() {
   helper listen-check "$SERVER_PID" "$INST" "$port" || die listener-not-loopback "the instance must listen on 127.0.0.1:$port only"
 
   # 10. state.json (C6), then its path as the last line of stdout.
-  helper write-state "$INST/state.json" "$INST" "$port" "$SERVER_PID" "$pgid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$mode" "$stub" "$data" "$sha" "$build_sha" "$build_dir"
+  helper write-state "$INST/state.json" "$INST" "$port" "$SERVER_PID" "$pgid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$mode" "$stub" "$data" "$sha" "$build_sha" "$build_dir" "$seed_id"
   STARTED=1
   drop_lock
   note "$mode instance ($stub stub, $data data) at http://127.0.0.1:$port"
@@ -1079,6 +1657,7 @@ verb="$1"
 shift
 case "$verb" in
   build) cmd_build "$@" ;;
+  seed) cmd_seed "$@" ;;
   start) cmd_start "$@" ;;
   stop) cmd_stop "$@" ;;
   *) usage_die "unknown verb $verb" ;;

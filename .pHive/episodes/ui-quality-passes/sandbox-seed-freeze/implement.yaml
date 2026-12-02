@@ -1,0 +1,18 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T09:40:00Z"
+artifacts:
+  - scripts/ui-sandbox.sh
+  - ui/e2e/fixtures/make-sandbox-seed.ts
+notes: >-
+  scripts/ui-sandbox.sh: the `seed` verb (no-op on a verified seed, restore from the archive, otherwise
+  disk budget, generate in a workspace with the seed folder's own ARIADNE_HOME, ARIADNE_RUNS and ARIADNE_LOCK,
+  index, params check, seed_id, read-only, archive, rename), and `start` serving fixture data from a copy of
+  the seed verified against its index and the committed id, with the set.json path check, the restamp and
+  content_sha256 after both. Node helpers seed-id, write-index, fill-id, check-params, set-paths, restamp.
+  Test-only hooks (UIQ_SANDBOX_ARCHIVE, UIQ_SANDBOX_SEED_GENERATOR, <root>/seed.id) are honoured only with a
+  root other than the default, as UIQ_SANDBOX_BUILD is. A test root without a seed folder keeps the
+  make-runs population, so test/ui-sandbox.test.ts and test/ui-sandbox-build.test.ts stay unedited.
+  make-sandbox-seed.ts: refuses an environment outside its seed folder, runs the ten generators as children
+  in order, then the larger crawl (target seedapp, maxStates 30) and its measure, rewrites absolute set.json
+  runDir to the snapshot id, and prints the index summary.
