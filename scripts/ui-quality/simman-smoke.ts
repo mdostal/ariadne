@@ -101,7 +101,7 @@ import {
   writeSessionJson, disableOwnCoreDumps,
   type Deps, type InstanceState, type Session,
 } from './judge-session.ts';
-import { ATTEMPTS, LedgerError, measuredUsd, newSessionId, priceOf, readLimits, reserve, settle } from './ledger.ts';
+import { ATTEMPTS, LedgerError, measuredUsd, newSessionId, priceOf, readLimits, reserve, settle, usageProblem } from './ledger.ts';
 import { loadSizes, readYaml } from './manifest.ts';
 
 /** The base of the integration branch, the "previous pin" of the first pin. */
@@ -408,26 +408,8 @@ export function impliedCalls(steps: readonly Step[], skipVerify = false): number
   return steps.reduce((n, s) => n + (s.act === 'vision' ? 2 : s.act === 'capture' || skipVerify ? 0 : 1), 0);
 }
 
-/** Fewest input tokens a call can carry: every smoke-run call sends a screenshot (review round 2). */
-export const MIN_INPUT_TOKENS_PER_CALL = 200;
-
-/**
- * [review fix 1] Why a run report's usage cannot settle a ledger line, or null when it can: fewer calls than the
- * steps imply or more than the reservation allowed, calls with no input or output tokens, fewer than
- * MIN_INPUT_TOKENS_PER_CALL input tokens per call, or (when the model has a price) a cost above the reservation.
- */
-export function usageProblem(
-  u: { calls: number; input_tokens: number; output_tokens: number },
-  o: { minCalls: number; maxCalls: number; maxUsd: number; model: string | null },
-): string | null {
-  if (u.calls < o.minCalls) return `fewer calls than the ${o.minCalls} its steps imply`;
-  if (u.calls > o.maxCalls) return 'more calls than the reservation allowed';
-  if (u.calls > 0 && (u.input_tokens < 1 || u.output_tokens < 1)) return 'calls with no input or output tokens';
-  if (u.input_tokens < MIN_INPUT_TOKENS_PER_CALL * u.calls) return `fewer than ${MIN_INPUT_TOKENS_PER_CALL} input tokens per call`;
-  const usd = o.model === null ? null : priceOf(o.model, u.input_tokens, u.output_tokens);
-  if (usd !== null && usd > o.maxUsd) return 'a cost above the reservation';
-  return null;
-}
+// usageProblem and MIN_INPUT_TOKENS_PER_CALL live in ledger.ts, shared with judge-session.ts (simman-pr5 review 1).
+export { MIN_INPUT_TOKENS_PER_CALL, usageProblem } from './ledger.ts';
 
 /**
  * The model whose price settles a measured smoke line: the run report's grounding and verify model when they

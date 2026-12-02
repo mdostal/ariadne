@@ -384,3 +384,31 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
   process.umask(0o077);
   process.exitCode = main(process.argv.slice(2));
 }
+
+// ------------------------------------------------------------------------------------------ plausible usage
+
+/** Fewest input tokens a call can carry: every smoke-run and judge call sends a screenshot (review round 2). */
+export const MIN_INPUT_TOKENS_PER_CALL = 200;
+
+/**
+ * Why a child's reported usage cannot settle a ledger line, or null when it can (PR 4 review fix 1; shared by
+ * simman-smoke.ts and judge-session.ts since the simman-pr5 review): counts that are not whole numbers of zero or
+ * more, fewer calls than the work implies or more than the reservation allowed, calls with no input or output
+ * tokens, fewer than MIN_INPUT_TOKENS_PER_CALL input tokens per call, or (when the model has a price) a cost above
+ * the reservation.
+ */
+export function usageProblem(
+  u: { calls: number; input_tokens: number; output_tokens: number },
+  o: { minCalls: number; maxCalls: number; maxUsd: number; model: string | null },
+): string | null {
+  for (const k of ['calls', 'input_tokens', 'output_tokens'] as const) {
+    if (!Number.isSafeInteger(u[k]) || u[k] < 0) return `${k} is not a whole number of zero or more`;
+  }
+  if (u.calls < o.minCalls) return `fewer calls than the ${o.minCalls} its steps imply`;
+  if (u.calls > o.maxCalls) return 'more calls than the reservation allowed';
+  if (u.calls > 0 && (u.input_tokens < 1 || u.output_tokens < 1)) return 'calls with no input or output tokens';
+  if (u.input_tokens < MIN_INPUT_TOKENS_PER_CALL * u.calls) return `fewer than ${MIN_INPUT_TOKENS_PER_CALL} input tokens per call`;
+  const usd = o.model === null ? null : priceOf(o.model, u.input_tokens, u.output_tokens);
+  if (usd !== null && !(usd <= o.maxUsd)) return 'a cost above the reservation';
+  return null;
+}

@@ -1,0 +1,86 @@
+step_id: review-fixes
+status: completed
+timestamp: "2026-12-02T20:30:00Z"
+artifacts:
+  - scripts/ui-quality/judge-session.ts
+  - scripts/ui-quality/ledger.ts
+  - scripts/ui-quality/simman-smoke.ts
+  - test/ui-sandbox.test.ts
+  - scenarios/ui-quality/simman.pin
+  - docs/ui-quality/spend-ledger.jsonl
+  - "simman:engine/browser-context.mjs, engine/judge.mjs, engine/providers.mjs, cli/judge.mjs"
+  - "simman:docs/judge.md, README.md, CHANGELOG.md"
+  - "simman:engine/__tests__/judge.test.mjs, judge-fakes.helpers.mjs, phone-auth-block.test.mjs, providers.test.mjs; cli/__tests__/judge.test.mjs"
+simman:
+  pr: https://github.com/firefly-events/simman/pull/7
+  pr_head_sha: 69f79193cf3033dffe7bc80091accd7d72d5c89b
+  previous_pr_head: 2af1cf7353faab5e3088c34fc6c5965fd7a34159
+  integration_head: f73286133415242c8c3abad08d01e36daf1ef05a
+  previous_pin: 4264ce2a303de9c7ae4f014d36279e5cb21d8a05
+  merge: "git merge --no-ff feat/judge-stored-image; parents 4264ce2 and 69f7919; no conflict; tree == 69f7919"
+  pr_body: "speculation paragraph corrected (no 'can no longer become' claim), a 'Review fixes' section and the test count added; public check clean on the body and title files before gh pr edit 7 --body-file"
+fixes:
+  - n: 1
+    severity: major
+    fix: "judge-session.ts: each invocation stays at its worst case (asks x 4 x max_cost_per_call_usd) until the report passes the model check and checkJudgeReport; then usageProblem (moved to ledger.ts, shared with simman-smoke.ts, which re-exports it; now also refuses counts that are not whole numbers of zero or more) decides: min 1 call when the cells hold a criterion (0 when none), max asks x 4, >= 200 input tokens per call, cost within the invocation's worst case. Implausible usage keeps the worst case and keeps no C4 file for that image (the session exits failed). Requests count calls + retries."
+    tests:
+      - "[review 1] judge-session: L1 5 calls with 1/1 tokens / L2 0 calls with exit 0 / L3 negative input tokens / L4 another simman_sha / L4b an extra key / L8 usage without retries / a cost above the worst case (50M output tokens) / an off-scale median / a finding with a bidirectional control: each the worst case stands (reserved 20, settled 20, usd 1.2, estimated), no C4 file, ledger settled and under the ceiling"
+      - "[review 1] judge-session: plausible usage after every check settles measured (calls + retries = 6, estimated false)"
+      - "[SEC MAJ-4] metering (rewritten): a reservation appended to the ledger while the first invocation runs stops the session before the next (exit 5); the old version relied on a USD 125 report settling as measured, which fix 1 now refuses"
+  - n: 2
+    severity: minor
+    fix: "SimMan browser-context.mjs: the retype wrappers call the native setter first and then read the stored type attribute of the element it landed on (this, attr.ownerElement, this.ownerElement) with the native getAttribute, and set text/plain; the owners WeakMap is gone; the MutationObserver also takes attribute records for type (any other write, next microtask)."
+    tests:
+      - "[SEC] retype test: 22 routes in real Chromium (the 11 from PR 5 plus five toggling-value routes in both conversion orders and another frame's attributes getter + setNamedItem): 0 hits at B, type text/plain each"
+      - "control: without the allowlist all 22 routes prefetch from B"
+      - "negative control: the new test against 2af1cf7's browser-context.mjs fails (prefetch reached B); restored"
+  - n: 3
+    severity: minor
+    fix: "SimMan: buildCell always needs MIN_VALID_ASKS (3) valid asks (no minValid parameter); docs/judge.md updated. Ariadne judge-session.ts refuses --asks below 3."
+    tests: ["cells: with --asks 1 or 2 every cell is unscored and nothing is counted", "[review 3] judge-session refuses --asks below 3 before anything runs"]
+  - n: 4
+    severity: minor
+    fix: "SimMan cli/judge.mjs readImage: open O_RDONLY|O_NOFOLLOW|O_NONBLOCK, fstat a regular file <= 20 MB, read from the descriptor; under --image-root a relative path without .. whose realpath is inside the root's realpath. --report is created with O_CREAT|O_EXCL|O_NOFOLLOW 0600 before the first call and removed if the run ends without a report."
+    tests: ["file safety: FIFO, /dev/zero, a symlink and a 21 MB file refused before reading, no call, under 5 s each", "file safety: ../, an absolute path, a symlinked folder out and a symlinked file out of --image-root refused; a path inside works", "file safety: --report in a missing folder fails with no call; the file exists (0600) at the first call; a failed run removes it"]
+  - n: 5
+    severity: nit
+    fixes:
+      - "countFindings returns [] below 3 valid asks (test: one and two valid asks count nothing)"
+      - "errorReason keeps only KNOWN_ERROR_REASONS (Anthropic types, Google RPC statuses, OpenAI types and codes) (test: 7 key characters + 'Z' and an unknown status are dropped)"
+      - "a rejected reply is retried after BACKOFF_MS x 2^attempt like a provider error (test: waits 500, 1000, 2000, 500, 1000)"
+      - "checkJudgeReport also checks values: one score per ask on 1..5 or null, valid_asks, status by three valid asks, median and range, finding ask/severity/length/characters, counted severity and asks"
+residual:
+  - "The review's observation: an attempt whose usage is unknown (a client timeout) adds no tokens; the per-call floor of 200 input tokens bounds how far that can lower a measured line, but a billed timed-out attempt is not priced."
+pushes:
+  - {refspec: "HEAD:refs/heads/feat/judge-stored-image", kind: "fast-forward 2af1cf7..69f7919, no force", guard_check: held, public_check: "--range 2af1cf7..69f7919 --ref refs/heads/feat/judge-stored-image --text body --text title clean before the push; the hook's check clean"}
+  - {refspec: "HEAD:refs/heads/integration/judge", kind: "fast-forward 4264ce2..f732861 (merge commit), no force", guard_check: held, public_check: "--range 4264ce2..f732861 --ref refs/heads/integration/judge clean before the push; the hook's check clean"}
+remote_tags: "v0.1.1 1da9d33 and v0.2.0 c15b52f only, before and after each push; main and HEAD c7d8643 unchanged"
+pin_move: "f732861 descends from 4264ce2, reachable from origin/integration/judge after a fetch; version 0.2.0 on 69f7919 and f732861; git diff c7d8643..f732861 -- package.json package-lock.json empty; npm ci --ignore-scripts with PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 in the smoke run's step 1"
+smoke:
+  session: simman-pr5-judge-stored-image-20261202T154716Z-e5ea6b8e
+  instance: "start --build d211bca --mode look (127.0.0.1:3312, data fixture), passed with --state, stopped after"
+  exit: 0
+  result: "npm test 480/480 with the canary at f732861; simman run exit 0, no key; simman judge exit 0 holding the key, exact C4 keys and values, 4 of 4 cells scored, usage calls 3 retries 0 in 6573 out 721; settled measured"
+judge_session:
+  session: simman-pr5-judge-stored-image-20261202T154945Z-b81e090b
+  command: "judge-session.ts --index <the smoke's capture index> --simman <pin-f732861> --rubric scenarios/ui-quality/rubric.yaml --persona desktop-operator --provider google --key-ref <the shared Gemini entry> --view home --page-state loaded --asks 3 --state <the look instance>"
+  exit: 0
+  result: "reserved 0.72 (12 calls); judge-0 exit 0, 3 calls, 6543 in / 460 out, applied measured after checkJudgeReport and usageProblem; C4 file judge-0.json with 4 scored cells, simman_sha f732861, path home.png"
+spend:
+  smoke_usd: 0.003774
+  judge_session_usd: 0.003113
+  round_usd: 0.006887
+  story_usd_counted: 0.009894
+  ledger_sum_before: 0.908829
+  ledger_sum_after: 0.915716
+  committed_copy: "ledger.ts copy; byte-identical to the host ledger"
+commands:
+  - {cmd: "lane-env.sh ops npm --prefix <feat/judge-stored-image> test @69f7919", exit: 0, pass: "480/480"}
+  - {cmd: "npm test in the smoke run's step 1 at the candidate f732861 (pin worktree)", exit: 0, pass: "480/480, judge canary passed"}
+  - {cmd: "node --test engine/__tests__/judge.test.mjs / cli/__tests__/judge.test.mjs / engine/__tests__/providers.test.mjs", exit: 0, pass: "63/63, 11/11, 60/60"}
+  - {cmd: "node --test --test-name-pattern=retype engine/__tests__/phone-auth-block.test.mjs", exit: 0, pass: "2/2 (22 routes each)"}
+  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts (whole block)", exit: 0, pass: "99/99"}
+  - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-judge-loader.test.ts (pin-f732861)", exit: 0, pass: "9/9"}
+  - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, pass: "12/12"}
+  - {cmd: "lane-env.sh ops node .pHive/episodes/ui-quality-passes/rubric-core-two-personas/check-simman-loader.mjs <pin-f732861>", exit: 0, pass: "ALL CHECKS PASS"}
+  - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}

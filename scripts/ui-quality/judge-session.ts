@@ -82,7 +82,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-  ATTEMPTS, LedgerError, ledgerSum, PRODUCTION as LEDGER_PRODUCTION, priceOf, readLimits, REPO_ROOT, reserve,
+  ATTEMPTS, LedgerError, ledgerSum, PRODUCTION as LEDGER_PRODUCTION, priceOf, readLimits, REPO_ROOT, reserve, usageProblem,
   settle, type Kind, type LedgerPaths, type Limits,
 } from './ledger.ts';
 
@@ -982,8 +982,42 @@ export function checkJudgeReport(rep: Record<string, unknown> | null, e: C4Expec
   ];
   for (const [field, got, want] of same) if (got !== want) throw bad(`the field ${field} of the judge report is not the value sent`);
   if (typeof rep.prompt_hash !== 'string' || !/^[0-9a-f]{64}$/.test(rep.prompt_hash)) throw bad('the field prompt_hash of the judge report is not a SHA-256');
+  // [simman-pr5 review nit 8] The values too, so a SimMan regression cannot store an off-scale score or invisible text.
+  const asks = e.maxRequests / 4;
+  const isScore = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= C4_SCALE.min && (v as number) <= C4_SCALE.max;
+  for (const [i, c] of (rep.cells as Record<string, unknown>[]).entries()) {
+    const where = `the field cells[${i}] of the judge report`;
+    if (typeof c.criterion !== 'string' || !Array.isArray(c.scores) || c.scores.length !== asks || !c.scores.every((v) => v === null || isScore(v))) {
+      throw bad(`${where} does not hold one score on the scale, or null, per ask`);
+    }
+    const valid = (c.scores as (number | null)[]).filter((v): v is number => v !== null).sort((x, y) => x - y);
+    if (c.valid_asks !== valid.length) throw bad(`${where} counts its valid asks wrongly`);
+    const scored = valid.length >= C4_MIN_VALID_ASKS;
+    if (c.status !== (scored ? 'scored' : 'unscored')) throw bad(`${where} has the wrong status for its valid asks`);
+    const median = scored ? valid[Math.floor((valid.length - 1) / 2)] : null;
+    const range = scored ? [valid[0], valid[valid.length - 1]] : null;
+    if (c.median !== median || JSON.stringify(c.range) !== JSON.stringify(range)) throw bad(`${where} has the wrong median or range`);
+  }
+  for (const [i, f] of (rep.findings as Record<string, unknown>[]).entries()) {
+    const ok = Number.isInteger(f.ask) && (f.ask as number) >= 0 && (f.ask as number) < asks && typeof f.criterion === 'string'
+      && C4_SEVERITIES.includes(f.severity as string) && typeof f.region === 'string' && typeof f.text === 'string'
+      && [...f.region].length <= 120 && [...f.text].length <= 500 && !C4_INVISIBLE_RE.test(f.region) && !C4_INVISIBLE_RE.test(f.text);
+    if (!ok) throw bad(`the field findings[${i}] of the judge report is out of shape (ask, severity, length or characters)`);
+  }
+  for (const [i, f] of (rep.counted_findings as Record<string, unknown>[]).entries()) {
+    if (typeof f.criterion !== 'string' || !['blocker', 'major'].includes(f.severity as string) || !Array.isArray(f.asks)
+      || !f.asks.every((a) => Number.isInteger(a) && (a as number) >= 0 && (a as number) < asks)) {
+      throw bad(`the field counted_findings[${i}] of the judge report is out of shape`);
+    }
+  }
   return rep;
 }
+
+/** C2's scale, C10's min_valid_asks, C4's severities and the MOD-5 character rule, as the C4 reader checks them. */
+export const C4_SCALE = { min: 1, max: 5 } as const;
+export const C4_MIN_VALID_ASKS = 3;
+const C4_SEVERITIES = ['blocker', 'major', 'minor'];
+const C4_INVISIBLE_RE = /[\p{C}\p{Zl}\p{Zp}\uFE00-\uFE0F\u{E0100}-\u{E01EF}\u034F\u115F\u1160\u3164\uFFA0]/u;
 
 /** The judge role's settings as a SimMan config file (C10: the session runner passes them through the role). */
 export function judgeConfigYaml(provider: string, model: string | null, temperature: string | null, thinking: string | null): string {
@@ -1070,54 +1104,69 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
         '--context', JSON.stringify(context), '--build-id', sha, '--session', p.session, '--asks', String(p.asks), '--provider', p.provider, '--config', judgeConfig];
       // [review fix 3] The invocation's worst case is charged before it starts, so a run that ends without a
       // usable report (killed, timed out, leaking, no JSON) settles at the worst case the reservation allowed.
+      // [simman-pr5 review 1] It stays at the worst case until the report has passed the model check and
+      // checkJudgeReport, and then the report's usage replaces it only when usageProblem finds it plausible (PR 4's
+      // settle rules, shared with simman-smoke.ts): at least 1 call when a criterion was asked, at most asks x 4,
+      // whole non-negative counts, at least MIN_INPUT_TOKENS_PER_CALL input tokens per call, and a cost within the
+      // invocation's worst case.
       const worstCalls = p.asks * ATTEMPTS;
+      const worstUsd = worstCalls * limits.max_cost_per_call_usd;
       const before = { calls: r.calls, input: r.input, output: r.output, usd: r.usd, estimated: r.estimated };
       r.calls += worstCalls;
-      r.usd += worstCalls * limits.max_cost_per_call_usd;
+      r.usd += worstUsd;
       r.estimated = true;
       const run = await runChild(s, { label: `judge-${n}`, worktree: wt, args, provider: p.provider, keyRef: p.keyRef, instance: inst });
       const rep = readChildJson(s, run.stdout);
-      const usage = (rep?.usage ?? {}) as Record<string, unknown>;
-      const known = rep !== null && Number.isInteger(usage.calls) && Number.isInteger(usage.input_tokens) && Number.isInteger(usage.output_tokens)
-        && (usage.retries === undefined || Number.isInteger(usage.retries)) && (usage.calls as number) + ((usage.retries as number | undefined) ?? 0) <= worstCalls;
-      // Every request counts: an ask's first call and its retries (C4 usage.calls + usage.retries).
-      const calls = known ? (usage.calls as number) + ((usage.retries as number | undefined) ?? 0) : worstCalls;
-      const input = known ? (usage.input_tokens as number) : 0;
-      const output = known ? (usage.output_tokens as number) : 0;
-      const m = (rep?.model ?? {}) as Record<string, unknown>;
+      const m = plainMap(rep?.model) ? rep.model : {};
       const repModel = typeof m.reported === 'string' ? m.reported : null;
-      const priced = known && (input > 0 || output > 0) ? (priceOf(repModel ?? model, input, output) ?? priceOf(model, input, output)) : null;
-      const usd = priced ?? calls * limits.max_cost_per_call_usd;
-      if (known) {
-        r.calls = before.calls + calls;
-        r.input = before.input + input;
-        r.output = before.output + output;
-        r.usd = before.usd + usd;
-        r.estimated = before.estimated || priced === null;
-      }
-      const inv = {
-        label: run.label, image: im.path, exit: run.code, seconds: Number(run.seconds.toFixed(2)),
-        seconds_per_call: Number((run.seconds / Math.max(calls, 1)).toFixed(2)), calls, input_tokens: input,
-        output_tokens: output, usd: Number(usd.toFixed(6)), estimated: priced === null,
+      const inv: Record<string, unknown> = {
+        label: run.label, image: im.path, exit: run.code, seconds: Number(run.seconds.toFixed(2)), applied: 'worst case',
+        calls: worstCalls, input_tokens: 0, output_tokens: 0, usd: Number(worstUsd.toFixed(6)), estimated: true,
         model_requested: typeof m.requested === 'string' ? m.requested : model, model_reported: repModel,
         request: rep?.request ?? null, stderr_lines: readFileSync(run.stderr, 'utf8').split('\n').filter(Boolean).length,
       };
       invocations.push(inv);
-      deps.say(`${run.label}: exit ${run.code}, ${inv.seconds} s, ${calls} calls, ${input} in / ${output} out tokens, USD ${inv.usd.toFixed(6)}${inv.estimated ? ' (estimated)' : ''}`);
+      const tell = (): void => deps.say(`${run.label}: exit ${run.code}, ${inv.seconds} s, ${inv.calls} calls, ${inv.input_tokens} in / ${inv.output_tokens} out tokens, USD ${(inv.usd as number).toFixed(6)} (${inv.applied as string})`);
       if (run.code !== 0 || rep === null) {
+        tell();
         failed = true;
         continue;
       }
       if (reported !== null && repModel !== null && repModel !== reported) {
         throw new Refusal('model-changed', 'the reported model (field model.reported) changed within the session', EXIT.modelChanged);
       }
-      reported = repModel ?? reported;
       // The C4 file is the judge's own report, once it holds exactly C4's keys and the values sent came back.
       const c4 = checkJudgeReport(rep, {
         simmanSha: sha, view: p.view, pageState: p.pageState, context, session: p.session,
         images: [{ role: 'subject', path: im.path, sha256: im.sha256 }], rubricHash: record.rubric_hash as string,
         personaHash: record.persona_hash as string, maxRequests: worstCalls,
       });
+      reported = repModel ?? reported;
+      const u = c4.usage as Record<string, number>;
+      // Every request counts: an ask's first call and its retries (C4 usage.calls + usage.retries).
+      const used = { calls: u.calls + u.retries, input_tokens: u.input_tokens, output_tokens: u.output_tokens };
+      const priceModel = [repModel, model].find((x): x is string => x !== null && priceOf(x, 0, 0) !== null) ?? null;
+      const problem = usageProblem(used, { minCalls: (c4.cells as unknown[]).length > 0 ? 1 : 0, maxCalls: worstCalls, maxUsd: worstUsd, model: priceModel });
+      if (problem !== null) {
+        // Not plausible: the worst case stands, and no C4 file is kept for this image.
+        inv.usage_problem = problem;
+        tell();
+        deps.say(`${run.label}: the field usage of the judge report is not plausible (${problem}); settled at the worst case, no report kept`);
+        failed = true;
+        continue;
+      }
+      const priced = priceModel === null ? null : priceOf(priceModel, used.input_tokens, used.output_tokens);
+      const usd = priced ?? used.calls * limits.max_cost_per_call_usd;
+      r.calls = before.calls + used.calls;
+      r.input = before.input + used.input_tokens;
+      r.output = before.output + used.output_tokens;
+      r.usd = before.usd + usd;
+      r.estimated = before.estimated || priced === null;
+      Object.assign(inv, {
+        applied: 'measured', calls: used.calls, input_tokens: used.input_tokens, output_tokens: used.output_tokens,
+        usd: Number(usd.toFixed(6)), estimated: priced === null, seconds_per_call: Number((run.seconds / Math.max(used.calls, 1)).toFixed(2)),
+      });
+      tell();
       const file = join(s.dir, `judge-${n}.json`);
       writeSessionJson(s, file, c4);
       reports.push(file);
@@ -1169,7 +1218,8 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeParams {
   const need = ['index', 'simman', 'rubric', 'persona', 'provider', 'key-ref', 'story', 'session', 'view', 'page-state', 'out'] as const;
   if (positionals.length > 0 || need.some((k) => !values[k])) throw new Refusal('usage', USAGE, EXIT.usage);
   const asks = values.asks === undefined ? 5 : Number(values.asks);
-  if (!Number.isInteger(asks) || asks < 1 || asks > 20) throw new Refusal('usage', '--asks must be 1 to 20', EXIT.usage);
+  // [simman-pr5 review 3] A cell needs three valid asks (C10 min_valid_asks): fewer asks could only give unscored cells.
+  if (!Number.isInteger(asks) || asks < 3 || asks > 20) throw new Refusal('usage', '--asks must be 3 to 20 (a cell needs three valid asks)', EXIT.usage);
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(values.session ?? '') || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(values.story ?? '')) {
     throw new Refusal('usage', '--session and --story are lower-case ids', EXIT.usage);
   }

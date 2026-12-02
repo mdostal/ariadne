@@ -1110,8 +1110,10 @@ else if (argv[0] === "judge") {
       simman_sha: at("--build-id"), prompt_hash: "ab".repeat(32), rubric_hash: at("--rubric") ? h(at("--rubric")) : null,
       model: { requested: "gemini-2.5-flash", reported: "gemini-3.5-flash-lite" },
       request: { temperature: null, thinking: 0, max_output_tokens: 2048, structured_output: true },
-      cells: [{ criterion: "clarity", scores: [3, 4, 3, 3, 3], median: 3, range: [3, 4], valid_asks: 5, status: "scored" }],
+      cells: [(() => { const n = Number(at("--asks")) || 5; const sc = Array.from({ length: n }, (_, i) => (i === 1 ? 4 : 3)); const ok = n >= 3;
+        return { criterion: "clarity", scores: sc, median: ok ? 3 : null, range: ok ? [3, n > 1 ? 4 : 3] : null, valid_asks: n, status: ok ? "scored" : "unscored" }; })()],
       findings: [{ ask: 0, criterion: "clarity", severity: "minor", region: "top left, the title", text: "a finding" }], counted_findings: [], usage }, c.judgeExtra || {});
+    if (c.ledgerAppend && c.ledger) fs.appendFileSync(c.ledger, c.ledgerAppend + "\\n");
     const text = JSON.stringify(report) + "\\n";
     if (at("--report")) fs.writeFileSync(at("--report"), c.judgeFileDiffers ? text.replace("a finding", "another finding") : text, { mode: 0o600 });
     process.stdout.write(text);
@@ -1803,13 +1805,18 @@ catch (e) { console.log(e.rule); }`;
       writeIndex(ANY_CONTENT);
     });
 
-    test('[SEC MAJ-4] metering: a stand-in that reports high usage stops the session before the next invocation (exit 5) and settles', async () => {
-      // Two images: the first invocation reports 50M output tokens (USD 125 at the stand-in model's price).
+    test('[SEC MAJ-4] metering: when the ledger fills while an invocation runs, the session stops before the next one (exit 5) and settles', async () => {
+      // Two images. While the first invocation runs, the stand-in appends another session's reservation that leaves
+      // less room than the next invocation's worst case (a ledger written outside reserve(), which the meter must catch).
       writeIndex(ANY_CONTENT, { images: [
         { path: 'home.png', sha256: sha256hex(PNG) }, { path: 'home-2.png', sha256: sha256hex(PNG) },
       ] });
       writeFileSync(join(UIQ_CAPTURE, 'home-2.png'), PNG);
-      setControl({ mode: 'high' });
+      const limits = readLimits(UIQ_REPO);
+      const calls = Math.floor((limits.ceiling_usd - ledgerSum(uiqPaths) - 0.6) / limits.max_cost_per_call_usd);
+      const filler = { schema: 1, ts: new Date().toISOString(), session_id: 'filler-metering', phase: 'reserved', story: 'filler', kind: 'judge', provider: 'google',
+        model: 'm', calls, input_tokens: 0, output_tokens: 0, usd: Number((calls * limits.max_cost_per_call_usd).toFixed(6)), estimated: true };
+      setControl({ ledger: UIQ_LEDGER, ledgerAppend: JSON.stringify(filler) });
       clearProbes();
       const r = await runRunner('judge', judgeArgs());
       assert.equal(r.status, EXIT.ceiling, r.stderr);
@@ -1817,9 +1824,9 @@ catch (e) { console.log(e.rule); }`;
       assert.equal(probes().filter((p) => (p.argv as string[])[0] === 'judge').length, 1, 'the second invocation ran');
       const lines = ledgerText().trim().split('\n').map(parseLine);
       const settled = lines.filter((l) => l.phase === 'settled' && l.story === 'proof-grade-home' && l.kind === 'judge').pop();
-      assert.ok(settled && settled.output_tokens === 50000000 && !settled.estimated, 'the measured usage was settled');
-      // Take the stand-in's huge usage back out of the stand-in ledger so later tests have room.
-      writeFileSync(UIQ_LEDGER, `${lines.filter((l) => l.session_id !== settled.session_id).map((l) => JSON.stringify(l)).join('\n')}\n`, { mode: 0o600 });
+      assert.ok(settled && settled.calls === 5 && !settled.estimated, 'the first invocation\'s measured usage was settled');
+      // Take the filler back out of the stand-in ledger so later tests have room.
+      writeFileSync(UIQ_LEDGER, `${lines.filter((l) => l.session_id !== 'filler-metering').map((l) => JSON.stringify(l)).join('\n')}\n`, { mode: 0o600 });
       writeIndex(ANY_CONTENT);
       setControl({});
     });
@@ -2628,6 +2635,58 @@ catch (e) { console.log(e.rule); }`;
       assert.match(r.stderr, /refused \[bad-judge-report\]/);
       assert.deepEqual(readdirSync(newest()).filter((n) => /^judge-\d+\.json$/.test(n)), []);
       setControl({});
+    });
+
+    // [simman-pr5 review 1] judge-session settles a report's usage only after every check and only when plausible.
+    const worstUsd = (): number => 5 * 4 * readLimits(UIQ_REPO).max_cost_per_call_usd;
+    const notApplied: [string, Record<string, unknown>, RegExp][] = [
+      ['L1: 5 calls with 1 input and 1 output token', { judgeUsage: { calls: 5, retries: 0, input_tokens: 1, output_tokens: 1 } }, /not plausible \(fewer than 200 input tokens per call\)/],
+      ['L2: 0 calls on an image whose row has criteria, exit 0', { judgeUsage: { calls: 0, retries: 0, input_tokens: 0, output_tokens: 0 } }, /not plausible \(fewer calls than the 1/],
+      ['L3: negative input tokens', { judgeUsage: { calls: 5, retries: 0, input_tokens: -100000000, output_tokens: 10 } }, /refused \[bad-judge-report\].*whole numbers/],
+      ['L4: plausible usage, but another simman_sha', { judgeExtra: { simman_sha: 'f'.repeat(40) } }, /refused \[bad-judge-report\].*simman_sha/],
+      ['L4b: plausible usage, but a key C4 does not name', { judgeExtra: { debug: true } }, /refused \[bad-judge-report\].*keys C4 names/],
+      ['L8: usage without retries', { judgeUsage: { calls: 5, input_tokens: 2000, output_tokens: 800 } }, /refused \[bad-judge-report\]/],
+      ['a cost above the invocation\'s worst case (50M output tokens)', { mode: 'high' }, /not plausible \(a cost above the reservation\)/],
+      ['an off-scale median', { judgeExtra: { cells: [{ criterion: 'clarity', scores: [3, 3, 3, 3, 3], median: 9, range: [3, 3], valid_asks: 5, status: 'scored' }] } }, /refused \[bad-judge-report\].*median or range/],
+      ['a finding with a bidirectional control', { judgeExtra: { findings: [{ ask: 0, criterion: 'clarity', severity: 'minor', region: 'top', text: 'a‮finding' }] } }, /refused \[bad-judge-report\].*findings\[0\]/],
+    ];
+    for (const [what, ctl, re] of notApplied) {
+      test(`[review 1] judge-session: ${what}: the worst case stands, no C4 file, the ledger settled and under the ceiling`, async () => {
+        setControl(ctl);
+        writeIndex(ANY_CONTENT);
+        const r = await runRunner('judge', judgeArgs());
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, re);
+        const dir = newest();
+        assert.deepEqual(readdirSync(dir).filter((n) => /^judge-\d+\.json$/.test(n)), [], 'a C4 file was kept');
+        const sid = dir.split('/').pop();
+        const lines = ledgerText().trim().split('\n').map(parseLine).filter((l) => l.session_id === sid);
+        assert.deepEqual(lines.map((l) => [l.phase, l.calls, l.input_tokens, l.output_tokens, l.estimated]), [['reserved', 20, 0, 0, true], ['settled', 20, 0, 0, true]]);
+        assert.equal(lines[1].usd, worstUsd());
+        assert.ok(ledgerSum(uiqPaths) < readLimits(UIQ_REPO).ceiling_usd);
+        setControl({});
+      });
+    }
+
+    test('[review 1] judge-session: plausible usage after every check settles measured (calls + retries)', async () => {
+      setControl({ judgeUsage: { calls: 5, retries: 1, input_tokens: 2400, output_tokens: 300 } });
+      writeIndex(ANY_CONTENT);
+      const r = await runRunner('judge', judgeArgs());
+      assert.equal(r.status, 0, r.stderr);
+      const sid = newest().split('/').pop();
+      const settled = ledgerText().trim().split('\n').map(parseLine).filter((l) => l.session_id === sid && l.phase === 'settled')[0];
+      assert.deepEqual([settled.calls, settled.input_tokens, settled.output_tokens, settled.estimated], [6, 2400, 300, false]);
+      setControl({});
+    });
+
+    test('[review 3] judge-session refuses --asks below 3 before anything runs', async () => {
+      clearProbes();
+      for (const asks of ['1', '2']) {
+        const r = await runRunner('judge', judgeArgs({ '--asks': asks }));
+        assert.equal(r.status, EXIT.usage);
+        assert.match(r.stderr, /--asks must be 3 to 20/);
+      }
+      assert.deepEqual(probes(), []);
     });
 
     test('[C17, AC 11, 12] the PR 5 smoke run: the run holds no key, `simman judge` holds it, the report is exactly C4 with non-zero usage, a measured settled line, then the pin', async () => {
