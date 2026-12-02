@@ -972,10 +972,60 @@ items:
   reported_at: '2026-12-01T23:00:00Z'
   priority: null
   severity: null
+  linked_epic: ui-complexity-scoring
+  linked_story: null
+  closed_reason: 'Fixed on lane/crawler (514c26f, b9a46c2, c5eb290, a71d2a6; two review rounds, the second PASS) and merged as 95add09. The production crawl ran its last four cycles on it.'
+  closed_at: '2026-12-02T07:30:00Z'
+  state_history:
+  - state: inbox
+    at: '2026-12-01T23:00:00Z'
+  - state: closed
+    at: '2026-12-02T07:30:00Z'
+- id: t-057
+  state: inbox
+  kind: bug
+  title: '`ariadne queue rm` deletes the job log as well as its status file'
+  description: 'removeJob deletes the queue file, the status file and the per-cycle .log. Removing the finished flayr job 20261201T220412Z-o9e1 lost its per-cycle log, so per-chunk timings and the R3 checkpoint ratio per chunk could not be read back (docs/runs/2026-11-24-flayr-signed-out-full-chunks.md). rm should keep or archive the log, or refuse a job with history without an explicit purge flag.'
+  reporter: flayr-signed-out-full-chunks write-up
+  reported_at: '2026-12-02T07:30:00Z'
+  priority: null
+  severity: null
   linked_epic: null
   linked_story: null
   closed_reason: null
   closed_at: null
   state_history:
   - state: inbox
-    at: '2026-12-01T23:00:00Z'
+    at: '2026-12-02T07:30:00Z'
+- id: t-058
+  state: inbox
+  kind: bug
+  title: 'flow-suggester AC3 (test/crawler.test.ts:913) fails under heavy host load'
+  description: 'The mobile crawl did not reach the Create campaign dialog in one full npm test run at 1-minute load 31 to 47 (view-manifest lane, 2026-12-02); the test passed alone. It compares suggestion ids between desktop and mobile, so a timing-dependent crawl makes it flaky.'
+  reporter: ui-quality-passes view-manifest lane
+  reported_at: '2026-12-02T07:30:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-02T07:30:00Z'
+- id: t-059
+  state: inbox
+  kind: task
+  title: 'Full npm test takes about two hours under load, at the agent background-command limit'
+  description: 'Full runs took 7080 to 7506 s on 2026-12-02 with a production crawl and other lanes running; one run was killed by a one-hour limit and had to be split. Split the suite (for example a runner that takes file groups, or browser-heavy crawler files in their own run) so a single command finishes well inside the limit.'
+  reporter: ui-quality-passes lanes
+  reported_at: '2026-12-02T07:30:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-02T07:30:00Z'
