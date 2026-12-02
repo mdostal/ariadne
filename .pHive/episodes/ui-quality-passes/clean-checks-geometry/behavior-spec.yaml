@@ -1,0 +1,6 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-02T18:30:00Z"
+artifacts: [.pHive/epics/ui-quality-passes/specs/clean-checks-geometry.feature]
+notes:
+  - "One scenario per check (2, 3, 4, 9, 10, 11), plus the inline-link rule, the equivalent exception with its mirror (state-detail .ov-box and app-graph .graph-canvas), a missing mirror, the two exemptions of check 9 (.ov-box; sticky headers at scroll 0), the title rule of check 10 at half-window, visually hidden text, null thresholds, not-served views, and the C8 rule both ways (failing with a file, holding with a file, failing with none, a deleted file, a stale file at load)."

@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "family": "geometry",
+  "view": "viewport-compare",
+  "check": "check-3",
+  "sizes": [
+    "phone",
+    "tablet"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-foundation",
+  "recorded": "2026-12-02",
+  "note": "In the touch projects the scoring select computes at 12.8px, under control_text_min_px_touch."
+}

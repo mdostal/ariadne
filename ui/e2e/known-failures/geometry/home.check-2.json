@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "family": "geometry",
+  "view": "home",
+  "check": "check-2",
+  "sizes": [
+    "phone",
+    "tablet",
+    "tablet-landscape"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-foundation",
+  "recorded": "2026-12-02",
+  "note": "At tablet and tablet-landscape the top-bar tabs and .btn controls are 28px high (the 2.75rem rule in globals.css:281-284 sits under max-width 720px only); at every size the brand link (73x32) and the running-jobs badge (146x21) are under 44; the set links (.set-link, 58x24) and the member-table links (41px wide, .facts td a) are under 44, and at tablet adjacent table links touch."
+}

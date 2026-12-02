@@ -1,0 +1,11 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T19:05:00Z"
+artifacts: [ui/e2e/mobile/geometry.spec.ts, ui/e2e/known-failures/geometry/]
+notes:
+  - "geometry.spec.ts walks C1 through inputs.ts (the loader in a child process) and registers one test per view, check and size, titled '<view> check-<n> at <size>' and tagged @<size>: 231 check tests (216 on the 15 route views, 15 on viewer-graph, viewer-table and guide-card, skipped as not served) plus 10 page-less probe tests in the desktop project. No test runs per colour scheme; scheme is null in every planned run."
+  - "Sizes: checks 2, 9, 10 and 11 at C9 check_sizes; check 3 at the entry's sizes (the form-control rule only where C15 touch is true); check 4 at the entry's sizes that are keys of sticky_max_fraction (phone, tablet)."
+  - "One page-side probe per check (probe()); every number from thresholds.yaml through thresholdValue; skipForNullThresholds names the thresholds each check needs. Inline-link rule defined once (isInlineLink). Equivalent exceptions: nothing matching or inside the selector is measured, the mirror is measured at target_min_px, and a present selector with no rendered mirror fails. Check 9 exempts .ov-box and resets the window and every scroll container to 0. Check 10 skips the visually hidden pattern (clip rect of zero area, clip-path inset(50%), or hidden overflow at 1px or less). Check 11 uses the C15 height (innerHeight grows on a page zoomed out to fit overflow) and manifest.ts PRIMARY_FALLBACK, read from its source."
+  - "First run (no files, build 1b44969, instance i-3311): 45 view/check pairs failed; every check-10 failure was an .sr-only caption (a caption's box ignores the 1px width), so the visually hidden test was widened and a unit case added. Second run: 39 pairs, 85 check runs; one C8 file per pair written: check-2 15, check-3 10, check-4 3, check-11 11; checks 9 and 10 hold on every view."
+  - "fix_story: mobile-foundation 21 (shared controls, check 2 and 3), mobile-state-detail 3, mobile-app-graph 2, mobile-flow-detail 2, mobile-flows-table 2, mobile-states-table 2, mobile-viewport-compare 2, intake 5 (check 11 on app-overview, features, priorities, set, suggestions)."
+  - "No file under ui/app or ui/lib changed; no C1 file, thresholds.yaml, known-failures.ts or the sandbox config changed."

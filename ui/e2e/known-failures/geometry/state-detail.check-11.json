@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "geometry",
+  "view": "state-detail",
+  "check": "check-11",
+  "sizes": [
+    "phone"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-state-detail",
+  "recorded": "2026-12-02",
+  "note": "At phone the top bar alone is 201px; with breadcrumbs, the title row and the panels before it, .state-detail starts 378 to 679px down (45 to 80%), over chrome_max_fraction_phone (40%)."
+}

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "geometry",
+  "view": "flows-table",
+  "check": "check-4",
+  "sizes": [
+    "phone"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-flows-table",
+  "recorded": "2026-12-02",
+  "note": "At phone the flow-name column (th.route-cell.flow-name) is sticky and 192px wide, 49% of the width; sticky_max_fraction.phone is 0. At tablet it holds."
+}

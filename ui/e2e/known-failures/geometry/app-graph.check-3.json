@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "family": "geometry",
+  "view": "app-graph",
+  "check": "check-3",
+  "sizes": [
+    "phone",
+    "tablet"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-foundation",
+  "recorded": "2026-12-02",
+  "note": "In the touch projects the graph's five selects compute at 12.8px (0.8rem) and the search input at 15px, under control_text_min_px_touch; no text is under text_min_rem."
+}

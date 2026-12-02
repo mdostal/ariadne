@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "family": "geometry",
+  "view": "flows-table",
+  "check": "check-3",
+  "sizes": [
+    "desktop",
+    "phone",
+    "tablet",
+    "half-window"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-foundation",
+  "recorded": "2026-12-02",
+  "note": "At every size the column notes (.th-note) compute at 11.2px (0.7rem, flows.css:14), under text_min_rem; in the touch projects the scoring select is 12.8px, under control_text_min_px_touch."
+}
