@@ -109,6 +109,10 @@ export function axeViolationsSoFar(): number {
 
 /** An axe scan with the story's tags; returns the violations (id and target) for a readable assertion. */
 export async function axe(page: Page): Promise<{ id: string; nodes: string[] }[]> {
+  // Next streams <title> in its own Suspense boundary, so under load it can land after the body is
+  // visible; scanning first fails document-title on a race, not on the page. Wait for it briefly, and
+  // let axe report a page that really has no title.
+  await page.waitForFunction(() => document.title.trim() !== "", null, { timeout: 10_000 }).catch(() => {});
   const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   axeTotal += result.violations.length;
   return result.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target.join(" ")) }));

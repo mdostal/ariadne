@@ -28,9 +28,9 @@ function whyWaiting(e: LockError): string {
     const b = JSON.parse(fs.readFileSync(SLOT_LOCK, "utf8")) as { pid?: unknown; info?: unknown };
     if (Number.isInteger(b.pid)) return `held by pid ${String(b.pid)}${typeof b.info === "string" && b.info ? ` (${b.info})` : ""}`;
   } catch {
-    // no lock file, or not a lock body: the reason is in the error
+    // no lock file, or not a lock body: say so plainly (src/lock.ts's own text speaks of a crawl)
   }
-  return e.message;
+  return `slot ${E2E_SLOT} is held (its lock file could not be read: ${e.name})`;
 }
 
 /**
