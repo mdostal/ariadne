@@ -599,6 +599,11 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     const usageReadOnly = /--read-only\b/.test(usage);
     // [review fix 5] From the PR 2 pin on, a look run or a keyed run never starts unconfined: a usage text
     // without either flag means a regressed or wrong worktree, and the run is refused, not run without it.
+    // The ancestry check only means something when the reference commit is present: a worktree without it
+    // would read "not confined" and let an unconfined run start (review of simman-pr2-read-only, nit 4).
+    if (deps.confinedSince !== '' && !gitOk(wt, ['cat-file', '-e', `${deps.confinedSince}^{commit}`])) {
+      throw new Refusal('confinement-unknown', `commit ${deps.confinedSince.slice(0, 12)} is not in the SimMan worktree, so whether the pin is confined cannot be told`);
+    }
     const confined = deps.confinedSince !== '' && gitOk(wt, ['merge-base', '--is-ancestor', deps.confinedSince, p.candidate]);
     if (confined && (st.mode === 'look' || needsKey) && (!usageReadOnly || !/--allow-origin\b/.test(usage))) {
       throw new Refusal('confinement-flags-missing', `the pinned SimMan descends from ${deps.confinedSince.slice(0, 12)} but its usage lacks --read-only or --allow-origin`);

@@ -2086,6 +2086,28 @@ catch (e) { console.log(e.rule); }`;
       }
     });
 
+    test('[review of simman-pr2, nit 4] a confinement reference commit missing from the worktree refuses the run before the key', async () => {
+      const lookArgs = ['--story', 'proof-grade-home', '--mode', 'look', '--scenario', join(UIQ_REPO, 'scenarios', 'ui-quality', 'proof', 'home.yaml'),
+        '--simman', UIQ_WT, '--candidate', candidate, '--device', '1440x900', '--out', UIQ_OUT, '--key-ref', 'stand-in-entry'];
+      entryConfinedSince = 'f'.repeat(40);
+      try {
+        writeFileSync(pinFile, `${baseSha}\n`);
+        clearProbes();
+        const calls = resolverCalls();
+        setControl({ usage: USAGE_PR2 });
+        const r = await runRunner('smoke', lookArgs);
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, /refused \[confinement-unknown\]/);
+        assert.ok(!runProbe(), 'simman run started');
+        assert.equal(resolverCalls(), calls, 'the key was resolved');
+        assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`);
+      } finally {
+        entryConfinedSince = '';
+        writeFileSync(pinFile, `${candidate}\n`);
+        setControl({});
+      }
+    });
+
     test('[decision 8] --read-only is refused without the flag in the usage; a look run passes it when the usage lists it', async () => {
       writeFileSync(pinFile, `${baseSha}\n`);
       clearProbes();
