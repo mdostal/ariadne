@@ -1,5 +1,6 @@
-// Playwright global setup: regenerates the e2e runs root once per run. It wipes
-// $TMPDIR/ariadne-ui-e2e/runs (E2E_RUNS) and runs ui/e2e/fixtures/make-runs.ts with
+// Playwright global setup: regenerates the e2e runs root once per run. It wipes the `runs` folder
+// of its own slot's root and no other (E2E_RUNS from env.ts: $TMPDIR/ariadne-ui-e2e/runs in slot 1,
+// $TMPDIR/ariadne-ui-e2e-<k>/runs in slot k) and runs ui/e2e/fixtures/make-runs.ts with
 // `node --import tsx` from the repo root, which crawls the fixture app as two crawl sets (maxStates 5):
 // set A at desktop, tablet and mobile, measured, with tablet's graph.json rewritten afterwards, and set
 // B with desktop crawled and mobile pending; then it writes the synthetic xss-fixture snapshot. The production standalone server reads that root from
