@@ -1,0 +1,21 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T17:48:33Z"
+artifacts:
+  - .pHive/audits/contrast-stage/2026-12-02T173359/report.md
+  - .pHive/audits/contrast-stage/2026-12-02T173359/contrast.json
+  - .pHive/audits/contrast-stage/2026-12-02T173359/measured.json
+notes: >-
+  Look instance started with scripts/ui-sandbox.sh start --build 0d0e7061c72caf1dab348318c2baa5aa595c8951 --mode
+  look --port 3390 (state file: mode look, stub deny-all, data fixture, port 3390, seed_id equal to HEAD's seed.id,
+  no TEST-SEED, BUILD-OVERRIDE or REAL-DATA marker, pid alive, 200 on /). ariadne contrast --config
+  configs/ariadne-ui-sandbox.json <runDir> --out <scratch> ran once per member through the lane wrapper
+  (scripts/env.sh) with ARIADNE_LOCK under /pantheon/scratch; desktop, tablet and mobile each exited 0, complete,
+  29 of 30 states audited per theme (1 no-entry-url skip), 0 requests blocked. 0 failing elements in every
+  state, size and theme; axe could not decide 42 (tablet) and 86 (phone) elements per theme, 0 on desktop.
+  8 of 8 reached route views measured in light and dark at three sizes; 7 not reached are listed as not measured.
+  The machine-wide crawl.lock existed in 0 of 157 samples (5 s apart); the scratch lock was held in 113.
+  The kept set is unchanged (SHA256SUMS passes; all 110 files and their size, mtime and mode identical). The
+  instance was stopped and no process of its group or with its identity remains. measured.json (the scorecard
+  builder's --measured format) was built into an in-memory scorecard with a scratch ledger: the readability
+  cells carry the values labelled "measured; informs, does not gate". No source file changed; typecheck exit 0.
