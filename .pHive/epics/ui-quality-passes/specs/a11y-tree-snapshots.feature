@@ -85,7 +85,7 @@ Feature: Aria-snapshot assertions for the 15 route views (a tree review, not a s
     When the spec, the snapshot files and the a11y-tree C8 files are searched
     Then the spec's describe title is "Accessibility tree: a tree review, not a screen-reader pass"
     And each line the reporter prints about a tree result carries "a tree review, not a screen-reader pass"
-    And the words "screen-reader pass" appear nowhere without "not a" before them
+    And the phrase appears only in the words "a tree review, not a screen-reader pass", never bare
     And a planted bare mention is found by the same search
 
   # ---------- AC4: stable across two instances of one seed ----------
