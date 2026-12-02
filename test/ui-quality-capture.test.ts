@@ -25,7 +25,11 @@ import {
   ALLOWED_ACTS, CAPTURE_SIZES, checkScenario, DENSITY_QUERY, deviceString, GenError, generateScenarios, parseSeedIndex,
   readSeedIndex, scenarioActs, writeScenarios,
 } from '../scripts/ui-quality/gen-scenarios.ts';
-import { captureArgs, fullSizeProblem, IMAGE_KEYS, INDEX_KEYS, readCaptureIndex } from '../scripts/ui-quality/capture.ts';
+import {
+  captureArgs, fullSizeProblem, IMAGE_KEYS, INDEX_KEYS, INDEX_OPTIONAL_KEYS, PAGE_TEXT_CHECK, readCaptureIndex, reportTextHits,
+} from '../scripts/ui-quality/capture.ts';
+import { checkCaptureIndex, checkInstance, stableContentHash } from '../scripts/ui-quality/instance.ts';
+import { decodeEntities, pageDenyHits } from '../scripts/ui-quality/simman-smoke.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 assert.ok(resolve(tmpdir()).startsWith('/pantheon/'), 'host rule: run tests via scripts/env.sh');
@@ -44,6 +48,10 @@ const SEED_ID = randomBytes(32).toString('hex');
 const OTHER_SEED = randomBytes(32).toString('hex');
 const CANARY = `uiqCaptureCanary-${randomBytes(12).toString('hex')}`;
 const REAL_SEED_INDEX = join(REPO, 'scenarios', 'ui-quality', 'seed-index.json');
+/** The stand-in seed index: the real one with the stand-in seed id; the stand-in repository commits these bytes. */
+const SEED_INDEX_TEXT = (id: string): string => `${JSON.stringify({ ...(JSON.parse(readFileSync(REAL_SEED_INDEX, 'utf8')) as object), seed_id: id }, null, 2)}\n`;
+/** The job file the seed index marks clock: restamped (start rewrites its heartbeat). */
+const RESTAMPED_JOB = 'home/jobs/20261201T001500Z-runn.json';
 // The manifest's paths, taken from the loader (it is the only file that names them), moved under the stand-in repository.
 const S_VIEWS = join(SREPO, relative(MANIFEST_REPO_ROOT, VIEWS_DIR));
 const S_SIZES = join(SREPO, relative(MANIFEST_REPO_ROOT, SIZES_PATH));
@@ -65,6 +73,21 @@ const clearProbes = (): void => rmSync(PROBES, { recursive: true, force: true })
 const readJson = (f: string): Record<string, unknown> => JSON.parse(readFileSync(f, 'utf8')) as Record<string, unknown>;
 const mode = (p: string): number => statSync(p).mode & 0o777;
 const fakeSha = (): string => randomBytes(20).toString('hex');
+/** Every file under `dir` whose bytes hold `marker` (the stand-in writes each PNG with its scenario's path tail). */
+function filesHolding(dir: string, marker: string, anyFile = false): string[] {
+  const out: string[] = [];
+  const walk = (d: string): void => {
+    if (!existsSync(d)) return;
+    for (const n of readdirSync(d)) {
+      const p = join(d, n);
+      if (lstatSync(p).isDirectory()) walk(p);
+      else if ((anyFile || n.endsWith('.png')) && readFileSync(p).includes(marker)) out.push(p);
+    }
+  };
+  walk(dir);
+  return out;
+}
+const pngsUnder = (dir: string): string[] => filesHolding(dir, '');
 
 /** The stand-in `simman`: logs a probe, prints usage, or acts out one capture run as control.json says. */
 const STAND_SIMMAN = `"use strict";
@@ -91,6 +114,7 @@ fs.mkdirSync(cap, { recursive: true });
 const vs = c.viewportSize || [w, h];
 if (!c.noViewport) fs.writeFileSync(path.join(cap, "viewport-0.png"), png(vs[0], vs[1]));
 fs.writeFileSync(path.join(cap, "full.png"), png(c.fullWidth || w + 200, h + 1500));
+if (c.plant) fs.writeFileSync(c.plant, "");
 const file = at("--report");
 fs.mkdirSync(file + ".steps", { mode: 0o700 });
 const origin = c.origin || new URL(at("--base-url")).origin;
@@ -102,7 +126,7 @@ const steps = ["Open", "Store the visible part", "Store the whole page"].map((ac
 const report = Object.assign({ schema: 1, scenario: "s", result: c.result || "pass", simman_sha: c.sha || at("--build-id"), models: { grounding: "m", verify: "m" },
   device, read_only: argv.includes("--read-only"), skip_verify: argv.includes("--skip-verify"), steps }, c.top || {});
 fs.writeFileSync(file, JSON.stringify(report), { mode: 0o600 });
-process.stdout.write(JSON.stringify({ scenario: "s", flowPassed: (c.exit || 0) === 0, steps: [] }) + "\\n");
+process.stdout.write(JSON.stringify({ scenario: argv[1].slice(-40), flowPassed: (c.exit || 0) === 0, steps: [] }) + "\\n");
 process.exit(c.exit || 0);
 `;
 
@@ -154,16 +178,17 @@ function capture(args: string[], env: Record<string, string> = {}): Promise<Run>
 interface Inst { state: string; dir: string; build: string; root: string }
 let nextPort = 3310;
 /** A stand-in instance folder under the sandbox root, its state file written last. */
-function makeInstance(over: Record<string, unknown> = {}, opts: { seedIndexId?: string } = {}): Inst {
+function makeInstance(over: Record<string, unknown> = {}, opts: { seedIndexId?: string; build?: string; heartbeat?: string; extraRun?: boolean } = {}): Inst {
   const dir = join(SANDBOX, `i-${nextPort++}`);
   mkdirSync(join(dir, 'home', 'jobs'), { recursive: true });
   mkdirSync(join(dir, 'runs', 'worstcase'), { recursive: true });
   writeFileSync(join(dir, 'home', 'jobs', 'a.json'), '{"state":"done"}\n');
+  // The restamped job: start writes its heartbeat, so it differs on every instance of a seed.
+  writeFileSync(join(dir, RESTAMPED_JOB), `{"state":"running","heartbeatAt":"${opts.heartbeat ?? new Date().toISOString()}"}\n`);
   writeFileSync(join(dir, 'runs', 'worstcase', 'graph.json'), '{"fixture":true}\n');
-  const idx = readJson(REAL_SEED_INDEX);
-  idx.seed_id = opts.seedIndexId ?? SEED_ID;
-  writeFileSync(join(dir, 'seed-index.json'), `${JSON.stringify(idx, null, 2)}\n`);
-  const build = fakeSha();
+  if (opts.extraRun) writeFileSync(join(dir, 'runs', 'worstcase', 'extra.json'), '{}\n');
+  writeFileSync(join(dir, 'seed-index.json'), SEED_INDEX_TEXT(opts.seedIndexId ?? SEED_ID));
+  const build = opts.build ?? fakeSha();
   const st = {
     schema: 1, instance: dir, base_url: `http://127.0.0.1:${serverPort}`, port: serverPort, pid: server?.pid, pgid: server?.pid,
     started_at: new Date().toISOString(), mode: 'look', stub: 'deny-all', data: 'fixture', content_sha256: instanceHash(dir),
@@ -204,6 +229,7 @@ before(async () => {
   mkdirSync(join(WT, 'node_modules'));
   writeFileSync(join(WT, 'node_modules', '.uiq-package-lock.sha256'), `${sha256hex(readFileSync(join(WT, 'package-lock.json')))}\n`);
   writeFileSync(join(SREPO, 'scenarios', 'ui-quality', 'seed.id'), `${SEED_ID}\n`);
+  writeFileSync(join(SREPO, 'scenarios', 'ui-quality', 'seed-index.json'), SEED_INDEX_TEXT(SEED_ID));
   writeFileSync(join(SREPO, 'scenarios', 'ui-quality', 'simman.pin'), `${pin}\n`);
   git(SREPO, ['init', '--quiet']);
   git(SREPO, ['add', '-A']);
@@ -379,7 +405,8 @@ describe('capture.ts', () => {
       const origins = argv.flatMap((a, k) => (a === '--allow-origin' ? [argv[k + 1]] : []));
       assert.deepEqual([...origins].sort(), [base, viewer, guide, guideHost].sort());
       // [SEC MOD-3] an empty working directory under the capture run's scratch folder
-      assert.ok(String(p.cwd).startsWith(join(i.root, 'sessions')), String(p.cwd));
+      assert.ok(String(p.cwd).startsWith(join(SCRATCH, 'capture-sessions', i.build, 'sessions')), String(p.cwd));
+      assert.ok(!String(p.cwd).startsWith(i.root), 'a run works inside the capture root');
       assert.deepEqual(p.cwdEntries, []);
       // no key variable reaches the child, whatever the caller held
       for (const k of KEY_VARS) assert.equal((p.envNames as string[]).includes(k), false, k);
@@ -389,7 +416,11 @@ describe('capture.ts', () => {
 
     // the capture index (C5)
     const index = readJson(join(i.root, 'index.json'));
-    assert.deepEqual(Object.keys(index).sort(), [...INDEX_KEYS].sort());
+    assert.deepEqual(Object.keys(index).sort(), [...INDEX_KEYS, ...INDEX_OPTIONAL_KEYS].sort());
+    assert.equal(index.stable_content_sha256, stableContentHash(i.dir));
+    assert.deepEqual(index.goto_queries, DENSITY_QUERY);
+    assert.equal(index.page_text_check, PAGE_TEXT_CHECK);
+    assert.match(String(index.page_text_check), /after it loads is not checked/);
     const st = readJson(i.state);
     assert.equal(index.schema, 1);
     assert.equal(index.build_sha, st.build_sha);
@@ -548,6 +579,7 @@ describe('capture.ts', () => {
       assert.match(r.stderr, /foreign-origin/);
       assert.equal(existsSync(join(i.root, 'index.json')), false);
       assert.equal(existsSync(join(i.root, 'home')), false, 'an image was stored');
+      assert.deepEqual(pngsUnder(join(SCRATCH, 'capture-sessions', i.build)), [], 'a stopped capture left an image in its session folder');
     }
     setControl({});
   });
@@ -571,6 +603,9 @@ describe('capture.ts', () => {
     assert.equal(r.status, 4, r.stderr);
     assert.match(r.stderr, /failed: home loaded desktop: the viewport capture viewport-0\.png is 100x100/);
     assert.match(r.stderr, /images: 0 stored, 8 from the manifest/);
+    // [review finding 1] a failed run leaves no image: not in the root, not in the session folder
+    assert.deepEqual(pngsUnder(i.root), []);
+    assert.deepEqual(pngsUnder(join(SCRATCH, 'capture-sessions', i.build)), []);
     setControl({});
   });
 
@@ -587,6 +622,9 @@ describe('capture.ts', () => {
       assert.equal(index.images.some((im) => im.view === 'home'), false, text);
       assert.equal(index.images.filter((im) => im.view === 'progress').length, 8);
       assert.equal(existsSync(join(i.root, 'home', 'loaded')), false);
+      // [review finding 1] nothing of the refused page anywhere: not in the root, not in the run's session folder
+      assert.deepEqual(filesHolding(i.root, 'home/loaded/'), [], 'an image or report of the refused page is under the root');
+      assert.deepEqual(filesHolding(join(SCRATCH, 'capture-sessions', i.build), 'home/loaded/', true), [], 'an image or log of the refused page is in the session folder');
     }
     setPages({});
   });
@@ -685,5 +723,133 @@ describe('capture.ts', () => {
     assert.equal(r.status, 1, r.stderr);
     assert.match(r.stderr, /index-file-changed/);
     assert.equal(readFileSync(victim, 'utf8'), 'changed');
+  });
+
+  // ---- review round 1
+
+  test('[review finding 4] the deny rule sees through comments, split tags, entities, invisible characters, shown attributes, styles and key shapes', () => {
+    const deny = ['/home/', '/pantheon/shared/', 'dragon'];
+    const cases = [
+      '<p>/pantheon<!-- -->/shared/x</p>', '<p>/ho<span>me/</span>x</p>', '<p>drag<b>on</b></p>',
+      '<input value="/home/x">', '<input placeholder="/home/x">', '<img alt="/home/x">', '<a title="/home/x">a</a>', '<button aria-label="/home/x">b</button>',
+      '<p>&#47;home&#47;x</p>', '<p>&#x2f;home&#x2F;x</p>', '<p>&sol;home&sol;x</p>',
+      '<p>/ho\u00adme/x</p>', '<p>/ho&shy;me/x</p>', '<p>/ho\u200bme/x</p>', '<p>/ho&#8203;me/x</p>',
+      '<style>.x::before{content:"/home/x"}</style><p class=x></p>', '<p style="--x:\'/home/x\'">a</p>',
+      `<p>sk-ant-${'a'.repeat(20)}</p>`, `<p>sk-proj-${'a'.repeat(20)}</p>`, `<p>AIza${'B'.repeat(35)}</p>`,
+      `<p>ghp_${'c'.repeat(36)}</p>`, `<p>github_pat_${'d'.repeat(30)}</p>`, `<p>npm_${'e'.repeat(36)}</p>`,
+    ];
+    for (const html of cases) assert.ok(pageDenyHits(html, deny).length > 0, html);
+    // The hits name the deny string or the key shape, never the page's own text.
+    assert.deepEqual(pageDenyHits(`<p>sk-ant-${'a'.repeat(20)}</p>`, deny), ['key shape sk-ant-']);
+    // A clean page, a script holding a denied string (not shown), and an unknown entity hit nothing.
+    assert.deepEqual(pageDenyHits('<html><head><style>body{color:red}</style></head><body><main><h1>Crawl sets</h1><p>21 sets &middot; newest first</p><input value="filter"></main><script>var x="/home/in-a-script"</script></body></html>', deny), []);
+    assert.equal(decodeEntities('&#47;a&#x2F;&amp;&nbsp;&unknown;'), '/a/& &unknown;');
+  });
+
+  test('[review finding 5] a run report whose console, error or URL text holds a denied string: the page is skipped and nothing of it is stored', async () => {
+    assert.deepEqual(reportTextHits({ steps: [{ console: ['log: fine'], page_errors: [], failed_requests: [{ method: 'GET', url: 'http://127.0.0.1:1/x' }], blocked: [] }] }, ['/home/']), []);
+    assert.ok(reportTextHits({ steps: [{ console: [], page_errors: [], failed_requests: [{ method: 'GET', url: 'http://127.0.0.1:1/home/x' }], blocked: [] }] }, ['/home/']).length > 0);
+    setControl({ step0: { console: ['log: /home/someone/.config/gcloud on dragon GEMINI_API_KEY=x'] } });
+    const i = makeInstance();
+    const r = await capture(captureArgsFor(i));
+    setControl({});
+    assert.equal(r.status, 4, r.stderr);
+    assert.match(r.stderr, /skipped: home loaded desktop: the run report's evidence text holds \d+ denied string/);
+    assert.doesNotMatch(r.stderr, /gcloud|someone/, 'the report text was printed');
+    assert.equal(existsSync(join(i.root, 'home')), false);
+    assert.deepEqual(pngsUnder(join(SCRATCH, 'capture-sessions', i.build)), []);
+  });
+
+  test('[review finding 3] a rerun on another instance of the same seed adds images; other instance data is refused and changes nothing', async () => {
+    const build = fakeSha();
+    const a = makeInstance({}, { build, heartbeat: '2026-12-02T01:00:00Z' });
+    let r = await capture(captureArgsFor(a, ['home']));
+    assert.equal(r.status, 0, r.stderr);
+    const indexFile = join(a.root, 'index.json');
+    // A second instance: start restamped its job, so content_sha256 differs, but the stable hash is the same.
+    const b = makeInstance({}, { build, heartbeat: '2026-12-02T02:00:00Z' });
+    assert.notEqual(readJson(a.state).content_sha256, readJson(b.state).content_sha256);
+    assert.equal(stableContentHash(a.dir), stableContentHash(b.dir));
+    r = await capture(captureArgsFor(b, ['home', 'progress']));
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readCaptureIndex(indexFile).images.length, 16);
+    assert.equal(readCaptureIndex(indexFile).content_sha256, readJson(a.state).content_sha256, 'the first instance\'s hash stays');
+    // Other data (a runs/ file more): refused before anything runs.
+    const c = makeInstance({}, { build, extraRun: true });
+    const bytes = readFileSync(indexFile);
+    clearProbes();
+    r = await capture(captureArgsFor(c, ['home', 'set']));
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /index-mismatch.*stable_content_sha256/);
+    assert.deepEqual(readFileSync(indexFile), bytes);
+    assert.equal(probes().length, 0);
+  });
+
+  test('[review finding 6] a changed goto query is noticed: the index records the queries, and every scenario file is compared', async () => {
+    const i = makeInstance();
+    let r = await capture(captureArgsFor(i, ['home']));
+    assert.equal(r.status, 0, r.stderr);
+    const indexFile = join(i.root, 'index.json');
+    const bytes = readFileSync(indexFile);
+    // A listed image's scenario that would now be generated with other text: refused before anything runs.
+    const scen = join(i.root, 'scenarios', 'home', 'loaded', 'desktop.yaml');
+    const text = readFileSync(scen, 'utf8');
+    writeFileSync(scen, text.replace('"goto": "/"', '"goto": "/?cols=other"'));
+    clearProbes();
+    r = await capture(captureArgsFor(i, ['home', 'progress']));
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /never rewritten/);
+    assert.equal(probes().length, 0);
+    assert.equal(existsSync(join(i.root, 'scenarios', 'progress')), false, 'a scenario was written before the refusal');
+    writeFileSync(scen, text);
+    // An index recorded with other goto_queries: refused.
+    const x = readJson(indexFile);
+    writeFileSync(indexFile, JSON.stringify({ ...x, goto_queries: { 'states-table.loaded': 'cols=families' } }));
+    r = await capture(captureArgsFor(i, ['home', 'progress']));
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /index-mismatch.*goto_queries/);
+    writeFileSync(indexFile, bytes);
+  });
+
+  test('[review finding 7] the after-run check is the one instance check: a TEST-SEED marker planted during the run stores nothing', async () => {
+    const i = makeInstance();
+    setControl({ plant: join(i.dir, 'TEST-SEED') });
+    const r = await capture(captureArgsFor(i));
+    setControl({});
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /instance-marker/);
+    assert.equal(existsSync(join(i.root, 'index.json')), false);
+    assert.deepEqual(pngsUnder(i.root), []);
+    assert.deepEqual(pngsUnder(join(SCRATCH, 'capture-sessions', i.build)), []);
+  });
+
+  test('[review finding 2] the one instance check: the mode a caller accepts and its stub, the committed seed index, the stable hash', async () => {
+    const d = { repoRoot: SREPO, sandboxRoot: SANDBOX };
+    const act = makeInstance({ mode: 'act', stub: 'e2e' });
+    assert.equal((await checkInstance(act.state, d, { modes: ['act'] })).st.mode, 'act');
+    await assert.rejects(checkInstance(act.state, d), /mode-not-look/);
+    await assert.rejects(checkInstance(makeInstance({ mode: 'act', stub: 'deny-all' }).state, d, { modes: ['act'] }), /stub-not-mode/);
+    const idx = makeInstance();
+    writeFileSync(join(idx.dir, 'seed-index.json'), `${SEED_INDEX_TEXT(SEED_ID)} `);
+    await assert.rejects(checkInstance(idx.state, d), /seed-index-mismatch/);
+    const ok = makeInstance();
+    const c = await checkInstance(ok.state, d);
+    assert.equal(c.stableContentSha256, stableContentHash(ok.dir));
+    assert.equal(c.buildSha, ok.build);
+  });
+
+  test('[review finding 2] checkCaptureIndex: the strict reader plus the committed seed id; images keep their kind for the judge to choose', async () => {
+    const i = makeInstance();
+    const r = await capture(captureArgsFor(i));
+    assert.equal(r.status, 0, r.stderr);
+    const idx = checkCaptureIndex(join(i.root, 'index.json'), { repoRoot: SREPO });
+    assert.equal(idx.images.filter((im) => im.kind === 'viewport').length, 4);
+    assert.equal(idx.images.filter((im) => im.kind === 'full').length, 4);
+    for (const im of idx.images) assert.ok(im.abs.startsWith(i.root));
+    const x = readJson(join(i.root, 'index.json'));
+    writeFileSync(join(i.root, 'other.json'), JSON.stringify({ ...x, seed_id: OTHER_SEED }));
+    assert.throws(() => checkCaptureIndex(join(i.root, 'other.json'), { repoRoot: SREPO }), /seed-id-mismatch/);
+    writeFileSync(join(i.root, 'other.json'), JSON.stringify({ ...x, unknown: 1 }));
+    assert.throws(() => checkCaptureIndex(join(i.root, 'other.json'), { repoRoot: SREPO }), /bad-index/);
   });
 });

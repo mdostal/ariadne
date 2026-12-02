@@ -12,7 +12,8 @@
 // Run it through scripts/env.sh. The six steps, in order; any failure stops the run, ends its children, stops
 // the instance it started and moves no pin:
 //   0. Checks: the scenario passes the scenario lint (lintScenario, SEC MOD-4); a given --state or --index is
-//      checked as judge-session.ts checks them (data `fixture`, REAL-DATA marker, content hash, seed id;
+//      checked by the one instance check and the strict C5 index reader of instance.ts (mode, stub, data, markers,
+//      the seed id at HEAD, the build, the committed seed index, content hash, root, liveness;
 //      SEC MAJ-2); the worktree is at the candidate, clean but for node_modules/, with no SimMan config file
 //      (SEC MOD-3); the pin may move to the candidate (checkPinMove: a descendant of the previous pin, or of
 //      c7d8643 for the first; reachable from the remote integration branch after a fetch; package.json and
@@ -268,10 +269,82 @@ function getText(url: string): Promise<{ status: number; body: string }> {
 }
 
 /** Fetch a page and return the deny strings its text holds. */
+/** Named entities decoded before the deny rule matches (the numeric forms are decoded generically). */
+const NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', shy: '\u00ad', zwsp: '\u200b', zwj: '\u200d', zwnj: '\u200c',
+  sol: '/', bsol: '\\', period: '.', colon: ':', lowbar: '_', hyphen: '-', dash: '-', equals: '=', commat: '@', num: '#',
+};
+/** Text decoded of HTML entities: numeric (&#47; &#x2F;) and the named ones above; an unknown name is left as is. */
+export function decodeEntities(t: string): string {
+  return t.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);?/gi, (m, e: string) => {
+    if (e[0] === '#') {
+      const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return Number.isFinite(n) && n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
+    }
+    return NAMED_ENTITIES[e.toLowerCase()] ?? m;
+  });
+}
+/** Format and invisible characters (soft hyphen, zero-width, bidi and tag characters, fillers), removed before matching. */
+const INVISIBLE_RE = /[\p{Cf}\u034f\u115f\u1160\u3164\uffa0\u2800\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu;
+/** Key shapes refused in page text whatever the deny file says (named by prefix, never by value). */
+export const KEY_SHAPES: readonly { name: string; re: RegExp }[] = [
+  { name: 'key shape sk-ant-', re: /sk-ant-[A-Za-z0-9_-]{8,}/ },
+  { name: 'key shape sk-proj-', re: /sk-proj-[A-Za-z0-9_-]{8,}/ },
+  { name: 'key shape sk-', re: /\bsk-[A-Za-z0-9]{20,}/ },
+  { name: 'key shape AIza', re: /AIza[0-9A-Za-z_-]{20,}/ },
+  { name: 'key shape ghp_', re: /ghp_[A-Za-z0-9]{20,}/ },
+  { name: 'key shape github_pat_', re: /github_pat_[A-Za-z0-9_]{20,}/ },
+  { name: 'key shape npm_', re: /npm_[A-Za-z0-9]{20,}/ },
+  { name: 'key shape PEM', re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
+];
+/** Attributes whose values a page shows (or a reader announces): read by the deny rule as text. */
+const SHOWN_ATTRS_RE = /\s(?:value|placeholder|alt|title|aria-label|content|label)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
+/** Inline style attributes (CSS ::before/::after content and url() can show text). */
+const STYLE_ATTR_RE = /\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+
+/**
+ * [SEC MOD-9, capture-route-views review finding 4] The deny hits of a plain text: the deny strings (without regard
+ * to case) and the key shapes, on the text as given and with its format and invisible characters removed.
+ */
+export function textDenyHits(text: string, deny: readonly string[]): string[] {
+  const forms = [...new Set([text, text.replace(INVISIBLE_RE, '')])];
+  const hits = new Set<string>();
+  for (const f of forms) {
+    for (const d of deniedIn(f, deny)) hits.add(d);
+    for (const k of KEY_SHAPES) if (k.re.test(f)) hits.add(k.name);
+  }
+  return [...hits];
+}
+
+/**
+ * [SEC MOD-9, capture-route-views review finding 4] The deny hits of a page's HTML. Scripts are dropped (their text
+ * is not shown); HTML comments are dropped (React's <!-- --> between text parts); the text is read twice, with tags
+ * removed as '' (so a value split across elements or comments reads whole) and as ' '; the values of the attributes
+ * a page shows (value, placeholder, alt, title, aria-label, content, label), inline style attributes and <style>
+ * content are read too; entities are decoded and format and invisible characters removed before matching. Only the
+ * server's HTML is read: text a page fetches after it loads is not checked.
+ */
+export function pageDenyHits(html: string, deny: readonly string[]): string[] {
+  const noScript = html.replace(/<script\b[\s\S]*?<\/script\s*>/gi, ' ').replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+  const attrs: string[] = [];
+  for (const m of noScript.matchAll(SHOWN_ATTRS_RE)) attrs.push(m[1] ?? m[2] ?? m[3] ?? '');
+  for (const m of noScript.matchAll(STYLE_ATTR_RE)) attrs.push(m[1] ?? m[2] ?? '');
+  const styles = [...noScript.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)].map((m) => m[1] ?? '');
+  const body = noScript.replace(/<style\b[\s\S]*?<\/style\s*>/gi, ' ');
+  const texts = [
+    body.replace(/<[^>]*>/g, ''),
+    body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' '),
+    ...attrs, ...styles,
+  ].map(decodeEntities);
+  const hits = new Set<string>();
+  for (const t of texts) for (const h of textDenyHits(t, deny)) hits.add(h);
+  return [...hits];
+}
+
 export async function pageTextCheck(url: string, deny: readonly string[]): Promise<string[]> {
   const r = await getText(url);
   if (r.status !== 200) return [`HTTP ${r.status}`];
-  return deniedIn(pageText(r.body), deny);
+  return pageDenyHits(r.body, deny);
 }
 
 // ------------------------------------------------------------------------------------------ the pin
@@ -833,7 +906,8 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
       if (!steps.some((x) => x.act === 'capture' && x.viewport === true)) throw new Refusal('usage', '--judge-persona needs a viewport capture to judge', EXIT.usage);
       if (!existsSync(p.judgePersona as string) || !existsSync(join(deps.repoRoot, RUBRIC_REL))) throw new Refusal('usage', 'the judge persona or the rubric is missing', EXIT.usage);
     }
-    if (p.state !== null) await checkState(p.state, deps);
+    // The one instance check (instance.ts), in the mode this run starts: look or act.
+    if (p.state !== null) await checkState(p.state, deps, true, [p.mode]);
     if (p.index !== null) checkIndex(p.index, p.story, deps);
     const wt = checkWorktree(p.simman, p.candidate, deps, { lockHash: false });
     const pinFile = join(deps.repoRoot, PIN_REL);
@@ -866,7 +940,7 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     } else {
       stateFile = p.state;
     }
-    const st = await checkState(stateFile, deps);
+    const st = await checkState(stateFile, deps, true, [p.mode]);
     record.instance = { state: stateFile, base_url: st.base_url, mode: st.mode, data: st.data, content_sha256: st.content_sha256 };
     const storage = p.storageState === null ? null : checkStorageStatePath(p.storageState, st.instance);
     // [SEC MOD-4] A persona's storage state must be a file inside the instance folder, checked before SimMan starts;
@@ -1045,7 +1119,7 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
         record.job_state_after = state;
         if (state !== 'running') throw new Refusal('job-changed', 'the running-job file no longer reads state running', EXIT.failed);
       }
-      if (st.mode === 'look') await checkState(stateFile, deps, false);
+      if (st.mode === 'look') await checkState(stateFile, deps, false, ['look']);
       let lastPath = '/';
       const sub = scheme === null ? '' : `${scheme}/`;
       for (const step of steps) {

@@ -20,12 +20,15 @@
 //      scenarios/ui-quality/simman.pin, no simman.config.* or .simmanrc.* file, `git status --porcelain
 //      --ignored` listing nothing but `node_modules/`, and node_modules/.uiq-package-lock.sha256 equal to the
 //      SHA-256 of package-lock.json [C7, SEC MOD-3];
-//   3. the capture index: data `fixture`; seed_id present and equal to scenarios/ui-quality/seed.id (null only
-//      for the session named proof-grade-home); content_sha256 present; image paths inside the index folder
-//      [SEC MAJ-2];
-//   4. with --state, the instance: data `fixture`; no <instance>/REAL-DATA; seed_id as in 3; content_sha256
-//      equal to a fresh hash of home/ and runs/; the instance under /pantheon/scratch/ariadne/ui-sandbox/; the
-//      pid alive and GET base_url 200; the index's content_sha256 equal to the state's [C6, SEC MAJ-2];
+//   3. the capture index, through instance.ts's strict C5 reader: exactly C5's keys, data `fixture`, seed_id the
+//      one line of `git show HEAD:scenarios/ui-quality/seed.id` (no seed-null exception), every image path inside
+//      the index folder; the session judges only its kind-viewport images of --view and --page-state (full.png is
+//      never judged) and is refused when there is none [SEC MAJ-2; capture-route-views review];
+//   4. with --state, the instance, through instance.ts checkInstance (the one instance check): mode look, the
+//      deny-all stub, data `fixture`, no REAL-DATA, TEST-SEED or BUILD-OVERRIDE marker, the seed id at HEAD, a
+//      build SHA, the committed seed index, content_sha256 equal to a fresh hash, the instance under
+//      /pantheon/scratch/ariadne/ui-sandbox/, the pid alive and GET base_url 200; and the index's
+//      stable_content_sha256 (else its content_sha256) equal to the instance's [C6, SEC MAJ-2];
 //   5. the ledger: host file present, committed copy a subset, sum plus the reservation (images x 1 persona x
 //      asks x 4 attempts x max_cost_per_call_usd) within the ceiling; the `reserved` line is appended
 //      [C14, SEC MAJ-4].
@@ -71,12 +74,10 @@
 // 7 a sandbox process held a key · 8 the reported model version changed · 128+n on signal n.
 // Files: umask 077, so the session folder is 0700 and every file in it 0600 [SEC MIN-1].
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import {
   closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync,
   rmSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
-import { request } from 'node:http';
 import { userInfo } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -85,15 +86,21 @@ import {
   ATTEMPTS, LedgerError, ledgerSum, PRODUCTION as LEDGER_PRODUCTION, priceOf, readLimits, REPO_ROOT, reserve, usageProblem,
   settle, type Kind, type LedgerPaths, type Limits,
 } from './ledger.ts';
+import {
+  checkCaptureIndex, checkInstance, EXIT, instanceHash, Refusal, SEED_REL, sha256, under, type CheckedIndex, type InstanceState,
+} from './instance.ts';
+
+// Moved to instance.ts (one instance check and one index reader, capture-route-views review); re-exported here so
+// the callers of this module keep their imports.
+export { EXIT, instanceHash, Refusal, SEED_REL, sha256, under, type InstanceState };
 
 export const DEFAULT_SANDBOX_ROOT = '/pantheon/scratch/ariadne/ui-sandbox';
 export const SIMMAN_WORKTREES = '/pantheon/code/worktrees/simman';
 export const SCRATCH_ROOT = '/pantheon/scratch/ariadne/ui-quality';
 export const PIN_REL = 'scenarios/ui-quality/simman.pin';
-export const SEED_REL = 'scenarios/ui-quality/seed.id';
 export const OWNER_REL = 'docs/ui-quality/owner-decisions.md';
 export const LOCK_HASH_REL = 'node_modules/.uiq-package-lock.sha256';
-/** The session for which a capture index may carry seed_id null (before sandbox-seed-freeze). */
+/** The proof session's name (Step 1). Since capture-route-views no index may carry seed_id null, this one included. */
 export const PROOF_SESSION = 'proof-grade-home';
 /** Every key variable SimMan reads (cli/config.mjs); none may reach a sandbox process. */
 export const KEY_VARS = ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY'] as const;
@@ -111,18 +118,10 @@ export const DEFAULT_MODEL: Readonly<Record<string, string>> = {
 /** Config files SimMan discovers in its working directory (cli/config.mjs). */
 export const SIMMAN_CONFIG_NAMES = ['simman.config.yaml', 'simman.config.yml', 'simman.config.json', '.simmanrc.yaml', '.simmanrc.yml', '.simmanrc.json'];
 
-export const EXIT = {
-  ok: 0, refused: 1, usage: 2, noKey: 3, failed: 4, ceiling: 5, keyLeak: 6, sandboxKey: 7, modelChanged: 8,
-} as const;
 export const LEAK_MESSAGE = 'key value found in output; rotate the key';
 /** util-linux prlimit: sets the core-file limit to 0 and execs the command, adding nothing to its environment. */
 export const PRLIMIT = '/usr/bin/prlimit';
 
-export class Refusal extends Error {
-  constructor(readonly rule: string, message: string, readonly code: number = EXIT.refused) {
-    super(`refused [${rule}]: ${message}`);
-  }
-}
 
 // ------------------------------------------------------------------------------------------ deps
 
@@ -236,7 +235,6 @@ export function productionDeps(): Deps {
 
 // ------------------------------------------------------------------------------------------ small helpers
 
-export const sha256 = (b: Buffer | string): string => createHash('sha256').update(b).digest('hex');
 const isSha40 = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{40}$/.test(s);
 const isSha64 = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
 const sleepSync = (ms: number): void => {
@@ -249,22 +247,10 @@ function realOr(p: string): string {
     return resolve(p);
   }
 }
-/** `p` resolved (links followed) lies strictly under `root`. */
-export function under(root: string, p: string): boolean {
-  return realOr(p).startsWith(`${realOr(root)}${sep}`);
-}
 function git(dir: string, args: string[]): string {
   return execFileSync('git', ['-C', dir, ...args], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/bin' },
   });
-}
-function pidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM';
-  }
 }
 function environOf(pid: number): string[] | null {
   try {
@@ -335,12 +321,6 @@ export function checkOwnerDecision(repoRoot: string): { answer: string; date: st
   return { date: answered[1], answer: answered[2] };
 }
 
-/** The committed seed id, or null before sandbox-seed-freeze. */
-export function committedSeedId(repoRoot: string): string | null {
-  const f = join(repoRoot, SEED_REL);
-  if (!existsSync(f)) return null;
-  return readFileSync(f, 'utf8').trim();
-}
 
 /** The pinned SHA. */
 export function readPin(repoRoot: string): string {
@@ -390,117 +370,33 @@ export function checkWorktree(wt: string, expectedSha: string, deps: Pick<Deps, 
   return real;
 }
 
+
+
 /**
- * content_sha256 of an instance, as scripts/ui-sandbox.sh defines it (header, "content_sha256"). `exclude`
- * lists instance-relative paths left out (simman-smoke.ts's running-job file, SEC MAJ-2); empty by default.
+ * [C6, SEC MAJ-2] A sandbox state file, through the one instance check (instance.ts checkInstance): mode (look by
+ * default), stub, data, markers, the seed id at HEAD, the build, the committed seed index, the content hash, the
+ * root and, with `live`, liveness. All reads; nothing is written.
  */
-export function instanceHash(inst: string, exclude: readonly string[] = []): string {
-  const files: string[] = [];
-  const walk = (rel: string): void => {
-    for (const name of readdirSync(join(inst, rel))) {
-      const r = `${rel}/${name}`;
-      const st = lstatSync(join(inst, r));
-      if (st.isDirectory()) walk(r);
-      else if (st.isFile()) files.push(r);
-      else throw new Refusal('non-regular-entry', `${r} in the instance is neither a file nor a folder`);
-    }
-  };
-  walk('home');
-  walk('runs');
-  const kept = files.filter((r) => !exclude.includes(r));
-  kept.sort((x, y) => Buffer.compare(Buffer.from(x, 'utf8'), Buffer.from(y, 'utf8')));
-  return sha256(kept.map((r) => `${r} ${sha256(readFileSync(join(inst, r)))}\n`).join(''));
-}
-
-export interface InstanceState {
-  file: string; instance: string; base_url: string; port: number; pid: number; pgid: number; mode: string;
-  data: string; content_sha256: string; seed_id: string | null; viewer_url: string | null;
-  guide_url: string | null; guide_host_url: string | null;
-}
-
-function get200(url: string): Promise<boolean> {
-  return new Promise((res) => {
-    const req = request(url, { method: 'GET', timeout: 10_000 }, (r) => {
-      r.resume();
-      res(r.statusCode === 200);
-    });
-    req.on('timeout', () => req.destroy());
-    req.on('error', () => res(false));
-    req.end();
-  });
+export async function checkState(stateFile: string, deps: Pick<Deps, 'repoRoot' | 'sandboxRoot'>, live = true, modes: readonly string[] = ['look']): Promise<InstanceState> {
+  return (await checkInstance(stateFile, deps, { live, modes })).st;
 }
 
 /**
- * [C6, SEC MAJ-2] A sandbox state file: data, marker, seed, content hash, root, liveness, in that order. All
- * reads; nothing is written. `live: false` skips the liveness check (for the hash re-check after a run).
+ * [SEC MAJ-2] A capture index (C5), through the one strict reader (instance.ts checkCaptureIndex): exactly C5's
+ * keys, the committed seed id at HEAD, every image path inside the index folder. There is no seed-null exception.
  */
-export async function checkState(stateFile: string, deps: Pick<Deps, 'repoRoot' | 'sandboxRoot'>, live = true): Promise<InstanceState> {
-  let s: Record<string, unknown>;
-  try {
-    s = JSON.parse(readFileSync(stateFile, 'utf8')) as Record<string, unknown>;
-  } catch {
-    throw new Refusal('bad-state', `${stateFile} is not a readable state file`);
-  }
-  if (s.data !== 'fixture') throw new Refusal('data-not-fixture', `the instance's data is ${JSON.stringify(s.data)}, not "fixture"`);
-  const inst = typeof s.instance === 'string' ? s.instance : '';
-  if (!isAbsolute(inst) || resolve(dirname(stateFile)) !== resolve(inst)) throw new Refusal('bad-state', 'state.json is not in the folder it names as its instance');
-  if (existsSync(join(inst, 'REAL-DATA'))) throw new Refusal('real-data-marker', `${inst}/REAL-DATA exists: this instance holds real data`);
-  const committed = committedSeedId(deps.repoRoot);
-  if (committed !== null && s.seed_id !== committed) throw new Refusal('seed-id-mismatch', `the instance's seed_id is not the committed ${SEED_REL}`);
-  if (!isSha64(s.content_sha256)) throw new Refusal('no-content-hash', 'state.json carries no content_sha256');
-  if (instanceHash(inst) !== s.content_sha256) throw new Refusal('content-hash-mismatch', 'the instance\'s home/ and runs/ do not match content_sha256');
-  if (!under(deps.sandboxRoot, inst) || !/^i-33\d\d$/.test(basename(inst))) {
-    throw new Refusal('instance-outside-root', `only instances under ${deps.sandboxRoot}/ are accepted`);
-  }
-  const port = s.port;
-  if (!Number.isInteger(port) || s.base_url !== `http://127.0.0.1:${String(port)}`) throw new Refusal('bad-base-url', 'base_url is not http://127.0.0.1:<port>');
-  if (!Number.isInteger(s.pid) || !Number.isInteger(s.pgid)) throw new Refusal('bad-state', 'state.json has no pid and pgid');
-  const out: InstanceState = {
-    file: stateFile, instance: inst, base_url: s.base_url as string, port: port as number, pid: s.pid as number,
-    pgid: s.pgid as number, mode: String(s.mode), data: 'fixture', content_sha256: s.content_sha256,
-    seed_id: typeof s.seed_id === 'string' ? s.seed_id : null,
-    viewer_url: typeof s.viewer_url === 'string' ? s.viewer_url : null,
-    guide_url: typeof s.guide_url === 'string' ? s.guide_url : null,
-    guide_host_url: typeof s.guide_host_url === 'string' ? s.guide_host_url : null,
-  };
-  if (live && (!pidAlive(out.pid) || !(await get200(out.base_url)))) {
-    throw new Refusal('instance-not-live', 'the instance\'s pid is not alive or GET base_url is not 200');
-  }
+export function checkIndex(indexFile: string, _session: string, deps: Pick<Deps, 'repoRoot'>): CheckedIndex {
+  return checkCaptureIndex(indexFile, deps);
+}
+
+/**
+ * The images a judging session sends: kind viewport only (C5: full.png is never judged), of the session's view and
+ * page state. Refused when none is listed.
+ */
+export function judgedImages(index: CheckedIndex, view: string, pageState: string): CheckedIndex['images'] {
+  const out = index.images.filter((im) => im.kind === 'viewport' && im.view === view && im.page_state === pageState);
+  if (out.length === 0) throw new Refusal('no-images', `the capture index lists no viewport image of ${view} ${pageState}`);
   return out;
-}
-
-export interface IndexImage { path: string; abs: string; sha256: string; [k: string]: unknown }
-export interface CaptureIndex { file: string; root: string; seed_id: string | null; content_sha256: string; images: IndexImage[]; raw: Record<string, unknown> }
-
-/** [SEC MAJ-2] A capture index (C5). */
-export function checkIndex(indexFile: string, session: string, deps: Pick<Deps, 'repoRoot'>): CaptureIndex {
-  let x: Record<string, unknown>;
-  try {
-    x = JSON.parse(readFileSync(indexFile, 'utf8')) as Record<string, unknown>;
-  } catch {
-    throw new Refusal('bad-index', `${indexFile} is not a readable capture index`);
-  }
-  if (x.data !== 'fixture') throw new Refusal('data-not-fixture', `the capture index's data is ${JSON.stringify(x.data)}, not "fixture"`);
-  if (!Object.hasOwn(x, 'seed_id') || !isSha64(x.content_sha256)) throw new Refusal('index-incomplete', 'the capture index lacks seed_id or content_sha256');
-  const committed = committedSeedId(deps.repoRoot);
-  if (x.seed_id === null) {
-    if (session !== PROOF_SESSION) throw new Refusal('seed-id-mismatch', `seed_id null is accepted only for the session ${PROOF_SESSION}`);
-  } else if (committed === null || x.seed_id !== committed) {
-    throw new Refusal('seed-id-mismatch', `the capture index's seed_id is not the committed ${SEED_REL}`);
-  }
-  const root = dirname(resolve(indexFile));
-  if (!Array.isArray(x.images) || x.images.length === 0) throw new Refusal('bad-index', 'the capture index lists no image');
-  const images = x.images.map((im: unknown) => {
-    const i = (im ?? {}) as Record<string, unknown>;
-    const p = i.path;
-    if (typeof p !== 'string' || isAbsolute(p) || p.split('/').includes('..') || !isSha64(i.sha256)) {
-      throw new Refusal('bad-index', 'an index image needs a relative path inside the capture root and a sha256');
-    }
-    const abs = join(root, p);
-    if (!under(root, abs)) throw new Refusal('bad-index', `${p} resolves outside the capture root`);
-    return { ...i, path: p, abs, sha256: i.sha256 } as IndexImage;
-  });
-  return { file: indexFile, root, seed_id: x.seed_id as string | null, content_sha256: x.content_sha256, images, raw: x };
 }
 
 /** [SEC MOD-4] A storage-state path must resolve inside the instance folder. */
@@ -1069,14 +965,20 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
     const wt = checkWorktree(p.simman, sha, deps, { lockHash: true });
     // 3. the index, 4. the instance
     const index = checkIndex(p.index, p.session, deps);
+    const images = judgedImages(index, p.view, p.pageState);
     let inst: InstanceState | null = null;
     if (p.state !== null) {
-      inst = await checkState(p.state, deps);
-      if (inst.content_sha256 !== index.content_sha256) throw new Refusal('index-state-mismatch', 'the capture index and the instance carry different content_sha256');
+      const ci = await checkInstance(p.state, deps, { modes: ['look'] });
+      inst = ci.st;
+      // The stable hash when the index records one (it is the same on every instance of the seed), else the full one.
+      const same = index.index.stable_content_sha256 !== undefined
+        ? index.index.stable_content_sha256 === ci.stableContentSha256
+        : index.index.content_sha256 === inst.content_sha256;
+      if (!same) throw new Refusal('index-state-mismatch', 'the capture index and the instance carry different content hashes');
     }
     // 5. the ledger: reserve the worst case
     const model = p.model ?? DEFAULT_MODEL[p.provider] ?? 'unknown';
-    const worstCalls = index.images.length * 1 * p.asks * ATTEMPTS;
+    const worstCalls = images.length * 1 * p.asks * ATTEMPTS;
     const res = reserve(deps.ledger, { story: p.story, kind: 'judge', provider: p.provider, model, calls: worstCalls });
     s = openSession(deps, p.out, p.session, p.story, res.session_id);
     const r: Reservation = { session_id: res.session_id, kind: 'judge', provider: p.provider, model, settled: false, calls: 0, input: 0, output: 0, usd: 0, estimated: false };
@@ -1098,7 +1000,7 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
     await resolveKey(s, p.provider, p.keyRef);
     let reported: string | null = null;
     let failed = false;
-    for (const [n, im] of index.images.entries()) {
+    for (const [n, im] of images.entries()) {
       // Metering: the other sessions' sum, plus this session's running total, plus this invocation's worst case.
       const others = ledgerSum(deps.ledger, res.session_id);
       const worst = p.asks * ATTEMPTS * limits.max_cost_per_call_usd;
@@ -1114,7 +1016,7 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
       // C4's command line (simman-pr5-judge-stored-image): the image relative to the capture root, the row, the
       // context (only size, scroll_stop and condition reach the prompt), the build, and the judge role's settings
       // through a config file in the session folder.
-      const context = { size: im.size ?? null, scroll_stop: im.scroll_stop ?? null, condition: im.condition ?? null, build_sha: index.raw.build_sha ?? null };
+      const context = { size: im.size, scroll_stop: im.scroll_stop, condition: im.condition, build_sha: index.index.build_sha };
       const args = ['judge', im.path, '--image-root', index.root, '--rubric', rubric, '--persona', persona, '--view', p.view, '--page-state', p.pageState,
         '--context', JSON.stringify(context), '--build-id', sha, '--session', p.session, '--asks', String(p.asks), '--provider', p.provider, '--config', judgeConfig];
       // [review fix 3] The invocation's worst case is charged before it starts, so a run that ends without a

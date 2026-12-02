@@ -1032,6 +1032,12 @@ const UIQ_STAND_RESOLVER = join(UIQ, 'stand-in-resolver');
 // A canary key, built at run time (key-shaped: printable, no space).
 const CANARY_KEY = `uiqCanaryKey-${randomBytes(12).toString('hex')}`;
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex');
+// The stand-in repository's committed seed id and the stand-in instances' build (capture-route-views review: the one
+// instance check requires the seed id at HEAD, the committed seed index and a build SHA).
+const UIQ_SEED = createHash('sha256').update('uiq-stand-in-seed').digest('hex');
+const UIQ_BUILD = createHash('sha1').update('uiq-stand-in-build').digest('hex');
+/** The one image of the stand-in capture index, at C5's path. */
+const IMG_REL = 'home/loaded/desktop/light/0.png';
 const TSX = pathToFileURL(join(REPO, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
 const SHA_RE = /^[0-9a-f]{40}$/;
 
@@ -1324,8 +1330,10 @@ if (verb === "start") {
   const p = Number(fs.readFileSync(inst + "/port", "utf8"));
   fs.unlinkSync(inst + "/port");
   const state = { schema: 1, instance: inst, base_url: "http://127.0.0.1:" + p, port: p, pid: child.pid, pgid: child.pid,
-    started_at: new Date().toISOString(), mode: a[1] || "look", stub: "deny-all", data: "fixture", content_sha256: hash(inst),
-    build_sha: null, build_dir: null, seed_id: null, home: inst + "/home", runs: inst + "/runs", viewer_url: null, guide_url: null, guide_host_url: null };
+    started_at: new Date().toISOString(), mode: a[1] || "look", stub: a[1] === "act" ? "e2e" : "deny-all", data: "fixture", content_sha256: hash(inst),
+    build_sha: ${JSON.stringify(UIQ_BUILD)}, build_dir: null, seed_id: ${JSON.stringify(UIQ_SEED)}, home: inst + "/home", runs: inst + "/runs", viewer_url: null, guide_url: null, guide_host_url: null };
+  // The committed seed index of the stand-in repository, as start copies the seed's into an instance.
+  fs.copyFileSync(${JSON.stringify(join(UIQ_REPO, 'scenarios', 'ui-quality', 'seed-index.json'))}, path.join(inst, "seed-index.json"));
   fs.writeFileSync(inst + "/state.json", JSON.stringify(state, null, 2));
   let ctrl = {};
   try { ctrl = JSON.parse(fs.readFileSync(${JSON.stringify(UIQ_CTRL)}, "utf8")); } catch {}
@@ -1385,13 +1393,18 @@ const judgeArgs = (over: Record<string, string | null> = {}): string[] => {
   return Object.entries(base).flatMap(([k, v]) => (v === null ? [] : [k, v]));
 };
 
-/** A fresh capture index of one image (data fixture, seed null) whose content hash is `content`. */
+/** A C5 index image entry of the stand-in capture (a viewport image of home loaded at desktop unless told otherwise). */
+const indexImage = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  path: IMG_REL, sha256: sha256hex(PNG), kind: 'viewport', view: 'home', page_state: 'loaded', size: 'desktop', condition: 'light', scroll_stop: 0, ...over,
+});
+/** A fresh C5 capture index of one image (data fixture, the committed seed) whose content hash is `content`. */
 function writeIndex(content: string, over: Record<string, unknown> = {}): void {
-  mkdirSync(UIQ_CAPTURE, { recursive: true });
-  writeFileSync(join(UIQ_CAPTURE, 'home.png'), PNG);
+  mkdirSync(dirname(join(UIQ_CAPTURE, IMG_REL)), { recursive: true });
+  writeFileSync(join(UIQ_CAPTURE, IMG_REL), PNG);
   writeFileSync(join(UIQ_CAPTURE, 'index.json'), JSON.stringify({
-    schema: 1, build_sha: null, seed_id: null, simman_sha: candidate, data: 'fixture', content_sha256: content,
-    images: [{ path: 'home.png', sha256: sha256hex(PNG), view: 'home', page_state: 'loaded' }], ...over,
+    schema: 1, build_sha: UIQ_BUILD, seed_id: UIQ_SEED, content_sha256: content, simman_sha: candidate, captured_at: '2026-12-02T10:00:00Z',
+    manifest_sha256: 'c'.repeat(64), mode: 'look', data: 'fixture', sizes: { desktop: { width: 1440, height: 900, scale: 1, touch: false } },
+    images: [indexImage()], ...over,
   }));
 }
 const ANY_CONTENT = 'a'.repeat(64);
@@ -1465,6 +1478,13 @@ describe('proof-grade-home', () => {
     writeFileSync(join(UIQ_WT, 'node_modules', '.uiq-package-lock.sha256'), `${sha256hex(readFileSync(join(UIQ_WT, 'package-lock.json')))}\n`);
     writeFileSync(join(UIQ_REPO, 'scenarios', 'ui-quality', 'simman.pin'), `${candidate}\n`);
     writeFileSync(UIQ_LEDGER, '', { mode: 0o600 });
+    // The stand-in repository commits its seed id and seed index (the one instance check reads both at HEAD).
+    writeFileSync(join(UIQ_REPO, 'scenarios', 'ui-quality', 'seed.id'), `${UIQ_SEED}\n`);
+    const seedIndex = JSON.parse(readFileSync(join(REPO, 'scenarios', 'ui-quality', 'seed-index.json'), 'utf8')) as Record<string, unknown>;
+    writeFileSync(join(UIQ_REPO, 'scenarios', 'ui-quality', 'seed-index.json'), `${JSON.stringify({ ...seedIndex, seed_id: UIQ_SEED }, null, 2)}\n`);
+    uiqGit(UIQ_REPO, ['init', '--quiet']);
+    uiqGit(UIQ_REPO, ['add', 'scenarios/ui-quality/seed.id', 'scenarios/ui-quality/seed-index.json']);
+    uiqGit(UIQ_REPO, ['commit', '--quiet', '-m', 'the stand-in seed']);
     writeIndex(ANY_CONTENT);
   });
 
@@ -1700,23 +1720,88 @@ catch (e) { console.log(e.rule); }`;
       writeIndex(ANY_CONTENT);
     });
 
-    test('[SEC MAJ-2] a capture index without seed_id or content_sha256, or with seed_id null outside the proof session, is refused', () => {
+    test('[capture-route-views review 2] judge-session --state goes through the one instance check: act mode, a TEST-SEED or BUILD-OVERRIDE marker, no build, a working-tree seed id', async () => {
+      const st = standStart();
+      const s = readJson(st);
+      const inst = String(s.instance);
+      writeIndex(String(s.content_sha256));
+      try {
+        writeFileSync(st, JSON.stringify({ ...s, mode: 'act', stub: 'e2e' }, null, 2));
+        await refusedBeforeKey(judgeArgs({ '--state': st }), 'mode-not-look');
+        writeFileSync(st, JSON.stringify({ ...s, build_sha: null }, null, 2));
+        await refusedBeforeKey(judgeArgs({ '--state': st }), 'no-build-sha');
+        writeFileSync(st, JSON.stringify(s, null, 2));
+        for (const marker of ['TEST-SEED', 'BUILD-OVERRIDE']) {
+          writeFileSync(join(inst, marker), '');
+          await refusedBeforeKey(judgeArgs({ '--state': st }), 'instance-marker');
+          rmSync(join(inst, marker));
+        }
+        // The id is read at HEAD: a working-tree seed.id edited to the instance's own id changes nothing.
+        const seedFile = join(UIQ_REPO, 'scenarios', 'ui-quality', 'seed.id');
+        writeFileSync(seedFile, `${'d'.repeat(64)}\n`);
+        writeFileSync(st, JSON.stringify({ ...s, seed_id: 'd'.repeat(64) }, null, 2));
+        try {
+          await refusedBeforeKey(judgeArgs({ '--state': st }), 'seed-id-mismatch');
+        } finally {
+          writeFileSync(seedFile, `${UIQ_SEED}\n`);
+          writeFileSync(st, JSON.stringify(s, null, 2));
+        }
+      } finally {
+        writeIndex(ANY_CONTENT);
+      }
+    });
+
+    test('[capture-route-views review 2] judge-session judges only the viewport images of its view and page state, and refuses when there is none', async () => {
+      const full = 'home/loaded/desktop/light/full.png';
+      const other = 'home/empty/desktop/light/0.png';
+      for (const f of [full, other]) {
+        mkdirSync(dirname(join(UIQ_CAPTURE, f)), { recursive: true });
+        writeFileSync(join(UIQ_CAPTURE, f), PNG);
+      }
+      const images = [indexImage(), indexImage({ path: full, kind: 'full', scroll_stop: null }), indexImage({ path: other, page_state: 'empty' })];
+      writeIndex(ANY_CONTENT, { images });
+      try {
+        await refusedBeforeKey(judgeArgs({ '--page-state': 'stale' }), 'no-images');
+        writeIndex(ANY_CONTENT, { images: [images[1]] });
+        await refusedBeforeKey(judgeArgs(), 'no-images');
+        writeIndex(ANY_CONTENT, { images });
+        setControl({});
+        clearProbes();
+        const r = await runRunner('judge', judgeArgs());
+        assert.equal(r.status, 0, r.stderr);
+        const judged = probes().filter((p) => (p.argv as string[])[0] === 'judge').map((p) => (p.argv as string[])[1]);
+        assert.deepEqual(judged, [IMG_REL], 'only the viewport image of home loaded was sent');
+      } finally {
+        writeIndex(ANY_CONTENT);
+      }
+    });
+
+    test('[SEC MAJ-2, capture-route-views review] a capture index is read strictly: missing keys, an unknown key, seed_id null or not the one at HEAD are refused, whatever the session', () => {
       const d = { repoRoot: UIQ_REPO };
       const f = join(UIQ_CAPTURE, 'index.json');
       writeIndex(ANY_CONTENT);
       const x = readJson(f);
+      const write = (y: Record<string, unknown>): void => writeFileSync(f, JSON.stringify(y));
       const without = (k: string): void => {
         const y = { ...x };
         delete y[k];
-        writeFileSync(f, JSON.stringify(y));
+        write(y);
       };
       without('seed_id');
       assert.throws(() => checkIndex(f, 'proof-grade-home', d), /index-incomplete/);
       without('content_sha256');
       assert.throws(() => checkIndex(f, 'proof-grade-home', d), /index-incomplete/);
-      writeIndex(ANY_CONTENT);
+      write({ ...x, extra: 1 });
+      assert.throws(() => checkIndex(f, 'proof-grade-home', d), /bad-index/);
+      // No seed-null exception any more, not for the proof session either.
+      write({ ...x, seed_id: null });
+      assert.throws(() => checkIndex(f, 'proof-grade-home', d), /bad-index/);
+      write({ ...x, seed_id: 'd'.repeat(64) });
       assert.throws(() => checkIndex(f, 'calibration-run', d), /seed-id-mismatch/);
-      assert.equal(checkIndex(f, 'proof-grade-home', d).images.length, 1);
+      write({ ...x, images: [{ path: 'home.png', sha256: sha256hex(PNG), view: 'home', page_state: 'loaded' }] });
+      assert.throws(() => checkIndex(f, 'proof-grade-home', d), /bad-index/);
+      writeIndex(ANY_CONTENT);
+      assert.equal(checkIndex(f, 'calibration-run', d).images.length, 1);
     });
 
     test('[SEC MOD-4] a storage-state path outside the instance is refused before SimMan starts', async () => {
@@ -1845,7 +1930,7 @@ catch (e) { console.log(e.rule); }`;
 
     test('[SEC MAJ-2] an image changed after its index was written is never sent, and the session exits non-zero', async () => {
       writeIndex(ANY_CONTENT);
-      writeFileSync(join(UIQ_CAPTURE, 'home.png'), Buffer.concat([PNG, Buffer.from('changed')]));
+      writeFileSync(join(UIQ_CAPTURE, IMG_REL), Buffer.concat([PNG, Buffer.from('changed')]));
       clearProbes();
       const r = await runRunner('judge', judgeArgs());
       assert.equal(r.status, EXIT.failed, r.stderr);
@@ -1857,10 +1942,13 @@ catch (e) { console.log(e.rule); }`;
     test('[SEC MAJ-4] metering: when the ledger fills while an invocation runs, the session stops before the next one (exit 5) and settles', async () => {
       // Two images. While the first invocation runs, the stand-in appends another session's reservation that leaves
       // less room than the next invocation's worst case (a ledger written outside reserve(), which the meter must catch).
-      writeIndex(ANY_CONTENT, { images: [
-        { path: 'home.png', sha256: sha256hex(PNG) }, { path: 'home-2.png', sha256: sha256hex(PNG) },
-      ] });
-      writeFileSync(join(UIQ_CAPTURE, 'home-2.png'), PNG);
+      const second = 'home/loaded/phone/light/0.png';
+      writeIndex(ANY_CONTENT, {
+        sizes: { desktop: { width: 1440, height: 900, scale: 1, touch: false }, phone: { width: 390, height: 844, scale: 2, touch: true } },
+        images: [indexImage(), indexImage({ path: second, size: 'phone' })],
+      });
+      mkdirSync(dirname(join(UIQ_CAPTURE, second)), { recursive: true });
+      writeFileSync(join(UIQ_CAPTURE, second), PNG);
       const limits = readLimits(UIQ_REPO);
       const calls = Math.floor((limits.ceiling_usd - ledgerSum(uiqPaths) - 0.6) / limits.max_cost_per_call_usd);
       const filler = { schema: 1, ts: new Date().toISOString(), session_id: 'filler-metering', phase: 'reserved', story: 'filler', kind: 'judge', provider: 'google',
@@ -1908,7 +1996,7 @@ catch (e) { console.log(e.rule); }`;
       const dir = newest();
       const c4 = readJson(join(dir, 'judge-0.json'));
       assert.equal(c4.simman_sha, candidate);
-      assert.deepEqual((c4.images as { path: string }[]).map((i) => i.path), ['home.png']);
+      assert.deepEqual((c4.images as { path: string }[]).map((i) => i.path), [IMG_REL]);
       for (const c of c4.cells as { median: number | null; status: string }[]) assert.ok(c.status === 'unscored' || (c.median !== null && c.median >= 1 && c.median <= 5));
       for (const f of c4.findings as { region: string }[]) assert.ok(typeof f.region === 'string' && f.region.length > 0);
       assert.equal(mode(dir), 0o700);
@@ -2689,7 +2777,7 @@ catch (e) { console.log(e.rule); }`;
       const r = await runRunner('judge', judgeArgs({ '--model': 'gemini-2.5-flash', '--thinking': '0' }));
       assert.equal(r.status, 0, r.stderr);
       const argv = probeOf('judge')?.argv as string[];
-      assert.equal(argv[1], 'home.png');
+      assert.equal(argv[1], IMG_REL);
       assert.equal(flag(argv, '--image-root'), UIQ_CAPTURE);
       assert.equal(flag(argv, '--view'), 'home');
       assert.equal(flag(argv, '--page-state'), 'loaded');

@@ -12,11 +12,12 @@
 // when the caller holds them. The spend ledger is not touched.
 //
 // Refusals, in this order, before SimMan starts, a scenario is written or an index is touched (exit 1):
-//   1. the instance (state.json, C6): schema 1; mode `look` and stub `deny-all` (an act or perf instance is
-//      refused); data `fixture`; no REAL-DATA, TEST-SEED or BUILD-OVERRIDE marker in the instance and no
-//      test_seed: true; seed_id equal to `git show HEAD:scenarios/ui-quality/seed.id` (never a working-tree
-//      or a sandbox root's own seed.id); build_sha a 40-character SHA; then judge-session.ts checkState: the
-//      instance under the sandbox root, content_sha256 equal to a fresh hash of home/ and runs/, base_url
+//   1. the instance, through the one instance check (instance.ts checkInstance, which judge-session.ts and
+//      simman-smoke.ts use too): mode `look` and the deny-all stub (an act or perf instance is refused), data
+//      `fixture`, no REAL-DATA, TEST-SEED or BUILD-OVERRIDE marker and no test_seed: true, seed_id equal to
+//      `git show HEAD:scenarios/ui-quality/seed.id` (never a working-tree or a sandbox root's own seed.id), a
+//      40-character build_sha, the instance's seed-index.json byte for byte the committed one, content_sha256
+//      equal to a fresh hash of home/ and runs/, the instance under the sandbox root, base_url
 //      http://127.0.0.1:<port>, and liveness (the pid alive and GET base_url 200). Only then is a URL of the
 //      state file read [C6, SEC MAJ-2, review of sandbox-seed-freeze];
 //   2. the pin (C7): `git show HEAD:scenarios/ui-quality/simman.pin`, and judge-session.ts checkWorktree: the
@@ -24,20 +25,26 @@
 //      equal to the pin, nothing untracked or ignored but node_modules/, and the recorded lock hash equal to
 //      package-lock.json's [SEC MOD-3];
 //   3. the manifest (manifest.ts loadManifest, with the instance's seed-index.json for the cross-references,
-//      whose invalid ones are printed) and the seed index (gen-scenarios.ts readSeedIndex; its seed_id must be
-//      the committed one);
+//      whose invalid ones are printed) and the seed index (gen-scenarios.ts readSeedIndex);
 //   4. the capture root /pantheon/scratch/ariadne/ui-quality/captures/<build_sha>/: when its index.json exists,
-//      it must read as C5 (exact keys) with build_sha, seed_id, simman_sha and manifest_sha256 equal to this
-//      run's, and every file it lists must still hash to its sha256; and no file this run would store may
-//      exist unlisted. Any difference: exit 1 and nothing changes.
+//      it must read as C5 (instance.ts readCaptureIndex) with build_sha, seed_id, simman_sha and manifest_sha256
+//      equal to this run's; the instance must be the same data: its stable content hash (content_sha256 with the
+//      restamped job files left out, the same on every instance of one seed) equal to the index's
+//      stable_content_sha256, or, for an index made before that field, its content_sha256 equal to the index's;
+//      the index's goto_queries, when recorded, equal to gen-scenarios.ts DENSITY_QUERY; every file it lists must
+//      still hash to its sha256; and no file this run would store may exist unlisted. Any difference: exit 1 and
+//      nothing changes.
 // Then the scenarios are generated (gen-scenarios.ts) for the chosen entries whose kind has a URL in the state
 // file: `base_url` for kind route, `viewer_url` for viewer, `guide_host_url` for guide. An entry whose URL is
 // null is listed as skipped ('no URL in the state file'). A page state whose seed-index entry is
-// `clock: restamped` is listed as skipped and never captured. They are written under <root>/scenarios/.
+// `clock: restamped` is listed as skipped and never captured. Every generated scenario is written under
+// <root>/scenarios/, those of listed images too: a file there with other text (a changed query, say) refuses the
+// run before anything runs.
 //
-// The runs. One session folder <root>/sessions/<session id>/ (0700). `simman --help` must list --read-only,
-// --allow-origin, --report, --build-id and --skip-verify. Then, for each scenario not yet in the index, one
-// `node <worktree>/bin/simman` child, from an empty working directory of its own under the session folder:
+// The runs. One session folder <scratch>/capture-sessions/<build_sha>/sessions/<session id>/ (0700), outside the
+// capture root. `simman --help` must list --read-only, --allow-origin, --report, --build-id and --skip-verify.
+// Then, for each scenario not yet in the index, one `node <worktree>/bin/simman` child, from an empty working
+// directory of its own under the session folder:
 //   run <scenario> --base-url <the kind's URL> --device <WxH[@scale][,touch] of the size> --captures <dir>
 //       --json --read-only --allow-origin <origin>... --report <work>/report.json --build-id <pin> --skip-verify
 // with --allow-origin exactly once per origin of base_url and of the non-null viewer_url, guide_url and
@@ -50,30 +57,36 @@
 //   - every step's page_origin is an instance origin [SEC MAJ-1];
 //   - 0.png is exactly the device's viewport in pixels, and full.png at least that each way (a page wider than
 //     the viewport gives a wider full-page image: the horizontal overflow is part of what full.png shows);
-//   - the page's text (a GET of the same path on the instance, at any status, markup stripped) holds none of
-//     /home/, the OS user name, the host name, /pantheon/shared/ or a line of
-//     scenarios/ui-quality/page-text-deny.txt [SEC MOD-9]. On a hit nothing of that page is stored and it is
-//     listed as skipped with the reason.
-// A run that exits non-zero, fails, times out, misses an image or has an image of the wrong size is listed as
-// failed and the next scenario runs. A run report that does not read as above, a step on a foreign origin, a
-// sandbox process holding a key variable, or a key value in any output stops the whole capture: nothing of it
-// is stored and no index entry is written. Console messages, page errors and URLs in a report are page text:
-// capture.ts never prints them; it lists an image whose report holds a console error, a page error or a failed
-// request by its report path and step index only (check 8's evidence), without failing the run.
+//   - the page's text holds no deny string and no key shape (simman-smoke.ts pageDenyHits: the server's HTML of
+//     the same path on the instance, at any status; scripts and comments dropped; tags removed as '' and as ' ';
+//     shown attributes and style text read too; entities decoded and invisible characters removed). The deny
+//     strings are /home/, the OS user name, the host name, /pantheon/shared/ and the lines of
+//     scenarios/ui-quality/page-text-deny.txt [SEC MOD-9]. Text a page fetches after it loads is not checked; the
+//     index says so (page_text_check);
+//   - the run report's console messages, page errors and request URLs hold no deny string or key shape
+//     (simman-smoke.ts textDenyHits) [review finding 5].
+// On a deny hit nothing of the page is kept and it is listed as skipped with the reason. A run that exits
+// non-zero, fails, times out, misses an image or has an image of the wrong size is listed as failed and the next
+// scenario runs. Either way the run's work folder (its captures, report and step images) is deleted at once; a
+// denied run's logs go too. A run report that does not read as above, a step on a foreign origin, a sandbox process
+// holding a key variable, or a key value in any output stops the whole capture: every run's work folder is
+// deleted, nothing of it is stored and no index entry is written. capture.ts never prints a report's page text; it
+// lists an image whose report holds a console error, a page error or a failed request by its report path and step
+// index only (check 8's evidence), without failing the run. No run report is ever sent to a model.
 //
-// Storing. After the last run, the instance's content_sha256 is checked again against a fresh hash and the
-// SimMan worktree is checked again; only then are the kept runs moved into the capture root, never over an
-// existing file (link, then unlink):
+// Storing. After the last run, the instance is checked again by the one instance check (without liveness), its
+// content_sha256 must be the one it had before the first run, and the SimMan worktree is checked again; only then
+// are the kept runs moved into the capture root, never over an existing file (link, then unlink):
 //   <root>/<view>/<page_state>/<size>/light/0.png        the viewport image at scroll stop 0 (kind viewport)
 //   <root>/<view>/<page_state>/<size>/light/full.png     the full-page image (kind full, scroll_stop null)
 //   <root>/<view>/<page_state>/<size>/light/report.json  the run report that made them, with report.json.steps/
-// Then index.json (C5) is written last, to a temporary name and renamed: schema 1, build_sha, seed_id,
-// content_sha256, simman_sha, captured_at, manifest_sha256, mode look, data fixture, sizes (each size used,
-// resolved to width, height, scale and touch) and images ({path, sha256, kind, view, page_state, size,
-// condition, scroll_stop}, sorted by path). A rerun for the same build, seed, SimMan SHA and manifest hash adds
-// the images not yet listed and keeps every listed entry and file as it is (the index's other fields keep their
-// first values; a restamped job file is never captured, so a later instance of the same seed serves the same
-// captured pages).
+// and every run work folder left in the session folder is deleted. Then index.json (C5) is written last, to a
+// temporary name and renamed: schema 1, build_sha, seed_id, content_sha256, simman_sha, captured_at,
+// manifest_sha256, mode look, data fixture, sizes (each size used, resolved to width, height, scale and touch),
+// images ({path, sha256, kind, view, page_state, size, condition, scroll_stop}, sorted by path), and the optional
+// stable_content_sha256, goto_queries and page_text_check. A rerun adds the images not yet listed and keeps every
+// listed entry and file as it is; the index's other fields keep their first values (an optional field missing from
+// an older index is filled in).
 //
 // The count. capture.ts prints the number of images the index lists for the covered views (each file present
 // and matching its sha256) and the number the manifest gives: for each covered entry with a URL, each page state
@@ -84,56 +97,50 @@
 // scratch root is /pantheon/scratch/ariadne/ui-quality; images are never committed.
 // Exit codes (judge-session.ts EXIT): 0 every image stored · 1 refused · 2 usage · 4 a run failed or the counts
 // differ · 6 a key value in output · 7 a sandbox process held a key · 128+n on signal n.
-import { spawnSync } from 'node:child_process';
 import {
-  chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync,
+  chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { request } from 'node:http';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-  checkState, checkWorktree, closeSession, EXIT, installSignalHandlers, openSession, PIN_REL, productionDeps, readChildJson,
-  Refusal, runChild, SEED_REL, sha256, type Deps, type InstanceState, type Session,
+  checkWorktree, closeSession, installSignalHandlers, openSession, productionDeps, readChildJson, runChild, type Deps, type Session,
 } from './judge-session.ts';
+import {
+  checkInstance, EXIT, IMAGE_KEYS, INDEX_KEYS, INDEX_OPTIONAL_KEYS, pinAtHead, readCaptureIndex, Refusal, sha256, verifiedImages,
+  type CaptureIndex, type IndexImage, type IndexSize, type InstanceState,
+} from './instance.ts';
 import { newSessionId } from './ledger.ts';
 import {
-  loadManifest, REPO_ROOT as MANIFEST_REPO_ROOT, SIZES_PATH, VIEW_IDS, VIEWS_DIR, type Manifest, type Size, type ViewEntry, type ViewKind,
+  loadManifest, REPO_ROOT as MANIFEST_REPO_ROOT, SIZES_PATH, VIEW_IDS, VIEWS_DIR, type Manifest, type ViewEntry, type ViewKind,
 } from './manifest.ts';
 import {
-  checkCaptureSize, checkPageOrigins, checkRunReport, deniedIn, denyStrings, deviceSize, instanceOrigins, pageText, pngSize,
+  checkCaptureSize, checkPageOrigins, checkRunReport, denyStrings, deviceSize, instanceOrigins, pageDenyHits, pngSize, textDenyHits,
 } from './simman-smoke.ts';
 import {
-  checkScenario, CONDITION, FULL_CAPTURE, FULL_FILE, GenError, generateScenarios, readSeedIndex, SCROLL_STOP, VIEWPORT_CAPTURE,
-  VIEWPORT_FILE, writeScenarios, type PlannedCapture, type Skipped,
+  checkScenario, CONDITION, DENSITY_QUERY, FULL_CAPTURE, FULL_FILE, GenError, generateScenarios, readSeedIndex, SCROLL_STOP,
+  VIEWPORT_CAPTURE, VIEWPORT_FILE, writeScenarios, type PlannedCapture, type Skipped,
 } from './gen-scenarios.ts';
+
+// The C5 index reader lives in instance.ts (one reader for every consumer); its names are re-exported here.
+export { IMAGE_KEYS, INDEX_KEYS, INDEX_OPTIONAL_KEYS, readCaptureIndex, verifiedImages, type CaptureIndex, type IndexImage };
 
 export const STORY = 'capture-route-views';
 /** The capture roots live here, under the scratch root: <scratch>/captures/<build_sha>/. */
 export const CAPTURES_DIR = 'captures';
-/** [C5] The capture index: exactly these keys, these image keys and these size keys. */
-export const INDEX_KEYS = ['schema', 'build_sha', 'seed_id', 'content_sha256', 'simman_sha', 'captured_at', 'manifest_sha256', 'mode', 'data', 'sizes', 'images'] as const;
-export const IMAGE_KEYS = ['path', 'sha256', 'kind', 'view', 'page_state', 'size', 'condition', 'scroll_stop'] as const;
-export const SIZE_KEYS = ['width', 'height', 'scale', 'touch'] as const;
+/** The run sessions live here, outside every capture root: <scratch>/capture-sessions/<build_sha>/sessions/<id>/. */
+export const SESSIONS_DIR = 'capture-sessions';
+/** What the deny rule read, recorded in the index (page_text_check). */
+export const PAGE_TEXT_CHECK = 'the server HTML of each page at its goto path, at any status (simman-smoke.ts pageDenyHits), and the run report text; text a page fetches after it loads is not checked';
 /** The flags every capture run carries; the pinned SimMan's usage text must list each. */
 export const REQUIRED_FLAGS = ['--read-only', '--allow-origin', '--report', '--build-id', '--skip-verify'] as const;
-/** Markers that make an instance unacceptable (sandbox header: a consumer refuses each). */
-export const MARKERS = ['REAL-DATA', 'TEST-SEED', 'BUILD-OVERRIDE'] as const;
 /** The run report's file name in each run's work folder, and so beside the images. */
 export const REPORT_NAME = 'report.json';
 /** Longest a single simman run may take. */
 export const RUN_TIMEOUT_MS = 300_000;
 /** Largest page body read for the page-text check. */
 const MAX_PAGE_BYTES = 16 * 1024 * 1024;
-
-export interface IndexImage {
-  path: string; sha256: string; kind: 'viewport' | 'full'; view: string; page_state: string; size: string;
-  condition: 'light' | 'dark'; scroll_stop: number | null;
-}
-export interface CaptureIndex {
-  schema: 1; build_sha: string; seed_id: string; content_sha256: string; simman_sha: string; captured_at: string;
-  manifest_sha256: string; mode: 'look'; data: 'fixture'; sizes: Record<string, Size>; images: IndexImage[];
-}
 
 /** A skipped page state (or page), as the summary lists it. `counted`: it stays in the expected count. */
 export interface SkipLine { view: string; page_state: string; size: string | null; reason: string; counted: boolean }
@@ -162,37 +169,6 @@ export function productionCaptureDeps(): Deps {
 }
 
 // ------------------------------------------------------------------------------------------ small helpers
-
-const isMap = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isSha40 = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{40}$/.test(s);
-const isSha64 = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
-const sameKeys = (o: Record<string, unknown>, keys: readonly string[]): boolean => {
-  const got = Object.keys(o).sort();
-  const want = [...keys].sort();
-  return got.length === want.length && got.every((k, i) => k === want[i]);
-};
-
-/** A file of the repository as HEAD commits it, or null (never the working tree's copy). */
-export function headFile(repoRoot: string, rel: string): string | null {
-  const r = spawnSync('git', ['-C', repoRoot, 'show', `HEAD:${rel}`], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'ignore'] });
-  return r.status === 0 ? r.stdout : null;
-}
-
-/** The committed seed id: the one line of `git show HEAD:scenarios/ui-quality/seed.id`. */
-export function committedSeedAtHead(repoRoot: string): string {
-  const t = headFile(repoRoot, SEED_REL);
-  if (t === null) throw new Refusal('seed-id-not-committed', `HEAD commits no ${SEED_REL}`);
-  if (!/^[0-9a-f]{64}\n?$/.test(t)) throw new Refusal('seed-id-invalid', `${SEED_REL} at HEAD is not one line of 64 hex characters`);
-  return t.trim();
-}
-
-/** The pin (C7): the one line of `git show HEAD:scenarios/ui-quality/simman.pin`. */
-export function pinAtHead(repoRoot: string): string {
-  const t = headFile(repoRoot, PIN_REL);
-  if (t === null) throw new Refusal('no-pin', `HEAD commits no ${PIN_REL}`);
-  if (!/^[0-9a-f]{40}\n?$/.test(t)) throw new Refusal('bad-pin', `${PIN_REL} at HEAD is not one line, a 40-character SHA`);
-  return t.trim();
-}
 
 /** The URL a manifest entry's kind is served from, per the state file (C6), or null. */
 export function kindUrl(st: Pick<InstanceState, 'base_url' | 'viewer_url' | 'guide_host_url'>, kind: ViewKind): string | null {
@@ -230,111 +206,36 @@ function getPage(url: string): Promise<{ status: number; body: string }> {
   });
 }
 
-/** [SEC MOD-9] The deny strings the text of the page at `url` holds (read at any status, markup stripped). */
+/** [SEC MOD-9] The deny hits of the page at `url` (read at any status; simman-smoke.ts pageDenyHits). */
 export async function pageTextHits(url: string, deny: readonly string[]): Promise<string[]> {
   const r = await getPage(url);
-  return deniedIn(pageText(r.body), deny);
+  return pageDenyHits(r.body, deny);
 }
-
-// ------------------------------------------------------------------------------------------ the instance
 
 /**
- * [C6, SEC MAJ-2] The instance: mode look, stub deny-all, data fixture, no marker, the committed seed id at
- * HEAD, a build SHA; then checkState (root, content hash, base URL, liveness). Reads only.
+ * [review finding 5] The deny hits of a run report's page-controlled text: every step's console messages, page
+ * errors, and failed and blocked request URLs and errors. The hits name a deny string or a key shape, never the text.
  */
-export async function checkInstance(stateFile: string, deps: Pick<Deps, 'repoRoot' | 'sandboxRoot'>): Promise<{ st: InstanceState; buildSha: string; seedId: string }> {
-  let s: unknown;
-  try {
-    if (!lstatSync(stateFile).isFile()) throw new Error('not a file');
-    s = JSON.parse(readFileSync(stateFile, 'utf8'));
-  } catch {
-    throw new Refusal('bad-state', `${stateFile} is not a readable state file`);
-  }
-  if (!isMap(s) || s.schema !== 1) throw new Refusal('bad-state', 'state.json is not schema 1');
-  if (s.mode !== 'look') throw new Refusal('mode-not-look', `the instance's mode is ${JSON.stringify(s.mode)}, not "look"`);
-  if (s.stub !== 'deny-all') throw new Refusal('stub-not-deny-all', 'the instance does not run the deny-all stub');
-  if (s.data !== 'fixture') throw new Refusal('data-not-fixture', `the instance's data is ${JSON.stringify(s.data)}, not "fixture"`);
-  const inst = typeof s.instance === 'string' ? s.instance : '';
-  if (!isAbsolute(inst) || resolve(dirname(stateFile)) !== resolve(inst)) throw new Refusal('bad-state', 'state.json is not in the folder it names as its instance');
-  for (const m of MARKERS) {
-    if (existsSync(join(inst, m))) throw new Refusal('instance-marker', `${inst}/${m} exists; only a seeded fixture instance of a real build is captured`);
-  }
-  if (Object.hasOwn(s, 'test_seed') && s.test_seed !== false) throw new Refusal('instance-marker', 'state.json reads test_seed');
-  const seedId = committedSeedAtHead(deps.repoRoot);
-  if (s.seed_id !== seedId) throw new Refusal('seed-id-mismatch', `the instance's seed_id is not the one line of git show HEAD:${SEED_REL}`);
-  if (!isSha40(s.build_sha)) throw new Refusal('no-build-sha', 'state.json names no 40-character build_sha');
-  const st = await checkState(stateFile, deps);
-  return { st, buildSha: s.build_sha, seedId };
-}
-
-// ------------------------------------------------------------------------------------------ the capture index
-
-/** [C5] Reads a capture index: exactly C5's keys, schema 1, each image and size entry exact; else a Refusal. */
-export function readCaptureIndex(file: string): CaptureIndex {
-  const bad = (what: string): Refusal => new Refusal('bad-index', `${file}: ${what}`);
-  let x: unknown;
-  try {
-    if (!lstatSync(file).isFile()) throw new Error('not a file');
-    x = JSON.parse(readFileSync(file, 'utf8'));
-  } catch {
-    throw bad('not a readable capture index');
-  }
-  if (!isMap(x) || !sameKeys(x, INDEX_KEYS)) throw bad('does not hold exactly the keys of C5');
-  if (x.schema !== 1) throw bad('unknown schema; this reader knows schema 1');
-  if (!isSha40(x.build_sha) || !isSha40(x.simman_sha) || !isSha64(x.seed_id) || !isSha64(x.content_sha256) || !isSha64(x.manifest_sha256)) {
-    throw bad('build_sha, simman_sha, seed_id, content_sha256 or manifest_sha256 is not a SHA');
-  }
-  if (x.mode !== 'look' || x.data !== 'fixture') throw bad('mode is not look or data is not fixture');
-  if (typeof x.captured_at !== 'string' || Number.isNaN(Date.parse(x.captured_at))) throw bad('captured_at is not a time');
-  if (!isMap(x.sizes)) throw bad('sizes is not a map');
-  const sizes: Record<string, Size> = {};
-  for (const [id, v] of Object.entries(x.sizes)) {
-    if (!isMap(v) || !sameKeys(v, SIZE_KEYS) || !Number.isInteger(v.width) || !Number.isInteger(v.height) || typeof v.scale !== 'number' || typeof v.touch !== 'boolean') {
-      throw bad(`sizes.${id} is not {width, height, scale, touch}`);
+export function reportTextHits(report: Record<string, unknown>, deny: readonly string[]): string[] {
+  const texts: string[] = [];
+  const steps = Array.isArray(report.steps) ? report.steps : [];
+  for (const st of steps) {
+    if (st === null || typeof st !== 'object') continue;
+    const s = st as Record<string, unknown>;
+    for (const k of ['console', 'page_errors']) if (Array.isArray(s[k])) for (const t of s[k] as unknown[]) texts.push(String(t));
+    for (const k of ['failed_requests', 'blocked']) {
+      if (!Array.isArray(s[k])) continue;
+      for (const r of s[k] as unknown[]) if (r !== null && typeof r === 'object') for (const v of Object.values(r)) texts.push(String(v));
     }
-    sizes[id] = { width: v.width as number, height: v.height as number, scale: v.scale, touch: v.touch };
   }
-  if (!Array.isArray(x.images)) throw bad('images is not a list');
-  const seen = new Set<string>();
-  const images = x.images.map((im: unknown, i): IndexImage => {
-    if (!isMap(im) || !sameKeys(im, IMAGE_KEYS)) throw bad(`images[${i}] does not hold exactly the keys of C5`);
-    const { path, kind, view, page_state: ps, size, condition, scroll_stop: stop } = im;
-    if (typeof path !== 'string' || typeof view !== 'string' || typeof ps !== 'string' || typeof size !== 'string' || !isSha64(im.sha256)) throw bad(`images[${i}] has a field of the wrong type`);
-    if (kind !== 'viewport' && kind !== 'full') throw bad(`images[${i}].kind is not viewport or full`);
-    if (condition !== 'light' && condition !== 'dark') throw bad(`images[${i}].condition is not light or dark`);
-    if (kind === 'viewport' ? !(Number.isInteger(stop) && (stop as number) >= 0) : stop !== null) throw bad(`images[${i}].scroll_stop does not fit its kind`);
-    if (!(size in sizes)) throw bad(`images[${i}].size is not in sizes`);
-    const want = `${view}/${ps}/${size}/${condition}/${kind === 'viewport' ? `${stop as number}.png` : FULL_FILE}`;
-    if (path !== want || path.split('/').some((p) => p === '' || p === '.' || p === '..')) throw bad(`images[${i}].path does not follow <view>/<page_state>/<size>/<condition>/<stop>.png`);
-    if (seen.has(path)) throw bad(`images[${i}].path is listed twice`);
-    seen.add(path);
-    return { path, sha256: im.sha256 as string, kind, view, page_state: ps, size, condition, scroll_stop: stop as number | null };
-  });
-  return {
-    schema: 1, build_sha: x.build_sha, seed_id: x.seed_id, content_sha256: x.content_sha256, simman_sha: x.simman_sha,
-    captured_at: x.captured_at, manifest_sha256: x.manifest_sha256, mode: 'look', data: 'fixture', sizes, images,
-  };
+  const hits = new Set<string>();
+  for (const t of texts) for (const h of textDenyHits(t, deny)) hits.add(h);
+  return [...hits];
 }
 
-/** Writes the index last: to a temporary name (0600, never over a file), then renamed over index.json. */
-export function writeCaptureIndex(root: string, index: CaptureIndex): string {
-  const file = join(root, 'index.json');
-  const tmp = join(root, `.index.json.tmp-${process.pid}`);
-  writeFileSync(tmp, `${JSON.stringify(index, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
-  renameSync(tmp, file);
-  return file;
-}
-
-/** Index images whose file exists under `root` and hashes to its sha256. */
-export function verifiedImages(root: string, images: readonly IndexImage[]): IndexImage[] {
-  return images.filter((im) => {
-    const f = join(root, im.path);
-    try {
-      return lstatSync(f).isFile() && sha256(readFileSync(f)) === im.sha256;
-    } catch {
-      return false;
-    }
-  });
+/** The capture root of a build, and the folder its run sessions go to (outside the root). */
+export function rootsOf(scratchRoot: string, buildSha: string): { root: string; sessions: string } {
+  return { root: join(scratchRoot, CAPTURES_DIR, buildSha), sessions: join(scratchRoot, SESSIONS_DIR, buildSha) };
 }
 
 // ------------------------------------------------------------------------------------------ one run
@@ -359,6 +260,17 @@ function placeSteps(src: string, dest: string): void {
   renameSync(src, dest);
   chmodSync(dest, 0o700);
   for (const n of readdirSync(dest)) chmodSync(join(dest, n), 0o600);
+}
+
+/** Deletes a run's work folder (captures, report, step images) and, with `logs`, its stdout and stderr too. */
+function dropRun(s: Session, label: string, logs: boolean): void {
+  rmSync(join(s.dir, label), { recursive: true, force: true });
+  if (logs) for (const f of [`${label}.stdout`, `${label}.stderr`]) rmSync(join(s.dir, f), { force: true });
+}
+
+/** Deletes every run work folder of a session (its images); logs, cwd folders and capture.json stay. */
+function dropAllRuns(s: Session): void {
+  for (const n of readdirSync(s.dir)) if (/^run-\d+$/.test(n)) rmSync(join(s.dir, n), { recursive: true, force: true });
 }
 
 /**
@@ -408,10 +320,9 @@ export function fullSizeProblem(png: Buffer, device: string): string | null {
 }
 
 async function runOne(
-  s: Session, c: PlannedCapture, n: number,
+  s: Session, c: PlannedCapture, label: string,
   o: { wt: string; root: string; pin: string; st: InstanceState; origins: string[]; deny: string[]; baseUrl: string },
 ): Promise<KeptRun | { skip: string }> {
-  const label = `run-${String(n).padStart(3, '0')}`;
   const work = join(s.dir, label);
   mkdirSync(work, { mode: 0o700 });
   const captures = join(work, 'captures');
@@ -421,7 +332,7 @@ async function runOne(
   try {
     run = await runChild(s, { label, worktree: o.wt, args, provider: null, keyRef: null, instance: o.st, timeoutMs: RUN_TIMEOUT_MS });
   } catch (e) {
-    if (e instanceof Refusal && e.message.includes('[child-timeout]')) throw new RunFailed(`simman run took longer than ${RUN_TIMEOUT_MS / 1000} s`);
+    if (e instanceof Refusal && e.rule === 'child-timeout') throw new RunFailed(`simman run took longer than ${RUN_TIMEOUT_MS / 1000} s`);
     throw e;
   }
   const out = readChildJson(s, run.stdout);
@@ -433,7 +344,7 @@ async function runOne(
   try {
     checkRunReport(rep, o.pin, REPORT_NAME);
   } catch (e) {
-    if (e instanceof Refusal && e.message.includes('[run-failed]')) throw new RunFailed('the field result of the run report is not pass');
+    if (e instanceof Refusal && e.rule === 'run-failed') throw new RunFailed('the field result of the run report is not pass');
     throw e;
   }
   checkCaptureReport(rep, c.device);
@@ -459,13 +370,15 @@ async function runOne(
   }
   const fullProblem = fullSizeProblem(fbuf, c.device);
   if (fullProblem !== null) throw new RunFailed(fullProblem);
+  const reportHits = reportTextHits(rep, o.deny);
+  if (reportHits.length > 0) return { skip: `the run report's evidence text holds ${reportHits.length} denied string(s) or key shape(s); nothing of it is stored` };
   let hits: string[];
   try {
     hits = await pageTextHits(new URL(c.path, o.baseUrl).href, o.deny);
   } catch (e) {
     throw new RunFailed(`the page text could not be read (${(e as Error).message})`);
   }
-  if (hits.length > 0) return { skip: `the page text holds ${hits.length} denied string(s) (SEC MOD-9); nothing of it is stored` };
+  if (hits.length > 0) return { skip: `the page text holds ${hits.length} denied string(s) or key shape(s) (SEC MOD-9); nothing of it is stored` };
   const vs = pngSize(vbuf);
   const fs = pngSize(fbuf);
   return { c, work, viewport, full, report, fullTaller: vs !== null && fs !== null && fs.height > vs.height };
@@ -485,22 +398,22 @@ export async function runCapture(p: CaptureParams, deps: Deps): Promise<CaptureR
   });
   let s: Session | null = null;
   try {
-    // 1. the instance; only after its liveness check is a URL of the state file read
-    const { st, buildSha, seedId } = await checkInstance(p.state, deps);
-    record.instance = { build_sha: buildSha, seed_id: seedId, content_sha256: st.content_sha256, mode: 'look', data: 'fixture' };
+    // 1. the instance (the one instance check); only after its liveness check is a URL of the state file read
+    const ci = await checkInstance(p.state, deps, { modes: ['look'] });
+    const { st, buildSha, seedId } = ci;
+    record.instance = { build_sha: buildSha, seed_id: seedId, content_sha256: st.content_sha256, stable_content_sha256: ci.stableContentSha256, base_url: st.base_url, mode: 'look', data: 'fixture' };
     // 2. the pin and the SimMan worktree
     const pin = pinAtHead(deps.repoRoot);
     const wt = checkWorktree(p.simman, pin, deps, { lockHash: true });
     record.simman_sha = pin;
     // 3. the manifest and the seed index
-    const seedIndexPath = join(st.instance, 'seed-index.json');
     const manifest: Manifest = loadManifest({
       // The loader's own paths, moved under deps.repoRoot (manifest.ts stays the only file that names them).
       viewsDir: join(deps.repoRoot, relative(MANIFEST_REPO_ROOT, VIEWS_DIR)),
       sizesPath: join(deps.repoRoot, relative(MANIFEST_REPO_ROOT, SIZES_PATH)),
-      seedIndexPath,
+      seedIndexPath: ci.seedIndexPath,
     });
-    const seedIndex = readSeedIndex(seedIndexPath);
+    const seedIndex = readSeedIndex(ci.seedIndexPath);
     if (seedIndex.seed_id !== seedId) throw new Refusal('seed-id-mismatch', 'the instance\'s seed-index.json does not name the committed seed id');
     for (const r of manifest.report.filter((x) => x.status === 'invalid')) deps.say(`manifest cross-reference: ${r.view} ${r.kind} ${r.ref} is invalid (${r.reason ?? ''})`);
     for (const v of p.views) {
@@ -525,14 +438,23 @@ export async function runCapture(p: CaptureParams, deps: Deps): Promise<CaptureR
     const expected = expectedKeys.size + gen.skipped.filter((k) => k.counted).reduce((n, k) => n + 2 * k.sizes.length, 0);
     record.expected = expected;
 
-    // 4. the capture root: an existing index must be this run's, and its files unchanged
-    const root = join(deps.scratchRoot, CAPTURES_DIR, buildSha);
+    // 4. the capture root: an existing index must be this run's, of the same data, and its files unchanged
+    const { root, sessions } = rootsOf(deps.scratchRoot, buildSha);
     const indexFile = join(root, 'index.json');
     let existing: CaptureIndex | null = null;
     if (existsSync(indexFile)) {
       existing = readCaptureIndex(indexFile);
-      const differs = (['build_sha', 'seed_id', 'simman_sha', 'manifest_sha256'] as const).filter((k) => existing?.[k] !== { build_sha: buildSha, seed_id: seedId, simman_sha: pin, manifest_sha256: manifest.sha256 }[k]);
+      const want = { build_sha: buildSha, seed_id: seedId, simman_sha: pin, manifest_sha256: manifest.sha256 };
+      const differs = (['build_sha', 'seed_id', 'simman_sha', 'manifest_sha256'] as const).filter((k) => existing?.[k] !== want[k]);
       if (differs.length > 0) throw new Refusal('index-mismatch', `the capture index at ${root} was made with another ${differs.join(', ')}; a capture root is add-only and is not changed`);
+      // [review finding 3] the same data: the stable hash when the index has one, else the same instance's full hash
+      if (existing.stable_content_sha256 !== undefined ? existing.stable_content_sha256 !== ci.stableContentSha256 : existing.content_sha256 !== st.content_sha256) {
+        throw new Refusal('index-mismatch', `the capture index at ${root} was made from other instance data (stable_content_sha256, or content_sha256 for an index without it)`);
+      }
+      // [review finding 6] the same goto queries
+      if (existing.goto_queries !== undefined && JSON.stringify(sortedMap(existing.goto_queries)) !== JSON.stringify(sortedMap(DENSITY_QUERY))) {
+        throw new Refusal('index-mismatch', `the capture index at ${root} was made with other goto_queries`);
+      }
       const ok = verifiedImages(root, existing.images);
       if (ok.length !== existing.images.length) throw new Refusal('index-file-changed', `${existing.images.length - ok.length} file(s) the capture index lists are missing or no longer match their sha256`);
     }
@@ -549,18 +471,20 @@ export async function runCapture(p: CaptureParams, deps: Deps): Promise<CaptureR
     record.root = root;
     record.planned = gen.captures.length;
     record.todo = todo.length;
-    deps.say(`instance ${st.base_url} (build ${buildSha.slice(0, 12)}, seed ${seedId.slice(0, 12)}, content ${st.content_sha256.slice(0, 12)}); SimMan ${pin.slice(0, 12)}`);
+    deps.say(`instance ${st.base_url} (build ${buildSha.slice(0, 12)}, seed ${seedId.slice(0, 12)}, content ${st.content_sha256.slice(0, 12)}, stable ${ci.stableContentSha256.slice(0, 12)}); SimMan ${pin.slice(0, 12)}`);
     deps.say(`${gen.captures.length} scenario(s) for ${withUrl.length} view(s); ${gen.captures.length - todo.length} already listed; ${todo.length} to run`);
 
-    // the scenarios, under the root
+    // the scenarios, under the root: every one, so a listed image's scenario that would now differ refuses the run
+    for (const c of gen.captures) checkScenario(c.scenario);
+    if (existsSync(root)) writeScenarios(root, gen.captures.filter((c) => existsSync(join(root, c.scenario_file))));
     mkdirSync(root, { recursive: true, mode: 0o700 });
     chmodSync(root, 0o700);
-    for (const c of todo) checkScenario(c.scenario);
-    writeScenarios(root, todo);
+    writeScenarios(root, gen.captures);
 
     if (todo.length > 0) {
-      s = openSession(deps, root, 'capture', p.story, newSessionId(p.story));
-      record.session = basename(s.dir);
+      mkdirSync(sessions, { recursive: true, mode: 0o700 });
+      s = openSession(deps, sessions, 'capture', p.story, newSessionId(p.story));
+      record.session = s.dir;
       const help = await runChild(s, { label: 'usage', worktree: wt, args: ['--help'], provider: null, keyRef: null, instance: st, timeoutMs: 60_000 });
       const usage = readFileSync(help.stdout, 'utf8');
       const missing = REQUIRED_FLAGS.filter((f) => !new RegExp(`${f}\\b`).test(usage));
@@ -572,13 +496,20 @@ export async function runCapture(p: CaptureParams, deps: Deps): Promise<CaptureR
       let n = 0;
       for (const c of todo) {
         n++;
+        const label = `run-${String(n).padStart(3, '0')}`;
         const baseUrl = kindUrl(st, c.kind) as string;
         try {
-          const r = await runOne(s, c, n, { wt, root, pin, st, origins, deny, baseUrl });
-          if ('skip' in r) skipped.push({ view: c.view, page_state: c.page_state, size: c.size, reason: r.skip, counted: true });
-          else kept.push(r);
+          const r = await runOne(s, c, label, { wt, root, pin, st, origins, deny, baseUrl });
+          if ('skip' in r) {
+            // [review finding 1] a refused page leaves nothing: its captures, report, step images and logs go
+            dropRun(s, label, true);
+            skipped.push({ view: c.view, page_state: c.page_state, size: c.size, reason: r.skip, counted: true });
+          } else {
+            kept.push(r);
+          }
         } catch (e) {
           if (!(e instanceof RunFailed)) throw e;
+          dropRun(s, label, false);
           failed.push({ view: c.view, page_state: c.page_state, size: c.size, reason: e.message });
           deps.say(`run ${n}/${todo.length} ${c.dir} failed: ${e.message}`);
           continue;
@@ -586,8 +517,9 @@ export async function runCapture(p: CaptureParams, deps: Deps): Promise<CaptureR
         if (n % 10 === 0 || n === todo.length) deps.say(`run ${n}/${todo.length} done (${kept.length} kept, ${failed.length} failed)`);
       }
 
-      // after the last run: the instance unchanged, the worktree unchanged
-      await checkState(p.state, deps, false);
+      // after the last run: the one instance check again (no liveness), the same content, the worktree unchanged
+      const after = await checkInstance(p.state, deps, { modes: ['look'], live: false });
+      if (after.st.content_sha256 !== st.content_sha256) throw new Refusal('content-hash-changed', 'the instance\'s content_sha256 changed during the capture');
       checkWorktree(wt, pin, deps, { lockHash: true });
 
       // store, never over a file
@@ -612,18 +544,22 @@ export async function runCapture(p: CaptureParams, deps: Deps): Promise<CaptureR
         }
         if (fl.steps.length > 0) flagged.push({ dir: k.c.dir, report: relative(root, repDest), ...fl });
       }
+      dropAllRuns(s);
       record.full_taller_than_viewport = kept.filter((k) => k.fullTaller).length;
       record.kept = kept.length;
 
       // the index, last
       if (added.length > 0) {
-        const sizes: Record<string, Size> = { ...(existing?.sizes ?? {}) };
-        for (const im of added) sizes[im.size] = { ...(manifest.sizes[im.size] as Size) };
+        const sizes: Record<string, IndexSize> = { ...(existing?.sizes ?? {}) };
+        for (const im of added) sizes[im.size] = { ...(manifest.sizes[im.size] as IndexSize) };
         const index: CaptureIndex = {
           schema: 1, build_sha: buildSha, seed_id: seedId, content_sha256: existing?.content_sha256 ?? st.content_sha256, simman_sha: pin,
           captured_at: existing?.captured_at ?? new Date().toISOString(), manifest_sha256: manifest.sha256, mode: 'look', data: 'fixture',
-          sizes: Object.fromEntries(Object.entries(sizes).sort(([a], [b]) => (a < b ? -1 : 1))),
+          sizes: sortedMap(sizes),
           images: [...(existing?.images ?? []), ...added].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
+          stable_content_sha256: existing?.stable_content_sha256 ?? ci.stableContentSha256,
+          goto_queries: existing?.goto_queries ?? sortedMap(DENSITY_QUERY),
+          page_text_check: existing?.page_text_check ?? PAGE_TEXT_CHECK,
         };
         writeCaptureIndex(root, index);
       }
@@ -650,10 +586,32 @@ export async function runCapture(p: CaptureParams, deps: Deps): Promise<CaptureR
     const msg = e instanceof Refusal || e instanceof GenError ? e.message : `failed: ${(e as Error).message}`;
     deps.say(msg);
     record.failure = msg;
+    // [review finding 1] a stopped capture keeps no image: every run work folder of the session goes
+    if (s) {
+      try {
+        dropAllRuns(s);
+      } catch {
+        // the session folder is gone already
+      }
+    }
     return result(code);
   } finally {
     if (s) closeSession(s);
   }
+}
+
+/** A map with its keys sorted (so a recorded map compares by content). */
+function sortedMap<T>(m: Readonly<Record<string, T>>): Record<string, T> {
+  return Object.fromEntries(Object.entries(m).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
+/** Writes the index last: to a temporary name (0600, never over a file), then renamed over index.json. */
+export function writeCaptureIndex(root: string, index: CaptureIndex): string {
+  const file = join(root, 'index.json');
+  const tmp = join(root, `.index.json.tmp-${process.pid}`);
+  writeFileSync(tmp, `${JSON.stringify(index, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+  renameSync(tmp, file);
+  return file;
 }
 
 // ------------------------------------------------------------------------------------------ CLI
