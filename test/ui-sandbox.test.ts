@@ -1831,6 +1831,22 @@ catch (e) { console.log(e.rule); }`;
       setControl({});
     });
 
+    test('[AC1, C14] a smoke run whose key cannot be resolved exits 3, starts no simman run, and settles calls 0', async () => {
+      writeFileSync(pinFile, `${baseSha}\n`);
+      setControl({ resolver: 'prompt' });
+      clearProbes();
+      const r = await runRunner('smoke', smokeArgs());
+      assert.equal(r.status, EXIT.noKey, r.stderr);
+      assert.ok(!r.stderr.includes('stand-in-entry'), 'the entry name was printed');
+      assert.ok(probes().every((p) => (p.argv as string[])[0] !== 'run'), 'simman run was started');
+      const sid = newest().split('/').pop();
+      const mine = ledgerText().trim().split('\n').map(parseLine).filter((l) => l.session_id === sid);
+      assert.deepEqual(mine.map((l) => [l.phase, l.calls, l.usd]), [['reserved', 4, mine[0]?.usd], ['settled', 0, 0]]);
+      assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`);
+      writeFileSync(pinFile, `${candidate}\n`);
+      setControl({});
+    });
+
     test('[SEC MOD-9] page text: each denied string is found, and a captured page that shows one keeps no image', async () => {
       const page = readFileSync(UIQ_PAGE, 'utf8');
       const { hostname: host, userInfo: user } = await import('node:os');

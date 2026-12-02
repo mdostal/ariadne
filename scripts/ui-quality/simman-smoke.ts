@@ -52,7 +52,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
   checkIndex, checkOwnerDecision, checkState, checkStorageStatePath, checkWorktree, closeSession, envWithoutKeys, EXIT,
-  installSignalHandlers, LOCK_HASH_REL, openSession, PIN_REL, productionDeps, Refusal, runChild, sha256, track,
+  installSignalHandlers, LOCK_HASH_REL, openSession, PIN_REL, productionDeps, Refusal, resolveKey, runChild, sha256, track,
   type Deps, type InstanceState, type Session,
 } from './judge-session.ts';
 import { ATTEMPTS, LedgerError, newSessionId, reserve, settle } from './ledger.ts';
@@ -434,7 +434,9 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     mkdirSync(captures, { mode: 0o700 });
     const args = runArgs({ scenario: p.scenario, st, device: p.device, captures, usage, storageState: storage });
     record.run_flags = args.filter((a) => a.startsWith('--'));
-    // Counted before the run: a run that fails after its calls still settles them.
+    // The key first: a run whose key cannot be resolved made no call and settles calls 0. Once it is held,
+    // the calls are counted before the run, so a run that fails after its calls still settles them.
+    if (needsKey && p.keyRef !== null) await resolveKey(s, 'google', p.keyRef);
     if (s.reservation) s.reservation.calls = calls;
     const run = await runChild(s, { label: 'run', worktree: wt, args, provider: needsKey ? 'google' : null, keyRef: p.keyRef, instance: st, timeoutMs: 900_000 });
     record.run = { exit: run.code, seconds: Number(run.seconds.toFixed(2)), env_checks: s.envChecks };
