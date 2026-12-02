@@ -60,6 +60,11 @@ acceptance_criteria:
   - "Given the kept crawl set, when docs/runs/<date>-ariadne-ui-sandbox.md is read, then it holds, per member, the summary `ariadne summarize` writes plus: the instance's port, build SHA and seed id, the crawl budget, the number of states and edges, the number of edges mapped and never pressed, the number of requests aborted, and the list of the manifest's route views that at least one state reached; it holds no screenshot and no path outside the repository other than the kept set's folder."
   - "Given a crawl that cannot be made to work without changing the crawler or the UI, when the story closes, then docs/runs/<date>-ariadne-ui-sandbox.md states what was tried and the exact failure, no crawl set is kept, and the story report tells the orchestrator that a11y-contrast-stage-report closes as deferred and stretch-self-complexity's column carries this reason."
   - "Given the finished story, when the instance is stopped, then no process of it remains, nothing was written under /home, /root, /tmp or /var/tmp, `scripts/env.sh npm test` exits 0, and `git status --porcelain` shows only the files listed in files_to_modify."
+  - >-
+    [review of sandbox-seed-freeze] Given a sandbox instance this story captures from, judges or drives, when it is
+    accepted, then its state.json `seed_id` equals `git show HEAD:scenarios/ui-quality/seed.id` (never a root's own
+    seed.id), it has no TEST-SEED or BUILD-OVERRIDE marker, and `data` is `fixture`; any other instance is refused
+    before a key is resolved or an image is kept (a test plants each).
 steps:
   - id: research
     description: >-

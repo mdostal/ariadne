@@ -83,6 +83,11 @@ acceptance_criteria:
     fresh content hash of the instance is taken, then it still equals state.json's `content_sha256`: the added
     servers wrote nothing under `<instance>/home` or `<instance>/runs`, or each path they write is on the
     excluded list in the script's header.
+  - >-
+    [review of sandbox-seed-freeze] Given a sandbox instance this story captures from, judges or drives, when it is
+    accepted, then its state.json `seed_id` equals `git show HEAD:scenarios/ui-quality/seed.id` (never a root's own
+    seed.id), it has no TEST-SEED or BUILD-OVERRIDE marker, and `data` is `fixture`; any other instance is refused
+    before a key is resolved or an image is kept (a test plants each).
 steps:
   - id: research
     description: >-

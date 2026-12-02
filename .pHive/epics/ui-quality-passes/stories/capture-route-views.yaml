@@ -109,6 +109,11 @@ acceptance_criteria:
   - >-
     [SEC MIN-1] Given capture.ts, when it runs, then it sets umask 077, and a test finds mode 0700 on the
     capture root and its folders and mode 0600 on stored images, run reports and index.json.
+  - >-
+    [review of sandbox-seed-freeze] Given a sandbox instance this story captures from, judges or drives, when it is
+    accepted, then its state.json `seed_id` equals `git show HEAD:scenarios/ui-quality/seed.id` (never a root's own
+    seed.id), it has no TEST-SEED or BUILD-OVERRIDE marker, and `data` is `fixture`; any other instance is refused
+    before a key is resolved or an image is kept (a test plants each).
 steps:
   - id: research
     description: >-

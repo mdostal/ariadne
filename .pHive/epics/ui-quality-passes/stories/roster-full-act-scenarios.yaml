@@ -132,6 +132,11 @@ acceptance_criteria:
     their Step 3 values, then they are identical; rubric.yaml and all five persona files load in `simman judge`'s
     schema at the pin; `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` exit 0; and nothing
     under ui/ changed.
+  - >-
+    [review of sandbox-seed-freeze] Given a sandbox instance this story captures from, judges or drives, when it is
+    accepted, then its state.json `seed_id` equals `git show HEAD:scenarios/ui-quality/seed.id` (never a root's own
+    seed.id), it has no TEST-SEED or BUILD-OVERRIDE marker, and `data` is `fixture`; any other instance is refused
+    before a key is resolved or an image is kept (a test plants each).
 steps:
   - id: research
     description: >-
