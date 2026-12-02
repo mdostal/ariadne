@@ -50,13 +50,57 @@ acceptance_criteria:
     title.
   - >-
     Given the fixture, when each route view's empty page state is looked for, then the fixture provides it
-    wherever the empty state belongs to a set, a snapshot or a target (for example a set with no flows, no
-    features and no suggestions, a snapshot that is not measured, a target with no priorities), each under a
-    page-state key `<view>.<state>`. The two views whose empty state is the whole root being empty (home: "No
+    wherever the empty state belongs to a set, a snapshot or a target (for example a set whose members are
+    measured but have no flows, a default member with no features.json, a set with no suggestions, a snapshot
+    with no states, a target with no priorities), each under a page-state key `<view>.<state>`. A snapshot
+    that is not measured is a `not-measured` page state, not an empty one (see the page-state key criterion). The two views whose empty state is the whole root being empty (home: "No
     crawl sets yet"; progress: "Nothing is running and the queue is empty") are named in the generator's
     summary as not provided by this fixture, with that reason.
   - "Given two runs of the generator into two empty instances with the same source snapshot, when the two `runs/sets/<worst-case id>` trees, the members' graph.json and scores.json files and the two `home/` trees are compared, then they are byte-identical: every id and timestamp is a constant from worst-case-set.ts, and the generator's source contains no `Date.now`, `new Date()` without an argument or `Math.random`."
   - "Given the generator's `home/` output, when it is listed, then it holds job files for a done, a failed, a cancelled and a stale job (a job in state `running` whose heartbeat is a fixed past time, which the UI shows as 'not responding'), a queue with at least one queued job, and priorities for the fixture's target (`targets/<target>/overlay.json`), all written with private modes as src/paths.ts does."
+  - >-
+    [view-manifest keys] Given the view manifest (scenarios/ui-quality/views/*.yaml, read through
+    scripts/ui-quality/manifest.ts), when the generator's summary is compared with every `page_states` key of
+    the 15 entries whose `seed` is `worst-case`, then the summary provides every one of those keys with
+    `params` that select it, and each key shows this page state:
+    home.loaded, progress.loaded and not-found.loaded with empty `params` (their routes have no parameter; the
+    worst-case root and home as written, and a path no route matches);
+    set.loaded, set.stale (a member's scores are stale), set.not-measured (no member measured);
+    features.loaded, features.empty (the set's default member has no features.json), features.error (the
+    default member's features.json is damaged: the "Could not read" notice, not the "Re-derive needed"
+    version notice);
+    flows-table.loaded, flows-table.empty (members measured, no flows to list), flows-table.error (the set's
+    set.json cannot be read: "Could not read this crawl set"), flows-table.stale, flows-table.not-measured (at
+    least one member measured and one not: the "Not measured yet" notice beside listed flows);
+    flow-detail.loaded, flow-detail.partial (the shown member's path was found in a partial crawl: the
+    partial-path notice), flow-detail.stale, flow-detail.not-found (the shown member's record of the flow has a
+    status other than resolved: "No path matched this flow");
+    suggestions.loaded, suggestions.empty, suggestions.error (a member's suggestions file is damaged: "Could not
+    read suggestions");
+    viewport-compare.loaded, viewport-compare.stale, viewport-compare.not-measured (a column's member is not
+    measured), viewport-compare.error (a member's graph.json is damaged, so same-route states cannot be worked
+    out; the `snapshotId` and `stateId` are of a readable member);
+    states-table.loaded, states-table.empty (a snapshot with no states), states-table.partial (partial or
+    unexplored states: the "Partial crawl" notice), states-table.stale, states-table.not-measured (no
+    scores.json), states-table.error;
+    state-detail.loaded, state-detail.stale, state-detail.not-measured, state-detail.error;
+    app-overview.loaded, app-overview.partial, app-overview.stale, app-overview.not-measured, app-overview.error;
+    app-graph.loaded, app-graph.empty, app-graph.partial, app-graph.stale, app-graph.not-measured,
+    app-graph.error.
+    The `.error` key of states-table, state-detail, app-overview and app-graph is "Could not read this
+    snapshot": a snapshot whose graph.json is damaged and which has no scores.json (with readable scores the
+    pages do not read the graph), not the "Could not read the scores" notice. A `.stale` key is a member or
+    snapshot whose scores the read library reports stale with a recorded reason. A `.not-measured` key is a
+    snapshot or member with no scores.json and at least one state, distinct from `.empty`.
+    priorities.loaded (the fixture's target, with rules), priorities.empty (a target with an overlay and no
+    rules), priorities.error (a second target whose overlay fails validation: "Could not read the overlay");
+    job.loaded (the done job), job.queued (a queued job with its status file in state `queued` and its queue
+    entry), job.failed, job.cancelled, job.not-responding (the stale running job), job.running (a running job
+    whose entry is `clock: restamped`, for act and smoke runs only), job.error (a file under jobs/ at a valid
+    job id that is not a valid job status: "Could not read job status").
+    Every key but job.running is `clock: static`. Damaged files are placed so that no other key changes its
+    page state (the job listing and the runs listing skip a damaged entry), and the summary names, for each
+    damaged file, the key it serves.
   - "Given the generator's stdout, when its last line is parsed as JSON, then it lists every page-state key the fixture provides, each with its route parameters (`snapshotId`, `setId`, `stateId`, `flowId`, `target` or a job `id`, as the view's route needs) and its `clock` value (`static`, or `restamped` for a running job written for act and smoke runs)."
   - "Given the finished story, when ui/e2e/global-setup.ts and every file under ui/e2e other than the two new ones are diffed against the story's base, then none changed, and `scripts/env.sh npm --prefix ui run test:e2e` still exits 0."
   - >-
@@ -187,6 +231,8 @@ design_decisions:
     rationale: "C16's example (`states-table.loaded`, `job.failed`, `job.running`) and C1's `page_states` map. sandbox-seed-freeze copies the summary into seed-index.json; view-manifest's entries name the same keys."
   - decision: "The home view's and the progress view's empty states are not in this fixture: both are empty only when the whole runs root or home is empty, which no route parameter can select inside a seed that holds data. An instance started without a seed already shows them. The generator's summary names them as not provided."
     rationale: "The outline asks for each view's empty page state, and C16 selects a page state by route parameters only. Faking an empty home inside a populated root is impossible; hiding the gap would make the capture count wrong. It is flagged to the planner."
+  - decision: "The page-state keys are the ones the view manifest names (view-manifest, scenarios/ui-quality/views/*.yaml), as listed in the [view-manifest keys] criterion: empty, error, partial, stale and not-measured where a view renders them and stored data selected by route parameters can show them, and the job states. The generator provides every one of them; a key the manifest names and this summary lacks is reported invalid by the manifest loader once sandbox-seed-freeze writes the seed index."
+    rationale: "Reconciled with view-manifest after its review (2026-12-02): the manifest is the count capture and the scorecard use, so the seed must promise every key in it. Error states use damaged files, which a crawl cannot produce, so the synthetic fixture is the only place they can come from."
   - decision: "A running job is written only as a `clock: restamped` entry, for act runs and smoke runs (simman-pr2-read-only's smoke run presses Cancel on a running job). Captured and judged page states use `clock: static` entries only."
     rationale: "C16, clock-dependent page states: a frozen running job misreports itself, and `start` rewrites the heartbeat of restamped entries (sandbox-seed-freeze)."
   - decision: "The generator is not wired into ui/e2e/global-setup.ts or any spec."

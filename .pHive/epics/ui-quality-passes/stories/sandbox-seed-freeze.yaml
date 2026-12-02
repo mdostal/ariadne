@@ -5,7 +5,7 @@ status: pending
 complexity: medium
 methodology: bdd
 step: 2
-depends_on: [sandbox-build-by-sha, seed-worst-case-fixture]
+depends_on: [sandbox-build-by-sha, seed-worst-case-fixture, view-manifest]
 parallel_allowed: true
 parallel_rationale: bounded-slice
 metric:
@@ -73,7 +73,8 @@ acceptance_criteria:
     has `schema: 1`, `seed_id` and `sets`; every page-state key the worst-case generator's summary provides is
     under `sets.worst-case` with its `params` and `clock` value unchanged; the page states the other generators
     and the fixture crawl provide are under a second set name; and every `params` value names an id that exists
-    in the seed.
+    in the seed. An entry whose view's route has no parameter (home.loaded, progress.loaded, not-found.loaded)
+    has empty `params`.
   - "Given the seed, when `seed_id` is recomputed from the files (the SHA-256 of the sorted list of relative path and file SHA-256 for every file under `home/` and `runs/`, plus seed-index.json with its `seed_id` field blanked), then it equals the `seed_id` in seed-index.json; changing one byte of any file changes it."
   - "Given an existing seed that verifies, when `seed` runs again, then it is a no-op: it exits 0, runs no generator and no crawl, and every file's hash and modification time is unchanged."
   - "Given a seed in which one file was altered or removed after freezing, when `start` runs, then it recomputes the id, finds the mismatch, exits non-zero and serves nothing; given an intact seed, `start` writes that `seed_id` into state.json."
@@ -90,6 +91,11 @@ acceptance_criteria:
     seed folder has changed.
   - "Given one seed, when two instances are started from it, then they listen on two different ports, each has its own copy under `<instance>/home` and `<instance>/runs`, both state files carry the same `seed_id`, and the same route returns the same body from both."
   - "Given the first real seed, when the story report is read, then it records the crawl budget, the crawl's wall time with the load average, the number of states per member, and the size on disk of the seed and of its archive; a disk budget for the seed was written before the crawl started and the free space under /pantheon was checked against it."
+  - >-
+    [view-manifest keys] Given the finished seed, when `loadManifest({ seedIndexPath: <seed>/seed-index.json })`
+    of scripts/ui-quality/manifest.ts reports cross-references, then no page-state key is reported invalid: every
+    key the 18 view entries name is under the entry's `seed` set (`worst-case` for the 15 route views, `default`
+    for viewer-graph, viewer-table and guide-card). A test in test/ui-sandbox-seed.test.ts asserts it.
   - "Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` run, then both exit 0, every earlier test in test/ui-sandbox.test.ts and test/ui-sandbox-build.test.ts still passes, this story's tests are in test/ui-sandbox-seed.test.ts, `git diff --stat` shows no change to test/ui-sandbox.test.ts, and nothing was written under /home, /root, /tmp or /var/tmp."
   - >-
     [SEC MAJ-2] Given the frozen seed, when the story is integrated, then its id is committed as the one line of
