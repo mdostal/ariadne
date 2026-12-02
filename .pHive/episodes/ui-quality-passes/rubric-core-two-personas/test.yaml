@@ -1,0 +1,164 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T12:25:31Z"
+artifacts:
+  - .pHive/episodes/ui-quality-passes/rubric-core-two-personas/check-content.ts
+  - .pHive/episodes/ui-quality-passes/rubric-core-two-personas/check-simman-loader.mjs
+model_calls: none (no vision call, no key resolved, no ledger line)
+commands:
+  - cmd: "scripts/env.sh node --import tsx .pHive/episodes/ui-quality-passes/rubric-core-two-personas/check-content.ts"
+    covers: "AC1 to AC10, including AC2's 21-anchor comparison with design-discussion.md section 3.2"
+    exit: 0
+    result: "115 PASS, 0 FAIL; 427 applicable cells"
+  - cmd: "scripts/env.sh node .pHive/episodes/ui-quality-passes/rubric-core-two-personas/check-simman-loader.mjs /pantheon/code/worktrees/simman/pin-c81d15e"
+    covers: "AC11: SimMan engine/judge.mjs loadRubric/loadPersona at the pin c81d15e accept the three files and reject broken copies. calibration-run re-checks the files against PR 5's schema."
+    exit: 0
+    result: "16 PASS, 0 FAIL"
+  - cmd: "scripts/env.sh npm run typecheck"
+    exit: 0
+  - cmd: "scripts/env.sh node --import tsx --test test/ui-quality-manifest.test.ts"
+    exit: 0
+    result: "57 of 57 pass"
+  - cmd: "scripts/env.sh npm test"
+    exit: "none: stopped by the 2 h background limit"
+    result: "1236 tests, 1231 pass, 0 fail, 5 cancelled (the last five files, interrupted at 7,199,895 ms)"
+  - cmd: "scripts/env.sh node --import tsx --test test/<file>.test.ts, one at a time, for the five cancelled files"
+    exit: 0
+    result: "ui-sandbox 79/79, ui-source-guards 7/7, ui-states-columns 9/9, unrouted-requests 31/31, viewports 7/7"
+output_check_content: |
+  PASS  AC1 rubric top-level keys  (schema,scale,criteria,severity,conditions,applicability)
+  PASS  AC1 schema is 1
+  PASS  AC1 scale is { min: 1, max: 5 }
+  PASS  AC1 exactly seven criteria with the fixed ids, once each  (clarity,findability,hierarchy-density,cleanliness,readability,touch-comfort,feedback-recovery)
+  PASS  AC1 clarity: keys id, question, note, needs, stops, anchors  (id,question,note,needs,stops,anchors)
+  PASS  AC1 clarity: question is one sentence on one line, naming no persona  (Can this user say what the screen is for, and what every visible number means, from the screenshot alone?)
+  PASS  AC1 clarity: note is text
+  PASS  AC1 clarity: anchors have keys 1, 3, 5 only
+  PASS  AC1 findability: keys id, question, note, needs, stops, anchors  (id,question,note,needs,stops,anchors)
+  PASS  AC1 findability: question is one sentence on one line, naming no persona  (Is the next step toward this user's task visible and recognisable as a control?)
+  PASS  AC1 findability: note is text
+  PASS  AC1 findability: anchors have keys 1, 3, 5 only
+  PASS  AC1 hierarchy-density: keys id, question, note, needs, stops, anchors  (id,question,note,needs,stops,anchors)
+  PASS  AC1 hierarchy-density: question is one sentence on one line, naming no persona  (Does the eye go from the title to the primary content ahead of chrome and controls, and does each row or card lead with one value?)
+  PASS  AC1 hierarchy-density: note is text
+  PASS  AC1 hierarchy-density: anchors have keys 1, 3, 5 only
+  PASS  AC1 cleanliness: keys id, question, note, needs, stops, anchors  (id,question,note,needs,stops,anchors)
+  PASS  AC1 cleanliness: question is one sentence on one line, naming no persona  (Is the layout clean: nothing cut or overlapping, on one grid with even gaps, and no region scrolling inside another the same way?)
+  PASS  AC1 cleanliness: note is text
+  PASS  AC1 cleanliness: anchors have keys 1, 3, 5 only
+  PASS  AC1 readability: keys id, question, note, needs, stops, anchors  (id,question,note,needs,stops,anchors)
+  PASS  AC1 readability: question is one sentence on one line, naming no persona  (Can this user read the text they need, whole and without effort, at this size?)
+  PASS  AC1 readability: note is text
+  PASS  AC1 readability: anchors have keys 1, 3, 5 only
+  PASS  AC1 touch-comfort: keys id, question, note, needs, stops, anchors  (id,question,note,needs,stops,anchors)
+  PASS  AC1 touch-comfort: question is one sentence on one line, naming no persona  (Can this user hit every control they need with a finger, without a near miss, and reach the primary action with a thumb?)
+  PASS  AC1 touch-comfort: note is text
+  PASS  AC1 touch-comfort: anchors have keys 1, 3, 5 only
+  PASS  AC1 feedback-recovery: keys id, question, note, needs, stops, anchors  (id,question,note,needs,stops,anchors)
+  PASS  AC1 feedback-recovery: question is one sentence on one line, naming no persona  (Can this user tell from the screen what happened, whether it worked, and what to do next?)
+  PASS  AC1 feedback-recovery: note is text
+  PASS  AC1 feedback-recovery: anchors have keys 1, 3, 5 only
+  PASS  AC2 design table section 3.2 has the seven criteria  (clarity,findability,hierarchy-density,cleanliness,readability,touch-comfort,feedback-recovery)
+  PASS  AC2 clarity anchor 1 identical to the design cell  ("Cannot say what the screen is for, or reads a relative chip as a score, or \"not yet calibrated\" as zero or broken")
+  PASS  AC2 clarity anchor 3 identical to the design cell  ("Purpose is right, but a number on the first screen has no unit, label or legend where it is read")
+  PASS  AC2 clarity anchor 5 identical to the design cell  ("Purpose, every visible number (unit, relative or score, scope) and every no-value state can be stated from the screenshot alone")
+  PASS  AC2 findability anchor 1 identical to the design cell  ("The next step toward the goal is absent or not recognisable as a control")
+  PASS  AC2 findability anchor 3 identical to the design cell  ("It is there but needs a scroll, a disclosure, or a choice between two similar controls")
+  PASS  AC2 findability anchor 5 identical to the design cell  ("On the first screen, worded like the goal, and the most prominent control of its kind")
+  PASS  AC2 hierarchy-density anchor 1 identical to the design cell  ("Chrome and controls fill the first screen; content starts below it")
+  PASS  AC2 hierarchy-density anchor 3 identical to the design cell  ("Primary content is on the first screen but at equal weight with secondary; a row needs every value read")
+  PASS  AC2 hierarchy-density anchor 5 identical to the design cell  ("The eye lands on the title, then the primary content; one value per row or card dominates")
+  PASS  AC2 cleanliness anchor 1 identical to the design cell  ("Content cut by the screen edge, elements overlapping, or sideways page scroll")
+  PASS  AC2 cleanliness anchor 3 identical to the design cell  ("Nothing cut or overlapping, but misalignment, uneven gaps, an orphaned wrapped control, or a scroll region inside another")
+  PASS  AC2 cleanliness anchor 5 identical to the design cell  ("One grid, even gutters, wrapping that looks deliberate, one scroll owner")
+  PASS  AC2 readability anchor 1 identical to the design cell  ("Needed text too small, too faint, or truncated so meaning is lost")
+  PASS  AC2 readability anchor 3 identical to the design cell  ("All readable, but long runs at the size floor, mid-token wraps, or truncation with meaning recoverable")
+  PASS  AC2 readability anchor 5 identical to the design cell  ("Comfortable at this size and zoom, nothing truncated, numbers aligned for comparison")
+  PASS  AC2 touch-comfort anchor 1 identical to the design cell  ("A needed target cannot be hit reliably, or a swipe is captured by the map or screenshot")
+  PASS  AC2 touch-comfort anchor 3 identical to the design cell  ("All hittable, but packed tight, at the screen edge, or a small text link where a button is expected")
+  PASS  AC2 touch-comfort anchor 5 identical to the design cell  ("Every needed target plainly finger-sized and separated; the primary action in thumb reach")
+  PASS  AC2 feedback-recovery anchor 1 identical to the design cell  ("Screen looks unchanged, or shows a raw error; cannot tell if it worked")
+  PASS  AC2 feedback-recovery anchor 3 identical to the design cell  ("Outcome shown, but away from the control or with no retry or undo offered")
+  PASS  AC2 feedback-recovery anchor 5 identical to the design cell  ("Outcome in words beside the control, saying what was saved or not, with the next action offered")
+  PASS  AC2 all 21 anchor strings identical  (21 of 21)
+  PASS  AC3 clarity: needs values in {single-image, before-after, state-page}  (["single-image"])
+  PASS  AC3 clarity: stops is first or all  (first)
+  PASS  AC3 findability: needs values in {single-image, before-after, state-page}  (["single-image"])
+  PASS  AC3 findability: stops is first or all  (first)
+  PASS  AC3 hierarchy-density: needs values in {single-image, before-after, state-page}  (["single-image"])
+  PASS  AC3 hierarchy-density: stops is first or all  (first)
+  PASS  AC3 cleanliness: needs values in {single-image, before-after, state-page}  (["single-image"])
+  PASS  AC3 cleanliness: stops is first or all  (all)
+  PASS  AC3 readability: needs values in {single-image, before-after, state-page}  (["single-image"])
+  PASS  AC3 readability: stops is first or all  (all)
+  PASS  AC3 touch-comfort: needs values in {single-image, before-after, state-page}  (["single-image"])
+  PASS  AC3 touch-comfort: stops is first or all  (all)
+  PASS  AC3 feedback-recovery: needs values in {single-image, before-after, state-page}  (["before-after","state-page"])
+  PASS  AC3 feedback-recovery: stops is first or all  (all)
+  PASS  AC3 clarity has stops: first
+  PASS  AC3 findability has stops: first
+  PASS  AC3 hierarchy-density has stops: first
+  PASS  AC3 cleanliness has stops: all
+  PASS  AC3 readability has stops: all
+  PASS  AC3 touch-comfort has stops: all
+  PASS  AC3 feedback-recovery has stops: all
+  PASS  AC3 feedback-recovery needs [before-after, state-page]
+  PASS  AC3 clarity needs [single-image]
+  PASS  AC3 findability needs [single-image]
+  PASS  AC3 hierarchy-density needs [single-image]
+  PASS  AC3 cleanliness needs [single-image]
+  PASS  AC3 readability needs [single-image]
+  PASS  AC3 touch-comfort needs [single-image]
+  PASS  AC4 readability note holds "do not estimate pixel sizes or contrast ratios; judge truncation, wrapping, crowding and reach"  (Text only. Size and contrast are measured, not judged: do not estimate pixel sizes or contrast ratios; judge truncation, wrapping, crowding and reach.)
+  PASS  AC4 touch-comfort note holds "do not estimate pixel sizes or contrast ratios; judge truncation, wrapping, crowding and reach"  (Controls only. Target sizes are measured, not judged: do not estimate pixel sizes or contrast ratios; judge truncation, wrapping, crowding and reach. Where this user has no task on this view, judge every link and button on the screen.)
+  PASS  AC4 cleanliness note says to judge as if all text were placeholder  (Judge as if all text were placeholder: ignore what the words say; judge edges, overlap, alignment, gaps, wrapping and scrolling. A wide table that scrolls sideways in its own labelled region is the designed pattern (brief rule (i)); a region that scrolls the same way as the page inside it is not.)
+  PASS  AC4 findability note starts "Judge the first screen only."
+  PASS  AC5 severity is exactly blocker, major, minor with the three definitions  ({"blocker":"evidence for a 1","major":"evidence for a 2 or 3","minor":"evidence for a 4"})
+  PASS  AC5 no pass line: no threshold, pass, minimum or gate key in the rubric
+  PASS  AC6 desktop-operator: exactly the C3 keys (no condition, no other key)  (schema,id,who,knowledge,goal,tasks,size,device,point_of_view,storage_state)
+  PASS  AC6 desktop-operator: schema 1, id, who
+  PASS  AC6 desktop-operator: knowledge is returning
+  PASS  AC6 desktop-operator: goal is one sentence on one line  (Keep crawls queued, measured and prioritised, and find the states, flows and features that need attention.)
+  PASS  AC6 desktop-operator: tasks keyed by view id, one sentence each  (home,set,features,flows-table,flow-detail,suggestions,viewport-compare,states-table,state-detail,app-overview,app-graph,progress,job,priorities,not-found)
+  PASS  AC6 desktop-operator: size desktop is an id of sizes.yaml
+  PASS  AC6 desktop-operator: device "1440x900" agrees with size desktop  ({"width":1440,"height":900,"scale":1,"touch":false})
+  PASS  AC6 desktop-operator: point_of_view is text, storage_state is null
+  PASS  AC6 phone-check-in: exactly the C3 keys (no condition, no other key)  (schema,id,who,knowledge,goal,tasks,size,device,point_of_view,storage_state)
+  PASS  AC6 phone-check-in: schema 1, id, who
+  PASS  AC6 phone-check-in: knowledge is returning
+  PASS  AC6 phone-check-in: goal is one sentence on one line  (Check on a crawl without a desk.)
+  PASS  AC6 phone-check-in: tasks keyed by view id, one sentence each  (home,progress,job,states-table)
+  PASS  AC6 phone-check-in: size phone is an id of sizes.yaml
+  PASS  AC6 phone-check-in: device "390x844@2,touch" agrees with size phone  ({"width":390,"height":844,"scale":2,"touch":true})
+  PASS  AC6 phone-check-in: point_of_view is text, storage_state is null
+  PASS  AC7 keyed view -> page state -> persona -> list of criteria
+  PASS  AC7 every view id is one of C1's 18, every page state one its entry lists, only the two personas, only the allowed criteria (touch-comfort on the phone only)
+  PASS  AC7 every page state has a row for both personas except job.running (clock restamped, never captured)  (job.running.desktop-operator,job.running.phone-check-in)
+  PASS  AC8 no findability without a task, and every findability entry has a task in the persona file
+  PASS  AC8 (consistency) every task has at least one findability entry
+  PASS  AC9 viewer-graph: desktop cleanliness+readability, phone cleanliness+readability+touch-comfort
+  PASS  AC9 viewer-table: desktop cleanliness+readability, phone cleanliness+readability+touch-comfort
+  PASS  AC9 guide-card: desktop cleanliness+readability, phone cleanliness+readability+touch-comfort
+  PASS  AC10 clarity and feedback-recovery appear in no row
+  PASS  AC10 conditions is an empty map (no dark entry)
+  
+  applicable cells: 427 (view x page state x persona x criterion)
+  ALL CHECKS PASS
+output_check_simman_loader: |
+  PASS  SimMan worktree HEAD is the pin c81d15e14d65111ec0b39f18e9b9c79a30298ee1  (c81d15e14d65111ec0b39f18e9b9c79a30298ee1)
+  PASS  SimMan worktree is clean (nothing written there)
+  PASS  rubric.yaml loads without error  (7 criteria: clarity, findability, hierarchy-density, cleanliness, readability, touch-comfort, feedback-recovery; scale 1-5)
+  PASS  personas/desktop-operator.yaml loads without error  (id desktop-operator, knowledge returning)
+  PASS  personas/phone-check-in.yaml loads without error  (id phone-check-in, knowledge returning)
+  PASS  broken copy: unknown criterion id (touch-comfort renamed thumb-reach): the copy differs from the committed file
+  PASS  broken copy: unknown criterion id (touch-comfort renamed thumb-reach) is rejected  (JudgeError: rubric criteria[5]: unknown criterion id "thumb-reach")
+  PASS  broken copy: unknown top-level key (pass_line): the copy differs from the committed file
+  PASS  broken copy: unknown top-level key (pass_line) is rejected  (JudgeError: rubric: unknown key "pass_line")
+  PASS  broken copy: unknown criterion key (weight on clarity): the copy differs from the committed file
+  PASS  broken copy: unknown criterion key (weight on clarity) is rejected  (JudgeError: rubric criteria[0]: unknown key "weight")
+  PASS  broken copy: unknown anchor key (anchor 2): the copy differs from the committed file
+  PASS  broken copy: unknown anchor key (anchor 2) is rejected  (JudgeError: rubric criteria[0] anchors: unknown key "2")
+  PASS  broken copy: persona with a condition key: the copy differs from the committed file
+  PASS  broken copy: persona with a condition key is rejected  (JudgeError: persona: unknown key "condition")
+  PASS  SimMan worktree still clean after the run
+  ALL CHECKS PASS

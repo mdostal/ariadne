@@ -1,0 +1,288 @@
+# The rubric (contract C2) of plan ui-quality-passes. Content owner: rubric-core-two-personas, then
+# roster-full-act-scenarios (Step 7), which adds the dark condition and the full applicability table.
+# Schema owner: SimMan (simman-pr5-judge-stored-image). Readers: the judge, the scenario generator, the
+# scorecard. The rubric hash is the SHA-256 of this file's bytes, comments included.
+#
+# Anchors at 1, 3 and 5 are copied verbatim from design-discussion.md section 3.2; 2 and 4 fall between.
+# Questions are identical for every persona: the persona enters the judge prompt as a header only.
+# Scores advise. Nothing here is a pass line: the gate is a view's deterministic checks and tests (its C1
+# entry) plus no open confirmed blocker or major finding. Severity ties a finding to an anchor.
+schema: 1
+scale: { min: 1, max: 5 }
+criteria:
+  - id: clarity
+    question: "Can this user say what the screen is for, and what every visible number means, from the screenshot alone?"
+    note: "Judge the first screen only. Ignore layout and styling; judge only whether the purpose, each number's unit, scope and kind (relative or score) and each no-value state can be stated."
+    needs: [single-image]
+    stops: first
+    anchors:
+      1: "Cannot say what the screen is for, or reads a relative chip as a score, or \"not yet calibrated\" as zero or broken"
+      3: "Purpose is right, but a number on the first screen has no unit, label or legend where it is read"
+      5: "Purpose, every visible number (unit, relative or score, scope) and every no-value state can be stated from the screenshot alone"
+  - id: findability
+    question: "Is the next step toward this user's task visible and recognisable as a control?"
+    note: "Judge the first screen only. Judge the control for this user's task on this view, not every control on the screen."
+    needs: [single-image]
+    stops: first
+    anchors:
+      1: "The next step toward the goal is absent or not recognisable as a control"
+      3: "It is there but needs a scroll, a disclosure, or a choice between two similar controls"
+      5: "On the first screen, worded like the goal, and the most prominent control of its kind"
+  - id: hierarchy-density
+    question: "Does the eye go from the title to the primary content ahead of chrome and controls, and does each row or card lead with one value?"
+    note: "Judge the first screen only. Ignore wording and which colours are used (size, weight and contrast of emphasis still count); judge what takes the space, what draws the eye first, and how many values a row or card asks to be read."
+    needs: [single-image]
+    stops: first
+    anchors:
+      1: "Chrome and controls fill the first screen; content starts below it"
+      3: "Primary content is on the first screen but at equal weight with secondary; a row needs every value read"
+      5: "The eye lands on the title, then the primary content; one value per row or card dominates"
+  - id: cleanliness
+    question: "Is the layout clean: nothing cut or overlapping, on one grid with even gaps, and no region scrolling inside another the same way?"
+    note: "Judge as if all text were placeholder: ignore what the words say; judge edges, overlap, alignment, gaps, wrapping and scrolling. A wide table that scrolls sideways in its own labelled region is the designed pattern (brief rule (i)); a region that scrolls the same way as the page inside it is not."
+    needs: [single-image]
+    stops: all
+    anchors:
+      1: "Content cut by the screen edge, elements overlapping, or sideways page scroll"
+      3: "Nothing cut or overlapping, but misalignment, uneven gaps, an orphaned wrapped control, or a scroll region inside another"
+      5: "One grid, even gutters, wrapping that looks deliberate, one scroll owner"
+  - id: readability
+    question: "Can this user read the text they need, whole and without effort, at this size?"
+    note: "Text only. Size and contrast are measured, not judged: do not estimate pixel sizes or contrast ratios; judge truncation, wrapping, crowding and reach."
+    needs: [single-image]
+    stops: all
+    anchors:
+      1: "Needed text too small, too faint, or truncated so meaning is lost"
+      3: "All readable, but long runs at the size floor, mid-token wraps, or truncation with meaning recoverable"
+      5: "Comfortable at this size and zoom, nothing truncated, numbers aligned for comparison"
+  - id: touch-comfort
+    question: "Can this user hit every control they need with a finger, without a near miss, and reach the primary action with a thumb?"
+    note: "Controls only. Target sizes are measured, not judged: do not estimate pixel sizes or contrast ratios; judge truncation, wrapping, crowding and reach. Where this user has no task on this view, judge every link and button on the screen."
+    needs: [single-image]
+    stops: all
+    anchors:
+      1: "A needed target cannot be hit reliably, or a swipe is captured by the map or screenshot"
+      3: "All hittable, but packed tight, at the screen edge, or a small text link where a button is expected"
+      5: "Every needed target plainly finger-sized and separated; the primary action in thumb reach"
+  - id: feedback-recovery
+    question: "Can this user tell from the screen what happened, whether it worked, and what to do next?"
+    note: "Judge only the outcome the screen reports, after the action or in this page state; ignore the rest of the layout."
+    needs: [before-after, state-page]
+    stops: all
+    anchors:
+      1: "Screen looks unchanged, or shows a raw error; cannot tell if it worked"
+      3: "Outcome shown, but away from the control or with no retry or undo offered"
+      5: "Outcome in words beside the control, saying what was saved or not, with the next action offered"
+severity:
+  blocker: "evidence for a 1"
+  major: "evidence for a 2 or 3"
+  minor: "evidence for a 4"
+# The dark sweep ({ dark: { persona: desktop-operator, criteria: [cleanliness, readability] } }) is added by
+# roster-full-act-scenarios, once SimMan can emulate the colour scheme and capture stores dark images.
+conditions: {}
+# Applicability: view id -> page-state key (C1) -> persona id (C3) -> criterion ids. The model never
+# chooses it; every "n/a" is the absence of an entry. The first grade is narrow (locked decision 7): two
+# personas; findability, hierarchy-density, cleanliness and readability, plus touch-comfort on the phone.
+# Clarity and feedback-recovery have no entry yet (roster-full-act-scenarios).
+#
+# Rules this table follows, agreed with the ui-designer (episode designer-verdict.yaml):
+# - Every page state a view's C1 entry lists has a row for both personas, except job.running: the seed
+#   marks it clock restamped, so capture never stores it (C16).
+# - Findability is listed only where the persona has a task for the view (personas/<id>.yaml `tasks`), and
+#   only in page states where that task's control is designed to be on screen. It is left out of
+#   empty, error and not-found states (nothing to act on; their recovery is feedback-recovery's, Step 7),
+#   of not-measured states whose task needs a measured value, and of job.loaded (a done job offers no
+#   action by design).
+# - Exceptions that follow from those rules: flow-detail.not-found has no findability, but the 404 view
+#   (not-found.loaded) has the desktop task (the link back to the crawl sets); priorities.empty keeps
+#   findability, because the "Add a rule" form is that state's designed content; job.failed has no
+#   findability, because the seeded failure is an internal error, which offers only "Copy log path".
+# - The three non-route views list cleanliness and readability, plus touch-comfort on the phone.
+applicability:
+  home:
+    loaded:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [findability, hierarchy-density, cleanliness, readability, touch-comfort]
+  set:
+    loaded:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    stale:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    not-measured:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+  features:
+    loaded:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    empty:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    error:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+  flows-table:
+    loaded:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    empty:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    stale:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    not-measured:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+  flow-detail:
+    loaded:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    partial:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    stale:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    not-found:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+  suggestions:
+    loaded:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    empty:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    error:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+  viewport-compare:
+    loaded:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    stale:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    not-measured:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+  states-table:
+    loaded:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [findability, hierarchy-density, cleanliness, readability, touch-comfort]
+    empty:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    error:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    partial:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [findability, hierarchy-density, cleanliness, readability, touch-comfort]
+    stale:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [findability, hierarchy-density, cleanliness, readability, touch-comfort]
+    not-measured:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+  state-detail:
+    loaded:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    stale:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    not-measured:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    error:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+  app-overview:
+    loaded:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    partial:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    stale:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    not-measured:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    error:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+  app-graph:
+    loaded:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    empty:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    error:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    partial:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    stale:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    not-measured:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+  progress:
+    loaded:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [findability, hierarchy-density, cleanliness, readability, touch-comfort]
+  job:
+    # job.running is left out: clock restamped, never captured (C16).
+    loaded:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    queued:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [findability, hierarchy-density, cleanliness, readability, touch-comfort]
+    failed:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    cancelled:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [findability, hierarchy-density, cleanliness, readability, touch-comfort]
+    not-responding:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [findability, hierarchy-density, cleanliness, readability, touch-comfort]
+    error:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+  priorities:
+    loaded:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    empty:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+    error:
+      desktop-operator: [hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+  not-found:
+    loaded:
+      desktop-operator: [findability, hierarchy-density, cleanliness, readability]
+      phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+  viewer-graph:
+    loaded:
+      desktop-operator: [cleanliness, readability]
+      phone-check-in: [cleanliness, readability, touch-comfort]
+  viewer-table:
+    loaded:
+      desktop-operator: [cleanliness, readability]
+      phone-check-in: [cleanliness, readability, touch-comfort]
+  guide-card:
+    loaded:
+      desktop-operator: [cleanliness, readability]
+      phone-check-in: [cleanliness, readability, touch-comfort]
