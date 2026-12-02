@@ -362,8 +362,9 @@ switch (cmd) {
     console.log(crypto.createHash('sha256').update(lines.join('')).digest('hex'));
     break;
   }
-  case 'probe': { // <port>: exit 0 on a 200 for GET http://127.0.0.1:<port>/
-    const req = http.get({ host: '127.0.0.1', port: Number(a[0]), path: '/', timeout: 5000 }, (res) => {
+  case 'probe': { // <port> [wait ms]: exit 0 on a 200 for GET http://127.0.0.1:<port>/ within the wait (default 5 s)
+    const wait = /^[0-9]{1,7}$/.test(a[1] || '') ? Number(a[1]) : 5000;
+    const req = http.get({ host: '127.0.0.1', port: Number(a[0]), path: '/', timeout: wait }, (res) => {
       res.resume();
       process.exit(res.statusCode === 200 ? 0 : 1);
     });
@@ -973,10 +974,15 @@ cmd_start() {
     exec setsid env -i "${server_env[@]}" "$NODE" server.js
   ) >"$INST/server.log" 2>&1 </dev/null &
   SERVER_PID=$!
-  local up=0 pgid=""
-  for _ in $(seq 1 480); do
+  # Readiness: one request in flight at a time, with a long wait. `/` lists every run synchronously and
+  # closing a timed-out request does not stop that render, so short probes repeated against a large
+  # local-real source queued listing after listing and the server never answered in time (review of
+  # perf-scripts-restore, 1 GB at load ~60). A refused connection (not listening yet) returns at once,
+  # so the long wait only applies once the server accepts. Bounded by wall time, not by a try count.
+  local up=0 pgid="" ready_deadline=$((SECONDS + 600))
+  while [ "$SECONDS" -lt "$ready_deadline" ]; do
     if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
-    if helper probe "$port"; then up=1; break; fi
+    if helper probe "$port" 120000; then up=1; break; fi
     sleep 0.25
   done
   if [ "$up" != 1 ]; then
