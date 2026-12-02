@@ -1,0 +1,81 @@
+# suggestions: suggestions.loaded at desktop (1440x900), a tree review, not a screen-reader pass.
+# Route /sets/{setId}/suggestions; page state suggestions.loaded (C1 page_states.loaded, a C16 entry marked clock: static).
+# Required (story a11y-tree-snapshots, criterion 2): the skip link; the banner with the brand link and
+# the navigation named "Primary"; main with the navigation named "Breadcrumb", the one level-1 heading,
+# no data table, and the view's controls by role and accessible name (every button, link and form field
+# outside the data-table bodies; every button and form field inside them). A partial match: the page may
+# hold more. tree.spec.ts adds three counts: exactly one level-1 heading, no table beyond those listed,
+# and the Breadcrumb navigation exactly as listed. The loopback tag (it prints the instance's port) is
+# left out; the running-job counts in the banner are patterns. An evidence link is required by the state
+# id it names (a pattern: the text truncates the id). The Rejected disclosure is a native
+# details/summary, which an aria snapshot gives no role, so it is left out.
+- link "Skip to content"
+- banner:
+  - link "Pantheon Ariadne"
+  - navigation "Primary":
+    - list:
+      - listitem:
+        - link "Crawl sets"
+      - listitem:
+        - link /^Progress( · \d+ running)?$/
+  - link /^\d+ jobs? running$/
+- main:
+  - navigation "Breadcrumb":
+    - list:
+      - listitem:
+        - link "Crawl sets"
+      - listitem:
+        - link "worstcase · signed-out"
+  - heading "Suggested flows" [level=1]
+  - navigation "Set sections":
+    - list:
+      - listitem:
+        - link "Members"
+      - listitem:
+        - link "Features"
+      - listitem:
+        - link "Flows"
+      - listitem:
+        - link "Suggestions"
+      - listitem:
+        - link "Priorities of worstcase"
+  - region "New 4":
+    - 'region "Feature: Team Features view for Team"':
+      - 'heading "Feature: Team Features view for Team" [level=3]':
+        - link "Features view for Team"
+      - article "Invite a team member":
+        - list "Evidence":
+          - listitem:
+            - link /^state [0-9a-f]{8}/
+          - listitem:
+            - link /^state [0-9a-f]{8}/
+        - textbox "Priority for Invite a team member (−100 to 100, optional)"
+        - button "Accept Invite a team member"
+        - button "Reject Invite a team member"
+    - 'region "Feature: Reports Features view for Reports"':
+      - 'heading "Feature: Reports Features view for Reports" [level=3]':
+        - link "Features view for Reports"
+      - article "Schedule a report":
+        - list "Evidence":
+          - listitem:
+            - link /^state [0-9a-f]{8}/
+          - listitem:
+            - link /^state [0-9a-f]{8}/
+        - textbox "Priority for Schedule a report (−100 to 100, optional)"
+        - button "Accept Schedule a report"
+        - button "Reject Schedule a report"
+      - article "Quarterly revenue breakdown by region and product line, with the forecast comparison, the variance analysis and the customer segments of every sales team":
+        - list "Evidence":
+          - listitem:
+            - link /^state [0-9a-f]{8}/
+        - textbox "Priority for Quarterly revenue breakdown by region and product line, with the forecast comparison, the variance analysis and the customer segments of every sales team (−100 to 100, optional)"
+        - button "Accept Quarterly revenue breakdown by region and product line, with the forecast comparison, the variance analysis and the customer segments of every sales team"
+        - button "Reject Quarterly revenue breakdown by region and product line, with the forecast comparison, the variance analysis and the customer segments of every sales team"
+    - region "No feature":
+      - article "Hostile <img src=x onerror=window.__xss=1> \"><script>window.__xss=1</script>":
+        - list "Evidence":
+          - listitem:
+            - link /^state [0-9a-f]{8}/
+        - textbox "Priority for Hostile <img src=x onerror=window.__xss=1> \"><script>window.__xss=1</script> (−100 to 100, optional)"
+        - button "Accept Hostile <img src=x onerror=window.__xss=1> \"><script>window.__xss=1</script>"
+        - button "Reject Hostile <img src=x onerror=window.__xss=1> \"><script>window.__xss=1</script>"

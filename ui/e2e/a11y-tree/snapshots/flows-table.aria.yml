@@ -1,0 +1,127 @@
+# flows-table: flows-table.loaded at desktop (1440x900), a tree review, not a screen-reader pass.
+# Route /sets/{setId}/flows; page state flows-table.loaded (C1 page_states.loaded, a C16 entry marked clock: static).
+# Required (story a11y-tree-snapshots, criterion 2): the skip link; the banner with the brand link and
+# the navigation named "Primary"; main with the navigation named "Breadcrumb", the one level-1 heading,
+# every data table with its caption (1), and the view's controls by role and accessible name (every
+# button, link and form field outside the data-table bodies; every button and form field inside them). A
+# partial match: the page may hold more. tree.spec.ts adds three counts: exactly one level-1 heading, no
+# table beyond those listed, and the Breadcrumb navigation exactly as listed. The loopback tag (it
+# prints the instance's port) is left out; the running-job counts in the banner are patterns. Each sort
+# button is required by its column and its action (sort ascending or descending) and nothing after; a
+# space before the comma is allowed (the accessible-name computation puts one in). The flow links in the
+# table body name row data and are left out.
+- link "Skip to content"
+- banner:
+  - link "Pantheon Ariadne"
+  - navigation "Primary":
+    - list:
+      - listitem:
+        - link "Crawl sets"
+      - listitem:
+        - link /^Progress( · \d+ running)?$/
+  - link /^\d+ jobs? running$/
+- main:
+  - navigation "Breadcrumb":
+    - list:
+      - listitem:
+        - link "Crawl sets"
+      - listitem:
+        - link "worstcase · signed-out"
+  - heading "Flows · 4" [level=1]
+  - navigation "Set sections":
+    - list:
+      - listitem:
+        - link "Members"
+      - listitem:
+        - link "Features"
+      - listitem:
+        - link "Flows"
+      - listitem:
+        - link "Suggestions"
+      - listitem:
+        - link "Priorities of worstcase"
+  - region "View options":
+    - combobox "Curves"
+    - checkbox "Include auto flows (2)"
+    - checkbox "Group by kind"
+    - button "Apply"
+    - button "Columns · Flows"
+  - region "4 flows · desktop 1440×900 · half-window 720×900 · tablet 768×1024 · mobile 390×844 · narrow 320×640":
+    - table "4 flows · desktop 1440×900 · half-window 720×900 · tablet 768×1024 · mobile 390×844 · narrow 320×640":
+      - caption: 4 flows · desktop 1440×900 · half-window 720×900 · tablet 768×1024 · mobile 390×844 · narrow 320×640
+      - rowgroup:
+        - row:
+          - columnheader:
+            - button /^Flow ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Kind ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Status at desktop ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^steps at desktop ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^clicks at desktop ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^typing at desktop ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^A seconds at desktop ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Status at half-window ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^steps at half-window ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^clicks at half-window ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^typing at half-window ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^A seconds at half-window ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Status at tablet ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^steps at tablet ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^clicks at tablet ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^typing at tablet ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^A seconds at tablet ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Status at mobile ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^steps at mobile ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^clicks at mobile ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^typing at mobile ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^A seconds at mobile ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Status at narrow ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^steps at narrow ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^clicks at narrow ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^typing at narrow ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^A seconds at narrow ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Path cost · desktop ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Complexity · desktop ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Path cost · half-window ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Complexity · half-window ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Path cost · tablet ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Complexity · tablet ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Path cost · mobile ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Complexity · mobile ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Path cost · narrow ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Complexity · narrow ?, sort (ascending|descending)$/

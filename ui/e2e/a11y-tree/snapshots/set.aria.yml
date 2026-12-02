@@ -1,0 +1,43 @@
+# set: set.loaded at desktop (1440x900), a tree review, not a screen-reader pass.
+# Route /sets/{setId}; page state set.loaded (C1 page_states.loaded, a C16 entry marked clock: static).
+# Required (story a11y-tree-snapshots, criterion 2): the skip link; the banner with the brand link and
+# the navigation named "Primary"; main with the navigation named "Breadcrumb", the one level-1 heading,
+# every data table with its caption (1), and the view's controls by role and accessible name (every
+# button, link and form field outside the data-table bodies; every button and form field inside them). A
+# partial match: the page may hold more. tree.spec.ts adds three counts: exactly one level-1 heading, no
+# table beyond those listed, and the Breadcrumb navigation exactly as listed. The loopback tag (it
+# prints the instance's port) is left out; the running-job counts in the banner are patterns. The
+# Members table's row links (States of, App overview of) name row data and are left out.
+- link "Skip to content"
+- banner:
+  - link "Pantheon Ariadne"
+  - navigation "Primary":
+    - list:
+      - listitem:
+        - link "Crawl sets"
+      - listitem:
+        - link /^Progress( · \d+ running)?$/
+  - link /^\d+ jobs? running$/
+- main:
+  - navigation "Breadcrumb":
+    - list:
+      - listitem:
+        - link "Crawl sets"
+  - heading "worstcase · signed-out" [level=1]
+  - button "Re-measure set"
+  - navigation "Set sections":
+    - list:
+      - listitem:
+        - link "Members"
+      - listitem:
+        - link "Features"
+      - listitem:
+        - link "Flows"
+      - listitem:
+        - link "Suggestions"
+      - listitem:
+        - link "Priorities of worstcase"
+  - region "Members 5":
+    - region "Members of crawl set worstcase · signed-out, created 2026-12-01 00:09 UTC":
+      - table "Members of crawl set worstcase · signed-out, created 2026-12-01 00:09 UTC":
+        - caption: Members of crawl set worstcase · signed-out, created 2026-12-01 00:09 UTC

@@ -1,0 +1,90 @@
+# states-table: states-table.loaded at desktop (1440x900), a tree review, not a screen-reader pass.
+# Route /snapshots/{snapshotId}/states; page state states-table.loaded (C1 page_states.loaded, a C16 entry marked clock: static).
+# Required (story a11y-tree-snapshots, criterion 2): the skip link; the banner with the brand link and
+# the navigation named "Primary"; main with the navigation named "Breadcrumb", the one level-1 heading,
+# every data table with its caption (1), and the view's controls by role and accessible name (every
+# button, link and form field outside the data-table bodies; every button and form field inside them). A
+# partial match: the page may hold more. tree.spec.ts adds three counts: exactly one level-1 heading, no
+# table beyond those listed, and the Breadcrumb navigation exactly as listed. The loopback tag (it
+# prints the instance's port) is left out; the running-job counts in the banner are patterns. Each sort
+# button is required by its column and its action (sort ascending or descending) and nothing after; a
+# space before the comma is allowed (the accessible-name computation puts one in). The route and Compare
+# viewports links in the table body name row data and are left out.
+- link "Skip to content"
+- banner:
+  - link "Pantheon Ariadne"
+  - navigation "Primary":
+    - list:
+      - listitem:
+        - link "Crawl sets"
+      - listitem:
+        - link /^Progress( · \d+ running)?$/
+  - link /^\d+ jobs? running$/
+- main:
+  - navigation "Breadcrumb":
+    - list:
+      - listitem:
+        - link "Crawl sets"
+      - listitem:
+        - link "worstcase · signed-out"
+  - heading "States · 14" [level=1]
+  - button "Re-measure"
+  - navigation "Snapshot sections":
+    - list:
+      - listitem:
+        - link "States"
+      - listitem:
+        - link "App overview"
+      - listitem:
+        - link "Graph"
+  - region "View options":
+    - navigation "Members":
+      - list:
+        - listitem:
+          - link "desktop 1440×900"
+        - listitem:
+          - link "half-window 720×900"
+        - listitem:
+          - link "tablet 768×1024"
+        - listitem:
+          - link "mobile 390×844"
+        - listitem:
+          - link "narrow 320×640"
+    - group "Scope":
+      - radio "Above the fold"
+      - radio "Whole page"
+    - combobox "Curves"
+    - checkbox "Group by route"
+    - button "Apply"
+    - button "Columns · Overview"
+  - region "14 states · desktop 1440×900 · Above the fold":
+    - table "14 states · desktop 1440×900 · Above the fold":
+      - caption: 14 states · desktop 1440×900 · Above the fold
+      - rowgroup:
+        - row:
+          - columnheader:
+            - button /^Route ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Title ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^controls ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^actions ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^inputs ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^links ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^landmarks ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^clusters ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Items ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Groupings ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Levels ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Connectivity ?, sort (ascending|descending)$/
+          - columnheader:
+            - button /^Complexity ?, sort (ascending|descending)$/

@@ -1,0 +1,154 @@
+# home: home.loaded at desktop (1440x900), a tree review, not a screen-reader pass.
+# Route /; page state home.loaded (C1 page_states.loaded, a C16 entry marked clock: static).
+# Required (story a11y-tree-snapshots, criterion 2): the skip link; the banner with the brand link and
+# the navigation named "Primary"; main with the one level-1 heading, every data table with its caption
+# (22), and the view's controls by role and accessible name (every button, link and form field outside
+# the data-table bodies; every button and form field inside them). A partial match: the page may hold
+# more. tree.spec.ts adds three counts: exactly one level-1 heading, no table beyond those listed, and
+# the Breadcrumb navigation exactly as listed. The loopback tag (it prints the instance's port) is left
+# out; the running-job counts in the banner are patterns. No Breadcrumb navigation: home is the root.
+# Required: each crawl set's region with its Open set and Priorities links and its members table, then
+# the table of snapshots outside any set (22 tables). The members tables' row links (States of, App
+# overview of) name row data and are left out.
+- link "Skip to content"
+- banner:
+  - link "Pantheon Ariadne"
+  - navigation "Primary":
+    - list:
+      - listitem:
+        - link "Crawl sets"
+      - listitem:
+        - link /^Progress( · \d+ running)?$/
+  - link /^\d+ jobs? running$/
+- main:
+  - heading "Crawl sets" [level=1]
+  - region "seedapp · signed-out 2026-12-02 09:30 UTC":
+    - link "Open set seedapp · signed-out, 2026-12-02 09:30 UTC"
+    - link "Priorities of seedapp"
+    - region "Members of crawl set seedapp · signed-out, created 2026-12-02 09:30 UTC":
+      - table "Members of crawl set seedapp · signed-out, created 2026-12-02 09:30 UTC":
+        - caption: Members of crawl set seedapp · signed-out, created 2026-12-02 09:30 UTC
+  - region "fixture · signed-out 2026-12-02 09:29 UTC":
+    - link "Open set fixture · signed-out, 2026-12-02 09:29 UTC"
+    - link "Priorities of fixture"
+    - region "Members of crawl set fixture · signed-out, created 2026-12-02 09:29 UTC":
+      - table "Members of crawl set fixture · signed-out, created 2026-12-02 09:29 UTC":
+        - caption: Members of crawl set fixture · signed-out, created 2026-12-02 09:29 UTC
+  - region "fixture · signed-out 2026-12-02 09:26 UTC":
+    - link "Open set fixture · signed-out, 2026-12-02 09:26 UTC"
+    - link "Priorities of fixture"
+    - region "Members of crawl set fixture · signed-out, created 2026-12-02 09:26 UTC":
+      - table "Members of crawl set fixture · signed-out, created 2026-12-02 09:26 UTC":
+        - caption: Members of crawl set fixture · signed-out, created 2026-12-02 09:26 UTC
+  - region "worstcase · signed-out 2026-12-01 00:09 UTC":
+    - link "Open set worstcase · signed-out, 2026-12-01 00:09 UTC"
+    - link "Priorities of worstcase"
+    - region "Members of crawl set worstcase · signed-out, created 2026-12-01 00:09 UTC":
+      - table "Members of crawl set worstcase · signed-out, created 2026-12-01 00:09 UTC":
+        - caption: Members of crawl set worstcase · signed-out, created 2026-12-01 00:09 UTC
+  - region "worstcase · stale 2026-12-01 00:08 UTC":
+    - link "Open set worstcase · stale, 2026-12-01 00:08 UTC"
+    - link "Priorities of worstcase"
+    - region "Members of crawl set worstcase · stale, created 2026-12-01 00:08 UTC":
+      - table "Members of crawl set worstcase · stale, created 2026-12-01 00:08 UTC":
+        - caption: Members of crawl set worstcase · stale, created 2026-12-01 00:08 UTC
+  - region "worstcase · unmeasured 2026-12-01 00:07 UTC":
+    - link "Open set worstcase · unmeasured, 2026-12-01 00:07 UTC"
+    - link "Priorities of worstcase"
+    - region "Members of crawl set worstcase · unmeasured, created 2026-12-01 00:07 UTC":
+      - table "Members of crawl set worstcase · unmeasured, created 2026-12-01 00:07 UTC":
+        - caption: Members of crawl set worstcase · unmeasured, created 2026-12-01 00:07 UTC
+  - region "worstcase · mixed 2026-12-01 00:06 UTC":
+    - link "Open set worstcase · mixed, 2026-12-01 00:06 UTC"
+    - link "Priorities of worstcase"
+    - region "Members of crawl set worstcase · mixed, created 2026-12-01 00:06 UTC":
+      - table "Members of crawl set worstcase · mixed, created 2026-12-01 00:06 UTC":
+        - caption: Members of crawl set worstcase · mixed, created 2026-12-01 00:06 UTC
+  - region "worstcase-empty · signed-out 2026-12-01 00:05 UTC":
+    - link "Open set worstcase-empty · signed-out, 2026-12-01 00:05 UTC"
+    - link "Priorities of worstcase-empty"
+    - region "Members of crawl set worstcase-empty · signed-out, created 2026-12-01 00:05 UTC":
+      - table "Members of crawl set worstcase-empty · signed-out, created 2026-12-01 00:05 UTC":
+        - caption: Members of crawl set worstcase-empty · signed-out, created 2026-12-01 00:05 UTC
+  - region "worstcase-damaged · signed-out 2026-12-01 00:04 UTC":
+    - link "Open set worstcase-damaged · signed-out, 2026-12-01 00:04 UTC"
+    - link "Priorities of worstcase-damaged"
+    - region "Members of crawl set worstcase-damaged · signed-out, created 2026-12-01 00:04 UTC":
+      - table "Members of crawl set worstcase-damaged · signed-out, created 2026-12-01 00:04 UTC":
+        - caption: Members of crawl set worstcase-damaged · signed-out, created 2026-12-01 00:04 UTC
+  - region "worstcase · queue 2026-12-01 00:02 UTC":
+    - link "Open set worstcase · queue, 2026-12-01 00:02 UTC"
+    - link "Priorities of worstcase"
+    - region "Members of crawl set worstcase · queue, created 2026-12-01 00:02 UTC":
+      - table "Members of crawl set worstcase · queue, created 2026-12-01 00:02 UTC":
+        - caption: Members of crawl set worstcase · queue, created 2026-12-01 00:02 UTC
+  - region "sugempty · signed-out 2026-11-24 00:00 UTC":
+    - link "Open set sugempty · signed-out, 2026-11-24 00:00 UTC"
+    - link "Priorities of sugempty"
+    - region "Members of crawl set sugempty · signed-out, created 2026-11-24 00:00 UTC":
+      - table "Members of crawl set sugempty · signed-out, created 2026-11-24 00:00 UTC":
+        - caption: Members of crawl set sugempty · signed-out, created 2026-11-24 00:00 UTC
+  - region "sugview · signed-out 2026-11-24 00:00 UTC":
+    - link "Open set sugview · signed-out, 2026-11-24 00:00 UTC"
+    - link "Priorities of sugview"
+    - region "Members of crawl set sugview · signed-out, created 2026-11-24 00:00 UTC":
+      - table "Members of crawl set sugview · signed-out, created 2026-11-24 00:00 UTC":
+        - caption: Members of crawl set sugview · signed-out, created 2026-11-24 00:00 UTC
+  - region "featview · signed-out 2026-11-23 00:00 UTC":
+    - link "Open set featview · signed-out, 2026-11-23 00:00 UTC"
+    - link "Priorities of featview"
+    - region "Members of crawl set featview · signed-out, created 2026-11-23 00:00 UTC":
+      - table "Members of crawl set featview · signed-out, created 2026-11-23 00:00 UTC":
+        - caption: Members of crawl set featview · signed-out, created 2026-11-23 00:00 UTC
+  - region "fl6 · signed-out 2026-11-23 00:00 UTC":
+    - link "Open set fl6 · signed-out, 2026-11-23 00:00 UTC"
+    - link "Priorities of fl6"
+    - region "Members of crawl set fl6 · signed-out, created 2026-11-23 00:00 UTC":
+      - table "Members of crawl set fl6 · signed-out, created 2026-11-23 00:00 UTC":
+        - caption: Members of crawl set fl6 · signed-out, created 2026-11-23 00:00 UTC
+  - region "fla · signed-out 2026-11-23 00:00 UTC":
+    - link "Open set fla · signed-out, 2026-11-23 00:00 UTC"
+    - link "Priorities of fla"
+    - region "Members of crawl set fla · signed-out, created 2026-11-23 00:00 UTC":
+      - table "Members of crawl set fla · signed-out, created 2026-11-23 00:00 UTC":
+        - caption: Members of crawl set fla · signed-out, created 2026-11-23 00:00 UTC
+  - region "flw · signed-out 2026-11-23 00:00 UTC":
+    - link "Open set flw · signed-out, 2026-11-23 00:00 UTC"
+    - link "Priorities of flw"
+    - region "Members of crawl set flw · signed-out, created 2026-11-23 00:00 UTC":
+      - table "Members of crawl set flw · signed-out, created 2026-11-23 00:00 UTC":
+        - caption: Members of crawl set flw · signed-out, created 2026-11-23 00:00 UTC
+  - region "flx · signed-out 2026-11-23 00:00 UTC":
+    - link "Open set flx · signed-out, 2026-11-23 00:00 UTC"
+    - link "Priorities of flx"
+    - region "Members of crawl set flx · signed-out, created 2026-11-23 00:00 UTC":
+      - table "Members of crawl set flx · signed-out, created 2026-11-23 00:00 UTC":
+        - caption: Members of crawl set flx · signed-out, created 2026-11-23 00:00 UTC
+  - region "graphcolor · signed-out 2026-11-23 00:00 UTC":
+    - link "Open set graphcolor · signed-out, 2026-11-23 00:00 UTC"
+    - link "Priorities of graphcolor"
+    - region "Members of crawl set graphcolor · signed-out, created 2026-11-23 00:00 UTC":
+      - table "Members of crawl set graphcolor · signed-out, created 2026-11-23 00:00 UTC":
+        - caption: Members of crawl set graphcolor · signed-out, created 2026-11-23 00:00 UTC
+  - region "cmp · signed-out 2026-11-22 00:00 UTC":
+    - link "Open set cmp · signed-out, 2026-11-22 00:00 UTC"
+    - link "Priorities of cmp"
+    - region "Members of crawl set cmp · signed-out, created 2026-11-22 00:00 UTC":
+      - table "Members of crawl set cmp · signed-out, created 2026-11-22 00:00 UTC":
+        - caption: Members of crawl set cmp · signed-out, created 2026-11-22 00:00 UTC
+  - region "overview · signed-out 2026-11-22 00:00 UTC":
+    - link "Open set overview · signed-out, 2026-11-22 00:00 UTC"
+    - link "Priorities of overview"
+    - region "Members of crawl set overview · signed-out, created 2026-11-22 00:00 UTC":
+      - table "Members of crawl set overview · signed-out, created 2026-11-22 00:00 UTC":
+        - caption: Members of crawl set overview · signed-out, created 2026-11-22 00:00 UTC
+  - region "table · signed-out 2026-11-21 00:00 UTC":
+    - link "Open set table · signed-out, 2026-11-21 00:00 UTC"
+    - link "Priorities of table"
+    - region "Members of crawl set table · signed-out, created 2026-11-21 00:00 UTC":
+      - table "Members of crawl set table · signed-out, created 2026-11-21 00:00 UTC":
+        - caption: Members of crawl set table · signed-out, created 2026-11-21 00:00 UTC
+  - region "Other snapshots 2":
+    - region "2 snapshots outside any crawl set, newest first":
+      - table "2 snapshots outside any crawl set, newest first":
+        - caption: 2 snapshots outside any crawl set, newest first
