@@ -150,6 +150,12 @@ acceptance_criteria:
     it recomputes the image's SHA-256 and sends it only when the hash equals the entry in set.yaml or in the
     capture index; an index without `seed_id` and `content_sha256`, or with a `seed_id` other than the committed
     one, is refused before a key is resolved (a test alters one image and one index).
+  - >-
+    [review of rubric-core-two-personas] Given the pinned judge, when calibration starts, then the episode
+    check `check-content.ts` (or its successor under test/) passes on the rubric and personas, and a seeded
+    findability pair (a view where the persona's task control is present and one where it is removed) shows
+    the task reaches the judge: the two images score differently on findability. No graded session runs
+    against the rubric at a pin whose judge ignores applicability or tasks.
 steps:
   - id: research
     description: >-

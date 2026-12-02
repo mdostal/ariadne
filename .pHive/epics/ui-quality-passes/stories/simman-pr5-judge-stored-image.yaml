@@ -205,6 +205,13 @@ acceptance_criteria:
     and not a way to misuse the released version; and docs/ui-quality/owner-decisions.md in Ariadne shows the
     entry for an advisory, with the owner's answer or still `open` (an open entry gates nothing), before `gh pr
     create` runs.
+  - >-
+    [review of rubric-core-two-personas] Given a persona file with `tasks` and a judge run given `--view`, when the
+    prompt is built, then the persona header carries that view's task, or one line saying the persona has no
+    task on this view, and the rubric's severity definitions reach the prompt (unit tests on the built prompt).
+    Given a rubric or persona file with no `schema` key, an unknown severity value, an unknown criterion id
+    inside `applicability`, or a `tasks` value that is not a map of view ids to sentences, then the loader
+    refuses it with a message naming the file and the field (a fixture plants each).
 steps:
   - id: research
     description: >-

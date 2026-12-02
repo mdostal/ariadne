@@ -137,6 +137,12 @@ acceptance_criteria:
     accepted, then its state.json `seed_id` equals `git show HEAD:scenarios/ui-quality/seed.id` (never a root's own
     seed.id), it has no TEST-SEED or BUILD-OVERRIDE marker, and `data` is `fixture`; any other instance is refused
     before a key is resolved or an image is kept (a test plants each).
+  - >-
+    [review of rubric-core-two-personas] Given this story edits scenarios/ui-quality/rubric.yaml, when it
+    lands, then the rubric content check (anchors byte-identical to the design table, applicability shape,
+    cleanliness and readability on every row, touch-comfort on every phone row) lives under test/ and runs
+    in npm test; and job.failed is listed for feedback-recovery, so the missing retry after an internal error
+    is graded.
 steps:
   - id: research
     description: >-
