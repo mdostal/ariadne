@@ -1,0 +1,13 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T16:10:00Z"
+artifacts:
+  - scripts/ui-quality/gen-scenarios.ts
+  - scripts/ui-quality/capture.ts
+notes:
+  - "gen-scenarios.ts is pure: manifest entries, resolved sizes and the seed index in; goto-and-capture scenario documents out (checkScenario refuses any other act), written as JSON (valid YAML) under <root>/scenarios/, add-only."
+  - "capture.ts reuses judge-session.ts (checkState, checkWorktree, openSession, runChild, closeSession) and simman-smoke.ts (checkRunReport, checkPageOrigins, instanceOrigins, checkCaptureSize, deniedIn, denyStrings, pageText); its resolver throws, so no path can resolve a key, and runChild's allowlisted environment carries none."
+  - "Added beyond checkState: mode look, stub deny-all, the TEST-SEED and BUILD-OVERRIDE markers and test_seed, seed_id from git show HEAD (not the working tree), a 40-character build_sha; the pin is read from HEAD too."
+  - "A trial against a real look instance showed the full-page image is wider than the device whenever the page overflows horizontally (home at phone 1476x21978; the States table at every size), so simman-smoke.ts checkCaptureSize('full') does not fit capture: fullSizeProblem requires at least the viewport each way. The viewport image is still checked exactly. The trial capture root was deleted before the real run."
+  - "Runs whose images are kept are staged in the session folder and moved into the root only after the last run, the instance's content hash re-check and the worktree re-check, by link-then-unlink (never over a file); index.json is written last via a temporary name and rename."
+  - "The page-text check reads the page at any status (the not-found and error page states answer 404); simman-smoke.ts pageTextCheck treats a non-200 as a hit, so capture has its own GET."
