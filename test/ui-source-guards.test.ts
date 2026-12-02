@@ -14,11 +14,11 @@
 // itself contain the constructs it forbids.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COLOUR_LITERAL_EXCEPTIONS, INLINE_STYLE_EXCEPTIONS } from './ui-guard-exceptions.ts';
+import { COLOUR_LITERAL_LINE_EXCEPTIONS, COLOUR_TOKEN_FILES, excusedLines, INLINE_STYLE_EXCEPTIONS, matchedLines } from './ui-guard-exceptions.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const UI = join(REPO, 'ui');
@@ -54,12 +54,19 @@ function files(dir: string, re: RegExp = SOURCE_RE): string[] {
 // ---------- the style rules (hive-wiring-and-guards) ----------
 
 /** The files the style rules read: scripts and stylesheets under ui/app and ui/lib. */
-const GUARD_RE = /\.(ts|tsx|js|jsx|mjs|cjs|css)$/;
-/** The inline-style rule reads files that can hold JSX. */
-const JSX_RE = /\.(tsx|jsx)$/;
+const GUARD_RE = /\.(ts|tsx|js|jsx|mjs|cjs|css|scss|sass|less)$/;
+/** The inline-style rule reads the scripts (a style prop is JSX, or an element's style set from code). */
+const SCRIPT_RE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 // `(?<![\w-])`: a data-style={…} prop (FlowSteps, ScreenshotOverlay) is a data attribute, not a style prop.
-const INLINE_STYLE = { name: 'inline style', re: /(?<![\w-])style=\{/ };
-const COLOUR_LITERAL = { name: 'colour literal', re: /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\boklch\(|\boklab\(|\blab\(|\blch\(/ };
+// `(?<!\b(?:const|let|var)\s+)`: a variable named style is not a prop. Spaces and a line break may sit
+// around the `=`, so the rule runs over the whole text and reports the line where the prop starts.
+const INLINE_STYLE = { name: 'inline style', re: /(?<![\w-])(?<!\b(?:const|let|var)\s+)style\s*=\s*\{/ };
+const COLOUR_LITERAL = {
+  name: 'colour literal',
+  re: /#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(|\bhwb\(|\boklch\(|\boklab\(|\blab\(|\blch\(|\bcolor\(/i,
+};
+/** A custom-property declaration on one line, up to its `;` or the end of its block. */
+const CUSTOM_PROPERTY_DECL = /--[\w-]+\s*:[^;{}\n]*/g;
 /** The ten palette tokens of globals.css (ui-states-table AC7). */
 const PALETTE_VARS = [1, 2, 3, 4, 5].flatMap((n) => [`--relative-q${n}`, `--score-${n}`]);
 const PALETTE_VAR = { name: 'palette token', re: /var\((--(?:relative|score)[\w-]*)\)/g };
@@ -68,40 +75,52 @@ const PALETTE_HOME = 'app/globals.css';
 
 const toPosix = (p: string) => p.split(sep).join('/');
 
-interface GuardScan { found: string[]; walked: { app: number; lib: number }; usedStyle: Set<number>; usedColour: Set<string> }
+interface GuardScan {
+  /** "<rule>: <relative path>", once per file and rule. */
+  found: string[];
+  /** "<rule>: <relative path>:<line>", for every offending line (the message when `found` is not empty). */
+  where: string[];
+  walked: { app: number; lib: number };
+  usedStyle: Set<number>;
+  usedColourLines: Set<number>;
+  usedTokenFiles: Set<string>;
+}
 
 /** The inline-style, colour-literal and palette-token rules over every guarded file of ui/app and ui/lib. */
 function guardScan(uiRoot: string): GuardScan {
-  const found: string[] = [];
-  const walked = { app: 0, lib: 0 };
-  const usedStyle = new Set<number>();
-  const usedColour = new Set<string>();
-  const colourExcepted = new Set(COLOUR_LITERAL_EXCEPTIONS.map((e) => e.file));
+  const g: GuardScan = { found: [], where: [], walked: { app: 0, lib: 0 }, usedStyle: new Set(), usedColourLines: new Set(), usedTokenFiles: new Set() };
+  const tokenFiles = new Set(COLOUR_TOKEN_FILES.map((e) => e.file));
+  const report = (rule: string, rel: string, lineNos: number[]) => {
+    if (lineNos.length === 0) return;
+    g.found.push(`${rule}: ${rel}`);
+    for (const n of lineNos) g.where.push(`${rule}: ${rel}:${n + 1}`);
+  };
   for (const sub of ['app', 'lib'] as const) {
     for (const f of files(join(uiRoot, sub), GUARD_RE)) {
-      walked[sub]++;
+      g.walked[sub]++;
       const rel = toPosix(relative(uiRoot, f));
       const text = readFileSync(f, 'utf8');
-      if (JSX_RE.test(f)) {
-        // Each excepted line excuses one line with exactly its text; any other style prop is reported.
-        let bad = false;
-        for (const line of text.split('\n')) {
-          if (!INLINE_STYLE.re.test(line)) continue;
-          const i = INLINE_STYLE_EXCEPTIONS.findIndex((e, k) => !usedStyle.has(k) && e.file === rel && e.text === line.trim());
-          if (i < 0) bad = true;
-          else usedStyle.add(i);
-        }
-        if (bad) found.push(`${INLINE_STYLE.name}: ${rel}`);
+      const lines = text.split('\n');
+      if (SCRIPT_RE.test(f)) {
+        const hit = matchedLines(text, INLINE_STYLE.re);
+        const excused = excusedLines(rel, lines, hit, INLINE_STYLE_EXCEPTIONS, g.usedStyle);
+        report(INLINE_STYLE.name, rel, [...new Set(hit)].filter((i) => !excused.has(i)));
       }
-      if (COLOUR_LITERAL.re.test(text)) {
-        if (colourExcepted.has(rel)) usedColour.add(rel);
-        else found.push(`${COLOUR_LITERAL.name}: ${rel}`);
-      }
-      if ([...text.matchAll(PALETTE_VAR.re)].some((m) => !PALETTE_VARS.includes(m[1]))) found.push(`${PALETTE_VAR.name}: ${rel}`);
-      if (rel !== PALETTE_HOME && PALETTE_DECL.re.test(text)) found.push(`${PALETTE_DECL.name}: ${rel}`);
+      // In a token-declaring stylesheet a literal may stand inside a custom-property declaration only.
+      const isTokenFile = tokenFiles.has(rel);
+      const colourHit: number[] = [];
+      lines.forEach((line, i) => {
+        if (!COLOUR_LITERAL.re.test(line)) return;
+        if (isTokenFile && !COLOUR_LITERAL.re.test(line.replace(CUSTOM_PROPERTY_DECL, ''))) g.usedTokenFiles.add(rel);
+        else colourHit.push(i);
+      });
+      const colourExcused = excusedLines(rel, lines, colourHit, COLOUR_LITERAL_LINE_EXCEPTIONS, g.usedColourLines);
+      report(COLOUR_LITERAL.name, rel, colourHit.filter((i) => !colourExcused.has(i)));
+      report(PALETTE_VAR.name, rel, lines.flatMap((l, i) => ([...l.matchAll(PALETTE_VAR.re)].some((m) => !PALETTE_VARS.includes(m[1])) ? [i] : [])));
+      if (rel !== PALETTE_HOME) report(PALETTE_DECL.name, rel, lines.flatMap((l, i) => (PALETTE_DECL.re.test(l) ? [i] : [])));
     }
   }
-  return { found, walked, usedStyle, usedColour };
+  return g;
 }
 
 /** Every violation under `uiRoot`, as "<rule>: <relative path>". */
@@ -176,22 +195,53 @@ test('hive-wiring-and-guards: the style rules walk every script and stylesheet o
   assert.ok(g.walked.lib > 0, 'the walk sees ui/lib');
   // The metric of the story: this number equals `git ls-files ui/app ui/lib | wc -l` on a clean tree.
   t.diagnostic(`style rules walked ${g.walked.app + g.walked.lib} files (ui/app ${g.walked.app}, ui/lib ${g.walked.lib})`);
-  assert.deepEqual(g.found, []);
+  assert.deepEqual(g.found, [], g.where.join('\n'));
+});
+
+/** The top-level folders of ui/ that hold source, and the folders that hold none (build output, deps). */
+const UI_SOURCE_DIRS = ['app', 'e2e', 'lib', 'scripts'];
+const UI_NON_SOURCE_DIRS = new Set([...SKIP_DIRS, 'public']);
+const sourceDirs = (uiRoot: string) =>
+  readdirSync(uiRoot).filter((n) => statSync(join(uiRoot, n)).isDirectory() && !UI_NON_SOURCE_DIRS.has(n)).sort();
+
+test('hive-wiring-and-guards: ui/ has exactly the top-level source folders the guards expect', () => {
+  // The style rules walk app and lib; the use-server rule and the motion guard walk all of ui/. A new
+  // top-level folder (ui/components, say) fails here until the guards and the ui-guard-coverage concern
+  // are brought to cover it, so no folder of source is left outside the style rules unnoticed.
+  assert.deepEqual(sourceDirs(UI), UI_SOURCE_DIRS);
+  // Planted: a new top-level folder in a copy of ui/ is seen (and would fail the assertion above).
+  const copy = cleanCopy();
+  mkdirSync(join(copy, 'components'));
+  mkdirSync(join(copy, 'node_modules'));
+  assert.deepEqual(sourceDirs(copy), ['app', 'components', 'e2e', 'lib']);
 });
 
 test('hive-wiring-and-guards: every written exception has a reason and still matches the tree', () => {
   const g = guardScan(UI);
-  for (const e of [...INLINE_STYLE_EXCEPTIONS, ...COLOUR_LITERAL_EXCEPTIONS]) assert.ok(e.reason.trim().length > 20, `${e.file}: the exception has a reason`);
-  // An inline-style entry matches exactly one style prop; a stale entry (the prop moved away) fails here.
+  for (const e of [...INLINE_STYLE_EXCEPTIONS, ...COLOUR_TOKEN_FILES, ...COLOUR_LITERAL_LINE_EXCEPTIONS]) {
+    assert.ok(e.reason.trim().length > 20, `${e.file}: the exception has a reason`);
+  }
+  // A line entry excuses exactly one line; a stale entry (the line changed or moved away) fails here.
   INLINE_STYLE_EXCEPTIONS.forEach((e, i) => assert.ok(g.usedStyle.has(i), `inline-style exception ${e.file}:${e.line} matches a line of the tree`));
-  for (const e of COLOUR_LITERAL_EXCEPTIONS) assert.ok(g.usedColour.has(e.file), `colour-literal exception ${e.file} still holds a literal`);
+  COLOUR_LITERAL_LINE_EXCEPTIONS.forEach((e, i) => assert.ok(g.usedColourLines.has(i), `colour-literal exception ${e.file}:${e.line} matches a line of the tree`));
+  for (const e of COLOUR_TOKEN_FILES) assert.ok(g.usedTokenFiles.has(e.file), `${e.file} still declares a colour token`);
+  // Five files in all, as at 7567073: the four token stylesheets and AppGraph's canvas fallbacks.
+  const excepted = new Set([...COLOUR_TOKEN_FILES.map((e) => e.file), ...COLOUR_LITERAL_LINE_EXCEPTIONS.map((e) => e.file)]);
+  assert.equal(excepted.size, 5);
 });
 
 test('hive-wiring-and-guards: a planted inline style, colour literal or palette token in a temp copy is reported, with no list edited', () => {
   const plants: [string, string, string][] = [
     ['app/planted-i.tsx', 'export const I = () => <div style={{}} />;', 'inline style'],
+    ['app/planted-i2.tsx', 'export const I2 = () => <div style ={{}} />;', 'inline style'],
+    ['app/planted-i3.tsx', 'export const I3 = () => <div style= {{}} />;', 'inline style'],
+    ['app/planted-i4.tsx', 'export const I4 = () => <div\n  style=\n  {{ top: 0 }}\n/>;', 'inline style'],
+    ['lib/planted-i5.ts', 'export const i5 = (el: { style: object }) => { el.style = { top: 0 }; };', 'inline style'],
     ['lib/planted-j.ts', 'export const J = "#ff0000";', 'colour literal'],
+    ['lib/planted-j2.ts', 'export const J2 = "#FF0000";', 'colour literal'],
     ['app/planted-k.css', '.k { color: rgb(255 0 0); }', 'colour literal'],
+    ['app/planted-k2.css', '.k2 { color: hwb(0 0% 0%); }', 'colour literal'],
+    ['app/planted-k3.css', '.k3 { color: color(srgb 1 0 0); }', 'colour literal'],
     ['app/planted-l.css', '.l { color: var(--score-9); }', 'palette token'],
     ['lib/planted-m.css', '.m { --score-1: red; }', 'palette token declared outside globals.css'],
   ];
@@ -210,12 +260,37 @@ test('hive-wiring-and-guards: a planted inline style, colour literal or palette 
   const copy2 = cleanCopy();
   writeFileSync(join(copy2, 'app', 'components', 'graph-extra.css'), '.x { --graph-node-fill: #dfe3e5; }');
   assert.deepEqual(scan(copy2), ['colour literal: app/components/graph-extra.css']);
-  // Look-alikes that are not violations: a data-style prop, a ten-token reference, an id link.
+  // Look-alikes that are not violations: a data-style prop, a variable named style, a ten-token
+  // reference, an id link.
   const copy3 = cleanCopy();
   writeFileSync(
     join(copy3, 'app', 'lookalikes.tsx'),
     'export const L = ({ s }: { s: string }) => <a href="#main" className="score-1" data-style={s}>x</a>;\n' +
-      'export const token = "var(--score-5)";\n',
+      'export const token = "var(--score-5)";\n' +
+      'export function M() { const style = { gap: 1 }; return style; }\n',
   );
   assert.deepEqual(scan(copy3), []);
+});
+
+test('hive-wiring-and-guards: a colour literal in an excepted file, outside its allowance, is reported', () => {
+  const plants: [string, string][] = [
+    // AppGraph.tsx: outside its twelve fallback lines.
+    ['app/components/AppGraph.tsx', 'export const planted = "#ff0000";'],
+    // AppGraph.tsx: a second copy of an excepted fallback line.
+    ['app/components/AppGraph.tsx', 'const again = {\n    ink: v("--ink", "#1e2225"),\n};'],
+    // The token stylesheets: a literal in a rule, not in a custom-property declaration.
+    ['app/components/graph.css', '.planted { color: #ff0000; }'],
+    ['app/globals.css', '.planted { background: rgba(255, 0, 0, 0.5); }'],
+    ['app/sets/[setId]/flows/flows.css', '.planted { --ok: #ffffff; border-color: #ff0000; }'],
+    ['app/components/ScreenshotOverlay.css', '.planted {\n  color: #ffffff;\n}'],
+  ];
+  for (const [path, code] of plants) {
+    const copy = cleanCopy();
+    appendFileSync(join(copy, path), `\n${code}\n`);
+    assert.deepEqual(scan(copy), [`colour literal: ${path}`], `${path}: ${code}`);
+  }
+  // A new token declaration in a token stylesheet is allowed: that is where colours are written.
+  const copy = cleanCopy();
+  appendFileSync(join(copy, 'app', 'components', 'graph.css'), '\n.graph-root { --graph-node-ring: #123456; }\n');
+  assert.deepEqual(scan(copy), []);
 });

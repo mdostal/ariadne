@@ -68,12 +68,13 @@ tech_stack:
     tsx: "^4.20.0"
     next: "16.4.6"
     react: "19.2.8"
+    cytoscape: "3.35.0"
+    elkjs: "0.10.2 (root), 0.12.1 (ui)"
+    "@axe-core/playwright": "4.14.0"
+    colorjs.io: "0.7.1"
+    driver.js: "1.14.0"
   planned:   # from D0, not yet in the repo
-    - "@axe-core/playwright"
     - "accessibility-checker (IBM)"
-    - colorjs.io
-    - cytoscape + elkjs
-    - driver.js
     - "@playwright/mcp"
     - "PostHog API (real-traffic edge weights, later)"
     - "Tauri (desktop shell, Pantheon pattern)"

@@ -5,9 +5,11 @@
 // a reason, and nowhere else.
 //
 // Paths are relative to ui/. `line` is where the use stood at 7567073 (it is documentation; the guard
-// matches on `text`, the whole trimmed source line). An inline-style or motion entry excuses ONE line
-// with exactly that text, so a second copy of an excepted line still fails. A colour-literal entry
-// excuses a whole file.
+// matches on `text`, the whole trimmed source line). A line entry (inline style, colour literal,
+// motion) excuses ONE line with exactly that text, so a second copy of an excepted line, or a new
+// line anywhere else in the same file, still fails. No entry excuses a whole file: the four
+// token-declaring stylesheets may hold a colour literal only inside a custom-property declaration
+// (`--name: …;`), and any other literal in them fails unless a line entry names it.
 // Spec: .pHive/epics/ui-quality-passes/specs/hive-wiring-and-guards.feature
 
 export interface LineException { file: string; line: number; text: string; reason: string }
@@ -37,13 +39,44 @@ export const INLINE_STYLE_EXCEPTIONS: readonly LineException[] = [
   },
 ];
 
-/** Colour literal: exactly the five files that held literals at 7567073. */
-export const COLOUR_LITERAL_EXCEPTIONS: readonly FileException[] = [
+/**
+ * Colour literal, the stylesheets that declare colour tokens: a literal is allowed in these files only
+ * inside a custom-property declaration (`--name: <value>;`). Any other literal in them fails, unless a
+ * line entry below names it.
+ */
+export const COLOUR_TOKEN_FILES: readonly FileException[] = [
   { file: 'app/globals.css', reason: 'The home of every colour token, palette and ink: the values have to be written somewhere, and this is the one place.' },
   { file: 'app/components/graph.css', reason: 'Declares the graph component tokens (--graph-node-fill, --graph-edge-performed, --graph-edge-inferred) in light and dark.' },
-  { file: 'app/components/ScreenshotOverlay.css', reason: 'The overlay inks (--ov-ink, --ov-halo) and the halo and hatch drawn over a screenshot, which must read on any page colour, not on the theme.' },
+  { file: 'app/components/ScreenshotOverlay.css', reason: 'Declares the overlay inks (--ov-ink, --ov-halo), which must read on any screenshot, not on the theme.' },
   { file: 'app/sets/[setId]/flows/flows.css', reason: 'Declares the overlay inks (--ov-ink, --ov-halo) for the flow-steps legend and thumbnails outside the overlay root.' },
-  { file: 'app/components/AppGraph.tsx', reason: 'Lines 150-163: fallback values for tokens read with getComputedStyle for the canvas, used only when a token is unset; the tokens themselves live in the stylesheets.' },
+];
+
+const APPGRAPH_REASON =
+  'A fallback value for a token read with getComputedStyle for the canvas, used only when the token is unset; ' +
+  'the token itself lives in a stylesheet.';
+
+/**
+ * Colour literal, single lines: AppGraph's twelve canvas fallbacks (lines 150-163 at 7567073) and the four
+ * ScreenshotOverlay.css lines that paint the overlay outside a token declaration. With COLOUR_TOKEN_FILES
+ * these are the five files that held literals at 7567073; no sixth file is excepted.
+ */
+export const COLOUR_LITERAL_LINE_EXCEPTIONS: readonly LineException[] = [
+  { file: 'app/components/AppGraph.tsx', line: 150, text: 'ink: v("--ink", "#1e2225"),', reason: APPGRAPH_REASON },
+  { file: 'app/components/AppGraph.tsx', line: 151, text: 'inkSoft: v("--steel-text", "#5a636c"),', reason: APPGRAPH_REASON },
+  { file: 'app/components/AppGraph.tsx', line: 152, text: 'paper: v("--paper", "#eaecec"),', reason: APPGRAPH_REASON },
+  { file: 'app/components/AppGraph.tsx', line: 153, text: 'raised: v("--paper-raised", "#f4f5f5"),', reason: APPGRAPH_REASON },
+  { file: 'app/components/AppGraph.tsx', line: 154, text: 'hair: v("--hair", "#c7cdd0"),', reason: APPGRAPH_REASON },
+  { file: 'app/components/AppGraph.tsx', line: 155, text: 'steel: v("--steel", "#6b7580"),', reason: APPGRAPH_REASON },
+  { file: 'app/components/AppGraph.tsx', line: 156, text: 'brass: v("--brass", "#a8783a"),', reason: APPGRAPH_REASON },
+  { file: 'app/components/AppGraph.tsx', line: 157, text: 'fill: v("--graph-node-fill", "#dfe3e5"),', reason: APPGRAPH_REASON },
+  { file: 'app/components/AppGraph.tsx', line: 158, text: 'performed: v("--graph-edge-performed", "#0072b2"),', reason: APPGRAPH_REASON },
+  { file: 'app/components/AppGraph.tsx', line: 159, text: 'inferred: v("--graph-edge-inferred", "#d55e00"),', reason: APPGRAPH_REASON },
+  { file: 'app/components/AppGraph.tsx', line: 162, text: 'relative: STEPS.map((s) => v(`--relative-q${s}`, v("--graph-node-fill", "#dfe3e5"))),', reason: APPGRAPH_REASON },
+  { file: 'app/components/AppGraph.tsx', line: 163, text: 'score: STEPS.map((s) => v(`--score-${s}`, v("--graph-node-fill", "#dfe3e5"))),', reason: APPGRAPH_REASON },
+  { file: 'app/components/ScreenshotOverlay.css', line: 117, text: 'background-image: repeating-linear-gradient(45deg, rgba(30, 34, 37, 0.55) 0 2px, rgba(255, 255, 255, 0.35) 2px 6px);', reason: 'The hatched outline style: ink and halo stripes that must read on any screenshot, not on the theme.' },
+  { file: 'app/components/ScreenshotOverlay.css', line: 130, text: 'color: #ffffff;', reason: 'White text on the ink-filled item tag; the overlay draws over the screenshot, not the theme.' },
+  { file: 'app/components/ScreenshotOverlay.css', line: 146, text: '.ov-tag[data-selected] { background: #ffffff; color: var(--ov-ink); box-shadow: inset 0 0 0 1px var(--ov-ink); z-index: 1; }', reason: 'The selected tag inverts to a white ground under the ink; it reads on any screenshot.' },
+  { file: 'app/components/ScreenshotOverlay.css', line: 165, text: 'color: #ffffff;', reason: 'White text on the ink-filled fold tag; the overlay draws over the screenshot, not the theme.' },
 ];
 
 const SWEEP_REASON = 'The progress bar is the one thing that animates (locked decision of ui-quality-passes).';
@@ -66,3 +99,28 @@ export const MOTION_EXCEPTIONS: readonly LineException[] = [
     reason: 'Turns the sweep off under reduced motion; it stops the one allowed animation and starts none.',
   },
 ];
+
+/**
+ * The lines of a file (0-based indices into `lines`) that line exceptions excuse, out of the `matched`
+ * lines a rule hit. Each exception excuses one line with exactly its text (the first one met); `used`
+ * collects the indices of the exceptions that excused a line, so a test can find stale entries.
+ */
+export function excusedLines(rel: string, lines: readonly string[], matched: Iterable<number>, exceptions: readonly LineException[], used: Set<number>): Set<number> {
+  const excused = new Set<number>();
+  for (const i of [...new Set(matched)].sort((a, b) => a - b)) {
+    const k = exceptions.findIndex((e, j) => !used.has(j) && e.file === rel && e.text === lines[i].trim());
+    if (k >= 0) {
+      used.add(k);
+      excused.add(i);
+    }
+  }
+  return excused;
+}
+
+/** The 0-based line of every match of `re` (made global) in `text`; a match may span lines. */
+export function matchedLines(text: string, re: RegExp): number[] {
+  const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`);
+  const out: number[] = [];
+  for (const m of text.matchAll(g)) out.push(text.slice(0, m.index).split('\n').length - 1);
+  return out;
+}

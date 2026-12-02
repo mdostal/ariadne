@@ -103,20 +103,26 @@ concerns:
   - id: ui-guard-coverage
     name: UI source guards cover every file
     description: >
-      Every file under ui/ is covered by the walking source guards (test/ui-source-guards.test.ts:
-      no raw-HTML sink, eval or Function constructor, no inline style, no colour literal, palette
-      tokens only) and by the motion guard (test/ui-motion-guard.test.ts: nothing animates beyond
-      the progress bar), because it exists, with no list to edit. An exception is a written entry
-      in test/ui-guard-exceptions.ts with a reason, never a skip in a test.
+      Every script and stylesheet under ui/app and ui/lib is covered by the walking source guards
+      (test/ui-source-guards.test.ts: no raw-HTML sink, eval or Function constructor, no inline
+      style, no colour literal, palette tokens only), and every script, stylesheet and markup file
+      under ui/ by the motion guard (test/ui-motion-guard.test.ts: nothing animates beyond the
+      progress bar) and the no-Server-Action rule, because it exists, with no list to edit. The
+      top-level folders of ui/ are pinned (app, e2e, lib, scripts, plus build output and public), so
+      a new folder fails until the guards are brought to cover it. An exception is a written entry
+      in test/ui-guard-exceptions.ts with a reason, one line each, never a whole file and never a
+      skip in a test.
     applies_when: >
-      Story adds, moves or changes a file under ui/, or changes one of the guard tests or the
-      exception list
+      Story adds, moves or changes a file under ui/, adds a top-level folder under ui/, or changes
+      one of the guard tests or the exception list
     planning_prompt: >
       Does this story add an inline style, a colour literal, a palette token outside the ten, a
-      transition, an animation, smooth scrolling or an .animate( call? If it truly needs one, which
-      exception entry does it add to test/ui-guard-exceptions.ts, and what is the reason?
+      transition, an animation, smooth scrolling, a view transition or an .animate( call? Does it
+      add a folder at the top of ui/? If it truly needs an exception, which line entry does it add
+      to test/ui-guard-exceptions.ts, and what is the reason?
     implementation_checklist:
       - "The source guards and the motion guard hold with the story's new files, and no file list was added"
-      - "Any new exception is one entry in test/ui-guard-exceptions.ts with its file, line text and reason"
+      - "A new top-level folder under ui/ is added to the pinned set only together with a guard that walks it"
+      - "Any new exception is one line entry in test/ui-guard-exceptions.ts with its file, line text and reason"
       - "No guard assertion was weakened, skipped or narrowed to let a file through"
-      - "Colours come from the globals.css tokens; state changes are instant"
+      - "Colours come from the globals.css tokens or a component token declaration; state changes are instant"

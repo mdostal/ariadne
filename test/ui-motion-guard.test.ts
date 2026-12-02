@@ -1,8 +1,11 @@
 // hive-wiring-and-guards: "nothing animates beyond the progress bar" (a locked decision of the plan
-// ui-quality-passes) as a source guard. The guard walks every script and stylesheet under ui/ (outside
-// build output and test reports) and fails on five patterns: a CSS transition, an animation other than
-// the progress bar's `.job-bar .sweep` (ui/app/globals.css), `scroll-behavior: smooth`,
-// `behavior: "smooth"` and `.animate(`. Instant state changes (hover, pressed, selected) are not motion
+// ui-quality-passes) as a source guard. The guard walks every script, stylesheet and markup file under
+// ui/ (outside build output and test reports) and fails on the story's five patterns: a CSS transition,
+// an animation other than the progress bar's `.job-bar .sweep` (ui/app/globals.css),
+// `scroll-behavior: smooth`, `behavior: "smooth"` and `.animate(`. After review it also fails on the
+// other ways to animate: SVG (SMIL) animation elements, view transitions, Cytoscape animations, and the
+// other spellings of the two properties (quoted keys, vendor prefixes, style assignments, any case).
+// Instant state changes (hover, pressed, selected) are not motion
 // and are not this guard's business; React's useTransition and startTransition animate nothing and do
 // not match. The allowance is written in test/ui-guard-exceptions.ts with its reason.
 // Spec: .pHive/epics/ui-quality-passes/specs/hive-wiring-and-guards.feature
@@ -12,32 +15,61 @@ import { appendFileSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MOTION_EXCEPTIONS } from './ui-guard-exceptions.ts';
+import { excusedLines, matchedLines, MOTION_EXCEPTIONS } from './ui-guard-exceptions.ts';
 
 const UI = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'ui');
 const SKIP_DIRS = new Set(['node_modules', '.next', 'test-results', 'playwright-report']);
-/** Scripts and stylesheets: where motion can be written. */
-const MOTION_FILE_RE = /\.(ts|tsx|js|jsx|mjs|cjs|css)$/;
+/** Scripts, stylesheets and markup: where motion can be written. */
+const MOTION_FILE_RE = /\.(ts|tsx|js|jsx|mjs|cjs|css|scss|sass|less|svg|html)$/;
+
+/** A property name in a stylesheet or a style string, with an optional vendor prefix, in any case. */
+const cssProperty = (name: string) => new RegExp(`(?<![\\w$.-])(?:-[a-z]+-)?${name}(?:-[a-z]+)*\\s*:`, 'i');
+/** The same property in a style object (`transitionDuration:`, `WebkitTransition:`). */
+const camelKey = (name: string) => {
+  const cap = name[0].toUpperCase() + name.slice(1);
+  return new RegExp(`(?<![\\w$.])(?:Webkit|Moz|ms|O)?(?:${name}|${cap})(?:[A-Z]\\w*)?\\s*:`);
+};
+/** The property as a quoted key, a style["…"] index or a setProperty("…", …) argument. */
+const quoted = (name: string) => {
+  const cap = name[0].toUpperCase() + name.slice(1);
+  return new RegExp(`["'\`](?:-[a-z]+-)?(?:Webkit|Moz|ms|O)?(?:${name}|${cap})(?:-[a-z-]+|[A-Z]\\w*)?["'\`]\\s*[:\\],]`);
+};
+/** The property set on an element's style (`el.style.transition = …`). */
+const styleAssign = (name: string) => {
+  const cap = name[0].toUpperCase() + name.slice(1);
+  return new RegExp(`\\.style\\.(?:Webkit|Moz|ms|O)?(?:${name}|${cap})\\w*\\s*=(?!=)`);
+};
 
 /**
- * The five patterns, as they appear in source. `transition` and `animation` match as a property: in a
- * stylesheet or a style string (`transition: …`, `transition-duration: …`, `-webkit-animation: …`), in a
- * style object (`transition: "…"`, `transitionDuration: "…"`), or set on an element's style. The name is
- * not matched after a letter, `$` or `.`, so useTransition, startTransition and a `.transition` class
- * selector do not match.
+ * The motion patterns, as they appear in source. `transition` and `animation` match as a property (see
+ * the helpers above), never as part of an identifier, so useTransition, startTransition, a `.transition`
+ * class and Playwright's `animations: "disabled"` do not match. Each rule runs over the whole text of a
+ * file (an SVG element may span lines) and reports the line where the match starts.
  */
-const MOTION_RULES: { name: string; re: RegExp }[] = [
-  {
-    name: 'transition',
-    re: /(?<![\w$.])transition(?:-[a-z-]+|[A-Z]\w*)?\s*:|\.style\.transition\w*\s*=(?!=)|setProperty\(\s*["'`](?:-\w+-)?transition/,
-  },
+const MOTION_RULES: { name: string; res: RegExp[] }[] = [
+  { name: 'transition', res: [cssProperty('transition'), camelKey('transition'), quoted('transition'), styleAssign('transition')] },
   {
     name: 'animation',
-    re: /(?<![\w$.])animation(?:-[a-z-]+|[A-Z]\w*)?\s*:|@(?:-\w+-)?keyframes\b|\.style\.animation\w*\s*=(?!=)|setProperty\(\s*["'`](?:-\w+-)?animation/,
+    res: [cssProperty('animation'), camelKey('animation'), quoted('animation'), styleAssign('animation'), /@(?:-[a-z]+-)?keyframes\b/i],
   },
-  { name: 'scroll-behavior: smooth', re: /scroll-?behavior\s*:\s*["'`]?smooth/i },
-  { name: 'behavior: "smooth"', re: /(?<![\w-])behavior\s*:\s*["'`]smooth["'`]/ },
-  { name: '.animate(', re: /\.animate\s*\(/ },
+  { name: 'scroll-behavior: smooth', res: [/scroll-?behavior["'`]?\s*\]?\s*[:=,]\s*["'`]?smooth/i] },
+  { name: 'behavior: "smooth"', res: [/(?<![\w-])behavior["'`]?\s*:\s*["'`]smooth/] },
+  { name: '.animate(', res: [/\.animate\s*\(/] },
+  // Cytoscape: cy.animation(…) and a layout's or a call's `animate: true` (or "end"); cy.animate( is above.
+  { name: 'cytoscape animation', res: [/\.animation\s*\(/, /(?<![\w$.-])["'`]?animate["'`]?\s*:\s*(?:true\b|["'`]end["'`])/] },
+  // SVG (SMIL): <animate>, <animateTransform>, <animateMotion>, <animateColor>, and <set attributeName=…>
+  // (a <set> without attributeName animates nothing, and "/sets/<set>/…" in a comment is a path).
+  { name: 'SVG animation', res: [/<animate(?:Transform|Motion|Color)?(?=[\s/>])/, /<set\b[^<>]*?\battributeName\b/] },
+  {
+    name: 'view transition',
+    res: [
+      /@view-transition\b|::view-transition|(?<![\w-])view-transition-(?:name|class)\s*:/i,
+      /\bviewTransition(?:Name|Class)\s*:/,
+      /\bstartViewTransition\s*\(/,
+      /<(?:unstable_)?ViewTransition\b/,
+      /["'`]?\bviewTransition["'`]?\s*:\s*true\b/,
+    ],
+  },
 ];
 
 function files(dir: string): string[] {
@@ -53,29 +85,30 @@ function files(dir: string): string[] {
 
 const toPosix = (p: string) => p.split(sep).join('/');
 
-interface MotionScan { found: string[]; walked: number; used: Set<number> }
+interface MotionScan { found: string[]; where: string[]; walked: number; used: Set<number> }
 
 /**
- * Every motion pattern under `uiRoot`, as "<rule>: <relative path>" (once per file and rule). An
- * excepted line excuses one line with exactly its text, for every rule.
+ * Every motion pattern under `uiRoot`, as "<rule>: <relative path>" (once per file and rule), and as
+ * "<rule>: <relative path>:<line>" in `where`. An excepted line excuses one line with exactly its text,
+ * for every rule.
  */
 function motionScan(uiRoot: string): MotionScan {
-  const found: string[] = [];
-  const used = new Set<number>();
-  const all = files(uiRoot);
-  for (const f of all) {
+  const s: MotionScan = { found: [], where: [], walked: 0, used: new Set() };
+  for (const f of files(uiRoot)) {
+    s.walked++;
     const rel = toPosix(relative(uiRoot, f));
-    const hits = new Set<string>();
-    for (const line of readFileSync(f, 'utf8').split('\n')) {
-      const rules = MOTION_RULES.filter((r) => r.re.test(line));
-      if (rules.length === 0) continue;
-      const i = MOTION_EXCEPTIONS.findIndex((e, k) => !used.has(k) && e.file === rel && e.text === line.trim());
-      if (i >= 0) used.add(i);
-      else for (const r of rules) hits.add(r.name);
-    }
-    for (const r of MOTION_RULES) if (hits.has(r.name)) found.push(`${r.name}: ${rel}`);
+    const text = readFileSync(f, 'utf8');
+    const lines = text.split('\n');
+    const hits = MOTION_RULES.map((r) => [...new Set(r.res.flatMap((re) => matchedLines(text, re)))]);
+    const excused = excusedLines(rel, lines, hits.flat(), MOTION_EXCEPTIONS, s.used);
+    MOTION_RULES.forEach((r, k) => {
+      const bad = hits[k].filter((i) => !excused.has(i)).sort((x, y) => x - y);
+      if (bad.length === 0) return;
+      s.found.push(`${r.name}: ${rel}`);
+      for (const i of bad) s.where.push(`${r.name}: ${rel}:${i + 1}`);
+    });
   }
-  return { found, walked: all.length, used };
+  return s;
 }
 
 const scan = (uiRoot: string) => motionScan(uiRoot).found;
@@ -101,7 +134,7 @@ test('hive-wiring-and-guards: nothing under ui/ animates beyond the progress bar
   }
   assert.ok(files(UI).some((f) => toPosix(relative(UI, f)).startsWith('e2e/')), 'the walk sees ui/e2e');
   t.diagnostic(`motion guard walked ${g.walked} files under ui/`);
-  assert.deepEqual(g.found, []);
+  assert.deepEqual(g.found, [], g.where.join('\n'));
   // The allowance is the sweep and nothing else: each written line still matches, and has a reason.
   MOTION_EXCEPTIONS.forEach((e, i) => {
     assert.equal(e.file, 'app/globals.css');
@@ -126,6 +159,27 @@ test('hive-wiring-and-guards: each motion pattern planted in a temp copy of ui/ 
     ['app/planted-keyframes.css', '@keyframes fade { from { opacity: 0; } }\n', 'animation'],
     ['e2e/planted-scroll-to.ts', 'export const s = () => window.scrollTo({ top: 0, behavior: \'smooth\' });\n', 'behavior: "smooth"'],
     ['lib/planted-scroll-object.ts', 'export const o = { scrollBehavior: "smooth" };\n', 'scroll-behavior: smooth'],
+    // Review fixes: the other kinds of motion and the other spellings.
+    ['app/planted-svg-animate.tsx', 'export const A = () => <svg><rect><animate attributeName="x" to="10" dur="1s" /></rect></svg>;\n', 'SVG animation'],
+    ['app/planted-svg-transform.tsx', 'export const B = () => (\n  <svg><g><animateTransform\n    attributeName="transform" type="rotate" dur="1s" /></g></svg>\n);\n', 'SVG animation'],
+    ['app/planted-svg-motion.svg', '<svg xmlns="http://www.w3.org/2000/svg"><circle r="2"><animateMotion path="M0 0 L9 9" dur="2s"/></circle></svg>\n', 'SVG animation'],
+    ['app/planted-svg-set.tsx', 'export const C = () => <svg><rect><set\n  attributeName="fill" to="red" begin="1s" /></rect></svg>;\n', 'SVG animation'],
+    ['app/planted-view-transition.css', '@view-transition { navigation: auto; }\n', 'view transition'],
+    ['app/planted-view-transition-name.css', '.vt { view-transition-name: hero; }\n', 'view transition'],
+    ['lib/planted-start-view-transition.ts', 'export const v = (f: () => void) => document.startViewTransition(f);\n', 'view transition'],
+    ['app/planted-view-transition.tsx', 'import { unstable_ViewTransition as ViewTransition } from "react";\nexport const V = () => <ViewTransition><i /></ViewTransition>;\n', 'view transition'],
+    ['next.config.mjs', 'export default { output: "standalone", experimental: { viewTransition: true } };\n', 'view transition'],
+    ['lib/planted-quoted-key.ts', 'export const q = { "transition": "opacity 1s" };\n', 'transition'],
+    ['lib/planted-webkit.ts', 'export const w = { WebkitTransition: "opacity 1s" };\n', 'transition'],
+    ['lib/planted-style-index.ts', 'export const i = (el: HTMLElement) => { el.style["transition"] = "opacity 1s"; };\n', 'transition'],
+    ['lib/planted-set-property.ts', 'export const p = (el: HTMLElement) => el.style.setProperty("animation-duration", "1s");\n', 'animation'],
+    ['lib/planted-scroll-assign.ts', 'export const sa = (el: HTMLElement) => { el.style.scrollBehavior = "smooth"; };\n', 'scroll-behavior: smooth'],
+    ['lib/planted-scroll-index.ts', 'export const si = (el: HTMLElement) => { el.style["scrollBehavior"] = "smooth"; };\n', 'scroll-behavior: smooth'],
+    ['app/planted-upper.css', '.u { TRANSITION: opacity 1s; }\n', 'transition'],
+    ['app/planted-upper-animation.css', '.u { Animation-Name: spin; }\n', 'animation'],
+    ['lib/planted-cy-animation.js', 'export const ca = (cy) => cy.animation({ zoom: 2 }).play();\n', 'cytoscape animation'],
+    ['lib/planted-cy-layout.ts', 'export const layout = { name: "elk", animate: true };\n', 'cytoscape animation'],
+    ['lib/planted-cy-animate.js', 'export const cz = (cy) => cy.animate({ zoom: 2 });\n', '.animate('],
   ];
   for (const [path, code, rule] of plants) {
     const copy = cleanCopy();
@@ -150,6 +204,9 @@ test('hive-wiring-and-guards: React transitions, reduced-motion queries and disa
     'import { useTransition, startTransition } from "react";\n' +
       'export function L() { const [pending, start] = useTransition(); startTransition(() => {}); return pending ? null : <i />; }\n' +
       'export const shot = { animations: "disabled" as const, reducedMotion: "reduce" };\n' +
+      'export const layout = { name: "elk", animate: false };\n' +
+      'export const path = "/sets/<set>/flows/<flow id>"; // and /sets/<set A>\n' +
+      'export const transitions = [{ from: 1, to: 2 }];\n' +
       '// no transition and no animation here: state changes are instant.\n',
   );
   writeFileSync(join(copy, 'app', 'lookalikes.css'), '@media (prefers-reduced-motion: reduce) { .z { color: var(--ink); } }\n.transition-free:hover { color: var(--ink); }\n');

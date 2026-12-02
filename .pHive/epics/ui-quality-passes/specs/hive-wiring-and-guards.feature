@@ -135,3 +135,58 @@ Feature: Hive wiring for a built UI, source guards that walk the tree, and a gua
     Then both exit 0
     And no file under ui/ or src/ changed
     And git status shows only the story's seven files, beside its spec and step markers
+
+  # ---------- Review fixes (review of 755bed5: NEEDS_FIXES) ----------
+  Scenario Outline: A colour literal in an excepted file, outside its allowance, fails
+    Given a temporary copy of ui/app and ui/lib
+    When <code> is appended to <path>
+    Then the guard reports "colour literal: <path>"
+
+    Examples:
+      | path                                  | code                                             |
+      | app/components/AppGraph.tsx           | a literal outside the twelve fallback lines      |
+      | app/components/AppGraph.tsx           | a second copy of an excepted fallback line       |
+      | app/components/graph.css              | a literal in a rule, not a token declaration     |
+      | app/globals.css                       | a literal in a rule, not a token declaration     |
+      | app/sets/[setId]/flows/flows.css      | a literal beside a token declaration on one line |
+      | app/components/ScreenshotOverlay.css  | a third copy of an excepted literal line         |
+
+  Scenario: A new token declaration in a token stylesheet is allowed
+    Given a temporary copy of ui/app and ui/lib
+    When a rule declaring --graph-node-ring: #123456 is appended to graph.css
+    Then the guard reports nothing
+
+  Scenario Outline: Every spelling of a style prop is an inline style
+    Given a temporary copy of ui/app and ui/lib
+    When a file holding <form> is planted
+    Then the guard reports "inline style: <relative path>"
+    And a variable named style is not reported
+
+    Examples:
+      | form                         |
+      | style={…}                    |
+      | style ={…}                   |
+      | style= {…}                   |
+      | style= with { on a new line  |
+      | el.style = {…}               |
+
+  Scenario Outline: The other kinds of motion are caught
+    Given a temporary copy of ui/ that scans clean
+    When a file holding <example> is planted
+    Then the motion guard reports exactly "<rule>: <path>"
+
+    Examples:
+      | example                                                | rule                    |
+      | <animate>, <animateTransform>, <animateMotion>, <set attributeName> | SVG animation |
+      | @view-transition, view-transition-name, startViewTransition(, <ViewTransition>, viewTransition: true in next.config.mjs | view transition |
+      | "transition":, WebkitTransition:, style["transition"], TRANSITION: | transition   |
+      | setProperty("animation-duration", …), Animation-Name:  | animation               |
+      | el.style.scrollBehavior = "smooth", style["scrollBehavior"] = "smooth" | scroll-behavior: smooth |
+      | cy.animation(…), animate: true                         | cytoscape animation     |
+      | cy.animate(…)                                          | .animate(               |
+
+  Scenario: ui/ has exactly the top-level source folders the guards expect
+    Given ui/
+    When its top-level folders other than build output, dependencies, test reports and public are listed
+    Then they are exactly app, e2e, lib and scripts
+    And a new folder such as ui/components is seen and fails the assertion
