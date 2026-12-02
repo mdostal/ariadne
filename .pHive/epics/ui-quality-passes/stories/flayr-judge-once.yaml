@@ -1,0 +1,159 @@
+id: flayr-judge-once
+epic: ui-quality-passes
+title: Judge the whole flayr signed-out set once, from its stored screenshots, after every Ariadne fix has landed
+status: pending
+complexity: high
+methodology: bdd
+step: 10
+depends_on:
+- final-grade-scorecard
+- calibration-run
+metric:
+  applies: true
+  name: ui_quality.flayr.images_judged
+  direction: up
+  unit: ratio
+  baseline: 0
+  target: 1
+  window: story close
+  source:
+    kind: manual
+    ref: Ratio of judged tiles to tiles produced by the story's tiling of the 2026-12-01 set (216, 235 and 253 states),
+      recorded before the session; the target is 1 (every tile judged once). Record beside it the session spend
+      and the plan total from the ledger, which must stay under USD 100.
+  verify_at: story test step
+  owner: tester
+description: 'Owner decision of 2026-12-02 (planner decision 23): the whole flayr signed-out crawl is judged by
+  the hosted model, once, and only after this plan''s implementation and fix rounds have landed, so that the costly
+  run happens a single time on settled tooling and produces changes worth making to flayr. The total plan spend,
+  this run included, stays under USD 100.
+
+  The run judges the screenshots the crawl already stored (runs/flayr-signed-out-{desktop,tablet,mobile}-2026120*
+  of set flayr-signed-out-set-20261201T220412Z, read-only), so it sends no new request to flayr. Each masked full-page
+  screenshot is cut into viewport-height tiles that stand for the scroll stops; tiles are judged with the judge
+  model and settings calibration-run chose, under the personas that match each member (desktop, tablet, phone).
+  Its output is a flayr judging record and a findings report for the owner''s sample-build pass (triage t-062),
+  kept apart from Ariadne''s own findings and scorecards.
+
+
+  DO: tile the stored screenshots; project the spend; judge every tile once through judge-session.ts; write the
+  flayr record and report.
+
+  DO NOT: crawl flayr again or send any request to it; judge a signed-in run; write to docs/ui-quality/findings.json
+  or any Ariadne scorecard; re-judge without a recorded judge failure; exceed the USD 100 plan ceiling.
+
+  '
+acceptance_criteria:
+- Given final-grade-scorecard and calibration-run are complete, when this story starts, then it reads the judge
+  model, prompt hash, rubric hash and SimMan pin they recorded and uses exactly those; it refuses to start if any
+  is missing or if the pinned judge ignores applicability or tasks (calibration-run's check).
+- Given the three member run folders, when the tiles are made, then each state's stored screenshot is cut into tiles
+  of the member's viewport size (top to bottom, a last partial tile padded, at most a fixed cap of tiles per state
+  recorded in the story's record), every tile is a new file under /pantheon scratch with its source image hash,
+  state id, member and tile index, and no file in the run folders changes (hashes before and after).
+- Given the tiles, when the session is projected, then the projection (tiles x asks x the measured cost per ask
+  from calibration-run, plus retries at the worst case) and the ledger's current total are printed before any call;
+  if the projection would take the plan total over USD 100 the story stops and reports the options (fewer tiles
+  per state, fewer asks, a subset of members) to the owner instead of judging.
+- 'Given the session, when it runs, then every call goes through scripts/ui-quality/judge-session.ts and the ledger
+  (worst case until each report passes its checks; measured usage only when plausible), with the per-persona applicability
+  the story defines for flayr (decided with the ui-designer and written to a flayr rubric overlay file, never chosen
+  by the model), and the run is resumable: an interrupted session continues from the last judged tile without re-judging
+  it.'
+- Given flayr is a different target from Ariadne's UI, when findings are written, then they go to a flayr judging
+  record and a flayr findings file under docs/runs/ (or a path the story names), never to docs/ui-quality/findings.json
+  or any Ariadne scorecard; finding ids use the same rule as findings.ts with a target field; text, region and note
+  obey the C12 character rules.
+- Given the judging record, when the report is written, then it groups confirmed-by-median blocker and major findings
+  by flayr route and member, links each to its tile and source screenshot path, states unscored cells, the model
+  version, the SimMan SHA and the total spend, and is readable by the owner as the starting point of the sample-build
+  pass (t-062).
+- '[owner, 2026-12-02] Given the decision to judge flayr once, when this story runs, then it runs a single full
+  session; a re-judge of any part needs a recorded reason (a judge failure, not a change of mind) and its spend
+  is reported separately.'
+- '[SEC] Given flayr screenshots go to a hosted model under the owner''s decision, when tiles are sent, then only
+  tiles of the signed-out set are sent (no signed-in run, no credential, no cookie value, no URL query string in
+  any prompt), masked regions stay masked, and every prompt carries the untrusted-image rule of the judge.'
+- Given the finished story, when `scripts/env.sh node scripts/test-shard.mjs 1/3`, `2/3`, `3/3` and `npm run typecheck`
+  run, then all exit 0, and the tiling and projection code has unit tests that need no key.
+steps:
+- id: research
+  description: Read planner decision 23, calibration-run's and final-grade-scorecard's records, the judge-session
+    runner, the stored flayr screenshots (format, size, masking) and the rubric; decide the tiling cap and the flayr
+    applicability with the ui-designer.
+  agent: researcher
+- id: behavior-spec
+  description: Write the Gherkin spec from the acceptance criteria.
+  agent: tester
+- id: implement
+  description: Tiling script, flayr rubric overlay, projection and the session wrapper over judge-session.ts, the
+    record and the report.
+  agent: developer
+- id: designer-confirm
+  agent: ui-designer
+  description: The ui-designer confirms the flayr applicability overlay and the tiling cap, and reads a sample of
+    tiles before the session.
+- id: test
+  description: Unit tests for tiling and projection (no key); one dry projection on the real set; then the single
+    session.
+  agent: tester
+- id: review
+  description: Reviewer checks the criteria, the spend against the ceiling, and that no Ariadne file or the run
+    folders changed.
+  agent: reviewer
+- id: integrate
+  description: Commit the record and the report (no images) on the plan branch.
+  agent: developer
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack:
+    language: typescript (tsx, no build)
+    judge: simman judge at the pin, through scripts/ui-quality/judge-session.ts and the ledger
+  key_files:
+  - path: scripts/ui-quality/judge-session.ts
+    purpose: the session runner every tile goes through (reserve, judge, check, settle)
+  - path: scripts/ui-quality/ledger.ts
+    purpose: usageProblem and the ceiling
+  - path: scripts/ui-quality/findings.ts
+    purpose: the finding id rule and character rules, reused with a target field
+  - path: scenarios/ui-quality/rubric.yaml
+    purpose: the criteria and anchors; flayr applicability goes in an overlay
+  - path: scenarios/ui-quality/personas/
+    purpose: the desktop and phone personas mapped to the members
+  - path: scenarios/ui-quality/spend-limits.json
+    purpose: the USD 100 ceiling
+  flayr_set: runs/sets/flayr-signed-out-set-20261201T220412Z in /pantheon/code/worktrees/ariadne/lane-measure (measured
+    2026-12-02)
+files_to_modify:
+- file: scripts/ui-quality/flayr-tiles.ts
+  change: 'NEW: cut stored screenshots into viewport tiles, with a record'
+- file: scripts/ui-quality/flayr-judge.ts
+  change: 'NEW: projection, session over judge-session.ts, record and report'
+- file: scenarios/ui-quality/flayr-rubric-overlay.yaml
+  change: 'NEW: per-persona applicability for flayr'
+contracts: []
+design_decisions:
+- decision: Judge stored screenshots, not a fresh crawl.
+  rationale: No new traffic to production, and the crawl's masking already applies; the run can be repeated offline
+    if a judge failure needs it.
+cross_cutting: []
+risks:
+- severity: medium
+  description: Tiles of a masked full-page screenshot may differ from what a user sees at that scroll position (sticky
+    headers repeat on screen but appear once in a full-page image).
+  mitigation: The report says so; the ui-designer decides whether hierarchy-density is judged on the first tile
+    only.
+- severity: low
+  description: Projection underestimates retries.
+  mitigation: Retries are projected at the worst case and the ledger stops the session before the ceiling.
+references:
+- path: .pHive/epics/ui-quality-passes/docs/planner-decisions.md
+  relevant_excerpt: 'Decision 23 (owner, 2026-12-02): judge the whole flayr set once, after implementation, under
+    the USD 100 ceiling.'
+code_examples:
+- title: One judge invocation through the session runner (the pattern each tile follows)
+  file: scripts/ui-quality/judge-session.ts
+  snippet: '// judge-session.ts reserves the worst case, runs `simman judge <tile.png> --rubric <file> --persona
+    <file> --asks 5 --report <path>`,
+
+    // checks the report with checkJudgeReport, then settles measured usage only if usageProblem() passes.'

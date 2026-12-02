@@ -25,6 +25,11 @@ the owner's commit and is noted here with its date.
   would treat 'proceed on the local controls, USD 100 ceiling, no provider-side budget' as answered unless
   told otherwise. The owner's next message ('naw that's fine … just keep at it') did not object. An explicit
   confirmation is requested before calibration-run spends.
+- **Confirmed explicitly, 2026-12-02 (owner):** "if you spend less than 100$ and get the ENTIRETY of FLAYR
+  judged, done, etc I'm ecstatic. HOWEVER, it all needs to be done after we do as much implementation as
+  possible to clean up and reduce the amount of back and forth in there so that we hopefully just run the
+  judgement big cost on flayr once to actually make useful changes." The USD 100 ceiling covers the whole
+  plan including judging flayr; the flayr run happens once, last (planner decision 23, story flayr-judge-once).
 - **Gates:** this story's first model call only (the keyed capture run of the proof). The local spend
   controls are required whatever the answer is.
 

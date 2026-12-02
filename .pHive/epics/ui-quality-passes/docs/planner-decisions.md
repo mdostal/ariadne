@@ -44,6 +44,7 @@ unless the owner says otherwise. None of them blocks a story from starting.
 | 20 | Scorecards are committed under `docs/`. Evidence images stay in /pantheon scratch. One screenshot per view per size at final is committed as the mobile design of record (fixture data only). | team |
 | 21 | One epic. The SimMan PR track runs beside it and never gates, because of the pin. | team |
 | 22 | (2026-12-02, ruling during seed-worst-case-fixture) A manifest page state must be one a stored seed can produce. `flows-table.error` and `viewport-compare.error` leave the manifest: a damaged `set.json` reads as not-found (404) and a damaged member graph is skipped, so the designed error panel appears only on an I/O error inside the reader. The read library's unit tests cover that panel, not capture. | planner |
+| 23 | (owner, 2026-12-02) The whole flayr signed-out set is judged by the hosted model, once, after this plan's implementation and fix rounds have landed, from the screenshots the crawl stored (no new traffic to flayr). It amends decision 9 for that one story (flayr-judge-once) only: signed-out tiles, masked, no credential or query string. The USD 100 ceiling covers the whole plan including this run; calibration on fixtures still runs first, so the costly flayr session runs once on settled tooling. Findings go to a flayr record apart from Ariadne's own. | OWNER |
 
 ## Other changes to fold in
 
