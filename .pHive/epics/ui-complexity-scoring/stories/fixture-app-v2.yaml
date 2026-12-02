@@ -1,0 +1,136 @@
+id: fixture-app-v2
+epic: ui-complexity-scoring
+title: Fixture app v2 - split test/fixtures/server.ts into pages/*.ts and plant every Epic 1 and Epic 2 test feature up front
+status: complete
+complexity: medium
+methodology: bdd
+step: 1b
+core: true
+depends_on: [schema-v2-contract, screenshot-capture]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: false
+  justification: "The fixture app is test substrate: it plants pages for later stories and is never part of the calibration set (design section 3b item 6), so nothing a user or a real crawl can observe changes."
+description: |
+  Plant every later story's test page in one pass, so no crawler-chain story restructures the fixture again. test/fixtures/server.ts (3 pages, plus screenshot-capture's
+  /tall page, /about password field and high-contrast button) splits into test/fixtures/pages/*.ts and
+  keeps all of those unchanged. New pages live under /v2/ and are NOT linked from the v1 pages, so the
+  existing crawls of '/' (test/crawler.test.ts, screenshot and measure tests) see exactly what they saw.
+  Planted: a required-field form; a 3-step wizard ('Step n of m', aria-current="step") ending on a risky
+  Publish; a dead end; a hub (it links /tall, the page taller than 16,383 px); landmarks, lists, tables and a grid; a nav with feature subtrees; a
+  "Create ..." dialog; robots.txt variants (standard with a path Disallow, a query-string rule and an
+  Allow override; 5xx; 4xx; custom body) with a link, a JS navigation and a sub-resource into the
+  disallowed path; an excluded route linked from a page with no other exits; a CSS breakpoint at 900 px
+  (same-origin sheet, and a cross-origin sheet from a second port); and for Epic 2 a low-contrast block,
+  small tap targets, a11y issues, an inconsistent-styles page with a consistent twin, plus a small
+  exemplar site (test/fixtures/exemplar-site.ts).
+  The `history.pushState` soft-navigation route is NOT planted here: robots-txt-respect owns it.
+  Consumers: C1 Landmark/StepMarkers (collector-structure-facts), RobotsMeta and RiskKind 'robots' | 'excluded' (robots, excluded edges). No src/ edits.
+acceptance_criteria:
+  - "Given `startFixture()` with no options, when the v1 routes ('/', '/pricing', '/about', '/tall') are fetched, then their HTML bodies are byte-identical to the pre-split server (snapshot strings captured in the test before the split), and test/crawler.test.ts, test/screenshot.test.ts and test/measure.test.ts pass unchanged."
+  - "Given `startFixture()`, when every route in the route table (test/fixtures/README.md) is fetched with plain fetch(), then each returns 200 text/html (or text/css / image/svg+xml for assets) containing its planted marker (e.g. /v2/campaigns/new/step-2 contains 'Step 2 of 3' and an element with aria-current=\"step\"; /v2/settings has one input with required and one with aria-required=\"true\"); unknown routes return 404."
+  - "Given robots option 'standard' (the default), when /robots.txt is fetched, then it returns 200 with exactly the pinned body (Ariadne-crawler group: Disallow /private/, Allow /private/public-note, Disallow /*?draft=; '*' group: Disallow /); option 'status-500' returns 503, 'status-404' returns 404, and { body } returns 200 with that body."
+  - "Given any request, when fx.hits is read, then each entry has method, path (pathname), search (query string incl. '?', or '') and at (ms timestamp), so tests can prove a path+query was never fetched."
+  - "Given `startFixture()`, then fx.v2Url is the /v2/ hub URL and fx.crossOriginUrl is a second listener on another port serving /x/breakpoints.css (with @media (min-width: 900px)), referenced by /v2/responsive-xo, while /v2/responsive uses the same-origin /v2/static/responsive.css with the same 900 px rule."
+  - "Given `startExemplarSite()`, then it serves 3 consistent pages ('/', '/docs', '/contact') with a 404 robots.txt and its own hits log, and close() frees the port."
+  - "Given a crawl starting at fx.v2Url with maxStates 60 and the default safety config, when it finishes, then none of the planted risky targets was requested (POST /v2/api/publish from the wizard's Publish, /v2/campaigns/create from the dialog's Create, /v2/settings/save, /v2/api/mutate), every request that reached the fixture was GET, and the edges for Publish, Create and Save settings exist with activated:false."
+  - "Given `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`, then both pass and the posttest sandbox-HOME guard passes."
+steps:
+  - id: research
+    description: "Read test/fixtures/server.ts as left by screenshot-capture (/tall, /about password + 'Contrast check' button, hits with at), test/crawler.test.ts, src/config.ts DEFAULTS.safety patterns (to name controls so risky ones are blocked and navigational ones are not), and the outline 1b fixture list. Capture the v1 bodies as test snapshot strings before splitting."
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: v1 bodies unchanged, route table markers, robots variants, hits fields, cross-origin listener, exemplar site, v2 crawl safety"
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: "Split into test/fixtures/pages/*.ts and a thin server.ts; plant the route table; robots option; second listener; exemplar-site.ts; write test/fixtures/README.md (route table with planted features, the pinned robots body, the risky-target list)"
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive test/fixture-app.test.ts from the behavior specs; run `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`"
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check v1 pages untouched, no v1 page links into /v2/, every planted feature in the route table exists, no pushState route planted, no src/ edits, files within files_to_modify (parallel bounded slice)"
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: test/fixtures/server.ts, purpose: "current fixture: pages map, startFixture(), hits log (with screenshot-capture's additions)"}
+    - {path: test/crawler.test.ts, purpose: "consumers of the v1 pages; must pass unchanged"}
+    - {path: src/config.ts, purpose: "DEFAULTS.safety destructivePatterns/actionPatterns decide which planted controls are blocked (publish, create, save, submit ...)"}
+    - {path: src/safety.ts, purpose: "classify(): form submits and action verbs on buttons are blocked; same-origin links with action names are followed"}
+files_to_modify:
+  - {file: test/fixtures/server.ts, change: "thin server: serves pages from pages/index.ts, robots option ('standard' | 'status-500' | 'status-404' | { body }), assets with correct content types, hits {method, path, search, at}, second listener for cross-origin assets; returns { url, v2Url, crossOriginUrl, hits, close }"}
+  - {file: test/fixtures/pages/v1.ts, change: "NEW: '/', '/pricing', '/about', '/tall' moved verbatim"}
+  - {file: test/fixtures/pages/v2-app.ts, change: "NEW: hub /v2/ (banner, nav 'Main' with feature subtrees Campaigns/Audience/Settings/Help, main, aside 'Tips', footer, a form role=search aria-label 'Site search' (GET /v2/search, search input + submit), section aria-label 'Highlights'; links to /v2/dead-end, /v2/legacy, /v2/robots-links and /tall); /v2/campaigns (ul of /v2/campaigns/1..3, stats table, 'New campaign' button opening dialog aria-label 'Create campaign' with a required name input and a 'Create' submit posting to /v2/campaigns/create); /v2/campaigns/:n detail; wizard /v2/campaigns/new/step-1..3 ('Step n of 3', ol aria-label 'Progress' with aria-current='step', Next/Back links, step-3 'Publish' button fetching POST /v2/api/publish); /v2/audience (table + ul) and /v2/audience/segments (role=grid); /v2/settings (form method=post action /v2/settings/save: name aria-required, email required, bio optional, 'Save settings'); /v2/help"}
+  - {file: test/fixtures/pages/v2-policy.ts, change: "NEW: /v2/robots-links (links /private/report, /private/public-note, /v2/search?draft=1, /v2/search?q=ok; button 'Open private report' doing location.href='/private/js'; <img src='/private/pixel.svg' alt='pixel'>); /private/report, /private/js, /private/public-note, /private/pixel.svg; /v2/search (echoes q); /v2/dead-end (no links, no nav); /v2/legacy (no nav, one link 'Old admin' to /v2/admin/old); /v2/admin/old"}
+  - {file: test/fixtures/pages/v2-epic2.ts, change: "NEW: /v2/responsive + /v2/static/responsive.css (900 px rule), /v2/responsive-xo (sheet from crossOriginUrl); /v2/a11y (img without alt, unlabeled input, unnamed icon button, low-contrast block #999 on #aaa, three 16x16 buttons 4 px apart); /v2/styles-messy and /v2/styles-clean"}
+  - {file: test/fixtures/pages/index.ts, change: "NEW: route map assembled from the page modules; ROBOTS_STANDARD body constant"}
+  - {file: test/fixtures/exemplar-site.ts, change: "NEW: startExemplarSite() small consistent 3-page site with 404 robots.txt and its own hits log"}
+  - {file: test/fixtures/README.md, change: "NEW: route table (route, planted feature, consuming story), pinned robots bodies, risky targets that must never be requested, the rule that /v2/ is never linked from v1 pages"}
+  - {file: test/fixture-app.test.ts, change: "NEW: v1 byte-identity, route markers, robots variants, hits fields, cross-origin listener, exemplar site, v2 crawl safety"}
+code_examples:
+  - title: "Current server shape to keep (test/fixtures/server.ts:32-42)"
+    file: test/fixtures/server.ts
+    snippet: |
+      export async function startFixture(): Promise<Fixture> {
+        const hits: { method: string; path: string }[] = [];
+        const server: Server = createServer((req, res) => {
+          const u = new URL(req.url ?? '/', 'http://x');
+          hits.push({ method: req.method ?? 'GET', path: u.pathname });
+          const body = pages[u.pathname];
+          if (!body) {
+            res.writeHead(404, { 'content-type': 'text/html' });
+            res.end('<h1>Not found</h1>');
+            return;
+  - title: "How v1 plants a risky control and a mutating request (test/fixtures/server.ts:14-15)"
+    file: test/fixtures/server.ts
+    snippet: |
+      <button onclick="location.href='/deleted'">Delete everything</button>
+      <button onclick="fetch('/api/mutate',{method:'POST'})">Refresh data</button>
+design_decisions:
+  - decision: "New pages live under /v2/ and v1 pages never link to them; tests that need them start at fx.v2Url."
+    rationale: "Existing crawls of '/' (budget maxStates 30, status 'complete') must not change; later stories pick the start page they need."
+  - decision: "Pinned standard robots.txt: 'User-agent: Ariadne-crawler / Disallow: /private/ / Allow: /private/public-note / Disallow: /*?draft=' then 'User-agent: * / Disallow: /'."
+    rationale: "Exercises UA-token group selection (a broken match blocks everything), longest-match Allow, and the path+query rule; 'Ariadne-crawler' is the first token of the default userAgentSuffix."
+  - decision: "The dialog opener is named 'New campaign' (not risky) and the dialog is labelled 'Create campaign' with a risky 'Create' submit inside."
+    rationale: "A 'Create ...' opener would match actionPatterns ('create') and never be pressed, so the dialog state would never be reached."
+  - decision: "The pushState soft-navigation route is left to robots-txt-respect."
+    rationale: "Parent planning brief assigns it there, with the soft-navigation check it proves."
+  - decision: "Scope. DO: fixture pages, server options, exemplar site, catalogue README, fixture test. DO NOT: edit anything under src/, change v1 page bodies, add npm dependencies, or write expected structure facts (collector-structure-facts owns its hand list)."
+    rationale: "Bounded slice; runs alongside read-lib-core/measure-skeleton."
+cross_cutting:
+  - {concern: crawl-safety, action: "Every new risky control (Publish -> POST /v2/api/publish, dialog Create, Save settings, the search submit) is listed in test/fixtures/README.md as must-never-be-requested; test/fixture-app.test.ts crawls /v2/ and asserts none was requested, only GET reached the server, and their edges are activated:false"}
+  - {concern: documentation, action: "Create test/fixtures/README.md (route table, robots bodies, risky targets, the /v2/ isolation rule) so later stories cite routes instead of reading page source"}
+risks:
+  - {severity: medium, description: "Planting changes v1 pages and silently changes existing crawl results (state counts, signatures).", mitigation: "v1 bodies are byte-compared against pre-split snapshots; /v2/ is unlinked from v1."}
+  - {severity: medium, description: "A planted control name accidentally matches a safety pattern (or fails to), so the feature it plants is never reached or a risky one is pressed.", mitigation: "Names chosen against DEFAULTS.safety; the v2 crawl test asserts which edges are blocked and which targets were never requested."}
+  - {severity: low, description: "Second listener port collides or leaks between tests.", mitigation: "Both listeners bind port 0 on 127.0.0.1 and close() closes both."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      1. test/fixtures/server.ts (53 lines today, 3 pages) splits into test/fixtures/pages/*.ts (new), keeping 1a's tall page and password
+      field and planting every other feature up front: a required-field form; a 3-step wizard ("Step n of m", aria-current="step") ending
+      on a risky Publish; a dead end; a hub; a page taller than 16,383 px; a CSS breakpoint at 900 px; landmarks, lists and tables; a nav
+      with feature subtrees; a "Create ..." dialog; robots.txt with a Disallow route (including a query-string rule), a JS navigation into
+      it, a history.pushState soft navigation into it, and a 5xx variant; an excluded route linked from a page with no other exits. For
+      Epic 2 it also plants a low-contrast block, small tap targets, a11y and style issues, and a second small exemplar site
+      (test/fixtures/exemplar-site.ts).
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface Landmark { role: 'banner' | 'navigation' | 'main' | 'complementary' | 'contentinfo' | 'search' | 'form' | 'region';
+        name: string | null; box: Box; }
+      export interface StepMarkers { ariaCurrentStep: boolean; text: string | null; current: number | null; total: number | null; }
+      Validation (1b): The fixture request log proves the disallowed route is never fetched, including through the JS navigation.
+      The query-string rule matches. ... What could silently break: an interceptor that aborts sub-resources (images, CSS) on a
+      disallowed path. The test asserts only navigations are aborted.
+      Validation (1c): auto finds 900 px both from sheets and from probes.

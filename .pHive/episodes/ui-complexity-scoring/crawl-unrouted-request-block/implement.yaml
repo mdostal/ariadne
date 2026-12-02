@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-22T09:45:32Z"
+artifacts: [src/crawler.ts, src/crawl/unrouted.ts, src/browser/guard.js, test/fixtures/, docs/decisions.md, README.md]

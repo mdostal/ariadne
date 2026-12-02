@@ -1,0 +1,161 @@
+id: curves-lognormal
+epic: ui-complexity-scoring
+title: Port Lighthouse getLogNormalScore (inverted) and the C3 curves store with the current pointer
+status: complete
+complexity: medium
+methodology: bdd
+step: 3a
+core: true
+depends_on: [measure-skeleton]
+metric:
+  applies: false
+  justification: "The log-normal port is verified against Lighthouse's own numeric examples and the curves store by load and validation tests; Epic 1 ships no derived curves (anchors come in ariadne-calibration), so no score changes because of this story."
+description: |
+  Implements the scoring-curve half of contract C3 so that later stories can score raw leaves at read time.
+  (1) src/measure/curves.ts ports Lighthouse shared/statistics.js getLogNormalScore verbatim (Apache-2.0
+  header kept) and inverts it, so higher means more complex: an anchor's `simple` value scores 0.1 and its
+  `typical` value scores 0.5. It also adds the clamped linear map for bounded ratios (curve 'linear-clamped').
+  (2) src/measure/curves-store.ts holds the C3 curves store (Decision D1): immutable CurvesFile versions and
+  current.json live in ARIADNE_HOME/curves/. The repo's committed curves/ directory is a second, read-only
+  source, and the same name with different content is refused. resolve(selection) maps 'current' | 'none' |
+  a name to a CurvesFile or null.
+  (3) test/fixtures/curves/scoring-curves@0-test.json is the test-only curves file (D3). It is never a
+  production curve.
+  Epic 1 ships no production curves (D3), so the pointer stays null outside tests.
+  DO: curves.ts, curves-store.ts, the fixture file, test/curves.test.ts, D7 (curves part) and the docs/measure.md curves section.
+  DO NOT: write tree.ts or roll-up logic (metric-tree-rollup); touch src/read; add `curves derive|accept|export`
+  CLI commands (Epic 2); import src/store.ts (it pulls node:sqlite); hand-seed any production anchor.
+acceptance_criteria:
+  - "Given Lighthouse's own numeric examples from shared/test/statistics-test.js (pinned tag v13.6.0), when the ported getLogNormalScore runs on each, then every result equals Lighthouse's expected value to the same precision Lighthouse's test asserts (parity table in test/curves.test.ts)."
+  - "Given an anchor {curve: 'log-normal', simple: s, typical: t} with 0 < s < t, when complexityScore(anchor, value) runs, then value = s gives 0.1 (±1e-9), value = t gives 0.5 (±1e-9), value <= 0 gives 0, and the score is monotonically non-decreasing in value over 200 sampled points."
+  - "Given a 'linear-clamped' anchor and a LeafDef with bounds [0, 1], when complexityScore runs, then simple maps to 0.1, typical maps to 0.5, values are clamped to the bounds before mapping, and the result is clamped to [0, 1]; a descending anchor (simple > typical) maps correctly in reverse."
+  - "Given a CurvesFile whose log-normal anchor has simple <= 0 or simple >= typical, or whose linear anchor has simple === typical, or whose contentHash does not match the canonical hash, or whose file name differs from `${name}.json`, when loadCurves reads it, then it throws an error naming the file and the AnchorKey (or the hash) at fault."
+  - "Given a temp ARIADNE_HOME (under TMPDIR=/pantheon/scratch/tmp) with no curves dir, when resolve('current') and resolve('none') run, then both return null and listCurves() returns []; given the test fixture copied into ARIADNE_HOME/curves/ and setCurrent('scoring-curves@0-test', 'test'), then resolve('current') returns that file, listCurves() marks it current: true, and current.json history has one entry."
+  - "Given the same curves name in ARIADNE_HOME/curves/ and in the repo curves/ dir with different contentHash, when listCurves or loadCurves runs, then it throws a duplicate-name error; with identical contentHash it lists the name once."
+  - "Given test/fixtures/curves/scoring-curves@0-test.json, when loaded by loadCurves, then it validates (contentHash matches), has createdBy 'test', version 0, treeVersion 'basic-average@1', and anchors exactly the 21 keys listed in design_decisions (items.inputs has no anchor)."
+  - "Given src/measure/curves.ts and src/measure/curves-store.ts, when their import graph is walked by the no-sqlite test, then neither imports node:sqlite directly or transitively (they will be imported by src/read)."
+  - "Given the sandbox HOME from scripts/env.sh, when `scripts/env.sh npm test` runs, then the host-rule guard test still passes and nothing is written to ~/.ariadne, /tmp or the real ARIADNE_HOME."
+  - "Given the change, when `scripts/env.sh npm run typecheck` and `scripts/env.sh node --import tsx --test test/curves.test.ts` run, then both exit 0."
+steps:
+  - id: research
+    description: >-
+      Download Lighthouse v13.6.0 shared/statistics.js and shared/test/statistics-test.js (raw.githubusercontent.com
+      GoogleChrome/lighthouse/v13.6.0/...; fall back to the lighthouse@13.6.0 npm tarball) into
+      /pantheon/scratch/ariadne/curves-lognormal/ (never ~ or /tmp). Record the exact license header, the
+      getLogNormalScore + erf source and every numeric example from the test file. Read src/paths.ts for the
+      ARIADNE_HOME resolver and the measure-skeleton registry (src/measure/leaves/registry.ts) for LeafDef.bounds.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: parity table, inversion points, linear map, validation errors, store resolution, duplicate refusal, fixture validity, no-sqlite import graph."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write src/measure/curves.ts (verbatim port with Apache-2.0 header and a 'Modified: inverted for Ariadne'
+      notice, plus complexityScore and linearClampedScore), src/measure/curves-store.ts (C3 store API in
+      design_decisions, private atomic write, no src/store.ts import), the fixture file with its contentHash
+      computed by contentHashOf, D7 (curves + store) in docs/decisions.md, and the curves section of docs/measure.md.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive tests from the behavior specs into test/curves.test.ts; run `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check verbatim fidelity against the downloaded Lighthouse source (diff the ported block), license header kept, inversion formula, no node:sqlite in the import graph, no write outside ARIADNE_HOME/curves, contract C3 field names unchanged."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/measure/scores.ts, purpose: "C2 types (LeafId, QualifiedLeafId, LeafScope, ViewportClass import) from measure-skeleton; reuse, do not redefine"}
+    - {path: src/measure/leaves/registry.ts, purpose: "LeafDef (curve, bounds) consumed by complexityScore for the linear map"}
+    - {path: src/paths.ts, purpose: "ARIADNE_HOME resolver from host-rule-env; the only way to find ARIADNE_HOME/curves"}
+    - {path: src/store.ts, purpose: "writeFileAtomic pattern to copy (do NOT import: the module imports node:sqlite)"}
+    - {path: docs/decisions.md, purpose: "add D7 (curves part); last entry today is D6"}
+files_to_modify:
+  - {file: src/measure/curves.ts, change: "new: ported getLogNormalScore + erf (Apache-2.0 header), complexityScore(anchor, value, def), linearClampedScore"}
+  - {file: src/measure/curves-store.ts, change: "new: C3 store: listCurves, loadCurves, readCurrent, resolve, setCurrent (tests only), contentHashOf, validation"}
+  - {file: test/fixtures/curves/scoring-curves@0-test.json, change: "new: test-only CurvesFile with the 21 anchors in design_decisions"}
+  - {file: test/curves.test.ts, change: "new: parity table, inversion, linear map, validation, store, duplicates, fixture, no-sqlite"}
+  - {file: docs/decisions.md, change: "add D7 part 1: curves files, inversion, ARIADNE_HOME/curves store, current pointer, repo curves/ as read-only source (D1)"}
+  - {file: docs/measure.md, change: "add 'Scoring curves' section: anchor semantics, both curves, store layout, selection values"}
+code_examples:
+  - title: "Atomic write pattern to copy privately (src/store.ts imports node:sqlite, so do not import it)"
+    file: src/store.ts
+    snippet: |
+      export function writeFileAtomic(path: string, data: string): void {
+        mkdirSync(dirname(path), { recursive: true });
+        const tmp = `${path}.tmp-${process.pid}`;
+        writeFileSync(tmp, data);
+        renameSync(tmp, path);
+      }
+  - title: "C3 curves types to implement against (structured-outline Part 2)"
+    file: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    snippet: |
+      export type AnchorKey = `${QualifiedLeafId}|${ViewportClass}|${LeafScope}`;
+      export interface CurrentPointer {          // curves store: current.json
+        current: string | null;                  // null until Epic 2 accepts a version
+        history: { name: string; acceptedAt: string; acceptedBy: string }[];
+      }
+      export type CurvesSelection = 'current' | 'none' | string;   // a version name
+design_decisions:
+  - decision: "Inversion: complexityScore(anchor, v) = 1 - getLogNormalScore({ median: anchor.typical, p10: anchor.simple }, v) for curve 'log-normal'."
+    rationale: "Lighthouse maps p10 -> 0.9 and median -> 0.5; inverting gives simple -> 0.1 and typical -> 0.5 exactly as the C3 Anchor comment pins, and keeps Lighthouse's clamping bands."
+  - decision: "Linear: x = bounds ? clamp(v, bounds[0], bounds[1]) : v; score = clamp(0.1 + 0.4 * (x - simple) / (typical - simple), 0, 1)."
+    rationale: "Same two anchor points as the log-normal curve; works for descending leaves (simple > typical), which log-normal cannot express."
+  - decision: "Log-normal anchors require 0 < simple < typical; linear anchors require simple !== typical. Violations make loadCurves throw."
+    rationale: "Lighthouse throws on median <= 0, p10 <= 0 and p10 >= median. Failing at load time keeps a bad Epic 2 derive from producing silent NaN scores."
+  - decision: "contentHash = sha256 hex of canonical JSON (keys sorted recursively, no whitespace) of the CurvesFile with contentHash removed. Name regex: ^scoring-curves@\\d+(-[a-z0-9]+)?$ and file name must be `${name}.json`."
+    rationale: "Name is the identity (C3) and files are immutable; the hash detects edits and lets the store compare the ARIADNE_HOME copy with the repo copy."
+  - decision: "Store API (private helpers allowed): listCurves(): {name, current}[]; loadCurves(name): CurvesFile; readCurrent(): CurrentPointer (missing file -> {current: null, history: []}); resolve(sel: CurvesSelection): CurvesFile | null; setCurrent(name, by) marked @internal test-only; contentHashOf(file)."
+    rationale: "C11 names listCurves/loadCurves, outline 3a names resolve(selection), Part 9 names a test-only setCurrent. Epic 2 adds accept/derive on top."
+  - decision: "Search order: ARIADNE_HOME/curves/ first, then <repo>/curves/ (resolved from import.meta.url, read-only). current.json is read only from ARIADNE_HOME/curves/."
+    rationale: "Decision D1: the UI never writes tracked files; `curves export` (Epic 2) copies accepted versions into the repo."
+  - decision: "Fixture anchors (sources ['test'], n {simple:1, typical:1}, statistic {simple:'median', typical:'median'}, flags []) for each class in desktop, tablet, mobile: items.controls@state fold log-normal 8/25 and page 15/60; items.actions@state fold log-normal 3/10 and page 6/25; groupings.landmarks@state fold and page linear-clamped 2/6; connectivity.outDegree@state whole log-normal 3/10. That is 21 keys. Every other leaf, items.inputs included, is deliberately unanchored."
+    rationale: "Gives metric-tree-rollup and the UI e2e a calibrated leaf in two families, one linear curve, one whole-scope leaf, and an unanchored leaf to prove D2 exclusion. createdAt is fixed at 2026-11-20T00:00:00Z so the hash is stable."
+cross_cutting:
+  - {concern: documentation, action: "docs/decisions.md: new D7 section part 1 (curves port, inversion, store in ARIADNE_HOME/curves, current pointer, repo curves/ read-only, test fixture is never production). docs/measure.md: 'Scoring curves' section. README: no new subcommand in this story, so no change."}
+risks:
+  - {severity: medium, description: "The v13.6.0 tag path or the test file layout differs from what this story expects.", mitigation: "Fall back to the lighthouse@13.6.0 npm tarball. The inversion-point and monotonicity ACs hold regardless of the example table."}
+  - {severity: medium, description: "Epic 2 derives a leaf whose exemplar median is 0 (e.g. items.riskyActions), which log-normal cannot anchor.", mitigation: "loadCurves rejects it with a clear message; D7 records that such leaves need 'linear-clamped' anchors. Flagged to Epic 2 planners."}
+  - {severity: low, description: "curves-store pulls node:sqlite into the Next bundle through a shared helper (R6).", mitigation: "No import of src/store.ts; the no-sqlite import-graph AC covers both new modules."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface Anchor {
+        curve: 'log-normal' | 'linear-clamped';
+        simple: number; typical: number;         // leaf units; simple -> 0.1, typical -> 0.5 (inverted Lighthouse)
+        sources: { simple: string[]; typical: string[] };          // crawl-set ids
+        n: { simple: number; typical: number };
+        statistic: { simple: 'median' | 'p10'; typical: 'median' };
+        flags: ('exemplar-thin')[];
+      }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface CurvesFile {              // immutable once written; name is the identity
+        name: string;                            // 'scoring-curves@N'
+        version: number; basedOn: string | null;
+        treeVersion: 'basic-average@1';
+        createdAt: string; createdBy: 'ariadne curves derive' | 'test';
+        derivation: { from: string[]; rule: string; fixtureExcluded: boolean } | null;
+        anchors: Partial<Record<AnchorKey, Anchor>>;
+        contentHash: string;
+      }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Decision 1: ARIADNE_HOME/curves/ holds scoring-curves@N.json and current.json. Epic 2's
+      `ariadne curves export` copies accepted versions into the repo's curves/ for committing, and the read
+      lib resolves ARIADNE_HOME first, then curves/, refusing two different files with the same name.
+      Phase 3a: src/measure/curves.ts ports Lighthouse getLogNormalScore (Apache-2.0 header kept), inverted,
+      plus the clamped linear map. test/fixtures/curves/scoring-curves@0-test.json is the test-only curves file.
+  - path: .pHive/epics/ui-complexity-scoring/docs/design-discussion.md
+    relevant_excerpt: |
+      Port getLogNormalScore, keep the Apache-2.0 header, and invert it so that higher means more complex.
+      Anchors are simple (score 0.1) and typical (0.5) in the leaf's own unit. Bounded ratios use a clamped linear map instead.
+      Anchors are keyed by leaf x viewport class x scope.

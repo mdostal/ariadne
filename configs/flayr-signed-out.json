@@ -22,13 +22,13 @@
   "safety": {
     "allowedOrigins": [],
     "blockMutatingRequests": true,
-    "mutatingAllowPatterns": []
+    "mutatingAllowPatterns": [],
+    "respectRobots": true
   },
   "typing": [],
-  "excludeRoutes": [
-    "^/api/",
-    "^/sign-out"
-  ],
+  "excludeRoutes": ["^/api/", "^/sign-out"],
+  "screenshots": { "enabled": true, "maskSelectors": [] },
+  "queue": { "appVersionChange": "warn" },
   "outDir": "runs",
   "measure": {
     "flows": [

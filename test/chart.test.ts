@@ -6,7 +6,7 @@ import { chartSnapshot, nodeSize, sectionOf, uniqueLabels } from '../src/chart.t
 import { elkGraph, layoutSnapshot } from '../src/chart-layout.ts';
 import { snapshotSvg } from '../src/chart-site.ts';
 import { demoGraph } from './chart-helpers.ts';
-import { measure } from '../src/measure.ts';
+import { measure } from '../src/digest.ts';
 import { DEFAULTS } from '../src/config.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -20,7 +20,7 @@ test('sectionOf groups by leading segments and honours configured sections', () 
   assert.equal(sectionOf('/u/:id', { sectionDepth: 1, sections: [{ match: '^/u/', name: 'Profiles' }] }), 'Profiles');
 });
 
-test('chartSnapshot without measures.json computes them with measure() (D7 dead ends)', () => {
+test('chartSnapshot without measures.json computes them with measure() (D13 dead ends)', () => {
   const snap = chartSnapshot({ graph: demoGraph() }, cfg);
   assert.equal(snap.scoreSource, 'computed');
   assert.deepEqual(snap.nodes.filter((n) => n.deadEnd).map((n) => n.id), ['helpb']);
@@ -155,8 +155,8 @@ test('elkGraph groups by section; layoutSnapshot positions every node inside its
   assert.match(svg, /score: computed/);
 });
 
-test('chartSnapshot reads a real measures report (src/measure.ts)', async () => {
-  const { measure } = await import('../src/measure.ts');
+test('chartSnapshot reads a real measures report (src/digest.ts)', async () => {
+  const { measure } = await import('../src/digest.ts');
   const { buildConfig } = await import('../src/config.ts');
   const c = buildConfig({ target: 'demo', startUrl: 'https://app.test/' });
   const g = demoGraph();

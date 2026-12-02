@@ -1,0 +1,4 @@
+step_id: optimize
+status: completed
+timestamp: "2026-11-23T17:52:59Z"
+artifacts: [ui/app/components/MetricTree.tsx, ui/app/components/ViewportSwitcher.tsx, ui/e2e/metric-tree.spec.ts]

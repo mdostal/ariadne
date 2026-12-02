@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-23T00:32:46Z"
+artifacts: [src/crawl/depth.ts, src/crawler.ts, src/config.ts, test/fixtures/pages/depth.ts]

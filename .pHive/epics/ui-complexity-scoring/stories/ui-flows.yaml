@@ -1,0 +1,138 @@
+id: ui-flows
+epic: ui-complexity-scoring
+title: Flows table across viewports and Flow detail (step thumbnails, relative operator breakdown, blocked last control, seam)
+status: complete
+complexity: high
+methodology: bdd
+step: 4a
+core: true
+depends_on: [path-selection-leaves, ui-states-table]
+metric:
+  applies: true
+  name: ui.axe_violations.flows
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/flows.spec.ts on the production standalone build through scripts/env.sh and sum the @axe-core/playwright violations over every page and state the spec scans (Flows table and Flow detail)"
+  verify_at: test
+  owner: tester
+description: |
+  Objective: add the Flows table (every flow of a crawl set, compared across viewport members) and
+  the Flow detail page, read-only, through src/read.
+  Consumes C2 FlowRecord / path.* leaves via C11 loadScores (ScoredSnapshot.flows and .raw.flows),
+  C5 FlowPath / Operator / PathTiming, and the ScreenshotOverlay layer API ({box, kind, label}[]).
+  Table: rows are flows (config, sugg-, joined; auto flows behind a toggle), one column group per
+  viewport member, raw path.* leaf columns via the ColumnPicker (Path cost family, "Flows" preset),
+  status badges (resolved / not-found), family and complexity columns reading "not yet calibrated".
+  Raw cells use the within-set quantile "relative" palette (distinct from the score palette).
+  Detail: per-viewport tabs; step thumbnails; the operator breakdown labelled
+  "relative/predicted (A klm@1, <preset>)"; the blocked last control highlighted with a pattern
+  outline; the joined-flow seam marker ("role switch: declared seam, not crawled").
+  DO: ui/app/sets/[setId]/flows/page.tsx, flows/[flowId]/page.tsx, components, read-lib quantiles for flows, e2e.
+  DO NOT: add write actions, engine B columns (ui-engine-ab), new palettes, or change C2/C5/C11 shapes.
+acceptance_criteria:
+  - "Given the e2e fixture crawl set (desktop, tablet, mobile) measured with a config flow to the wizard's Publish, when /sets/<setId>/flows loads on the production standalone build, then one row per declared flow shows each viewport's status and path.* raw values with units, and auto flows appear only after enabling 'Include auto flows'."
+  - "Given raw path.* cells, when rendered with curves selection 'none', then each cell is coloured by its within-set quantile for that leaf (across the set's flows at that viewport class) in the 'relative' palette, the legend reads 'relative', and family and complexity columns read 'not yet calibrated'."
+  - "Given the test curves file selected (test/fixtures/curves/scoring-curves@0-test.json), when the table renders, then only calibrated path cells switch to the score palette and uncalibrated ones stay 'relative'."
+  - "Given Flow detail for the wizard flow, when it loads, then each step shows a thumbnail of its `from` state, the last step's control is outlined with the 'blocked' pattern layer plus the text 'Blocked: never pressed (<the risk the crawler recorded>)' (the fixture wizard's Publish is recorded as destructive; a form-submit blocked step is proved on the joined flow's Send invite), and every seconds figure reads 'relative/predicted (A klm@1, <preset name>)' with no bare 's' total. [Amended in execution review round 1, matching the flows-resolve amendment: the fixture's Publish is a type=button control recorded as destructive, not form-submit.]"
+  - "Given the joined two-segment fixture flow, when Flow detail loads, then a seam marker appears between the last segment-0 step and the first segment-1 step, and the total is the sum across segments."
+  - "Given a not-found flow, when listed and opened, then it shows a 'not found' text badge (not colour alone) with the error, and no thumbnails or timings."
+  - "Given every flows page, when the Playwright e2e runs the axe scan, then there are zero violations, and every colour encoding has a legend and a non-colour cue."
+  - "Given a GET to the flows pages with a non-loopback Host, when sent, then the proxy returns 403; and a flowId with '../' returns 404."
+  - "Given the change, when `. scripts/env.sh && npm test && npm run typecheck` and `cd ui && npm run build && npx playwright test e2e/flows.spec.ts` (under scripts/env.sh) run, then all pass and `git status` shows no tracked file changed by the e2e run."
+  - "[SEC MOD-1] Given the hostile synthetic state (ui-read-lib-bridge's make-runs.ts), when this view renders it on the production build, then `window.__xss` is undefined, no dialog event fired, and the payload is visible as literal text; a crawled URL is a link only when its protocol is http: or https: (otherwise plain text) and carries `rel=\"noopener noreferrer\"`."
+steps:
+  - {id: research, description: "Read ui/app/snapshots/[id]/states/page.tsx (ui-states-table), ColumnPicker, ScoreScale, ScreenshotOverlay, src/read/scores.ts quantile helper, ui/e2e fixtures and stub CLI, and the scores.json flows block from path-selection-leaves", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing: table rows/columns, auto toggle, relative colouring, test-curves switch, detail thumbnails, blocked outline, seam, not-found, axe", agent: tester, depends_on: [research]}
+  - {id: ui-design, description: "Consume the G1 /design handoff for G1 view 10 (Flows table and Flow detail, including the joined-flow seam); do not start implement until the .pHive/design/index.yaml entry exists", agent: ui-designer, delegates_to: design, depends_on: [behavior-spec]}
+  - {id: implement, description: "Build the two pages and FlowSteps/OperatorBreakdown components; extend src/read/scores.ts quantiles to flow subjects; add e2e fixture data with a flows block", agent: developer, depends_on: [ui-design]}
+  - {id: test, description: "Derive ui/e2e/flows.spec.ts and a node:test for flow quantiles from the behavior specs; run via scripts/env.sh on the production standalone build", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Check relative labelling on every seconds figure, palette separation, non-colour cues, read-only data path through src/read, and axe results", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: "ui/app/snapshots/[id]/states/page.tsx", purpose: "States table (ui-states-table): column picker, relative colouring, curves selector; follow its patterns"}
+    - {path: ui/app/components/ScoreScale.tsx, purpose: "relative and score palettes plus legend; reuse, never add a palette"}
+    - {path: ui/app/components/ColumnPicker.tsx, purpose: "family-grouped picker with presets; add the 'Flows' preset"}
+    - {path: ui/app/components/ScreenshotOverlay.tsx, purpose: "layer API {box, kind, label}[]; use kind 'blocked' for the last control"}
+    - {path: src/read/scores.ts, purpose: "read-time scoring and within-set quantiles; extend quantiles to level 'flow'"}
+    - {path: ui/e2e/, purpose: "stub ariadne CLI, fixture runs root, axe helper from ui-scaffold-guards"}
+    - {path: /pantheon/code/portunus/ui/app/components/DetailDrawer.tsx, purpose: "Pantheon detail-panel pattern reference"}
+files_to_modify:
+  - {file: "ui/app/sets/[setId]/flows/page.tsx", change: "CREATE: Flows table (server component reading src/read; client table for sort, filter, auto toggle, column picker)"}
+  - {file: "ui/app/sets/[setId]/flows/[flowId]/page.tsx", change: "CREATE: Flow detail with viewport tabs, step thumbnails, operator breakdown, blocked outline, seam marker"}
+  - {file: ui/app/components/FlowSteps.tsx, change: "CREATE: step list with thumbnails (screenshot route) and ScreenshotOverlay highlight per step"}
+  - {file: ui/app/components/OperatorBreakdown.tsx, change: "CREATE: per-step operator table plus total, with the relative/predicted label"}
+  - {file: src/read/scores.ts, change: "Extend the within-set quantile helper to flow subjects (level 'flow', scope 'whole')"}
+  - {file: ui/e2e/flows.spec.ts, change: "CREATE: table, toggle, colouring, detail, seam, not-found, axe, Host 403, traversal 404. SEC MOD-1: the hostile-state case, using ui/e2e/fixtures/hostile.ts and expectNoXss(page)"}
+code_examples:
+  - title: C2 FlowRecord the views render (outline type sketch)
+    file: src/measure/scores.ts
+    snippet: |
+      export interface FlowRecord {
+        id: FlowId; name: string; kind: 'auto' | 'config' | 'joined'; status: 'resolved' | 'not-found';
+        path: FlowPath | null; fewestHops: number | null;
+        leaves: Record<LeafId, LeafValue>;       // path.* leaves (scope 'whole')
+        timings: Record<string, PathTiming>;     // engine id -> timing (A always; B when S1 lands)
+      }
+  - title: Portunus loopback write-host check (pattern the UI shell already follows)
+    file: /pantheon/code/portunus/ui/lib/host-guard.ts
+    snippet: |
+      const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+      export function writeHostAllowed(host: string): boolean {
+        return !!process.env.PORTUNUS_UI_HOST || LOOPBACK_HOSTNAMES.has(hostnameOf(host));
+      }
+design_decisions:
+  - {decision: "Seconds label format everywhere: `<n.n> relative/predicted (A klm@1, <preset name>)`; preset name comes from scores.json measureConfig.presetFor[viewportClass]; totals rounded to 0.1, operators to 0.01.", rationale: "R18: never present KLM output as real time; PathTiming carries engine and version, the preset comes from the resolved measure config."}
+  - {decision: "Default rows: config, sugg- and joined flows; 'Include auto flows' toggle adds auto:<stateId> rows; sort by any column; group by kind.", rationale: "Auto flows number one per state and would drown declared flows."}
+  - {decision: "Quantiles for flow cells: within-set, per leaf, across all flows of the set's members at the same viewport class (scope 'whole'), computed in src/read/scores.ts.", rationale: "Same rule as the States table (outline 3a), applied to flow subjects."}
+  - {decision: "Thumbnails reuse the existing screenshot API route (ui/app/api/screenshot/[snapshot]/[state]) scaled with CSS; no new image endpoint.", rationale: "Runs-root confinement already lives in screenshotPath."}
+  - {decision: "Flow ids in the URL are encodeURIComponent'd; auto:<stateId> ids round-trip; unknown ids give 404.", rationale: "Ids contain ':'; traversal-safe lookups go through loadScores, never the filesystem."}
+cross_cutting:
+  - {concern: documentation, action: "README.md UI section: Flows table and Flow detail; docs/flows.md: 'Reading flows in the UI' (relative/predicted seconds, blocked last step, seam, not-found)."}
+  - {concern: security, action: "Verdict MOD-1: hostile-state e2e for this view (flow names, step labels and routes render as literal text, no script runs); crawled URLs only through CrawledLink; no dangerouslySetInnerHTML (ui-scaffold-guards source guard); CSP unchanged."}
+risks:
+  - {severity: low, description: "Seconds read as real time (R18).", mitigation: "Pinned label format and an AC that no bare seconds total appears."}
+  - {severity: medium, description: "Relative quantile colour read as a score (R26).", mitigation: "Reuse ScoreScale's distinct relative palette and 'relative' legend; AC covers it."}
+  - {severity: low, description: "Many auto flows slow the table on flayr.", mitigation: "Auto flows off by default; read lib caches parsed scores by (scoresHash, curves)."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C11: loadScores(id: string, o?: { curves?: CurvesSelection }): ScoredSnapshot & { stale: StaleReason | null };
+      C3: export interface ScoredSnapshot { snapshotId: string; viewportClass: ViewportClass;
+        curves: string | null; selection: CurvesSelection; treeVersion: 'basic-average@1';
+        states: Record<string, {...}>; flows: Record<FlowId, ScoredSubject>; app: ScoredSubject;
+        raw: ScoresFile; }                       // unchanged raw values, for drill-down
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C5: export interface Operator { op: 'K' | 'P' | 'B' | 'H' | 'M' | 'TAP' | 'SCROLL' | 'CHOICE' | 'R';
+        seconds: number; step: number; note: string | null }
+      export interface PathStep { from: string; to: string | null;   // to null = blocked last step
+        action: ActionRef; control: Control | null; blocked: boolean; segment: number; }
+      export interface FlowPath { flowId: FlowId; steps: PathStep[]; seams: number[]; viewport: ... }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      G1 brief - Pre-calibration colour. Until a curves version is selected, cells are coloured by a
+      within-set quantile per leaf, labelled "relative". The palette is visibly distinct from the
+      calibrated-score palette. Both palettes are colourblind-safe and carry a legend.
+      Columns: a column picker grouped by family, with presets (e.g. "Flows"). At most 7 information groups.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Phase 4a figure: Flows table across viewports; Flow detail with step thumbnails, operator breakdown
+      in 'relative seconds' (never presented as real time), blocked last control highlighted, joined-flow
+      seam marker. Validation: e2e (axe-clean) wizard flow with Publish highlighted as blocked.
+
+design_handoff:
+  # Added after gate G1 (founder approved wireframes v1 and signed off the brief, 2026-11-21).
+  brief: .pHive/design/ariadne-ui-g1/brief.md
+  wireframes: .pHive/design/ariadne-ui-g1/v1-views/
+  index_entry: ".pHive/design/index.yaml (topic ariadne-ui-g1)"
+  rule: "Build to this story's view section(s) in the brief and its cross-view rules. The brief wins over this story on layout; report any conflict."
+carryover_notes:
+  - "path-selection-leaves: when the whole flows pass fails, scores.json has flowsError: <reason> and flows: {}. The Flows view must show a designed 'flows not measured' state with the reason class (never the raw text), not an empty table."

@@ -1,0 +1,474 @@
+{
+  "name": "scoring-curves@0-test",
+  "version": 0,
+  "basedOn": null,
+  "treeVersion": "basic-average@1",
+  "createdAt": "2026-11-20T00:00:00Z",
+  "createdBy": "test",
+  "derivation": null,
+  "anchors": {
+    "items.controls@state|desktop|fold": {
+      "curve": "log-normal",
+      "simple": 8,
+      "typical": 25,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "items.controls@state|desktop|page": {
+      "curve": "log-normal",
+      "simple": 15,
+      "typical": 60,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "items.actions@state|desktop|fold": {
+      "curve": "log-normal",
+      "simple": 3,
+      "typical": 10,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "items.actions@state|desktop|page": {
+      "curve": "log-normal",
+      "simple": 6,
+      "typical": 25,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "groupings.landmarks@state|desktop|fold": {
+      "curve": "linear-clamped",
+      "simple": 2,
+      "typical": 6,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "groupings.landmarks@state|desktop|page": {
+      "curve": "linear-clamped",
+      "simple": 2,
+      "typical": 6,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "connectivity.outDegree@state|desktop|whole": {
+      "curve": "log-normal",
+      "simple": 3,
+      "typical": 10,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "items.controls@state|tablet|fold": {
+      "curve": "log-normal",
+      "simple": 8,
+      "typical": 25,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "items.controls@state|tablet|page": {
+      "curve": "log-normal",
+      "simple": 15,
+      "typical": 60,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "items.actions@state|tablet|fold": {
+      "curve": "log-normal",
+      "simple": 3,
+      "typical": 10,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "items.actions@state|tablet|page": {
+      "curve": "log-normal",
+      "simple": 6,
+      "typical": 25,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "groupings.landmarks@state|tablet|fold": {
+      "curve": "linear-clamped",
+      "simple": 2,
+      "typical": 6,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "groupings.landmarks@state|tablet|page": {
+      "curve": "linear-clamped",
+      "simple": 2,
+      "typical": 6,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "connectivity.outDegree@state|tablet|whole": {
+      "curve": "log-normal",
+      "simple": 3,
+      "typical": 10,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "items.controls@state|mobile|fold": {
+      "curve": "log-normal",
+      "simple": 8,
+      "typical": 25,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "items.controls@state|mobile|page": {
+      "curve": "log-normal",
+      "simple": 15,
+      "typical": 60,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "items.actions@state|mobile|fold": {
+      "curve": "log-normal",
+      "simple": 3,
+      "typical": 10,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "items.actions@state|mobile|page": {
+      "curve": "log-normal",
+      "simple": 6,
+      "typical": 25,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "groupings.landmarks@state|mobile|fold": {
+      "curve": "linear-clamped",
+      "simple": 2,
+      "typical": 6,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "groupings.landmarks@state|mobile|page": {
+      "curve": "linear-clamped",
+      "simple": 2,
+      "typical": 6,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    },
+    "connectivity.outDegree@state|mobile|whole": {
+      "curve": "log-normal",
+      "simple": 3,
+      "typical": 10,
+      "sources": {
+        "simple": [
+          "test"
+        ],
+        "typical": [
+          "test"
+        ]
+      },
+      "n": {
+        "simple": 1,
+        "typical": 1
+      },
+      "statistic": {
+        "simple": "median",
+        "typical": "median"
+      },
+      "flags": []
+    }
+  },
+  "contentHash": "29e796c0faa23000b4a4c6abcc9c173156e745f696b2c4e60c17d0815eb7035e"
+}

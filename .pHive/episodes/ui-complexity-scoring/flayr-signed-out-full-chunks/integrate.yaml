@@ -1,0 +1,5 @@
+step_id: integrate
+status: passed
+timestamp: '2026-12-02T08:19:14Z'
+artifacts: [docs/runs/2026-11-24-flayr-signed-out-full-chunks.md, docs/runs/README.md]
+notes: Merged into feat/ui-complexity-scoring.

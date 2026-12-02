@@ -1,17 +1,98 @@
 // Graph model. docs/graph-schema.md documents these shapes; keep the two in sync.
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export type Visibility = 'visible' | 'folded' | 'hidden';
 
-/** Why a control is mapped but never activated. */
-export type RiskKind = 'destructive' | 'outbound' | 'form-submit' | 'session' | 'download';
+/**
+ * Why a control is mapped but never activated. `robots` and `excluded` are blocked-edge kinds: the
+ * target is never fetched and never traversed.
+ */
+export type RiskKind = 'destructive' | 'outbound' | 'form-submit' | 'session' | 'download'
+  | 'robots' | 'excluded';
+
+export type ViewportClass = 'desktop' | 'tablet' | 'mobile' | 'custom';
+export type CrawlMode = 'bounded' | 'full' | 'flows';
 
 export interface Box {
   x: number;
   y: number;
   width: number;
   height: number;
+}
+
+/** One full-page shot of a state. `path` is relative to the run directory: screens/<stateId>.webp|png. */
+export interface Screenshot {
+  path: string;
+  kind: 'full-page';
+  /** png when pageHeight > 16383 (the WebP size limit). */
+  format: 'webp' | 'png';
+  /** Image size in CSS px (scale: 'css'). */
+  width: number;
+  height: number;
+  /** Scroll position at capture. Boxes stay in page coordinates. */
+  scrollX: number;
+  scrollY: number;
+}
+
+export interface Landmark {
+  role: 'banner' | 'navigation' | 'main' | 'complementary' | 'contentinfo' | 'search' | 'form' | 'region';
+  name: string | null;
+  box: Box;
+}
+
+/** Signs that the screen is one step of a sequence. `text` is e.g. "Step 2 of 3". */
+export interface StepMarkers {
+  ariaCurrentStep: boolean;
+  text: string | null;
+  current: number | null;
+  total: number | null;
+}
+
+/** Computed style values on the screen. Each record maps a computed value to an element count. */
+export interface StyleSample {
+  sampled: number;
+  fontSizes: Record<string, number>;
+  fontFamilies: Record<string, number>;
+  textColors: Record<string, number>;
+  /** margin / padding / gap */
+  spacing: Record<string, number>;
+}
+
+export interface ContrastSample {
+  fg: string;
+  bg: string;
+  fontSizePx: number;
+  fontWeight: number;
+  box: Box;
+  controlKey: string | null;
+}
+
+export interface AuditViolation {
+  rule: string;
+  impact: 'minor' | 'moderate' | 'serious' | 'critical' | null;
+  count: number;
+  boxes: Box[];
+}
+
+/** One accessibility engine's result for one state. docs/graph-schema.md maps axe and IBM output to it. */
+export interface AuditEngineResult {
+  engine: 'axe' | 'ibm';
+  version: string;
+  sec: number;
+  violations: AuditViolation[];
+  /** The full engine output, relative to the run directory: audits/<stateId>.<engine>.json. Not schema. */
+  rawPath: string | null;
+  error: string | null;
+}
+
+export interface StateAudits {
+  engines: { axe: AuditEngineResult | null; ibm: AuditEngineResult | null };
+  contrast: {
+    wcag2Failures: number;
+    apcaFailures: number;
+    failing: { sample: number; wcag2Ratio: number; apcaLc: number }[];
+  } | null;
 }
 
 /** Raw control as returned by src/browser/collect.js. */
@@ -30,8 +111,6 @@ export interface RawControl {
   inForm: boolean;
   isSubmit: boolean;
   disabled: boolean;
-  /** `required` attribute or aria-required="true" (form fields). */
-  required: boolean;
   expanded: boolean | null;
   selected: boolean;
   options: { value: string; label: string }[] | null;
@@ -40,6 +119,13 @@ export interface RawControl {
   ignored: boolean;
   box: Box;
   visibility: Visibility;
+  /** required or aria-required. */
+  required: boolean | null;
+  /** The repeating group the control sits in: 'list:3' | 'table:0' | 'grid:1'. */
+  groupId: string | null;
+  /** Indices into RawPage.landmarks: the innermost landmark, and the enclosing navigation landmark. */
+  landmark: number | null;
+  navLandmark: number | null;
 }
 
 export interface RawPage {
@@ -55,6 +141,11 @@ export interface RawPage {
   sectionCount: number;
   pageHeight: number;
   controls: RawControl[];
+  landmarks: Landmark[] | null;
+  stepMarkers: StepMarkers | null;
+  /** null until Epic 2 collects them. */
+  styles: StyleSample | null;
+  contrastSamples: ContrastSample[] | null;
 }
 
 /** How to find a control again. Ordered by preference: role+name first. */
@@ -75,13 +166,18 @@ export interface Control {
   box: Box;
   visibility: Visibility;
   disabled: boolean;
-  /** Form field marked required. Absent in snapshots taken before PANT-1388. */
-  required?: boolean;
   inDialog: boolean;
   href: string | null;
   /** Set when the control is mapped but must never be pressed. */
   risk: RiskKind | null;
   riskReason: string | null;
+  /** required or aria-required. */
+  required: boolean | null;
+  /** The repeating group the control sits in: 'list:3' | 'table:0' | 'grid:1'. */
+  groupId: string | null;
+  /** Indices into State.landmarks: the innermost landmark, and the enclosing navigation landmark. */
+  landmark: number | null;
+  navLandmark: number | null;
 }
 
 export interface State {
@@ -94,6 +190,11 @@ export interface State {
   headings: string[];
   dialogs: string[];
   selectedTabs: string[];
+  /**
+   * Discovery depth: the min hops from the start state found so far over traversable edges (to set,
+   * note null, 'inferred-from-href' or 'new-tab'). Lowered when the crawl finds a shorter way in
+   * (D10); parent/via keep the first discovery path. Levels recomputes the shortest path post-crawl.
+   */
   depth: number;
   /** URL that reproduces this state on a fresh load, or null if it can only be reached by replay. */
   entryUrl: string | null;
@@ -102,9 +203,9 @@ export interface State {
   /** The action on `parent` that first reached this state. Replay = reach(parent) + via. */
   via: ActionRef | null;
   textLength: number;
-  /** Words of visible text. Absent in snapshots taken before PANT-1388. */
+  /** Optional: words of visible text. Absent in snapshots taken before the merge of main (PANT-1388, D13). */
   wordCount?: number;
-  /** Distinct visible sections. Absent in snapshots taken before PANT-1388. */
+  /** Optional: distinct visible sections. Absent in snapshots taken before the merge of main (PANT-1388, D13). */
   sectionCount?: number;
   pageHeight: number;
   controls: Control[];
@@ -113,8 +214,17 @@ export interface State {
   explored: boolean;
   /** Number of candidate actions skipped because of per-state caps. */
   actionsCapped: number;
-  /** Screenshot path relative to the run directory (e.g. screenshots/<id>.jpg), or absent/null when not taken. */
-  screenshot?: string | null;
+  /**
+   * True when bounded mode's maxDepth stopped expansion of this state. Never set in full or flows
+   * mode, where maxDepth is only a priority penalty. A depth-capped state is partial, not complete.
+   */
+  depthCapped: boolean;
+  screenshot: Screenshot | null;
+  landmarks: Landmark[] | null;
+  stepMarkers: StepMarkers | null;
+  styles: StyleSample | null;
+  contrastSamples: ContrastSample[] | null;
+  audits: StateAudits | null;
 }
 
 export type ActionType = 'click' | 'select' | 'type' | 'navigate';
@@ -149,6 +259,17 @@ export interface Viewport {
   hasTouch?: boolean;
 }
 
+/** What the crawler learned from the target's robots.txt. */
+export interface RobotsMeta {
+  fetched: boolean;
+  status: number | null;
+  optOut: boolean;
+  optOutReason: string | null;
+  crawlDelaySec: number | null;
+  /** The one counter of robots aborts. */
+  disallowedHits: number;
+}
+
 export interface SnapshotMeta {
   id: string;
   schemaVersion: number;
@@ -156,7 +277,19 @@ export interface SnapshotMeta {
   startUrl: string;
   appVersion: string | null;
   role: string;
-  viewport: Viewport;
+  viewport: Viewport & { class: ViewportClass };
+  /** Id of the crawl set this snapshot is a member of, or null for a single crawl. */
+  crawlSet: string | null;
+  mode: CrawlMode;
+  /** 'default' only, for now. */
+  theme: string;
+  /** sha256 of the canonical resolved crawl config, minus outDir and role.storageState (src/config.ts). */
+  configHash: string;
+  /** The measure config used for flows-mode goals. */
+  measureConfigHash: string | null;
+  /** Set by the exemplar batch. */
+  exemplar: 'good' | null;
+  robots: RobotsMeta | null;
   startedAt: string;
   finishedAt: string | null;
   status: 'running' | 'complete' | 'budget-exhausted' | 'interrupted';
@@ -164,6 +297,101 @@ export interface SnapshotMeta {
   ariadneVersion: string;
   budget: Record<string, number>;
   stats: CrawlStats;
+  /**
+   * Triage t-044: app version changes the crawler saw during a session, in order (absent: none). The
+   * version is re-read on every page it records from and from the start page every
+   * APP_VERSION_CHECK_EVERY_STATES states and at session end (src/crawler.ts). Additive and optional:
+   * graphs written before it, and graphs that saw no change, have no such key.
+   */
+  appVersionChanges?: AppVersionChange[];
+}
+
+/** One app version change seen during a session (t-044, SnapshotMeta.appVersionChanges). */
+export interface AppVersionChange {
+  /** The version this session crawled until then (the start page's, or the version the run queue admitted the chunk on). */
+  from: string;
+  /** The version the start page reports now. */
+  to: string;
+  /** When it was seen (ISO). */
+  detectedAt: string;
+  /** CheckpointV2.chunk.index of the session (0 in bounded and flows mode). */
+  session: number;
+  /**
+   * How it was seen: 'page' (a page the crawler was about to record from carried another version and
+   * the start page confirmed it), 'periodic' (the every-N-states start-page check), 'session-end'
+   * (the check after the last state), 'session-start' (the start page of a session the run queue
+   * admitted on `from`), 'page-reload' (triage t-056: the start page was read at once because a page
+   * reloaded or navigated by itself under the crawler).
+   */
+  via: 'page' | 'periodic' | 'session-end' | 'session-start' | 'page-reload';
+  /** The page that showed `to` (the start URL for the start-page checks; for 'page-reload', the page that reloaded). */
+  url: string;
+  /**
+   * The state count at the last check that confirmed `from`: states[0..confirmedStates) were recorded
+   * on `from`. States are recorded in order, and a deployment only moves forward in time.
+   */
+  confirmedStates: number;
+  /**
+   * Ids of the states recorded after that check and before the change was seen. Their pages carried
+   * no version, so they may belong to either build. Empty when the change was caught before anything
+   * unconfirmed was recorded (every page carries the version).
+   */
+  suspectStates: string[];
+  /**
+   * queue.appVersionChange in force. 'refuse': the session ended there, before anything else was
+   * recorded (status interrupted, stopReason "app version changed ..."). 'warn': the crawl went on
+   * and every state from the next one on was recorded on `to`.
+   */
+  action: 'warn' | 'refuse';
+}
+
+/**
+ * Triage t-042: one page timeout the crawler recovered from instead of ending the session, recorded
+ * against the state (and, for a replayed or performed action, the edge) it happened on.
+ */
+export interface PageTimeout {
+  /**
+   * 'navigation': loading a state's entry URL, or a navigate action, timed out or failed at the network
+   * level; 'screenshot': a state's capture timed out (the state is kept, without an image);
+   * 'page': anything else on the page timed out while a state was explored.
+   */
+  kind: 'navigation' | 'screenshot' | 'page';
+  /** The state being reached, recorded or explored (null: none yet). */
+  stateId: string | null;
+  /** The edge's action label when an action was being replayed or performed, else null. */
+  action: string | null;
+  /** The URL being loaded, or the page's URL. */
+  url: string;
+  /** When (ISO). */
+  at: string;
+  /** The error's first line, at most 300 characters. */
+  message: string;
+}
+
+/**
+ * Triage t-056: one time the page reloaded or navigated by itself under a page call of the crawler (an
+ * app that reloads its pages onto a new build, a late redirect). Recorded against the state (and, for
+ * an action, the edge) it happened on; it is not a page timeout and never counts as one.
+ */
+export interface PageReload {
+  /**
+   * What the crawler was doing: 'action' (looking up the control of an action it was about to perform;
+   * the action is tried again), 'settle' (collecting the page an action led to, which kept reloading;
+   * the action is given up), 'version-read' (reading the page's app version), 'screenshot' (capturing
+   * the state; it is kept, without an image), 'explore' (anything else while the state was reached or
+   * explored, such as a replayed action; the attempt at the state is over).
+   */
+  during: 'action' | 'settle' | 'version-read' | 'screenshot' | 'explore';
+  /** The state being reached, recorded or explored (null: none yet). */
+  stateId: string | null;
+  /** The edge's action label when an action was being performed, else null. */
+  action: string | null;
+  /** The page's URL (the state's, when the page has none). */
+  url: string;
+  /** When (ISO). */
+  at: string;
+  /** The error's first line, at most 300 characters. */
+  message: string;
 }
 
 export interface CrawlStats {
@@ -175,6 +403,43 @@ export interface CrawlStats {
   nearDuplicateMerges: number;
   budgetSkips: number;
   elapsedSec: number;
+  screenshotSec: number;
+  auditSec: number | null;
+  styleSec: number | null;
+  /** Time spent writing checkpoint.json. */
+  checkpointSec: number;
+  /**
+   * Triage t-042: page timeouts the crawler recorded and recovered from, summed across sessions
+   * (absent: none). Each one is in pageTimeoutLog while it holds fewer than PAGE_TIMEOUT_LOG_MAX.
+   */
+  pageTimeouts?: number;
+  /** The first PAGE_TIMEOUT_LOG_MAX (200) page timeouts, in order (absent: none). */
+  pageTimeoutLog?: PageTimeout[];
+  /**
+   * Triage t-042: states given up after MAX_STATE_TIMEOUT_ATTEMPTS (3) attempts ended in page timeouts
+   * (or, t-056, in the page reloading under the crawler), in order (absent: none). Each is also
+   * counted in unreachableStates and marked explored.
+   */
+  givenUpStates?: GivenUpState[];
+  /**
+   * Triage t-056: times the page reloaded or navigated by itself under the crawler and the crawl went on
+   * in a fresh page, summed across sessions (absent: none). Each one is in pageReloadLog while it
+   * holds fewer than PAGE_RELOAD_LOG_MAX. Never counted in pageTimeouts.
+   */
+  pageReloads?: number;
+  /** The first PAGE_RELOAD_LOG_MAX (200) of them, in order (absent: none). */
+  pageReloadLog?: PageReload[];
+}
+
+/** One state the crawler gave up on after its attempts ended in page timeouts or reloads (t-042, t-056, CrawlStats.givenUpStates). */
+export interface GivenUpState {
+  stateId: string;
+  /** Its entry URL, else its URL. */
+  url: string;
+  /** Attempts that ended in a page timeout (or in the page reloading under the crawler), over every session. */
+  attempts: number;
+  /** When it was given up (ISO). */
+  at: string;
 }
 
 export interface Graph {

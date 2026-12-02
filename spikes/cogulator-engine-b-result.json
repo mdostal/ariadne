@@ -1,0 +1,665 @@
+{
+  "cogulatorCommit": "e1fd3ff4b0ebb69ec2e3bcaa3f93322caab101b0",
+  "version": "cogulator@e1fd3ff",
+  "node": "v24.18.1",
+  "globalsTouched": [],
+  "shimLines": 0,
+  "costMsPer10Steps": 0.0177681955,
+  "mapping": [
+    {
+      "operator": "Look",
+      "ms": 550,
+      "perCharacter": false,
+      "c5": "M",
+      "native": false
+    },
+    {
+      "operator": "Think",
+      "ms": 1250,
+      "perCharacter": false,
+      "c5": "CHOICE",
+      "native": true
+    },
+    {
+      "operator": "Point",
+      "ms": 950,
+      "perCharacter": false,
+      "c5": "P",
+      "native": true
+    },
+    {
+      "operator": "Cognitive_processor",
+      "ms": 70,
+      "perCharacter": false,
+      "c5": "M",
+      "native": false
+    },
+    {
+      "operator": "Click",
+      "ms": 320,
+      "perCharacter": false,
+      "c5": "B",
+      "native": true
+    },
+    {
+      "operator": "Wait",
+      "ms": 1000,
+      "perCharacter": false,
+      "c5": "R",
+      "native": true
+    },
+    {
+      "operator": "Swipe",
+      "ms": 170,
+      "perCharacter": false,
+      "c5": "SCROLL",
+      "native": true
+    },
+    {
+      "operator": "Hands",
+      "ms": 450,
+      "perCharacter": false,
+      "c5": "H",
+      "native": true
+    },
+    {
+      "operator": "Type",
+      "ms": 280,
+      "perCharacter": true,
+      "c5": "K",
+      "native": true
+    },
+    {
+      "operator": "Touch",
+      "ms": 490,
+      "perCharacter": false,
+      "c5": "TAP",
+      "native": true
+    },
+    {
+      "operator": "Tap",
+      "ms": 450,
+      "perCharacter": true,
+      "c5": "TAP",
+      "native": true
+    }
+  ],
+  "results": [
+    {
+      "name": "hand-built, mouse@1",
+      "preset": "mouse@1",
+      "steps": 5,
+      "model": [
+        "Goal: flow",
+        ". Goal: segment 0",
+        ".. Goal: step 0 click",
+        "... Look at target 0",
+        "... Think choose target 0 (610 ms)",
+        "... Point to target 0",
+        "... Cognitive_processor verify cursor over target 0",
+        "... Click target 0",
+        "... Wait for response (0 ms)",
+        ".. Goal: step 1 type",
+        "... Look at target 1",
+        "... Think choose target 1 (740 ms)",
+        "... Swipe towards target 1",
+        "... Swipe towards target 1",
+        "... Point to target 1",
+        "... Cognitive_processor verify cursor over target 1",
+        "... Click target 1",
+        "... Hands to keyboard",
+        "... Type xxxxx",
+        "... Wait for response (0 ms)",
+        ".. Goal: step 2 select",
+        "... Look at target 2",
+        "... Think choose target 2 (500 ms)",
+        "... Hands to mouse",
+        "... Point to target 2",
+        "... Cognitive_processor verify cursor over target 2",
+        "... Click target 2",
+        "... Look at option 2",
+        "... Point to option 2",
+        "... Cognitive_processor verify cursor over option 2",
+        "... Click option 2",
+        "... Wait for response (0 ms)",
+        ".. Goal: step 3 click",
+        "... Look at target 3",
+        "... Think choose target 3 (660 ms)",
+        "... Point to target 3",
+        "... Cognitive_processor verify cursor over target 3",
+        "... Click target 3",
+        ". Goal: segment 1",
+        ".. Goal: step 4 click",
+        "... Look at target 4",
+        "... Think choose target 4 (900 ms)",
+        "... Point to target 4",
+        "... Cognitive_processor verify cursor over target 4",
+        "... Click target 4",
+        "... Wait for response (0 ms)"
+      ],
+      "A": {
+        "seconds": 19.938041070914412,
+        "version": "klm@1"
+      },
+      "B": {
+        "seconds": 17.39,
+        "version": "cogulator@e1fd3ff",
+        "operators": [
+          {
+            "op": "M",
+            "seconds": 0.55,
+            "step": 0,
+            "note": "Look"
+          },
+          {
+            "op": "CHOICE",
+            "seconds": 0.61,
+            "step": 0,
+            "note": "Think; choice time"
+          },
+          {
+            "op": "P",
+            "seconds": 0.95,
+            "step": 0,
+            "note": "Point"
+          },
+          {
+            "op": "M",
+            "seconds": 0.07,
+            "step": 0,
+            "note": "Cognitive_processor"
+          },
+          {
+            "op": "B",
+            "seconds": 0.32,
+            "step": 0,
+            "note": "Click"
+          },
+          {
+            "op": "R",
+            "seconds": 0,
+            "step": 0,
+            "note": "Wait; system response"
+          },
+          {
+            "op": "M",
+            "seconds": 0.55,
+            "step": 1,
+            "note": "Look"
+          },
+          {
+            "op": "CHOICE",
+            "seconds": 0.74,
+            "step": 1,
+            "note": "Think; choice time"
+          },
+          {
+            "op": "SCROLL",
+            "seconds": 0.17,
+            "step": 1,
+            "note": "Swipe; scroll 1 of 2 viewports"
+          },
+          {
+            "op": "SCROLL",
+            "seconds": 0.17,
+            "step": 1,
+            "note": "Swipe; scroll 2 of 2 viewports"
+          },
+          {
+            "op": "P",
+            "seconds": 0.95,
+            "step": 1,
+            "note": "Point"
+          },
+          {
+            "op": "M",
+            "seconds": 0.07,
+            "step": 1,
+            "note": "Cognitive_processor"
+          },
+          {
+            "op": "B",
+            "seconds": 0.32,
+            "step": 1,
+            "note": "Click"
+          },
+          {
+            "op": "H",
+            "seconds": 0.45,
+            "step": 1,
+            "note": "Hands"
+          },
+          {
+            "op": "K",
+            "seconds": 1.4,
+            "step": 1,
+            "note": "Type; 5 characters"
+          },
+          {
+            "op": "R",
+            "seconds": 0,
+            "step": 1,
+            "note": "Wait; system response"
+          },
+          {
+            "op": "M",
+            "seconds": 0.55,
+            "step": 2,
+            "note": "Look"
+          },
+          {
+            "op": "CHOICE",
+            "seconds": 0.5,
+            "step": 2,
+            "note": "Think; choice time"
+          },
+          {
+            "op": "H",
+            "seconds": 0.45,
+            "step": 2,
+            "note": "Hands"
+          },
+          {
+            "op": "P",
+            "seconds": 0.95,
+            "step": 2,
+            "note": "Point"
+          },
+          {
+            "op": "M",
+            "seconds": 0.07,
+            "step": 2,
+            "note": "Cognitive_processor"
+          },
+          {
+            "op": "B",
+            "seconds": 0.32,
+            "step": 2,
+            "note": "Click"
+          },
+          {
+            "op": "M",
+            "seconds": 0.55,
+            "step": 2,
+            "note": "Look"
+          },
+          {
+            "op": "P",
+            "seconds": 0.95,
+            "step": 2,
+            "note": "Point"
+          },
+          {
+            "op": "M",
+            "seconds": 0.07,
+            "step": 2,
+            "note": "Cognitive_processor"
+          },
+          {
+            "op": "B",
+            "seconds": 0.32,
+            "step": 2,
+            "note": "Click"
+          },
+          {
+            "op": "R",
+            "seconds": 0,
+            "step": 2,
+            "note": "Wait; system response"
+          },
+          {
+            "op": "M",
+            "seconds": 0.55,
+            "step": 3,
+            "note": "Look"
+          },
+          {
+            "op": "CHOICE",
+            "seconds": 0.66,
+            "step": 3,
+            "note": "Think; choice time"
+          },
+          {
+            "op": "P",
+            "seconds": 0.95,
+            "step": 3,
+            "note": "Point"
+          },
+          {
+            "op": "M",
+            "seconds": 0.07,
+            "step": 3,
+            "note": "Cognitive_processor"
+          },
+          {
+            "op": "B",
+            "seconds": 0.32,
+            "step": 3,
+            "note": "Click; blocked"
+          },
+          {
+            "op": "M",
+            "seconds": 0.55,
+            "step": 4,
+            "note": "Look"
+          },
+          {
+            "op": "CHOICE",
+            "seconds": 0.9,
+            "step": 4,
+            "note": "Think; choice time"
+          },
+          {
+            "op": "P",
+            "seconds": 0.95,
+            "step": 4,
+            "note": "Point"
+          },
+          {
+            "op": "M",
+            "seconds": 0.07,
+            "step": 4,
+            "note": "Cognitive_processor"
+          },
+          {
+            "op": "B",
+            "seconds": 0.32,
+            "step": 4,
+            "note": "Click"
+          },
+          {
+            "op": "R",
+            "seconds": 0,
+            "step": 4,
+            "note": "Wait; system response"
+          }
+        ]
+      },
+      "cogulatorTotalMs": 17390,
+      "cogulatorAgrees": true,
+      "perStep": [
+        {
+          "step": 0,
+          "action": "click",
+          "blocked": false,
+          "segment": 0,
+          "A": 3.077,
+          "B": 2.5
+        },
+        {
+          "step": 1,
+          "action": "type",
+          "blocked": false,
+          "segment": 0,
+          "A": 6.889,
+          "B": 4.82
+        },
+        {
+          "step": 2,
+          "action": "select",
+          "blocked": false,
+          "segment": 0,
+          "A": 4.026,
+          "B": 4.73
+        },
+        {
+          "step": 3,
+          "action": "click",
+          "blocked": true,
+          "segment": 0,
+          "A": 2.58,
+          "B": 2.55
+        },
+        {
+          "step": 4,
+          "action": "click",
+          "blocked": false,
+          "segment": 1,
+          "A": 3.367,
+          "B": 2.79
+        }
+      ],
+      "deterministic": true,
+      "matchesStored": null
+    },
+    {
+      "name": "hand-built, touch@1",
+      "preset": "touch@1",
+      "steps": 5,
+      "model": [
+        "Goal: flow",
+        ". Goal: segment 0",
+        ".. Goal: step 0 click",
+        "... Look at target 0",
+        "... Think choose target 0 (610 ms)",
+        "... Touch target 0",
+        "... Wait for response (0 ms)",
+        ".. Goal: step 1 type",
+        "... Look at target 1",
+        "... Think choose target 1 (740 ms)",
+        "... Swipe towards target 1",
+        "... Swipe towards target 1",
+        "... Touch target 1",
+        "... Tap xxxxx",
+        "... Wait for response (0 ms)",
+        ".. Goal: step 2 select",
+        "... Look at target 2",
+        "... Think choose target 2 (500 ms)",
+        "... Touch target 2",
+        "... Look at option 2",
+        "... Touch option 2",
+        "... Wait for response (0 ms)",
+        ".. Goal: step 3 click",
+        "... Look at target 3",
+        "... Think choose target 3 (660 ms)",
+        "... Touch target 3",
+        ". Goal: segment 1",
+        ".. Goal: step 4 click",
+        "... Look at target 4",
+        "... Think choose target 4 (900 ms)",
+        "... Touch target 4",
+        "... Wait for response (0 ms)"
+      ],
+      "A": {
+        "seconds": 16.109966204338996,
+        "version": "klm@1"
+      },
+      "B": {
+        "seconds": 12.24,
+        "version": "cogulator@e1fd3ff",
+        "operators": [
+          {
+            "op": "M",
+            "seconds": 0.55,
+            "step": 0,
+            "note": "Look"
+          },
+          {
+            "op": "CHOICE",
+            "seconds": 0.61,
+            "step": 0,
+            "note": "Think; choice time"
+          },
+          {
+            "op": "TAP",
+            "seconds": 0.49,
+            "step": 0,
+            "note": "Touch"
+          },
+          {
+            "op": "R",
+            "seconds": 0,
+            "step": 0,
+            "note": "Wait; system response"
+          },
+          {
+            "op": "M",
+            "seconds": 0.55,
+            "step": 1,
+            "note": "Look"
+          },
+          {
+            "op": "CHOICE",
+            "seconds": 0.74,
+            "step": 1,
+            "note": "Think; choice time"
+          },
+          {
+            "op": "SCROLL",
+            "seconds": 0.17,
+            "step": 1,
+            "note": "Swipe; scroll 1 of 2 viewports"
+          },
+          {
+            "op": "SCROLL",
+            "seconds": 0.17,
+            "step": 1,
+            "note": "Swipe; scroll 2 of 2 viewports"
+          },
+          {
+            "op": "TAP",
+            "seconds": 0.49,
+            "step": 1,
+            "note": "Touch"
+          },
+          {
+            "op": "TAP",
+            "seconds": 2.25,
+            "step": 1,
+            "note": "Tap; 5 characters"
+          },
+          {
+            "op": "R",
+            "seconds": 0,
+            "step": 1,
+            "note": "Wait; system response"
+          },
+          {
+            "op": "M",
+            "seconds": 0.55,
+            "step": 2,
+            "note": "Look"
+          },
+          {
+            "op": "CHOICE",
+            "seconds": 0.5,
+            "step": 2,
+            "note": "Think; choice time"
+          },
+          {
+            "op": "TAP",
+            "seconds": 0.49,
+            "step": 2,
+            "note": "Touch"
+          },
+          {
+            "op": "M",
+            "seconds": 0.55,
+            "step": 2,
+            "note": "Look"
+          },
+          {
+            "op": "TAP",
+            "seconds": 0.49,
+            "step": 2,
+            "note": "Touch"
+          },
+          {
+            "op": "R",
+            "seconds": 0,
+            "step": 2,
+            "note": "Wait; system response"
+          },
+          {
+            "op": "M",
+            "seconds": 0.55,
+            "step": 3,
+            "note": "Look"
+          },
+          {
+            "op": "CHOICE",
+            "seconds": 0.66,
+            "step": 3,
+            "note": "Think; choice time"
+          },
+          {
+            "op": "TAP",
+            "seconds": 0.49,
+            "step": 3,
+            "note": "Touch; blocked"
+          },
+          {
+            "op": "M",
+            "seconds": 0.55,
+            "step": 4,
+            "note": "Look"
+          },
+          {
+            "op": "CHOICE",
+            "seconds": 0.9,
+            "step": 4,
+            "note": "Think; choice time"
+          },
+          {
+            "op": "TAP",
+            "seconds": 0.49,
+            "step": 4,
+            "note": "Touch"
+          },
+          {
+            "op": "R",
+            "seconds": 0,
+            "step": 4,
+            "note": "Wait; system response"
+          }
+        ]
+      },
+      "cogulatorTotalMs": 12240,
+      "cogulatorAgrees": true,
+      "perStep": [
+        {
+          "step": 0,
+          "action": "click",
+          "blocked": false,
+          "segment": 0,
+          "A": 2.431,
+          "B": 1.65
+        },
+        {
+          "step": 1,
+          "action": "type",
+          "blocked": false,
+          "segment": 0,
+          "A": 5.96,
+          "B": 4.37
+        },
+        {
+          "step": 2,
+          "action": "select",
+          "blocked": false,
+          "segment": 0,
+          "A": 2.696,
+          "B": 2.58
+        },
+        {
+          "step": 3,
+          "action": "click",
+          "blocked": true,
+          "segment": 0,
+          "A": 2.302,
+          "B": 1.7
+        },
+        {
+          "step": 4,
+          "action": "click",
+          "blocked": false,
+          "segment": 1,
+          "A": 2.721,
+          "B": 1.94
+        }
+      ],
+      "deterministic": true,
+      "matchesStored": null
+    }
+  ]
+}

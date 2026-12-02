@@ -1,0 +1,514 @@
+#!/usr/bin/env node
+// Stand-in for the real `ariadne` CLI in the e2e (playwright.config.ts points ARIADNE_BIN here by
+// absolute path; PATH is not modified). It appends one JSON line per invocation to ARIADNE_STUB_LOG,
+// { argv, caller }, so a spec can assert exactly what the UI spawned, or that it spawned nothing.
+// `jobs cancel --json -- <id>` marks ARIADNE_HOME/jobs/<id>.json cancelled and prints a CliEnvelope.
+//
+// `measure --background --json -- <id>` (ui-measure-action) registers a measure job the way the real
+// CLI does (ARIADNE_HOME/jobs/<jobId>.json, state 'queued', lastRunDir = the run or set directory),
+// prints {ok: true, jobId} and starts a detached worker (this file again, with ARIADNE_STUB_WORKER=1,
+// which is not logged) that walks the job queued -> running (0 of 4, 2 of 4) -> its outcome, one step
+// every `stepMs`. The outcome and pace come from ARIADNE_HOME/stub-measure.json, written by the spec:
+//   { "stepMs": 1200, "outcome": "done" | "<JobErrorCode>", "addDelayMs": 0 }
+// Like the real CLI it adds under ARIADNE_HOME/queue/add.lock and re-checks the set's active job and
+// the 10-queued limit inside it ('running', exit 1); addDelayMs holds the lock that long.
+// 'done' runs the real `ariadne measure <dir>` (bin/ariadne.js) first, so the scores really change;
+// an error code ends the job failed with that code and a message the UI must never show. A job that
+// is cancelled meanwhile (`jobs cancel`) is left cancelled.
+//
+// `queue add --name=value... --source=ui --json` (ui-crawl-progress) takes exactly the two argv shapes
+// /api/queue builds (resume: --set=<id>; new: --from-set=<id>; the named set's set.json gives the config
+// and, for --from-set, the viewports; then --mode=full,
+// --session-limit, --repeat=until-empty, --max-chunks, --source=ui) and anything else is refused
+// 'invalid-config'. It writes ARIADNE_HOME/queue/<jobId>.json (a QueueJob, createdBy 'ui') and the
+// 'queued' JobStatus, prints {ok: true, jobId} and starts a detached worker (ARIADNE_STUB_WORKER=1, not
+// logged) that walks the job queued -> running (member = the set's first viewport, progress with
+// states and frontier) -> its outcome, one step every `stepMs`, from ARIADNE_HOME/stub-queue.json:
+//   { "stepMs": 1200, "outcome": "done" | "<JobErrorCode>" }
+// 'cancelled' ends the job state 'cancelled' (error code 'cancelled'); any other code ends it failed
+// with that code and a raw message the UI must never show. `queue list --json` prints the queued jobs.
+// `priorities list|set|rm --target=<t> ...` (ui-priorities-editor) parses its argv the way the real CLI
+// does (node:util parseArgs, strict, the same options: every value one `--name=value` token, tokens
+// after `--` are positionals) and reads and writes ARIADNE_HOME/targets/<t>/overlay.json (the e2e home,
+// under $TMPDIR) inside a lock directory, so concurrent calls never lose an update. The spec steers it
+// with ARIADNE_HOME/stub-priorities.json: { "delayMs": 0, "outcome": "ok" | "<JobErrorCode>" }; an
+// error code prints an envelope whose message (and stderr) the UI must never show.
+//
+// `flows accept|reject --set=<setId> [--priority=<n>] --json -- <id>` (ui-suggestions-panel) parses its
+// argv as the real CLI's parseArgs does and updates ARIADNE_HOME/targets/<target>/overlay.json the way
+// src/crawl/overlay.ts does; ARIADNE_HOME/stub-flows.json { "outcome": "<JobErrorCode>" } forces a failure.
+"use strict";
+const { spawn, spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const argv = process.argv.slice(2);
+const isWorker = process.env.ARIADNE_STUB_WORKER === "1";
+if (process.env.ARIADNE_STUB_LOG && !isWorker) {
+  fs.appendFileSync(process.env.ARIADNE_STUB_LOG, `${JSON.stringify({ argv, caller: process.env.ARIADNE_CALLER ?? null })}\n`);
+}
+
+function out(env, code) {
+  process.stdout.write(`${JSON.stringify(env)}\n`);
+  process.exit(code);
+}
+
+const HOME = process.env.ARIADNE_HOME || "";
+const JOB_ID_RE = /^\d{8}T\d{6}Z-[a-z0-9]{4}$/;
+const MEASURE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+const SET_ID_RE = /^[a-z0-9][a-z0-9-]{0,140}-set-\d{8}T\d{6}Z$/;
+const jobFile = (id) => path.join(HOME, "jobs", `${id}.json`);
+const readJob = (id) => JSON.parse(fs.readFileSync(jobFile(id), "utf8"));
+function writeJob(job) {
+  const file = jobFile(job.id);
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify(job));
+  fs.renameSync(`${file}.tmp`, file);
+}
+
+if (argv.length === 5 && argv[0] === "jobs" && argv[1] === "cancel" && argv[2] === "--json" && argv[3] === "--" && JOB_ID_RE.test(argv[4])) {
+  let job;
+  try {
+    job = readJob(argv[4]);
+  } catch {
+    out({ ok: false, error: { code: "not-found", message: "stub: no such job" } }, 1);
+  }
+  job = { ...job, state: "cancelled", cancelRequested: true, finishedAt: new Date().toISOString(), pid: null };
+  writeJob(job);
+  out({ ok: true, data: job, jobId: job.id }, 0);
+}
+
+if (argv.length === 5 && argv[0] === "measure" && argv[1] === "--background" && argv[2] === "--json" && argv[3] === "--" && !isWorker) {
+  const id = argv[4];
+  if (!MEASURE_ID_RE.test(id) || id.includes("..")) out({ ok: false, error: { code: "not-found", message: "stub: not an id" } }, 1);
+  const now = new Date();
+  const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const jobId = `${stamp}-${Math.random().toString(36).slice(2, 6).padEnd(4, "0")}`;
+  const runs = process.env.ARIADNE_RUNS || "";
+  const job = {
+    id: jobId, kind: "measure", state: "queued", cycle: 0, queuedAt: now.toISOString(), startedAt: null, finishedAt: null,
+    pid: null, heartbeatAt: null, cancelRequested: false, member: null,
+    lastRunDir: SET_ID_RE.test(id) ? path.join(runs, "sets", id) : path.join(runs, id),
+    exitCode: null, error: null, progress: null, checkpointSec: null,
+  };
+  fs.mkdirSync(path.join(HOME, "jobs"), { recursive: true, mode: 0o700 });
+  writeJob(job);
+  const child = spawn(process.execPath, [__filename, "__measure-worker", jobId], {
+    detached: true, stdio: "ignore", shell: false, env: { ...process.env, ARIADNE_STUB_WORKER: "1" },
+  });
+  child.unref();
+  out({ ok: true, jobId }, 0);
+}
+
+if (isWorker && argv.length === 2 && argv[0] === "__measure-worker" && JOB_ID_RE.test(argv[1])) {
+  const id = argv[1];
+  let plan = { stepMs: 1200, outcome: "done" };
+  try {
+    plan = { ...plan, ...JSON.parse(fs.readFileSync(path.join(HOME, "stub-measure.json"), "utf8")) };
+  } catch {
+    // the default plan
+  }
+  const sleepUntilCancelled = (ms) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (readJob(id).state === "cancelled") process.exit(0);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(100, end - Date.now()));
+    }
+    if (readJob(id).state === "cancelled") process.exit(0);
+  };
+  const update = (patch) => writeJob({ ...readJob(id), heartbeatAt: new Date().toISOString(), ...patch });
+  sleepUntilCancelled(plan.stepMs);
+  update({ state: "running", pid: process.pid, startedAt: new Date().toISOString(), progress: { phase: "measure", done: 0, total: 4 } });
+  sleepUntilCancelled(plan.stepMs);
+  update({ progress: { phase: "measure", done: 2, total: 4 } });
+  sleepUntilCancelled(plan.stepMs);
+  const finishedAt = () => new Date().toISOString();
+  if (plan.outcome === "done") {
+    const repo = path.resolve(__dirname, "..", "..", "..", "..");
+    const env = { ...process.env };
+    delete env.ARIADNE_CALLER;
+    delete env.ARIADNE_STUB_WORKER;
+    const r = spawnSync(process.execPath, [path.join(repo, "bin", "ariadne.js"), "measure", readJob(id).lastRunDir], { env, stdio: "ignore", timeout: 120000 });
+    if (readJob(id).state === "cancelled") process.exit(0);
+    if (r.status !== 0) {
+      update({ state: "failed", finishedAt: finishedAt(), exitCode: 1, error: { code: "internal", message: `stub: real measure exited ${r.status}` } });
+      process.exit(0);
+    }
+    update({ state: "done", finishedAt: finishedAt(), exitCode: 0, progress: { phase: "measure", done: 4, total: 4 } });
+    process.exit(0);
+  }
+  update({
+    state: "failed", finishedAt: finishedAt(), exitCode: 1,
+    error: { code: plan.outcome, message: `stub: RAW-STDERR-${plan.outcome} at /secret/path` },
+  });
+  process.exit(0);
+}
+// ---------- queue add | list (ui-crawl-progress) ----------
+const RESUME_KEYS = ["set", "mode", "session-limit", "repeat", "max-chunks", "source"];
+const NEW_KEYS = ["from-set", "mode", "session-limit", "repeat", "max-chunks", "source"];
+function readSetJson(setId) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(process.env.ARIADNE_RUNS || "", "sets", setId, "set.json"), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+if (!isWorker && argv[0] === "queue" && argv[1] === "add") {
+  const tokens = argv.slice(2);
+  const refuse = (why) => out({ ok: false, error: { code: "invalid-config", message: `stub: RAW-STDERR ${why} at /secret/path` } }, 2);
+  if (tokens.pop() !== "--json") refuse("no --json");
+  const opts = {};
+  for (const t of tokens) {
+    const m = /^--([a-z-]+)=(.*)$/s.exec(t);
+    if (!m || Object.hasOwn(opts, m[1])) refuse("not one --name=value token per option");
+    opts[m[1]] = m[2];
+  }
+  const keys = Object.keys(opts);
+  const shape = keys.join(",") === RESUME_KEYS.join(",") ? "resume" : keys.join(",") === NEW_KEYS.join(",") ? "new" : null;
+  if (!shape) refuse("unexpected options");
+  if (opts.mode !== "full" || opts.repeat !== "until-empty" || opts.source !== "ui" || !/^\d+$/.test(opts["session-limit"]) || !/^\d+$/.test(opts["max-chunks"])) refuse("bad values");
+  const named = shape === "resume" ? opts.set : opts["from-set"];
+  if (!SET_ID_RE.test(named)) refuse("not a set id");
+  // As the real CLI: the named set's set.json supplies the config (and, for --from-set, the viewports).
+  const manifest = readSetJson(named);
+  if (!manifest || !path.isAbsolute(manifest.configPath)) refuse("no such set");
+  // As the real CLI: the add is checked and written under ARIADNE_HOME/queue/add.lock (O_EXCL), and
+  // the one-active-job-per-set rule and the 10-queued limit are checked again inside it. The plan's
+  // addDelayMs holds the lock longer, so the e2e can race concurrent requests against it.
+  const lockFile = path.join(HOME, "queue", "add.lock");
+  fs.mkdirSync(path.join(HOME, "queue"), { recursive: true, mode: 0o700 });
+  const lockDeadline = Date.now() + 15000;
+  for (;;) {
+    try {
+      fs.closeSync(fs.openSync(lockFile, "wx", 0o600));
+      break;
+    } catch (e) {
+      if (e.code !== "EEXIST" || Date.now() > lockDeadline) out({ ok: false, error: { code: "running", message: "stub: RAW-STDERR add lock busy" }, data: { reason: "queue-busy" } }, 1);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+  const unlockAndOut = (env, code) => {
+    fs.rmSync(lockFile, { force: true });
+    out(env, code);
+  };
+  const active = [];
+  let queuedCount = 0;
+  for (const n of fs.readdirSync(path.join(HOME, "queue")).filter((x) => /^\d{8}T\d{6}Z-[a-z0-9]{4}\.json$/.test(x))) {
+    try {
+      const st = readJob(n.slice(0, -5));
+      const q = JSON.parse(fs.readFileSync(path.join(HOME, "queue", n), "utf8"));
+      if (st.state === "queued") queuedCount++;
+      if (st.state === "queued" || st.state === "running") active.push({ id: st.id, setId: q.setId });
+    } catch {
+      // not a job
+    }
+  }
+  const same = shape === "resume" ? active.find((a) => a.setId === opts.set) : undefined;
+  if (same) unlockAndOut({ ok: false, jobId: same.id, error: { code: "running", message: "stub: RAW-STDERR set busy at /secret/path" }, data: { reason: "set-active" } }, 1);
+  if (queuedCount >= 10) unlockAndOut({ ok: false, error: { code: "running", message: "stub: RAW-STDERR queue full" }, data: { reason: "queue-full" } }, 1);
+  let plan = {};
+  try {
+    plan = JSON.parse(fs.readFileSync(path.join(HOME, "stub-queue.json"), "utf8"));
+  } catch {
+    // no plan
+  }
+  if (plan.addDelayMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, plan.addDelayMs);
+  const now = new Date();
+  const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const jobId = `${stamp}-${Math.random().toString(36).slice(2, 6).padEnd(4, "0")}`;
+  const setId = shape === "resume" ? opts.set : `stubnew-signed-out-set-${stamp}`;
+  const args = [`--config=${manifest.configPath}`, ...(shape === "new" ? [`--viewports=${manifest.viewports.map((v) => v.name).join(",")}`] : []), "--mode=full", `--session-limit=${opts["session-limit"]}`];
+  const queueJob = {
+    jobVersion: 1, id: jobId, kind: "crawl-set-chunk", target: manifest.target, setId, createdAt: now.toISOString(), createdBy: "ui",
+    args, repeat: { until: "frontier-empty", maxChunks: Number(opts["max-chunks"]) },
+  };
+  fs.mkdirSync(path.join(HOME, "queue"), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(HOME, "queue", `${jobId}.json`), JSON.stringify(queueJob, null, 2), { mode: 0o600, flag: "wx" });
+  fs.mkdirSync(path.join(HOME, "jobs"), { recursive: true, mode: 0o700 });
+  writeJob({
+    id: jobId, kind: "crawl-set-chunk", state: "queued", cycle: 0, queuedAt: now.toISOString(), startedAt: null, finishedAt: null,
+    pid: null, heartbeatAt: null, cancelRequested: false, member: null, lastRunDir: null, exitCode: null, error: null, progress: null, checkpointSec: null,
+  });
+  fs.rmSync(lockFile, { force: true });
+  const member = manifest.viewports?.[0]?.name ?? "desktop";
+  const child = spawn(process.execPath, [__filename, "__queue-worker", jobId, member], {
+    detached: true, stdio: "ignore", shell: false, env: { ...process.env, ARIADNE_STUB_WORKER: "1" },
+  });
+  child.unref();
+  out({ ok: true, jobId }, 0);
+}
+
+if (!isWorker && argv.length === 3 && argv[0] === "queue" && argv[1] === "list" && argv[2] === "--json") {
+  const data = [];
+  let names = [];
+  try {
+    names = fs.readdirSync(path.join(HOME, "queue")).filter((n) => /^\d{8}T\d{6}Z-[a-z0-9]{4}\.json$/.test(n));
+  } catch {
+    // no queue
+  }
+  for (const n of names.sort()) {
+    try {
+      data.push({ status: readJob(n.slice(0, -5)), job: JSON.parse(fs.readFileSync(path.join(HOME, "queue", n), "utf8")), problem: null });
+    } catch {
+      // skipped
+    }
+  }
+  out({ ok: true, data }, 0);
+}
+
+if (isWorker && argv.length === 3 && argv[0] === "__queue-worker" && JOB_ID_RE.test(argv[1])) {
+  const id = argv[1];
+  const member = argv[2];
+  let plan = { stepMs: 1200, outcome: "done" };
+  try {
+    plan = { ...plan, ...JSON.parse(fs.readFileSync(path.join(HOME, "stub-queue.json"), "utf8")) };
+  } catch {
+    // the default plan
+  }
+  const sleepUntilCancelled = (ms) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (readJob(id).state === "cancelled") process.exit(0);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(100, end - Date.now()));
+    }
+    if (readJob(id).state === "cancelled") process.exit(0);
+  };
+  const update = (patch) => writeJob({ ...readJob(id), heartbeatAt: new Date().toISOString(), ...patch });
+  sleepUntilCancelled(plan.stepMs);
+  update({ state: "running", cycle: 1, member, pid: process.pid, startedAt: new Date().toISOString(), progress: { phase: "crawl", done: 0, total: null, states: 3, frontier: 5 } });
+  sleepUntilCancelled(plan.stepMs);
+  update({ progress: { phase: "crawl", done: 2, total: null, states: 5, frontier: 4 } });
+  sleepUntilCancelled(plan.stepMs);
+  const finishedAt = new Date().toISOString();
+  if (plan.outcome === "done") {
+    update({ state: "done", finishedAt, exitCode: 0, pid: null });
+  } else if (plan.outcome === "cancelled") {
+    update({ state: "cancelled", cancelRequested: true, finishedAt, exitCode: 1, pid: null, error: { code: "cancelled", message: "stub: RAW-STDERR-cancelled at /secret/path" } });
+  } else {
+    update({ state: "failed", finishedAt, exitCode: 1, pid: null, error: { code: plan.outcome, message: `stub: RAW-STDERR-${plan.outcome} at /secret/path` } });
+  }
+  process.exit(0);
+}
+if (!isWorker && argv[0] === "priorities") priorities(argv.slice(1));
+
+function sleepMs(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function priorities(rest) {
+  const { parseArgs } = require("node:util");
+  const { createHash } = require("node:crypto");
+  // As the real CLI: --json counts only before `--`.
+  const dashes = rest.indexOf("--");
+  const json = (dashes < 0 ? rest : rest.slice(0, dashes)).includes("--json");
+  const fail = (code, message, exit) => {
+    process.stderr.write(`${message}\n`);
+    if (json) out({ ok: false, error: { code, message } }, exit);
+    process.exit(exit);
+  };
+  let values;
+  let positionals;
+  try {
+    ({ values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      strict: true,
+      options: { target: { type: "string" }, route: { type: "string" }, feature: { type: "string" }, weight: { type: "string" }, source: { type: "string" }, json: { type: "boolean" } },
+    }));
+  } catch (e) {
+    fail("invalid-config", `stub: ${e.message}`, 2);
+  }
+  let plan = { delayMs: 0, outcome: "ok" };
+  try {
+    plan = { ...plan, ...JSON.parse(fs.readFileSync(path.join(HOME, "stub-priorities.json"), "utf8")) };
+  } catch {
+    // the default plan
+  }
+  if (plan.delayMs > 0) sleepMs(plan.delayMs);
+  if (plan.outcome !== "ok") fail(plan.outcome, `stub: RAW-STDERR-${plan.outcome} at /secret/path`, 1);
+
+  const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+  const ID = /^p-[0-9a-f]{8}$/;
+  const WEIGHT = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
+  const CONTROL = /[\p{Cc}\p{Cf}]/u;
+  const [sub, ...args] = positionals;
+  const target = values.target;
+  if (typeof target !== "string" || !SLUG.test(target)) fail("invalid-config", "stub: the target must be a slug", 2);
+  const dir = path.join(HOME, "targets", target);
+  const file = path.join(dir, "overlay.json");
+  const read = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null);
+  const locked = (fn) => {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const lock = path.join(dir, "stub-overlay.lock");
+    const until = Date.now() + 15000;
+    for (;;) {
+      try {
+        fs.mkdirSync(lock);
+        break;
+      } catch {
+        if (Date.now() > until) fail("lock-held", "stub: overlay lock held", 1);
+        sleepMs(10);
+      }
+    }
+    try {
+      return fn();
+    } finally {
+      fs.rmdirSync(lock);
+    }
+  };
+  const write = (o) => {
+    const now = new Date().toISOString();
+    const text = `${JSON.stringify({ ...o, updatedAt: now }, null, 2)}\n`;
+    fs.writeFileSync(`${file}.tmp`, text, { mode: 0o600 });
+    fs.renameSync(`${file}.tmp`, file);
+  };
+  const empty = () => ({ overlayVersion: 1, target, updatedAt: new Date().toISOString(), priorities: [], acceptedFlows: [], suggestionStatus: {} });
+
+  if (sub === "list" && args.length === 0) out({ ok: true, data: read()?.priorities ?? [] }, 0);
+  if (sub === "set" && args.length === 0) {
+    if ((values.route === undefined) === (values.feature === undefined)) fail("invalid-config", "stub: exactly one of --route and --feature", 2);
+    const kind = values.route !== undefined ? "route" : "feature";
+    const v = values[kind];
+    const max = kind === "route" ? 200 : 300;
+    if (v.trim() === "" || v.length > max || CONTROL.test(v) || (kind === "route" && [...v].filter((c) => c === "*").length > 8)) {
+      fail("invalid-config", "stub: bad pattern", 2);
+    }
+    const w = Number(values.weight);
+    if (typeof values.weight !== "string" || !WEIGHT.test(values.weight.trim()) || !Number.isFinite(w) || Math.abs(w) > 1000) fail("invalid-config", "stub: bad weight", 2);
+    const source = values.source ?? "cli";
+    if (source !== "cli" && source !== "ui") fail("invalid-config", "stub: bad source", 2);
+    const match = { [kind]: v };
+    const id = `p-${createHash("sha256").update(JSON.stringify(match)).digest("hex").slice(0, 8)}`;
+    locked(() => {
+      const o = read() ?? empty();
+      const entry = { id, match, weight: w, source, at: new Date().toISOString() };
+      const i = o.priorities.findIndex((x) => x.id === id);
+      o.priorities = i < 0 ? [...o.priorities, entry] : o.priorities.map((x, j) => (j === i ? entry : x));
+      write(o);
+    });
+    out({ ok: true, data: { id } }, 0);
+  }
+  if (sub === "rm" && args.length === 1 && values.route === undefined && values.feature === undefined && values.weight === undefined && values.source === undefined) {
+    const id = args[0];
+    if (!ID.test(id)) fail("invalid-config", "stub: a priority id must match p-[0-9a-f]{8}", 2);
+    const removed = locked(() => {
+      const o = read();
+      if (!o || !o.priorities.some((x) => x.id === id)) return false;
+      write({ ...o, priorities: o.priorities.filter((x) => x.id !== id) });
+      return true;
+    });
+    if (!removed) fail("not-found", `stub: RAW-STDERR no priority ${id} at /secret/path`, 1);
+    out({ ok: true, data: { id } }, 0);
+  }
+  fail("invalid-config", "stub: unexpected priorities argv", 2);
+}
+
+// ---------- flows accept | reject (ui-suggestions-panel) ----------
+// Parsed as src/cli/flows.ts parses them: node:util parseArgs, strict, positionals allowed, with the real
+// CLI's option table (set, target, priority, status, out as strings; json a flag). So, as there, every
+// option also works as one `--name=value` token, an unknown option or an ambiguous value is refused
+// 'invalid-config' (exit 2), a repeated option keeps its last value, and every token after `--` is a
+// positional (the first positional is the subcommand). accept takes --set and --priority, reject --set
+// only; exactly one positional suggestion id. `export` and `rename` are refused for ARIADNE_CALLER=ui
+// before anything is read, as the real CLI does. The set's set.json (ARIADNE_RUNS) gives the target and
+// its members' suggestions.json files the suggestion (not-found when no member has it); then
+// ARIADNE_HOME/targets/<target>/overlay.json is updated as src/crawl/overlay.ts does, inside the same
+// lock directory the priorities stub uses (so concurrent writes never lose an update), replaced by an
+// atomic rename. ARIADNE_HOME/stub-flows.json { "outcome": "<JobErrorCode>" } makes the stub answer that
+// code with a raw message instead, writing nothing (the UI must never show the message).
+if (!isWorker && argv[0] === "flows") {
+  const { parseArgs } = require("node:util");
+  const refuse = (why) => out({ ok: false, error: { code: "invalid-config", message: `stub: RAW-STDERR ${why} at /secret/path` } }, 2);
+  const rest = argv.slice(1);
+  const dashes = rest.indexOf("--");
+  const json = (dashes < 0 ? rest : rest.slice(0, dashes)).includes("--json");
+  let values;
+  let positionals;
+  try {
+    ({ values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      strict: true,
+      options: { set: { type: "string" }, target: { type: "string" }, priority: { type: "string" }, status: { type: "string" }, out: { type: "string" }, json: { type: "boolean" } },
+    }));
+  } catch (e) {
+    refuse(e.message);
+  }
+  delete values.json;
+  if (!json) refuse("the UI always passes --json");
+  const [sub, ...args] = positionals;
+  if (process.env.ARIADNE_CALLER === "ui" && (sub === "export" || sub === "rename")) refuse(`flows ${sub} is person only`);
+  if (sub !== "accept" && sub !== "reject") refuse(`unexpected subcommand ${sub}`);
+  const allowed = sub === "accept" ? ["set", "priority"] : ["set"];
+  for (const k of Object.keys(values)) if (!allowed.includes(k)) refuse(`${sub} does not take --${k}`);
+  if (args.length !== 1 || !/^[0-9a-f]{16}$/.test(args[0])) refuse("not one suggestion id");
+  const id = args[0];
+  if (values.set === undefined || !SET_ID_RE.test(values.set)) refuse("--set is not a crawl set id");
+  let priority = null;
+  if (values.priority !== undefined) {
+    if (!/^[+-]?\d{1,4}$/.test(values.priority) || Math.abs(Number(values.priority)) > 100) refuse("bad --priority");
+    priority = Number(values.priority) === 0 ? 0 : Number(values.priority);
+  }
+  let plan = {};
+  try {
+    plan = JSON.parse(fs.readFileSync(path.join(HOME, "stub-flows.json"), "utf8"));
+  } catch {
+    // no plan
+  }
+  if (typeof plan.outcome === "string") out({ ok: false, error: { code: plan.outcome, message: `stub: RAW-STDERR-${plan.outcome} at /secret/path` } }, 1);
+  const manifest = readSetJson(values.set);
+  if (!manifest) out({ ok: false, error: { code: "not-found", message: "stub: RAW-STDERR no such set at /secret/path" } }, 1);
+  let suggestion = null;
+  for (const m of manifest.members ?? []) {
+    if (typeof m.snapshotId !== "string" || !MEASURE_ID_RE.test(m.snapshotId)) continue;
+    try {
+      const file = JSON.parse(fs.readFileSync(path.join(process.env.ARIADNE_RUNS || "", m.snapshotId, "suggestions.json"), "utf8"));
+      suggestion = (file.suggestions ?? []).find((x) => x.id === id) ?? null;
+    } catch {
+      // a member without suggestions
+    }
+    if (suggestion) break;
+  }
+  if (!suggestion) out({ ok: false, error: { code: "not-found", message: `stub: RAW-STDERR no suggestion ${id} at /secret/path` } }, 1);
+  const target = manifest.target;
+  const dir = path.join(HOME, "targets", target);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, "overlay.json");
+  const lock = path.join(dir, "stub-overlay.lock");
+  const lockUntil = Date.now() + 15000;
+  for (;;) {
+    try {
+      fs.mkdirSync(lock);
+      break;
+    } catch {
+      if (Date.now() > lockUntil) out({ ok: false, error: { code: "lock-held", message: "stub: RAW-STDERR overlay lock held" } }, 1);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+  const now = new Date().toISOString();
+  let o;
+  try {
+    o = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    o = { overlayVersion: 1, target, updatedAt: now, priorities: [], acceptedFlows: [], suggestionStatus: {} };
+  }
+  const prev = o.acceptedFlows.find((f) => f.fromSuggestion === id) ?? null;
+  const flowId = prev ? prev.id : `sugg-${id.slice(0, 8)}`;
+  let data;
+  if (sub === "accept") {
+    const flow = { id: flowId, name: suggestion.name, from: suggestion.from, to: suggestion.to, fromSuggestion: id, priority, acceptedAt: prev ? prev.acceptedAt : now };
+    o.acceptedFlows = prev ? o.acceptedFlows.map((f) => (f === prev ? flow : f)) : [...o.acceptedFlows, flow];
+    o.suggestionStatus[id] = { status: "accepted", priority, at: now };
+    data = { suggestionId: id, flowId, target, priority, changed: true };
+  } else {
+    o.acceptedFlows = o.acceptedFlows.filter((f) => f !== prev);
+    o.suggestionStatus[id] = { status: "rejected", priority: null, at: now };
+    data = { suggestionId: id, target, removedFlowId: prev ? prev.id : null, changed: true };
+  }
+  o.updatedAt = now;
+  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(o, null, 2)}\n`, { mode: 0o600 });
+  fs.renameSync(`${file}.tmp`, file);
+  fs.rmdirSync(lock);
+  out({ ok: true, data }, 0);
+}
+out({ ok: false, error: { code: "internal", message: "stub: unexpected argv" } }, 2);

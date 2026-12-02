@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-21T21:18:46Z"
+artifacts: [src/measure/tree.ts, src/read/, src/paths.ts, src/cli/ui-env.ts, ui/app/page.tsx]

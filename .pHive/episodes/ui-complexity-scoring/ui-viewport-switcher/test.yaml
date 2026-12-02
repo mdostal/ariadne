@@ -1,0 +1,4 @@
+step_id: test
+status: completed
+timestamp: "2026-11-23T14:36:26Z"
+artifacts: [test/read-same-route.test.ts, ui/e2e/viewport-switcher.spec.ts]

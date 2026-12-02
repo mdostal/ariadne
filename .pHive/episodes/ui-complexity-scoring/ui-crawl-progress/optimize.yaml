@@ -1,0 +1,4 @@
+step_id: optimize
+status: completed
+timestamp: "2026-11-24T05:13:51Z"
+artifacts: [src/cli/queue.ts, src/read/queue.ts, ui/lib/enqueue-argv.ts, ui/lib/enqueue.ts, test/queue-ui-add.test.ts]

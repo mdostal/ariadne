@@ -1,0 +1,136 @@
+id: depth-semantics-best-first
+epic: ui-complexity-scoring
+title: State.depth becomes min hops found so far, with frontier re-keying and a separate replay-chain limit (D10)
+status: complete
+complexity: medium
+methodology: bdd
+step: 2a
+core: true
+depends_on: [priority-frontier]
+metric:
+  applies: false
+  justification: "This story changes what State.depth means and re-keys the frontier, verified by exact depths on hand graphs and the /depth fixture; there is no before-and-after quantity, and bounded-mode output must stay byte-identical."
+description: |
+  Under best-first order a state can be discovered by a long path before a shorter one is found.
+  D10 redefines `State.depth` as the minimum number of hops from the start found so far, over
+  traversable edges: `to != null` and note null, 'inferred-from-href' or 'new-tab' (planner
+  decision A; `activated: true` is not required, the same rule src/measure/graph.ts uses).
+  When explore() records a traversable edge st -> t (performed or inferred-from-href) with
+  st.depth + 1 < t.depth, t's depth is lowered and the decrease is propagated through known
+  traversable edges. Every queued frontier
+  entry whose depth changed is re-keyed (frontier.rekey) so its depthPenalty part is recomputed.
+  Explored states are never re-explored.
+  `parent` and `via` keep the first discovery path, which is known to replay. reach()'s replay
+  guard (`depthGuard > maxDepth + 2`, src/crawler.ts:493) is decoupled from maxDepth into its own
+  `budget.replayChainLimit`.
+  In `bounded` mode maxDepth stays a hard prune and BFS order is unchanged (BFS never finds a
+  shorter path later). `State.depthCapped` (added and first written by schema-v2-contract) stays
+  correct per mode: the bounded hard prune sets it true, lowering a depth never clears it, and it
+  is never set where maxDepth is only a priority penalty (full and flows modes). This is the 8th link of the crawler serialization chain. Contracts: consumes
+  C8 (FrontierEntry.depth, Frontier.rekey) and C1 (State.depth redocumented).
+acceptance_criteria:
+  - "Given the hand graph start->a->b->c plus start->x->c, explored in the order start, a, b, x, when relaxDepths runs after x's edge to c is recorded, then c.depth goes from 3 to 2, and a child of c already recorded at depth 4 goes to 3 (pure unit test on src/crawl/depth.ts)."
+  - "Given the fixture section /depth (pages /depth, /depth/a, /depth/b, /depth/c, /depth/x, reachable only from startUrl <fixture>/depth) and `--priority '/depth/a*=10' --priority '/depth/b*=9'`, when the crawl runs, then /depth/c is first recorded with depth 3 and finishes with depth 2, /depth/x's link to /depth/c is recorded as an inferred-from-href edge (c is already known) and still lowers c's depth, and the snapshot's states all satisfy depth == BFS min hops over traversable edges (`to != null` and note null, 'inferred-from-href' or 'new-tab')."
+  - "Given a queued frontier entry whose state's depth was lowered, when the next pop happens, then its entry.depth and parts.depthPenalty reflect the new depth and its seq is unchanged."
+  - "Given a state that was already explored when its depth is lowered, when the crawl continues, then the state is not pushed again and the explore log contains it exactly once."
+  - "Given `bounded` mode with no priorities, when the fixture crawl runs, then discovery and explore order still equal test/fixtures/golden/bfs-order.json, and no depth is ever lowered."
+  - "Given a bounded crawl of the /depth fixture with budget.maxDepth 2 and no priorities, when it finishes, then /depth/b and /depth/c (the states the depth cap stopped) have depthCapped true and explored true, and /depth, /depth/a and /depth/x have depthCapped false. Given budget.maxDepth 3 and `--priority '/depth/a*=10' --priority '/depth/b*=9' --priority '/depth/c*=8'`, then /depth/c is depth-capped at depth 3, its depth is later lowered to 2 by x's edge, it is not re-explored and depthCapped stays true (it was never expanded, so its coverage stays 'partial'). relaxDepths never writes depthCapped."
+  - "Given budget.replayChainLimit = 2 and a state whose replay chain is 3 deep with no entry URL, when reach() runs, then it returns null and counts an unreachable state. In full and flows modes the limit is independent of budget.maxDepth; in bounded mode the effective limit is max(replayChainLimit, maxDepth + 2), so bounded output is unchanged from the old guard. With the default (10) the same state is reached. (Amended in execution review: a flat limit lost deep states in bounded crawls with maxDepth >= 9.)"
+  - "Given the depth fixture crawl, when it finishes, then the risky controls of the main fixture and of /depth (a planted 'Delete' button on /depth/b) are activated:false edges never pressed, the fixture request log shows only GETs, and test/crawler.test.ts lines 47-54 still pass."
+  - "Given `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`, when run, then both pass, and test/host-rule.test.ts still finds the sandbox HOME empty."
+steps:
+  - id: research
+    agent: researcher
+    description: "Locate in src/crawler.ts every place a traversable edge to an existing state is recorded (explore() addEdge with to = existing id: the performed-edge call at :686-689 and the inferred-from-href call at :623-626 on main), the depth cap check (:601 on main) with the `st.depthCapped = true` write that schema-v2-contract put in it, and reach()'s depthGuard (:492-493). Read the Frontier API from priority-frontier (rekey). Confirm the fixture-app-v2 layout of test/fixtures/pages/*.ts so the /depth section is added as its own file without touching other pages."
+  - id: behavior-spec
+    agent: tester
+    depends_on: [research]
+    description: "Gherkin specs from the ACs before implementing: relaxation on hand graphs, the fixture /depth scenario, re-key semantics, no re-explore, BFS golden unchanged, depthCapped per mode, replay-chain limit, crawl-safety."
+  - id: implement
+    agent: developer
+    depends_on: [behavior-spec]
+    description: "Create src/crawl/depth.ts (pure relaxDepths over an adjacency of traversable edges, returning changed state ids). Call it from explore() after each traversable edge to an existing state (performed or inferred-from-href), and re-key the changed queued entries. Leave the `st.depthCapped = true` write in the bounded depth-cap branch as it is, and never clear or set depthCapped from relaxDepths. Add budget.replayChainLimit (default 10) to src/config.ts and use it in reach(). Add test/fixtures/pages/depth.ts, unlinked from the main site. Update the docs."
+  - id: test
+    agent: tester
+    depends_on: [implement]
+    description: "Derive tests from the behavior specs into test/frontier.test.ts (relaxDepths unit tests, re-key) and test/crawler.test.ts (fixture /depth scenario, golden, replay limit, crawl-safety). Run via scripts/env.sh: `scripts/env.sh node --import tsx --test --test-concurrency=1 test/frontier.test.ts test/crawler.test.ts`, then `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`."
+  - id: review
+    agent: reviewer
+    depends_on: [test]
+    description: "Check that exactly the traversable edges relax depth (performed and inferred-from-href edges do; blocked, robots, excluded, budget and left-app edges never do), that depthCapped is set only by the bounded hard prune and never cleared, that parent/via are untouched, that bounded behaviour is byte-identical, the crawl-safety checklist passes, and the depth docs are written."
+  - id: integrate
+    agent: developer
+    depends_on: [review]
+    description: "Commit to feat/ui-complexity-scoring"
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/crawler.ts, purpose: "explore() records edges to existing states (performed :686-689, inferred-from-href :623-626 on main); depth cap (:601) where schema-v2-contract sets st.depthCapped; reach() replay guard (:492-493)"}
+    - {path: src/crawl/frontier.ts, purpose: "Frontier.rekey(stateId, depth), from priority-frontier"}
+    - {path: src/config.ts, purpose: "BudgetConfig (:12-23) gains replayChainLimit; validate() checks budget numbers (:191-193)"}
+    - {path: test/fixtures/pages/, purpose: "fixture-app-v2 page modules; add depth.ts beside them"}
+    - {path: src/summary.ts, purpose: "labels depth in the run summary"}
+files_to_modify:
+  - {file: src/crawl/depth.ts, change: "NEW. relaxDepths(states: Map<string, {depth}>, adj: Map<string, string[]>, from: string, to: string): string[] (BFS relaxation; returns ids whose depth fell)"}
+  - {file: src/crawler.ts, change: "Maintain a traversable adjacency as edges are added (performed and inferred-from-href edges). After a traversable edge to an existing state, call relaxDepths and frontier.rekey for each changed queued id. reach() uses cfg.budget.replayChainLimit. The depth-cap branch keeps `st.depthCapped = true` (from schema-v2-contract); nothing else writes depthCapped"}
+  - {file: src/config.ts, change: "BudgetConfig.replayChainLimit (default 10); validated as a non-negative number by the existing loop"}
+  - {file: test/fixtures/pages/depth.ts, change: "NEW. /depth hub linking /depth/a and /depth/x; /depth/a -> /depth/b -> /depth/c; /depth/x -> /depth/c; a 'Delete' button on /depth/b. Not linked from any main-fixture page"}
+  - {file: test/fixtures/server.ts, change: "Register the depth pages, only if the pages index does not auto-load them"}
+  - {file: test/frontier.test.ts, change: "relaxDepths unit tests and re-key test"}
+  - {file: test/crawler.test.ts, change: "/depth scenario, golden unchanged, replay-chain limit, crawl-safety"}
+  - {file: src/summary.ts, change: "Label the depth column 'discovery depth (min hops found)'"}
+  - {file: docs/graph-schema.md, change: "State.depth redocumented as 'min hops from the start found so far over traversable edges' (grill V1), with the traversable rule spelled out (to != null and note null, 'inferred-from-href' or 'new-tab'); note that parent/via keep the first discovery path and that depthCapped is not cleared when depth falls"}
+  - {file: docs/decisions.md, change: "D10: append the depth semantics, re-keying, no re-explore, replayChainLimit"}
+code_examples:
+  - title: The replay guard tied to maxDepth today
+    file: src/crawler.ts
+    snippet: |
+      private async reach(st: State, depthGuard = 0): Promise<RawPage | null> {
+        if (depthGuard > this.cfg.budget.maxDepth + 2) return null;
+        if (st.entryUrl) {
+  - title: Where an edge to an already-known state is recorded
+    file: src/crawler.ts
+    snippet: |
+      const existing = this.match(newId, parts);
+      let toId: string | null = existing?.id ?? null;
+      ...
+      if (toId && toId !== st.id) {
+        this.addEdge({ from: st.id, to: toId, action, label, activated: true, risk: null, targetUrl: null, note: null });
+      }
+design_decisions:
+  - decision: "Traversable edges relax depth: to !== null and note null, 'inferred-from-href' or 'new-tab'. `activated: true` is not required, so an inferred-from-href edge to a known state relaxes its depth. Blocked edges (to: null with a risk set, including robots and excluded) and `budget:*` / `left-app` edges never do."
+    rationale: "Planner decision A: one traversable rule everywhere. D10 defines depth over traversable edges, the same set measure/graph.ts uses (Phase 3b), so State.depth agrees with levels.minSteps on a finished graph. In the /depth fixture, x's link to the already-known c is an inferred-from-href edge, so the scenario only works under this rule. In bounded BFS a known state's depth is never more than the current depth + 1, so no depth is lowered and bounded output stays byte-identical."
+  - decision: "State.depthCapped is true only when bounded mode's hard prune `st.depth >= maxDepth` stopped expansion of the state. schema-v2-contract adds the field and the write in explore(); this story keeps it correct: relaxDepths never writes it, a depth-capped state whose depth later falls below maxDepth stays depthCapped (explored states are not re-explored, so it was never expanded), and no code path sets it when maxDepth is only a priority penalty (full and flows modes, which crawl-mode-full and crawl-mode-flows add)."
+    rationale: "Planner decision B: depth-capped states are not complete. Coverage everywhere is unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped."
+  - decision: "parent and via are never rewritten when depth falls."
+    rationale: "They record a path known to replay, and reach() depends on it. Depth is a measurement; the replay path is navigation."
+  - decision: "budget.replayChainLimit defaults to 10 and replaces `maxDepth + 2` in reach()."
+    rationale: "Under soft maxDepth (full mode) replay chains can exceed maxDepth. 10 covers the bounded defaults (6 + 2) with margin."
+  - decision: "In bounded mode the hard prune `st.depth >= maxDepth` stays. Soft maxDepth is crawl-mode-full's."
+    rationale: "Scope split along the chain; bounded must stay byte-identical to today."
+  - decision: "The /depth fixture pages are reachable only from startUrl <fixture>/depth."
+    rationale: "Adding linked pages would change the main fixture's state set and invalidate the BFS golden."
+  - decision: "DO: depth relaxation, re-keying, replayChainLimit, the /depth fixture, docs. DO NOT: change parent/via, re-explore explored states, add modes or budgets, or touch collect.js or robots/safety code."
+    rationale: "Scope boundary."
+cross_cutting:
+  - {concern: crawl-safety, action: "Depth relaxation reads recorded edges only; no new action is performed. The /depth fixture plants a 'Delete' button that must stay an activated:false edge. The fixture request log must show only GETs. Run the crawl-safety checklist in review."}
+  - {concern: documentation, action: "Redocument State.depth in docs/graph-schema.md (grill V1). Append the depth semantics and replayChainLimit to D10 in docs/decisions.md. Relabel depth in src/summary.ts output."}
+  - {concern: snapshot-schema-sync, action: "No field change (State.depthCapped comes from schema-v2-contract; this story only preserves its meaning). State.depth's meaning changes, so update the docs/graph-schema.md State table and the comment on State.depth in src/model.ts together."}
+risks:
+  - {severity: high, description: "R2: re-keying perturbs determinism.", mitigation: "rekey keeps seq and changes only depth and priority; the relaxation order is deterministic BFS over insertion-ordered arrays; the golden and determinism tests re-run."}
+  - {severity: medium, description: "Depth propagation cost on large graphs.", mitigation: "Relaxation visits only nodes whose depth falls; each node's depth falls at most maxHops times. The performance:audit post-exec covers it."}
+references:
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/horizontal-plan.md
+    relevant_excerpt: |
+      Depth under best-first: State.depth = min hops from the start found so far over traversable edges. It is
+      updated when a shorter path appears; queued entries are re-keyed and explored states are not re-explored.
+      Levels (L4) is still recomputed post-crawl from the whole graph and is the scoring measure.
+      reach()'s replay guard (depthGuard > maxDepth + 2, :493) becomes its own replay-chain limit (independent of maxDepth outside bounded mode; bounded mode keeps maxDepth + 2 as a floor).
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      3. Depth. State.depth becomes the min hops found so far. A shorter path re-keys the queued entry, and
+      explored states are not re-explored. The replay guard in reach() (depthGuard > maxDepth + 2, :493) becomes
+      a separate replayChainLimit.
+      export interface FrontierEntry { stateId: string; priority: number; seq: number; depth: number;
+        parts: { user: number; goal: number; novelty: number; depthPenalty: number }; }

@@ -1,0 +1,132 @@
+id: flayr-signed-out-full-chunks
+epic: ui-complexity-scoring
+title: Run flayr signed-out full-mode chunks unattended from the queue until 5 completed chunks on every viewport member
+status: complete
+complexity: medium
+methodology: bdd
+step: 2a
+core: true
+depends_on: [crawl-run-queue, flayr-signed-out-recrawl]
+metric:
+  applies: true
+  name: crawl.flayr_chunks_completed_min_per_member
+  direction: up
+  unit: count
+  baseline: 0
+  target: 5
+  window: "from the first queued chunk until the job is done"
+  source:
+    kind: manual
+    ref: "Read chunk.completed from each viewport member checkpoint.json with the done-check command in the acceptance criteria and take the minimum across desktop, tablet and mobile; a member whose frontier is empty counts as met"
+  verify_at: test
+  owner: tester
+description: |
+  Operate the run queue on dragon. Enqueue ONE repeating crawl-set-chunk job for flayr signed-out
+  in full mode at the 3-viewport set (desktop 1440x900, tablet 768x1024 touch, mobile 390x844 touch),
+  start one worker by hand (`ariadne queue run --watch`) under scripts/env.sh, and let it rotate
+  members unattended under load limits.
+  The story is DONE when, for EVERY viewport member, CheckpointV2.chunk.completed >= 5 or that
+  member's frontier is empty (frontier.entries.length === 0 / snapshot status 'complete')
+  (Decision 8). That is Epic 2's calibration entry condition, so the hand-off is a checkable fact,
+  read only from the member checkpoints and never from a counter of our own.
+  The first chunks also decide R3: if a chunk's checkpoint time exceeds 10% of its chunk time, the
+  pre-planned frontier-only checkpoint step is filed as a new story (not done here).
+  Code changes are limited to the flayr config, if the chunk budget needs a field, and the run docs.
+  Contracts: consumes C9 (QueueJob, JobStatus, worker), C8 (chunk.completed, frontier) and C10 (CrawlSetManifest).
+acceptance_criteria:
+  - "Given the pre-flight on dragon, when `scripts/env.sh node --import tsx --test --test-concurrency=1 test/crawler.test.ts test/modes.test.ts test/queue.test.ts` runs, then it passes before any flayr job is enqueued (fixture: risky controls unpressed, mutating requests aborted, queue single lock owner)."
+  - "Given `scripts/env.sh ariadne queue add --config configs/flayr-signed-out.json --viewports desktop,tablet,mobile --mode full --session-limit <S> --repeat until-empty --json`, with S taken from the 1c per-step timings in docs/runs/, when it runs, then it returns {ok: true, jobId} and the set manifest lists 3 pending members."
+  - "Given the worker started by hand as `nohup scripts/env.sh ariadne queue run --watch >> $ARIADNE_HOME/logs/queue-worker.log 2>&1 &`, when it runs, then JobStatus.member rotates desktop -> tablet -> mobile under one job id, and no process other than the worker holds the crawl lock."
+  - "Given the done check `scripts/env.sh node -e 'const fs=require(\"fs\");for(const f of process.argv.slice(1)){const c=JSON.parse(fs.readFileSync(f));console.log(f,c.chunk.completed,c.frontier.entries.length)}' $ARIADNE_RUNS/<member-run-dirs>/checkpoint.json`, when it is run, then EVERY member line shows completed >= 5 or entries = 0. That is the story's done condition; the minimum across members decides."
+  - "Given every completed chunk, when its member graph is inspected, then no edge with risk in {destructive, form-submit, session, download} has activated true, stats.blockedRequests > 0 (mutating and analytics requests aborted), and Snapshot.robots matches configs/flayr-signed-out.json (honoured, or opt-out with its recorded reason)."
+  - "Given each chunk's JobStatus.checkpointSec and chunk.usage.timeSec, when they are recorded in the run doc, then the doc states the max checkpointSec / timeSec ratio, and if it exceeds 0.10 a follow-up story 'frontier-only-checkpoint' is filed in the epic (R3) and linked from the doc."
+  - "Given the run, when it finishes, then docs/runs/<date>-flayr-signed-out-full-chunks.md records per member: chunks completed, states, frontier size, coverage counts (complete / partial / unexplored, by the one rule: unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped; depthCapped is false everywhere in full mode), per-chunk timings, checkpoint ratio, screenshot disk usage, and the worker start command; docs/runs/README.md gains its row; no screenshots are committed."
+  - "Given the host rule, when the run is done, then every run dir, log and queue/job file is under /pantheon ($ARIADNE_HOME and $ARIADNE_RUNS from scripts/env.sh), nothing was written to ~, /tmp or /, and no scratch is left outside /pantheon/scratch/ariadne/."
+steps:
+  - id: research
+    agent: researcher
+    description: "Read docs/runs/ from flayr-signed-out-recrawl (per-step timings, robots status, state counts vs the 11-17 runs: 104 desktop, 113 phone) and choose --session-limit S so one chunk finishes in about 30-60 min of crawling at actionDelayMs 1000. Read README queue docs from crawl-run-queue. Confirm dragon's load ceiling (maxLoadAvg 30) and free space under /pantheon for full-page WebP (10-80 MB per 500 states per viewport)."
+  - id: behavior-spec
+    agent: tester
+    depends_on: [research]
+    description: "Gherkin specs from the ACs before running: pre-flight safety, enqueue, rotation, the per-member done check (>= 5 completed or frontier empty on EVERY member), safety evidence per chunk, the R3 ratio rule, docs, host rule."
+  - id: implement
+    agent: developer
+    depends_on: [behavior-spec]
+    description: "Run the pre-flight, enqueue the job, start the worker by hand under scripts/env.sh with logs in $ARIADNE_HOME/logs/, then monitor with `ariadne jobs list --json` and the done check. Adjust configs/flayr-signed-out.json only if the 1c config lacks something full mode needs; record any change. Write the run doc as chunks complete. On a crash, `jobs list` marks it and the job is re-enqueued with `queue add --set <setId>`."
+  - id: test
+    agent: tester
+    depends_on: [implement]
+    description: "Run the done check and the safety evidence queries (node one-liners over each member graph.json under scripts/env.sh), and confirm `scripts/env.sh npm test` still passes. Record outputs in the episode notes."
+  - id: review
+    agent: reviewer
+    depends_on: [test]
+    description: "Check that the done condition holds for EVERY member from checkpoint data alone, the safety evidence is present per chunk, the R3 ratio was evaluated (and a follow-up filed if > 10%), the run doc is complete, and the host rule was respected."
+  - id: integrate
+    agent: developer
+    depends_on: [review]
+    description: "Commit to feat/ui-complexity-scoring"
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: configs/flayr-signed-out.json, purpose: "flayr signed-out crawl config (actionDelayMs 1000, maxLoadAvg 30, excludeRoutes ^/api/ and ^/sign-out; respectRobots and masks from 1c)"}
+    - {path: docs/runs/README.md, purpose: "Run summary index; the 11-17 notes list known noise (carousels, help center)"}
+    - {path: src/crawl/queue.ts, purpose: "worker and queue (crawl-run-queue)"}
+    - {path: scripts/env.sh, purpose: "exports TMPDIR, ARIADNE_HOME, ARIADNE_RUNS, PLAYWRIGHT_BROWSERS_PATH and a sandbox HOME under /pantheon (host-rule-env)"}
+files_to_modify:
+  - {file: docs/runs/<date>-flayr-signed-out-full-chunks.md, change: "NEW. Per-member chunks, states, frontier, coverage counts, per-chunk timings, checkpoint ratio, disk usage, the worker command, robots status"}
+  - {file: docs/runs/README.md, change: "Add the row and a short note on the full-chunk run"}
+  - {file: configs/flayr-signed-out.json, change: "Only if needed for full mode (e.g. frontier weights or allowPatterns for carousels); every change recorded in the run doc"}
+  - {file: .pHive/epics/ui-complexity-scoring/stories/frontier-only-checkpoint.yaml, change: "NEW, only if the checkpoint ratio > 0.10 (R3); a minimal pending story pointing to vertical §6"}
+code_examples:
+  - title: Current flayr politeness and exclusions that every chunk keeps
+    file: configs/flayr-signed-out.json
+    snippet: |
+      "politeness": {
+        "actionDelayMs": 1000,
+        "settleTimeoutMs": 5000,
+        "navigationTimeoutMs": 30000,
+        "maxLoadAvg": 30,
+        "loadWaitSec": 60
+      },
+      "excludeRoutes": ["^/api/", "^/sign-out"],
+design_decisions:
+  - decision: "Done = for EVERY viewport member, CheckpointV2.chunk.completed >= 5 OR that member's frontier is empty. The minimum across members decides. No other counter (JobStatus.cycle, log lines) is evidence."
+    rationale: "Decision 8 (affirmed): one chunk counter, read per member."
+  - decision: "One repeating job (--repeat until-empty, maxChunks unset) and one hand-started worker. No scheduled start in Epic 1."
+    rationale: "Decision 7 (affirmed): a hand-started worker; scheduled starts wait for Epic 2."
+  - decision: "--session-limit S is sized from 1c timings so a chunk takes about 30-60 min of crawl time, and is recorded in the run doc. It is not changed mid-run."
+    rationale: "Comparable chunks; the R3 ratio is meaningful only with a stable chunk size."
+  - decision: "The frontier-only checkpoint optimisation is NOT implemented here. If the ratio exceeds 10%, file it as a story."
+    rationale: "R3 mitigation is pre-planned as its own step (vertical §6); this story only measures."
+  - decision: "DO: operate the queue, verify safety per chunk, write the run doc, evaluate R3. DO NOT: change crawler, queue or measure code, run signed-in crawls (Epic 2), commit screenshots or graphs, or run the worker outside scripts/env.sh."
+    rationale: "Scope and host-rule boundary."
+cross_cutting:
+  - {concern: crawl-safety, action: "Pre-flight the fixture safety and queue suites on dragon before enqueueing. After each chunk, verify from graph.json that no destructive/form-submit/session/download edge is activated, that stats.blockedRequests > 0, and that robots status matches the config. Politeness stays at actionDelayMs 1000 and maxLoadAvg 30; the worker waits on load."}
+  - {concern: documentation, action: "Write docs/runs/<date>-flayr-signed-out-full-chunks.md (per-member chunk counts, coverage, timings, checkpoint ratio, disk usage, worker command) and add a row to docs/runs/README.md. Never embed screenshots."}
+risks:
+  - {severity: medium, description: "R21: chunks are slow (load pauses, 1000 ms delay), so Epic 2's calibration start slides.", mitigation: "Start as soon as crawl-run-queue lands, running in parallel with 2b-4b. The schedule moves; the plan doesn't."}
+  - {severity: high, description: "R3: the checkpoint rewrite dominates chunk time on a growing graph.", mitigation: "Measure the ratio per chunk; above 10%, file frontier-only-checkpoint."}
+  - {severity: medium, description: "R5/F5: flayr robots.txt changes or 5xx fails closed mid-run.", mitigation: "Snapshot.robots per chunk; the reasoned opt-out from 1c applies; a failed chunk stays queued and resumable."}
+  - {severity: low, description: "flayr is down.", mitigation: "Chunks fail and the job stays resumable; nothing else blocks (Part 6 external deps)."}
+references:
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      8. [RISK ACCEPTANCE] How many flayr chunks Epic 1 owes Epic 2. Default: flayr-signed-out-full-chunks is done
+      when the queue runs flayr full-mode chunks unattended and 5 completed chunks exist (or the frontier is empty),
+      which is exactly Epic 2's calibration entry condition. A chunk is one member session, so "5 completed" means
+      CheckpointV2.chunk.completed >= 5 on every viewport member (the minimum across members), or that member's
+      frontier is empty.
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      R3 (checkpoint cost). stats.checkpointSec and JobStatus.checkpointSec record checkpoint seconds, and the first
+      flayr full chunks in flayr-signed-out-full-chunks decide. If checkpoint time exceeds about 10% of chunk time,
+      the pre-planned "frontier-only checkpoint" step (vertical §6) is inserted: the graph is written at chunk
+      boundaries and the frontier delta per state.
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      chunk: { index: number; completed: number; startedAt: string;   // completed: the ONE chunk counter
+               usage: { timeSec: number; newStates: number } };       // (per member snapshot)
+      The "5 completed flayr chunks" exit rule reads only CheckpointV2.chunk.completed per member (Decision 8),
+      never a counter of its own.

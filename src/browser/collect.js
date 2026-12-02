@@ -2,10 +2,19 @@
 // string, so it must not depend on any transpiler helpers.
 //
 // Called as `(collect)(opts)`. Returns a page snapshot:
-//   { url, title, headings[], dialogs[], selectedTabs[], controls[] }
-// or, when opts.findKey is set, the DOM element whose control key matches (for clicking),
+//   { url, title, headings[], dialogs[], selectedTabs[], textLength, wordCount, sectionCount,
+//     pageHeight, controls[], landmarks[], stepMarkers }
+// or, when opts.findKey is set, { el, control, how }: the DOM element whose control key matches (for
+// clicking), its control record as a snapshot would report it (the structure facts left null), and
+// how it was matched ('key', or a fallback: 'css', 'base', 'href'); null when nothing matches. The
+// record describes the element as it is now, so the caller can judge it before pressing it.
 // or, when opts.resolve is set, { element, via } for the guide client (src/guide-client/guide.js):
 // the live control for a recorded step, and which rung of the fallback ladder found it.
+//
+// Read-only: it never clicks, focuses, scrolls or changes the DOM. The structure facts (landmarks,
+// step markers, and per control required / groupId / landmark / navLandmark) are raw facts; every
+// count or grouping built on them is derived later, in src/measure. docs/graph-schema.md has the
+// detection rules.
 (function collect(opts) {
   opts = opts || {};
   var INTERACTIVE = [
@@ -130,6 +139,80 @@
     return parts.join(' > ');
   }
 
+  /** Page-coordinate box (CSS px, scroll-independent) of a client rect. */
+  function pageBox(rect) {
+    return {
+      x: Math.round(rect.left + window.scrollX),
+      y: Math.round(rect.top + window.scrollY),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height)
+    };
+  }
+
+  /** First token of the explicit role attribute, lower-cased, or ''. */
+  function explicitRole(el) {
+    return (el.getAttribute('role') || '').trim().split(/\s+/)[0].toLowerCase();
+  }
+
+  // ---------- Landmarks ----------
+  // HTML-AAM mapping. An explicit role decides: a landmark role makes the element that landmark,
+  // any other role makes it none. Without a role: header / footer are banner / contentinfo unless
+  // inside article, aside, main, nav or section; nav, main, aside and search map directly; form and
+  // section count only with an accessible name (form, region). Hidden landmarks are skipped.
+  var LANDMARK_ROLES = ['banner', 'navigation', 'main', 'complementary', 'contentinfo', 'search', 'form', 'region'];
+  var LANDMARK_TAGS = { nav: 'navigation', main: 'main', aside: 'complementary', search: 'search', form: 'form', section: 'region' };
+  var SCOPING = 'article,aside,main,nav,section';
+
+  /** aria-labelledby text, else aria-label, else null. */
+  function landmarkName(el) {
+    var lb = el.getAttribute('aria-labelledby');
+    if (lb) {
+      var joined = clean(lb.split(/\s+/).map(function (id) {
+        var t = document.getElementById(id);
+        return t ? textOf(t) : '';
+      }).join(' '));
+      if (joined) return joined;
+    }
+    return clean(el.getAttribute('aria-label')) || null;
+  }
+
+  function landmarkRole(el) {
+    var explicit = explicitRole(el);
+    var tag = el.tagName.toLowerCase();
+    var r = null;
+    if (explicit) r = LANDMARK_ROLES.indexOf(explicit) >= 0 ? explicit : null;
+    else if (tag === 'header' || tag === 'footer') {
+      var scoped = el.parentElement && el.parentElement.closest(SCOPING);
+      r = scoped ? null : tag === 'header' ? 'banner' : 'contentinfo';
+    } else r = LANDMARK_TAGS[tag] || null;
+    if ((r === 'form' || r === 'region') && !landmarkName(el)) return null;
+    return r;
+  }
+
+  // ---------- Repeating groups ----------
+  // ul / ol / role=list -> 'list:n', table / role=table -> 'table:n', role=grid -> 'grid:n'. An
+  // explicit role decides (a table with role="grid" is a grid; a ul with role="tablist" or a table
+  // with role="presentation" is no group). n counts every container of that kind in document order,
+  // hidden ones included, so an index does not shift when something is shown or hidden.
+  function groupKind(el) {
+    var explicit = explicitRole(el);
+    if (explicit) return explicit === 'list' || explicit === 'table' || explicit === 'grid' ? explicit : null;
+    var tag = el.tagName.toLowerCase();
+    if (tag === 'ul' || tag === 'ol') return 'list';
+    if (tag === 'table') return 'table';
+    return null;
+  }
+
+  // Form fields get a boolean `required`; everything else (buttons, links, ...) gets null.
+  var FIELD_ROLES = ['textbox', 'searchbox', 'combobox', 'listbox', 'checkbox', 'radio', 'spinbutton', 'slider', 'switch'];
+
+  function requiredOf(el, r, tag) {
+    if (r === 'button') return null;
+    var field = tag === 'input' || tag === 'select' || tag === 'textarea' || FIELD_ROLES.indexOf(r) >= 0;
+    if (!field) return null;
+    return el.required === true || el.getAttribute('aria-required') === 'true';
+  }
+
   // Nested interactive elements (e.g. a <button> inside an <a>) count once: keep the outermost.
   var all = Array.prototype.slice.call(document.querySelectorAll(INTERACTIVE));
   var set = new Set(all);
@@ -148,6 +231,24 @@
   var hits = rv ? {} : null;
   function looseName(s) { return clean(s).toLowerCase().replace(/\d+/g, '#'); }
   var rvLoose = rv ? looseName(rv.name) : '';
+
+  // Structure facts are only needed for a snapshot, not for finding a control (to click, or for the guide).
+  var landmarks = [];
+  var landmarkIndex = new Map();
+  var groupIds = new Map();
+  if (!opts.findKey && !rv) {
+    Array.prototype.forEach.call(document.querySelectorAll('header,nav,main,aside,footer,search,form,section,[role]'), function (el) {
+      var lr = landmarkRole(el);
+      if (!lr || isHidden(el)) return;
+      landmarkIndex.set(el, landmarks.length);
+      landmarks.push({ role: lr, name: landmarkName(el), box: pageBox(el.getBoundingClientRect()) });
+    });
+    var groupCounts = { list: 0, table: 0, grid: 0 };
+    Array.prototype.forEach.call(document.querySelectorAll('ul,ol,table,[role]'), function (el) {
+      var kind = groupKind(el);
+      if (kind) groupIds.set(el, kind + ':' + groupCounts[kind]++);
+    });
+  }
   elems.forEach(function (el) {
     // The guide's own overlay was not on the page when it was mapped; skip it so nth counts match.
     if (rv && ignoreSel && el.closest(ignoreSel)) return;
@@ -177,7 +278,7 @@
       if (!byBase && opts.findBase && base === opts.findBase && !isHidden(el)) byBase = el;
       if (!byCss && opts.findCss && r === opts.findBase.split('|')[0] && cssPath(el) === opts.findCss) byCss = el;
       if (!byHref && opts.findHref && el.href === opts.findHref && r === opts.findBase.split('|')[0] && !isHidden(el)) byHref = el;
-      return;
+      // No return: every element's record is built below, so the one found can be described.
     }
     var rect = el.getBoundingClientRect();
     var hidden = isHidden(el);
@@ -187,6 +288,16 @@
     var hrefAttr = tag === 'a' ? el.getAttribute('href') : null;
     var form = el.form || el.closest('form');
     var type = (el.getAttribute('type') || '').toLowerCase();
+    // Innermost group and landmark, and the nearest enclosing navigation landmark.
+    var groupId = null, landmark = null, navLandmark = null;
+    for (var p = el.parentElement; p; p = p.parentElement) {
+      if (groupId === null && groupIds.has(p)) groupId = groupIds.get(p);
+      if (landmarkIndex.has(p)) {
+        var li = landmarkIndex.get(p);
+        if (landmark === null) landmark = li;
+        if (navLandmark === null && landmarks[li].role === 'navigation') navLandmark = li;
+      }
+    }
     controls.push({
       key: key,
       role: r,
@@ -202,25 +313,27 @@
       inForm: !!form,
       isSubmit: !!form && (type === 'submit' || (tag === 'button' && (type === '' || type === 'submit')) || type === 'image'),
       disabled: el.disabled === true || el.getAttribute('aria-disabled') === 'true',
-      required: el.required === true || el.getAttribute('aria-required') === 'true',
       expanded: el.hasAttribute('aria-expanded') ? el.getAttribute('aria-expanded') === 'true' : null,
       selected: el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-checked') === 'true' || el.checked === true,
       options: tag === 'select' ? Array.prototype.map.call(el.options, function (o) { return { value: o.value, label: clean(o.label || o.text) }; }).slice(0, 50) : null,
       ignored: !!(ignoreSel && el.closest(ignoreSel)),
       inDialog: !!el.closest('dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"]'),
-      box: {
-        x: Math.round(rect.left + window.scrollX),
-        y: Math.round(rect.top + window.scrollY),
-        width: Math.round(rect.width),
-        height: Math.round(rect.height)
-      },
-      visibility: visibility
+      box: pageBox(rect),
+      visibility: visibility,
+      required: requiredOf(el, r, tag),
+      groupId: groupId,
+      landmark: landmark,
+      navLandmark: navLandmark
     });
   });
 
   // Fallbacks when the exact key moved (content above it changed): same CSS path and role, then the
   // first visible control with the same role and name, then a visible link with the same href.
-  if (opts.findKey) return found || byCss || byBase || byHref;
+  if (opts.findKey) {
+    var hit = found || byCss || byBase || byHref;
+    // controls[i] is the record of elems[i]: every element pushes exactly one.
+    return hit ? { el: hit, control: controls[elems.indexOf(hit)], how: found ? 'key' : byCss ? 'css' : byBase ? 'base' : 'href' } : null;
+  }
   if (rv) {
     // Ladder: exact role+name+nth, test id, CSS path (same role), role+name at another index,
     // link href (same role), then a loose name match (case, digits, containment). Anything past
@@ -251,6 +364,9 @@
   var bodyText = document.body ? document.body.innerText : '';
   var words = bodyText.split(/\s+/).filter(function (w) { return /[\p{L}\p{N}]/u.test(w); }).length;
 
+  // Step markers: any aria-current="step", and the first "Step n of m" in the rendered text.
+  var step = /Step\s+(\d+)\s+of\s+(\d+)/i.exec(bodyText);
+
   return {
     url: location.href,
     title: document.title,
@@ -261,6 +377,13 @@
     wordCount: words,
     sectionCount: Math.max(sectionSet.size, subHeadings),
     pageHeight: Math.round(document.documentElement.scrollHeight),
-    controls: controls
+    controls: controls,
+    landmarks: landmarks,
+    stepMarkers: {
+      ariaCurrentStep: !!document.querySelector('[aria-current="step"]'),
+      text: step ? clean(step[0]) : null,
+      current: step ? parseInt(step[1], 10) : null,
+      total: step ? parseInt(step[2], 10) : null
+    }
   };
 })

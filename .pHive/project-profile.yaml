@@ -1,0 +1,237 @@
+project_name: "ariadne"
+type: brownfield
+discovered: "2026-11-19T00:00:00Z"
+source: "README.md + docs/decisions.md + docs/graph-schema.md + codebase scan (no CLAUDE.md in repo)"
+
+project_type: consumer-app
+has_ui: true            # every Pantheon god ships a full running UI app; Ariadne's is not built yet (CLI only today)
+
+ui_plan:
+  # Follow the Pantheon sibling pattern (see /pantheon/code/portunus and /pantheon/code/mnemosyne).
+  app: "Localhost-only web app (Next.js, as in portunus/ui) for the whole-app graph, screenshots, per-screen and per-flow scores and diffs"
+  desktop_shell: "Tauri (as in portunus/ui/src-tauri and mnemosyne/src-tauri)"
+  installer: "curl … install.sh | bash that installs the CLI + MCP + agent skills (as in portunus)"
+  entry_points_planned: [cli, ui-app, mcp-server]
+  ui_tests: "Playwright e2e (as in portunus/ui/e2e). Ariadne should also be able to crawl and score its own UI."
+  references:
+    - /pantheon/code/portunus/ui
+    - /pantheon/code/mnemosyne/ui
+    - /pantheon/code/mnemosyne/src-tauri
+
+ship_target:
+  kind: github-release
+  notes: "GitHub releases on mdostal/ariadne. package.json is private; no tags or releases yet."
+
+# No CLAUDE.md exists. These rules come from README.md, docs/decisions.md and the
+# global ~/.claude/CLAUDE.md (dragon host rule).
+claude_md_summary: |
+  Commands:
+    npm install
+    npm test            # node --test via tsx, local fixture app, no network, --test-concurrency=1
+    npm run typecheck   # tsc --noEmit
+    npx tsx src/cli.ts crawl --config configs/<target>.json --viewport desktop|phone [--session-limit N] [--resume runs/<id>]
+    npx tsx src/cli.ts summarize runs/<id>/graph.json --out docs/runs/<date>-<target>-<role>-<viewport>.md
+  Rules:
+    - TypeScript run with tsx, no build step. Node 22.5+ (node:sqlite).
+    - Everything target-specific goes in configs/*.json merged over src/config.ts defaults. No target constants in code.
+    - Safety is fail-closed (D3): risky controls are mapped as activated:false edges and never pressed;
+      every non-GET/HEAD/OPTIONS request is aborted; typing never presses Enter. When in doubt, block.
+    - Politeness (D4): one crawl per machine (lock), one browser, >=250 ms between actions (flayr 1000 ms),
+      pause while 1-min load average > maxLoadAvg (30 on dragon).
+    - Signed-in crawls use our own test accounts only (Clerk testing tokens / flayr e2e dev users) on
+      dev.flayr.social. Never prod sign-in with a real person's login.
+    - An LLM may label states or fill forms later, but never drives the crawl: the map must be repeatable to diff (D1).
+    - runs/ is git-ignored; commit only summaries under docs/runs/.
+    - Keep src/model.ts and docs/graph-schema.md in sync; bump SCHEMA_VERSION on breaking changes.
+    - Record design decisions as numbered entries (D0, D1, ...) in docs/decisions.md.
+  Host rule (dragon, global CLAUDE.md): nothing agent-made outside /pantheon. Run tests and crawls with
+    TMPDIR=/pantheon/scratch/tmp (tests use os.tmpdir()) and ARIADNE_LOCK under /pantheon (default lock is
+    ~/.ariadne/crawl.lock, which violates the rule).
+
+tech_stack:
+  languages: [typescript, javascript]
+  frameworks: [playwright]
+  build_tools: [tsx, tsc]
+  package_managers: [npm]
+  versions:
+    node: ">=22.5"
+    playwright: "1.64.1"
+    typescript: "^5.7.0"
+    tsx: "^4.20.0"
+  planned:   # from D0, not yet in the repo
+    - "@axe-core/playwright"
+    - "accessibility-checker (IBM)"
+    - colorjs.io
+    - cytoscape + elkjs
+    - driver.js
+    - "@playwright/mcp"
+    - "PostHog API (real-traffic edge weights, later)"
+    - "Next.js (UI app, Pantheon pattern)"
+    - "Tauri (desktop shell, Pantheon pattern)"
+
+structure:
+  modules:
+    - name: crawler
+      purpose: "Map stage. BFS crawl of one target/role/viewport into a state graph."
+      source: src/
+      tests: test/
+    - name: browser-collector
+      purpose: "In-page collector (plain JS injected into the page): controls, roles, names, boxes, visibility, DOM safety facts."
+      source: src/browser/collect.js
+    - name: configs
+      purpose: "Per-target crawl configs (start URL, role/storageState, budgets, politeness, safety, typing, signature tuning)."
+      source: configs/
+    - name: spikes
+      purpose: "Throwaway experiments backing decisions (D5 ariaSnapshot vs collector)."
+      source: spikes/
+    - name: docs
+      purpose: "Decisions log, graph schema, build-vs-buy research, committed run summaries."
+      source: docs/
+  entry_points:
+    - src/cli.ts        # crawl | summarize
+    - bin/ariadne.js    # package bin shim
+  source_files: 10
+  planned_stages: [measure, chart, guide, diff]   # all read the same snapshots
+
+architecture:
+  pattern: "Pipeline of stages over a shared snapshot format (Map -> Measure -> Chart -> Guide -> Diff)"
+  di_framework: manual   # plain functions + a Crawler class; config passed explicitly
+  state_management: "Crawler class holds graph + BFS queue; checkpoint.json after every state for --resume"
+  navigation: "n/a (CLI). reach(state) = load entryUrl, else reach(parent) + replay via-action"
+  data_layer: "graph.json (canonical, atomic temp+rename) + graph.sqlite via node:sqlite (queryable mirror). src/store.ts"
+  key_concepts:
+    - "State signature: sha256 of route + dialogs + tabs + set of role:name controls, 16 hex (src/signature.ts)"
+    - "Near-duplicate merge at Jaccard >= 0.85 when both sides differ"
+    - "Safety classification before every action (src/safety.ts)"
+
+conventions:
+  naming: "kebab/lower file names in src/; camelCase TS; snapshot ids <target>-<role>-<viewport>-<UTC stamp>"
+  file_organization: "Flat src/ per concern (config, crawler, safety, signature, store, summary, lock, model); tests mirror as test/<name>.test.ts"
+  branching: "pant-<linear-id>-<slug> feature branches (e.g. pant-1387-crawler-graph-model), merged by PR"
+  commit_messages: "Imperative, plain sentence; PANT-<id> or area prefix when relevant (e.g. 'docs/runs: ...', 'PANT-1393: ...')"
+  tracker: "Linear, PANT-* ids (PANT-1387 crawler, PANT-1393 build-vs-buy)"
+
+test_infrastructure:
+  unit:
+    framework: "node:test + node:assert/strict, run through tsx"
+    location: test/
+    count: "6 test files, 23 test() cases"
+    coverage_tool: none
+  integration:
+    framework: "node:test + Playwright Chromium against a local fixture HTTP app"
+    location: test/crawler.test.ts, test/fixtures/server.ts
+  e2e:
+    framework: none
+    location: null
+    count: 0
+  mocking: "fixture server (no mocking library)"
+  test_commands:
+    - "TMPDIR=/pantheon/scratch/tmp npm test"
+    - "npm run typecheck"
+  prerequisites: "npx playwright install chromium"
+
+ci_cd:
+  platform: none
+  workflows: []
+  gating: "none; tests and typecheck run locally"
+
+documentation_found:
+  - path: README.md
+    content_summary: "Purpose (map/measure/chart/guide/diff), prior art, status, crawler usage, safety and politeness"
+  - path: docs/decisions.md
+    content_summary: "D0 build-vs-buy, D1 crawler design, D2 storage, D3 safety, D4 politeness, D5 ariaSnapshot spike, D6 Screen Map/FragGen"
+  - path: docs/graph-schema.md
+    content_summary: "Snapshot format schemaVersion 1: JSON, signature rules, SQLite tables"
+  - path: docs/research/
+    content_summary: "PANT-1393 build-vs-buy research in five slices plus README"
+  - path: docs/runs/
+    content_summary: "Committed run summaries (flayr signed-out desktop + phone, 2026-11-17)"
+
+existing_knowledge:
+  mcp_servers: []        # no project .claude/ directory
+  existing_skills: []
+  existing_hooks: []
+
+integrations:
+  cli_tools:
+    linearis: missing
+    frame0: detected      # /usr/bin/frame0
+    codex: missing
+    maestro: missing
+  mcp_servers:
+    firecrawl: missing
+    context7: missing
+    posthog: configured-needs-auth
+    firebase: missing
+    mobile-mcp: missing
+    other_connected: [mnemosyne, portunus, sanity, claude-docs]
+  vaults:
+    obsidian: missing
+
+code_quality:
+  linters: []
+  formatters: []
+  pre_commit:
+    framework: null
+    hooks: []
+  code_snippets:
+    - path: src/signature.ts
+      pattern: pure-function-module
+      annotation: "Pure, exported functions (normalizeRoute, signatureParts, signatureOf, isNearDuplicate) with config passed as a Pick<> of the config type; easy to unit test."
+      lines: "22-105"
+    - path: src/safety.ts
+      pattern: fail-closed-classifier
+      annotation: "makeSafety(cfg, startUrl) compiles config regexes once and returns a rules object; every control is classified before any action, and a match means mapped-but-never-pressed."
+      lines: "36-97"
+    - path: test/crawler.test.ts
+      pattern: node-test-fixture-integration
+      annotation: "node:test with before/after starting a local fixture app; buildConfig() overrides budgets per test; asserts on the written graph.json, including that risky controls are never pressed."
+      lines: "1-40"
+  test_first_signals:
+    co_located_tests: false
+    test_before_source: false
+    test_runner_in_precommit: false
+    bdd_keywords: false
+    test_absence: false
+
+project_maturity: early   # Map stage built and tested; Measure/Chart/Guide/Diff not started
+
+north_star:
+  goal: >-
+    Crawl a fully functional app or UI, screenshot and capture every page, and grade its complexity,
+    like code-complexity charts but for UI. Score each dimension separately: items on each page,
+    levels (depth) to reach something, the interactions between pages, and the navigation path and
+    clicks/actions needed to get there. Then combine the separate scores into one complexity
+    heuristic. Tie this to real user interactions and common paths so the most valuable things are
+    the simplest, and judge UIs in the field. Where existing tools cover a piece, wrap them and
+    surface the options so Ariadne can A/B test the implementations that exist.
+  scoring_model:
+    principle: "Score every dimension on its own first; the combined heuristic is a separate, explicit, tunable layer on top."
+    dimensions:
+      - "per-screen item load: control count (visible / folded / hidden), text density, required vs optional fields, modals"
+      - "depth: levels from the start state to each screen"
+      - "navigation: path length, clicks, typing, screens and branches per key flow"
+      - "interaction graph: in/out edges between pages, dead ends, back-tracking"
+      - "visual: screenshots per state (needed for review and for contrast/visual checks)"
+      - "real-traffic weight: common paths from analytics (PostHog, later)"
+    combined: "Weighted heuristic over the dimension scores. Weights are config, not constants, so A/B comparisons stay reproducible."
+  gaps_vs_today:
+    - "The crawler captures no screenshots yet: graph-schema v1 has no screenshot field."
+    - "No Measure/score stage and no combined heuristic yet."
+    - "No UI app, installer or MCP server yet."
+  purpose: >-
+    Judge and help clean designs: take a complex cluster like flayr to a simple, easy-to-use product
+    that keeps every feature. An easy average flow, an advanced mode that holds the complexity,
+    and guidance (possibly chat driving the UI) that walks users there. (Founder, 2026-11-20.)
+  metric_rollup: >-
+    Many leaf metrics, each kept separately, judged per viewport (desktop, tablet, mobile; fully
+    configurable, breakpoints detectable) and per scope (above the fold vs full page). Complexity starts
+    as a clearly labelled basic average of its parts. A weighted combined heuristic comes later, once
+    5-10 consistent metrics show what matters. (Founder, 2026-11-20.)
+  audience: "Builders of any app (open tool, not flayr-only); flayr is the first target."
+  expected_scale: "Internal, tiny: a few people, one crawl per machine."
+  pain_points: >-
+    Nothing on the market does this end to end (map + measure + chart + guide + diff, map exposed as
+    data); per PANT-1393 research, no existing tool grades UI complexity or diffs an app graph, so the
+    core has to be built and the commodity parts wrapped.
+  avoid: "Hosted lock-in: no hosted product as the graph source; the map stays open, exportable data (D0)."

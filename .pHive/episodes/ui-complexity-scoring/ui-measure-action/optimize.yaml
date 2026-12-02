@@ -1,0 +1,4 @@
+step_id: optimize
+status: completed
+timestamp: "2026-11-23T19:47:52Z"
+artifacts: [src/cli/measure-job.ts, src/jobs.ts, src/read/queue.ts, test/measure-job.test.ts]

@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Structured Outline: ui-complexity-scoring (Epic 1)</title>
+  <style>*, *::before, *::after { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 15px;
+    line-height: 1.65;
+    color: #1a1a1a;
+    background: #f3f4f6;
+    margin: 0;
+    padding: 0;
+  }
+  .page-wrap {
+    max-width: 1140px;
+    margin: 0 auto;
+    padding: 2rem;
+    display: flex;
+    gap: 2rem;
+    align-items: flex-start;
+  }
+  .content {
+    flex: 1;
+    min-width: 0;
+    background: #fff;
+    border: 1px solid #e5e5e5;
+    border-radius: 6px;
+    padding: 2.5rem 3rem;
+  }
+  h1, h2, h3, h4 { margin-top: 2rem; margin-bottom: 0.5rem; font-weight: 600; }
+  h1 { font-size: 1.75rem; border-bottom: 2px solid #e5e5e5; padding-bottom: 0.5rem; }
+  h2 { font-size: 1.35rem; border-bottom: 1px solid #f0f0f0; padding-bottom: 0.25rem; }
+  p { margin: 0.75rem 0; }
+  pre {
+    background: #f6f6f6;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    padding: 1rem;
+    overflow-x: auto;
+    font-size: 0.875em;
+  }
+  code { font-family: 'SFMono-Regular', Consolas, monospace; font-size: 0.875em; background: #f0f0f0; padding: 0.1em 0.3em; border-radius: 3px; }
+  pre code { background: none; padding: 0; font-size: 1em; }
+  blockquote { border-left: 3px solid #ccc; margin: 1rem 0; padding: 0.5rem 1rem; color: #555; }
+  ul, ol { padding-left: 1.5rem; }
+  li { margin: 0.25rem 0; }
+  figure {
+    margin: 1.5rem 0;
+    padding: 1rem;
+    border: 1px dashed #ccc;
+    border-radius: 4px;
+    background: #f9f9f9;
+    text-align: center;
+  }
+  figure img { max-width: 100%; height: auto; border-radius: 3px; }
+  figure figcaption { font-size: 0.85em; color: #666; margin-top: 0.5rem; }
+  figure[data-placeholder]::before {
+    content: attr(data-placeholder);
+    display: block;
+    font-style: italic;
+    color: #888;
+    padding: 2rem;
+  }
+  .mermaid { margin: 1.5rem 0; }
+  hr { border: none; border-top: 1px solid #e5e5e5; margin: 2rem 0; }
+  a { color: #0066cc; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { border: 1px solid #ddd; padding: 0.5rem 0.75rem; text-align: left; }
+  th { background: #f5f5f5; font-weight: 600; }
+
+  /* ── Story cards ─────────────────────────────────────────── */
+  .story-card {
+    border: 1px solid #e0e7ef;
+    border-radius: 8px;
+    padding: 1.25rem 1.5rem 1rem;
+    margin: 1.5rem 0;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,.07);
+  }
+  .story-card > h2:first-child { margin-top: 0; }
+  .complexity-low    { border-left: 4px solid #10b981; }
+  .complexity-medium { border-left: 4px solid #f59e0b; }
+  .complexity-high   { border-left: 4px solid #ef4444; }
+
+  /* ── Status badges ───────────────────────────────────────── */
+  .badge {
+    display: inline-block;
+    font-size: 0.7em;
+    font-weight: 700;
+    padding: 0.2em 0.65em;
+    border-radius: 12px;
+    vertical-align: middle;
+    margin-left: 0.6rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .badge-pending     { background: #fef3c7; color: #92400e; }
+  .badge-in-progress { background: #dbeafe; color: #1e40af; }
+  .badge-done        { background: #d1fae5; color: #065f46; }
+  .badge-blocked     { background: #fee2e2; color: #991b1b; }
+  .badge-todo        { background: #f3f4f6; color: #374151; }
+
+  /* ── Collapsible details ─────────────────────────────────── */
+  details {
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    margin: 0.75rem 0;
+    overflow: hidden;
+  }
+  details > summary {
+    padding: 0.55rem 1rem;
+    cursor: pointer;
+    font-weight: 600;
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: #f9fafb;
+  }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before {
+    content: 'B6';
+    font-size: 0.6em;
+    transition: transform 0.15s;
+    flex-shrink: 0;
+    color: #9ca3af;
+  }
+  details[open] > summary::before { transform: rotate(90deg); }
+  details[open] > summary { border-bottom: 1px solid #e5e7eb; }
+  .details-body { padding: 0.75rem 1rem; }
+
+  /* ── Sticky TOC ──────────────────────────────────────────── */
+  .toc-nav {
+    position: sticky;
+    top: 1rem;
+    width: 210px;
+    flex-shrink: 0;
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 1rem;
+    font-size: 0.82em;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    line-height: 1.45;
+  }
+  .toc-nav h4 {
+    margin: 0 0 0.6rem;
+    font-size: 0.78em;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: #6b7280;
+  }
+  .toc-nav ol { padding-left: 1rem; margin: 0; list-style: none; padding-left: 0; }
+  .toc-nav li { margin: 0.25rem 0; }
+  .toc-nav li.toc-h3 { padding-left: 0.9rem; }
+  .toc-nav a { color: #374151; text-decoration: none; }
+  .toc-nav a:hover { color: #0066cc; text-decoration: underline; }
+
+  /* ── Syntax highlight ────────────────────────────────────── */
+  .hl-k { color: #7c3aed; font-weight: 600; }
+  .hl-s { color: #059669; }
+  .hl-c { color: #9ca3af; font-style: italic; }
+  .hl-n { color: #d97706; }
+
+  /* ── Dark mode ───────────────────────────────────────────── */
+  @media (prefers-color-scheme: dark) {
+    body { color: #e5e7eb; background: #0f172a; }
+    .content { background: #1e293b; border-color: #334155; }
+    h1 { border-bottom-color: #334155; }
+    h2 { border-bottom-color: #263045; }
+    pre { background: #0f172a; border-color: #334155; }
+    code { background: #334155; color: #e2e8f0; }
+    blockquote { border-color: #4b5563; color: #9ca3af; }
+    th { background: #334155; }
+    th, td { border-color: #4b5563; }
+    figure { border-color: #4b5563; background: #0f172a; }
+    figure figcaption { color: #9ca3af; }
+    a { color: #60a5fa; }
+    hr { border-color: #334155; }
+    .story-card { background: #1e293b; border-color: #334155; box-shadow: none; }
+    .toc-nav { background: #0f172a; border-color: #334155; }
+    .toc-nav h4 { color: #9ca3af; }
+    .toc-nav a { color: #d1d5db; }
+    .toc-nav a:hover { color: #60a5fa; }
+    details { border-color: #334155; }
+    details > summary { background: #0f172a; }
+    details[open] > summary { border-color: #334155; }
+    .badge-pending     { background: #451a03; color: #fde68a; }
+    .badge-in-progress { background: #1e3a5f; color: #93c5fd; }
+    .badge-done        { background: #064e3b; color: #6ee7b7; }
+    .badge-blocked     { background: #450a0a; color: #fca5a5; }
+    .badge-todo        { background: #1e293b; color: #9ca3af; }
+    .hl-k { color: #a78bfa; }
+    .hl-s { color: #34d399; }
+    .hl-c { color: #6b7280; }
+    .hl-n { color: #fbbf24; }
+  }
+
+  /* ── Print ───────────────────────────────────────────────── */
+  @media print {
+    body { background: #fff; color: #000; }
+    .page-wrap { display: block; padding: 0; max-width: 100%; }
+    .toc-nav { display: none; }
+    .content { border: none; box-shadow: none; border-radius: 0; padding: 0.5rem 0; }
+    .story-card { box-shadow: none; break-inside: avoid; border: 1px solid #ccc; }
+    details > :not(summary) { display: block !important; }
+    details { border: none; }
+    details > summary { background: none; border: none; cursor: default; }
+    details > summary::before { display: none; }
+    a { color: #000; text-decoration: underline; }
+    pre { white-space: pre-wrap; word-break: break-word; }
+  }</style>
+  
+</head>
+<body>
+  <div class="page-wrap">
+    <nav class="toc-nav"><h4>Contents</h4><ol><li><a href="#part-1-executive-summary">Part 1: Executive Summary</a></li><li><a href="#part-2-detailed-approach">Part 2: Detailed Approach</a></li><li class="toc-h3"><a href="#20-pinned-contracts-interfaces-only">2.0 Pinned contracts (interfaces only)</a></li><li class="toc-h3"><a href="#phase-1a-thin-real-proof-host-rule-v2-capture-one-raw-leaf">Phase 1a: Thin real proof (host rule, v2 capture, one raw leaf)</a></li><li class="toc-h3"><a href="#phase-1b-one-crawl-policy-fixture-v2-structure-facts-robotstxt-excluded-edges">Phase 1b: One crawl policy (fixture v2, structure facts, robots.txt, excluded edges)</a></li><li class="toc-h3"><a href="#phase-1c-viewports-crawl-sets-and-the-flayr-re-crawl">Phase 1c: Viewports, crawl sets and the flayr re-crawl</a></li><li class="toc-h3"><a href="#gate-g1-uimajor-design-pass-securityplan-audit-ui-scope">Gate G1: ui:major design pass + security:plan-audit (UI scope)</a></li><li class="toc-h3"><a href="#phase-1d-ui-shell">Phase 1d: UI shell</a></li></ol></nav>
+    <div class="content">
+      <h1 id="structured-outline-ui-complexity-scoring-epic-1">Structured Outline: ui-complexity-scoring (Epic 1)</h1>
+<p><strong>Epic:</strong> <code>ui-complexity-scoring</code> · <strong>Branch:</strong> <code>feat/ui-complexity-scoring</code> (from <code>main</code>) · <strong>Size:</strong> Large <strong>Scope:</strong> vertical-plan steps 1a, 1b, 1c, G1, 1d, 2a, 2b, 2c, 3a, 3b, 4a, 4b, plus stretch S1 (Cogulator engine B) and S3 (app graph view). <strong>Sibling epic:</strong> <code>ariadne-calibration</code> (steps 5a, 5b, G2, 6a–6c, G3, 7, stretch S2a/S2b; stub at <code>.pHive/epics/ariadne-calibration/epic.yaml</code>). Part 9 covers the boundary. <strong>Inputs:</strong> design-discussion.md rev 4 with §3b and the H/V-gate notes (later sections win), horizontal-plan.md, vertical-plan.md, research-brief.md, grill-record.md, <code>.pHive/CONTEXT.md</code>, <code>.pHive/project-profile.yaml</code>, <code>.pHive/cross-cutting-concerns.yaml</code>, <code>.pHive/cycle-state/ui-complexity-scoring.yaml</code>, code under <code>src/</code>, <code>test/</code>, <code>docs/</code>, and <code>/pantheon/code/portunus/ui</code>.</p>
+<hr>
+<section class="story-card"><h2 id="part-1-executive-summary">Part 1: Executive Summary<span class="badge badge-blocked">blocked</span></h2>
+<p><strong>What we're building.</strong> Epic 1 takes Ariadne from a single-viewport BFS crawler with no UI to a crawler that captures screenshots and structure facts at any set of viewports, explores in a deterministic priority order (<code>bounded</code>, <code>full</code> and <code>flows</code> modes) under a run queue, stores <strong>raw</strong> measurements per state, flow and app, and shows them in a loopback Next.js UI. Users can rank, drill into and compare those measurements, edit priorities, accept suggested flows, and watch long crawls. Every score in the UI is computed <strong>at read time</strong> from raw values and a selectable <code>scoring-curves</code> version. Until Epic 2 derives real anchors, no production curves exist, so every leaf shows <code>uncalibrated</code>, families and complexity read &quot;not yet calibrated&quot;, and the UI ranks by raw leaf values.</p>
+<p><strong>Why.</strong> The north star is to judge and help clean designs, starting with flayr. That needs per-metric numbers we can trust before any combined heuristic. Epic 1 builds the capture, structure and flow machinery and the UI, and ships the contracts Epic 2 needs to calibrate continuously, rate flows and features, and crawl signed-in flayr without a schema v3.</p>
+<p><strong>How the founder's feedback shaped this outline.</strong></p>
+<ul>
+<li><strong>The epics are split</strong> (H/V gate, 2026-11-20). Accessibility, design consistency, calibration crawls, ratings and signed-in flayr move to Epic 2, so the Epic 1 tree has five families: Items, Groupings, Levels, Connectivity and Path cost. Schema v2 still carries every Epic 2 field now, nullable (§3b #1).</li>
+<li><strong>Calibration is continuous</strong> (founder, 2026-11-20). This replaces &quot;freeze v1&quot; everywhere. Epic 1 ships <code>scores.json</code> as raw values only, a pure read-time tree, a curves store holding immutable versions, a <code>current</code> pointer, and per-request curves selection. Epic 2 adds derive → re-grade diff → accept.</li>
+<li><strong>Anchors are derived, never hand-seeded</strong> (§3b #2). Epic 1 ships no production curves. The tree is proven with a test-only curves file under <code>test/fixtures/</code>.</li>
+<li><strong>One <code>/design</code> pass (G1)</strong> covers every view in both epics (§3b #11), so Epic 2 inherits approved designs.</li>
+</ul>
+<p><strong>Locked decisions</strong> (affirmed in Part 8a, not re-asked): raw-only scores with read-time scoring; one schema bump to v2 carrying the full §3b #1 list with no v3; only crawls take the machine-wide lock; an uncommitted overlay for accepted flows and priorities, with <code>flows export</code> as the only path to the tracked config; robots.txt honoured for every target, with a reasoned opt-out for our own targets; robots-disallowed and excluded links recorded as blocked edges; the crawler as the single writer of <code>suggestions.json</code>; D10 frontier and per-mode budget semantics; the UI reads through <code>src/read</code> and writes only through the CLI; Next.js config tracing for <code>src/read</code> with a <code>packages/read</code> fallback; default theme only; no weights; Cogulator and the graph view as droppable stretch.</p>
+<p><strong>Strategy in five sentences.</strong> Contracts land thinly and early. Step 1a pins schema v2, the raw <code>scores.json</code> and the read library, and pushes one leaf end to end, so a broken contract fails at the step that introduced it. Every crawl follows one policy from 1b on: structure facts, robots and excluded edges come before the first real flayr data (1c), and every story that edits <code>src/crawler.ts</code> runs in a single serialized chain (Part 6). The UI shell (1d) follows the G1 design and security gate, and each later step adds one view or panel. The frontier, modes and queue (2a) arrive before flayr full-mode chunks, which therefore run unattended, and those chunks are what Epic 2's calibration exit rule (5 completed chunks) waits on.</p>
+<p><strong>Remaining input conflicts and how this outline resolves them:</strong></p>
+<ul>
+<li>Design §3 Slice 2 puts the curves version inside <code>configs/&lt;target&gt;.measure.json</code>. Read-time selection supersedes that: curves never enter the measure config or its hash.</li>
+<li>§3b #8 says the UI never writes tracked files, which conflicts with committed <code>curves/scoring-curves@N.json</code> written by a UI-triggered derive. Decision 1 (Part 8) resolves this.</li>
+<li>Design §3 lists <code>inputs</code> twice in the Items leaves. This outline pins one <code>items.inputs</code> leaf.</li>
+</ul>
+<pre><code>PRODUCT GOALS:
+  Success metrics:
+    - Fixture: a 3-viewport set; rank states and flows by any raw leaf per viewport and scope; every
+      number drills to its inputs; covered by node:test and axe-clean Playwright e2e.
+    - Determinism: the same crawl twice gives the same order; resume equals an uninterrupted run.
+    - flayr signed-out: 3-viewport set + queued full-mode chunks, measured, browsable; 5-chunk hand-off (Decision 8).
+    - A curves switch re-grades with no re-measure (proven with the test curves file).
+  Non-goals (Epic 2 or later): a11y/consistency families, calibration, SEQ ratings, signed-in flayr, visual, weights, Guide, Diff, distribution.
+  Stakeholders: founder (G1, rankings review, Part 8 sign-off); Epic 2 planners (Part 9 contracts).</code></pre>
+<hr>
+</section><section class="story-card"><h2 id="part-2-detailed-approach">Part 2: Detailed Approach<span class="badge badge-blocked">blocked</span></h2>
+<details open><summary id="20-pinned-contracts-interfaces-only">2.0 Pinned contracts (interfaces only)</summary><div class="details-body">
+<p>These shapes are binding for story writers. A story may add <strong>private</strong> helpers, but it may not rename, retype or drop a pinned field without a planning change. Paths are where the types live.</p>
+<h4 id="c1-schema-v2-srcmodelts-mirrored-in-sql-schema-at-srcstorets28-and-docsgraph-schemamd">C1. Schema v2 (<code>src/model.ts</code>, mirrored in <code>SQL_SCHEMA</code> at <code>src/store.ts:28</code> and <code>docs/graph-schema.md</code>)</h4>
+<p>Every new field ships in story <code>schema-v2-contract</code> (1a), present and nullable until the step that fills it. Readers keep rejecting other versions (<code>readGraphJson</code>, <code>src/store.ts:20</code>; <code>docs/graph-schema.md:14</code>).</p>
+<pre><code class="language-ts"><span class="hl-k">export</span> <span class="hl-k">const</span> SCHEMA_VERSION = <span class="hl-n">2</span>;
+<span class="hl-k">export</span> type RiskKind = <span class="hl-s">'destructive'</span> | <span class="hl-s">'outbound'</span> | <span class="hl-s">'form-submit'</span> | <span class="hl-s">'session'</span> | <span class="hl-s">'download'</span>
+  | <span class="hl-s">'robots'</span> | <span class="hl-s">'excluded'</span>;                 <span class="hl-c">// new blocked-edge kinds: never fetched, never traversed</span>
+<span class="hl-k">export</span> type ViewportClass = <span class="hl-s">'desktop'</span> | <span class="hl-s">'tablet'</span> | <span class="hl-s">'mobile'</span> | <span class="hl-s">'custom'</span>;
+<span class="hl-k">export</span> type CrawlMode = <span class="hl-s">'bounded'</span> | <span class="hl-s">'full'</span> | <span class="hl-s">'flows'</span>;
+
+<span class="hl-k">export</span> interface Screenshot {              <span class="hl-c">// filled 1a; path relative to the run dir: screens/&lt;stateId&gt;.webp|png</span>
+  path: string; kind: <span class="hl-s">'full-page'</span>; format: <span class="hl-s">'webp'</span> | <span class="hl-s">'png'</span>;   <span class="hl-c">// png when pageHeight &gt; 16383</span>
+  width: number; height: number;           <span class="hl-c">// CSS px (scale: 'css')</span>
+  scrollX: number; scrollY: number;        <span class="hl-c">// scroll at capture; boxes stay in page coordinates</span>
+}
+<span class="hl-k">export</span> interface Landmark {                <span class="hl-c">// filled 1b</span>
+  role: <span class="hl-s">'banner'</span> | <span class="hl-s">'navigation'</span> | <span class="hl-s">'main'</span> | <span class="hl-s">'complementary'</span> | <span class="hl-s">'contentinfo'</span> | <span class="hl-s">'search'</span> | <span class="hl-s">'form'</span> | <span class="hl-s">'region'</span>;
+  name: string | <span class="hl-k">null</span>; box: Box;
+}
+<span class="hl-k">export</span> interface StepMarkers {             <span class="hl-c">// filled 1b; text e.g. &quot;Step 2 of 3&quot;</span>
+  ariaCurrentStep: boolean; text: string | <span class="hl-k">null</span>; current: number | <span class="hl-k">null</span>; total: number | <span class="hl-k">null</span>;
+}
+<span class="hl-k">export</span> interface StyleSample {             <span class="hl-c">// filled by Epic 2 (5b); computed value -&gt; element count</span>
+  sampled: number; fontSizes: Record&lt;string, number&gt;; fontFamilies: Record&lt;string, number&gt;;
+  textColors: Record&lt;string, number&gt;; spacing: Record&lt;string, number&gt;;   <span class="hl-c">// margin / padding / gap</span>
+}
+<span class="hl-k">export</span> interface ContrastSample {          <span class="hl-c">// filled by Epic 2 (5a)</span>
+  fg: string; bg: string; fontSizePx: number; fontWeight: number; box: Box; controlKey: string | <span class="hl-k">null</span>;
+}
+<span class="hl-k">export</span> interface AuditViolation {
+  rule: string; impact: <span class="hl-s">'minor'</span> | <span class="hl-s">'moderate'</span> | <span class="hl-s">'serious'</span> | <span class="hl-s">'critical'</span> | <span class="hl-k">null</span>; count: number; boxes: Box[];
+}
+<span class="hl-k">export</span> interface AuditEngineResult {       <span class="hl-c">// rawPath: full engine output in audits/&lt;stateId&gt;.&lt;engine&gt;.json</span>
+  engine: <span class="hl-s">'axe'</span> | <span class="hl-s">'ibm'</span>; version: string; sec: number; violations: AuditViolation[];
+  rawPath: string | <span class="hl-k">null</span>; error: string | <span class="hl-k">null</span>;
+}
+<span class="hl-k">export</span> interface StateAudits {
+  engines: { axe: AuditEngineResult | <span class="hl-k">null</span>; ibm: AuditEngineResult | <span class="hl-k">null</span> };
+  contrast: { wcag2Failures: number; apcaFailures: number;
+              failing: { sample: number; wcag2Ratio: number; apcaLc: number }[] } | <span class="hl-k">null</span>;
+}
+<span class="hl-k">export</span> interface RawControl {              <span class="hl-c">// collector output (src/browser/collect.js); v1 fields unchanged, plus:</span>
+  required: boolean | <span class="hl-k">null</span>; groupId: string | <span class="hl-k">null</span>; landmark: number | <span class="hl-k">null</span>; navLandmark: number | <span class="hl-k">null</span>;
+}
+<span class="hl-k">export</span> interface RawPage {                 <span class="hl-c">// v1 fields unchanged, plus:</span>
+  landmarks: Landmark[] | <span class="hl-k">null</span>; stepMarkers: StepMarkers | <span class="hl-k">null</span>;
+  styles: StyleSample | <span class="hl-k">null</span>; contrastSamples: ContrastSample[] | <span class="hl-k">null</span>;   <span class="hl-c">// null until Epic 2 collects them</span>
+}
+<span class="hl-k">export</span> interface Control {                 <span class="hl-c">// v1 fields unchanged, plus (copied from RawControl):</span>
+  required: boolean | <span class="hl-k">null</span>;                <span class="hl-c">// required or aria-required</span>
+  groupId: string | <span class="hl-k">null</span>;                  <span class="hl-c">// 'list:3' | 'table:0' | 'grid:1'</span>
+  landmark: number | <span class="hl-k">null</span>; navLandmark: number | <span class="hl-k">null</span>;   <span class="hl-c">// indices into State.landmarks (innermost; enclosing nav)</span>
+}
+<span class="hl-k">export</span> interface State {                   <span class="hl-c">// v1 fields unchanged; depth = min hops found so far (D10)</span>
+  screenshot: Screenshot | <span class="hl-k">null</span>; landmarks: Landmark[] | <span class="hl-k">null</span>; stepMarkers: StepMarkers | <span class="hl-k">null</span>;
+  styles: StyleSample | <span class="hl-k">null</span>; contrastSamples: ContrastSample[] | <span class="hl-k">null</span>; audits: StateAudits | <span class="hl-k">null</span>;
+}
+<span class="hl-k">export</span> interface RobotsMeta {
+  fetched: boolean; status: number | <span class="hl-k">null</span>; optOut: boolean; optOutReason: string | <span class="hl-k">null</span>;
+  crawlDelaySec: number | <span class="hl-k">null</span>; disallowedHits: number;   <span class="hl-c">// the one counter of robots aborts</span>
+}
+<span class="hl-k">export</span> interface SnapshotMeta {            <span class="hl-c">// v1 fields unchanged, plus:</span>
+  viewport: Viewport &amp; { <span class="hl-k">class</span>: ViewportClass }; crawlSet: string | <span class="hl-k">null</span>; mode: CrawlMode;
+  theme: string;                           <span class="hl-c">// 'default' only in this epic</span>
+  configHash: string;                      <span class="hl-c">// canonical resolved crawl config, minus outDir and storageState</span>
+  measureConfigHash: string | <span class="hl-k">null</span>;        <span class="hl-c">// measure config used for flows-mode goals</span>
+  exemplar: <span class="hl-s">'good'</span> | <span class="hl-k">null</span>;                 <span class="hl-c">// set by Epic 2's exemplar batch</span>
+  robots: RobotsMeta | <span class="hl-k">null</span>;
+}
+<span class="hl-k">export</span> interface CrawlStats {              <span class="hl-c">// v1 fields unchanged, plus:</span>
+  screenshotSec: number; auditSec: number | <span class="hl-k">null</span>; styleSec: number | <span class="hl-k">null</span>;
+  checkpointSec: number;                   <span class="hl-c">// time spent writing checkpoint.json (R3)</span>
+}</code></pre>
+<p><strong>Fold rule (one rule, pinned).</strong> Fold facts are never captured or stored. Measure derives every fold-scope leaf from the stored boxes and <code>Snapshot.viewport</code>: a control is in the fold when <code>visibility !== 'hidden' &amp;&amp; box.y &lt; viewport.height &amp;&amp; box.x &lt; viewport.width</code> (boxes are page coordinates). The stored <code>Control.visibility: 'folded'</code> stays as it is (<code>collect.js:161-162</code>). It is documented in <code>docs/graph-schema.md</code> as the collector's legacy flag, and no leaf reads it.</p>
+<p>The outline adds two fields to the §3b #1 list. <code>rawPath</code> keeps audit engine detail out of the schema, so Epic 2 can't be forced into a v3 by an engine's output format (Part 7, F1). <code>stats.checkpointSec</code> makes the endless-crawl checkpoint cost measurable (R3).</p>
+<h4 id="c2-scoresjson-member-and-scores-setjson-set-srcmeasurescorests">C2. <code>scores.json</code> (member) and <code>scores-set.json</code> (set) (<code>src/measure/scores.ts</code>)</h4>
+<pre><code class="language-ts"><span class="hl-k">export</span> type FamilyId = <span class="hl-s">'items'</span> | <span class="hl-s">'groupings'</span> | <span class="hl-s">'levels'</span> | <span class="hl-s">'connectivity'</span> | <span class="hl-s">'path'</span>
+  | <span class="hl-s">'accessibility'</span> | <span class="hl-s">'consistency'</span> | <span class="hl-s">'visual'</span>;              <span class="hl-c">// last three registered by Epic 2</span>
+<span class="hl-k">export</span> type LeafLevel = <span class="hl-s">'state'</span> | <span class="hl-s">'flow'</span> | <span class="hl-s">'app'</span>;
+<span class="hl-k">export</span> type LeafId = <span class="hl-s">`${FamilyId}.${string}`</span>;                <span class="hl-c">// e.g. 'items.controls'; always a real family</span>
+<span class="hl-k">export</span> type QualifiedLeafId = <span class="hl-s">`${LeafId}@${LeafLevel}`</span>;      <span class="hl-c">// e.g. 'connectivity.compactness@app'</span>
+<span class="hl-k">export</span> type LeafScope = <span class="hl-s">'fold'</span> | <span class="hl-s">'page'</span> | <span class="hl-s">'whole'</span>;           <span class="hl-c">// 'whole' = graph, flow and app leaves</span>
+<span class="hl-k">export</span> type Coverage = <span class="hl-s">'complete'</span> | <span class="hl-s">'partial'</span> | <span class="hl-s">'unexplored'</span>;
+<span class="hl-k">export</span> interface CoverageCounts { complete: number; partial: number; unexplored: number }
+
+<span class="hl-k">export</span> interface LeafValue {               <span class="hl-c">// value: raw, in the leaf's unit; null unless status 'ok'</span>
+  value: number | <span class="hl-k">null</span>; status: <span class="hl-s">'ok'</span> | <span class="hl-s">'n/a'</span> | <span class="hl-s">'failed'</span>;
+  coverage: Coverage | <span class="hl-k">null</span>; error: string | <span class="hl-k">null</span>;          <span class="hl-c">// coverage: structural leaves only</span>
+}
+<span class="hl-k">export</span> interface LeafDef {                 <span class="hl-c">// registry entry (src/measure/leaves/registry.ts)</span>
+  id: LeafId; family: FamilyId; level: LeafLevel; unit: string;
+  scopes: LeafScope[]; curve: <span class="hl-s">'log-normal'</span> | <span class="hl-s">'linear-clamped'</span>; bounds?: [number, number];
+  informational: boolean;                  <span class="hl-c">// shown, never averaged (e.g. levels.discoveryDepth)</span>
+  since: number;                           <span class="hl-c">// registry version that introduced the leaf</span>
+}
+<span class="hl-k">export</span> interface LeafRegistry { registryVersion: number; leaves: LeafDef[] }  <span class="hl-c">// bumped when a leaf is added</span>
+<span class="hl-k">export</span> interface ResolvedMeasureConfig {   <span class="hl-c">// what measure actually used, embedded in scores.json</span>
+  measureConfigVersion: <span class="hl-n">1</span>; target: string; sourcePath: string | <span class="hl-k">null</span>;
+  flows: (FlowDecl | JoinedFlowDecl)[];    <span class="hl-c">// file flows + overlay-accepted flows at measure time</span>
+  presets: Record&lt;string, EnginePreset&gt;; presetFor: Record&lt;ViewportClass, string&gt;; levelsK: number;
+}
+<span class="hl-k">export</span> interface ScoresFile {
+  scoresVersion: <span class="hl-n">1</span>; snapshotId: string; crawlSet: string | <span class="hl-k">null</span>; viewportClass: ViewportClass;
+  graphHash: string;                       <span class="hl-c">// sha256 of graph.json bytes</span>
+  measureConfigHash: string; measureConfig: ResolvedMeasureConfig;   <span class="hl-c">// as used (grill H4)</span>
+  measureVersion: string;                  <span class="hl-c">// leaf-extraction code version only</span>
+  registryVersion: number;                 <span class="hl-c">// leaf registry version at measure time</span>
+  measuredAt: string;
+  states: Record&lt;string, {                 <span class="hl-c">// key: state id (signature)</span>
+    route: string; title: string; coverage: Coverage;
+    leaves: Record&lt;LeafId, Partial&lt;Record&lt;LeafScope, LeafValue&gt;&gt;&gt;;
+  }&gt;;
+  flows: Record&lt;FlowId, FlowRecord&gt;;
+  app: { leaves: Record&lt;LeafId, LeafValue&gt;; completenessByFeature: Record&lt;FeatureId, CoverageCounts&gt; };
+}
+<span class="hl-k">export</span> interface FlowRecord {
+  id: FlowId; name: string; kind: <span class="hl-s">'auto'</span> | <span class="hl-s">'config'</span> | <span class="hl-s">'joined'</span>; status: <span class="hl-s">'resolved'</span> | <span class="hl-s">'not-found'</span>;
+  path: FlowPath | <span class="hl-k">null</span>; fewestHops: number | <span class="hl-k">null</span>;
+  leaves: Record&lt;LeafId, LeafValue&gt;;       <span class="hl-c">// path.* leaves (scope 'whole')</span>
+  timings: Record&lt;string, PathTiming&gt;;     <span class="hl-c">// engine id -&gt; timing (A always; B when S1 lands)</span>
+}
+<span class="hl-k">export</span> interface SetScoresFile {
+  scoresVersion: <span class="hl-n">1</span>; setId: string; measuredAt: string;
+  members: { snapshotId: string; viewportName: string; viewportClass: ViewportClass;
+             scoresHash: string; graphHash: string }[];
+  sameRoute: Record&lt;string, Record&lt;string, string[]&gt;&gt;;      <span class="hl-c">// route+dialogs+tabs key -&gt; snapshotId -&gt; state ids</span>
+  featureCompleteness: Record&lt;FeatureId, Record&lt;string, CoverageCounts&gt;&gt;;
+}</code></pre>
+<p><code>scores.json</code> carries no curves version and no leaf scores, so a new curves version never makes it stale. Within <code>states</code>, <code>flows</code> and <code>app</code>, leaves are keyed by <code>LeafId</code>, and the container implies the level. Anchors, UI columns and anything mixing levels use <code>QualifiedLeafId</code>. <code>scores.sqlite</code> mirrors the file (one <code>leaf_values</code> table with a <code>level</code> column, plus <code>flows</code>), is built fresh and renamed per D2, and has no other consumer in Epic 1.</p>
+<p><strong>Staleness</strong> is detected at read time:</p>
+<pre><code class="language-ts"><span class="hl-k">export</span> type StaleReason =
+  | <span class="hl-s">'graph-changed'</span>                        <span class="hl-c">// graph.json hash differs: re-measure required</span>
+  | <span class="hl-s">'measure-config-changed'</span>               <span class="hl-c">// flows/presets differ: re-measure required</span>
+  | <span class="hl-s">'measure-version-changed'</span>              <span class="hl-c">// extraction code changed: re-measure required</span>
+  | <span class="hl-s">'leaves-added'</span>;                        <span class="hl-c">// registryVersion is older: still valid, new leaves absent</span></code></pre>
+<p>Only extraction-code changes bump <code>measureVersion</code>. Adding a leaf bumps <code>registryVersion</code>, so older snapshots show <code>leaves-added</code>: their existing values stay valid, the new leaf shows as &quot;not measured&quot;, and a re-measure fills it.</p>
+<p><strong>Epic 1 leaf registry</strong> (fold + page for per-state DOM leaves, <code>whole</code> otherwise; <code>docs/measure.md</code> is the catalogue):</p>
+<ul>
+<li>Items @state: <code>items.controls</code>, <code>items.actions</code>, <code>items.inputs</code>, <code>items.links</code>, <code>items.navigation</code>, <code>items.requiredInputs</code>, <code>items.riskyActions</code>, <code>items.hiddenControls</code>, <code>items.headings</code>, <code>items.textLength</code>, <code>items.textDensity</code>, <code>items.openDialogs</code>, <code>items.choiceCostSec</code> (Cockburn 2007)</li>
+<li>Groupings @state: <code>groupings.landmarks</code>, <code>groupings.clusters</code>, <code>groupings.headingsPerSection</code>, <code>groupings.listTableGroups</code>, <code>groupings.maxGroupSize</code></li>
+<li>Levels: <code>levels.minSteps@state</code>, <code>levels.discoveryDepth@state</code> (informational), <code>levels.shareAtLevelK@app</code></li>
+<li>Connectivity: <code>connectivity.outDegree@state</code>, <code>connectivity.inDegree@state</code>, <code>connectivity.deadEnd@state</code>, <code>connectivity.betweenness@state</code>, <code>connectivity.compactness@app</code>, <code>connectivity.stratum@app</code></li>
+<li>Path cost @flow: <code>path.steps</code>, <code>path.clicks</code>, <code>path.typing</code>, <code>path.selects</code>, <code>path.scrolls</code>, <code>path.screens</code>, <code>path.branches</code>, <code>path.seconds</code>, plus <code>path.fewestHops</code> (informational)</li>
+</ul>
+<h4 id="c3-scoring-curves-the-current-pointer-and-read-time-scoring-srcmeasurecurvests-srcmeasurecurves-storets-srcmeasuretreets">C3. Scoring curves, the <code>current</code> pointer and read-time scoring (<code>src/measure/curves.ts</code>, <code>src/measure/curves-store.ts</code>, <code>src/measure/tree.ts</code>)</h4>
+<pre><code class="language-ts"><span class="hl-k">export</span> type AnchorKey = <span class="hl-s">`${QualifiedLeafId}|${ViewportClass}|${LeafScope}`</span>;
+<span class="hl-k">export</span> interface Anchor {
+  curve: <span class="hl-s">'log-normal'</span> | <span class="hl-s">'linear-clamped'</span>;
+  simple: number; typical: number;         <span class="hl-c">// leaf units; simple -&gt; 0.1, typical -&gt; 0.5 (inverted Lighthouse)</span>
+  sources: { simple: string[]; typical: string[] };          <span class="hl-c">// crawl-set ids</span>
+  n: { simple: number; typical: number };
+  statistic: { simple: <span class="hl-s">'median'</span> | <span class="hl-s">'p10'</span>; typical: <span class="hl-s">'median'</span> };
+  flags: (<span class="hl-s">'exemplar-thin'</span>)[];
+}
+<span class="hl-k">export</span> interface CurvesFile {              <span class="hl-c">// immutable once written; name is the identity</span>
+  name: string;                            <span class="hl-c">// 'scoring-curves@N'</span>
+  version: number; basedOn: string | <span class="hl-k">null</span>;
+  treeVersion: <span class="hl-s">'basic-average@1'</span>;
+  createdAt: string; createdBy: <span class="hl-s">'ariadne curves derive'</span> | <span class="hl-s">'test'</span>;
+  derivation: { <span class="hl-k">from</span>: string[]; rule: string; fixtureExcluded: boolean } | <span class="hl-k">null</span>;
+  anchors: Partial&lt;Record&lt;AnchorKey, Anchor&gt;&gt;;
+  contentHash: string;
+}
+<span class="hl-k">export</span> interface CurrentPointer {          <span class="hl-c">// curves store: current.json</span>
+  current: string | <span class="hl-k">null</span>;                  <span class="hl-c">// null until Epic 2 accepts a version</span>
+  history: { name: string; acceptedAt: string; acceptedBy: string }[];
+}
+<span class="hl-k">export</span> type CurvesSelection = <span class="hl-s">'current'</span> | <span class="hl-s">'none'</span> | string;   <span class="hl-c">// a version name</span>
+
+<span class="hl-k">export</span> interface ScoredInput {             <span class="hl-c">// one subject's raw leaves, as read from scores.json</span>
+  level: LeafLevel; subjectId: string;     <span class="hl-c">// state id | flow id | 'app'</span>
+  viewportClass: ViewportClass; scope: LeafScope;          <span class="hl-c">// 'whole' for flow and app subjects</span>
+  leaves: { id: QualifiedLeafId; scope: LeafScope; value: LeafValue }[];  <span class="hl-c">// fold/page + the state's whole leaves</span>
+}
+<span class="hl-k">export</span> interface ScoredLeaf {
+  id: QualifiedLeafId; scope: LeafScope; raw: LeafValue; score: number | <span class="hl-k">null</span>;
+  calibration: <span class="hl-s">'calibrated'</span> | <span class="hl-s">'uncalibrated'</span> | <span class="hl-s">'n/a'</span>; anchor: Anchor | <span class="hl-k">null</span>;
+}
+<span class="hl-k">export</span> interface ScoredFamily {
+  family: FamilyId; score: number | <span class="hl-k">null</span>; label: <span class="hl-s">'basic-average'</span>;
+  reason: <span class="hl-k">null</span> | <span class="hl-s">'uncalibrated'</span> | <span class="hl-s">'failed-leaf'</span> | <span class="hl-s">'no-applicable-leaves'</span>;
+  leaves: ScoredLeaf[]; excludedLeaves: QualifiedLeafId[];  <span class="hl-c">// applicable but uncalibrated</span>
+}
+<span class="hl-k">export</span> interface ScoredSubject {           <span class="hl-c">// one state x scope, one flow, or the app</span>
+  complexity: number | <span class="hl-k">null</span>; label: <span class="hl-s">'basic-average'</span>;
+  families: ScoredFamily[];
+  included: FamilyId[]; excluded: { family: FamilyId; reason: string }[];
+  curves: string | <span class="hl-k">null</span>; treeVersion: <span class="hl-s">'basic-average@1'</span>;
+}
+<span class="hl-k">export</span> interface ScoredSnapshot {          <span class="hl-c">// what loadScores returns; Epic 2's re-grade diff compares two of these</span>
+  snapshotId: string; viewportClass: ViewportClass;
+  curves: string | <span class="hl-k">null</span>; selection: CurvesSelection; treeVersion: <span class="hl-s">'basic-average@1'</span>;
+  states: Record&lt;string, { route: string; title: string; coverage: Coverage;
+                           fold: ScoredSubject; page: ScoredSubject }&gt;;
+  flows: Record&lt;FlowId, ScoredSubject&gt;;
+  app: ScoredSubject;
+  raw: ScoresFile;                         <span class="hl-c">// unchanged raw values, for drill-down</span>
+}
+<span class="hl-k">export</span> <span class="hl-k">function</span> scoreSubject(input: ScoredInput, curves: CurvesFile | <span class="hl-k">null</span>): ScoredSubject;
+<span class="hl-k">export</span> <span class="hl-k">function</span> scoreSnapshot(raw: ScoresFile, curves: CurvesFile | <span class="hl-k">null</span>, sel: CurvesSelection): ScoredSnapshot;</code></pre>
+<p><strong>Roll-up rules (Decision 2).</strong></p>
+<ul>
+<li><strong>Leaves.</strong> A family's score is the unweighted mean of its applicable, non-informational, <strong>calibrated</strong> leaf scores. An <code>n/a</code> leaf has weight 0. A leaf with no anchor in the selected version, such as one newly registered after that version was derived, is <strong>excluded</strong> from its family: it shows as <code>uncalibrated</code> in <code>excludedLeaves</code> and doesn't null the family.</li>
+<li><strong>Families.</strong> A <code>failed</code> leaf makes its family <code>null</code> (<code>failed-leaf</code>). A family with no calibrated leaves is <code>null</code> (<code>uncalibrated</code>).</li>
+<li><strong>Complexity.</strong> The unweighted mean of the families that have a score. The families left out are listed in <code>excluded</code>.</li>
+<li><strong>Scopes.</strong> <code>whole</code> leaves join both the fold and the page roll-up of their state.</li>
+<li><strong>No curves.</strong> With selection <code>none</code>, or <code>current</code> while the pointer is null, every leaf is <code>uncalibrated</code> and every family is <code>null</code>.</li>
+</ul>
+<p>The store location (<code>ARIADNE_HOME/curves/</code> plus committed exports) is Decision 1.</p>
+<h4 id="c4-statematcher-flow-config-and-priorities-srcmeasurematcherts-srcmeasureconfigts">C4. StateMatcher, flow config and priorities (<code>src/measure/matcher.ts</code>, <code>src/measure/config.ts</code>)</h4>
+<pre><code class="language-ts"><span class="hl-k">export</span> type TextPattern =
+  | string                                 <span class="hl-c">// exact, or glob when it contains '*' (any run of characters);</span>
+                                           <span class="hl-c">// case-insensitive after normalizeName (src/signature.ts:40)</span>
+  | { re: string; flags?: string };        <span class="hl-c">// explicit regex; no '/.../' string convention</span>
+<span class="hl-k">export</span> interface StateMatcher {            <span class="hl-c">// all present fields must match (AND); at least one field</span>
+  route?: TextPattern;                     <span class="hl-c">// against normalizeRoute output (src/signature.ts:22)</span>
+  title?: TextPattern;
+  heading?: TextPattern;                   <span class="hl-c">// any heading</span>
+  dialog?: TextPattern;                    <span class="hl-c">// any open dialog name</span>
+  control?: { role?: string; name: TextPattern };   <span class="hl-c">// in `to`: the last step presses it (may be blocked)</span>
+}
+<span class="hl-k">export</span> interface MatchablePage { route: string; title: string; headings: string[]; dialogs: string[];
+  controls: { role: string; name: string }[] }      <span class="hl-c">// built from a live RawPage or a stored State</span>
+<span class="hl-k">export</span> <span class="hl-k">function</span> matches(m: StateMatcher, p: MatchablePage): boolean;
+
+<span class="hl-k">export</span> type FlowId = string;               <span class="hl-c">// config: declared id; auto: `auto:${stateId}`</span>
+<span class="hl-k">export</span> interface FlowDecl {
+  id: FlowId;                              <span class="hl-c">// slug, unique per target, never reused (ratings key on it)</span>
+  name: string;
+  <span class="hl-k">from</span>?: StateMatcher;                     <span class="hl-c">// default: the start state</span>
+  to: StateMatcher; via?: StateMatcher[];
+}
+<span class="hl-k">export</span> interface JoinedFlowDecl {
+  id: FlowId; name: string;
+  segments: { role: string; config: string; <span class="hl-k">from</span>?: StateMatcher; to: StateMatcher; via?: StateMatcher[] }[];
+  seam: <span class="hl-s">'role-switch'</span>;                     <span class="hl-c">// declared, shown, never crawled (§3b #4)</span>
+}
+<span class="hl-k">export</span> interface MeasureConfig {           <span class="hl-c">// configs/&lt;target&gt;.measure.json (no curves version)</span>
+  measureConfigVersion: <span class="hl-n">1</span>; target: string;
+  flows: (FlowDecl | JoinedFlowDecl)[];
+  presets: Record&lt;string, EnginePreset&gt;;
+  presetFor: Record&lt;ViewportClass, string&gt;;
+  levelsK: number;                         <span class="hl-c">// share of states at levels &gt;= k</span>
+}
+<span class="hl-k">export</span> interface PrioritiesFile {          <span class="hl-c">// configs/&lt;target&gt;.priorities.json (baseline)</span>
+  prioritiesVersion: <span class="hl-n">1</span>; target: string;
+  rules: { match: { route: TextPattern } | { feature: FeatureId }; weight: number }[];  <span class="hl-c">// weight may be &lt; 0</span>
+}</code></pre>
+<p>Match precedence when several states satisfy <code>from</code> or <code>to</code>: the lowest approximate cost wins, then fewer hops, then the lower discovery order. The same order applies to <code>via</code>.</p>
+<h4 id="c5-pathcostengine-srcmeasureenginestypests">C5. PathCostEngine (<code>src/measure/engines/types.ts</code>)</h4>
+<pre><code class="language-ts"><span class="hl-k">export</span> interface PathStep {
+  <span class="hl-k">from</span>: string; to: string | <span class="hl-k">null</span>;         <span class="hl-c">// to null = blocked last step</span>
+  action: ActionRef; control: Control | <span class="hl-k">null</span>; blocked: boolean; segment: number;
+}
+<span class="hl-k">export</span> interface FlowPath { flowId: FlowId; steps: PathStep[]; seams: number[];
+  viewport: Viewport &amp; { <span class="hl-k">class</span>: ViewportClass } }
+<span class="hl-k">export</span> interface Operator { op: <span class="hl-s">'K'</span> | <span class="hl-s">'P'</span> | <span class="hl-s">'B'</span> | <span class="hl-s">'H'</span> | <span class="hl-s">'M'</span> | <span class="hl-s">'TAP'</span> | <span class="hl-s">'SCROLL'</span> | <span class="hl-s">'CHOICE'</span> | <span class="hl-s">'R'</span>;
+  seconds: number; step: number; note: string | <span class="hl-k">null</span> }
+<span class="hl-k">export</span> interface EnginePreset {
+  name: string; touch: boolean; klm: { K: number; B: number; H: number; M: number; R: number };
+  fitts: { a: number; b: number }; tap: { a: number; b: number };
+  scroll: { perViewportSec: number }; choice: { model: <span class="hl-s">'cockburn-2007'</span> };
+}
+<span class="hl-k">export</span> interface PathTiming { seconds: number; operators: Operator[]; engine: string; version: string }
+<span class="hl-k">export</span> interface PathCostEngine {          <span class="hl-c">// id: 'A' (klm) | 'B' (cogulator)</span>
+  readonly id: string; readonly version: string;
+  time(path: FlowPath, preset: EnginePreset): Promise&lt;PathTiming&gt;;
+}</code></pre>
+<p>Path selection is Dijkstra over traversable edges with an approximate per-step cost, then an exact re-time of the chosen path by every engine. Engines never pick their own paths (grill H5).</p>
+<h4 id="c6-suggestionsjson-and-overlayjson">C6. <code>suggestions.json</code> and <code>overlay.json</code></h4>
+<pre><code class="language-ts"><span class="hl-k">export</span> type SuggestRule = <span class="hl-s">'verb'</span> | <span class="hl-s">'form-submit'</span> | <span class="hl-s">'wizard'</span> | <span class="hl-s">'create-dialog'</span> | <span class="hl-s">'betweenness-entry'</span>;
+<span class="hl-k">export</span> interface Suggestion {
+  id: string;                              <span class="hl-c">// sha256(canonical(to) + '|' + routePrefix).slice(0, 16)</span>
+  routePrefix: string;                     <span class="hl-c">// route prefix of the evidence state; part of the id</span>
+  name: string; <span class="hl-k">from</span>: StateMatcher; to: StateMatcher;
+  evidence: { rule: SuggestRule; stateId: string; detail: string }[];   <span class="hl-c">// capped at 5</span>
+  featureId: FeatureId | <span class="hl-k">null</span>;             <span class="hl-c">// display and grouping only; never part of the id</span>
+  score: number;
+  firstSeenAt: string; snapshotId: string;
+}
+<span class="hl-k">export</span> interface SuggestionsFile {         <span class="hl-c">// runs/&lt;id&gt;/suggestions.json; single writer: the crawler</span>
+  suggestionsVersion: <span class="hl-n">1</span>; snapshotId: string; crawlSet: string | <span class="hl-k">null</span>;
+  suggestions: Suggestion[];               <span class="hl-c">// never removed; no status field; rewritten atomically</span>
+}
+<span class="hl-k">export</span> interface Overlay {                 <span class="hl-c">// ARIADNE_HOME/targets/&lt;target&gt;/overlay.json (uncommitted)</span>
+  overlayVersion: <span class="hl-n">1</span>; target: string; updatedAt: string;
+  priorities: { id: string; match: PrioritiesFile[<span class="hl-s">'rules'</span>][number][<span class="hl-s">'match'</span>]; weight: number;
+                source: <span class="hl-s">'cli'</span> | <span class="hl-s">'ui'</span>; at: string }[];
+  acceptedFlows: (FlowDecl &amp; { fromSuggestion: string | <span class="hl-k">null</span>; priority: number | <span class="hl-k">null</span>; acceptedAt: string })[];
+                                           <span class="hl-c">// from a suggestion: id = `sugg-${suggestionId.slice(0, 8)}`</span>
+  suggestionStatus: Record&lt;string, { status: <span class="hl-s">'accepted'</span> | <span class="hl-s">'rejected'</span>; priority: number | <span class="hl-k">null</span>; at: string }&gt;;
+}</code></pre>
+<p><code>overlayHash</code> is the sha256 of the overlay's canonical JSON. Only the CLI writes the overlay (<code>writeFileAtomic</code>, <code>src/store.ts:9</code>). Ranking and the display cap happen at read time, never by deleting entries.</p>
+<p>Suggestion ids hash the <code>to</code> matcher plus the route prefix and never <code>navLandmark</code> or the feature id. A nav-membership change would otherwise re-key every suggestion and orphan its overlay status. An accepted suggestion becomes a <code>FlowDecl</code> with id <code>sugg-&lt;first 8 hex of the suggestion id&gt;</code>. <code>ariadne flows rename &lt;id&gt; &lt;newId&gt;</code> may rename it only while no rating references it; it checks <code>ARIADNE_HOME/ratings/&lt;target&gt;.jsonl</code> when that file exists (Epic 2), and in Epic 1 it always may.</p>
+<h4 id="c7-featuresjson-and-walkthroughsjson-srcmeasurefeaturests-srccrawlwalkthroughts">C7. <code>features.json</code> and <code>walkthroughs.json</code> (<code>src/measure/features.ts</code>, <code>src/crawl/walkthrough.ts</code>)</h4>
+<pre><code class="language-ts"><span class="hl-k">export</span> type FeatureId = string;            <span class="hl-c">// `${routePrefix}|${normalizeName(navLabel) ?? ''}`</span>
+<span class="hl-k">export</span> <span class="hl-k">function</span> featureIdFor(routePrefix: string, navLabel: string | <span class="hl-k">null</span>): FeatureId;  <span class="hl-c">// shared with the live approximation</span>
+<span class="hl-k">export</span> interface Feature {
+  id: FeatureId; name: string; routePrefix: string; navLabel: string | <span class="hl-k">null</span>;
+  states: string[]; flows: FlowId[];
+  coverage: CoverageCounts &amp; { ratio: number };
+}
+<span class="hl-k">export</span> interface FeaturesFile { featuresVersion: <span class="hl-n">1</span>; snapshotId: string; graphHash: string;
+  derivedAt: string; features: Feature[]; unassigned: string[] }
+<span class="hl-k">export</span> interface Walkthrough {
+  flowId: FlowId; status: <span class="hl-s">'reached'</span> | <span class="hl-s">'not-found'</span> | <span class="hl-s">'pending'</span>;
+  reachedState: string | <span class="hl-k">null</span>; path: ActionRef[]; statesExplored: number;
+  fallbackUsed: boolean; featureId: FeatureId | <span class="hl-k">null</span>;
+}
+<span class="hl-k">export</span> interface WalkthroughsFile { walkthroughsVersion: <span class="hl-n">1</span>; snapshotId: string; walkthroughs: Walkthrough[] }</code></pre>
+<h4 id="c8-checkpoint-v2-and-the-priority-frontier-srccrawlfrontierts-replaces-checkpoint-at-srccrawlerts19-23">C8. Checkpoint v2 and the priority frontier (<code>src/crawl/frontier.ts</code>; replaces <code>Checkpoint</code> at <code>src/crawler.ts:19-23</code>)</h4>
+<pre><code class="language-ts"><span class="hl-k">export</span> interface FrontierEntry {
+  stateId: string; priority: number;       <span class="hl-c">// higher first</span>
+  seq: number;                             <span class="hl-c">// discovery counter; ties broken by lower seq</span>
+  depth: number;
+  parts: { user: number; goal: number; novelty: number; depthPenalty: number };
+}
+<span class="hl-k">export</span> interface CheckpointV2 {
+  checkpointVersion: <span class="hl-n">2</span>;
+  graph: Graph; sigParts: Record&lt;string, SignatureParts&gt;;
+  frontier: { entries: FrontierEntry[]; nextSeq: number; seenRouteTemplates: string[] };
+  mode: CrawlMode; phase: <span class="hl-s">'flows'</span> | <span class="hl-s">'full'</span> | <span class="hl-k">null</span>;          <span class="hl-c">// --flows-first progress</span>
+  configHash: string; overlayHash: string | <span class="hl-k">null</span>;
+  chunk: { index: number; completed: number; startedAt: string;   <span class="hl-c">// completed: the ONE chunk counter</span>
+           usage: { timeSec: number; newStates: number } };       <span class="hl-c">// (per member snapshot)</span>
+  totals: { states: number; timeSec: number };
+  walkthroughs: Walkthrough[] | <span class="hl-k">null</span>;
+}
+<span class="hl-k">export</span> interface FrontierWeights { goal: number; novelty: number; depthPenalty: number }  <span class="hl-c">// config: frontier.*</span></code></pre>
+<p>The priority is the sum of matched user weights, the goal heuristic and the novelty bonus, minus <code>depthPenalty × depth</code>. In <code>bounded</code> mode with no priorities and no flows, every part is 0 and the order is pure <code>seq</code>, which is today's FIFO (<code>src/crawler.ts:146</code>). A v1 checkpoint is rejected on <code>--resume</code> with a clear message.</p>
+<h4 id="c9-jobs-registry-and-run-queue-srcjobsts-srccrawlqueuets-ariadne-homejobs-ariadne-homequeue">C9. Jobs registry and run queue (<code>src/jobs.ts</code>, <code>src/crawl/queue.ts</code>; <code>ARIADNE_HOME/jobs/</code>, <code>ARIADNE_HOME/queue/</code>)</h4>
+<p>Every long-running CLI command registers a job, whether or not it goes through the queue. The UI polls one registry for all of them.</p>
+<pre><code class="language-ts"><span class="hl-k">export</span> type JobKind = <span class="hl-s">'measure'</span> | <span class="hl-s">'crawl-set-chunk'</span>
+  | <span class="hl-s">'exemplar-batch'</span> | <span class="hl-s">'curves-derive'</span> | <span class="hl-s">'curves-accept'</span>;  <span class="hl-c">// last three: Epic 2 registers handlers</span>
+<span class="hl-k">export</span> interface QueueJob {                <span class="hl-c">// ARIADNE_HOME/queue/&lt;id&gt;.json, IMMUTABLE once written</span>
+  jobVersion: <span class="hl-n">1</span>; id: string;               <span class="hl-c">// `${UTC stamp}-${rand4}`</span>
+  kind: <span class="hl-s">'crawl-set-chunk'</span> | <span class="hl-s">'exemplar-batch'</span>;   <span class="hl-c">// only lock-taking work is queued</span>
+  target: string; setId: string | <span class="hl-k">null</span>; createdAt: string; createdBy: <span class="hl-s">'cli'</span> | <span class="hl-s">'ui'</span>;
+  args: string[];                          <span class="hl-c">// validated `crawl` argv (no shell)</span>
+  repeat: { until: <span class="hl-s">'frontier-empty'</span> | <span class="hl-s">'once'</span>; maxChunks: number | <span class="hl-k">null</span> };
+}
+<span class="hl-k">export</span> type JobErrorCode = <span class="hl-s">'stale-graph'</span> | <span class="hl-s">'lock-held'</span> | <span class="hl-s">'invalid-config'</span> | <span class="hl-s">'not-found'</span>
+  | <span class="hl-s">'running'</span> | <span class="hl-s">'cancelled'</span> | <span class="hl-s">'crashed'</span> | <span class="hl-s">'internal'</span>;
+<span class="hl-k">export</span> interface JobStatus {               <span class="hl-c">// ARIADNE_HOME/jobs/&lt;id&gt;.json, MUTABLE, rewritten atomically</span>
+  id: string; kind: JobKind;               <span class="hl-c">// queued jobs share the QueueJob id</span>
+  state: <span class="hl-s">'queued'</span> | <span class="hl-s">'running'</span> | <span class="hl-s">'done'</span> | <span class="hl-s">'failed'</span> | <span class="hl-s">'cancelled'</span>; cycle: number;  <span class="hl-c">// +1 per re-queue</span>
+  queuedAt: string; startedAt: string | <span class="hl-k">null</span>; finishedAt: string | <span class="hl-k">null</span>;
+  pid: number | <span class="hl-k">null</span>; heartbeatAt: string | <span class="hl-k">null</span>;   <span class="hl-c">// a dead pid + stale heartbeat =&gt; 'failed'/'crashed'</span>
+  cancelRequested: boolean;                <span class="hl-c">// set via the jobs/&lt;id&gt;.cancel sentinel; the owner honours it</span>
+  member: string | <span class="hl-k">null</span>;                   <span class="hl-c">// crawl-set member (viewport) this cycle runs</span>
+  lastRunDir: string | <span class="hl-k">null</span>; exitCode: number | <span class="hl-k">null</span>; error: { code: JobErrorCode; message: string } | <span class="hl-k">null</span>;
+  progress: { phase: string; done: number; total: number | <span class="hl-k">null</span>;
+              frontier?: number; states?: number; coverage?: CoverageCounts } | <span class="hl-k">null</span>;
+  checkpointSec: number | <span class="hl-k">null</span>;            <span class="hl-c">// last chunk's checkpoint time (R3)</span>
+}
+<span class="hl-k">export</span> interface LockHandle { readonly path: string; release(): <span class="hl-k">void</span> }   <span class="hl-c">// proof the caller holds the lock</span>
+<span class="hl-k">export</span> interface WorkerContext {
+  lock: LockHandle; home: string; runsRoot: string;   <span class="hl-c">// lock: acquired ONCE by the worker for this cycle</span>
+  log(m: string): <span class="hl-k">void</span>; shouldStop(): boolean;  <span class="hl-c">// cancel sentinel, SIGTERM</span>
+  updateStatus(p: Partial&lt;JobStatus&gt;): <span class="hl-k">void</span>;
+}
+<span class="hl-k">export</span> interface JobHandler { kind: QueueJob[<span class="hl-s">'kind'</span>]; run(job: QueueJob, ctx: WorkerContext): Promise&lt;JobStatus&gt; }
+<span class="hl-k">export</span> interface CrawlSetOptions {
+  config: CrawlConfig; viewports: ViewportSpec[]; mode: CrawlMode; flowsFirst: boolean;
+  resumeSetId: string | <span class="hl-k">null</span>; member: string | <span class="hl-k">null</span>;     <span class="hl-c">// member: run only this viewport (queue cycles)</span>
+  sessionLimitSec: number | <span class="hl-k">null</span>; totals: { states: number | <span class="hl-k">null</span>; timeSec: number | <span class="hl-k">null</span> };
+}
+<span class="hl-k">export</span> <span class="hl-k">function</span> runCrawlSet(opts: CrawlSetOptions &amp; { lockHeld?: LockHandle }): Promise&lt;CrawlSetManifest&gt;;</code></pre>
+<p><strong>Rules.</strong></p>
+<ul>
+<li><strong>Single lock owner.</strong> <code>acquireLock</code> (<code>src/lock.ts</code>) is <strong>not re-entrant</strong>: a second call from the same live pid throws <code>LockError</code> (R22). The worker acquires once per cycle and passes the <code>LockHandle</code> to <code>runCrawlSet({ lockHeld })</code>, and the runner skips acquiring when it gets one. <code>ariadne crawl</code> without a handle acquires for itself (the call moves from <code>src/cli.ts:45</code> into the runner). One worker at a time (<code>queue/worker.lock</code>). The worker never spawns <code>ariadne crawl</code>.</li>
+<li><strong>A chunk is one crawl-set member's session.</strong> A <code>crawl-set-chunk</code> cycle advances exactly one member (one viewport) by one <code>--session-limit</code> session, rotating desktop → tablet → mobile across cycles.</li>
+<li><strong>One chunk counter.</strong> The count of completed chunks lives only in each member's <code>CheckpointV2.chunk.completed</code>. <code>JobStatus</code> and the progress view read it and never keep their own count.</li>
+<li><strong>Re-enqueue is a new status cycle.</strong> The <code>QueueJob</code> file never changes. After each chunk, a repeating job gets <code>cycle + 1</code>, <code>state: 'queued'</code> and a new <code>queuedAt</code>, which sends it to the tail of the FIFO (ordered by <code>queuedAt</code>). This is round-robin fairness with no new job id.</li>
+<li><strong>Kinds.</strong> Signed-in chunks are <code>crawl-set-chunk</code> jobs whose config carries a <code>storageState</code>. <code>measure</code> registers a job (no queue, no lock) so the UI can poll its progress.</li>
+</ul>
+<h4 id="c10-crawl-set-and-viewports-srccrawlcrawl-setts-srccrawlbreakpointsts-srcconfigts">C10. Crawl set and viewports (<code>src/crawl/crawl-set.ts</code>, <code>src/crawl/breakpoints.ts</code>, <code>src/config.ts</code>)</h4>
+<pre><code class="language-ts"><span class="hl-k">export</span> type ViewportSpec = <span class="hl-s">'desktop'</span> | <span class="hl-s">'tablet'</span> | <span class="hl-s">'mobile'</span> | <span class="hl-s">'phone'</span> | <span class="hl-s">'auto'</span>
+  | <span class="hl-s">`${number}x${number}`</span> | <span class="hl-s">`${number}x${number},touch`</span>;
+<span class="hl-k">export</span> interface ResolvedViewport <span class="hl-k">extends</span> Viewport { <span class="hl-k">class</span>: ViewportClass; source: <span class="hl-s">'preset'</span> | <span class="hl-s">'custom'</span> | <span class="hl-s">'auto'</span> }
+<span class="hl-k">export</span> interface CrawlSetManifest {        <span class="hl-c">// runs/sets/&lt;setId&gt;/set.json</span>
+  setVersion: <span class="hl-n">1</span>; id: string;               <span class="hl-c">// `${target}-${role}-set-${UTC stamp}`</span>
+  target: string; role: string; mode: CrawlMode; configPath: string; configHash: string;
+  createdAt: string; viewports: ResolvedViewport[];
+  members: { viewportName: string; snapshotId: string | <span class="hl-k">null</span>; runDir: string | <span class="hl-k">null</span>;
+             status: SnapshotMeta[<span class="hl-s">'status'</span>] | <span class="hl-s">'pending'</span> }[];
+  status: <span class="hl-s">'pending'</span> | <span class="hl-s">'running'</span> | <span class="hl-s">'complete'</span> | <span class="hl-s">'unfinished'</span>;
+  breakpoints: BreakpointReport | <span class="hl-k">null</span>;
+}
+<span class="hl-k">export</span> interface BreakpointReport {
+  url: string; source: <span class="hl-s">'stylesheets'</span> | <span class="hl-s">'matchMedia'</span> | <span class="hl-s">'mixed'</span>; unreadableSheets: number;
+  widths: number[]; bands: { min: number; max: number | <span class="hl-k">null</span>; pick: number }[];
+}</code></pre>
+<h4 id="c11-read-library-and-cli-write-surface-srcreadindexts-srcclijsonts">C11. Read library and CLI write surface (<code>src/read/index.ts</code>, <code>src/cli/json.ts</code>)</h4>
+<pre><code class="language-ts"><span class="hl-k">export</span> interface ReadApi {
+  listCrawlSets(): CrawlSetSummary[]; listSnapshots(): SnapshotSummary[]; loadGraph(id: string): Graph;
+  loadScores(id: string, o?: { curves?: CurvesSelection }): ScoredSnapshot &amp; { stale: StaleReason | <span class="hl-k">null</span> };
+  loadSetScores(setId: string): SetScoresFile; loadFeatures(id: string): FeaturesFile | <span class="hl-k">null</span>;
+  loadWalkthroughs(id: string): WalkthroughsFile | <span class="hl-k">null</span>;
+  loadSuggestions(setId: string): (Suggestion &amp; { status: <span class="hl-s">'new'</span> | <span class="hl-s">'accepted'</span> | <span class="hl-s">'rejected'</span>; viewports: string[] })[];
+  loadOverlay(target: string): Overlay | <span class="hl-k">null</span>; loadQueue(): { jobs: QueueJob[]; status: JobStatus[] };
+  loadJob(id: string): JobStatus | <span class="hl-k">null</span>; listJobs(o?: { active?: boolean }): JobStatus[];
+  loadProgress(runDir: string): JobStatus[<span class="hl-s">'progress'</span>];
+  listCurves(): { name: string; current: boolean }[]; loadCurves(name: string): CurvesFile;
+  screenshotPath(snapshotId: string, stateId: string): string;   <span class="hl-c">// throws outside the runs root</span>
+  sameRoute(setId: string, snapshotId: string, stateId: string): Record&lt;string, string[]&gt;;
+}
+<span class="hl-k">export</span> interface CrawlSetSummary {
+  id: string; target: string; role: string; mode: CrawlMode; createdAt: string;
+  status: CrawlSetManifest[<span class="hl-s">'status'</span>]; running: boolean;             <span class="hl-c">// running = an active job targets it</span>
+  members: SnapshotSummary[];
+}
+<span class="hl-k">export</span> interface SnapshotSummary {
+  id: string; target: string; role: string; viewportName: string; viewportClass: ViewportClass;
+  crawlSet: string | <span class="hl-k">null</span>; status: SnapshotMeta[<span class="hl-s">'status'</span>]; states: number; edges: number;
+  coverage: CoverageCounts; chunksCompleted: number;                <span class="hl-c">// from CheckpointV2.chunk.completed</span>
+  scores: { present: boolean; stale: StaleReason | <span class="hl-k">null</span> };
+}
+<span class="hl-k">export</span> interface CliEnvelope&lt;T&gt; { ok: boolean; data?: T; jobId?: string;
+  error?: { code: JobErrorCode; message: string } }               <span class="hl-c">// every subcommand's --json output</span></code></pre>
+<p><code>src/read/</code> never imports <code>node:sqlite</code>. <code>readGraphJson</code> moves from <code>src/store.ts:20</code> into a JSON-only <strong><code>src/read/graph-json.ts</code></strong>, which <code>src/store.ts</code> re-exports for existing callers, so the Next bundle never pulls in <code>node:sqlite</code> (R6). Roots come from <code>src/paths.ts</code>: <code>ARIADNE_HOME</code> (default <code>~/.ariadne</code>, set under <code>/pantheon</code> by <code>scripts/env.sh</code>) and the runs root (<code>ARIADNE_RUNS</code>, else the config <code>outDir</code>, default <code>runs</code>). They never come from request input.</p>
+<hr>
+</div></details><details open><summary id="phase-1a-thin-real-proof-host-rule-v2-capture-one-raw-leaf">Phase 1a: Thin real proof (host rule, v2 capture, one raw leaf)</summary><div class="details-body">
+<p><strong>Goal:</strong> a v2 snapshot with a screenshot per state, and one raw leaf measured and ranked through <code>src/read</code>, all under <code>/pantheon</code>. <strong>Depends on:</strong> nothing. <strong>Stories:</strong> <code>host-rule-env</code>, <code>schema-v2-contract</code>, <code>screenshot-capture</code>, <code>read-lib-core</code>, <code>measure-skeleton</code>.</p>
+<p><strong>Changes</strong></p>
+<ol>
+<li><strong><code>src/lock.ts</code>.</strong> <code>defaultLockPath()</code> (<code>:8</code>) resolves <code>ARIADNE_LOCK</code> → <code>ARIADNE_HOME/crawl.lock</code> → <code>~/.ariadne/crawl.lock</code> (D4 amended; grill C1).</li>
+<li><strong><code>scripts/env.sh</code></strong> <em>(new)</em> exports <code>TMPDIR</code>, <code>ARIADNE_HOME</code>, <code>PLAYWRIGHT_BROWSERS_PATH</code>, <code>npm_config_cache</code>, <code>UV_CACHE_DIR</code> and a sandbox <code>HOME</code>, all under <code>/pantheon</code>. <strong><code>src/paths.ts</code></strong> <em>(new)</em> resolves the roots and confines paths.</li>
+</ol>
+<p>   <strong>Early check, first task of <code>host-rule-env</code>:</strong> the repo has no <code>node_modules</code> today, so Playwright 1.64.1 hasn't been verified locally. Under <code>env.sh</code>, run <code>npm install</code> and <code>npx playwright install chromium</code>, then confirm that the installed types and runtime accept <code>screenshot({ type: 'webp', quality: 100, scale: 'css', animations: 'disabled', fullPage: true })</code> and <code>Request.isNavigationRequest()</code>. Record the result in the story. If any of it fails, 1a's screenshot plan (PNG-only) or 1b's enforcement point changes before those stories start.</p>
+<ol>
+<li><strong><code>src/model.ts</code>, <code>src/store.ts</code>, <code>docs/graph-schema.md</code>.</strong> The full C1 bump, in one story. New SQL columns are JSON text for nested shapes (<code>screenshot_json</code>, <code>landmarks_json</code>, <code>step_markers_json</code>, <code>styles_json</code>, <code>contrast_samples_json</code>, <code>audits_json</code>). Controls get <code>required</code>, <code>group_id</code>, <code>landmark</code>, <code>nav_landmark</code>. Snapshots get <code>viewport_class</code>, <code>crawl_set</code>, <code>theme</code>, <code>mode</code>, <code>config_hash</code>, <code>measure_config_hash</code>, <code>exemplar</code> and <code>robots_json</code>.</li>
+<li><strong><code>src/crawler.ts</code>.</strong> <code>addState()</code> (<code>:452</code>) is synchronous and called from <code>initRoot()</code> (<code>:285</code>) and <code>explore()</code> (<code>:682</code>); it becomes async, or capture moves to both call sites (story writers pick one; the test covers both paths). The trailing <code>sleep(actionDelayMs)</code> in <code>settle()</code> (<code>:377</code>) moves to before each action (grill H2). Shots are full-page WebP at quality 100 with <code>animations: 'disabled'</code> and <code>scale: 'css'</code>, or PNG when <code>pageHeight &gt; 16383</code>. Masks cover <code>signature.ignoreSelectors</code> regions, <code>screenshots.maskSelectors</code> and every <code>input[type=password]</code>. Capture time goes to <code>stats.screenshotSec</code> and counts against the budget (grill U3). Checkpoint write time goes to <code>stats.checkpointSec</code>.</li>
+</ol>
+<p>   <strong>Minimal fixture change, owned by <code>screenshot-capture</code>:</strong> <code>test/fixtures/server.ts</code> gains one page taller than 16,383 px (the PNG fallback) and a password field on an existing page (the mask). <code>fixture-app-v2</code> (1b) later extends this, never replaces it.</p>
+<ol>
+<li><strong><code>src/config.ts</code>.</strong> <code>screenshots: boolean</code> (<code>:91-92</code>, default <code>false</code> at <code>:158</code>, never read) becomes <code>screenshots: { enabled: boolean; maskSelectors: string[] }</code>, default enabled. A bare boolean is accepted and normalised (grill V4).</li>
+<li><strong><code>src/read/</code></strong> <em>(new)</em>: <code>listSnapshots</code>, <code>loadGraph</code>, <code>screenshotPath</code> (C11), and <code>graph-json.ts</code>, the JSON-only <code>readGraphJson</code> that <code>src/store.ts</code> re-exports. No module under <code>src/read/</code> imports <code>node:sqlite</code>, and a test asserts it.</li>
+<li><strong><code>src/measure/</code></strong> <em>(new)</em>: <code>scores.ts</code> (C2 types, writer, staleness), <code>leaves/registry.ts</code> (C2 <code>LeafDef</code>), <code>leaves/items.ts</code> with only <code>items.controls</code> (fold, page), and <code>index.ts</code>. <strong><code>src/cli.ts</code></strong>: a <code>measure &lt;run-dir&gt;</code> subcommand; <code>summarize</code> reads v2.</li>
+</ol>
+<p><strong>Interfaces:</strong> C1 (all), C2 (member file, <code>app</code> block empty), C11 (subset).</p>
+<p><strong>Validation:</strong> the Playwright API check passes; v2 JSON and SQLite round-trip of every field, nulls included; v1 rejected; one screenshot per new state; the tall page falls back to PNG; sampled boxes fall inside the image; password masked; risky controls unpressed and mutating requests aborted (crawl-safety); the sandbox <code>HOME</code> stays empty after <code>npm test</code>; <code>measure</code> runs while another process holds the lock; hand-counted ranking; a changed <code>graph.json</code> reports <code>graph-changed</code>. <strong>What could silently break:</strong> a box-to-image misalignment if the shot happens after a scroll. The test compares <code>scrollY</code> with the box origin.</p>
+</div></details><details open><summary id="phase-1b-one-crawl-policy-fixture-v2-structure-facts-robotstxt-excluded-edges">Phase 1b: One crawl policy (fixture v2, structure facts, robots.txt, excluded edges)</summary><div class="details-body">
+<p><strong>Goal:</strong> every crawl records structure facts and honours robots.txt, and excluded and disallowed links become blocked edges. <strong>Depends on:</strong> 1a. <strong>Stories:</strong> <code>fixture-app-v2</code>, <code>collector-structure-facts</code>, <code>robots-txt-respect</code>, <code>excluded-route-edges</code>.</p>
+<p><strong>Changes</strong></p>
+<ol>
+<li><strong><code>test/fixtures/server.ts</code></strong> (53 lines today, 3 pages) splits into <strong><code>test/fixtures/pages/<em>.ts</code></strong> </em>(new)*, keeping 1a's tall page and password field and planting every other feature up front: a required-field form; a 3-step wizard (&quot;Step n of m&quot;, <code>aria-current=&quot;step&quot;</code>) ending on a risky Publish; a dead end; a hub; a page taller than 16,383 px; a CSS breakpoint at 900 px; landmarks, lists and tables; a nav with feature subtrees; a &quot;Create …&quot; dialog; <code>robots.txt</code> with a Disallow route (including a query-string rule), a JS navigation into it, a <code>history.pushState</code> soft navigation into it, and a 5xx variant; an excluded route linked from a page with no other exits. For Epic 2 it also plants a low-contrast block, small tap targets, a11y and style issues, and a second small exemplar site (<code>test/fixtures/exemplar-site.ts</code>).</li>
+<li><strong><code>src/browser/collect.js</code></strong> adds the raw structure facts: <code>required</code>/<code>aria-required</code>, landmarks with boxes, <code>groupId</code>, the <code>landmark</code> and <code>navLandmark</code> indices, and step markers. Nothing derived.</li>
+<li><strong><code>src/crawl/robots.ts</code></strong> <em>(new)</em> implements RFC 9309:</li>
+</ol>
+<p>   - Fetch once per origin (GET, cached in the run dir) and match the <code>userAgentSuffix</code> token, then <code>*</code>; the longest match wins.    - Rules match the URL <strong>path plus query</strong> (percent-encoding normalised). That is why robots can't reuse the <code>excludeRoutes</code> check, which tests the pathname only (<code>src/crawler.ts:110-111</code>).    - A 4xx means allow all. A 5xx or network error means disallow all (fail closed).    - <code>Crawl-delay</code> only raises <code>actionDelayMs</code>.</p>
+<ol>
+<li><strong><code>src/crawler.ts</code>.</strong></li>
+</ol>
+<p>   - <strong>Hard navigations.</strong> The interceptor (<code>context.route('<em>*/</em>')</code>, <code>:239</code>) aborts navigation requests (<code>req.isNavigationRequest()</code>) to disallowed URLs with <code>blockedbyclient</code> and counts them in <code>Snapshot.robots.disallowedHits</code>. When an action's main-frame navigation then fails with <code>net::ERR_BLOCKED_BY_CLIENT</code>, the crawler records a <code>robots</code> blocked edge, not an <code>actionsFailed</code>.    - <strong>Soft navigations</strong> (Next.js client routing, <code>pushState</code>) send no navigation request. After every action the crawler checks <code>page.url()</code> against robots. On a disallowed URL it records a <code>robots</code> blocked edge, discards the new state without collecting or screenshotting it, and returns to the source state through <code>reach()</code>.    - <strong>Recording.</strong> <code>candidateActions()</code> (<code>:90</code>) keeps its contract: it still returns only pressable candidates and skips excluded hrefs (the drop at <code>:111</code>) and robots-disallowed hrefs. <code>explore()</code> emits the blocked edges (<code>activated: false</code>, <code>to: null</code>, <code>risk: 'excluded' | 'robots'</code>, <code>targetUrl</code>), mirroring its risky-control loop (<code>:592-599</code>).</p>
+<ol>
+<li><strong><code>src/config.ts</code></strong> adds <code>safety.respectRobots</code> (default <code>true</code>) and <code>safety.robotsOptOutReason</code>. An opt-out without a reason fails validation.</li>
+</ol>
+<p><strong>Interfaces:</strong> C1 <code>Landmark</code>, <code>StepMarkers</code>, <code>RobotsMeta</code>, <code>RiskKind</code>.</p>
+<p><strong>Validation:</strong></p>
+<ul>
+<li>Structure facts equal a hand-written list per fixture page.</li>
+<li>The fixture request log proves the disallowed route is never fetched, including through the JS navigation. The query-string rule matches. The <code>pushState</code> route yields a <code>robots</code> edge and no state. A blocked main-frame navigation is not counted in <code>actionsFailed</code>.</li>
+<li>5xx gives no crawl; 4xx allows all; <code>Crawl-delay</code> raises the delay.</li>
+<li>The excluded route shows as a blocked edge, and its page is not an unexplained dead end.</li>
+<li>The crawl-safety checklist passes.</li>
+</ul>
+<p><strong>What could silently break:</strong> an interceptor that aborts sub-resources (images, CSS) on a disallowed path. The test asserts only navigations are aborted.</p>
+</div></details><details open><summary id="phase-1c-viewports-crawl-sets-and-the-flayr-re-crawl">Phase 1c: Viewports, crawl sets and the flayr re-crawl</summary><div class="details-body">
+<p><strong>Goal:</strong> configurable viewports, <code>auto</code> breakpoints, crawl sets, set-level measure, and flayr signed-out at three viewports. <strong>Depends on:</strong> 1b. <strong>Stories:</strong> <code>viewport-presets-crawl-sets</code>, <code>breakpoints-auto</code>, <code>measure-crawl-set-input</code>, <code>flayr-signed-out-recrawl</code>.</p>
+<p><strong>Changes</strong></p>
+<ol>
+<li><strong><code>src/config.ts</code>.</strong> <code>DEFAULT_VIEWPORTS</code> (<code>:97-100</code>; desktop 1280x800 and phone today) becomes desktop 1440x900, tablet 768x1024 (touch) and mobile 390x844 (touch), with <code>phone</code> as an alias for mobile. <code>ViewportSpec</code> parsing follows C10.</li>
+<li><strong><code>src/crawl/breakpoints.ts</code></strong> <em>(new)</em> reads <code>CSSMediaRule.media</code> from same-origin sheets and falls back to <code>matchMedia</code> probes at common widths for cross-origin ones. <strong><code>src/cli.ts</code></strong> adds <code>breakpoints &lt;url&gt;</code>.</li>
+<li><strong><code>src/crawl/crawl-set.ts</code></strong> <em>(new)</em> runs the viewports in sequence under <strong>one</strong> lock acquisition (<code>src/cli.ts:45</code> moves into the set runner, which skips acquiring when it receives a <code>lockHeld</code> handle, C9). It stamps <code>crawlSet</code> and <code>viewport.class</code> into each member and writes <code>runs/sets/&lt;setId&gt;/set.json</code> (C10).</li>
+<li><strong><code>src/measure/index.ts</code>.</strong> <code>measure &lt;crawl-set&gt;</code> measures every member and writes <code>scores-set.json</code> (C2).</li>
+<li><strong><code>configs/flayr-signed-out.json</code></strong> records <code>respectRobots</code>, or <code>false</code> with a reason if flayr's robots.txt blocks the crawl, plus mask selectors. <strong><code>docs/runs/</code></strong> gets the 3-viewport summary with per-step timings.</li>
+</ol>
+<p><strong>Validation:</strong> a set groups 3 snapshots under one lock and one id; a custom <code>WxH</code> is honoured; <code>auto</code> finds 900 px both from sheets and from probes; the set file lists member hashes; the wizard's Publish is never pressed at any viewport. Manual: the flayr set runs on dragon through <code>env.sh</code>, and its timings size the 2a chunk budgets.</p>
+</div></details><details open><summary id="gate-g1-uimajor-design-pass-securityplan-audit-ui-scope">Gate G1: ui:major design pass + security:plan-audit (UI scope)</summary><div class="details-body">
+<p>Story <code>ui-design-pass</code> has no dependencies and can start at once. It produces one <code>/design</code> pass over the full 18-item G1 view list in the vertical plan. Epic 1 views are designed at full fidelity. <strong>Epic 2 views (items 13–17</strong>: calibration inspector, calibration review with derive/diff/accept, SEQ prompt, people's-ease columns, ratings list; plus the a11y layers of item 12 and the Visual A/B) are <strong>wireframe fidelity only</strong> and are re-reviewed at Epic 2's planning gate. The design brief pins:</p>
+<ul>
+<li><strong>Pre-calibration colour.</strong> Until a curves version is selected, cells are coloured by a <strong>within-set quantile per leaf</strong>, labelled &quot;relative&quot;. The palette is visibly distinct from the calibrated-score palette, so nobody mistakes a rank for a score. Both palettes are colourblind-safe and carry a legend.</li>
+<li><strong>Columns.</strong> A column picker grouped by family, with presets (e.g. &quot;Overview&quot;, &quot;Items&quot;, &quot;Structure&quot;, &quot;Flows&quot;). Views show at most 7 information groups at once.</li>
+<li><strong>ScreenshotOverlay.</strong> Encoding never relies on colour alone: each layer uses a pattern or outline style. Boxes are keyboard-focusable, with a parallel text list of the same items. Each layer has its own legend.</li>
+<li><strong>Viewport switcher.</strong> Designed states for a match, <strong>no match</strong> (&quot;no same-route state in tablet&quot;) and <strong>several matches</strong> (a chooser).</li>
+<li><strong>Long actions</strong> (Measure, enqueue, and Epic 2's derive/accept). Designed states for queued, progress, cancel, and each <code>JobErrorCode</code>, all driven by the jobs registry (C9).</li>
+</ul>
+<p>The security review signs off: loopback bind, the Host check on all methods, path traversal, read-lib packaging, and every UI write path (measure, enqueue, cancel, priorities, accept/reject, and Epic 2's derive/accept and rate). It must resolve before <code>ui-scaffold-guards</code>.</p>
+</div></details><details open><summary id="phase-1d-ui-shell">Phase 1d: UI shell</summary><div class="details-body">
+<p><strong>Goal:</strong> a loopback, axe-clean UI listing crawl sets, with state detail, the box overlay, the fold line and a viewport switcher. <strong>Depends on:</strong> 1c, 1a, G1. <strong>Stories:</strong> <code>ui-scaffold-guards</code>, <code>ui-read-lib-bridge</code>, <code>ui-crawl-sets-list</code>, <code>ui-state-detail</code>, <code>ui-viewport-switcher</code>.</p>
+<figure data-placeholder="Crawl sets list with unfinished-crawl and stale-scores badges; State detail with screenshot, control-box overlay, fold line and viewport switcher (from the G1 /design pass)">
+  <figcaption>Crawl sets list with unfinished-crawl and stale-scores badges; State detail with screenshot, control-box overlay, fold line and viewport switcher (from the G1 /design pass)</figcaption>
+</figure></div></details></section>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,99 @@
+# Third-party notices
+
+Ariadne includes or serves material from the projects below. Each entry says what is used, under which
+licence and where. npm packages are used unmodified, as published, and pinned exactly in the named
+`package.json`; packages used only to build and test are not listed.
+
+## Cogulator
+
+- Project: Cogulator: A Cognitive Calculator, <https://github.com/Cogulator/Cogulator>
+- Copyright 2014 The MITRE Corporation
+- Licence: Apache License, Version 2.0,
+  <https://github.com/Cogulator/Cogulator/blob/e1fd3ff4b0ebb69ec2e3bcaa3f93322caab101b0/LICENSE>
+  (<http://www.apache.org/licenses/LICENSE-2.0>)
+- Commit: `e1fd3ff4b0ebb69ec2e3bcaa3f93322caab101b0`. Upstream has no NOTICE file at that commit.
+
+**What Ariadne uses.** `src/measure/engines/cogulator-operators.ts` holds the resource, name and
+time in milliseconds of eleven operators (Look, Think, Cognitive_processor, Click, Hands, Point,
+Swipe, Tap, Touch, Type, Wait) copied unchanged from
+`packages/modeling-engine/src/default-operators.js`, together with one rule of Cogulator's processor
+(Type and Tap are timed per character of their label). The engine that adds them up,
+`src/measure/engines/cogulator.ts`, is Ariadne's own code. No Cogulator code is included or run.
+
+Upstream's notice, from its `LICENSE` file:
+
+> This is the copyright work of The MITRE Corporation, and was produced for the U. S. Government
+> under Contract Number DTFAWA-10-C-00080.
+>
+> Copyright 2014 The MITRE Corporation
+>
+> Approved for Public Release; Distribution Unlimited. 14-0584
+>
+> Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+> in compliance with the License. You may obtain a copy of the License at
+> http://www.apache.org/licenses/LICENSE-2.0
+>
+> Unless required by applicable law or agreed to in writing, software distributed under the License
+> is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+> or implied. See the License for the specific language governing permissions and limitations under
+> the License.
+
+## cytoscape
+
+- **Version:** 3.35.0 (`ui/package.json`)
+- **Licence:** MIT. Copyright (c) 2016-2026, The Cytoscape Consortium. The licence text ships in the
+  package (`node_modules/cytoscape/LICENSE`).
+- **URL:** https://js.cytoscape.org (source: https://github.com/cytoscape/cytoscape.js)
+- **Use:** draws the App graph view (`/graph/<snapshot-id>`); bundled into the UI's standalone build
+  and served from `/_next/static`.
+- **Also:** version 3.35.0 in the root `package.json`, for the static chart site (`ariadne chart`,
+  PANT-1389). The site builder copies `dist/cytoscape.min.js` and the package's `LICENSE` (as
+  `vendor/cytoscape.LICENSE.txt`) into every site it writes, so a published site carries both.
+
+## elkjs
+
+- **Version:** 0.12.1 (`ui/package.json`)
+- **Licence:** EPL-2.0 OR GPL-3.0-or-later (Eclipse Layout Kernel, Kiel University and others).
+  It is used unmodified from npm: `elk-api.js` on the page and
+  `elk-worker.min.js` in a Web Worker. Its source is available at the URL below.
+- **URL:** https://github.com/kieler/elkjs (licence: https://www.eclipse.org/legal/epl-2.0/)
+- **Use:** lays out the App graph view in a Web Worker; bundled into the UI's standalone build and
+  served from `/_next/static`.
+- **Also:** version 0.10.2 in the root `package.json` (EPL-2.0), for the static chart site
+  (`ariadne chart`, PANT-1389): it lays the chart out at build time in Node, and the site builder
+  copies `lib/elk-api.js`, `lib/elk-worker.min.js`, `lib/elk.bundled.js` and the package's
+  `LICENSE.md` (as `vendor/elkjs.LICENSE.md`) into every site it writes. All are unmodified; the
+  source is at the URL above.
+
+## driver.js
+
+- **Version:** 1.14.0 (root `package.json`)
+- **Licence:** MIT. Copyright (c) Kamran Ahmed. The licence text ships in the package
+  (`node_modules/driver.js/license`).
+- **URL:** https://driverjs.com (source: https://github.com/nilbuild/driver.js)
+- **Use:** highlights the next control for the guide client (`ariadne guide serve`, PANT-1391). The
+  guide server serves the package's `driver.js.iife.js` and `driver.css` unmodified at `/driver.js`
+  and `/driver.css`. Nothing of it is copied into this repository.
+
+## axe-core and @axe-core/playwright
+
+- **Version:** @axe-core/playwright 4.14.0 (root `package.json`), which brings axe-core 4.14.1
+  (pinned in `package-lock.json`)
+- **Licence:** MPL-2.0. Copyright (c) Deque Systems, Inc. The licence texts ship in the packages
+  (`node_modules/axe-core/LICENSE`, with `LICENSE-3RD-PARTY.txt`, and
+  `node_modules/@axe-core/playwright/LICENSE`).
+- **URL:** https://www.deque.com/axe/ (source: https://github.com/dequelabs/axe-core and
+  https://github.com/dequelabs/axe-core-npm)
+- **Use:** the contrast pass (`src/contrast.ts`, PANT-1388) injects axe-core, unmodified, into the
+  page it audits and reads the `color-contrast` results. Nothing of it is copied into this
+  repository or into any file Ariadne writes. The page is the probe browser's
+  (`src/crawl/probe-browser.ts`), inside the crawl safety layers.
+
+## colorjs.io
+
+- **Version:** 0.7.1 (root `package.json`)
+- **Licence:** MIT. Copyright (c) 2021 Lea Verou, Chris Lilley. The licence text ships in the
+  package (`node_modules/colorjs.io/LICENSE`).
+- **URL:** https://colorjs.io (source: https://github.com/color-js/color.js)
+- **Use:** computes the APCA Lc of a failing element's colours in the contrast pass
+  (`src/contrast.ts`), in Node only. Nothing of it is served or copied.

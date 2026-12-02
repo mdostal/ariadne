@@ -1,0 +1,177 @@
+/* App graph view (ui-graph-view, G1 brief view 18a). Class-based styling only: no inline style attribute
+   is ever rendered (style-src has no 'unsafe-inline'). The canvas reads the --graph-* tokens below and
+   the shared tokens through getComputedStyle, so it follows light and dark mode. */
+
+.graph-view {
+  /* The neutral node fill: no colour chosen, a plain value, or no value (with a dotted outline). The
+     colour-by fills are the globals.css palette tokens, read by AppGraph (ui-graph-color-filter). */
+  --graph-node-fill: #dfe3e5;
+  /* Okabe-Ito pair for the edge kinds, always paired with the line style (solid / dashed). */
+  --graph-edge-performed: #0072b2;
+  --graph-edge-inferred: #d55e00;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  .graph-view {
+    --graph-node-fill: #3a4249;
+    --graph-edge-performed: #56b4e9;
+    --graph-edge-inferred: #e69f00;
+  }
+}
+
+.graph-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; }
+.graph-check, .graph-radio { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 1.5rem; }
+.graph-hops { display: inline-flex; align-items: center; gap: 0.8rem; border: 0; margin: 0; padding: 0; }
+.graph-hops legend {
+  float: left;
+  margin-right: 0.6rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--steel-text);
+}
+.graph-status { margin: 0; flex-basis: 100%; }
+
+/* ---------- colour by and filters (ui-graph-color-filter) ---------- */
+.graph-color, .graph-filters { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.graph-filters { border: 0; margin: 0; padding: 0; }
+.graph-filters > legend {
+  float: left;
+  margin-right: 0.6rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--steel-text);
+}
+.graph-field { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 1.5rem; }
+.graph-field-label {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--steel-text);
+}
+.graph-field select {
+  min-height: 1.75rem;
+  max-width: 18rem;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--field-border);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+.graph-field select:disabled { color: var(--steel-text); }
+.graph-note { margin: 0; font-size: 0.8rem; }
+.graph-count { margin: 0; font-family: var(--font-mono); font-size: 0.8rem; }
+.graph-item-value { font-size: 0.8rem; }
+.graph-mark { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.graph-fill-legend { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.8rem; }
+.graph-fill-title { margin: 0; }
+.graph-fill-legend .muted { margin: 0; }
+
+.graph-columns {
+  display: grid;
+  grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr) minmax(16rem, 21rem);
+  gap: 0.8rem;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .graph-columns { grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr); }
+  .graph-details { grid-column: 1 / -1; }
+}
+@media (max-width: 720px) {
+  .graph-columns { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------- state list ---------- */
+.graph-list { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.graph-list .section-heading { margin: 0; }
+.graph-search-label { font-size: 0.85rem; }
+.graph-search {
+  width: 100%;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--field-border);
+  background: var(--paper-raised);
+  border-radius: 0;
+}
+.graph-list .muted { margin: 0; }
+.graph-items { list-style: none; margin: 0; padding: 0; max-height: 62vh; overflow-y: auto; border-top: 1px solid var(--hair); }
+.graph-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.5rem;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--hair);
+  border-left: 3px solid transparent;
+  background: var(--paper-raised);
+  cursor: pointer;
+}
+.graph-item[aria-current="true"] { background: var(--verdigris-soft); border-left-color: var(--brass); }
+.graph-item.outside { border-left: 3px dashed var(--steel); }
+.graph-item-route { font-family: var(--font-mono); font-size: 0.8rem; overflow-wrap: anywhere; }
+.graph-item-title { font-size: 0.85rem; overflow-wrap: anywhere; }
+.graph-item-tags { display: inline-flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; font-family: var(--font-mono); font-size: 0.75rem; }
+.graph-outside-word { color: var(--steel-text); }
+
+/* ---------- canvas ---------- */
+.graph-canvas-wrap { min-width: 0; }
+.graph-canvas,
+.__________cytoscape_container {
+  position: relative;
+}
+.graph-canvas {
+  width: 100%;
+  height: min(72vh, 46rem);
+  min-height: 22rem;
+  background: var(--paper);
+  border: 1px solid var(--hair);
+}
+
+/* Not drawn (too large, timed out, failed): the status line says why; no empty canvas-sized box. */
+.graph-canvas[data-layout="too-large"],
+.graph-canvas[data-layout="timeout"],
+.graph-canvas[data-layout="failed"] {
+  height: 4rem;
+  min-height: 0;
+  border-style: dashed;
+}
+
+/* ---------- details and legends ---------- */
+.graph-details {
+  background: var(--verdigris-soft);
+  border: 1px solid var(--hair);
+  padding: 0.8rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.graph-details .section-heading { margin: 0.2rem 0 0; }
+.graph-details p { margin: 0; }
+.graph-details-title { font-weight: 600; overflow-wrap: anywhere; }
+.graph-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.25rem 0.8rem; margin: 0; font-size: 0.85rem; }
+.graph-facts dt { font-family: var(--font-mono); font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--steel-text); }
+.graph-facts dd { margin: 0; overflow-wrap: anywhere; }
+.graph-blocked { margin: 0; padding-left: 1.1rem; font-size: 0.85rem; display: flex; flex-direction: column; gap: 0.3rem; overflow-wrap: anywhere; }
+
+.graph-legend { display: flex; flex-direction: column; gap: 0.4rem; border-top: 1px solid var(--hair); padding-top: 0.5rem; }
+.graph-legend ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.8rem; }
+.graph-legend li { display: flex; align-items: center; gap: 0.45rem; }
+.graph-legend svg { flex: none; }
+.lg-node { fill: var(--graph-node-fill); stroke: var(--ink); stroke-width: 2; }
+.lg-dim { opacity: 0.3; }
+.lg-selected { fill: none; stroke: var(--brass); stroke-width: 2.5; }
+.lg-outside { fill: none; stroke: var(--steel); stroke-width: 1.5; }
+.lg-performed { stroke: var(--graph-edge-performed); stroke-width: 2; }
+.lg-inferred { stroke: var(--graph-edge-inferred); stroke-width: 2; }

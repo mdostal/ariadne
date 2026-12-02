@@ -1,0 +1,164 @@
+id: ui-priorities-editor
+epic: ui-complexity-scoring
+title: Priorities editor view writing the target overlay through the CLI
+status: complete
+complexity: medium
+methodology: bdd
+step: 2b
+core: true
+depends_on: [ui-crawl-sets-list, target-overlay-cli]
+metric:
+  applies: true
+  name: ui.axe_violations.priorities_editor
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/priorities.spec.ts on the production standalone build through scripts/env.sh and sum the @axe-core/playwright violations over every page and state the spec scans"
+  verify_at: test
+  owner: tester
+description: |
+  Add the Priorities editor (G1 view 8) at `/targets/[target]/priorities`. It lists the target
+  overlay's priority rules (pattern or feature, weight, source, at) from `loadOverlay(target)`
+  (C11), and lets the user add, change the weight of, or remove a rule.
+  Every write goes browser fetch -> `ui/app/api/priorities/route.ts` -> host-guard (same-origin
+  JSON, loopback Host) -> schema validation -> spawn `ariadne priorities set|rm --target=<t> ...
+  --source=ui --json` (every option value one `--name=value` token, positionals after `--`) with an argument
+  array and no shell (D8, R15). The UI never writes a file
+  itself, and never a tracked file (§3b #8).
+  A running crawl picks the change up at its next checkpoint (target-overlay-cli), and the view
+  says so in plain words.
+  Layout, states and copy come from the G1 /design handoff. The page reuses the 1d shell (proxy.ts,
+  host-guard, ui/lib/ariadne.ts) and is axe-clean. Contracts: consumes C6 (Overlay.priorities),
+  C11 (loadOverlay, CliEnvelope) and the target-overlay-cli CLI.
+acceptance_criteria:
+  - "Given a stub overlay with 3 priority rules for target 'fixture', when /targets/fixture/priorities loads in the production standalone build, then a table shows each rule's pattern or feature, weight with an explicit sign (+10 / -5), source (cli | ui) and timestamp, in overlay order."
+  - "[SEC MOD-2] Given the add form filled with route '/help*' and weight -20, when it is submitted, then the stub receives exactly ['priorities','set','--target=fixture','--route=/help*','--weight=-20','--source=ui','--json'] (asserted from the stub's argv log), and the table re-renders with the new row."
+  - "[SEC MOD-2] Given a remove action on a row, when it is confirmed, then the stub receives exactly ['priorities','rm','--target=fixture','--json','--','<id>'] and the row disappears. A CLI envelope {ok: false, error: {code: 'not-found'}} renders the designed error state, never raw stderr."
+  - "Given invalid input (an empty pattern, more than 200 characters, control characters, a non-numeric weight or |weight| > 1000, or a target that is not a slug), when it is submitted, then the API returns 400 without spawning the CLI and the form shows the field error."
+  - "Given a cross-origin POST, or a POST with a non-JSON content type, or a non-loopback Host to /api/priorities, when it is sent, then it gets 403 / 415 / 403 from proxy.ts, and the stub CLI is never spawned."
+  - "Given the full e2e run, when it finishes, then `git status --porcelain` in the repo is empty (no tracked file written) and the stub's overlay writes went only to the e2e ARIADNE_HOME under /pantheon."
+  - "Given the Priorities editor page in each designed state (empty, populated, saving, error), when the Playwright e2e runs @axe-core/playwright on it, then there are zero violations, and every control is reachable and operable by keyboard."
+  - "Given the page, when it renders weights, then weight sign is carried by text (+/-) and an icon or pattern, never by colour alone. No score palette and no 'relative' quantile palette appear on this view (it shows no leaf values)."
+  - "Given `scripts/env.sh npm run test:ui` and `scripts/env.sh npm run typecheck`, when run, then both pass."
+  - "[SEC MOD-2] Given a DELETE whose rule id does not match `^p-[0-9a-f]{8}$`, when it is sent, then it gets 400 without a spawn; given a route pattern `--target=other`, when it is submitted, then it is sent as the single token `--route=--target=other`."
+  - "[SEC MOD-2] Given the exact argv arrays this route builds, when a node:test runs them against the real CLI (node --import tsx src/cli.ts) in a temp ARIADNE_HOME, then `priorities set` with weight -20 writes the rule and `priorities rm` with `-- <id>` removes it, so the e2e stub is not the only consumer of that argv."
+steps:
+  - id: research
+    agent: researcher
+    description: "Read the 1d UI shell: ui/proxy.ts, ui/lib/host-guard.ts, ui/lib/ariadne.ts (CLI spawn), an existing write route if any, the stub CLI in ui/e2e/fixtures/bin/ariadne, and how pages read src/read via @ariadne/read. Read the target-overlay-cli README section for exact flags and envelopes. Reference: /pantheon/code/portunus/ui/app/api/crawl/route.ts and lib/portunus.ts runPortunus."
+  - id: behavior-spec
+    agent: tester
+    depends_on: [research]
+    description: "Gherkin specs from the ACs before implementing: list, add, update, remove, validation, guard rejections, git-clean, axe and keyboard, encoding without colour."
+  - id: ui-design
+    agent: ui-designer
+    delegates_to: design
+    depends_on: [behavior-spec]
+    description: "Consume the G1 /design handoff for the Priorities editor (view 8); do not start implement until the .pHive/design/index.yaml entry exists"
+  - id: implement
+    agent: developer
+    depends_on: [ui-design]
+    description: "Build ui/app/targets/[target]/priorities/page.tsx (server: loadOverlay) with a client PrioritiesEditor component. Build ui/app/api/priorities/route.ts (POST set, DELETE rm; validate; spawn via ui/lib/ariadne.ts; map envelopes to the designed states). Extend the stub CLI for `priorities`. Add a link from the crawl-sets list to the target's priorities."
+  - id: test
+    agent: tester
+    depends_on: [implement]
+    description: "Derive tests from the behavior specs into ui/e2e/priorities.spec.ts (prod standalone build, stub CLI argv log, axe scan per state, guard rejections, git status check). Run via scripts/env.sh: `scripts/env.sh npm run test:ui` and `scripts/env.sh npm run typecheck`."
+  - id: review
+    agent: reviewer
+    depends_on: [test]
+    description: "Security review of the write path (R15): argv array, no shell, validation on both sides, guard on all methods, no file writes from ui/. Check design fidelity to the G1 handoff, axe-clean states, and docs."
+  - id: integrate
+    agent: developer
+    depends_on: [review]
+    description: "Commit to feat/ui-complexity-scoring"
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite, ui: next 16 standalone + react 19 + @axe-core/playwright}
+  key_files:
+    - {path: ui/proxy.ts, purpose: "Host check on all methods; same-origin JSON for writes (1d)"}
+    - {path: ui/lib/host-guard.ts, purpose: "write guard (1d)"}
+    - {path: ui/lib/ariadne.ts, purpose: "spawns the ariadne CLI with an argument array (1d)"}
+    - {path: ui/e2e/fixtures/bin/ariadne, purpose: "stub CLI used by e2e (1d); extend for priorities"}
+    - {path: src/read/artifacts.ts, purpose: "loadOverlay(target) (target-overlay-cli)"}
+    - {path: /pantheon/code/portunus/ui/app/api/crawl/route.ts, purpose: "reference: thin route over a CLI call with error mapping"}
+files_to_modify:
+  - {file: "ui/app/targets/[target]/priorities/page.tsx", change: "NEW. Server component: validate target slug, loadOverlay, render PrioritiesEditor"}
+  - {file: ui/app/components/PrioritiesEditor.tsx, change: "NEW. Client table plus add/edit/remove form with the designed states"}
+  - {file: ui/app/api/priorities/route.ts, change: "NEW. POST (set) and DELETE (rm): validate, spawn the CLI with an argv array, return the envelope. SEC MOD-2: calls runAriadne(['priorities','set'|'rm'], options, positionals) so buildArgv() emits `--name=value` tokens and `--` before the id; DELETE validates id against ^p-[0-9a-f]{8}$ (400, no spawn); patterns with more than 8 '*' get 400"}
+  - {file: ui/e2e/fixtures/bin/ariadne, change: "Handle `priorities list|set|rm`: log argv; read/write the e2e ARIADNE_HOME overlay. SEC MOD-2: parses `--name=value` tokens and `--` exactly as the real CLI does"}
+  - {file: ui/e2e/priorities.spec.ts, change: "NEW. Every AC above, with an axe scan per state"}
+  - {file: ui/app/page.tsx, change: "Crawl-sets list (1d): add a per-target link to /targets/<target>/priorities"}
+  - {file: README.md, change: "UI section: Priorities editor and its overlay semantics"}
+  - {file: ui/lib/ariadne.ts, change: "SEC MOD-2: append exactly the pairs ['priorities','set'] and ['priorities','rm'] to ALLOWED_COMMANDS (`priorities list` is not added: the page reads through loadOverlay)"}
+  - {file: test/ui-priorities-argv.test.ts, change: "NEW (SEC MOD-2; node:test): the route's argv builder output for set (weight -20, route '--target=other') and rm runs against the real CLI in a temp ARIADNE_HOME"}
+code_examples:
+  - title: Reference thin route over a CLI call (portunus)
+    file: /pantheon/code/portunus/ui/app/api/crawl/route.ts
+    snippet: |
+      const args = ["crawl", "--json"];
+      if (org) args.push("--org", org);
+      if (project) args.push("--project", project);
+      const result = await runPortunus(args);
+      if (result.code !== 0) {
+        return NextResponse.json({ error: cleanError(result.stderr, "crawl failed") }, { status: 502 });
+      }
+  - title: Reference write guard (portunus proxy.ts; Ariadne's 1d version also checks Host on GET)
+    file: /pantheon/code/portunus/ui/proxy.ts
+    snippet: |
+      if (origin !== null && !isSameOrigin(origin, host)) {
+        return reject(403, "cross-origin request rejected");
+      }
+      if (!writeHostAllowed(host)) {
+        return reject(403, "non-loopback Host rejected");
+      }
+design_decisions:
+  - decision: "Writes use POST /api/priorities {target, match: {route} | {feature}, weight} and DELETE /api/priorities {target, id}, both JSON. Validation mirrors the CLI (target slug, pattern 1-200 chars with no control characters and at most 8 '*', finite weight with |weight| <= 1000, rule id ^p-[0-9a-f]{8}$ on DELETE; SEC MOD-2, MOD-9) and runs before any spawn."
+    rationale: "R15: validated, length-bounded single argv values, with the CLI as the second trust boundary."
+  - decision: "The page shows overlay priorities only. Baseline rules in configs/<target>.priorities.json are not shown, because C11 has no read for them; the page links to the README section instead."
+    rationale: "Stories may not extend the pinned ReadApi. Recorded as a contract gap."
+  - decision: "Copy under the table: 'Changes apply to a running crawl at its next checkpoint.'"
+    rationale: "Sets expectations about the overlay re-read cadence (target-overlay-cli)."
+  - decision: "Colour: no score or quantile palette. Weight sign is shown with text (+/-) plus an icon or pattern, per the G1 rule that encoding never relies on colour alone."
+    rationale: "Outline colour rules: the 'relative' palette is for raw leaf values only; this view has none."
+  - decision: "DO: page, component, API route, stub extension, e2e, README. DO NOT: write files from ui/, call the overlay module directly from the UI, add ReadApi members, or edit feature/flow acceptance (4b)."
+    rationale: "Scope boundary; D8 writes go only through the CLI."
+  - decision: "[SEC MOD-2] The route never assembles argv by hand: it passes options and positionals to runAriadne (ui-scaffold-guards), which emits one `--name=value` token per option and puts `--` before the rule id. A pattern or id that looks like an option therefore stays data, and the real CLI's strict parser accepts the negative weight."
+    rationale: "Verdict MOD-2: the previously pinned argv ('--weight', '-20' as two tokens, a positional id with no `--`) passes against the stub and fails against the real CLI, and the easy repair was a lax parser."
+  - decision: "Amended in execution review: the empty state names README.md (section \"Live priorities\") as text, not as a link. The G1 brief's empty state asks for a README link, but the UI serves no repo docs, so a link could not work."
+    rationale: "Planner decision on the empty-state copy (brief item 8, AC7 empty state); the text keeps the pointer without a dead link."
+cross_cutting:
+  - {concern: documentation, action: "Add a UI section to README.md describing the Priorities editor: it writes the uncommitted overlay through `ariadne priorities`, and changes apply at the next checkpoint."}
+  - {concern: security, action: "Verdict MOD-2: pinned argv in `--name=value` form with `--` before the id; rule id regex on DELETE; option-like patterns stay literal; allowlist gains only `priorities set` and `priorities rm`; the argv is tested against the real CLI, not only the stub."}
+risks:
+  - {severity: high, description: "R15: UI write path injection via free text.", mitigation: "argv array built by buildArgv (`--name=value` tokens, `--` before positionals), no shell, (subcommand, verb) allowlist, schema validation in the route and the CLI, same-origin JSON guard; e2e for cross-origin 403; the argv is also run against the real CLI."}
+  - {severity: medium, description: "The UI accidentally writes a tracked file.", mitigation: "The e2e asserts `git status --porcelain` is empty after the run."}
+references:
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      priorities: { id: string; match: PrioritiesFile['rules'][number]['match']; weight: number;
+                    source: 'cli' | 'ui'; at: string }[];          (C6 Overlay)
+      loadOverlay(target: string): Overlay | null;                  (C11 ReadApi)
+      Phase 2b validation: a priority set mid-crawl changes the fixture order at the next checkpoint; git status is
+      clean after e2e; a cross-origin POST gets 403; editor and enqueue round-trip through the stub CLI.
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      R15 (UI write injection). Every write goes fetch -> API route -> host-guard (same origin, JSON content type,
+      loopback Host) -> schema validation -> spawn('ariadne', [...args]) with no shell. Free text is one argument,
+      length-bounded, with control characters rejected. The CLI validates again, because it is the trust boundary
+      for both UI and humans.
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Pre-calibration colour. Until a curves version is selected, cells are coloured by a within-set quantile per
+      leaf, labelled "relative". The palette is visibly distinct from the calibrated-score palette. Encoding never
+      relies on colour alone. Every UI page axe-clean; colourblind-safe legend present.
+
+design_handoff:
+  # Added after gate G1 (founder approved wireframes v1 and signed off the brief, 2026-11-21).
+  brief: .pHive/design/ariadne-ui-g1/brief.md
+  wireframes: .pHive/design/ariadne-ui-g1/v1-views/
+  index_entry: ".pHive/design/index.yaml (topic ariadne-ui-g1)"
+  rule: "Build to this story's view section(s) in the brief and its cross-view rules. The brief wins over this story on layout; report any conflict."

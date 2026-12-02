@@ -1,0 +1,42 @@
+epic_id: ariadne-calibration
+phase: planned
+depends_on_epic: ui-complexity-scoring
+escalations:
+- trigger: ui:major
+  placement: pre-exec
+  severity: major
+  stories:
+  - ui-calibration-review
+  - ui-seq-rating
+  - ui-peoples-ease
+  reason: 'ui-designer: 5 new views plus graph visualization, well over a day of design work | tpm: 5+ new screens incl. graph viz; UI must be designed before the UI shell step | tpm (H/V): rev 4 adds suggestions,
+    features, calibration review and SEQ views; one /design pass before Step 1c covers all | split to ariadne-calibration at H/V gate'
+  raised_by: ui-designer, tpm
+  raised_at: '2026-11-20T00:00:00Z'
+- trigger: security:plan-audit
+  placement: pre-exec
+  severity: major
+  stories:
+  - ui-seq-rating
+  - curves-freeze-v1
+  - exemplar-crawl-batch
+  - pantheon-ui-calibration-configs
+  - calibration-crawl-runs
+  - signed-in-credential-store
+  - flayr-signed-in-config-flows
+  reason: 'architect: loopback HTTP surface serving runs/ files (path traversal) and spawning the CLI; Clerk storageState | tpm: local HTTP API + credentials | tpm (H/V): third-party crawling of 30+ public
+    exemplars (robots.txt, ToS, in-page axe/IBM, local screenshots) and portunus (secrets UI) against its dev vault; UI write paths spawning the CLI with free-text args (gates G1, G2, G3) | split to ariadne-calibration
+    at H/V gate'
+  raised_by: architect, tpm
+  raised_at: '2026-11-20T00:00:00Z'
+- trigger: performance:audit
+  placement: post-exec
+  severity: minor
+  stories:
+  - a11y-engines-audits
+  - exemplar-crawl-batch
+  reason: 'architect: Cytoscape at 500+ nodes; screenshot I/O in budget | tpm: screenshot cost and client graph render | tpm (H/V): checkpoint.json rewrite per state on endless crawls, suggester betweenness
+    per new state, audit seconds x3 viewports, wall-clock of a 30+ site exemplar batch | tpm (H/V rev): scores computed at read time on every table request over flayr-sized crawl sets x3 viewports; run-queue
+    serializes long crawls | split to ariadne-calibration at H/V gate'
+  raised_by: architect, tpm
+  raised_at: '2026-11-20T00:00:00Z'

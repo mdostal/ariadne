@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-22T23:28:58Z"
+artifacts: [ui/app/components/ScreenshotOverlay.tsx, ui/lib/overlay-layers.ts, src/read/screenshot.ts]

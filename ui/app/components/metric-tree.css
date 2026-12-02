@@ -1,0 +1,72 @@
+/* MetricTree panel (G1 brief item 4): the verdigris panel at the end of State detail's right column.
+   Classes only (the CSP blocks style attributes); colours are globals.css tokens. Score fills come
+   from score-scale.css through ScoreScale's marks; nothing here colours a value. */
+
+.metric-tree-panel { background: var(--verdigris-soft); border: 1px solid var(--verdigris); padding: 0.8rem 1rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.metric-tree-panel .section-heading { margin: 0; }
+.mt-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.mt-scope { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; border: 0; margin: 0; padding: 0; }
+.mt-scope legend, .mt-field-label {
+  float: left;
+  margin-right: 0.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--verdigris-text);
+}
+.mt-radio, .mt-field { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 1.5rem; font-size: 0.9rem; }
+.mt-radio input { width: 1rem; height: 1rem; margin: 0; }
+.mt-field select { font: inherit; font-family: var(--font-mono); font-size: 0.85rem; min-height: 1.5rem; background: var(--paper-raised); color: var(--ink); border: 1px solid var(--steel); }
+.mt-in-use { margin: 0; font-family: var(--font-mono); font-size: 0.8rem; color: var(--ink-soft); }
+
+.mt-tree { display: flex; flex-direction: column; gap: 0.5rem; }
+.mt-complexity { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.mt-complexity-label { font-weight: 600; }
+.mt-note { font-family: var(--font-mono); font-size: 0.8rem; color: var(--ink-soft); }
+
+.mt-family { border-top: 1px solid var(--hair); padding-top: 0.4rem; }
+.mt-family-head { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; font-size: 0.95rem; font-weight: normal; }
+.mt-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 1.5rem;
+  min-width: 1.5rem;
+  padding: 0 0.3rem;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mt-chevron { font-size: 0.8rem; width: 0.8rem; }
+.mt-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+
+.mt-leaves { padding: 0.3rem 0 0.2rem; }
+.mt-leaves[hidden] { display: none; }
+.mt-table { width: 100%; border-collapse: collapse; background: var(--paper-raised); border: 1px solid var(--hair); font-size: 0.85rem; }
+.mt-table th[scope="col"] {
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: normal;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--steel-text);
+  padding: 0.3rem 0.4rem;
+  border-bottom: 1px solid var(--hair);
+}
+.mt-table th[scope="row"], .mt-table td { padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--hair); vertical-align: top; text-align: left; }
+.mt-leaf-name { font-weight: normal; overflow-wrap: anywhere; min-width: 7rem; }
+.mt-raw { white-space: nowrap; }
+.mt-anchor { font-family: var(--font-mono); font-size: 0.75rem; color: var(--ink-soft); }
+.mt-cell-line { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
+.mt-failed { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
+.mt-failed-text { font-size: 0.8rem; color: var(--ink-soft); }
+.mt-excluded { margin: 0.3rem 0 0; font-family: var(--font-mono); font-size: 0.75rem; color: var(--ink-soft); overflow-wrap: anywhere; }
+
+@media (max-width: 720px) {
+  .mt-toggle, .mt-radio, .mt-field { min-height: 2.75rem; }
+}

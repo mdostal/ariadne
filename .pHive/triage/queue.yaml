@@ -1,0 +1,1031 @@
+version: 1
+items:
+- id: t-001
+  state: inbox
+  kind: feature
+  title: Combined weighted complexity heuristic
+  description: After 5-10 metrics prove consistent across apps and viewports, design the weighted combined heuristic from
+    lessons learned (fit against SEQ ratings and PostHog outcomes). Until then complexity is a labelled basic average.
+  reporter: "design-discussion \xA71 (founder)"
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-002
+  state: inbox
+  kind: feature
+  title: Recorded-run flows
+  description: Record a flow from a guided manual session (in addition to config matchers and suggested flows).
+  reporter: founder Q1, 2026-11-20
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-003
+  state: inbox
+  kind: feature
+  title: Code-derived routes and flows
+  description: Derive routes/levels from the target's source (e.g. Next.js app dir) to complement crawling during full mapping.
+  reporter: founder Q1, 2026-11-20
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-004
+  state: inbox
+  kind: feature
+  title: PostHog real-traffic weighting
+  description: Weight states/flows/edges by real usage from PostHog; later regress sub-scores against PostHog outcomes (time-on-task,
+    drop-off, lostness). PostHog MCP needs auth.
+  reporter: "design-discussion \xA71"
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-005
+  state: inbox
+  kind: feature
+  title: Information-scent scoring
+  description: Embedding similarity between a flow's goal text and control names (experimental, unvalidated).
+  reporter: research brief
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-006
+  state: inbox
+  kind: feature
+  title: LLM / UIClip judges as A/B options
+  description: Optional screenshot-based judges as A/B comparisons only, never ground truth (LLM complexity judgement had
+    kappa 0.07 vs humans).
+  reporter: research brief
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-007
+  state: inbox
+  kind: feature
+  title: Guide stage
+  description: Walk users through flows over the graph (in-app help, chat driving the UI, highlight the next control), including
+    an advanced mode; uses Playwright MCP refs and ariaSnapshot.
+  reporter: founder purpose, 2026-11-20
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-008
+  state: inbox
+  kind: feature
+  title: Diff stage
+  description: 'Release-to-release graph diff on raw values: what got simpler or more complex, which flows got longer; per-screen
+    structural diffs via toMatchAriaSnapshot.'
+  reporter: README / D5
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-009
+  state: inbox
+  kind: feature
+  title: Theme variants as a crawl dimension
+  description: Crawl flayr's themes (12, via localStorage) like viewports; contrast per theme.
+  reporter: founder Q4, 2026-11-20
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-010
+  state: inbox
+  kind: bug
+  title: Collector misses zero-size landmarks
+  description: collect.js skips landmarks whose own box is zero-size (display:contents nav/main, zero-height wrappers around
+    floats), so their controls get landmark/navLandmark null; also header/footer scoping only checks ancestor tags and only
+    the first role token is read. Check on the flayr re-crawl.
+  reporter: collector-structure-facts review
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-011
+  state: inbox
+  kind: feature
+  title: Nav-label badges change feature ids
+  description: normalizeName folds counters but a badge appearing ('Inbox' -> 'Inbox (3)') changes the feature id; consider
+    stripping trailing badges for nav labels.
+  reporter: feature-inventory review
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-012
+  state: inbox
+  kind: bug
+  title: Next.js pre-proxy redirects carry no security headers
+  description: Next 16.4 answers request targets containing // or \ and absolute-form request lines with a 308 before the
+    proxy; no CSP/XFO/CORP. Documented in D8 and pinned by e2e; revisit on each Next upgrade.
+  reporter: ui-scaffold-guards review
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-013
+  state: inbox
+  kind: feature
+  title: check-trace static facade check is regex-only
+  description: ui/scripts/check-trace.mjs misses require() and @/../src/read paths; server-only is the real gate. Use the
+    parsed-import walker.
+  reporter: ui-read-lib-bridge review
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-014
+  state: inbox
+  kind: bug
+  title: e2e servers should check port free / child alive
+  description: scores-curves.spec.ts (port 3303) and other self-started servers should assert the port is free and the child
+    alive before polling, so a leftover server isn't tested by mistake.
+  reporter: metric-tree-rollup re-review
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-015
+  state: inbox
+  kind: feature
+  title: Per-lane e2e ports
+  description: All lanes use ports 3301-3303; the lane wrapper serializes e2e with a lock. Make the e2e ports configurable
+    (env) so lanes can run e2e in parallel.
+  reporter: execute tooling, 2026-11-21
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-016
+  state: inbox
+  kind: bug
+  title: Snapshot meta fields not type-checked on read
+  description: src/read/graph-json.ts only checks schemaVersion; a non-string snapshot.target/role/viewport.name/status gives
+    a 500 on '/'. Validate or render defensively (fold into ui-crawl-sets-list if not done there).
+  reporter: ui-read-lib-bridge review
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-017
+  state: inbox
+  kind: feature
+  title: Plain `npm test` still writes npm's compile cache to /tmp
+  description: npm enables Node's compile cache at os.tmpdir() before any script runs; pretest can't stop it. Always run via
+    scripts/env.sh on dragon; document or set NODE_COMPILE_CACHE.
+  reporter: host-rule-env optimize
+  reported_at: '2026-11-22T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T05:00:00Z'
+- id: t-018
+  state: inbox
+  kind: feature
+  title: Pin the fixture's base font
+  description: Groupings cluster expectations depend on browser default layout (Liberation Serif = Times widths). A review
+    found no flip across 13 font/size setups, but fixture-app-v2 could set an explicit base font stack, size and line-height
+    in the page shell to make layout-dependent tests machine-independent.
+  reporter: leaves-groupings review
+  reported_at: '2026-11-22T06:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T06:00:00Z'
+- id: t-019
+  state: inbox
+  kind: feature
+  title: Allowlisted POST navigations that 307/308 are refused
+  description: robots-txt-respect refuses every non-GET navigation answered 307/308 (the browser would re-send it unrouted).
+    Ordinary POST-redirect-GET uses 302/303 and still works; an allowlisted POST that gets a trailing-slash or HTTPS 307/308
+    is now refused. Known limitation; revisit if a target needs it (e.g. a search form POST).
+  reporter: robots-txt-respect final review
+  reported_at: '2026-11-22T10:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T10:00:00Z'
+- id: t-020
+  state: inbox
+  kind: bug
+  title: Late self-navigation can abort a crawl
+  description: A page that navigates itself ~1 s after load can make page.goto throw 'interrupted by another navigation' and
+    abort the crawl (pre-existing race; 6/6 at actionDelayMs 250, 0/8 at the default). Retry goto once on that error.
+  reporter: robots-txt-respect round-4 review
+  reported_at: '2026-11-22T13:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T13:00:00Z'
+- id: t-021
+  state: inbox
+  kind: feature
+  title: Size cap on the allowlisted fetch/XHR walk
+  description: The method-preserving walk for allowlisted non-GET fetch/XHR buffers bodies with no cap; add a few-MB cap (streamed
+    POST responses such as SSE arrive all at once today).
+  reporter: robots-txt-respect round-4 review
+  reported_at: '2026-11-22T13:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T13:00:00Z'
+- id: t-022
+  state: inbox
+  kind: feature
+  title: Follow same-origin target=_blank links in the main page
+  description: Popups are recorded as new-tab edges and not loaded (robots-txt-respect). Treat a same-origin target=_blank
+    link as a navigation to its href in the main page so those screens get mapped.
+  reporter: robots-txt-respect round-4 review
+  reported_at: '2026-11-22T13:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T13:00:00Z'
+- id: t-023
+  state: inbox
+  kind: bug
+  title: Chromium left running when Fetch.enable fails (library callers)
+  description: launch() runs outside the try/finally, so a failed CDP Fetch.enable leaves the browser running for library
+    callers (the CLI exits).
+  reporter: robots-txt-respect round-4 review
+  reported_at: '2026-11-22T13:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T13:00:00Z'
+- id: t-024
+  state: inbox
+  kind: bug
+  title: form.submit() POST from a page script crashes the crawl
+  description: A main-frame page script calling form.submit() with method POST makes the crawl throw an uncaught goto error
+    (the POST itself is blocked by the mutating block). Pre-existing on c41e2a0. Map it to a blocked edge or ignore the navigation,
+    but never crash the crawl.
+  reporter: crawl-unrouted-request-block review
+  reported_at: '2026-11-22T16:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T16:00:00Z'
+- id: t-025
+  state: inbox
+  kind: bug
+  title: https crawls write Chromium's NSS database into HOME
+  description: Any https page load writes .local/share/pki/nssdb into HOME (pre-existing). Under scripts/env.sh that is the
+    sandbox HOME under /pantheon, so the host rule holds, but after a real https crawl the next `npm test` posttest (sandbox
+    HOME must be empty) fails. Give Chromium a per-crawl HOME/XDG_DATA_HOME under the run's temp dir, or allowlist the entry
+    with a comment.
+  notes: 'flayr-signed-out-recrawl (2026-11-22): a real https crawl also writes .config/pulse/cookie (PulseAudio) into
+    the sandbox HOME; posttest check-sandbox-home fails until both are removed. Cover both.'
+  reporter: crawl-unrouted-request-block re-review
+  reported_at: '2026-11-22T19:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T19:00:00Z'
+- id: t-026
+  state: inbox
+  kind: bug
+  title: 'Flaky under load: robots ''stop request during a long Crawl-delay pause'''
+  description: test/robots.test.ts asserts the stop lands within 10 s; under host load (15-min load ~23 plus probes) it took
+    13.7 s once; 0.9-1.2 s alone. Measure the stop latency from the crawler's own clock or relax the bound with a load-aware
+    margin.
+  reporter: crawl-unrouted-request-block final review
+  reported_at: '2026-11-23T02:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-23T02:00:00Z'
+- id: t-027
+  state: inbox
+  kind: feature
+  title: https tunnel hardening follow-ups
+  description: (a) post-establishment half-close tears down both sides (Chromium never half-closes TLS, so crawl-safe); (b)
+    2.5 s per-address fallback on broken-IPv6 networks vs Chromium's 300 ms, and no DNS lookup timeout; (c) also treat fec0::/10,
+    ::/96, ::ffff:0:0/96 and 64:ff9b:1::/48 as private (defence in depth); (d) docs/decisions.md:669 still says the tunnel
+    connects to 'the address' it checked (it tries every checked address).
+  reporter: crawl-unrouted-request-block final review
+  reported_at: '2026-11-23T02:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-23T02:00:00Z'
+- id: t-028
+  state: inbox
+  kind: bug
+  title: Script navigation or redirect into an excluded route records a state
+  description: 'excludeRoutes is checked on hrefs (candidateActions, the excluded-edge loop) and for screenshots, but not
+    on the URL an action actually lands on. A JS navigation or a server redirect from an allowed href into an excluded route
+    is fetched, recorded as a state, queued and explored (only its screenshot is dropped). Safety still holds (robots, risky,
+    mutating block). Treat landing on an excluded route like left-app in explore(): a blocked edge, no state; and name redirects
+    in D11.'
+  reporter: excluded-route-edges review
+  reported_at: '2026-11-23T05:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-23T05:00:00Z'
+- id: t-029
+  state: inbox
+  kind: refactor
+  title: Extract launchLayers from crawler.ts into a shared module used by crawler.ts and probe-browser.ts
+  description: 'breakpoints-auto could not edit src/crawler.ts (crawler chain busy), so src/crawl/probe-browser.ts rebuilds
+    the crawl safety layers (browser-wide CDP Fetch, WS sink, guard.js, tunnel 407 auth, response-stage hop checks, header
+    stripping, robots per hop, block list, egress) from the exports of unrouted.ts and robots.ts, about 120 lines of mirrored
+    glue. A table-driven parity test over every hostile /v2/probe/* page guards drift. Extract the shared layer setup so both
+    use one implementation; keep the probe stricter (no mutatingAllowPatterns, all popups and sub-frame navigations aborted).
+    Schedule on the crawler chain.'
+  reporter: breakpoints-auto (orchestrator decision, option A)
+  reported_at: '2026-11-22T19:09:35Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T19:09:35Z'
+- id: t-030
+  state: inbox
+  kind: bug
+  title: New-tab edges are labelled risk outbound even for same-origin popups that never loaded
+  description: 'src/crawler.ts:1399,1408 sets risk outbound on every popup edge (activated true), e.g. a same-origin /llms.txt link whose popup was aborted before any request. That breaks the mechanical check that no risky edge was pressed (flayr-signed-out-recrawl AC3). Record the pressed control''s risk (null) and classify the popup by its target origin, or move left-the-app into its own field; update docs/graph-schema.md.'
+  reporter: flayr-signed-out-recrawl review
+  reported_at: '2026-11-22T20:23:30Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T20:23:30Z'
+- id: t-031
+  state: inbox
+  kind: bug
+  title: appVersion is not re-checked when a member resumes
+  description: 'appVersion is read once at a fresh start (crawler.ts:778). flayr redeployed inside the desktop member''s window on 2026-11-22, so that member may mix two builds unnoticed. Re-detect it each session and record a mismatch (list of versions or a warning) in the snapshot.'
+  reporter: flayr-signed-out-recrawl review
+  reported_at: '2026-11-22T20:23:30Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T20:23:30Z'
+- id: t-032
+  state: inbox
+  kind: bug
+  title: 18-19% of tablet and mobile states have no screenshot on flayr
+  description: 'flayr-signed-out-recrawl: 52 states without an image (47 masked element or document changed, 4 frame set changed, 1 timeout); all 8 desktop gaps on /docs and /developers. Investigate whether a scroll or document change with no matched mask element should still drop the shot, without weakening SEC MOD-6 (fail closed when a mask may be wrong).'
+  reporter: flayr-signed-out-recrawl review
+  reported_at: '2026-11-22T20:23:30Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T20:23:30Z'
+- id: t-033
+  state: closed
+  kind: bug
+  title: Chromium creates /tmp/dbus-* dirs outside TMPDIR (host rule)
+  description: '16 /tmp/dbus-* dirs appeared 2026-11-22 13:15-13:16 CST in bursts of 8, likely from a lane test run (parallel Chromium launches). Chromium''s D-Bus autolaunch ignores TMPDIR. Set DBUS_SESSION_BUS_ADDRESS to a disabled value in scripts/env.sh (and/or launch args), add a check like check-sandbox-home that fails on new /tmp/dbus-* after tests, and confirm the source first.'
+  reporter: flayr-signed-out-recrawl review
+  reported_at: '2026-11-22T20:23:30Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: 'Source was not Ariadne. The 16 entries are sockets, not directories, and ss -xlp shows them held open by two Bambu Studio windows (bambustu_main, pids 2116224 and 2119076, started 13:15:55 and 13:16:01 on /pantheon/scratch/3d-print/bunk-books/*.gcode.3mf); each window holds 8 /tmp/dbus-* listening sockets. The 11-19 burst is a third Bambu window (pid 3626386); the 11-16 and 11-18 bursts have no holder left. None were touched. Ariadne runs (test/screenshot.test.ts, test/crawl-set.test.ts, headless and full Chromium launches with DBUS_SESSION_BUS_ADDRESS unset) created no /tmp entries: this host''s libdbus has X11 autolaunch compiled out, and GLib''s dbus-launch exits 1. Hardened anyway: scripts/env.sh now exports DBUS_SESSION_BUS_ADDRESS=disabled: unless the caller set one unix:path socket under /pantheon/ (dbus-send and gdbus then fail without spawning anything; Chromium launches normally), and the new posttest check scripts/check-tmp-spill.mjs (start marker in pretest) fails a run that leaves .org.chromium.Chromium.* or playwright* entries owned by this uid in /tmp or /var/tmp after the marker, and only warns on new dbus-* (Bambu Studio, same uid, makes them mid-run). Tests in test/host-rule.test.ts.'
+  closed_at: '2026-11-22T20:47:00Z'
+  state_history:
+  - state: inbox
+    at: '2026-11-22T20:23:30Z'
+  - state: closed
+    at: '2026-11-22T20:47:00Z'
+- id: t-034
+  state: inbox
+  kind: bug
+  title: Unreachable states are marked explored with no edges
+  description: 'crawler.ts ~1294-1298 marks a state explored: true when reach() fails, with no edges. That contradicts model.ts:200 (explored means its actions were tried); the coverage rule classes it complete and leaves-levels-connectivity would count it as a dead end. Record it as unexplored (or a distinct reach-failed flag in C1) and bump the schema if needed.'
+  reporter: coverage-flags review
+  reported_at: '2026-11-22T20:39:59Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T20:39:59Z'
+- id: t-035
+  state: inbox
+  kind: bug
+  title: Budget-skipped successors do not lower coverage
+  description: 'Edges with to: null and a budget:* note (maxStates, perRouteCap) leave their source state complete, so graphCoverage can be complete while the snapshot status is budget-exhausted. Decide (C1/coverage rule) whether a state with budget-skipped successors is partial, or surface a separate graph-level budget flag next to graphCoverage.'
+  reporter: coverage-flags review
+  reported_at: '2026-11-22T20:39:59Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T20:39:59Z'
+- id: t-036
+  state: inbox
+  kind: bug
+  title: Fixture crawls time out on page.goto (10 s) when dragon is heavily loaded
+  description: 'Full npm test on lane-ui at load ~32 failed all 17 tests in test/leaves-groupings.test.ts: the shared fixture
+    crawl hit "page.goto: Timeout 10000ms exceeded" in Crawler.goto via reach(). The file passed 17/17 alone at load ~13.
+    Same family as t-026. Make test crawls tolerant of host load (a test-only navigation timeout, or wait for load below a
+    ceiling before the suite), without changing crawl behaviour.'
+  reporter: ui-crawl-sets-list integration
+  reported_at: '2026-11-22T22:48:37Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-22T22:48:37Z'
+- id: t-037
+  state: inbox
+  kind: refactor
+  title: Read appVersion from the crawler's own start-page load when a queued member resumes
+  description: 'crawl-run-queue (t-031 fold-in) opens a separate read-only probe page per chunk to read appVersion, because
+    crawler.ts was off-limits. That costs a second browser and one extra start-page load per chunk, and duplicates the
+    detectAppVersion script. Have the crawler re-detect appVersion on resume (it already loads the start page) and expose
+    it to the queue, then remove the probe.'
+  reporter: crawl-run-queue review
+  reported_at: '2026-11-23T22:03:31Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-23T22:03:31Z'
+- id: t-038
+  state: inbox
+  kind: performance
+  title: Screenshot route re-parses the whole graph for every thumbnail
+  description: '/api/screenshot calls loadScreenshot -> screenshotPath -> loadGraph, which parses graph.json with no cache,
+    and responses are no-store. The viewport compare view and the Flow detail page request many thumbnails, so one view
+    costs N full graph parses. Add a hash-keyed screenshot-path cache in src/read (bounded) and consider a private cache
+    header for immutable screenshots.'
+  reporter: ui-viewport-compare review
+  reported_at: '2026-11-23T22:03:31Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-23T22:03:31Z'
+- id: t-039
+  state: inbox
+  kind: feature
+  title: App-wide loading skeletons and remaining CLI measure hints
+  description: 'No route has loading.tsx (a naive loading boundary would turn 404s into 200s, so it needs a design that keeps
+    real status codes). The App overview still shows the ''ariadne measure'' CLI text where the Measure button (ui-measure-action)
+    now exists. Design brief line "plain borders without scores" should be updated for the graph view (coverage borders use
+    the shared rule).'
+  reporter: ui reviews (viewport-switcher, app-overview, graph-view)
+  reported_at: '2026-11-23T22:03:31Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-23T22:03:31Z'
+- id: t-040
+  state: inbox
+  kind: feature
+  title: Flows-mode walkthrough heuristic beyond term overlap
+  description: 'crawl-mode-flows scores frontier entries by term overlap between the flow and visible routes, headings and
+    links. When the goal words appear nowhere before the goal (the fixture Publish only shows on wizard step 3), flows mode
+    is no cheaper than full mode (14 vs 13 explores), so AC1 needs a via stop. Try control-name and dialog terms along the
+    path, feature-prefix proximity, or a learned prior from earlier walkthroughs; measure on flayr declared flows.'
+  reporter: crawl-mode-flows review
+  reported_at: '2026-11-23T23:43:55Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-23T23:43:55Z'
+- id: t-041
+  state: closed
+  kind: bug
+  title: Flaky under load - measure-job heartbeat test (12 000-state job, 5 s bound)
+  description: 'test/measure-job.test.ts "a 12 000-state job never leaves heartbeatAt older than 5 s while it runs" failed in
+    two full-suite runs on 2026-11-23 at load 40-50 and passes alone (18-25 s). Either a real gap (a single synchronous phase,
+    e.g. the scores.sqlite fill or a structural pass, exceeds 5 s on a starved host) or the test bound is too tight under load.
+    Find which phase leaves the gap under load (the test can log the largest gap and where), add ticks there, and make the
+    test assert the gap with a load-aware margin. Matters for crawl-run-queue''s crash rule (10 min) only indirectly.'
+  reporter: integration (crawl-mode-flows, crawl-run-queue verifications)
+  reported_at: '2026-11-24T03:20:27Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: 'Real gap, not the test bound. Root cause: scores.sqlite was built with SQLite''s default synchronous FULL, so its schema transaction, its cache spills and its COMMIT each waited on fsync; on the loaded btrfs /pantheon (93% full, other lanes writing) one fsync took 8 to 20 s inside one synchronous step with no tick possible. Measured with a phase-labelled probe of measureRun plus the worker''s 0.5 s throttled heartbeat (12 000 states; 4 jobs at once beside 8-16 busy loops and 2-4 fsync loops): largest heartbeat gap 8.4-9.4 s between the tick before scores.sqlite and its first row (schema), then 1.9-2.8 s around the COMMIT, 0.7-2.1 s in the fill and 0.55 s in the scores.json stringify+write; the real test failed 4/4 that way with gaps of about 28 s. Fix: writeScoresSqlite opens its private temp file through openScoresSqliteBuild with synchronous OFF (nobody reads it before the rename, a failed build is deleted, durability equals scores.json''s, which is not fsynced either; defensive mode stays on, so the rollback journal stays, at next to no cost without fsync), and ticks after the schema, per state and per flow as rows go in, before the COMMIT and before the rename; scores.json is serialized per state and per flow (scoresJsonPieces, byte-identical to JSON.stringify(scores, null, 2), toJSON included) and written about 1 MiB per call (writePrivateAtomicPieces) with a tick per entry and one before the rename, and measureSet hashes it the same way. After, under the same load: largest gap 0.50-0.57 s in the real test (4/4 pass), at most 1.1 s in the probe; 0.50 s alone. Test: exact tick counts per phase (flows pass, scores.json, scores.sqlite), a test that synchronous reads back 0 on the build connection, and the 12 000-state job still held to 5 s (4x headroom over 1.1 s). Docs: graph-schema.md heartbeat guarantee, measure.md scores.sqlite. Re-measure (both files replaced): btrfs starts writeback of the new file inside a rename that replaces a non-empty file; under the same load that held rename() 8.2-8.8 s for scores.sqlite (118 MB) and 3.3-4.0 s for scores.json, with no tick possible. Decision (coordinator): scores.sqlite is now replaced non-atomically, by deleting the old file and then renaming the temp file to the free name, with a tick between; for a moment there is no scores.sqlite, and a crash in that window leaves none (the next measure rebuilds it); readers still never see a half-built file, and it has no reader in Epic 1. scores.json keeps its atomic replace (the UI reads it). Re-measure probe after, 4 rounds of 4 jobs under the same load: largest gap 0.51-0.91 s in two rounds; 5.0-5.3 s in one, all inside the scores.json replacing rename (5.0-5.2 s); 5.06 s in one, a host-wide 4.6 s stall of SQLite''s own writes hitting all 4 jobs at once. Documented as the honest guarantee in graph-schema.md (at most 5 s, except inside the one scores.json replacing rename, which btrfs can stretch to a few seconds under heavy disk load) and in measure.md (scores.sqlite replaced non-atomically, and why).'
+  closed_at: '2026-11-24T06:41:51Z'
+  state_history:
+  - state: inbox
+    at: '2026-11-24T03:20:27Z'
+  - state: closed
+    at: '2026-11-24T06:41:51Z'
+- id: t-042
+  state: inbox
+  kind: bug
+  title: One slow page.goto fails a whole queue chunk (crawler rethrows non-blocked navigation errors)
+  description: 'flayr-signed-out-full-chunks, 2026-11-24: a 30 s page.goto timeout navigating back to /docs/ai-assistants
+    (after a screenshot timeout on the 54 566 px /docs/ai-assistants.md page) ended the first desktop session as an error, so
+    queue job 20261124T035351Z-4bux failed in cycle 1. The crawler retries but rethrows every error that is not a blocked
+    navigation. Re-adding the set got past the page at once. Expected: a navigation timeout on replay marks that state or
+    edge as failed (counted, with the URL) and the session continues; only repeated timeouts or a dead browser end the
+    session. Add a fixture page that hangs on load and a test that the chunk completes with the failure recorded. Reproduced 2026-11-27 on the fresh set: same page, same first desktop visit, so it looks deterministic rather than transient.'
+  reporter: flayr-signed-out-full-chunks
+  reported_at: '2026-11-24T11:40:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-24T11:40:00Z'
+- id: t-043
+  state: inbox
+  kind: bug
+  title: UI write routes read up to 10 MiB before their 4 KiB body cap (Next proxy buffers the whole body)
+  description: 'ui-suggestions-panel review, 2026-11-24: Next 16 clones the full request body for the proxy (default limit
+    10 MiB) and waits for it to end before the route handler runs, so the per-route caps (/api/flows, /api/priorities,
+    /api/queue, 4096 bytes) still answer 413 with no spawn but only after up to 10 MiB is read; a 5000-byte chunked body
+    that then stalls got no answer within 8 s. Set experimental.proxyClientMaxBodySize (e.g. 64 KiB) in ui/next.config.mjs,
+    check the proxy answers 413 itself past it, add an e2e for a stalled chunked body, and correct the route comments.
+    Loopback-only exposure.'
+  reporter: ui-suggestions-panel review
+  reported_at: '2026-11-24T13:30:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-24T13:30:00Z'
+- id: t-044
+  state: inbox
+  kind: bug
+  title: An app redeploy during a queue chunk is not detected (appVersion read once before the chunk)
+  description: 'flayr-signed-out-full-chunks, 2026-11-27: the tablet chunk ran 13:00:55-13:30:55 across a flayr redeploy
+    (dpl_7Wkj... -> dpl_DQic...), but appVersion is read only before each chunk, so the member records one build and may
+    hold states from two. With queue.appVersionChange refuse, a mid-chunk change should end the session at the next
+    state (or re-check every N states and at the end) and mark the states after the change, so a member never silently
+    mixes builds. Add a fixture whose version header flips mid-crawl and a test.'
+  reporter: flayr-signed-out-full-chunks
+  reported_at: '2026-11-27T14:30:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-27T14:30:00Z'
+- id: t-045
+  state: inbox
+  kind: improvement
+  title: 'Incremental checkpoint: checkpoint.json is a full rewrite per state (O(N^2) per crawl)'
+  description: 'Audit rec 2: about 0.25 ms per state per write; to 5,000 states about 52 min and 490 GB of logical writes; at load 45-58 one write cost 7.7x quiet, reaching the R3 0.10 ratio near 700 states. Write a small head file every state and append states/edges to a log (or full rewrite every k states / T s plus session end). Also the follow-on to t-046''s streaming. See .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md.'
+  reporter: performance:audit (Epic 1 post-exec)
+  reported_at: '2026-11-30T00:00:00Z'
+  priority: null
+  severity: moderate
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-30T00:00:00Z'
+- id: t-046
+  state: inbox
+  kind: improvement
+  title: 'Stream graph.json and checkpoint.json so full mode can exceed 5,000 states'
+  description: 'Audit rec 1 follow-on: whole-graph JSON.stringify hits V8''s 2^29-24 string limit (graph.json at 8.2-8.5k states, checkpoint at 13.6-13.75k at flayr desktop density); Epic 1 capped hardMaxStates at 5,000 instead. Stream writes (states then edges) and stream reads in measure/read so a large graph is never one string; then raise the cap. See .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md.'
+  reporter: performance:audit (Epic 1 post-exec)
+  reported_at: '2026-11-30T00:00:00Z'
+  priority: null
+  severity: moderate
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-30T00:00:00Z'
+- id: t-047
+  state: inbox
+  kind: improvement
+  title: 'Cache graph-view layout positions by graphHash; leave inferred edges out of ELK'
+  description: 'Audit rec 3: ELK re-runs on every load, about 17 ms per state (13 s at 500, 26-31 s at 1,000); a cached second visit would take 0.4-0.9 s. MAX_EDGES 4000 is hit at about 380 flayr desktop states (10.5 edges/state). See .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md.'
+  reporter: performance:audit (Epic 1 post-exec)
+  reported_at: '2026-11-30T00:00:00Z'
+  priority: null
+  severity: moderate
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-30T00:00:00Z'
+- id: t-048
+  state: inbox
+  kind: improvement
+  title: 'Read caches: validate with stat before hashing; cache summarizeRun'
+  description: 'Audit rec 4: every states-table request reads and hashes whole files (about 515 + 272 ms at 5k states per member); the crawl-sets listing parses every graph.json and hashes every scores.json per request (about 5 ms per MB, 9.3-13 s at 2.35 GB). Key on (ino, size, mtimeNs), hash only on change. See .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md.'
+  reporter: performance:audit (Epic 1 post-exec)
+  reported_at: '2026-11-30T00:00:00Z'
+  priority: null
+  severity: moderate
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-30T00:00:00Z'
+- id: t-049
+  state: inbox
+  kind: improvement
+  title: 'Paginate or virtualize the states table'
+  description: 'Audit rec 5: unpaginated HTML is about 9 KB and 57 DOM nodes per row (44 MB at 5k rows); browser load 15.3-15.6 s at x33 the flayr set. Paginate at about 200 rows. See .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md.'
+  reporter: performance:audit (Epic 1 post-exec)
+  reported_at: '2026-11-30T00:00:00Z'
+  priority: null
+  severity: moderate
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-30T00:00:00Z'
+- id: t-050
+  state: inbox
+  kind: improvement
+  title: 'Run queue: N workers keyed by origin (Epic 2 planning)'
+  description: 'Audit rec 6: measured crawls use about 0.05 cores, so a 30+ site exemplar batch is 15-45 h serial; lock per target or origin, disk floor stays global. See .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md.'
+  reporter: performance:audit (Epic 1 post-exec)
+  reported_at: '2026-11-30T00:00:00Z'
+  priority: null
+  severity: moderate
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-30T00:00:00Z'
+- id: t-051
+  state: inbox
+  kind: improvement
+  title: 'Screenshots: lossy WebP up to 16,383 px'
+  description: 'Audit rec 7: WebP q0.8 is 0.29x the bytes (about -43% of screenshot bytes); keep PNG for tall pages. Check mask verification and overlay legibility first. See .pHive/specialist-phases/performance-audit/ui-complexity-scoring/audit.md.'
+  reporter: performance:audit (Epic 1 post-exec)
+  reported_at: '2026-11-30T00:00:00Z'
+  priority: null
+  severity: moderate
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-30T00:00:00Z'
+- id: t-052
+  state: inbox
+  kind: bug
+  title: Flaky under load - queue test "cannot explore one state ... backs off"
+  description: 'Fails on feat 07ec5ad as well as on lane/crawler during the triage-t042-t044 review (2026-11-30, host load
+    about 30); passes on quiet hosts. Find whether the backoff assertion depends on wall-clock timing that load stretches
+    (stall window, sample counts) and make it load-tolerant or drive time through an injected clock, as t-041 did for
+    heartbeats.'
+  reporter: triage-t042-t044 review
+  reported_at: '2026-11-30T19:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-11-30T19:00:00Z'
+- id: t-053
+  state: inbox
+  kind: bug
+  title: "Crawler.root() records a root on a non-allowed origin without fetching that origin's robots.txt"
+  description: "After a start-URL redirect to an origin outside safety.allowedOrigins, Crawler.root() records the root there without fetching that origin's robots.txt. Seen in the contrast-port review's redirect probe (2026-12-01). The probe browser was fixed to judge its start URL as the crawler does; the crawler itself was left as is."
+  reporter: contrast-port review
+  reported_at: '2026-12-01T23:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-01T23:00:00Z'
+- id: t-054
+  state: inbox
+  kind: bug
+  title: "Start-page check reads a cached or static landing page as 'app up' during a backend outage"
+  description: 'Known limit of the start-page check added before the 5-timeout stop (commit 248b080). If a static or cached landing page still answers while the backend hangs, the session goes on and states tried during that outage use up their attempts. Consider a second signal (an app route, or the app-version read) before treating the app as up.'
+  reporter: triage-t042-t044 final review
+  reported_at: '2026-12-01T23:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-01T23:00:00Z'
+- id: t-055
+  state: inbox
+  kind: task
+  title: 'Guide server follow-ups from the merge of main: non-loopback bind and drift log path'
+  description: '`ariadne guide serve --host` allows a non-loopback bind, while `ariadne ui` deliberately has no host option. The guide drift log is written with plain appendFileSync to runs/guide-drift.jsonl relative to the working directory, not through paths.ts and not 0600. Both came in with PANT-1391 and were left as main had them (merge 7567073).'
+  reporter: merge of origin/main
+  reported_at: '2026-12-01T23:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-01T23:00:00Z'
+- id: t-056
+  state: inbox
+  kind: bug
+  title: 'A page that reloads under the crawler fails the chunk (redeploy mid-chunk); retried actions are not risk-checked'
+  description: "2026-12-01 21:56Z: flayr redeployed mid-chunk, its pages reloaded onto the new build, and the control lookup threw 'Execution context was destroyed', failing the tablet chunk before the redeploy check ran. Fix on lane/crawler (514c26f): reloads are recorded and retried, the app version is read at once. Its review found that a retried or replayed action is not re-checked for risk on the live page (also true of the older t-044 'moved' retry); that fix is in progress and must land before any signed-in crawl."
+  reporter: flayr crawl 2026-12-01; t-056 review
+  reported_at: '2026-12-01T23:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: ui-complexity-scoring
+  linked_story: null
+  closed_reason: 'Fixed on lane/crawler (514c26f, b9a46c2, c5eb290, a71d2a6; two review rounds, the second PASS) and merged as 95add09. The production crawl ran its last four cycles on it.'
+  closed_at: '2026-12-02T07:30:00Z'
+  state_history:
+  - state: inbox
+    at: '2026-12-01T23:00:00Z'
+  - state: closed
+    at: '2026-12-02T07:30:00Z'
+- id: t-057
+  state: inbox
+  kind: bug
+  title: '`ariadne queue rm` deletes the job log as well as its status file'
+  description: 'removeJob deletes the queue file, the status file and the per-cycle .log. Removing the finished flayr job 20261201T220412Z-o9e1 lost its per-cycle log, so per-chunk timings and the R3 checkpoint ratio per chunk could not be read back (docs/runs/2026-11-24-flayr-signed-out-full-chunks.md). rm should keep or archive the log, or refuse a job with history without an explicit purge flag.'
+  reporter: flayr-signed-out-full-chunks write-up
+  reported_at: '2026-12-02T07:30:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-02T07:30:00Z'
+- id: t-058
+  state: inbox
+  kind: bug
+  title: 'flow-suggester AC3 (test/crawler.test.ts:913) fails under heavy host load'
+  description: 'The mobile crawl did not reach the Create campaign dialog in one full npm test run at 1-minute load 31 to 47 (view-manifest lane, 2026-12-02); the test passed alone. It compares suggestion ids between desktop and mobile, so a timing-dependent crawl makes it flaky.'
+  reporter: ui-quality-passes view-manifest lane
+  reported_at: '2026-12-02T07:30:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-02T07:30:00Z'
+- id: t-059
+  state: inbox
+  kind: task
+  title: 'Full npm test takes about two hours under load, at the agent background-command limit'
+  description: 'Full runs took 7080 to 7506 s on 2026-12-02 with a production crawl and other lanes running; one run was killed by a one-hour limit and had to be split. Split the suite (for example a runner that takes file groups, or browser-heavy crawler files in their own run) so a single command finishes well inside the limit.'
+  reporter: ui-quality-passes lanes
+  reported_at: '2026-12-02T07:30:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-02T07:30:00Z'

@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-21T20:34:17Z"
+artifacts: [src/browser/collect.js, src/crawler.ts, docs/graph-schema.md]

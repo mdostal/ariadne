@@ -1,0 +1,121 @@
+id: path-selection-leaves
+epic: ui-complexity-scoring
+title: Path cost family - re-time resolved flows with every engine and store FlowRecords and path.* leaves in scores.json
+status: complete
+complexity: medium
+methodology: bdd
+step: 4a
+core: true
+depends_on: [path-cost-engine-a]
+metric:
+  applies: false
+  justification: "The path.* leaves are checked against hand-counted values for the fixture's Publish flow; they are raw measurements of the target's flows, not a number this story aims to move."
+description: |
+  Objective: make `ariadne measure` fill the C2 `flows` block of scores.json (and the scores.sqlite
+  `flows` table) with one FlowRecord per resolved flow, carrying engine timings and raw path.* leaves.
+  Consumes flows-resolve (resolveFlows: the chosen FlowPath and fewestHops) and path-cost-engine-a
+  (createKlmEngine). Implements the C2 FlowRecord and the Path cost leaves of the Epic 1 registry:
+  path.steps, path.clicks, path.typing, path.selects, path.scrolls, path.screens, path.branches,
+  path.seconds, and path.fewestHops (informational). Every leaf is level 'flow', scope 'whole'.
+  Exact re-time: every engine in the ENGINES list times the same FlowPath (A always; S1 may add B).
+  Adds configs/flayr.measure.json (presets, presetFor, empty flows; Epic 2 adds the four key flows).
+  Scores stay raw (C2): no curves, no scores. Registering the path leaves bumps registryVersion, so
+  older snapshots read `leaves-added`, not stale.
+  DO: src/measure/leaves/path-cost.ts, registry.ts, index.ts, scores.ts sqlite flows table, configs/flayr.measure.json, tests, docs.
+  DO NOT: change path choice (flows.ts), engine maths (klm.ts), C2/C5 shapes, src/crawler.ts, or any UI.
+acceptance_criteria:
+  - "Given a measured fixture crawl with a config flow to the wizard's Publish, when `ariadne measure <run-dir>` runs, then scores.json `flows[<id>]` is a C2 FlowRecord with kind 'config', status 'resolved', its FlowPath, fewestHops, `timings.A` (engine 'A', version 'klm@1') and every path.* leaf with status 'ok'."
+  - "Given that flow's hand-computed path, when the leaves are compared, then steps, clicks, typing (characters), selects, scrolls, screens, branches and fewestHops equal the hand-counted values (a step over an inferred-from-href edge counts as one step and one click, and inferred-from-href exits count towards branches) and path.seconds equals timings.A.seconds."
+  - "Given a not-found flow, when measured, then its FlowRecord has status 'not-found', path null, timings {} and every path.* leaf has status 'n/a' with value null."
+  - "Given a flow whose timing throws, when measured, then that flow's path.seconds has status 'failed' with the error message, other flows and leaves are unaffected, and measure exits 0."
+  - "Given scores.json written before this story (older registryVersion), when loadScores reads it, then stale is 'leaves-added' (not graph-changed) and path leaves show as not measured."
+  - "Given the leaf registry, when inspected, then all nine path leaves are level 'flow', scopes ['whole'], unit as pinned, path.fewestHops informational true, others false, and registryVersion is one higher than before."
+  - "Given configs/flayr.measure.json, when validated by src/measure/config.ts, then it passes with presets mouse@1 and touch@1, presetFor for all four viewport classes and an empty flows list."
+  - "Given a measured run, when scores.sqlite is opened, then the `flows` table has one row per FlowRecord and `leaf_values` rows with level 'flow' match scores.json."
+  - "Given the change, when `. scripts/env.sh && npm test && npm run typecheck` runs, then all suites pass, measure still runs while another process holds the crawl lock, and nothing is written outside /pantheon."
+steps:
+  - {id: research, description: "Read src/measure/index.ts, scores.ts (writer, staleness, sqlite mirror), leaves/registry.ts, flows.ts, engines/klm.ts and the measure-config resolution in src/measure/config.ts; note how leaf failures are isolated today", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing: FlowRecord shape, hand-counted leaves, not-found, failed timing isolation, leaves-added staleness, registry entries, sqlite mirror", agent: tester, depends_on: [research]}
+  - {id: implement, description: "Create src/measure/leaves/path-cost.ts (ENGINES list, timeFlow, pathLeaves, buildFlowRecords); register path leaves and bump registryVersion; wire into src/measure/index.ts; add the sqlite flows table in scores.ts if absent; add configs/flayr.measure.json; update docs", agent: developer, depends_on: [behavior-spec]}
+  - {id: test, description: "Derive test/flows.test.ts additions (path leaves) and a measure integration test from the behavior specs; run via `. scripts/env.sh && npm test && npm run typecheck`", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Check raw-only output (no curves or scores), per-leaf failure isolation, registryVersion bump without a measureVersion bump, and leaf definitions exactly as pinned", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/measure/index.ts, purpose: "measure orchestration; add the flows pass after state leaves"}
+    - {path: src/measure/scores.ts, purpose: "C2 types, scores.json writer, staleness, scores.sqlite mirror"}
+    - {path: src/measure/leaves/registry.ts, purpose: "LeafDef entries and registryVersion"}
+    - {path: src/measure/flows.ts, purpose: "resolveFlows (flows-resolve)"}
+    - {path: src/measure/engines/klm.ts, purpose: "createKlmEngine, DEFAULT_PRESETS, DEFAULT_PRESET_FOR (path-cost-engine-a)"}
+    - {path: src/measure/leaves/fold.ts, purpose: "pinned fold rule; path.scrolls uses the same out-of-fold test as engine A's SCROLL"}
+    - {path: src/store.ts, purpose: "writeFileAtomic for scores.json; build-fresh-and-rename pattern for sqlite (D2)"}
+files_to_modify:
+  - {file: src/measure/leaves/path-cost.ts, change: "CREATE: ENGINES = [createKlmEngine(ctx)]; buildFlowRecords(graph, scoresStates, cfg) -> Record<FlowId, FlowRecord>; pathLeaves(path, graph)"}
+  - {file: src/measure/leaves/registry.ts, change: "ADD the nine path.* LeafDefs; registryVersion + 1"}
+  - {file: src/measure/index.ts, change: "Run resolveFlows + buildFlowRecords after state leaves; fill scores.json flows"}
+  - {file: src/measure/scores.ts, change: "scores.sqlite: create/fill `flows` table (flow_id, name, kind, status, fewest_hops, path_json, timings_json) and level 'flow' rows in leaf_values"}
+  - {file: configs/flayr.measure.json, change: "CREATE: measureConfigVersion 1, target 'flayr', flows [], presets {mouse@1, touch@1} copied from DEFAULT_PRESETS, presetFor = DEFAULT_PRESET_FOR, levelsK = the default in src/measure/config.ts"}
+  - {file: test/flows.test.ts, change: "ADD path-leaf hand counts, not-found, failed timing, registry, sqlite mirror cases"}
+code_examples:
+  - title: Atomic write used for scores.json
+    file: src/store.ts
+    snippet: |
+      export function writeFileAtomic(path: string, data: string): void {
+        mkdirSync(dirname(path), { recursive: true });
+        const tmp = `${path}.tmp-${process.pid}`;
+        writeFileSync(tmp, data);
+        renameSync(tmp, path);
+      }
+  - title: C2 leaf value and definition (outline type sketch)
+    file: src/measure/scores.ts
+    snippet: |
+      export interface LeafValue {               // value: raw, in the leaf's unit; null unless status 'ok'
+        value: number | null; status: 'ok' | 'n/a' | 'failed';
+        coverage: Coverage | null; error: string | null; }
+      export interface LeafDef { id: LeafId; family: FamilyId; level: LeafLevel; unit: string;
+        scopes: LeafScope[]; curve: 'log-normal' | 'linear-clamped'; bounds?: [number, number];
+        informational: boolean; since: number; }
+design_decisions:
+  - {decision: "Leaf definitions (all family 'path', level 'flow', scopes ['whole'], curve 'log-normal', since = new registryVersion): steps (unit 'steps') = path.steps.length incl. a blocked last step; clicks ('clicks') = steps with action.type 'click'; typing ('chars') = sum of length(action.value) over 'type' steps; selects ('selects') = 'select' steps; scrolls ('scrolls') = steps whose control is outside the fold (pinned rule, same test as engine A); screens ('screens') = distinct non-null state ids in from/to; branches ('alternatives') = sum over steps of max(traversable out-degree of step.from - 1, 0), where out-degree is connectivity.outDegree's count over src/measure/graph.ts's traversable graph (`to != null` and note null, 'inferred-from-href' or 'new-tab'; inferred-from-href edges count, blocked, `budget:*` and `left-app` edges do not); seconds ('s-relative') = timings.A.seconds; fewestHops ('steps', informational true) = FlowRecord.fewestHops.", rationale: "Engine-independent counts from the FlowPath; seconds tied to engine A, the always-present engine."}
+  - {decision: "ENGINES list lives in src/measure/leaves/path-cost.ts; FlowRecord.timings is keyed by engine.id. The klm engine's ctx.choiceSec reads the state's items.choiceCostSec page-scope LeafValue from the states block being written (null unless status 'ok').", rationale: "One place to add engine B (S1) with no other change."}
+  - {decision: "Per-flow isolation: a throw in resolve or time for one flow marks that flow's affected leaves 'failed' with error; not-found flows get 'n/a' leaves and empty timings.", rationale: "Part 3b error handling: one bad leaf never blocks a table; read-time roll-up nulls the family (Decision 2)."}
+  - {decision: "Traversable edges follow the one rule from src/measure/graph.ts (planner decision A): `to != null` and note null, 'inferred-from-href' or 'new-tab'; `activated: true` is not required. The FlowPaths handed over by flows-resolve may contain inferred-from-href steps, and they are counted and timed like any other step (a click on the link); path.branches uses the same traversable out-degree.", rationale: "A user can click an inferred link, so leaving such steps or exits out would overstate path length and understate alternatives. One definition keeps path.fewestHops equal to levels.minSteps."}
+  - {decision: "Bump registryVersion only; measureVersion is unchanged.", rationale: "C2 rule: adding a leaf bumps registryVersion, giving older snapshots 'leaves-added'."}
+  - {decision: "Preset for a member = cfg.presets[cfg.presetFor[snapshot.viewport.class]], with DEFAULT_PRESETS / DEFAULT_PRESET_FOR when the target has no configs/<target>.measure.json.", rationale: "Measure works on any target; flayr gets an explicit committed config."}
+  - {decision: "DEVIATION from C5 (fix round 1): ENGINES holds synchronous FlowEngines ({id, version, time(path, preset): PathTiming}), not C5's async PathCostEngine. measureGraph, measureRun and measureSet are synchronous with about 40 call sites, and writing scores.json cannot await. Engine A's FlowEngine calls timeKlm(), which calls the same timePath as createKlmEngine().time(), so the maths cannot drift.", rationale: "An engine that must be awaited (engine B, cogulator-engine-b-spike) needs measure to become async first; that change belongs to the story that adds such an engine."}
+  - {decision: "Additive to C2 (fix round 1): ScoresFile.flowsError?: string, present only when the flows pass failed as a whole (flows is then {}). Measure config lookup: --measure-config, else the file beside the crawl set's crawl config, else <checkout>/configs/<target>.measure.json (from the CLI's location, never the CWD), else none. `measure --show` re-checks the config (measureConfigChanged); the read library does not.", rationale: "The UI can show why flows are missing; CLI and UI-spawned measures find the same config."}
+cross_cutting:
+  - {concern: documentation, action: "docs/measure.md: add the Path cost family to the leaf catalogue (each leaf, unit, rule) and the scores.json `flows` block; docs/flows.md: 'Path selection and re-time' section; README.md: note that `ariadne measure` now writes flows and that configs/<target>.measure.json holds presets."}
+  - {concern: snapshot-schema-sync, action: "No graph.json or graph.sqlite change: src/model.ts, SQL_SCHEMA in src/store.ts and SCHEMA_VERSION 2 stay untouched (asserted by the existing schema round-trip test). The scores.sqlite `flows` table is documented in docs/measure.md, not docs/graph-schema.md."}
+risks:
+  - {severity: medium, description: "Hundreds of auto flows on flayr make measure slow (one Dijkstra per state).", mitigation: "One single-source Dijkstra from the start state serves all auto flows; record measure time in the job status for performance:audit."}
+  - {severity: low, description: "path.branches definition disputed later.", mitigation: "Pinned and documented; a change is a measureVersion bump."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C2: export interface FlowRecord {
+        id: FlowId; name: string; kind: 'auto' | 'config' | 'joined'; status: 'resolved' | 'not-found';
+        path: FlowPath | null; fewestHops: number | null;
+        leaves: Record<LeafId, LeafValue>;       // path.* leaves (scope 'whole')
+        timings: Record<string, PathTiming>;     // engine id -> timing (A always; B when S1 lands)
+      }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Epic 1 leaf registry - Path cost @flow: path.steps, path.clicks, path.typing, path.selects,
+      path.scrolls, path.screens, path.branches, path.seconds, plus path.fewestHops (informational)
+      Only extraction-code changes bump measureVersion. Adding a leaf bumps registryVersion, so older
+      snapshots show leaves-added: their existing values stay valid, the new leaf shows as "not measured".
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      C2: export interface ResolvedMeasureConfig {   // what measure actually used, embedded in scores.json
+        measureConfigVersion: 1; target: string; sourcePath: string | null;
+        flows: (FlowDecl | JoinedFlowDecl)[];    // file flows + overlay-accepted flows at measure time
+        presets: Record<string, EnginePreset>; presetFor: Record<ViewportClass, string>; levelsK: number; }
+      scores.sqlite mirrors the file (one leaf_values table with a level column, plus flows).
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Phase 4a: leaves/path-cost.ts handles ... the exact re-time, and fewest hops.
+      configs/flayr.measure.json (new) gets presets and an empty flows list (Epic 2 adds the four key flows).
+      Validation: KLM, Fitts and scroll on hand-computed paths, and touch-KLM on mobile.

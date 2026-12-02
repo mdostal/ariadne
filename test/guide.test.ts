@@ -140,7 +140,7 @@ test('playwright locator: quotes escaped, nth only when needed, test id when unn
 test('pickSnapshot by role and viewport; desktop by default', () => {
   const d = guideGraph();
   const p = guideGraph();
-  p.snapshot.viewport = { name: 'phone', width: 390, height: 844 };
+  p.snapshot.viewport = { name: 'phone', width: 390, height: 844, class: 'mobile' };
   const t = guideGraph();
   t.snapshot.role = 'trial';
   assert.equal(pickSnapshot([p, d, t]), d);

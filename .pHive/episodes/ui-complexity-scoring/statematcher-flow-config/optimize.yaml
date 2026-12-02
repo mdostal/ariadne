@@ -1,0 +1,5 @@
+step_id: optimize
+status: completed
+timestamp: "2026-11-22T20:27:36Z"
+artifacts: [src/measure/linear-regex.ts]
+notes: "fix rounds 1-3 replaced the regex shape check with a linear-time engine"

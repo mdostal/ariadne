@@ -1,0 +1,4 @@
+step_id: test
+status: completed
+timestamp: "2026-11-24T00:38:53Z"
+artifacts: [ui/e2e/graph.spec.ts, test/ui-graph-color-filter.test.ts]

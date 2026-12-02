@@ -1,0 +1,4 @@
+step_id: optimize
+status: completed
+timestamp: "2026-11-24T00:29:31Z"
+artifacts: [src/crawler.ts, src/crawl/frontier.ts, src/crawl/walkthrough.ts, test/flows-mode.test.ts, test/crawler.test.ts, docs, README.md, .pHive/epics/ui-complexity-scoring/stories/crawl-mode-flows.yaml]

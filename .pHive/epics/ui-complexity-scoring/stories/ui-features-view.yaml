@@ -1,0 +1,150 @@
+id: ui-features-view
+epic: ui-complexity-scoring
+title: Features view ranking features with flows-mode walkthrough results, including not-found
+status: complete
+complexity: medium
+methodology: bdd
+step: 2c
+core: true
+depends_on: [ui-crawl-sets-list, feature-inventory, crawl-mode-flows]
+metric:
+  applies: true
+  name: ui.axe_violations.features
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/features.spec.ts on the production standalone build through scripts/env.sh and sum the @axe-core/playwright violations over every page and state the spec scans"
+  verify_at: test
+  owner: tester
+description: |
+  Add the Features table (G1 view 9) at `/sets/[setId]/features`. For the selected crawl-set member
+  (viewport, `?member=<viewportName>`, default the first member) it lists every feature from
+  `loadFeatures(snapshotId)`: name, route prefix, nav label, state count, and coverage counts with
+  ratio. It is sortable by state count and by coverage ratio.
+  For each feature it shows the declared flows from `loadWalkthroughs(snapshotId)` with a status
+  badge: reached, not found, or pending. Not-found rows show statesExplored and whether the
+  fallback was used, so R7's failure stays visible. Walkthroughs with no featureId, which is
+  typical for not-found flows, are listed in a separate "Flows not tied to a feature" section, so
+  no declared flow is ever hidden. Unassigned states are counted.
+  Missing artifacts (features.json or walkthroughs.json absent, i.e. null) render designed empty
+  states. A version mismatch renders "re-derive needed" (`ariadne features <run-dir>`), not a crash.
+  The view is read-only: no API route and no write path. Contracts: consumes C7 (FeaturesFile,
+  Feature, WalkthroughsFile, Walkthrough) and C11 (listCrawlSets, loadFeatures, loadWalkthroughs).
+acceptance_criteria:
+  - "Given a fixture crawl-set member with features.json (N features) and walkthroughs.json (one reached, one not-found, one pending flow), when /sets/<setId>/features loads in the production standalone build, then the table shows N rows with name, routePrefix, navLabel, state count and coverage (complete / partial / unexplored, ratio as a percentage)."
+  - "Given the table, when the user sorts by state count and then by coverage ratio (ascending and descending), then the row order matches the same sort computed in the test from features.json, with ties broken by feature id."
+  - "Given the reached flow, when its feature row renders, then a 'Reached' badge (icon + text) shows the flow name and links to the reached state's detail page (/snapshots/<id>/states/<stateId>)."
+  - "Given the not-found flow with featureId null, when the page renders, then it appears under 'Flows not tied to a feature' with a 'Not found' badge (icon + text), 'explored <statesExplored> states' and 'fallback used' when fallbackUsed is true. Every walkthrough in walkthroughs.json appears exactly once on the page."
+  - "Given the member switcher, when a different viewport member is chosen, then the URL's ?member= changes and the table shows that member's features and walkthroughs. Member names come from listCrawlSets(), and an unknown member renders the designed not-found state (404 for an unknown setId)."
+  - "Given a member with no features.json, and one with features.json but no walkthroughs.json, when they load, then the designed empty states render ('No feature inventory yet: run ariadne features <run-dir>' and 'No walkthroughs: crawl with --mode flows'). A featuresVersion mismatch renders 're-derive needed'."
+  - "Given the Features page in each designed state (populated, sorted, empty, no walkthroughs, version mismatch), when the Playwright e2e runs @axe-core/playwright, then there are zero violations, sorting is operable by keyboard, and the sort state is announced (aria-sort)."
+  - "Given status badges and numeric columns, when they render, then status is encoded by icon and text, never colour alone. Any colour on state count or coverage ratio uses only the 'relative' within-set quantile palette, labelled 'relative' with a legend, and never the calibrated-score palette."
+  - "Given `scripts/env.sh npm run test:ui` and `scripts/env.sh npm run typecheck`, when run, then both pass, and the page performs no write (no API route added; `git status --porcelain` empty after e2e)."
+  - "[SEC MOD-1] Given the hostile synthetic state (ui-read-lib-bridge's make-runs.ts), whose payloads this story also plants in one feature name in the e2e data, when this view renders it on the production build, then `window.__xss` is undefined, no dialog event fired, and the payload is visible as literal text; a crawled URL is a link only when its protocol is http: or https: (otherwise plain text) and carries `rel=\"noopener noreferrer\"`."
+steps:
+  - id: research
+    agent: researcher
+    description: "Read the 1d shell (layout, the crawl-sets list page, ui/app/components/Badges.tsx, the state-detail route, e2e fixtures with stub run data), src/read loadFeatures/loadWalkthroughs (feature-inventory, crawl-mode-flows), and the C7 shapes. Check how e2e fixture run dirs are provided to the prod build (ARIADNE_RUNS)."
+  - id: behavior-spec
+    agent: tester
+    depends_on: [research]
+    description: "Gherkin specs from the ACs before implementing: table contents, sorting, reached, not-found and pending badges, the unassigned flows section, member switching, empty and version states, axe and keyboard, encoding."
+  - id: ui-design
+    agent: ui-designer
+    delegates_to: design
+    depends_on: [behavior-spec]
+    description: "Consume the G1 /design handoff for the Features table with flows-mode results including not-found (view 9); do not start implement until the .pHive/design/index.yaml entry exists"
+  - id: implement
+    agent: developer
+    depends_on: [ui-design]
+    description: "Build ui/app/sets/[setId]/features/page.tsx (server: listCrawlSets, loadFeatures, loadWalkthroughs; client sort component). Extend Badges with reached / not-found / pending. Add e2e fixture artifacts (features.json, walkthroughs.json with each status) to the e2e runs root. Link the view from the crawl-set page."
+  - id: test
+    agent: tester
+    depends_on: [implement]
+    description: "Derive tests from the behavior specs into ui/e2e/features.spec.ts (prod standalone build, axe per state, sort assertions against the fixture JSON, every walkthrough shown once). Run via scripts/env.sh: `scripts/env.sh npm run test:ui` and `scripts/env.sh npm run typecheck`."
+  - id: review
+    agent: reviewer
+    depends_on: [test]
+    description: "Check that no walkthrough can be hidden (not-found always visible), the view is read-only, badges don't rely on colour, the palette rules hold, it is faithful to the G1 handoff, all states are axe-clean, and the docs are written."
+  - id: integrate
+    agent: developer
+    depends_on: [review]
+    description: "Commit to feat/ui-complexity-scoring"
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite, ui: next 16 standalone + react 19 + @axe-core/playwright}
+  key_files:
+    - {path: src/read/artifacts.ts, purpose: "loadFeatures (feature-inventory), loadWalkthroughs (crawl-mode-flows)"}
+    - {path: src/read/index.ts, purpose: "listCrawlSets() for members and snapshot ids"}
+    - {path: ui/app/components/Badges.tsx, purpose: "badge component from 1d (unfinished/stale); extend with walkthrough statuses"}
+    - {path: "ui/app/sets/[setId]/page.tsx", purpose: "crawl-set page (1d) to link from"}
+    - {path: ui/e2e/, purpose: "prod-build e2e with the stub CLI and axe scans (1d)"}
+files_to_modify:
+  - {file: "ui/app/sets/[setId]/features/page.tsx", change: "NEW. Member switcher, features table, per-feature flow badges, 'Flows not tied to a feature' section, empty and version states"}
+  - {file: ui/app/components/FeaturesTable.tsx, change: "NEW. Client sortable table (state count, coverage ratio; ties by id; aria-sort)"}
+  - {file: ui/app/components/Badges.tsx, change: "Add WalkthroughBadge: reached | not-found | pending (icon + text)"}
+  - {file: "ui/app/sets/[setId]/page.tsx", change: "Link to the Features view"}
+  - {file: ui/e2e/fixtures/runs/, change: "Add features.json and walkthroughs.json (reached, not-found with featureId null and fallbackUsed true, pending) to the e2e member run dirs, plus a version-mismatch member"}
+  - {file: ui/e2e/features.spec.ts, change: "NEW. Every AC above, with an axe scan per state. SEC MOD-1: the hostile-state case, using ui/e2e/fixtures/hostile.ts and expectNoXss(page)"}
+  - {file: README.md, change: "UI section: Features view and how to produce its inputs (ariadne features, --mode flows)"}
+code_examples:
+  - title: Walkthrough and Feature shapes the view renders (C7)
+    file: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    snippet: |
+      export interface Feature {
+        id: FeatureId; name: string; routePrefix: string; navLabel: string | null;
+        states: string[]; flows: FlowId[];
+        coverage: CoverageCounts & { ratio: number };
+      }
+      export interface Walkthrough { flowId: FlowId; status: 'reached' | 'not-found' | 'pending';
+        reachedState: string | null; path: ActionRef[]; statesExplored: number;
+        fallbackUsed: boolean; featureId: FeatureId | null; }
+design_decisions:
+  - decision: "Walkthroughs attach to a feature row when Walkthrough.featureId equals Feature.id. All others go to 'Flows not tied to a feature'. The test asserts every walkthrough appears exactly once."
+    rationale: "Not-found flows usually have no feature. The view must show not-found (Phase 2c validation, R7)."
+  - decision: "Flows are labelled by their flowId slug (for example 'publish-post'). No name lookup is done in Epic 1."
+    rationale: "Walkthrough carries only flowId; config ids are human-readable slugs (Decision 6), and C11 has no read for the measure config. Recorded as a contract gap."
+  - decision: "Member selection uses ?member=<viewportName>, validated against the set's members from listCrawlSets(). The snapshot id is derived server-side, never taken from the URL."
+    rationale: "Ids come from the read lib, never from request input (C11 path confinement)."
+  - decision: "Read-only page: no API route, no CLI spawn. The empty states tell the user which CLI command produces the missing artifact."
+    rationale: "D8; writes happen only through the CLI, and this view needs none."
+  - decision: "Colour: status uses icon + text. Numeric columns may only use the 'relative' within-set quantile palette (labelled, with legend), distinct from the score palette."
+    rationale: "Outline pre-calibration colour rule and the G1 accessibility brief."
+  - decision: "DO: page, sortable table, badges, e2e fixtures, e2e, README. DO NOT: add ReadApi members, add rating or SEQ UI (Epic 2), add suggestions (4b), or compute coverage client-side (it comes from features.json)."
+    rationale: "Scope boundary."
+  - decision: "Brief conflict (G1 item 9): the unknown-member state reads 'No member with this name in this set.' and never echoes ?member=, overriding the brief's 'No member named <x>'; the UI rule (validate, never echo) wins. Upheld at review."
+    rationale: "UI binding rule: ids and params are validated and never echoed."
+cross_cutting:
+  - {concern: documentation, action: "Add the Features view to README.md's UI section, naming `ariadne features <run-dir>` and `--mode flows` / `--flows-first` as the producers of its inputs, and explaining reached / not found / pending."}
+  - {concern: security, action: "Verdict MOD-1: hostile-state e2e for this view (feature names, nav labels, routes and walkthrough text render as literal text, no script runs); crawled URLs only through CrawledLink; no dangerouslySetInnerHTML (ui-scaffold-guards source guard); CSP unchanged."}
+risks:
+  - {severity: high, description: "R7: a not-found flow is silently hidden.", mitigation: "The separate unassigned-flows section, plus an e2e assertion that every walkthrough appears exactly once."}
+  - {severity: low, description: "Feature ids are long and unreadable.", mitigation: "Show the name and route prefix; the id goes in a title or tooltip and the text list."}
+references:
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Phase 2c Features table: feature, states, coverage ratio, flows with reached / not-found badges.
+      Validation: an unreachable declared flow is reported not-found and shown.
+      | Declared flow reached or reported not-found | Integration + e2e | node:test, Playwright | 2c |
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      loadFeatures(id: string): FeaturesFile | null;
+      loadWalkthroughs(id: string): WalkthroughsFile | null;
+      Read-lib functions return null for missing optional artifacts and throw only on corruption or a version
+      mismatch. The UI shows a version mismatch as "re-measure needed", not as a crash.
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/vertical-plan.md
+    relevant_excerpt: |
+      The Features view ranks features and shows each flow as reached or not found.
+      e2e (axe-clean): sort by state count and coverage.
+      | ui-features-view | 1d | [feature-inventory, crawl-mode-flows, ui-crawl-sets-list] | flows-mode results incl. not found |
+
+design_handoff:
+  # Added after gate G1 (founder approved wireframes v1 and signed off the brief, 2026-11-21).
+  brief: .pHive/design/ariadne-ui-g1/brief.md
+  wireframes: .pHive/design/ariadne-ui-g1/v1-views/
+  index_entry: ".pHive/design/index.yaml (topic ariadne-ui-g1)"
+  rule: "Build to this story's view section(s) in the brief and its cross-view rules. The brief wins over this story on layout; report any conflict."

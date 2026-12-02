@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vertical Plan: ui-complexity-scoring</title>
+  <style>*, *::before, *::after { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 15px;
+    line-height: 1.65;
+    color: #1a1a1a;
+    background: #f3f4f6;
+    margin: 0;
+    padding: 0;
+  }
+  .page-wrap {
+    max-width: 1140px;
+    margin: 0 auto;
+    padding: 2rem;
+    display: flex;
+    gap: 2rem;
+    align-items: flex-start;
+  }
+  .content {
+    flex: 1;
+    min-width: 0;
+    background: #fff;
+    border: 1px solid #e5e5e5;
+    border-radius: 6px;
+    padding: 2.5rem 3rem;
+  }
+  h1, h2, h3, h4 { margin-top: 2rem; margin-bottom: 0.5rem; font-weight: 600; }
+  h1 { font-size: 1.75rem; border-bottom: 2px solid #e5e5e5; padding-bottom: 0.5rem; }
+  h2 { font-size: 1.35rem; border-bottom: 1px solid #f0f0f0; padding-bottom: 0.25rem; }
+  p { margin: 0.75rem 0; }
+  pre {
+    background: #f6f6f6;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    padding: 1rem;
+    overflow-x: auto;
+    font-size: 0.875em;
+  }
+  code { font-family: 'SFMono-Regular', Consolas, monospace; font-size: 0.875em; background: #f0f0f0; padding: 0.1em 0.3em; border-radius: 3px; }
+  pre code { background: none; padding: 0; font-size: 1em; }
+  blockquote { border-left: 3px solid #ccc; margin: 1rem 0; padding: 0.5rem 1rem; color: #555; }
+  ul, ol { padding-left: 1.5rem; }
+  li { margin: 0.25rem 0; }
+  figure {
+    margin: 1.5rem 0;
+    padding: 1rem;
+    border: 1px dashed #ccc;
+    border-radius: 4px;
+    background: #f9f9f9;
+    text-align: center;
+  }
+  figure img { max-width: 100%; height: auto; border-radius: 3px; }
+  figure figcaption { font-size: 0.85em; color: #666; margin-top: 0.5rem; }
+  figure[data-placeholder]::before {
+    content: attr(data-placeholder);
+    display: block;
+    font-style: italic;
+    color: #888;
+    padding: 2rem;
+  }
+  .mermaid { margin: 1.5rem 0; }
+  hr { border: none; border-top: 1px solid #e5e5e5; margin: 2rem 0; }
+  a { color: #0066cc; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { border: 1px solid #ddd; padding: 0.5rem 0.75rem; text-align: left; }
+  th { background: #f5f5f5; font-weight: 600; }
+
+  /* ── Story cards ─────────────────────────────────────────── */
+  .story-card {
+    border: 1px solid #e0e7ef;
+    border-radius: 8px;
+    padding: 1.25rem 1.5rem 1rem;
+    margin: 1.5rem 0;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,.07);
+  }
+  .story-card > h2:first-child { margin-top: 0; }
+  .complexity-low    { border-left: 4px solid #10b981; }
+  .complexity-medium { border-left: 4px solid #f59e0b; }
+  .complexity-high   { border-left: 4px solid #ef4444; }
+
+  /* ── Status badges ───────────────────────────────────────── */
+  .badge {
+    display: inline-block;
+    font-size: 0.7em;
+    font-weight: 700;
+    padding: 0.2em 0.65em;
+    border-radius: 12px;
+    vertical-align: middle;
+    margin-left: 0.6rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .badge-pending     { background: #fef3c7; color: #92400e; }
+  .badge-in-progress { background: #dbeafe; color: #1e40af; }
+  .badge-done        { background: #d1fae5; color: #065f46; }
+  .badge-blocked     { background: #fee2e2; color: #991b1b; }
+  .badge-todo        { background: #f3f4f6; color: #374151; }
+
+  /* ── Collapsible details ─────────────────────────────────── */
+  details {
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    margin: 0.75rem 0;
+    overflow: hidden;
+  }
+  details > summary {
+    padding: 0.55rem 1rem;
+    cursor: pointer;
+    font-weight: 600;
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: #f9fafb;
+  }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before {
+    content: 'B6';
+    font-size: 0.6em;
+    transition: transform 0.15s;
+    flex-shrink: 0;
+    color: #9ca3af;
+  }
+  details[open] > summary::before { transform: rotate(90deg); }
+  details[open] > summary { border-bottom: 1px solid #e5e7eb; }
+  .details-body { padding: 0.75rem 1rem; }
+
+  /* ── Sticky TOC ──────────────────────────────────────────── */
+  .toc-nav {
+    position: sticky;
+    top: 1rem;
+    width: 210px;
+    flex-shrink: 0;
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 1rem;
+    font-size: 0.82em;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    line-height: 1.45;
+  }
+  .toc-nav h4 {
+    margin: 0 0 0.6rem;
+    font-size: 0.78em;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: #6b7280;
+  }
+  .toc-nav ol { padding-left: 1rem; margin: 0; list-style: none; padding-left: 0; }
+  .toc-nav li { margin: 0.25rem 0; }
+  .toc-nav li.toc-h3 { padding-left: 0.9rem; }
+  .toc-nav a { color: #374151; text-decoration: none; }
+  .toc-nav a:hover { color: #0066cc; text-decoration: underline; }
+
+  /* ── Syntax highlight ────────────────────────────────────── */
+  .hl-k { color: #7c3aed; font-weight: 600; }
+  .hl-s { color: #059669; }
+  .hl-c { color: #9ca3af; font-style: italic; }
+  .hl-n { color: #d97706; }
+
+  /* ── Dark mode ───────────────────────────────────────────── */
+  @media (prefers-color-scheme: dark) {
+    body { color: #e5e7eb; background: #0f172a; }
+    .content { background: #1e293b; border-color: #334155; }
+    h1 { border-bottom-color: #334155; }
+    h2 { border-bottom-color: #263045; }
+    pre { background: #0f172a; border-color: #334155; }
+    code { background: #334155; color: #e2e8f0; }
+    blockquote { border-color: #4b5563; color: #9ca3af; }
+    th { background: #334155; }
+    th, td { border-color: #4b5563; }
+    figure { border-color: #4b5563; background: #0f172a; }
+    figure figcaption { color: #9ca3af; }
+    a { color: #60a5fa; }
+    hr { border-color: #334155; }
+    .story-card { background: #1e293b; border-color: #334155; box-shadow: none; }
+    .toc-nav { background: #0f172a; border-color: #334155; }
+    .toc-nav h4 { color: #9ca3af; }
+    .toc-nav a { color: #d1d5db; }
+    .toc-nav a:hover { color: #60a5fa; }
+    details { border-color: #334155; }
+    details > summary { background: #0f172a; }
+    details[open] > summary { border-color: #334155; }
+    .badge-pending     { background: #451a03; color: #fde68a; }
+    .badge-in-progress { background: #1e3a5f; color: #93c5fd; }
+    .badge-done        { background: #064e3b; color: #6ee7b7; }
+    .badge-blocked     { background: #450a0a; color: #fca5a5; }
+    .badge-todo        { background: #1e293b; color: #9ca3af; }
+    .hl-k { color: #a78bfa; }
+    .hl-s { color: #34d399; }
+    .hl-c { color: #6b7280; }
+    .hl-n { color: #fbbf24; }
+  }
+
+  /* ── Print ───────────────────────────────────────────────── */
+  @media print {
+    body { background: #fff; color: #000; }
+    .page-wrap { display: block; padding: 0; max-width: 100%; }
+    .toc-nav { display: none; }
+    .content { border: none; box-shadow: none; border-radius: 0; padding: 0.5rem 0; }
+    .story-card { box-shadow: none; break-inside: avoid; border: 1px solid #ccc; }
+    details > :not(summary) { display: block !important; }
+    details { border: none; }
+    details > summary { background: none; border: none; cursor: default; }
+    details > summary::before { display: none; }
+    a { color: #000; text-decoration: underline; }
+    pre { white-space: pre-wrap; word-break: break-word; }
+  }</style>
+  
+</head>
+<body>
+  <div class="page-wrap">
+    <nav class="toc-nav"><h4>Contents</h4><ol><li><a href="#1-slicing-strategy">1. Slicing Strategy</a></li><li><a href="#2-vertical-slice-plan">2. Vertical Slice Plan</a></li><li><a href="#step-1a-thin-real-proof-host-rule-v2-capture-one-raw-leaf-slices-0-1-3-skeleton">Step 1a: Thin real proof: host rule + v2 capture + one raw leaf (Slices 0, 1, 3 skeleton)</a></li><li><a href="#step-1b-one-crawl-policy-fixture-app-v2-structure-facts-robotstxt-excluded-edges-slice-1">Step 1b: One crawl policy: fixture app v2, structure facts, robots.txt, excluded edges (Slice 1)</a></li><li><a href="#step-1c-viewports-crawl-sets-and-the-flayr-re-crawl-slice-1">Step 1c: Viewports, crawl sets and the flayr re-crawl (Slice 1)</a></li><li><a href="#gate-g1-uimajor-design-pass-securityplan-audit-ui-scope">GATE G1: ui:major design pass + security:plan-audit (UI scope)</a></li><li><a href="#step-1d-ui-shell-slice-1">Step 1d: UI shell (Slice 1)</a></li><li><a href="#step-2a-priority-frontier-modes-run-queue-slice-2">Step 2a: Priority frontier, modes, run queue (Slice 2)</a></li><li><a href="#step-2b-overlay-priorities-editor-crawl-progress-slice-2">Step 2b: Overlay, priorities editor, crawl progress (Slice 2)</a></li><li><a href="#step-2c-feature-inventory---mode-flows-slice-2">Step 2c: Feature inventory + --mode flows (Slice 2)</a></li><li><a href="#step-3a-curves-read-time-tree-items-groupings-states-table-slice-3">Step 3a: Curves, read-time tree, Items, Groupings, States table (Slice 3)</a></li><li><a href="#step-3b-levels-connectivity-coverage-tree-panel-app-overview-slice-3">Step 3b: Levels, Connectivity, coverage, tree panel, App overview (Slice 3)</a></li><li><a href="#step-4a-flows-engine-a-path-cost-slice-4">Step 4a: Flows + engine A path cost (Slice 4)</a></li><li><a href="#step-4b-suggestions-accept-loop-slice-4">Step 4b: Suggestions + accept loop (Slice 4)</a></li><li><a href="#step-5a-accessibility-family-slice-5">Step 5a: Accessibility family (Slice 5)</a></li><li><a href="#step-5b-design-consistency-family-slice-5">Step 5b: Design consistency family (Slice 5)</a></li><li><a href="#gate-g2-securityplan-audit-third-party-pantheon-calibration-crawls">GATE G2: security:plan-audit (third-party + Pantheon calibration crawls)</a></li><li><a href="#step-6a-calibration-crawl-set-exemplar-batch-pantheon-uis-inspector-slice-6">Step 6a: Calibration crawl set: exemplar batch, Pantheon UIs, inspector (Slice 6)</a></li><li><a href="#step-6b-derive-review-and-freeze-scoring-curves1-slice-6">Step 6b: Derive, review and freeze scoring-curves@1 (Slice 6)</a></li><li><a href="#step-6c-peoples-ratings-slice-6">Step 6c: People's ratings (Slice 6)</a></li><li><a href="#gate-g3-securityplan-audit-credentials-founder-secure-prompt">GATE G3: security:plan-audit (credentials) + founder secure prompt</a></li><li><a href="#step-7-signed-in-flayr-slice-7">Step 7: Signed-in flayr (Slice 7)</a></li><li><a href="#step-s1-stretch-cogulator-engine-b">Step S1 (stretch): Cogulator engine B</a></li><li><a href="#step-s2a-stretch-visual-step-scaffold-aim-port">Step S2a (stretch): Visual step scaffold + AIM port</a></li><li><a href="#step-s2b-stretch-visual-family-ab">Step S2b (stretch): Visual family + A/B</a></li><li><a href="#step-s3-stretch-app-graph-view">Step S3 (stretch): App graph view</a></li><li><a href="#3-overlay-diagram">3. Overlay Diagram</a></li><li><a href="#4-deferred-items">4. Deferred Items</a></li><li><a href="#5-risk-by-slice">5. Risk by Slice</a></li><li><a href="#6-moldability-notes">6. Moldability Notes</a></li></ol></nav>
+    <div class="content">
+      <h1 id="vertical-plan-ui-complexity-scoring">Vertical Plan: ui-complexity-scoring</h1>
+<blockquote><p><strong>Post-gate notes (2026-11-20). These win over the body below.</strong><br>- <strong>Epic split.</strong> Steps 1a–4b plus S1 and S3 are Epic 1 (<code>ui-complexity-scoring</code>). Steps 5a–7, G2, G3 and S2 are Epic 2 (<code>ariadne-calibration</code>).<br>- <strong>Calibration is continuous.</strong> It runs as derive → re-grade diff → accept, with a <code>current</code> pointer. Wherever this doc says &quot;freeze&quot; (<code>curves freeze</code>, <code>curves-freeze-v1</code>, &quot;frozen scoring-curves@1&quot;), read &quot;accept the current version&quot;. Epic 2's own /plan replans step 6b.<br>- <strong><code>simple</code> anchor</strong> = the exemplar median (design §3b #5).<br>- <strong>Calibration exit rule:</strong> 5 completed flayr chunks (founder), not 80% / 10.<br>- <strong>Gate G1</strong> clears before step 1d.</p></blockquote>
+<p><strong>Epic:</strong> ui-complexity-scoring · <strong>Branch:</strong> <code>feat/ui-complexity-scoring</code> (from <code>main</code>) <strong>Inputs:</strong> horizontal-plan.md (layers L1–L12), design-discussion.md rev 4 (§3a slice map; <strong>§3b planner resolutions win over §3, §3a and §4</strong>; §6 Q5/Q6), research-brief.md, grill-record.md round 1, the H/V collaborative review (researcher, architect, UI designer), <code>.pHive/cycle-state/ui-complexity-scoring.yaml</code>.</p>
+<p>Step ids follow the design's slice numbers. A fat slice splits into lettered sub-steps. Core slices 0–7 must ship; stretch S1–S3 may slip without breaking the metric tree. Each step lists candidate story ids (kebab-case) with <code>depends_on</code> for Phase C, sized at roughly 0.5–2 days.</p>
+<hr>
+<section class="story-card"><h2 id="1-slicing-strategy">1. Slicing Strategy</h2>
+<pre><code>STRATEGY:
+  Total horizontal items: ~150 across 12 layers
+  Planned steps: 17 core (1a 1b 1c 1d 2a 2b 2c 3a 3b 4a 4b 5a 5b 6a 6b 6c 7)
+                 + 4 stretch (S1 S2a S2b S3)
+  Candidate stories: 69 core + 9 stretch, plus the gate item ui-design-pass
+  First step goal: a thin real Map → Measure proof. On the fixture app at one viewport, a crawl
+                   writes a v2 snapshot with a screenshot per state; `ariadne measure` writes a
+                   raw scores.json with one leaf, read back through src/read. Slice 0's host
+                   rule ships inside it.
+  Final step goal: signed-in flayr at desktop, tablet and mobile with the four key flows (sign-up
+                   as a joined flow), scored at read time against the frozen scoring-curves@1 and
+                   ranked in the UI next to people's SEQ ease.
+
+  Slicing rationale:
+    - Contracts first, thinly. Schema v2 (the full §3b #1 list), raw scores.json and the read
+      library land in 1a, the first step where data flows through them. A broken contract shows
+      up at the step that introduced it.
+    - Every crawl follows one policy from the start. Structure facts, robots.txt and recorded
+      excluded edges land in 1b, before the flayr re-crawl (1c), so the first real data already
+      has the facts Groupings, features and the suggester need.
+    - Real data early. The flayr signed-out re-crawl is in 1c. The run queue and flayr full-mode
+      chunks are in 2a, so long runs are serialized under one lock policy from then on.
+    - The UI grows with every step after the 1d shell, and each step adds a view or panel. One
+      /design pass (G1) covers every view in the epic, so there is no second UI gate.
+    - Scores are stored raw and scored at read time, so 3a–5b rank by raw leaves, and the 6b
+      freeze lights up families and complexity everywhere without re-measuring.
+    - StateMatcher moves forward to 2a, because flows mode (2c) needs it before flow measurement (4a).
+    - Calibration has the longest wall clock (≥ 30 exemplar sites at 3 viewports, one at a time,
+      3000 ms floor). 6a starts it as soon as audits and styles exist (5a, 5b); 6c runs alongside.
+    - Signed-in flayr is last among the core steps: it needs every core capability plus the credential.</code></pre>
+<p><strong>Gates (pre-exec escalations, merged in cycle state per §3b #11):</strong></p>
+<p>| Gate | Escalation | Resolve before | Scope | |---|---|---|---| | G1 | <code>ui:major</code> (major), single <code>/design</code> pass | Step 1d | Every view and panel in the epic (list below); no second UI gate | | G1 | <code>security:plan-audit</code> (major), UI scope | Step 1d | Loopback bind, Host check on all methods (GET serves screenshots), path traversal, read-lib packaging, every UI write path: measure, enqueue, priorities, accept/reject, derive/freeze, rate with free text | | G2 | <code>security:plan-audit</code>, third-party + Pantheon crawls | <code>pantheon-ui-calibration-configs</code>, <code>calibration-crawl-runs</code> | robots policy, enforced third-party profile (3000 ms floor), portunus dev-vault masking, local-only third-party screenshots, read-only in-page audits on third-party pages | | G3 | <code>security:plan-audit</code>, credentials | Step 7 | Clerk test-user storageState via the founder's secure prompt under <code>ARIADNE_HOME/secrets/</code>; signed-in screenshot exposure | | post | <code>performance:audit</code> (post-exec) | after execution | Screenshot I/O; checkpoint rewrite on endless crawls; audit seconds per state; suggester betweenness; read-time scoring on large tables; graph render (S3) |</p>
+<p><strong>G1 view list (the single <code>/design</code> pass covers all of these):</strong></p>
+<ol>
+<li>Crawl sets list, with unfinished-crawl and stale-scores badges</li>
+<li>State detail with screenshot overlay and fold line</li>
+<li>Viewport switcher and side-by-side compare</li>
+<li>Metric-tree panel</li>
+<li>States table, with Measure / re-measure action</li>
+<li>App overview</li>
+<li>Crawl progress and queue, with start/resume (enqueue)</li>
+<li>Priorities editor</li>
+<li>Features table with flows-mode results, including not-found</li>
+<li>Flows table and Flow detail, including the joined-flow seam</li>
+<li>Suggestions panel, including rejected suggestions</li>
+<li>A11y and contrast overlays</li>
+<li>Calibration-set inspector</li>
+<li>Calibration review, with derive and freeze actions</li>
+<li>SEQ rating prompt</li>
+<li>People's-ease columns</li>
+<li>Ratings and comments list, including orphaned ratings</li>
+<li>Stretch: Visual A/B, App graph</li>
+</ol>
+<p>Cross-cutting rules for every view: axe-clean Ariadne UI, a colourblind-safe score scale with a legend, and &quot;basic average&quot; / &quot;uncalibrated&quot; labelling.</p>
+<hr>
+</section><section class="story-card"><h2 id="2-vertical-slice-plan">2. Vertical Slice Plan</h2>
+</section><section class="story-card"><h2 id="step-1a-thin-real-proof-host-rule-v2-capture-one-raw-leaf-slices-0-1-3-skeleton">Step 1a: Thin real proof: host rule + v2 capture + one raw leaf (Slices 0, 1, 3 skeleton)</h2>
+<p>WHAT WORKS AFTER THIS STEP:   Under <code>scripts/env.sh</code>, <code>ariadne crawl</code> on the fixture at desktop writes a v2 snapshot with a   full-page WebP per state. <code>ariadne measure runs/&lt;id&gt;</code> writes a raw <code>scores.json</code> (the   &quot;interactive controls&quot; leaf, fold and page, plus an empty <code>app</code> block) and prints states ranked   by it through <code>src/read</code>. Re-measuring after a resume is refused as stale. Nothing is written   outside <code>/pantheon</code>.</p>
+<p>LAYERS TOUCHED:   L10: <code>src/lock.ts:8</code> resolution <code>ARIADNE_LOCK → ARIADNE_HOME → ~</code>; <code>scripts/env.sh</code>; sandbox-HOME guard   L2:  SCHEMA_VERSION 2 with the full §3b #1 field list (nullable), <code>RiskKind</code> + <code>robots</code>/<code>excluded</code>,        <code>SQL_SCHEMA</code>, <code>docs/graph-schema.md</code>   L1:  screenshot in <code>addState()</code> (<code>src/crawler.ts:452</code>, call sites :285/:682); <code>settle()</code> sleep        (:377) moved before actions; WebP, PNG above 16,383 px; masks; <code>stats.screenshotSec</code>   L7:  <code>src/read/</code> core: list snapshots, load graph, <code>screenshotPath()</code> with runs-root confinement   L4:  <code>src/measure/</code> skeleton: raw member <code>scores.json</code> + <code>scores.sqlite</code> (graph hash, measure        config hash, no curves), staleness refusal, one leaf   L6:  <code>ariadne measure &lt;run-dir&gt;</code>; <code>summarize</code> reads v2   L11: D4 amended (lock resolution, &quot;only crawls take the lock&quot;)</p>
+<p>NOT YET:   - presets, crawl sets, <code>auto</code>; structure facts; robots; UI; curves, tree, families</p>
+<p>VERIFIED BY:   - node:test: v2 JSON + SQLite round-trip of every field including nulls; v1 rejected   - Fixture crawl: one screenshot per new state; sampled boxes fall inside the image; password     masked; risky controls unpressed; mutating requests aborted (crawl-safety)   - Guard: sandbox <code>HOME</code> empty after <code>npm test</code>; <code>measure</code> runs while another process holds the lock   - measure: ranking matches hand counts; stale graph refused; <code>npm run typecheck</code></p>
+<p>COMMIT REPRESENTS: Schema v2 with screenshots, host-rule environment, and a first raw leaf end to end</p>
+<p>STORIES: | id | est | depends_on | notes | |---|---|---|---| | host-rule-env | 1d | [] | crawl-safety (lock/politeness); D4 amended | | schema-v2-contract | 1.5d | [host-rule-env] | snapshot-schema-sync; full §3b #1 list; no v3 this epic | | screenshot-capture | 1.5d | [schema-v2-contract] | crawl-safety; performance:audit | | read-lib-core | 1d | [schema-v2-contract] | | | measure-skeleton | 1.5d | [read-lib-core] | pins raw scores.json member contract + <code>app</code> block |</p>
+<hr>
+</section><section class="story-card"><h2 id="step-1b-one-crawl-policy-fixture-app-v2-structure-facts-robotstxt-excluded-edges-slice-1">Step 1b: One crawl policy: fixture app v2, structure facts, robots.txt, excluded edges (Slice 1)<span class="badge badge-blocked">blocked</span></h2>
+<p>BUILDS ON: Step 1a WHAT WORKS AFTER THIS STEP:   The fixture app has every planted feature. Each crawled state records its landmarks, list/table   group and nav membership, and step markers. Every crawl honours <code>robots.txt</code>: disallowed   navigations are aborted in the request interceptor, and disallowed or excluded links appear as   blocked edges (<code>risk: 'robots'</code> / <code>'excluded'</code>) instead of vanishing.</p>
+<p>LAYERS TOUCHED:   L10: fixture app v2 (required form, 3-step wizard → Publish, dead end, hub, tall page, low-contrast        block, small tap targets, 900 px breakpoint, landmarks, lists/tables, nav subtrees,        &quot;Create …&quot; dialog, planted a11y and style issues, robots.txt + Disallow + JS navigation +        5xx variant, an excluded route behind a page with no other exits, exemplar fixture site)   L1:  <code>collect.js</code> structure facts; <code>src/crawl/robots.ts</code>; enforcement in <code>context.route('<em>*/</em>')</code>        (<code>src/crawler.ts:239</code>) for navigation requests; <code>candidateActions()</code> (:90, :110) records        robots and excluded hrefs as blocked edges; <code>respectRobots</code> + <code>robotsOptOutReason</code>   L2:  <code>landmarks</code>, <code>groupId</code>, <code>navLandmark</code>, <code>stepMarkers</code>, <code>Snapshot.robots</code> populated   L11: D11 (robots.txt for every target; excluded edges recorded)</p>
+<p>NOT YET:   - presets / crawl sets; style + contrast samples (5b/5a); third-party batch (6a)</p>
+<p>VERIFIED BY:   - Structure facts match a hand-written list per fixture page   - Robots: the disallowed route is never fetched (fixture request log), including via JS     navigation; 5xx → nothing crawled; 4xx → all allowed; <code>Crawl-delay</code> raises the delay;     opt-out without a reason fails validation   - Excluded route recorded as a blocked edge; that state no longer looks like an unexplained dead end   - crawl-safety checklist on every change</p>
+<p>COMMIT REPRESENTS: Structure facts plus robots.txt and excluded routes recorded as blocked edges</p>
+<p>STORIES: | id | est | depends_on | notes | |---|---|---|---| | fixture-app-v2 | 1.5d | [schema-v2-contract] | all planted features up front | | collector-structure-facts | 1.5d | [schema-v2-contract, fixture-app-v2] | crawl-safety (collect.js); feeds Groupings, features, suggester | | robots-txt-respect | 2d | [schema-v2-contract, fixture-app-v2] | crawl-safety; D11; interceptor enforcement | | excluded-route-edges | 0.5d | [schema-v2-contract, fixture-app-v2] | crawl-safety; decision: record, don't drop |</p>
+<hr>
+</section><section class="story-card"><h2 id="step-1c-viewports-crawl-sets-and-the-flayr-re-crawl-slice-1">Step 1c: Viewports, crawl sets and the flayr re-crawl (Slice 1)</h2>
+<p>BUILDS ON: Step 1b WHAT WORKS AFTER THIS STEP:   <code>ariadne crawl --viewports desktop,tablet,mobile</code> (or <code>WxH[,touch]</code>, or <code>auto</code>) produces a   crawl set; <code>ariadne breakpoints &lt;url&gt;</code> finds the fixture's 900 px band; `ariadne measure   &lt;crawl-set&gt;<code> writes member raw scores plus </code>scores-set.json`. The flayr signed-out crawl set   (3 viewports, robots honoured or opted out with a recorded reason) runs on dragon in chunks   under the documented manual schedule (the run queue arrives in 2a), with a <code>docs/runs/</code> summary.</p>
+<p>LAYERS TOUCHED:   L3:  presets (desktop 1440x900, tablet 768x1024 touch, mobile 390x844 touch, <code>phone</code> alias),        <code>src/crawl/breakpoints.ts</code>, <code>src/crawl/crawl-set.ts</code>, <code>runs/sets/&lt;setId&gt;/set.json</code>   L2:  <code>viewport.class</code>, <code>crawlSet</code>; set-level <code>scores-set.json</code>   L4/L6: <code>measure &lt;crawl-set&gt;</code>   L11: D9; <code>docs/runs/</code> summary with per-step timings</p>
+<p>NOT YET:   - UI; modes, frontier and queue (crawl is still BFS/<code>bounded</code>); audits and styles stay null</p>
+<p>VERIFIED BY:   - Crawl set groups 3 snapshots under one lock and one id; custom WxH honoured; <code>auto</code> finds 900 px     from same-origin sheets and via <code>matchMedia</code> probes when sheets are cross-origin   - Set-level file lists member hashes; the wizard Publish never pressed at any viewport   - Manual on dragon: flayr set started via <code>env.sh</code>; timings recorded to size chunk budgets</p>
+<p>COMMIT REPRESENTS: Configurable viewports and crawl sets; flayr signed-out re-crawl at 3 viewports</p>
+<p>STORIES: | id | est | depends_on | notes | |---|---|---|---| | viewport-presets-crawl-sets | 2d | [screenshot-capture] | D9; crawl-safety (politeness per set) | | breakpoints-auto | 1d | [viewport-presets-crawl-sets, fixture-app-v2] | | | measure-crawl-set-input | 1d | [measure-skeleton, viewport-presets-crawl-sets] | set-level scores file | | flayr-signed-out-recrawl | 0.5d + wall time | [viewport-presets-crawl-sets, collector-structure-facts, robots-txt-respect, excluded-route-edges] | manual schedule doc; performance:audit data |</p>
+<hr>
+</section><section class="story-card"><h2 id="gate-g1-uimajor-design-pass-securityplan-audit-ui-scope">GATE G1: <code>ui:major</code> design pass + <code>security:plan-audit</code> (UI scope)</h2>
+<p>Resolve before Step 1d. One <code>/design</code> pass covers every view in the G1 list above. The security review signs off the UI surface and all UI write paths. Gate item: <code>ui-design-pass</code> (design, depends_on: []), linked to the escalation by the orchestrator.</p>
+<hr>
+</section><section class="story-card"><h2 id="step-1d-ui-shell-slice-1">Step 1d: UI shell (Slice 1)</h2>
+<p>BUILDS ON: Step 1c, Step 1a, Gate G1 WHAT WORKS AFTER THIS STEP:   <code>ariadne ui</code> serves a loopback-only, axe-clean app listing the fixture and flayr crawl sets,   with unfinished-crawl and stale-scores badges. State detail shows the screenshot with the   control-box overlay and a fold line, and a viewport switcher jumps to the &quot;same route&quot; in other viewports.</p>
+<p>LAYERS TOUCHED:   L8:  <code>ui/</code> Next.js 16 standalone after <code>portunus/ui</code>: <code>proxy.ts</code> Host check on ALL methods,        <code>lib/host-guard.ts</code>, bind test, screenshot route via the read lib, Playwright e2e with a stub        <code>ariadne</code> and an axe scan on every page   L7:  read-lib packaging for the UI: <code>ui/next.config.mjs</code> <code>outputFileTracingRoot</code> = repo root +        external-dir support; <code>ui/tsconfig.json</code> paths <code>@ariadne/read</code> + <code>allowImportingTsExtensions</code>;        <code>sameRoute()</code>, crawl-set status   L6:  <code>ariadne ui</code>   L10: Next/npm/Playwright caches under <code>/pantheon</code>   L11: D8 (UI data access + packaging decision; workspace fallback recorded)</p>
+<p>NOT YET:   - scores in the UI; UI write actions (first in 2b)</p>
+<p>VERIFIED BY:   - e2e on a production standalone build (proves <code>src/read</code> was traced into the build): every view     renders fixture data; overlay boxes align; fold line at viewport height; axe: zero violations   - Bind test (127.0.0.1 only); GET with a non-loopback Host → 403; <code>../</code> screenshot ids → 404   - Manual: browse the flayr set across viewports</p>
+<p>COMMIT REPRESENTS: Ariadne UI shell: crawl sets with badges, state detail with overlay, viewport switcher</p>
+<p>STORIES: | id | est | depends_on | notes | |---|---|---|---| | ui-scaffold-guards | 2d | [read-lib-core] | gated by G1; acceptance includes axe-clean e2e | | ui-read-lib-bridge | 1d | [ui-scaffold-guards, read-lib-core] | next.config tracing; fallback = <code>packages/read</code> workspace | | ui-crawl-sets-list | 1d | [ui-read-lib-bridge, measure-crawl-set-input] | unfinished + stale badges | | ui-state-detail | 2d | [ui-crawl-sets-list, screenshot-capture] | | | ui-viewport-switcher | 1d | [ui-state-detail, viewport-presets-crawl-sets] | &quot;same route&quot;, not &quot;same state&quot; |</p>
+<hr>
+</section><section class="story-card"><h2 id="step-2a-priority-frontier-modes-run-queue-slice-2">Step 2a: Priority frontier, modes, run queue (Slice 2)</h2>
+<p>BUILDS ON: Step 1c WHAT WORKS AFTER THIS STEP:   The crawler explores in a deterministic priority order; the same inputs give the same crawl, and   <code>bounded</code> with no priorities reproduces today's BFS. <code>State.depth</code> is the min hops found so far.   <code>--mode full</code> ignores the 200 / 6 / 1800 DEFAULTS and runs per-chunk budgets with optional   overall caps until the frontier is empty, with <code>maxDepth</code> only a priority penalty.   <code>ariadne queue add|list|run</code> serializes long crawls under the one lock. flayr signed-out   full-mode chunks run from the queue on dragon.</p>
+<p>LAYERS TOUCHED:   L4:  <code>src/measure/matcher.ts</code> StateMatcher (live + stored evaluation, joined-flow segments)   L12: <code>configs/&lt;target&gt;.measure.json</code> and <code>priorities.json</code> schemas   L3:  <code>src/crawl/frontier.ts</code> replacing the FIFO (<code>src/crawler.ts:146</code>, <code>loop()</code> :556); checkpoint v2;        mode/budget table (D10); depth = min hops, re-keying; <code>reach()</code> replay guard (:493) decoupled        from <code>maxDepth</code>; <code>src/crawl/queue.ts</code> + one-worker runner   L2:  <code>Snapshot.mode</code>, <code>configHash</code> populated   L6:  <code>--mode</code>, <code>--priority</code>, <code>--session-limit</code> required for full, <code>--total-states</code>, <code>--total-time</code>, <code>queue …</code>   L11: D10; D4 amended (queue, lock policy)</p>
+<p>NOT YET:   - overlay and UI for priorities/progress (2b); flows mode (2c)</p>
+<p>VERIFIED BY:   - Determinism: two identical fixture crawls give the same state order; a priority reorders it;     <code>bounded</code> + no priorities equals the v1 BFS order on the fixture   - Depth: a shorter path found later lowers <code>State.depth</code>; queued entries re-keyed   - Full mode: the fixture frontier empties across forced chunks with DEFAULTS unchanged in config     (200/6/1800 not applied); optional overall caps stop it; per-route cap, <code>excludeRoutes</code> and     robots still hold   - Queue: two jobs run one after another; <code>measure</code> and <code>rate</code> run while a job holds the lock   - Resume mid-frontier equals an uninterrupted run</p>
+<p>COMMIT REPRESENTS: Deterministic best-first frontier, defined mode/budget/depth semantics, and a run queue</p>
+<p>STORIES: | id | est | depends_on | notes | |---|---|---|---| | statematcher-flow-config | 1d | [schema-v2-contract] | contract pulled forward from Slice 4 | | priority-frontier | 2d | [statematcher-flow-config] | D10; crawl-safety; performance:audit (checkpoint size) | | depth-semantics-best-first | 1d | [priority-frontier] | min hops so far; soft maxDepth; replay guard | | crawl-mode-full | 1.5d | [depth-semantics-best-first] | per-chunk + optional overall caps; crawl-safety | | crawl-run-queue | 1.5d | [crawl-mode-full] | only crawls lock; job status files | | flayr-signed-out-full-chunks | 0.5d + wall time | [crawl-run-queue, flayr-signed-out-recrawl] | queued chunks under load limits |</p>
+<hr>
+</section><section class="story-card"><h2 id="step-2b-overlay-priorities-editor-crawl-progress-slice-2">Step 2b: Overlay, priorities editor, crawl progress (Slice 2)</h2>
+<p>BUILDS ON: Step 2a, Step 1d WHAT WORKS AFTER THIS STEP:   <code>ariadne priorities set</code> (or the UI's Priorities editor) writes the target overlay   <code>ARIADNE_HOME/targets/&lt;target&gt;/overlay.json</code>, and a running crawl re-reads it at its next   checkpoint and re-scores the frontier. The Crawl progress view shows the running chunk,   frontier size, coverage and the queue, and can start or resume a crawl set by enqueueing it.</p>
+<p>LAYERS TOUCHED:   L12: overlay format (priorities, accepted flows, suggestion status by id), atomic writes   L3:  overlay re-read at each checkpoint (<code>overlayHash</code>)   L6:  <code>priorities list|set|rm</code>   L7:  <code>loadOverlay</code>, <code>loadQueue</code>, <code>loadProgress</code>   L8:  Priorities editor; Crawl progress + enqueue action (UI → CLI spawn)</p>
+<p>NOT YET:   - accepted flows in the overlay (4b); features (2c)</p>
+<p>VERIFIED BY:   - A priority set mid-crawl changes the fixture frontier order at the next checkpoint   - The UI writes no tracked file (git status clean after e2e); cross-origin POST → 403   - e2e (axe-clean): editor round-trips through the stub CLI; progress view shows a stub job</p>
+<p>COMMIT REPRESENTS: Live priorities through an uncommitted overlay, with progress and enqueue in the UI</p>
+<p>STORIES: | id | est | depends_on | notes | |---|---|---|---| | target-overlay-cli | 1.5d | [priority-frontier] | §3b #8; crawl-safety (re-read in loop) | | ui-priorities-editor | 1d | [target-overlay-cli, ui-crawl-sets-list] | security (UI write path) | | ui-crawl-progress | 1.5d | [crawl-run-queue, ui-crawl-sets-list] | enqueue action; security |</p>
+<hr>
+</section><section class="story-card"><h2 id="step-2c-feature-inventory---mode-flows-slice-2">Step 2c: Feature inventory + <code>--mode flows</code> (Slice 2)</h2>
+<p>BUILDS ON: Step 2a, Step 1b, Step 1d WHAT WORKS AFTER THIS STEP:   After a crawl, <code>features.json</code> lists the fixture's features with coverage. <code>--mode flows</code> walks   straight to a declared flow's <code>to</code> (the wizard's Publish step), falling back to expanding the   goal's live route-prefix feature, and writes <code>walkthroughs.json</code>. The Features view ranks   features and shows each flow as reached or <strong>not found</strong>. <code>--mode full --flows-first</code> runs   walkthroughs, then keeps mapping.</p>
+<p>LAYERS TOUCHED:   L4:  <code>src/measure/features.ts</code> (id = route prefix + nav label; the same function serves the live        approximation)   L3:  flow-goal heuristic; <code>--mode flows</code>; fallback; <code>--flows-first</code>; <code>walkthroughs.json</code>   L7/L8: <code>loadFeatures</code>, <code>loadWalkthroughs</code>; Features view with flows-mode results</p>
+<p>NOT YET:   - suggestions; flow measurement</p>
+<p>VERIFIED BY:   - Features match a hand list with stable ids across two crawls   - Flows mode reaches the Publish step in fewer explored states than full mode; an unreachable     declared flow is reported &quot;not found&quot; and shown in the view   - e2e (axe-clean): sort by state count and coverage</p>
+<p>COMMIT REPRESENTS: Feature inventory and goal-directed walkthroughs with not-found reporting</p>
+<p>STORIES: | id | est | depends_on | notes | |---|---|---|---| | feature-inventory | 1.5d | [read-lib-core, collector-structure-facts] | §3b #9 | | crawl-mode-flows | 2d | [depth-semantics-best-first, feature-inventory] | includes <code>--flows-first</code>; crawl-safety | | ui-features-view | 1d | [feature-inventory, crawl-mode-flows, ui-crawl-sets-list] | flows-mode results incl. not found |</p>
+<hr>
+</section><section class="story-card"><h2 id="step-3a-curves-read-time-tree-items-groupings-states-table-slice-3">Step 3a: Curves, read-time tree, Items, Groupings, States table (Slice 3)</h2>
+<p>BUILDS ON: Step 1d, Step 1b WHAT WORKS AFTER THIS STEP:   <code>ariadne measure</code> stores every Items and Groupings leaf (fold and page) as raw values. The   States table sorts fixture and flayr states by any raw leaf, with viewport/scope toggles,   group-by-route and a colourblind-safe encoding with a legend. Family and complexity columns   read &quot;not yet calibrated&quot;. The UI can trigger Measure / re-measure, and the stale badge clears.   The read-time tree is proven with a test-only curves file.</p>
+<p>LAYERS TOUCHED:   L4:  <code>src/measure/curves.ts</code> (Lighthouse port, Apache-2.0 header, inverted; clamped linear);        <code>src/measure/tree.ts</code> as a pure read-time function; <code>leaves/items.ts</code>, <code>leaves/groupings.ts</code>   L7:  <code>loadScores(id, { curves })</code> applies the tree at read time   L8:  States table; Measure action (job id + polling)   L11: D7; <code>docs/measure.md</code> leaf catalogue</p>
+<p>NOT YET:   - Levels, Connectivity, coverage, app overview; production curves (6b)</p>
+<p>VERIFIED BY:   - getLogNormalScore parity with Lighthouse's own examples   - Tree: unweighted means; non-applicable leaf excluded; failing leaf → null family; no curves →     <code>uncalibrated</code>; switching curves files changes scores without re-measuring   - Each Items/Groupings leaf on hand-built fixture pages, both scopes   - e2e (axe-clean): sort, toggles, legend; Measure action clears the stale badge</p>
+<p>COMMIT REPRESENTS: Read-time metric tree with Items and Groupings and a sortable States table</p>
+<p>STORIES: | id | est | depends_on | notes | |---|---|---|---| | curves-lognormal | 1d | [measure-skeleton] | Apache-2.0 header kept | | metric-tree-rollup | 2d | [curves-lognormal, read-lib-core] | D7; read-time scoring; performance:audit | | leaves-items | 2d | [metric-tree-rollup, fixture-app-v2] | | | leaves-groupings | 1.5d | [metric-tree-rollup, collector-structure-facts] | | | ui-states-table | 2d | [ui-crawl-sets-list, metric-tree-rollup] | colourblind-safe encoding from here on | | ui-measure-action | 1d | [ui-states-table] | security (UI write path) |</p>
+<hr>
+</section><section class="story-card"><h2 id="step-3b-levels-connectivity-coverage-tree-panel-app-overview-slice-3">Step 3b: Levels, Connectivity, coverage, tree panel, App overview (Slice 3)</h2>
+<p>BUILDS ON: Step 3a, Step 2c WHAT WORKS AFTER THIS STEP:   Levels and Connectivity per state, plus app-level compactness, stratum and share at levels ≥ k   in the member <code>app</code> block, each with coverage flags and &quot;complete by feature&quot;. State detail   shows the metric-tree panel. The App overview shows per-app structure and completeness by   feature. The States table compares viewports side by side.</p>
+<p>LAYERS TOUCHED:   L4:  <code>leaves/levels.ts</code>, <code>leaves/connectivity.ts</code> (graphology; robots/excluded edges not        traversable and not counted as unexplained dead ends), <code>coverage.ts</code>   L8:  metric-tree panel; viewport compare; App overview   L11: grill V1 (discovery depth vs Levels)</p>
+<p>NOT YET:   - flows / Path cost; token drift on the overview (5b); calibrated scores</p>
+<p>VERIFIED BY:   - Hand-built graphs: levels, dead ends only on complete states, compactness/stratum hand-computed   - Partial-crawl fixture: unexplored states flagged, not counted as dead ends (grill H1)   - e2e (axe-clean): tree drill-down; overview figures equal <code>app</code> block values; side-by-side views</p>
+<p>COMMIT REPRESENTS: Structural families with coverage flags, a drillable tree and an App overview</p>
+<p>STORIES: | id | est | depends_on | notes | |---|---|---|---| | leaves-levels-connectivity | 2d | [metric-tree-rollup, excluded-route-edges] | | | coverage-flags | 1d | [leaves-levels-connectivity, feature-inventory] | complete-by-feature | | ui-metric-tree-panel | 1d | [ui-state-detail, metric-tree-rollup] | | | ui-viewport-compare | 1d | [ui-states-table, ui-viewport-switcher] | | | ui-app-overview | 1.5d | [coverage-flags, ui-crawl-sets-list] | extended in 5b with token drift |</p>
+<hr>
+</section><section class="story-card"><h2 id="step-4a-flows-engine-a-path-cost-slice-4">Step 4a: Flows + engine A path cost (Slice 4)<span class="badge badge-blocked">blocked</span></h2>
+<p>BUILDS ON: Step 3b, Step 2a WHAT WORKS AFTER THIS STEP:   Automatic flows to every state and config flows (StateMatchers <code>from</code>/<code>to</code>/<code>via</code>, joined   segments with a declared seam) are resolved and timed by engine A (KLM / touch-KLM, Fitts,   scroll, M, choice time). The Flows table and Flow detail (step thumbnails, operator breakdown,   blocked last control, seam marker) compare viewports.</p>
+<p>LAYERS TOUCHED:   L4:  <code>flows.ts</code> (cheapest of many, blocked last step, joined segments); <code>engines/</code> with        <code>PathCostEngine</code> + engine A; Dijkstra approx → exact re-time; fewest hops; Path cost leaves   L8:  Flows table, Flow detail   L11: <code>docs/flows.md</code></p>
+<p>NOT YET:   - suggestions; engine B (S1)</p>
+<p>VERIFIED BY:   - Matcher precedence, cheapest-of-many, blocked last step, auto flow to every state, a joined     two-segment fixture flow summed with its seam shown   - KLM/Fitts/scroll on hand-computed paths; touch-KLM on mobile   - e2e (axe-clean): wizard flow with Publish highlighted as blocked</p>
+<p>COMMIT REPRESENTS: Flows with engine A path cost and the Flows UI</p>
+<p>STORIES: | id | est | depends_on | notes | |---|---|---|---| | flows-resolve | 1.5d | [statematcher-flow-config, leaves-levels-connectivity] | joined flows (§3b #4) | | path-cost-engine-a | 2d | [flows-resolve] | interface pinned for S1 | | path-selection-leaves | 1.5d | [path-cost-engine-a] | Path cost family | | ui-flows | 2d | [path-selection-leaves, ui-states-table] | |</p>
+<hr>
+</section><section class="story-card"><h2 id="step-4b-suggestions-accept-loop-slice-4">Step 4b: Suggestions + accept loop (Slice 4)</h2>
+<p>BUILDS ON: Step 4a, Step 2b, Step 2c WHAT WORKS AFTER THIS STEP:   During a crawl, the crawler (the single writer) appends suggestions to <code>suggestions.json</code>, with   ids stable across viewports, and the CLI prints them as they appear. `ariadne flows   accept|reject &lt;id&gt; [--priority n]` (or the Suggestions panel) records status and accepted flows   in the overlay; the running crawl picks them up at its next checkpoint. The panel dedupes across   the set's viewports and lists rejected suggestions. <code>ariadne flows export</code> writes accepted flows   into the committed <code>configs/&lt;target&gt;.measure.json</code> when a person runs it.</p>
+<p>LAYERS TOUCHED:   L4:  <code>suggest.ts</code> (rules, rank, cap, stable id = hash(<code>to</code> matcher + featureId))   L1:  suggester hook per new state   L6:  <code>flows list|accept|reject|export</code>   L7:  <code>loadSuggestions(setId)</code>: merge, dedupe, join overlay status   L8:  Suggestions panel + rejected list</p>
+<p>NOT YET:   - accessibility and consistency families</p>
+<p>VERIFIED BY:   - Each rule fires on its planted fixture page; duplicates collapse within a run and across viewports   - Accept during a running fixture crawl changes the frontier at the next checkpoint   - <code>suggestions.json</code> is never written by the CLI or UI (single writer); <code>flows export</code> output validates   - e2e (axe-clean): accept/reject via the stub CLI; rejected list; cross-origin POST → 403   - crawl-safety: the suggester never presses anything</p>
+<p>COMMIT REPRESENTS: Rule-based flow suggestions with an overlay-backed accept loop feeding the live crawl</p>
+<p>STORIES: | id | est | depends_on | notes | |---|---|---|---| | flow-suggester | 2d | [statematcher-flow-config, feature-inventory, leaves-levels-connectivity, collector-structure-facts] | crawl-safety; performance:audit (betweenness per state) | | flows-accept-cli | 1.5d | [flow-suggester, target-overlay-cli] | includes <code>flows export</code> | | ui-suggestions-panel | 1.5d | [flows-accept-cli, ui-features-view] | rejected list; security (UI write path) |</p>
+<hr>
+</section><section class="story-card"><h2 id="step-5a-accessibility-family-slice-5">Step 5a: Accessibility family (Slice 5)</h2>
+<p>BUILDS ON: Step 3b WHAT WORKS AFTER THIS STEP:   With <code>--audits on</code>, each state captures axe-core and IBM checker violations (kept separate),   contrast samples with WCAG 2 + APCA failures, and tap targets under 24/44 px on touch viewports.   The Accessibility family appears in the tree and tables, with overlays on the screenshot.</p>
+<p>LAYERS TOUCHED:   L1:  in-page audits, read-only, <code>stats.auditSec</code>; contrast samples   L2:  <code>State.audits</code>, <code>contrastSamples</code> populated   L4:  <code>leaves/accessibility.ts</code>   L8:  overlays; per-engine columns</p>
+<p>NOT YET:   - Design consistency; calibration</p>
+<p>VERIFIED BY:   - Both engines report the fixture's planted violations; the contrast block fails; tiny targets     are flagged only on touch viewports   - crawl-safety: audits add no network writes and press nothing; audit seconds are in the budget   - e2e (axe-clean): overlay boxes align with planted elements</p>
+<p>COMMIT REPRESENTS: In-crawl accessibility audits (two engines) as a scored family with overlays</p>
+<p>STORIES: | id | est | depends_on | notes | |---|---|---|---| | a11y-engines-audits | 2d | [fixture-app-v2, screenshot-capture] | crawl-safety; performance:audit | | contrast-tap-targets | 1.5d | [a11y-engines-audits] | | | family-accessibility | 1.5d | [contrast-tap-targets, metric-tree-rollup, ui-metric-tree-panel] | includes overlays |</p>
+<hr>
+</section><section class="story-card"><h2 id="step-5b-design-consistency-family-slice-5">Step 5b: Design consistency family (Slice 5)</h2>
+<p>BUILDS ON: Step 3b WHAT WORKS AFTER THIS STEP:   The collector samples computed styles per state, and <code>css-analyzer</code> adds app-wide token counts.   The Design consistency family ranks states, and the App overview gains token drift.</p>
+<p>LAYERS TOUCHED:   L1:  style sampling in <code>collect.js</code>, <code>stats.styleSec</code>   L2:  <code>State.styles</code> populated   L4:  <code>leaves/consistency.ts</code>; <code>@projectwallace/css-analyzer</code>; <code>app</code> block token drift   L8:  columns, tree entries, App overview extension</p>
+<p>NOT YET:   - calibration</p>
+<p>VERIFIED BY:   - The fixture's inconsistent page scores above its consistent twin (hand counts)   - crawl-safety assertions unchanged; e2e overview shows token drift (axe-clean)</p>
+<p>COMMIT REPRESENTS: Design consistency family from sampled computed styles</p>
+<p>STORIES: | id | est | depends_on | notes | |---|---|---|---| | style-sampling | 1.5d | [fixture-app-v2, schema-v2-contract] | crawl-safety | | family-design-consistency | 2d | [style-sampling, metric-tree-rollup, ui-app-overview] | includes overview token drift |</p>
+<hr>
+</section><section class="story-card"><h2 id="gate-g2-securityplan-audit-third-party-pantheon-calibration-crawls">GATE G2: <code>security:plan-audit</code> (third-party + Pantheon calibration crawls)</h2>
+<p>Sign off before <code>pantheon-ui-calibration-configs</code> and <code>calibration-crawl-runs</code> run against real targets. Scope: the robots policy, the enforced third-party profile, portunus masking, local-only third-party screenshots, and read-only audits on third-party pages.</p>
+<hr>
+</section><section class="story-card"><h2 id="step-6a-calibration-crawl-set-exemplar-batch-pantheon-uis-inspector-slice-6">Step 6a: Calibration crawl set: exemplar batch, Pantheon UIs, inspector (Slice 6)<span class="badge badge-done">done</span></h2>
+<p>BUILDS ON: Step 5a, Step 5b, Step 2a, Step 3b, Gate G2 WHAT WORKS AFTER THIS STEP:   <code>ariadne exemplars crawl</code> enqueues the curated set (≥ 30 sites in <code>configs/exemplars/*.json</code>,   tagged <code>exemplar: good</code>). The queue walks them one site at a time: signed-out, a few pages each,   politeness floor 3000 ms, robots forced on, audits on, resumable, with robots-disallowed sites   skipped. The Pantheon UIs (portunus dev vault with masks, mnemosyne, heimdall) and flayr   signed-out are crawled with audits and styles. The calibration-set inspector shows the batch   manifest (done / failed / robots-skipped) and the exemplar list with filters.</p>
+<p>LAYERS TOUCHED:   L3:  <code>src/crawl/exemplars.ts</code> (enforced third-party profile, batch manifest) as a queue job   L2:  <code>Snapshot.exemplar</code>   L12: <code>configs/exemplars/*.json</code> (category + rationale per site), Pantheon UI configs   L6:  <code>exemplars list|crawl</code>   L7/L8: <code>loadBatchManifest</code>; calibration-set inspector   L11: <code>docs/calibration.md</code>; <code>docs/runs/</code> summaries</p>
+<p>NOT YET:   - deriving anchors (6b)</p>
+<p>VERIFIED BY:   - Batch on the two fixture &quot;sites&quot;: strictly sequential; a <code>storageState</code> in an exemplar config is     rejected; budget/politeness overrides ignored; a failing site doesn't stop the batch; resume     skips done sites; robots-disallowed site listed as skipped   - crawl-safety checklist; e2e (axe-clean) inspector filters   - Manual on dragon: portunus screenshots show masked secrets</p>
+<p>EXIT CRITERION (for <code>calibration-crawl-runs</code>, not full completion):   - flayr signed-out: per viewport, ≥ 80 % of discovered states <code>complete</code>, or 10 completed     full-mode chunks, whichever comes first   - Pantheon UIs: frontier empty, or the same rule   - exemplars: ≥ 30 sites <code>done</code> (not failed or robots-skipped) at all 3 viewports</p>
+<p>COMMIT REPRESENTS: A polite, queued exemplar + Pantheon calibration crawl set with an inspector</p>
+<p>STORIES: | id | est | depends_on | notes | |---|---|---|---| | exemplar-crawl-batch | 2d | [robots-txt-respect, viewport-presets-crawl-sets, crawl-mode-full, crawl-run-queue] | crawl-safety; enforced profile | | exemplar-set-curation | 1.5d | [exemplar-crawl-batch] | ≥ 30 sites; drafting can start any time | | pantheon-ui-calibration-configs | 1d | [viewport-presets-crawl-sets] | gated by G2; portunus masks | | ui-calibration-set-inspector | 1d | [exemplar-crawl-batch, ui-crawl-sets-list] | | | calibration-crawl-runs | 1d + long wall time | [exemplar-set-curation, pantheon-ui-calibration-configs, a11y-engines-audits, style-sampling, flayr-signed-out-full-chunks, coverage-flags] | gated by G2; exit criterion above |</p>
+<hr>
+</section><section class="story-card"><h2 id="step-6b-derive-review-and-freeze-scoring-curves1-slice-6">Step 6b: Derive, review and freeze <code>scoring-curves@1</code> (Slice 6)</h2>
+<p>BUILDS ON: Step 6a, Step 4a WHAT WORKS AFTER THIS STEP:   From the UI or CLI, <code>ariadne curves derive --from &lt;sets…&gt; --name scoring-curves@1</code> sets every   anchor (leaf × viewport class × scope): <code>simple</code> = the exemplar median, <code>typical</code> = the   broad-set median. Each anchor records its sources, n and statistic; <code>exemplar-thin</code> flags mark   thin anchors; inverted anchors are refused and reported; the fixture is never included. The   founder reviews distributions in the UI and freezes. Because scoring happens at read time,   every family and complexity column lights up immediately, labelled &quot;basic average&quot;.</p>
+<p>LAYERS TOUCHED:   L4:  <code>src/measure/calibrate.ts</code>   L6:  <code>curves derive|freeze</code>   L8:  Calibration review with derive + freeze actions   L11: <code>curves/CHANGELOG.md</code>; D7</p>
+<p>NOT YET:   - Visual anchors (S2 stays <code>uncalibrated</code> until <code>@2</code>, §3b #3)</p>
+<p>VERIFIED BY:   - Synthetic distributions: simple = exemplar median, typical = broad median; provenance recorded;     inverted anchor refused; fixture sets rejected as inputs   - A frozen version is immutable; scores change on curves selection without re-measuring   - e2e (axe-clean): review view, derive and freeze through the stub CLI   - Manual: founder sign-off</p>
+<p>COMMIT REPRESENTS: scoring-curves@1 derived from exemplars + broad set, reviewed and frozen</p>
+<p>STORIES: | id | est | depends_on | notes | |---|---|---|---| | calibration-derive | 2d | [metric-tree-rollup, exemplar-crawl-batch, leaves-items, leaves-groupings, leaves-levels-connectivity, path-selection-leaves, family-accessibility, family-design-consistency] | buildable on fixture-like test sets while 6a runs | | ui-calibration-review | 1.5d | [calibration-derive, ui-states-table] | derive action; security (UI write path) | | curves-freeze-v1 | 0.5d | [calibration-crawl-runs, ui-calibration-review] | founder review |</p>
+<hr>
+</section><section class="story-card"><h2 id="step-6c-peoples-ratings-slice-6">Step 6c: People's ratings (Slice 6)</h2>
+<p>BUILDS ON: Step 4a, Step 2c (runs alongside 6a/6b) WHAT WORKS AFTER THIS STEP:   Anyone can rate a flow, feature or state with the SEQ (1–7) and an optional comment, under a   free-text rater name the browser remembers. Ratings are stored in   <code>ARIADNE_HOME/ratings/&lt;target&gt;.jsonl</code> with stable ids (stable while the screen is unchanged)   plus route + title as a fallback key. Tables show people's ease (mean, n) beside complexity.   A Ratings list shows comments and any orphaned ratings. <code>ariadne ratings export</code> writes a   committable copy to <code>data/ratings/</code>.</p>
+<p>LAYERS TOUCHED:   L5:  <code>src/ratings/</code> (store, validation, fallback re-attach, orphan detection, export)   L6:  <code>rate</code>, <code>ratings export</code>   L7:  <code>loadRatings</code> (aggregates, re-attached, orphaned)   L8:  SEQ prompt (rater name in localStorage, wrapped in try/catch), people's-ease columns,        ratings/comments list</p>
+<p>NOT YET:   - using ratings to fit anything</p>
+<p>VERIFIED BY:   - Store: append-only; seq range, length bounds; a re-signed state re-attaches by route + title;     an unmatched rating is listed as orphaned, never dropped; export carries rater names only   - e2e (axe-clean): rating through the stub CLI; name remembered across reloads; n shown; orphan listed</p>
+<p>COMMIT REPRESENTS: SEQ ratings per flow/feature/state beside computed complexity, with orphan handling</p>
+<p>STORIES: | id | est | depends_on | notes | |---|---|---|---| | ratings-store-cli | 1.5d | [feature-inventory, flows-resolve] | §3b #10; includes export | | ui-seq-rating | 1.5d | [ratings-store-cli, ui-flows, ui-features-view] | security (free-text write path) | | ui-peoples-ease | 1d | [ui-seq-rating, ui-states-table] | | | ui-ratings-list | 1d | [ratings-store-cli, ui-crawl-sets-list] | comments + orphaned |</p>
+<hr>
+</section><section class="story-card"><h2 id="gate-g3-securityplan-audit-credentials-founder-secure-prompt">GATE G3: <code>security:plan-audit</code> (credentials) + founder secure prompt</h2>
+<p>Sign off on storageState handling before Step 7. Ask the founder early (around Step 4) so the credential is ready, but store it only after G3.</p>
+<hr>
+</section><section class="story-card"><h2 id="step-7-signed-in-flayr-slice-7">Step 7: Signed-in flayr (Slice 7)<span class="badge badge-blocked">blocked</span></h2>
+<p>BUILDS ON: Steps 4b, 5a, 5b, 6b, 6c, Gate G3 WHAT WORKS AFTER THIS STEP:   The four key flows are declared. Three are signed-in (connect an ad account, build a campaign,   invite a teammate). &quot;Sign up → first post&quot; is a joined flow: a signed-out dev sign-up segment   ending at the blocked submit, a declared role seam, then a signed-in first-post segment ending   at the blocked Publish. Queued <code>--mode flows</code> runs walk them on dev.flayr.social at desktop,   tablet and mobile. Then <code>--mode full --flows-first</code> chunks run from the queue on dragon,   suggestions are accepted as they appear, everything is scored against scoring-curves@1, and   SEQ ratings are collected. The founder judges whether the rankings match flayr.</p>
+<p>LAYERS TOUCHED:   L12: <code>configs/flayr-dev-signed-in.json</code>, a signed-out dev config for the sign-up segment,        <code>configs/flayr.measure.json</code> (4 flows, joined sign-up), storageState under <code>ARIADNE_HOME/secrets/</code>   L3/L1: queued chunks with audits and styles at 3 viewports   L11: <code>docs/runs/</code> signed-in summaries (no secrets, no signed-in screenshots committed)</p>
+<p>NOT YET:   - see Deferred</p>
+<p>VERIFIED BY:   - The secret never appears in logs, graph.json, errors or git status (test + grep)   - Each flow reached or reported &quot;not found&quot;; last steps blocked (Publish, Invite, Connect); the     sign-up seam is shown, not crawled   - crawl-safety: test account on dev only; mutating requests aborted   - Manual: founder review per viewport and scope; SEQ on the four flows</p>
+<p>COMMIT REPRESENTS: Signed-in flayr crawled, measured and rated on its four key flows</p>
+<p>STORIES: | id | est | depends_on | notes | |---|---|---|---| | signed-in-credential-store | 1d | [host-rule-env] | gated by G3; crawl-safety (storageState) | | flayr-signed-in-config-flows | 1d | [signed-in-credential-store, statematcher-flow-config, flows-resolve] | joined sign-up flow (§3b #4) | | flayr-signed-in-flows-crawl | 1d + wall time | [flayr-signed-in-config-flows, crawl-mode-flows, target-overlay-cli, crawl-run-queue, a11y-engines-audits, style-sampling] | crawl-safety | | flayr-signed-in-full-measure-review | 1.5d | [flayr-signed-in-flows-crawl, curves-freeze-v1, ui-peoples-ease, ui-suggestions-panel] | |</p>
+<hr>
+</section><section class="story-card"><h2 id="step-s1-stretch-cogulator-engine-b">Step S1 (stretch): Cogulator engine B</h2>
+<p>BUILDS ON: Step 4a WHAT WORKS AFTER THIS STEP: Cogulator times the same flow paths behind <code>PathCostEngine</code>, and Flow detail shows A and B side by side. LAYERS TOUCHED: L4 <code>engines/cogulator.ts</code> (git dependency); L8 A/B columns. NOT YET: engine-picked paths (both engines time the shared path, grill H5). VERIFIED BY: shared fixture paths give two timings; otherwise a spike report if it can't run headless under tsx. COMMIT REPRESENTS: Engine B A/B on flow timings (or a documented spike result)</p>
+<p>| id | est | depends_on | notes | |---|---|---|---| | cogulator-engine-b-spike | 2d timebox | [path-cost-engine-a] | droppable | | ui-engine-ab | 1d | [cogulator-engine-b-spike, ui-flows] | |</p>
+</section><section class="story-card"><h2 id="step-s2a-stretch-visual-step-scaffold-aim-port">Step S2a (stretch): Visual step scaffold + AIM port</h2>
+<p>BUILDS ON: Step 1a WHAT WORKS AFTER THIS STEP: <code>measure-visual/</code> (pinned <code>uv</code>, venv and cache under <code>/pantheon</code>) runs ported AIM m4/m7/m8/m21/m22 + colourfulness over fixture screenshots and writes JSON per state and scope. LAYERS TOUCHED: L9; L10 <code>env.sh</code> (<code>UV_CACHE_DIR</code>). NOT YET: engine B; integration into scores. VERIFIED BY: pytest via <code>uv run</code>; fidelity on AIM sample images where available. COMMIT REPRESENTS: AIM visual metrics ported to a pinned uv project</p>
+<p>| id | est | depends_on | notes | |---|---|---|---| | measure-visual-uv-project | 1.5d | [host-rule-env, screenshot-capture] | host rule | | aim-port-metrics | 2d | [measure-visual-uv-project] | |</p>
+</section><section class="story-card"><h2 id="step-s2b-stretch-visual-family-ab">Step S2b (stretch): Visual family + A/B</h2>
+<p>BUILDS ON: Step S2a, Step 3b WHAT WORKS AFTER THIS STEP: <code>ariadne measure --visual</code> adds raw Visual leaves (fold and page crops), with <code>visual-clutter</code> as engine B for m7/m8 and an A/B view. Visual stays <code>uncalibrated</code> until <code>@2</code>. LAYERS TOUCHED: L9, L4, L6, L8. NOT YET: Visual anchors (a later <code>scoring-curves@2</code>). VERIFIED BY: both engines on fixture screenshots; raw leaves present in scores.json; e2e A/B view (axe-clean). COMMIT REPRESENTS: Visual clutter family with AIM vs visual-clutter A/B</p>
+<p>| id | est | depends_on | notes | |---|---|---|---| | visual-clutter-engine-b | 1d | [measure-visual-uv-project] | | | measure-visual-family-cli | 1d | [aim-port-metrics, visual-clutter-engine-b, metric-tree-rollup] | | | ui-visual-ab | 1d | [measure-visual-family-cli, ui-metric-tree-panel] | |</p>
+</section><section class="story-card"><h2 id="step-s3-stretch-app-graph-view">Step S3 (stretch): App graph view</h2>
+<p>BUILDS ON: Step 3b, Step 1d WHAT WORKS AFTER THIS STEP: Cytoscape + elkjs (in a worker) draw the app graph with route compound nodes, an inferred-edge toggle and focus+neighbourhood, coloured by any leaf, family or complexity on the colourblind-safe scale, with filters. LAYERS TOUCHED: L8, L7. NOT YET: Diff overlays, Guide. VERIFIED BY: e2e on the fixture (axe-clean); manual on flayr (~500 nodes / 1.1k edges); performance:audit. COMMIT REPRESENTS: Chart stage: coloured app graph view</p>
+<p>| id | est | depends_on | notes | |---|---|---|---| | ui-graph-view | 2d | [ui-read-lib-bridge, leaves-levels-connectivity] | covered by G1; performance:audit | | ui-graph-color-filter | 1.5d | [ui-graph-view, metric-tree-rollup] | |</p>
+<hr>
+</section><section class="story-card"><h2 id="3-overlay-diagram">3. Overlay Diagram</h2>
+<p>Use standard fenced <code> </code>`<code>mermaid </code>`<code> </code> blocks per <code>hive/references/planning-format-contract.md §3</code>. <code>A --&gt; B</code> means B depends on A. Each node lists the layers that step touches.</p>
+<figure class="diagram">
+<pre class="mermaid-fallback">graph TD
+accTitle: Overlay Diagram
+accDescr: Vertical steps overlaid on the horizontal layers. Each node is a working, demoable step and names the layers it touches; an arrow from A to B means B depends on A. Gates G1, G2 and G3 are the pre-exec security and UI reviews. Stretch steps hang off the core without blocking it.
+  step-1a[&quot;1a Thin proof&lt;br/&gt;L10 L2 L1 L7 L4 L6 L11&quot;]
+  step-1b[&quot;1b Fixture, structure facts, robots, excluded edges&lt;br/&gt;L10 L1 L2 L11&quot;]
+  step-1c[&quot;1c Viewports, crawl sets, flayr re-crawl&lt;br/&gt;L3 L2 L4 L6 L11&quot;]
+  gate-g1{{&quot;G1 ui:major design pass (all views)&lt;br/&gt;+ security:plan-audit (UI)&quot;}}
+  step-1d[&quot;1d UI shell&lt;br/&gt;L8 L7 L6 L10 L11&quot;]
+  step-2a[&quot;2a Frontier, modes, depth, run queue&lt;br/&gt;L4 L12 L3 L2 L6 L11&quot;]
+  step-2b[&quot;2b Overlay, priorities, progress&lt;br/&gt;L12 L3 L6 L7 L8&quot;]
+  step-2c[&quot;2c Features + flows mode&lt;br/&gt;L4 L3 L7 L8&quot;]
+  step-3a[&quot;3a Curves, read-time tree, Items, Groupings&lt;br/&gt;L4 L7 L8 L11&quot;]
+  step-3b[&quot;3b Levels, Connectivity, coverage, overview&lt;br/&gt;L4 L8 L11&quot;]
+  step-4a[&quot;4a Flows + engine A&lt;br/&gt;L4 L8 L11&quot;]
+  step-4b[&quot;4b Suggestions + accept loop&lt;br/&gt;L4 L1 L6 L7 L8&quot;]
+  step-5a[&quot;5a Accessibility&lt;br/&gt;L1 L2 L4 L8&quot;]
+  step-5b[&quot;5b Design consistency&lt;br/&gt;L1 L2 L4 L8&quot;]
+  gate-g2{{&quot;G2 security:plan-audit&lt;br/&gt;(third-party + Pantheon crawls)&quot;}}
+  step-6a[&quot;6a Exemplar batch, Pantheon UIs, inspector&lt;br/&gt;L3 L2 L12 L6 L7 L8 L11&quot;]
+  step-6b[&quot;6b Derive + freeze scoring-curves@1&lt;br/&gt;L4 L6 L8 L11&quot;]
+  step-6c[&quot;6c SEQ ratings&lt;br/&gt;L5 L6 L7 L8&quot;]
+  gate-g3{{&quot;G3 security:plan-audit&lt;br/&gt;(credentials)&quot;}}
+  step-7[&quot;7 Signed-in flayr&lt;br/&gt;L12 L3 L1 L11&quot;]
+  step-s1[&quot;S1 Cogulator engine B&lt;br/&gt;L4 L8&quot;]
+  step-s2a[&quot;S2a uv project + AIM port&lt;br/&gt;L9 L10&quot;]
+  step-s2b[&quot;S2b Visual family + A/B&lt;br/&gt;L9 L4 L6 L8&quot;]
+  step-s3[&quot;S3 App graph view&lt;br/&gt;L8 L7&quot;]
+
+  step-1a --&gt; step-1b
+  step-1b --&gt; step-1c
+  step-1c --&gt; gate-g1
+  gate-g1 --&gt; step-1d
+  step-1c --&gt; step-2a
+  step-2a --&gt; step-2b
+  step-1d --&gt; step-2b
+  step-2a --&gt; step-2c
+  step-1d --&gt; step-2c
+  step-1d --&gt; step-3a
+  step-3a --&gt; step-3b
+  step-2c --&gt; step-3b
+  step-3b --&gt; step-4a
+  step-4a --&gt; step-4b
+  step-2b --&gt; step-4b
+  step-2c --&gt; step-4b
+  step-3b --&gt; step-5a
+  step-3b --&gt; step-5b
+  step-5a --&gt; step-6a
+  step-5b --&gt; step-6a
+  gate-g2 --&gt; step-6a
+  step-6a --&gt; step-6b
+  step-4a --&gt; step-6b
+  step-4a --&gt; step-6c
+  step-6b --&gt; step-7
+  step-6c --&gt; step-7
+  step-4b --&gt; step-7
+  gate-g3 --&gt; step-7
+  step-4a --&gt; step-s1
+  step-1a --&gt; step-s2a
+  step-s2a --&gt; step-s2b
+  step-3b --&gt; step-s2b
+  step-3b --&gt; step-s3</pre>
+<figcaption><span class="diagram-title">3. Overlay Diagram</span></figcaption>
+</figure>
+<p>Layer × step grid (● builds, ○ light touch / docs):</p>
+<pre><code>            │1a │1b │1c │1d │2a │2b │2c │3a │3b │4a │4b │5a │5b │6a │6b │6c │ 7 ║S1 │S2a│S2b│S3
+────────────┼───┼───┼───┼───┼───┼───┼───┼───┼───┼───┼───┼───┼───┼───┼───┼───┼───╫───┼───┼───┼───
+L1 crawler  │ ● │ ● │ ○ │   │ ● │ ○ │ ● │   │   │   │ ● │ ● │ ● │   │   │   │ ○ ║   │   │   │
+L2 schema   │ ● │ ● │ ● │   │ ● │   │ ● │ ○ │ ○ │   │ ○ │ ● │ ● │ ● │   │   │   ║   │   │   │
+L3 orchestr │   │   │ ● │   │ ● │ ● │ ● │   │   │   │ ○ │   │   │ ● │   │   │ ● ║   │   │   │
+L4 measure  │ ● │   │ ○ │   │ ● │   │ ● │ ● │ ● │ ● │ ● │ ● │ ● │   │ ● │   │   ║ ● │   │ ● │
+L5 ratings  │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │ ● │   ║   │   │   │
+L6 CLI      │ ● │   │ ● │ ● │ ● │ ● │ ○ │   │   │   │ ● │ ○ │   │ ● │ ● │ ● │   ║   │   │ ● │
+L7 read lib │ ● │   │ ○ │ ● │ ○ │ ● │ ● │ ● │ ○ │ ○ │ ● │   │   │ ● │ ○ │ ● │   ║   │   │   │ ●
+L8 UI       │   │   │   │ ● │   │ ● │ ● │ ● │ ● │ ● │ ● │ ● │ ● │ ● │ ● │ ● │   ║ ● │   │ ● │ ●
+L9 python   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   ║   │ ● │ ● │
+L10 fixture │ ● │ ● │ ○ │ ○ │ ○ │   │ ○ │ ○ │ ○ │ ○ │ ○ │ ○ │ ○ │ ○ │   │   │   ║   │ ○ │   │
+L11 docs    │ ● │ ● │ ● │ ● │ ● │ ○ │ ○ │ ● │ ○ │ ● │ ○ │ ○ │ ○ │ ● │ ● │ ○ │ ● ║ ○ │ ○ │ ○ │ ○
+L12 configs │   │ ○ │   │   │ ● │ ● │   │   │   │   │ ● │   │   │ ● │   │   │ ● ║   │   │   │</code></pre>
+<p>Each column is a commit-worthy, working state.</p>
+<hr>
+</section><section class="story-card"><h2 id="4-deferred-items">4. Deferred Items</h2>
+<pre><code>DEFERRED (not in this epic's slice plan; design §1 &quot;explicitly later&quot; unless noted):
+  - Combined weighted complexity heuristic: needs 5–10 metrics proven consistent and SEQ data
+  - Recorded-run flows; code-derived routes (reading the target's source)
+  - PostHog real-traffic weighting of edges and flows
+  - Information-scent embeddings; LLM / UIClip judges (an A/B option later, never the baseline; D1)
+  - Guide stage (walk users through flows; chat drives the UI)
+  - Diff stage (release-to-release; raw stored scores are what it will diff)
+  - Distribution → follow-up epic &quot;ariadne-distribution&quot;, following the Portunus/Mnemosyne
+    installer pattern: `scripts/install.sh` mirrored to `docs/install.sh` with a sync test (portunus),
+    clone + npm install + `~/.local/bin` symlink for a no-build tsx project
+    (`mnemosyne/scripts/install.sh`), Tauri shell (`portunus/ui/src-tauri`, `mnemosyne/src-tauri`;
+    sidecar on a free port, `com.mdostal.ariadne`), `ariadne mcp`, and `ariadne agent init`
+    (as `portunus/src/portunus/agent_setup.py`, `mnemosyne/bin/mnemosyne-agent.mjs`). The loopback
+    web UI built here is what the Tauri shell will wrap.
+  - Theme variants beyond the crawled default (a config dimension like viewports)
+  - Using SEQ ratings to fit or validate anything (this epic only collects them)
+  - Signed-in exemplars for app-interior anchors (those anchors are flagged `exemplar-thin`)
+  - Visual-family anchors: S2 leaves stay `uncalibrated` until a deliberate scoring-curves@2
+  - Stretch S1–S3 if they slip: Cogulator engine B, visual clutter, app graph view
+  - HTML sidecars for these plan docs: not generated (write scope limited to the two .md files)
+
+RATIONALE: The tree applies curves at read time and is built for families arriving late, so none
+of these items forces rework of a finished step. The north star asks to roll metrics up
+transparently and combine them only after learning which matter, so the heuristic, Guide and Diff
+all wait on this epic's data.</code></pre>
+<hr>
+</section><section class="story-card"><h2 id="5-risk-by-slice">5. Risk by Slice<span class="badge badge-blocked">blocked</span></h2>
+<pre><code>RISK PER STEP:
+  1a: High: one v2 bump must carry the full §3b #1 list (no v3 allowed); screenshot timing vs
+      boxes after moving the settle sleep; async addState in the crawl core.
+  1b: Medium: robots enforcement at the interceptor must catch JS navigations without blocking
+      sub-resources; flayr's own robots.txt may force a recorded opt-out.
+  1c: Medium: crawl time ×3 viewports on flayr; breakpoint detection on cross-origin sheets.
+  1d: Medium: tracing `src/read` (.ts specifiers) into the Next standalone build (workspace
+      fallback defined); Host check on GET diverges from portunus on purpose.
+  2a: High: the frontier replaces BFS in the core loop; depth re-keying and resume equivalence;
+      checkpoint JSON (whole graph) rewritten after every state on endless crawls.
+  2b: Medium: overlay re-read races with CLI writes (atomic rename + hash mitigates).
+  2c: High: goal-directed search misses flows whose labels don't match goals (fallback + not-found);
+      the live feature approximation drifts from the post-crawl inventory.
+  3a: Medium: read-time scoring cost on large tables; collector facts must be right for Groupings.
+  3b: Medium: partial crawls distort structure; coverage flags must be right or rankings mislead.
+  4a: Medium: Dijkstra approximation vs exact re-time disagree; borrowed KLM/Fitts constants (relative).
+  4b: Medium: suggestion flood; cross-viewport dedupe correctness; free-text UI write path.
+  5a: Medium: audit seconds per state ×3 viewports; the two engines disagree (shown apart).
+  5b: Low: style sampling volume; css-analyzer on cross-origin sheets.
+  6a: High: wall clock of ≥ 30 sites at 3 viewports, one at a time at 3000 ms; third-party sites
+      block or vary; portunus masking; flayr coverage may plateau below 80 % (chunk cap applies).
+  6b: Medium: exemplar-thin app-interior anchors; inverted anchors; scores looking objective
+      (mitigated by provenance and &quot;basic average&quot; labels).
+  6c: Low: too few raters (n shown); re-signed states (route + title fallback, orphans listed).
+  7:  High: credential handling; joined sign-up flow across a role seam; signed-in crawl completeness.
+  S1: Medium: Cogulator may not run headless under tsx (timeboxed spike).
+  S2: Medium: AIM 3.7-era code on Python 3.14; sample-image fidelity.
+  S3: Low/Medium: render performance at ~500 nodes / 1.1k edges.</code></pre>
+<p><strong>Planner questions from the previous round: resolved, see design §3b.</strong></p>
+<ol>
+<li>v2 field list: resolved, see design §3b #1.</li>
+<li>What <code>scoring-curves@1</code> is: resolved, see §3b #2.</li>
+<li>Families added after the freeze: resolved, see §3b #3.</li>
+<li>Key flows: resolved, see §3b #4.</li>
+<li>The <code>simple</code> anchor statistic: resolved, see §3b #5.</li>
+<li>Fixture app in the calibration set: resolved, see §3b #6.</li>
+<li>robots.txt scope and politeness values: resolved, see §3b #7.</li>
+<li>Accepted flows and the tracked config: resolved, see §3b #8.</li>
+<li>Features during the crawl: resolved, see §3b #9.</li>
+<li>Stale numbering: escalation wording resolved by §3b #11; CONTEXT.md is already current.</li>
+</ol>
+<p>Ratings storage is resolved by §3b #10.</p>
+<p><strong>Review decisions recorded in this plan (no longer open):</strong></p>
+<ul>
+<li>robots enforced in the interceptor for navigation requests; robots and excluded links recorded as blocked edges (<code>risk: 'robots'</code>, <code>'excluded'</code>).</li>
+<li>Per-mode budget and depth semantics (horizontal plan L3 table).</li>
+<li>Raw-only scores with read-time scoring; member vs set files; app-level leaves in the member <code>app</code> block.</li>
+<li><code>suggestions.json</code> has a single writer (the crawler); status lives in the overlay; dedupe across viewports by id.</li>
+<li>Only crawls take the lock, and a run queue serializes long runs.</li>
+<li>Read lib reaches the UI through <code>next.config</code> tracing (workspace fallback).</li>
+<li>Calibration crawls exit on a coverage threshold or chunk count.</li>
+</ul>
+<p><strong>Remaining risk:</strong> the <code>.ts</code>-specifier tracing in the Next standalone build is unproven until <code>ui-read-lib-bridge</code> runs. The fallback (<code>packages/read</code> workspace) is defined and would be recorded in D8.</p>
+<hr>
+</section><section class="story-card"><h2 id="6-moldability-notes">6. Moldability Notes</h2>
+<ul>
+<li><strong>Can move earlier:</strong></li>
+</ul>
+<p>  - <code>exemplar-set-curation</code> drafting (any time; only validation waits for the batch runner).   - <code>calibration-derive</code> (builds and tests on synthetic sets while 6a's batch runs).   - Step 6c ratings (any time after 4a and 2c).   - <code>ui-ratings-list</code> (any time after <code>ratings-store-cli</code>).</p>
+<ul>
+<li><strong>Can reorder:</strong></li>
+</ul>
+<p>  - 2b, 2c and 3a are mutually independent after 2a/1d.   - 5a, 5b and 4b are independent of each other.   - S1–S3 can interleave anywhere after their dependencies.</p>
+<ul>
+<li><strong>Can drop if scope shrinks:</strong></li>
+</ul>
+<p>  - S1, S2a/b and S3 (stretch, no core dependents).   - <code>breakpoints-auto</code> (explicit viewports always work).   - <code>ui-viewport-compare</code>.   - The Pantheon-UI calibration configs, if G2 rejects portunus (exemplars + flayr still form a broad set).</p>
+<ul>
+<li><strong>Can split further:</strong></li>
+</ul>
+<p>  - <code>robots-txt-respect</code> (parser vs interceptor enforcement).   - <code>priority-frontier</code> (frontier vs checkpoint v2).   - <code>exemplar-crawl-batch</code> (runner vs enforced profile).   - <code>calibration-derive</code> (statistics vs provenance and guard), if any runs past 2 days.</p>
+<ul>
+<li><strong>Might need new steps:</strong></li>
+</ul>
+<p>  - A crawl-performance step (incremental checkpoints, frontier-only writes), if the 2a checkpoint cost shows on flayr full chunks.   - A <code>packages/read</code> workspace step, if the 1d tracing fails.   - A signed-in exemplar step, if <code>exemplar-thin</code> anchors prove too weak.   - A <code>scoring-curves@2</code> step, if S2 lands.</p>
+<ul>
+<li><strong>Learning loop:</strong></li>
+</ul>
+<p>  - 1c's flayr timings size 2a's chunk budgets and 6a's batch.   - 2a's full-mode coverage tells 3b how much the coverage flags matter, and sets whether the 6a exit threshold is 80 % or the chunk cap.   - 6a's exemplar distributions may change which leaves the founder trusts first.</p></section>
+    </div>
+  </div>
+</body>
+</html>

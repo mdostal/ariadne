@@ -1,0 +1,4 @@
+step_id: optimize
+status: completed
+timestamp: "2026-11-21T19:40:35Z"
+artifacts: [test/curves.test.ts, test/import-walk.ts, test/read.test.ts, src/measure/curves-store.ts, docs/measure.md]

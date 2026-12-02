@@ -1,0 +1,203 @@
+/* ScreenshotOverlay and the State detail layout (G1 brief rule (d), item 2, view 12a; ui-state-detail).
+   Imported by the pages that render ScreenshotOverlay (not by the component, so it stays importable
+   from plain Node in its component test).
+
+   Outlines never rely on colour: one ink colour for every kind (it sits on screenshot pixels, so it
+   does not follow the theme), a 1 px white halo on both sides, and the style carries the kind. Ink on
+   white is 16:1; for any screenshot pixel one of the two holds at least 3.9:1. */
+
+.state-detail {
+  --ov-ink: #1e2225;
+  --ov-halo: #ffffff;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 35rem);
+  gap: 0.9rem;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .state-detail { grid-template-columns: minmax(0, 1fr); }
+}
+
+.state-title { text-transform: none; overflow-wrap: anywhere; }
+
+.shot-col, .side-col { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; }
+
+/* ---------- toolbar: layers, legends, zoom ---------- */
+
+.ov-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.2rem;
+  align-items: center;
+  padding: 0.5rem 0.8rem;
+  background: var(--paper-raised);
+  border: 1px solid var(--hair);
+}
+.ov-layers { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; border: 0; margin: 0; padding: 0; }
+.ov-layers legend { float: left; margin-right: 0.4rem; padding: 0; }
+.ov-layer-toggle { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 1.75rem; font-family: var(--font-mono); font-size: 0.8rem; }
+.ov-layer-toggle input { width: 1rem; height: 1rem; margin: 0; }
+.ov-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.2rem;
+  padding: 0 0.2rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  background: var(--ink);
+  color: var(--paper-raised);
+}
+.ov-legend { display: flex; flex-wrap: wrap; gap: 0.4rem 0.8rem; align-items: center; }
+.ov-legend ul { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; list-style: none; margin: 0; padding: 0; font-size: 0.85rem; }
+.ov-legend li { display: inline-flex; align-items: center; gap: 0.35rem; }
+.ov-view { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-left: auto; }
+/* The pressed zoom button is filled (not only recoloured), and bold. */
+.ov-view .btn[aria-pressed="true"] { background: var(--btn-solid-bg); color: var(--btn-solid-ink); border-color: var(--btn-solid-bg); font-weight: 600; }
+
+/* A legend sample: the same outline as the boxes, on white. */
+.ov-sample {
+  display: inline-block;
+  width: 1.6rem;
+  height: 0.95rem;
+  background: var(--ov-halo);
+  border: 2px solid var(--ov-ink);
+  box-shadow: 0 0 0 1px var(--ov-halo);
+}
+
+/* ---------- the image, the boxes and the fold line ---------- */
+
+.skip-items {
+  position: absolute;
+  left: -9999px;
+  padding: 0.3rem 0.7rem;
+  background: var(--paper-raised);
+  color: var(--brass-text);
+  border: 1px solid var(--brass);
+}
+.skip-items:focus { position: static; align-self: flex-start; }
+
+.shot-missing { margin: 0; padding: 1.2rem 1rem; background: var(--paper-raised); border: 1px dashed var(--steel); color: var(--ink-soft); }
+
+.shot-scroll {
+  max-height: 80vh;
+  overflow: auto;
+  border: 1px solid var(--hair);
+  background: var(--paper-raised);
+  /* room for the tags of boxes at the very top of the page */
+  padding-top: 1.1rem;
+}
+.shot-frame { position: relative; }
+.shot-frame img { display: block; height: auto; }
+.shot-frame.zoom-fit { width: 100%; }
+.shot-frame.zoom-fit img { width: 100%; }
+.shot-frame.zoom-actual { width: max-content; }
+.shot-frame.zoom-actual img { width: auto; max-width: none; }
+
+.ov-box {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  min-width: 4px;
+  min-height: 4px;
+  background: transparent;
+  border: 2px solid var(--ov-ink);
+  box-shadow: 0 0 0 1px var(--ov-halo), inset 0 0 0 1px var(--ov-halo);
+  cursor: pointer;
+  font: inherit;
+}
+/* Not placed yet (before hydration there are no positions): not shown, not focusable. */
+.ov-box:not([data-placed]), .ov-tag:not([data-placed]), .ov-fold:not([data-placed]) { visibility: hidden; }
+
+.ov-box[data-style="dashed"], .ov-sample[data-style="dashed"] { border-style: dashed; }
+.ov-box[data-style="dotted"], .ov-sample[data-style="dotted"] { border-style: dotted; }
+.ov-box[data-style="double"], .ov-sample[data-style="double"],
+.ov-box[data-style="hatched"], .ov-sample[data-style="hatched"] { border-width: 4px; border-style: double; }
+.ov-box[data-style="hatched"], .ov-sample[data-style="hatched"] {
+  background-image: repeating-linear-gradient(45deg, rgba(30, 34, 37, 0.55) 0 2px, rgba(255, 255, 255, 0.35) 2px 6px);
+}
+
+/* A box's tag: placed at the box's top-left corner and lifted above it. */
+.ov-tag {
+  position: absolute;
+  transform: translate(-2px, -100%);
+  padding: 0 0.2rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.25;
+  white-space: nowrap;
+  background: var(--ov-ink);
+  color: #ffffff;
+  pointer-events: none;
+}
+
+/* Focus: 3 px brass with a white halo. Selected: a thicker ring and an inverted tag. */
+.ov-box:focus-visible {
+  outline: 3px solid var(--brass);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 1px var(--ov-halo), inset 0 0 0 1px var(--ov-halo), 0 0 0 5px var(--ov-halo);
+  z-index: 2;
+}
+.ov-box[aria-current="true"] {
+  outline: 4px solid var(--brass);
+  outline-offset: 2px;
+  z-index: 1;
+}
+.ov-tag[data-selected] { background: #ffffff; color: var(--ov-ink); box-shadow: inset 0 0 0 1px var(--ov-ink); z-index: 1; }
+
+.ov-fold {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 2px dashed var(--ov-ink);
+  box-shadow: 0 -1px 0 var(--ov-halo), 0 1px 0 var(--ov-halo);
+  pointer-events: none;
+}
+.ov-fold-tag {
+  position: absolute;
+  right: 0;
+  top: 2px;
+  padding: 0 0.3rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  background: var(--ov-ink);
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+/* ---------- side column: items list and facts ---------- */
+
+.items-list:focus { outline: 2px solid var(--brass); outline-offset: 2px; }
+.items-layer + .items-layer { margin-top: 0.8rem; }
+.items-layer-heading { display: flex; align-items: baseline; gap: 0.4rem; margin: 0 0 0.4rem; font-size: 0.9rem; font-weight: 600; }
+.items-layer-heading .count { font-family: var(--font-mono); font-size: 0.8rem; color: var(--steel-text); font-weight: normal; }
+.items-scroll { max-height: 60vh; overflow: auto; }
+.items-table td { vertical-align: top; }
+.items-table tr[aria-current="true"] td { background: var(--verdigris-soft); }
+.item-label, .item-url { overflow-wrap: anywhere; }
+.item-label .tag { margin-left: 0.4rem; white-space: nowrap; }
+.tag-selected { border-color: var(--ink); color: var(--ink); }
+.item-ref {
+  min-width: 2rem;
+  min-height: 1.5rem;
+  padding: 0 0.3rem;
+  border: 1px solid var(--brass);
+  background: var(--paper-raised);
+  color: var(--brass-text);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.state-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.35rem 0.9rem; margin: 0; }
+.state-facts dt { font-family: var(--font-mono); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--steel-text); padding-top: 0.15rem; }
+.state-facts dd { margin: 0; overflow-wrap: anywhere; }
+.state-facts ul { margin: 0; padding-left: 1.1rem; }
+
+@media (max-width: 720px) {
+  .item-ref, .ov-layer-toggle { min-height: 2.75rem; }
+}
+
+/* The viewport switcher's slot (ui-viewport-switcher fills it); takes no room while empty. */
+.viewport-switcher-slot:empty { display: none; }

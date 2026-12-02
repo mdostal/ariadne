@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-22T18:26:11Z"
+artifacts: [src/measure/same-route.ts, src/measure/index.ts, src/measure/scores.ts, src/cli.ts, docs/measure.md, docs/graph-schema.md, README.md]

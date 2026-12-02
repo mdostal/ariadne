@@ -3,3 +3,24 @@ node_modules/
 *.sqlite-journal
 .ariadne.lock
 .scratch/
+
+# Hive runtime state (same rules as portunus). The `**/` prefix also catches stray nested
+# copies created when a tool runs with a subdirectory as cwd.
+**/.pHive/agent-complete/
+**/.pHive/interrupts/
+**/.pHive/metrics/
+**/.pHive/session-effort.txt
+**/.pHive/respawn-summaries/
+
+# Hive per-agent completion marker
+.hive-task-status.json
+
+# Ariadne UI (ui/): build output, dependencies and test artifacts. ui/package-lock.json IS committed.
+ui/.next/
+ui/node_modules/
+ui/test-results/
+ui/playwright-report/
+ui/next-env.d.ts
+ui/tsconfig.tsbuildinfo
+ui/AGENTS.md
+ui/CLAUDE.md

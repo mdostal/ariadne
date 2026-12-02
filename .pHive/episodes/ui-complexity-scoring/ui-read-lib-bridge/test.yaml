@@ -1,0 +1,4 @@
+step_id: test
+status: completed
+timestamp: "2026-11-21T20:08:20Z"
+artifacts: [ui/e2e/read-bridge.spec.ts, test/ui-read-bridge.test.ts]

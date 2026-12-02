@@ -1,0 +1,154 @@
+id: target-overlay-cli
+epic: ui-complexity-scoring
+title: Uncommitted target overlay, priorities CLI, and frontier re-scoring at each checkpoint (C6 overlay)
+status: complete
+complexity: high
+methodology: bdd
+step: 2b
+core: true
+depends_on: [crawl-mode-flows, priority-frontier]
+metric:
+  applies: false
+  justification: "The overlay and priorities CLI are verified by the overlay file's contents and by which state is popped next after a mid-crawl re-score; they give the founder a control whose effect depends on the priorities chosen, not on a target this story sets."
+description: |
+  Implement the overlay half of contract C6. `src/crawl/overlay.ts` reads, writes and hashes
+  `ARIADNE_HOME/targets/<target>/overlay.json`, the uncommitted store for live priorities, and
+  later for accepted flows and suggestion status (§3b #8). Only the CLI writes it, atomically via
+  writeFileAtomic. `overlayHash` = sha256 of the overlay's canonical JSON.
+  New CLI: `ariadne priorities list|set|rm --target <t>`, with --source cli|ui so the UI's writes
+  are attributed, and --json envelopes. It never takes the crawl lock.
+  At every checkpoint the crawler re-reads the overlay. When overlayHash differs from
+  CheckpointV2.overlayHash, it re-scores the whole frontier (frontier.rescore): overlay priority
+  rules join the user part, and overlay acceptedFlows join the goal heuristic's flow list. It then
+  records the new hash. Chunked runs pick changes up at the next chunk at the latest.
+  The read lib gains `loadOverlay(target)` (null when absent). The tracked config is never written
+  (flows export is 4b's, run by a person).
+  This is the 11th link of the crawler serialization chain (after crawl-mode-flows, before
+  flow-suggester). Contracts: implements C6 Overlay and overlayHash; fills C8
+  CheckpointV2.overlayHash; implements C11 loadOverlay.
+acceptance_criteria:
+  - "Given `scripts/env.sh ariadne priorities set --target fixture --route '/about*' --weight 10 --json`, when it runs, then ARIADNE_HOME/targets/fixture/overlay.json exists with overlayVersion 1, one priorities entry {id: 'p-' + first 8 hex of sha256(canonical(match)), match: {route: '/about*'}, weight: 10, source: 'cli', at}, and the envelope is {ok: true, data: {id}}."
+  - "Given the same match set again with `--weight=-5 --source=ui` (a value that starts with '-' needs the `--name=value` form; the strict parser rejects `--weight -5`), when it runs, then the entry with the same id is updated (weight -5, source 'ui'), not duplicated, and acceptedFlows and suggestionStatus already in the file are preserved byte-for-byte."
+  - "Given `priorities rm --target fixture <id>` and then `priorities list --target fixture --json`, when they run, then the entry is gone and the list returns {ok: true, data: []}. rm of an unknown id returns {ok: false, error: {code: 'not-found'}}."
+  - "Given invalid input (a target that is not a slug, a pattern longer than 200 characters or containing control characters, a non-finite weight, or |weight| > 1000), when `priorities set` runs, then it exits 2 with error.code 'invalid-config' and writes nothing."
+  - "Given a running fixture crawl that has explored 3 states, when a test picks a route R that has a queued, lower-priority entry in the current checkpoint and writes a priority for R with weight 50 through the overlay module, then at the next checkpoint CheckpointV2.overlayHash equals overlayHash(file), and the next popped state is R's queued entry with the lowest seq, ahead of entries queued before it."
+  - "Given two crawls with the same config and the same overlay contents from the start, when both finish, then their explore orders are identical (R2), and with no overlay file the order equals the pre-story behaviour (overlayHash null)."
+  - "Given a crawl holding the crawl lock, when `priorities set` runs in another process, then it succeeds (only crawls take the lock), and the crawl never observes a partially written overlay (atomic rename, R11)."
+  - "Given loadOverlay(target) from src/read, when the file is absent it returns null, when present it returns the parsed Overlay, and when overlayVersion is not 1 it throws. test/read.test.ts still proves src/read imports no node:sqlite."
+  - "Given the overlay re-scoring fixture run, when it finishes, then the risky controls are activated:false edges never pressed, the request log shows only GETs, test/crawler.test.ts lines 47-54 still pass, and `git status --porcelain` in the repo shows no change caused by the overlay (it lives under ARIADNE_HOME in /pantheon)."
+  - "Given `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`, when run, then both pass, and test/host-rule.test.ts still finds the sandbox HOME empty."
+  - "[SEC MOD-2] Given `priorities set --target=fixture --route=--target=other --weight=-5`, when it runs, then the fixture overlay gains a rule whose match.route is the literal string `--target=other` and no overlay for 'other' exists; given `priorities rm --target=fixture -- --json`, when it runs, then it exits non-zero with 'invalid-config' and changes nothing; an unknown option exits 2 (the parser is strict); and rm ids must match `^p-[0-9a-f]{8}$`."
+  - "[SEC MOD-9] Given `priorities set` with a pattern containing more than 8 '*' or a `{ re }` object, when it runs, then it exits 2 with 'invalid-config'."
+  - "[SEC MIN-2] Given 20 concurrent `priorities set` commands for distinct matches, when all have exited, then all 20 entries are present (overlay writes take `overlay.lock`)."
+  - "[SEC MOD-4] Given loadOverlay(target), when it is called, then it validates the target with the exported slug validator and resolves ARIADNE_HOME/targets/<target>/overlay.json through confine(); a target of '../x', or an overlay.json or target directory that is a symlink resolving outside ARIADNE_HOME, returns null or throws not-found and reads nothing outside ARIADNE_HOME (its row is added to READ_INPUT_CASES in test/read.test.ts)."
+steps:
+  - id: research
+    agent: researcher
+    description: "Read src/crawler.ts checkpoint() and the frontier user/goal scoring as left by crawl-mode-flows, src/crawl/frontier.ts (rescore, CheckpointV2.overlayHash), src/paths.ts (ARIADNE_HOME, target dirs), src/store.ts writeFileAtomic, canonicalJson() in src/config.ts (schema-v2-contract), src/read/artifacts.ts, and the C11 CliEnvelope helper in src/cli/json.ts."
+  - id: behavior-spec
+    agent: tester
+    depends_on: [research]
+    description: "Gherkin specs from the ACs before implementing: set/upsert/preserve, rm/list, validation, mid-crawl re-score at the checkpoint, determinism with an overlay, no lock, atomicity, loadOverlay, safety and git-clean."
+  - id: implement
+    agent: developer
+    depends_on: [behavior-spec]
+    description: "Create src/crawl/overlay.ts (Overlay type, overlayPath(target), readOverlay, writeOverlay (atomic, updatedAt), overlayHash, upsertPriority, removePriority). Add src/cli/priorities.ts. In src/crawler.ts checkpoint(), re-read the overlay, compare hashes, rescore the frontier with overlay priorities and acceptedFlows, and record overlayHash. Add loadOverlay to src/read. Update the docs."
+  - id: test
+    agent: tester
+    depends_on: [implement]
+    description: "Derive tests from the behavior specs into test/overlay.test.ts (CLI and module, mid-crawl re-score on the fixture, determinism, no lock) and test/read.test.ts (loadOverlay). Use a temp ARIADNE_HOME under TMPDIR (/pantheon). Run via scripts/env.sh: `scripts/env.sh node --import tsx --test --test-concurrency=1 test/overlay.test.ts test/crawler.test.ts test/read.test.ts`, then `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`."
+  - id: review
+    agent: reviewer
+    depends_on: [test]
+    description: "Check that only the CLI writes the overlay, writes are atomic, the hash is over canonical JSON, re-scoring happens only on a hash change, the C6 Overlay shape is verbatim (acceptedFlows/suggestionStatus preserved), no tracked file is written, the crawl-safety checklist passes, and §3b #8 docs are written."
+  - id: integrate
+    agent: developer
+    depends_on: [review]
+    description: "Commit to feat/ui-complexity-scoring"
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/crawler.ts, purpose: "checkpoint() (:313-317 on main) is where the re-read goes; frontier push/scoring"}
+    - {path: src/crawl/frontier.ts, purpose: "Frontier.rescore(fn); CheckpointV2.overlayHash"}
+    - {path: src/crawl/walkthrough.ts, purpose: "flow list for the goal heuristic; overlay acceptedFlows join it"}
+    - {path: src/store.ts, purpose: "writeFileAtomic (:9)"}
+    - {path: src/paths.ts, purpose: "ARIADNE_HOME resolution (host-rule-env)"}
+    - {path: src/cli/json.ts, purpose: "C11 CliEnvelope output helper"}
+files_to_modify:
+  - {file: src/crawl/overlay.ts, change: "NEW. Overlay (C6 verbatim), overlayPath, readOverlay (null if absent), writeOverlay (atomic, sets updatedAt), overlayHash, upsertPriority, removePriority, validatePriorityInput. SEC MIN-2: every read-modify-write runs inside withOverlayLock(target) (ARIADNE_HOME/targets/<target>/overlay.lock, taken with the atomic lock from src/lock.ts and released in finally); flows-accept-cli's helpers use the same wrapper. SEC MOD-9: validatePriorityInput and readOverlay reject a pattern with more than 8 '*' and any `{ re }` matcher (validateTextPattern with allowRegex false). SEC MOD-5: the overlay, its lock and the target directory are created through the src/paths.ts private helpers (0600 / 0700)"}
+  - {file: src/cli/priorities.ts, change: "NEW. priorities list|set|rm --target <t> [--route <pattern> | --feature <id>] [--weight n] [--source cli|ui] [--json]. SEC MOD-2: strict node:util parseArgs (an unknown option exits 2); every option also works, and is documented, as one `--name=value` token, which is required for values that start with '-'; tokens after `--` are positionals and never options; rm ids must match ^p-[0-9a-f]{8}$ ('invalid-config' otherwise); a `--route` value is always a string pattern, there is no way to pass a `{ re }` object"}
+  - {file: src/cli.ts, change: "Dispatch `priorities`"}
+  - {file: src/crawler.ts, change: "checkpoint(): read the overlay; if overlayHash changed, frontier.rescore with config + CLI + overlay priority rules and file + overlay accepted flows; store overlayHash in CheckpointV2; log 'overlay changed: rescored N entries'"}
+  - {file: src/read/artifacts.ts, change: "loadOverlay(target): Overlay | null (version check; target validated as a slug; path under ARIADNE_HOME only). SEC MOD-4: target through isTargetSlug and the path through resolveIn() (src/read/validate.ts)"}
+  - {file: src/read/index.ts, change: "Export loadOverlay"}
+  - {file: test/overlay.test.ts, change: "NEW. CLI, module, mid-crawl re-score, determinism, no lock, atomicity, git-clean. SEC MOD-2/MOD-9/MIN-2: literal `--route=--target=other`; `rm -- --json`; unknown option exit 2; 9-star and `{ re }` patterns; 20 concurrent `priorities set` processes; overlay file modes"}
+  - {file: test/read.test.ts, change: "loadOverlay null / parse / version"}
+  - {file: docs/decisions.md, change: "D10: the overlay re-read at each checkpoint and re-score on a hash change. Record §3b #8 (overlay, not tracked config; flows export is the only path into tracked config)"}
+  - {file: docs/graph-schema.md, change: "Overlay format under ARIADNE_HOME/targets/<target>/overlay.json; checkpoint overlayHash"}
+  - {file: README.md, change: "Document `priorities list|set|rm` and the overlay location. SEC MOD-2: examples use the `--name=value` form and `--` before positionals"}
+code_examples:
+  - title: The checkpoint write the re-read hooks into
+    file: src/crawler.ts
+    snippet: |
+      private checkpoint(): void {
+        this.stats.elapsedSec = Math.round(this.elapsedSec());
+        const cp: Checkpoint = { graph: this.graph, queue: this.queue, sigParts: this.sigParts };
+        writeFileAtomic(join(this.runDir, 'checkpoint.json'), JSON.stringify(cp));
+      }
+  - title: Overlay contract (C6)
+    file: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    snippet: |
+      export interface Overlay {                 // ARIADNE_HOME/targets/<target>/overlay.json (uncommitted)
+        overlayVersion: 1; target: string; updatedAt: string;
+        priorities: { id: string; match: PrioritiesFile['rules'][number]['match']; weight: number;
+                      source: 'cli' | 'ui'; at: string }[];
+        acceptedFlows: (FlowDecl & { fromSuggestion: string | null; priority: number | null; acceptedAt: string })[];
+        suggestionStatus: Record<string, { status: 'accepted' | 'rejected'; priority: number | null; at: string }>;
+      }
+design_decisions:
+  - decision: "Priority entry id = 'p-' + sha256(canonicalJson(match)).slice(0, 8). `set` upserts by id, so one match maps to one entry."
+    rationale: "Stable ids let the UI edit and remove entries without positional indexes."
+  - decision: "The overlay re-read happens inside checkpoint(), before the checkpoint is written. The rescore runs only when overlayHash(file) differs from the recorded hash. A missing file hashes as null."
+    rationale: "Per-checkpoint re-read is what the founder asked for, and hashing a small JSON is free (Part 7). Comparing hashes avoids needless rescoring."
+  - decision: "Effective user rules = cfg.priorityRules (file, then CLI) followed by overlay.priorities. Effective flows for the goal heuristic = measure-config FlowDecls followed by overlay.acceptedFlows (deduped by id; the file wins on a clash)."
+    rationale: "Deterministic merge order (R2). acceptedFlows are empty until 4b, but the path is live now."
+  - decision: "Input validation: target matches SLUG_RE from src/paths.ts (^[a-z0-9][a-z0-9-]{0,63}$; SEC MOD-4); patterns are 1-200 chars with no control characters, at most 8 '*' and never a `{ re }` object (SEC MOD-9); rm ids match ^p-[0-9a-f]{8}$ (SEC MOD-2); weight is finite with |weight| <= 1000; feature ids are 1-300 chars. The CLI validates even though the UI also validates, because the CLI is the trust boundary (R15)."
+    rationale: "Length-bounded, validated free text on every write path (Part 3b Security)."
+  - decision: "writeOverlay preserves acceptedFlows and suggestionStatus untouched; priorities commands only edit priorities and updatedAt."
+    rationale: "flows-accept-cli (4b) writes those fields; neither CLI may clobber the other."
+  - decision: "DO: overlay module, priorities CLI, checkpoint re-read and rescore, loadOverlay, docs. DO NOT: implement flows accept/reject/export (flows-accept-cli), write configs/<target>.*.json, take the lock, or build the UI editor (ui-priorities-editor)."
+    rationale: "Scope boundary; §3b #8."
+  - decision: "[SEC MOD-2] The CLI parser stays strict (node:util parseArgs with strict: true): an unknown option exits 2, a value that starts with '-' is accepted only as `--name=value`, and everything after `--` is positional. The parser is never relaxed to make a caller's argv work. The UI (ui-priorities-editor) and this story's tests use the same argv shapes, so the e2e stub is not the only consumer of that argv."
+    rationale: "Verdict MOD-2, verified on Node 24: strict parseArgs throws on `--weight -20` and on `--route --target=other`; a lax parser would turn a pattern such as `--target=other` or an id such as `--json` into an option."
+  - decision: "[SEC MIN-2] Overlay writes are serialized per target with overlay.lock around read-modify-write; the lock is not the crawl lock and a crawl never takes it (the crawler only reads, and still sees whole files through the atomic rename). An overlay that fails validation at a checkpoint re-read (a hand-edited `{ re }` matcher, more than 8 '*') is ignored with the log line 'overlay invalid: ignored' and the crawl keeps its previous rules."
+    rationale: "Verdict MIN-2 and MOD-9: the UI can now fire two writes at once, and a bad overlay must not abort a long crawl."
+cross_cutting:
+  - {concern: crawl-safety, action: "The overlay only changes frontier order; candidateActions, the risky-control loop, interception and robots are untouched. A fixture crawl re-scored mid-run must show risky controls as activated:false edges never pressed and only GETs in the request log. Run the crawl-safety checklist in review."}
+  - {concern: documentation, action: "Record §3b #8 and the checkpoint re-read in docs/decisions.md (D10). Document the overlay file format and checkpoint overlayHash in docs/graph-schema.md, and `priorities list|set|rm` plus the ARIADNE_HOME location in README.md."}
+  - {concern: security, action: "Verdict MOD-2, MOD-4, MOD-9 and MIN-2: strict parser with `--name=value` and `--`; literal handling of option-like values; rm id regex; star cap and no `{ re }` in the overlay; overlay.lock; loadOverlay through the shared validator and confine()."}
+risks:
+  - {severity: medium, description: "R11: the overlay re-read races with CLI writes.", mitigation: "writeFileAtomic rename; the hash compared at the checkpoint; partial reads impossible; a test writes during a crawl."}
+  - {severity: high, description: "R2: the overlay changes order mid-crawl and breaks reproducibility.", mitigation: "overlayHash recorded in the checkpoint. Determinism is defined per (configHash, overlayHash), and the test covers identical overlays."}
+  - {severity: medium, description: "R15: injection through priority patterns written by the UI.", mitigation: "Validated, length-bounded single argv values; no shell; CLI-side validation."}
+  - {severity: low, description: "[SEC MIN-2] Two concurrent overlay writers lose an update (read-modify-write).", mitigation: "overlay.lock around every write; test with 20 concurrent `priorities set` processes."}
+references:
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      overlayHash is the sha256 of the overlay's canonical JSON. Only the CLI writes the overlay (writeFileAtomic,
+      src/store.ts:9). Ranking and the display cap happen at read time, never by deleting entries.
+      src/crawl/overlay.ts (new) holds the C6 overlay read/write and hash. At each checkpoint the crawler re-reads
+      the overlay and re-scores the frontier when overlayHash changes. The CLI gains priorities list|set|rm --target.
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/design-discussion.md
+    relevant_excerpt: |
+      8. Accepted flows and priorities go into an overlay at ARIADNE_HOME/targets/<target>/overlay.json, not into
+      the git-tracked config. A running crawl re-reads the overlay at checkpoints. `ariadne flows export` writes
+      accepted flows into configs/<target>.measure.json for committing. The UI never writes tracked files.
+  - path: /pantheon/code/ariadne/.pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      configHash: string; overlayHash: string | null;     (CheckpointV2)
+      loadOverlay(target: string): Overlay | null;         (C11 ReadApi)
+      export interface CliEnvelope<T> { ok: boolean; data?: T; jobId?: string;
+        error?: { code: JobErrorCode; message: string } }  // every subcommand's --json output
+carryover_notes:
+  - "path-selection-leaves: an edited measure config file is not flagged stale by the read side (scores.json embeds the config it was measured with and the read lib cannot open repo files). measure --show re-checks it. When the overlay/UI edits flows or presets, it must surface measure-config-changed (e.g. compare the on-disk config hash with scores.json measureConfigHash via the CLI) and offer Re-measure."

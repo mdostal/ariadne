@@ -1,0 +1,149 @@
+id: leaves-items
+epic: ui-complexity-scoring
+title: Measure every Items leaf (fold and page) as raw values in scores.json
+status: complete
+complexity: medium
+methodology: bdd
+step: 3a
+core: true
+depends_on: [fixture-app-v2, collector-structure-facts, metric-tree-rollup]
+metric:
+  applies: false
+  justification: "Each Items leaf is compared with a hand-written table per fixture page at fold and page scope, which is a pass/fail equality; the leaves are raw measurements of the target app, not a number this story aims to move."
+description: |
+  Fills the Items family of the Epic 1 leaf registry (contract C2) with raw, per-state values for the fold
+  and page scopes. measure-skeleton shipped only items.controls; this story adds the other twelve Items
+  leaves to src/measure/leaves/items.ts and registers them in src/measure/leaves/registry.ts, bumping
+  registryVersion once. Fold membership uses the one pinned fold rule (src/measure/leaves/fold.ts), never
+  the collector's legacy 'folded' flag. Values are raw counts or units. No scoring happens here: the tree
+  (metric-tree-rollup) scores them at read time. Every leaf isolates failure: a throwing leaf writes
+  status 'failed' with error and the run continues.
+  items.choiceCostSec is the per-screen choice time that engine A (path-cost-engine-a, 4a) reuses.
+  DO: items.ts, registry entries, scores.sqlite rows via the existing writer, test/leaves-items.test.ts, the docs/measure.md Items catalogue.
+  DO NOT: edit src/crawler.ts, src/browser/collect.js or test/fixtures (the fixture pages come from fixture-app-v2);
+  add fields to C1/C2; touch Groupings (leaves-groupings); add anchors to the test curves file.
+acceptance_criteria:
+  - "Given each fixture-app-v2 page (home, required-field form, wizard steps 1-3, hub, dead end, tall page, Create dialog, landmarks/lists page) crawled at desktop into a TMPDIR run dir and measured, when scores.json is read, then every Items leaf value equals the hand-written table in test/leaves-items.test.ts for both fold and page scopes."
+  - "Given a synthetic State with controls at box.y = viewport.height - 1, = viewport.height, and one with visibility 'hidden' but box.y = 0, when items.controls@fold is computed, then only the first counts (pinned rule: visibility !== 'hidden' && box.y < viewport.height && box.x < viewport.width); a control with legacy visibility 'folded' but box.y < height counts in fold."
+  - "Given role classes actions / inputs / links per design_decisions, when items.actions, items.inputs and items.links are computed, then actions + inputs + links = items.controls in each scope, items.requiredInputs counts inputs with required === true, items.navigation counts controls with navLandmark !== null, and items.riskyActions counts controls with risk !== null."
+  - "Given leaves registered with scopes ['page'] only (items.hiddenControls, items.headings, items.textLength, items.textDensity), when scores.json is written, then those leaves have a page LeafValue and no fold key; given a state whose landmarks/required/navLandmark facts are null (pre-1b snapshot), then the dependent leaves are status 'failed' with error 'missing structure facts: re-crawl' and the other leaves still have values."
+  - "Given a state with n enabled in-scope controls, when items.choiceCostSec is computed, then the value equals CHOICE_A + CHOICE_B * log2(n + 1) for n >= 1 and 0 for n = 0, using the exported constants (tests import them, never literals)."
+  - "Given a leaf function that throws, when measure runs, then that leaf is status 'failed' with the error message, every other leaf has its value, and measure exits 0."
+  - "Given an older scores.json measured before this story, when loadScores reads it, then stale is 'leaves-added' and the new leaves render as absent (not as failed)."
+  - "Given the test crawl used for the hand counts, when its fixture request log is inspected, then the wizard's risky Publish was never pressed (blocked edge, activated: false) and every non-GET/HEAD/OPTIONS request was aborted."
+  - "Given the change, when `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck` and `scripts/env.sh node --import tsx --test test/leaves-items.test.ts` run, then all exit 0 and the host-rule guard test still passes (nothing written outside /pantheon)."
+steps:
+  - id: research
+    description: >-
+      Read src/measure/leaves/items.ts, fold.ts and registry.ts (measure-skeleton), test/fixtures/pages/*.ts
+      (fixture-app-v2) and the v2 Control fields (src/model.ts). Read Cockburn, Gutwin & Greenberg, 'A
+      Predictive Model of Menu Performance' (CHI 2007) and record the Hick-Hyman intercept and slope with a page
+      reference; default CHOICE_A = 0.08 s and CHOICE_B = 0.15 s/bit if the paper's values cannot be read
+      (record which was used). Write the hand-count table per fixture page and scope.
+    agent: researcher
+  - id: behavior-spec
+    description: "Gherkin specs from the ACs before implementing: one scenario per leaf per scope, fold edge cases, missing facts, failure isolation, leaves-added staleness, crawl safety of the test crawl."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Add the twelve leaves to src/measure/leaves/items.ts with LeafDefs in registry.ts (bump registryVersion by
+      one; since = the new value), keep items.controls unchanged, write the docs/measure.md Items catalogue
+      (definition, unit, scopes, curve per leaf) and the choice-cost citation.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Derive tests from the behavior specs into test/leaves-items.test.ts (synthetic states plus one fixture crawl); run via scripts/env.sh."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check every leaf against its pinned definition, the fold rule used everywhere (no read of visibility 'folded'), registryVersion bumped exactly once, measureVersion unchanged, failure isolation, and no crawler/collector edits."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-complexity-scoring"
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: src/measure/leaves/items.ts, purpose: "items.controls from measure-skeleton; add the other Items leaves here"}
+    - {path: src/measure/leaves/fold.ts, purpose: "the pinned fold rule; reuse, never re-implement"}
+    - {path: src/measure/leaves/registry.ts, purpose: "LeafDef entries + registryVersion"}
+    - {path: src/model.ts, purpose: "v2 Control (required, groupId, landmark, navLandmark) and State (headings, dialogs, textLength, pageHeight)"}
+    - {path: src/browser/collect.js, purpose: "read-only reference: implicitRole() mapping and headings capture (h1/h2, max 10)"}
+    - {path: test/crawler.test.ts, purpose: "fixture crawl pattern (startFixture, buildConfig, crawl into mkdtemp under TMPDIR)"}
+files_to_modify:
+  - {file: src/measure/leaves/items.ts, change: "add items.actions, inputs, links, navigation, requiredInputs, riskyActions, hiddenControls, headings, textLength, textDensity, openDialogs, choiceCostSec; export CHOICE_A, CHOICE_B, ROLE classes"}
+  - {file: src/measure/leaves/registry.ts, change: "12 LeafDefs; registryVersion + 1"}
+  - {file: test/leaves-items.test.ts, change: "new: synthetic unit tests + fixture hand-count table + crawl-safety assertions"}
+  - {file: docs/measure.md, change: "Items catalogue rows and the Cockburn 2007 citation"}
+code_examples:
+  - title: "Collector role mapping the role classes rely on (src/browser/collect.js implicitRole)"
+    file: src/browser/collect.js
+    snippet: |
+      if (tag === 'a') return 'link';
+      if (tag === 'button' || tag === 'summary') return 'button';
+      if (tag === 'select') return el.multiple || el.size > 1 ? 'listbox' : 'combobox';
+      if (tag === 'textarea') return 'textbox';
+      if (tag === 'input') {
+        if (['button', 'submit', 'reset', 'image'].indexOf(type) >= 0) return 'button';
+        if (type === 'checkbox') return 'checkbox';
+  - title: "Fixture crawl test pattern (test/crawler.test.ts)"
+    file: test/crawler.test.ts
+    snippet: |
+      let fx: Fixture;
+      before(async () => { fx = await startFixture(); });
+      after(async () => { await fx.close(); });
+      const out = mkdtempSync(join(tmpdir(), 'ariadne-crawl-'));
+      fx.hits.length = 0;
+      const { graph, runDir } = await crawl({ config: cfgFor(out), viewport: 'desktop', log: quiet });
+design_decisions:
+  - decision: "In-scope set: page = controls with visibility !== 'hidden'; fold = page set filtered by the pinned rule (box.y < viewport.height && box.x < viewport.width, page coordinates, Snapshot.viewport)."
+    rationale: "Outline fold rule (C1). The stored 'folded' flag is legacy and no leaf reads it."
+  - decision: "Role classes: links = {link}; inputs = {textbox, searchbox, combobox, listbox, checkbox, radio, switch, slider, spinbutton, option}; actions = every other role. navigation = navLandmark !== null (any role, overlaps links)."
+    rationale: "Partition makes actions + inputs + links = controls, testable. Stored Control has no type/isSubmit, so classification must use role only."
+  - decision: "Leaf definitions (unit, scopes, curve): actions/inputs/links/navigation/requiredInputs/riskyActions = count, [fold, page], log-normal; hiddenControls = count of visibility 'hidden', [page], log-normal; headings = State.headings.length, [page]; textLength = State.textLength chars, [page]; textDensity = textLength / (pageHeight * viewport.width / 10000) in chars per 10k CSS px2, [page]; openDialogs = State.dialogs.length, [fold, page] (same value: a dialog is in view); choiceCostSec = seconds, [fold, page], log-normal. None informational."
+    rationale: "Headings and text have no boxes, so a fold value cannot be derived from stored facts; registering them page-only (LeafDef.scopes) stays inside C2."
+  - decision: "choiceCostSec = CHOICE_A + CHOICE_B * log2(n + 1) for n >= 1, else 0; n = enabled (disabled === false) controls in scope. Expert Hick-Hyman component of Cockburn 2007; constants exported from items.ts and cited in docs/measure.md."
+    rationale: "The model has no experience input, so the expert term is the deterministic choice; engine A reuses this exact value per screen."
+  - decision: "Null v2 structure facts (required, navLandmark) make the dependent leaves (requiredInputs, navigation) 'failed' with error 'missing structure facts: re-crawl'."
+    rationale: "Failing visibly nulls the family at read time (D2) instead of hiding a zero."
+  - decision: "Bump registryVersion by one (from whatever value is current at merge); measureVersion is unchanged."
+    rationale: "C2: adding a leaf is 'leaves-added', not stale; only extraction-code changes bump measureVersion."
+cross_cutting:
+  - {concern: documentation, action: "docs/measure.md Items catalogue: one row per leaf with definition, unit, scopes, curve, inputs; the Cockburn 2007 citation and constants. docs/graph-schema.md: no change (scores.json fields unchanged)."}
+  - {concern: crawl-safety, action: "No edits to src/crawler.ts or src/browser/collect.js. The one fixture crawl in the test asserts the wizard Publish edge is activated: false and the fixture request log has no non-GET/HEAD/OPTIONS request that reached the server."}
+  - {concern: snapshot-schema-sync, action: "Fills existing C2 leaf slots only: no new fields in src/model.ts, SQL_SCHEMA, scores types or docs/graph-schema.md. The scores.sqlite leaf_values rows come from the existing writer; the round-trip test covers the new leaf ids."}
+risks:
+  - {severity: medium, description: "The collector keeps only h1/h2 and at most 10 headings, so items.headings saturates at 10.", mitigation: "Documented as a known cap in docs/measure.md; raising it is a collector change for a later crawler-chain story, not this one."}
+  - {severity: low, description: "Mobile hamburger menus make items.navigation at mobile fold differ in kind from desktop.", mitigation: "Accepted (outline Part 7): curves are keyed per viewport class; the UI labels cross-viewport comparisons 'same route'."}
+  - {severity: low, description: "Cockburn constants cannot be read from the paper.", mitigation: "Pinned defaults 0.08 s / 0.15 s/bit, recorded as such in docs/measure.md; changing them later bumps measureVersion."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Items @state: items.controls, items.actions, items.inputs, items.links, items.navigation, items.requiredInputs,
+      items.riskyActions, items.hiddenControls, items.headings, items.textLength, items.textDensity, items.openDialogs,
+      items.choiceCostSec (Cockburn 2007)
+      Fold rule (one rule, pinned): a control is in the fold when visibility !== 'hidden' && box.y < viewport.height
+      && box.x < viewport.width (boxes are page coordinates). No leaf reads Control.visibility: 'folded'.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface LeafValue {               // value: raw, in the leaf's unit; null unless status 'ok'
+        value: number | null; status: 'ok' | 'n/a' | 'failed';
+        coverage: Coverage | null; error: string | null;          // coverage: structural leaves only
+      }
+      export interface LeafDef {                 // registry entry (src/measure/leaves/registry.ts)
+        id: LeafId; family: FamilyId; level: LeafLevel; unit: string;
+        scopes: LeafScope[]; curve: 'log-normal' | 'linear-clamped'; bounds?: [number, number];
+        informational: boolean; since: number;
+      }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface Control {                 // v1 fields unchanged, plus (copied from RawControl):
+        required: boolean | null;                // required or aria-required
+        groupId: string | null;                  // 'list:3' | 'table:0' | 'grid:1'
+        landmark: number | null; navLandmark: number | null;   // indices into State.landmarks (innermost; enclosing nav)
+      }
+      Only extraction-code changes bump measureVersion. Adding a leaf bumps registryVersion, so older snapshots show leaves-added.

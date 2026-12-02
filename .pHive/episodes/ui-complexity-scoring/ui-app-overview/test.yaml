@@ -1,0 +1,4 @@
+step_id: test
+status: completed
+timestamp: "2026-11-23T14:41:43Z"
+artifacts: [ui/e2e/app-overview.spec.ts, test/read-set-scores.test.ts]

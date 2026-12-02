@@ -1,0 +1,143 @@
+id: ui-design-pass
+epic: ui-complexity-scoring
+title: "Gate G1: one /design pass over every Ariadne UI view (both epics) plus the security:plan-audit UI-scope sign-off"
+status: complete
+complexity: high
+methodology: bdd
+step: G1
+core: true
+depends_on: []
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: false
+  justification: "This gate produces the G1 design brief and a UI-scope security re-check note under .pHive/design/ and ships no UI code, so there is no e2e run to count axe violations in; each UI story that consumes the brief carries its own axe-violations metric."
+description: |
+  Gate G1 (escalations `ui:major` and `security:plan-audit`, both major). Run ONE `/design`
+  invocation (topic `ariadne-ui-g1`) that covers the full 18-item G1 view list, so every UI story in
+  Epic 1 and Epic 2 consumes approved designs and there is no second UI gate (design §3b #11).
+  Epic 1 views are designed at full fidelity; Epic 2 views (items 13-17, the a11y/contrast layers of
+  item 12, and the Visual A/B half of item 18) are wireframe fidelity only and are re-reviewed at
+  Epic 2's planning gate.
+  The design brief must pin the cross-view rules from the outline: the pre-calibration "relative"
+  within-set quantile palette (distinct from the calibrated score palette), the grouped column picker
+  with presets and at most 7 information groups, the ScreenshotOverlay encoding, the viewport switcher's
+  match / no-match / several-matches states, and long-action job states driven by the jobs registry (C9).
+  The `security:plan-audit` itself already ran before execution; its verdict is
+  .pHive/specialist-phases/security:plan-audit/ui-complexity-scoring/verdict.md (findings mapped to story ACs in
+  resolution.md beside it). In this story a security-reviewer records only the UI-scope re-check: that the
+  acceptance criteria for the two major findings (MAJ-1 framing and isolation headers, MAJ-2 bind proof for
+  `ariadne ui`) are present in `ui-scaffold-guards`. It is not a second audit and has no verdict of its own.
+  G1 clears before step 1d: `ui-scaffold-guards` depends on this story. No product code is written here.
+acceptance_criteria:
+  - "Given the story is done, when .pHive/design/index.yaml is read, then it has a briefs[] entry with topic 'ariadne-ui-g1', linked_story 'ui-design-pass', source 'plan-delegated', a brief_path and wireframe_path that exist, at least one existing export_paths file and selected_rendition set (the /design step-6 handoff shape)."
+  - "Given .pHive/design/ariadne-ui-g1/brief.md, when checked against the G1 list, then it has one section per item 1-18 (item numbers in headings), each marked 'fidelity: full' (Epic 1: items 1-11, item 12's control-box layer, App graph in 18) or 'fidelity: wireframe' (items 13-17, item 12's a11y/contrast layers, Visual A/B in 18)."
+  - "Given the brief, when its view sections are listed, then every view below has its own named section with its fidelity mark, and none is missing or folded into another. Full fidelity (Epic 1): crawl sets list with unfinished-crawl, running, stale-scores and not-measured badges (item 1, ui-crawl-sets-list); state detail with the screenshot overlay and fold line (2, ui-state-detail); viewport switcher (3, ui-viewport-switcher); viewport compare side by side with its no-match and several-matches states (3, ui-viewport-compare); metric tree panel (4, ui-metric-tree-panel); States table (5, ui-states-table); the Measure / re-measure action states: idle, queued, running with progress, cancel requested, cancelled, done and one per JobErrorCode (5, ui-measure-action); app overview (6, ui-app-overview); crawl progress and queue with start/resume (7, ui-crawl-progress); priorities editor (8, ui-priorities-editor); features table with flows-mode results including not-found (9, ui-features-view); flows table and flow detail including the joined-flow seam and the engine A/B columns (10, ui-flows, ui-engine-ab); suggestions panel including the rejected list (11, ui-suggestions-panel); the control-box overlay layer (12); the app shell and the job progress page (ui-scaffold-guards); app graph view with colour-by and filters (18, ui-graph-view, ui-graph-color-filter). Wireframe only (Epic 2): a11y and contrast overlay layers (12); calibration-set inspector (13); calibration review with derive and accept (14); SEQ rating prompt (15); people's-ease columns (16); ratings and comments list including orphaned (17); Visual A/B (18)."
+  - "Given the brief, when its cross-view rules section is read, then it pins: (a) a 'relative' within-set quantile palette per leaf, labelled 'relative', visibly distinct from the calibrated score palette, both colourblind-safe with a legend and hex values listed; (b) a family-grouped column picker with presets Overview, Items, Structure, Flows and at most 7 information groups per view; (c) family and complexity columns reading 'not yet calibrated' and leaves 'uncalibrated' with 'basic average' labelling; (d) ScreenshotOverlay layers each with a pattern or outline style (never colour alone), keyboard-focusable boxes, a parallel text list and a legend per layer; (e) viewport switcher states match, no match ('no same-route state in <viewport>') and several matches (chooser), labelled 'same route'; (f) long-action states queued, running with progress, cancel requested, cancelled, done, and one message per JobErrorCode (stale-graph, lock-held, invalid-config, not-found, running, cancelled, crashed, internal), never raw stderr."
+  - "Given the brief, when the route map section is read, then every Epic 1 view names its Next.js route (default: the outline Part 4 routes) and the components it uses (ScoreScale, MetricTree, ScreenshotOverlay, ViewportSwitcher, Badges, JobProgress, ColumnPicker)."
+  - "[SEC MIN-4] Given the pre-exec security:plan-audit verdict at .pHive/specialist-phases/security:plan-audit/ui-complexity-scoring/verdict.md, when the UI-scope re-check ends, then .pHive/design/ariadne-ui-g1/security-recheck.md exists (the story is not done without it) with reviewer 'security-reviewer', a date, the verdict path, and one row per acceptance criterion the verdict requires for its major findings (two for MAJ-1: headers on every response, cross-origin framing; two for MAJ-2: check-bind cases for `ariadne ui`, no host option or environment override), each quoting the matching AC prefixed [SEC MAJ-1] or [SEC MAJ-2] in .pHive/epics/ui-complexity-scoring/stories/ui-scaffold-guards.yaml with result 'present' or 'missing'. It records nothing else: no new findings and no verdict."
+  - "[SEC MIN-4] Given the re-check, when any of the four major-finding ACs is missing from ui-scaffold-guards.yaml, then .pHive/design/ariadne-ui-g1/security-recheck.md says 'blocked' and names the missing AC, this story is not done, and ui-scaffold-guards (step 1d) does not start."
+  - "Given the commit, when `git show --stat` is read, then only files under .pHive/design/ changed (no ui/, src/ or docs/ edits)."
+steps:
+  - {id: research, description: "Collect the inputs for the brief: the G1 view list, the cross-view rules and every contract the views display (C2 ScoresFile/SetScoresFile, C3 ScoredSubject, C7 features/walkthroughs, C9 JobStatus/JobErrorCode, C10 CrawlSetManifest, C11 ReadApi/SnapshotSummary); read /pantheon/code/portunus/ui (app/globals.css, app/components, layout.tsx) as the Pantheon visual reference since Ariadne has no brand system", agent: ui-designer}
+  - {id: ui-design, description: "Run ONE /design invocation: `/design --topic ariadne-ui-g1 --from-plan <brief covering all 18 G1 items, fidelity per item, cross-view rules, route map>`. Complete the wireframe-protocol touchpoints with the founder (rendition choice, brief sign-off). Do not split into several /design runs", agent: ui-designer, delegates_to: design, depends_on: [research]}
+  - {id: security-plan-audit, description: "UI-scope re-check only (the security:plan-audit already ran; verdict at .pHive/specialist-phases/security:plan-audit/ui-complexity-scoring/verdict.md): read the verdict's MAJ-1 and MAJ-2 acceptance criteria, find each in ui-scaffold-guards.yaml by its [SEC MAJ-1] / [SEC MAJ-2] prefix, and write .pHive/design/ariadne-ui-g1/security-recheck.md with present/missing per AC", agent: security-reviewer, depends_on: [research]}
+  - {id: handoff-check, description: "Verify the ACs: index.yaml entry and paths exist, 18 item sections with fidelity marks, every named view in the view-list AC present (priorities editor, crawl progress, app overview, features, suggestions with rejected, flows, metric tree panel, viewport compare, Measure action states, the Epic 2 wireframe-only views), cross-view rules, route map, and the UI-scope re-check recorded in security-recheck.md with all four major-finding ACs present", agent: ui-designer, depends_on: [ui-design, security-plan-audit]}
+  - {id: integrate, description: "Commit .pHive/design/ to feat/ui-complexity-scoring", agent: ui-designer, depends_on: [handoff-check]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite, ui: "Next.js 16 standalone (portunus pins next 16.3.0), React 19"}
+  key_files:
+    - {path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md, purpose: "Gate G1 brief (pre-calibration colour, columns, overlay, switcher, long actions), contracts C1-C11, Part 4 UI file manifest and routes"}
+    - {path: .pHive/epics/ui-complexity-scoring/docs/vertical-plan.md, purpose: "the 18-item G1 view list and the G1 gate table"}
+    - {path: /pantheon/code/portunus/ui/app/globals.css, purpose: "Pantheon UI visual reference (tokens, type, spacing)"}
+    - {path: /pantheon/code/portunus/ui/app/components/, purpose: "Pantheon component patterns (badges, drawers, state pills)"}
+    - {path: /pantheon/code/portunus/ui/proxy.ts, purpose: "security reference: write guard that Ariadne extends to all methods"}
+    - {path: /pantheon/code/portunus/ui/lib/portunus.ts, purpose: "security reference: CLI spawned with an argv array, no shell"}
+    - {path: /pantheon/code/portunus/ui/scripts/check-bind.mjs, purpose: "security reference: bind assertion script"}
+files_to_modify:
+  - {file: .pHive/design/ariadne-ui-g1/brief.md, change: "NEW (by /design): structured brief for all 18 views, fidelity per item, cross-view rules, route map"}
+  - {file: .pHive/design/ariadne-ui-g1/wireframe.f0, change: "NEW (by /design): wireframes (or wireframe.txt ASCII fallback)"}
+  - {file: .pHive/design/ariadne-ui-g1/v1.png, change: "NEW (by /design): selected rendition export(s)"}
+  - {file: .pHive/design/ariadne-ui-g1/selected.txt, change: "NEW (by /design)"}
+  - {file: .pHive/design/ariadne-ui-g1/security-recheck.md, change: "NEW: UI-scope re-check that the [SEC MAJ-1] and [SEC MAJ-2] ACs are present in ui-scaffold-guards (reviewer, date, verdict path, one row per AC); not a verdict"}
+  - {file: .pHive/design/index.yaml, change: "NEW or appended: briefs[] entry topic ariadne-ui-g1 with linked_story ui-design-pass"}
+code_examples:
+  - title: "The portunus write guard Ariadne must extend to every method (security reference)"
+    file: /pantheon/code/portunus/ui/proxy.ts
+    snippet: |
+      const SAFE_METHODS = new Set(["GET", "HEAD"]);
+      export function proxy(req: NextRequest) {
+        if (SAFE_METHODS.has(req.method)) {
+          return NextResponse.next();
+        }
+        const host = req.headers.get("host") ?? "";
+        const origin = req.headers.get("origin");
+        if (origin !== null && !isSameOrigin(origin, host)) {
+          return reject(403, "cross-origin request rejected");
+        }
+design_decisions:
+  - {decision: "Exactly one /design invocation, topic slug `ariadne-ui-g1`, covering all 18 items; flows between views (list -> state detail -> switcher; table -> tree panel; Measure -> job progress) are part of the same brief.", rationale: "Design §3b #11 and the founder's G1 rule: one pass, no second UI gate."}
+  - {decision: "Fidelity: full for items 1-11, item 12's control-box layer and the App graph (S3); wireframe for items 13-17, item 12's a11y/contrast layers and Visual A/B.", rationale: "Outline Gate G1: Epic 2 views are re-reviewed at Epic 2's planning gate."}
+  - {decision: "No brand system exists; the visual language follows the Pantheon UI pattern in /pantheon/code/portunus/ui (default theme only, no theming work).", rationale: "Pantheon gods share the Portunus/Mnemosyne UI pattern; default theme only is a locked decision."}
+  - {decision: "Before calibration, raw-leaf cells use the 'relative' within-set quantile palette (computed per leaf across the set's members at the selected viewport class and scope); the calibrated score palette is used only for calibrated cells once a curves version is selected; both palettes must be distinguishable under deuteranopia, protanopia and tritanopia and each view shows a legend.", rationale: "Outline G1 brief and R26: a rank must never be mistaken for a score."}
+  - {decision: "[SEC MIN-4] The security sign-off of record is the pre-exec security:plan-audit verdict at .pHive/specialist-phases/security:plan-audit/ui-complexity-scoring/verdict.md; resolution.md beside it maps each finding to story ACs. This gate adds only .pHive/design/ariadne-ui-g1/security-recheck.md, the UI-scope re-check that the two major findings' ACs are present in ui-scaffold-guards. The UI is loopback-only with no host-rebind override in Epic 1.", rationale: "Verdict MIN-4: the path .pHive/design/ariadne-ui-g1/security-plan-audit.md never existed, so a gate that pointed at it resolved to nothing. One verdict, one location; the gate only confirms the plan carries it."}
+  - {decision: "DO NOT write code under ui/, src/ or docs/, create design tokens files, or run /design-review here.", rationale: "Design and audit only; implementation is 1d onward, critique is a separate skill."}
+cross_cutting:
+  - {concern: documentation, action: "The design brief and security-recheck.md under .pHive/design/ariadne-ui-g1/ are this gate's docs of record; the security findings of record are in .pHive/specialist-phases/security:plan-audit/ui-complexity-scoring/verdict.md, whose ACs in ui-scaffold-guards and ui-read-lib-bridge carry the D8 (UI data access, security) text those stories write into docs/decisions.md. No repo docs change in this story."}
+  - {concern: security, action: "Verdict MIN-4: the security sign-off references the real verdict (.pHive/specialist-phases/security:plan-audit/ui-complexity-scoring/verdict.md); this gate records only the UI-scope re-check that the [SEC MAJ-1] and [SEC MAJ-2] ACs are present in ui-scaffold-guards, in .pHive/design/ariadne-ui-g1/security-recheck.md."}
+risks:
+  - {severity: medium, description: "18 views in one pass is a large brief; Epic 2 detail could crowd out Epic 1 fidelity.", mitigation: "Fidelity marks per item; Epic 2 items stay wireframe; route map limited to Epic 1 views."}
+  - {severity: medium, description: "R26: the 'relative' colour is read as a complexity score.", mitigation: "Distinct palette, 'relative' label and legend pinned in the brief; verified again in ui-states-table (3a)."}
+  - {severity: high, description: "R15/H6: an unaudited write path or a GET exposing screenshots without a Host check.", mitigation: "The pre-exec security:plan-audit verdict covers every write path and maps each finding to story ACs ([SEC ...]); this gate re-checks that the two major ones are present in ui-scaffold-guards before 1d starts."}
+  - {severity: low, description: "The wireframe-protocol touchpoints block on the founder.", mitigation: "Expected for a gate; the story has no dependencies so it can start immediately."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/vertical-plan.md
+    relevant_excerpt: |
+      G1 view list: 1 Crawl sets list (unfinished-crawl, stale-scores badges); 2 State detail with screenshot
+      overlay and fold line; 3 Viewport switcher and side-by-side compare; 4 Metric-tree panel; 5 States table
+      with Measure / re-measure; 6 App overview; 7 Crawl progress and queue with start/resume (enqueue);
+      8 Priorities editor; 9 Features table with flows-mode results incl. not-found; 10 Flows table and Flow
+      detail incl. joined-flow seam; 11 Suggestions panel incl. rejected; 12 A11y and contrast overlays;
+      13 Calibration-set inspector; 14 Calibration review with derive and accept; 15 SEQ rating prompt;
+      16 People's-ease columns; 17 Ratings and comments list incl. orphaned; 18 Stretch: Visual A/B, App graph.
+      Cross-cutting: axe-clean UI, colourblind-safe score scale with legend, "basic average" / "uncalibrated" labelling.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      Pre-calibration colour. Until a curves version is selected, cells are coloured by a within-set quantile per
+      leaf, labelled "relative". The palette is visibly distinct from the calibrated-score palette.
+      Columns. A column picker grouped by family, with presets (e.g. "Overview", "Items", "Structure", "Flows").
+      Views show at most 7 information groups at once.
+      ScreenshotOverlay. Encoding never relies on colour alone: each layer uses a pattern or outline style. Boxes
+      are keyboard-focusable, with a parallel text list of the same items. Each layer has its own legend.
+      Viewport switcher. Designed states for a match, no match ("no same-route state in tablet") and several matches.
+      Long actions (Measure, enqueue, and Epic 2's derive/accept). Designed states for queued, progress, cancel,
+      and each JobErrorCode, all driven by the jobs registry (C9).
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      The security review signs off: loopback bind, the Host check on all methods, path traversal, read-lib
+      packaging, and every UI write path (measure, enqueue, cancel, priorities, accept/reject, and Epic 2's
+      derive/accept and rate). It must resolve before ui-scaffold-guards.
+      R15: every write goes fetch -> API route -> host-guard (same origin, JSON content type, loopback Host) ->
+      schema validation -> spawn('ariadne', [...args]) with no shell. Free text is one argument, length-bounded,
+      with control characters rejected. The CLI validates again.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export type JobErrorCode = 'stale-graph' | 'lock-held' | 'invalid-config' | 'not-found'
+        | 'running' | 'cancelled' | 'crashed' | 'internal';
+      export interface JobStatus { id: string; kind: JobKind;
+        state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'; cycle: number; ...
+        cancelRequested: boolean; ... error: { code: JobErrorCode; message: string } | null;
+        progress: { phase: string; done: number; total: number | null;
+                    frontier?: number; states?: number; coverage?: CoverageCounts } | null; ... }
+  - path: /home/mdostal/.claude/plugins/cache/plugin-hive/plugin-hive/2.16.0/skills/design/SKILL.md
+    relevant_excerpt: |
+      briefs:
+        - topic: "<topic>"
+          surface_kind: "screen | flow | component | marketing"
+          brief_path: ".pHive/design/<topic>/brief.md"
+          wireframe_path: ".pHive/design/<topic>/wireframe.f0"
+          export_paths:
+            - ".pHive/design/<topic>/v1.png"
+          selected_rendition: 1
+          source: "standalone | plan-delegated"

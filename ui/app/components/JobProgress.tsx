@@ -1,0 +1,260 @@
+"use client";
+// JobProgress: every designed state of a long action (G1 brief, rule (f)): queued, running with
+// progress, cancel requested, cancelled, done, and failed per JobErrorCode. Two sizes: "inline"
+// under the button that started the job, and "full" on /jobs/[id]. It renders only the designed
+// texts in lib/job-messages.ts, never error.message or stderr (the projection it gets has none).
+// The state comes from useJob(); ui-crawl-progress (2b) and ui-measure-action (3a) reuse both.
+import { useState } from "react";
+import type { JobErrorCode } from "../../../src/jobs.ts";
+import { ERROR_TEXT, KIND_LABEL, STATE_TEXT, type JobAction } from "@/lib/job-messages";
+import { jobLabel, jobView, type JobView } from "@/lib/job-view";
+import type { PublicJob } from "@/lib/public-job";
+import { Icon, type IconName } from "./Icon";
+
+const BADGE: Record<JobView, { icon: IconName; className: string }> = {
+  queued: { icon: "clock", className: "badge-queued" },
+  running: { icon: "play", className: "badge-running" },
+  "cancel-requested": { icon: "circle-dashed", className: "badge-cancel-requested" },
+  cancelled: { icon: "square", className: "badge-cancelled" },
+  done: { icon: "check", className: "badge-done" },
+  failed: { icon: "alert-triangle", className: "badge-failed" },
+};
+
+export function JobBadge({ job }: { job: PublicJob }) {
+  const b = BADGE[jobView(job)];
+  return (
+    <span className={`badge ${b.className}`}>
+      <Icon name={b.icon} />
+      {jobLabel(job)}
+    </span>
+  );
+}
+
+function seconds(from: string | null, to: string | null): number | null {
+  if (!from || !to) return null;
+  const ms = Date.parse(to) - Date.parse(from);
+  return Number.isFinite(ms) && ms >= 0 ? Math.round(ms / 1000) : null;
+}
+
+function ProgressBar({ job }: { job: PublicJob }) {
+  const p = job.progress;
+  const total = p && typeof p.total === "number" && p.total > 0 ? p.total : null;
+  if (p && total !== null) {
+    const done = Math.max(0, Math.min(p.done, total));
+    const pct = (done / total) * 100;
+    return (
+      <div className="job-bar-row">
+        <div
+          className="job-bar"
+          role="progressbar"
+          aria-label="Job progress"
+          aria-valuemin={0}
+          aria-valuemax={total}
+          aria-valuenow={done}
+        >
+          <svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+            <rect className="track" x="0" y="0" width="100" height="8" />
+            <rect className="fill" x="0" y="0" width={pct} height="8" />
+          </svg>
+        </div>
+        <span className="job-count">
+          {done} of {total}
+        </span>
+      </div>
+    );
+  }
+  const text = p
+    ? `${p.states ?? p.done} states explored${typeof p.frontier === "number" ? ` · frontier ${p.frontier}` : ""}`
+    : "Starting";
+  return (
+    <div className="job-bar-row">
+      <div className="job-bar" role="progressbar" aria-label="Job progress" aria-valuetext={text}>
+        <svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect className="track" x="0" y="0" width="100" height="8" />
+          <rect className="sweep" x="0" y="0" width="30" height="8" />
+        </svg>
+      </div>
+      <span className="job-count">{text}</span>
+    </div>
+  );
+}
+
+export interface JobProgressProps {
+  job: PublicJob;
+  size?: "full" | "inline";
+  /** A cancel POST is in flight. */
+  cancelling?: boolean;
+  /** The code of a failed cancel; its designed title and message are shown. */
+  cancelError?: JobErrorCode | null;
+  onCancel?: () => void;
+  /** Supplied by the view that can start the job again (measure, crawl); without it "Run again" is not shown. */
+  onRunAgain?: () => void;
+  /** Supplied by the crawl views; without it "Resume" is not shown. */
+  onResume?: () => void;
+}
+
+export function JobProgress({ job, size = "full", cancelling = false, cancelError = null, onCancel, onRunAgain, onResume }: JobProgressProps) {
+  const view = jobView(job);
+  const [copied, setCopied] = useState(false);
+  const logPath = `jobs/${job.id}.log`;
+
+  const actionFor = (a: JobAction) => {
+    switch (a) {
+      case "run-again":
+        return onRunAgain ? (
+          <button key={a} type="button" className="btn" onClick={onRunAgain}>
+            Run again
+          </button>
+        ) : null;
+      case "resume":
+        return onResume ? (
+          <button key={a} type="button" className="btn" onClick={onResume}>
+            Resume
+          </button>
+        ) : null;
+      case "see-progress":
+        return (
+          <a key={a} className="btn" href="/progress">
+            See Crawl progress
+          </a>
+        );
+      case "open-running":
+        return (
+          <a key={a} className="btn" href="/progress">
+            Open the running job
+          </a>
+        );
+      case "back-to-sets":
+        return (
+          <a key={a} className="btn" href="/">
+            Back to Crawl sets
+          </a>
+        );
+      case "copy-log":
+        return (
+          <button
+            key={a}
+            type="button"
+            className="btn"
+            onClick={() => {
+              navigator.clipboard?.writeText(logPath).then(
+                () => setCopied(true),
+                () => setCopied(false),
+              );
+            }}
+          >
+            Copy log path
+          </button>
+        );
+    }
+  };
+
+  let message: string;
+  let actions: JobAction[] = [];
+  switch (view) {
+    case "queued":
+      message = STATE_TEXT.queued.message;
+      break;
+    case "running":
+      // The full size shows the phase in its facts line; the inline size has no facts line.
+      message = !job.progress ? "Starting." : size === "inline" ? `Phase: ${job.progress.phase}` : "";
+      break;
+    case "cancel-requested":
+      message = STATE_TEXT.cancelRequested.message;
+      break;
+    case "cancelled":
+      message = STATE_TEXT.cancelled.message;
+      actions = ["run-again"];
+      break;
+    case "done": {
+      const s = seconds(job.startedAt, job.finishedAt);
+      message = s === null ? "Finished." : `Finished in ${s} s.`;
+      break;
+    }
+    case "failed": {
+      const t = ERROR_TEXT[job.error?.code ?? "internal"];
+      message = t.message;
+      actions = t.actions;
+      break;
+    }
+  }
+
+  const canCancel = view === "queued" || view === "running";
+  const showCancel = canCancel || view === "cancel-requested";
+  const cancelDisabled = !canCancel || cancelling;
+  const p = job.progress;
+
+  return (
+    <section className={`job-progress panel ${size}`} aria-label="Job status">
+      {size === "inline" && (
+        <p className="job-message">
+          <JobBadge job={job} />
+        </p>
+      )}
+      {size === "full" && (
+        <dl className="job-meta">
+          <div>
+            <dt>Kind</dt>
+            <dd>{KIND_LABEL[job.kind] ?? job.kind}</dd>
+          </div>
+          {p && (
+            <div>
+              <dt>Phase</dt>
+              <dd>{p.phase}</dd>
+            </div>
+          )}
+          {job.member && (
+            <div>
+              <dt>Member</dt>
+              <dd>{job.member}</dd>
+            </div>
+          )}
+          <div>
+            <dt>Cycle</dt>
+            <dd>{job.cycle}</dd>
+          </div>
+        </dl>
+      )}
+      {view === "failed" && <p className="job-error-title">{ERROR_TEXT[job.error?.code ?? "internal"].title}</p>}
+      {message && <p className="job-message">{message}</p>}
+      {(view === "running" || view === "cancel-requested") && <ProgressBar job={job} />}
+      {p && (view === "running" || view === "cancel-requested") && (p.frontier !== undefined || p.coverage) && (
+        <p className="job-details">
+          {[
+            typeof p.frontier === "number" ? `frontier ${p.frontier}` : null,
+            typeof p.states === "number" ? `states ${p.states}` : null,
+            p.coverage ? `complete ${p.coverage.complete} · partial ${p.coverage.partial} · unexplored ${p.coverage.unexplored}` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
+      {(showCancel || actions.length > 0) && (
+        <div className="job-actions">
+          {showCancel && (
+            <button
+              type="button"
+              className="btn"
+              aria-disabled={cancelDisabled ? "true" : undefined}
+              onClick={() => {
+                if (!cancelDisabled && onCancel) onCancel();
+              }}
+            >
+              {view === "cancel-requested" ? "Cancel requested" : "Cancel"}
+            </button>
+          )}
+          {actions.map(actionFor)}
+          {copied && <span role="status">Copied {logPath}</span>}
+        </div>
+      )}
+      {cancelError && (
+        <p className="job-message" role="alert">
+          <strong>{ERROR_TEXT[cancelError].title}.</strong> {ERROR_TEXT[cancelError].message}
+        </p>
+      )}
+      <p className="sr-only" aria-live="polite">
+        {`Job ${jobLabel(job).toLowerCase()}`}
+      </p>
+    </section>
+  );
+}

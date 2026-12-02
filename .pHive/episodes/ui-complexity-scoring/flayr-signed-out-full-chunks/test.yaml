@@ -1,0 +1,15 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T08:18:22Z"
+artifacts: [docs/runs/2026-11-24-flayr-signed-out-full-chunks.md, docs/runs/README.md]
+notes: >-
+  Done check (story AC command via lane-env.sh measure) on set flayr-signed-out-set-20261201T220412Z:
+  desktop-20261201T220418Z 5 98; tablet-20261201T223424Z 5 113; mobile-20261201T230427Z 5 100.
+  Every member completed >= 5; min across members 5 (target 5): met. appVersion
+  vercel:dpl_Eo9rYweY3ZzSwDNMofPn9spwdvyf on every checkpoint and snapshot, no appVersionChanges.
+  Safety from each graph.json: 0 activated destructive/form-submit/session/download edges;
+  blockedRequests 6483 / 5899 / 7397; robots 200, honoured, no opt-out, disallowedHits 0.
+  R3: per-member checkpointSec/timeSec 0.0006 / 0.0012 / 0.0047; worst-case last-chunk bound 0.0586
+  (< 0.10); per-chunk JobStatus.checkpointSec lost with the removed job. No frontier-only-checkpoint story.
+  Full test suite on 95add09 (lane lock, not the machine lock): 1136 passed, 0 failed (run 1 cut at
+  1 h after 19 files, 341 passed; remaining 52 files rerun, 795 passed).

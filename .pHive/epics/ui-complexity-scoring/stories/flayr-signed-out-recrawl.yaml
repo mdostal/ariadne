@@ -1,0 +1,125 @@
+id: flayr-signed-out-recrawl
+epic: ui-complexity-scoring
+title: Re-crawl flayr.social signed-out as a 3-viewport crawl set on dragon in polite scheduled sessions; commit summaries to docs/runs/
+status: complete
+complexity: low
+methodology: bdd
+step: 1c
+core: true
+depends_on: [viewport-presets-crawl-sets, collector-structure-facts, robots-txt-respect, excluded-route-edges, crawl-unrouted-request-block]
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: crawl.flayr_set_members_finished
+  direction: up
+  unit: count
+  baseline: 0
+  target: 3
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Count the members in runs/sets/<setId>/set.json whose status is complete or budget-exhausted and that have a committed docs/runs/<date>-flayr-signed-out-<viewport>.md summary"
+  verify_at: test
+  owner: tester
+description: |
+  Operational story: run the first real v2 crawl set of flayr.social signed-out at desktop 1440x900,
+  tablet 768x1024 and mobile 390x844 on dragon, in resumable `--session-limit` sessions under a
+  documented manual schedule (the run queue only arrives in 2a), and commit the per-member summaries
+  with per-step timings and storage sizes under `docs/runs/`.
+  It exercises, on real data, every Epic 1 capture policy that has landed: screenshots (1a), structure
+  facts, robots.txt and excluded/robots blocked edges (1b), and the crawl-set runner (C10
+  CrawlSetManifest, C1 RobotsMeta, CrawlStats.screenshotSec/checkpointSec).
+  The timings size the 2a full-mode chunk budgets (`flayr-signed-out-full-chunks`, R3) and the state
+  counts are compared with the 2026-11-17 runs (104 desktop, 113 phone) so a large drop is explained,
+  not accepted (outline F5). Robots: honoured by default; a reasoned opt-out is allowed only because
+  flayr is our own target (design §3b #7, R5).
+  The only tracked files it changes are `configs/flayr-signed-out.json` and `docs/runs/`.
+acceptance_criteria:
+  - "Given https://flayr.social/robots.txt fetched once (curl through scripts/env.sh, UA 'Ariadne-crawler'), when it allows the paths the 2026-11-17 runs explored, then configs/flayr-signed-out.json keeps safety.respectRobots true; when it disallows them or returns 5xx, then respectRobots is false with a non-empty safety.robotsOptOutReason naming flayr as our own target, and `ariadne crawl` config validation passes either way."
+  - "Given the updated config, when the set is crawled with `scripts/env.sh npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewports desktop,tablet,mobile --session-limit 900` and resumed with `--resume-set <setId>` until done, then runs/sets/<setId>/set.json has status 'complete' and three members whose status is 'complete' or 'budget-exhausted', and every member graph.json has schemaVersion 2, crawlSet = setId, the right viewport.class and a non-null snapshot.robots."
+  - "Given each member graph, when checked with a one-off node script, then no edge with a non-null risk has activated true, stats.blockedRequests > 0, every State.screenshot path exists under the run dir, and no password field is visible unmasked in a sampled screenshot of a page with a password input (if any page has one)."
+  - "Given the sessions, when they ran, then each started only through scripts/env.sh, at most one Ariadne crawl ran at a time (machine lock), politeness.actionDelayMs stayed 1000, and the run directories, screenshots, TMPDIR and caches are all under /pantheon (nothing new in /home/mdostal, /tmp or /root)."
+  - "Given the finished set, when the summaries are written, then docs/runs/<YYYY-MM-DD>-flayr-signed-out-{desktop,tablet,mobile}.md exist (from `ariadne summarize`), each with an appended 'Timings and storage' table: sessions, elapsedSec, actionsPerformed, states, sec per state, screenshotSec total and per state, checkpointSec total and per state, robots.disallowedHits, blocked edges by kind (including robots and excluded), and `du -sb` of screens/."
+  - "Given docs/runs/README.md, when updated, then it has three new index rows, a 'Manual schedule (until the 2a queue)' section with the exact commands, session length and gap rules, and a comparison note: state counts vs 2026-11-17 desktop 104 and phone 113; any drop above 25% for the same class is explained (robots, excluded edges, viewport size) in that note."
+  - "Given the commit, when `git status` and `git show --stat` are read, then only configs/flayr-signed-out.json and docs/runs/ changed, no file under runs/ is tracked, and docs/runs/ contains no image files."
+steps:
+  - {id: research, description: "Fetch flayr robots.txt once; read docs/runs/README.md and the 2026-11-17 summaries, configs/flayr-signed-out.json, the crawl --viewports/--resume-set usage in README (from viewport-presets-crawl-sets), safety.respectRobots/robotsOptOutReason validation (from robots-txt-respect), and scripts/env.sh", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before running: robots decision rule, set completion, per-member safety checks, host rule, summary contents, commit scope", agent: tester, depends_on: [research]}
+  - {id: implement, description: "Update configs/flayr-signed-out.json (robots decision, screenshots.maskSelectors []), run the sessions on dragon per the schedule, write the three summaries with timings and storage, update docs/runs/README.md", agent: developer, depends_on: [behavior-spec]}
+  - {id: test, description: "Run the per-member check script (node --import tsx, scripts/env.sh) over the three graph.json files and the host-rule check; confirm `scripts/env.sh npm test` still passes with the edited config", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Check the robots decision and reason, summaries vs graph stats, comparison note, no runs/ or images committed, nothing outside /pantheon", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite}
+  key_files:
+    - {path: configs/flayr-signed-out.json, purpose: "target config: budget 150 states / 1800 s, actionDelayMs 1000, excludeRoutes ^/api/ and ^/sign-out"}
+    - {path: docs/runs/README.md, purpose: "run index table and notes on the 2026-11-17 runs (coverage, heaviest screens, known noise)"}
+    - {path: docs/runs/2026-11-17-flayr-signed-out-desktop.md, purpose: "format of a summary; baseline counts (104 states, 1171 edges)"}
+    - {path: docs/runs/2026-11-17-flayr-signed-out-phone.md, purpose: "baseline counts for the mobile class (113 states)"}
+    - {path: scripts/env.sh, purpose: "host-rule environment (from host-rule-env): TMPDIR, ARIADNE_HOME, Playwright and npm caches under /pantheon"}
+    - {path: src/summary.ts, purpose: "`ariadne summarize` output (reads v2)"}
+files_to_modify:
+  - {file: configs/flayr-signed-out.json, change: "safety.respectRobots (+ safety.robotsOptOutReason only if opting out); screenshots { enabled: true, maskSelectors: [] }; budget, politeness, excludeRoutes unchanged"}
+  - {file: docs/runs/<YYYY-MM-DD>-flayr-signed-out-desktop.md, change: "NEW: summarize output + Timings and storage table"}
+  - {file: docs/runs/<YYYY-MM-DD>-flayr-signed-out-tablet.md, change: "NEW: summarize output + Timings and storage table"}
+  - {file: docs/runs/<YYYY-MM-DD>-flayr-signed-out-mobile.md, change: "NEW: summarize output + Timings and storage table"}
+  - {file: docs/runs/README.md, change: "three index rows, manual schedule section, comparison note with the 2026-11-17 runs, robots status"}
+code_examples:
+  - title: "Current flayr config politeness and exclusions (kept unchanged)"
+    file: configs/flayr-signed-out.json
+    snippet: |
+      "politeness": {
+        "actionDelayMs": 1000,
+        "settleTimeoutMs": 5000,
+        "navigationTimeoutMs": 30000,
+        "maxLoadAvg": 30,
+        "loadWaitSec": 60
+      },
+      "excludeRoutes": ["^/api/", "^/sign-out"],
+design_decisions:
+  - {decision: "Keep the 2026-11-17 budget (maxStates 150, timeLimitSec 1800 per member, maxDepth 5, perRouteCap 6) and do not apply the carousel allowPatterns/ignoreSelectors tuning noted in docs/runs/README.md.", rationale: "Like-for-like comparison with the baseline; tuning is a separate, deliberate change."}
+  - {decision: "Sessions are `--session-limit 900` (two or more sessions per member), resumed with `--resume-set <setId>`; one session at a time; a gap of at least 10 minutes between sessions; start a session only when dragon's 1-minute load is below 30 (the crawler also waits on maxLoadAvg).", rationale: "Proves resumability on real data and yields chunk timings for 2a; politeness on a shared host."}
+  - {decision: "Robots rule: honour robots.txt unless it disallows a path the 2026-11-17 runs explored or returns 5xx; only then opt out with reason 'flayr is our own target (founder-owned); robots.txt <status/rule> would block the signed-out baseline'.", rationale: "Design §3b #7 allows a reasoned opt-out for our own targets only (R5)."}
+  - {decision: "maskSelectors stays [] (signed-out marketing pages show no personal data); the always-on password mask from screenshot-capture still applies.", rationale: "No signed-in or third-party exposure in this story (that is Epic 2 G2/G3)."}
+  - {decision: "Do not run `ariadne measure` or `breakpoints` here, and never commit runs/ or screenshots.", rationale: "Not dependencies of this story; runs/ is git-ignored and docs/runs never embeds screenshots (outline Security)."}
+  - {decision: "DO NOT edit src/, test/, docs/decisions.md, README.md or any other config; DO NOT crawl dev.flayr.social or any signed-in role. The per-member check script lives in scratch (/pantheon/scratch/ariadne/flayr-recrawl/) and is deleted afterwards.", rationale: "Operational scope only (bounded slice: configs/flayr-signed-out.json + docs/runs/); signed-in flayr is Epic 2 step 7 under gate G3."}
+cross_cutting:
+  - {concern: crawl-safety, action: "Real-target crawl: blockMutatingRequests stays true, actionDelayMs 1000, maxLoadAvg 30, one crawl per machine via the lock, robots honoured or opted out with a recorded reason; verify per member that no risky edge was activated and report blocked counts by kind in each summary."}
+  - {concern: documentation, action: "docs/runs/ three summaries + docs/runs/README.md index rows, manual schedule section, comparison note and flayr's robots status (honoured, or opted out with the reason). docs/decisions.md is NOT edited here (keeps the bounded slice disjoint; D11 already covers the opt-out rule)."}
+risks:
+  - {severity: medium, description: "R5: flayr robots.txt or a 5xx fails closed and blocks the crawl.", mitigation: "Own-target opt-out with a recorded reason; robots status visible in Snapshot.robots and the summary."}
+  - {severity: medium, description: "Full-page WebP at three viewports uses more disk than expected.", mitigation: "Runs stay under /pantheon; du -sb of screens/ recorded per member so retention can be planned."}
+  - {severity: low, description: "flayr.social is down or redeployed mid-set (members see different app versions).", mitigation: "appVersion is recorded per member; note any mismatch in the README note; re-run the affected member."}
+  - {severity: low, description: "Large state-count drop vs 2026-11-17 hides a regression (F5).", mitigation: "Comparison note with a 25% threshold that must be explained."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      configs/flayr-signed-out.json records respectRobots, or false with a reason if flayr's robots.txt blocks
+      the crawl, plus mask selectors. docs/runs/ gets the 3-viewport summary with per-step timings.
+      Manual: the flayr set runs on dragon through env.sh, and its timings size the 2a chunk budgets.
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface RobotsMeta {
+        fetched: boolean; status: number | null; optOut: boolean; optOutReason: string | null;
+        crawlDelaySec: number | null; disallowedHits: number;   // the one counter of robots aborts
+      }
+      export interface CrawlStats {              // v1 fields unchanged, plus:
+        screenshotSec: number; auditSec: number | null; styleSec: number | null;
+        checkpointSec: number;                   // time spent writing checkpoint.json (R3)
+      }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      F5: we compare 1c's state counts with the 11-17 runs in the run summary, so a big drop gets
+      investigated, not accepted. Signal: Snapshot.robots status and disallowedHits in the first fixture
+      and flayr runs; state counts against the old run summaries (104 desktop, 113 phone).
+  - path: docs/runs/README.md
+    relevant_excerpt: |
+      | 2026-11-17 | flayr.social | signed-out | desktop 1280x800 | 104 | 1171 | budget-exhausted (30 min) | [desktop](2026-11-17-flayr-signed-out-desktop.md) |
+      | 2026-11-17 | flayr.social | signed-out | phone 390x844 | 113 | 1110 | budget-exhausted (30 min) | [phone](2026-11-17-flayr-signed-out-phone.md) |
+
+carryover_notes:
+  # Added during Epic 1 execution (reviews and integration); read before research.
+  - "Watch for zero-size landmarks (display:contents nav/main): collect.js skips them, so nav membership and features can degrade on flayr (triage t-010)."
+  - "robots.txt applies to our own targets too unless the config opts out with a reason; check flayr.social's robots.txt first."

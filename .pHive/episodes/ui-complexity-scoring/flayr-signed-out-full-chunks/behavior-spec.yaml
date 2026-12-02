@@ -1,0 +1,4 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-11-24T03:23:18Z"
+artifacts: [.pHive/epics/ui-complexity-scoring/specs/flayr-signed-out-full-chunks.feature]

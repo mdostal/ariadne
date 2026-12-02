@@ -1,0 +1,75 @@
+step_id: review
+status: completed
+timestamp: "2026-11-22T03:53:24Z"
+artifacts: []
+verdict: needs_optimization
+iteration: 5
+summary: >
+  Round 4 fixed the buffering regression: navigations now stream, with bytes and memory at baseline.
+  The CDP/route split has no gap among the kinds probed, and no request is handled by both layers.
+  A failed Fetch.enable fails closed. No critical or major findings. Four minor findings below.
+findings:
+  - severity: minor
+    where: src/crawler.ts:385-420 (launch), docs/decisions.md D11 "Known gaps"
+    what: >
+      Speculation rules (<script type="speculationrules">) prefetch and prerender requests are seen by
+      neither context.route nor the page's CDP session. GET /private/prerender, GET /private/sprefetch
+      and the redirect hop /r-pre -> /private/r-pre all reached the server, and a prerender of
+      /_vercel/insights/pre got past blockRequestPatterns. The prerendered page's scripts did not run,
+      so no POST, sub-resource or GET from it arrived. The safety bypass is GET-only and also happens
+      on base ddac7f0. --disable-features=Prerender2 / SpeculationRules and
+      --disable-blink-features=SpeculationRules do not turn it off.
+    fix: >
+      Add speculation-rules prefetch and prerender to D11 known gaps. Add them to
+      crawl-unrouted-request-block for both robots and blockRequestPatterns. Possible fixes: browser-level
+      Fetch interception, or an init script that drops speculationrules scripts.
+  - severity: minor
+    where: src/crawler.ts:1049-1063 (reach -> goto)
+    what: >
+      A page's own late navigation (meta refresh, JS location or Refresh header 1 s after load) into a
+      disallowed path is still never requested. With actionDelayMs 250 it races the next goto and the
+      crawl aborts with "page.goto ... interrupted by another navigation to chrome-error://". Story:
+      6/6 runs. Base: 2/6 runs (interrupted by the /private navigation instead). With the default
+      config: 0 of 8 crashes on either tree, over delays from 1.0 to 2.6 s. This is an old goto race
+      that the robots abort makes deterministic at short delays.
+    fix: >
+      Follow-up ticket: goto/reach retries once on "interrupted by another navigation" and does not
+      abort the crawl.
+  - severity: minor
+    where: src/crawler.ts:322 and 418-420
+    what: >
+      If newCDPSession or Fetch.enable throws, the crawl fails closed: it rejects at once and nothing
+      is requested. But launch() runs outside the try/finally, so the browser is never closed. A
+      library caller is left with a live Chromium. The CLI exits, so it is not affected.
+    fix: Close the browser when launch() throws after chromium.launch, as the ignoreSelectors path already does.
+  - severity: minor
+    where: src/crawler.ts:570-609 (routeMutating)
+    what: >
+      An allowlisted non-GET fetch/XHR is buffered in full with no size cap. A streamed POST response
+      (SSE, chunked chat) arrives all at once, or fails after navigationTimeoutMs. The default
+      allowlist is empty and API bodies are small.
+    fix: Optional. Cap the body at a few MB (abort beyond that) and document it in D11.
+attack_table:
+  - {probe: "1.5 GiB attachment link (default config)", story: "5.7 MB sent, Node peak RSS 196 MB (+24 MB), actionsFailed 0", base_ddac7f0: "6.6 MB, 192 MB (+9 MB)", result: pass}
+  - {probe: "page streamed over 8 s (default config)", story: "recorded as a state, no failure", base_ddac7f0: "recorded", result: pass}
+  - {probe: "first response 3xx to /private (+ %70rivate, ../, tab, backslash, 300)", result: "robots:redirect edges, no target requested; /PRIVATE/case (allowed) followed"}
+  - {probe: "redirect into blockRequestPatterns (x2)", result: "blocked:redirect edges, never requested, blockedRequests 2 (counted once each)"}
+  - {probe: "same-origin iframe src 3xx, iframe JS location 3xx, two concurrent iframe redirects (1.5 s delayed + immediate)", result: "all paused and refused, no /private requested"}
+  - {probe: "off-origin middle hop (app -> partner -> app/private)", result: "CDP paused all 3 hops, refused, robots edge"}
+  - {probe: "navigation started while another is pending (location twice)", result: "refused, robots edge, nothing requested"}
+  - {probe: "late meta refresh / JS location / Refresh header", result: "never requested; crawl abort race at 250 ms delay (minor finding 2)"}
+  - {probe: "service worker register", result: "blocked, /sw.js never requested"}
+  - {probe: "<object>/<embed> data 3xx and direct /private object", result: "paused and refused, never requested"}
+  - {probe: "speculation rules prefetch/prerender", result: "BYPASS: requested (minor finding 1)"}
+  - {probe: "popups: target=_blank allowed and redirecting, window.open, disallowed _blank href", result: "not loaded, new-tab edges with the requested URL, robots:href for the disallowed one; base recorded no new-tab edge at all"}
+  - {probe: "HEAD navigation", result: "not producible by a page; HEAD fetch is a sub-resource"}
+  - {probe: "route vs CDP split (Playwright probe)", result: "route sees only the first URL; CDP pauses every hop; no request handled by both"}
+  - {probe: "Fetch.enable throws", result: "crawl rejects in 0.08 s, zero requests (fail closed); browser leaked (minor finding 3)"}
+  - {probe: "renderer crash", result: "page unusable afterwards, so the next goto throws and the crawl aborts (fail closed); the page is never replaced, and resume re-runs launch() first"}
+  - {probe: "matcher differential vs independent regex reference", result: "50k patternMatches + 50k parseRobots/isAllowed rule sets, 0 mismatches"}
+popups_assessment: >
+  Acceptable for Epic 1. This is not a coverage regression: base never crawled popups and, in the
+  probe, recorded no new-tab edge at all. Optional follow-up ticket: treat a same-origin target=_blank
+  link as a navigate action to its href in the main page.
+round4_claims: {cdp_response_stage: verified, route_split_no_double_handling: verified, popups_not_loaded: verified, streaming_tests: verified, start_url_and_post_307_308: "verified via suite", builder_results: verified}
+tests: {npm_test: "336/336 pass", typecheck: 0, ui_build_check_trace: ok, test_e2e: "47 passed"}

@@ -1,0 +1,770 @@
+// /sets/[setId]/flows: the Flows table (G1 brief, view 10a; ui-flows). One row per flow of the crawl
+// set (config flows, accepted suggestions and joined flows; auto flows behind "Include auto flows"),
+// one column group per viewport member holding the same columns (status, then the chosen path.*
+// leaves), then the Scores group (the Path cost family and complexity, per member). With more than
+// five members, member tabs replace the side-by-side groups (rule (b): 7 groups at most).
+//
+// Context bar: curves, Columns (ColumnPicker, preset Flows), "Include auto flows (n)", "Group by
+// kind", then the legend ("relative within each viewport"). Every choice is a URL parameter (curves,
+// cols, sort, group, auto, member, page), each checked against a fixed list or the registry before use
+// and never echoed as markup.
+//
+// Reads only through @/lib/read: loadSetViewports (the members, from set.json), loadScores per shown
+// member (values, calibration, family and complexity scores, staleness, flowsError), flowQuantiles per
+// viewport class (the within-set "relative" colour), flowTimingLabel (the seconds label) and
+// listCurves. Nothing here computes a score, a quantile or a timing, and nothing is written. Per
+// request: set.json once, each shown member's scores.json once through loadScores and once through
+// flowQuantiles (parsing, scoring and quantiles are cached by content in the read library), and at
+// most FLOWS_PAGE_SIZE rows are rendered.
+//
+// ui-engine-ab (view 10c): an optional "B seconds" column in each member's group, picked from the Path
+// group as "B seconds (relative)" (in no preset's default). It shows engine B's stored total
+// (timings.B.seconds) with "relative/predicted" and engine B's label, coloured in the relative palette
+// by flowQuantiles' ENGINE_B_SECONDS_KEY rank; it is not a leaf, so it never takes the score palette.
+// A flow without timings.B reads "engine B not measured", with no colour and no error.
+//
+// Flow names come from the measure config or from crawled titles (auto flows): rendered as React text
+// nodes only. Row links are built from ids checked with isFlowId and encodeURIComponent'd.
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import {
+  ENGINE_B_SECONDS_KEY, flowQuantiles, flowTimingLabel, isFlowId, isSetId, isSnapshotId, LEAF_REGISTRY, loadSetViewports, NotFoundError,
+  type CurvesSelection, type FlowQuantiles, type FlowRecord, type LeafDef, type ScoredFamily, type ScoredSubject, type SetViewports,
+  type StaleReason, type ViewportClass,
+} from "@/lib/read";
+import { plural, text } from "@/lib/format";
+import { familiesOf, flowPresetsFor, parseCols, serializeCols, withEngineBColumn, type ColumnFamily, type Selection } from "@/lib/columns";
+import { flowLeavesOf, leafCell } from "@/lib/leaf-cells";
+import {
+  ENGINE_B_COLUMN, ENGINE_B_MISSING_TEXT, engineTiming, flowColumnLabel, flowHref, flowsErrorClass, flowsPath, flowUnit, FLOWS_PAGE_SIZE, KIND_ORDER,
+  kindTag, MAX_SIDE_BY_SIDE, totalText, type KindTag,
+} from "@/lib/flows-view";
+import { curvesParam, readCurves, readScores, selectedCurves as selectedCurvesOf, type ScoresRead } from "@/lib/scores-view";
+import { FlowKindTag, FlowStatusBadge, StaleBadge } from "../../../components/Badges";
+import { ColumnPicker } from "../../../components/ColumnPicker";
+import { ComplexityValue, FamilyValue, LeafValue } from "../../../components/LeafCells";
+import { NoValue, PlainValue, RELATIVE_EACH_VIEWPORT_TITLE, RelativeMark, ScoreScale } from "../../../components/ScoreScale";
+import { SetTabs } from "../../../components/SetTabs";
+import "../../../snapshots/[id]/states/states-table.css";
+import "./flows.css";
+
+export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Flows · Ariadne" };
+
+type SearchParams = Record<string, string | string[] | undefined>;
+
+/** The flow-level families, with engine B's optional column appended to the Path family (ui-engine-ab). */
+const FAMILIES: ColumnFamily[] = withEngineBColumn(familiesOf(LEAF_REGISTRY.leaves, "flow"));
+const PRESETS = flowPresetsFor(FAMILIES);
+const DEFAULT_SELECTION = PRESETS[0].selection as Selection;
+const DEFAULT_COLS = serializeCols(DEFAULT_SELECTION);
+const DEFS = new Map<string, LeafDef>(LEAF_REGISTRY.leaves.filter((d) => d.level === "flow").map((d) => [d.id, d]));
+const PATH_FAMILY = "path";
+const MEMBER_COL_RE = /^m(\d+):(.+)$/;
+
+// ---------- URL state ----------
+
+interface View {
+  curves: string;
+  cols: Selection;
+  sort: { col: string; dir: "asc" | "desc" } | null;
+  group: boolean;
+  auto: boolean;
+  /** The member tab (index into the set's viewports), used only with more than MAX_SIDE_BY_SIDE members. */
+  member: number;
+  page: number;
+}
+
+const first = (v: string | string[] | undefined): string | undefined => (typeof v === "string" ? v : Array.isArray(v) ? v[0] : undefined);
+
+function queryOf(v: View, over: Partial<View> = {}): URLSearchParams {
+  const p = { ...v, ...over };
+  const q = new URLSearchParams();
+  if (p.curves !== "current") q.set("curves", p.curves);
+  const cols = serializeCols(p.cols);
+  if (cols !== DEFAULT_COLS) q.set("cols", cols);
+  if (p.sort) q.set("sort", `${p.sort.col}:${p.sort.dir}`);
+  if (p.group) q.set("group", "kind");
+  if (p.auto) q.set("auto", "1");
+  if (p.member > 0) q.set("member", String(p.member));
+  if (p.page > 1) q.set("page", String(p.page));
+  return q;
+}
+
+function hrefOf(setId: string, v: View, over: Partial<View> = {}): string {
+  const q = queryOf(v, over).toString();
+  return q ? `${flowsPath(setId)}?${q}` : flowsPath(setId);
+}
+
+function Hidden({ v, omit }: { v: View; omit: string[] }) {
+  return (
+    <>
+      {[...queryOf(v).entries()]
+        .filter(([k]) => !omit.includes(k))
+        .map(([k, val]) => (
+          <input key={k} type="hidden" name={k} value={val} />
+        ))}
+    </>
+  );
+}
+
+/** A small non-negative integer from the URL, or `fallback`. */
+function intParam(raw: string | undefined, max: number, fallback: number): number {
+  if (typeof raw !== "string" || !/^\d{1,6}$/.test(raw)) return fallback;
+  const n = Number(raw);
+  return n <= max ? n : fallback;
+}
+
+// ---------- members and rows ----------
+
+interface Member {
+  /** Index in set.json's viewports (the sort-key prefix m<i>). */
+  i: number;
+  name: string;
+  viewportClass: ViewportClass;
+  size: string;
+  snapshotId: string | null;
+  scores: ScoresRead | null;
+}
+
+interface Row {
+  id: string;
+  /** The id is a flow id (isFlowId): the row links to Flow detail. */
+  linkable: boolean;
+  name: string;
+  kind: KindTag;
+  records: Map<number, FlowRecord>;
+  subjects: Map<number, ScoredSubject>;
+}
+
+const flowsOf = (m: Member): Record<string, FlowRecord> | null =>
+  m.scores?.kind === "ok" && typeof m.scores.scored.raw.flows === "object" && m.scores.scored.raw.flows !== null ? m.scores.scored.raw.flows : null;
+const flowsErrorOf = (m: Member): string | null =>
+  m.scores?.kind === "ok" && typeof m.scores.scored.raw.flowsError === "string" ? m.scores.scored.raw.flowsError : null;
+
+function rowsOf(members: Member[]): Row[] {
+  const byId = new Map<string, Row>();
+  for (const m of members) {
+    const flows = flowsOf(m);
+    if (!flows || m.scores?.kind !== "ok") continue;
+    const scored = m.scores.scored;
+    for (const [id, f] of Object.entries(flows)) {
+      if (typeof f !== "object" || f === null) continue;
+      let row = byId.get(id);
+      if (!row) {
+        row = { id, linkable: isFlowId(id), name: text(f.name) || id, kind: kindTag(f.kind, id), records: new Map(), subjects: new Map() };
+        byId.set(id, row);
+      }
+      row.records.set(m.i, f);
+      const subject = scored.flows?.[id];
+      if (subject) row.subjects.set(m.i, subject);
+    }
+  }
+  return [...byId.values()];
+}
+
+const pathFamily = (s: ScoredSubject | undefined): ScoredFamily | undefined => s?.families.find((f) => f.family === PATH_FAMILY);
+
+function sortValue(row: Row, col: string): number | string | null {
+  if (col === "name") return row.name;
+  if (col === "kind") return KIND_ORDER.indexOf(row.kind);
+  const m = col.match(MEMBER_COL_RE);
+  if (!m) return null;
+  const i = Number(m[1]);
+  const what = m[2];
+  const rec = row.records.get(i);
+  if (what === "status") return rec ? (rec.status === "resolved" ? 0 : 1) : null;
+  const subject = row.subjects.get(i);
+  if (what === "family") return pathFamily(subject)?.score ?? null;
+  if (what === "complexity") return subject?.complexity ?? null;
+  if (what === ENGINE_B_COLUMN) return rec?.status === "resolved" ? engineTiming(rec, "B")?.seconds ?? null : null;
+  const c = leafCell(flowLeavesOf(subject), DEFS.get(what), what, "page");
+  return c.kind === "value" ? c.value : null;
+}
+
+const cmpText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Rows ordered by `sort`; rows with no value ('n/a', 'failed', not found, not measured) last in both directions. */
+function sortRows(rows: Row[], sort: View["sort"]): Row[] {
+  if (!sort) return rows;
+  const keyed = rows.map((r) => ({ r, v: sortValue(r, sort.col) }));
+  keyed.sort((a, b) => {
+    const tie = cmpText(a.r.name, b.r.name) || cmpText(a.r.id, b.r.id);
+    if (a.v === null || b.v === null) return a.v === b.v ? tie : a.v === null ? 1 : -1;
+    const c = typeof a.v === "number" && typeof b.v === "number" ? a.v - b.v : cmpText(String(a.v), String(b.v));
+    return (sort.dir === "desc" ? -c : c) || tie;
+  });
+  return keyed.map((k) => k.r);
+}
+
+function sortableCols(cols: Selection, members: Member[]): Set<string> {
+  const s = new Set<string>(["name", "kind"]);
+  for (const m of members) {
+    s.add(`m${m.i}:status`);
+    for (const l of cols.leaves) s.add(`m${m.i}:${l}`);
+    if (cols.families) s.add(`m${m.i}:family`);
+    if (cols.complexity) s.add(`m${m.i}:complexity`);
+  }
+  return s;
+}
+
+function parseSort(raw: string | undefined, allowed: Set<string>): View["sort"] {
+  if (typeof raw !== "string") return null;
+  const i = raw.lastIndexOf(":");
+  const col = raw.slice(0, i);
+  const dir = raw.slice(i + 1);
+  if (i < 1 || (dir !== "asc" && dir !== "desc") || !allowed.has(col)) return null;
+  return { col, dir };
+}
+
+// ---------- cells ----------
+
+function SortTh({ col, sort, children, extra, form, className }: {
+  col: string; sort: View["sort"]; children: React.ReactNode; extra?: React.ReactNode; form: string; className?: string;
+}) {
+  const active = sort?.col === col;
+  const next = active && sort?.dir === "asc" ? "desc" : "asc";
+  return (
+    <th scope="col" aria-sort={active ? (sort?.dir === "asc" ? "ascending" : "descending") : "none"} data-sort-col={col} className={className}>
+      <span className="th-line">
+        <button type="submit" form={form} name="sort" value={`${col}:${next}`} className="sort-btn">
+          {children}
+          <span className="sr-only">, sort {next === "asc" ? "ascending" : "descending"}</span>
+        </button>
+        {extra}
+      </span>
+    </th>
+  );
+}
+
+/** Why a member has no values in its group: the designed words, or null when it has scores with flows. */
+function memberGap(m: Member): string | null {
+  if (!m.snapshotId || m.scores === null) return "not crawled";
+  if (m.scores.kind === "not-measured") return "not measured";
+  if (m.scores.kind === "unsupported") return "re-measure needed";
+  if (m.scores.kind !== "ok") return "unavailable";
+  if (flowsErrorOf(m) !== null) return "flows not measured";
+  return null;
+}
+
+/** Engine B's seconds at `m` (view 10c): the stored total to 0.1, relative-coloured by its within-set rank, or "engine B not measured". */
+function EngineBCell({ rec, m, rowId, quantiles }: { rec: FlowRecord; m: Member; rowId: string; quantiles: FlowQuantiles | null }) {
+  const t = engineTiming(rec, "B");
+  if (!t) {
+    return (
+      <td data-member={m.name} data-col={ENGINE_B_COLUMN} data-raw={ENGINE_B_MISSING_TEXT}>
+        <NoValue>{ENGINE_B_MISSING_TEXT}</NoValue>
+      </td>
+    );
+  }
+  const q = quantiles?.[ENGINE_B_SECONDS_KEY]?.[`${m.snapshotId}:${rowId}`];
+  const valueText = `${totalText(t.seconds)} ${flowUnit(ENGINE_B_COLUMN, undefined)}`;
+  return (
+    <td data-member={m.name} data-col={ENGINE_B_COLUMN} data-raw={t.seconds}>
+      <span className="cell-line">{typeof q === "number" ? <RelativeMark quantile={q}>{valueText}</RelativeMark> : <PlainValue>{valueText}</PlainValue>}</span>
+    </td>
+  );
+}
+
+function MemberCells({ row, m, leaves, quantiles }: { row: Row; m: Member; leaves: string[]; quantiles: FlowQuantiles | null }) {
+  const span = 1 + leaves.length;
+  const gap = memberGap(m);
+  if (gap !== null) {
+    return (
+      <td colSpan={span} data-member={m.name} data-col="status" className="member-start">
+        <NoValue>{gap}</NoValue>
+      </td>
+    );
+  }
+  const rec = row.records.get(m.i);
+  if (!rec) {
+    return (
+      <td colSpan={span} data-member={m.name} data-col="status" className="member-start">
+        <NoValue>no record at this member</NoValue>
+      </td>
+    );
+  }
+  if (rec.status !== "resolved") {
+    const why = Object.values(rec.leaves ?? {}).find((v) => typeof v?.error === "string")?.error;
+    return (
+      <td colSpan={span} data-member={m.name} data-col="status" data-status="not-found" className="member-start">
+        <span className="cell-line">
+          <FlowStatusBadge status="not-found" />
+          {typeof why === "string" && <span className="cell-note flow-error">{why.slice(0, 160)}</span>}
+        </span>
+      </td>
+    );
+  }
+  const scoredLeaves = flowLeavesOf(row.subjects.get(m.i));
+  return (
+    <>
+      <td data-member={m.name} data-col="status" data-status="resolved" className="member-start">
+        <FlowStatusBadge status="resolved" />
+      </td>
+      {leaves.map((leafId) => {
+        if (leafId === ENGINE_B_COLUMN) return <EngineBCell key={leafId} rec={rec} m={m} rowId={row.id} quantiles={quantiles} />;
+        const c = leafCell(scoredLeaves, DEFS.get(leafId), leafId, "page");
+        const q = c.kind === "value" ? quantiles?.[`${leafId}@flow` as keyof FlowQuantiles]?.[`${m.snapshotId}:${row.id}`] : undefined;
+        return (
+          <td key={leafId} data-member={m.name} data-col={leafId} data-raw={c.kind === "none" ? c.words : c.value}>
+            <LeafValue
+              cell={c}
+              unit={flowUnit(leafId, DEFS.get(leafId)?.unit)}
+              quantile={q}
+              value={c.kind === "value" && leafId === "path.seconds" ? totalText(c.value) : undefined}
+              wholeTag={false}
+            />
+          </td>
+        );
+      })}
+    </>
+  );
+}
+
+function ScoreCells({ row, members, cols }: { row: Row; members: Member[]; cols: Selection }) {
+  return (
+    <>
+      {members.flatMap((m) => {
+        const gap = memberGap(m);
+        const subject = row.subjects.get(m.i);
+        const cells = [];
+        if (cols.families) {
+          cells.push(
+            <td key={`f${m.i}`} data-member={m.name} data-col="family:path" className="member-start">
+              {gap !== null ? <NoValue>{gap}</NoValue> : <FamilyValue fam={pathFamily(subject)} />}
+            </td>,
+          );
+        }
+        if (cols.complexity) {
+          cells.push(
+            <td key={`c${m.i}`} data-member={m.name} data-col="complexity" className={cols.families ? undefined : "member-start"}>
+              {gap !== null ? <NoValue>{gap}</NoValue> : <ComplexityValue subject={subject ?? null} />}
+            </td>,
+          );
+        }
+        return cells;
+      })}
+    </>
+  );
+}
+
+// ---------- the page ----------
+
+function Crumbs({ set }: { set: SetViewports }) {
+  return (
+    <nav className="breadcrumb" aria-label="Breadcrumb">
+      <ol>
+        <li>
+          <a href="/">Crawl sets</a>
+        </li>
+        <li>
+          <a href={`/sets/${encodeURIComponent(set.id)}`}>
+            {set.target} · {set.role}
+          </a>
+        </li>
+        <li aria-current="page">Flows</li>
+      </ol>
+    </nav>
+  );
+}
+
+function readSet(setId: string): SetViewports | "unreadable" | null {
+  if (!isSetId(setId)) return null;
+  try {
+    return loadSetViewports(setId);
+  } catch (e) {
+    if (e instanceof NotFoundError) return null;
+    return "unreadable";
+  }
+}
+
+export default async function FlowsTable({ params, searchParams }: { params: Promise<{ setId: string }>; searchParams: Promise<SearchParams> }) {
+  const { setId } = await params;
+  const sp = await searchParams;
+  const set = readSet(setId);
+  if (set === null) notFound();
+  if (set === "unreadable") {
+    return (
+      <>
+        <h1>Could not read this crawl set</h1>
+        <section className="panel" aria-label="Error">
+          <p className="job-message">Its set file (set.json) could not be read, so its flows cannot be listed. Nothing was changed.</p>
+          <div className="job-actions">
+            <a className="btn" href={flowsPath(setId)}>
+              Retry
+            </a>
+            <a className="btn" href="/">
+              Back to Crawl sets
+            </a>
+          </div>
+        </section>
+      </>
+    );
+  }
+
+  // URL state, each value checked before use.
+  const curvesList = readCurves();
+  const curves = curvesParam(first(sp.curves), curvesList);
+  const cols = parseCols(first(sp.cols), FAMILIES) ?? DEFAULT_SELECTION;
+  const tabs = set.viewports.length > MAX_SIDE_BY_SIDE;
+  const memberIndex = tabs ? intParam(first(sp.member), set.viewports.length - 1, 0) : 0;
+
+  // Members: every viewport side by side, or only the selected tab. Scores are read for shown members only.
+  const all: Member[] = set.viewports.map((v, i) => ({
+    i, name: v.name, viewportClass: v.class, size: `${v.width}×${v.height}`,
+    snapshotId: v.snapshotId && isSnapshotId(v.snapshotId) ? v.snapshotId : null, scores: null,
+  }));
+  const members = tabs ? all.filter((m) => m.i === memberIndex) : all;
+  for (const m of members) if (m.snapshotId) m.scores = readScores(m.snapshotId, curves as CurvesSelection);
+
+  const view: View = {
+    curves, cols, sort: parseSort(first(sp.sort), sortableCols(cols, members)), group: first(sp.group) === "kind", auto: first(sp.auto) === "1",
+    member: memberIndex, page: Math.max(1, intParam(first(sp.page), 100_000, 1)),
+  };
+
+  // Within-set quantiles, once per viewport class shown.
+  const quantiles = new Map<ViewportClass, FlowQuantiles | null>();
+  let quantilesFailed = false;
+  for (const m of members) {
+    if (m.scores?.kind !== "ok" || quantiles.has(m.viewportClass)) continue;
+    try {
+      quantiles.set(m.viewportClass, flowQuantiles(set.id, { viewportClass: m.viewportClass }));
+    } catch {
+      quantiles.set(m.viewportClass, null);
+      quantilesFailed = true;
+    }
+  }
+
+  const allRows = rowsOf(members);
+  const autoCount = allRows.filter((r) => r.kind === "auto").length;
+  const declaredCount = allRows.length - autoCount;
+  const listed = sortRows(view.auto ? allRows : allRows.filter((r) => r.kind !== "auto"), view.sort);
+  const pages = Math.max(1, Math.ceil(listed.length / FLOWS_PAGE_SIZE));
+  const page = Math.min(view.page, pages);
+  const rows = listed.slice((page - 1) * FLOWS_PAGE_SIZE, page * FLOWS_PAGE_SIZE);
+
+  const measured = members.filter((m) => m.scores?.kind === "ok");
+  const notMeasured = members.filter((m) => m.scores?.kind === "not-measured");
+  const failedFlows = measured.filter((m) => flowsErrorOf(m) !== null);
+  const flowsMeasured = measured.filter((m) => flowsErrorOf(m) === null);
+  const stale: StaleReason | null = measured.map((m) => (m.scores?.kind === "ok" ? m.scores.scored.stale : null)).find((s) => s) ?? null;
+  const firstOk = measured[0]?.scores;
+  const selectedCurves = firstOk
+    ? selectedCurvesOf(firstOk, curves, curvesList)
+    : curves === "current"
+      ? curvesList.names.find((c) => c.current)?.name ?? "none"
+      : curves;
+  const scoredCurves = firstOk?.kind === "ok" && !firstOk.curvesFailed ? firstOk.scored.curves : null;
+  const curvesFailed = measured.some((m) => m.scores?.kind === "ok" && m.scores.curvesFailed);
+
+  const leafCols = FAMILIES.flatMap((f) => f.leaves.filter((l) => view.cols.leaves.includes(l.id)).map((l) => l.id));
+  const scorePerMember = (view.cols.families ? 1 : 0) + (view.cols.complexity ? 1 : 0);
+  const totalCols = 2 + members.length * (1 + leafCols.length) + members.length * scorePerMember;
+  /**
+   * A member's leaf column is "score" when the selected curves calibrate it there, else "relative" when it
+   * is coloured by quantile. Engine B's column is never "score" (it is not a leaf and has no curve), and
+   * is "relative" only when its class has engine B ranks (an older measure has none, so nothing is coloured).
+   */
+  const columnTag = (m: Member, leafId: string): "score" | "relative" | null => {
+    if (leafId === ENGINE_B_COLUMN) return quantiles.get(m.viewportClass)?.[ENGINE_B_SECONDS_KEY] ? "relative" : null;
+    return rows.some((r) => flowLeavesOf(r.subjects.get(m.i)).get(leafId)?.calibration === "calibrated")
+      ? "score"
+      : quantiles.get(m.viewportClass)
+        ? "relative"
+        : null;
+  };
+  /** A member's seconds label for `engine` (flowTimingLabel over its first timing by that engine), or null when it has none. */
+  const secondsLabel = (m: Member, engine: "A" | "B"): string | null => {
+    if (m.scores?.kind !== "ok") return null;
+    const raw = m.scores.scored.raw;
+    for (const f of Object.values(flowsOf(m) ?? {})) {
+      const t = engineTiming(f, engine);
+      if (t) return flowTimingLabel(raw, t);
+    }
+    return null;
+  };
+  const quantileN = new Set([...quantiles.values()].flatMap((q) => (q ? Object.values(q).flatMap((byKey) => Object.keys(byKey)) : []))).size;
+  const keep = Object.fromEntries([...queryOf(view, { page: 1 }).entries()].filter(([k]) => k !== "cols"));
+  const detailQuery = view.curves !== "current" ? `?curves=${encodeURIComponent(view.curves)}` : "";
+
+  const groups: { kind: KindTag; rows: Row[] }[] = view.group
+    ? KIND_ORDER.map((k) => ({ kind: k, rows: rows.filter((r) => r.kind === k) })).filter((g) => g.rows.length > 0)
+    : [];
+
+  const renderRow = (r: Row) => (
+    <tr key={r.id} data-flow-id={r.id} data-kind={r.kind}>
+      <th scope="row" className="route-cell flow-name">
+        {r.linkable ? <a href={flowHref(set.id, r.id, detailQuery)}>{r.name}</a> : r.name}
+        <span className="flow-id mono">{r.id}</span>
+      </th>
+      <td data-col="kind">
+        <FlowKindTag kind={r.kind} />
+      </td>
+      {members.map((m) => (
+        <MemberCells key={m.i} row={r} m={m} leaves={leafCols} quantiles={quantiles.get(m.viewportClass) ?? null} />
+      ))}
+      {scorePerMember > 0 && <ScoreCells row={r} members={members} cols={view.cols} />}
+    </tr>
+  );
+
+  const noRelative = quantilesFailed
+    ? "No relative colour: the scores of this crawl set's members could not be read, so there is no within-set quantile. Reload to try again."
+    : "No relative colour: no flow of this crawl set has a value to rank yet.";
+
+  return (
+    <>
+      <Crumbs set={set} />
+      <div className="title-row">
+        <h1>Flows · {listed.length}</h1>
+        {stale && <StaleBadge reason={stale} remeasure />}
+      </div>
+      <SetTabs setId={set.id} target={set.target} here="flows" />
+      <p className="muted">
+        {set.target} · {set.role} · <span className="mono">{set.id}</span>
+      </p>
+
+      <section className="context-bar panel" aria-label="View options">
+        {tabs && (
+          <nav className="member-tabs" aria-label="Members">
+            <ul>
+              {all.map((m) => (
+                <li key={m.i}>
+                  <a
+                    className="tab"
+                    href={hrefOf(set.id, view, { member: m.i, page: 1, sort: null })}
+                    aria-current={m.i === memberIndex ? "page" : undefined}
+                    data-member={m.name}
+                  >
+                    {m.name} {m.size}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
+        <form method="get" action={flowsPath(set.id)} className="view-form">
+          <Hidden v={view} omit={["curves", "group", "auto", "page"]} />
+          <label className="field">
+            <span className="field-label">Curves</span>
+            <select name="curves" defaultValue={selectedCurves} data-curves-select>
+              {curvesList.names.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.current ? `${c.name} (current)` : c.name}
+                </option>
+              ))}
+              <option value="none">none (uncalibrated)</option>
+            </select>
+          </label>
+          <label className="radio">
+            <input type="checkbox" name="auto" value="1" defaultChecked={view.auto} data-auto-toggle />
+            Include auto flows ({autoCount})
+          </label>
+          <label className="radio">
+            <input type="checkbox" name="group" value="kind" defaultChecked={view.group} />
+            Group by kind
+          </label>
+          <button type="submit" className="btn">
+            Apply
+          </button>
+        </form>
+        {flowsMeasured.length > 0 && (
+          // Keyed by the selection, so a new choice remounts the picker closed with a fresh draft.
+          <ColumnPicker
+            key={serializeCols(view.cols)}
+            families={FAMILIES}
+            presets={PRESETS}
+            selection={view.cols}
+            action={flowsPath(set.id)}
+            keep={keep}
+            identity={{ label: "Flow", columns: "name, id, kind; and each member's status" }}
+            memberGroups={members.length}
+          />
+        )}
+        {flowsMeasured.length > 0 && (
+          <ScoreScale
+            relativeTitle={RELATIVE_EACH_VIEWPORT_TITLE}
+            relativeOver={quantileN > 0 ? `each member's viewport class · whole flow · ${plural(quantileN, "flow")} ranked` : null}
+            noRelative={noRelative}
+            curves={scoredCurves}
+          />
+        )}
+      </section>
+
+      {notMeasured.length > 0 && (
+        <p className="notice" role="note" data-not-measured>
+          Not measured yet: {notMeasured.map((m) => m.name).join(", ")}. Run <code>ariadne measure {set.id}</code>, then reload.
+        </p>
+      )}
+      {failedFlows.map((m) => {
+        const c = flowsErrorClass(flowsErrorOf(m));
+        return (
+          <section key={m.i} className="panel flows-error" aria-labelledby={`flows-error-${m.i}`} data-flows-error={c.cls} data-member={m.name}>
+            <h2 id={`flows-error-${m.i}`} className="section-heading">
+              Flows not measured · {m.name}
+            </h2>
+            <p>
+              <strong>{c.title}.</strong> {c.text}
+            </p>
+            <p className="muted">
+              Re-measure with <code>ariadne measure {set.id}</code>; if it repeats, the measure log has the details.
+            </p>
+          </section>
+        );
+      })}
+      {curvesFailed && (
+        <p className="notice" role="note" data-curves-failed>
+          Could not read the selected scoring curves, so every value is shown uncalibrated.
+        </p>
+      )}
+      {curvesList.unavailable && (
+        <p className="notice" role="note">
+          Could not list the scoring curves.
+        </p>
+      )}
+      {flowsMeasured.length > 0 && declaredCount === 0 && (
+        <p className="notice" role="note" data-no-declared>
+          No flows declared for this target yet. Accept a suggestion or add one to the measure config.
+        </p>
+      )}
+
+      {/* The sort buttons in the headers submit this form (form="sort-form"), keeping the other parameters. */}
+      <form id="sort-form" method="get" action={flowsPath(set.id)}>
+        <Hidden v={view} omit={["sort", "page"]} />
+      </form>
+
+      {flowsMeasured.length === 0 ? (
+        failedFlows.length === 0 && (
+          <p className="empty panel" data-no-flows>
+            No flows to list: no member of this crawl set has been measured.
+          </p>
+        )
+      ) : rows.length === 0 ? (
+        <p className="empty panel" data-no-flows>
+          {view.auto ? "This crawl set has no flows." : "No declared flows to list. Turn on “Include auto flows” to see the auto flows."}
+        </p>
+      ) : (
+        <div className="table-scroll states-scroll" role="region" aria-labelledby="flows-caption" tabIndex={0}>
+          <table className="facts states-table flows-table">
+            <caption id="flows-caption">
+              {plural(listed.length, "flow")} · {members.map((m) => `${m.name} ${m.size}`).join(" · ")}
+              {pages > 1 && ` · page ${page} of ${pages}`}
+            </caption>
+            <colgroup span={2} />
+            {members.map((m) => (
+              <colgroup key={m.i} span={1 + leafCols.length} />
+            ))}
+            {scorePerMember > 0 && <colgroup span={members.length * scorePerMember} />}
+            <thead>
+              <tr className="group-head">
+                <th scope="colgroup" colSpan={2}>
+                  Flow
+                </th>
+                {members.map((m) => (
+                  <th key={m.i} scope="colgroup" colSpan={1 + leafCols.length} data-member={m.name} className="member-start">
+                    {m.name} {m.size}
+                  </th>
+                ))}
+                {scorePerMember > 0 && (
+                  <th scope="colgroup" colSpan={members.length * scorePerMember} className="member-start">
+                    Scores
+                  </th>
+                )}
+              </tr>
+              <tr>
+                <SortTh col="name" sort={view.sort} form="sort-form">
+                  Flow
+                </SortTh>
+                <SortTh col="kind" sort={view.sort} form="sort-form">
+                  Kind
+                </SortTh>
+                {members.flatMap((m) => [
+                  <SortTh key={`${m.i}:status`} col={`m${m.i}:status`} sort={view.sort} form="sort-form" className="member-start">
+                    Status<span className="sr-only"> at {m.name}</span>
+                  </SortTh>,
+                  ...leafCols.map((leafId) => {
+                    const tag = columnTag(m, leafId);
+                    const label = leafId === "path.seconds" ? secondsLabel(m, "A") : leafId === ENGINE_B_COLUMN ? secondsLabel(m, "B") : null;
+                    return (
+                      <SortTh
+                        key={`${m.i}:${leafId}`}
+                        col={`m${m.i}:${leafId}`}
+                        sort={view.sort}
+                        form="sort-form"
+                        extra={
+                          <>
+                            {DEFS.has(leafId) && leafId !== "path.seconds" && <span className="unit">{DEFS.get(leafId)?.unit}</span>}
+                            {tag && (
+                              <span className={`tag tag-${tag}`} data-tag={tag}>
+                                {tag}
+                              </span>
+                            )}
+                            {label && (
+                              <span className="th-note" data-seconds-label>
+                                {label}
+                              </span>
+                            )}
+                          </>
+                        }
+                      >
+                        {flowColumnLabel(leafId)}
+                        <span className="sr-only"> at {m.name}</span>
+                      </SortTh>
+                    );
+                  }),
+                ])}
+                {scorePerMember > 0 &&
+                  members.flatMap((m) => [
+                    ...(view.cols.families
+                      ? [
+                          <SortTh key={`${m.i}:family`} col={`m${m.i}:family`} sort={view.sort} form="sort-form" className="member-start">
+                            Path cost · {m.name}
+                          </SortTh>,
+                        ]
+                      : []),
+                    ...(view.cols.complexity
+                      ? [
+                          <SortTh key={`${m.i}:complexity`} col={`m${m.i}:complexity`} sort={view.sort} form="sort-form">
+                            Complexity · {m.name}
+                          </SortTh>,
+                        ]
+                      : []),
+                  ])}
+              </tr>
+            </thead>
+            {view.group ? (
+              groups.map((g) => (
+                <tbody key={g.kind} data-kind-group={g.kind}>
+                  <tr className="group-row">
+                    <th scope="rowgroup" colSpan={totalCols}>
+                      {g.kind} <span className="count">· {plural(g.rows.length, "flow")}</span>
+                    </th>
+                  </tr>
+                  {g.rows.map(renderRow)}
+                </tbody>
+              ))
+            ) : (
+              <tbody>{rows.map(renderRow)}</tbody>
+            )}
+          </table>
+        </div>
+      )}
+      {pages > 1 && (
+        <nav className="pager" aria-label="Pages">
+          <span>
+            Flows {(page - 1) * FLOWS_PAGE_SIZE + 1}–{Math.min(page * FLOWS_PAGE_SIZE, listed.length)} of {listed.length}
+          </span>
+          {page > 1 && (
+            <a className="btn" href={hrefOf(set.id, view, { page: page - 1 })}>
+              Previous page
+            </a>
+          )}
+          {page < pages && (
+            <a className="btn" href={hrefOf(set.id, view, { page: page + 1 })}>
+              Next page
+            </a>
+          )}
+        </nav>
+      )}
+    </>
+  );
+}

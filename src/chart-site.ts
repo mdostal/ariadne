@@ -4,10 +4,12 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { MeasureConfig } from './config.ts';
+import type { DigestConfig } from './config.ts';
 import { chartData, chartSnapshot, nodeSize, type ChartData, type ChartSnapshot, type MeasuresLike } from './chart.ts';
 import type { ChartConfig } from './chart-config.ts';
 import { layoutSnapshot } from './chart-layout.ts';
+import { readScreenshotIn } from './read/screenshot.ts';
+import { isScreenshotPath } from './read/validate.ts';
 import { readGraphJson } from './store.ts';
 import './viewer/shared.js';
 
@@ -51,7 +53,7 @@ export interface BuildSiteOptions {
   outDir: string;
   config: ChartConfig;
   /** For runs without measures.json: the target config's `measure` block and allowed origins. */
-  measureConfig?: MeasureConfig;
+  measureConfig?: DigestConfig;
   allowedOrigins?: string[];
   title?: string;
   ariadneVersion: string;
@@ -92,17 +94,21 @@ export async function buildSite(opts: BuildSiteOptions): Promise<BuildSiteResult
     const mFile = join(dir, 'measures.json');
     const measures = existsSync(mFile) ? (JSON.parse(readFileSync(mFile, 'utf8')) as MeasuresLike) : null;
     const screenshots: Record<string, string> = {};
+    // State.screenshot is the crawler's masked full-page image (screens/<id>.webp|png, D8). The path
+    // comes from graph.json, so it is checked and read through the read library's confined reader:
+    // only a real image file directly in this run's screens/ is copied into the site.
     for (const s of graph.states) {
-      if (!s.screenshot) continue;
-      const src = join(dir, s.screenshot);
-      if (!existsSync(src)) continue;
-      const rel = `shots/${graph.snapshot.id}/${basename(s.screenshot)}`;
+      const path = s.screenshot?.path;
+      if (!isScreenshotPath(path)) continue;
+      const shot = readScreenshotIn(resolve(dir), join(resolve(dir), path));
+      if (!shot) continue;
+      const rel = `shots/${graph.snapshot.id}/${basename(path)}`;
       mkdirSync(dirname(join(out, rel)), { recursive: true });
-      copyFileSync(src, join(out, rel));
+      writeFileSync(join(out, rel), shot.bytes);
       screenshots[s.id] = rel;
     }
     const snap = chartSnapshot({ graph, measures, screenshots, measureConfig: opts.measureConfig, allowedOrigins: opts.allowedOrigins }, opts.config);
-    if (snap.measuresStale) log(`${graph.snapshot.id}: measures.json misses states (crawl resumed after measuring?); computed fresh measures. Rerun ariadne measure for contrast.`);
+    if (snap.measuresStale) log(`${graph.snapshot.id}: measures.json misses states (crawl resumed after measuring?); computed fresh measures. Rerun ariadne digest.`);
     if (!opts.noLayout) await layoutSnapshot(snap, opts.config);
     snaps.push(snap);
     log(`${graph.snapshot.id}: ${snap.nodes.length} screens, ${snap.edges.length} links, ${snap.flows.length} flows, score ${snap.scoreSource}, ${Object.keys(screenshots).length} screenshots`);

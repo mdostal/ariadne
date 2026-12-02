@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Research Brief: ui-complexity-scoring</title>
+  <style>*, *::before, *::after { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 15px;
+    line-height: 1.65;
+    color: #1a1a1a;
+    background: #f3f4f6;
+    margin: 0;
+    padding: 0;
+  }
+  .page-wrap {
+    max-width: 1140px;
+    margin: 0 auto;
+    padding: 2rem;
+    display: flex;
+    gap: 2rem;
+    align-items: flex-start;
+  }
+  .content {
+    flex: 1;
+    min-width: 0;
+    background: #fff;
+    border: 1px solid #e5e5e5;
+    border-radius: 6px;
+    padding: 2.5rem 3rem;
+  }
+  h1, h2, h3, h4 { margin-top: 2rem; margin-bottom: 0.5rem; font-weight: 600; }
+  h1 { font-size: 1.75rem; border-bottom: 2px solid #e5e5e5; padding-bottom: 0.5rem; }
+  h2 { font-size: 1.35rem; border-bottom: 1px solid #f0f0f0; padding-bottom: 0.25rem; }
+  p { margin: 0.75rem 0; }
+  pre {
+    background: #f6f6f6;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    padding: 1rem;
+    overflow-x: auto;
+    font-size: 0.875em;
+  }
+  code { font-family: 'SFMono-Regular', Consolas, monospace; font-size: 0.875em; background: #f0f0f0; padding: 0.1em 0.3em; border-radius: 3px; }
+  pre code { background: none; padding: 0; font-size: 1em; }
+  blockquote { border-left: 3px solid #ccc; margin: 1rem 0; padding: 0.5rem 1rem; color: #555; }
+  ul, ol { padding-left: 1.5rem; }
+  li { margin: 0.25rem 0; }
+  figure {
+    margin: 1.5rem 0;
+    padding: 1rem;
+    border: 1px dashed #ccc;
+    border-radius: 4px;
+    background: #f9f9f9;
+    text-align: center;
+  }
+  figure img { max-width: 100%; height: auto; border-radius: 3px; }
+  figure figcaption { font-size: 0.85em; color: #666; margin-top: 0.5rem; }
+  figure[data-placeholder]::before {
+    content: attr(data-placeholder);
+    display: block;
+    font-style: italic;
+    color: #888;
+    padding: 2rem;
+  }
+  .mermaid { margin: 1.5rem 0; }
+  hr { border: none; border-top: 1px solid #e5e5e5; margin: 2rem 0; }
+  a { color: #0066cc; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { border: 1px solid #ddd; padding: 0.5rem 0.75rem; text-align: left; }
+  th { background: #f5f5f5; font-weight: 600; }
+
+  /* ── Story cards ─────────────────────────────────────────── */
+  .story-card {
+    border: 1px solid #e0e7ef;
+    border-radius: 8px;
+    padding: 1.25rem 1.5rem 1rem;
+    margin: 1.5rem 0;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,.07);
+  }
+  .story-card > h2:first-child { margin-top: 0; }
+  .complexity-low    { border-left: 4px solid #10b981; }
+  .complexity-medium { border-left: 4px solid #f59e0b; }
+  .complexity-high   { border-left: 4px solid #ef4444; }
+
+  /* ── Status badges ───────────────────────────────────────── */
+  .badge {
+    display: inline-block;
+    font-size: 0.7em;
+    font-weight: 700;
+    padding: 0.2em 0.65em;
+    border-radius: 12px;
+    vertical-align: middle;
+    margin-left: 0.6rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .badge-pending     { background: #fef3c7; color: #92400e; }
+  .badge-in-progress { background: #dbeafe; color: #1e40af; }
+  .badge-done        { background: #d1fae5; color: #065f46; }
+  .badge-blocked     { background: #fee2e2; color: #991b1b; }
+  .badge-todo        { background: #f3f4f6; color: #374151; }
+
+  /* ── Collapsible details ─────────────────────────────────── */
+  details {
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    margin: 0.75rem 0;
+    overflow: hidden;
+  }
+  details > summary {
+    padding: 0.55rem 1rem;
+    cursor: pointer;
+    font-weight: 600;
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: #f9fafb;
+  }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before {
+    content: 'B6';
+    font-size: 0.6em;
+    transition: transform 0.15s;
+    flex-shrink: 0;
+    color: #9ca3af;
+  }
+  details[open] > summary::before { transform: rotate(90deg); }
+  details[open] > summary { border-bottom: 1px solid #e5e7eb; }
+  .details-body { padding: 0.75rem 1rem; }
+
+  /* ── Sticky TOC ──────────────────────────────────────────── */
+  .toc-nav {
+    position: sticky;
+    top: 1rem;
+    width: 210px;
+    flex-shrink: 0;
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 1rem;
+    font-size: 0.82em;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    line-height: 1.45;
+  }
+  .toc-nav h4 {
+    margin: 0 0 0.6rem;
+    font-size: 0.78em;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: #6b7280;
+  }
+  .toc-nav ol { padding-left: 1rem; margin: 0; list-style: none; padding-left: 0; }
+  .toc-nav li { margin: 0.25rem 0; }
+  .toc-nav li.toc-h3 { padding-left: 0.9rem; }
+  .toc-nav a { color: #374151; text-decoration: none; }
+  .toc-nav a:hover { color: #0066cc; text-decoration: underline; }
+
+  /* ── Syntax highlight ────────────────────────────────────── */
+  .hl-k { color: #7c3aed; font-weight: 600; }
+  .hl-s { color: #059669; }
+  .hl-c { color: #9ca3af; font-style: italic; }
+  .hl-n { color: #d97706; }
+
+  /* ── Dark mode ───────────────────────────────────────────── */
+  @media (prefers-color-scheme: dark) {
+    body { color: #e5e7eb; background: #0f172a; }
+    .content { background: #1e293b; border-color: #334155; }
+    h1 { border-bottom-color: #334155; }
+    h2 { border-bottom-color: #263045; }
+    pre { background: #0f172a; border-color: #334155; }
+    code { background: #334155; color: #e2e8f0; }
+    blockquote { border-color: #4b5563; color: #9ca3af; }
+    th { background: #334155; }
+    th, td { border-color: #4b5563; }
+    figure { border-color: #4b5563; background: #0f172a; }
+    figure figcaption { color: #9ca3af; }
+    a { color: #60a5fa; }
+    hr { border-color: #334155; }
+    .story-card { background: #1e293b; border-color: #334155; box-shadow: none; }
+    .toc-nav { background: #0f172a; border-color: #334155; }
+    .toc-nav h4 { color: #9ca3af; }
+    .toc-nav a { color: #d1d5db; }
+    .toc-nav a:hover { color: #60a5fa; }
+    details { border-color: #334155; }
+    details > summary { background: #0f172a; }
+    details[open] > summary { border-color: #334155; }
+    .badge-pending     { background: #451a03; color: #fde68a; }
+    .badge-in-progress { background: #1e3a5f; color: #93c5fd; }
+    .badge-done        { background: #064e3b; color: #6ee7b7; }
+    .badge-blocked     { background: #450a0a; color: #fca5a5; }
+    .badge-todo        { background: #1e293b; color: #9ca3af; }
+    .hl-k { color: #a78bfa; }
+    .hl-s { color: #34d399; }
+    .hl-c { color: #6b7280; }
+    .hl-n { color: #fbbf24; }
+  }
+
+  /* ── Print ───────────────────────────────────────────────── */
+  @media print {
+    body { background: #fff; color: #000; }
+    .page-wrap { display: block; padding: 0; max-width: 100%; }
+    .toc-nav { display: none; }
+    .content { border: none; box-shadow: none; border-radius: 0; padding: 0.5rem 0; }
+    .story-card { box-shadow: none; break-inside: avoid; border: 1px solid #ccc; }
+    details > :not(summary) { display: block !important; }
+    details { border: none; }
+    details > summary { background: none; border: none; cursor: default; }
+    details > summary::before { display: none; }
+    a { color: #000; text-decoration: underline; }
+    pre { white-space: pre-wrap; word-break: break-word; }
+  }</style>
+  
+</head>
+<body>
+  <div class="page-wrap">
+    <nav class="toc-nav"><h4>Contents</h4><ol><li><a href="#1-summary">1. Summary</a></li><li><a href="#2-key-files-amp-surfaces">2. Key files &amp;amp; surfaces</a></li><li><a href="#3-patterns-amp-conventions">3. Patterns &amp;amp; conventions</a></li><li><a href="#4-constraints">4. Constraints</a></li><li><a href="#5-risks">5. Risks</a></li><li><a href="#6-open-questions">6. Open questions</a></li><li><a href="#7-recommendation-writers-synthesis">7. Recommendation (writer's synthesis)</a></li></ol></nav>
+    <div class="content">
+      <h1 id="research-brief-ui-complexity-scoring">Research Brief: ui-complexity-scoring</h1>
+<section class="story-card"><h2 id="1-summary">1. Summary</h2>
+<p>The investigation covered three things: what Ariadne needs to capture screenshots and score UI complexity per dimension, how to combine those scores, and how a Pantheon god ships its UI app and installer. Ariadne's Map stage already records nearly everything structural: controls with role, name, box and visibility, BFS depth, and action edges. The per-screen screenshot hook point exists but is not wired (<code>screenshots: false</code> is never read). Prior-art research found closed SaaS tools that score per-screen visual complexity from screenshots (Attention Insight, Neurons, VisualEyes). Nothing scores structural or interaction complexity from a live crawl (controls, depth, path cost, predicted task time). The interaction models (KLM, Fitts, Hick-Hyman/Cockburn menu model, Botafogo compactness/stratum) are formulas we can port, and graph metrics are off the shelf (graphology). Validated UI composites are regressions against human ratings of static screenshots (R² ≈ 0.5–0.65); none covers flows.</p>
+</section><section class="story-card"><h2 id="2-key-files-amp-surfaces">2. Key files &amp; surfaces</h2>
+<ul>
+<li><code>src/crawler.ts:452</code> <code>addState()</code>: the single place a state is recorded. The page sits on that state right after <code>settle()</code> (<code>:363</code>), so this is the screenshot hook.</li>
+<li><code>src/config.ts:91-92,158</code>: <code>screenshots: boolean</code> (default false) is declared but never read.</li>
+<li><code>src/model.ts</code>: snapshot types and <code>SCHEMA_VERSION</code> (1). State has <code>depth</code>, <code>textLength</code>, <code>pageHeight</code> and <code>controls[]</code> (role, name, box, visibility, risk). Edge has action type, activated, risk and note.</li>
+<li><code>src/store.ts</code>: <code>SQL_SCHEMA</code> (snapshots, states, controls, edges). Every row carries <code>snapshot_id</code>, so several snapshots load into one DB.</li>
+<li><code>src/summary.ts</code>: the existing proto-measure: per-state control counts by visibility, risky count, depth, top-N heaviest.</li>
+<li><code>src/cli.ts</code>: <code>crawl</code> and <code>summarize</code> subcommands. New subcommands go here.</li>
+<li><code>src/lock.ts:8</code>: the lock defaults to <code>~/.ariadne/crawl.lock</code>, which breaks the dragon /pantheon-only rule.</li>
+<li><code>test/fixtures/server.ts</code>: local fixture app used by integration tests. New measures can be tested against it with no network.</li>
+<li><code>docs/graph-schema.md</code>, <code>docs/decisions.md</code> (D0–D6), <code>docs/research/03-auditors-and-metrics.md</code> (AIM, visual-clutter, axe and contrast already evaluated).</li>
+<li>Pantheon references: <code>portunus/ui/</code> (Next.js 16 standalone, <code>proxy.ts</code>, <code>lib/host-guard.ts</code>, <code>scripts/check-bind.mjs</code>, <code>e2e/</code> with a stub CLI on PATH, <code>src-tauri/</code> sidecar), <code>mnemosyne/scripts/install.sh</code> (clone + npm install + <code>~/.local/bin</code> symlink, suits a no-build tsx project), <code>portunus/src/portunus/agent_setup.py</code> and <code>mnemosyne/bin/mnemosyne-agent.mjs</code> (<code>&lt;god&gt; agent init</code>).</li>
+</ul>
+</section><section class="story-card"><h2 id="3-patterns-amp-conventions">3. Patterns &amp; conventions</h2>
+<ul>
+<li>Pipeline over one shared snapshot format. Every stage reads <code>runs/&lt;id&gt;/graph.json</code> or <code>graph.sqlite</code> (README, D2).</li>
+<li>Config, not constants. Target-specific values live in <code>configs/*.json</code> merged over <code>src/config.ts</code>.</li>
+<li>Deterministic and repeatable. An LLM never drives the crawl (D1). The same reasoning applies to scores: an LLM judge may be an option, never the baseline.</li>
+<li>Atomic writes (temp + rename) for JSON and SQLite (D2).</li>
+<li>Schema sync. <code>src/model.ts</code>, <code>SQL_SCHEMA</code> and <code>docs/graph-schema.md</code> move together; bump <code>SCHEMA_VERSION</code> on breaking change; readers reject other versions.</li>
+<li>Tests use node:test through tsx, with Playwright against the local fixture app. Tests must not touch the network.</li>
+<li>Pantheon UI pattern: loopback-only binding enforced by a test, a write guard in <code>proxy.ts</code>, API routes spawn the real CLI (no second privileged path), Playwright e2e against a production build with a stubbed CLI, Tauri sidecar on a free port, <code>com.mdostal.&lt;god&gt;</code>, <code>scripts/install.sh</code> mirrored to <code>docs/install.sh</code> with a sync test, <code>&lt;god&gt; mcp</code> and <code>&lt;god&gt; agent init</code>.</li>
+<li>Decisions are recorded as numbered entries in <code>docs/decisions.md</code>.</li>
+</ul>
+</section><section class="story-card"><h2 id="4-constraints">4. Constraints</h2>
+<ul>
+<li>Fail-closed safety (D3) and politeness (D4) must not regress when screenshots are added. Screenshots add time per state on a crawl already capped at 30 min on dragon.</li>
+<li>Node ≥ 22.5. <code>node:sqlite</code> with no native dependency is the precedent; prefer pure-JS dependencies.</li>
+<li>Playwright 1.64.1 supports <code>type: 'webp'</code> (lossless at quality 100). WebP's maximum dimension is about 16,383 px. flayr full pages are 10.8k (desktop) and 13.2k (phone) px tall, so full-page WebP is at the edge.</li>
+<li>Storage per 500 states: viewport WebP ≈ 10–80 MB, full-page PNG ≈ 0.2–0.9 GB (measured on 3 flayr pages; notes in <code>/pantheon/scratch/ariadne/plan-research/notes-screenshot-sizes.md</code>).</li>
+<li>Host rule: everything agent-made goes under <code>/pantheon</code>. Tests use <code>os.tmpdir()</code>; the lock lives in <code>~</code>.</li>
+<li>No snapshots exist on disk now (<code>runs/</code> is absent), so flayr must be re-crawled to get real data.</li>
+<li>Only signed-out flayr.social has been crawled. Real key flows (sign up, publish, connect an account) are behind Clerk on dev.flayr.social and need test-user storageState.</li>
+<li>Avoid hosted lock-in (north star). All scoring runs locally on open data.</li>
+</ul>
+</section><section class="story-card"><h2 id="5-risks">5. Risks<span class="badge badge-blocked">blocked</span></h2>
+<ul>
+<li><strong>High: composite defensibility.</strong> Expert weights are arbitrary. PCA weights are ill-defined for composites. Nothing validates flow complexity. Mitigation: show every dimension separately, version the weight sets, report effective weights and rank stability, and later regress against PostHog outcomes.</li>
+<li><strong>High: flow definitions.</strong> &quot;Key flow&quot; has no representation in the graph today. Blocked (risky) edges have <code>to: null</code>, so a flow ending in Publish cannot be traversed past its last step.</li>
+<li><strong>Medium: borrowed constants.</strong> KLM, Fitts a/b and Hick b are borrowed from the literature and the device is unknown. Present the results as relative scores, not seconds you can quote.</li>
+<li><strong>Medium: depth semantics.</strong> <code>State.depth</code> is the BFS depth at first discovery within budget, not the true shortest path. Inferred edges (776 of 1171 on flayr desktop) add shortcuts. Recompute depth from the graph.</li>
+<li><strong>Medium: UI app scope.</strong> Next.js + Tauri + installer + MCP is a large surface for a single epic.</li>
+<li><strong>Low: Cogulator engine</strong> is not on npm (private package), so it would be a git dependency.</li>
+<li><strong>Low: AIM metrics</strong> are Python 3.7-era modules, which would make the stack mixed.</li>
+</ul>
+</section><section class="story-card"><h2 id="6-open-questions">6. Open questions</h2>
+<ol>
+<li>How are key flows declared: config (start predicate, goal predicate), recorded from a guided run, or inferred?</li>
+<li>What reference corpus does percentile normalization use: the app's own past snapshots, sibling Pantheon UIs, public apps?</li>
+<li>Is the visual-complexity dimension (AIM or visual-clutter, Python) in this epic, or a later one?</li>
+<li>Do Tauri, the installer, MCP and <code>agent init</code> ship in this epic, or does the UI app web build ship first?</li>
+<li>Will dev.flayr.social test-user credentials (Clerk testing token) be available for the signed-in crawl?</li>
+</ol>
+</section><section class="story-card"><h2 id="7-recommendation-writers-synthesis">7. Recommendation (writer's synthesis)</h2>
+<ul>
+<li><strong>Wrap:</strong> <code>graphology-metrics</code> + <code>graphology-shortest-path</code> (MIT) for graph measures, Cytoscape.js + elkjs for the chart (already chosen in D0), and Cogulator's modeling engine as task-time engine B.</li>
+<li><strong>Port:</strong> KLM and touch-KLM operators, Fitts over control boxes, the Cockburn 2007 menu model (choice cost), Botafogo compactness and stratum, percentile and z-score normalizers.</li>
+<li><strong>Build:</strong> the dimension scorers, predicted seconds as the shared unit for the interaction dimensions, a composite with versioned weight sets and a sensitivity report, and the UI app.</li>
+<li><strong>Defer:</strong> PostHog weighting, information-scent embeddings and LLM or UIClip judges. Keep them as A/B options later.</li>
+</ul></section>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,4 @@
+step_id: implement
+status: completed
+timestamp: "2026-11-23T21:45:59Z"
+artifacts: [ui/app/sets/[setId]/flows/, ui/app/components/FlowSteps.tsx, src/read/scores.ts]

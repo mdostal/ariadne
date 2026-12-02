@@ -1,6 +1,6 @@
 {
   "name": "ariadne",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Map every UI flow of an app, measure each screen, chart it, and guide users through it.",
   "type": "module",
@@ -14,23 +14,30 @@
     "crawl": "tsx src/cli.ts crawl",
     "summarize": "tsx src/cli.ts summarize",
     "contrast": "tsx src/cli.ts contrast",
-    "measure": "tsx src/cli.ts measure",
+    "digest": "tsx src/cli.ts digest",
     "chart": "tsx src/cli.ts chart",
     "guide": "tsx src/cli.ts guide",
+    "pretest": "node scripts/check-test-env.mjs && node scripts/check-tmp-spill.mjs start",
     "test": "node --import tsx --test --test-concurrency=1 'test/**/*.test.ts'",
-    "typecheck": "tsc --noEmit"
+    "posttest": "node scripts/check-sandbox-home.mjs && node scripts/check-tmp-spill.mjs check",
+    "typecheck": "tsc --noEmit",
+    "ui": "tsx src/cli.ts ui",
+    "test:ui": "npm --prefix ui run test:e2e"
   },
   "dependencies": {
-    "@axe-core/playwright": "^4.14.0",
-    "colorjs.io": "^0.7.1",
-    "cytoscape": "^3.35.0",
+    "@axe-core/playwright": "4.14.0",
+    "colorjs.io": "0.7.1",
+    "cytoscape": "3.35.0",
     "driver.js": "1.14.0",
-    "elkjs": "^0.10.2",
+    "elkjs": "0.10.2",
     "playwright": "1.64.1",
     "tsx": "^4.20.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "graphology": "0.26.0",
+    "graphology-metrics": "2.4.2",
+    "graphology-types": "0.24.8",
     "typescript": "^5.7.0"
   }
 }

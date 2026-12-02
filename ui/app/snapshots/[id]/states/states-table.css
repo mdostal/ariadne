@@ -1,0 +1,96 @@
+/* The States table (G1 brief, view 5a; ui-states-table): context bar, column picker, the two-row
+   header and the sticky State column. Layout only: the palette fills live in
+   components/score-scale.css and come from the globals.css tokens. No colour value is defined here. */
+
+.context-bar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.8rem 1.2rem; }
+.context-bar .scale-legend { margin-left: auto; max-width: 34rem; }
+.member-tabs ul { display: flex; gap: 0.4rem; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
+.member-tabs .tab[aria-current="page"] { color: var(--brass-text); border-color: var(--brass); border-bottom-width: 3px; font-weight: 600; }
+.tab-off { border-style: dashed; color: var(--steel-text); }
+
+.view-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; }
+.scope-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; border: 0; margin: 0; padding: 0; }
+.scope-field legend, .field-label, .picker-label {
+  float: left;
+  margin-right: 0.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--steel-text);
+}
+.radio, .field { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 1.5rem; font-size: 0.9rem; }
+.radio input { width: 1rem; height: 1rem; margin: 0; }
+.field select {
+  min-height: 1.75rem;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--field-border);
+  background: var(--paper-raised);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+
+.column-picker { display: flex; flex-direction: column; gap: 0.5rem; }
+.column-picker-panel { display: flex; flex-direction: column; gap: 0.6rem; max-width: 38rem; }
+.column-picker-panel[hidden] { display: none; }
+.picker-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.picker-preset-off { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.btn[aria-pressed="true"] { background: var(--btn-solid-bg); color: var(--btn-solid-ink); border-color: var(--btn-solid-bg); }
+.btn:disabled { border-style: dashed; color: var(--steel-text); border-color: var(--steel); cursor: not-allowed; }
+.picker-note, .picker-limit, .cell-note { font-family: var(--font-mono); font-size: 0.75rem; color: var(--steel-text); }
+.picker-limit { color: var(--warn-text); }
+.picker-row { margin: 0; }
+.picker-family { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; border: 1px solid var(--hair); margin: 0; padding: 0.4rem 0.7rem 0.6rem; }
+.picker-family legend { font-weight: 600; padding: 0 0.3rem; }
+.picker-count { font-family: var(--font-mono); font-size: 0.75rem; font-weight: normal; color: var(--steel-text); }
+.picker-option { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 1.5rem; font-size: 0.9rem; }
+.picker-option input { width: 1rem; height: 1rem; margin: 0; }
+
+.states-scroll { max-width: 100%; }
+.states-table caption { font-family: var(--font-mono); font-size: 0.8rem; color: var(--steel-text); }
+.states-table .group-head th { border-bottom: 1px solid var(--hair); }
+.states-table th[scope="colgroup"] { text-align: left; }
+.states-table td { white-space: nowrap; vertical-align: middle; }
+.states-table td[data-col="title"] { white-space: normal; min-width: 8rem; }
+.states-table th[scope="row"] {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--paper-raised);
+  max-width: 18rem;
+}
+.states-table .group-row th {
+  background: var(--verdigris-soft);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 0.85rem;
+  letter-spacing: 0;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+.states-table .group-row .count { font-family: var(--font-mono); color: var(--steel-text); }
+.th-line, .cell-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.sort-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: var(--brass-text);
+  cursor: pointer;
+  text-decoration: underline;
+}
+[aria-sort="ascending"] .sort-btn::after { content: " ▲"; }
+[aria-sort="descending"] .sort-btn::after { content: " ▼"; }
+.states-table .unit { text-transform: none; letter-spacing: 0; color: var(--steel-text); }
+.tag-relative, .tag-score { text-transform: lowercase; letter-spacing: 0; }
+
+@media (max-width: 720px) {
+  .context-bar .scale-legend { margin-left: 0; }
+  .radio, .field, .picker-option, .sort-btn { min-height: 2.75rem; }
+  .states-table th[scope="row"] { max-width: 10rem; }
+}

@@ -1,0 +1,143 @@
+id: ui-crawl-sets-list
+epic: ui-complexity-scoring
+title: Crawl sets list (home page) with unfinished-crawl, running and stale-scores badges, plus a minimal states index per snapshot
+status: complete
+complexity: medium
+methodology: bdd
+step: 1d
+core: true
+depends_on: [ui-read-lib-bridge, measure-crawl-set-input]
+metric:
+  applies: true
+  name: ui.axe_violations.crawl_sets_list
+  direction: down
+  unit: count
+  baseline: null
+  target: 0
+  window: "story test step"
+  source:
+    kind: manual
+    ref: "Run ui/e2e/crawl-sets.spec.ts on the production standalone build through scripts/env.sh and sum the @axe-core/playwright violations over every page and state the spec scans (the crawl sets list and the states index)"
+  verify_at: test
+  owner: tester
+description: |
+  Build the UI's home view (G1 item 1): every crawl set with its viewport members, state counts,
+  coverage counts and badges for unfinished crawls, running jobs, stale scores and not-measured
+  members. Each member links to a minimal per-snapshot states index (route, title, depth, controls,
+  coverage), which links on to state detail (`ui-state-detail`); 3a's `ui-states-table` later replaces
+  that index with the full States table.
+  It implements the C11 read functions `listCrawlSets(): CrawlSetSummary[]` and the remaining
+  `SnapshotSummary` fields (coverage, chunksCompleted, scores.present/stale) in `src/read/sets.ts`,
+  reading C10 `set.json`, C2 `scores.json`/`scores-set.json` staleness, and the jobs registry (C9).
+  No scores are shown yet (scores enter the UI in 3a). Consumes the G1 handoff for item 1.
+acceptance_criteria:
+  - "Given the e2e runs root with set A (fixture at desktop, tablet, mobile, measured) and set B (desktop crawled, mobile pending), when '/' loads from the prod standalone build, then both sets are listed newest first with target, role, mode, created time and one row per member showing viewport name and class, state count and coverage counts."
+  - "Given set B, when '/' renders, then set B carries the 'Unfinished crawl' badge and its mobile member shows 'pending'; set A has no unfinished badge."
+  - "Given set A after the e2e generator rewrote tablet's graph.json bytes post-measure, when '/' renders, then set A carries the 'Stale scores' badge and the tablet member shows the reason 'graph changed'; a member with no scores.json shows 'Not measured'."
+  - "Given an active job status in ARIADNE_HOME/jobs whose queue file ARIADNE_HOME/queue/<id>.json has setId = set B's id, when '/' renders, then set B shows 'Running' instead of 'Unfinished crawl' and CrawlSetSummary.running is true."
+  - "Given unit tests over hand-built fixtures, when listCrawlSets() runs, then coverage counts follow the pinned rule (unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped; a depth-capped fixture state counts as partial), chunksCompleted is CheckpointV2.chunk.completed when checkpoint.json has checkpointVersion 2 and 0 otherwise, and no module under src/read imports node:sqlite."
+  - "Given a member link, when followed, then /snapshots/<id>/states lists every state with route, title, dialogs, discovery depth, control count and a coverage label, each linking to /snapshots/<id>/states/<stateId>; an id containing '..' or unknown to the runs root returns 404."
+  - "Given '/' and '/snapshots/<id>/states', when scanned with @axe-core/playwright (wcag2a, wcag2aa, wcag21a, wcag21aa), then there are zero violations, and every badge conveys its meaning in text (not colour alone)."
+  - "Given `scripts/env.sh npm test`, `scripts/env.sh npm run typecheck`, `scripts/env.sh npm --prefix ui run build` (including check-trace) and `scripts/env.sh npm --prefix ui run test:e2e`, then all pass and the sandbox HOME stays empty (host rule)."
+steps:
+  - {id: research, description: "Read src/read/index.ts and the SnapshotSummary fields read-lib-core filled, src/crawl/crawl-set.ts (set.json), src/measure/scores.ts staleness and src/measure/same-route.ts (from measure-crawl-set-input), src/read/queue.ts (from ui-scaffold-guards), ui/e2e/fixtures/make-runs.ts and ui/app/page.tsx (from ui-read-lib-bridge)", agent: researcher}
+  - {id: behavior-spec, description: "Gherkin specs from the ACs before implementing: listing order and member rows, unfinished/running/stale/not-measured badges, coverage rule, chunksCompleted, states index and 404s, axe", agent: tester, depends_on: [research]}
+  - {id: ui-design, description: "Consume the G1 /design handoff for item 1 (crawl sets list, badges) and the minimal states index; do not start implement until the .pHive/design/index.yaml entry 'ariadne-ui-g1' exists", agent: ui-designer, delegates_to: design, depends_on: [behavior-spec]}
+  - {id: implement, description: "src/read/sets.ts (listCrawlSets, SnapshotSummary completion), Badges component, '/' crawl sets list, /snapshots/[id]/states index, make-runs.ts extended to sets A and B with the stale tablet member", agent: developer, depends_on: [ui-design]}
+  - {id: test, description: "Derive tests from the behavior specs: test/read-sets.test.ts (node:test) and ui/e2e/crawl-sets.spec.ts (prod build, axe); run via scripts/env.sh (npm test, typecheck, ui build, ui test:e2e)", agent: tester, depends_on: [implement]}
+  - {id: review, description: "Check C11 CrawlSetSummary/SnapshotSummary names verbatim, badge logic as pinned, reads only through ui/lib/read.ts, no node:sqlite in src/read, axe-clean, README updated", agent: reviewer, depends_on: [test]}
+  - {id: integrate, description: "Commit to feat/ui-complexity-scoring", agent: developer, depends_on: [review]}
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: typescript (tsx, no build), browser: playwright 1.64.1, storage: graph.json + node:sqlite, ui: "next 16.3.0 standalone, react 19"}
+  key_files:
+    - {path: src/read/index.ts, purpose: "C11 entry (read-lib-core); gains listCrawlSets"}
+    - {path: src/read/queue.ts, purpose: "listJobs({active}) (from ui-scaffold-guards)"}
+    - {path: src/crawl/crawl-set.ts, purpose: "CrawlSetManifest / set.json (from viewport-presets-crawl-sets)"}
+    - {path: src/measure/scores.ts, purpose: "C2 staleness (StaleReason) and SetScoresFile (from measure-skeleton, measure-crawl-set-input)"}
+    - {path: src/model.ts, purpose: "State.explored, State.actionsCapped, State.depthCapped, SnapshotMeta.status"}
+    - {path: ui/lib/read.ts, purpose: "server-only read facade (from ui-read-lib-bridge)"}
+    - {path: ui/e2e/fixtures/make-runs.ts, purpose: "e2e data generator (from ui-read-lib-bridge); extended here"}
+    - {path: .pHive/design/ariadne-ui-g1/brief.md, purpose: "G1 item 1 design and badge wording"}
+files_to_modify:
+  - {file: src/read/sets.ts, change: "NEW: listCrawlSets(); summarizeSnapshot() completing SnapshotSummary.coverage, chunksCompleted and scores {present, stale}; re-exported from src/read/index.ts"}
+  - {file: ui/app/components/Badges.tsx, change: "NEW: Unfinished crawl, Running, Stale scores (with reason), Not measured, pending; text + icon"}
+  - {file: ui/app/page.tsx, change: "crawl sets list replacing the bridge's Snapshots section; loose snapshots (crawlSet null) under 'Other snapshots'"}
+  - {file: "ui/app/snapshots/[id]/states/page.tsx", change: "NEW: minimal states index (replaced by ui-states-table in 3a)"}
+  - {file: ui/e2e/fixtures/make-runs.ts, change: "set A: runCrawlSet desktop,tablet,mobile maxStates 5 + measure, then rewrite tablet graph.json bytes; set B: desktop,mobile with member 'desktop' only"}
+  - {file: test/read-sets.test.ts, change: "NEW: coverage rule, chunksCompleted, stale reasons, running via queue file, node:sqlite import guard"}
+  - {file: ui/e2e/crawl-sets.spec.ts, change: "NEW: list, badges, states index, 404s, axe"}
+  - {file: README.md, change: "UI: crawl sets list and badge meanings"}
+code_examples:
+  - title: "State facts the coverage rule reads (src/model.ts)"
+    file: src/model.ts
+    snippet: |
+      discoveredAt: string;
+      /** True once every candidate action on this state has been tried (or capped). */
+      explored: boolean;
+      /** Number of candidate actions skipped because of per-state caps. */
+      actionsCapped: number;
+      /** True when bounded mode's maxDepth stopped expansion of this state (added by schema-v2-contract). */
+      depthCapped: boolean;
+design_decisions:
+  - {decision: "Coverage per state: unexplored = !explored; partial = explored && (actionsCapped > 0 || depthCapped); complete = explored && actionsCapped == 0 && !depthCapped. Implemented as one exported function in src/read/sets.ts; coverage-flags (3b) moves it to src/measure/coverage.ts and src/read re-uses that.", rationale: "Outline 3b: coverage reads only snapshot facts (explored, actionsCapped and, by planner decision B, depthCapped); the UI needs counts in 1d."}
+  - {decision: "Badges: 'Running' when an active JobStatus's QueueJob (ARIADNE_HOME/queue/<id>.json, if present) has this setId; otherwise 'Unfinished crawl' when set.status is 'unfinished' or 'running' (a dead runner); 'Stale scores' when any member's StaleReason is non-null or a scores-set.json member hash no longer matches; 'Not measured' when a crawled member has no scores.json.", rationale: "C11: running = an active job targets it; set.status alone can be left 'running' by a crashed runner."}
+  - {decision: "Staleness uses the existing C2 staleness function; if importing it would pull node:sqlite into src/read, extract the pure check into src/measure/staleness.ts (no node:sqlite) and re-export it from src/measure/scores.ts.", rationale: "R6: src/read never imports node:sqlite."}
+  - {decision: "Routes: '/' (crawl sets) and '/snapshots/[id]/states' (outline Part 4), unless the G1 brief's route map renames them, in which case the G1 route map wins.", rationale: "Part 4: route names final after G1."}
+  - {decision: "Staleness ownership: the read lib returns the staleness facts (SnapshotSummary.scores.stale, pinned as a field by read-lib-core and filled here in src/read/sets.ts; loadScores().stale from measure-skeleton / metric-tree-rollup); this story owns the UI surface for them: the 'Stale scores' badge with its reason in Badges.tsx. Later views (States table, measure action, graph) reuse that badge and never compute or restyle staleness themselves. ui-read-lib-bridge does not touch staleness.", rationale: "Planner decision F: one owner for the facts (src/read) and one for the display (this story), so no view re-derives staleness."}
+  - {decision: "No score, quantile or score-palette colouring in this view; stale and unfinished are text badges with icons.", rationale: "Scores enter the UI in 3a; colour never carries meaning alone (G1)."}
+  - {decision: "DO NOT add sorting/filtering controls, a Measure button, scores columns or enqueue actions.", rationale: "3a (ui-states-table, ui-measure-action) and 2b (ui-crawl-progress) own those."}
+cross_cutting:
+  - {concern: documentation, action: "README UI section: what the crawl sets list shows and what each badge means (unfinished, running, stale with reasons, not measured)."}
+risks:
+  - {severity: medium, description: "Staleness import drags node:sqlite into the Next bundle (R6).", mitigation: "check-trace.mjs in the ui build plus the src/read import guard test; pinned extraction to src/measure/staleness.ts."}
+  - {severity: low, description: "Coverage rule diverges from coverage-flags in 3b.", mitigation: "Single exported function; 3b moves it rather than re-implementing."}
+references:
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface CrawlSetSummary {
+        id: string; target: string; role: string; mode: CrawlMode; createdAt: string;
+        status: CrawlSetManifest['status']; running: boolean;             // running = an active job targets it
+        members: SnapshotSummary[];
+      }
+      export interface SnapshotSummary {
+        id: string; target: string; role: string; viewportName: string; viewportClass: ViewportClass;
+        crawlSet: string | null; status: SnapshotMeta['status']; states: number; edges: number;
+        coverage: CoverageCounts; chunksCompleted: number;                // from CheckpointV2.chunk.completed
+        scores: { present: boolean; stale: StaleReason | null };
+      }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export type StaleReason =
+        | 'graph-changed'                        // graph.json hash differs: re-measure required
+        | 'measure-config-changed'               // flows/presets differ: re-measure required
+        | 'measure-version-changed'              // extraction code changed: re-measure required
+        | 'leaves-added';                        // registryVersion is older: still valid, new leaves absent
+      export type Coverage = 'complete' | 'partial' | 'unexplored';
+      export interface CoverageCounts { complete: number; partial: number; unexplored: number }
+  - path: .pHive/epics/ui-complexity-scoring/docs/structured-outline.md
+    relevant_excerpt: |
+      export interface QueueJob {                // ARIADNE_HOME/queue/<id>.json, IMMUTABLE once written
+        jobVersion: 1; id: string; kind: 'crawl-set-chunk' | 'exemplar-batch';
+        target: string; setId: string | null; createdAt: string; createdBy: 'cli' | 'ui'; ... }
+      export interface CheckpointV2 { checkpointVersion: 2; ...
+        chunk: { index: number; completed: number; ... } ... }
+
+design_handoff:
+  # Added after gate G1 (founder approved wireframes v1 and signed off the brief, 2026-11-21).
+  brief: .pHive/design/ariadne-ui-g1/brief.md
+  wireframes: .pHive/design/ariadne-ui-g1/v1-views/
+  index_entry: ".pHive/design/index.yaml (topic ariadne-ui-g1)"
+  rule: "Build to this story's view section(s) in the brief and its cross-view rules. The brief wins over this story on layout; report any conflict."
+  additional_files:
+    - {file: "ui/app/sets/[setId]/page.tsx", change: "new: the crawl set hub page (brief view 1b). ui-measure-action and ui-features-view extend it later."}
+
+carryover_notes:
+  # Added during Epic 1 execution (reviews and integration); read before research.
+  - "read lib prefers graph.json over checkpoint.json and finish() rewrites graph.json on every stop, so a resumed crawl shows the pre-resume graph until it finishes; live status of a running crawl comes from the job/checkpoint view, not listSnapshots."
+  - "'/' currently shows a temporary Snapshots section (ui-read-lib-bridge) plus a temporary Scores column and 'Scoring curves' line (metric-tree-rollup). When '/' becomes the crawl-sets list, keep ui/e2e/scores-curves.spec.ts passing (move its assertions), including the no-ARIADNE_CURVES_REPO server on port 3303."
+  - "src/read/graph-json.ts only checks schemaVersion: validate or render defensively snapshot.target/role/viewport.name/status (a non-string gives a 500 today)."
+  - "Views that render crawled text must call the XSS harness (ui/e2e/fixtures/hostile.ts armXss/expectNoXss) with the real `shown` list."
+  - "e2e ports: 3301 app, 3302 framing origin, 3303 second standalone server; the lane wrapper serializes e2e."
+  # Added by ui-crawl-sets-list (optimize round, 2026-11-22): a departure from the G1 brief.
+  - "No loading.tsx on '/', /sets/[setId] or /snapshots/[id]/states, departing from brief rule (g) 'Loading'. A route-level loading boundary streams the page inside Suspense, so notFound() would answer 200 instead of 404 for an unknown or malformed id (AC6). The pages are server-rendered from local files; add a skeleton only with a way to keep the 404 status (e.g. resolve the id before the boundary)."

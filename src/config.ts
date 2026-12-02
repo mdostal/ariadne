@@ -1,6 +1,12 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import type { Viewport } from './model.ts';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import type { Viewport, ViewportClass } from './model.ts';
+// Keep this module free of browser and node:sqlite imports: src/read (bundled by the UI server) depends on it.
+import { notPlainCss } from './css-selector.ts';
+import type { FrontierWeights, PriorityRule } from './crawl/frontier.ts';
+import { loadMeasureConfig, loadPriorities, MAX_PRIORITY_WEIGHT, validateMeasureConfig, validatePriorities, type MeasureConfig } from './measure/config.ts';
+import { isSlug, SLUG_RE } from './paths.ts';
 
 export interface RoleConfig {
   /** Label stored on the snapshot, e.g. "signed-out" or "trial-user". */
@@ -20,10 +26,76 @@ export interface BudgetConfig {
   maxActionsPerState: number;
   /** Max option values tried per <select>. */
   maxSelectOptions: number;
+  /**
+   * Max replays chained to reach a state that has no working entry URL (parent, its parent, ...).
+   * Past it the state is unreachable (D10): parent/via keep the first discovery path, which can be
+   * longer than State.depth. Default 10. Bounded mode never goes below its old guard, maxDepth + 2
+   * (effectiveReplayChainLimit in src/crawl/depth.ts); other modes use this value alone.
+   */
+  replayChainLimit: number;
+  /**
+   * The per-member state ceiling of every mode that ignores maxStates (`full`): the crawl stops,
+   * budget-exhausted with stopReason 'hard state ceiling', once the graph holds this many states.
+   * A positive integer up to MAX_HARD_MAX_STATES (5000), default 5000; it cannot be switched off
+   * (SEC MOD-7). `--total-states` stops earlier, never later. Bounded mode keeps maxStates as its cap.
+   */
+  hardMaxStates: number;
+}
+
+/**
+ * The run queue's settings for crawls of this config (crawl-run-queue, C9). They say how queued chunks
+ * are scheduled and guarded, not what is crawled, so configHash leaves them out.
+ */
+export interface QueueConfig {
+  /**
+   * SEC MOD-7: the worker stops (resumably for the member, finally for the job: 'failed' / 'internal'
+   * / 'disk floor') when free space on the runs-root filesystem is below this many bytes, checked
+   * before each cycle and every 50 new states. A positive integer, default 10 GiB; it cannot be
+   * switched off.
+   */
+  minFreeBytes: number;
+  /**
+   * t-031: what the worker does when a member's app version differs from the one its previous chunk
+   * saw. 'warn' (default) logs it, shows it in the job status and runs the chunk; 'refuse' runs no
+   * chunk and fails the job 'stale-graph'.
+   */
+  appVersionChange: 'warn' | 'refuse';
+}
+
+/**
+ * The highest budget.hardMaxStates a config may set (SEC MOD-7: a ceiling above it would not be a
+ * ceiling). 5000 because graph.json and checkpoint.json are each written as one JSON string, and V8
+ * caps a string at 2^29-24 characters: at flayr desktop density graph.json passes it between 8,200 and
+ * 8,500 states and checkpoint.json between 13,600 and 13,750 (performance audit, Epic 1). At 5000
+ * states they are about 59% and 37% of it. Streaming the writes (triage t-046) would lift this.
+ */
+export const MAX_HARD_MAX_STATES = 5000;
+
+/**
+ * Why `v` is not a valid budget.hardMaxStates, or null. SEC MOD-7: a full crawl is never unbounded, so
+ * null, 0, 'unlimited', any non-integer and anything above MAX_HARD_MAX_STATES are refused.
+ */
+function hardMaxStatesError(v: unknown): string | null {
+  if (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= MAX_HARD_MAX_STATES) return null;
+  return `budget.hardMaxStates must be a positive integer up to ${MAX_HARD_MAX_STATES}: the full-mode state ceiling cannot be switched off, ` +
+    `and above ${MAX_HARD_MAX_STATES} states graph.json and checkpoint.json, each written as one JSON string, can pass V8's maximum string length (docs/graph-schema.md, "Size limit")`;
+}
+
+/**
+ * The state ceiling full mode enforces for `budget`: its hardMaxStates, or the default (5000) when a
+ * caller that skipped validate() left it out. A value that is present but invalid throws ConfigError,
+ * so a crawl never runs without a ceiling (SEC MOD-7).
+ */
+export function hardStateCeiling(budget: Partial<Pick<BudgetConfig, 'hardMaxStates'>> | null | undefined): number {
+  const v = budget?.hardMaxStates;
+  if (v === undefined) return DEFAULTS.budget.hardMaxStates;
+  const err = hardMaxStatesError(v);
+  if (err !== null) throw new ConfigError(`Invalid config:\n  - ${err}`);
+  return v;
 }
 
 export interface PolitenessConfig {
-  /** Pause after every action and navigation, in ms. */
+  /** Pause before every action and navigation, in ms. */
   actionDelayMs: number;
   /** Max time to wait for the page to settle after an action, in ms. */
   settleTimeoutMs: number;
@@ -56,6 +128,10 @@ export interface SafetyConfig {
   mutatingAllowPatterns: string[];
   /** Extra name patterns that are always allowed even if another rule matches (use sparingly). */
   allowPatterns: string[];
+  /** Honour robots.txt on every allowed origin (D11). Turning it off needs robotsOptOutReason. */
+  respectRobots: boolean;
+  /** Why this target is crawled without robots.txt (our own targets only). Required when respectRobots is false. */
+  robotsOptOutReason: string | null;
 }
 
 export interface TypingRule {
@@ -67,13 +143,28 @@ export interface TypingRule {
 export interface SignatureConfig {
   /** Query parameters dropped from routes (regex source, matched against the key). */
   ignoreQueryParams: string[];
-  /** CSS selectors whose contents never affect the signature (feeds, tickers, ads). */
+  /** CSS selectors whose contents never affect the signature (feeds, tickers, ads). Plain CSS only, like `screenshots.maskSelectors`. */
   ignoreSelectors: string[];
   /** Jaccard overlap above which two same-route states with churned controls merge. 1 disables. */
   similarityThreshold: number;
 }
 
-/** The per-screen measures that feed the complexity score (see docs/measures.md). */
+export interface ScreenshotsConfig {
+  /** Record one full-page screenshot per new state, in `<runDir>/screens/`. */
+  enabled: boolean;
+  /**
+   * Extra CSS selectors painted over in every screenshot, in every frame. They add to the always-on
+   * mask set (password, one-time-code and card fields, and every field the crawler typed into) and
+   * to `signature.ignoreSelectors`; they can never take a mask away. Plain CSS only: Playwright
+   * syntax (`>>`, `text=`, `xpath=`, `//…`) is a config error, and a selector the browser does not
+   * parse leaves every state without a screenshot. Masking fails closed.
+   */
+  maskSelectors: string[];
+  /** Capture height cap in CSS px: a taller page is clipped from the top. A positive integer; it cannot be switched off. */
+  maxHeightPx: number;
+}
+
+/** The per-screen measures that feed the digest's complexity score (`ariadne digest`; see docs/measures.md). */
 export const SCREEN_MEASURE_KEYS = [
   'controls', 'controlsAboveFold', 'words', 'sections', 'fields', 'requiredFields', 'depth', 'modals', 'linksOut',
   'contrastFailures',
@@ -105,7 +196,11 @@ export interface FlowSpec {
   finalAction?: string;
 }
 
-export interface MeasureConfig {
+/**
+ * Settings of `ariadne digest` (the `measure` config key; PANT-1388). Not the measure config of
+ * `ariadne measure`, which is `MeasureConfig` in src/measure/config.ts and the `measureConfig` key.
+ */
+export interface DigestConfig {
   /** Weight of each measure in the complexity score. 0 drops a measure. */
   weights: Record<ScreenMeasureKey, number>;
   /** Value at which a measure contributes half its weight: n = x / (x + scale). */
@@ -133,7 +228,7 @@ export interface ContrastConfig {
   themes: ThemeConfig[];
   /** axe-core rule ids to run. */
   rules: string[];
-  /** Max states audited per run (shallowest first). */
+  /** Max states audited per run (those with an entry URL first, shallowest first). */
   maxStates: number;
   /** Max failing elements kept per state and theme (all are counted). */
   maxNodesPerState: number;
@@ -188,24 +283,79 @@ export interface CrawlConfig {
   signature: SignatureConfig;
   /** Typing actions to try. Empty means the crawler never types. */
   typing: TypingRule[];
-  /** Route patterns (regex source against pathname) never visited. */
+  /** Route patterns (regex source against pathname) never visited. A state on one, or with a frame on one, gets no screenshot. */
   excludeRoutes: string[];
   /** Directory for run outputs (graph.json, graph.sqlite, checkpoint). */
   outDir: string;
-  /** Save a JPEG screenshot per state to <runDir>/screenshots/<stateId>.jpg (the chart viewer shows it). */
-  screenshots: boolean;
-  /** Screenshot options: viewport-only by default (what a user sees first); fullPage for the whole document. */
-  screenshot: { fullPage: boolean; quality: number };
+  /** Full-page screenshot per state. In a config file, a bare `true` or `false` sets only `enabled`. */
+  screenshots: ScreenshotsConfig;
   headless: boolean;
   userAgentSuffix: string;
-  measure: MeasureConfig;
+  /**
+   * The target's measure config (C4), or null. loadConfig fills it from `--measure-config`, else from
+   * `<configDir>/<target>.measure.json` when that file exists. Its content (never its path) is part
+   * of configHash; the crawler's live goal hook reads its flows.
+   */
+  measureConfig: MeasureConfig | null;
+  /**
+   * Frontier weights (D10, C8): priority = user + goal x weights.goal + novelty - depthPenalty x depth.
+   * `bounded` mode uses goal only (novelty and depthPenalty are forced to 0), `flows` goal and
+   * depthPenalty. Each must be finite. `plateau` (config only; the C8 FrontierWeights type is
+   * unchanged) is how many explores without a new best goal score a walkthrough tolerates before it
+   * falls back to its goal feature (crawl-mode-flows, default 25).
+   */
+  frontier: FrontierConfig;
+  /**
+   * Priority rules (C4 PrioritiesFile rules): `<configDir>/<target>.priorities.json` (or
+   * `--priorities <file>`) first, then each `--priority <pattern=weight>` flag. A matching route rule
+   * adds its weight to a state's frontier priority; a feature rule adds it to states whose live
+   * feature (src/crawl/walkthrough.ts LiveFeatureMap) is its id. Part of configHash by content.
+   */
+  priorityRules: PriorityRule[];
+  /** Run-queue settings (crawl-run-queue). Not part of configHash. */
+  queue: QueueConfig;
+  /**
+   * The flow suggester (flow-suggester): rule-based candidate flows written to
+   * runs/<id>/suggestions.json while the crawl runs. It only reads captured pages, so it never changes
+   * what is crawled. Part of configHash only where it differs from its defaults.
+   */
+  suggest: SuggestConfig;
+  /**
+   * Post-crawl tool settings: `measure` for `ariadne digest` (PANT-1388), `contrast` for the contrast
+   * pass, `guide` for `ariadne guide` (PANT-1391). They say how a finished snapshot is read, not what
+   * is crawled, so configHash leaves all three out.
+   */
+  measure: DigestConfig;
   contrast: ContrastConfig;
   guide: GuideConfig;
 }
 
+/** The `suggest` config section (flow-suggester). */
+export interface SuggestConfig {
+  /** Run the suggester and write suggestions.json (default true). */
+  enabled: boolean;
+  /** Betweenness for the betweenness-entry rule is computed once per this many new states, and once at each crawl end (default 25). */
+  betweennessEvery: number;
+}
+
+/** The default suggest.betweennessEvery. */
+export const DEFAULT_BETWEENNESS_EVERY = 25;
+/** The largest suggest.betweennessEvery. */
+export const MAX_BETWEENNESS_EVERY = 1_000_000;
+
+/** The `frontier` config section: the C8 weights plus the walkthrough plateau. */
+export type FrontierConfig = FrontierWeights & { plateau: number };
+
+/** The default frontier.plateau (crawl-mode-flows). */
+export const DEFAULT_PLATEAU = 25;
+/** The largest frontier.plateau. */
+export const MAX_PLATEAU = 1_000_000;
+
+/** The viewport presets (D9). `phone` is an alias for `mobile` (VIEWPORT_ALIASES). */
 export const DEFAULT_VIEWPORTS: Record<string, Viewport> = {
-  desktop: { name: 'desktop', width: 1280, height: 800 },
-  phone: { name: 'phone', width: 390, height: 844, isMobile: true, hasTouch: true },
+  desktop: { name: 'desktop', width: 1440, height: 900 },
+  tablet: { name: 'tablet', width: 768, height: 1024, isMobile: true, hasTouch: true },
+  mobile: { name: 'mobile', width: 390, height: 844, isMobile: true, hasTouch: true },
 };
 
 export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
@@ -218,6 +368,8 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     perRouteCap: 8,
     maxActionsPerState: 60,
     maxSelectOptions: 3,
+    replayChainLimit: 10,
+    hardMaxStates: 5000,
   },
   politeness: {
     actionDelayMs: 750,
@@ -255,6 +407,8 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     blockMutatingRequests: true,
     mutatingAllowPatterns: [],
     allowPatterns: [],
+    respectRobots: true,
+    robotsOptOutReason: null,
   },
   signature: {
     ignoreQueryParams: ['^utm_', '^ref$', '^fbclid$', '^gclid$', '^_rsc$', '^redirect_url$', '^__clerk'],
@@ -264,10 +418,14 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
   typing: [],
   excludeRoutes: [],
   outDir: 'runs',
-  screenshots: false,
-  screenshot: { fullPage: false, quality: 70 },
+  screenshots: { enabled: true, maskSelectors: [], maxHeightPx: 32000 },
   headless: true,
   userAgentSuffix: 'Ariadne-crawler (+https://github.com/mdostal/ariadne)',
+  measureConfig: null,
+  frontier: { goal: 1, novelty: 0.5, depthPenalty: 0.1, plateau: DEFAULT_PLATEAU },
+  priorityRules: [],
+  queue: { minFreeBytes: 10 * 1024 ** 3, appVersionChange: 'warn' },
+  suggest: { enabled: true, betweennessEvery: DEFAULT_BETWEENNESS_EVERY },
   measure: {
     // Why these numbers: docs/measures.md. Controls and words dominate how heavy a screen feels;
     // contrast failures are weighted like fields because each one is a barrier for some readers.
@@ -325,11 +483,45 @@ export function merge<T>(base: T, over: unknown): T {
   return out as T;
 }
 
-export class ConfigError extends Error {}
+/** A config or argument the user must fix; the CLIs report it as the stable code 'invalid-config'. */
+export class ConfigError extends Error {
+  readonly code = 'invalid-config' as const;
+}
+
+const SCREENSHOT_KEYS = ['enabled', 'maskSelectors', 'maxHeightPx'];
+const QUEUE_KEYS = ['minFreeBytes', 'appVersionChange'];
+const FRONTIER_KEYS = ['goal', 'novelty', 'depthPenalty'];
+const FRONTIER_SETTINGS = [...FRONTIER_KEYS, 'plateau'];
+const SUGGEST_KEYS = ['enabled', 'betweennessEvery'];
+
+/**
+ * Errors for a list of CSS selectors that the collector or the screenshot masks will run in the
+ * page. Each entry must be plain CSS: Playwright selector syntax is refused (see notPlainCss).
+ * Whether the browser parses an entry is only known once a browser runs; the crawler checks that
+ * at its start for `signature.ignoreSelectors`, and at each capture for the mask selectors.
+ */
+function selectorErrors(field: string, list: unknown): string[] {
+  const rule = `${field} must be an array of plain CSS selectors`;
+  if (!Array.isArray(list)) return [rule];
+  return list.flatMap((v) => {
+    const why = typeof v === 'string' ? notPlainCss(v) : 'it is not a string';
+    return why ? [`${rule}: ${JSON.stringify(v)} is not one (${why})`] : [];
+  });
+}
 
 export function validate(cfg: CrawlConfig): CrawlConfig {
   const errs: string[] = [];
   if (!cfg.target) errs.push('target is required');
+  // These three names are joined into the run directory, the set id and ARIADNE_HOME/targets/<target>/,
+  // so each must be a slug (SEC MOD-4). A viewport without a name takes its key (see Crawler).
+  const slugs: [string, unknown][] = [
+    ['target', cfg.target],
+    ['role.name', cfg.role?.name],
+    ...Object.entries(cfg.viewports).map(([k, vp]): [string, unknown] => (vp?.name === undefined ? [`viewports.${k}`, k] : [`viewports.${k}.name`, vp.name])),
+  ];
+  for (const [field, v] of slugs) {
+    if (!isSlug(v)) errs.push(`${field} must match ${SLUG_RE.source} (got ${JSON.stringify(v)})`);
+  }
   try {
     const u = new URL(cfg.startUrl);
     if (!/^https?:$/.test(u.protocol)) errs.push('startUrl must be http(s)');
@@ -339,8 +531,9 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
   for (const [k, v] of Object.entries(cfg.budget)) {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) errs.push(`budget.${k} must be a non-negative number`);
   }
-  if (!(cfg.screenshot.quality >= 1 && cfg.screenshot.quality <= 100)) errs.push('screenshot.quality must be 1..100');
   if (cfg.budget.maxStates < 1) errs.push('budget.maxStates must be >= 1');
+  const hardErr = hardMaxStatesError(cfg.budget.hardMaxStates);
+  if (hardErr !== null) errs.push(hardErr);
   if (cfg.politeness.actionDelayMs < 250) errs.push('politeness.actionDelayMs must be >= 250 (crawls are polite)');
   for (const [name, vp] of Object.entries(cfg.viewports)) {
     if (!(vp.width > 0 && vp.height > 0)) errs.push(`viewports.${name} needs positive width/height`);
@@ -396,17 +589,338 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
       errs.push(`invalid regex: ${p}`);
     }
   }
+  if (typeof cfg.safety.respectRobots !== 'boolean') errs.push('safety.respectRobots must be true or false');
+  const reason = cfg.safety.robotsOptOutReason;
+  if (reason !== null && typeof reason !== 'string') errs.push('safety.robotsOptOutReason must be a string or null');
+  if (cfg.safety.respectRobots === false && !(typeof reason === 'string' && reason.trim() !== '')) {
+    errs.push('safety.robotsOptOutReason is required when safety.respectRobots is false (say why this target may ignore robots.txt)');
+  }
+  errs.push(...selectorErrors('signature.ignoreSelectors', cfg.signature.ignoreSelectors));
+  const sc: unknown = cfg.screenshots;
+  if (!isPlainObject(sc)) {
+    errs.push('screenshots must be true, false or { enabled, maskSelectors, maxHeightPx }');
+  } else {
+    for (const k of Object.keys(sc)) {
+      if (!SCREENSHOT_KEYS.includes(k)) errs.push(`screenshots.${k} is not a setting (known: ${SCREENSHOT_KEYS.join(', ')})`);
+    }
+    if (typeof sc.enabled !== 'boolean') errs.push('screenshots.enabled must be true or false');
+    errs.push(...selectorErrors('screenshots.maskSelectors', sc.maskSelectors));
+    if (!Number.isInteger(sc.maxHeightPx) || (sc.maxHeightPx as number) < 1) {
+      errs.push('screenshots.maxHeightPx must be a positive integer (the height cap cannot be switched off)');
+    }
+  }
+  const fw: unknown = cfg.frontier;
+  if (!isPlainObject(fw)) {
+    errs.push(`frontier must be { ${FRONTIER_SETTINGS.join(', ')} }`);
+  } else {
+    for (const k of Object.keys(fw)) {
+      if (!FRONTIER_SETTINGS.includes(k)) errs.push(`frontier.${k} is not a setting (known: ${FRONTIER_SETTINGS.join(', ')})`);
+    }
+    if (fw.plateau !== undefined && !(Number.isSafeInteger(fw.plateau) && (fw.plateau as number) >= 1 && (fw.plateau as number) <= MAX_PLATEAU)) {
+      errs.push(`frontier.plateau must be a whole number from 1 to ${MAX_PLATEAU}`);
+    }
+    for (const k of FRONTIER_KEYS) {
+      if (typeof fw[k] !== 'number' || !Number.isFinite(fw[k])) errs.push(`frontier.${k} must be a finite number`);
+      else if (Math.abs(fw[k]) > MAX_PRIORITY_WEIGHT) errs.push(`frontier.${k} must be between -${MAX_PRIORITY_WEIGHT} and ${MAX_PRIORITY_WEIGHT}`);
+    }
+  }
+  if (!Array.isArray(cfg.priorityRules)) {
+    errs.push('priorityRules must be an array of { match, weight } rules');
+  } else {
+    try {
+      // The PrioritiesFile rule check (tracked config: `{ re }` allowed); a --priority flag only ever adds plain patterns.
+      validatePriorities({ prioritiesVersion: 1, target: 'x', rules: cfg.priorityRules });
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e;
+      errs.push(e.message.replace(/^rules\[/, 'priorityRules['));
+    }
+  }
+  const q: unknown = cfg.queue;
+  if (!isPlainObject(q)) {
+    errs.push(`queue must be { ${QUEUE_KEYS.join(', ')} }`);
+  } else {
+    for (const k of Object.keys(q)) {
+      if (!QUEUE_KEYS.includes(k)) errs.push(`queue.${k} is not a setting (known: ${QUEUE_KEYS.join(', ')})`);
+    }
+    if (!Number.isSafeInteger(q.minFreeBytes) || (q.minFreeBytes as number) < 1) {
+      errs.push('queue.minFreeBytes must be a positive integer number of bytes (the disk floor cannot be switched off)');
+    }
+    if (q.appVersionChange !== 'warn' && q.appVersionChange !== 'refuse') errs.push('queue.appVersionChange must be "warn" or "refuse"');
+  }
+  const sg: unknown = cfg.suggest;
+  if (!isPlainObject(sg)) {
+    errs.push(`suggest must be { ${SUGGEST_KEYS.join(', ')} }`);
+  } else {
+    for (const k of Object.keys(sg)) {
+      if (!SUGGEST_KEYS.includes(k)) errs.push(`suggest.${k} is not a setting (known: ${SUGGEST_KEYS.join(', ')})`);
+    }
+    if (typeof sg.enabled !== 'boolean') errs.push('suggest.enabled must be true or false');
+    if (!(Number.isSafeInteger(sg.betweennessEvery) && (sg.betweennessEvery as number) >= 1 && (sg.betweennessEvery as number) <= MAX_BETWEENNESS_EVERY)) {
+      errs.push(`suggest.betweennessEvery must be a whole number from 1 to ${MAX_BETWEENNESS_EVERY}`);
+    }
+  }
+  if (cfg.measureConfig != null) {
+    try {
+      validateMeasureConfig(cfg.measureConfig);
+      if (cfg.measureConfig.target !== cfg.target) {
+        errs.push(`measureConfig.target "${cfg.measureConfig.target}" is not this config's target "${cfg.target}"`);
+      }
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e;
+      errs.push(`measureConfig: ${e.message}`);
+    }
+  }
   if (errs.length) throw new ConfigError(`Invalid config:\n  - ${errs.join('\n  - ')}`);
   return cfg;
 }
 
-export function buildConfig(partial: DeepPartial<CrawlConfig> & { target: string; startUrl: string }): CrawlConfig {
-  return validate(merge(DEFAULTS as CrawlConfig, partial));
+/** What buildConfig accepts: any part of a CrawlConfig, where `screenshots` may also be a bare boolean. */
+export type CrawlConfigInput = Omit<DeepPartial<CrawlConfig>, 'screenshots'> & {
+  target: string;
+  startUrl: string;
+  screenshots?: boolean | DeepPartial<ScreenshotsConfig>;
+};
+
+export function buildConfig(partial: CrawlConfigInput): CrawlConfig {
+  // `screenshots: true | false` is shorthand for `{ enabled }`. Normalised before the merge, so the
+  // other screenshot defaults survive.
+  const input = typeof partial.screenshots === 'boolean' ? { ...partial, screenshots: { enabled: partial.screenshots } } : partial;
+  // A fresh copy of the defaults: merge() keeps every nested object `input` does not override, and a
+  // caller that edits its config (`cfg.screenshots.maskSelectors = …`) must not edit DEFAULTS.
+  return validate(merge(structuredClone(DEFAULTS) as CrawlConfig, input));
 }
 
-export function loadConfig(path: string): CrawlConfig {
+/** Where loadConfig looks for a target's measure config when no `--measure-config` is given. */
+export function siblingMeasureConfigPath(configPath: string, target: string): string {
+  return join(dirname(resolve(/*turbopackIgnore: true*/ configPath)), `${target}.measure.json`);
+}
+
+/** Where loadConfig looks for a target's priorities file when no `--priorities` is given. */
+export function siblingPrioritiesPath(configPath: string, target: string): string {
+  return join(dirname(resolve(/*turbopackIgnore: true*/ configPath)), `${target}.priorities.json`);
+}
+
+export interface LoadConfigOptions {
+  /** `--measure-config <file>`: replaces the `<configDir>/<target>.measure.json` default. It must exist. */
+  measureConfigPath?: string | null;
+  /** `--priorities <file>`: replaces the `<configDir>/<target>.priorities.json` default. It must exist. */
+  prioritiesPath?: string | null;
+}
+
+/**
+ * Loads a crawl config file. Its measure config comes from `o.measureConfigPath` when given, else
+ * from `<configDir>/<target>.measure.json` when that file exists, else from an inline
+ * `measureConfig`, else it is null. An inline one together with a file is a ConfigError naming both.
+ * Either file is validated (C4) and must name the same target; a bad one is a ConfigError before any crawl.
+ */
+export function loadConfig(path: string, o: LoadConfigOptions = {}): CrawlConfig {
   const raw = JSON.parse(readFileSync(path, 'utf8'));
   const cfg = buildConfig(raw);
   if (cfg.role.storageState) cfg.role.storageState = resolve(dirname(path), cfg.role.storageState);
+  // Runtime paths from the CLI: `turbopackIgnore` keeps the UI's Next build (src/read reaches this
+  // module) from tracing the whole project for them, as in src/paths.ts.
+  const sibling = siblingMeasureConfigPath(path, cfg.target);
+  const mcPath = o.measureConfigPath != null ? resolve(/*turbopackIgnore: true*/ o.measureConfigPath)
+    : existsSync(/*turbopackIgnore: true*/ sibling) ? sibling : null;
+  if (mcPath !== null) {
+    if (cfg.measureConfig != null) {
+      throw new ConfigError(`Invalid config: two measure configs: measureConfig inline in ${path} and the file ${mcPath}; keep one`);
+    }
+    cfg.measureConfig = loadMeasureConfig(mcPath);
+    validate(cfg);
+  }
+  // Priority rules: `--priorities`, else the sibling file when it exists, else inline priorityRules.
+  // The CLI appends its --priority rules after these.
+  const pSibling = siblingPrioritiesPath(path, cfg.target);
+  const pPath = o.prioritiesPath != null ? resolve(/*turbopackIgnore: true*/ o.prioritiesPath)
+    : existsSync(/*turbopackIgnore: true*/ pSibling) ? pSibling : null;
+  if (pPath !== null) {
+    if (cfg.priorityRules.length > 0) {
+      throw new ConfigError(`Invalid config: two sets of priority rules: priorityRules inline in ${path} and the file ${pPath}; keep one`);
+    }
+    const pf = loadPriorities(pPath);
+    if (pf.target !== cfg.target) throw new ConfigError(`Invalid priorities file ${pPath}: target "${pf.target}" is not this config's target "${cfg.target}"`);
+    cfg.priorityRules = pf.rules;
+    validate(cfg);
+  }
   return cfg;
+}
+
+/**
+ * JSON with object keys sorted recursively and arrays kept in order, so equal values always give
+ * the same text. Undefined properties are dropped, as JSON.stringify drops them.
+ */
+export function canonicalJson(v: unknown): string {
+  return JSON.stringify(v, (_key, val: unknown) => {
+    if (!isPlainObject(val)) return val;
+    const sorted: Record<string, unknown> = {};
+    for (const k of Object.keys(val).sort()) sorted[k] = val[k];
+    return sorted;
+  });
+}
+
+/**
+ * SnapshotMeta.configHash: sha256 (hex) of the canonical resolved crawl config, minus `outDir` and
+ * `role.storageState`. Those two say where a run reads and writes on this machine, not what it crawls.
+ * The measure config counts by content, never by path; a null one is left out, so a config without
+ * one keeps the hash it had before measure configs existed. By the same rule, empty `priorityRules`
+ * and `frontier` weights equal to the defaults are left out (priority-frontier): a default crawl
+ * keeps the hash it had before the frontier existed, and any rule or weight change counts. So is
+ * `budget.replayChainLimit` at its default (depth-semantics-best-first), `budget.hardMaxStates` at
+ * its default (crawl-mode-full) and `frontier.plateau` at its default (crawl-mode-flows); any other
+ * value counts. `queue` (crawl-run-queue) is left out entirely: it says how queued chunks are
+ * scheduled, not what is crawled. Each `suggest` field (flow-suggester) is left out at its default
+ * (enabled true, betweennessEvery 25), so a default crawl keeps its hash; any other value counts.
+ * `measure`, `contrast` and `guide` (the digest, the contrast pass and the guide, merged from main)
+ * are left out entirely, like `queue`: they say how a finished snapshot is read, not what is crawled.
+ */
+export function configHash(cfg: CrawlConfig): string {
+  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, queue: _queue, suggest, measure: _measure, contrast: _contrast, guide: _guide, ...rest } = cfg;
+  // Budget fields added after configHash existed are left out at their defaults, so older crawl sets keep their hashes.
+  let budget: Partial<BudgetConfig> | undefined = fullBudget;
+  if (budget != null) {
+    budget = { ...budget };
+    for (const k of ['replayChainLimit', 'hardMaxStates'] as const) {
+      if (budget[k] === undefined || budget[k] === DEFAULTS.budget[k]) delete budget[k];
+    }
+  }
+  // frontier.plateau, added after the weights, is left out at its default as well.
+  let fr: Partial<FrontierConfig> | undefined = frontier;
+  if (fr != null) {
+    fr = { ...fr };
+    if (fr.plateau === undefined || fr.plateau === DEFAULTS.frontier.plateau) delete fr.plateau;
+  }
+  const { plateau: _plateau, ...defaultWeights } = DEFAULTS.frontier;
+  // suggest (flow-suggester): each field left out at its default; nothing at all for a default one.
+  const sg: Partial<SuggestConfig> = { ...(suggest ?? {}) };
+  for (const k of ['enabled', 'betweennessEvery'] as const) {
+    if (sg[k] === undefined || sg[k] === DEFAULTS.suggest[k]) delete sg[k];
+  }
+  const extra = {
+    ...(measureConfig != null ? { measureConfig } : {}),
+    ...(priorityRules != null && priorityRules.length > 0 ? { priorityRules } : {}),
+    ...(fr != null && canonicalJson(fr) !== canonicalJson(defaultWeights) ? { frontier: fr } : {}),
+    ...(Object.keys(sg).length > 0 ? { suggest: sg } : {}),
+  };
+  return createHash('sha256').update(canonicalJson({ ...rest, budget, role, ...extra })).digest('hex');
+}
+
+// ---------- Viewport specs (C10, D9) ----------
+
+/** What a crawl is asked to run at: a preset, `phone` (the mobile preset), `auto`, or a size. */
+export type ViewportSpec = 'desktop' | 'tablet' | 'mobile' | 'phone' | 'auto'
+  | `${number}x${number}` | `${number}x${number},touch`;
+
+/** A viewport ready to crawl at: its size, its class (curves are keyed by class) and where it came from. */
+export interface ResolvedViewport extends Viewport { class: ViewportClass; source: 'preset' | 'custom' | 'auto' }
+
+/** Spec names that stand for a preset under another name. */
+export const VIEWPORT_ALIASES: Readonly<Record<string, string>> = { phone: 'mobile' };
+
+/** The largest width or height a `WxH` spec may ask for, in CSS px. */
+export const MAX_VIEWPORT_PX = 10000;
+
+/** `WxH` or `WxH,touch`: positive integers without a leading zero. */
+const WXH_RE = /^([1-9]\d{0,4})x([1-9]\d{0,4})(,touch)?$/;
+
+/**
+ * Resolves `auto` into the viewports breakpoints-auto picked from the app's CSS. Injected by the
+ * caller; without one, `auto` is a ConfigError.
+ */
+export type AutoViewportResolver = (cfg: CrawlConfig) => ResolvedViewport[];
+
+/**
+ * Splits a `--viewports` value on commas. A bare `touch` token is folded into the `WxH` token before
+ * it, giving the C10 literal `WxH,touch` (that spec itself contains a comma). A `touch` token first in
+ * the list, after another `touch`, or after anything but a `WxH`, is a ConfigError. Each token is
+ * only split here: resolveViewports() decides whether it names a viewport.
+ */
+export function splitViewportList(list: string): ViewportSpec[] {
+  const out: string[] = [];
+  for (const raw of list.split(',')) {
+    const tok = raw.trim();
+    if (tok === 'touch') {
+      const prev = out.at(-1);
+      if (prev === undefined || !/^\d+x\d+$/.test(prev)) {
+        throw new ConfigError(`Invalid viewports "${list}": "touch" must follow a WxH size (e.g. 1200x800,touch)`);
+      }
+      out[out.length - 1] = `${prev},touch`;
+      continue;
+    }
+    if (tok === '') throw new ConfigError(`Invalid viewports "${list}": empty entry`);
+    out.push(tok);
+  }
+  if (out.length === 0) throw new ConfigError('Invalid viewports: the list is empty');
+  return out as ViewportSpec[];
+}
+
+/** The class a viewport name stands for: the preset name itself, `mobile` for `phone`, else `custom`. */
+export function viewportClassFor(name: string): ViewportClass {
+  if (name === 'desktop' || name === 'tablet' || name === 'mobile') return name;
+  if (name === 'phone') return 'mobile';
+  return 'custom';
+}
+
+/**
+ * Resolves one spec other than `auto`. A name is looked up in the config's `viewports` first, then in
+ * the presets (so a target config can override a preset's size and keep its class); `phone` is the
+ * `mobile` entry. `WxH` is class custom, source custom; `WxH,touch` adds isMobile and hasTouch and is
+ * named `WxH-touch` (a viewport name is a slug: it becomes part of the snapshot id).
+ */
+export function resolveViewport(spec: string, cfg: Pick<CrawlConfig, 'viewports'>): ResolvedViewport {
+  if (typeof spec !== 'string') throw new ConfigError(`Invalid viewport spec ${JSON.stringify(spec)}`);
+  const size = WXH_RE.exec(spec);
+  if (size) {
+    const width = Number(size[1]);
+    const height = Number(size[2]);
+    if (width > MAX_VIEWPORT_PX || height > MAX_VIEWPORT_PX) {
+      throw new ConfigError(`Invalid viewport spec "${spec}": width and height must be 1-${MAX_VIEWPORT_PX}`);
+    }
+    const touch = size[3] !== undefined;
+    return touch
+      ? { name: `${width}x${height}-touch`, width, height, isMobile: true, hasTouch: true, class: 'custom', source: 'custom' }
+      : { name: `${width}x${height}`, width, height, class: 'custom', source: 'custom' };
+  }
+  if (spec === 'auto') throw new ConfigError('viewport "auto" needs breakpoints-auto');
+  const own = Object.hasOwn(cfg.viewports, spec) ? spec : undefined;
+  const key = own ?? VIEWPORT_ALIASES[spec] ?? spec;
+  const vp = Object.hasOwn(cfg.viewports, key) ? cfg.viewports[key] : Object.hasOwn(DEFAULT_VIEWPORTS, key) ? DEFAULT_VIEWPORTS[key] : undefined;
+  if (!vp) {
+    const known = [...new Set([...Object.keys(cfg.viewports), ...Object.keys(DEFAULT_VIEWPORTS), ...Object.keys(VIEWPORT_ALIASES)])];
+    throw new ConfigError(`Invalid viewport spec "${spec}": not a preset, a configured viewport or WxH[,touch] (known: ${known.join(', ')})`);
+  }
+  const name = vp.name ?? key;
+  if (!isSlug(name)) throw new ConfigError(`Invalid viewport "${spec}": its name must match ${SLUG_RE.source} (got ${JSON.stringify(name)})`);
+  if (!(Number.isInteger(vp.width) && Number.isInteger(vp.height) && vp.width > 0 && vp.height > 0 && vp.width <= MAX_VIEWPORT_PX && vp.height <= MAX_VIEWPORT_PX)) {
+    throw new ConfigError(`Invalid viewport "${spec}": width and height must be integers 1-${MAX_VIEWPORT_PX}`);
+  }
+  const preset = Object.hasOwn(DEFAULT_VIEWPORTS, key) || Object.hasOwn(VIEWPORT_ALIASES, key);
+  const out: ResolvedViewport = { name, width: vp.width, height: vp.height, class: viewportClassFor(own ?? key), source: preset ? 'preset' : 'custom' };
+  if (vp.isMobile !== undefined) out.isMobile = vp.isMobile;
+  if (vp.hasTouch !== undefined) out.hasTouch = vp.hasTouch;
+  return out;
+}
+
+/**
+ * Resolves a crawl set's specs, in order. `auto` expands to what `auto` returns (breakpoints-auto);
+ * without a resolver it is a ConfigError. Two specs that resolve to the same viewport name are a
+ * ConfigError: a set member is addressed by its viewport name (`--member`).
+ */
+export function resolveViewports(specs: readonly string[], cfg: CrawlConfig, auto?: AutoViewportResolver): ResolvedViewport[] {
+  if (!Array.isArray(specs) || specs.length === 0) throw new ConfigError('Invalid viewports: the list is empty');
+  const out: ResolvedViewport[] = [];
+  for (const spec of specs) {
+    if (spec === 'auto') {
+      if (!auto) throw new ConfigError('viewport "auto" needs breakpoints-auto');
+      out.push(...auto(cfg));
+    } else {
+      out.push(resolveViewport(spec, cfg));
+    }
+  }
+  const seen = new Set<string>();
+  for (const v of out) {
+    if (seen.has(v.name)) throw new ConfigError(`Invalid viewports: "${v.name}" is listed twice`);
+    seen.add(v.name);
+  }
+  return out;
 }
