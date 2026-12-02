@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-  appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync,
+  appendFileSync, chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync,
   statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { request } from 'node:http';
@@ -36,6 +36,8 @@ const BUILD = join(BASE, 'build');
 const GEN = join(BASE, 'gen.cjs');
 const GEN_ABS_RUNDIR = join(BASE, 'gen-abs-rundir.cjs');
 const GEN_BAD_PARAMS = join(BASE, 'gen-bad-params.cjs');
+const genOf = (v: Variant): string => join(BASE, `gen-${v}.cjs`);
+const MORE_VARIANTS: Variant[] = ['hardlink', 'overlap', 'broken-nonerror', 'broken-error', 'real-data'];
 const CALLER_HOME = join(BASE, 'caller-home'); // HOME for the scripts; the stand-in generator counts its runs here
 
 // ---------------------------------------------------------------------------------- stand-ins
@@ -53,7 +55,8 @@ const WC_ENTRIES = {
 const DEFAULT_ENTRIES = { 'viewer-graph.loaded': { params: { snapshotId: 'snap-a' }, clock: 'static' } };
 
 /** A stand-in for make-sandbox-seed.ts: writes a small seed into argv[2], records its environment on stderr. */
-function standInGenerator(variant: 'ok' | 'abs-rundir' | 'bad-params'): string {
+type Variant = 'ok' | 'abs-rundir' | 'bad-params' | 'hardlink' | 'overlap' | 'broken-nonerror' | 'broken-error' | 'real-data';
+function standInGenerator(variant: Variant): string {
   return `"use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -78,6 +81,10 @@ const runDir = ${variant === 'abs-rundir' ? `"/pantheon/elsewhere/snap-a"` : '"s
 w("runs/sets/set-a/set.json", JSON.stringify({ setVersion: 1, id: "set-a", target: "tgt", configPath: "", members: [{ viewportName: "desktop", snapshotId: "snap-a", runDir, status: "complete" }] }, null, 2));
 const wc = ${JSON.stringify(WC_ENTRIES)};
 ${variant === 'bad-params' ? `wc["app-graph.loaded"] = { params: { snapshotId: "snap-missing" }, clock: "static" };` : ''}
+${variant === 'hardlink' ? `fs.writeFileSync(path.join(env.HOME, "outside.txt"), "outside\\n"); fs.chmodSync(path.join(env.HOME, "outside.txt"), 0o644); fs.linkSync(path.join(env.HOME, "outside.txt"), path.join(seed, "runs/linked.txt"));` : ''}
+${variant === 'overlap' ? `wc["job.loaded"] = { params: { id: "job-running" }, clock: "static" };` : ''}
+${variant === 'broken-nonerror' || variant === 'broken-error' ? `w("runs/snap-broken/graph.json", '{"snapshot": {"id": "'); wc[${variant === 'broken-error' ? '"state-detail.error"' : '"state-detail.not-measured"'}] = { params: { snapshotId: "snap-broken", stateId: "s9" }, clock: "static" };` : ''}
+${variant === 'real-data' ? `w("runs/snap-a/REAL-DATA", "");` : ''}
 console.log("progress line");
 console.log(JSON.stringify({ sets: { "worst-case": wc, default: ${JSON.stringify(DEFAULT_ENTRIES)} }, crawl: { lockWasInSeed, budget: { maxStates: 1 } }, generators: [] }));
 `;
@@ -258,6 +265,7 @@ before(() => {
   writeFileSync(GEN, standInGenerator('ok'));
   writeFileSync(GEN_ABS_RUNDIR, standInGenerator('abs-rundir'));
   writeFileSync(GEN_BAD_PARAMS, standInGenerator('bad-params'));
+  for (const v of MORE_VARIANTS) writeFileSync(genOf(v), standInGenerator(v));
   mkdirSync(CALLER_HOME, { mode: 0o700 });
 });
 
@@ -633,5 +641,117 @@ describe('the frozen seed\'s index and the view manifest', () => {
       return;
     }
     assert.deepEqual(readFileSync(SEED_INDEX_COPY), readFileSync(REAL_SEED_INDEX));
+  });
+});
+
+// ---------------------------------------------------------------------------------- security review fixes
+
+describe('security review fixes', () => {
+  test('fix 1: an instance served from a test root\'s seed is marked TEST-SEED, with test_seed true in state.json', () => {
+    const r = newRoot('fix1-marked');
+    const id = seedOk(r);
+    writeFileSync(join(r.root, 'seed.id'), `${id}\n`);
+    const s = startOk(run(['start'], scriptEnv(r)));
+    assert.equal(s.seed_id, id);
+    assert.equal(s.test_seed, true);
+    assert.equal(Object.keys(s).at(-1), 'test_seed', 'an optional field after the C6 keys');
+    assert.ok(statSync(join(s.instance, 'TEST-SEED')).isFile());
+    assert.equal(readFileSync(join(s.instance, 'TEST-SEED'), 'utf8'), '');
+    stop(s, r);
+  });
+
+  test('fix 1: a seed holding a REAL-DATA marker anywhere is refused: by seed when it builds, by seed and start on an existing seed', () => {
+    const r = newRoot('fix1-real-built');
+    refused(r, ['seed'], scriptEnv(r, { UIQ_SANDBOX_SEED_GENERATOR: genOf('real-data') }), 'seed-real-data');
+    assert.ok(!existsSync(join(r.root, 'seed')));
+    assert.deepEqual(existsSync(r.archive) ? readdirSync(r.archive) : [], []);
+    for (const where of ['REAL-DATA', 'runs/snap-a/REAL-DATA', 'home/jobs/REAL-DATA']) {
+      const t = newRoot(`fix1-real-${where.replace(/\W/g, '-')}`);
+      const id = seedOk(t);
+      writeFileSync(join(t.root, 'seed.id'), `${id}\n`);
+      const dir = dirname(join(t.root, 'seed', where));
+      chmodSync(dir, 0o700);
+      writeFileSync(join(t.root, 'seed', where), '');
+      refused(t, ['start'], scriptEnv(t), 'seed-real-data');
+      refused(t, ['seed'], scriptEnv(t), 'seed-real-data');
+    }
+  });
+
+  test('fix 2: restore refuses an archive folder open to others (0777) before listing it', () => {
+    const src = newRoot('fix2-src');
+    const id = seedOk(src);
+    const r = newRoot('fix2');
+    mkdirSync(r.archive);
+    for (const n of readdirSync(src.archive)) cpSync(join(src.archive, n), join(r.archive, n));
+    chmodSync(r.archive, 0o777);
+    const runs = genRuns();
+    const out = refused(r, ['seed'], scriptEnv(r), 'archive-not-private');
+    assert.ok(out.stderr.includes('777'), out.stderr);
+    assert.ok(!existsSync(join(r.root, 'seed')));
+    assert.equal(genRuns(), runs);
+    assert.equal(mode(r.archive), 0o777, 'the mode is not changed');
+    chmodSync(r.archive, 0o700);
+    assert.equal(seedOk(r), id, 'restored once the folder is private');
+  });
+
+  test('fix 3: the no-op seed refuses a truncated archive and a missing .sha256', () => {
+    const r = newRoot('fix3');
+    const id = seedOk(r);
+    const tar = join(r.archive, `${id}.tar`);
+    const sumf = join(r.archive, `${id}.sha256`);
+    const bytes = readFileSync(tar);
+    chmodSync(tar, 0o600);
+    writeFileSync(tar, bytes.subarray(0, bytes.length - 512));
+    let out = refused(r, ['seed'], scriptEnv(r), 'archive-corrupt');
+    assert.ok(out.stderr.includes('hashes to'), out.stderr);
+    writeFileSync(tar, bytes);
+    assert.equal(seedOk(r), id);
+    const sum = readFileSync(sumf);
+    chmodSync(r.archive, 0o700);
+    rmSync(sumf, { force: true });
+    out = refused(r, ['seed'], scriptEnv(r), 'archive-corrupt');
+    assert.ok(out.stderr.includes('.sha256'), out.stderr);
+    writeFileSync(sumf, sum);
+    assert.equal(seedOk(r), id);
+  });
+
+  test('fix 4: a test root with seed.id and no seed folder is refused no-seed, never filled by make-runs', () => {
+    const r = newRoot('fix4');
+    writeFileSync(join(r.root, 'seed.id'), `${'c'.repeat(64)}\n`);
+    const out = refused(r, ['start'], scriptEnv(r), 'no-seed');
+    assert.ok(!out.stderr.includes('make-runs'), out.stderr);
+  });
+
+  test('fix 5: a seed file with more than one hard link is refused, and the outside file is left as it was', () => {
+    const r = newRoot('fix5');
+    const out = refused(r, ['seed'], scriptEnv(r, { UIQ_SANDBOX_SEED_GENERATOR: genOf('hardlink') }), 'seed-failed');
+    assert.ok(out.stderr.includes('hard links'), out.stderr);
+    assert.ok(!existsSync(join(r.root, 'seed')));
+    assert.equal(mode(join(CALLER_HOME, 'outside.txt')), 0o644, 'freeze never reached the outside inode');
+    rmSync(join(CALLER_HOME, 'outside.txt'));
+    // A link planted into a frozen seed: the no-op refuses it.
+    const t = newRoot('fix5-planted');
+    seedOk(t);
+    const outside = join(BASE, 'fix5-outside.txt');
+    writeFileSync(outside, 'x');
+    chmodSync(join(t.root, 'seed', 'runs'), 0o700);
+    linkSync(outside, join(t.root, 'seed', 'runs', 'linked.txt'));
+    const o2 = refused(t, ['seed'], scriptEnv(t), 'seed-mismatch');
+    assert.ok(o2.stderr.includes('hard links'), o2.stderr);
+  });
+
+  test('fix 6: one job named by a static and a restamped entry is refused: seed-index-invalid', () => {
+    const r = newRoot('fix6');
+    const out = refused(r, ['seed'], scriptEnv(r, { UIQ_SANDBOX_SEED_GENERATOR: genOf('overlap') }), 'seed-index-invalid');
+    assert.ok(out.stderr.includes('job-running'), out.stderr);
+    assert.ok(!existsSync(join(r.root, 'seed')));
+  });
+
+  test('fix 7: a stateId inside an unparseable graph is accepted for an *.error key only', () => {
+    const r = newRoot('fix7');
+    const out = refused(r, ['seed'], scriptEnv(r, { UIQ_SANDBOX_SEED_GENERATOR: genOf('broken-nonerror') }), 'seed-params-missing');
+    assert.ok(out.stderr.includes('state-detail.not-measured'), out.stderr);
+    const ok = newRoot('fix7-error');
+    seedOk(ok, { UIQ_SANDBOX_SEED_GENERATOR: genOf('broken-error') });
   });
 });

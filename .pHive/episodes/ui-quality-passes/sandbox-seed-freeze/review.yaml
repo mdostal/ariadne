@@ -1,0 +1,37 @@
+step_id: review
+status: passed
+timestamp: "2026-12-02T12:20:00Z"
+verdict: needs_optimization
+reviewed_commit: 2f7111e
+code_commit: 0d0e706
+base_commit: b50c827
+kind: security review (sandbox)
+checks:
+  - "lane-env.sh ui2 node --import tsx --test test/ui-sandbox-seed.test.ts: exit 0, 24/24 pass"
+  - "lane-env.sh ui2 node --import tsx --test test/ui-sandbox.test.ts: exit 0, 37/37 pass (file unchanged since b50c827)"
+  - "lane-env.sh ui2 node --import tsx --test test/ui-sandbox-build.test.ts: exit 0, 20/20 pass (file unchanged)"
+  - "lane-env.sh ui2 node --import tsx --test test/ui-quality-manifest.test.ts: exit 0, 57/57 pass"
+  - "lane-env.sh ui2 npm run typecheck: exit 0"
+  - "seed_id of the real seed recomputed by an independent Python implementation: 88105fd5..., equal to seed.id and the index; the archive extracts to the same id; sha256sum -c of the archive OK"
+  - "make-worst-case-set.ts re-run into a probe folder from the seed's source snapshot: its pageStates equal sets.worst-case (54 keys) and its 128 files are byte-identical to the seed's"
+  - "no absolute path in any seed file; home.loaded, progress.loaded and not-found.loaded have empty params; one params id (worst-case state-detail.error) lies in the deliberately unparseable graph"
+  - "default-root seed run through lane-env: exit 0, a no-op; listing (mode, mtime, size) of the seed and the archive unchanged"
+probes:
+  - "tar-slip, 17 crafted archives (.., absolute, home/../.., symlink, symlink then a file through it, hardlink absolute/../internal, pax path, pax linkpath, GNU long name with .., newline names, FIFO, char device, ./ prefix, extra top-level entry): all archive-corrupt before extraction; no file outside the workspace; the generator never ran"
+  - "archive .tar a link: archive-corrupt; archive folder a link out of /pantheon: archive-outside-pantheon; archive folder 0777: restored (finding 2)"
+  - "TOCTOU: the seed swapped between a good and a self-consistent tampered copy 287 times during 25 starts: 14 started, none held the tampered file; 11 refused seed-mismatch or seed-copy-failed. With the seed folder briefly absent, a test root falls back to make-runs (finding 4)"
+  - "start from a copy of the real seed in a test root, caller env with four fake keys and NODE_OPTIONS: server environ 13 allowlisted names, no key; only home/jobs/20261201T001500Z-runn.json differs from the seed (heartbeatAt the start time); content_sha256 recomputed equal; 67 set.json paths all inside the instance"
+  - "generator hook in a test root, caller env with fake keys and ARIADNE_LOCK=/pantheon/shared/ariadne/home/crawl.lock: generator environ PATH HOME TMPDIR ARIADNE_HOME ARIADNE_RUNS ARIADNE_LOCK, lock in the workspace; a hardlinked external file entered the seed and freeze chmodded it 0400 (finding 5)"
+  - "make-sandbox-seed.ts run directly with ARIADNE_HOME a canary, ARIADNE_LOCK unset, or ARIADNE_LOCK a stand-in shared lock: exit 2 before writing; canary unchanged"
+  - "a test root whose seed/ is a REAL-DATA-marked stand-in with its own seed.id: served as data fixture with that seed_id (finding 1)"
+  - "earlier controls: stop on a fake instance naming a setsid sleep (not signalled), on a folder outside the root and on a link (not-an-instance), with an identity-carrying sleep outside the group (reported, exit 1); 0.0.0.0 bind: listener-not-loopback, instance removed; stub a link: stub-not-commit; ARIADNE_BIN a link or the act stub in look: bin-not-mode-stub; act instance with stub-measure outcome done: job failed 'the real CLI never runs in a sandbox instance', no bin/ariadne.js process"
+  - "no-op seed beside a truncated archive with no .sha256: exit 0, nothing to do (finding 3)"
+findings:
+  - "1 minor scripts/ui-sandbox.sh:95,920,1380: a test root's seed/ is a caller-chosen source for a fixture instance (REAL-DATA stand-in served as data fixture with a seed_id); header line 95 is no longer true. Fix: mark such instances (as BUILD-OVERRIDE), correct the header, and hand consumers the rule seed_id == HEAD:scenarios/ui-quality/seed.id"
+  - "2 minor scripts/ui-sandbox.sh:1068-1090: the restore path never checks archive-not-private. Fix: check_private_dir before listing archives"
+  - "3 minor scripts/ui-sandbox.sh:1059-1063: the no-op does not verify the archive. Fix: refuse or report a tar that does not hash to its .sha256 or a missing .sha256"
+  - "4 nit scripts/ui-sandbox.sh:1380: fallback to make-runs keyed only on seed/ existing. Fix: refuse no-seed when <root>/seed.id exists"
+  - "5 nit scripts/ui-sandbox.sh:415,954: hardlinked files are accepted and freeze changes an outside inode. Fix: refuse nlink > 1 in seed-id"
+  - "6 nit scripts/ui-sandbox.sh:608: a job id named by both a static and a restamped entry would be restamped. Fix: validSets refuses it"
+  - "7 nit scripts/ui-sandbox.sh:571: the unparseable-graph exemption is general. Fix: limit it to *.error keys"
+cleanup: "probe folder /pantheon/scratch/ariadne/uq/review/sandbox-seed-freeze removed; the one probe instance stopped through the script; the setsid sleeps started by the probes killed by PID; the real seed and archive unchanged (id recomputed, sha256sum -c OK)"

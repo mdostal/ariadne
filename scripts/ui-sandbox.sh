@@ -38,9 +38,13 @@
 #         sandbox-seed-freeze; contract C16), once: <root>/seed with home/, runs/ and seed-index.json. A crawl
 #         stamps its ids from the clock, so the seed is frozen under its id and archived, never regenerated:
 #           - a seed exists: it must verify (its files hash to the seed_id its index names, and that is the
-#             committed id when one is committed); then seed does nothing (it only rewrites a missing
-#             archive from it) and prints the id. A seed that does not verify is refused, not rebuilt.
-#           - no seed, an archive: restored. The committed id names the archive (none of it: seed-lost);
+#             committed id when one is committed), and its archive, when present, must hash to its .sha256
+#             (a missing .sha256 or a mismatch: archive-corrupt); then seed does nothing (it only rewrites a
+#             missing archive from the seed) and prints the id. A seed that does not verify is refused, not
+#             rebuilt. A seed file with more than one hard link, or a REAL-DATA marker anywhere in a seed,
+#             is refused wherever a seed is verified.
+#           - no seed, an archive: restored (the archive folder must be private first: archive-not-private).
+#             The committed id names the archive (none of it: seed-lost);
 #             with no committed id, the only archive (more than one: archive-ambiguous). The tar must hash to
 #             its .sha256 and hold only folders and regular files under home/, runs/ and seed-index.json; it
 #             is extracted into a workspace, verified as that id, frozen and renamed into place.
@@ -86,13 +90,21 @@
 #           instance; sets heartbeatAt to the start time in each home/jobs/<id>.json that an index entry
 #           marked `clock: restamped` names, and in no other file (the seed itself never changes); then
 #           writes content_sha256 (after the copy and the restamp) and seed_id. The default root always
-#           serves the seed; a root other than the default that holds no seed/ folder is populated as before
-#           the seed existed, by running `node --import tsx ui/e2e/fixtures/make-runs.ts <instance>/runs`,
-#           with seed_id null (consumers accept default-root instances with the committed seed_id only).
-#           No option names a source folder for a fixture instance.
+#           serves the seed. A root other than the default serves <root>/seed when it holds seed/ or seed.id
+#           (seed.id without seed/: no-seed); such a seed is the caller's choice, so the instance gets the
+#           empty marker <instance>/TEST-SEED and state.json's optional field test_seed: true (absent, that
+#           is false, on every other instance), as an override build gets BUILD-OVERRIDE. A root other than
+#           the default holding neither is populated as before the seed existed, by running
+#           `node --import tsx ui/e2e/fixtures/make-runs.ts <instance>/runs`, with seed_id null.
+#           A seed holding a REAL-DATA marker anywhere is refused, in every root. No option names a source
+#           folder for a fixture instance.
 #           local-real: only with --mode perf and --source <folder>; the folder is copied into
 #           <instance>/runs, the empty marker <instance>/REAL-DATA is written and content_sha256 is null.
-#           This is the only route by which caller-supplied data enters an instance.
+#           Caller-supplied data enters an instance only by this route or by a test root's seed (marked
+#           TEST-SEED). So a consumer (capture, the sweeps, the session runner, every SimMan wrapper)
+#           accepts an instance only when its state.json's seed_id equals the one line of
+#           `git show HEAD:scenarios/ui-quality/seed.id`, and refuses one with REAL-DATA, TEST-SEED or
+#           BUILD-OVERRIDE in it; data: fixture alone proves nothing.
 #   --port  N from 3310 to 3399, which must be free. Without it, the first free port of that range.
 #           The browser suite keeps 3301 to 3309; 3200 (`ariadne ui`) is never used and nothing falls
 #           back to it.
@@ -167,10 +179,12 @@
 #                            output lacks server.js, .next/static or a stub; no builds/<sha> is left
 #   not-an-instance          (stop) the argument is not <root>/i-<port> with a port of 3310 to 3399, is a link,
 #                            names the caller's home, or its state.json is not a regular file
-#   no-seed                  (start, fixture) <root>/seed is missing (run `seed` first)
+#   no-seed                  (start, fixture) <root>/seed is missing (run `seed` first); in a test root, when
+#                            <root>/seed.id exists
 #   seed-not-folder          <root>/seed is a link or not a folder
 #   seed-id-not-committed    (start, fixture) no seed id is committed (scenarios/ui-quality/seed.id at HEAD)
 #   seed-id-invalid          the committed seed id is not one line of 64 hex characters
+#   seed-real-data           a seed (or start's copy of it) holds a REAL-DATA marker anywhere
 #   seed-mismatch            the seed (seed) or the instance's copy of it (start) does not hash to the
 #                            seed_id its index names, or that id is not the committed one
 #   seed-copy-failed         (start) copying the seed into the instance failed
@@ -180,18 +194,22 @@
 #   seed-lock-not-file       (seed) <root>/seed.lock is a link or not a regular file
 #   seed-lost                (seed) no seed and no archive of the committed id; it is not regenerated
 #   archive-ambiguous        (seed) no seed, no committed id and more than one archive
-#   archive-corrupt          (seed) the archive does not hash to its .sha256, holds a link, a special file or a
-#                            path outside home/, runs/ and seed-index.json, or does not verify as its id
+#   archive-corrupt          (seed) the archive does not hash to its .sha256 (on restore and on the no-op), its
+#                            .sha256 is missing, it holds a link, a special file or a path outside home/,
+#                            runs/ and seed-index.json, or it does not verify as its id
 #   archive-exists           (seed) <archive>/<id>.tar exists when it would be written; it is left as it is
 #   archive-not-private      (seed) the archive folder is a link, another user's or open to group or others
+#                            (checked before an archive is listed, read or written)
 #   archive-in-root          the archive folder lies inside the sandbox root, or holds it
 #   archive-outside-pantheon the archive folder does not resolve under /pantheon/
 #   archive-override-needs-root    UIQ_SANDBOX_ARCHIVE without a root other than the default
 #   generator-override-needs-root  UIQ_SANDBOX_SEED_GENERATOR without a root other than the default, or not a file
 #   disk-budget              (seed) less than twice the seed's disk budget is free under the root or the archive
 #   seed-failed              (seed) the generator failed (its log tail is printed) or the id could not be written
-#   seed-index-invalid       (seed) the generator's summary is not a C16 `sets` map
-#   seed-params-missing      (seed) an index entry's params value names an id the seed does not hold
+#   seed-index-invalid       (seed) the generator's summary is not a C16 `sets` map, or names one job in a
+#                            restamped and a static entry
+#   seed-params-missing      (seed) an index entry's params value names an id the seed does not hold (a stateId
+#                            inside a graph.json that does not parse is accepted for an *.error key only)
 #   seed-over-budget         (seed) the finished seed is larger than its disk budget
 #   seed-exists              (seed) <root>/seed appeared while seed was building or restoring; left as it is
 #
@@ -392,6 +410,8 @@ const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 function validSets(sets) {
   const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
   if (!isMap(sets) || Object.keys(sets).length === 0) fail3('sets is not a non-empty object');
+  const staticJobs = new Map();
+  const restampedJobs = new Map();
   for (const [name, entries] of Object.entries(sets)) {
     if (!/^[a-z0-9][a-z0-9-]*$/.test(name) || !isMap(entries)) fail3(`sets.${name} is not a named object`);
     for (const [key, e] of Object.entries(entries)) {
@@ -403,9 +423,30 @@ function validSets(sets) {
         if (typeof v !== 'string' || !ID_RE.test(v)) fail3(`sets.${name}.${key}: params.${k} is not an id`);
       }
       if (e.clock === 'restamped' && typeof e.params.id !== 'string') fail3(`sets.${name}.${key} is restamped but names no job id`);
+      if (typeof e.params.id === 'string') (e.clock === 'restamped' ? restampedJobs : staticJobs).set(e.params.id, `sets.${name}.${key}`);
     }
   }
+  // A job named by a static entry is captured as stored; restamping it for another entry would change it.
+  for (const [id, where] of restampedJobs) {
+    if (staticJobs.has(id)) fail3(`job ${id} is named by the restamped entry ${where} and by the static entry ${staticJobs.get(id)}`);
+  }
   return sets;
+}
+// The seed's own walk: as walk(), and it refuses a file with more than one link (it would tie the seed to an
+// inode outside it, which freeze would chmod) and any entry named REAL-DATA (exit 4: real data never seeds).
+function seedWalk(dir, rel, files) {
+  for (const name of fs.readdirSync(path.join(dir, rel))) {
+    const r = `${rel}/${name}`;
+    const st = fs.lstatSync(path.join(dir, r));
+    if (name === 'REAL-DATA') {
+      process.stderr.write(`${r} is a REAL-DATA marker; real data is never a seed\n`);
+      process.exit(4);
+    }
+    if (st.isDirectory()) seedWalk(dir, r, files);
+    else if (st.isFile() && st.nlink === 1) files.push(r);
+    else if (st.isFile()) fail3(`${r} has ${st.nlink} hard links; a seed file has one`);
+    else fail3(`${r} is neither a file nor a folder`);
+  }
 }
 function walk(inst, rel, files) {
   for (const name of fs.readdirSync(path.join(inst, rel))) {
@@ -508,8 +549,9 @@ switch (cmd) {
     const idxPath = path.join(dir, 'seed-index.json');
     const ist = lstatOrNull(idxPath);
     if (!ist || !ist.isFile()) fail3(`${idxPath} is not a regular file`);
+    if (ist.nlink !== 1) fail3(`${idxPath} has ${ist.nlink} hard links; a seed file has one`);
     const files = [];
-    for (const top of ['home', 'runs']) walk(dir, top, files);
+    for (const top of ['home', 'runs']) seedWalk(dir, top, files);
     const lines = files
       .map((r) => ({ r, b: Buffer.from(r, 'utf8') }))
       .sort((x, y) => Buffer.compare(x.b, y.b))
@@ -568,8 +610,10 @@ switch (cmd) {
           if (p.snapshotId === undefined) bad(`stateId ${p.stateId} without a snapshotId`);
           else {
             const g = json(path.join(runs, p.snapshotId, 'graph.json'));
-            // A graph.json that does not parse is the error page state's own damaged file: its state cannot be listed.
-            if (g === undefined) note(`sets.${set}.${key}: stateId ${p.stateId} is in ${p.snapshotId}/graph.json, which does not parse (a damaged file on purpose)`);
+            // A graph.json that does not parse is an error page state's own damaged file: its state cannot be
+            // listed. Only a key whose state is `error` may name one.
+            if (g === undefined && !key.endsWith('.error')) bad(`stateId ${p.stateId} is in ${p.snapshotId}/graph.json, which does not parse, and ${key} is not an error page state`);
+            else if (g === undefined) note(`sets.${set}.${key}: stateId ${p.stateId} is in ${p.snapshotId}/graph.json, which does not parse (a damaged file on purpose)`);
             else if (!Array.isArray(g.states) || !g.states.some((s) => s && s.id === p.stateId)) bad(`stateId ${p.stateId} is not a state of ${p.snapshotId}`);
           }
         }
@@ -635,8 +679,8 @@ switch (cmd) {
     console.log(`${s.pid} ${s.pgid}`);
     break;
   }
-  case 'write-state': { // <file> <instance> <port> <pid> <pgid> <started_at> <mode> <stub> <data> <content_sha256|null> <build_sha|null> <build_dir|null> <seed_id|null>
-    const [file, instance, port, pid, pgid, startedAt, mode, stub, data, sha, buildSha, buildDir, seedId] = a;
+  case 'write-state': { // <file> <instance> <port> <pid> <pgid> <started_at> <mode> <stub> <data> <content_sha256|null> <build_sha|null> <build_dir|null> <seed_id|null> <test_seed 0|1>
+    const [file, instance, port, pid, pgid, startedAt, mode, stub, data, sha, buildSha, buildDir, seedId, testSeed] = a;
     const state = {
       schema: 1,
       instance,
@@ -658,6 +702,9 @@ switch (cmd) {
       guide_url: null,
       guide_host_url: null,
     };
+    // Optional (C6 version rule: a later field is optional with a default, false): present only on an
+    // instance served from a test root's seed, so the key list of every other instance is unchanged.
+    if (testSeed === '1') state.test_seed = true;
     fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
     fs.renameSync(`${file}.tmp`, file);
     break;
@@ -933,17 +980,28 @@ committed_seed_id() {
 
 # "<computed> <stored>" for a seed folder (strict: exactly home/, runs/, seed-index.json), or rule $1.
 seed_ids() {
-  local out
-  out="$(helper seed-id "$2" "${3:-1}" 2>&1)" || die "$1" "$2 is not a well-formed seed: $out"
+  local out rc=0
+  out="$(helper seed-id "$2" "${3:-1}" 2>&1)" || rc=$?
+  if [ "$rc" = 4 ]; then die seed-real-data "$2: $out"; fi
+  [ "$rc" = 0 ] || die "$1" "$2 is not a well-formed seed: $out"
   printf '%s\n' "$out"
+}
+# Refuses (seed-real-data) a folder that holds a REAL-DATA marker anywhere, at its top included.
+refuse_real_data() {
+  local hit
+  hit="$(find "$1" -name REAL-DATA -print -quit 2>/dev/null || true)"
+  [ -z "$hit" ] || die seed-real-data "$hit is a REAL-DATA marker; real data is never a seed"
 }
 
 # Rule $1 unless the folder $2 is a seed whose files hash to the id its index names, and that id is $3 when
 # $3 is not empty. Prints the id.
 verify_seed() {
   local ids computed stored
-  ids="$(seed_ids "$1" "$2")"
+  refuse_real_data "$2"
+  # verify_seed runs inside $(...), where bash does not apply set -e to a failed substitution: exit explicitly.
+  ids="$(seed_ids "$1" "$2")" || exit 1
   computed="${ids%% *}"
+  [[ "$computed" =~ ^[0-9a-f]{64}$ ]] || die "$1" "$2: no seed id could be computed"
   stored="${ids##* }"
   [ "$computed" = "$stored" ] || die "$1" "$2: its files hash to seed_id $computed, its index names $stored"
   if [ -n "${3:-}" ] && [ "$computed" != "$3" ]; then die "$1" "$2: seed_id $computed is not the committed id $3"; fi
@@ -978,12 +1036,18 @@ archive_seed() {
 }
 
 # Restores <archive>/<id>.tar into <root>/seed through a workspace; the result must verify as seed $id.
-restore_seed() {
-  local id="$1" tar="$ARCHIVE_DIR/$1.tar" sumf="$ARCHIVE_DIR/$1.sha256" want got names types n
+# Rule archive-corrupt unless <archive>/<id>.tar and <id>.sha256 are regular files and the tar hashes to it.
+verify_archive_hash() {
+  local tar="$ARCHIVE_DIR/$1.tar" sumf="$ARCHIVE_DIR/$1.sha256" want got
   [ -f "$tar" ] && [ ! -L "$tar" ] && [ -f "$sumf" ] && [ ! -L "$sumf" ] || die archive-corrupt "$tar or $sumf is missing or not a regular file"
   want="$(cut -d' ' -f1 <"$sumf")"
   got="$(sha256sum -- "$tar" | cut -d' ' -f1)"
   [[ "$want" =~ ^[0-9a-f]{64}$ ]] && [ "$got" = "$want" ] || die archive-corrupt "$tar hashes to $got; $sumf names $want"
+}
+
+restore_seed() {
+  local id="$1" tar="$ARCHIVE_DIR/$1.tar" names types n
+  verify_archive_hash "$id"
   # Only folders and regular files, only under home/ and runs/ or the index, no ".." segment.
   types="$(tar -tvf "$tar" | cut -c1 | sort -u | tr -d '\n')" || die archive-corrupt "tar cannot list $tar"
   [[ "$types" =~ ^[-d]+$ ]] || die archive-corrupt "$tar holds entries that are neither folders nor regular files (types: $types)"
@@ -1056,9 +1120,13 @@ cmd_seed() {
     [ -d "$SEED_DIR" ] && [ ! -L "$SEED_DIR" ] && [ "$(realpath -- "$SEED_DIR")" = "$SEED_DIR" ] || die seed-not-folder "$SEED_DIR is not a folder of its own"
     local id
     id="$(verify_seed seed-mismatch "$SEED_DIR" "$committed")"
-    if [ ! -e "$ARCHIVE_DIR/$id.tar" ]; then
+    if [ ! -e "$ARCHIVE_DIR/$id.tar" ] && [ ! -L "$ARCHIVE_DIR/$id.tar" ]; then
       note "the archive $ARCHIVE_DIR/$id.tar is missing; writing it from the seed"
       archive_seed "$SEED_DIR" "$id"
+    else
+      # The archive is the only way back to this seed: it must still hash to its .sha256.
+      check_private_dir archive-not-private "$ARCHIVE_DIR"
+      verify_archive_hash "$id"
     fi
     note "the seed $SEED_DIR verifies as $id; nothing to do"
     printf '%s\n' "$id"
@@ -1067,7 +1135,8 @@ cmd_seed() {
 
   # 2. No seed: restore it from its archive. A committed id names the archive; without one, the only archive.
   local tars=() t
-  if [ -d "$ARCHIVE_DIR" ]; then
+  if [ -e "$ARCHIVE_DIR" ] || [ -L "$ARCHIVE_DIR" ]; then
+    check_private_dir archive-not-private "$ARCHIVE_DIR"
     for t in "$ARCHIVE_DIR"/*.tar; do
       [ -e "$t" ] || continue
       [[ "${t##*/}" =~ ^[0-9a-f]{64}\.tar$ ]] && tars+=("${t##*/}")
@@ -1377,11 +1446,14 @@ cmd_start() {
   local seed_mode=0 seed_committed="" seed_id=null
   if [ "$data" = fixture ]; then
     resolve_seed_paths
-    if [ "$ROOT_OVERRIDDEN" = 0 ] || [ -e "$SEED_DIR" ] || [ -L "$SEED_DIR" ]; then
+    # A test root is in seed mode when it holds seed/ or seed.id: with seed.id and no seed/, no-seed, never
+    # the make-runs fallback.
+    if [ "$ROOT_OVERRIDDEN" = 0 ] || [ -e "$SEED_DIR" ] || [ -L "$SEED_DIR" ] || [ -e "$ROOT/seed.id" ] || [ -L "$ROOT/seed.id" ]; then
       seed_mode=1
       [ -e "$SEED_DIR" ] || [ -L "$SEED_DIR" ] || die no-seed "$SEED_DIR is missing; run '$PROG seed' first"
       [ -d "$SEED_DIR" ] && [ ! -L "$SEED_DIR" ] && [ "$(realpath -- "$SEED_DIR")" = "$SEED_DIR" ] ||
         die seed-not-folder "$SEED_DIR is not a folder of its own (a link, or not a folder)"
+      refuse_real_data "$SEED_DIR"
       seed_committed="$(committed_seed_id)"
       [ -n "$seed_committed" ] || die seed-id-not-committed "no seed id is committed ($SEED_ID_FILE at HEAD, or <root>/seed.id for a test root); start serves only the committed seed"
     fi
@@ -1427,6 +1499,10 @@ cmd_start() {
   : >"$INST/server.log"
   # The override is recorded explicitly: build_sha stays null and this marker exists (see the header).
   if [ "$kind" = override ]; then : >"$INST/BUILD-OVERRIDE"; fi
+  # A test root's seed is the caller's choice, not the committed seed of the default root: marked so, as the
+  # override is (the empty marker TEST-SEED and state.json's test_seed: true).
+  local test_seed=0
+  if [ "$seed_mode" = 1 ] && [ "$ROOT_OVERRIDDEN" = 1 ]; then test_seed=1; : >"$INST/TEST-SEED"; fi
 
   # 6. The server's environment: an allowlist, the instance's own home and runs, the build's copy of the mode's stub.
   local server_env=(
@@ -1573,7 +1649,7 @@ cmd_start() {
   helper listen-check "$SERVER_PID" "$INST" "$port" || die listener-not-loopback "the instance must listen on 127.0.0.1:$port only"
 
   # 10. state.json (C6), then its path as the last line of stdout.
-  helper write-state "$INST/state.json" "$INST" "$port" "$SERVER_PID" "$pgid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$mode" "$stub" "$data" "$sha" "$build_sha" "$build_dir" "$seed_id"
+  helper write-state "$INST/state.json" "$INST" "$port" "$SERVER_PID" "$pgid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$mode" "$stub" "$data" "$sha" "$build_sha" "$build_dir" "$seed_id" "$test_seed"
   STARTED=1
   drop_lock
   note "$mode instance ($stub stub, $data data) at http://127.0.0.1:$port"
