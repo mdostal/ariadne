@@ -206,6 +206,21 @@ async function maskState(page: Page, mask: Locator[], selectors: readonly string
   return JSON.stringify(reads);
 }
 
+/**
+ * Triage t-056: the capture was dropped because the page's own document was replaced while it ran (a
+ * reload or a navigation: the main frame's timeOrigin changed). The message is the one every mask
+ * change gives; the class tells the crawler that the page reloaded under it.
+ */
+export class DocumentReloadedError extends Error {}
+
+/**
+ * The main frame's document identity in a maskState() string. The first mask locator is the main
+ * frame's: page.frames() starts with the main frame and ALWAYS_MASK is never empty.
+ */
+function mainDocumentOf(state: string): unknown {
+  return (JSON.parse(state) as { doc?: unknown }[])[0]?.doc;
+}
+
 /** Of `selectors`, those the browser's CSS parser rejects. Read-only; works on any page, about:blank included. */
 export async function cssRejectedByBrowser(page: Page, selectors: string[]): Promise<string[]> {
   if (selectors.length === 0) return [];
@@ -291,8 +306,10 @@ export async function captureState(page: Page, opts: CaptureOptions): Promise<Sc
     //    that appeared, left or loaded another URL; a document that was reloaded (same URL, new
     //    timeOrigin); a masked element that appeared, went or moved; a scroll.
     if (framesChanged(frames, page.frames())) throw new Error('the frame set changed during the capture');
-    if ((await maskState(page, mask, [...ALWAYS_MASK, ...added])) !== before) {
-      throw new Error('a masked element or its document changed during the capture');
+    const after = await maskState(page, mask, [...ALWAYS_MASK, ...added]);
+    if (after !== before) {
+      const what = 'a masked element or its document changed during the capture';
+      throw mainDocumentOf(after) !== mainDocumentOf(before) ? new DocumentReloadedError(what) : new Error(what);
     }
     const size = imageSize(buf);
     if (size.format !== format) throw new Error(`asked for ${format}, got ${size.format}`);

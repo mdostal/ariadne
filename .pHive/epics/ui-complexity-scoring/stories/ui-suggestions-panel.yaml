@@ -1,7 +1,7 @@
 id: ui-suggestions-panel
 epic: ui-complexity-scoring
 title: Suggestions panel - ranked, deduped across viewports, Accept / Reject / Priority through the CLI, rejected list
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 4b

@@ -1,6 +1,6 @@
 {
   "name": "ariadne",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Map every UI flow of an app, measure each screen, chart it, and guide users through it.",
   "type": "module",

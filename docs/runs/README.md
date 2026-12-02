@@ -13,6 +13,9 @@ load pauses, screenshot and checkpoint time, blocked edges by kind, size of `scr
 | 2026-11-22 | flayr.social | signed-out | tablet 768x1024 | 122 | 1163 | budget-exhausted (30 min) | [tablet](2026-11-22-flayr-signed-out-tablet.md) |
 | 2026-11-22 | flayr.social | signed-out | mobile 390x844 | 119 | 1044 | budget-exhausted (30 min) | [mobile](2026-11-22-flayr-signed-out-mobile.md) |
 | 2026-11-24 | flayr.social | signed-out | desktop 1280x800 | 33 | 298 | budget-exhausted (8 min, depth 2; Measure validation) | [measures + contrast](2026-11-24-flayr-signed-out-desktop-measures.md) |
+| 2026-11-24 | flayr.social | signed-out | desktop, tablet, mobile (full mode, queued) | 153, 156, 122 | 2141, 1153, 784 | superseded (disk floor, then a redeploy); chunks 2, 2, 1 | [full chunks](2026-11-24-flayr-signed-out-full-chunks.md) |
+| 2026-11-27 | flayr.social | signed-out | desktop, tablet, mobile (full mode, queued) | 132, 139, 149 | 1338, 944, 987 | stopped: flayr redeployed mid-set; chunks 1, 1, 1 | [full chunks](2026-11-24-flayr-signed-out-full-chunks.md) |
+| 2026-12-01 | flayr.social | signed-out | desktop, tablet, mobile (full mode, queued) | 216, 235, 253 | 2925, 2488, 3312 | done: chunks 5, 5, 5 on one build (frontier 98, 113, 100 left) | [full chunks](2026-11-24-flayr-signed-out-full-chunks.md) |
 
 ## Notes on the first flayr runs (2026-11-17)
 
@@ -88,6 +91,37 @@ above was deliberately not applied, so the counts compare like for like.
   `/developers`) yields a `new-tab` edge with `activated: true` and `risk: 'outbound'` (documented in
   [graph-schema.md](../graph-schema.md)): the pressed control was not risky, and the popup was
   aborted before it loaded. No risky control was pressed in any member.
+
+## Notes on the queued full-mode chunks (2026-11-24 to 2026-12-01)
+
+Four crawl sets, `--mode full --session-limit 1800`, each run by one hand-started worker
+(`ariadne queue run --watch`) from one repeating queue job (re-added with `--set` after a failure).
+Details, per-chunk timings and the timeline are in [the run doc](2026-11-24-flayr-signed-out-full-chunks.md).
+The story's target (5 completed chunks on every member of one set) was reached by the 2026-12-01 set.
+
+- **`flayr-signed-out-set-20261124T035351Z`** (`dpl_BheK...`): stopped by the disk floor at 06:53 UTC
+  with `chunk.completed` desktop 2, tablet 2, mobile 1. Other writers took `/pantheon` below
+  `queue.minFreeBytes` (10 GiB). Superseded on 2026-11-27, when flayr had been redeployed; kept as a
+  record (its desktop also holds 6 states from the newer build).
+- **`flayr-signed-out-set-20261127T121201Z`**, with `queue.appVersionChange: refuse`: 1 chunk per
+  member, then flayr redeployed (`dpl_7Wkj...` -> `dpl_DQic...`, 13:01 to 13:31 UTC) and the next
+  chunk was refused. Desktop and mobile are single-build; tablet's chunk spans the redeploy.
+- **t-042:** a `page.goto` timeout back to `/docs/ai-assistants` (after a screenshot timeout on the
+  54,566 px `/docs/ai-assistants.md`) failed the job on desktop's first session in both sets;
+  re-adding the set continued from the checkpoint.
+- **`flayr-signed-out-set-20261201T211509Z`** (`dpl_AVNE...`): desktop 1 chunk, then flayr redeployed
+  during tablet's first chunk (21:56 UTC); the page reloaded under the crawler and the job failed
+  (`Execution context was destroyed`). Filed as t-056; left as it is.
+- **`flayr-signed-out-set-20261201T220412Z`** (`dpl_Eo9r...`, one build on every member,
+  `queue.appVersionChange: warn`, no change recorded): **done**, `chunk.completed` 5, 5, 5 after 15
+  cycles (22:04 to 06:15 UTC). Cycles 0 to 10 ran on 5b35f00; the worker was stopped by SIGTERM at
+  03:45:49 UTC, a minute into mobile's cycle 11 (resumable, not counted), and restarted on 95add09
+  (t-056 fix). The job was removed with `queue rm` afterwards, which deleted its per-cycle log, so
+  per-chunk timings are reconstructed from state discovery times.
+- **R3 checkpoint ratio:** max 0.0128 (0.0004 to 0.0010 outside one high-load chunk) in the 11-24 and
+  11-27 sets; 0.0006 to 0.0047 per member in the 12-01 set (per-chunk values lost with the job; the
+  worst-case bound on any last chunk is 0.059). No frontier-only checkpoint story.
+- robots.txt honoured (200, no opt-out) and no risky control pressed in every chunk.
 
 ## Manual schedule (until the 2a queue)
 

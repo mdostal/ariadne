@@ -1,7 +1,7 @@
 id: flows-accept-cli
 epic: ui-complexity-scoring
 title: ariadne flows list|accept|reject|rename|export - overlay-backed accept loop and loadSuggestions
-status: pending
+status: complete
 complexity: medium
 methodology: bdd
 step: 4b

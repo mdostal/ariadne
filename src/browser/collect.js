@@ -4,7 +4,10 @@
 // Called as `(collect)(opts)`. Returns a page snapshot:
 //   { url, title, headings[], dialogs[], selectedTabs[], textLength, wordCount, sectionCount,
 //     pageHeight, controls[], landmarks[], stepMarkers }
-// or, when opts.findKey is set, the DOM element whose control key matches (for clicking),
+// or, when opts.findKey is set, { el, control, how }: the DOM element whose control key matches (for
+// clicking), its control record as a snapshot would report it (the structure facts left null), and
+// how it was matched ('key', or a fallback: 'css', 'base', 'href'); null when nothing matches. The
+// record describes the element as it is now, so the caller can judge it before pressing it.
 // or, when opts.resolve is set, { element, via } for the guide client (src/guide-client/guide.js):
 // the live control for a recorded step, and which rung of the fallback ladder found it.
 //
@@ -275,7 +278,7 @@
       if (!byBase && opts.findBase && base === opts.findBase && !isHidden(el)) byBase = el;
       if (!byCss && opts.findCss && r === opts.findBase.split('|')[0] && cssPath(el) === opts.findCss) byCss = el;
       if (!byHref && opts.findHref && el.href === opts.findHref && r === opts.findBase.split('|')[0] && !isHidden(el)) byHref = el;
-      return;
+      // No return: every element's record is built below, so the one found can be described.
     }
     var rect = el.getBoundingClientRect();
     var hidden = isHidden(el);
@@ -326,7 +329,11 @@
 
   // Fallbacks when the exact key moved (content above it changed): same CSS path and role, then the
   // first visible control with the same role and name, then a visible link with the same href.
-  if (opts.findKey) return found || byCss || byBase || byHref;
+  if (opts.findKey) {
+    var hit = found || byCss || byBase || byHref;
+    // controls[i] is the record of elems[i]: every element pushes exactly one.
+    return hit ? { el: hit, control: controls[elems.indexOf(hit)], how: found ? 'key' : byCss ? 'css' : byBase ? 'base' : 'href' } : null;
+  }
   if (rv) {
     // Ladder: exact role+name+nth, test id, CSS path (same role), role+name at another index,
     // link href (same role), then a loose name match (case, digits, containment). Anything past

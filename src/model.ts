@@ -320,10 +320,11 @@ export interface AppVersionChange {
    * How it was seen: 'page' (a page the crawler was about to record from carried another version and
    * the start page confirmed it), 'periodic' (the every-N-states start-page check), 'session-end'
    * (the check after the last state), 'session-start' (the start page of a session the run queue
-   * admitted on `from`).
+   * admitted on `from`), 'page-reload' (triage t-056: the start page was read at once because a page
+   * reloaded or navigated by itself under the crawler).
    */
-  via: 'page' | 'periodic' | 'session-end' | 'session-start';
-  /** The page that showed `to` (the start URL for the start-page checks). */
+  via: 'page' | 'periodic' | 'session-end' | 'session-start' | 'page-reload';
+  /** The page that showed `to` (the start URL for the start-page checks; for 'page-reload', the page that reloaded). */
   url: string;
   /**
    * The state count at the last check that confirmed `from`: states[0..confirmedStates) were recorded
@@ -367,6 +368,32 @@ export interface PageTimeout {
   message: string;
 }
 
+/**
+ * Triage t-056: one time the page reloaded or navigated by itself under a page call of the crawler (an
+ * app that reloads its pages onto a new build, a late redirect). Recorded against the state (and, for
+ * an action, the edge) it happened on; it is not a page timeout and never counts as one.
+ */
+export interface PageReload {
+  /**
+   * What the crawler was doing: 'action' (looking up the control of an action it was about to perform;
+   * the action is tried again), 'settle' (collecting the page an action led to, which kept reloading;
+   * the action is given up), 'version-read' (reading the page's app version), 'screenshot' (capturing
+   * the state; it is kept, without an image), 'explore' (anything else while the state was reached or
+   * explored, such as a replayed action; the attempt at the state is over).
+   */
+  during: 'action' | 'settle' | 'version-read' | 'screenshot' | 'explore';
+  /** The state being reached, recorded or explored (null: none yet). */
+  stateId: string | null;
+  /** The edge's action label when an action was being performed, else null. */
+  action: string | null;
+  /** The page's URL (the state's, when the page has none). */
+  url: string;
+  /** When (ISO). */
+  at: string;
+  /** The error's first line, at most 300 characters. */
+  message: string;
+}
+
 export interface CrawlStats {
   actionsPerformed: number;
   actionsFailed: number;
@@ -389,18 +416,27 @@ export interface CrawlStats {
   /** The first PAGE_TIMEOUT_LOG_MAX (200) page timeouts, in order (absent: none). */
   pageTimeoutLog?: PageTimeout[];
   /**
-   * Triage t-042: states given up after MAX_STATE_TIMEOUT_ATTEMPTS (3) attempts ended in page timeouts,
-   * in order (absent: none). Each is also counted in unreachableStates and marked explored.
+   * Triage t-042: states given up after MAX_STATE_TIMEOUT_ATTEMPTS (3) attempts ended in page timeouts
+   * (or, t-056, in the page reloading under the crawler), in order (absent: none). Each is also
+   * counted in unreachableStates and marked explored.
    */
   givenUpStates?: GivenUpState[];
+  /**
+   * Triage t-056: times the page reloaded or navigated by itself under the crawler and the crawl went on
+   * in a fresh page, summed across sessions (absent: none). Each one is in pageReloadLog while it
+   * holds fewer than PAGE_RELOAD_LOG_MAX. Never counted in pageTimeouts.
+   */
+  pageReloads?: number;
+  /** The first PAGE_RELOAD_LOG_MAX (200) of them, in order (absent: none). */
+  pageReloadLog?: PageReload[];
 }
 
-/** One state the crawler gave up on after its attempts ended in page timeouts (t-042, CrawlStats.givenUpStates). */
+/** One state the crawler gave up on after its attempts ended in page timeouts or reloads (t-042, t-056, CrawlStats.givenUpStates). */
 export interface GivenUpState {
   stateId: string;
   /** Its entry URL, else its URL. */
   url: string;
-  /** Attempts that ended in a page timeout, over every session. */
+  /** Attempts that ended in a page timeout (or in the page reloading under the crawler), over every session. */
   attempts: number;
   /** When it was given up (ISO). */
   at: string;

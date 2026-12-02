@@ -28,6 +28,7 @@
   "typing": [],
   "excludeRoutes": ["^/api/", "^/sign-out"],
   "screenshots": { "enabled": true, "maskSelectors": [] },
+  "queue": { "appVersionChange": "warn" },
   "outDir": "runs",
   "measure": {
     "flows": [

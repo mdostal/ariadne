@@ -1,5 +1,5 @@
 epic_id: ui-complexity-scoring
-phase: planning:structured-outline
+phase: complete
 branch: feat/ui-complexity-scoring
 git_flow:
   base_branch: main

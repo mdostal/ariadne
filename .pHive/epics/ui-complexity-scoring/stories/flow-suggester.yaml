@@ -1,7 +1,7 @@
 id: flow-suggester
 epic: ui-complexity-scoring
 title: Rule-based flow suggester run per new state; the crawler is the single writer of suggestions.json
-status: in_progress
+status: complete
 complexity: high
 methodology: bdd
 step: 4b

@@ -9,6 +9,7 @@ import { questPages } from './v2-quest.ts';
 import { atlasPages } from './v2-atlas.ts';
 import { hangPages, hangRoutes as v2HangRoutes } from './v2-hang.ts';
 import { contrastPages } from './v2-contrast.ts';
+import { reloadPages } from './v2-reload.ts';
 
 /** What a dynamic page may read: its own request URL and the second listener's base URL. */
 export interface PageContext {
@@ -17,6 +18,8 @@ export interface PageContext {
   crossOriginUrl: string;
   /** The UDP port the fixture counts packets on (fx.udpPackets): a WebTransport target. */
   udpPort: number;
+  /** The build the app is on as the page is served (fx.appVersion): a page may differ from build to build (t-056). */
+  appVersion: string | null;
 }
 
 /** An HTML body (the server wraps it in the shared document shell), static or built per request. */
@@ -86,7 +89,7 @@ function joinRoutes<T>(...maps: Record<string, T>[]): Record<string, T> {
   return out;
 }
 
-export const htmlRoutes: HtmlRoutes = joinRoutes<HtmlBody>(v1, v2App, v2Policy, v2Probes, v2Epic2, depthPages, questPages, atlasPages, hangPages, contrastPages);
+export const htmlRoutes: HtmlRoutes = joinRoutes<HtmlBody>(v1, v2App, v2Policy, v2Probes, v2Epic2, depthPages, questPages, atlasPages, hangPages, contrastPages, reloadPages);
 /** Extra response headers per HTML route. */
 export const pageHeaders: PageHeaders = v2PolicyHeaders;
 export const assetRoutes: AssetRoutes = joinRoutes<Asset>(v2PolicyAssets, v2Epic2Assets);

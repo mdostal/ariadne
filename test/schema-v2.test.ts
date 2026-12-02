@@ -62,9 +62,9 @@ const CRAWL_STATS_KEYS = [
   'actionsPerformed', 'actionsFailed', 'replays', 'unreachableStates', 'blockedRequests', 'nearDuplicateMerges', 'budgetSkips', 'elapsedSec',
   'screenshotSec', 'auditSec', 'styleSec', 'checkpointSec',
 ] as const;
-/** Optional keys, present only when there is something to say (absent from these samples): t-044 and t-042. */
+/** Optional keys, present only when there is something to say (absent from these samples): t-044, t-042 and t-056. */
 const OPTIONAL_SNAPSHOT_META_KEYS = ['appVersionChanges'] as const;
-const OPTIONAL_CRAWL_STATS_KEYS = ['pageTimeouts', 'pageTimeoutLog', 'givenUpStates'] as const;
+const OPTIONAL_CRAWL_STATS_KEYS = ['pageTimeouts', 'pageTimeoutLog', 'givenUpStates', 'pageReloads', 'pageReloadLog'] as const;
 /**
  * Optional State keys (PANT-1388, merged from main): the crawler writes both on every new state; a
  * snapshot taken before the merge has neither (absent from these samples), and `ariadne digest` then
