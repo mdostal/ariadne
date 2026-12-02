@@ -177,7 +177,7 @@ Outside the rows the states table has 270 elements on every member (9,010 elemen
 | B14 | graph.json + scores.json bytes @3 runs | 33 MB | 33 MB | equal |
 | B14 | the same over the whole runs root | 2.35 GB @12 runs | 811 MB @12 runs | the root holds ×1, ×4, ×10 and a 1,000-state set; the audit's held ×33 instead of the 1,000-state set |
 | B18 | screenshot bytes | 389 KB mean WebP (flayr) | 46 KB mean WebP (n = 9) | fixture screenshots: the story copies no `screens/` from flayr |
-| B19 | lossy re-encode ratio | WebP 0.29× (20 flayr images) | 0.226× (9 fixture WebP, 0.4 → 0.1 MB) | fixture screenshots, as for B18 |
+| B19 | lossy re-encode ratio | WebP 0.29× (20 flayr images) | 0.226× (9 fixture WebP, 0.4 → 0.1 MB) | fixture screenshots, as for B18. The audit's second half (JPEG for tall PNGs, 1.28×) is not reproduced: the fixture has no tall PNGs |
 
 `scores.json` of the copy: 3,011,229 / 2,800,585 / 2,228,072 B (desktop / tablet / mobile). The audit
 recorded no `scores.json` size, so there is nothing to compare; `src/measure` is unchanged between the
@@ -189,7 +189,16 @@ script tag: 9,010 + 1); the fixture pages are equal (20 and 29). The differences
 rows, whose 57 elements are equal. `ui/app`, `ui/lib`, `ui/proxy.ts`, `ui/next.config.mjs` and the UI
 packages are unchanged since e2fd173, so the cause is outside the UI's source: the server's environment
 (the sandbox sets `ARIADNE_CURVES_REPO` to the fixture curves) or the build's tags. It is not narrowed to
-one element here.
+one element here. The home page's 12-element gap has a likely data cause: the home page lists every run, and this
+runs root holds a 1,000-state set where the audit's held the ×33 set. The 2-element gaps on the state page and the
+states table remain unexplained.
+
+`npm run typecheck` does not cover `scripts/perf/*.ts` (tsconfig includes src, test and spikes only); each script
+was checked by running it.
+
+The read-only flayr copy under `/pantheon/scratch/ariadne/ui-quality/perf/runs` is real data; a `REAL-DATA` marker
+sits at `/pantheon/scratch/ariadne/ui-quality/perf/`, and perf-baseline-budgets must check it and serve the copy in
+perf mode only.
 
 ### Timings, re-measured (never compared)
 
