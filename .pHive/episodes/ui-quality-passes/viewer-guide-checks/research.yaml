@@ -1,0 +1,13 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T02:57:26Z"
+artifacts: []
+notes:
+  - "Line citations hold at 3cd84ec: viewer.css 73 (legend 11px), 99 (.panel .tag 11px), 102 (.close 32x32), 104 (.foot 11px), 119 (legend 10px under max-width 720px); viewer.js 315 (select, cy.animate 250 ms) and 445 (showFlow, cy.animate 250 ms); guide.js 147 (ring transition:all .15s), 151 (card max-width 320px), 158-161 (Stop button, padding 0)."
+  - "The footer is display:none under max-width 720px (viewer.css 120), so at phone size check 3 sees only the legend and the tags. The 12px texts (pickers, error, count, table, panel h3/route/lists) equal 0.75rem and hold."
+  - "The tags appear only in the details panel (viewer.js 352-357), so check 3 and the target check open a node's panel; the close button exists only then."
+  - "window.ariadneViewer exposes cy, select and showFlow (viewer.js 586). Flows come from measures.json in a run folder (src/chart-site.ts 89-92, chartFlow in src/chart.ts 226), so the test writes one with a 'help' flow to reach showFlow."
+  - "The viewer starts its theme from prefers-color-scheme (viewer.js 15), so a context's colorScheme selects light or dark without touching the Dark toggle."
+  - "guide-server exports ask() and clientBundle(); a RouteAnswer from ask() over guideGraph/guideConfig can be walked in the page with AriadneGuide.walk(answer, { highlighter: 'builtin' }) on a small local host page that has the controls guideGraph recorded (#open-menu etc.), so no crawl is needed."
+  - "Root package pins @axe-core/playwright 4.14.0 and playwright 1.64.1. The worktree's root node_modules was stale (19 entries, no axe, no cytoscape); 'npm ci' through the lane wrapper refreshed it."
+  - "The existing desktop suite's axe tags (ui/e2e/helpers.ts:112) are wcag2a, wcag2aa, wcag21a, wcag21aa; this story adds wcag22aa."

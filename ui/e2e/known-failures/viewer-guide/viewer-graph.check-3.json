@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "family": "viewer-guide",
+  "view": "viewer-graph",
+  "check": "check-3",
+  "sizes": [
+    "desktop-suite",
+    "phone"
+  ],
+  "scheme": null,
+  "fix_story": "viewer-fixes",
+  "recorded": "2026-12-02",
+  "note": "Text under 0.75rem: the legend at 11px (viewer.css:73) and 10px on a phone (:119), the panel tags at 11px (:99), and the footer at 11px (:104; hidden on a phone)."
+}

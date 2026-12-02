@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "viewer-guide",
+  "view": "guide-card",
+  "check": "check-2",
+  "sizes": [
+    "phone"
+  ],
+  "scheme": null,
+  "fix_story": "guide-fixes",
+  "recorded": "2026-12-02",
+  "note": "The Stop button is about 30x20 (padding 0, guide.js:161), under 44x44."
+}

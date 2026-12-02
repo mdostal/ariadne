@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "viewer-guide",
+  "view": "viewer-table",
+  "check": "check-2",
+  "sizes": [
+    "phone"
+  ],
+  "scheme": null,
+  "fix_story": "viewer-fixes",
+  "recorded": "2026-12-02",
+  "note": "Every control is under 44x44: selects, buttons, inputs and chips at 32px high (viewer.css:34, :56), the chips' number inputs at 64x24 (:57), and the sortable column headers at about 25px high (:66)."
+}

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "viewer-guide",
+  "view": "viewer-graph",
+  "check": "check-2",
+  "sizes": [
+    "phone"
+  ],
+  "scheme": null,
+  "fix_story": "viewer-fixes",
+  "recorded": "2026-12-02",
+  "note": "Every control is under 44x44: selects, buttons, the search and filter inputs and the chips at 32px high (viewer.css:34, :56), the chips' number inputs at 64x24 (:57), the close button at 32x32 (:102), and the panel's link buttons at about 17px high (:101)."
+}
