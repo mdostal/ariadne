@@ -1,21 +1,38 @@
 # Proof: the home view judged end to end (story proof-grade-home)
 
-Checkpoint C1 reads this file. Status: **written before the first model call; the live results follow
-in the next commit.** Sections 2 to 4 hold what the audit requires to be on record before a provider's
-first call (MOD-9, MAJ-4).
+Checkpoint C1 reads this file. Everything below was run once on 2026-12-02 (UTC) on the shared host.
+Sections 2 to 4 were committed before the first model call (commit `9b8b4db`), as the audit requires
+(MOD-9, MAJ-4). The vault entries are named here only as "the shared Gemini entry", "the GCP-backed
+Gemini entry" and "the Claude entry".
 
 ## 1. Checkpoint C1
 
-To be filled from the live run.
+1. **Does Portunus resolve a vision key with no prompt, unattended? Yes.** The runner resolved the shared
+   Gemini entry and the Claude entry with no terminal attached and no prompt. Each took under a second,
+   from the local vault, through the Portunus library (section 6). A third entry, the GCP-backed Gemini
+   entry, was refused, not prompted: gcloud returned `PERMISSION_DENIED` for this host's account on that
+   entry's project. The runner exited 3 before any session started.
+2. **Does a provider answer from this host with structured output? Yes: Google.** `gemini-2.5-flash` was
+   requested; the provider reported `gemini-3.5-flash-lite` (Google's routing since 2026-12-01). It
+   answered all 5 asks as strict JSON in its structured-output mode, and every criterion was scored.
+   **Anthropic did not answer:** `claude-sonnet-4-6` returned HTTP 400 to every ask, both with and without
+   temperature and thinking set (section 5).
+3. **What does one judged image cost? USD 0.004238** for one image judged as one persona at 5 asks with
+   Gemini (10,010 input and 494 output tokens; USD 0.00085 per call). The invocation took **9.56 s**, so
+   **1.91 s per call**.
+
+The judging track can go on with Google. Anthropic is not usable from this host until the cause of its
+HTTP 400 is known (section 5, last row).
 
 ## 2. The owner's answer that applies (MAJ-4)
 
 `docs/ui-quality/owner-decisions.md`, entry "Provider-side budget": **answered 2026-12-01: proceed on the
 local controls**, with the plan's ceiling of USD 100 and no provider-side budget set. The runner reads that
-entry before it resolves a key (`checkOwnerDecision`). The local controls in force: a reservation before
-the first call and a settled line after (host ledger `/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl`),
-metering per `simman judge` invocation, and the ceiling and maximum cost per call read only from
-`scenarios/ui-quality/spend-limits.json`.
+entry before it resolves a key (`checkOwnerDecision`). Every session record of this story carries it as
+`owner_decision: { date: 2026-12-01, answer: proceed on the local controls … }`. The local controls in
+force: a reservation before the first call and a settled line after (host ledger
+`/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl`), metering per `simman judge` invocation, and the
+ceiling and maximum cost per call read only from `scenarios/ui-quality/spend-limits.json`.
 
 ## 3. Providers: the key's tier and the provider's terms (MOD-9)
 
@@ -23,7 +40,7 @@ Read on **2026-12-02**, before the first call to each provider.
 
 | Provider | Key (tier or billing state) | Training on API inputs | Human review | Retention | Label |
 |---|---|---|---|---|---|
-| Google (Gemini API) | A Gemini API key in a GCP project of the account, resolved from the vault through GCP Secret Manager. The project's billing state **could not be read** with this host's gcloud account ("does not have permission to access projects instance"), so the key is treated as possibly **unpaid (free tier)**. | Unpaid Services: "Google uses the content you submit to the Services and any generated responses to provide, improve, and develop Google products and services and machine learning technologies". Paid Services: "Google doesn't use your prompts or responses to improve our products". | Unpaid: "human reviewers may read, annotate, and process your API input and output" (disconnected from the account and key first). Paid: not mentioned. | Paid: prompts and responses are logged "for a limited period of time, solely for detecting and preventing violations of the Prohibited Use Policy"; no period stated. Unpaid: no period stated. | **Terms may allow training on inputs** (if the key is on the unpaid tier) |
+| Google (Gemini API) | The plan's shared Gemini API key, from the local vault. Its billing state **could not be read** from this host (gcloud has no billing access with this host's account), so the key is treated as possibly **unpaid (free tier)**. | Unpaid Services: "Google uses the content you submit to the Services and any generated responses to provide, improve, and develop Google products and services and machine learning technologies". Paid Services: "Google doesn't use your prompts or responses to improve our products". | Unpaid: "human reviewers may read, annotate, and process your API input and output" (disconnected from the account and key first). Paid: not mentioned. | Paid: prompts and responses are logged "for a limited period of time, solely for detecting and preventing violations of the Prohibited Use Policy"; no period stated. Unpaid: no period stated. | **Terms may allow training on inputs** (if the key is on the unpaid tier) |
 | Anthropic (Claude API) | An Anthropic API key on prepaid API credits of the account (commercial API). | Commercial Terms, section B: "Anthropic may not train models on Customer Content from Services." | The retention article mentions review for safety on "Covered Models" and for inputs flagged under the Usage Policy; it does not say the review is human. | API inputs and outputs are deleted "within 30 days of receipt or generation", except flagged content (up to 2 years), feedback (5 years) and legal holds. | No training on inputs |
 | OpenAI | No API key for OpenAI in the vault (the one OpenAI entry is a Codex sign-in, not an API key). | not read: not tried | | | not tried |
 
@@ -33,9 +50,9 @@ Gemini pricing page, "Used to improve our products": free tier Yes, paid tier No
 (anthropic.com/legal/commercial-terms); Anthropic privacy article "How long do you store my organization's
 data?" (privacy.claude.com).
 
-Only fixture data is sent: the image is of a `data: fixture` sandbox instance (story criterion; the runner
-refuses any other). The image contains the hostile strings of `ui/e2e/fixtures/hostile.ts`, which the
-judge reads as data.
+Only fixture data was sent: the image is of a `data: fixture` sandbox instance (the runner refuses any
+other). It shows fixture crawl sets, and the instance also holds the hostile strings of
+`ui/e2e/fixtures/hostile.ts` (the snapshot under "Other snapshots"). The judge reads both as data.
 
 ## 4. Prices and the maximum cost per call
 
@@ -54,4 +71,204 @@ the request's limits: input at most 8,000 tokens (the image is resized by the pr
 1,600 tokens; the prompt with the draft rubric and the persona is under 2,000; 8,000 is a margin) and
 output at most 2,048 tokens (`max_output_tokens` of the judge, thinking off with `--thinking 0`):
 8,000 × 3 / 1M + 2,048 × 15 / 1M = 0.024 + 0.0307 = USD 0.0547, rounded up to 0.06. The same figure
-bounds a Gemini call (at most about 6,000 input tokens for a tall full-page image: USD 0.0069).
+bounds a Gemini call: the measured Gemini call took 2,002 input tokens.
+
+## 5. One row per provider
+
+| | Google | Anthropic | OpenAI |
+|---|---|---|---|
+| Requested model | `gemini-2.5-flash` | `claude-sonnet-4-6` | not tried: no API key in the vault |
+| Model the provider reported | `gemini-3.5-flash-lite` | none (no reply) | |
+| Asks / valid asks | 5 / 5 | 5 / 0, then 1 / 0 | |
+| Seconds per invocation (5 asks) | 9.56 | 1.34 (all failed) | |
+| Seconds per call | 1.91 | 0.27 (failed) | |
+| Input / output tokens per judged image | 10,010 / 494 (thinking tokens included; none were used) | 0 / 0 | |
+| Cost per judged image (USD) | **0.004238** (measured tokens × published price) | 0 billed; the ledger counts 0.30 + 0.06 estimated | |
+| Temperature | `0` sent and accepted | `0` sent; the request was refused (HTTP 400), and refused again without it | |
+| Thinking | `0` (budget 0) sent and accepted | `0` (`{type: disabled}`) sent; refused, and refused again without it | |
+| Structured output | yes (JSON response mode), accepted: 5 of 5 replies strict JSON | no (the prototype has no structured mode for Anthropic) | |
+| Outcome | every criterion scored; 5 findings, each naming a region | HTTP 400 on every ask, with and without temperature and thinking. The prototype judge prints only the status, by design (MAJ-3: no response body, header or URL in its output), so the cause is not visible from here. An account-level refusal (for example a used-up credit balance) fits; a refused setting does not, since the default request failed too. To be read in the Anthropic console, or by `simman-pr1-provider-fix`. | |
+
+## 6. How the key was resolved, and where it went (C1 question 1; SEC MOD-1, MOD-2)
+
+Portunus's command line has no form that hands a value to a child's environment without putting it in
+an argument vector (`resolve --exec`) or a file (`resolve` text mode, the file target of `inject`). So
+`judge-session.ts` starts the Portunus tool's own Python (`-I -B`, its own session with no terminal, core
+dumps off), passes the entry name on stdin, and calls `Resolver.resolve_call`. The value comes back on a
+pipe the runner reads, and the runner puts it only in the environment of the SimMan child it spawns. That
+environment is `PATH`, `HOME` and `TMPDIR` (both inside the session folder), `PLAYWRIGHT_BROWSERS_PATH`
+and the one key variable. The child runs under `prlimit --core=0:0`, from an empty folder, in its own
+process group.
+
+- Unattended: yes, for the shared Gemini entry and the Claude entry.
+- **Approval gate:** none of the three entries is gated (`portunus status`: `approval-gate: no`), so no
+  time-boxed approval was needed and none was granted. No gate was changed.
+- **The command tried first** (with the entry name replaced):
+  `scripts/ui-quality/simman-smoke.ts … --key-ref <the GCP-backed Gemini entry>`. The exact failure, with
+  the entry name replaced by the runner: `refused [no-unattended-key]: no unattended key: the resolver exited
+  3 (resolver: BackendError: gcloud access failed for <vault entry>: ERROR:
+  (gcloud.secrets.versions.access) PERMISSION_DENIED: Permission denied on resource project …)`. No session
+  started and no call was made. This was a refusal, not a prompt, and the plan names a shared Gemini key,
+  so the run was repeated with the shared entry, which resolved.
+- **The browser held the key** during the keyed `simman run` of the proof capture (MOD-2). At this pin
+  `simman run` refuses to start without a key and makes one hosted verify call per step other than
+  `capture`; Playwright's browser inherits the child's environment. The scenario was a relative `goto` and a
+  `capture` only (lint of MOD-4), on a fixture instance.
+- While each keyed child ran, the instance's processes were read every 500 ms for the five key variable
+  names and the key value: 13 reads during the capture run and 19 during the Gemini judging, with no
+  holder (`env_checks` in each session record).
+- After each child exited, every file of the session folder was searched for the key value: no hit in any
+  session. The runner relays nothing of a child's output.
+
+## 7. The image
+
+- Instance: `scripts/ui-sandbox.sh start --mode look` (started by the smoke run, from the build of
+  `69b77ed`; `build` passed its trace check with `0ff7397` cherry-picked as `118a0a1`).
+  `state.json`: `data: fixture`, `stub: deny-all`, `content_sha256: 83d32bcb1d2a643079a5627681b792366c048f5231971130f038ea91c436a221`,
+  `seed_id: null`, `build_dir: null`. `start` populated it by running `ui/e2e/fixtures/make-runs.ts`;
+  this story ran no generator and wrote nothing under its `home/` or `runs/`.
+- `GET /` returned 200 and lists both crawl sets: set B ("Unfinished crawl", "Not measured", desktop
+  and mobile) and set A ("Stale scores", desktop, tablet "Stale: graph changed", mobile). The xss-fixture
+  snapshot is under "Other snapshots". The page is not its empty state.
+- Captured by `simman run scenarios/ui-quality/proof/home.yaml --base-url http://127.0.0.1:3310 --device
+  1440x900 --captures <session>/captures --json` at SimMan `c81d15e14d65111ec0b39f18e9b9c79a30298ee1`:
+  exit 0, 2 of 2 steps passed, 6.9 s.
+- Stored at `/pantheon/scratch/ariadne/ui-quality/proof/capture/home.png` (mode 0600; folder 0700), a
+  1440×900 PNG (a full-page capture; the page fits the viewport),
+  **SHA-256 `b50e608c62d5081e6c19005d0018624bb24495149468463e4c8dd58569b6e7bd`**. Its capture index
+  `/pantheon/scratch/ariadne/ui-quality/proof/capture/index.json` reads `data: fixture`, `seed_id: null`
+  and the instance's `content_sha256`. It is not committed.
+- Page-text check (MOD-9) before the image was kept: the text of `/` holds none of `/home/`, the OS user
+  name, the host name, `/pantheon/shared/` or a line of `scenarios/ui-quality/page-text-deny.txt`.
+  **Host strings knowingly shown:** the port, in the header chip "loopback only · 127.0.0.1:3310". The
+  instance path is not shown on the home view.
+- The instance's `content_sha256` matched again after the run and after the judging. The instance was
+  stopped with `scripts/ui-sandbox.sh stop`; no process of it remained.
+
+## 8. The judgement (the first real C4, draft shape)
+
+`/pantheon/scratch/ariadne/ui-quality/proof/sessions/proof-grade-home-20261202T065405Z-1ad0b649/judge-0.json`
+(persona `desktop-operator`, view `home`, page state `loaded`, `simman_sha` `c81d15e…`).
+
+| Criterion | Scores (5 asks) | Median | Range | Status |
+|---|---|---|---|---|
+| clarity | 5 5 5 5 4 | 5 | 4–5 | scored |
+| findability | 5 4 4 4 4 | 4 | 4–5 | scored |
+| hierarchy-density | 5 4 4 4 4 | 4 | 4–5 | scored |
+| cleanliness | 5 5 5 5 5 | 5 | 5–5 | scored |
+| readability | 5 5 5 5 4 | 5 | 4–5 | scored |
+
+Findings (5, each naming a region; the text is the model's, quoted as data):
+
+| Ask | Criterion | Severity | Region |
+|---|---|---|---|
+| 1 | findability | minor | "second crawl set, tablet row" |
+| 2 | findability | minor | "second crawl set card, right side" |
+| 3 | findability | minor | "second crawl set card, right side" |
+| 4 | findability | major | "second crawl set, middle/right area" |
+| 4 | readability | minor | "first crawl set, middle row for mobile viewport" |
+
+The major finding appears in one ask of five, so under C4's counting rule (three of five) it would not
+count. These are proof scores of a draft rubric, not a baseline.
+
+## 9. The draft rubric (scratch only)
+
+`/pantheon/scratch/ariadne/ui-quality/proof/rubric-draft.yaml`. `rubric-core-two-personas` writes the real
+`scenarios/ui-quality/rubric.yaml`. Applied criteria for `home` / `loaded` / `desktop-operator`: clarity,
+findability, hierarchy-density, cleanliness, readability. Touch comfort (touch personas only) and feedback
+and recovery (act runs or state pages only) do not apply. Anchors are copied from the design discussion,
+section 3.2. Its questions and notes:
+
+```yaml
+- id: clarity
+  question: "Can this user say what the screen is for, and what every visible number means, from the screenshot alone?"
+- id: findability
+  question: "Is the next step toward this user's task visible and recognisable as a control?"
+  note: "Judge the first screen only."
+- id: hierarchy-density
+  question: "Does the eye land on the title and then the primary content, without chrome or controls crowding it out?"
+- id: cleanliness
+  question: "Is the layout clean: nothing cut, overlapping or misaligned?"
+  note: "Judge as if all text were placeholder."
+- id: readability
+  question: "Is the text this user needs readable at this size?"
+  note: "Text only. Do not estimate pixel sizes or contrast ratios; judge truncation, wrapping, crowding and reach."
+```
+
+## 10. Spend
+
+The host ledger holds 10 lines, all of story `proof-grade-home` (reserved then settled for each of 5
+runs). `docs/ui-quality/spend-ledger.jsonl` is its byte copy. **The ledger sum is USD 0.484238.**
+No file stores that figure; `ledger.ts sum` prints it.
+
+| Run (session id) | Kind | Settled calls | Settled USD | What really happened |
+|---|---|---|---|---|
+| `…064338Z-4f2d8c17` | smoke | 1 (estimated) | 0.06 | **No call**: the key was not resolved. The smoke run counted its call before resolving the key; fixed in `69b77ed` (it now settles 0). The line stays: the ledger is append-only. |
+| `…064936Z-dd61a947` | smoke | 1 (estimated) | 0.06 | One Gemini verify call (no token figures at this SimMan) |
+| `…065405Z-1ad0b649` | judge, google | 5 (measured) | 0.004238 | 5 Gemini calls |
+| `…065426Z-6f5ec78d` | judge, anthropic | 5 (estimated) | 0.30 | 5 requests refused with HTTP 400, not billed |
+| `…065446Z-d90b0a6e` | judge, anthropic | 1 (estimated) | 0.06 | 1 request refused with HTTP 400, not billed |
+
+Actual provider spend: about USD 0.005 (the measured Gemini judging plus one verify call of a few
+thousand tokens). Every estimated line follows the rule `calls × max_cost_per_call_usd`, so the ledger
+overstates. Plan total against the USD 100 ceiling: USD 0.484238 counted.
+
+## 11. Commands run (in order)
+
+All Ariadne commands ran through the lane wrapper (`scripts/env.sh`). Entry names are replaced.
+
+1. `scripts/ui-sandbox.sh build`: refused by its postbuild trace check at `635c579`; passed after
+   `0ff7397` (cherry-picked as `118a0a1`).
+2. `node --import tsx scripts/ui-quality/ledger.ts init`: created the host ledger, mode 0600.
+3. `node --import tsx scripts/ui-quality/simman-smoke.ts --story proof-grade-home --mode look --scenario
+   scenarios/ui-quality/proof/home.yaml --simman /pantheon/code/worktrees/simman/pin-c81d15e --candidate
+   c81d15e14d65111ec0b39f18e9b9c79a30298ee1 --device 1440x900 --out /pantheon/scratch/ariadne/ui-quality/proof
+   --key-ref <the GCP-backed Gemini entry> --keep-instance`: exit 3, no unattended key (section 6). The
+   instance it started was stopped.
+4. The same with `--key-ref <the shared Gemini entry>`: exit 0. Step 1: `npm ci --ignore-scripts`
+   (`PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`), `node_modules/.uiq-package-lock.sha256` written; `npm test` held,
+   278 of 278. **`judge canary: the key reaches no output` ran and passed at `c81d15e`** (MAJ-3). Steps 2 to
+   6 as in section 7; the pin was written last.
+5. `node --import tsx scripts/ui-quality/judge-session.ts --index …/proof/capture/index.json --state
+   …/i-3310/state.json --simman /pantheon/code/worktrees/simman/pin-c81d15e --rubric …/proof/rubric-draft.yaml
+   --persona scenarios/ui-quality/personas/desktop-operator.yaml --provider google --thinking 0 --temperature 0
+   --asks 5 --key-ref <the shared Gemini entry> --story proof-grade-home --session proof-grade-home --view home
+   --page-state loaded --out /pantheon/scratch/ariadne/ui-quality/proof`: exit 0.
+6. The same with `--provider anthropic --key-ref <the Claude entry>`: exit 4 (HTTP 400 on every ask).
+7. The same with `--provider anthropic --asks 1` and no `--thinking` or `--temperature`: exit 4 (HTTP 400).
+8. `scripts/ui-sandbox.sh stop …/i-3310/state.json`; `ledger.ts copy`.
+
+## 12. The security plan audit's findings for this story
+
+| Finding | Where it is met |
+|---|---|
+| MAJ-1 (origins) | Before the PR 2 pin the flag is not passed (the usage text at `c81d15e` has no `--allow-origin`; the run's flags were `--base-url --device --captures --json`), and the scenario lint is the only confinement. Tests: "[C17, SEC MAJ-1] the smoke run in order …" (argv with a stand-in whose usage lists the flag), "[SEC MAJ-1] a run report with a foreign page_origin fails the run and moves no pin …". |
+| MAJ-2 (fixture data) | Tests: "[AC data] the four data refusals …", "[SEC MAJ-2] a local-real state hand-edited to fixture, a runs/ folder copied in after start, and a foreign seed id are refused", "[SEC MAJ-2] a capture index without seed_id or content_sha256 …", "[SEC MAJ-2] an image changed after its index was written is never sent …". |
+| MAJ-3 (key in output) | Tests: "[SEC MAJ-3] a stand-in simman that leaks its key …", "[SEC MAJ-3] step 1 fails unless npm test ran and passed the judge canary test". Live: the canary test passed at `c81d15e`; no session file held the key. |
+| MAJ-4 (spend) | Tests: the five "the spend ledger" tests, "[SEC MAJ-4] an owner-decisions.md whose provider-side budget entry is still open …", "[C14, SEC MAJ-4] a missing host ledger is refused", "[SEC MAJ-4] metering: a stand-in that reports high usage …". Owner's answer: section 2. |
+| MOD-1 (child environment) | Tests: "[SEC MOD-1] the child's environment is the allowlist …", "[SEC MOD-1] no argument of any process holds the key; core dumps are off; no file or terminal form …", "[MOD-1, sandbox] while a keyed child runs …". Approval gate: section 6. |
+| MOD-2 (browser holds the key) | Section 6: the browser held the key during the proof capture; the scenario is goto and capture only. |
+| MOD-3 (pin check) | Tests: "[C7] a worktree whose HEAD is not the pin …", "[C7, SEC MOD-3] an untracked file, a planted simman.config.yaml or .simmanrc.json, or a changed lock file …", "[SEC MOD-3] simman runs from an empty folder …", "[SEC MOD-3] the pin moves forward only …". Live: `c81d15e` is a descendant of `c7d8643`, reachable from `origin/integration/judge` after a fetch, with no change to version, dependencies, files, bin or scripts. |
+| MOD-4 (scenario lint) | `test/ui-quality-scenario-lint.test.ts` (12 tests); "[SEC MOD-4] a storage-state path outside the instance is refused before SimMan starts". |
+| MOD-9 (terms, page text) | Sections 3 and 7; test "[SEC MOD-9] page text: each denied string is found, and a captured page that shows one keeps no image". |
+| MOD-10 (signals) | Tests: "[SEC MOD-10] SIGTERM ends the child, what it started and the session …", "[SEC MOD-10] SIGTERM during the smoke run ends simman, what it started, and the instance". |
+| MIN-1 (modes) | Test "[C4, SEC MIN-1] a judged image: … folders 0700, files 0600"; the smoke test checks the capture folder and image; live: the host ledger, session folders and files are 0600 / 0700. |
+| MIN-5, MOD-7 (owner) | `docs/ui-quality/owner-decisions.md`: open, gating nothing. |
+
+## 13. Writes outside /pantheon
+
+Compared against a marker taken before the first live command (`find -newer`). `/root` is not readable
+by this account; nothing here writes there. Entries owed to this story:
+
+- `~/.portunus/audit.log`, `.clock`: existing files of Portunus's tamper-evident audit chain, appended by
+  every resolution and search, by design.
+- `~/.portunus/liveness-status.json` (and its `.lock`): **new**, created by one
+  `portunus liveness check` of the Claude entry while looking into the HTTP 400 (it has no Anthropic
+  adapter). It is Portunus's own state file; left in place.
+- gcloud's state for the GCP-backed Gemini entry: the refused attempt ran gcloud with its config
+  directory and file logging off; no new file appeared under it.
+
+Not owed to this story: two new entries in `/tmp/node-compile-cache` at 00:52:36 local are npm's own
+(`@npmcli/…`, `open-url.js`) in a cache of 45,095 entries shared by the host. This story's npm runs were
+at 00:44 and 00:49, with `TMPDIR` inside the session folder. The rest is other applications' caches
+(browser, chat client, T3).
