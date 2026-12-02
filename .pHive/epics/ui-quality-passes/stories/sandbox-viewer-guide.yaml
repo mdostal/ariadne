@@ -88,6 +88,12 @@ acceptance_criteria:
     accepted, then its state.json `seed_id` equals `git show HEAD:scenarios/ui-quality/seed.id` (never a root's own
     seed.id), it has no TEST-SEED or BUILD-OVERRIDE marker, and `data` is `fixture`; any other instance is refused
     before a key is resolved or an image is kept (a test plants each).
+  - >-
+    [decision 24] Given the pin has moved since the first capture, when this story captures, then it makes a fresh
+    capture root at the current pin covering all 18 views (the 15 route views again and the three viewer and guide
+    views), with capture-route-views' runner and the shared instance check (scripts/ui-quality/instance.ts); it
+    never adds images to the 5c08eca root. The index of the fresh root has every C5 field, stable_content_sha256
+    and goto_queries, and its image count equals the manifest's for all 18 views.
 steps:
   - id: research
     description: >-
