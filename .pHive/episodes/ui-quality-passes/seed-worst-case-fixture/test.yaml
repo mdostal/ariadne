@@ -1,0 +1,17 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T08:58:42Z"
+artifacts:
+  - ui/e2e/fixtures/make-worst-case-set.ts
+  - ui/e2e/fixtures/worst-case-set.ts
+notes: >-
+  Two runs into two scratch instances with one source snapshot: stdout, runs/ and home/ byte-identical
+  (131 files); folders 0700, files 0600; source has no Date.now, new Date() or Math.random. Summary last line
+  parses; manifest crossReferences over the 15 worst-case entries: 56 page-state references, 56 valid, 0
+  invalid. Look instance (ui-sandbox.sh start --mode look, then the generator), every key at 1280x720: 53 of
+  56 return 200 with no console error and show their page state; not-found.loaded is 404 by design;
+  flows-table.error and viewport-compare.error are 404 (a set.json that does not parse reads as an unknown
+  set). Flows table of the main set shows 7 groups; States table at most 6 information groups. npm test:
+  1251 pass, 1 fail (ui-quality-manifest guard: the header comment named the views path; fixed and the file
+  re-run 57/57), 2 cancelled by the 2 h limit (unrouted-requests 31/31, viewports 7/7 when re-run). Browser
+  suite after cherry-picking 0ff7397: 275 passed, exit 0. Both typechecks exit 0.
