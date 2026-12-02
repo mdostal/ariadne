@@ -242,7 +242,13 @@ test('public check: every story id of the epic is a rule, read from the stories 
   const ids = readStoryIds();
   assert.ok(ids.includes(STORY_ID) && ids.includes('proof-grade-home') && ids.length > 50, `${ids.length} ids`);
   const rules = buildRules({ hostName: 'host-x', userName: 'user-x', storyIds: ids, vaultNames: ['vault-x-name'] });
-  for (const id of ids) assert.deepEqual(matchRules(`see ${id.toUpperCase()}`, rules), [`story id of this epic (${id})`]);
+  // Each id is caught by its own story-id rule; an id that also names the real target (flayr-judge-once) is
+  // caught by that rule too, and both refusals are right.
+  for (const id of ids) {
+    const hits = matchRules(`see ${id.toUpperCase()}`, rules);
+    const expected = [`story id of this epic (${id})`, ...(/flayr/.test(id) ? ['real target name'] : [])];
+    assert.deepEqual([...hits].sort(), expected.sort(), id);
+  }
   assert.throws(() => readStoryIds(tmp('no-stories')), CheckError);
   assert.throws(() => buildRules({ hostName: '', userName: 'u', storyIds: ids, vaultNames: ['v-1'] }), CheckError);
   assert.throws(() => buildRules({ hostName: 'h', userName: 'u', storyIds: [], vaultNames: ['v-1'] }), CheckError);
