@@ -1,6 +1,6 @@
 step_id: test
 status: completed
-timestamp: "2026-12-03T00:40:00Z"
+timestamp: "2026-12-02T17:24:00Z"
 artifacts:
   - "simman:cli/__tests__/persona.test.mjs (new, 21 tests)"
   - "simman:engine/__tests__/look.test.mjs (+7: link swap, real-folder swap, swap while judging, g/o-writable folder, scroll record, settle bound x2)"

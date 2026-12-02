@@ -41,7 +41,7 @@ import {
 import {
   LINE_KEYS, LedgerError, ledgerSum, parseLine, priceOf, readLimits, reserve, settle, sumLines, writeCopy, type LedgerPaths,
 } from '../scripts/ui-quality/ledger.ts';
-import { readYaml } from '../scripts/ui-quality/manifest.ts';
+import { loadSizes, readYaml } from '../scripts/ui-quality/manifest.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(REPO, 'scripts', 'ui-sandbox.sh');
@@ -3048,7 +3048,7 @@ catch (e) { console.log(e.rule); }`;
       assert.deepEqual(scenarioSteps(doc).map((x) => [x.act, x.name, x.viewport]), [['goto', null, undefined], ['capture', 'home', true]]);
       const prel = 'scenarios/ui-quality/personas/phone-check-in.yaml';
       assert.deepEqual(lintScenario(prel, readYaml(phone)), []);
-      const p = readRunPersona(phone, () => 'phone');
+      const p = readRunPersona(phone, { sizes: loadSizes(), lintRel: prel });
       assert.deepEqual([p.id, p.device, p.size, p.storageState], ['phone-check-in', '390x844@2,touch', 'phone', null]);
       // The lint refuses a committed persona that names a storage state.
       assert.deepEqual(lintScenario(prel, { ...(readYaml(phone) as object), storage_state: 'secrets/state.json' }).map((f) => f.rule), ['storage-state']);
@@ -3074,12 +3074,75 @@ catch (e) { console.log(e.rule); }`;
       assert.equal(deviceText('phone'), null);
     });
 
-    test('[C15] readRunPersona refuses a persona whose device is missing or disagrees with its size', () => {
-      assert.throws(() => readRunPersona(scratchPersona('no-device.yaml', [[/^device:.*$/m, 'device: null']]), () => 'phone'), /bad-persona.*device is not a device string/);
-      assert.throws(() => readRunPersona(scratchPersona('wrong-size.yaml', [[/^device:.*$/m, 'device: "1440x900"']]), (d) => (d === '1440x900' ? 'desktop' : null)), /bad-persona.*does not agree with the field size/);
-      assert.throws(() => readRunPersona(join(UIQ_SCRATCH, 'no-such-persona.yaml'), () => null), /bad-persona.*missing/);
-      const rel2 = readRunPersona(scratchPersona('relative.yaml', [[/^storage_state:.*$/m, 'storage_state: state.json']]), () => 'phone');
+    const ro = (): { sizes: ReturnType<typeof loadSizes>; lintRel: null } => ({ sizes: loadSizes(), lintRel: null });
+
+    test('[C15, review 2] readRunPersona: the device must be exactly the size the persona names; a null, missing or unknown size is refused', () => {
+      assert.throws(() => readRunPersona(scratchPersona('no-device.yaml', [[/^device:.*$/m, 'device: null']]), ro()), /bad-persona.*device is not a device string/);
+      // size: phone with a device that is not the phone size of the table.
+      for (const [name, dev] of [['scale-100.yaml', '390x844@100,touch'], ['huge.yaml', '100000x100000'], ['desk-device.yaml', '1440x900'], ['no-touch.yaml', '390x844@2']] as const) {
+        assert.throws(() => readRunPersona(scratchPersona(name, [[/^device:.*$/m, `device: "${dev}"`]]), ro()), /bad-persona.*device is not the size the field size names/, dev);
+      }
+      // No size, a null size, an unknown size.
+      assert.throws(() => readRunPersona(scratchPersona('no-size.yaml', [[/^size:.*\n/m, '']]), ro()), /bad-persona.*size is not a size id/);
+      assert.throws(() => readRunPersona(scratchPersona('null-size.yaml', [[/^size:.*$/m, 'size: null']]), ro()), /bad-persona.*size is not a size id/);
+      assert.throws(() => readRunPersona(scratchPersona('odd-size.yaml', [[/^size:.*$/m, 'size: wristwatch']]), ro()), /bad-persona.*size is not a size id/);
+      assert.throws(() => readRunPersona(join(UIQ_SCRATCH, 'no-such-persona.yaml'), ro()), /bad-persona.*cannot be opened: ENOENT/);
+      const rel2 = readRunPersona(scratchPersona('relative.yaml', [[/^storage_state:.*$/m, 'storage_state: state.json']]), ro());
       assert.equal(rel2.storageState, join(UIQ_SCRATCH, 'pr7-personas', 'state.json'), 'a relative storage_state is read from the persona folder');
+    });
+
+    test('[review 1] readRunPersona reads once: a FIFO, /dev/zero, a link and an oversized file are refused without blocking or reading them all', () => {
+      const dir = join(UIQ_SCRATCH, 'pr7-personas');
+      mkdirSync(dir, { recursive: true });
+      const fifo = join(dir, 'fifo.yaml');
+      rmSync(fifo, { force: true });
+      assert.equal(spawnSync('mkfifo', [fifo]).status, 0);
+      const t0 = Date.now();
+      assert.throws(() => readRunPersona(fifo, ro()), /bad-persona.*not a regular file/);
+      const zero = join(dir, 'zero.yaml');
+      rmSync(zero, { force: true });
+      symlinkSync('/dev/zero', zero);
+      assert.throws(() => readRunPersona(zero, ro()), /bad-persona.*cannot be opened: ELOOP/);
+      const link = join(dir, 'link.yaml');
+      rmSync(link, { force: true });
+      symlinkSync(phone, link);
+      assert.throws(() => readRunPersona(link, ro()), /bad-persona.*cannot be opened: ELOOP/, 'a link to a good persona is refused too');
+      const big = join(dir, 'big.yaml');
+      writeFileSync(big, `${readFileSync(phone, 'utf8')}\n# ${'x'.repeat(70 * 1024)}\n`);
+      assert.throws(() => readRunPersona(big, ro()), /bad-persona.*over the 65536-byte/);
+      assert.ok(Date.now() - t0 < 10_000, 'a refusal blocked');
+      for (const f of [fifo, zero, link, big]) rmSync(f, { force: true });
+    });
+
+    test('[review 1] readRunPersona under a concurrent rewrite: the bytes handed on are exactly the bytes checked', async () => {
+      const file = scratchPersona('racing.yaml');
+      const safe = readFileSync(phone, 'utf8');
+      const evil = safe.replace(/^storage_state:.*$/m, 'storage_state: "/outside/the/instance/state.json"');
+      assert.notEqual(safe, evil);
+      // A worker rewrites the file as fast as it can, alternating the two contents.
+      const { Worker } = await import('node:worker_threads');
+      const w = new Worker(`const { parentPort, workerData } = require('node:worker_threads'); const fs = require('node:fs');
+        let stop = false; parentPort.on('message', () => { stop = true; });
+        (function loop() { for (let i = 0; i < 200 && !stop; i++) fs.writeFileSync(workerData.file, i % 2 ? workerData.evil : workerData.safe);
+          if (stop) { parentPort.postMessage('done'); return; } setImmediate(loop); })();`, { eval: true, workerData: { file, safe, evil } });
+      let ok = 0, refused = 0, outside = 0;
+      const t0 = Date.now();
+      try {
+        while (Date.now() - t0 < 3000) {
+          let p;
+          try { p = readRunPersona(file, ro()); } catch { refused++; continue; }
+          ok++;
+          const handed = p.bytes.toString('utf8');
+          // The check and the copy agree: a storage state is named exactly when the bytes handed on name it.
+          assert.equal(handed.includes('/outside/the/instance/'), p.storageState !== null);
+          if (p.storageState !== null) outside++;
+        }
+      } finally {
+        await new Promise<void>((res) => { w.once('message', () => res()); w.postMessage('stop'); });
+        await w.terminate();
+      }
+      assert.ok(ok > 50, `too few reads succeeded (${ok}, ${refused} refused)`);
+      assert.ok(outside > 0 && outside < ok, 'the race did not alternate');
     });
 
     test('[C17, AC 7, 8] the PR 7 smoke run: --persona and no --device, the report names the persona\'s device, one settled calls-0 line, then the pin', async () => {

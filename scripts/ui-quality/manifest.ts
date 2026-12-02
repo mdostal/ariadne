@@ -171,11 +171,11 @@ function shown(path: string): string {
  * unless the opened file is a regular file (a FIFO or a link to /dev/zero is never read), and read to
  * at most `maxBytes` + 1 bytes, so an over-size file is refused without reading it all.
  */
-function readBounded(path: string, maxBytes: number = MAX_FILE_BYTES): Buffer {
+function readBounded(path: string, maxBytes: number = MAX_FILE_BYTES, noFollow = false): Buffer {
   const file = shown(path);
   let fd: number;
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | (noFollow ? constants.O_NOFOLLOW : 0));
   } catch (e) {
     throw new ManifestError(file, `cannot be opened: ${(e as NodeJS.ErrnoException).code ?? 'error'}`);
   }
@@ -224,8 +224,18 @@ function withinNodeBudget(file: string, root: unknown, budget: number): void {
  * for their own YAML files; nothing else imports the parser.
  */
 export function readYaml(path: string, opts: { maxBytes?: number; maxNodes?: number } = {}): unknown {
+  return readYamlOnce(path, opts).doc;
+}
+
+/**
+ * readYaml's one read, returning the bytes it parsed beside the document, so a caller that hands the file on can
+ * hand on exactly the bytes it checked (simman-pr7 review). With `noFollow` a symbolic link at the path is refused
+ * (O_NOFOLLOW); the file is opened once, must be a regular file, and is read to at most maxBytes + 1 bytes.
+ */
+export function readYamlOnce(path: string, opts: { maxBytes?: number; maxNodes?: number; noFollow?: boolean } = {}): { bytes: Buffer; doc: unknown } {
   const file = shown(path);
-  const text = readBounded(path, opts.maxBytes ?? MAX_FILE_BYTES).toString('utf8');
+  const bytes = readBounded(path, opts.maxBytes ?? MAX_FILE_BYTES, opts.noFollow === true);
+  const text = bytes.toString('utf8');
   let doc: unknown;
   try {
     doc = load(text, { schema: DEFAULT_SCHEMA, filename: file });
@@ -233,7 +243,7 @@ export function readYaml(path: string, opts: { maxBytes?: number; maxNodes?: num
     throw new ManifestError(file, `not valid YAML: ${(e as Error).message.split('\n')[0].slice(0, 200)}`);
   }
   withinNodeBudget(file, doc, opts.maxNodes ?? MAX_YAML_NODES);
-  return doc;
+  return { bytes, doc };
 }
 
 function readJson(path: string): unknown {

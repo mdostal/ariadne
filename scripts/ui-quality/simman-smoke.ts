@@ -121,7 +121,7 @@ import {
   type Deps, type InstanceState, type Session,
 } from './judge-session.ts';
 import { ATTEMPTS, LedgerError, measuredUsd, newSessionId, priceOf, readLimits, reserve, settle, usageProblem } from './ledger.ts';
-import { loadSizes, readYaml } from './manifest.ts';
+import { loadSizes, ManifestError, readYaml, readYamlOnce, type SizesTable } from './manifest.ts';
 
 /** The base of the integration branch, the "previous pin" of the first pin. */
 export const BASE_SHA = 'c7d86435ec949136a93054720089c6fa9eb37c0f';
@@ -463,29 +463,52 @@ export function deviceText(device: string): string | null {
 /** The usage text of a SimMan whose `run` takes --persona (simman-pr7-personas) lists it as a run option. */
 export const RUN_PERSONA_USAGE_RE = /--persona <file>\s+\(run\)/;
 
-export interface RunPersona { bytes: Buffer; id: string; device: string; size: string | null; storageState: string | null }
+export interface RunPersona { bytes: Buffer; id: string; device: string; size: string; storageState: string | null }
+
+/** The id of the size in `sizes` that `device` is exactly (width, height, scale and touch), or null. */
+export function sizeIdIn(sizes: SizesTable, device: string): string | null {
+  const m = /^(\d+)x(\d+)(?:@(\d+(?:\.\d+)?))?(,touch)?$/.exec(device);
+  if (!m) return null;
+  for (const [id, sz] of Object.entries(sizes)) {
+    if (sz.width === Number(m[1]) && sz.height === Number(m[2]) && sz.scale === Number(m[3] ?? 1) && sz.touch === Boolean(m[4])) return id;
+  }
+  return null;
+}
 
 /**
- * [simman-pr7-personas] The run's persona, read once: a mapping with an id, a device string that agrees with its
- * `size` in the sizes table when the table has that size (C15), and `storage_state` null or a path, resolved from
- * the persona file's folder. SimMan checks the rest of C3 itself (exit 2 before a browser). Messages name a field,
- * never a value.
+ * [simman-pr7-personas] The run's persona, read ONCE (simman-pr7 review 1): readYamlOnce opens the file without
+ * following a link, refuses anything but a regular file (a FIFO or /dev/zero is never read) and reads at most the
+ * module's size cap. Everything below is checked on that one document, and `bytes` (exactly the bytes parsed) is what
+ * the run is handed as its private copy, so a file rewritten meanwhile changes nothing.
+ *   - `lintRel`: the persona's path from the repository root when it is inside the repository (then it is linted as a
+ *     scenario-folder file: SEC MOD-4, storage_state null), else null.
+ *   - a mapping with an id; `size` an id of the sizes table (C15; null, absent or unknown is refused) and `device` a
+ *     device string that is exactly that size (simman-pr7 review 2);
+ *   - `storage_state` null or a path, resolved from the persona file's folder (checked against the instance later).
+ * Messages name a field, never a value.
  */
-export function readRunPersona(file: string, sizeOf: (device: string) => string | null): RunPersona {
+export function readRunPersona(file: string, o: { sizes: SizesTable; lintRel: string | null }): RunPersona {
   const bad = (what: string): Refusal => new Refusal('bad-persona', `the persona ${basename(file)}: ${what}`, EXIT.usage);
-  if (!existsSync(file)) throw bad('the file is missing');
-  const bytes = readFileSync(file);
-  const doc = readYaml(file);
+  let once: { bytes: Buffer; doc: unknown };
+  try {
+    once = readYamlOnce(file, { noFollow: true });
+  } catch (e) {
+    throw bad(e instanceof ManifestError ? e.message : 'cannot be read');
+  }
+  const { bytes, doc } = once;
+  if (o.lintRel !== null) {
+    const pf = lintScenario(o.lintRel, doc);
+    if (pf.length > 0) throw new Refusal('scenario-lint', `${o.lintRel}: ${pf.map((f) => `${f.rule} at ${f.where}`).join('; ')}`);
+  }
   if (!isPlain(doc)) throw bad('not a mapping');
   if (typeof doc.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(doc.id)) throw bad('the field id is not a persona id');
   if (typeof doc.device !== 'string' || deviceText(doc.device) === null) throw bad('the field device is not a device string (a run with --persona takes its device from it)');
-  const size = typeof doc.size === 'string' ? doc.size : null;
-  const sized = sizeOf(doc.device);
-  if (size !== null && sized !== null && sized !== size) throw bad('the field device does not agree with the field size in the sizes table');
+  if (typeof doc.size !== 'string' || !Object.hasOwn(o.sizes, doc.size)) throw bad('the field size is not a size id of the sizes table');
+  if (sizeIdIn(o.sizes, doc.device) !== doc.size) throw bad('the field device is not the size the field size names in the sizes table');
   const st = doc.storage_state;
   if (st !== undefined && st !== null && (typeof st !== 'string' || st.trim() === '')) throw bad('the field storage_state is not null or a path');
   const storageState = typeof st === 'string' ? resolve(dirname(file), st) : null;
-  return { bytes, id: doc.id, device: doc.device, size, storageState };
+  return { bytes: Buffer.from(bytes), id: doc.id, device: doc.device, size: doc.size, storageState };
 }
 
 /** The pixel size in a PNG's header. */
@@ -736,16 +759,20 @@ function startInstance(deps: Deps, mode: string): string {
 }
 
 function sizeIdOf(device: string): string | null {
-  const m = device.match(/^(\d+)x(\d+)(?:@(\d+(?:\.\d+)?))?(,touch)?$/);
-  if (!m) return null;
   try {
-    for (const [id, sz] of Object.entries(loadSizes())) {
-      if (sz.width === Number(m[1]) && sz.height === Number(m[2]) && sz.scale === Number(m[3] ?? 1) && sz.touch === Boolean(m[4])) return id;
-    }
+    return sizeIdIn(loadSizes(), device);
   } catch {
-    // no sizes table
+    return null; // no sizes table
   }
-  return null;
+}
+
+/** The sizes table a persona's size is checked against; a run with --persona is refused without one. */
+function sizesOrRefuse(): SizesTable {
+  try {
+    return loadSizes();
+  } catch {
+    throw new Refusal('bad-persona', 'the sizes table cannot be read, so a persona\'s size cannot be checked', EXIT.refused);
+  }
 }
 
 export interface SmokeResult { code: number; state: string | null; index: string | null; images: string[]; record: Record<string, unknown> }
@@ -776,12 +803,13 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     const steps = scenarioSteps(doc);
     // [simman-pr7-personas] The run's persona: its device in place of --device, read once (its bytes are what the
     // run gets). A persona inside this repository is linted like a scenario file (SEC MOD-4: storage_state null).
-    const runPersona = p.persona != null ? readRunPersona(p.persona, sizeIdOf) : null;
+    // One read (simman-pr7 review 1): the lint, the checks and the copy the run gets all use the same bytes.
+    const personaRel = p.persona != null ? relative(deps.repoRoot, p.persona) : null;
+    const runPersona = p.persona != null
+      ? readRunPersona(p.persona, { sizes: sizesOrRefuse(), lintRel: personaRel !== null && !personaRel.startsWith('..') ? personaRel : null })
+      : null;
     if ((runPersona === null) === (p.device === '')) throw new Refusal('usage', 'give exactly one of --device and --persona (a persona names its device)', EXIT.usage);
     if (runPersona !== null) {
-      const personaRel = relative(deps.repoRoot, p.persona as string);
-      const pf = personaRel.startsWith('..') ? [] : lintScenario(personaRel, readYaml(p.persona as string));
-      if (pf.length > 0) throw new Refusal('scenario-lint', `${personaRel}: ${pf.map((f) => `${f.rule} at ${f.where}`).join('; ')}`);
       record.persona = { id: runPersona.id, device: runPersona.device, size: runPersona.size, storage_state: runPersona.storageState === null ? null : 'named' };
     }
     const device = runPersona?.device ?? p.device;

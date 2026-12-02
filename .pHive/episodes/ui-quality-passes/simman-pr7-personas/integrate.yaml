@@ -1,6 +1,6 @@
 step_id: integrate
 status: completed
-timestamp: "2026-12-03T01:00:00Z"
+timestamp: "2026-12-02T17:28:00Z"
 artifacts:
   - scenarios/ui-quality/simman.pin
   - docs/ui-quality/spend-ledger.jsonl

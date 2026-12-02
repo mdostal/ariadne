@@ -1,6 +1,6 @@
 step_id: research
 status: completed
-timestamp: "2026-12-02T23:10:00Z"
+timestamp: "2026-12-02T17:02:44Z"
 artifacts:
   - "simman:cli/config.mjs (resolveProviders :118-168 calls resolveBrowserOptions :171-208; today's order flag, config, VIEWPORT_W/H, 1280x800; only the selected storage state is validated)"
   - "simman:cli/run.mjs (flag table :86-109, scenario and providers loaded :140-146 with exit 2, judging-look files loaded before the browser :160-177, run options :240-256)"
