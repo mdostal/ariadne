@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import {
-  copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync,
+  chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync,
   statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { createServer, request } from 'node:http';
@@ -36,7 +36,8 @@ const C6_KEYS = [
   'schema', 'instance', 'base_url', 'port', 'pid', 'pgid', 'started_at', 'mode', 'stub', 'data', 'content_sha256',
   'build_sha', 'build_dir', 'seed_id', 'home', 'runs', 'viewer_url', 'guide_url', 'guide_host_url',
 ];
-const OUTSIDE = '/nonexistent-ariadne'; // outside /pantheon, and not creatable, so a mistake spills nothing
+const OUTSIDE = '/nonexistent-ariadne';
+const DEFAULT_ROOT = '/pantheon/scratch/ariadne/ui-sandbox'; // outside /pantheon, and not creatable, so a mistake spills nothing
 
 assert.ok(resolve(tmpdir()).startsWith('/pantheon/'), 'host rule: run tests via scripts/env.sh');
 const BASE = mkdtempSync(join(tmpdir(), 'ariadne-ui-sandbox-'));
@@ -99,6 +100,24 @@ function assertRefused(r: SpawnSyncReturns<string>, rule: string, before: Set<nu
   }
   const now = instancePorts();
   for (const p of now) assert.ok(before.has(p), `port ${p} gained a listener`);
+}
+
+/** A refused stop: non-zero and the rule named. */
+function assertStopRefused(r: SpawnSyncReturns<string>, rule: string): void {
+  assert.notEqual(r.status, 0, `expected stop to be refused [${rule}]:\n${r.stdout}${r.stderr}`);
+  assert.ok(r.stderr.includes(`refused [${rule}]`), `expected rule ${rule}, got:\n${r.stderr}`);
+}
+
+/** A `sleep` in its own session (setsid), with the given environment; killed by the caller. */
+function sleeper(env: Record<string, string>): ReturnType<typeof spawn> {
+  return spawn('sleep', ['300'], { stdio: 'ignore', detached: true, env: { PATH: process.env.PATH, ...env } });
+}
+
+/** A folder shaped like an instance (home/, runs/, state.json naming `pid`). */
+function plantInstance(dir: string, pid: number): void {
+  mkdirSync(join(dir, 'home'), { recursive: true });
+  mkdirSync(join(dir, 'runs'), { recursive: true });
+  writeFileSync(join(dir, 'state.json'), JSON.stringify({ schema: 1, instance: dir, pid, pgid: pid, home: join(dir, 'home'), runs: join(dir, 'runs') }));
 }
 
 // ---------- /proc ----------
@@ -277,6 +296,9 @@ async function waitGone(pids: () => number[], ms = 10_000): Promise<number[]> {
 }
 
 before(() => {
+  // The sandbox root is private, as the script makes one (an existing root wider than 0700 is refused).
+  mkdirSync(ROOT, { mode: 0o700 });
+  chmodSync(ROOT, 0o700);
   mkdirSync(BUILD, { recursive: true });
   writeFileSync(join(BUILD, 'server.js'), STAND_IN);
   writeFileSync(join(BUILD, 'package.json'), '{"type":"commonjs"}\n');
@@ -326,6 +348,30 @@ describe('ui-sandbox refusals (no server starts)', () => {
     assertRefused(run(['start', '--mode', 'look'], scriptEnv({ ARIADNE_BIN: E2E })), 'bin-not-mode-stub', before);
     assertRefused(run(['start', '--mode', 'perf', '--data', 'local-real', '--source', SOURCE], scriptEnv({ ARIADNE_BIN: E2E })), 'bin-not-mode-stub', before);
     assertRefused(run(['start', '--mode', 'act'], scriptEnv({ ARIADNE_BIN: DENY })), 'bin-not-mode-stub', before);
+    // A link to the right stub is refused too (review fix 5).
+    const link = join(BASE, 'deny-link');
+    symlinkSync(DENY, link);
+    assertRefused(run(['start', '--mode', 'perf', '--data', 'local-real', '--source', SOURCE], scriptEnv({ ARIADNE_BIN: link })), 'bin-not-mode-stub', before);
+  });
+
+  test('review fix 5: the final guard refuses a stub that is a link, even inside ui/e2e/fixtures/bin', () => {
+    // A copy of the script in a scratch repository whose deny-all stub is a link to the real one.
+    const repo = join(BASE, 'link-repo');
+    const bin = join(repo, 'ui', 'e2e', 'fixtures', 'bin');
+    mkdirSync(join(repo, 'scripts'), { recursive: true });
+    mkdirSync(bin, { recursive: true });
+    copyFileSync(SCRIPT, join(repo, 'scripts', 'ui-sandbox.sh'));
+    chmodSync(join(repo, 'scripts', 'ui-sandbox.sh'), 0o700);
+    copyFileSync(E2E, join(bin, 'ariadne'));
+    symlinkSync(DENY, join(bin, 'ariadne-deny-all'));
+    const root = join(BASE, 'link-root');
+    const before = instancePorts();
+    const r = spawnSync(join(repo, 'scripts', 'ui-sandbox.sh'), ['start', '--mode', 'perf', '--data', 'local-real', '--source', SOURCE], {
+      cwd: repo, env: scriptEnv({ UIQ_SANDBOX_ROOT: root }), encoding: 'utf8',
+    });
+    assertRefused(r, 'bin-not-mode-stub', before);
+    assert.match(r.stderr, /not a regular file in .*ui\/e2e\/fixtures\/bin/);
+    assert.deepEqual(readdirSync(root).filter((e) => !e.endsWith('.lock')), [], 'the refused instance folder was left behind');
   });
 
   test('AC2: an instance folder whose home or runs links outside it is refused, and the target is untouched', () => {
@@ -405,6 +451,46 @@ describe('ui-sandbox refusals (no server starts)', () => {
     assert.ok(!existsSync('/pantheon/shared/ariadne/home/ui-sandbox'));
   });
 
+  test('review fix 3: UIQ_SANDBOX_BUILD is honoured only with a root other than the default', () => {
+    const before = instancePorts();
+    const defaultExisted = existsSync(DEFAULT_ROOT);
+    assertRefused(run(['start'], scriptEnv({ UIQ_SANDBOX_ROOT: undefined })), 'build-override-needs-root', before);
+    assertRefused(run(['start'], scriptEnv({ UIQ_SANDBOX_ROOT: DEFAULT_ROOT })), 'build-override-needs-root', before);
+    assertRefused(run(['start', '--mode', 'perf', '--data', 'local-real', '--source', SOURCE], scriptEnv({ UIQ_SANDBOX_ROOT: `${DEFAULT_ROOT}/../ui-sandbox` })), 'build-override-needs-root', before);
+    assert.equal(existsSync(DEFAULT_ROOT), defaultExisted, 'a refused start created the default root');
+  });
+
+  test('review fix 4: an existing root wider than 0700 is refused and left as it is', () => {
+    const root = join(BASE, 'wide-root');
+    mkdirSync(root);
+    chmodSync(root, 0o755);
+    const before = instancePorts();
+    assertRefused(run(['start', '--mode', 'perf', '--data', 'local-real', '--source', SOURCE], scriptEnv({ UIQ_SANDBOX_ROOT: root })), 'root-not-private', before);
+    assert.equal(mode(root), 0o755, 'start changed the mode of a root it did not create');
+    assert.deepEqual(readdirSync(root), []);
+    // A root start creates itself is 0700.
+    const fresh = join(BASE, 'fresh-parent', 'root');
+    const r = run(['start', '--mode', 'perf', '--data', 'local-real', '--source', join(BASE, 'no-such-folder')], scriptEnv({ UIQ_SANDBOX_ROOT: fresh }));
+    assert.ok(r.stderr.includes('refused [source-not-folder]'), r.stderr);
+    assert.ok(!existsSync(fresh), 'the root is created only once every option check passed');
+  });
+
+  test('review fix 7: a failed --source copy is a named refusal and leaves no instance', () => {
+    const src = join(BASE, 'unreadable-source');
+    mkdirSync(src);
+    writeFileSync(join(src, 'secret.json'), '{}\n');
+    chmodSync(join(src, 'secret.json'), 0o000);
+    const root = join(BASE, 'copy-root');
+    try {
+      const before = instancePorts();
+      const r = run(['start', '--mode', 'perf', '--data', 'local-real', '--source', src], scriptEnv({ UIQ_SANDBOX_ROOT: root }));
+      assertRefused(r, 'source-copy-failed', before);
+      assert.deepEqual(readdirSync(root).filter((e) => !e.endsWith('.lock')), []);
+    } finally {
+      chmodSync(join(src, 'secret.json'), 0o600);
+    }
+  });
+
   test('AC5: the deny-all stub, run directly, exits non-zero, starts nothing and writes only its log line', () => {
     const src = readFileSync(DENY, 'utf8');
     assert.ok(statSync(DENY).mode & 0o100, 'the stub is executable');
@@ -429,6 +515,43 @@ describe('ui-sandbox refusals (no server starts)', () => {
       assert.deepEqual(readdirSync(dir).sort(), ['cwd', 'home', 'runs', 'stub.log']);
       assert.deepEqual(pidsAll().filter((p) => (environ(p) ?? []).includes(`UIQ_DENY_MARKER=${marker}`)), [], 'a process of the stub is left');
     }
+  });
+
+  test('review fix 2: inside a sandbox the e2e stub never runs bin/ariadne.js (a planted fake CLI shows it)', async () => {
+    // A copy of the e2e stub in a scratch repository whose bin/ariadne.js is a fake that leaves a marker.
+    const repo = join(BASE, 'fake-cli-repo');
+    const bin = join(repo, 'ui', 'e2e', 'fixtures', 'bin');
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(join(repo, 'bin'));
+    writeFileSync(join(repo, 'package.json'), '{"type":"commonjs"}\n');
+    copyFileSync(E2E, join(bin, 'ariadne'));
+    chmodSync(join(bin, 'ariadne'), 0o700);
+    writeFileSync(join(repo, 'bin', 'ariadne.js'), 'require("node:fs").appendFileSync(process.env.UIQ_FAKE_CLI_MARK, process.argv.slice(2).join(" ") + "\\n");\n');
+    const measure = async (outcome: string, sandbox: boolean) => {
+      const dir = mkdtempSync(join(BASE, 'stub-'));
+      const home = join(dir, 'home');
+      const runs = join(dir, 'runs');
+      mkdirSync(join(runs, 'snap-1'), { recursive: true });
+      mkdirSync(home);
+      writeFileSync(join(home, 'stub-measure.json'), JSON.stringify({ stepMs: 20, outcome }));
+      const mark = join(dir, 'fake-cli-ran');
+      const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: tmpdir(), ARIADNE_HOME: home, ARIADNE_RUNS: runs, UIQ_FAKE_CLI_MARK: mark };
+      if (sandbox) env.UIQ_SANDBOX_INSTANCE = dir;
+      const r = spawnSync(join(bin, 'ariadne'), ['measure', '--background', '--json', '--', 'snap-1'], { env, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      const { jobId } = JSON.parse(lastLine(r.stdout)) as { jobId: string };
+      const job = () => JSON.parse(readFileSync(join(home, 'jobs', `${jobId}.json`), 'utf8')) as { state: string; error: { message: string } | null };
+      for (let i = 0; i < 200 && !['done', 'failed'].includes(job().state); i++) await new Promise((res) => setTimeout(res, 50));
+      await new Promise((res) => setTimeout(res, 200));
+      return { state: job().state, error: job().error, ran: existsSync(mark) };
+    };
+    // Outside a sandbox the planted CLI does run (so the marker would show a run), and the job ends done.
+    assert.deepEqual(await measure('done', false), { state: 'done', error: null, ran: true });
+    // Inside a sandbox: 'done' never runs it and ends failed; 'done-simulated' ends done and runs nothing.
+    const refused = await measure('done', true);
+    assert.deepEqual([refused.state, refused.ran], ['failed', false]);
+    assert.match(refused.error?.message ?? '', /never runs in a sandbox/);
+    assert.deepEqual(await measure('done-simulated', true), { state: 'done', error: null, ran: false });
   });
 
   test('AC12: build refuses a dirty tree and builds nothing', () => {
@@ -539,22 +662,81 @@ describe('ui-sandbox perf instances on local-real data', () => {
     assert.equal(run(['stop', inst]).status, 0);
   });
 
-  test('AC18 [SEC MOD-10]: stop signals nothing when the recorded pid is another process', async () => {
-    const sleeper = spawn('sleep', ['300'], { stdio: 'ignore', detached: true });
+  test('AC18 [SEC MOD-10]: stop signals nothing when the recorded pid is another process', () => {
+    const sleep = sleeper({});
     try {
-      const fake = join(BASE, 'fake-instance');
-      mkdirSync(fake, { recursive: true });
-      const copy = { ...readState(join(a.instance, 'state.json')), pid: sleeper.pid, pgid: sleeper.pid };
-      writeFileSync(join(fake, 'state.json'), JSON.stringify(copy));
-      const r = run(['stop', join(fake, 'state.json')]);
+      const [k] = freePorts(1);
+      const inst = join(ROOT, `i-${k}`);
+      plantInstance(inst, sleep.pid as number);
+      const r = run(['stop', join(inst, 'state.json')]);
       assert.equal(r.status, 0, r.stderr);
       assert.match(r.stderr, /is not this instance's server.*not signalled/);
-      assert.ok(alive(sleeper.pid as number), 'the unrelated process was signalled');
-      assert.ok(!existsSync(join(fake, 'state.json')));
+      assert.ok(alive(sleep.pid as number), 'the unrelated process was signalled');
+      assert.ok(!existsSync(join(inst, 'state.json')));
       assert.ok(alive(a.pid), 'another instance was signalled');
+      rmSync(inst, { recursive: true, force: true });
     } finally {
-      sleeper.kill('SIGKILL');
+      sleep.kill('SIGKILL');
     }
+  });
+
+  test('review fix 1: stop refuses a folder that is not <root>/i-<port> and signals nothing there', () => {
+    // A planted folder outside the root, with a setsid sleep that carries the full identity of it.
+    const planted = join(BASE, 'planted');
+    const sleep = sleeper({ ARIADNE_HOME: join(planted, 'home'), UIQ_SANDBOX_INSTANCE: planted });
+    try {
+      plantInstance(planted, sleep.pid as number);
+      assertStopRefused(run(['stop', planted]), 'not-an-instance');
+      assertStopRefused(run(['stop', join(planted, 'state.json')]), 'not-an-instance');
+      // Inside the root, but not an instance folder: another name, a port outside 3310-3399, a link.
+      for (const name of ['other', 'i-9999', 'i-3301', 'i-3200']) {
+        plantInstance(join(ROOT, name), sleep.pid as number);
+        assertStopRefused(run(['stop', join(ROOT, name)]), 'not-an-instance');
+        rmSync(join(ROOT, name), { recursive: true, force: true });
+      }
+      const [k] = freePorts(1);
+      symlinkSync(planted, join(ROOT, `i-${k}`));
+      assertStopRefused(run(['stop', join(ROOT, `i-${k}`)]), 'not-an-instance');
+      rmSync(join(ROOT, `i-${k}`));
+      // A path through a link into the root is not the root.
+      symlinkSync(ROOT, join(BASE, 'root-link'));
+      assertStopRefused(run(['stop', join(BASE, 'root-link', `i-${a.port}`)]), 'not-an-instance');
+      assert.ok(alive(sleep.pid as number), 'stop signalled a process outside the sandbox');
+      assert.ok(existsSync(join(planted, 'state.json')));
+      assert.ok(alive(a.pid));
+    } finally {
+      sleep.kill('SIGKILL');
+    }
+  });
+
+  test('review fix 1: stop refuses /pantheon/shared and the caller\'s own home', () => {
+    // Stand-in path strings only: nothing under /pantheon/shared is created, read or signalled.
+    const standin = `/pantheon/shared/uiq-standin-${randomBytes(6).toString('hex')}`;
+    assertStopRefused(run(['stop', `${standin}/i-3310`]), 'not-an-instance');
+    assertStopRefused(run(['stop', standin]), 'not-an-instance');
+    assertStopRefused(run(['stop', `${standin}/i-3310`], scriptEnv({ UIQ_SANDBOX_ROOT: standin })), 'root-outside-pantheon');
+    assert.ok(!existsSync(standin));
+    // An instance folder whose home is the caller's ARIADNE_HOME (as scripts/env.sh would hand it).
+    assertStopRefused(run(['stop', a.instance], scriptEnv({ ARIADNE_HOME: a.home })), 'not-an-instance');
+    assert.ok(alive(a.pid) && existsSync(join(a.instance, 'state.json')));
+  });
+
+  test('review fix 1: a process of the instance outside its recorded group is reported, never signalled', () => {
+    const [k] = freePorts(1);
+    const inst = join(ROOT, `i-${k}`);
+    const sleep = sleeper({ ARIADNE_HOME: join(inst, 'home'), UIQ_SANDBOX_INSTANCE: inst });
+    try {
+      const dead = spawnSync('true');
+      plantInstance(inst, dead.pid);
+      const r = run(['stop', inst]);
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /outside its process group and were not signalled/);
+      assert.ok(alive(sleep.pid as number), 'a process outside the recorded group was signalled');
+      assert.ok(existsSync(join(inst, 'state.json')), 'state.json was deleted while a process of the instance ran');
+    } finally {
+      sleep.kill('SIGKILL');
+    }
+    rmSync(inst, { recursive: true, force: true });
   });
 
   test('AC9: stop ends the process group and deletes state.json; a second stop changes nothing', async () => {
@@ -626,7 +808,8 @@ describe('ui-sandbox fixture instances started from a hostile caller', () => {
       assert.match(s.started_at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
       assert.equal(s.home, join(s.instance, 'home'));
       assert.equal(s.runs, join(s.instance, 'runs'));
-      for (const k of ['build_sha', 'build_dir', 'seed_id', 'viewer_url', 'guide_url', 'guide_host_url']) assert.equal(s[k], null, k);
+      for (const k of ['build_sha', 'seed_id', 'viewer_url', 'guide_url', 'guide_host_url']) assert.equal(s[k], null, k);
+      assert.equal(s.build_dir, BUILD, 'a non-default build is recorded in build_dir (review fix 3)');
       assert.ok(alive(s.pid));
       assert.equal(await get(s.base_url), 200);
     }
@@ -703,6 +886,40 @@ describe('ui-sandbox fixture instances started from a hostile caller', () => {
     assert.deepEqual(lines.map((l) => JSON.parse(l)), [{ argv: ['measure', '--background', '--json', '--', 'x'], caller: 'ui' }]);
   });
 
+  test('review fix 2: a measure POST on an act instance ends done and never runs bin/ariadne.js', async () => {
+    assert.deepEqual(JSON.parse(readFileSync(join(act.home, 'stub-measure.json'), 'utf8')), { stepMs: 1200, outcome: 'done-simulated' });
+    assert.equal(contentHash(act.instance), act.content_sha256, 'the plan file is part of content_sha256');
+    const snapshot = readdirSync(act.runs).find((d) => existsSync(join(act.runs, d, 'graph.json')));
+    assert.ok(snapshot);
+    const runsBefore = listing(act.runs);
+    const logBefore = readFileSync(join(act.instance, 'stub.log'), 'utf8');
+    const realCli = new Set<number>();
+    const watch = setInterval(() => {
+      for (const p of instancePids(act)) {
+        try {
+          if (readFileSync(`/proc/${p}/cmdline`, 'utf8').includes('bin/ariadne.js')) realCli.add(p);
+        } catch {
+          // gone
+        }
+      }
+    }, 25);
+    try {
+      const r = await guardedPost(act, ['measure', '--background', '--json', '--', snapshot]);
+      assert.equal(r.body.code, 0);
+      const { jobId } = JSON.parse(r.body.out) as { jobId: string };
+      const job = () => JSON.parse(readFileSync(join(act.home, 'jobs', `${jobId}.json`), 'utf8')) as { state: string; progress: unknown };
+      for (let i = 0; i < 300 && job().state !== 'done' && job().state !== 'failed'; i++) await new Promise((res) => setTimeout(res, 100));
+      assert.equal(job().state, 'done');
+      assert.deepEqual(job().progress, { phase: 'measure', done: 4, total: 4 });
+    } finally {
+      clearInterval(watch);
+    }
+    assert.deepEqual([...realCli], [], 'a process of the instance ran bin/ariadne.js');
+    assert.deepEqual(listing(act.runs), runsBefore, 'runs/ changed: a real measure ran');
+    const lines = readFileSync(join(act.instance, 'stub.log'), 'utf8').slice(logBefore.length).split('\n').filter(Boolean);
+    assert.deepEqual(lines.map((l) => JSON.parse(l)), [{ argv: ['measure', '--background', '--json', '--', snapshot], caller: 'ui' }]);
+  });
+
   test('AC11, AC22 [SEC MIN-2]: no key and no variable outside the allowlist reaches a process of the instance or a stub it spawns', async () => {
     // A long-lived stub process: the act instance's e2e stub detaches a measure worker.
     writeFileSync(join(act.home, 'stub-measure.json'), JSON.stringify({ stepMs: 600_000, outcome: 'internal' }));
@@ -715,7 +932,7 @@ describe('ui-sandbox fixture instances started from a hostile caller', () => {
       workers = homePids(act.home).filter((p) => (environ(p) ?? []).includes('ARIADNE_STUB_WORKER=1'));
     }
     assert.equal(workers.length, 1, 'the e2e stub started no worker');
-    assert.notEqual(procStat(workers[0])?.pgid, act.pgid, 'the worker should be detached into its own group');
+    assert.equal(procStat(workers[0])?.pgid, act.pgid, 'inside a sandbox the e2e stub keeps its worker in the server\'s group');
     for (const s of [look, act]) {
       const pids = [...instancePids(s)];
       assert.ok(pids.length >= 1);
@@ -725,11 +942,15 @@ describe('ui-sandbox fixture instances started from a hostile caller', () => {
         for (const k of [...KEYS, ...OTHERS]) assert.equal(envValue(env, k), undefined, `${k} reached pid ${p}`);
         for (const k of ['HOME', 'TMPDIR']) assert.ok(resolve(envValue(env, k) ?? '/').startsWith('/pantheon/'), `${k} of pid ${p}`);
         assert.equal(envValue(env, 'HOSTNAME'), '127.0.0.1');
+        // Review fix 6: no home or temp folder on the PATH the stubs resolve node through.
+        const path = envValue(env, 'PATH') ?? '';
+        for (const e of path.split(':')) assert.ok(e !== '' && !/^\/(home|root|tmp|var\/tmp)(\/|$)/.test(e), `PATH entry ${e} of pid ${p}`);
+        assert.equal(envValue(env, 'UIQ_SANDBOX_INSTANCE'), s.instance);
       }
     }
   });
 
-  test('AC10: stop ends the act instance\'s group and the worker the e2e stub detached', async () => {
+  test('AC10: stop ends the act instance\'s group and the e2e stub\'s worker', async () => {
     assert.ok(homePids(act.home).length >= 2, 'the server and the worker should be running');
     const r = run(['stop', join(act.instance, 'state.json')]);
     assert.equal(r.status, 0, r.stderr);

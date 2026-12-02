@@ -14,7 +14,15 @@
 // the 10-queued limit inside it ('running', exit 1); addDelayMs holds the lock that long.
 // 'done' runs the real `ariadne measure <dir>` (bin/ariadne.js) first, so the scores really change;
 // an error code ends the job failed with that code and a message the UI must never show. A job that
-// is cancelled meanwhile (`jobs cancel`) is left cancelled.
+// is cancelled meanwhile (`jobs cancel`) is left cancelled. 'done-simulated' walks the same steps and
+// ends the job done (4 of 4) without running anything: the UI sandbox (scripts/ui-sandbox.sh) writes it
+// into an act instance's stub-measure.json.
+//
+// Inside a UI sandbox instance (UIQ_SANDBOX_INSTANCE set, as scripts/ui-sandbox.sh sets it in the
+// server's environment) the stub never runs the real CLI: a 'done' plan ends the job failed and the
+// worker exits 1 instead of running bin/ariadne.js. Its workers also stay in the server's process group
+// (not detached), so the sandbox's `stop`, which signals only that group, ends them. Outside a sandbox
+// nothing changes.
 //
 // `queue add --name=value... --source=ui --json` (ui-crawl-progress) takes exactly the two argv shapes
 // /api/queue builds (resume: --set=<id>; new: --from-set=<id>; the named set's set.json gives the config
@@ -44,6 +52,8 @@ const path = require("node:path");
 
 const argv = process.argv.slice(2);
 const isWorker = process.env.ARIADNE_STUB_WORKER === "1";
+// Set by scripts/ui-sandbox.sh: this stub runs inside a sandbox instance a model drives.
+const inSandbox = Boolean(process.env.UIQ_SANDBOX_INSTANCE);
 if (process.env.ARIADNE_STUB_LOG && !isWorker) {
   fs.appendFileSync(process.env.ARIADNE_STUB_LOG, `${JSON.stringify({ argv, caller: process.env.ARIADNE_CALLER ?? null })}\n`);
 }
@@ -93,7 +103,7 @@ if (argv.length === 5 && argv[0] === "measure" && argv[1] === "--background" && 
   fs.mkdirSync(path.join(HOME, "jobs"), { recursive: true, mode: 0o700 });
   writeJob(job);
   const child = spawn(process.execPath, [__filename, "__measure-worker", jobId], {
-    detached: true, stdio: "ignore", shell: false, env: { ...process.env, ARIADNE_STUB_WORKER: "1" },
+    detached: !inSandbox, stdio: "ignore", shell: false, env: { ...process.env, ARIADNE_STUB_WORKER: "1" },
   });
   child.unref();
   out({ ok: true, jobId }, 0);
@@ -122,7 +132,16 @@ if (isWorker && argv.length === 2 && argv[0] === "__measure-worker" && JOB_ID_RE
   update({ progress: { phase: "measure", done: 2, total: 4 } });
   sleepUntilCancelled(plan.stepMs);
   const finishedAt = () => new Date().toISOString();
+  if (plan.outcome === "done-simulated") {
+    update({ state: "done", finishedAt: finishedAt(), exitCode: 0, progress: { phase: "measure", done: 4, total: 4 } });
+    process.exit(0);
+  }
+  if (plan.outcome === "done" && inSandbox) {
+    update({ state: "failed", finishedAt: finishedAt(), exitCode: 1, error: { code: "internal", message: "stub: the real CLI never runs in a sandbox instance" } });
+    process.exit(1);
+  }
   if (plan.outcome === "done") {
+    if (inSandbox) process.exit(1); // never reached; kept beside the one call of the real CLI
     const repo = path.resolve(__dirname, "..", "..", "..", "..");
     const env = { ...process.env };
     delete env.ARIADNE_CALLER;
@@ -232,7 +251,7 @@ if (!isWorker && argv[0] === "queue" && argv[1] === "add") {
   fs.rmSync(lockFile, { force: true });
   const member = manifest.viewports?.[0]?.name ?? "desktop";
   const child = spawn(process.execPath, [__filename, "__queue-worker", jobId, member], {
-    detached: true, stdio: "ignore", shell: false, env: { ...process.env, ARIADNE_STUB_WORKER: "1" },
+    detached: !inSandbox, stdio: "ignore", shell: false, env: { ...process.env, ARIADNE_STUB_WORKER: "1" },
   });
   child.unref();
   out({ ok: true, jobId }, 0);
