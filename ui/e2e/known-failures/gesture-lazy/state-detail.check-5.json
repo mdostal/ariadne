@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "family": "gesture-lazy",
+  "view": "state-detail",
+  "check": "check-5",
+  "sizes": [
+    "phone",
+    "tablet"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-state-detail",
+  "recorded": "2026-12-02",
+  "note": "phone: loaded has 2 vertical scroll owners on the first screen (the document and .items-scroll, 60vh; the page overflows sideways, so the zoomed-out first screen reaches the list), and a drag that starts on the screenshot (.shot-scroll, 80vh) leaves window.scrollY unchanged on loaded. tablet: the same drag leaves it unchanged on loaded, stale and not-measured."
+}

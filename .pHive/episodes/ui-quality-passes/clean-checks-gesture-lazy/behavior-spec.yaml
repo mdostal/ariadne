@@ -1,0 +1,8 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-02T18:50:00Z"
+artifacts: [.pHive/epics/ui-quality-passes/specs/clean-checks-gesture-lazy.feature]
+notes:
+  - "Scenarios for all 8 criteria: registration per view, check and size; the owner measure and its viewer exception; the gesture from the canvas and the screenshot in phone and tablet, polled; the lazy attribute and the reserved ratio; the distance test with a set and a null threshold; the measured margin; the 20-run rule; the C8 files and their load-time rules; the changed files."
+  - "Check 5 and check 6 are each one C8 run per view and size, so one file per view and check covers every part of the check: check 5 at phone is the owner count and the gesture, at tablet the gesture; check 6 is the attribute, the ratio and the distance. A part that holds while another fails cannot then be read as the check holding while its file exists."
+  - "A null lazy_distance_px: when the attribute and ratio parts hold, the test is skipped and listed with the threshold's name; when either fails the check is judged failing (the distance is noted as not measured). Either way it never counts as holding."

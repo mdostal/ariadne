@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "family": "gesture-lazy",
+  "view": "flow-detail",
+  "check": "check-6",
+  "sizes": [
+    "desktop",
+    "phone",
+    "tablet",
+    "half-window"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-flow-detail",
+  "recorded": "2026-12-02",
+  "note": "no step thumbnail image (img[data-shot], ScreenshotOverlay.tsx:221, thumb variant) carries loading=\"lazy\" (loaded 4 of 4, partial 2 of 2, stale 4 of 4). The width and height attributes reserve the box, and no image lies more than lazy_distance_px below the viewport (the furthest, 1524 px at phone)."
+}

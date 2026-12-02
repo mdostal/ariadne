@@ -367,8 +367,8 @@ test.describe("C8 rule and null thresholds (unit)", { tag: "@desktop" }, () => {
     const kf = new KnownFailures("sweep", plant(testInfo, { "home.check-5.json": file("home", "check-5", ["phone"]) }), { isFailure: isCheckFailure });
     const run = { view: "home", check: "check-5", size: "phone" as SizeId, scheme: null };
     kf.plan(run);
-    const value = (n: string) => thresholdValue(inputs.thresholds, n);
-    // The real thresholds.yaml: lazy_distance_px is null (clean-checks-gesture-lazy sets it).
+    // thresholds.yaml with lazy_distance_px null (clean-checks-gesture-lazy has since set it in the real file).
+    const value = (n: string) => thresholdValue({ ...inputs.thresholds, lazy_distance_px: null }, n);
     expect(value("lazy_distance_px")).toBeNull();
     expect(value("target_min_px")).toBe(44);
     const skipped: string[] = [];

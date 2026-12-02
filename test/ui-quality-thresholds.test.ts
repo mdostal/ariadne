@@ -35,7 +35,7 @@ function edited(edit: (text: string) => string): string {
 const refused = (p: string, why: RegExp) => assert.throws(() => readThresholds(p), (e: unknown) => e instanceof ManifestError && why.test(e.message));
 
 describe('thresholds.yaml (C9), first values', () => {
-  test('holds schema 1, source design-discussion-3.5 and every C9 key and value, with lazy_distance_px null', () => {
+  test('holds schema 1, source design-discussion-3.5 and every C9 key and value, with lazy_distance_px as clean-checks-gesture-lazy measured it', () => {
     const t = readThresholds();
     assert.deepEqual(t, {
       schema: 1,
@@ -48,7 +48,7 @@ describe('thresholds.yaml (C9), first values', () => {
       scroll_owners_max_phone: 1,
       chrome_max_fraction_phone: 0.4,
       map_max_fraction_phone: 0.6,
-      lazy_distance_px: null,
+      lazy_distance_px: 3000,
       exception_rules: { 'inline-link': { min_px: 24, scope: 'global' }, equivalent: { measure: 'mirror', scope: 'per-view' } },
       check_sizes: {
         'check-1': ['phone', 'tablet', 'reflow', 'half-window'],
@@ -64,7 +64,8 @@ describe('thresholds.yaml (C9), first values', () => {
 
   test('thresholdValue: a null threshold reads null, a set one its number, an unknown name throws', () => {
     const t = readThresholds();
-    assert.equal(thresholdValue(t, 'lazy_distance_px'), null);
+    assert.equal(thresholdValue(t, 'lazy_distance_px'), 3000);
+    assert.equal(thresholdValue(readThresholds(edited((s) => s.replace(/^lazy_distance_px: 3000$/m, 'lazy_distance_px: null'))), 'lazy_distance_px'), null);
     assert.equal(thresholdValue(t, 'target_min_px'), 44);
     assert.equal(thresholdValue(t, 'sticky_max_fraction.tablet'), 0.34);
     assert.equal(thresholdValue(t, 'exception_rules.inline-link.min_px'), 24);
@@ -91,7 +92,7 @@ describe('browser-inputs (what the browser specs read)', () => {
   test('the 18 views with where each check runs, the sizes and the thresholds', () => {
     const out = browserInputs();
     assert.equal(out.views.length, 18);
-    assert.equal(out.thresholds.lazy_distance_px, null);
+    assert.equal(out.thresholds.lazy_distance_px, 3000);
     assert.equal(out.primary_fallback, '#main');
     assert.deepEqual(out.sizes.phone, { width: 390, height: 844, scale: 2, touch: true });
     const home = out.views.find((v) => v.id === 'home')!;
