@@ -1,0 +1,25 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T06:40:00Z"
+artifacts: []
+notes: >-
+  Read C2 to C7, C14 and C17 (structured outline 2.1), the story, the planner decisions, the reconciliation,
+  docs/ui-quality/README.md, the audit and its resolution, scripts/ui-sandbox.sh (header, helper, state file),
+  test/ui-sandbox.test.ts, and SimMan at c81d15e (engine/judge.mjs, cli/run.mjs, cli/config.mjs,
+  engine/flow-runner.mjs, engine/scenario.mjs, engine/providers.mjs, the canary test). Findings that shape the
+  implementation: (1) Portunus's CLI has no form that puts a value in a child's environment without an argv or
+  a temp file (`resolve --exec` substitutes into argv, `resolve` text mode writes a temp file, `inject --target
+  env` sets only its own environment), so judge-session.ts uses the Portunus library (Resolver.resolve_call)
+  from the Portunus tool's own Python, which writes the value to a pipe read by the runner, never a terminal,
+  a file or an argv. (2) The plan's Gemini entry resolves through GCP Secret Manager with gcloud, so the
+  resolver gets PORTUNUS_HOME and CLOUDSDK_CONFIG from the account's passwd home (the wrapper's HOME is a
+  sandbox), prompts disabled and file logging off; the Claude entry resolves from the local vault. Neither entry
+  is gated. (3) gemini-2.5-flash is deprecated and, from 2026-12-01, routed to gemini-3.5-flash-lite (Gemini
+  deprecations page, read 2026-12-02); both bill at USD 0.30 / 2.50 per 1M tokens. claude-sonnet-4-6 is USD 3
+  / 15 per 1M tokens (Anthropic pricing page, read 2026-12-02), the dearest model the story requests, giving
+  max_cost_per_call_usd 0.06. (4) The Gemini key's billing state cannot be read with this host's gcloud
+  account, so it is labelled as possibly free tier (inputs may be used to improve Google's products). (5) At
+  c81d15e `simman run` has no --report, --allow-origin or --build-id flag; capture writes a full-page PNG and
+  each other native step makes one hosted verify call. (6) At 635c579 `scripts/ui-sandbox.sh build` fails its
+  postbuild trace check (ui/e2e/known-failures/viewer-guide/*.json is traced into the standalone output, from
+  viewer-guide-checks); server.js is produced before the check and `start` serves it.

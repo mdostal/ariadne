@@ -1,0 +1,583 @@
+// The SimMan smoke run of plan ui-quality-passes (contract C17; story proof-grade-home). Every SimMan story
+// ends with "smoke run; the pin moves", and this script is exactly that procedure:
+//
+//   node --import tsx scripts/ui-quality/simman-smoke.ts --story <story id> --mode look|act \
+//     --scenario <scenarios/ui-quality/...yaml> --simman <SimMan worktree> --candidate <40-hex SHA> \
+//     --device <WxH[@scale][,touch]> --out <folder under /pantheon/scratch/ariadne/ui-quality/> \
+//     [--key-ref <vault entry>] [--state <state.json of a running instance>] [--index <capture index.json>] \
+//     [--storage-state <file inside the instance>] [--keep-instance]
+//
+// Run it through scripts/env.sh. The six steps, in order; any failure stops the run, ends its children, stops
+// the instance it started and moves no pin:
+//   0. Checks: the scenario passes the scenario lint (lintScenario, SEC MOD-4); a given --state or --index is
+//      checked as judge-session.ts checks them (data `fixture`, REAL-DATA marker, content hash, seed id;
+//      SEC MAJ-2); the worktree is at the candidate, clean but for node_modules/, with no SimMan config file
+//      (SEC MOD-3); the pin may move to the candidate (checkPinMove: a descendant of the previous pin, or of
+//      c7d8643 for the first; reachable from the remote integration branch after a fetch; package.json and
+//      package-lock.json unchanged in version, dependencies, files, bin and scripts unless the story file
+//      names the field under `simman_package_changes`). When the run will hold a key, the owner's answer on
+//      the provider-side budget must be recorded (SEC MAJ-4).
+//   1. `npm ci --ignore-scripts` with PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 in the worktree, the SHA-256 of
+//      package-lock.json written to node_modules/.uiq-package-lock.sha256, then `npm test`, which must exit 0
+//      and must have run and passed `judge canary: the key reaches no output` (SEC MAJ-3). Both run with an
+//      allowlisted environment that holds no key.
+//   2. A sandbox instance: `scripts/ui-sandbox.sh start --mode <mode>` (data `fixture`; `start` populates it),
+//      unless --state names one; then the instance checks and its liveness.
+//   3. The scenario runs: `simman run <scenario> --base-url <base_url> --device <d> --captures <dir> --json`
+//      from an empty folder, with `--allow-origin <origin>` once per instance origin when the pinned SimMan's
+//      usage text lists that flag (SEC MAJ-1). Before simman-pr3-report-evidence `simman run` needs a key and
+//      makes one hosted verify call per step other than `capture`, so the run holds the Gemini key, through
+//      judge-session.ts's runChild (the only code that holds a key); this script never reads one.
+//   4. It counts as succeeded when the exit code is 0, every step passed, every capture PNG exists, every
+//      step's `page_origin` (required once the usage lists --report) is an instance origin, the instance's
+//      content hash still matches, and the text of each captured page holds none of /home/, the OS user name,
+//      the host name, /pantheon/shared/ or a line of scenarios/ui-quality/page-text-deny.txt (SEC MOD-9; on a
+//      hit its PNG is deleted). The PNGs and a capture index (C5, `data: fixture`) go to <out>/capture/.
+//      With --index, judging smoke runs come later (simman-pr5-judge-stored-image); this version checks it.
+//   5. The ledger: a `reserved` line (steps that call a model x 4 attempts x max_cost_per_call_usd) before
+//      step 3, and its `settled` line of kind `smoke` (estimated, as no adapter reports tokens yet) after;
+//      a run that holds no key appends only a settled line with calls 0.
+//   6. Only then scenarios/ui-quality/simman.pin is written: one line, the candidate SHA. The commit that adds
+//      it moves the pin. Without --keep-instance the instance it started is stopped.
+// Exit codes: as judge-session.ts (0 ok, 1 refused, 2 usage, 3 no unattended key, 4 failed, 6 key in output,
+// 7 a sandbox process held a key, 128+n on a signal). Files: umask 077.
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
+} from 'node:fs';
+import { request } from 'node:http';
+import { hostname, userInfo } from 'node:os';
+import { join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import {
+  checkIndex, checkOwnerDecision, checkState, checkStorageStatePath, checkWorktree, closeSession, envWithoutKeys, EXIT,
+  installSignalHandlers, LOCK_HASH_REL, openSession, PIN_REL, productionDeps, Refusal, runChild, sha256, track,
+  type Deps, type InstanceState, type Session,
+} from './judge-session.ts';
+import { ATTEMPTS, LedgerError, newSessionId, reserve, settle } from './ledger.ts';
+import { loadSizes, readYaml } from './manifest.ts';
+
+/** The base of the integration branch, the "previous pin" of the first pin. */
+export const BASE_SHA = 'c7d86435ec949136a93054720089c6fa9eb37c0f';
+export const CANARY_TEST = 'judge canary: the key reaches no output';
+export const DENY_REL = 'scenarios/ui-quality/page-text-deny.txt';
+export const SCENARIO_DIR_REL = 'scenarios/ui-quality';
+/** Files allowed a `vision` step (fixed here so later stories need not edit the lint). */
+export const VISION_ALLOWED = [
+  'scenarios/ui-quality/smoke/simman-pr4-provider-shape-judge-role.yaml',
+  'scenarios/ui-quality/act/measure.yaml',
+  'scenarios/ui-quality/act/queue.yaml',
+  'scenarios/ui-quality/act/priorities.yaml',
+  'scenarios/ui-quality/act/accept.yaml',
+  'scenarios/ui-quality/act/reject.yaml',
+];
+/** The one file allowed a `goto` with an absolute URL (its foreign-origin step tests the allowlist). */
+export const GOTO_URL_ALLOWED = ['scenarios/ui-quality/smoke/simman-pr2-read-only.yaml'];
+const PACKAGE_FIELDS = ['version', 'dependencies', 'files', 'bin', 'scripts'] as const;
+
+export interface SmokeDeps extends Deps { remote: string; integrationBranch: string; baseSha: string }
+
+export function productionSmokeDeps(): SmokeDeps {
+  const d = productionDeps();
+  return { ...d, say: (l) => process.stderr.write(`simman-smoke: ${l}\n`), remote: 'origin', integrationBranch: 'integration/judge', baseSha: BASE_SHA };
+}
+
+// ------------------------------------------------------------------------------------------ the scenario lint
+
+export interface LintFault { file: string; rule: string; where: string }
+
+/** [SEC MOD-4] Lint one parsed scenario-folder YAML document; `rel` is its path from the repository root. */
+export function lintScenario(rel: string, doc: unknown): LintFault[] {
+  const faults: LintFault[] = [];
+  const add = (rule: string, where: string): void => {
+    faults.push({ file: rel, rule, where });
+  };
+  const walk = (v: unknown, where: string): void => {
+    if (typeof v === 'string') {
+      if (v.includes('{{waitFile:')) add('wait-file', where);
+      return;
+    }
+    if (Array.isArray(v)) {
+      v.forEach((x, i) => walk(x, `${where}[${i}]`));
+      return;
+    }
+    if (v === null || typeof v !== 'object') return;
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      const at = `${where}.${k}`;
+      if (k === 'baseUrl') add('base-url', at);
+      if ((k === 'storage_state' || k === 'storageState') && x !== null) add('storage-state', at);
+      if (k === 'vision' && !VISION_ALLOWED.includes(rel)) add('vision-step', at);
+      if (k === 'goto' && !GOTO_URL_ALLOWED.includes(rel)) {
+        const isUrl = (typeof x === 'string' && /^[a-z][a-z0-9+.-]*:/i.test(x.trim()))
+          || (x !== null && typeof x === 'object' && Object.hasOwn(x as object, 'url'));
+        if (isUrl) add('goto-url', at);
+      }
+      walk(x, at);
+    }
+  };
+  walk(doc, '$');
+  return faults;
+}
+
+/** The pattern of a script that starts SimMan's plan synthesizer (assembled so this file does not match it). */
+const SYNTH = ['synth', 'esize'].join('');
+export function lintScript(rel: string, text: string): LintFault[] {
+  const quoted = new RegExp(`['"\`]${SYNTH}['"\`]`);
+  const shell = new RegExp(`simman\\S*\\s+${SYNTH}\\b`);
+  return quoted.test(text) || shell.test(text) ? [{ file: rel, rule: SYNTH, where: 'text' }] : [];
+}
+
+/** Every YAML file under `dir`, with paths relative to `root`. */
+export function yamlFiles(root: string, dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string): void => {
+    for (const n of readdirSync(d)) {
+      const p = join(d, n);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.ya?ml$/.test(n)) out.push(relative(root, p));
+    }
+  };
+  if (existsSync(dir)) walk(dir);
+  return out.sort();
+}
+
+/** Lint the whole scenario folder and every script under scripts/ui-quality/ of `root`. */
+export function lintAll(root: string): LintFault[] {
+  const faults: LintFault[] = [];
+  for (const rel of yamlFiles(root, join(root, SCENARIO_DIR_REL))) faults.push(...lintScenario(rel, readYaml(join(root, rel))));
+  const sdir = join(root, 'scripts', 'ui-quality');
+  if (existsSync(sdir)) {
+    for (const n of readdirSync(sdir).sort()) {
+      const p = join(sdir, n);
+      if (statSync(p).isFile()) faults.push(...lintScript(relative(root, p), readFileSync(p, 'utf8')));
+    }
+  }
+  return faults;
+}
+
+// ------------------------------------------------------------------------------------------ page text
+
+/** The text of an HTML page: scripts, styles and tags removed, common entities decoded. */
+export function pageText(html: string): string {
+  return html
+    .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ');
+}
+
+/** The deny strings: the fixed four, plus each non-blank, non-# line of the deny file. */
+export function denyStrings(repoRoot: string): string[] {
+  const fixed = ['/home/', userInfo().username, hostname(), '/pantheon/shared/'];
+  const f = join(repoRoot, DENY_REL);
+  const lines = existsSync(f) ? readFileSync(f, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l.length > 0 && !l.startsWith('#')) : [];
+  return [...new Set([...fixed, ...lines])].filter((s) => s.length > 0);
+}
+
+/** [SEC MOD-9] Which deny strings the page's text holds (compared without regard to case). */
+export function deniedIn(text: string, deny: readonly string[]): string[] {
+  const t = text.toLowerCase();
+  return deny.filter((d) => t.includes(d.toLowerCase()));
+}
+
+function getText(url: string): Promise<{ status: number; body: string }> {
+  return new Promise((res, rej) => {
+    const req = request(url, { method: 'GET', timeout: 30_000 }, (r) => {
+      const chunks: Buffer[] = [];
+      r.on('data', (d: Buffer) => chunks.push(d));
+      r.on('end', () => res({ status: r.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', rej);
+    req.end();
+  });
+}
+
+/** Fetch a page and return the deny strings its text holds. */
+export async function pageTextCheck(url: string, deny: readonly string[]): Promise<string[]> {
+  const r = await getText(url);
+  if (r.status !== 200) return [`HTTP ${r.status}`];
+  return deniedIn(pageText(r.body), deny);
+}
+
+// ------------------------------------------------------------------------------------------ the pin
+
+function git(dir: string, args: string[]): string {
+  return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/bin' } });
+}
+function gitOk(dir: string, args: string[]): boolean {
+  return spawnSync('git', ['-C', dir, ...args], { stdio: 'ignore', env: { PATH: '/usr/bin:/bin' } }).status === 0;
+}
+function jsonAt(dir: string, sha: string, file: string): Record<string, unknown> | null {
+  try {
+    return JSON.parse(git(dir, ['show', `${sha}:${file}`])) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/** The fields a story file names under `simman_package_changes: [a, b]` (one line), or none. */
+export function allowedPackageChanges(repoRoot: string, story: string): string[] {
+  const f = join(repoRoot, '.pHive', 'epics', 'ui-quality-passes', 'stories', `${story}.yaml`);
+  if (!existsSync(f)) return [];
+  const m = readFileSync(f, 'utf8').match(/^simman_package_changes:\s*\[([^\]]*)\]\s*$/m);
+  return m?.[1] ? m[1].split(',').map((x) => x.trim()).filter(Boolean) : [];
+}
+
+export interface PinMove { worktree: string; candidate: string; previous: string; remote: string; branch: string; base: string; allowed: readonly string[] }
+
+/** [SEC MOD-3] May the pin move to `candidate`? Throws a Refusal when not. */
+export function checkPinMove(o: PinMove): void {
+  if (!/^[0-9a-f]{40}$/.test(o.candidate)) throw new Refusal('bad-candidate', 'the candidate is not a 40-character SHA');
+  if (!gitOk(o.worktree, ['fetch', '--quiet', o.remote, `+refs/heads/${o.branch}:refs/remotes/${o.remote}/${o.branch}`])) {
+    throw new Refusal('fetch-failed', `git fetch of ${o.branch} from ${o.remote} failed`);
+  }
+  if (!gitOk(o.worktree, ['merge-base', '--is-ancestor', o.previous, o.candidate])) {
+    throw new Refusal('pin-not-descendant', `${o.candidate.slice(0, 12)} is not a descendant of the previous pin ${o.previous.slice(0, 12)}`);
+  }
+  if (!gitOk(o.worktree, ['merge-base', '--is-ancestor', o.candidate, `refs/remotes/${o.remote}/${o.branch}`])) {
+    throw new Refusal('pin-not-on-remote', `${o.candidate.slice(0, 12)} is not reachable from ${o.remote}/${o.branch}`);
+  }
+  const changed: string[] = [];
+  const pa = jsonAt(o.worktree, o.base, 'package.json');
+  const pb = jsonAt(o.worktree, o.candidate, 'package.json');
+  if (pa === null || pb === null) throw new Refusal('package-changed', 'package.json is unreadable at the base or the candidate');
+  for (const k of PACKAGE_FIELDS) if (JSON.stringify(pa[k]) !== JSON.stringify(pb[k])) changed.push(`package.json ${k}`);
+  const la = jsonAt(o.worktree, o.base, 'package-lock.json');
+  const lb = jsonAt(o.worktree, o.candidate, 'package-lock.json');
+  const root = (l: Record<string, unknown> | null): Record<string, unknown> => ((l?.packages as Record<string, unknown> | undefined)?.[''] ?? {}) as Record<string, unknown>;
+  if (JSON.stringify(la?.version) !== JSON.stringify(lb?.version)) changed.push('package-lock.json version');
+  for (const k of ['version', 'dependencies', 'bin'] as const) if (JSON.stringify(root(la)[k]) !== JSON.stringify(root(lb)[k])) changed.push(`package-lock.json ${k}`);
+  const field = (c: string): string => c.split(' ')[1] ?? c;
+  const refused = changed.filter((c) => !o.allowed.includes(field(c)));
+  if (refused.length > 0) throw new Refusal('package-changed', `since ${o.base.slice(0, 12)}: ${refused.join(', ')} changed and the story does not name it`);
+}
+
+// ------------------------------------------------------------------------------------------ the run report
+
+/** Origins of an instance: base_url and the non-null viewer, guide and guide host URLs. */
+export function instanceOrigins(st: Pick<InstanceState, 'base_url' | 'viewer_url' | 'guide_url' | 'guide_host_url'>): string[] {
+  return [...new Set([st.base_url, st.viewer_url, st.guide_url, st.guide_host_url].filter((u): u is string => typeof u === 'string').map((u) => new URL(u).origin))];
+}
+
+/** [SEC MAJ-1] Every step's page_origin is an instance origin; a missing field only while `required` is false. */
+export function checkPageOrigins(report: Record<string, unknown>, origins: readonly string[], required: boolean): void {
+  const steps = Array.isArray(report.steps) ? (report.steps as Record<string, unknown>[]) : [];
+  for (const [i, st] of steps.entries()) {
+    if (!Object.hasOwn(st ?? {}, 'page_origin')) {
+      if (required) throw new Refusal('page-origin-missing', `step ${i} of the run report has no page_origin`, EXIT.failed);
+      continue;
+    }
+    if (!origins.includes(String(st.page_origin))) throw new Refusal('foreign-origin', `step ${i} ran on ${String(st.page_origin)}, not an instance origin`, EXIT.failed);
+  }
+}
+
+/** The `simman run` argv for an instance (allowlist flags only when the pinned usage lists the flag). */
+export function runArgs(o: { scenario: string; st: InstanceState; device: string; captures: string; usage: string; storageState: string | null }): string[] {
+  const args = ['run', o.scenario, '--base-url', o.st.base_url, '--device', o.device, '--captures', o.captures, '--json'];
+  if (o.storageState !== null) args.push('--storage-state', o.storageState);
+  if (/--allow-origin\b/.test(o.usage)) for (const origin of instanceOrigins(o.st)) args.push('--allow-origin', origin);
+  return args;
+}
+
+interface Step { act: string; path: string | null; name: string | null }
+/** The acts of a scenario's steps (from `do`), with goto paths and capture names. */
+export function scenarioSteps(doc: unknown): Step[] {
+  const steps = (doc as { steps?: unknown })?.steps;
+  if (!Array.isArray(steps)) throw new Refusal('bad-scenario', 'the scenario has no steps');
+  return steps.map((s) => {
+    const d = ((s as { do?: unknown })?.do ?? {}) as Record<string, unknown>;
+    const act = Object.keys(d).find((k) => ['fill', 'tapRole', 'tapText', 'goto', 'wait', 'vision', 'capture'].includes(k)) ?? 'vision';
+    const v = d[act];
+    return {
+      act,
+      path: act === 'goto' && typeof v === 'string' ? v : null,
+      name: act === 'capture' ? (typeof v === 'string' ? v : String((v as { name?: unknown })?.name ?? '')) : null,
+    };
+  });
+}
+
+/** Model calls a step makes at this SimMan: a hosted verify for every step but capture, plus grounding for vision. */
+export const callsOf = (steps: readonly Step[]): number => steps.reduce((n, s) => n + (s.act === 'capture' ? 0 : s.act === 'vision' ? 2 : 1), 0);
+
+// ------------------------------------------------------------------------------------------ the procedure
+
+export interface SmokeParams {
+  story: string; mode: string; scenario: string; simman: string; candidate: string; device: string; out: string;
+  keyRef: string | null; state: string | null; index: string | null; storageState: string | null; keepInstance: boolean;
+}
+
+function npm(s: Session, wt: string, label: string, args: string[]): { code: number | null; out: string } {
+  const cache = process.env.npm_config_cache && resolve(process.env.npm_config_cache).startsWith('/pantheon/') ? resolve(process.env.npm_config_cache) : join(s.dir, 'npm-cache');
+  const env: Record<string, string> = {
+    PATH: s.deps.childPath, HOME: s.home, TMPDIR: s.tmp, npm_config_cache: cache, PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1',
+    npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false',
+  };
+  if (s.deps.playwrightBrowsers) env.PLAYWRIGHT_BROWSERS_PATH = s.deps.playwrightBrowsers;
+  const r = spawnSync('npm', args, { cwd: wt, env, encoding: 'utf8', timeout: 1_800_000, maxBuffer: 64 * 1024 * 1024 });
+  const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
+  writeFileSync(join(s.dir, `${label}.log`), out, { mode: 0o600, flag: 'wx' });
+  return { code: r.status, out };
+}
+
+/** [SEC MAJ-3] The canary test ran and passed in this `npm test` output (TAP or spec reporter). */
+export function canaryPassed(out: string): boolean {
+  const lines = out.split('\n');
+  const name = CANARY_TEST.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const ok = lines.some((l) => new RegExp(`^\\s*(ok \\d+ - |✔ )${name}( \\(|$|\\s)`).test(l));
+  const bad = lines.some((l) => new RegExp(`^\\s*(not ok \\d+ - |✖ )${name}`).test(l));
+  return ok && !bad;
+}
+
+function startInstance(deps: Deps, mode: string): string {
+  const r = spawnSync(deps.sandboxScript, ['start', '--mode', mode], { env: envWithoutKeys(), encoding: 'utf8', timeout: 1_800_000, maxBuffer: 16 * 1024 * 1024 });
+  const last = (r.stdout ?? '').trim().split('\n').pop() ?? '';
+  if (r.status !== 0 || !last.endsWith('/state.json')) {
+    throw new Refusal('sandbox-start-failed', `scripts/ui-sandbox.sh start exited ${r.status}: ${(r.stderr ?? '').trim().split('\n').slice(-3).join(' | ')}`, EXIT.failed);
+  }
+  return last;
+}
+
+function sizeIdOf(device: string): string | null {
+  const m = device.match(/^(\d+)x(\d+)(?:@(\d+(?:\.\d+)?))?(,touch)?$/);
+  if (!m) return null;
+  try {
+    for (const [id, sz] of Object.entries(loadSizes())) {
+      if (sz.width === Number(m[1]) && sz.height === Number(m[2]) && sz.scale === Number(m[3] ?? 1) && sz.touch === Boolean(m[4])) return id;
+    }
+  } catch {
+    // no sizes table
+  }
+  return null;
+}
+
+export interface SmokeResult { code: number; state: string | null; index: string | null; images: string[]; record: Record<string, unknown> }
+
+/** The smoke procedure. Never throws: returns an exit code. */
+export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeResult> {
+  const record: Record<string, unknown> = { schema: 1, story: p.story, candidate: p.candidate, mode: p.mode, scenario: relative(deps.repoRoot, p.scenario) };
+  const images: string[] = [];
+  let s: Session | null = null;
+  let stateFile: string | null = null;
+  let started = false;
+  let indexOut: string | null = null;
+  let ok = false;
+  try {
+    // 0. checks
+    if (!['look', 'act'].includes(p.mode)) throw new Refusal('usage', '--mode is look or act', EXIT.usage);
+    const scenarioRel = relative(deps.repoRoot, p.scenario);
+    const doc = readYaml(p.scenario);
+    const faults = lintScenario(scenarioRel, doc);
+    if (scenarioRel.startsWith('..') || faults.length > 0) throw new Refusal('scenario-lint', `${scenarioRel}: ${faults.map((f) => `${f.rule} at ${f.where}`).join('; ') || 'outside the repository'}`);
+    const steps = scenarioSteps(doc);
+    if (p.state !== null) await checkState(p.state, deps);
+    if (p.index !== null) checkIndex(p.index, p.story, deps);
+    const wt = checkWorktree(p.simman, p.candidate, deps, { lockHash: false });
+    const pinFile = join(deps.repoRoot, PIN_REL);
+    const previous = existsSync(pinFile) ? readFileSync(pinFile, 'utf8').trim() : deps.baseSha;
+    const move: PinMove = { worktree: wt, candidate: p.candidate, previous, remote: deps.remote, branch: deps.integrationBranch, base: deps.baseSha, allowed: allowedPackageChanges(deps.repoRoot, p.story) };
+    checkPinMove(move);
+
+    const id = newSessionId(p.story);
+    s = openSession(deps, p.out, 'smoke', p.story, id);
+    track(s);
+    record.session_id = id;
+    // 1. npm ci --ignore-scripts, the lock-file hash, npm test with the canary
+    const ci = npm(s, wt, 'npm-ci', ['ci', '--ignore-scripts', '--no-audit', '--no-fund']);
+    if (ci.code !== 0) throw new Refusal('npm-ci-failed', `npm ci --ignore-scripts exited ${ci.code}`, EXIT.failed);
+    mkdirSync(join(wt, 'node_modules'), { recursive: true });
+    writeFileSync(join(wt, LOCK_HASH_REL), `${sha256(readFileSync(join(wt, 'package-lock.json')))}\n`);
+    checkWorktree(wt, p.candidate, deps, { lockHash: true });
+    const t = npm(s, wt, 'npm-test', ['test']);
+    const canary = canaryPassed(t.out);
+    record.npm_test = { exit: t.code, canary_passed: canary, summary: t.out.split('\n').filter((l) => /^(# |ℹ )(tests|pass|fail)\b/.test(l)).map((l) => l.trim()) };
+    if (t.code !== 0) throw new Refusal('npm-test-failed', `npm test exited ${t.code} at ${p.candidate.slice(0, 12)}`, EXIT.failed);
+    if (!canary) throw new Refusal('canary-not-run', `npm test did not run and pass "${CANARY_TEST}"`, EXIT.failed);
+    deps.say(`step 1: npm test held at ${p.candidate.slice(0, 12)}, the judge canary test passed`);
+
+    // 2. the instance
+    if (p.state === null) {
+      stateFile = startInstance(deps, p.mode);
+      started = true;
+      s.stopInstance = stateFile;
+    } else {
+      stateFile = p.state;
+    }
+    const st = await checkState(stateFile, deps);
+    record.instance = { state: stateFile, base_url: st.base_url, mode: st.mode, data: st.data, content_sha256: st.content_sha256 };
+    const storage = p.storageState === null ? null : checkStorageStatePath(p.storageState, st.instance);
+    deps.say(`step 2: instance ${st.base_url} (data fixture, content ${st.content_sha256.slice(0, 12)})`);
+
+    // usage text: which flags the pinned SimMan has
+    const help = await runChild(s, { label: 'usage', worktree: wt, args: ['--help'], provider: null, keyRef: null, instance: st, timeoutMs: 60_000 });
+    const usage = readFileSync(help.stdout, 'utf8');
+    const hasReport = /--report\b/.test(usage);
+    const needsKey = steps.some((x) => x.act === 'vision') || !hasReport;
+    if (needsKey) {
+      record.owner_decision = checkOwnerDecision(deps.repoRoot);
+      if (p.keyRef === null) throw new Refusal('usage', 'this SimMan needs a key for `simman run`: pass --key-ref', EXIT.usage);
+    }
+
+    // 5a. reserve
+    const calls = needsKey ? callsOf(steps) : 0;
+    if (needsKey) {
+      const res = reserve(deps.ledger, { story: p.story, kind: 'smoke', provider: 'google', model: 'gemini-2.5-flash', calls: Math.max(calls, 1) * ATTEMPTS, sessionId: id });
+      s.reservation = { session_id: id, kind: 'smoke', provider: 'google', model: 'gemini-2.5-flash', settled: false, calls: 0, input: 0, output: 0, usd: 0, estimated: true };
+      record.reserved_usd = res.line.usd;
+      deps.say(`step 5: reserved USD ${res.line.usd.toFixed(4)} (${Math.max(calls, 1) * ATTEMPTS} worst-case calls)`);
+    }
+
+    // 3. the scenario
+    const captures = join(s.dir, 'captures');
+    mkdirSync(captures, { mode: 0o700 });
+    const args = runArgs({ scenario: p.scenario, st, device: p.device, captures, usage, storageState: storage });
+    record.run_flags = args.filter((a) => a.startsWith('--'));
+    // Counted before the run: a run that fails after its calls still settles them.
+    if (s.reservation) s.reservation.calls = calls;
+    const run = await runChild(s, { label: 'run', worktree: wt, args, provider: needsKey ? 'google' : null, keyRef: p.keyRef, instance: st, timeoutMs: 900_000 });
+    record.run = { exit: run.code, seconds: Number(run.seconds.toFixed(2)), env_checks: s.envChecks };
+    deps.say(`step 3: simman run exited ${run.code} in ${run.seconds.toFixed(1)} s`);
+
+    // 4. succeeded?
+    let report: Record<string, unknown>;
+    try {
+      report = JSON.parse(readFileSync(run.stdout, 'utf8')) as Record<string, unknown>;
+    } catch {
+      throw new Refusal('bad-report', 'simman run printed no JSON report', EXIT.failed);
+    }
+    record.report = { flowPassed: report.flowPassed, stepsPassed: report.stepsPassed, model: report.model };
+    if (run.code !== 0 || report.flowPassed !== true) throw new Refusal('run-failed', `simman run exited ${run.code}; steps passed ${String(report.stepsPassed)}`, EXIT.failed);
+    checkPageOrigins(report, instanceOrigins(st), hasReport);
+    if (st.mode === 'look') await checkState(stateFile, deps, false);
+    const deny = denyStrings(deps.repoRoot);
+    const capDir = join(p.out, 'capture');
+    const shots: { name: string; path: string; file: string }[] = [];
+    let lastPath = '/';
+    for (const step of steps) {
+      if (step.act === 'goto' && step.path) lastPath = step.path;
+      if (step.act !== 'capture' || !step.name) continue;
+      const png = join(captures, `${step.name}.png`);
+      if (!existsSync(png)) throw new Refusal('no-capture', `the capture ${step.name}.png was not written`, EXIT.failed);
+      const hits = await pageTextCheck(new URL(lastPath, st.base_url).href, deny);
+      if (hits.length > 0) {
+        rmSync(png, { force: true });
+        throw new Refusal('page-text-denied', `the page ${lastPath} shows ${hits.length} denied string(s); its image was deleted`, EXIT.failed);
+      }
+      shots.push({ name: step.name, path: lastPath, file: png });
+    }
+    if (shots.length === 0) throw new Refusal('no-capture', 'the scenario captured no image', EXIT.failed);
+
+    // 5b. settle (also done by closeSession on any failure above)
+    if (s.reservation) {
+      s.reservation.calls = calls;
+      record.settled = { calls, estimated: true };
+    }
+    const r5 = s.reservation;
+    s.reservation = null;
+    if (r5) {
+      r5.settled = true;
+      const line = settle(deps.ledger, id, { story: p.story, kind: 'smoke', provider: r5.provider, model: r5.model, calls, input_tokens: 0, output_tokens: 0, estimated: true });
+      record.settled_usd = line.usd;
+    } else {
+      settle(deps.ledger, id, { story: p.story, kind: 'smoke', provider: 'none', model: 'none', calls: 0, input_tokens: 0, output_tokens: 0, estimated: true });
+    }
+
+    // the images and their capture index
+    mkdirSync(capDir, { recursive: true, mode: 0o700 });
+    const size = sizeIdOf(p.device);
+    const entries = shots.map((x) => {
+      const relPath = `${x.name}.png`;
+      const dest = join(capDir, relPath);
+      writeFileSync(dest, readFileSync(x.file), { mode: 0o600 });
+      images.push(dest);
+      return { path: relPath, sha256: sha256(readFileSync(dest)), kind: 'full', view: x.name, route: x.path, page_state: 'loaded', size, condition: 'light', scroll_stop: null };
+    });
+    const index = {
+      schema: 1, build_sha: null, seed_id: st.seed_id, simman_sha: p.candidate, captured_at: new Date().toISOString(),
+      manifest_sha256: null, mode: st.mode, data: 'fixture', content_sha256: st.content_sha256, device: p.device, images: entries,
+    };
+    indexOut = join(capDir, 'index.json');
+    writeFileSync(`${indexOut}.tmp`, `${JSON.stringify(index, null, 2)}\n`, { mode: 0o600 });
+    renameSync(`${indexOut}.tmp`, indexOut);
+    record.images = entries;
+
+    // 6. the pin, last
+    checkWorktree(wt, p.candidate, deps, { lockHash: true });
+    writeFileSync(pinFile, `${p.candidate}\n`);
+    record.pin = { file: PIN_REL, sha: p.candidate };
+    deps.say(`step 6: ${PIN_REL} = ${p.candidate}`);
+    ok = true;
+    if (p.keepInstance && started) s.stopInstance = null;
+    return { code: EXIT.ok, state: stateFile, index: indexOut, images, record };
+  } catch (e) {
+    const code = e instanceof Refusal ? e.code : e instanceof LedgerError ? EXIT.refused : EXIT.failed;
+    deps.say(e instanceof Refusal || e instanceof LedgerError ? e.message : `failed: ${(e as Error).message}`);
+    record.failure = (e as Error).message;
+    return { code, state: ok ? stateFile : null, index: null, images: [], record };
+  } finally {
+    if (s) {
+      if (!ok && started && stateFile) s.stopInstance = stateFile;
+      closeSession(s);
+      try {
+        writeFileSync(join(s.dir, 'smoke.json'), `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+      } catch {
+        // the folder is gone
+      }
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------------------ CLI
+
+export const USAGE = `usage: simman-smoke.ts --story <id> --mode look|act --scenario <file> --simman <worktree> --candidate <sha>
+  --device <WxH[@scale][,touch]> --out <folder> [--key-ref <vault entry>] [--state <state.json>]
+  [--index <index.json>] [--storage-state <file>] [--keep-instance]`;
+
+export function parseSmokeArgs(argv: readonly string[]): SmokeParams {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: [...argv], allowPositionals: false, strict: true,
+      options: {
+        story: { type: 'string' }, mode: { type: 'string' }, scenario: { type: 'string' }, simman: { type: 'string' },
+        candidate: { type: 'string' }, device: { type: 'string' }, out: { type: 'string' }, 'key-ref': { type: 'string' },
+        state: { type: 'string' }, index: { type: 'string' }, 'storage-state': { type: 'string' }, 'keep-instance': { type: 'boolean' },
+      },
+    });
+  } catch (e) {
+    throw new Refusal('usage', `${(e as Error).message}\n${USAGE}`, EXIT.usage);
+  }
+  const v = parsed.values;
+  for (const k of ['story', 'mode', 'scenario', 'simman', 'candidate', 'device', 'out'] as const) if (!v[k]) throw new Refusal('usage', USAGE, EXIT.usage);
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(v.story ?? '')) throw new Refusal('usage', '--story is a story id', EXIT.usage);
+  const abs = (x: string | undefined): string | null => (x === undefined ? null : resolve(x));
+  return {
+    story: v.story ?? '', mode: v.mode ?? '', scenario: resolve(v.scenario ?? ''), simman: resolve(v.simman ?? ''),
+    candidate: v.candidate ?? '', device: v.device ?? '', out: resolve(v.out ?? ''), keyRef: v['key-ref'] ?? null,
+    state: abs(v.state), index: abs(v.index), storageState: abs(v['storage-state']), keepInstance: v['keep-instance'] === true,
+  };
+}
+
+export async function main(argv: readonly string[], deps: SmokeDeps = productionSmokeDeps()): Promise<number> {
+  process.umask(0o077);
+  installSignalHandlers();
+  let p: SmokeParams;
+  try {
+    p = parseSmokeArgs(argv);
+  } catch (e) {
+    deps.say((e as Error).message);
+    return EXIT.usage;
+  }
+  const r = await runSmoke(p, deps);
+  if (r.code === 0) {
+    if (r.state && p.keepInstance) process.stdout.write(`${r.state}\n`);
+    if (r.index) process.stdout.write(`${r.index}\n`);
+  }
+  return r.code;
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2)).then((code) => process.exit(code), () => process.exit(EXIT.failed));
+}

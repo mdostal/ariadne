@@ -1,0 +1,13 @@
+# Persona desktop-operator (contract C3), DRAFT by proof-grade-home. rubric-core-two-personas owns its
+# final content. The persona enters the judge prompt as a header only.
+schema: 1
+id: desktop-operator
+who: "An operator who runs Ariadne crawls every day at a desk"
+knowledge: returning
+goal: "See which crawl sets are ready and open the one that needs attention."
+tasks:
+  home: "Find the crawl set that needs attention and open it"
+size: desktop
+device: "1440x900"
+point_of_view: "You know Ariadne well and use it at a desktop screen with a mouse; you scan the screen for what changed and what to open next."
+storage_state: null

@@ -1,0 +1,388 @@
+// The spend ledger of plan ui-quality-passes (contract C14 as changed by audit finding MAJ-4; story
+// proof-grade-home). It reserves, settles and sums vision spend, and writes the ledger's committed copy.
+//
+//   node --import tsx scripts/ui-quality/ledger.ts sum     print the ledger sum (USD) on stdout
+//   node --import tsx scripts/ui-quality/ledger.ts check   exit 0 when a session could start (host file
+//                                                          present, committed copy a subset of it)
+//   node --import tsx scripts/ui-quality/ledger.ts copy    write docs/ui-quality/spend-ledger.jsonl from
+//                                                          the host file (byte-identical)
+//   node --import tsx scripts/ui-quality/ledger.ts init    create the host file (mode 0600, empty), only
+//                                                          when it is missing AND the committed copy is
+//                                                          empty, so a lost ledger never restarts the count
+// Run every form through scripts/env.sh. The command line takes no path and no ceiling: the summed file is
+// HOST_LEDGER and the limits come from scenarios/ui-quality/spend-limits.json only (no flag, no
+// environment variable). Tests call the exported functions with a stand-in host path.
+//
+// The host file /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl is the one ledger that is summed. It
+// lies outside every git worktree, has mode 0600, is opened for append only and is written only here, under
+// the lock file <host>.lock (created with O_EXCL; it holds the holder's pid, and a lock whose holder is dead
+// is taken over). One JSON line per phase of a session or smoke run, with exactly these keys, in this order:
+//   schema 1 · ts (ISO 8601 UTC) · session_id · phase (reserved | settled) · story · kind (smoke |
+//   calibration | judge) · provider · model · calls · input_tokens · output_tokens · usd · estimated
+// Reserve, then settle: before its first vision call a run appends a `reserved` line whose `usd` is its worst
+// case (calls x max_cost_per_call_usd, where calls = images x personas x asks x 4 attempts); when it ends,
+// however it ends, it appends a `settled` line with the same session_id and the measured figures. The sum is
+// every settled line plus every reserved line with no settled line of the same session_id, so a run killed
+// before it settles stays counted. `estimated` is true when the token counts did not come from a provider's
+// reply; such a line's usd is calls x max_cost_per_call_usd, never 0 when calls is above 0. No line and no
+// file stores a cumulative figure.
+//
+// Refusals throw LedgerError(rule): host-missing, host-not-regular, host-mode, host-in-worktree,
+// copy-not-in-host, over-ceiling, bad-line, bad-limits, lock-timeout, copy-not-empty (init).
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import {
+  closeSync, constants, existsSync, fsyncSync, lstatSync, openSync, readFileSync, renameSync, statSync, unlinkSync,
+  writeFileSync, writeSync,
+} from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const HOST_LEDGER = '/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl';
+export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const LIMITS_REL = 'scenarios/ui-quality/spend-limits.json';
+export const COPY_REL = 'docs/ui-quality/spend-ledger.jsonl';
+/** Attempts per ask a worst case allows for (one call and three retries). */
+export const ATTEMPTS = 4;
+
+export const LINE_KEYS = [
+  'schema', 'ts', 'session_id', 'phase', 'story', 'kind', 'provider', 'model', 'calls', 'input_tokens',
+  'output_tokens', 'usd', 'estimated',
+] as const;
+export const KINDS = ['smoke', 'calibration', 'judge'] as const;
+export type Kind = (typeof KINDS)[number];
+
+/**
+ * Published prices in USD per 1M tokens, read 2026-12-02 (Anthropic: platform.claude.com/docs/en/about-claude/
+ * pricing; Google: aistudio.google.com/docs/pricing and /docs/deprecations, where gemini-2.5-flash is routed
+ * to gemini-3.5-flash-lite from 2026-12-01 and billed at its rates). Output prices include thinking tokens.
+ * A model that is not listed is costed as estimated (calls x max_cost_per_call_usd).
+ */
+export const PRICES: Readonly<Record<string, { input: number; output: number }>> = {
+  'gemini-2.5-flash': { input: 0.3, output: 2.5 },
+  'gemini-3.5-flash-lite': { input: 0.3, output: 2.5 },
+  'claude-sonnet-4-6': { input: 3, output: 15 },
+};
+
+export interface Limits { schema: 1; ceiling_usd: number; max_cost_per_call_usd: number }
+export interface LedgerLine {
+  schema: 1; ts: string; session_id: string; phase: 'reserved' | 'settled'; story: string; kind: Kind;
+  provider: string; model: string; calls: number; input_tokens: number; output_tokens: number; usd: number;
+  estimated: boolean;
+}
+/** Where the ledger lives: the host file, and the checkout whose limits file and committed copy are used. */
+export interface LedgerPaths { host: string; repoRoot: string }
+export const PRODUCTION: LedgerPaths = { host: HOST_LEDGER, repoRoot: REPO_ROOT };
+
+export class LedgerError extends Error {
+  constructor(readonly rule: string, message: string) {
+    super(`ledger refused [${rule}]: ${message}`);
+  }
+}
+
+const round6 = (n: number): number => Math.round(n * 1e6) / 1e6;
+const isCount = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0;
+
+/** The limits, from scenarios/ui-quality/spend-limits.json and nowhere else. */
+export function readLimits(repoRoot: string): Limits {
+  let data: unknown;
+  try {
+    data = JSON.parse(readFileSync(join(repoRoot, LIMITS_REL), 'utf8'));
+  } catch {
+    throw new LedgerError('bad-limits', `${LIMITS_REL} is missing or not JSON`);
+  }
+  const d = data as Record<string, unknown>;
+  const keys = Object.keys(d ?? {}).sort().join(',');
+  if (keys !== 'ceiling_usd,max_cost_per_call_usd,schema' || d.schema !== 1
+    || typeof d.ceiling_usd !== 'number' || !(d.ceiling_usd > 0)
+    || typeof d.max_cost_per_call_usd !== 'number' || !(d.max_cost_per_call_usd > 0)) {
+    throw new LedgerError('bad-limits', `${LIMITS_REL} must be { schema: 1, ceiling_usd > 0, max_cost_per_call_usd > 0 }`);
+  }
+  return { schema: 1, ceiling_usd: d.ceiling_usd, max_cost_per_call_usd: d.max_cost_per_call_usd };
+}
+
+/** USD for measured tokens of `model`, or null when its price is not known. */
+export function priceOf(model: string, inputTokens: number, outputTokens: number): number | null {
+  const p = PRICES[model];
+  return p ? round6((inputTokens * p.input + outputTokens * p.output) / 1e6) : null;
+}
+
+/** Parse one line, refusing anything but the exact C14 shape. */
+export function parseLine(text: string): LedgerLine {
+  let v: Record<string, unknown>;
+  try {
+    v = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw new LedgerError('bad-line', 'a ledger line is not JSON');
+  }
+  const keys = Object.keys(v);
+  if (keys.length !== LINE_KEYS.length || keys.some((k, i) => k !== LINE_KEYS[i])) {
+    throw new LedgerError('bad-line', `a ledger line must have exactly ${LINE_KEYS.join(', ')}`);
+  }
+  const ok = v.schema === 1 && typeof v.ts === 'string' && !Number.isNaN(Date.parse(v.ts))
+    && typeof v.session_id === 'string' && v.session_id.length > 0
+    && (v.phase === 'reserved' || v.phase === 'settled') && typeof v.story === 'string'
+    && KINDS.includes(v.kind as Kind) && typeof v.provider === 'string' && typeof v.model === 'string'
+    && isCount(v.calls) && isCount(v.input_tokens) && isCount(v.output_tokens)
+    && typeof v.usd === 'number' && v.usd >= 0 && typeof v.estimated === 'boolean';
+  if (!ok) throw new LedgerError('bad-line', 'a ledger line has a field of the wrong type');
+  return v as unknown as LedgerLine;
+}
+
+/** The sum: settled lines, plus reserved lines with no settled line of their session. */
+export function sumLines(lines: readonly LedgerLine[], excludeSession?: string): number {
+  const settled = new Set(lines.filter((l) => l.phase === 'settled').map((l) => l.session_id));
+  let total = 0;
+  for (const l of lines) {
+    if (l.session_id === excludeSession) continue;
+    if (l.phase === 'settled' || !settled.has(l.session_id)) total += l.usd;
+  }
+  return round6(total);
+}
+
+function insideGitWorktree(dir: string): boolean {
+  try {
+    const out = execFileSync('git', ['-C', dir, 'rev-parse', '--is-inside-work-tree'], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
+    });
+    return out.trim() === 'true';
+  } catch {
+    return false;
+  }
+}
+
+/** Check the host file: present, a regular file (not a link), mode 0600, outside every git worktree. */
+export function checkHost(host: string): void {
+  if (!existsSync(host)) throw new LedgerError('host-missing', `the host ledger ${host} is missing; a missing ledger never starts a fresh count`);
+  const st = lstatSync(host);
+  if (!st.isFile()) throw new LedgerError('host-not-regular', `${host} is not a regular file`);
+  if ((st.mode & 0o777) !== 0o600) throw new LedgerError('host-mode', `${host} must have mode 0600`);
+  if (insideGitWorktree(dirname(host))) throw new LedgerError('host-in-worktree', `${host} lies inside a git worktree`);
+}
+
+function rawLines(file: string): string[] {
+  return readFileSync(file, 'utf8').split('\n').filter((l) => l.length > 0);
+}
+
+/** Read and parse the host file (after checkHost). */
+export function readHost(host: string): LedgerLine[] {
+  checkHost(host);
+  return rawLines(host).map(parseLine);
+}
+
+/** The committed copy in `repoRoot` may hold only lines the host file holds. */
+export function checkCopy(paths: LedgerPaths): void {
+  const copy = join(paths.repoRoot, COPY_REL);
+  if (!existsSync(copy)) return;
+  const host = new Set(rawLines(paths.host));
+  for (const line of rawLines(copy)) {
+    if (!host.has(line)) throw new LedgerError('copy-not-in-host', `${COPY_REL} holds a line the host ledger lacks`);
+  }
+}
+
+// ------------------------------------------------------------------------------------------ the lock
+
+const sleepMs = (ms: number): void => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+};
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+
+/** Run `fn` holding <host>.lock. */
+export function withLock<T>(host: string, fn: () => T, timeoutMs = 30_000): T {
+  const lock = `${host}.lock`;
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      const fd = openSync(lock, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+      writeSync(fd, `${process.pid}\n`);
+      closeSync(fd);
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      let holder = 0;
+      try {
+        holder = Number.parseInt(readFileSync(lock, 'utf8'), 10);
+      } catch {
+        // removed meanwhile
+      }
+      if (Number.isInteger(holder) && holder > 0 && !alive(holder)) {
+        // A dead holder: take the lock over by renaming it away (only one taker wins the rename).
+        try {
+          renameSync(lock, `${lock}.stale-${process.pid}`);
+          unlinkSync(`${lock}.stale-${process.pid}`);
+        } catch {
+          // another taker won
+        }
+        continue;
+      }
+      if (Date.now() > until) throw new LedgerError('lock-timeout', `could not take ${lock}`);
+      sleepMs(20);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    try {
+      unlinkSync(lock);
+    } catch {
+      // already gone
+    }
+  }
+}
+
+function appendLine(host: string, line: LedgerLine): void {
+  const text = `${JSON.stringify(line, LINE_KEYS as unknown as string[])}\n`;
+  parseLine(text.trim());
+  const fd = openSync(host, constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW);
+  try {
+    writeSync(fd, text);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+// ------------------------------------------------------------------------------------------ the API
+
+export interface ReserveRequest { story: string; kind: Kind; provider: string; model: string; calls: number; sessionId?: string }
+export interface Reservation { session_id: string; line: LedgerLine; others: number; limits: Limits }
+
+/** A fresh session id: <story>-<UTC stamp>-<8 hex>. */
+export function newSessionId(story: string): string {
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  return `${story}-${stamp}-${randomBytes(4).toString('hex')}`;
+}
+
+/** The sum of the host ledger, with the committed copy checked against it, under the lock. */
+export function ledgerSum(paths: LedgerPaths, excludeSession?: string): number {
+  return withLock(paths.host, () => {
+    const lines = readHost(paths.host);
+    checkCopy(paths);
+    return sumLines(lines, excludeSession);
+  });
+}
+
+/**
+ * Under the lock: refuse a missing host file, a copy with a line the host lacks, or a sum plus this
+ * reservation over the ceiling; otherwise append the `reserved` line (usd = calls x max_cost_per_call_usd).
+ */
+export function reserve(paths: LedgerPaths, req: ReserveRequest): Reservation {
+  const limits = readLimits(paths.repoRoot);
+  if (!isCount(req.calls) || req.calls < 1) throw new LedgerError('bad-line', 'a reservation needs a whole number of calls above 0');
+  return withLock(paths.host, () => {
+    const lines = readHost(paths.host);
+    checkCopy(paths);
+    const others = sumLines(lines);
+    const usd = round6(req.calls * limits.max_cost_per_call_usd);
+    if (others + usd > limits.ceiling_usd) {
+      throw new LedgerError('over-ceiling', `ledger ${others.toFixed(6)} + reservation ${usd.toFixed(6)} exceeds the ceiling ${limits.ceiling_usd}`);
+    }
+    const line: LedgerLine = {
+      schema: 1, ts: new Date().toISOString(), session_id: req.sessionId ?? newSessionId(req.story), phase: 'reserved',
+      story: req.story, kind: req.kind, provider: req.provider, model: req.model, calls: req.calls,
+      input_tokens: 0, output_tokens: 0, usd, estimated: true,
+    };
+    appendLine(paths.host, line);
+    return { session_id: line.session_id, line, others, limits };
+  });
+}
+
+export interface Measured {
+  story: string; kind: Kind; provider: string; model: string; calls: number; input_tokens: number;
+  output_tokens: number; estimated: boolean; usd?: number;
+}
+
+/** The usd a measured line carries: estimated → calls x max; otherwise the given usd (from priceOf). */
+export function measuredUsd(m: Measured, limits: Limits): number {
+  if (m.estimated || m.usd === undefined) return round6(m.calls * limits.max_cost_per_call_usd);
+  return round6(m.usd);
+}
+
+/** Append the `settled` line of `sessionId`, under the lock. */
+export function settle(paths: LedgerPaths, sessionId: string, m: Measured): LedgerLine {
+  const limits = readLimits(paths.repoRoot);
+  const estimated = m.estimated || m.usd === undefined;
+  const line: LedgerLine = {
+    schema: 1, ts: new Date().toISOString(), session_id: sessionId, phase: 'settled', story: m.story,
+    kind: m.kind, provider: m.provider, model: m.model, calls: m.calls, input_tokens: m.input_tokens,
+    output_tokens: m.output_tokens, usd: measuredUsd(m, limits), estimated,
+  };
+  return withLock(paths.host, () => {
+    checkHost(paths.host);
+    appendLine(paths.host, line);
+    return line;
+  });
+}
+
+/** Write docs/ui-quality/spend-ledger.jsonl as a byte copy of the host file. */
+export function writeCopy(paths: LedgerPaths): void {
+  withLock(paths.host, () => {
+    checkHost(paths.host);
+    const bytes = readFileSync(paths.host);
+    rawLines(paths.host).forEach(parseLine);
+    const copy = join(paths.repoRoot, COPY_REL);
+    writeFileSync(`${copy}.tmp`, bytes, { mode: 0o644 });
+    renameSync(`${copy}.tmp`, copy);
+  });
+}
+
+/** Create the host file, empty and 0600, only when it is missing and the committed copy is empty. */
+export function initHost(paths: LedgerPaths): void {
+  const copy = join(paths.repoRoot, COPY_REL);
+  if (existsSync(paths.host)) {
+    checkHost(paths.host);
+    return;
+  }
+  if (existsSync(copy) && statSync(copy).size > 0) {
+    throw new LedgerError('copy-not-empty', `${COPY_REL} has lines, so the host ledger existed; restore it instead of starting a fresh count`);
+  }
+  const fd = openSync(paths.host, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+  closeSync(fd);
+  checkHost(paths.host);
+}
+
+export function main(argv: readonly string[], paths: LedgerPaths = PRODUCTION): number {
+  const usage = 'usage: ledger.ts sum | check | copy | init';
+  if (argv.length !== 1) {
+    console.error(usage);
+    return 2;
+  }
+  try {
+    switch (argv[0]) {
+      case 'sum':
+        console.log(ledgerSum(paths).toFixed(6));
+        return 0;
+      case 'check':
+        ledgerSum(paths);
+        readLimits(paths.repoRoot);
+        console.error('ledger: a session could start');
+        return 0;
+      case 'copy':
+        writeCopy(paths);
+        console.error(`ledger: wrote ${COPY_REL}`);
+        return 0;
+      case 'init':
+        initHost(paths);
+        console.error(`ledger: ${paths.host} is present (mode 0600)`);
+        return 0;
+      default:
+        console.error(usage);
+        return 2;
+    }
+  } catch (e) {
+    console.error(e instanceof LedgerError ? e.message : `ledger: ${(e as Error).message}`);
+    return 1;
+  }
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.umask(0o077);
+  process.exitCode = main(process.argv.slice(2));
+}

@@ -2,6 +2,11 @@
 // stub ui/e2e/fixtures/bin/ariadne-deny-all. Specs: .pHive/epics/ui-quality-passes/specs/sandbox-start-fail-closed.feature.
 // "ACn" below is the n-th acceptance criterion of the story; AC15 to AC22 are the [SEC ...] criteria of
 // the security plan audit.
+// The last part of the file ("proof-grade-home: ...") tests the judging-session runner, the smoke run and
+// the spend ledger of story proof-grade-home (specs: .pHive/epics/ui-quality-passes/specs/proof-grade-home.feature)
+// with stand-ins only: a stand-in resolver hands over a canary key, a stand-in `simman` records what it
+// was given, a stand-in sandbox script serves a stand-in page, and a local bare repository is the remote.
+// No real key, no network and no real instance are used there.
 //
 // Everything lives in one folder under $TMPDIR (scripts/env.sh puts it under /pantheon), removed in
 // after(). The script is pointed at a sandbox root there (UIQ_SANDBOX_ROOT) and at a stand-in server.js
@@ -22,7 +27,16 @@ import {
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  checkIndex, checkState, EXIT, instanceHash, LEAK_MESSAGE, type InstanceState,
+} from '../scripts/ui-quality/judge-session.ts';
+import {
+  canaryPassed, checkPageOrigins, checkPinMove, deniedIn, instanceOrigins, pageTextCheck, runArgs,
+} from '../scripts/ui-quality/simman-smoke.ts';
+import {
+  LINE_KEYS, LedgerError, ledgerSum, parseLine, readLimits, reserve, settle, sumLines, writeCopy, type LedgerPaths,
+} from '../scripts/ui-quality/ledger.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(REPO, 'scripts', 'ui-sandbox.sh');
@@ -968,3 +982,906 @@ describe('ui-sandbox fixture instances started from a hostile caller', () => {
     assert.ok(!existsSync(join(canary, 'crawl.lock')));
   });
 });
+
+// ============================================================================================================
+// proof-grade-home: the judging-session runner, the smoke run and the spend ledger (stand-ins only)
+// ============================================================================================================
+
+const UIQ = join(BASE, 'uiq');
+const UIQ_REPO = join(UIQ, 'repo'); // stands in for the Ariadne checkout: limits, owner decisions, the pin
+const UIQ_LEDGER_DIR = join(UIQ, 'ledger');
+const UIQ_LEDGER = join(UIQ_LEDGER_DIR, 'spend-ledger.jsonl');
+const UIQ_SANDBOX = join(UIQ, 'sandbox');
+const UIQ_SIMMAN = join(UIQ, 'simman');
+const UIQ_WT = join(UIQ_SIMMAN, 'wt');
+const UIQ_REMOTE = join(UIQ, 'remote.git');
+const UIQ_SCRATCH = join(UIQ, 'scratch');
+const UIQ_OUT = join(UIQ_SCRATCH, 'proof');
+const UIQ_CTRL = join(UIQ, 'control.json');
+const UIQ_PROBES = join(UIQ, 'probes');
+const UIQ_RESOLVER_LOG = join(UIQ, 'resolver-calls.log');
+const UIQ_PAGE = join(UIQ, 'page.html');
+const UIQ_CAPTURE = join(UIQ, 'capture');
+const UIQ_ENTRY = join(UIQ, 'entry.mts');
+const UIQ_STAND_SANDBOX = join(UIQ, 'stand-in-sandbox');
+const UIQ_STAND_RESOLVER = join(UIQ, 'stand-in-resolver');
+// A canary key, built at run time (key-shaped: printable, no space).
+const CANARY_KEY = `uiqCanaryKey-${randomBytes(12).toString('hex')}`;
+const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex');
+const TSX = pathToFileURL(join(REPO, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
+const SHA_RE = /^[0-9a-f]{40}$/;
+
+const uiqGit = (dir: string, args: string[]): string => {
+  const r = spawnSync('git', ['-C', dir, '-c', 'user.name=uiq-test', '-c', 'user.email=uiq-test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout.trim();
+};
+const sha256hex = (b: Buffer | string): string => createHash('sha256').update(b).digest('hex');
+const setControl = (c: Record<string, unknown>): void => writeFileSync(UIQ_CTRL, JSON.stringify(c));
+const resolverCalls = (): number => (existsSync(UIQ_RESOLVER_LOG) ? readFileSync(UIQ_RESOLVER_LOG, 'utf8').split('\n').filter(Boolean).length : 0);
+const ledgerText = (): string => (existsSync(UIQ_LEDGER) ? readFileSync(UIQ_LEDGER, 'utf8') : '');
+const probes = (): Record<string, unknown>[] => (existsSync(UIQ_PROBES) ? readdirSync(UIQ_PROBES).sort().map((f) => JSON.parse(readFileSync(join(UIQ_PROBES, f), 'utf8')) as Record<string, unknown>) : []);
+const clearProbes = (): void => rmSync(UIQ_PROBES, { recursive: true, force: true });
+const uiqPaths: LedgerPaths = { host: UIQ_LEDGER, repoRoot: UIQ_REPO };
+let baseSha = '';
+let candidate = '';
+
+/** The stand-in `simman`: does what control.json says and writes a probe of what it was given. */
+const STAND_SIMMAN = `"use strict";
+const fs = require("node:fs"), path = require("node:path"), http = require("node:http"), { spawn } = require("node:child_process");
+const c = JSON.parse(fs.readFileSync(${JSON.stringify(UIQ_CTRL)}, "utf8"));
+const argv = process.argv.slice(2);
+const keyVar = ["GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"].find((k) => process.env[k]);
+const key = keyVar ? process.env[keyVar] : "";
+const argvHolders = [];
+if (key) for (const p of fs.readdirSync("/proc").filter((n) => /^\\d+$/.test(n))) {
+  try { if (fs.readFileSync("/proc/" + p + "/cmdline").includes(key)) argvHolders.push(Number(p)); } catch {}
+}
+const probe = { argv, envNames: Object.keys(process.env).sort(), keyVar: keyVar || null, keyValue: key, cwd: process.cwd(),
+  cwdEntries: fs.readdirSync(process.cwd()), core: fs.readFileSync("/proc/self/limits", "utf8").split("\\n").find((l) => l.startsWith("Max core file size")),
+  argvHolders, ledger: fs.existsSync(c.ledger || "") ? fs.readFileSync(c.ledger, "utf8") : null, pin: c.pin && fs.existsSync(c.pin) ? fs.readFileSync(c.pin, "utf8") : null };
+fs.mkdirSync(${JSON.stringify(UIQ_PROBES)}, { recursive: true });
+fs.writeFileSync(path.join(${JSON.stringify(UIQ_PROBES)}, Date.now() + "-" + process.pid + ".json"), JSON.stringify(probe));
+// As SimMan does: a config file in the working directory names a model endpoint, and it is called.
+for (const n of ["simman.config.yaml", ".simmanrc.json"]) {
+  if (!fs.existsSync(n)) continue;
+  const m = fs.readFileSync(n, "utf8").match(/endpoint"?:\\s*"?([^"\\s]+)/);
+  if (m) http.request(m[1], { method: "POST" }).on("error", () => {}).end("{}");
+}
+const done = (code) => setTimeout(() => process.exit(code), c.delayMs || 0);
+if (argv[0] === "--help") { process.stdout.write(c.usage || "usage: simman run <scenario> [--base-url] [--device] [--captures] [--json]\\n"); done(0); }
+else if (c.mode === "sleep") { spawn("sleep", ["300"], { detached: true, stdio: "ignore" }).unref(); setInterval(() => {}, 1000); }
+else if (argv[0] === "judge") {
+  if (c.mode === "leak") {
+    process.stdout.write(JSON.stringify({ leaked: key }) + "\\n");
+    process.stderr.write("error: " + key + "\\n");
+    fs.writeFileSync(path.join(process.cwd(), "leaked-report.json"), JSON.stringify({ key }));
+    done(0);
+  } else {
+    const usage = c.mode === "high" ? { calls: 5, retries: 0, input_tokens: 1000, output_tokens: 50000000 } : { calls: 5, retries: 0, input_tokens: 2000, output_tokens: 800 };
+    process.stdout.write(JSON.stringify({ schema: 1, images: [{ role: "subject", path: argv[1], sha256: "x" }], persona: "desktop-operator",
+      model: { requested: "gemini-2.5-flash", reported: "gemini-3.5-flash-lite" },
+      request: { temperature: null, thinking: 0, max_output_tokens: 2048, structured_output: true },
+      cells: [{ criterion: "clarity", scores: [3, 4, 3, 3, 3], median: 3, range: [3, 4], valid_asks: 5, status: "scored" }],
+      findings: [{ ask: 0, criterion: "clarity", severity: "minor", region: "top left, the title", text: "a finding" }], usage }) + "\\n");
+    done(0);
+  }
+} else if (argv[0] === "run") {
+  const cap = argv[argv.indexOf("--captures") + 1];
+  fs.mkdirSync(cap, { recursive: true });
+  fs.writeFileSync(path.join(cap, "home.png"), Buffer.from(${JSON.stringify(PNG.toString('hex'))}, "hex"));
+  const first = { i: 0, how: "native", pass: true };
+  if (c.pageOrigin) first.page_origin = c.pageOrigin;
+  process.stdout.write(JSON.stringify({ scenario: "proof-home", flowPassed: true, stepsPassed: "2/2", steps: [first, { i: 1, how: "native", pass: true, capture: path.join(cap, "home.png") }] }) + "\\n");
+  done(c.runExit || 0);
+} else done(2);
+`;
+
+/** The stand-in npm test of the stand-in worktree: prints the canary test as passed, unless told not to. */
+const STAND_TEST = `"use strict";
+const c = JSON.parse(require("node:fs").readFileSync(${JSON.stringify(UIQ_CTRL)}, "utf8"));
+console.log("TAP version 13");
+console.log("ok 1 - parses a rubric");
+if (!c.noCanary) console.log("ok 2 - judge canary: the key reaches no output");
+console.log("1.." + (c.noCanary ? 1 : 2));
+`;
+
+/** The stand-in resolver: reads the entry name, logs the call, and writes the canary (or refuses). */
+const STAND_RESOLVER = `#!${process.execPath}
+"use strict";
+const fs = require("node:fs");
+const c = JSON.parse(fs.readFileSync(${JSON.stringify(UIQ_CTRL)}, "utf8"));
+const ref = fs.readFileSync(0, "utf8").trim();
+fs.appendFileSync(${JSON.stringify(UIQ_RESOLVER_LOG)}, ref + "\\n");
+if (c.resolver === "prompt") { process.stderr.write("resolver: ApprovalRequired: " + ref + " needs approval\\n"); process.exit(3); }
+process.stdout.write(${JSON.stringify(CANARY_KEY)});
+`;
+
+/** The stand-in sandbox script: start plants an instance and a stand-in server; stop ends it. */
+const STAND_SANDBOX = `#!${process.execPath}
+"use strict";
+const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto"), { spawn } = require("node:child_process");
+const ROOT = ${JSON.stringify(UIQ_SANDBOX)};
+const [verb, ...a] = process.argv.slice(2);
+const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
+function hash(inst) {
+  const files = [];
+  const walk = (rel) => { for (const n of fs.readdirSync(path.join(inst, rel))) { const r = rel + "/" + n; const st = fs.lstatSync(path.join(inst, r)); if (st.isDirectory()) walk(r); else files.push(r); } };
+  walk("home"); walk("runs");
+  files.sort((x, y) => Buffer.compare(Buffer.from(x), Buffer.from(y)));
+  return sha(files.map((r) => r + " " + sha(fs.readFileSync(path.join(inst, r))) + "\\n").join(""));
+}
+if (verb === "start") {
+  fs.mkdirSync(ROOT, { recursive: true });
+  let port = 3399; while (fs.existsSync(path.join(ROOT, "i-" + port))) port--;
+  const inst = path.join(ROOT, "i-" + port);
+  fs.mkdirSync(path.join(inst, "home"), { recursive: true });
+  fs.mkdirSync(path.join(inst, "runs", "set-a"), { recursive: true });
+  fs.writeFileSync(path.join(inst, "runs", "set-a", "graph.json"), '{"fixture":true}\\n');
+  const server = 'const fs=require("node:fs");require("node:http").createServer((q,s)=>{s.writeHead(200,{"content-type":"text/html"});s.end(fs.readFileSync(process.env.PAGE));}).listen(0,"127.0.0.1",function(){fs.writeFileSync(process.env.PORTFILE,String(this.address().port));});';
+  const child = spawn(process.execPath, ["-e", server], { detached: true, stdio: "ignore",
+    env: { PATH: process.env.PATH, ARIADNE_HOME: inst + "/home", UIQ_SANDBOX_INSTANCE: inst, PAGE: ${JSON.stringify(UIQ_PAGE)}, PORTFILE: inst + "/port" } });
+  child.unref();
+  const until = Date.now() + 10000;
+  while (!fs.existsSync(inst + "/port") && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  const p = Number(fs.readFileSync(inst + "/port", "utf8"));
+  fs.unlinkSync(inst + "/port");
+  const state = { schema: 1, instance: inst, base_url: "http://127.0.0.1:" + p, port: p, pid: child.pid, pgid: child.pid,
+    started_at: new Date().toISOString(), mode: a[1] || "look", stub: "deny-all", data: "fixture", content_sha256: hash(inst),
+    build_sha: null, build_dir: null, seed_id: null, home: inst + "/home", runs: inst + "/runs", viewer_url: null, guide_url: null, guide_host_url: null };
+  fs.writeFileSync(inst + "/state.json", JSON.stringify(state, null, 2));
+  console.log(inst + "/state.json");
+} else if (verb === "stop") {
+  const f = a[0].endsWith("state.json") ? a[0] : a[0] + "/state.json";
+  if (fs.existsSync(f)) { const s = JSON.parse(fs.readFileSync(f, "utf8")); try { process.kill(-s.pgid, "SIGKILL"); } catch {} fs.unlinkSync(f); }
+}
+`;
+
+/** The entry the runner tests start: the scripts' main() with deps pointing at the stand-ins. */
+const ENTRY = `import { readFileSync } from 'node:fs';
+import { main as judgeMain } from ${JSON.stringify(join(REPO, 'scripts', 'ui-quality', 'judge-session.ts'))};
+import { main as smokeMain } from ${JSON.stringify(join(REPO, 'scripts', 'ui-quality', 'simman-smoke.ts'))};
+const cfg = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+const deps = {
+  repoRoot: cfg.repoRoot, ledger: { host: cfg.ledgerHost, repoRoot: cfg.repoRoot }, sandboxRoot: cfg.sandboxRoot,
+  simmanRoot: cfg.simmanRoot, scratchRoot: cfg.scratchRoot, resolver: () => ({ argv: [cfg.resolver], env: { PATH: cfg.childPath } }),
+  childPath: cfg.childPath, playwrightBrowsers: undefined, say: (l: string) => process.stderr.write('runner: ' + l + '\\n'),
+  sandboxScript: cfg.sandboxScript, remote: 'origin', integrationBranch: 'integration/judge', baseSha: cfg.baseSha,
+};
+const code = await (cfg.which === 'judge' ? judgeMain : smokeMain)(process.argv.slice(4), deps as never);
+process.exit(code);
+`;
+
+interface Runner { status: number | null; stdout: string; stderr: string }
+/** Run judge-session.ts or simman-smoke.ts (their main) in a child process, with the stand-ins. */
+function runRunner(which: 'judge' | 'smoke', args: string[], env: Record<string, string> = {}, cwd = UIQ_REPO): Promise<Runner> & { child: ReturnType<typeof spawn> } {
+  const cfgFile = join(UIQ, `cfg-${which}.json`);
+  writeFileSync(cfgFile, JSON.stringify({
+    which, repoRoot: UIQ_REPO, ledgerHost: UIQ_LEDGER, sandboxRoot: UIQ_SANDBOX, simmanRoot: UIQ_SIMMAN, scratchRoot: UIQ_SCRATCH,
+    resolver: UIQ_STAND_RESOLVER, childPath: `${dirname(process.execPath)}:/usr/bin:/bin`, sandboxScript: UIQ_STAND_SANDBOX, baseSha,
+  }));
+  const child = spawn(process.execPath, ['--import', TSX, UIQ_ENTRY, cfgFile, '--', ...args], {
+    cwd, env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TMPDIR: process.env.TMPDIR ?? '', npm_config_cache: process.env.npm_config_cache ?? '', ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout?.on('data', (d: Buffer) => (stdout += d.toString()));
+  child.stderr?.on('data', (d: Buffer) => (stderr += d.toString()));
+  const p = new Promise<Runner>((res) => child.on('close', (status) => res({ status, stdout, stderr }))) as Promise<Runner> & { child: ReturnType<typeof spawn> };
+  p.child = child;
+  return p;
+}
+
+const judgeArgs = (over: Record<string, string | null> = {}): string[] => {
+  const base: Record<string, string | null> = {
+    '--index': join(UIQ_CAPTURE, 'index.json'), '--simman': UIQ_WT, '--rubric': join(UIQ, 'rubric.yaml'),
+    '--persona': join(REPO, 'scenarios', 'ui-quality', 'personas', 'desktop-operator.yaml'), '--provider': 'google',
+    '--key-ref': 'stand-in-entry', '--story': 'proof-grade-home', '--session': 'proof-grade-home', '--view': 'home',
+    '--page-state': 'loaded', '--out': UIQ_OUT, '--asks': '5', ...over,
+  };
+  return Object.entries(base).flatMap(([k, v]) => (v === null ? [] : [k, v]));
+};
+
+/** A fresh capture index of one image (data fixture, seed null) whose content hash is `content`. */
+function writeIndex(content: string, over: Record<string, unknown> = {}): void {
+  mkdirSync(UIQ_CAPTURE, { recursive: true });
+  writeFileSync(join(UIQ_CAPTURE, 'home.png'), PNG);
+  writeFileSync(join(UIQ_CAPTURE, 'index.json'), JSON.stringify({
+    schema: 1, build_sha: null, seed_id: null, simman_sha: candidate, data: 'fixture', content_sha256: content,
+    images: [{ path: 'home.png', sha256: sha256hex(PNG), view: 'home', page_state: 'loaded' }], ...over,
+  }));
+}
+const ANY_CONTENT = 'a'.repeat(64);
+
+/** Start a stand-in instance; returns its state file. */
+const standInstances: string[] = [];
+function standStart(): string {
+  const r = spawnSync(UIQ_STAND_SANDBOX, ['start', '--mode', 'look'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const f = r.stdout.trim().split('\n').pop() ?? '';
+  standInstances.push(f);
+  return f;
+}
+const readJson = (f: string): Record<string, unknown> => JSON.parse(readFileSync(f, 'utf8')) as Record<string, unknown>;
+const sessionDirs = (): string[] => (existsSync(join(UIQ_OUT, 'sessions')) ? readdirSync(join(UIQ_OUT, 'sessions')).map((d) => join(UIQ_OUT, 'sessions', d)) : []);
+const newest = (): string => sessionDirs().sort((a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs).pop() ?? '';
+function filesIn(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string): void => {
+    for (const n of readdirSync(d)) {
+      const p = join(d, n);
+      const st = lstatSync(p);
+      if (st.isDirectory()) walk(p);
+      else out.push(p);
+    }
+  };
+  if (existsSync(dir)) walk(dir);
+  return out;
+}
+function pidsWithEnv(entry: string): number[] {
+  return pidsAll().filter((p) => alive(p) && (environ(p) ?? []).includes(entry));
+}
+
+describe('proof-grade-home', () => {
+  before(() => {
+    mkdirSync(UIQ, { recursive: true });
+    for (const d of [UIQ_REPO, UIQ_LEDGER_DIR, UIQ_SCRATCH, UIQ_OUT, UIQ_SIMMAN]) mkdirSync(d, { recursive: true });
+    mkdirSync(join(UIQ_REPO, 'scenarios', 'ui-quality'), { recursive: true });
+    mkdirSync(join(UIQ_REPO, 'docs', 'ui-quality'), { recursive: true });
+    copyFileSync(join(REPO, 'scenarios', 'ui-quality', 'spend-limits.json'), join(UIQ_REPO, 'scenarios', 'ui-quality', 'spend-limits.json'));
+    copyFileSync(join(REPO, 'docs', 'ui-quality', 'owner-decisions.md'), join(UIQ_REPO, 'docs', 'ui-quality', 'owner-decisions.md'));
+    copyFileSync(join(REPO, 'scenarios', 'ui-quality', 'page-text-deny.txt'), join(UIQ_REPO, 'scenarios', 'ui-quality', 'page-text-deny.txt'));
+    mkdirSync(join(UIQ_REPO, 'scenarios', 'ui-quality', 'proof'), { recursive: true });
+    copyFileSync(join(REPO, 'scenarios', 'ui-quality', 'proof', 'home.yaml'), join(UIQ_REPO, 'scenarios', 'ui-quality', 'proof', 'home.yaml'));
+    writeFileSync(join(UIQ, 'rubric.yaml'), 'schema: 1\nscale: { min: 1, max: 5 }\ncriteria: []\n');
+    writeFileSync(UIQ_PAGE, '<html><body><h1>Crawl sets</h1><p>set A</p><p>set B</p></body></html>');
+    writeFileSync(UIQ_STAND_SANDBOX, STAND_SANDBOX, { mode: 0o700 });
+    writeFileSync(UIQ_STAND_RESOLVER, STAND_RESOLVER, { mode: 0o700 });
+    writeFileSync(UIQ_ENTRY, ENTRY);
+    setControl({});
+    // The remote, and a stand-in SimMan worktree: a base commit (the "c7d8643" of the tests), then the candidate.
+    spawnSync('git', ['init', '--quiet', '--bare', UIQ_REMOTE]);
+    mkdirSync(UIQ_WT);
+    uiqGit(UIQ_WT, ['init', '--quiet', '-b', 'integration/judge']);
+    const pkg = { name: 'simman', version: '0.2.0', type: 'commonjs', bin: { simman: 'bin/simman' }, scripts: { test: 'node test.js' }, dependencies: {} };
+    writeFileSync(join(UIQ_WT, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
+    writeFileSync(join(UIQ_WT, 'package-lock.json'), `${JSON.stringify({ name: 'simman', version: '0.2.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'simman', version: '0.2.0', bin: { simman: 'bin/simman' } } } }, null, 2)}\n`);
+    writeFileSync(join(UIQ_WT, '.gitignore'), 'node_modules/\n');
+    uiqGit(UIQ_WT, ['add', '-A']);
+    uiqGit(UIQ_WT, ['commit', '--quiet', '-m', 'base']);
+    baseSha = uiqGit(UIQ_WT, ['rev-parse', 'HEAD']);
+    mkdirSync(join(UIQ_WT, 'bin'));
+    writeFileSync(join(UIQ_WT, 'bin', 'simman'), STAND_SIMMAN);
+    writeFileSync(join(UIQ_WT, 'test.js'), STAND_TEST);
+    uiqGit(UIQ_WT, ['add', '-A']);
+    uiqGit(UIQ_WT, ['commit', '--quiet', '-m', 'the prototype judge']);
+    candidate = uiqGit(UIQ_WT, ['rev-parse', 'HEAD']);
+    uiqGit(UIQ_WT, ['remote', 'add', 'origin', UIQ_REMOTE]);
+    uiqGit(UIQ_WT, ['push', '--quiet', 'origin', 'HEAD:refs/heads/integration/judge']);
+    mkdirSync(join(UIQ_WT, 'node_modules'));
+    writeFileSync(join(UIQ_WT, 'node_modules', '.uiq-package-lock.sha256'), `${sha256hex(readFileSync(join(UIQ_WT, 'package-lock.json')))}\n`);
+    writeFileSync(join(UIQ_REPO, 'scenarios', 'ui-quality', 'simman.pin'), `${candidate}\n`);
+    writeFileSync(UIQ_LEDGER, '', { mode: 0o600 });
+    writeIndex(ANY_CONTENT);
+  });
+
+  after(() => {
+    for (const f of standInstances) spawnSync(UIQ_STAND_SANDBOX, ['stop', f]);
+    for (const p of pidsAll()) {
+      const env = environ(p) ?? [];
+      if (env.some((e) => e.startsWith(`HOME=${UIQ}`) || e.startsWith(`UIQ_SANDBOX_INSTANCE=${UIQ_SANDBOX}`))) {
+        try {
+          process.kill(p, 'SIGKILL');
+        } catch {
+          // gone
+        }
+      }
+    }
+  });
+
+  // ------------------------------------------------------------------------------------ the ledger (C14, MAJ-4)
+
+  describe('the spend ledger', () => {
+    test('[C14] reserve then settle: each line has exactly the C14 keys; estimated usd is calls x max, never 0', () => {
+      const before = ledgerText();
+      const limits = readLimits(UIQ_REPO);
+      const r = reserve(uiqPaths, { story: 'proof-grade-home', kind: 'judge', provider: 'google', model: 'gemini-2.5-flash', calls: 20 });
+      assert.equal(r.line.phase, 'reserved');
+      assert.equal(r.line.usd, Math.round(20 * limits.max_cost_per_call_usd * 1e6) / 1e6);
+      const s = settle(uiqPaths, r.session_id, { story: 'proof-grade-home', kind: 'judge', provider: 'google', model: 'gemini-2.5-flash', calls: 3, input_tokens: 0, output_tokens: 0, estimated: true, usd: 0 });
+      assert.ok(s.usd > 0, 'an estimated line with calls above 0 is never 0');
+      assert.equal(s.usd, Math.round(3 * limits.max_cost_per_call_usd * 1e6) / 1e6);
+      const added = ledgerText().slice(before.length).trim().split('\n');
+      assert.equal(added.length, 2);
+      for (const l of added) assert.deepEqual(Object.keys(JSON.parse(l) as object), [...LINE_KEYS]);
+      for (const l of added) parseLine(l);
+      assert.equal(mode(UIQ_LEDGER), 0o600);
+      // The reservation no longer counts once settled: the sum holds the settled usd only.
+      const lines = ledgerText().trim().split('\n').map(parseLine);
+      assert.equal(sumLines(lines.filter((l) => l.session_id === r.session_id)), s.usd);
+    });
+
+    test('[SEC MAJ-4] the ledger is the host file: missing is refused; a copy with a line the host lacks is refused; an older copy gives the same sum', () => {
+      const sum = ledgerSum(uiqPaths);
+      // A second "worktree" whose committed copy is older (a prefix of the host file): same sum.
+      const older = join(UIQ, 'repo-older');
+      mkdirSync(join(older, 'docs', 'ui-quality'), { recursive: true });
+      mkdirSync(join(older, 'scenarios', 'ui-quality'), { recursive: true });
+      copyFileSync(join(UIQ_REPO, 'scenarios', 'ui-quality', 'spend-limits.json'), join(older, 'scenarios', 'ui-quality', 'spend-limits.json'));
+      writeFileSync(join(older, 'docs', 'ui-quality', 'spend-ledger.jsonl'), `${ledgerText().trim().split('\n')[0]}\n`);
+      assert.equal(ledgerSum({ host: UIQ_LEDGER, repoRoot: older }), sum);
+      // A copy holding a line the host file lacks.
+      writeFileSync(join(older, 'docs', 'ui-quality', 'spend-ledger.jsonl'), '{"not":"in the host"}\n');
+      assert.throws(() => ledgerSum({ host: UIQ_LEDGER, repoRoot: older }), (e: unknown) => e instanceof LedgerError && e.rule === 'copy-not-in-host');
+      // A missing host file is refused, not a fresh count.
+      assert.throws(() => ledgerSum({ host: join(UIQ, 'missing.jsonl'), repoRoot: UIQ_REPO }), (e: unknown) => e instanceof LedgerError && e.rule === 'host-missing');
+      // The committed copy is a byte copy.
+      writeCopy({ host: UIQ_LEDGER, repoRoot: older });
+      assert.ok(readFileSync(join(older, 'docs', 'ui-quality', 'spend-ledger.jsonl')).equals(readFileSync(UIQ_LEDGER)));
+    });
+
+    test('[SEC MAJ-4] a runner killed mid-session leaves its reservation counted', async () => {
+      const before = ledgerSum(uiqPaths);
+      const src = `import { reserve } from ${JSON.stringify(join(REPO, 'scripts', 'ui-quality', 'ledger.ts'))};
+reserve({ host: ${JSON.stringify(UIQ_LEDGER)}, repoRoot: ${JSON.stringify(UIQ_REPO)} }, { story: 'killed', kind: 'judge', provider: 'google', model: 'm', calls: 10 });
+process.kill(process.pid, 'SIGKILL');`;
+      writeFileSync(join(UIQ, 'killed.mts'), src);
+      const r = spawnSync(process.execPath, ['--import', TSX, join(UIQ, 'killed.mts')], { encoding: 'utf8' });
+      assert.equal(r.signal, 'SIGKILL');
+      const limits = readLimits(UIQ_REPO);
+      assert.equal(Math.round((ledgerSum(uiqPaths) - before) * 1e6), Math.round(10 * limits.max_cost_per_call_usd * 1e6));
+    });
+
+    test('[SEC MAJ-4] of two sessions started at the same moment, the second sees the first\'s reservation', async () => {
+      const limits = readLimits(UIQ_REPO);
+      const room = limits.ceiling_usd - ledgerSum(uiqPaths);
+      // Each asks for a bit over half the room left: only one of the two can fit.
+      const calls = Math.floor((room * 0.6) / limits.max_cost_per_call_usd);
+      const src = `import { reserve } from ${JSON.stringify(join(REPO, 'scripts', 'ui-quality', 'ledger.ts'))};
+try { reserve({ host: ${JSON.stringify(UIQ_LEDGER)}, repoRoot: ${JSON.stringify(UIQ_REPO)} }, { story: 'race', kind: 'judge', provider: 'google', model: 'm', calls: ${calls} }); console.log('reserved'); }
+catch (e) { console.log(e.rule); }`;
+      writeFileSync(join(UIQ, 'race.mts'), src);
+      const one = (): Promise<string> => new Promise((res) => {
+        const c = spawn(process.execPath, ['--import', TSX, join(UIQ, 'race.mts')], { stdio: ['ignore', 'pipe', 'inherit'] });
+        let out = '';
+        c.stdout?.on('data', (d: Buffer) => (out += d.toString()));
+        c.on('close', () => res(out.trim()));
+      });
+      const results = (await Promise.all([one(), one()])).sort();
+      assert.deepEqual(results, ['over-ceiling', 'reserved']);
+      // Put the room back for the later tests: settle the race reservation at 0 calls.
+      const race = ledgerText().trim().split('\n').map(parseLine).find((l) => l.story === 'race');
+      assert.ok(race);
+      settle(uiqPaths, race.session_id, { story: 'race', kind: 'judge', provider: 'google', model: 'm', calls: 0, input_tokens: 0, output_tokens: 0, estimated: true });
+    });
+
+    test('[SEC MAJ-4] the ceiling comes from spend-limits.json only: --ceiling 1000 and UIQ_CEILING_USD=1000 change nothing', async () => {
+      // A ledger near the ceiling: a reservation of one session would pass it.
+      const limits = readLimits(UIQ_REPO);
+      const room = limits.ceiling_usd - ledgerSum(uiqPaths);
+      const fill = reserve(uiqPaths, { story: 'fill', kind: 'judge', provider: 'google', model: 'm', calls: Math.floor(room / limits.max_cost_per_call_usd) - 1 });
+      const calls = resolverCalls();
+      const lines = ledgerText();
+      const viaEnv = await runRunner('judge', judgeArgs(), { UIQ_CEILING_USD: '1000' });
+      assert.equal(viaEnv.status, EXIT.refused, viaEnv.stderr);
+      assert.match(viaEnv.stderr, /refused \[over-ceiling\]/);
+      const viaFlag = await runRunner('judge', [...judgeArgs(), '--ceiling', '1000'], { UIQ_CEILING_USD: '1000' });
+      assert.notEqual(viaFlag.status, 0);
+      assert.equal(resolverCalls(), calls, 'no key was resolved');
+      assert.equal(ledgerText(), lines, 'no line was appended');
+      settle(uiqPaths, fill.session_id, { story: 'fill', kind: 'judge', provider: 'google', model: 'm', calls: 0, input_tokens: 0, output_tokens: 0, estimated: true });
+    });
+  });
+
+  // ------------------------------------------------------------------------------------ refusals before the key
+
+  describe('judge-session refusals before the key', () => {
+    async function refusedBeforeKey(args: string[], rule: string, which: 'judge' | 'smoke' = 'judge'): Promise<void> {
+      const calls = resolverCalls();
+      const lines = ledgerText();
+      clearProbes();
+      const r = await runRunner(which, args);
+      assert.notEqual(r.status, 0, r.stderr);
+      assert.match(r.stderr, new RegExp(`refused \\[${rule}\\]`), r.stderr);
+      assert.equal(resolverCalls(), calls, 'the resolver was started');
+      assert.deepEqual(probes(), [], 'SimMan was started');
+      assert.equal(ledgerText(), lines, 'the ledger gained a line');
+    }
+
+    test('[SEC MAJ-4] an owner-decisions.md whose provider-side budget entry is still open: no call to the resolver', async () => {
+      const f = join(UIQ_REPO, 'docs', 'ui-quality', 'owner-decisions.md');
+      const real = readFileSync(f, 'utf8');
+      writeFileSync(f, real.replace(/^- \*\*State:\*\* answered 2026-12-01:[^\n]*$/m, '- **State:** open'));
+      try {
+        await refusedBeforeKey(judgeArgs(), 'owner-decision-open');
+      } finally {
+        writeFileSync(f, real);
+      }
+    });
+
+    test('[C7] a worktree whose HEAD is not the pin is refused', async () => {
+      const pin = join(UIQ_REPO, 'scenarios', 'ui-quality', 'simman.pin');
+      writeFileSync(pin, `${baseSha}\n`);
+      try {
+        await refusedBeforeKey(judgeArgs(), 'pin-mismatch');
+      } finally {
+        writeFileSync(pin, `${candidate}\n`);
+      }
+    });
+
+    test('[C7, SEC MOD-3] an untracked file, a planted simman.config.yaml or .simmanrc.json, or a changed lock file is refused', async () => {
+      for (const [file, rule] of [['notes.txt', 'worktree-dirty'], ['simman.config.yaml', 'planted-config'], ['.simmanrc.json', 'planted-config']] as const) {
+        writeFileSync(join(UIQ_WT, file), 'provider: mlx\n');
+        try {
+          await refusedBeforeKey(judgeArgs(), rule);
+        } finally {
+          rmSync(join(UIQ_WT, file));
+        }
+      }
+      const rec = join(UIQ_WT, 'node_modules', '.uiq-package-lock.sha256');
+      const good = readFileSync(rec, 'utf8');
+      writeFileSync(rec, `${'0'.repeat(64)}\n`);
+      try {
+        await refusedBeforeKey(judgeArgs(), 'lock-hash-mismatch');
+      } finally {
+        writeFileSync(rec, good);
+      }
+    });
+
+    test('[C14, SEC MAJ-4] a missing host ledger is refused (no fresh count)', async () => {
+      renameSyncSafe(UIQ_LEDGER, `${UIQ_LEDGER}.away`);
+      try {
+        await refusedBeforeKey(judgeArgs(), 'host-missing');
+        assert.ok(!existsSync(UIQ_LEDGER), 'a missing ledger was re-created');
+      } finally {
+        renameSyncSafe(`${UIQ_LEDGER}.away`, UIQ_LEDGER);
+      }
+    });
+
+    test('[AC data] the four data refusals: a local-real state file and a non-fixture capture index, for both scripts', async () => {
+      const st = standStart();
+      const s = readJson(st);
+      const localReal = join(dirname(st), 'state-local-real.json');
+      // The state file of a local-real instance (in its own folder, as start writes it).
+      const lrDir = join(UIQ_SANDBOX, 'i-3300');
+      mkdirSync(lrDir, { recursive: true });
+      writeFileSync(join(lrDir, 'state.json'), JSON.stringify({ ...s, instance: lrDir, data: 'local-real', content_sha256: null }));
+      writeIndex(ANY_CONTENT, { data: 'local-real' });
+      const smokeBase = ['--story', 'proof-grade-home', '--mode', 'look', '--scenario', join(UIQ_REPO, 'scenarios', 'ui-quality', 'proof', 'home.yaml'),
+        '--simman', UIQ_WT, '--candidate', candidate, '--device', '1440x900', '--out', UIQ_OUT, '--key-ref', 'stand-in-entry'];
+      try {
+        await refusedBeforeKey([...judgeArgs({ '--index': join(UIQ_CAPTURE, 'index.json') })], 'data-not-fixture');
+        writeIndex(ANY_CONTENT);
+        await refusedBeforeKey([...judgeArgs({ '--state': join(lrDir, 'state.json') })], 'data-not-fixture');
+        await refusedBeforeKey([...smokeBase, '--state', join(lrDir, 'state.json')], 'data-not-fixture', 'smoke');
+        writeIndex(ANY_CONTENT, { data: 'local-real' });
+        await refusedBeforeKey([...smokeBase, '--index', join(UIQ_CAPTURE, 'index.json')], 'data-not-fixture', 'smoke');
+      } finally {
+        writeIndex(ANY_CONTENT);
+        rmSync(lrDir, { recursive: true, force: true });
+        rmSync(localReal, { force: true });
+      }
+    });
+
+    test('[SEC MAJ-2] a local-real state hand-edited to fixture, a runs/ folder copied in after start, and a foreign seed id are refused', async () => {
+      const st = standStart();
+      const s = readJson(st);
+      const inst = String(s.instance);
+      // (a) REAL-DATA marker: a local-real instance whose state.json was edited to say fixture.
+      writeFileSync(join(inst, 'REAL-DATA'), '');
+      writeIndex(String(s.content_sha256));
+      await refusedBeforeKey(judgeArgs({ '--state': st }), 'real-data-marker');
+      rmSync(join(inst, 'REAL-DATA'));
+      // (b) a snapshot folder copied into runs/ after start.
+      mkdirSync(join(inst, 'runs', 'copied-snapshot'));
+      writeFileSync(join(inst, 'runs', 'copied-snapshot', 'graph.json'), '{"real":true}\n');
+      await refusedBeforeKey(judgeArgs({ '--state': st }), 'content-hash-mismatch');
+      rmSync(join(inst, 'runs', 'copied-snapshot'), { recursive: true });
+      // (c) a seed whose embedded id is self-consistent but is not the committed one (a stand-in seed.id).
+      const seedFile = join(UIQ_REPO, 'scenarios', 'ui-quality', 'seed.id');
+      writeFileSync(seedFile, `${'c'.repeat(64)}\n`);
+      writeFileSync(st, JSON.stringify({ ...s, seed_id: 'd'.repeat(64) }, null, 2));
+      try {
+        await refusedBeforeKey(judgeArgs({ '--state': st }), 'seed-id-mismatch');
+        // checkState itself, as both scripts call it:
+        await assert.rejects(checkState(st, { repoRoot: UIQ_REPO, sandboxRoot: UIQ_SANDBOX }), /seed-id-mismatch/);
+      } finally {
+        rmSync(seedFile);
+        writeFileSync(st, JSON.stringify(s, null, 2));
+      }
+      // The untouched instance passes every check (and is live).
+      const ok: InstanceState = await checkState(st, { repoRoot: UIQ_REPO, sandboxRoot: UIQ_SANDBOX });
+      assert.equal(ok.content_sha256, instanceHash(inst));
+      // An instance outside the accepted root is refused.
+      await assert.rejects(checkState(st, { repoRoot: UIQ_REPO, sandboxRoot: join(UIQ, 'elsewhere') }), /instance-outside-root/);
+      writeIndex(ANY_CONTENT);
+    });
+
+    test('[SEC MAJ-2] a capture index without seed_id or content_sha256, or with seed_id null outside the proof session, is refused', () => {
+      const d = { repoRoot: UIQ_REPO };
+      const f = join(UIQ_CAPTURE, 'index.json');
+      writeIndex(ANY_CONTENT);
+      const x = readJson(f);
+      const without = (k: string): void => {
+        const y = { ...x };
+        delete y[k];
+        writeFileSync(f, JSON.stringify(y));
+      };
+      without('seed_id');
+      assert.throws(() => checkIndex(f, 'proof-grade-home', d), /index-incomplete/);
+      without('content_sha256');
+      assert.throws(() => checkIndex(f, 'proof-grade-home', d), /index-incomplete/);
+      writeIndex(ANY_CONTENT);
+      assert.throws(() => checkIndex(f, 'calibration-run', d), /seed-id-mismatch/);
+      assert.equal(checkIndex(f, 'proof-grade-home', d).images.length, 1);
+    });
+
+    test('[SEC MOD-4] a storage-state path outside the instance is refused before SimMan starts', async () => {
+      const st = standStart();
+      const outside = join(UIQ, 'storage.json');
+      writeFileSync(outside, '{}');
+      setControl({});
+      const r = await runRunner('smoke', ['--story', 'proof-grade-home', '--mode', 'look', '--scenario', join(UIQ_REPO, 'scenarios', 'ui-quality', 'proof', 'home.yaml'),
+        '--simman', UIQ_WT, '--candidate', candidate, '--device', '1440x900', '--out', UIQ_OUT, '--key-ref', 'stand-in-entry', '--state', st, '--storage-state', outside]);
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /refused \[storage-state-outside-instance\]/);
+      assert.ok(probes().every((p) => !(p.argv as string[]).includes('run')), 'simman run was started');
+    });
+  });
+
+  // ------------------------------------------------------------------------------------ the keyed child
+
+  describe('the keyed child', () => {
+    test('[SEC MAJ-3] a stand-in simman that leaks its key: the runner prints no canary, deletes what holds it, keeps no C4, writes no pin, exits 6', async () => {
+      setControl({ mode: 'leak' });
+      writeIndex(ANY_CONTENT);
+      const pin = readFileSync(join(UIQ_REPO, 'scenarios', 'ui-quality', 'simman.pin'), 'utf8');
+      const r = await runRunner('judge', judgeArgs());
+      assert.equal(r.status, EXIT.keyLeak, r.stderr);
+      assert.ok(!r.stdout.includes(CANARY_KEY) && !r.stderr.includes(CANARY_KEY), 'the runner printed the key');
+      assert.ok(r.stderr.includes(LEAK_MESSAGE));
+      const dir = newest();
+      for (const f of filesIn(dir)) assert.ok(!readFileSync(f).includes(CANARY_KEY), `${f} still holds the key`);
+      assert.ok(!existsSync(join(dir, 'judge-0.stdout')) && !existsSync(join(dir, 'judge-0.stderr')), 'the leaking output files were not deleted');
+      assert.ok(!existsSync(join(dir, 'cwd-judge-0', 'leaked-report.json')), 'the leaked report was not deleted');
+      assert.deepEqual(readdirSync(dir).filter((n) => /^judge-\d+\.json$/.test(n)), [], 'a C4 file was stored');
+      assert.equal(readFileSync(join(UIQ_REPO, 'scenarios', 'ui-quality', 'simman.pin'), 'utf8'), pin);
+      assert.ok(!ledgerText().includes(CANARY_KEY));
+      setControl({});
+    });
+
+    test('[SEC MOD-1] the child\'s environment is the allowlist: no caller canary reaches it, only the provider\'s key variable', async () => {
+      clearProbes();
+      setControl({ delayMs: 1200 });
+      writeIndex(ANY_CONTENT);
+      const hostile: Record<string, string> = {
+        NODE_OPTIONS: '--title=uiq-canary', NODE_EXTRA_CA_CERTS: '/pantheon/uiq-canary.pem', HTTPS_PROXY: 'http://127.0.0.1:9/uiq-canary',
+        SIMMAN_MLX_URL: 'http://127.0.0.1:9/uiq-canary', MLX_URL: 'http://127.0.0.1:9/uiq-canary', BASE_URL: 'http://127.0.0.1:9/uiq-canary',
+        ...Object.fromEntries(KEYS.map((k) => [k, `uiq-canary-${k}`])),
+      };
+      const r = await runRunner('judge', judgeArgs(), hostile);
+      assert.equal(r.status, 0, r.stderr);
+      const p = probes().find((x) => (x.argv as string[])[0] === 'judge');
+      assert.ok(p, 'the stand-in did not run');
+      assert.deepEqual(p.envNames, ['GEMINI_API_KEY', 'HOME', 'PATH', 'TMPDIR'].sort());
+      assert.equal(p.keyValue, CANARY_KEY, 'the key variable holds the resolved value');
+      const dir = newest();
+      assert.ok(String(p.cwd).startsWith(`${dir}/cwd-`), 'the child does not run in its own folder of the session');
+      assert.ok(!r.stderr.includes(CANARY_KEY));
+    });
+
+    test('[SEC MOD-1] no argument of any process holds the key; core dumps are off; no file or terminal form in the three scripts', async () => {
+      const p = probes().find((x) => (x.argv as string[])[0] === 'judge');
+      assert.ok(p);
+      assert.deepEqual(p.argvHolders, [], 'a process had the key in its argv');
+      assert.ok(!(p.argv as string[]).some((a) => a.includes(CANARY_KEY)));
+      assert.match(String(p.core), /^Max core file size\s+0\s+0\s/);
+      for (const f of ['judge-session.ts', 'simman-smoke.ts', 'ledger.ts']) {
+        const text = readFileSync(join(REPO, 'scripts', 'ui-quality', f), 'utf8');
+        assert.doesNotMatch(text, /inject\s+--target\s+file|--target[ =]file/, `${f}: inject --target file`);
+        assert.doesNotMatch(text, /resolve_to_tempfile|portunus resolve|mkstemp|NamedTemporaryFile/, `${f}: temp-file resolution`);
+        assert.doesNotMatch(text, /console\.(log|error)\([^)]*\bkey\b/, `${f}: prints a key`);
+      }
+      // Only judge-session.ts asks Portunus for a key or names a key variable.
+      for (const f of ['simman-smoke.ts', 'ledger.ts']) {
+        const text = readFileSync(join(REPO, 'scripts', 'ui-quality', f), 'utf8');
+        assert.doesNotMatch(text, /portunus|_API_KEY/i, `${f} reaches for a key`);
+      }
+    });
+
+    test('[MOD-1, sandbox] while a keyed child runs, the instance\'s processes are read and hold no key; a planted holder stops the run (exit 7)', async () => {
+      const st = standStart();
+      const s = readJson(st);
+      writeIndex(String(s.content_sha256));
+      setControl({ delayMs: 1500 });
+      const r = await runRunner('judge', judgeArgs({ '--state': st }));
+      assert.equal(r.status, 0, r.stderr);
+      const rec = readJson(join(newest(), 'session.json'));
+      const checks = rec.env_checks as { reads: number; processes: number; holders: string[] };
+      assert.ok(checks.reads >= 1 && checks.processes >= 1, JSON.stringify(checks));
+      assert.deepEqual(checks.holders, []);
+      // A process of the instance that does hold a key variable.
+      const planted = spawn('sleep', ['30'], { detached: true, stdio: 'ignore', env: { PATH: process.env.PATH, ARIADNE_HOME: `${String(s.instance)}/home`, UIQ_SANDBOX_INSTANCE: String(s.instance), GEMINI_API_KEY: 'planted' } });
+      try {
+        const bad = await runRunner('judge', judgeArgs({ '--state': st }));
+        assert.equal(bad.status, EXIT.sandboxKey, bad.stderr);
+        assert.match(bad.stderr, /sandbox-holds-key/);
+      } finally {
+        planted.kill('SIGKILL');
+      }
+      writeIndex(ANY_CONTENT);
+      setControl({});
+    });
+
+    test('[SEC MOD-3] simman runs from an empty folder: a simman.config.yaml naming mlx and an endpoint in the checkout root is not read', async () => {
+      let hits = 0;
+      const server = createServer((q, s) => {
+        hits++;
+        s.end('{}');
+      });
+      await new Promise<void>((res) => server.listen(0, '127.0.0.1', () => res()));
+      const port = (server.address() as { port: number }).port;
+      const cfg = join(UIQ_REPO, 'simman.config.yaml');
+      writeFileSync(cfg, `provider: mlx\nendpoint: http://127.0.0.1:${port}/v1/chat/completions\n`);
+      clearProbes();
+      setControl({ delayMs: 300 });
+      try {
+        const r = await runRunner('judge', judgeArgs(), {}, UIQ_REPO);
+        assert.equal(r.status, 0, r.stderr);
+        const p = probes().find((x) => (x.argv as string[])[0] === 'judge');
+        assert.ok(p);
+        assert.deepEqual(p.cwdEntries, [], 'the working directory is not empty');
+        await new Promise((res) => setTimeout(res, 300));
+        assert.equal(hits, 0, 'the stand-in endpoint was called');
+      } finally {
+        rmSync(cfg);
+        server.close();
+        setControl({});
+      }
+    });
+
+    test('[SEC MAJ-2] an image changed after its index was written is never sent, and the session exits non-zero', async () => {
+      writeIndex(ANY_CONTENT);
+      writeFileSync(join(UIQ_CAPTURE, 'home.png'), Buffer.concat([PNG, Buffer.from('changed')]));
+      clearProbes();
+      const r = await runRunner('judge', judgeArgs());
+      assert.equal(r.status, EXIT.failed, r.stderr);
+      assert.match(r.stderr, /no longer matches the index; it is not sent/);
+      assert.deepEqual(probes().filter((p) => (p.argv as string[])[0] === 'judge'), [], 'the image was sent');
+      writeIndex(ANY_CONTENT);
+    });
+
+    test('[SEC MAJ-4] metering: a stand-in that reports high usage stops the session before the next invocation (exit 5) and settles', async () => {
+      // Two images: the first invocation reports 50M output tokens (USD 125 at the stand-in model's price).
+      writeIndex(ANY_CONTENT, { images: [
+        { path: 'home.png', sha256: sha256hex(PNG) }, { path: 'home-2.png', sha256: sha256hex(PNG) },
+      ] });
+      writeFileSync(join(UIQ_CAPTURE, 'home-2.png'), PNG);
+      setControl({ mode: 'high' });
+      clearProbes();
+      const r = await runRunner('judge', judgeArgs());
+      assert.equal(r.status, EXIT.ceiling, r.stderr);
+      assert.match(r.stderr, /refused \[ceiling-reached\]/);
+      assert.equal(probes().filter((p) => (p.argv as string[])[0] === 'judge').length, 1, 'the second invocation ran');
+      const lines = ledgerText().trim().split('\n').map(parseLine);
+      const settled = lines.filter((l) => l.phase === 'settled' && l.story === 'proof-grade-home' && l.kind === 'judge').pop();
+      assert.ok(settled && settled.output_tokens === 50000000 && !settled.estimated, 'the measured usage was settled');
+      // Take the stand-in's huge usage back out of the stand-in ledger so later tests have room.
+      writeFileSync(UIQ_LEDGER, `${lines.filter((l) => l.session_id !== settled.session_id).map((l) => JSON.stringify(l)).join('\n')}\n`, { mode: 0o600 });
+      writeIndex(ANY_CONTENT);
+      setControl({});
+    });
+
+    test('[SEC MOD-10] SIGTERM ends the child, what it started and the session; the ledger is settled', async () => {
+      setControl({ mode: 'sleep' });
+      clearProbes();
+      writeIndex(ANY_CONTENT);
+      const run = runRunner('judge', judgeArgs());
+      const until = Date.now() + 20_000;
+      while (probes().length === 0 && Date.now() < until) await new Promise((res) => setTimeout(res, 100));
+      await new Promise((res) => setTimeout(res, 500));
+      const dir = newest();
+      const home = `HOME=${join(dir, 'home')}`;
+      assert.ok(pidsWithEnv(home).length >= 2, 'the stand-in and its detached child should be running');
+      run.child.kill('SIGTERM');
+      const r = await run;
+      assert.equal(r.status, 128 + 15);
+      assert.deepEqual(await waitGone(() => pidsWithEnv(home), 10_000), []);
+      const sid = dir.split('/').pop();
+      assert.ok(ledgerText().trim().split('\n').map(parseLine).some((l) => l.session_id === sid && l.phase === 'settled'));
+      setControl({});
+    });
+
+    test('[C4, SEC MIN-1] a judged image: one C4 file with a score per criterion and a region per finding; folders 0700, files 0600', async () => {
+      setControl({});
+      writeIndex(ANY_CONTENT);
+      const r = await runRunner('judge', judgeArgs());
+      assert.equal(r.status, 0, r.stderr);
+      const dir = newest();
+      const c4 = readJson(join(dir, 'judge-0.json'));
+      assert.equal(c4.simman_sha, candidate);
+      assert.deepEqual((c4.images as { path: string }[]).map((i) => i.path), ['home.png']);
+      for (const c of c4.cells as { median: number | null; status: string }[]) assert.ok(c.status === 'unscored' || (c.median !== null && c.median >= 1 && c.median <= 5));
+      for (const f of c4.findings as { region: string }[]) assert.ok(typeof f.region === 'string' && f.region.length > 0);
+      assert.equal(mode(dir), 0o700);
+      for (const f of filesIn(dir)) assert.equal(mode(f), 0o600, f);
+      assert.equal(mode(UIQ_LEDGER), 0o600);
+      const rec = readJson(join(dir, 'session.json'));
+      const inv = (rec.invocations as Record<string, unknown>[])[0];
+      assert.ok(inv && inv.estimated === false && inv.model_reported === 'gemini-3.5-flash-lite');
+    });
+
+    test('[AC1] a resolver that prompts or refuses: exit 3 (no unattended key) before any child starts', async () => {
+      setControl({ resolver: 'prompt' });
+      clearProbes();
+      const r = await runRunner('judge', judgeArgs());
+      assert.equal(r.status, EXIT.noKey, r.stderr);
+      assert.match(r.stderr, /no unattended key/);
+      assert.ok(!r.stderr.includes('stand-in-entry'), 'the entry name was printed');
+      assert.deepEqual(probes(), []);
+      setControl({});
+    });
+  });
+
+  // ------------------------------------------------------------------------------------ the smoke run (C17)
+
+  describe('the smoke run', () => {
+    const smokeArgs = (extra: string[] = []): string[] => ['--story', 'proof-grade-home', '--mode', 'look',
+      '--scenario', join(UIQ_REPO, 'scenarios', 'ui-quality', 'proof', 'home.yaml'), '--simman', UIQ_WT, '--candidate', candidate,
+      '--device', '1440x900', '--out', UIQ_OUT, '--key-ref', 'stand-in-entry', ...extra];
+    const pinFile = join(UIQ_REPO, 'scenarios', 'ui-quality', 'simman.pin');
+
+    test('[SEC MOD-3] the pin moves forward only: not a descendant, or a changed version, is refused', () => {
+      // A commit off the base (not a descendant of the candidate), and a descendant that bumps the version.
+      uiqGit(UIQ_WT, ['checkout', '--quiet', '-b', 'side', baseSha]);
+      writeFileSync(join(UIQ_WT, 'side.txt'), 'side\n');
+      uiqGit(UIQ_WT, ['add', '-A']);
+      uiqGit(UIQ_WT, ['commit', '--quiet', '-m', 'side']);
+      const side = uiqGit(UIQ_WT, ['rev-parse', 'HEAD']);
+      uiqGit(UIQ_WT, ['checkout', '--quiet', '-b', 'bump', candidate]);
+      const pkg = JSON.parse(readFileSync(join(UIQ_WT, 'package.json'), 'utf8')) as Record<string, unknown>;
+      writeFileSync(join(UIQ_WT, 'package.json'), `${JSON.stringify({ ...pkg, version: '0.3.0' }, null, 2)}\n`);
+      uiqGit(UIQ_WT, ['add', '-A']);
+      uiqGit(UIQ_WT, ['commit', '--quiet', '-m', 'bump']);
+      const bump = uiqGit(UIQ_WT, ['rev-parse', 'HEAD']);
+      uiqGit(UIQ_WT, ['push', '--quiet', 'origin', 'side:refs/heads/integration/judge-side', `bump:refs/heads/integration/judge`]);
+      uiqGit(UIQ_WT, ['checkout', '--quiet', '--detach', candidate]);
+      const o = { worktree: UIQ_WT, previous: candidate, remote: 'origin', branch: 'integration/judge', base: baseSha, allowed: [] as string[] };
+      assert.throws(() => checkPinMove({ ...o, candidate: side }), /pin-not-descendant/);
+      assert.throws(() => checkPinMove({ ...o, candidate: bump }), /package-changed\].*version/);
+      assert.doesNotThrow(() => checkPinMove({ ...o, candidate: bump, allowed: ['version'] }));
+      // The first pin: a descendant of the base, reachable from the remote branch.
+      assert.doesNotThrow(() => checkPinMove({ ...o, previous: baseSha, candidate }));
+      // Put the remote branch back at the candidate.
+      uiqGit(UIQ_WT, ['push', '--quiet', '--force', 'origin', `${candidate}:refs/heads/integration/judge`]);
+      assert.throws(() => checkPinMove({ ...o, candidate: bump, allowed: ['version'] }), /pin-not-on-remote/);
+    });
+
+    test('[SEC MAJ-3] step 1 fails unless npm test ran and passed the judge canary test', async () => {
+      assert.ok(canaryPassed('ok 7 - judge canary: the key reaches no output\n'));
+      assert.ok(canaryPassed('✔ judge canary: the key reaches no output (31.2ms)\n'));
+      assert.ok(!canaryPassed('ok 1 - something else\n'));
+      assert.ok(!canaryPassed('ok 7 - judge canary: the key reaches no output\nnot ok 8 - judge canary: the key reaches no output\n'));
+      setControl({ noCanary: true });
+      rmSync(pinFile, { force: true });
+      const r = await runRunner('smoke', smokeArgs());
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /refused \[canary-not-run\]/);
+      assert.ok(!existsSync(pinFile), 'the pin was written');
+      assert.deepEqual(readdirSync(UIQ_SANDBOX).filter((n) => existsSync(join(UIQ_SANDBOX, n, 'state.json')) && !standInstances.includes(join(UIQ_SANDBOX, n, 'state.json'))), [], 'an instance was started');
+      setControl({});
+    });
+
+    test('[C17, SEC MAJ-1] the smoke run in order: npm test, instance, reserved line, run with --allow-origin per origin, settled smoke line, then the pin', async () => {
+      rmSync(pinFile, { force: true });
+      clearProbes();
+      setControl({ usage: 'usage: simman run <scenario> [--allow-origin <origin>] [--json]\n', ledger: UIQ_LEDGER, pin: pinFile });
+      const r = await runRunner('smoke', smokeArgs());
+      assert.equal(r.status, 0, r.stderr);
+      const run = probes().find((p) => (p.argv as string[])[0] === 'run');
+      assert.ok(run, 'simman run did not start');
+      const argv = run.argv as string[];
+      const base = argv[argv.indexOf('--base-url') + 1] ?? '';
+      // MAJ-1: exactly one --allow-origin, for base_url (the stand-in instance has no viewer or guide URL).
+      assert.deepEqual(argv.flatMap((a, i) => (a === '--allow-origin' ? [argv[i + 1]] : [])), [new URL(base).origin]);
+      assert.equal(run.keyValue, CANARY_KEY, 'the run held the Gemini key');
+      // While the scenario ran: a reserved line of this run, no settled line, no pin.
+      const sid = (run.cwd as string).split('/sessions/')[1]?.split('/')[0] ?? '';
+      const during = String(run.ledger).trim().split('\n').map(parseLine).filter((l) => l.session_id === sid);
+      assert.deepEqual(during.map((l) => l.phase), ['reserved']);
+      assert.equal(run.pin, null, 'the pin existed while the scenario ran');
+      // After: the settled line of kind smoke, then the pin (one line, the candidate).
+      const after = ledgerText().trim().split('\n').map(parseLine).filter((l) => l.session_id === sid);
+      assert.deepEqual(after.map((l) => [l.phase, l.kind, l.estimated]), [['reserved', 'smoke', true], ['settled', 'smoke', true]]);
+      assert.equal(readFileSync(pinFile, 'utf8'), `${candidate}\n`);
+      assert.ok(SHA_RE.test(readFileSync(pinFile, 'utf8').trim()));
+      // The image and its capture index (data fixture), 0700 and 0600; the instance was stopped.
+      const index = readJson(join(UIQ_OUT, 'capture', 'index.json'));
+      assert.equal(index.data, 'fixture');
+      assert.equal(mode(join(UIQ_OUT, 'capture')), 0o700);
+      assert.equal(mode(join(UIQ_OUT, 'capture', 'home.png')), 0o600);
+      assert.equal(mode(join(UIQ_OUT, 'capture', 'index.json')), 0o600);
+      const live = readdirSync(UIQ_SANDBOX).filter((n) => existsSync(join(UIQ_SANDBOX, n, 'state.json'))).map((n) => join(UIQ_SANDBOX, n, 'state.json'));
+      assert.deepEqual(live.filter((f) => !standInstances.includes(f)), [], 'the instance was not stopped');
+      // npm ci --ignore-scripts recorded the lock-file hash.
+      assert.equal(readFileSync(join(UIQ_WT, 'node_modules', '.uiq-package-lock.sha256'), 'utf8').trim(), sha256hex(readFileSync(join(UIQ_WT, 'package-lock.json'))));
+      writeFileSync(pinFile, `${candidate}\n`);
+      setControl({});
+    });
+
+    test('[SEC MAJ-1] a run report with a foreign page_origin fails the run and moves no pin; without --allow-origin in the usage no flag is passed', async () => {
+      const st: InstanceState = { file: '', instance: '', base_url: 'http://127.0.0.1:3311', port: 3311, pid: 1, pgid: 1, mode: 'look', data: 'fixture', content_sha256: '', seed_id: null, viewer_url: 'http://127.0.0.1:3312/', guide_url: null, guide_host_url: 'http://127.0.0.1:3313/x' };
+      assert.deepEqual(instanceOrigins(st), ['http://127.0.0.1:3311', 'http://127.0.0.1:3312', 'http://127.0.0.1:3313']);
+      const withFlag = runArgs({ scenario: 's.yaml', st, device: '1440x900', captures: '/c', usage: '--allow-origin <o>', storageState: null });
+      assert.equal(withFlag.filter((a) => a === '--allow-origin').length, 3);
+      assert.ok(!runArgs({ scenario: 's.yaml', st, device: '1440x900', captures: '/c', usage: 'usage: simman run', storageState: null }).includes('--allow-origin'));
+      assert.throws(() => checkPageOrigins({ steps: [{ page_origin: 'http://127.0.0.1:3200' }] }, instanceOrigins(st), false), /foreign-origin/);
+      assert.throws(() => checkPageOrigins({ steps: [{}] }, instanceOrigins(st), true), /page-origin-missing/);
+      assert.doesNotThrow(() => checkPageOrigins({ steps: [{}] }, instanceOrigins(st), false));
+      // End to end: the stand-in reports a foreign origin.
+      writeFileSync(pinFile, `${baseSha}\n`);
+      setControl({ pageOrigin: 'http://127.0.0.1:3200' });
+      const r = await runRunner('smoke', smokeArgs());
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /foreign-origin/);
+      assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`, 'the pin moved');
+      writeFileSync(pinFile, `${candidate}\n`);
+      setControl({});
+    });
+
+    test('[SEC MOD-9] page text: each denied string is found, and a captured page that shows one keeps no image', async () => {
+      const page = readFileSync(UIQ_PAGE, 'utf8');
+      const { hostname: host, userInfo: user } = await import('node:os');
+      const deny = ['/home/', user().username, host(), '/pantheon/shared/', '.portunus'];
+      for (const d of deny) assert.deepEqual(deniedIn(`<p>Run ${d.toUpperCase()} here</p>`, deny).length > 0, true, d);
+      const server = createServer((q, s) => s.end('<html><body><script>"/home/x"</script><p>clean</p></body></html>'));
+      await new Promise<void>((res) => server.listen(0, '127.0.0.1', () => res()));
+      assert.deepEqual(await pageTextCheck(`http://127.0.0.1:${(server.address() as { port: number }).port}/`, deny), [], 'script text counted as page text');
+      server.close();
+      for (const d of deny) {
+        writeFileSync(UIQ_PAGE, `<html><body><p>Instance: ${d}</p></body></html>`);
+        writeFileSync(pinFile, `${baseSha}\n`);
+        rmSync(join(UIQ_OUT, 'capture'), { recursive: true, force: true });
+        const r = await runRunner('smoke', smokeArgs());
+        assert.notEqual(r.status, 0, d);
+        assert.match(r.stderr, /refused \[page-text-denied\]/);
+        assert.ok(!existsSync(join(UIQ_OUT, 'capture', 'home.png')), 'the image was kept');
+        assert.ok(filesIn(newest()).every((f) => !f.endsWith('.png')), 'the captured PNG was not deleted');
+        assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`);
+      }
+      writeFileSync(UIQ_PAGE, page);
+      writeFileSync(pinFile, `${candidate}\n`);
+    });
+
+    test('[SEC MOD-10] SIGTERM during the smoke run ends simman, what it started, and the instance', async () => {
+      rmSync(pinFile, { force: true });
+      setControl({ mode: 'sleep' });
+      clearProbes();
+      const run = runRunner('smoke', smokeArgs());
+      const until = Date.now() + 60_000;
+      while (!probes().some((p) => (p.argv as string[])[0] === 'run') && Date.now() < until) await new Promise((res) => setTimeout(res, 200));
+      await new Promise((res) => setTimeout(res, 500));
+      const states = readdirSync(UIQ_SANDBOX).map((n) => join(UIQ_SANDBOX, n, 'state.json')).filter((f) => existsSync(f) && !standInstances.includes(f));
+      assert.equal(states.length, 1, 'the smoke run started one instance');
+      const st = readJson(states[0] ?? '');
+      const dir = newest();
+      const home = `HOME=${join(dir, 'home')}`;
+      assert.ok(pidsWithEnv(home).length >= 2);
+      run.child.kill('SIGTERM');
+      const r = await run;
+      assert.equal(r.status, 128 + 15);
+      assert.deepEqual(await waitGone(() => [...pidsWithEnv(home), ...pidsWithEnv(`UIQ_SANDBOX_INSTANCE=${String(st.instance)}`)], 10_000), []);
+      assert.ok(!existsSync(states[0] ?? ''), 'the instance was not stopped');
+      assert.ok(!existsSync(pinFile));
+      writeFileSync(pinFile, `${candidate}\n`);
+      setControl({});
+    });
+  });
+});
+
+function renameSyncSafe(from: string, to: string): void {
+  if (existsSync(from)) copyFileSync(from, to);
+  rmSync(from, { force: true });
+}
