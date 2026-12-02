@@ -52,3 +52,71 @@ concerns:
       - "src/model.ts, src/store.ts SQL_SCHEMA and docs/graph-schema.md updated together"
       - "SCHEMA_VERSION bumped on breaking changes"
       - "store round-trip test covers the new fields"
+
+  # The three concerns below come from the plan ui-quality-passes (story hive-wiring-and-guards).
+  - id: ui-sandbox-only
+    name: UI work runs on a sandbox instance only
+    description: >
+      Capture, judging, SimMan runs and every manifest-driven browser spec use only a sandbox
+      instance of the UI, found through its state file (<instance>/state.json, written by
+      scripts/ui-sandbox.sh start), whose data is fixture. Nothing uses the operator's UI on port
+      3200 or the real Ariadne home, and nothing falls back to them when a sandbox is missing.
+    applies_when: >
+      Story captures screenshots of the UI, judges views with a model, runs SimMan against the UI,
+      adds or changes a spec read by ui/playwright.sandbox.config.ts, or changes the sandbox
+      scripts, its guards or its state file
+    planning_prompt: >
+      Which process in this story opens the UI, and where does it get the base URL? Name the state
+      file it reads, the liveness check it makes first (pid alive, GET base_url returns 200), and
+      how it refuses an instance whose data is not fixture. Could any path reach port 3200, the
+      real home or a real target site?
+    implementation_checklist:
+      - "The base URL comes from a sandbox state file only, after the liveness check"
+      - "An instance whose data is not fixture is refused (only a perf instance may serve local-real data)"
+      - "No code, spec or script names port 3200 or falls back to it, or to the real Ariadne home"
+      - "Look and perf instances run the deny-all stub; writes reach the e2e stub only in act mode"
+      - "No model key in the sandbox's environment, and none in any output or committed file"
+      - "The sandbox guard tests still hold"
+
+  - id: mobile-clean-checks
+    name: Clean checks hold on every view a story changes
+    description: >
+      A story that changes a view keeps that view's listed clean checks holding at the sizes of the
+      sizes table (scenarios/ui-quality/sizes.yaml), and deletes the known-failure files
+      (ui/e2e/known-failures/<family>/<view>.<check>.json) that its change turns from failing to
+      holding. A check that holds while its known-failure file exists fails the run, and a failing
+      check with no file fails it too.
+    applies_when: >
+      Story changes a page, component, stylesheet or layout under ui/app, the chart viewer
+      (src/viewer) or the guide client (src/guide-client), or changes the view manifest, the
+      sizes table or the check thresholds
+    planning_prompt: >
+      Which views does this change touch, and which clean checks does the manifest list for them?
+      At which sizes do they run? Which known-failure files will this change turn to holding, and
+      does any other story own a file it would delete?
+    implementation_checklist:
+      - "Every view the story changes is listed, with its clean checks and their sizes"
+      - "The sandbox config's projects run those checks and they hold at those sizes"
+      - "The known-failure files the change turns are deleted in the same commit; none is added to hide a new failure"
+      - "Both Playwright configs hold after the change"
+
+  - id: ui-guard-coverage
+    name: UI source guards cover every file
+    description: >
+      Every file under ui/ is covered by the walking source guards (test/ui-source-guards.test.ts:
+      no raw-HTML sink, eval or Function constructor, no inline style, no colour literal, palette
+      tokens only) and by the motion guard (test/ui-motion-guard.test.ts: nothing animates beyond
+      the progress bar), because it exists, with no list to edit. An exception is a written entry
+      in test/ui-guard-exceptions.ts with a reason, never a skip in a test.
+    applies_when: >
+      Story adds, moves or changes a file under ui/, or changes one of the guard tests or the
+      exception list
+    planning_prompt: >
+      Does this story add an inline style, a colour literal, a palette token outside the ten, a
+      transition, an animation, smooth scrolling or an .animate( call? If it truly needs one, which
+      exception entry does it add to test/ui-guard-exceptions.ts, and what is the reason?
+    implementation_checklist:
+      - "The source guards and the motion guard hold with the story's new files, and no file list was added"
+      - "Any new exception is one entry in test/ui-guard-exceptions.ts with its file, line text and reason"
+      - "No guard assertion was weakened, skipped or narrowed to let a file through"
+      - "Colours come from the globals.css tokens; state changes are instant"
