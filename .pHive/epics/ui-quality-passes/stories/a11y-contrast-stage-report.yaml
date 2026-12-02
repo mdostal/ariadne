@@ -90,6 +90,10 @@ acceptance_criteria:
     Given the story's start and end, when `git status --porcelain` is compared, then the only new path
     is .pHive/audits/contrast-stage/<ts>/; src/contrast.ts and src/cli/contrast.ts are unchanged; the
     sandbox instance is stopped and no process of its group remains.
+  - >-
+    [review of sandbox-self-crawl] Given the kept self-crawl set in /pantheon/shared/ariadne/ui-quality/self-crawl,
+    when the contrast stage runs, then it passes `--out` to a scratch path and sets ARIADNE_LOCK under scratch, so
+    no file of the kept set changes (SHA256SUMS still passes) and the machine-wide crawl lock is never taken.
 steps:
   - id: research
     description: >-
