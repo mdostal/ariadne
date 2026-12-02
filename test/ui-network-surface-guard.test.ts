@@ -20,6 +20,8 @@ export const NETWORK_SURFACE_RULES: Array<[string, RegExp]> = [
   ['WebSocket', /\bnew\s+WebSocket\s*\(/],
   ['EventSource', /\bnew\s+EventSource\s*\(/],
   ['speculation rules', /speculationrules|Speculation-Rules/i],
+  // document.write can still re-enable speculation rules past SimMan's page script (review of simman-pr3).
+  ['document.write', /\bdocument\s*\.\s*write(?:ln)?\s*\(/],
 ];
 
 function walk(p: string, out: string[]): void {
@@ -81,6 +83,7 @@ test('network surface: each planted use is reported with its rule and file', () 
     ['e.ts', 'const es = new EventSource("/events");'],
     ['f.tsx', '<script type="speculationrules">{}</script>'],
     ['g.ts', 'headers.set("Speculation-Rules", "/rules.json")'],
+    ['h.tsx', 'document.write("<p>x</p>")'],
   ].map(([path, text]) => ({ path, text }));
   const hits = scanNetworkSurface(planted);
   assert.equal(hits.length, planted.length, hits.join('\n'));
