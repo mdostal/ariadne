@@ -29,16 +29,16 @@ import { tmpdir, userInfo as osUserInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
-  checkIndex, checkOwnerDecision, checkState, EXIT, instanceHash, LEAK_MESSAGE, PORTUNUS_TOOL_REL, portunusPython,
+  checkIndex, checkJudgeReport, checkOwnerDecision, checkState, EXIT, instanceHash, judgeConfigYaml, LEAK_MESSAGE, PORTUNUS_TOOL_REL, portunusPython,
   productionDeps, sanitizeBackendText, type InstanceState, type Session,
 } from '../scripts/ui-quality/judge-session.ts';
 import {
   canaryPassed, checkCaptureSize, checkPageOrigins, checkPinMove, checkRunReport, deniedIn, instanceOrigins, jobFileRel, pageTextCheck, parseExpectBlocked,
   pngSize, reportCalls, runArgs, scenarioSteps, VISION_STEP_CALLS, writeRunningJob,
-  callsOf, checkUsage, impliedCalls, measuredModel, MIN_INPUT_TOKENS_PER_CALL, reportUsage, usageProblem,
+  callsOf, checkUsage, impliedCalls, measuredModel, MIN_INPUT_TOKENS_PER_CALL, reportUsage, usageProblem, JUDGE_USAGE_RE, lintScenario,
 } from '../scripts/ui-quality/simman-smoke.ts';
 import {
-  LINE_KEYS, LedgerError, ledgerSum, parseLine, readLimits, reserve, settle, sumLines, writeCopy, type LedgerPaths,
+  LINE_KEYS, LedgerError, ledgerSum, parseLine, priceOf, readLimits, reserve, settle, sumLines, writeCopy, type LedgerPaths,
 } from '../scripts/ui-quality/ledger.ts';
 import { readYaml } from '../scripts/ui-quality/manifest.ts';
 
@@ -1098,13 +1098,24 @@ else if (argv[0] === "judge") {
     fs.writeFileSync(path.join(process.cwd(), "leaked-report.json"), JSON.stringify({ key }));
     done(0);
   } else {
-    const usage = c.mode === "high" ? { calls: 5, retries: 0, input_tokens: 1000, output_tokens: 50000000 } : { calls: 5, retries: 0, input_tokens: 2000, output_tokens: 800 };
-    process.stdout.write(JSON.stringify({ schema: 1, images: [{ role: "subject", path: argv[1], sha256: "x" }], persona: "desktop-operator",
+    // C4's command line (simman-pr5-judge-stored-image): the report echoes what it was given, as the real judge does.
+    const at = (f) => { const i = argv.indexOf(f); return i < 0 ? null : argv[i + 1]; };
+    const crypto = require("node:crypto");
+    const h = (f) => crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
+    const img = at("--image-root") ? path.join(at("--image-root"), argv[1]) : argv[1];
+    const usage = c.judgeUsage || (c.mode === "high" ? { calls: 5, retries: 0, input_tokens: 1000, output_tokens: 50000000 } : { calls: 5, retries: 0, input_tokens: 2000, output_tokens: 800 });
+    const report = Object.assign({ schema: 1, session: at("--session"), judged_at: new Date().toISOString().replace(/\\.\\d{3}Z$/, "Z"),
+      images: [{ role: "subject", path: argv[1], sha256: fs.existsSync(img) ? h(img) : "x" }], view: at("--view"), page_state: at("--page-state"),
+      context: JSON.parse(at("--context") || "null"), persona: "desktop-operator", persona_hash: at("--persona") ? h(at("--persona")) : null,
+      simman_sha: at("--build-id"), prompt_hash: "ab".repeat(32), rubric_hash: at("--rubric") ? h(at("--rubric")) : null,
       model: { requested: "gemini-2.5-flash", reported: "gemini-3.5-flash-lite" },
       request: { temperature: null, thinking: 0, max_output_tokens: 2048, structured_output: true },
       cells: [{ criterion: "clarity", scores: [3, 4, 3, 3, 3], median: 3, range: [3, 4], valid_asks: 5, status: "scored" }],
-      findings: [{ ask: 0, criterion: "clarity", severity: "minor", region: "top left, the title", text: "a finding" }], usage }) + "\\n");
-    done(0);
+      findings: [{ ask: 0, criterion: "clarity", severity: "minor", region: "top left, the title", text: "a finding" }], counted_findings: [], usage }, c.judgeExtra || {});
+    const text = JSON.stringify(report) + "\\n";
+    if (at("--report")) fs.writeFileSync(at("--report"), c.judgeFileDiffers ? text.replace("a finding", "another finding") : text, { mode: 0o600 });
+    process.stdout.write(text);
+    done(c.judgeExit || 0);
   }
 } else if (argv[0] === "run" && c.pr2) {
   // simman-pr2-read-only: the job page, Cancel (its POST blocked), a capture, and the foreign goto.
@@ -1179,6 +1190,26 @@ else if (argv[0] === "judge") {
   process.stdout.write(JSON.stringify({ scenario: "smoke-pr4-provider-shape", flowPassed: true, stepsPassed: "3/3", steps: [
     { i: 0, how: "native", acted: true, pass: true }, { i: 1, how: "vision", acted: true, visionFound: true, pass: true },
     { i: 2, how: "native", acted: true, pass: true, capture: path.join(cap, "home-after-vision.png") }] }) + "\\n");
+  done(0);
+} else if (argv[0] === "run" && c.pr5) {
+  // simman-pr5-judge-stored-image: a goto and a viewport capture of the home view; no model call.
+  const at = (f) => argv[argv.indexOf(f) + 1];
+  const cap = at("--captures");
+  const [w, h] = at("--device").split("x").map((n) => parseInt(n, 10));
+  const png = (pw, ph) => { const b = Buffer.alloc(24); Buffer.from("89504e470d0a1a0a0000000d49484452", "hex").copy(b); b.writeUInt32BE(pw, 16); b.writeUInt32BE(ph, 20); return b; };
+  fs.mkdirSync(cap, { recursive: true });
+  fs.writeFileSync(path.join(cap, "home.png"), png(w, h));
+  const origin = new URL(at("--base-url")).origin;
+  if (argv.includes("--report")) {
+    const file = at("--report");
+    fs.mkdirSync(file + ".steps", { mode: 0o700 });
+    const step = (action, i) => ({ action, result: "pass", basis: "native-act", screenshot: path.basename(file) + ".steps/0" + i + ".png", page_origin: origin, console: [], page_errors: [], failed_requests: [], blocked: [], timing_ms: 5 });
+    fs.writeFileSync(file, JSON.stringify({ schema: 1, scenario: "smoke-pr5-judge-stored-image", result: "pass", simman_sha: at("--build-id"),
+      models: { grounding: "gemini-2.5-flash", verify: "gemini-2.5-flash", synth: "gemini-2.5-flash", judge: "gemini-2.5-flash" }, device: at("--device"),
+      read_only: argv.includes("--read-only"), skip_verify: argv.includes("--skip-verify"), steps: [step("Open the home view", 0), step("Store the view", 1)] }), { mode: 0o600 });
+  }
+  process.stdout.write(JSON.stringify({ scenario: "smoke-pr5-judge-stored-image", flowPassed: true, stepsPassed: "2/2", steps: [
+    { i: 0, how: "native", acted: true, pass: true }, { i: 1, how: "native", acted: true, pass: true, capture: path.join(cap, "home.png") }] }) + "\\n");
   done(0);
 } else if (argv[0] === "run") {
   const cap = argv[argv.indexOf("--captures") + 1];
@@ -2504,6 +2535,174 @@ catch (e) { console.log(e.rule); }`;
       const r = await runRunner('smoke', pr4Args());
       assert.notEqual(r.status, 0);
       assert.match(r.stderr, /refused \[usage\]: --expect-usage/);
+      assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`);
+      writeFileSync(pinFile, `${candidate}\n`);
+      setControl({});
+    });
+  });
+
+  // ------------------------------------------------------------------------------------ simman-pr5-judge-stored-image
+
+  describe('simman-pr5-judge-stored-image: the C4 reader, judge-session on C4\'s command line, and the judging smoke run', () => {
+    const STORY = 'simman-pr5-judge-stored-image';
+    const scen = join(UIQ_REPO, 'scenarios', 'ui-quality', 'smoke', `${STORY}.yaml`);
+    const pinFile = join(UIQ_REPO, 'scenarios', 'ui-quality', 'simman.pin');
+    const persona = join(REPO, 'scenarios', 'ui-quality', 'personas', 'desktop-operator.yaml');
+    const USAGE_PR5 = 'usage: simman run <scenario> [--read-only] [--allow-origin <origin>] [--report <file>] [--build-id <id>] [--skip-verify] [--json]\n'
+      + '  simman judge <image>... --rubric <file> --persona <file> --view <id>\n               --page-state <key> --context <json> --build-id <sha>\n';
+    const pr5Args = (extra: string[] = []): string[] => ['--story', STORY, '--mode', 'look', '--scenario', scen, '--simman', UIQ_WT, '--candidate', candidate,
+      '--device', '1440x900', '--out', UIQ_OUT, '--key-ref', 'stand-in-entry', '--judge-persona', persona, ...extra];
+    const probeOf = (cmd: string): Record<string, unknown> | undefined => probes().find((p) => (p.argv as string[])[0] === cmd);
+    const flag = (argv: string[], f: string): string | undefined => argv[argv.indexOf(f) + 1];
+    const SHA = 'ab'.repeat(32);
+    const expect = (): Parameters<typeof checkJudgeReport>[1] => ({ simmanSha: candidate, view: 'home', pageState: 'loaded', context: { size: 'desktop', scroll_stop: 0 }, session: 's', images: [{ role: 'subject', path: 'home.png', sha256: SHA }], rubricHash: SHA, personaHash: SHA, maxRequests: 12 });
+    const c4 = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+      schema: 1, session: 's', judged_at: '2026-12-02T10:00:00Z', images: [{ role: 'subject', path: 'home.png', sha256: SHA }], view: 'home', page_state: 'loaded',
+      context: { size: 'desktop', scroll_stop: 0 }, persona: 'desktop-operator', persona_hash: SHA, simman_sha: candidate, prompt_hash: SHA, rubric_hash: SHA,
+      model: { requested: 'm', reported: null }, request: { temperature: null, thinking: 0, max_output_tokens: 2048, structured_output: true },
+      cells: [{ criterion: 'cleanliness', scores: [3, 3, 3], median: 3, range: [3, 3], valid_asks: 3, status: 'scored' }],
+      findings: [{ ask: 0, criterion: 'cleanliness', severity: 'major', region: 'r', text: 't' }], counted_findings: [{ criterion: 'cleanliness', severity: 'major', asks: [0, 1] }],
+      usage: { calls: 3, retries: 1, input_tokens: 900, output_tokens: 60 }, ...over,
+    });
+    before(() => {
+      mkdirSync(dirname(scen), { recursive: true });
+      copyFileSync(join(REPO, 'scenarios', 'ui-quality', 'smoke', `${STORY}.yaml`), scen);
+      copyFileSync(join(REPO, 'scenarios', 'ui-quality', 'rubric.yaml'), join(UIQ_REPO, 'scenarios', 'ui-quality', 'rubric.yaml'));
+    });
+
+    test('[C4, SEC MAJ-3] checkJudgeReport: exactly C4\'s keys at every level, and the values sent come back', () => {
+      assert.doesNotThrow(() => checkJudgeReport(c4(), expect()));
+      const refused: [string, Record<string, unknown> | null][] = [
+        ['no report', null], ['schema 2', c4({ schema: 2 })], ['an extra top-level key', c4({ env: { A: 1 } })],
+        ['no counted_findings', Object.fromEntries(Object.entries(c4()).filter(([k]) => k !== 'counted_findings'))],
+        ['an extra cell key', c4({ cells: [{ ...(c4().cells as Record<string, unknown>[])[0], why: 'x' }] })],
+        ['an extra finding key', c4({ findings: [{ ask: 0, criterion: 'c', severity: 'major', region: 'r', text: 't', raw: 'x' }] })],
+        ['an extra usage key', c4({ usage: { calls: 3, retries: 0, input_tokens: 1, output_tokens: 1, thinking_tokens: 5 } })],
+        ['an extra request key', c4({ request: { temperature: null, thinking: 0, max_output_tokens: 2048, structured_output: true, api_key: 'x' } })],
+        ['another image', c4({ images: [{ role: 'subject', path: 'other.png', sha256: SHA }] })],
+        ['another context', c4({ context: { size: 'desktop', scroll_stop: 0, extra: 1 } })],
+        ['another build', c4({ simman_sha: baseSha })], ['another rubric hash', c4({ rubric_hash: 'cd'.repeat(32) })],
+        ['more requests than asks x 4', c4({ usage: { calls: 3, retries: 10, input_tokens: 1, output_tokens: 1 } })],
+        ['a usage that is not whole numbers', c4({ usage: { calls: 3, retries: 0, input_tokens: 1.5, output_tokens: 1 } })],
+      ];
+      for (const [what, rep] of refused) assert.throws(() => checkJudgeReport(rep, expect()), /refused \[bad-judge-report\]/, what);
+    });
+
+    test('[C10] judgeConfigYaml: the session runner passes the request settings through the judge role', () => {
+      assert.equal(judgeConfigYaml('google', null, null, null), 'judge:\n  provider: "google"\n');
+      assert.equal(judgeConfigYaml('anthropic', 'claude-sonnet-4-6', '0.2', '1024'), 'judge:\n  provider: "anthropic"\n  model: "claude-sonnet-4-6"\n  temperature: 0.2\n  thinking: 1024\n');
+      assert.equal(judgeConfigYaml('openai', null, null, 'low'), 'judge:\n  provider: "openai"\n  thinking: "low"\n');
+    });
+
+    test('[C4] judge-session runs `simman judge` with C4\'s command line and stores the judge\'s own report', async () => {
+      setControl({ judgeUsage: { calls: 5, retries: 2, input_tokens: 3000, output_tokens: 400 } });
+      writeIndex(ANY_CONTENT);
+      clearProbes();
+      const r = await runRunner('judge', judgeArgs({ '--model': 'gemini-2.5-flash', '--thinking': '0' }));
+      assert.equal(r.status, 0, r.stderr);
+      const argv = probeOf('judge')?.argv as string[];
+      assert.equal(argv[1], 'home.png');
+      assert.equal(flag(argv, '--image-root'), UIQ_CAPTURE);
+      assert.equal(flag(argv, '--view'), 'home');
+      assert.equal(flag(argv, '--page-state'), 'loaded');
+      assert.equal(flag(argv, '--build-id'), candidate);
+      assert.equal(flag(argv, '--session'), 'proof-grade-home');
+      assert.deepEqual(Object.keys(JSON.parse(flag(argv, '--context') ?? '{}')), ['size', 'scroll_stop', 'condition', 'build_sha']);
+      for (const gone of ['--model', '--temperature', '--thinking']) assert.ok(!argv.includes(gone), gone);
+      const dir = newest();
+      assert.equal(readFileSync(flag(argv, '--config') ?? '', 'utf8'), 'judge:\n  provider: "google"\n  model: "gemini-2.5-flash"\n  thinking: 0\n');
+      const stored = readJson(join(dir, 'judge-0.json'));
+      assert.deepEqual(Object.keys(stored), ['schema', 'session', 'judged_at', 'images', 'view', 'page_state', 'context', 'persona', 'persona_hash', 'simman_sha', 'prompt_hash', 'rubric_hash', 'model', 'request', 'cells', 'findings', 'counted_findings', 'usage']);
+      assert.deepEqual(stored, JSON.parse(readFileSync(join(dir, 'judge-0.stdout'), 'utf8')));
+      // Every request counts in the ledger: calls + retries.
+      const inv = (readJson(join(dir, 'session.json')).invocations as Record<string, unknown>[])[0];
+      assert.equal(inv.calls, 7);
+      setControl({});
+    });
+
+    test('[C4] judge-session stores no C4 file when the report has a key C4 does not name', async () => {
+      setControl({ judgeExtra: { env: { HOME: '/x' } } });
+      writeIndex(ANY_CONTENT);
+      const r = await runRunner('judge', judgeArgs());
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /refused \[bad-judge-report\]/);
+      assert.deepEqual(readdirSync(newest()).filter((n) => /^judge-\d+\.json$/.test(n)), []);
+      setControl({});
+    });
+
+    test('[C17, AC 11, 12] the PR 5 smoke run: the run holds no key, `simman judge` holds it, the report is exactly C4 with non-zero usage, a measured settled line, then the pin', async () => {
+      assert.deepEqual(lintScenario(`scenarios/ui-quality/smoke/${STORY}.yaml`, readYaml(join(REPO, 'scenarios', 'ui-quality', 'smoke', `${STORY}.yaml`))), []);
+      rmSync(pinFile, { force: true });
+      clearProbes();
+      setControl({ usage: USAGE_PR5, ledger: UIQ_LEDGER, pin: pinFile, pr5: {}, judgeUsage: { calls: 3, retries: 1, input_tokens: 2400, output_tokens: 300 } });
+      const r = await runRunner('smoke', pr5Args());
+      assert.equal(r.status, 0, r.stderr);
+      const run = probeOf('run');
+      const judge = probeOf('judge');
+      assert.ok(run && judge, 'simman run or simman judge did not start');
+      assert.equal(run.keyVar, null, 'the run held a key');
+      assert.equal(judge.keyVar, 'GEMINI_API_KEY', 'the judge held no key');
+      const argv = judge.argv as string[];
+      assert.deepEqual([argv[1], flag(argv, '--view'), flag(argv, '--page-state'), flag(argv, '--build-id'), flag(argv, '--asks')], ['home.png', 'home', 'loaded', candidate, '3']);
+      assert.deepEqual(JSON.parse(flag(argv, '--context') ?? '{}'), { size: 'desktop', scroll_stop: 0, condition: 'light', build_sha: null });
+      assert.ok(argv.includes('--report'));
+      const rec = readJson(join(newest(), 'smoke.json'));
+      assert.equal((rec.judge as Record<string, unknown>).keys, 'exactly C4');
+      assert.deepEqual(rec.usage, { calls: 4, input_tokens: 2400, output_tokens: 300 });
+      assert.deepEqual(rec.settled, { calls: 4, input_tokens: 2400, output_tokens: 300, estimated: false });
+      const sid = String(rec.session_id);
+      const lines = ledgerText().trim().split('\n').map(parseLine).filter((l) => l.session_id === sid);
+      assert.deepEqual(lines.map((l) => [l.phase, l.kind, l.story, l.calls, l.input_tokens, l.output_tokens, l.estimated]), [
+        ['reserved', 'smoke', STORY, 12, 0, 0, true],
+        ['settled', 'smoke', STORY, 4, 2400, 300, false],
+      ]);
+      assert.equal(lines[0].usd, 12 * readLimits(UIQ_REPO).max_cost_per_call_usd);
+      assert.equal(lines[1].usd, Number((priceOf('gemini-3.5-flash-lite', 2400, 300) ?? priceOf('gemini-2.5-flash', 2400, 300) ?? -1).toFixed(6)));
+      assert.equal(readFileSync(pinFile, 'utf8'), `${candidate}\n`);
+      setControl({});
+    });
+
+    const failures: [string, Record<string, unknown>, RegExp][] = [
+      ['the judge report has a key C4 does not name', { judgeExtra: { prompt: 'the whole prompt' } }, /refused \[bad-judge-report\]/],
+      ['the judge report on stdout is not the --report file', { judgeFileDiffers: true }, /refused \[bad-judge-report\].*stdout/],
+      ['the judge report names another build', { judgeExtra: { simman_sha: 'f'.repeat(40) } }, /refused \[bad-judge-report\].*simman_sha/],
+      ['the judge report shows no tokens', { judgeUsage: { calls: 3, retries: 0, input_tokens: 0, output_tokens: 0 } }, /refused \[no-usage\]/],
+      ['the judge report claims 1e15 input tokens', { judgeUsage: { calls: 3, retries: 0, input_tokens: 1e15, output_tokens: 10 } }, /refused \[implausible-usage\]/],
+      ['the judge exits 1', { judgeExit: 1 }, /refused \[judge-failed\]/],
+    ];
+    for (const [what, ctl, re] of failures) {
+      test(`[C17] the PR 5 smoke run fails, moves no pin and settles the whole reservation when ${what}`, async () => {
+        writeFileSync(pinFile, `${baseSha}\n`);
+        setControl({ usage: USAGE_PR5, pr5: {}, ...ctl });
+        const r = await runRunner('smoke', pr5Args());
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, re);
+        assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`, 'the pin moved');
+        const sid = String(readJson(join(newest(), 'smoke.json')).session_id);
+        const lines = ledgerText().trim().split('\n').map(parseLine).filter((l) => l.session_id === sid);
+        assert.deepEqual(lines.map((l) => [l.phase, l.calls, l.estimated]), [['reserved', 12, true], ['settled', 12, true]]);
+        writeFileSync(pinFile, `${candidate}\n`);
+        setControl({});
+      });
+    }
+
+    test('[C17] a SimMan without C4\'s `simman judge` is refused before the key; a scenario with a vision step cannot judge', async () => {
+      writeFileSync(pinFile, `${baseSha}\n`);
+      assert.ok(JUDGE_USAGE_RE.test(USAGE_PR5));
+      setControl({ usage: USAGE_PR5.split('\n')[0] + '\n', pr5: {} });
+      clearProbes();
+      const before = resolverCalls();
+      const r = await runRunner('smoke', pr5Args());
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /refused \[judge-unsupported\]/);
+      assert.equal(resolverCalls(), before, 'a key was resolved');
+      assert.equal(probeOf('run'), undefined);
+      const vision = join(UIQ_REPO, 'scenarios', 'ui-quality', 'smoke', 'simman-pr4-provider-shape-judge-role.yaml');
+      mkdirSync(dirname(vision), { recursive: true });
+      copyFileSync(join(REPO, 'scenarios', 'ui-quality', 'smoke', 'simman-pr4-provider-shape-judge-role.yaml'), vision);
+      const v = await runRunner('smoke', pr5Args().map((a) => (a === scen ? vision : a)));
+      assert.equal(v.status, EXIT.usage);
+      assert.match(v.stderr, /--judge-persona needs a scenario with no vision step/);
       assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`);
       writeFileSync(pinFile, `${candidate}\n`);
       setControl({});

@@ -1,0 +1,17 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T17:10:00Z"
+artifacts:
+  - "simman:engine/judge.mjs, engine/__tests__/judge*.mjs, cli/run.mjs on integration/judge 59fb947 (the prototype)"
+  - "simman:engine/providers.mjs, cli/config.mjs, cli/run.mjs, cli/report.mjs, engine/browser-context.mjs (SPECULATION_RULES_OFF) at dc521f6 (PR 4)"
+  - "scripts/ui-quality/judge-session.ts, simman-smoke.ts, scorecard.ts (parseJudgeReport), test/ui-sandbox.test.ts (stand-in simman judge)"
+  - "scenarios/ui-quality/rubric.yaml, personas/desktop-operator.yaml, personas/phone-check-in.yaml"
+  - ".pHive/episodes/ui-quality-passes/simman-*/review*.yaml, rubric-core-two-personas/review.yaml and check-simman-loader.mjs, docs/planner-decisions.md, the security audit and resolution, docs/ui-quality/proof.md section 15"
+findings:
+  - "Base: PR 4's branch feat/provider-return-shape at dc521f6 (#6); integration/judge 59fb947 = current pin. Remote tags before the story: v0.1.1 1da9d33, v0.2.0 c15b52f; main c7d8643."
+  - "askVision(b64, text, cfg) takes one image and no response schema; postJson's error carries the provider's short reason (errorReason, key-filtered) but no status property, so a caller cannot tell a permanent 4xx from a 429/5xx without parsing the message."
+  - "resolveProviders already resolves the judge role (google default: gemini-2.5-flash, thinkingBudget 0, maxTokens 2048) and rejects an endpoint beside a hosted provider; missingKeyRoles(providers, ['judge']) checks its key."
+  - "The prototype drops needs, stops, severity, conditions and applicability and never puts persona.tasks or the severity definitions in the prompt (rubric review MAJOR + MINOR); it accepts a missing schema; it reports only `HTTP <status>` (proof.md 15)."
+  - "Ariadne readers: judge-session.ts passes --provider/--model/--temperature/--thinking to the prototype and reads stdout; scorecard.ts parseJudgeReport needs a scored cell to have >= min_valid_asks valid scores and an unscored cell to carry median and range null; check-simman-loader.mjs expects the prototype's error phrasing (unknown key \"x\", unknown criterion id \"x\")."
+  - "Speculation leftover (PR 4 review finding 2): every remaining route needs a connected, unstarted script retyped to speculationrules; Attr nodes are Nodes, so the nodeValue and textContent setters on an Attr retype a script too (not on the reviewer's list)."
+  - "Earlier findings not to repeat: \\p{C}-class text filter (PR 3/4), fixed hosts and header-only keys (PR 1), key-fragment redaction in thrown messages (PR 3 nit 8, PR 4), exact key sets (PR 3 finding 5)."

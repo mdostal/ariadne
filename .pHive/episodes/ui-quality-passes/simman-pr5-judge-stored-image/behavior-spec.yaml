@@ -1,0 +1,8 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-02T17:40:00Z"
+artifacts:
+  - .pHive/epics/ui-quality-passes/specs/simman-pr5-judge-stored-image.feature
+notes:
+  - "Scenarios for every acceptance criterion: command line and roles, structured output per provider, each hardening case with the retry-then-invalid rule, length cuts, the injection case, the character rule, the cell arithmetic (lower-middle median, range, unscored below three valid asks), counted findings, exact C4 key sets and the three hashes, loader refusals (including the rubric-review additions), task line and severity definitions, stops, the canary, fixed hosts, the asks x 4 bound, error types (proof.md 15), MOD-9 context, the folded-in speculation retype routes, and the integrate/public-repository rules."
+  - "Decisions recorded in the spec: a missing scroll stop counts as stop 0; state-page is served by one subject image (which page states are state pages is the rubric's applicability table's to say); an HTTP error other than 408/429/5xx ends the run's asks (no retry, no further call); with fewer than three asks a cell needs every ask valid."

@@ -75,6 +75,15 @@
 // Story option (simman-pr4-provider-shape-judge-role):
 //   --expect-usage       The run report's `usage` must show at least one call and non-zero input and output
 //                        tokens.
+// Story options (simman-pr5-judge-stored-image):
+//   --judge-persona <file>  After step 4 stores the images, judge the first viewport image with `simman judge`
+//                        (C4's command line) as this persona, against scenarios/ui-quality/rubric.yaml, with the
+//                        capture's view, page state `loaded`, its size, scroll stop 0 and condition light. The judge
+//                        holds the Gemini key (through runChild); the run itself holds none (the scenario may have no
+//                        `vision` step). The report (--report, and stdout) must hold exactly C4's keys, the values
+//                        sent, and non-zero usage that is plausible (usageProblem, requests = calls + retries); its
+//                        measured tokens settle the line. The reservation is --judge-asks x 4 calls.
+//   --judge-asks <n>     Asks of that judgement (default 3, 1 to 5).
 // Exit codes: as judge-session.ts (0 ok, 1 refused, 2 usage, 3 no unattended key, 4 failed, 6 key in output,
 // 7 a sandbox process held a key, 128+n on a signal). Files: umask 077.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -87,7 +96,7 @@ import { basename, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-  checkIndex, checkOwnerDecision, checkState, checkStorageStatePath, checkWorktree, closeSession, envWithoutKeys, EXIT,
+  checkIndex, checkJudgeReport, checkOwnerDecision, checkState, checkStorageStatePath, checkWorktree, closeSession, envWithoutKeys, EXIT,
   installSignalHandlers, instanceHash, LOCK_HASH_REL, openSession, PIN_REL, productionDeps, readChildJson, Refusal, resolveKey, runChild, sha256, track,
   writeSessionJson, disableOwnCoreDumps,
   type Deps, type InstanceState, type Session,
@@ -617,7 +626,13 @@ export interface SmokeParams {
   story: string; mode: string; scenario: string; simman: string; candidate: string; device: string; out: string;
   keyRef: string | null; state: string | null; index: string | null; storageState: string | null; keepInstance: boolean;
   readOnly?: boolean; runningJob?: string | null; expectBlocked?: string[]; foreignListener?: boolean; expectUsage?: boolean;
+  judgePersona?: string | null; judgeAsks?: number;
 }
+
+/** The rubric a judging smoke run judges against (simman-pr5-judge-stored-image). */
+export const RUBRIC_REL = 'scenarios/ui-quality/rubric.yaml';
+/** `simman judge` with C4's command line: the usage text of a SimMan that has it lists these. */
+export const JUDGE_USAGE_RE = /simman judge <image>\.\.\. --rubric <file> --persona <file> --view <id>/;
 
 function npm(s: Session, wt: string, label: string, args: string[]): { code: number | null; out: string } {
   const cache = process.env.npm_config_cache && resolve(process.env.npm_config_cache).startsWith('/pantheon/') ? resolve(process.env.npm_config_cache) : join(s.dir, 'npm-cache');
@@ -694,6 +709,14 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     const foreignStep = p.foreignListener === true ? foreignStepIndex(doc) : null;
     if (p.foreignListener === true && foreignStep === null) throw new Refusal('usage', `--foreign-listener needs a goto naming ${LISTENER_PLACEHOLDER} in the scenario`, EXIT.usage);
     if (p.foreignListener !== true && foreignStepIndex(doc) !== null) throw new Refusal('usage', `the scenario names ${LISTENER_PLACEHOLDER}: pass --foreign-listener`, EXIT.usage);
+    const judging = p.judgePersona != null;
+    const judgeAsks = p.judgeAsks ?? 3;
+    if (judging) {
+      if (!Number.isInteger(judgeAsks) || judgeAsks < 1 || judgeAsks > 5) throw new Refusal('usage', '--judge-asks is 1 to 5', EXIT.usage);
+      if (steps.some((x) => x.act === 'vision')) throw new Refusal('usage', '--judge-persona needs a scenario with no vision step (one key-holding child at a time)', EXIT.usage);
+      if (!steps.some((x) => x.act === 'capture' && x.viewport === true)) throw new Refusal('usage', '--judge-persona needs a viewport capture to judge', EXIT.usage);
+      if (!existsSync(p.judgePersona as string) || !existsSync(join(deps.repoRoot, RUBRIC_REL))) throw new Refusal('usage', 'the judge persona or the rubric is missing', EXIT.usage);
+    }
     if (p.state !== null) await checkState(p.state, deps);
     if (p.index !== null) checkIndex(p.index, p.story, deps);
     const wt = checkWorktree(p.simman, p.candidate, deps, { lockHash: false });
@@ -760,10 +783,12 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     }
     if (p.readOnly === true && !usageReadOnly) throw new Refusal('read-only-unsupported', 'the pinned SimMan has no --read-only', EXIT.refused);
     const readOnly = usageReadOnly && (p.readOnly === true || st.mode === 'look');
-    if (needsKey) {
+    if (needsKey || judging) {
       record.owner_decision = checkOwnerDecision(deps.repoRoot);
-      if (p.keyRef === null) throw new Refusal('usage', 'this SimMan needs a key for `simman run`: pass --key-ref', EXIT.usage);
+      if (p.keyRef === null) throw new Refusal('usage', judging ? 'a judging smoke run holds a key: pass --key-ref' : 'this SimMan needs a key for `simman run`: pass --key-ref', EXIT.usage);
     }
+    if (judging && !JUDGE_USAGE_RE.test(usage)) throw new Refusal('judge-unsupported', 'the pinned SimMan\'s usage does not list `simman judge` with C4\'s command line', EXIT.refused);
+    if (judging && needsKey) throw new Refusal('usage', '--judge-persona needs a run that holds no key', EXIT.usage);
 
     // From SimMan PR 3 on every run gets --skip-verify: native steps make no model call, a vision step is
     // still verified.
@@ -771,16 +796,17 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     if (p.expectUsage === true && !hasReport) throw new Refusal('usage', '--expect-usage needs a SimMan that writes a run report', EXIT.usage);
     // 5a. reserve
     const calls = needsKey ? callsOf(steps, skipVerify) : 0;
-    const reserved = Math.max(calls, 1) * ATTEMPTS;
+    // A judging run reserves the judgement's worst case: one call and three retries per ask.
+    const reserved = judging ? judgeAsks * ATTEMPTS : Math.max(calls, 1) * ATTEMPTS;
     let reservedUsd = 0;
     // The run report's usage, and whether it may settle the line (set once the report is read).
     let measured: { usage: { calls: number; input_tokens: number; output_tokens: number }; model: string; usd: number } | null = null;
-    if (needsKey) {
+    if (needsKey || judging) {
       const res = reserve(deps.ledger, { story: p.story, kind: 'smoke', provider: 'google', model: 'gemini-2.5-flash', calls: reserved, sessionId: id });
       s.reservation = { session_id: id, kind: 'smoke', provider: 'google', model: 'gemini-2.5-flash', settled: false, calls: 0, input: 0, output: 0, usd: 0, estimated: true };
       record.reserved_usd = res.line.usd;
       reservedUsd = res.line.usd;
-      deps.say(`step 5: reserved USD ${res.line.usd.toFixed(4)} (${Math.max(calls, 1) * ATTEMPTS} worst-case calls)`);
+      deps.say(`step 5: reserved USD ${res.line.usd.toFixed(4)} (${reserved} worst-case calls)`);
     }
 
     // 3. the scenario
@@ -804,7 +830,7 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     // The key first: a run whose key cannot be resolved made no call and settles calls 0. Once it is held,
     // the reservation's worst case is charged before the run, so a run that ends without a report that
     // accounts for every step settles at that worst case.
-    if (needsKey && p.keyRef !== null) await resolveKey(s, 'google', p.keyRef);
+    if ((needsKey || judging) && p.keyRef !== null) await resolveKey(s, 'google', p.keyRef);
     if (s.reservation) s.reservation.calls = reserved;
     const run = await runChild(s, { label: 'run', worktree: wt, args, provider: needsKey ? 'google' : null, keyRef: p.keyRef, instance: st, timeoutMs: 900_000 });
     record.run = { exit: run.code, seconds: Number(run.seconds.toFixed(2)), env_checks: s.envChecks };
@@ -914,6 +940,56 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     renameSync(`${indexOut}.tmp`, indexOut);
     record.images = entries;
 
+    // 4b. [simman-pr5-judge-stored-image] Judge the first viewport image with `simman judge`, holding the key.
+    let judgeCalls: number | null = null;
+    if (judging) {
+      const shot = entries.find((x) => x.kind === 'viewport');
+      if (!shot) throw new Refusal('no-capture', 'no viewport image to judge', EXIT.failed);
+      const rubric = join(s.dir, 'judge-rubric.yaml');
+      const persona = join(s.dir, 'judge-persona.yaml');
+      writeFileSync(rubric, readFileSync(join(deps.repoRoot, RUBRIC_REL)), { mode: 0o600, flag: 'wx' });
+      writeFileSync(persona, readFileSync(p.judgePersona as string), { mode: 0o600, flag: 'wx' });
+      const judgeReport = join(s.dir, 'judge-report.json');
+      const context = { size: shot.size, scroll_stop: 0, condition: 'light', build_sha: null };
+      const jargs = ['judge', shot.path, '--image-root', capDir, '--rubric', rubric, '--persona', persona, '--view', shot.view, '--page-state', shot.page_state,
+        '--context', JSON.stringify(context), '--build-id', p.candidate, '--session', id, '--asks', String(judgeAsks), '--provider', 'google', '--report', judgeReport];
+      record.judge_flags = jargs.filter((a) => a.startsWith('--'));
+      const jr = await runChild(s, { label: 'judge', worktree: wt, args: jargs, provider: 'google', keyRef: p.keyRef, instance: st, timeoutMs: 600_000 });
+      record.judge = { exit: jr.code, seconds: Number(jr.seconds.toFixed(2)) };
+      deps.say(`step 4b: simman judge exited ${jr.code} in ${jr.seconds.toFixed(1)} s`);
+      const fromFile = readChildJson(s, judgeReport);
+      const fromStdout = readChildJson(s, jr.stdout);
+      if (jr.code !== 0) throw new Refusal('judge-failed', `simman judge exited ${jr.code}`, EXIT.failed);
+      const rep = checkJudgeReport(fromFile, {
+        simmanSha: p.candidate, view: shot.view, pageState: shot.page_state, context, session: id,
+        images: [{ role: 'subject', path: shot.path, sha256: shot.sha256 }],
+        rubricHash: sha256(readFileSync(rubric)), personaHash: sha256(readFileSync(persona)), maxRequests: reserved,
+      });
+      if (JSON.stringify(fromStdout) !== JSON.stringify(fromFile)) throw new Refusal('bad-judge-report', 'the judge report on stdout is not the --report file', EXIT.failed);
+      const u = rep.usage as Record<string, number>;
+      const used = { calls: u.calls + u.retries, input_tokens: u.input_tokens, output_tokens: u.output_tokens };
+      const model = rep.model as Record<string, unknown>;
+      const priced = [model.reported, model.requested].find((m): m is string => typeof m === 'string' && priceOf(m, 0, 0) !== null) ?? null;
+      const cells = rep.cells as Record<string, unknown>[];
+      record.judge = {
+        ...(record.judge as object), keys: 'exactly C4', cells: cells.length, scored: cells.filter((c) => c.status === 'scored').length,
+        counted_findings: (rep.counted_findings as unknown[]).length, request: rep.request, model_requested: model.requested, model_reported: model.reported, usage: rep.usage,
+      };
+      if (used.calls < 1 || used.input_tokens < 1 || used.output_tokens < 1) {
+        if (s.reservation) s.reservation.calls = reserved;
+        throw new Refusal('no-usage', 'the field usage of the judge report does not show a call with input and output tokens', EXIT.failed);
+      }
+      const problem = usageProblem(used, { minCalls: 1, maxCalls: reserved, maxUsd: reservedUsd, model: priced });
+      if (problem !== null) {
+        if (s.reservation) s.reservation.calls = reserved;
+        record.usage_problem = problem;
+        throw new Refusal('implausible-usage', `the field usage of the judge report is not plausible (${problem}); settled at the reservation`, EXIT.failed);
+      }
+      record.usage = used;
+      judgeCalls = used.calls;
+      if (priced !== null) measured = { usage: used, model: priced, usd: priceOf(priced, used.input_tokens, used.output_tokens) ?? reservedUsd };
+    }
+
     // 6. The last checks, then the settle, then the pin. The worktree check and the run record (written through
     // the checked writer while the key is still held) come before the ledger is settled, so any refusal up to
     // here leaves the reservation to closeSession, which settles it at the worst case (review round 2).
@@ -921,7 +997,7 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     const r5 = s.reservation;
     const planned = r5 === null ? null : measured !== null
       ? { model: measured.model, calls: measured.usage.calls, input: measured.usage.input_tokens, output: measured.usage.output_tokens, usd: measured.usd, estimated: false }
-      : { model: r5.model, calls: counted ?? r5.calls, input: r5.input, output: r5.output, usd: r5.usd, estimated: r5.estimated };
+      : { model: r5.model, calls: judgeCalls ?? counted ?? r5.calls, input: r5.input, output: r5.output, usd: r5.usd, estimated: r5.estimated };
     if (planned !== null) {
       record.settled = { calls: planned.calls, input_tokens: planned.input, output_tokens: planned.output, estimated: planned.estimated };
       record.settled_usd = measuredUsd({ story: p.story, kind: 'smoke', provider: 'google', model: planned.model, calls: planned.calls, input_tokens: planned.input, output_tokens: planned.output, estimated: planned.estimated, ...(planned.estimated ? {} : { usd: planned.usd }) }, readLimits(deps.ledger.repoRoot));
@@ -973,7 +1049,8 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
 export const USAGE = `usage: simman-smoke.ts --story <id> --mode look|act --scenario <file> --simman <worktree> --candidate <sha>
   --device <WxH[@scale][,touch]> --out <folder> [--key-ref <vault entry>] [--state <state.json>]
   [--index <index.json>] [--storage-state <file>] [--keep-instance]
-  [--read-only] [--running-job <job id>] [--expect-blocked '<METHOD> <path>']... [--foreign-listener] [--expect-usage]`;
+  [--read-only] [--running-job <job id>] [--expect-blocked '<METHOD> <path>']... [--foreign-listener] [--expect-usage]
+  [--judge-persona <file>] [--judge-asks <n>]`;
 
 export function parseSmokeArgs(argv: readonly string[]): SmokeParams {
   let parsed;
@@ -986,6 +1063,7 @@ export function parseSmokeArgs(argv: readonly string[]): SmokeParams {
         state: { type: 'string' }, index: { type: 'string' }, 'storage-state': { type: 'string' }, 'keep-instance': { type: 'boolean' },
         'read-only': { type: 'boolean' }, 'running-job': { type: 'string' }, 'expect-blocked': { type: 'string', multiple: true },
         'foreign-listener': { type: 'boolean' }, 'expect-usage': { type: 'boolean' },
+        'judge-persona': { type: 'string' }, 'judge-asks': { type: 'string' },
       },
     });
   } catch (e) {
@@ -1001,6 +1079,7 @@ export function parseSmokeArgs(argv: readonly string[]): SmokeParams {
     state: abs(v.state), index: abs(v.index), storageState: abs(v['storage-state']), keepInstance: v['keep-instance'] === true,
     readOnly: v['read-only'] === true, runningJob: v['running-job'] ?? null, expectBlocked: v['expect-blocked'] ?? [],
     foreignListener: v['foreign-listener'] === true, expectUsage: v['expect-usage'] === true,
+    judgePersona: abs(v['judge-persona']), judgeAsks: v['judge-asks'] === undefined ? 3 : Number(v['judge-asks']),
   };
 }
 

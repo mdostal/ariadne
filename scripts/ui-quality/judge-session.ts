@@ -10,7 +10,7 @@
 //     [--state <instance state.json>] [--model <name>] [--temperature <n>] [--thinking <v>] [--asks <n>]
 //
 // Run it through scripts/env.sh. It judges every image of the index with one invocation of
-// `simman judge <png> --rubric --persona` at the pinned SHA and writes one C4 file per image and persona to
+// `simman judge` (C4's command line) at the pinned SHA and writes one C4 file per image and persona to
 // <out>/sessions/<session_id>/judge-<n>.json. No option names a ledger path or a ceiling.
 //
 // Order. Every check below comes before the key is resolved, so a refused session never holds one:
@@ -926,6 +926,74 @@ export function writeSessionJson(s: Session, file: string, value: unknown): void
   leakCheck(s);
 }
 
+// ------------------------------------------------------------------------------------------ the judge report (C4)
+
+/** [C4, SEC MAJ-3] The judge report's exact key sets (simman-pr5-judge-stored-image). */
+export const C4_KEYS = ['schema', 'session', 'judged_at', 'images', 'view', 'page_state', 'context', 'persona', 'persona_hash', 'simman_sha',
+  'prompt_hash', 'rubric_hash', 'model', 'request', 'cells', 'findings', 'counted_findings', 'usage'] as const;
+export const C4_IMAGE_KEYS = ['role', 'path', 'sha256'] as const;
+export const C4_MODEL_KEYS = ['requested', 'reported'] as const;
+export const C4_REQUEST_KEYS = ['temperature', 'thinking', 'max_output_tokens', 'structured_output'] as const;
+export const C4_CELL_KEYS = ['criterion', 'scores', 'median', 'range', 'valid_asks', 'status'] as const;
+export const C4_FINDING_KEYS = ['ask', 'criterion', 'severity', 'region', 'text'] as const;
+export const C4_COUNTED_KEYS = ['criterion', 'severity', 'asks'] as const;
+export const C4_USAGE_KEYS = ['calls', 'retries', 'input_tokens', 'output_tokens'] as const;
+
+const plainMap = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+const exactKeys = (o: unknown, keys: readonly string[]): boolean => {
+  if (!plainMap(o)) return false;
+  const got = Object.keys(o).sort();
+  const want = [...keys].sort();
+  return got.length === want.length && got.every((k, i) => k === want[i]);
+};
+
+export interface C4Expect {
+  simmanSha: string; view: string; pageState: string; context: Record<string, unknown>; session: string | null;
+  images: { role: string; path: string; sha256: string }[]; rubricHash: string; personaHash: string; maxRequests: number;
+}
+
+/**
+ * [C4] A judge report from `simman judge`: schema 1, exactly C4's keys at the top level and in images[], model,
+ * request, cells[], findings[], counted_findings[] and usage; the values the wrapper passed (build, view, page
+ * state, context, session, images and their SHA-256, rubric and persona hashes) come back unchanged; usage holds
+ * whole numbers with calls + retries within asks x 4. Messages name a field, never a value: the report came from
+ * the child.
+ */
+export function checkJudgeReport(rep: Record<string, unknown> | null, e: C4Expect): Record<string, unknown> {
+  const bad = (what: string): Refusal => new Refusal('bad-judge-report', what, EXIT.failed);
+  if (rep === null || rep.schema !== 1) throw bad('the judge report is missing, unreadable or not schema 1');
+  if (!exactKeys(rep, C4_KEYS)) throw bad('the top level of the judge report does not hold exactly the keys C4 names');
+  if (!Array.isArray(rep.images) || !rep.images.every((x) => exactKeys(x, C4_IMAGE_KEYS))) throw bad('the field images of the judge report is not a list of { role, path, sha256 }');
+  if (JSON.stringify(rep.images) !== JSON.stringify(e.images)) throw bad('the field images of the judge report is not the images sent');
+  if (!exactKeys(rep.model, C4_MODEL_KEYS) || !exactKeys(rep.request, C4_REQUEST_KEYS) || !exactKeys(rep.usage, C4_USAGE_KEYS)) {
+    throw bad('the field model, request or usage of the judge report does not hold exactly the keys C4 names');
+  }
+  for (const [field, keys] of [['cells', C4_CELL_KEYS], ['findings', C4_FINDING_KEYS], ['counted_findings', C4_COUNTED_KEYS]] as const) {
+    const list = rep[field];
+    if (!Array.isArray(list) || !list.every((x) => exactKeys(x, keys))) throw bad(`the field ${field} of the judge report does not hold exactly the keys C4 names`);
+  }
+  const u = rep.usage as Record<string, unknown>;
+  if (C4_USAGE_KEYS.some((k) => !Number.isInteger(u[k]) || (u[k] as number) < 0)) throw bad('the field usage of the judge report does not hold whole numbers');
+  if ((u.calls as number) + (u.retries as number) > e.maxRequests) throw bad('the field usage of the judge report counts more requests than asks x 4');
+  const same: [string, unknown, unknown][] = [
+    ['simman_sha', rep.simman_sha, e.simmanSha], ['view', rep.view, e.view], ['page_state', rep.page_state, e.pageState],
+    ['session', rep.session, e.session], ['rubric_hash', rep.rubric_hash, e.rubricHash], ['persona_hash', rep.persona_hash, e.personaHash],
+    ['context', JSON.stringify(rep.context), JSON.stringify(e.context)],
+  ];
+  for (const [field, got, want] of same) if (got !== want) throw bad(`the field ${field} of the judge report is not the value sent`);
+  if (typeof rep.prompt_hash !== 'string' || !/^[0-9a-f]{64}$/.test(rep.prompt_hash)) throw bad('the field prompt_hash of the judge report is not a SHA-256');
+  return rep;
+}
+
+/** The judge role's settings as a SimMan config file (C10: the session runner passes them through the role). */
+export function judgeConfigYaml(provider: string, model: string | null, temperature: string | null, thinking: string | null): string {
+  const lines = ['judge:', `  provider: ${JSON.stringify(provider)}`];
+  if (model !== null) lines.push(`  model: ${JSON.stringify(model)}`);
+  if (temperature !== null) lines.push(`  temperature: ${Number(temperature)}`);
+  if (thinking !== null) lines.push(`  thinking: ${/^\d+$/.test(thinking) ? Number(thinking) : JSON.stringify(thinking)}`);
+  return `${lines.join('\n')}\n`;
+}
+
 // ------------------------------------------------------------------------------------------ the judge session
 
 export interface JudgeParams {
@@ -973,6 +1041,8 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
     writeFileSync(persona, readFileSync(p.persona), { mode: 0o600, flag: 'wx' });
     record.rubric_hash = sha256(readFileSync(rubric));
     record.persona_hash = sha256(readFileSync(persona));
+    const judgeConfig = join(s.dir, 'judge-config.yaml');
+    writeFileSync(judgeConfig, judgeConfigYaml(p.provider, p.model, p.temperature, p.thinking), { mode: 0o600, flag: 'wx' });
 
     // The key, once, before any invocation is charged: a session whose key is refused made no call and
     // settles calls 0.
@@ -992,10 +1062,12 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
         failed = true;
         continue;
       }
-      const args = ['judge', im.abs, '--rubric', rubric, '--persona', persona, '--provider', p.provider, '--asks', String(p.asks)];
-      if (p.model !== null) args.push('--model', p.model);
-      if (p.temperature !== null) args.push('--temperature', p.temperature);
-      if (p.thinking !== null) args.push('--thinking', p.thinking);
+      // C4's command line (simman-pr5-judge-stored-image): the image relative to the capture root, the row, the
+      // context (only size, scroll_stop and condition reach the prompt), the build, and the judge role's settings
+      // through a config file in the session folder.
+      const context = { size: im.size ?? null, scroll_stop: im.scroll_stop ?? null, condition: im.condition ?? null, build_sha: index.raw.build_sha ?? null };
+      const args = ['judge', im.path, '--image-root', index.root, '--rubric', rubric, '--persona', persona, '--view', p.view, '--page-state', p.pageState,
+        '--context', JSON.stringify(context), '--build-id', sha, '--session', p.session, '--asks', String(p.asks), '--provider', p.provider, '--config', judgeConfig];
       // [review fix 3] The invocation's worst case is charged before it starts, so a run that ends without a
       // usable report (killed, timed out, leaking, no JSON) settles at the worst case the reservation allowed.
       const worstCalls = p.asks * ATTEMPTS;
@@ -1006,8 +1078,10 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
       const run = await runChild(s, { label: `judge-${n}`, worktree: wt, args, provider: p.provider, keyRef: p.keyRef, instance: inst });
       const rep = readChildJson(s, run.stdout);
       const usage = (rep?.usage ?? {}) as Record<string, unknown>;
-      const known = rep !== null && Number.isInteger(usage.calls) && Number.isInteger(usage.input_tokens) && Number.isInteger(usage.output_tokens);
-      const calls = known ? (usage.calls as number) : worstCalls;
+      const known = rep !== null && Number.isInteger(usage.calls) && Number.isInteger(usage.input_tokens) && Number.isInteger(usage.output_tokens)
+        && (usage.retries === undefined || Number.isInteger(usage.retries)) && (usage.calls as number) + ((usage.retries as number | undefined) ?? 0) <= worstCalls;
+      // Every request counts: an ask's first call and its retries (C4 usage.calls + usage.retries).
+      const calls = known ? (usage.calls as number) + ((usage.retries as number | undefined) ?? 0) : worstCalls;
       const input = known ? (usage.input_tokens as number) : 0;
       const output = known ? (usage.output_tokens as number) : 0;
       const m = (rep?.model ?? {}) as Record<string, unknown>;
@@ -1038,16 +1112,12 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
         throw new Refusal('model-changed', 'the reported model (field model.reported) changed within the session', EXIT.modelChanged);
       }
       reported = repModel ?? reported;
-      // The C4 file (draft shape until simman-pr5-judge-stored-image): the judge's report with the wrapper's fields.
-      const c4 = {
-        schema: 1, session: p.session, session_id: res.session_id, judged_at: new Date().toISOString(),
-        images: [{ role: 'subject', path: im.path, sha256: im.sha256 }],
-        view: p.view, page_state: p.pageState,
-        context: { size: im.size ?? null, scroll_stop: im.scroll_stop ?? null, condition: im.condition ?? null, build_sha: index.raw.build_sha ?? null },
-        persona: rep.persona ?? null, persona_hash: record.persona_hash, simman_sha: sha, prompt_hash: null,
-        rubric_hash: record.rubric_hash, model: rep.model ?? null, request: rep.request ?? null,
-        cells: rep.cells ?? [], findings: rep.findings ?? [], usage: rep.usage ?? null,
-      };
+      // The C4 file is the judge's own report, once it holds exactly C4's keys and the values sent came back.
+      const c4 = checkJudgeReport(rep, {
+        simmanSha: sha, view: p.view, pageState: p.pageState, context, session: p.session,
+        images: [{ role: 'subject', path: im.path, sha256: im.sha256 }], rubricHash: record.rubric_hash as string,
+        personaHash: record.persona_hash as string, maxRequests: worstCalls,
+      });
       const file = join(s.dir, `judge-${n}.json`);
       writeSessionJson(s, file, c4);
       reports.push(file);
