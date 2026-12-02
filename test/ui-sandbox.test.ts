@@ -33,12 +33,13 @@ import {
   productionDeps, sanitizeBackendText, type InstanceState, type Session,
 } from '../scripts/ui-quality/judge-session.ts';
 import {
-  canaryPassed, checkPageOrigins, checkPinMove, deniedIn, instanceOrigins, jobFileRel, pageTextCheck, parseExpectBlocked, reportCalls, runArgs,
-  scenarioSteps, VISION_STEP_CALLS, writeRunningJob,
+  canaryPassed, checkCaptureSize, checkPageOrigins, checkPinMove, checkRunReport, deniedIn, instanceOrigins, jobFileRel, pageTextCheck, parseExpectBlocked,
+  pngSize, reportCalls, runArgs, scenarioSteps, VISION_STEP_CALLS, writeRunningJob,
 } from '../scripts/ui-quality/simman-smoke.ts';
 import {
   LINE_KEYS, LedgerError, ledgerSum, parseLine, readLimits, reserve, settle, sumLines, writeCopy, type LedgerPaths,
 } from '../scripts/ui-quality/ledger.ts';
+import { readYaml } from '../scripts/ui-quality/manifest.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(REPO, 'scripts', 'ui-sandbox.sh');
@@ -1108,6 +1109,29 @@ else if (argv[0] === "judge") {
   };
   if (c.pr2.hitForeign) http.get(foreign, (r) => { r.resume(); r.on("end", finish); }).on("error", finish);
   else finish();
+} else if (argv[0] === "run" && c.pr3) {
+  // simman-pr3-report-evidence: a goto, a viewport capture and a full-page capture, and the run report file.
+  const at = (f) => argv[argv.indexOf(f) + 1];
+  const cap = at("--captures");
+  const [w, h] = at("--device").split("x").map((n) => parseInt(n, 10));
+  const png = (pw, ph) => { const b = Buffer.alloc(24); Buffer.from("89504e470d0a1a0a0000000d49484452", "hex").copy(b); b.writeUInt32BE(pw, 16); b.writeUInt32BE(ph, 20); return b; };
+  fs.mkdirSync(cap, { recursive: true });
+  const vs = c.pr3.viewportSize || [w, h];
+  fs.writeFileSync(path.join(cap, "home-viewport.png"), png(vs[0], vs[1]));
+  fs.writeFileSync(path.join(cap, "home-full.png"), png(w, h + 1500));
+  const origin = c.pr3.origin || new URL(at("--base-url")).origin;
+  if (argv.includes("--report") && !c.pr3.noReport) {
+    const file = at("--report");
+    fs.mkdirSync(file + ".steps", { mode: 0o700 });
+    const step = (action) => ({ action, result: "pass", basis: "native-act", screenshot: null, page_origin: origin, console: [], page_errors: [], failed_requests: [], blocked: [], timing_ms: 5 });
+    fs.writeFileSync(file, JSON.stringify({ schema: 1, scenario: "smoke-pr3-report-evidence", result: "pass", simman_sha: c.pr3.sha || at("--build-id"),
+      models: { grounding: "gemini-2.5-flash", verify: "gemini-2.5-flash", synth: "gemini-2.5-flash" }, device: at("--device"), read_only: argv.includes("--read-only"),
+      skip_verify: argv.includes("--skip-verify"), steps: [step("Open the home view"), step("Store the visible part"), step("Store the whole view")] }), { mode: 0o600 });
+  }
+  process.stdout.write(JSON.stringify({ scenario: "smoke-pr3-report-evidence", flowPassed: true, stepsPassed: "3/3", steps: [
+    { i: 0, how: "native", acted: true, pass: true }, { i: 1, how: "native", acted: true, pass: true, capture: path.join(cap, "home-viewport.png") },
+    { i: 2, how: "native", acted: true, pass: true, capture: path.join(cap, "home-full.png") }] }) + "\\n");
+  done(0);
 } else if (argv[0] === "run") {
   const cap = argv[argv.indexOf("--captures") + 1];
   fs.mkdirSync(cap, { recursive: true });
@@ -2126,6 +2150,109 @@ catch (e) { console.log(e.rule); }`;
       const st: InstanceState = { file: '', instance: '', base_url: 'http://127.0.0.1:3311', port: 3311, pid: 1, pgid: 1, mode: 'act', data: 'fixture', content_sha256: '', seed_id: null, viewer_url: null, guide_url: null, guide_host_url: null };
       assert.ok(!runArgs({ scenario: 's.yaml', st, device: '1440x900', captures: '/c', usage: USAGE_PR2, storageState: null }).includes('--read-only'));
       assert.ok(runArgs({ scenario: 's.yaml', st, device: '1440x900', captures: '/c', usage: USAGE_PR2, storageState: null, readOnly: true }).includes('--read-only'));
+      writeFileSync(pinFile, `${candidate}\n`);
+      setControl({});
+    });
+  });
+
+  // ------------------------------------------------------------------------------------ simman-pr3-report-evidence
+
+  describe('simman-pr3-report-evidence: the smoke run', () => {
+    const scen = join(UIQ_REPO, 'scenarios', 'ui-quality', 'smoke', 'simman-pr3-report-evidence.yaml');
+    const pinFile = join(UIQ_REPO, 'scenarios', 'ui-quality', 'simman.pin');
+    const USAGE_PR3 = 'usage: simman run <scenario> [--read-only] [--allow-origin <origin>] [--report <file>] [--build-id <id>] [--skip-verify] [--json]\n';
+    const pr3Args = (extra: string[] = []): string[] => ['--story', 'simman-pr3-report-evidence', '--mode', 'look', '--scenario', scen,
+      '--simman', UIQ_WT, '--candidate', candidate, '--device', '1440x900', '--out', UIQ_OUT, ...extra];
+    const runProbe = (): Record<string, unknown> | undefined => probes().find((p) => (p.argv as string[])[0] === 'run');
+    const header = (w: number, h: number): Buffer => {
+      const b = Buffer.alloc(24);
+      Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').copy(b);
+      b.writeUInt32BE(w, 16);
+      b.writeUInt32BE(h, 20);
+      return b;
+    };
+    before(() => {
+      mkdirSync(dirname(scen), { recursive: true });
+      copyFileSync(join(REPO, 'scenarios', 'ui-quality', 'smoke', 'simman-pr3-report-evidence.yaml'), scen);
+    });
+
+    test('[C5] the scenario is a goto, a viewport capture and a full-page capture; the image-kind and run-report checks', () => {
+      const steps = scenarioSteps(readYaml(join(REPO, 'scenarios', 'ui-quality', 'smoke', 'simman-pr3-report-evidence.yaml')));
+      assert.deepEqual(steps.map((x) => [x.act, x.name, x.viewport]), [['goto', null, undefined], ['capture', 'home-viewport', true], ['capture', 'home-full', false]]);
+      assert.deepEqual(pngSize(header(1440, 900)), { width: 1440, height: 900 });
+      assert.doesNotThrow(() => checkCaptureSize(header(1440, 900), 'viewport', '1440x900', 'v'));
+      assert.doesNotThrow(() => checkCaptureSize(header(1170, 2532), 'viewport', '390x844@3,touch', 'v'));
+      assert.throws(() => checkCaptureSize(header(1440, 2400), 'viewport', '1440x900', 'v'), /capture-size/);
+      assert.doesNotThrow(() => checkCaptureSize(header(1440, 2400), 'full', '1440x900', 'f'));
+      assert.throws(() => checkCaptureSize(header(1280, 2400), 'full', '1440x900', 'f'), /capture-size/);
+      assert.throws(() => checkCaptureSize(Buffer.from('not a png'), 'full', '1440x900', 'f'), /capture-size/);
+      assert.doesNotThrow(() => checkRunReport({ schema: 1, simman_sha: candidate, result: 'pass' }, candidate));
+      assert.throws(() => checkRunReport({ schema: 1, simman_sha: baseSha, result: 'pass' }, candidate), /bad-run-report\].*simman_sha/);
+      assert.throws(() => checkRunReport({ schema: 2, simman_sha: candidate, result: 'pass' }, candidate), /bad-run-report/);
+      assert.throws(() => checkRunReport(null, candidate), /bad-run-report/);
+      assert.throws(() => checkRunReport({ schema: 1, simman_sha: candidate, result: 'fail' }, candidate), /run-failed/);
+      const st: InstanceState = { file: '', instance: '', base_url: 'http://127.0.0.1:3311', port: 3311, pid: 1, pgid: 1, mode: 'look', data: 'fixture', content_sha256: '', seed_id: null, viewer_url: null, guide_url: null, guide_host_url: null };
+      const args = runArgs({ scenario: 's.yaml', st, device: '1440x900', captures: '/c', usage: USAGE_PR3, storageState: null, readOnly: true, report: { file: '/r/run-report.json', buildId: candidate }, skipVerify: true });
+      assert.deepEqual(args.slice(-5), ['--report', '/r/run-report.json', '--build-id', candidate, '--skip-verify']);
+      assert.ok(args.includes('--read-only'));
+      assert.equal(args[args.indexOf('--report') + 1], '/r/run-report.json');
+      assert.equal(args[args.indexOf('--build-id') + 1], candidate);
+      assert.ok(args.includes('--skip-verify'));
+      // A pin whose usage lists no --report gets neither flag.
+      const old = runArgs({ scenario: 's.yaml', st, device: '1440x900', captures: '/c', usage: 'usage: simman run [--read-only] [--allow-origin <o>]', storageState: null, report: { file: '/r/x', buildId: candidate } });
+      assert.ok(!old.includes('--report') && !old.includes('--build-id') && !old.includes('--skip-verify'));
+    });
+
+    test('[C17, AC 11] the PR 3 smoke run: no key, --read-only --skip-verify --report --build-id, both image kinds, a settled calls-0 line, then the pin', async () => {
+      rmSync(pinFile, { force: true });
+      clearProbes();
+      setControl({ usage: USAGE_PR3, ledger: UIQ_LEDGER, pin: pinFile, pr3: {} });
+      const r = await runRunner('smoke', pr3Args());
+      assert.equal(r.status, 0, r.stderr);
+      const run = runProbe();
+      assert.ok(run, 'simman run did not start');
+      const argv = run.argv as string[];
+      for (const flag of ['--read-only', '--skip-verify', '--report', '--build-id', '--allow-origin']) assert.ok(argv.includes(flag), flag);
+      assert.equal(argv[argv.indexOf('--build-id') + 1], candidate);
+      assert.equal(run.keyVar, null, 'simman run held a key');
+      const rec = readJson(join(newest(), 'smoke.json'));
+      assert.deepEqual((rec.images as Record<string, unknown>[]).map((x) => [x.view, x.kind]), [['home-viewport', 'viewport'], ['home-full', 'full']]);
+      assert.equal((rec.run_report as Record<string, unknown>).simman_sha, 'the candidate');
+      assert.equal((rec.run_report as Record<string, unknown>).steps, 3);
+      assert.equal(rec.owner_decision, undefined, 'a keyless run needs no owner decision');
+      const sid = String(rec.session_id);
+      const lines = ledgerText().trim().split('\n').map(parseLine).filter((l) => l.session_id === sid);
+      assert.deepEqual(lines.map((l) => [l.phase, l.kind, l.story, l.calls, l.usd]), [['settled', 'smoke', 'simman-pr3-report-evidence', 0, 0]]);
+      assert.equal(readFileSync(pinFile, 'utf8'), `${candidate}\n`);
+      setControl({});
+    });
+
+    const failures: [string, Record<string, unknown>, RegExp][] = [
+      ['the report names another build', { sha: '0'.repeat(40) }, /refused \[bad-run-report\].*simman_sha/],
+      ['a step ended on another origin', { origin: 'http://127.0.0.1:3200' }, /refused \[foreign-origin\]/],
+      ['the viewport image is full-page', { viewportSize: [1440, 2400] }, /refused \[capture-size\]/],
+      ['no report file was written', { noReport: true }, /refused \[bad-run-report\]/],
+    ];
+    for (const [what, pr3, re] of failures) {
+      test(`[C17] the PR 3 smoke run fails and moves no pin when ${what}`, async () => {
+        writeFileSync(pinFile, `${baseSha}\n`);
+        setControl({ usage: USAGE_PR3, pr3 });
+        const r = await runRunner('smoke', pr3Args());
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, re);
+        assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`, 'the pin moved');
+        writeFileSync(pinFile, `${candidate}\n`);
+        setControl({});
+      });
+    }
+
+    test('[C17] with a vision step, or a pin without --skip-verify, the smoke run still needs a key', async () => {
+      writeFileSync(pinFile, `${baseSha}\n`);
+      setControl({ usage: 'usage: simman run <scenario> [--read-only] [--allow-origin <origin>] [--report <file>] [--json]\n', pr3: {} });
+      const r = await runRunner('smoke', pr3Args());
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /refused \[usage\]: this SimMan needs a key/);
+      assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`);
       writeFileSync(pinFile, `${candidate}\n`);
       setControl({});
     });

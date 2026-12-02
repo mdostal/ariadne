@@ -1,0 +1,20 @@
+# The smoke run of story simman-pr3-report-evidence (contract C17), run by scripts/ui-quality/simman-smoke.ts on a
+# `look` instance with no key:
+#   simman-smoke.ts --story simman-pr3-report-evidence --mode look --scenario <this file> --device 1440x900 ...
+# The pinned SimMan's usage lists --report and --skip-verify, and this scenario has no `vision` step, so the run
+# gets --read-only, --allow-origin for the instance's origins, --skip-verify, --report <session>/run-report.json
+# and --build-id <candidate>, and its environment holds no key: any model call would fail the run. It must exit
+# 0, write one viewport-sized image (`viewport: true`, exactly the device's size) and one full-page image, and its
+# run report must name the candidate as simman_sha with every step's page_origin an instance origin. The base
+# URL comes from the instance's state.json through `--base-url`, never from this file.
+id: smoke-pr3-report-evidence
+steps:
+  - action: Open the home view
+    expected: The Ariadne UI home view is shown
+    do: { goto: "/" }
+  - action: Store the visible part of the home view as an image
+    expected: An image of the viewport is stored
+    do: { capture: home-viewport, viewport: true }
+  - action: Store the whole home view as an image
+    expected: A full-page image of the home view is stored
+    do: { capture: home-full }

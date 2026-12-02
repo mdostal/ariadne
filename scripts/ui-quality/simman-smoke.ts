@@ -30,8 +30,14 @@
 //      `look` (decision 8: look runs are read-only) or --read-only was given (which then requires the flag). Before simman-pr3-report-evidence `simman run` needs a key and
 //      makes one hosted verify call per step other than `capture`, so the run holds the Gemini key, through
 //      judge-session.ts's runChild (the only code that holds a key); this script never reads one.
+//      From simman-pr3-report-evidence on (the usage lists --report and --skip-verify) the run also gets
+//      `--report <session>/run-report.json --build-id <candidate>`, and a scenario with no `vision` step runs
+//      with `--skip-verify` and no key at all. The run report (C5) is then the source of every step's
+//      page_origin, and it must name the candidate as simman_sha.
 //   4. It counts as succeeded when the exit code is 0, every step passed, every capture PNG exists, every
-//      step's `page_origin` (required once the usage lists --report) is an instance origin, the instance's
+//      step's `page_origin` (required once the usage lists --report; read from the run report) is an instance
+//      origin, a capture with `viewport: true` is exactly the device's viewport size and a full-page capture is
+//      the device's width and at least its height (checkCaptureSize), the instance's
 //      content hash still matches, and the text of each captured page holds none of /home/, the OS user name,
 //      the host name, /pantheon/shared/ or a line of scenarios/ui-quality/page-text-deny.txt (SEC MOD-9; on a
 //      hit its PNG is deleted). The PNGs and a capture index (C5, `data: fixture`) go to <out>/capture/.
@@ -302,15 +308,54 @@ export function checkPageOrigins(report: Record<string, unknown>, origins: reado
  * The `simman run` argv for an instance (allowlist flags only when the pinned usage lists the flag;
  * `--read-only` when `readOnly` is true, which the caller decides from the usage and the mode).
  */
-export function runArgs(o: { scenario: string; st: InstanceState; device: string; captures: string; usage: string; storageState: string | null; readOnly?: boolean }): string[] {
+export function runArgs(o: {
+  scenario: string; st: InstanceState; device: string; captures: string; usage: string; storageState: string | null; readOnly?: boolean;
+  report?: { file: string; buildId: string } | null; skipVerify?: boolean;
+}): string[] {
   const args = ['run', o.scenario, '--base-url', o.st.base_url, '--device', o.device, '--captures', o.captures, '--json'];
   if (o.storageState !== null) args.push('--storage-state', o.storageState);
   if (o.readOnly === true) args.push('--read-only');
   if (/--allow-origin\b/.test(o.usage)) for (const origin of instanceOrigins(o.st)) args.push('--allow-origin', origin);
+  if (o.report != null && /--report\b/.test(o.usage)) args.push('--report', o.report.file, '--build-id', o.report.buildId);
+  if (o.skipVerify === true) args.push('--skip-verify');
   return args;
 }
 
-interface Step { act: string; path: string | null; name: string | null }
+/** [C5] The run report names the candidate as simman_sha (its value is never repeated in a message). */
+export function checkRunReport(report: Record<string, unknown> | null, candidate: string): Record<string, unknown> {
+  if (report === null || report.schema !== 1) throw new Refusal('bad-run-report', 'the run report is missing, unreadable or not schema 1', EXIT.failed);
+  if (report.simman_sha !== candidate) throw new Refusal('bad-run-report', 'the field simman_sha of the run report is not the candidate', EXIT.failed);
+  if (report.result !== 'pass') throw new Refusal('run-failed', 'the field result of the run report is not pass', EXIT.failed);
+  return report;
+}
+
+/** The width, height and scale of a `WxH[@scale][,touch]` device. */
+export function deviceSize(device: string): { width: number; height: number; scale: number } | null {
+  const m = /^(\d+)x(\d+)(?:@(\d+(?:\.\d+)?))?(,touch)?$/.exec(device);
+  return m ? { width: Number(m[1]), height: Number(m[2]), scale: Number(m[3] ?? 1) } : null;
+}
+
+/** The pixel size in a PNG's header. */
+export function pngSize(buf: Buffer): { width: number; height: number } | null {
+  if (buf.length < 24 || buf.toString('hex', 0, 8) !== '89504e470d0a1a0a') return null;
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
+
+/**
+ * [C5] A viewport capture is exactly the device's viewport in pixels; a full-page capture is the device's
+ * width and at least its height. Refuses otherwise.
+ */
+export function checkCaptureSize(png: Buffer, kind: 'viewport' | 'full', device: string, name: string): void {
+  const d = deviceSize(device);
+  const got = pngSize(png);
+  if (d === null || got === null) throw new Refusal('capture-size', `the capture ${name}.png or the device size cannot be read`, EXIT.failed);
+  const w = Math.round(d.width * d.scale);
+  const h = Math.round(d.height * d.scale);
+  const ok = kind === 'viewport' ? got.width === w && got.height === h : got.width === w && got.height >= h;
+  if (!ok) throw new Refusal('capture-size', `the ${kind} capture ${name}.png is ${got.width}x${got.height}, not ${kind === 'viewport' ? `${w}x${h}` : `${w} wide and at least ${h} tall`}`, EXIT.failed);
+}
+
+interface Step { act: string; path: string | null; name: string | null; viewport?: boolean }
 /** The acts of a scenario's steps (from `do`), with goto paths and capture names. */
 export function scenarioSteps(doc: unknown): Step[] {
   const steps = (doc as { steps?: unknown })?.steps;
@@ -323,6 +368,7 @@ export function scenarioSteps(doc: unknown): Step[] {
       act,
       path: act === 'goto' && typeof v === 'string' ? v : null,
       name: act === 'capture' ? (typeof v === 'string' ? v : String((v as { name?: unknown })?.name ?? '')) : null,
+      ...(act === 'capture' ? { viewport: d.viewport === true } : {}),
     };
   });
 }
@@ -595,7 +641,9 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     const help = await runChild(s, { label: 'usage', worktree: wt, args: ['--help'], provider: null, keyRef: null, instance: st, timeoutMs: 60_000 });
     const usage = readFileSync(help.stdout, 'utf8');
     const hasReport = /--report\b/.test(usage);
-    const needsKey = steps.some((x) => x.act === 'vision') || !hasReport;
+    const hasSkipVerify = /--skip-verify\b/.test(usage);
+    // From SimMan PR 3 on a scenario with no `vision` step runs with --skip-verify and holds no key.
+    const needsKey = steps.some((x) => x.act === 'vision') || !hasReport || !hasSkipVerify;
     const usageReadOnly = /--read-only\b/.test(usage);
     // [review fix 5] From the PR 2 pin on, a look run or a keyed run never starts unconfined: a usage text
     // without either flag means a regressed or wrong worktree, and the run is refused, not run without it.
@@ -637,7 +685,11 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
       writeFileSync(scenarioFile, readFileSync(p.scenario, 'utf8').split(LISTENER_PLACEHOLDER).join(port), { mode: 0o600, flag: 'wx' });
       record.foreign_listener = { step: foreignStep };
     }
-    const args = runArgs({ scenario: scenarioFile, st, device: p.device, captures, usage, storageState: storage, readOnly });
+    const reportFile = join(s.dir, 'run-report.json');
+    const args = runArgs({
+      scenario: scenarioFile, st, device: p.device, captures, usage, storageState: storage, readOnly,
+      report: hasReport ? { file: reportFile, buildId: p.candidate } : null, skipVerify: hasSkipVerify && !needsKey,
+    });
     record.run_flags = args.filter((a) => a.startsWith('--'));
     // The key first: a run whose key cannot be resolved made no call and settles calls 0. Once it is held,
     // the reservation's worst case is charged before the run, so a run that ends without a report that
@@ -658,7 +710,17 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     record.report = { flowPassed: report.flowPassed, stepsPassed: report.stepsPassed, model: report.model };
     // Runner messages name a report field, never its value.
     if (run.code !== 0 || report.flowPassed !== true) throw new Refusal('run-failed', `simman run exited ${run.code}, or the report's field flowPassed is not true`, EXIT.failed);
-    checkPageOrigins(report, instanceOrigins(st), hasReport);
+    // [SEC MAJ-1] Every step's page_origin: from the run report file once SimMan writes one (stdout does not
+    // carry it), else from stdout while it is optional.
+    if (hasReport) {
+      const runReport = checkRunReport(readChildJson(s, reportFile), p.candidate);
+      checkPageOrigins(runReport, instanceOrigins(st), true);
+      const rsteps = Array.isArray(runReport.steps) ? (runReport.steps as Record<string, unknown>[]) : [];
+      record.run_report = { simman_sha: 'the candidate', result: runReport.result, read_only: runReport.read_only, skip_verify: runReport.skip_verify, steps: rsteps.length, step_images: rsteps.filter((x) => typeof x?.screenshot === 'string').length };
+      if (rsteps.length !== steps.length) throw new Refusal('bad-run-report', `the run report has ${rsteps.length} step(s), the scenario ${steps.length}`, EXIT.failed);
+    } else {
+      checkPageOrigins(report, instanceOrigins(st), false);
+    }
     // The story's own checks: the expected writes were blocked; the foreign navigation was blocked and never
     // reached its listener; under --read-only on an act instance no write spawned the stub; the job is still running.
     record.blocked = blockedOf(report).map((b) => ({ method: b.method, i: b.i, path: pathOf(String(b.url)), same_origin: originOf(String(b.url)) === new URL(st.base_url).origin }));
@@ -685,19 +747,22 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     if (st.mode === 'look') await checkState(stateFile, deps, false);
     const deny = denyStrings(deps.repoRoot);
     const capDir = join(p.out, 'capture');
-    const shots: { name: string; path: string; file: string }[] = [];
+    const shots: { name: string; path: string; file: string; kind: 'viewport' | 'full' }[] = [];
     let lastPath = '/';
     for (const step of steps) {
       if (step.act === 'goto' && step.path?.startsWith('/')) lastPath = step.path;
       if (step.act !== 'capture' || !step.name) continue;
       const png = join(captures, `${step.name}.png`);
       if (!existsSync(png)) throw new Refusal('no-capture', `the capture ${step.name}.png was not written`, EXIT.failed);
+      const kind = step.viewport === true ? 'viewport' : 'full';
+      // The image kinds of C5 exist from the SimMan that writes a run report on.
+      if (hasReport) checkCaptureSize(readFileSync(png), kind, p.device, step.name);
       const hits = await pageTextCheck(new URL(lastPath, st.base_url).href, deny);
       if (hits.length > 0) {
         rmSync(png, { force: true });
         throw new Refusal('page-text-denied', `the page ${lastPath} shows ${hits.length} denied string(s); its image was deleted`, EXIT.failed);
       }
-      shots.push({ name: step.name, path: lastPath, file: png });
+      shots.push({ name: step.name, path: lastPath, file: png, kind });
     }
     if (shots.length === 0) throw new Refusal('no-capture', 'the scenario captured no image', EXIT.failed);
 
@@ -721,7 +786,7 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
       const dest = join(capDir, relPath);
       writeFileSync(dest, readFileSync(x.file), { mode: 0o600 });
       images.push(dest);
-      return { path: relPath, sha256: sha256(readFileSync(dest)), kind: 'full', view: x.name, route: x.path, page_state: 'loaded', size, condition: 'light', scroll_stop: null };
+      return { path: relPath, sha256: sha256(readFileSync(dest)), kind: x.kind, view: x.name, route: x.path, page_state: 'loaded', size, condition: 'light', scroll_stop: null };
     });
     const index = {
       schema: 1, build_sha: null, seed_id: st.seed_id, simman_sha: p.candidate, captured_at: new Date().toISOString(),
