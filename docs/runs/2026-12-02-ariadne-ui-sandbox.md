@@ -51,8 +51,11 @@ before the crawl, in any of the 337 samples, or after it: it was neither created
   destructive and action pattern is kept; the config adds the UI's own write verbs to `actionPatterns`
   (buttons only, so same-origin links are still followed): `measure`, `cancel`, `requeue`, `enqueue`, `queue`,
   `accept`, `run again`, `resume`, `retry`, `stop`, `add rule`, `edit weight`, `keep`, `rename`. Without them the
-  default patterns would have pressed 19 write controls per member (Measure set and Re-measure set 14, Cancel
-  2, Add to queue 1, Accept 1, Resume this set 1); each press would have reached the network block, not the server.
+  default patterns would have pressed 17 write buttons per member (Measure set 6, Re-measure set 8, Cancel 2,
+  Accept 1); each press would have reached the network block, not the server. (Add to queue is already caught by
+  `blockFormSubmit`, and Resume this set is a radio button, not a write.) Two added patterns over-catch: `\bstop\b`
+  maps the "Stop after this many chunks" number field and `\bqueue\b` maps one "… · queue" region; both are only
+  left unpressed, which is safe.
 - **Wall time:** 1690 s, 14:46:13 to 15:14:23 UTC, for 723 s of crawl time (desktop 237 s, tablet 231 s, mobile
   255 s). Load pauses took 960 s: 90 s before the first state, then 270 s more in desktop (360 s in all), 330 s in
   tablet and 270 s in mobile.
@@ -81,8 +84,14 @@ before the crawl, in any of the 337 samples, or after it: it was neither created
 
 All three members found the same 30 states in the same order. The UI keeps the same controls at every width, so
 the breadth-first frontier is the same at each width. Of the 68 mapped edges per member, 36 are the scrollable
-"Members of crawl set …, created …" regions of the home page, which the `create` action pattern catches. That
-pattern is over-cautious here: those regions write nothing.
+"Members of crawl set …" regions of the home page: 35 caught by the `create` action pattern ("created …") and 1 by
+`queue`. Those patterns are over-cautious here: the regions write nothing.
+
+**For the contrast stage (`a11y-contrast-stage-report`):** `ariadne contrast` writes `<runDir>/contrast.json` by
+default and takes the lock from `ARIADNE_LOCK`, else `ARIADNE_HOME/crawl.lock` (the machine-wide one under plain
+`scripts/env.sh`). Pass `--out` to a scratch path and set `ARIADNE_LOCK` under scratch, so the kept set in
+/pantheon/shared stays unchanged and the shared lock is never taken. The build 0d0e7061 is kept reachable by the
+ref `refs/keep/uq-sandbox-build-0d0e706`.
 
 ## Route views reached
 
