@@ -35,7 +35,7 @@ import {
 import {
   canaryPassed, checkCaptureSize, checkPageOrigins, checkPinMove, checkRunReport, deniedIn, instanceOrigins, jobFileRel, pageTextCheck, parseExpectBlocked,
   pngSize, reportCalls, runArgs, scenarioSteps, VISION_STEP_CALLS, writeRunningJob,
-  callsOf, checkUsage, measuredModel, reportUsage,
+  callsOf, checkUsage, impliedCalls, measuredModel, reportUsage, usageProblem,
 } from '../scripts/ui-quality/simman-smoke.ts';
 import {
   LINE_KEYS, LedgerError, ledgerSum, parseLine, readLimits, reserve, settle, sumLines, writeCopy, type LedgerPaths,
@@ -1160,7 +1160,7 @@ else if (argv[0] === "judge") {
   const png = (pw, ph) => { const b = Buffer.alloc(24); Buffer.from("89504e470d0a1a0a0000000d49484452", "hex").copy(b); b.writeUInt32BE(pw, 16); b.writeUInt32BE(ph, 20); return b; };
   fs.mkdirSync(cap, { recursive: true });
   fs.writeFileSync(path.join(cap, "home-after-vision.png"), png(w, h));
-  const origin = new URL(at("--base-url")).origin;
+  const origin = c.pr4.origin || new URL(at("--base-url")).origin;
   if (argv.includes("--report")) {
     const file = at("--report");
     const steps = file + ".steps";
@@ -2410,6 +2410,68 @@ catch (e) { console.log(e.rule); }`;
         setControl({});
       });
     }
+
+    // ---- review fix 1: measured settling only when plausible, and only after every check
+
+    test('[review fix 1] usageProblem: the calls the steps imply, the reservation\'s calls and cost, tokens when there are calls', () => {
+      const steps = scenarioSteps(readYaml(join(REPO, 'scenarios', 'ui-quality', 'smoke', `${STORY}.yaml`)));
+      assert.equal(impliedCalls(steps, true), 2, 'a vision step: one grounding call and its verify');
+      assert.equal(impliedCalls(steps, false), 3, 'and the goto\'s verify without --skip-verify');
+      const o = { minCalls: 2, maxCalls: 40, maxUsd: 2.4, model: 'gemini-2.5-flash' };
+      assert.equal(usageProblem({ calls: 2, input_tokens: 2327, output_tokens: 39 }, o), null);
+      assert.match(String(usageProblem({ calls: 0, input_tokens: 0, output_tokens: 0 }, o)), /fewer calls/);
+      assert.match(String(usageProblem({ calls: 1, input_tokens: 5, output_tokens: 5 }, o)), /fewer calls/);
+      assert.match(String(usageProblem({ calls: 41, input_tokens: 5, output_tokens: 5 }, o)), /more calls/);
+      assert.match(String(usageProblem({ calls: 2, input_tokens: 0, output_tokens: 0 }, o)), /no input or output tokens/);
+      assert.match(String(usageProblem({ calls: 2, input_tokens: 5, output_tokens: 0 }, o)), /no input or output tokens/);
+      assert.match(String(usageProblem({ calls: 2, input_tokens: 1e15, output_tokens: 1 }, o)), /cost above the reservation/);
+      assert.equal(usageProblem({ calls: 2, input_tokens: 1, output_tokens: 1e15 }, { ...o, model: null }), null, 'an unpriced model is settled as estimated anyway');
+    });
+
+    /** The settled line of the newest smoke session, its reservation, and the ledger sum after it. */
+    const settledOf = (): { reserved: ReturnType<typeof parseLine>; settled: ReturnType<typeof parseLine>; sum: number } => {
+      const sid = String(readJson(join(newest(), 'smoke.json')).session_id);
+      const lines = ledgerText().trim().split('\n').map(parseLine).filter((l) => l.session_id === sid);
+      assert.deepEqual(lines.map((l) => l.phase), ['reserved', 'settled']);
+      return { reserved: lines[0], settled: lines[1], sum: ledgerSum(uiqPaths) };
+    };
+    const noExpect = (): string[] => pr4Args().filter((a) => a !== '--expect-usage');
+    const atReservation: [string, Record<string, unknown>, () => string[], RegExp][] = [
+      ['a run --expect-usage refuses (2 calls, 0 tokens)', { usage: { calls: 2, input_tokens: 0, output_tokens: 0 } }, () => pr4Args(), /refused \[no-usage\]/],
+      ['a vision run reporting 0 calls (no --expect-usage)', { usage: { calls: 0, input_tokens: 0, output_tokens: 0 } }, noExpect, /refused \[implausible-usage\].*fewer calls/],
+      ['a report claiming 1e15 input tokens (no --expect-usage)', { usage: { calls: 2, input_tokens: 1e15, output_tokens: 40 } }, noExpect, /refused \[implausible-usage\].*cost above the reservation/],
+    ];
+    for (const [what, pr4, args, re] of atReservation) {
+      test(`[review fix 1] ${what}: refused, no pin, settled at the whole reservation (estimated), the ledger under the ceiling`, async () => {
+        writeFileSync(pinFile, `${baseSha}\n`);
+        setControl({ usage: USAGE_PR4, pr4 });
+        const r = await runRunner('smoke', args());
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, re);
+        assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`, 'the pin moved');
+        const { reserved, settled, sum } = settledOf();
+        assert.deepEqual([settled.calls, settled.input_tokens, settled.output_tokens, settled.usd, settled.estimated], [reserved.calls, 0, 0, reserved.usd, true]);
+        assert.equal(settled.usd, 2.4);
+        assert.ok(sum < readLimits(UIQ_REPO).ceiling_usd, `the ledger sum ${sum} is over the ceiling`);
+        writeFileSync(pinFile, `${candidate}\n`);
+        setControl({});
+      });
+    }
+
+    test('[review fix 1] plausible usage, then a later check fails: the line is settled estimated, never from the report', async () => {
+      writeFileSync(pinFile, `${baseSha}\n`);
+      setControl({ usage: USAGE_PR4, pr4: { origin: 'http://127.0.0.1:3200' } });
+      const r = await runRunner('smoke', pr4Args());
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /refused \[foreign-origin\]/);
+      const { settled } = settledOf();
+      assert.equal(settled.estimated, true);
+      assert.deepEqual([settled.input_tokens, settled.output_tokens], [0, 0]);
+      assert.ok(settled.usd > 0);
+      assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`);
+      writeFileSync(pinFile, `${candidate}\n`);
+      setControl({});
+    });
 
     test('[C17] --expect-usage needs a SimMan that writes a run report', async () => {
       writeFileSync(pinFile, `${baseSha}\n`);

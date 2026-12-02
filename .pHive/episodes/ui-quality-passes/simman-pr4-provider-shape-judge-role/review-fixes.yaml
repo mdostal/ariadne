@@ -1,0 +1,73 @@
+step_id: review-fixes
+status: completed
+timestamp: "2026-12-02T14:20:00Z"
+artifacts:
+  - scripts/ui-quality/simman-smoke.ts
+  - test/ui-sandbox.test.ts
+  - "simman:engine/browser-context.mjs"
+  - "simman:engine/providers.mjs"
+  - "simman:agent/synthesize.mjs"
+  - "simman:README.md, docs/providers.md, docs/overlay-schema.md, CHANGELOG.md"
+  - "simman:engine/__tests__/phone-auth-block.test.mjs (+2), engine/__tests__/providers.test.mjs (+2), cli/__tests__/report-file.test.mjs (+3)"
+  - scenarios/ui-quality/simman.pin
+  - docs/ui-quality/spend-ledger.jsonl
+simman:
+  pr: https://github.com/firefly-events/simman/pull/6
+  pr_head_sha: dc521f6ffd17f337f88f7dfb866a44627de85fc0
+  previous_pr_head: b46c245f54126413510b449c09a9a035d0111eed
+  integration_head: 59fb947feae171adc1a5ac3e1de08cf6cc09f110
+  previous_pin: 92a3e7c4f65465a0f700543d75a643a7658bb377
+  merge: "git merge --no-ff feat/provider-return-shape; parents 92a3e7c and dc521f6"
+  pr_body: "a 'Review fixes' section and the new test count added; public check clean on the body file before gh pr edit 6 --body-file"
+fixes:
+  - n: 1
+    severity: major
+    fix: "simman-smoke.ts: the report's usage is no longer copied into the reservation when the report is read. usageProblem() checks it: calls at least impliedCalls() (a vision step 2: one grounding call and its verify; a native step 1, or 0 under --skip-verify), at most the reservation's calls, input and output tokens above 0 when calls are above 0, and (for a priced model) a cost no higher than the reservation. Implausible usage sets the reservation's calls to the whole reservation, lets --expect-usage refuse first, else refuses implausible-usage; no pin. Plausible usage is applied only at 5b, after every check passed; any earlier refusal settles estimated at the worst case."
+    tests:
+      - "[review fix 1] usageProblem: the calls the steps imply, the reservation's calls and cost, tokens when there are calls"
+      - "[review fix 1] a run --expect-usage refuses (2 calls, 0 tokens): refused, no pin, settled at the whole reservation (estimated), the ledger under the ceiling"
+      - "[review fix 1] a vision run reporting 0 calls (no --expect-usage): refused, no pin, settled at the whole reservation (estimated), the ledger under the ceiling"
+      - "[review fix 1] a report claiming 1e15 input tokens (no --expect-usage): refused, no pin, settled at the whole reservation (estimated), the ledger under the ceiling"
+      - "[review fix 1] plausible usage, then a later check fails: the line is settled estimated, never from the report"
+  - n: 2
+    severity: minor
+    fix: "SPECULATION_RULES_OFF: self() always checks the changed node's parent; wraps the outerHTML setter, DocumentType before/after/replaceWith, and moveBefore on Element, Document and DocumentFragment (removed from Node.prototype, where it does not exist). README lists exactly the routes covered."
+    browser_switch: "none works in Chromium 1248 (Playwright 1.64): --disable-blink-features=SpeculationRules(,SpeculationRulesPrefetchFuture); --disable-features= Prerender2, SpeculationRulesPrefetchFuture, PreloadingConfig, SpeculationRulesPrefetchProxy, PrefetchUseContentRefactor, Prefetch, PrefetchNewLimits, PrefetchReusable, Prerender2MainFrameNavigation, Prerender2NewTabPageTriggers, Preloading, PreloadingHeuristicsMLModel, SpeculationRules, NoStatePrefetch, SpeculationRulesPrefetchWithSubresources, PrefetchProxy, PrerenderUntilScript; and the 'Preload pages' preference (net.network_prediction_options 2 and 3) through a persistent profile. Each still prefetched and prerendered to an unlisted loopback origin, like the no-flag control. The page script stays the only layer."
+    tests:
+      - "[SEC] --read-only --allow-origin: speculation rules exposed through an element child of a script, or put in place of <html> through the doctype, never prefetch an unlisted origin (nine routes, real Chromium)"
+      - "control: without an origin allowlist the element-child and doctype pages do prefetch from B (the routes are live)"
+    negative_control: "self() reverted to parent-only-for-non-elements and the DocumentType wrap removed: the [SEC] test fails with all nine routes reaching B; restored"
+  - n: 3
+    severity: minor
+    fix: "providers.mjs: versionOf keeps only ^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$; askVision nulls model_version when redactKey(model_version, providerKeys(cfg)) changes it."
+    tests: ["model_version keeps a model name and drops anything else", "a model version that echoes the key, whole or in part, comes back null"]
+  - n: 4
+    severity: nit
+    fix: "CONTROL_RE uses \\p{C} (adds Cs, Co, Cn); QUERY_PAIR_RE's pair start includes #."
+    tests: ["[PR 4 review] a fragment pair after a bracket, in //host#token= or bare, keeps its name only", "[PR 4 review] console text loses private-use, unassigned and lone-surrogate code points"]
+  - n: 5
+    severity: nit
+    fix: "agent/synthesize.mjs: the reply text is passed through redactKey(…, providerKeys(cfg)) before it is parsed or kept as lastRaw, which cli/synthesize.mjs prints as 'last model output'."
+    tests: ["[PR 4 review] a synthesis reply that echoes the key is redacted before it is kept or printed"]
+  - n: 6
+    severity: nit
+    fix: "not changed (the reviewer asked for none)"
+pushes:
+  - {refspec: "HEAD:refs/heads/feat/provider-return-shape", kind: "fast-forward b46c245..dc521f6, no force", guard_check: held, public_check: "--range b46c245..dc521f6 --ref refs/heads/feat/provider-return-shape clean before the push; the hook's check clean"}
+  - {refspec: "HEAD:refs/heads/integration/judge", kind: "fast-forward 92a3e7c..59fb947 (merge commit), no force", guard_check: held, public_check: "--range 92a3e7c..59fb947 --ref refs/heads/integration/judge clean before the push; the hook's check clean"}
+remote_tags: "v0.1.1 1da9d33 and v0.2.0 c15b52f only, before and after each push; main c7d8643 unchanged"
+pin_move: "59fb947 descends from 92a3e7c, reachable from origin/integration/judge after a fetch; version 0.2.0 on dc521f6 and 59fb947; git diff c7d8643..59fb947 -- package.json package-lock.json empty; npm ci --ignore-scripts with PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 in the smoke run's step 1"
+smoke:
+  why: "the speculation-rules script runs in every page of the smoke run under --allow-origin, so its runtime behaviour changed"
+  session: simman-pr4-provider-shape-judge-role-20261202T141029Z-8bc15059
+  instance: "start --build d211bca --mode look (no file under ui/ or src/ changed since d211bca), passed with --state, stopped after"
+  exit: 0
+  result: "npm test 448/448 with the canary; simman run exit 0 in 15.2 s, 3/3, flags --read-only --allow-origin --report --build-id --skip-verify; usage calls 2, input 2327, output 36 (plausible, applied after every check); env checks 30 reads, no holder"
+  spend: {reserved_usd: 2.40, settled_usd: 0.000788, estimated: false, ledger_sum_before: 0.905034, ledger_sum_after: 0.905822}
+commands:
+  - {cmd: "lane-env.sh ops npm --prefix <feat/provider-return-shape> test @dc521f6", exit: 0, pass: "397/397"}
+  - {cmd: "lane-env.sh ops npm --prefix <integration-judge> test @59fb947", exit: 0, pass: "448/448, judge canary passed"}
+  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts", exit: 0, pass: "74/74"}
+  - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, pass: "12/12"}
+  - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}
+  - {cmd: "probes flags.mjs, prefs.mjs (real Chromium, 127.0.0.1 listeners)", exit: 0}

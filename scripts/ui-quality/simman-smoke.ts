@@ -49,7 +49,10 @@
 //      a vision step counts 10: 3 tap attempts of up to 3 grounding calls, and a verify; a native step counts 1,
 //      or 0 under --skip-verify) before step 3, and its `settled` line of kind `smoke` after. From SimMan PR 4
 //      on the run report carries `usage`: the settled line then holds those measured calls and tokens, priced
-//      by ledger.ts (`estimated: false`). Before it (no `usage`), or when the model has no price, the line is
+//      by ledger.ts (`estimated: false`), but only once every check has passed and only when they are
+//      plausible (usageProblem: at least the calls the steps imply, at most the reservation's calls, tokens
+//      when there are calls, a cost within the reservation); implausible usage fails the run and settles the
+//      whole reservation. Before PR 4 (no `usage`), when the model has no price, or on any refusal, the line is
 //      estimated: the worst-case calls of the steps the report accounts for. The whole reservation stands when
 //      the report is missing or does not account for every step. A run that holds no key appends only a
 //      settled line with calls 0.
@@ -385,6 +388,31 @@ export function checkUsage(report: Record<string, unknown>): void {
   if (u === null || u.calls < 1 || u.input_tokens < 1 || u.output_tokens < 1) {
     throw new Refusal('no-usage', 'the field usage of the run report does not show a call with input and output tokens', EXIT.failed);
   }
+}
+
+/**
+ * The fewest model calls a run of these steps makes: a vision step at least one grounding call and its verify;
+ * a native step but capture one verify, or none under --skip-verify.
+ */
+export function impliedCalls(steps: readonly Step[], skipVerify = false): number {
+  return steps.reduce((n, s) => n + (s.act === 'vision' ? 2 : s.act === 'capture' || skipVerify ? 0 : 1), 0);
+}
+
+/**
+ * [review fix 1] Why a run report's usage cannot settle a ledger line, or null when it can: fewer calls than the
+ * steps imply or more than the reservation allowed, calls with no input or output tokens, or (when the model has
+ * a price) a cost above the reservation.
+ */
+export function usageProblem(
+  u: { calls: number; input_tokens: number; output_tokens: number },
+  o: { minCalls: number; maxCalls: number; maxUsd: number; model: string | null },
+): string | null {
+  if (u.calls < o.minCalls) return `fewer calls than the ${o.minCalls} its steps imply`;
+  if (u.calls > o.maxCalls) return 'more calls than the reservation allowed';
+  if (u.calls > 0 && (u.input_tokens < 1 || u.output_tokens < 1)) return 'calls with no input or output tokens';
+  const usd = o.model === null ? null : priceOf(o.model, u.input_tokens, u.output_tokens);
+  if (usd !== null && usd > o.maxUsd) return 'a cost above the reservation';
+  return null;
 }
 
 /**
@@ -739,10 +767,14 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     // 5a. reserve
     const calls = needsKey ? callsOf(steps, skipVerify) : 0;
     const reserved = Math.max(calls, 1) * ATTEMPTS;
+    let reservedUsd = 0;
+    // The run report's usage, and whether it may settle the line (set once the report is read).
+    let measured: { usage: { calls: number; input_tokens: number; output_tokens: number }; model: string; usd: number } | null = null;
     if (needsKey) {
       const res = reserve(deps.ledger, { story: p.story, kind: 'smoke', provider: 'google', model: 'gemini-2.5-flash', calls: reserved, sessionId: id });
       s.reservation = { session_id: id, kind: 'smoke', provider: 'google', model: 'gemini-2.5-flash', settled: false, calls: 0, input: 0, output: 0, usd: 0, estimated: true };
       record.reserved_usd = res.line.usd;
+      reservedUsd = res.line.usd;
       deps.say(`step 5: reserved USD ${res.line.usd.toFixed(4)} (${Math.max(calls, 1) * ATTEMPTS} worst-case calls)`);
     }
 
@@ -787,14 +819,22 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     // carry it), else from stdout while it is optional.
     if (hasReport) {
       const runReport = checkRunReport(readChildJson(s, reportFile), p.candidate, basename(reportFile));
-      // The measured usage settles the line (estimated false) when the report accounts for every step and the
-      // model has a price; otherwise the worst case above stands.
+      // [review fix 1] The report's usage is a claim from the child. It settles the line (estimated false) only
+      // when it is plausible and, below, only once every check has passed. Usage that is not plausible settles
+      // the whole reservation (the worst case it allowed) and fails the run; until the end, any refusal settles
+      // at the worst case too.
       const used = reportUsage(runReport);
       const priced = measuredModel(runReport);
       record.usage = used;
-      if (s.reservation && counted !== null && used !== null && priced !== null) {
-        const usd = priceOf(priced, used.input_tokens, used.output_tokens) ?? 0;
-        Object.assign(s.reservation, { model: priced, calls: used.calls, input: used.input_tokens, output: used.output_tokens, usd, estimated: false });
+      if (used !== null && s.reservation) {
+        const problem = usageProblem(used, { minCalls: impliedCalls(steps, skipVerify), maxCalls: reserved, maxUsd: reservedUsd, model: priced });
+        if (problem !== null) {
+          s.reservation.calls = reserved;
+          record.usage_problem = problem;
+          if (p.expectUsage === true) checkUsage(runReport);
+          throw new Refusal('implausible-usage', `the field usage of the run report is not plausible (${problem}); settled at the reservation`, EXIT.failed);
+        }
+        if (counted !== null && priced !== null) measured = { usage: used, model: priced, usd: priceOf(priced, used.input_tokens, used.output_tokens) ?? reservedUsd };
       }
       if (p.expectUsage === true) checkUsage(runReport);
       checkPageOrigins(runReport, instanceOrigins(st), true);
@@ -849,7 +889,10 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     }
     if (shots.length === 0) throw new Refusal('no-capture', 'the scenario captured no image', EXIT.failed);
 
-    // 5b. settle (also done by closeSession on any failure above)
+    // 5b. settle (also done by closeSession on any failure above): measured figures only now, after every check.
+    if (s.reservation && measured !== null) {
+      Object.assign(s.reservation, { model: measured.model, calls: measured.usage.calls, input: measured.usage.input_tokens, output: measured.usage.output_tokens, usd: measured.usd, estimated: false });
+    }
     const r5 = s.reservation;
     s.reservation = null;
     if (r5) {

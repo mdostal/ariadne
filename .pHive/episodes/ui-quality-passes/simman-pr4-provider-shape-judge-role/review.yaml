@@ -1,0 +1,152 @@
+step_id: review
+status: failed
+timestamp: "2026-12-02T13:55:00Z"
+verdict: NEEDS_FIXES
+round: 1
+reviewed:
+  simman_pr: https://github.com/firefly-events/simman/pull/6
+  pr_head: b46c245f54126413510b449c09a9a035d0111eed
+  pr_base: "feat/report-evidence 281a42149353f7be4687ffa28e7da97576b281fe"
+  integration_head: 92a3e7c4f65465a0f700543d75a643a7658bb377
+  ariadne: "uq/simman-pr4-provider-shape-judge-role f2071bd (lane ops), pin 92a3e7c"
+method: >-
+  Security review. Stand-in keys only (not shaped like any provider's key); every provider call answered by a
+  faked fetch; no model call; nothing pushed or commented. Probes: p1-keys (askVision per adapter with the key
+  echoed in every response field, thrown errors, judge config, and a real-Chromium simman run with a vision step
+  under --read-only --allow-origin --report with the key echoed in replies, model version, usage and an error),
+  p2-spec (speculation-rules routes in real Chromium 156, allowlist and control), p3-text (evidenceText pure and
+  through a real-Chromium run), p4-judge (judge settings isolation), and a copy of test/ui-sandbox.test.ts with
+  four extra ledger probes run through the stand-in SimMan. Probe files deleted after the review.
+summary: >-
+  The SimMan side holds: the return shape, the judge role, usage in the report, the fixed hosts and the key
+  redaction in thrown errors, why and actError. npm test passes at b46c245 (390/390) and at 92a3e7c (441/441).
+  The remote, the tags and the package files are unchanged, and the public check is clean.
+  One major finding is on the Ariadne side. simman-smoke.ts writes the report's usage into the reservation before
+  --expect-usage and the later checks run. A run that is refused for having calls but no tokens therefore
+  settles a measured USD 0 (estimated false) for those calls. The report's figures also replace the worst case
+  with no floor and no cap. The folded-in speculation-rules fix covers its three named routes, but nine other
+  routes still prefetch an unlisted origin.
+attack_table:
+  held:
+    - "key in model_version, usage fields (strings), reply text, a thrown fetch error, a bare thrown string, an upper-cased middle fragment, an HTTP 401 body, a 200 non-JSON body: no key or 8-char piece in the run report, the .steps names, stdout or stderr (real-Chromium run, 9 faked calls)"
+    - "stdout why/actError: 'verify-error: upstream said [REDACTED]', 'saw [REDACTED] / [REDACTED] / standin' (a 7-char prefix stays, below KEY_FRAGMENT by design)"
+    - "usage fields carrying the key as a string become 0; negative, NaN, Infinity and string numbers become 0"
+    - "each hosted call goes to its fixed host with no query string and the key in one header (x-goog-api-key, x-api-key, Authorization)"
+    - "simman run with judge: anthropic and no ANTHROPIC key: exit 0, no call to the judge host, the key is not asked for (only grounding and verify are checked; run passes no judge block to the engine)"
+    - "judge block with endpoint for google, gemini, anthropic, openai: rejected before any call; host/baseURL/url/apiKey keys in a judge block are ignored (build reads none of them); provider 'Google' (case) or 'openai-compat' gets no key and no host"
+    - "judge temperature/thinking/maxTokens reach the judge only (p4)"
+    - "speculation rules: document.write while parsing, after document.open, Text.splitText, the iframe realm's pristine write called on the parent document, the iframe realm's appendChild: 0 hits at B; the control reached B for each live route"
+    - "console text in real Chromium (UTF-8 page): tag block, U+2028/2029, variation selectors (FE0F and the E0100 block used for ASCII smuggling) removed"
+    - "PR 3 finding 3 forms: path with brackets/quote before the query, NBSP, scheme-relative //h/?q=, unparseable URL with credentials, token-as-username: redacted"
+    - "5 x 100 KB failed and 5 x 100 KB blocked URLs: each cut to 2,048; the report is 46 KB"
+    - "--expect-usage refuses a report with no usage or with calls but 0 tokens (exit 4, no-usage); missing usage settles at the worst case; negative, fractional or non-integer usage is refused by checkRunReport"
+  failed:
+    - "--expect-usage refusal (calls 2, tokens 0): the settled line is calls 2, usd 0, estimated false (finding 1)"
+    - "without --expect-usage: a vision run reporting calls 0 settles usd 0 and moves the pin; 9 calls with 1 token each settle usd 0.000003 (finding 1)"
+    - "usage input_tokens 1e15: settled usd 300,000,000; the next reservation is refused over-ceiling for good (finding 1)"
+    - "speculation rules through DocumentType after/replaceWith (script as document element), and through an element child of a script: replaceWith, before, after, insertAdjacentText, insertAdjacentHTML, outerText, outerHTML. GET prefetch reached unlisted B under --read-only --allow-origin in all 9; the control reached B too (finding 2)"
+    - "model_version is returned as the provider sent it (the key, verbatim, when echoed); run drops it, PR 5 will report it (finding 3)"
+    - "console text keeps: a fragment token after a bracket or in //h/cb#access_token=, a bare '#k=v', a percent-encoded URL, 'user:pw@host' with no scheme, a query name, private-use, unassigned tag-block and lone-surrogate code points (finding 4)"
+findings:
+  - id: 1
+    severity: major
+    where: "scripts/ui-quality/simman-smoke.ts:797-799 (runSmoke, measured settle); :360 (checkRunReport usage)"
+    issue: >-
+      The reservation takes the report's usage (estimated false) before checkUsage, checkPageOrigins and the
+      capture checks run. On any later refusal, closeSession settles that state. A run that --expect-usage
+      refuses because it shows calls but no tokens is recorded as measured USD 0 for those calls. The plan's
+      rule (C14, MAJ-4) is the worst case when spend is unknown. Without --expect-usage the report's figures
+      replace the worst case with no floor: a vision run reporting calls 0 settles 0 and moves the pin. The
+      figures also have no cap: 1e15 tokens settle USD 3e8, which leaves the append-only host ledger over the
+      ceiling and refuses every later reservation.
+    fix: >-
+      Assign the measured figures only after every check has passed (just before 5b), and only when they are
+      plausible. Calls must be at least the calls the report's steps imply (a vision-verify step means at least
+      one grounding and one verify call; a native step with verify means one). Input and output tokens must be
+      above 0 when calls are above 0. The measured USD must not exceed the reservation. Otherwise settle at the
+      worst case (estimated true). Add three tests to the PR 4 block: the --expect-usage refusal settles at the
+      worst case, a calls-0 vision report settles at the worst case, and a huge token count settles at the
+      reservation with nothing over the ceiling.
+  - id: 2
+    severity: minor
+    where: "simman:engine/browser-context.mjs:394 (self), :415-431 (wrap lists); README.md:185-192"
+    issue: >-
+      self() checks the parent only for a non-element node. An element child of a script
+      (s.append(RULES, <b>); setAttribute type; b.replaceWith(' ')) therefore re-prepares the script through
+      replaceWith, before, after, insertAdjacentText, insertAdjacentHTML, outerText and the unwrapped outerHTML
+      setter. DocumentType.prototype after and replaceWith are not wrapped: with <html> removed, a ready rule set
+      becomes the document element. A GET prefetch reached unlisted B under both flags in all nine routes. The
+      README says rules 'added by script through the DOM methods that insert nodes' are made inert, which these
+      routes contradict, though its closing caveat holds. moveBefore is wrapped on Node.prototype, where it does
+      not exist (it lives on Element, Document and DocumentFragment); its routes were not live in Chromium 156.
+    fix: >-
+      In self(), always sweep n.parentNode (off() is a no-op for anything but a script). Wrap DocumentType before,
+      after and replaceWith, and the Element outerHTML setter. Move the moveBefore wrap to Element, Document and
+      DocumentFragment. Add the element-child and doctype routes to the real-Chromium test and its control.
+      Better still, check for a Chromium launch switch that turns speculation rules off, since the
+      wrapper list has missed routes in each of three reviews.
+  - id: 3
+    severity: minor
+    where: "simman:engine/providers.mjs:219 (versionOf)"
+    issue: >-
+      model_version is any string up to 200 characters and is not passed through redactKey. A provider (or a test
+      double) that echoes the key in model or modelVersion hands it back verbatim. simman run drops the field
+      today, but C4 makes it the judge report's model.reported in PR 5.
+    fix: >-
+      Accept only a model-name shape (for example ^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$), else null. In
+      askVision, also null it when redactKey(model_version, providerKeys(cfg)) changes it. Add a test with the
+      key in model and modelVersion.
+  - id: 4
+    severity: nit
+    where: "simman:engine/browser-context.mjs:272 (CONTROL_RE), :277 (QUERY_PAIR_RE)"
+    issue: >-
+      Console text and page errors keep a fragment value after a bracket or in a scheme-relative URL
+      ('#access_token=' is where the OAuth implicit flow puts its token), a bare '#k=v', a percent-encoded URL,
+      'user:pw@host' with no scheme, and query names (the documented rule; PR 3 nit 6). They also keep
+      private-use (Co), unassigned tag-block (Cn) and lone-surrogate (Cs) code points. This is page text, not
+      the key.
+    fix: "Add # to the pair-start class of QUERY_PAIR_RE; widen CONTROL_RE to \\p{C} (Cc, Cf, Cs, Co, Cn)."
+  - id: 5
+    severity: nit
+    where: "simman:agent/synthesize.mjs:207-228, cli/synthesize.mjs:212"
+    issue: "The synthesis reply text, and lastRaw printed to stderr as 'last model output', are not passed through redactKey. ask() redacts them in the engine for why/actError, on the same reasoning. This predates the PR and is outside simman run."
+    fix: "redactKey(raw, providerKeys(cfg)) before lastRaw and lastErr keep it."
+  - id: 6
+    severity: nit
+    where: "simman:engine/providers.mjs (redactKey)"
+    issue: "A key split by a separator every 6 or fewer characters (for example a hyphen) is not caught. Only a provider or model echo could produce one, and the model does not know the key."
+    fix: "None needed; optionally also compare the text with separators stripped."
+observations:
+  - "document.write and writeln refuse under --allow-origin only. A page that writes markup while parsing loses that content, and its inline script throws NotAllowedError, so a legacy page behaves differently under the allowlist. The README says so. The Ariadne UI uses neither (grep of ui/app, ui/lib, ui/proxy.ts), and the real smoke run passed under both flags."
+  - "AC 2 vs AC 4/5: the one existing test that changed (report-file '[SEC MAJ-1] ... and no usage', title plus 4 assertions) asserted what AC 4 and AC 5 reverse. git diff -U0 of every test file shows removals in that test only. The builder named the conflict in research.yaml and the PR body."
+  - "The PR diff (gh pr diff 6) is byte-identical to git diff 281a421..b46c245. The merge 92a3e7c adds the same content to c7b23e3 (only hunk offsets in cli/run.mjs differ)."
+  - "The real smoke run (session ...132931Z-c1de681a): report keys are exactly C5 plus usage {2, 2327, 39}; models include judge; simman_sha is the candidate; read_only and skip_verify are true; 3 page_origins are the instance; steps/NN.png. Ledger: reserved 2.40, then settled 0.000796 (estimated false), matching gemini-2.5-flash prices. The host file is 0600 and equals the committed copy."
+  - "Finding 1 needs no SimMan push: the fix is in lane-ops (simman-smoke.ts and its tests). The real smoke line is plausible and need not be redone."
+acceptance_criteria:
+  - {ac: 1, result: pass, how: "p1: each adapter returns {text, usage, model_version}; providers.test return-shape tests; odd values handled (see finding 3 for model_version content)"}
+  - {ac: 2, result: pass, how: "grep of callers: ask() and synthesize read .text; the prototype judge has its own call; one existing test changed because AC 4/5 contradict it (observation)"}
+  - {ac: 3, result: pass, how: "p4: judge provider, model, temperature, thinking and maxTokens on the judge only; config tests 303-368"}
+  - {ac: 4, result: pass, how: "p1 run: models.judge = claude-sonnet-4-6, no key or piece in report/stdout/stderr/.steps; canary tests at both SHAs"}
+  - {ac: 5, result: pass, how: "p1 run: usage {9, 800, 56} = faked calls incl. 1 failed; real smoke report {2, 2327, 39}; report-file usage tests"}
+  - {ac: 6, result: pass, how: "lane-env.sh ops npm test at b46c245: 390/390"}
+  - {ac: 7, result: pass, how: "smoke session files: exit 0, usage non-zero, reserved then settled measured line in the host ledger, copy == host (but see finding 1 for the failure paths of the same code)"}
+  - {ac: 8, result: pass, how: "pin = 92a3e7c; npm test 441/441 there; PR 6 OPEN on feat/report-evidence; parents c7b23e3 and b46c245; ls-remote integration/judge = 92a3e7c, c7b23e3 its ancestor"}
+  - {ac: 9, result: pass, how: "public check clean on 281a421..b46c245, c7b23e3..92a3e7c, c7d8643..92a3e7c, the title and body and the ref; tags v0.1.1 and v0.2.0 only"}
+  - {ac: 10, result: pass, how: "not triggered (one PR)"}
+  - {ac: "11 SEC MAJ-3", result: pass, how: "p1: fixed hosts, no query, key in a header for all three plus local; hosted judge endpoint rejected; no config key changes a host; unit tests 338, 346"}
+  - {ac: "12 SEC MOD-3", result: pass, how: "simman-smoke.ts:677 npm ci --ignore-scripts with PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 (:592) and the session's npm-ci.log; 92a3e7c descends from c7b23e3 and is on the remote; package diff c7d8643..92a3e7c empty"}
+  - {ac: "13 SEC MOD-7", result: pass, how: "version 0.2.0 on b46c245 and 92a3e7c; refspecs and tags before/after in integrate.yaml; ls-remote matches"}
+  - {ac: "14 SEC MOD-8", result: pass, how: "public check rerun; the body holds no smoke output and no ledger figure"}
+  - {ac: "15 SEC MOD-8", result: pass, how: "git diff --diff-filter=A 281a421..b46c245: no added file; no image"}
+  - {ac: "16 SEC MIN-5", result: pass, how: "PR text describes the change (--allow-origin is unreleased); owner-decisions.md MIN-5 entry state open"}
+commands:
+  - {cmd: "lane-env.sh ops npm --prefix simman/feat/provider-return-shape test (b46c245)", exit: 0, result: "390/390, 0 skipped"}
+  - {cmd: "lane-env.sh ops npm --prefix simman/pin-92a3e7c test (92a3e7c)", exit: 0, result: "441/441, 0 skipped, judge canary passed"}
+  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts", exit: 0, result: "69/69"}
+  - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, result: "12/12"}
+  - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}
+  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home <scratch copy of ui-sandbox.test.ts + 4 ledger probes>", exit: 0, result: "73/73 (probes print, do not assert)"}
+  - {cmd: "simman-guard simman-public-check.ts --range 281a421..b46c245 / c7b23e3..92a3e7c / c7d8643..92a3e7c; --text body --text title; --ref refs/heads/feat/provider-return-shape", exit: 0}
+  - {cmd: "gh pr view 6 --json title,body,commits,files,...; gh pr diff 6 (read-only)", exit: 0}
+  - {cmd: "git ls-remote origin (/pantheon/code/simman)", exit: 0}
+  - {cmd: "probes p1-keys, p2-spec (3 route sets), p3-text (x2), p4-judge", exit: 0}
