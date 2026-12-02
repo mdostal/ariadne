@@ -136,6 +136,7 @@
 #   port-out-of-range        --port outside 3310 to 3399 (3200 and 3301 to 3309 included)
 #   port-in-use              --port N has a listener, a live instance or another start holding its lock
 #   no-free-port             no port from 3310 to 3399 is free
+#   port-locks-not-private   the host-wide port-lock folder is a link, not a folder, not ours or not 0700
 #   root-outside-pantheon    the sandbox root does not resolve under /pantheon/, has characters other than
 #                            [A-Za-z0-9._/-], or lies under /pantheon/shared/
 #   root-overlaps-home       the sandbox root is inside the caller's ARIADNE_HOME or ARIADNE_RUNS, or holds it
@@ -1247,6 +1248,7 @@ CREATED=0
 SERVER_PID=""
 STARTED=0
 LOCK_FD=""
+HOST_LOCK_FD=""
 
 start_cleanup() {
   local rc=$?
@@ -1263,19 +1265,40 @@ start_cleanup() {
   exit "$rc"
 }
 
-# Tries the kernel lock of one port; on success LOCK_FD holds it.
+# Port locks are host-wide as well as per root: two starts under different roots (two lanes' test roots,
+# or a test root and the default one) could otherwise both pick a port while each is still populating,
+# before anything listens, and the second one's readiness probe would reach the other's server. The
+# host lock lives at one fixed private folder, whatever the root.
+HOST_PORT_LOCKS=/pantheon/scratch/ariadne/ui-sandbox-ports
+
+# Tries the kernel locks of one port, the host-wide one first; on success HOST_LOCK_FD and LOCK_FD hold them.
 take_lock() {
-  local f="$ROOT/i-$1.lock"
+  local h="$HOST_PORT_LOCKS/$1.lock" f="$ROOT/i-$1.lock"
+  if [ ! -e "$HOST_PORT_LOCKS" ]; then (umask 077 && mkdir -p -- "$HOST_PORT_LOCKS") || return 1; fi
+  if [ -L "$HOST_PORT_LOCKS" ] || [ ! -d "$HOST_PORT_LOCKS" ] || [ ! -O "$HOST_PORT_LOCKS" ] \
+    || [ -n "$(find "$HOST_PORT_LOCKS" -maxdepth 0 -perm /077 2>/dev/null)" ]; then
+    die port-locks-not-private "$HOST_PORT_LOCKS must be a real folder of this user with mode 0700"
+  fi
+  if [ -L "$h" ] || { [ -e "$h" ] && [ ! -f "$h" ]; }; then return 1; fi
   if [ -L "$f" ] || { [ -e "$f" ] && [ ! -f "$f" ]; }; then return 1; fi
+  exec {HOST_LOCK_FD}>>"$h"
+  if ! flock -n "$HOST_LOCK_FD"; then
+    exec {HOST_LOCK_FD}>&-
+    HOST_LOCK_FD=""
+    return 1
+  fi
   exec {LOCK_FD}>>"$f"
   if flock -n "$LOCK_FD"; then return 0; fi
-  exec {LOCK_FD}>&-
+  exec {LOCK_FD}>&- {HOST_LOCK_FD}>&-
   LOCK_FD=""
+  HOST_LOCK_FD=""
   return 1
 }
 drop_lock() {
   if [ -n "$LOCK_FD" ]; then exec {LOCK_FD}>&-; fi
+  if [ -n "$HOST_LOCK_FD" ]; then exec {HOST_LOCK_FD}>&-; fi
   LOCK_FD=""
+  HOST_LOCK_FD=""
 }
 
 # The rule an existing folder breaks, or nothing: <root>/i-<port> must be a real folder and its home/
@@ -1549,7 +1572,7 @@ cmd_start() {
     if [ -n "$browsers" ]; then gen_env+=(PLAYWRIGHT_BROWSERS_PATH="$browsers"); fi
     note "populating $INST/runs with ui/e2e/fixtures/make-runs.ts"
     if ! (
-      exec {LOCK_FD}>&-
+      exec {LOCK_FD}>&- {HOST_LOCK_FD}>&-
       cd -- "$REPO"
       exec env -i "${gen_env[@]}" timeout 1200 "$NODE" --import tsx ui/e2e/fixtures/make-runs.ts "$INST/runs"
     ) >"$INST/populate.log" 2>&1 </dev/null; then
@@ -1620,7 +1643,7 @@ cmd_start() {
   # 9. The server, as the leader of its own process group, bound to 127.0.0.1. Its folder is entered with
   #    cd -P and compared once more, so a link swapped in after the guard is not followed.
   (
-    exec {LOCK_FD}>&-
+    exec {LOCK_FD}>&- {HOST_LOCK_FD}>&-
     cd -P -- "$build" && [ "$(pwd -P)" = "$build" ] || {
       echo "$PROG: refused [server-not-in-build]: $build resolves to $(pwd -P) at the server's start" >&2
       exit 1

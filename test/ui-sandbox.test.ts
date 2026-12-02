@@ -661,6 +661,25 @@ describe('ui-sandbox perf instances on local-real data', () => {
     assert.equal(run(['stop', join(s.instance, 'state.json')]).status, 0);
   });
 
+  test('host-wide port lock: a port another root\'s start holds is refused, whatever this root is', async () => {
+    const [n] = freePorts(1);
+    // Another start, under another root, holding port n while it populates: its host-wide lock is all
+    // that shows (nothing listens yet). This root's own per-root lock for n is free.
+    const hostLock = join('/pantheon/scratch/ariadne/ui-sandbox-ports', `${n}.lock`);
+    mkdirSync(dirname(hostLock), { recursive: true, mode: 0o700 });
+    // Its own process group, so the kill below also ends the sleep that inherits the lock.
+    const holder = spawn('flock', ['-n', hostLock, 'sleep', '60'], { stdio: 'ignore', detached: true });
+    try {
+      await new Promise((r) => setTimeout(r, 500));
+      assert.equal(holder.exitCode, null, 'the stand-in holder did not take the lock');
+      const before = instancePorts();
+      assertRefused(run([...perf, '--port', String(n)]), 'port-in-use', before);
+      assert.ok(!existsSync(join(ROOT, `i-${n}`)));
+    } finally {
+      if (holder.pid) process.kill(-holder.pid, 'SIGKILL');
+    }
+  });
+
   test('AC19 [SEC MOD-10]: a dead instance\'s folder is removed before its port is reused', () => {
     const [k] = freePorts(1);
     const inst = join(ROOT, `i-${k}`);
