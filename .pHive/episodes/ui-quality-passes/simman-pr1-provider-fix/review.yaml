@@ -1,0 +1,61 @@
+step_id: review
+status: passed
+timestamp: "2026-12-02T10:16:37Z"
+verdict: needs_optimization
+reviewer: security review (Hive reviewer, plan ui-quality-passes)
+reviewed:
+  pr: "firefly-events/simman#3, feat/provider-defaults 967ddc6 against main c7d8643"
+  integration: "integration/judge a8715c4 = --no-ff merge of c81d15e and 967ddc6 (diff c81d15e..a8715c4 == diff c7d8643..967ddc6)"
+  ariadne: "uq/simman-pr1-provider-fix da16b80, d76640b on 46fac50 (lane-ops)"
+summary: >-
+  Public content is clean. The PR title, body (with the CodeRabbit block), commit messages and authors
+  were read, and the gh pr diff is byte-identical to the local c7d8643..967ddc6 diff. simman-public-check
+  exits 0 on c7d8643..967ddc6, on c81d15e..a8715c4, on the ref name and on the PR text. The remote is
+  intact: the only tags are v0.1.1 and v0.2.0; main is c7d8643; integration/judge is a8715c4 and descends
+  from c81d15e; package.json and the lock are unchanged; the version is 0.2.0 on all four commits. npm test
+  holds at 967ddc6 (265 of 265) and at a8715c4 (316 of 316). Only import lines of the old tests changed.
+  The hosted hosts are fixed, the key goes in a header only, and doctor printed no marker value (probed
+  through the full doctor() with all five variables set). The ledger was reserved (0.24) before it was
+  settled (1 call, 0.06), the host copy equals the committed copy, the sum is 0.544238 of 100, and no
+  reservation is left open. readPin and checkWorktree(lockHash) accept a8715c4. Scenario lint 12 of 12;
+  typecheck 0. The findings are improvements. The error-reason key filter can be bypassed with a partial
+  or case-changed key, which contradicts the public docs' claim. Per-role maxTokens is documented but
+  never read. The pre-push hook's --check is bound to the plan worktree path.
+findings:
+  - "MINOR simman:engine/providers.mjs:114: errorReason drops a reason only when it contains the whole key or is a substring of it. Probes leaked 'bad_'+24 key chars, a lowercased 39-char Google-shaped key, 'e'+63 chars of a long key, and a key fragment in a top-level code or type. The source is the fixed provider host only, but docs/providers.md says 'an error message cannot echo your key'. Fix: compare case-insensitively and drop v if any 8-char window of v occurs in the key (and v when it is shorter). Add tests for prefix+fragment, a case-changed key and a middle fragment. Land it as a further commit on feat/provider-defaults (plain push, then a further merge into integration/judge) or in PR 2, before PR 3 merges to main."
+  - "MINOR simman:cli/config.mjs:119, docs/providers.md:72, simman.config.example.yaml:14: per-role maxTokens is documented as a config setting, but resolveProviders never reads fileRole.maxTokens, so a value is silently ignored (probe: anthropic maxTokens 4096 -> absent). It also makes Anthropic thinking budgets of 2048 or more unusable from the CLI (docs :83 say the budget must be below maxTokens). Fix: read and validate it as a positive integer per role, or drop it from the docs."
+  - "MINOR (later stories) scripts/ui-quality/simman-pre-push.sh:78,93: --check renders the hook with the caller's own checkout path, so it passes only when run from plan-ui-quality-passes (probe: lane-ops exits 1, 'missing or is not this hook'), and --install from a lane refuses 'exists and differs'. A PR 2-7 builder in a lane either learns to call the plan worktree's copy or removes and reinstalls from the lane. Reinstalling points the hook at a lane checkout whose branch, and so its public check, changes per story and could be edited; the plan worktree's --check then fails. Fix: install from one stable guard checkout (for example a detached worktree at a reviewed feat/ui-quality-passes commit, moved only by a deliberate reinstall). Make --check blank the PUBLIC_CHECK_ROOT line on both sides before cmp, then verify that the installed root exists and that its simman-pre-push.sh and simman-public-check.ts are byte-identical to the caller's, and print the installed root. Until then, name '<plan worktree>/scripts/ui-quality/simman-pre-push.sh --check' in every SimMan story brief."
+  - "NIT simman:cli/config.mjs:102: a top-level endpoint is accepted when no provider key is written (Google default) or the provider comes from --provider and no role is local. The host is unchanged because hosted adapters never read endpoint, so it is dead config, not a redirect. Optionally reject a top-level endpoint when no role resolves to a local provider."
+  - "NIT simman:engine/providers.mjs:141: r.json() on a 2xx non-JSON body throws a V8 SyntaxError that quotes the body's first ~10 chars (probe: a body starting with the key leaked 'AIzaSyFAKE'). This predates the PR. Fix: parse r.text() and throw '<label> HTTP <status> (invalid JSON)'."
+  - "NIT simman:cli/config.mjs:71,84: thinking 1e300 passes Number.isInteger and temperature up to 2 is allowed for Anthropic (max 1), so the provider returns a 400 instead of a config error. Bound both."
+  - "NIT simman:cli/__tests__/config.test.mjs:189, engine/__tests__/providers.test.mjs:166: '[SEC]' section headers are generic, pass the check and disclose nothing. No action needed; do not rewrite pushed history for this."
+acceptance_criteria:
+  - {n: 1, result: pass, how: "probe: no file + --provider anthropic -> claude-sonnet-4-6, openai -> gpt-4o, none -> gemini-2.5-flash"}
+  - {n: 2, result: pass, how: "probe: checkProvider and full doctor() with five marker values; names printed, no marker"}
+  - {n: 3, result: pass, how: "tests capture bodies via faked fetch; DEFAULT_MAX_TOKENS 2048 for google, anthropic, openai, mlx"}
+  - {n: 4, result: pass, how: "probe: verify temperature/thinking absent from grounding; tests: absent when unset, present when set"}
+  - {n: 5, result: pass, how: "npm test 265/265 at 967ddc6; only import lines of the old test files changed"}
+  - {n: 6, result: pass, how: "integrate marker + host ledger: google only (proof.md: anthropic 400, openai no key), exit 0, smoke reserved then settled, estimated true"}
+  - {n: 7, result: pass, how: "pin a8715c4 (40 hex + newline), on integration/judge, a descendant of c81d15e, merge-only; npm test 316/316 at a8715c4"}
+  - {n: 8, result: pass, how: "gh pr view 3: OPEN, base main, head 967ddc6"}
+  - {n: 9, result: pass, how: "simman-public-check on both ranges, ref and PR text exit 0; grep; ls-remote tags v0.1.1, v0.2.0 only"}
+  - {n: "10 SEC MAJ-3", result: pass, how: "code + tests: fixed https hosts, empty query, key in one header; role and hosted top-level endpoint rejected (nit 4: dead top-level endpoint accepted, host unchanged)"}
+  - {n: "11 SEC MOD-2", result: pass, how: "smoke yaml = relative goto + capture; lint 12/12; integrate marker browser_held_key yes"}
+  - {n: "12 SEC MOD-3", result: pass, how: "test marker npm ci --ignore-scripts with PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1; checkWorktree lockHash ok; package diff empty; pin a descendant, on the remote"}
+  - {n: "13 SEC MOD-7", result: pass, how: "version 0.2.0 on 9600fba, c81d15e, 967ddc6, a8715c4; integrate marker full refspecs + hook; tags unchanged"}
+  - {n: "14 SEC MOD-8", result: pass, how: "public check re-run clean; PR body holds no smoke output or ledger figure"}
+  - {n: "15 SEC MOD-8", result: pass, how: "PR adds no file under scenarios/ or docs/ (docs/providers.md modified, generic) and no image"}
+  - {n: "16 SEC MIN-5", result: pass, how: "PR text describes changes only; owner-decisions.md advisory entry present, state open"}
+commands:
+  - {cmd: "gh pr view 3 --repo firefly-events/simman --json ...", exit: 0}
+  - {cmd: "gh pr diff 3 --repo firefly-events/simman (== git diff c7d8643..967ddc6)", exit: 0}
+  - {cmd: "git ls-remote origin (/pantheon/code/simman)", exit: 0}
+  - {cmd: "lane-env.sh ops npx tsx simman-public-check.ts --range c7d8643..967ddc6 (plan worktree)", exit: 0}
+  - {cmd: "lane-env.sh ops npx tsx simman-public-check.ts --range c81d15e..a8715c4", exit: 0}
+  - {cmd: "simman-public-check.ts --text <PR title+body+messages+diff>; --ref refs/heads/feat/provider-defaults", exit: 0}
+  - {cmd: "lane-env.sh ops npm --prefix <feat/provider-defaults> test", exit: 0, pass: "265/265"}
+  - {cmd: "lane-env.sh ops npm --prefix <pin-a8715c4> test", exit: 0, pass: "316/316"}
+  - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, pass: "12/12"}
+  - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}
+  - {cmd: "simman-pre-push.sh --check /pantheon/code/simman (plan worktree / lane-ops)", exit: "0 / 1"}
+  - {cmd: "probes err.mjs, cfg.mjs, doc.mjs (node), pin.ts (tsx)", exit: 0}
