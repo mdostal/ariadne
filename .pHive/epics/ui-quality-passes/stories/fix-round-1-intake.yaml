@@ -181,6 +181,13 @@ acceptance_criteria:
     each image comes from a capture root whose index reads `data: fixture`, and an answer is accepted only on an
     exact match. Given console or page-error text in a run report, then intake creates no finding from it and
     cites it by report path and step index only.
+  - >-
+    [review of design-review-polish-audit] Given an audit finding that the reports mark as owned by an existing
+    story (for example drift-skeletons-error, viewer-fixes, polish-non-motion, guide-fixes), when intake runs,
+    then the finding gets that story as `fix_story` and no new fix story is opened for it. Given a finding whose
+    page_state is not in its view's manifest or whose condition is not light or dark (for example
+    reduced-motion), then intake confirms it by `check` or by reading code rather than by a re-capture, and
+    records which in `note`.
 steps:
   - id: research
     description: >-

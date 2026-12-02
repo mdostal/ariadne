@@ -110,6 +110,12 @@ acceptance_criteria:
     control character, no bidirectional control (U+202A to U+202E, U+2066 to U+2069) and no zero-width
     character, and `note` is at most 300 characters; a record that breaks the rule is rejected with a message
     that names the record and the field (a fixture test plants each).
+  - >-
+    [review of design-review-polish-audit] Given the 85 records in the two audit reports under
+    `.pHive/audits/` (design-review and polish-audit sources, criterion and check null), when findings.ts
+    assigns ids, then two records that differ only in region or text get different ids (a fixture test), and
+    the number of distinct ids equals the number of records less the merges the reports themselves declare;
+    two judge records that differ only in text still share one id.
 steps:
   - id: research
     description: >-
@@ -341,7 +347,7 @@ contracts:
       settled line; the builder takes it from ledger.ts's sum function and never adds lines up itself. The header's
       "spend to date" is that sum. In the fixture test the function is given a fixture file's path.
 design_decisions:
-  - decision: "The finding id is `f-` plus the first 12 hexadecimal characters of the SHA-256 of canonicalJson([source, view, page_state, size, condition, criterion or check, build_sha]). Persona, severity, text, region and note are not hashed."
+  - decision: "The finding id is `f-` plus the first 12 hexadecimal characters of the SHA-256 of canonicalJson([source, view, page_state, size, condition, criterion or check, build_sha]). Persona, severity, text, region and note are not hashed, except that a record whose criterion and check are both null (sources design-review and polish-audit) also hashes [region, text], so distinct audit findings on one view never share an id."
     rationale: "C12 lists exactly those seven content fields and its example id is f-3fa9c21b77d0. Two personas at one size reporting the same criterion on the same image therefore share one record; the record keeps the first persona and the higher severity."
   - decision: "findings.ts exports the id function, a validator, a reader, and write functions (add a record with confirmation none; set confirmation and note; set status, fix_story, triage_id and closed_by). Only the intake stories and final-grade-scorecard may call the write functions; this story's test calls them on a temporary file."
     rationale: "The intake procedure says findings.ts assigns each id and writes the record, and no later story lists findings.ts among its files, so the write path has to exist from here."
