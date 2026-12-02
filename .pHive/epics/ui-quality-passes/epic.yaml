@@ -29,7 +29,7 @@ depends_on_epic: ui-complexity-scoring
 # The base moves when the previous plan lands: it becomes the landed equivalent of 7567073 (the merged
 # tree on lane/merge-main) plus the contrast-port commit (89f0e44 on lane/contrast-port, or its landed
 # equivalent). epic-base-and-timing re-pins it.
-planned_base_ref: "7567073"   # 7567073a9b10ac474ec9015449e047eb407dd324
+planned_base_ref: 7567073   # reconciled to f73e63a on 2026-12-02; see reconciliation.md
 
 planning_team:
   matched_tags: [ui, testing, performance, accessibility, cross-repo, security]
