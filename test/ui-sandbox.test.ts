@@ -35,6 +35,7 @@ import {
 import {
   canaryPassed, checkCaptureSize, checkPageOrigins, checkPinMove, checkRunReport, deniedIn, instanceOrigins, jobFileRel, pageTextCheck, parseExpectBlocked,
   pngSize, reportCalls, runArgs, scenarioSteps, VISION_STEP_CALLS, writeRunningJob,
+  callsOf, checkUsage, measuredModel, reportUsage,
 } from '../scripts/ui-quality/simman-smoke.ts';
 import {
   LINE_KEYS, LedgerError, ledgerSum, parseLine, readLimits, reserve, settle, sumLines, writeCopy, type LedgerPaths,
@@ -1151,6 +1152,33 @@ else if (argv[0] === "judge") {
     { i: 0, how: "native", acted: true, pass: true }, { i: 1, how: "native", acted: true, pass: true, capture: path.join(cap, "home-viewport.png") },
     { i: 2, how: "native", acted: true, pass: true, capture: path.join(cap, "home-full.png") }] }) + "\\n");
   done(0);
+} else if (argv[0] === "run" && c.pr4) {
+  // simman-pr4-provider-shape-judge-role: a goto, one vision step and a viewport capture; the run report carries usage.
+  const at = (f) => argv[argv.indexOf(f) + 1];
+  const cap = at("--captures");
+  const [w, h] = at("--device").split("x").map((n) => parseInt(n, 10));
+  const png = (pw, ph) => { const b = Buffer.alloc(24); Buffer.from("89504e470d0a1a0a0000000d49484452", "hex").copy(b); b.writeUInt32BE(pw, 16); b.writeUInt32BE(ph, 20); return b; };
+  fs.mkdirSync(cap, { recursive: true });
+  fs.writeFileSync(path.join(cap, "home-after-vision.png"), png(w, h));
+  const origin = new URL(at("--base-url")).origin;
+  if (argv.includes("--report")) {
+    const file = at("--report");
+    const steps = file + ".steps";
+    fs.mkdirSync(steps, { mode: 0o700 });
+    const shot = (i) => c.pr4.shot !== undefined ? c.pr4.shot : path.basename(file) + ".steps/" + String(i).padStart(2, "0") + ".png";
+    const step = (action, i, basis) => Object.assign({ action, result: "pass", basis, screenshot: shot(i), page_origin: origin, console: [], page_errors: [], failed_requests: [], blocked: [], timing_ms: 5 }, c.pr4.stepExtra || {});
+    const report = { schema: 1, scenario: "smoke-pr4-provider-shape", result: "pass", simman_sha: at("--build-id"),
+      models: c.pr4.models || { grounding: "gemini-2.5-flash", verify: "gemini-2.5-flash", synth: "gemini-2.5-flash", judge: "gemini-2.5-flash" },
+      device: at("--device"), read_only: argv.includes("--read-only"), skip_verify: argv.includes("--skip-verify"),
+      steps: [step("Open the home view", 0, "native-act"), step("Click the brand", 1, "vision-verify"), step("Store the view", 2, "native-act")] };
+    if (c.pr4.usage !== null) report.usage = c.pr4.usage || { calls: 2, input_tokens: 2600, output_tokens: 40 };
+    Object.assign(report, c.pr4.topExtra || {});
+    fs.writeFileSync(file, JSON.stringify(report), { mode: 0o600 });
+  }
+  process.stdout.write(JSON.stringify({ scenario: "smoke-pr4-provider-shape", flowPassed: true, stepsPassed: "3/3", steps: [
+    { i: 0, how: "native", acted: true, pass: true }, { i: 1, how: "vision", acted: true, visionFound: true, pass: true },
+    { i: 2, how: "native", acted: true, pass: true, capture: path.join(cap, "home-after-vision.png") }] }) + "\\n");
+  done(0);
 } else if (argv[0] === "run") {
   const cap = argv[argv.indexOf("--captures") + 1];
   fs.mkdirSync(cap, { recursive: true });
@@ -2205,11 +2233,12 @@ catch (e) { console.log(e.rule); }`;
       assert.doesNotThrow(() => checkCaptureSize(header(1440, 2400), 'full', '1440x900', 'f'));
       assert.throws(() => checkCaptureSize(header(1280, 2400), 'full', '1440x900', 'f'), /capture-size/);
       assert.throws(() => checkCaptureSize(Buffer.from('not a png'), 'full', '1440x900', 'f'), /capture-size/);
-      assert.doesNotThrow(() => checkRunReport({ schema: 1, simman_sha: candidate, result: 'pass' }, candidate));
-      assert.throws(() => checkRunReport({ schema: 1, simman_sha: baseSha, result: 'pass' }, candidate), /bad-run-report\].*simman_sha/);
-      assert.throws(() => checkRunReport({ schema: 2, simman_sha: candidate, result: 'pass' }, candidate), /bad-run-report/);
+      const full = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ schema: 1, scenario: 's', result: 'pass', simman_sha: candidate, models: { grounding: 'm' }, device: '1440x900', read_only: true, skip_verify: true, steps: [], ...over });
+      assert.doesNotThrow(() => checkRunReport(full(), candidate));
+      assert.throws(() => checkRunReport(full({ simman_sha: baseSha }), candidate), /bad-run-report\].*simman_sha/);
+      assert.throws(() => checkRunReport(full({ schema: 2 }), candidate), /bad-run-report/);
       assert.throws(() => checkRunReport(null, candidate), /bad-run-report/);
-      assert.throws(() => checkRunReport({ schema: 1, simman_sha: candidate, result: 'fail' }, candidate), /run-failed/);
+      assert.throws(() => checkRunReport(full({ result: 'fail' }), candidate), /run-failed/);
       const st: InstanceState = { file: '', instance: '', base_url: 'http://127.0.0.1:3311', port: 3311, pid: 1, pgid: 1, mode: 'look', data: 'fixture', content_sha256: '', seed_id: null, viewer_url: null, guide_url: null, guide_host_url: null };
       const args = runArgs({ scenario: 's.yaml', st, device: '1440x900', captures: '/c', usage: USAGE_PR3, storageState: null, readOnly: true, report: { file: '/r/run-report.json', buildId: candidate }, skipVerify: true });
       assert.deepEqual(args.slice(-5), ['--report', '/r/run-report.json', '--build-id', candidate, '--skip-verify']);
@@ -2271,6 +2300,123 @@ catch (e) { console.log(e.rule); }`;
       const r = await runRunner('smoke', pr3Args());
       assert.notEqual(r.status, 0);
       assert.match(r.stderr, /refused \[usage\]: this SimMan needs a key/);
+      assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`);
+      writeFileSync(pinFile, `${candidate}\n`);
+      setControl({});
+    });
+  });
+
+  // ------------------------------------------------------------------------------------ simman-pr4-provider-shape-judge-role
+
+  describe('simman-pr4-provider-shape-judge-role: the exact run-report reader and the measured smoke run', () => {
+    const STORY = 'simman-pr4-provider-shape-judge-role';
+    const scen = join(UIQ_REPO, 'scenarios', 'ui-quality', 'smoke', `${STORY}.yaml`);
+    const pinFile = join(UIQ_REPO, 'scenarios', 'ui-quality', 'simman.pin');
+    const USAGE_PR4 = 'usage: simman run <scenario> [--read-only] [--allow-origin <origin>] [--report <file>] [--build-id <id>] [--skip-verify] [--json]\n';
+    const pr4Args = (extra: string[] = []): string[] => ['--story', STORY, '--mode', 'look', '--scenario', scen,
+      '--simman', UIQ_WT, '--candidate', candidate, '--device', '1440x900', '--out', UIQ_OUT, '--key-ref', 'stand-in-entry', '--expect-usage', ...extra];
+    const runProbe = (): Record<string, unknown> | undefined => probes().find((p) => (p.argv as string[])[0] === 'run');
+    const step = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ action: 'a', result: 'pass', basis: 'native-act', screenshot: 'run-report.json.steps/00.png', page_origin: 'http://127.0.0.1:3311', console: [], page_errors: [], failed_requests: [], blocked: [], timing_ms: 1, ...over });
+    const full = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ schema: 1, scenario: 's', result: 'pass', simman_sha: candidate, models: { grounding: 'gemini-2.5-flash', verify: 'gemini-2.5-flash', judge: 'x' }, device: '1440x900', read_only: true, skip_verify: true, steps: [step()], ...over });
+    before(() => {
+      mkdirSync(dirname(scen), { recursive: true });
+      copyFileSync(join(REPO, 'scenarios', 'ui-quality', 'smoke', `${STORY}.yaml`), scen);
+    });
+
+    test('[PR 3 review 5] checkRunReport: exactly C5\'s top-level, usage and step keys, and step images at <report>.steps/NN.png', () => {
+      assert.doesNotThrow(() => checkRunReport(full(), candidate));
+      assert.doesNotThrow(() => checkRunReport(full({ usage: { calls: 3, input_tokens: 10, output_tokens: 2 } }), candidate));
+      assert.doesNotThrow(() => checkRunReport(full({ steps: [step({ screenshot: null }), step({ screenshot: 'run-report.json.steps/104.png' })] }), candidate));
+      assert.doesNotThrow(() => checkRunReport(full({ steps: [step({ screenshot: 'r.json.steps/01.png' })] }), candidate, 'r.json'));
+      const refused: [string, Record<string, unknown>][] = [
+        ['an unknown top-level key', full({ env: 'x' })],
+        ['a missing top-level key', (() => { const r = full(); delete r.device; return r; })()],
+        ['usage with an unknown key', full({ usage: { calls: 1, input_tokens: 1, output_tokens: 1, key: 'x' } })],
+        ['usage missing a key', full({ usage: { calls: 1, input_tokens: 1 } })],
+        ['usage with a negative count', full({ usage: { calls: 1, input_tokens: -1, output_tokens: 1 } })],
+        ['usage with a fraction', full({ usage: { calls: 1.5, input_tokens: 1, output_tokens: 1 } })],
+        ['usage that is not an object', full({ usage: [1, 2, 3] })],
+        ['models holding a non-string', full({ models: { grounding: { apiKey: 'x' } } })],
+        ['an unknown step key', full({ steps: [step({ how: 'vision' })] })],
+        ['a missing step key', full({ steps: [(() => { const x = step(); delete x.timing_ms; return x; })()] })],
+        ['a step that is not an object', full({ steps: ['x'] })],
+        ['steps that are not a list', full({ steps: {} })],
+        ...['../x.png', '/abs/00.png', 'other.json.steps/00.png', 'run-report.json.steps/0.png', 'run-report.json.steps/00.png.txt', 'run-reportXjson.steps/00.png', 'run-report.json.steps/../00.png']
+          .map((shot): [string, Record<string, unknown>] => [`the screenshot ${shot}`, full({ steps: [step({ screenshot: shot })] })]),
+      ];
+      for (const [what, report] of refused) assert.throws(() => checkRunReport(report, candidate), /refused \[bad-run-report\]/, what);
+      // Messages name a field, never a value or an unknown key's name (both come from the child).
+      assert.throws(() => checkRunReport(full({ 'stand-in-secret-name': 1 }), candidate), (e: Error) => !e.message.includes('stand-in-secret-name'));
+    });
+
+    test('[C14] the reservation counts 10 for a vision step and nothing for a native step under --skip-verify; the measured model', () => {
+      const steps = scenarioSteps(readYaml(join(REPO, 'scenarios', 'ui-quality', 'smoke', `${STORY}.yaml`)));
+      assert.deepEqual(steps.map((x) => x.act), ['goto', 'vision', 'capture']);
+      assert.equal(callsOf(steps), 1 + VISION_STEP_CALLS);
+      assert.equal(callsOf(steps, true), VISION_STEP_CALLS);
+      assert.equal(reportCalls({ steps: [{ how: 'native' }, { how: 'vision' }, { how: 'native' }] }, steps, true), VISION_STEP_CALLS);
+      assert.equal(measuredModel(full()), 'gemini-2.5-flash');
+      assert.equal(measuredModel(full({ models: { grounding: 'gemini-2.5-flash', verify: 'claude-sonnet-4-6' } })), null);
+      assert.equal(measuredModel(full({ models: { grounding: 'unpriced', verify: 'unpriced' } })), null);
+      assert.deepEqual(reportUsage(full({ usage: { calls: 2, input_tokens: 5, output_tokens: 1 } })), { calls: 2, input_tokens: 5, output_tokens: 1 });
+      assert.equal(reportUsage(full()), null);
+      assert.doesNotThrow(() => checkUsage(full({ usage: { calls: 1, input_tokens: 1, output_tokens: 1 } })));
+      for (const usage of [undefined, { calls: 0, input_tokens: 0, output_tokens: 0 }, { calls: 2, input_tokens: 0, output_tokens: 5 }, { calls: 2, input_tokens: 5, output_tokens: 0 }]) {
+        assert.throws(() => checkUsage(full(usage ? { usage } : {})), /refused \[no-usage\]/);
+      }
+    });
+
+    test('[C17, AC 7] the PR 4 smoke run: a key, --skip-verify, a vision step, usage in the report, a measured settled line, then the pin', async () => {
+      rmSync(pinFile, { force: true });
+      clearProbes();
+      setControl({ usage: USAGE_PR4, ledger: UIQ_LEDGER, pin: pinFile, pr4: {} });
+      const r = await runRunner('smoke', pr4Args());
+      assert.equal(r.status, 0, r.stderr);
+      const run = runProbe();
+      assert.ok(run, 'simman run did not start');
+      const argv = run.argv as string[];
+      for (const flag of ['--read-only', '--skip-verify', '--report', '--build-id', '--allow-origin']) assert.ok(argv.includes(flag), flag);
+      assert.ok(run.keyVar, 'the vision run held no key');
+      const rec = readJson(join(newest(), 'smoke.json'));
+      assert.deepEqual(rec.usage, { calls: 2, input_tokens: 2600, output_tokens: 40 });
+      assert.deepEqual(rec.settled, { calls: 2, input_tokens: 2600, output_tokens: 40, estimated: false });
+      const sid = String(rec.session_id);
+      const lines = ledgerText().trim().split('\n').map(parseLine).filter((l) => l.session_id === sid);
+      assert.deepEqual(lines.map((l) => [l.phase, l.kind, l.story, l.calls, l.input_tokens, l.output_tokens, l.usd, l.estimated]), [
+        ['reserved', 'smoke', STORY, VISION_STEP_CALLS * 4, 0, 0, 2.4, true],
+        ['settled', 'smoke', STORY, 2, 2600, 40, 0.00088, false],
+      ]);
+      assert.equal(lines[1].model, 'gemini-2.5-flash');
+      assert.equal(readFileSync(pinFile, 'utf8'), `${candidate}\n`);
+      setControl({});
+    });
+
+    const failures: [string, Record<string, unknown>, RegExp][] = [
+      ['the report has no usage', { usage: null }, /refused \[no-usage\]/],
+      ['the report shows no tokens', { usage: { calls: 2, input_tokens: 0, output_tokens: 0 } }, /refused \[no-usage\]/],
+      ['the report has an unknown top-level key', { topExtra: { env: 'x' } }, /refused \[bad-run-report\]/],
+      ['a step has an unknown key', { stepExtra: { how: 'vision' } }, /refused \[bad-run-report\]/],
+      ['a step image is outside <report>.steps', { shot: '../elsewhere.png' }, /refused \[bad-run-report\]/],
+    ];
+    for (const [what, pr4, re] of failures) {
+      test(`[C17] the PR 4 smoke run fails and moves no pin when ${what}`, async () => {
+        writeFileSync(pinFile, `${baseSha}\n`);
+        setControl({ usage: USAGE_PR4, pr4 });
+        const r = await runRunner('smoke', pr4Args());
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, re);
+        assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`, 'the pin moved');
+        writeFileSync(pinFile, `${candidate}\n`);
+        setControl({});
+      });
+    }
+
+    test('[C17] --expect-usage needs a SimMan that writes a run report', async () => {
+      writeFileSync(pinFile, `${baseSha}\n`);
+      setControl({ usage: 'usage: simman run <scenario> [--read-only] [--allow-origin <origin>] [--json]\n', pr4: {} });
+      const r = await runRunner('smoke', pr4Args());
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /refused \[usage\]: --expect-usage/);
       assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`);
       writeFileSync(pinFile, `${candidate}\n`);
       setControl({});

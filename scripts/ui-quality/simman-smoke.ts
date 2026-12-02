@@ -7,6 +7,7 @@
 //     [--key-ref <vault entry>] [--state <state.json of a running instance>] [--index <capture index.json>] \
 //     [--storage-state <file inside the instance>] [--keep-instance]
 //     [--read-only] [--running-job <job id>] [--expect-blocked '<METHOD> <path>']... [--foreign-listener]
+//     [--expect-usage]
 //
 // Run it through scripts/env.sh. The six steps, in order; any failure stops the run, ends its children, stops
 // the instance it started and moves no pin:
@@ -31,9 +32,11 @@
 //      makes one hosted verify call per step other than `capture`, so the run holds the Gemini key, through
 //      judge-session.ts's runChild (the only code that holds a key); this script never reads one.
 //      From simman-pr3-report-evidence on (the usage lists --report and --skip-verify) the run also gets
-//      `--report <session>/run-report.json --build-id <candidate>`, and a scenario with no `vision` step runs
-//      with `--skip-verify` and no key at all. The run report (C5) is then the source of every step's
-//      page_origin, and it must name the candidate as simman_sha.
+//      `--report <session>/run-report.json --build-id <candidate>` and `--skip-verify` (native steps make no
+//      model call; a `vision` step is still verified), and a scenario with no `vision` step runs with no key at
+//      all. The run report (C5) is then the source of every step's page_origin; it must hold exactly C5's keys
+//      (top level, `usage` when present, each step), every step image must be `<report name>.steps/NN.png`, and
+//      it must name the candidate as simman_sha (checkRunReport).
 //   4. It counts as succeeded when the exit code is 0, every step passed, every capture PNG exists, every
 //      step's `page_origin` (required once the usage lists --report; read from the run report) is an instance
 //      origin, a capture with `viewport: true` is exactly the device's viewport size and a full-page capture is
@@ -43,10 +46,13 @@
 //      hit its PNG is deleted). The PNGs and a capture index (C5, `data: fixture`) go to <out>/capture/.
 //      With --index, judging smoke runs come later (simman-pr5-judge-stored-image); this version checks it.
 //   5. The ledger: a `reserved` line (the scenario's worst-case calls x 4 attempts x max_cost_per_call_usd;
-//      a vision step counts 10: 3 tap attempts of up to 3 grounding calls, and a verify) before step 3, and
-//      its `settled` line of kind `smoke` after (estimated, as no adapter reports tokens yet): the worst-case
-//      calls of the steps the report accounts for, or the whole reservation when the report is missing or
-//      does not account for every step. A run that holds no key appends only a settled line with calls 0.
+//      a vision step counts 10: 3 tap attempts of up to 3 grounding calls, and a verify; a native step counts 1,
+//      or 0 under --skip-verify) before step 3, and its `settled` line of kind `smoke` after. From SimMan PR 4
+//      on the run report carries `usage`: the settled line then holds those measured calls and tokens, priced
+//      by ledger.ts (`estimated: false`). Before it (no `usage`), or when the model has no price, the line is
+//      estimated: the worst-case calls of the steps the report accounts for. The whole reservation stands when
+//      the report is missing or does not account for every step. A run that holds no key appends only a
+//      settled line with calls 0.
 //   6. Only then scenarios/ui-quality/simman.pin is written: one line, the candidate SHA. The commit that adds
 //      it moves the pin. Without --keep-instance the instance it started is stopped.
 // Story options (simman-pr2-read-only):
@@ -62,6 +68,9 @@
 //                        zero requests (SEC MAJ-1).
 //   With --read-only on an act instance, the e2e stub's log (<instance>/stub.log) must hold no line: a write
 //   that reached the server would have spawned the stub.
+// Story option (simman-pr4-provider-shape-judge-role):
+//   --expect-usage       The run report's `usage` must show at least one call and non-zero input and output
+//                        tokens.
 // Exit codes: as judge-session.ts (0 ok, 1 refused, 2 usage, 3 no unattended key, 4 failed, 6 key in output,
 // 7 a sandbox process held a key, 128+n on a signal). Files: umask 077.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -70,7 +79,7 @@ import {
 } from 'node:fs';
 import { createServer, request, type Server } from 'node:http';
 import { hostname, userInfo } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
@@ -79,7 +88,7 @@ import {
   writeSessionJson, disableOwnCoreDumps,
   type Deps, type InstanceState, type Session,
 } from './judge-session.ts';
-import { ATTEMPTS, LedgerError, newSessionId, reserve, settle } from './ledger.ts';
+import { ATTEMPTS, LedgerError, newSessionId, priceOf, reserve, settle } from './ledger.ts';
 import { loadSizes, readYaml } from './manifest.ts';
 
 /** The base of the integration branch, the "previous pin" of the first pin. */
@@ -321,12 +330,71 @@ export function runArgs(o: {
   return args;
 }
 
-/** [C5] The run report names the candidate as simman_sha (its value is never repeated in a message). */
-export function checkRunReport(report: Record<string, unknown> | null, candidate: string): Record<string, unknown> {
-  if (report === null || report.schema !== 1) throw new Refusal('bad-run-report', 'the run report is missing, unreadable or not schema 1', EXIT.failed);
-  if (report.simman_sha !== candidate) throw new Refusal('bad-run-report', 'the field simman_sha of the run report is not the candidate', EXIT.failed);
+/** [C5] The run report's top-level keys (`usage` is optional), its `usage` keys and each step's keys. */
+export const RUN_REPORT_KEYS = ['schema', 'scenario', 'result', 'simman_sha', 'models', 'device', 'read_only', 'skip_verify', 'steps'] as const;
+export const RUN_REPORT_USAGE_KEYS = ['calls', 'input_tokens', 'output_tokens'] as const;
+export const RUN_REPORT_STEP_KEYS = ['action', 'result', 'basis', 'screenshot', 'page_origin', 'console', 'page_errors', 'failed_requests', 'blocked', 'timing_ms'] as const;
+
+const isPlain = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+const sameKeys = (o: Record<string, unknown>, keys: readonly string[]): boolean => {
+  const got = Object.keys(o).sort();
+  const want = [...keys].sort();
+  return got.length === want.length && got.every((k, i) => k === want[i]);
+};
+const escapeRe = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * [C5] The run report: schema 1 with exactly C5's keys (a reader rejects a key it does not know: the top level,
+ * `usage` when present, which holds whole-number calls and tokens, and each step), every step's screenshot null
+ * or `<reportName>.steps/NN.png`, the candidate as simman_sha, and a passing result. Messages name a field,
+ * never a value or an unknown key's name: both came from the child.
+ */
+export function checkRunReport(report: Record<string, unknown> | null, candidate: string, reportName = 'run-report.json'): Record<string, unknown> {
+  const bad = (what: string): Refusal => new Refusal('bad-run-report', what, EXIT.failed);
+  if (report === null || report.schema !== 1) throw bad('the run report is missing, unreadable or not schema 1');
+  if (!sameKeys(Object.fromEntries(Object.entries(report).filter(([k]) => k !== 'usage')), RUN_REPORT_KEYS)) {
+    throw bad('the top level of the run report does not hold exactly the keys C5 names');
+  }
+  if (Object.hasOwn(report, 'usage')) {
+    const u = report.usage;
+    if (!isPlain(u) || !sameKeys(u, RUN_REPORT_USAGE_KEYS) || RUN_REPORT_USAGE_KEYS.some((k) => !Number.isInteger(u[k]) || (u[k] as number) < 0)) {
+      throw bad('the field usage of the run report is not { calls, input_tokens, output_tokens } of whole numbers');
+    }
+  }
+  if (!isPlain(report.models) || Object.values(report.models).some((v) => typeof v !== 'string')) throw bad('the field models of the run report is not a map of model names');
+  if (!Array.isArray(report.steps)) throw bad('the field steps of the run report is not a list');
+  const shot = new RegExp(`^${escapeRe(reportName)}\\.steps/\\d{2,}\\.png$`);
+  for (const [i, st] of (report.steps as unknown[]).entries()) {
+    if (!isPlain(st) || !sameKeys(st, RUN_REPORT_STEP_KEYS)) throw bad(`steps[${i}] of the run report does not hold exactly the keys C5 names`);
+    if (st.screenshot !== null && !(typeof st.screenshot === 'string' && shot.test(st.screenshot))) throw bad(`the field steps[${i}].screenshot of the run report is not <report>.steps/NN.png`);
+  }
+  if (report.simman_sha !== candidate) throw bad('the field simman_sha of the run report is not the candidate');
   if (report.result !== 'pass') throw new Refusal('run-failed', 'the field result of the run report is not pass', EXIT.failed);
   return report;
+}
+
+/** The run report's usage, once checkRunReport passed, or null when it has none. */
+export function reportUsage(report: Record<string, unknown>): { calls: number; input_tokens: number; output_tokens: number } | null {
+  const u = report.usage;
+  return isPlain(u) ? { calls: u.calls as number, input_tokens: u.input_tokens as number, output_tokens: u.output_tokens as number } : null;
+}
+
+/** [--expect-usage] The run report shows at least one call and non-zero input and output tokens. */
+export function checkUsage(report: Record<string, unknown>): void {
+  const u = reportUsage(report);
+  if (u === null || u.calls < 1 || u.input_tokens < 1 || u.output_tokens < 1) {
+    throw new Refusal('no-usage', 'the field usage of the run report does not show a call with input and output tokens', EXIT.failed);
+  }
+}
+
+/**
+ * The model whose price settles a measured smoke line: the run report's grounding and verify model when they
+ * are the same and ledger.ts has its price, else null (the line is then estimated).
+ */
+export function measuredModel(report: Record<string, unknown>): string | null {
+  const m = isPlain(report.models) ? report.models : {};
+  const g = m.grounding;
+  return typeof g === 'string' && g === m.verify && priceOf(g, 0, 0) !== null ? g : null;
 }
 
 /** The width, height and scale of a `WxH[@scale][,touch]` device. */
@@ -379,18 +447,19 @@ export function scenarioSteps(doc: unknown): Step[] {
  * to 3 grounding calls (viewport, full page, re-ground), plus its verify: 10.
  */
 export const VISION_STEP_CALLS = 3 * 3 + 1;
-const callsOfAct = (act: string): number => (act === 'capture' ? 0 : act === 'vision' ? VISION_STEP_CALLS : 1);
-export const callsOf = (steps: readonly Step[]): number => steps.reduce((n, s) => n + callsOfAct(s.act), 0);
+/** A native step's worst case is one verify, or none under --skip-verify. */
+const callsOfAct = (act: string, skipVerify = false): number => (act === 'capture' ? 0 : act === 'vision' ? VISION_STEP_CALLS : skipVerify ? 0 : 1);
+export const callsOf = (steps: readonly Step[], skipVerify = false): number => steps.reduce((n, s) => n + callsOfAct(s.act, skipVerify), 0);
 
 /**
  * [review fix 3] The calls a run report accounts for, at the worst case per step, or null when the report
  * does not account for every step (missing, a fatal entry, fewer steps than the scenario): the caller then
  * settles at the reservation's worst case.
  */
-export function reportCalls(report: Record<string, unknown> | null, steps: readonly Step[]): number | null {
+export function reportCalls(report: Record<string, unknown> | null, steps: readonly Step[], skipVerify = false): number | null {
   const rs = report && Array.isArray(report.steps) ? (report.steps as Record<string, unknown>[]) : null;
   if (!rs || rs.length !== steps.length || rs.some((r) => r === null || typeof r !== 'object' || Object.hasOwn(r, 'fatal'))) return null;
-  return rs.reduce((n, r, i) => n + (r.how === 'vision' ? VISION_STEP_CALLS : callsOfAct(steps[i]?.act ?? 'vision')), 0);
+  return rs.reduce((n, r, i) => n + (r.how === 'vision' ? VISION_STEP_CALLS : callsOfAct(steps[i]?.act ?? 'vision', skipVerify)), 0);
 }
 
 // ------------------------------------------------------------------------------------------ story checks
@@ -514,7 +583,7 @@ export async function openListener(): Promise<{ server: Server; origin: string; 
 export interface SmokeParams {
   story: string; mode: string; scenario: string; simman: string; candidate: string; device: string; out: string;
   keyRef: string | null; state: string | null; index: string | null; storageState: string | null; keepInstance: boolean;
-  readOnly?: boolean; runningJob?: string | null; expectBlocked?: string[]; foreignListener?: boolean;
+  readOnly?: boolean; runningJob?: string | null; expectBlocked?: string[]; foreignListener?: boolean; expectUsage?: boolean;
 }
 
 function npm(s: Session, wt: string, label: string, args: string[]): { code: number | null; out: string } {
@@ -663,8 +732,12 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
       if (p.keyRef === null) throw new Refusal('usage', 'this SimMan needs a key for `simman run`: pass --key-ref', EXIT.usage);
     }
 
+    // From SimMan PR 3 on every run gets --skip-verify: native steps make no model call, a vision step is
+    // still verified.
+    const skipVerify = hasReport && hasSkipVerify;
+    if (p.expectUsage === true && !hasReport) throw new Refusal('usage', '--expect-usage needs a SimMan that writes a run report', EXIT.usage);
     // 5a. reserve
-    const calls = needsKey ? callsOf(steps) : 0;
+    const calls = needsKey ? callsOf(steps, skipVerify) : 0;
     const reserved = Math.max(calls, 1) * ATTEMPTS;
     if (needsKey) {
       const res = reserve(deps.ledger, { story: p.story, kind: 'smoke', provider: 'google', model: 'gemini-2.5-flash', calls: reserved, sessionId: id });
@@ -688,7 +761,7 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     const reportFile = join(s.dir, 'run-report.json');
     const args = runArgs({
       scenario: scenarioFile, st, device: p.device, captures, usage, storageState: storage, readOnly,
-      report: hasReport ? { file: reportFile, buildId: p.candidate } : null, skipVerify: hasSkipVerify && !needsKey,
+      report: hasReport ? { file: reportFile, buildId: p.candidate } : null, skipVerify,
     });
     record.run_flags = args.filter((a) => a.startsWith('--'));
     // The key first: a run whose key cannot be resolved made no call and settles calls 0. Once it is held,
@@ -703,7 +776,7 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     // 4. succeeded?
     // Read through the checked reader: a key the child wrote in escaped form fails the run here.
     const parsed = readChildJson(s, run.stdout);
-    const counted = reportCalls(parsed, steps);
+    const counted = reportCalls(parsed, steps, skipVerify);
     if (s.reservation && counted !== null) s.reservation.calls = counted;
     if (parsed === null) throw new Refusal('bad-report', 'simman run printed no JSON report', EXIT.failed);
     const report: Record<string, unknown> = parsed;
@@ -713,7 +786,17 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     // [SEC MAJ-1] Every step's page_origin: from the run report file once SimMan writes one (stdout does not
     // carry it), else from stdout while it is optional.
     if (hasReport) {
-      const runReport = checkRunReport(readChildJson(s, reportFile), p.candidate);
+      const runReport = checkRunReport(readChildJson(s, reportFile), p.candidate, basename(reportFile));
+      // The measured usage settles the line (estimated false) when the report accounts for every step and the
+      // model has a price; otherwise the worst case above stands.
+      const used = reportUsage(runReport);
+      const priced = measuredModel(runReport);
+      record.usage = used;
+      if (s.reservation && counted !== null && used !== null && priced !== null) {
+        const usd = priceOf(priced, used.input_tokens, used.output_tokens) ?? 0;
+        Object.assign(s.reservation, { model: priced, calls: used.calls, input: used.input_tokens, output: used.output_tokens, usd, estimated: false });
+      }
+      if (p.expectUsage === true) checkUsage(runReport);
       checkPageOrigins(runReport, instanceOrigins(st), true);
       const rsteps = Array.isArray(runReport.steps) ? (runReport.steps as Record<string, unknown>[]) : [];
       record.run_report = { simman_sha: 'the candidate', result: runReport.result, read_only: runReport.read_only, skip_verify: runReport.skip_verify, steps: rsteps.length, step_images: rsteps.filter((x) => typeof x?.screenshot === 'string').length };
@@ -771,8 +854,11 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     s.reservation = null;
     if (r5) {
       r5.settled = true;
-      record.settled = { calls: r5.calls, estimated: true };
-      const line = settle(deps.ledger, id, { story: p.story, kind: 'smoke', provider: r5.provider, model: r5.model, calls: r5.calls, input_tokens: 0, output_tokens: 0, estimated: true });
+      record.settled = { calls: r5.calls, input_tokens: r5.input, output_tokens: r5.output, estimated: r5.estimated };
+      const line = settle(deps.ledger, id, {
+        story: p.story, kind: 'smoke', provider: r5.provider, model: r5.model, calls: r5.calls, input_tokens: r5.input, output_tokens: r5.output,
+        estimated: r5.estimated, ...(r5.estimated ? {} : { usd: r5.usd }),
+      });
       record.settled_usd = line.usd;
     } else {
       settle(deps.ledger, id, { story: p.story, kind: 'smoke', provider: 'none', model: 'none', calls: 0, input_tokens: 0, output_tokens: 0, estimated: true });
@@ -834,7 +920,7 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
 export const USAGE = `usage: simman-smoke.ts --story <id> --mode look|act --scenario <file> --simman <worktree> --candidate <sha>
   --device <WxH[@scale][,touch]> --out <folder> [--key-ref <vault entry>] [--state <state.json>]
   [--index <index.json>] [--storage-state <file>] [--keep-instance]
-  [--read-only] [--running-job <job id>] [--expect-blocked '<METHOD> <path>']... [--foreign-listener]`;
+  [--read-only] [--running-job <job id>] [--expect-blocked '<METHOD> <path>']... [--foreign-listener] [--expect-usage]`;
 
 export function parseSmokeArgs(argv: readonly string[]): SmokeParams {
   let parsed;
@@ -846,7 +932,7 @@ export function parseSmokeArgs(argv: readonly string[]): SmokeParams {
         candidate: { type: 'string' }, device: { type: 'string' }, out: { type: 'string' }, 'key-ref': { type: 'string' },
         state: { type: 'string' }, index: { type: 'string' }, 'storage-state': { type: 'string' }, 'keep-instance': { type: 'boolean' },
         'read-only': { type: 'boolean' }, 'running-job': { type: 'string' }, 'expect-blocked': { type: 'string', multiple: true },
-        'foreign-listener': { type: 'boolean' },
+        'foreign-listener': { type: 'boolean' }, 'expect-usage': { type: 'boolean' },
       },
     });
   } catch (e) {
@@ -861,7 +947,7 @@ export function parseSmokeArgs(argv: readonly string[]): SmokeParams {
     candidate: v.candidate ?? '', device: v.device ?? '', out: resolve(v.out ?? ''), keyRef: v['key-ref'] ?? null,
     state: abs(v.state), index: abs(v.index), storageState: abs(v['storage-state']), keepInstance: v['keep-instance'] === true,
     readOnly: v['read-only'] === true, runningJob: v['running-job'] ?? null, expectBlocked: v['expect-blocked'] ?? [],
-    foreignListener: v['foreign-listener'] === true,
+    foreignListener: v['foreign-listener'] === true, expectUsage: v['expect-usage'] === true,
   };
 }
 

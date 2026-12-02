@@ -1,0 +1,30 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T17:10:00Z"
+artifacts:
+  - "simman:engine/providers.mjs (usageOf, modelVersionOf, reply(); each adapter returns { text, usage, model_version }; askVision scrubs a thrown error with redactKey/providerKeys)"
+  - "simman:engine/flow-runner.mjs (ask(): usage to opts.evidence.usage, returns .text with any key piece redacted; runKeys() scrubs actError and verify.why; evidenceUrl for failed/blocked; runActualFlow accepts judge)"
+  - "simman:agent/synthesize.mjs (reads .text)"
+  - "simman:cli/config.mjs (ROLES exported, judge added)"
+  - "simman:cli/run.mjs (sink.usage totals; usage passed to the report when calls > 0)"
+  - "simman:cli/report.mjs (evidenceUrl in requests(); usage doc)"
+  - "simman:engine/browser-context.mjs (EVIDENCE_URL_LIMIT 2048, evidenceUrl; CONTROL_RE with \\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}, variation selectors, fillers, u flag; QUERY_PAIR_RE and USERINFO_RE pass after the URL pass; redactUrl fallback strips credentials; SPECULATION_RULES_OFF wraps Text.splitText and makes document.write/writeln throw NotAllowedError)"
+  - "simman:docs/providers.md, docs/overlay-schema.md, README.md, CHANGELOG.md, simman.config.example.yaml"
+  - "scenarios/ui-quality/smoke/simman-pr4-provider-shape-judge-role.yaml (goto, one vision step on the header brand link, a viewport capture)"
+  - "scripts/ui-quality/simman-smoke.ts (checkRunReport exact keys and screenshot pattern; reportUsage, checkUsage, measuredModel; --expect-usage; --skip-verify on every run of a pin that has it; measured settle with estimated false)"
+  - "docs/ui-quality/proof.md section 15 (Anthropic HTTP 400; the prototype judge shows only the status)"
+simman:
+  branch: feat/provider-return-shape
+  base: "feat/report-evidence 281a421 (PR 3, #5)"
+  commit: b46c245f54126413510b449c09a9a035d0111eed
+leftovers_from_pr3_review:
+  - {n: 1, state: done, where: "browser-context.mjs SPECULATION_RULES_OFF"}
+  - {n: 2, state: done, where: "browser-context.mjs CONTROL_RE"}
+  - {n: 3, state: done, where: "browser-context.mjs evidenceText, redactUrl"}
+  - {n: 4, state: done, where: "browser-context.mjs evidenceUrl; report.mjs requests(); flow-runner.mjs failed_requests and blocked"}
+  - {n: 5, state: "done for simman-smoke.ts; capture-route-views has no reader in this tree yet, so its half stays with that story", where: "scripts/ui-quality/simman-smoke.ts checkRunReport"}
+  - {n: 6, state: done, where: "providers.mjs redactKey/providerKeys in askVision; flow-runner.mjs ask() and runFlow actError/why"}
+notes:
+  - "simman run passes no judge block to runActualFlow: the run never calls the role, so the key stays out of the engine opts."
+  - "usage is written only when the run made a provider call, so a no-call run's report is the PR 3 shape; calls counts failed calls too (they may be billed)."
+  - "redactKey ignores values shorter than 8 characters (no provider key is that short; replacing them would garble text)."

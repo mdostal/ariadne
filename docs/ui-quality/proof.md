@@ -310,3 +310,15 @@ real key. Its fixes, with their tests in `test/ui-sandbox.test.ts` ("security re
    repeats no entry name, account e-mail or project id.
 
 The live figures above (sections 1 to 12) were measured before these fixes and are unchanged by them.
+
+## 15. Anthropic still answers HTTP 400 (noted by simman-pr4-provider-shape-judge-role, 2026-12-02)
+
+The Claude entry's requests have been refused with **HTTP 400 on every ask** (sections 1 and 5: with and
+without temperature and thinking, 6 requests in all). Nothing since has changed that: no later story has sent
+an Anthropic request, and this story sent none (its smoke run is Gemini only). The **prototype judge shows
+only the status** (`anthropic HTTP 400`), by design (MAJ-3: no body, header or URL in its output), so the
+cause is still not visible from here. SimMan's own adapters, from the PR 1 pin on, add the provider's short
+error type to the message (`anthropic HTTP 400 (<type>)`, after the key-fragment filter), and from PR 4 every
+adapter also returns the model version and token usage; but the judge that calibration and grading use is
+still the prototype until `simman-pr5-judge-stored-image`, which should carry that short reason too. Until the
+cause is read in the Anthropic console, the judging track stays on Google.
