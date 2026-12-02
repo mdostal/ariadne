@@ -6,6 +6,7 @@
 //     --device <WxH[@scale][,touch]> --out <folder under /pantheon/scratch/ariadne/ui-quality/> \
 //     [--key-ref <vault entry>] [--state <state.json of a running instance>] [--index <capture index.json>] \
 //     [--storage-state <file inside the instance>] [--keep-instance]
+//     [--read-only] [--running-job <job id>] [--expect-blocked '<METHOD> <path>']... [--foreign-listener]
 //
 // Run it through scripts/env.sh. The six steps, in order; any failure stops the run, ends its children, stops
 // the instance it started and moves no pin:
@@ -25,7 +26,8 @@
 //      unless --state names one; then the instance checks and its liveness.
 //   3. The scenario runs: `simman run <scenario> --base-url <base_url> --device <d> --captures <dir> --json`
 //      from an empty folder, with `--allow-origin <origin>` once per instance origin when the pinned SimMan's
-//      usage text lists that flag (SEC MAJ-1). Before simman-pr3-report-evidence `simman run` needs a key and
+//      usage text lists that flag (SEC MAJ-1), and `--read-only` when the usage lists it and the mode is
+//      `look` (decision 8: look runs are read-only) or --read-only was given (which then requires the flag). Before simman-pr3-report-evidence `simman run` needs a key and
 //      makes one hosted verify call per step other than `capture`, so the run holds the Gemini key, through
 //      judge-session.ts's runChild (the only code that holds a key); this script never reads one.
 //   4. It counts as succeeded when the exit code is 0, every step passed, every capture PNG exists, every
@@ -41,20 +43,33 @@
 //      does not account for every step. A run that holds no key appends only a settled line with calls 0.
 //   6. Only then scenarios/ui-quality/simman.pin is written: one line, the candidate SHA. The commit that adds
 //      it moves the pin. Without --keep-instance the instance it started is stopped.
+// Story options (simman-pr2-read-only):
+//   --running-job <id>   (act only) After the step-2 checks passed (REAL-DATA marker, content hash), write
+//                        <instance>/home/jobs/<id>.json: a running job with a heartbeat of now. Then hash the
+//                        instance again leaving out exactly that file; it must equal content_sha256, or the
+//                        run is refused before SimMan starts (SEC MAJ-2). After the run the file must still
+//                        read state `running`.
+//   --expect-blocked '<METHOD> <path>'  The report's `blocked` must hold that method on that path of base_url.
+//   --foreign-listener   Open a listener on a free loopback port, write its port over __LISTENER_PORT__ in a
+//                        scratch copy of the scenario and run the copy. The step whose goto names the
+//                        listener must be in `blocked` and must not have acted, and the listener must count
+//                        zero requests (SEC MAJ-1).
+//   With --read-only on an act instance, the e2e stub's log (<instance>/stub.log) must hold no line: a write
+//   that reached the server would have spawned the stub.
 // Exit codes: as judge-session.ts (0 ok, 1 refused, 2 usage, 3 no unattended key, 4 failed, 6 key in output,
 // 7 a sandbox process held a key, 128+n on a signal). Files: umask 077.
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
-import { request } from 'node:http';
+import { createServer, request, type Server } from 'node:http';
 import { hostname, userInfo } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
   checkIndex, checkOwnerDecision, checkState, checkStorageStatePath, checkWorktree, closeSession, envWithoutKeys, EXIT,
-  installSignalHandlers, LOCK_HASH_REL, openSession, PIN_REL, productionDeps, readChildJson, Refusal, resolveKey, runChild, sha256, track,
+  installSignalHandlers, instanceHash, LOCK_HASH_REL, openSession, PIN_REL, productionDeps, readChildJson, Refusal, resolveKey, runChild, sha256, track,
   writeSessionJson, disableOwnCoreDumps,
   type Deps, type InstanceState, type Session,
 } from './judge-session.ts';
@@ -278,10 +293,14 @@ export function checkPageOrigins(report: Record<string, unknown>, origins: reado
   }
 }
 
-/** The `simman run` argv for an instance (allowlist flags only when the pinned usage lists the flag). */
-export function runArgs(o: { scenario: string; st: InstanceState; device: string; captures: string; usage: string; storageState: string | null }): string[] {
+/**
+ * The `simman run` argv for an instance (allowlist flags only when the pinned usage lists the flag;
+ * `--read-only` when `readOnly` is true, which the caller decides from the usage and the mode).
+ */
+export function runArgs(o: { scenario: string; st: InstanceState; device: string; captures: string; usage: string; storageState: string | null; readOnly?: boolean }): string[] {
   const args = ['run', o.scenario, '--base-url', o.st.base_url, '--device', o.device, '--captures', o.captures, '--json'];
   if (o.storageState !== null) args.push('--storage-state', o.storageState);
+  if (o.readOnly === true) args.push('--read-only');
   if (/--allow-origin\b/.test(o.usage)) for (const origin of instanceOrigins(o.st)) args.push('--allow-origin', origin);
   return args;
 }
@@ -323,11 +342,128 @@ export function reportCalls(report: Record<string, unknown> | null, steps: reado
   return rs.reduce((n, r, i) => n + (r.how === 'vision' ? VISION_STEP_CALLS : callsOfAct(steps[i]?.act ?? 'vision')), 0);
 }
 
+// ------------------------------------------------------------------------------------------ story checks
+
+export const LISTENER_PLACEHOLDER = '__LISTENER_PORT__';
+export const JOB_ID_RE = /^\d{8}T\d{6}Z-[a-z0-9]{4}$/;
+
+/** `home/jobs/<id>.json`, the one path a running-job smoke run may add to an instance (SEC MAJ-2). */
+export const jobFileRel = (id: string): string => `home/jobs/${id}.json`;
+
+/** A running job with a heartbeat of `now` (C16 `clock: restamped`), in the JobStatus shape of src/jobs.ts. */
+export function runningJob(id: string, now: Date = new Date()): Record<string, unknown> {
+  const t = now.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  return {
+    id, kind: 'measure', state: 'running', cycle: 1, queuedAt: t, startedAt: t, finishedAt: null, pid: null, heartbeatAt: t,
+    cancelRequested: false, member: null, lastRunDir: null, exitCode: null, error: null,
+    progress: { phase: 'measure', done: 1, total: 4 }, checkpointSec: null,
+  };
+}
+
+/**
+ * [SEC MAJ-2] Write the running-job file into an instance that has just passed checkState, then require that
+ * a fresh hash leaving out exactly that file equals the state's content_sha256. Throws a Refusal otherwise.
+ */
+export function writeRunningJob(st: Pick<InstanceState, 'instance' | 'content_sha256'>, id: string): string {
+  if (!JOB_ID_RE.test(id)) throw new Refusal('usage', '--running-job is a job id (<yyyymmdd>T<hhmmss>Z-<4 chars>)', EXIT.usage);
+  const rel = jobFileRel(id);
+  const file = join(st.instance, rel);
+  if (existsSync(file)) throw new Refusal('job-file-exists', `${rel} already exists in the instance`);
+  mkdirSync(join(st.instance, 'home', 'jobs'), { recursive: true, mode: 0o700 });
+  writeFileSync(`${file}.tmp`, `${JSON.stringify(runningJob(id))}\n`, { mode: 0o600, flag: 'wx' });
+  renameSync(`${file}.tmp`, file);
+  if (instanceHash(st.instance, [rel]) !== st.content_sha256) {
+    throw new Refusal('content-hash-mismatch', `the instance's home/ and runs/, leaving out only ${rel}, do not match content_sha256`);
+  }
+  return file;
+}
+
+/** `METHOD /path` of --expect-blocked. */
+export function parseExpectBlocked(v: string): { method: string; path: string } {
+  const m = /^([A-Z]+) (\/\S*)$/.exec(v.trim());
+  if (!m) throw new Refusal('usage', `--expect-blocked takes '<METHOD> <path>', e.g. 'POST /api/jobs/<id>'`, EXIT.usage);
+  return { method: m[1] ?? '', path: m[2] ?? '' };
+}
+
+interface Blocked { method: string; url: string; i: number | null }
+function blockedOf(report: Record<string, unknown>): Blocked[] {
+  return Array.isArray(report.blocked) ? (report.blocked as Blocked[]).filter((b) => b !== null && typeof b === 'object') : [];
+}
+const pathOf = (u: string): string | null => {
+  try {
+    return new URL(u).pathname;
+  } catch {
+    return null;
+  }
+};
+const originOf = (u: string): string | null => {
+  try {
+    return new URL(u).origin;
+  } catch {
+    return null;
+  }
+};
+
+/** Each expected (method, path) of base_url is in the report's `blocked` array. Refuses with the first missing. */
+export function checkExpectedBlocked(report: Record<string, unknown>, baseUrl: string, expected: readonly { method: string; path: string }[]): void {
+  const blocked = blockedOf(report);
+  const origin = new URL(baseUrl).origin;
+  for (const e of expected) {
+    if (!blocked.some((b) => b.method === e.method && originOf(String(b.url)) === origin && pathOf(String(b.url)) === e.path)) {
+      throw new Refusal('not-blocked', `the report's blocked array has no ${e.method} ${e.path}`, EXIT.failed);
+    }
+  }
+}
+
+/** The index of the scenario step whose goto names the listener placeholder, or null. */
+export function foreignStepIndex(doc: unknown): number | null {
+  const steps = (doc as { steps?: unknown })?.steps;
+  if (!Array.isArray(steps)) return null;
+  const i = steps.findIndex((s) => {
+    const g = ((s as { do?: Record<string, unknown> })?.do ?? {}).goto;
+    return typeof g === 'string' && g.includes(LISTENER_PLACEHOLDER);
+  });
+  return i < 0 ? null : i;
+}
+
+/** [SEC MAJ-1] The foreign step is blocked, did not act, and the listener saw nothing. */
+export function checkForeignBlocked(report: Record<string, unknown>, listenerOrigin: string, step: number, listenerHits: number): void {
+  if (listenerHits !== 0) throw new Refusal('foreign-origin-reached', `the loopback listener counted ${listenerHits} request(s)`, EXIT.failed);
+  if (!blockedOf(report).some((b) => originOf(String(b.url)) === listenerOrigin && b.i === step)) {
+    throw new Refusal('not-blocked', `the report's blocked array has no request of step ${step} to the listener's origin`, EXIT.failed);
+  }
+  const st = Array.isArray(report.steps) ? (report.steps as Record<string, unknown>[])[step] : undefined;
+  if (!st || st.acted !== false) throw new Refusal('foreign-step-acted', `step ${step} of the run report acted`, EXIT.failed);
+}
+
+/** Lines in the e2e stub's log (0 when it does not exist). */
+export function stubLogLines(instance: string): number {
+  const f = join(instance, 'stub.log');
+  return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter((l) => l.trim().length > 0).length : 0;
+}
+
+/** A loopback listener that counts what reaches it. */
+export async function openListener(): Promise<{ server: Server; origin: string; hits: () => number }> {
+  let hits = 0;
+  const server = createServer((_q, r) => {
+    hits++;
+    r.writeHead(204);
+    r.end();
+  });
+  await new Promise<void>((res, rej) => {
+    server.once('error', rej);
+    server.listen(0, '127.0.0.1', () => res());
+  });
+  const port = (server.address() as { port: number }).port;
+  return { server, origin: `http://127.0.0.1:${port}`, hits: () => hits };
+}
+
 // ------------------------------------------------------------------------------------------ the procedure
 
 export interface SmokeParams {
   story: string; mode: string; scenario: string; simman: string; candidate: string; device: string; out: string;
   keyRef: string | null; state: string | null; index: string | null; storageState: string | null; keepInstance: boolean;
+  readOnly?: boolean; runningJob?: string | null; expectBlocked?: string[]; foreignListener?: boolean;
 }
 
 function npm(s: Session, wt: string, label: string, args: string[]): { code: number | null; out: string } {
@@ -384,6 +520,7 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
   let stateFile: string | null = null;
   let started = false;
   let indexOut: string | null = null;
+  let listener: Awaited<ReturnType<typeof openListener>> | null = null;
   let ok = false;
   let wroteRecord = false;
   const writeRecord = (): void => {
@@ -399,6 +536,11 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     const faults = lintScenario(scenarioRel, doc);
     if (scenarioRel.startsWith('..') || faults.length > 0) throw new Refusal('scenario-lint', `${scenarioRel}: ${faults.map((f) => `${f.rule} at ${f.where}`).join('; ') || 'outside the repository'}`);
     const steps = scenarioSteps(doc);
+    const expectBlocked = (p.expectBlocked ?? []).map(parseExpectBlocked);
+    if (p.runningJob != null && (p.mode !== 'act' || !JOB_ID_RE.test(p.runningJob))) throw new Refusal('usage', '--running-job needs --mode act and a job id', EXIT.usage);
+    const foreignStep = p.foreignListener === true ? foreignStepIndex(doc) : null;
+    if (p.foreignListener === true && foreignStep === null) throw new Refusal('usage', `--foreign-listener needs a goto naming ${LISTENER_PLACEHOLDER} in the scenario`, EXIT.usage);
+    if (p.foreignListener !== true && foreignStepIndex(doc) !== null) throw new Refusal('usage', `the scenario names ${LISTENER_PLACEHOLDER}: pass --foreign-listener`, EXIT.usage);
     if (p.state !== null) await checkState(p.state, deps);
     if (p.index !== null) checkIndex(p.index, p.story, deps);
     const wt = checkWorktree(p.simman, p.candidate, deps, { lockHash: false });
@@ -436,12 +578,22 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     record.instance = { state: stateFile, base_url: st.base_url, mode: st.mode, data: st.data, content_sha256: st.content_sha256 };
     const storage = p.storageState === null ? null : checkStorageStatePath(p.storageState, st.instance);
     deps.say(`step 2: instance ${st.base_url} (data fixture, content ${st.content_sha256.slice(0, 12)})`);
+    // [SEC MAJ-2] The running-job file: written only now that the marker and hash checks passed, and the
+    // only path allowed to differ from content_sha256. Refused here, before SimMan starts.
+    if (p.runningJob != null) {
+      writeRunningJob(st, p.runningJob);
+      record.running_job = { file: jobFileRel(p.runningJob), hash_without_it: 'equals content_sha256' };
+      deps.say(`step 2: wrote ${jobFileRel(p.runningJob)} (running, heartbeat now); the rest of the instance matches content_sha256`);
+    }
 
     // usage text: which flags the pinned SimMan has
     const help = await runChild(s, { label: 'usage', worktree: wt, args: ['--help'], provider: null, keyRef: null, instance: st, timeoutMs: 60_000 });
     const usage = readFileSync(help.stdout, 'utf8');
     const hasReport = /--report\b/.test(usage);
     const needsKey = steps.some((x) => x.act === 'vision') || !hasReport;
+    const usageReadOnly = /--read-only\b/.test(usage);
+    if (p.readOnly === true && !usageReadOnly) throw new Refusal('read-only-unsupported', 'the pinned SimMan has no --read-only', EXIT.refused);
+    const readOnly = usageReadOnly && (p.readOnly === true || st.mode === 'look');
     if (needsKey) {
       record.owner_decision = checkOwnerDecision(deps.repoRoot);
       if (p.keyRef === null) throw new Refusal('usage', 'this SimMan needs a key for `simman run`: pass --key-ref', EXIT.usage);
@@ -460,7 +612,16 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     // 3. the scenario
     const captures = join(s.dir, 'captures');
     mkdirSync(captures, { mode: 0o700 });
-    const args = runArgs({ scenario: p.scenario, st, device: p.device, captures, usage, storageState: storage });
+    // [SEC MAJ-1] The listener and the scratch copy of the scenario that names its port.
+    let scenarioFile = p.scenario;
+    if (foreignStep !== null) {
+      listener = await openListener();
+      scenarioFile = join(s.dir, 'scenario.yaml');
+      const port = new URL(listener.origin).port;
+      writeFileSync(scenarioFile, readFileSync(p.scenario, 'utf8').split(LISTENER_PLACEHOLDER).join(port), { mode: 0o600, flag: 'wx' });
+      record.foreign_listener = { step: foreignStep };
+    }
+    const args = runArgs({ scenario: scenarioFile, st, device: p.device, captures, usage, storageState: storage, readOnly });
     record.run_flags = args.filter((a) => a.startsWith('--'));
     // The key first: a run whose key cannot be resolved made no call and settles calls 0. Once it is held,
     // the reservation's worst case is charged before the run, so a run that ends without a report that
@@ -482,13 +643,36 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     // Runner messages name a report field, never its value.
     if (run.code !== 0 || report.flowPassed !== true) throw new Refusal('run-failed', `simman run exited ${run.code}, or the report's field flowPassed is not true`, EXIT.failed);
     checkPageOrigins(report, instanceOrigins(st), hasReport);
+    // The story's own checks: the expected writes were blocked; the foreign navigation was blocked and never
+    // reached its listener; under --read-only on an act instance no write spawned the stub; the job is still running.
+    record.blocked = blockedOf(report).map((b) => ({ method: b.method, i: b.i, path: pathOf(String(b.url)), same_origin: originOf(String(b.url)) === new URL(st.base_url).origin }));
+    checkExpectedBlocked(report, st.base_url, expectBlocked);
+    if (listener !== null && foreignStep !== null) {
+      record.foreign_listener = { step: foreignStep, hits: listener.hits() };
+      checkForeignBlocked(report, listener.origin, foreignStep, listener.hits());
+    }
+    if (readOnly && st.mode === 'act') {
+      const lines = stubLogLines(st.instance);
+      record.stub_log_lines = lines;
+      if (lines !== 0) throw new Refusal('write-reached-server', `the e2e stub's log holds ${lines} line(s) after a --read-only run`, EXIT.failed);
+    }
+    if (p.runningJob != null) {
+      let state: unknown = null;
+      try {
+        state = (JSON.parse(readFileSync(join(st.instance, jobFileRel(p.runningJob)), 'utf8')) as { state?: unknown }).state;
+      } catch {
+        // unreadable
+      }
+      record.job_state_after = state;
+      if (state !== 'running') throw new Refusal('job-changed', 'the running-job file no longer reads state running', EXIT.failed);
+    }
     if (st.mode === 'look') await checkState(stateFile, deps, false);
     const deny = denyStrings(deps.repoRoot);
     const capDir = join(p.out, 'capture');
     const shots: { name: string; path: string; file: string }[] = [];
     let lastPath = '/';
     for (const step of steps) {
-      if (step.act === 'goto' && step.path) lastPath = step.path;
+      if (step.act === 'goto' && step.path?.startsWith('/')) lastPath = step.path;
       if (step.act !== 'capture' || !step.name) continue;
       const png = join(captures, `${step.name}.png`);
       if (!existsSync(png)) throw new Refusal('no-capture', `the capture ${step.name}.png was not written`, EXIT.failed);
@@ -556,6 +740,7 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     }
     return { code, state: ok ? stateFile : null, index: null, images: [], record };
   } finally {
+    if (listener !== null) listener.server.close();
     if (s) {
       if (!ok && started && stateFile) s.stopInstance = stateFile;
       closeSession(s);
@@ -567,7 +752,8 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
 
 export const USAGE = `usage: simman-smoke.ts --story <id> --mode look|act --scenario <file> --simman <worktree> --candidate <sha>
   --device <WxH[@scale][,touch]> --out <folder> [--key-ref <vault entry>] [--state <state.json>]
-  [--index <index.json>] [--storage-state <file>] [--keep-instance]`;
+  [--index <index.json>] [--storage-state <file>] [--keep-instance]
+  [--read-only] [--running-job <job id>] [--expect-blocked '<METHOD> <path>']... [--foreign-listener]`;
 
 export function parseSmokeArgs(argv: readonly string[]): SmokeParams {
   let parsed;
@@ -578,6 +764,8 @@ export function parseSmokeArgs(argv: readonly string[]): SmokeParams {
         story: { type: 'string' }, mode: { type: 'string' }, scenario: { type: 'string' }, simman: { type: 'string' },
         candidate: { type: 'string' }, device: { type: 'string' }, out: { type: 'string' }, 'key-ref': { type: 'string' },
         state: { type: 'string' }, index: { type: 'string' }, 'storage-state': { type: 'string' }, 'keep-instance': { type: 'boolean' },
+        'read-only': { type: 'boolean' }, 'running-job': { type: 'string' }, 'expect-blocked': { type: 'string', multiple: true },
+        'foreign-listener': { type: 'boolean' },
       },
     });
   } catch (e) {
@@ -591,6 +779,8 @@ export function parseSmokeArgs(argv: readonly string[]): SmokeParams {
     story: v.story ?? '', mode: v.mode ?? '', scenario: resolve(v.scenario ?? ''), simman: resolve(v.simman ?? ''),
     candidate: v.candidate ?? '', device: v.device ?? '', out: resolve(v.out ?? ''), keyRef: v['key-ref'] ?? null,
     state: abs(v.state), index: abs(v.index), storageState: abs(v['storage-state']), keepInstance: v['keep-instance'] === true,
+    readOnly: v['read-only'] === true, runningJob: v['running-job'] ?? null, expectBlocked: v['expect-blocked'] ?? [],
+    foreignListener: v['foreign-listener'] === true,
   };
 }
 

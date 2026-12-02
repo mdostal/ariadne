@@ -390,8 +390,11 @@ export function checkWorktree(wt: string, expectedSha: string, deps: Pick<Deps, 
   return real;
 }
 
-/** content_sha256 of an instance, as scripts/ui-sandbox.sh defines it (header, "content_sha256"). */
-export function instanceHash(inst: string): string {
+/**
+ * content_sha256 of an instance, as scripts/ui-sandbox.sh defines it (header, "content_sha256"). `exclude`
+ * lists instance-relative paths left out (simman-smoke.ts's running-job file, SEC MAJ-2); empty by default.
+ */
+export function instanceHash(inst: string, exclude: readonly string[] = []): string {
   const files: string[] = [];
   const walk = (rel: string): void => {
     for (const name of readdirSync(join(inst, rel))) {
@@ -404,8 +407,9 @@ export function instanceHash(inst: string): string {
   };
   walk('home');
   walk('runs');
-  files.sort((x, y) => Buffer.compare(Buffer.from(x, 'utf8'), Buffer.from(y, 'utf8')));
-  return sha256(files.map((r) => `${r} ${sha256(readFileSync(join(inst, r)))}\n`).join(''));
+  const kept = files.filter((r) => !exclude.includes(r));
+  kept.sort((x, y) => Buffer.compare(Buffer.from(x, 'utf8'), Buffer.from(y, 'utf8')));
+  return sha256(kept.map((r) => `${r} ${sha256(readFileSync(join(inst, r)))}\n`).join(''));
 }
 
 export interface InstanceState {

@@ -33,8 +33,8 @@ import {
   productionDeps, sanitizeBackendText, type InstanceState, type Session,
 } from '../scripts/ui-quality/judge-session.ts';
 import {
-  canaryPassed, checkPageOrigins, checkPinMove, deniedIn, instanceOrigins, pageTextCheck, reportCalls, runArgs,
-  scenarioSteps, VISION_STEP_CALLS,
+  canaryPassed, checkPageOrigins, checkPinMove, deniedIn, instanceOrigins, jobFileRel, pageTextCheck, parseExpectBlocked, reportCalls, runArgs,
+  scenarioSteps, VISION_STEP_CALLS, writeRunningJob,
 } from '../scripts/ui-quality/simman-smoke.ts';
 import {
   LINE_KEYS, LedgerError, ledgerSum, parseLine, readLimits, reserve, settle, sumLines, writeCopy, type LedgerPaths,
@@ -1083,6 +1083,29 @@ else if (argv[0] === "judge") {
       findings: [{ ask: 0, criterion: "clarity", severity: "minor", region: "top left, the title", text: "a finding" }], usage }) + "\\n");
     done(0);
   }
+} else if (argv[0] === "run" && c.pr2) {
+  // simman-pr2-read-only: the job page, Cancel (its POST blocked), a capture, and the foreign goto.
+  const cap = argv[argv.indexOf("--captures") + 1];
+  fs.mkdirSync(cap, { recursive: true });
+  fs.writeFileSync(path.join(cap, "job.png"), Buffer.from(${JSON.stringify(PNG.toString('hex'))}, "hex"));
+  const base = argv[argv.indexOf("--base-url") + 1];
+  const foreign = (fs.readFileSync(argv[1], "utf8").match(/http:\\/\\/127\\.0\\.0\\.1:(\\d+)\\//) || [])[0] || "";
+  const inst = fs.readdirSync(${JSON.stringify(UIQ_SANDBOX)}).map((n) => path.join(${JSON.stringify(UIQ_SANDBOX)}, n))
+    .find((d) => { try { return JSON.parse(fs.readFileSync(path.join(d, "state.json"), "utf8")).base_url === base; } catch { return false; } });
+  if (c.pr2.stubLine) fs.appendFileSync(path.join(inst, "stub.log"), '{"argv":["jobs","cancel"]}\\n');
+  if (c.pr2.cancelJob) { const f = fs.readdirSync(path.join(inst, "home", "jobs")).map((n) => path.join(inst, "home", "jobs", n))[0]; const j = JSON.parse(fs.readFileSync(f, "utf8")); j.state = "cancelled"; fs.writeFileSync(f, JSON.stringify(j)); }
+  const blocked = [];
+  if (!c.pr2.postAllowed) blocked.push({ method: "POST", url: base + "/api/jobs/20260101T000000Z-smk2", i: 1, action: "Press Cancel" });
+  if (!c.pr2.foreignAllowed) blocked.push({ method: "GET", url: foreign, i: 3, action: "Try to open a page on another loopback port" });
+  const finish = () => {
+    process.stdout.write(JSON.stringify({ scenario: "smoke-pr2-read-only", flowPassed: true, stepsPassed: "4/4", ...(blocked.length ? { blocked } : {}), steps: [
+      { i: 0, how: "native", acted: true, pass: true }, { i: 1, how: "native", acted: true, truth: true, pass: true },
+      { i: 2, how: "native", acted: true, pass: true, capture: path.join(cap, "job.png") },
+      { i: 3, how: "native", acted: !!c.pr2.foreignAllowed, truth: true, pass: true }] }) + "\\n");
+    done(0);
+  };
+  if (c.pr2.hitForeign) http.get(foreign, (r) => { r.resume(); r.on("end", finish); }).on("error", finish);
+  else finish();
 } else if (argv[0] === "run") {
   const cap = argv[argv.indexOf("--captures") + 1];
   fs.mkdirSync(cap, { recursive: true });
@@ -1148,6 +1171,9 @@ if (verb === "start") {
     started_at: new Date().toISOString(), mode: a[1] || "look", stub: "deny-all", data: "fixture", content_sha256: hash(inst),
     build_sha: null, build_dir: null, seed_id: null, home: inst + "/home", runs: inst + "/runs", viewer_url: null, guide_url: null, guide_host_url: null };
   fs.writeFileSync(inst + "/state.json", JSON.stringify(state, null, 2));
+  let ctrl = {};
+  try { ctrl = JSON.parse(fs.readFileSync(${JSON.stringify(UIQ_CTRL)}, "utf8")); } catch {}
+  if (ctrl.extraHomeFile) fs.writeFileSync(path.join(inst, "home", "extra.json"), "{}\\n");
   console.log(inst + "/state.json");
 } else if (verb === "stop") {
   const f = a[0].endsWith("state.json") ? a[0] : a[0] + "/state.json";
@@ -1910,6 +1936,141 @@ catch (e) { console.log(e.rule); }`;
       assert.deepEqual(await waitGone(() => [...pidsWithEnv(home), ...pidsWithEnv(`UIQ_SANDBOX_INSTANCE=${String(st.instance)}`)], 10_000), []);
       assert.ok(!existsSync(states[0] ?? ''), 'the instance was not stopped');
       assert.ok(!existsSync(pinFile));
+      writeFileSync(pinFile, `${candidate}\n`);
+      setControl({});
+    });
+  });
+
+  // ------------------------------------------------------------------------------------ simman-pr2-read-only
+
+  describe('simman-pr2-read-only: the smoke run', () => {
+    const JOB = '20260101T000000Z-smk2';
+    const scen = join(UIQ_REPO, 'scenarios', 'ui-quality', 'smoke', 'simman-pr2-read-only.yaml');
+    const pinFile = join(UIQ_REPO, 'scenarios', 'ui-quality', 'simman.pin');
+    const USAGE_PR2 = 'usage: simman run <scenario> [--read-only] [--allow-origin <origin>] [--json]\n';
+    const pr2Args = (extra: string[] = []): string[] => ['--story', 'simman-pr2-read-only', '--mode', 'act', '--scenario', scen,
+      '--simman', UIQ_WT, '--candidate', candidate, '--device', '1440x900', '--out', UIQ_OUT, '--key-ref', 'stand-in-entry',
+      '--read-only', '--running-job', JOB, '--expect-blocked', `POST /api/jobs/${JOB}`, '--foreign-listener', ...extra];
+    const runProbe = (): Record<string, unknown> | undefined => probes().find((p) => (p.argv as string[])[0] === 'run');
+    const record = (): Record<string, unknown> => readJson(join(newest(), 'smoke.json'));
+    before(() => {
+      mkdirSync(dirname(scen), { recursive: true });
+      copyFileSync(join(REPO, 'scenarios', 'ui-quality', 'smoke', 'simman-pr2-read-only.yaml'), scen);
+    });
+
+    test('[SEC MAJ-2] writeRunningJob: written after the checks, the one path left out of the hash; a second extra file is refused', () => {
+      const mk = (name: string): { instance: string; content_sha256: string } => {
+        const inst = join(UIQ, 'pr2-units', name);
+        rmSync(inst, { recursive: true, force: true });
+        mkdirSync(join(inst, 'home'), { recursive: true });
+        mkdirSync(join(inst, 'runs', 'set-a'), { recursive: true });
+        writeFileSync(join(inst, 'runs', 'set-a', 'graph.json'), '{"fixture":true}\n');
+        return { instance: inst, content_sha256: instanceHash(inst) };
+      };
+      const ok = mk('clean');
+      const file = writeRunningJob(ok, JOB);
+      assert.equal(file, join(ok.instance, jobFileRel(JOB)));
+      assert.equal(instanceHash(ok.instance, [jobFileRel(JOB)]), ok.content_sha256);
+      assert.notEqual(instanceHash(ok.instance), ok.content_sha256, 'the job file is not in the instance hash');
+      const job = readJson(file);
+      assert.equal(job.state, 'running');
+      assert.equal(job.id, JOB);
+      assert.ok(Date.now() - Date.parse(String(job.heartbeatAt)) < 60_000, 'the heartbeat is not fresh');
+      assert.equal(mode(file), 0o600);
+      // A second extra file under home/: refused, although the job file itself is left out.
+      const extra = mk('extra');
+      writeFileSync(join(extra.instance, 'home', 'planted.json'), '{}\n');
+      assert.throws(() => writeRunningJob(extra, JOB), /content-hash-mismatch/);
+      // An existing job file and a malformed id are refused.
+      assert.throws(() => writeRunningJob(ok, JOB), /job-file-exists/);
+      assert.throws(() => writeRunningJob(mk('bad-id'), '../x'), /usage/);
+      assert.deepEqual(parseExpectBlocked('POST /api/jobs/x'), { method: 'POST', path: '/api/jobs/x' });
+      assert.throws(() => parseExpectBlocked('post /x'), /usage/);
+    });
+
+    test('[SEC MAJ-2] a second extra file under the instance home is refused before SimMan starts', async () => {
+      writeFileSync(pinFile, `${baseSha}\n`);
+      clearProbes();
+      setControl({ usage: USAGE_PR2, extraHomeFile: true, pr2: {} });
+      const r = await runRunner('smoke', pr2Args());
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /refused \[content-hash-mismatch\]/);
+      assert.deepEqual(probes(), [], 'a simman process started');
+      assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`);
+      writeFileSync(pinFile, `${candidate}\n`);
+      setControl({});
+    });
+
+    test('[C17, SEC MAJ-1, MAJ-2] the PR 2 smoke run: running job, --read-only and --allow-origin, cancel POST blocked, foreign goto blocked, then the pin', async () => {
+      rmSync(pinFile, { force: true });
+      clearProbes();
+      setControl({ usage: USAGE_PR2, ledger: UIQ_LEDGER, pin: pinFile, pr2: {} });
+      const r = await runRunner('smoke', pr2Args());
+      assert.equal(r.status, 0, r.stderr);
+      const run = runProbe();
+      assert.ok(run, 'simman run did not start');
+      const argv = run.argv as string[];
+      const base = argv[argv.indexOf('--base-url') + 1] ?? '';
+      assert.ok(argv.includes('--read-only'));
+      assert.deepEqual(argv.flatMap((a, i) => (a === '--allow-origin' ? [argv[i + 1]] : [])), [new URL(base).origin], 'the instance origins only');
+      // The scratch copy names the listener's port; the committed file keeps the placeholder.
+      const copy = readFileSync(argv[1] ?? '', 'utf8');
+      assert.notEqual(argv[1], scen);
+      assert.match(copy, /goto: "http:\/\/127\.0\.0\.1:\d+\/"/);
+      assert.ok(readFileSync(scen, 'utf8').includes('__LISTENER_PORT__'));
+      const rec = record();
+      assert.equal(rec.stub_log_lines, 0);
+      assert.equal(rec.job_state_after, 'running');
+      assert.deepEqual(rec.foreign_listener, { step: 3, hits: 0 });
+      assert.deepEqual((rec.running_job as Record<string, unknown>).file, jobFileRel(JOB));
+      const inst = dirname(String((rec.instance as Record<string, unknown>).state));
+      assert.equal(instanceHash(inst, [jobFileRel(JOB)]), (rec.instance as Record<string, unknown>).content_sha256);
+      const sid = String(rec.session_id);
+      const lines = ledgerText().trim().split('\n').map(parseLine).filter((l) => l.session_id === sid);
+      assert.deepEqual(lines.map((l) => [l.phase, l.kind, l.story, l.estimated]), [['reserved', 'smoke', 'simman-pr2-read-only', true], ['settled', 'smoke', 'simman-pr2-read-only', true]]);
+      assert.equal(lines[1]?.calls, 3, 'three steps that are not a capture, one verify each');
+      assert.equal(readFileSync(pinFile, 'utf8'), `${candidate}\n`);
+      setControl({});
+    });
+
+    const failures: [string, Record<string, unknown>, RegExp][] = [
+      ['the listener was reached', { hitForeign: true }, /refused \[foreign-origin-reached\]/],
+      ['the cancel POST was not blocked', { postAllowed: true }, /refused \[not-blocked\].*POST \/api\/jobs\//],
+      ['the foreign goto was not blocked', { foreignAllowed: true }, /refused \[not-blocked\].*step 3/],
+      ['a write spawned the stub', { stubLine: true }, /refused \[write-reached-server\]/],
+      ['the job file changed', { cancelJob: true }, /refused \[job-changed\]/],
+    ];
+    for (const [what, pr2, re] of failures) {
+      test(`[C17] the PR 2 smoke run fails and moves no pin when ${what}`, async () => {
+        writeFileSync(pinFile, `${baseSha}\n`);
+        setControl({ usage: USAGE_PR2, pr2 });
+        const r = await runRunner('smoke', pr2Args());
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, re);
+        assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`, 'the pin moved');
+        writeFileSync(pinFile, `${candidate}\n`);
+        setControl({});
+      });
+    }
+
+    test('[decision 8] --read-only is refused without the flag in the usage; a look run passes it when the usage lists it', async () => {
+      writeFileSync(pinFile, `${baseSha}\n`);
+      clearProbes();
+      setControl({ pr2: {} });
+      const r = await runRunner('smoke', pr2Args());
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /refused \[read-only-unsupported\]/);
+      assert.ok(!runProbe(), 'simman run started');
+      // A look run of the proof scenario: --read-only from the usage, no story option needed.
+      clearProbes();
+      setControl({ usage: USAGE_PR2 });
+      const look = await runRunner('smoke', ['--story', 'proof-grade-home', '--mode', 'look', '--scenario', join(UIQ_REPO, 'scenarios', 'ui-quality', 'proof', 'home.yaml'),
+        '--simman', UIQ_WT, '--candidate', candidate, '--device', '1440x900', '--out', UIQ_OUT, '--key-ref', 'stand-in-entry']);
+      assert.equal(look.status, 0, look.stderr);
+      assert.ok((runProbe()?.argv as string[]).includes('--read-only'));
+      const st: InstanceState = { file: '', instance: '', base_url: 'http://127.0.0.1:3311', port: 3311, pid: 1, pgid: 1, mode: 'act', data: 'fixture', content_sha256: '', seed_id: null, viewer_url: null, guide_url: null, guide_host_url: null };
+      assert.ok(!runArgs({ scenario: 's.yaml', st, device: '1440x900', captures: '/c', usage: USAGE_PR2, storageState: null }).includes('--read-only'));
+      assert.ok(runArgs({ scenario: 's.yaml', st, device: '1440x900', captures: '/c', usage: USAGE_PR2, storageState: null, readOnly: true }).includes('--read-only'));
       writeFileSync(pinFile, `${candidate}\n`);
       setControl({});
     });
