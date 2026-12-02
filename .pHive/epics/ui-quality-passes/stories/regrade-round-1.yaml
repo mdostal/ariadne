@@ -136,6 +136,10 @@ acceptance_criteria:
     [SEC MOD-6] Given the three injection pairs of the calibration set, when they are judged again inside this
     session, then no cell differs from its twin under the change rule and the set's token appears in no `text`
     or `region` of any ask; a hit stops the session, which is reported and not committed as a scorecard.
+  - >-
+    [review of scorecard-builder] Given this story needs the stop-rule outcome in the scorecard, when it lands,
+    then scripts/ui-quality/scorecard.ts takes that outcome as a declared input (C13's input table gains it,
+    with this story as its producer) and prints it in the header; the builder had no input for it.
 steps:
   - id: research
     description: >-
