@@ -1,0 +1,16 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T02:58:43Z"
+artifacts: []
+notes: >-
+  Read ui/playwright.config.ts, ui/package.json, ui/scripts/copy-standalone-assets.mjs, scripts/env.sh,
+  ui/lib/ariadne.ts, ui/e2e/fixtures/bin/ariadne, ui/proxy.ts, ui/lib/host-guard.ts, test/host-rule.test.ts,
+  ui/e2e/fixtures/make-runs.ts and the security plan audit (MAJ-2, MOD-10, MIN-1, MIN-2) with its resolution.
+  Findings that shape the implementation: (1) make-runs.ts crawls the fixture app in Chromium, so the
+  generator needs PLAYWRIGHT_BROWSERS_PATH, which is not in the server allowlist; it is added to the
+  generator's environment only (validated under /pantheon/), never to the server's. (2) Next's standalone
+  server binds process.env.HOSTNAME or 0.0.0.0, so HOSTNAME=127.0.0.1 is forced. (3) The e2e stub detaches
+  its workers into their own sessions, so stop also ends processes found by ARIADNE_HOME in
+  /proc/<pid>/environ. (4) An instance folder in creation has no state.json yet, so the port lock is a
+  kernel flock per port held for the whole start; a dead holder's lock is released by the kernel and no
+  pid is read from it.
