@@ -13,6 +13,10 @@
 //     3200 (`ariadne ui`) or to the browser suite's 3301 to 3309; viewer_url, guide_url and
 //     guide_host_url are null or http://127.0.0.1:<another port of 3310 to 3399>;
 //   - the instance holds no TEST-SEED or BUILD-OVERRIDE marker and test_seed is not true;
+//   - for data: fixture, mode is look, act or perf and stub is the one that mode runs (deny-all for look and perf,
+//     e2e for act), and build_sha is a 40-character SHA (an override build has none), as
+//     scripts/ui-quality/instance.ts checkInstance requires (test/ui-quality-capture.test.ts feeds both the same
+//     planted states and asserts they agree);
 //   - for data: fixture, the consumer rule of sandbox-seed-freeze: seed_id equals the one line of
 //     `git show HEAD:scenarios/ui-quality/seed.id` (never a sandbox root's own seed.id), no REAL-DATA
 //     marker, the instance's seed-index.json is byte for byte the committed
@@ -171,6 +175,11 @@ export function readSandboxState(env: NodeJS.ProcessEnv = process.env, repoRoot:
 
   // The consumer rule (review of sandbox-seed-freeze): data: fixture alone proves nothing.
   if (doc.data !== "fixture") refuse("data-not-fixture", `${statePath}: data is ${JSON.stringify(doc.data)}; only fixture data (or local-real in a perf instance) is accepted`);
+  // The same mode, stub and build rule as scripts/ui-quality/instance.ts (capture-route-views review round 2, finding 12).
+  const stubOf: Record<string, string> = { look: "deny-all", perf: "deny-all", act: "e2e" };
+  if (typeof doc.mode !== "string" || !Object.hasOwn(stubOf, doc.mode)) refuse("bad-mode", `${statePath}: mode ${JSON.stringify(doc.mode)} is not look, act or perf`);
+  if (doc.stub !== stubOf[doc.mode as string]) refuse("stub-not-mode", `${statePath}: mode ${String(doc.mode)} runs the ${stubOf[doc.mode as string]} stub, not ${JSON.stringify(doc.stub)}`);
+  if (typeof doc.build_sha !== "string" || !/^[0-9a-f]{40}$/.test(doc.build_sha)) refuse("no-build-sha", `${statePath}: build_sha ${JSON.stringify(doc.build_sha)} is not a 40-character SHA`);
   if (realData) refuse("marker-real-data", `${instanceDir} holds a REAL-DATA marker but its data is fixture`);
   const committed = committedSeedId(repoRoot);
   if (doc.seed_id !== committed) {

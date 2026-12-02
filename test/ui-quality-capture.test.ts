@@ -28,8 +28,10 @@ import {
 import {
   captureArgs, fullSizeProblem, IMAGE_KEYS, INDEX_KEYS, INDEX_OPTIONAL_KEYS, PAGE_TEXT_CHECK, readCaptureIndex, reportTextHits,
 } from '../scripts/ui-quality/capture.ts';
-import { checkCaptureIndex, checkInstance, stableContentHash } from '../scripts/ui-quality/instance.ts';
-import { decodeEntities, pageDenyHits } from '../scripts/ui-quality/simman-smoke.ts';
+import { checkCaptureIndex, checkInstance, instanceHash as stableBaseHash, STABLE_HEARTBEAT, stableContentHash } from '../scripts/ui-quality/instance.ts';
+import { judgedImages } from '../scripts/ui-quality/judge-session.ts';
+import { decodeCssEscapes, decodeEntities, pageDenyHits, svgDataUrls } from '../scripts/ui-quality/simman-smoke.ts';
+import { readSandboxState } from '../ui/e2e/sandbox-state.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 assert.ok(resolve(tmpdir()).startsWith('/pantheon/'), 'host rule: run tests via scripts/env.sh');
@@ -383,10 +385,11 @@ describe('capture.ts', () => {
     setControl({});
     setPages({});
     clearProbes();
-    const viewer = 'http://127.0.0.1:9101';
-    const guide = 'http://127.0.0.1:9102';
-    const guideHost = 'http://127.0.0.1:9103';
-    const i = makeInstance({ viewer_url: `${viewer}/`, guide_url: `${guide}/x`, guide_host_url: `${guideHost}/` });
+    // C6: each URL is exactly http://127.0.0.1:<a sandbox port> (instance.ts refuses a path; sandbox-viewer-guide).
+    const viewer = 'http://127.0.0.1:3391';
+    const guide = 'http://127.0.0.1:3392';
+    const guideHost = 'http://127.0.0.1:3393';
+    const i = makeInstance({ viewer_url: viewer, guide_url: guide, guide_host_url: guideHost });
     const env: Record<string, string> = Object.fromEntries(KEY_VARS.map((k) => [k, CANARY]));
     const r = await capture(captureArgsFor(i), env);
     assert.equal(r.status, 0, r.stderr);
@@ -851,5 +854,148 @@ describe('capture.ts', () => {
     assert.throws(() => checkCaptureIndex(join(i.root, 'other.json'), { repoRoot: SREPO }), /seed-id-mismatch/);
     writeFileSync(join(i.root, 'other.json'), JSON.stringify({ ...x, unknown: 1 }));
     assert.throws(() => checkCaptureIndex(join(i.root, 'other.json'), { repoRoot: SREPO }), /bad-index/);
+  });
+
+  // ---- review round 2 (folded into sandbox-viewer-guide)
+
+  test('[review finding 9] the deny rule decodes CSS escapes in style text and reads SVG data: URLs (percent and base64) as HTML', () => {
+    const deny = ['/home/', 'dragon'];
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><text x="0" y="10">/home/x</text></svg>';
+    const b64 = Buffer.from(svg).toString('base64');
+    const cases = [
+      // CSS escapes, in a style attribute and in a <style> element (the round-2 residuals)
+      '<p style="--x:\'\\2F home\\2F x\'">a</p>',
+      '<style>.x::before{content:"/ho\\6D e/x"}</style><p class=x></p>',
+      '<style>.x::after{content:"\\64 ragon"}</style>',
+      '<style>.x::after{content:"/h\\o\\me/x"}</style>',
+      // SVG data: URLs, in src, href, srcset and CSS url(), percent-encoded, base64 and plain
+      `<img src="data:image/svg+xml,${encodeURIComponent(svg)}">`,
+      `<img src="data:image/svg+xml;base64,${b64}">`,
+      `<img src="data:image/svg+xml;charset=utf-8;base64,${b64}">`,
+      `<image href="data:image/svg+xml;utf8,${svg.replace(/"/g, "'")}"></image>`,
+      `<img srcset="data:image/svg+xml;base64,${b64} 2x">`,
+      `<div style="background:url(&quot;data:image/svg+xml;base64,${b64}&quot;)"></div>`,
+      `<style>.x{background:url(data:image/svg+xml,${encodeURIComponent(svg)})}</style>`,
+      // an SVG whose text is itself an escaped entity or a nested data URL
+      `<img src="data:image/svg+xml,${encodeURIComponent('<svg><text>&#47;home&#47;x</text></svg>')}">`,
+      `<img src="data:image/svg+xml,${encodeURIComponent(`<svg><image href="data:image/svg+xml;base64,${b64}"/></svg>`)}">`,
+    ];
+    for (const html of cases) assert.ok(pageDenyHits(html, deny).length > 0, html);
+    assert.equal(decodeCssEscapes('\\2F home\\2F x'), '/home/x');
+    assert.equal(decodeCssEscapes('/ho\\6D e/x'), '/home/x');
+    assert.equal(decodeCssEscapes('a\\\nb'), 'ab');
+    assert.deepEqual(svgDataUrls([`x data:image/svg+xml;base64,${b64} y`]), [svg]);
+    // Clean pages hit nothing: an escaped quote in CSS, a clean SVG and a PNG data: URL.
+    const clean = `<style>.q::before{content:"\\201C"}</style><img src="data:image/svg+xml,${encodeURIComponent('<svg><text>Fit</text></svg>')}"><img src="data:image/png;base64,iVBORw0KGgo=">`;
+    assert.deepEqual(pageDenyHits(clean, deny), []);
+    // Three levels of nested SVG data URLs are a hit of their own.
+    let nested = '<svg><text>fine</text></svg>';
+    for (let k = 0; k < 3; k++) nested = `<svg><image href="data:image/svg+xml;base64,${Buffer.from(nested).toString('base64')}"/></svg>`;
+    assert.deepEqual(pageDenyHits(`<img src="data:image/svg+xml;base64,${Buffer.from(nested).toString('base64')}">`, deny), ['svg data: URL nested too deep']);
+  });
+
+  test('[review finding 10] an index without goto_queries is compared as {} and refused', async () => {
+    const i = makeInstance();
+    let r = await capture(captureArgsFor(i, ['home']));
+    assert.equal(r.status, 0, r.stderr);
+    const indexFile = join(i.root, 'index.json');
+    const x = readJson(indexFile);
+    delete x.goto_queries;
+    writeFileSync(indexFile, JSON.stringify(x));
+    const bytes = readFileSync(indexFile);
+    clearProbes();
+    r = await capture(captureArgsFor(i, ['home', 'progress']));
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /index-mismatch.*goto_queries/);
+    assert.deepEqual(readFileSync(indexFile), bytes);
+    assert.equal(probes().length, 0);
+  });
+
+  test('[review finding 11] the stable hash keeps the restamped job files, with heartbeatAt set to a constant', () => {
+    const a = makeInstance({}, { heartbeat: '2026-12-02T01:00:00Z' });
+    const b = makeInstance({}, { heartbeat: '2026-12-02T02:00:00Z' });
+    assert.notEqual(instanceHash(a.dir), instanceHash(b.dir));
+    assert.equal(stableContentHash(a.dir), stableContentHash(b.dir));
+    // The job file is in the stable hash: it differs from the hash with the file left out.
+    assert.notEqual(stableContentHash(a.dir), stableBaseHash(a.dir, [RESTAMPED_JOB]));
+    // Its bytes there are the job with heartbeatAt set to the constant, as start's restamp serialises a job.
+    const fixed = `${JSON.stringify({ state: 'running', heartbeatAt: STABLE_HEARTBEAT }, null, 2)}\n`;
+    writeFileSync(join(b.dir, RESTAMPED_JOB), fixed);
+    assert.equal(stableContentHash(a.dir), instanceHash(b.dir));
+    // Any other change to a restamped job file moves the stable hash (state drives the header's count).
+    writeFileSync(join(b.dir, RESTAMPED_JOB), '{"state":"done","heartbeatAt":"2026-12-02T02:00:00Z"}\n');
+    assert.notEqual(stableContentHash(a.dir), stableContentHash(b.dir));
+    writeFileSync(join(b.dir, RESTAMPED_JOB), 'not json');
+    assert.throws(() => stableContentHash(b.dir), /restamped-job-invalid/);
+  });
+
+  test('[review finding 12] instance.ts checkInstance and ui/e2e/sandbox-state.ts readSandboxState agree on the same planted states', async () => {
+    const d = { repoRoot: SREPO, sandboxRoot: SANDBOX };
+    // A state both readers can read: a sandbox port (the browser harness's range rule), not live (no liveness here).
+    const inRange = { port: 3398, base_url: 'http://127.0.0.1:3398' };
+    const cases: [string, Record<string, unknown>, (i: Inst) => void][] = [
+      ['control', {}, () => {}],
+      ['control with the three URLs', { viewer_url: 'http://127.0.0.1:3391', guide_url: 'http://127.0.0.1:3392', guide_host_url: 'http://127.0.0.1:3393' }, () => {}],
+      ['another seed id', { seed_id: OTHER_SEED }, () => {}],
+      ['a TEST-SEED marker', {}, (i) => writeFileSync(join(i.dir, 'TEST-SEED'), '')],
+      ['a BUILD-OVERRIDE marker', {}, (i) => writeFileSync(join(i.dir, 'BUILD-OVERRIDE'), '')],
+      ['a REAL-DATA marker on fixture data', {}, (i) => writeFileSync(join(i.dir, 'REAL-DATA'), '')],
+      ['test_seed true', { test_seed: true }, () => {}],
+      ['a changed seed index', {}, (i) => writeFileSync(join(i.dir, 'seed-index.json'), `${SEED_INDEX_TEXT(SEED_ID)} `)],
+      ['a file changed after start', {}, (i) => writeFileSync(join(i.dir, 'runs', 'worstcase', 'graph.json'), '{"changed":true}\n')],
+      ['data other than fixture', { data: 'other' }, () => {}],
+      ['look with the e2e stub', { stub: 'e2e' }, () => {}],
+      ['an unknown mode', { mode: 'walk' }, () => {}],
+      ['no build SHA', { build_sha: null }, () => {}],
+      ['a viewer_url on 0.0.0.0', { viewer_url: 'http://0.0.0.0:3391' }, () => {}],
+      ['a viewer_url named localhost', { viewer_url: 'http://localhost:3391' }, () => {}],
+      ['a guide_url with a path', { guide_url: 'http://127.0.0.1:3392/x' }, () => {}],
+      ['a guide_host_url on the instance\'s own port', { guide_host_url: 'http://127.0.0.1:3398' }, () => {}],
+      ['a viewer_url on a suite port', { viewer_url: 'http://127.0.0.1:3302' }, () => {}],
+      ['a base_url that is not the port', { base_url: 'http://127.0.0.1:3397' }, () => {}],
+    ];
+    for (const [name, over, plantMore] of cases) {
+      const i = makeInstance({ ...inRange, ...over });
+      plantMore(i);
+      let a: string;
+      try {
+        await checkInstance(i.state, d, { modes: ['look', 'act', 'perf'], live: false });
+        a = 'accepted';
+      } catch (e) {
+        a = `refused ${(e as Error).message.slice(0, 80)}`;
+      }
+      let b: string;
+      try {
+        readSandboxState({ ARIADNE_SANDBOX_STATE: i.state }, SREPO);
+        b = 'accepted';
+      } catch (e) {
+        b = `refused ${(e as Error).message.slice(0, 80)}`;
+      }
+      assert.equal(a.startsWith('accepted'), b.startsWith('accepted'), `${name}: instance.ts ${a}; sandbox-state.ts ${b}`);
+      assert.equal(a === 'accepted', name.startsWith('control'), `${name}: instance.ts ${a}`);
+    }
+  });
+
+  test('[review finding 13] judgedImages sends only a PNG of exactly its size\'s viewport; anything else is refused before a key', async () => {
+    const i = makeInstance();
+    const r = await capture(captureArgsFor(i));
+    assert.equal(r.status, 0, r.stderr);
+    const indexFile = join(i.root, 'index.json');
+    const idx = checkCaptureIndex(indexFile, { repoRoot: SREPO });
+    assert.equal(judgedImages(idx, 'home', 'loaded').length, 4);
+    // A full.png copied over a 0.png, with the index's sha256 updated to match: the header is not the viewport.
+    const x = readJson(indexFile) as { images: { path: string; sha256: string }[] };
+    const vp = 'home/loaded/phone/light/0.png';
+    // A full-page image: the viewport's width, 1500 px taller (the stand-in's own full.png is viewport-sized).
+    const bytes = Buffer.from(readFileSync(join(i.root, vp)));
+    bytes.writeUInt32BE(bytes.readUInt32BE(20) + 1500, 20);
+    writeFileSync(join(i.root, vp), bytes);
+    for (const im of x.images) if (im.path === vp) im.sha256 = sha256hex(bytes);
+    writeFileSync(join(i.root, 'tampered.json'), JSON.stringify(x));
+    const t = checkCaptureIndex(join(i.root, 'tampered.json'), { repoRoot: SREPO });
+    assert.throws(() => judgedImages(t, 'home', 'loaded'), /image-size.*phone/);
+    // Not a PNG at all.
+    writeFileSync(join(i.root, vp), 'not a png');
+    assert.throws(() => judgedImages(t, 'home', 'loaded'), /image-size/);
   });
 });

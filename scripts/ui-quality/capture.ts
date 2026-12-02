@@ -31,7 +31,7 @@
 //      equal to this run's; the instance must be the same data: its stable content hash (content_sha256 with the
 //      restamped job files left out, the same on every instance of one seed) equal to the index's
 //      stable_content_sha256, or, for an index made before that field, its content_sha256 equal to the index's;
-//      the index's goto_queries, when recorded, equal to gen-scenarios.ts DENSITY_QUERY; every file it lists must
+//      the index's goto_queries (an index without them reads as {}) equal to gen-scenarios.ts DENSITY_QUERY; every file it lists must
 //      still hash to its sha256; and no file this run would store may exist unlisted. Any difference: exit 1 and
 //      nothing changes.
 // Then the scenarios are generated (gen-scenarios.ts) for the chosen entries whose kind has a URL in the state
@@ -59,7 +59,8 @@
 //     the viewport gives a wider full-page image: the horizontal overflow is part of what full.png shows);
 //   - the page's text holds no deny string and no key shape (simman-smoke.ts pageDenyHits: the server's HTML of
 //     the same path on the instance, at any status; scripts and comments dropped; tags removed as '' and as ' ';
-//     shown attributes and style text read too; entities decoded and invisible characters removed). The deny
+//     shown attributes and style text read too, style text also with its CSS escapes decoded; entities decoded and
+//     invisible characters removed; every data:image/svg+xml URL decoded and read as HTML by the same rule). The deny
 //     strings are /home/, the OS user name, the host name, /pantheon/shared/ and the lines of
 //     scenarios/ui-quality/page-text-deny.txt [SEC MOD-9]. Text a page fetches after it loads is not checked; the
 //     index says so (page_text_check);
@@ -451,8 +452,8 @@ export async function runCapture(p: CaptureParams, deps: Deps): Promise<CaptureR
       if (existing.stable_content_sha256 !== undefined ? existing.stable_content_sha256 !== ci.stableContentSha256 : existing.content_sha256 !== st.content_sha256) {
         throw new Refusal('index-mismatch', `the capture index at ${root} was made from other instance data (stable_content_sha256, or content_sha256 for an index without it)`);
       }
-      // [review finding 6] the same goto queries
-      if (existing.goto_queries !== undefined && JSON.stringify(sortedMap(existing.goto_queries)) !== JSON.stringify(sortedMap(DENSITY_QUERY))) {
+      // [review finding 6] the same goto queries; an index without the field reads as {} (review round 2, finding 10)
+      if (JSON.stringify(sortedMap(existing.goto_queries ?? {})) !== JSON.stringify(sortedMap(DENSITY_QUERY))) {
         throw new Refusal('index-mismatch', `the capture index at ${root} was made with other goto_queries`);
       }
       const ok = verifiedImages(root, existing.images);

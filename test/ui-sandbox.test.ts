@@ -1038,6 +1038,16 @@ const UIQ_SEED = createHash('sha256').update('uiq-stand-in-seed').digest('hex');
 const UIQ_BUILD = createHash('sha1').update('uiq-stand-in-build').digest('hex');
 /** The one image of the stand-in capture index, at C5's path. */
 const IMG_REL = 'home/loaded/desktop/light/0.png';
+/** A PNG header of w x h pixels (judgedImages reads only the header: capture-route-views review round 2, finding 13). */
+const pngHeader = (w: number, h: number): Buffer => {
+  const b = Buffer.from(PNG);
+  b.writeUInt32BE(w, 16);
+  b.writeUInt32BE(h, 20);
+  return b;
+};
+/** Index images as C5 makes them: exactly the size's viewport (desktop 1440x900; phone 390x844 at scale 2). */
+const DESKTOP_PNG = pngHeader(1440, 900);
+const PHONE_PNG = pngHeader(780, 1688);
 const TSX = pathToFileURL(join(REPO, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
 const SHA_RE = /^[0-9a-f]{40}$/;
 
@@ -1395,12 +1405,12 @@ const judgeArgs = (over: Record<string, string | null> = {}): string[] => {
 
 /** A C5 index image entry of the stand-in capture (a viewport image of home loaded at desktop unless told otherwise). */
 const indexImage = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
-  path: IMG_REL, sha256: sha256hex(PNG), kind: 'viewport', view: 'home', page_state: 'loaded', size: 'desktop', condition: 'light', scroll_stop: 0, ...over,
+  path: IMG_REL, sha256: sha256hex(DESKTOP_PNG), kind: 'viewport', view: 'home', page_state: 'loaded', size: 'desktop', condition: 'light', scroll_stop: 0, ...over,
 });
 /** A fresh C5 capture index of one image (data fixture, the committed seed) whose content hash is `content`. */
 function writeIndex(content: string, over: Record<string, unknown> = {}): void {
   mkdirSync(dirname(join(UIQ_CAPTURE, IMG_REL)), { recursive: true });
-  writeFileSync(join(UIQ_CAPTURE, IMG_REL), PNG);
+  writeFileSync(join(UIQ_CAPTURE, IMG_REL), DESKTOP_PNG);
   writeFileSync(join(UIQ_CAPTURE, 'index.json'), JSON.stringify({
     schema: 1, build_sha: UIQ_BUILD, seed_id: UIQ_SEED, content_sha256: content, simman_sha: candidate, captured_at: '2026-12-02T10:00:00Z',
     manifest_sha256: 'c'.repeat(64), mode: 'look', data: 'fixture', sizes: { desktop: { width: 1440, height: 900, scale: 1, touch: false } },
@@ -1930,7 +1940,7 @@ catch (e) { console.log(e.rule); }`;
 
     test('[SEC MAJ-2] an image changed after its index was written is never sent, and the session exits non-zero', async () => {
       writeIndex(ANY_CONTENT);
-      writeFileSync(join(UIQ_CAPTURE, IMG_REL), Buffer.concat([PNG, Buffer.from('changed')]));
+      writeFileSync(join(UIQ_CAPTURE, IMG_REL), Buffer.concat([DESKTOP_PNG, Buffer.from('changed')]));
       clearProbes();
       const r = await runRunner('judge', judgeArgs());
       assert.equal(r.status, EXIT.failed, r.stderr);
@@ -1945,10 +1955,10 @@ catch (e) { console.log(e.rule); }`;
       const second = 'home/loaded/phone/light/0.png';
       writeIndex(ANY_CONTENT, {
         sizes: { desktop: { width: 1440, height: 900, scale: 1, touch: false }, phone: { width: 390, height: 844, scale: 2, touch: true } },
-        images: [indexImage(), indexImage({ path: second, size: 'phone' })],
+        images: [indexImage(), indexImage({ path: second, size: 'phone', sha256: sha256hex(PHONE_PNG) })],
       });
       mkdirSync(dirname(join(UIQ_CAPTURE, second)), { recursive: true });
-      writeFileSync(join(UIQ_CAPTURE, second), PNG);
+      writeFileSync(join(UIQ_CAPTURE, second), PHONE_PNG);
       const limits = readLimits(UIQ_REPO);
       const calls = Math.floor((limits.ceiling_usd - ledgerSum(uiqPaths) - 0.6) / limits.max_cost_per_call_usd);
       const filler = { schema: 1, ts: new Date().toISOString(), session_id: 'filler-metering', phase: 'reserved', story: 'filler', kind: 'judge', provider: 'google',
