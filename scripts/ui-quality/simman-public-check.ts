@@ -6,9 +6,13 @@
 //
 //   npx tsx scripts/ui-quality/simman-public-check.ts --repo <SimMan worktree> --range <base>..<head>
 //   npx tsx scripts/ui-quality/simman-public-check.ts --text <PR body file> [--text <another file>]
+//   npx tsx scripts/ui-quality/simman-public-check.ts --ref refs/heads/<branch>   (a destination ref name)
+//
+// The pre-push hook (simman-pre-push.sh) runs it itself for every ref it lets through, with the
+// pushed range and the destination ref name.
 //
 // Exit codes: 0 nothing found; 1 a forbidden string was found; 2 the check could not run (a bad
-// range, an empty range, no story ids). Anything but 0 means: send nothing.
+// range, an empty range, no story ids, no vault entry names). Anything but 0 means: send nothing.
 //
 // For a range it reads every commit on its own (so a string that one commit adds and a later one
 // removes is still found) and searches:
@@ -19,13 +23,18 @@
 //     where compressed) and the raw bytes, which covers the text segments of other image formats.
 // Lines a commit removes and unchanged context are not searched: they are already public.
 //
+// Every binary, image or compressed file a commit adds or changes is refused on its own, whatever
+// it holds, unless its path and blob are on BINARY_ALLOWLIST below (empty: nothing is allowed).
+//
 // The fixed strings live here because this repository is private. The host name and the OS user
 // name are read at run time, and the story ids from the file names under
-// .pHive/epics/ui-quality-passes/stories/.
+// .pHive/epics/ui-quality-passes/stories/. Vault entry names (names only, never a value) are read
+// at run time from the Portunus registry with no prompt, and joined with PLAN_VAULT_NAMES, the
+// names this plan's documents use; with neither, the check does not run.
 // Git is started with an argument list and no shell, so a range or a path is never interpreted.
 // Test: test/ui-quality-simman-public.test.ts.
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { hostname, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +56,8 @@ export interface Hit {
 /** Private names that must never appear. The epic's story ids, the host and the user are added at run time. */
 const FIXED_STRINGS: ReadonlyArray<readonly [id: string, text: string]> = [
   ['host path /pantheon', '/pantheon'],
+  // The bare word too: a path written another way (escaped, joined at run time) still names it.
+  ['Pantheon (bare word)', 'pantheon'],
   ['home path /home/', '/home/'],
   ['vault name', 'portunus'],
   ['vault reference {{secret:', '{{secret:'],
@@ -57,12 +68,58 @@ const FIXED_STRINGS: ReadonlyArray<readonly [id: string, text: string]> = [
   ['sandbox port 127.0.0.1:33', '127.0.0.1:33'],
 ];
 
+/** Paths and addresses written in a form the fixed strings do not cover. */
+const PATTERN_RULES: ReadonlyArray<Rule> = [
+  // %2F, \x2F, \u002F, \/ or a backslash before the name: a URL-, JS- or JSON-escaped host path.
+  { id: 'escaped host path (pantheon)', re: /(?:%2f|\\x2f|\\u002f|\\\/|\\)pantheon/i },
+  // C:\Users\..., C:\\Users\\... (escaped), \\server\share, and \home\ or \Users\ on their own.
+  { id: 'backslash path', re: /(?<![0-9A-Za-z])[A-Za-z]:\\{1,2}[\w .$-]+\\/ },
+  { id: 'backslash path', re: /(?<![\\\w])\\\\[\w.$-]+\\[\w.$-]+/ },
+  { id: 'backslash path', re: /\\(?:home|users)\\/i },
+  { id: 'localhost with a port', re: /localhost(?::|%3a)\d+/i },
+];
+
 const KEY_CHARS = '[0-9A-Za-z_-]';
-/** Key-shaped strings. `sk-` counts at the start of a word, so "task-list" and "risk-free" do not match. */
+/**
+ * Key-shaped strings. A prefix counts at the start of a word, so "task-list" and "risk-free" do not
+ * match `sk-`. `npm_` needs a token-length tail, so npm_config_cache and npm_package_name do not match.
+ */
 const KEY_RULES: ReadonlyArray<Rule> = [
   { id: 'key-shaped string (AIza + 35)', re: new RegExp(`AIza${KEY_CHARS}{35}`) },
   { id: 'key-shaped string (sk-ant- prefix)', re: /(?<![0-9A-Za-z])sk-ant-/, rawRe: new RegExp(`(?<![0-9A-Za-z])sk-ant-${KEY_CHARS}{8,}`) },
   { id: 'key-shaped string (sk- prefix)', re: new RegExp(`(?<![0-9A-Za-z])sk-${KEY_CHARS}`), rawRe: new RegExp(`(?<![0-9A-Za-z])sk-${KEY_CHARS}{16,}`) },
+  { id: 'key-shaped string (ghp_ prefix)', re: /(?<![0-9A-Za-z])ghp_[0-9A-Za-z]/, rawRe: /(?<![0-9A-Za-z])ghp_[0-9A-Za-z]{30,}/ },
+  { id: 'key-shaped string (github_pat_ prefix)', re: /(?<![0-9A-Za-z])github_pat_/i, rawRe: /(?<![0-9A-Za-z])github_pat_[0-9A-Za-z_]{20,}/ },
+  { id: 'key-shaped string (npm_ prefix)', re: /(?<![0-9A-Za-z_])npm_[0-9A-Za-z]{16,}(?![_-])/, rawRe: /(?<![0-9A-Za-z_])npm_[0-9A-Za-z]{30,}/ },
+];
+
+/**
+ * Vault entry names this plan's documents use (the research brief under
+ * .pHive/epics/ui-quality-passes/docs/). Always rules, and the only ones when Portunus cannot be read.
+ */
+export const PLAN_VAULT_NAMES: readonly string[] = ['dostal-shared-gemini', 'gemini-api-key', 'claude-api-mathew-dostal'];
+/**
+ * Vault entry names that are an SDK's standard environment variable and already appear in SimMan's
+ * main branch: naming one tells nothing about this vault. Add only a name that is public that way.
+ */
+export const PUBLIC_VAULT_NAMES: readonly string[] = ['GOOGLE_GENERATIVE_AI_API_KEY'];
+
+/**
+ * Binary, image or compressed files that may be added. Each entry pins the path AND the blob, so a
+ * changed file is refused again. Empty: every such file is refused.
+ */
+export const BINARY_ALLOWLIST: ReadonlyArray<{ readonly path: string; readonly blob: string }> = [];
+/** Image and compressed formats, refused by name even when git would diff them as text (an SVG, say). */
+const BINARY_EXTENSIONS = /\.(?:png|apng|jpe?g|gif|webp|avif|bmp|ico|icns|tiff?|heic|heif|svgz?|psd|pdf|zip|gz|tgz|bz2|tbz2?|xz|txz|zst|lz|lzma|lz4|br|7z|rar|tar|jar|war|whl|egg|nupkg|crx|xpi|deb|rpm|dmg|iso|woff2?|ttf|otf|eot|wasm|node|so|dylib|dll|exe|bin|class|pyc|mp3|mp4|m4a|mov|webm|ogg|wav|flac)$/i;
+/** Magic bytes of compressed and archive formats. */
+const COMPRESSED_MAGIC: readonly Buffer[] = [
+  Buffer.from([0x1f, 0x8b]), // gzip
+  Buffer.from('PK\x03\x04', 'latin1'), // zip, jar, docx
+  Buffer.from([0x28, 0xb5, 0x2f, 0xfd]), // zstd
+  Buffer.from([0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00]), // xz
+  Buffer.from('BZh', 'latin1'), // bzip2
+  Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]), // 7z
+  Buffer.from('Rar!', 'latin1'),
 ];
 
 const STORIES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '.pHive', 'epics', 'ui-quality-passes', 'stories');
@@ -88,19 +145,97 @@ export function readStoryIds(dir: string = STORIES_DIR): string[] {
   return ids.sort();
 }
 
+/**
+ * Runs `portunus reg json` (the registry listing: metadata only, never a value) with no stdin, so
+ * it cannot prompt, and returns its stdout; null when it cannot run. Replaceable in tests.
+ */
+export type RegistryReader = () => string | null;
+
+/** The Portunus home to read: PORTUNUS_HOME as set, else .portunus under the real home (the lane wrapper replaces HOME). */
+function portunusHomeArgs(env: NodeJS.ProcessEnv = process.env): string[] | null {
+  if (env.PORTUNUS_HOME || env.DOSTAL_SECRETS_HOME) return [];
+  const realHome = env.ARIADNE_REAL_HOME || env.HOME;
+  if (!realHome) return null;
+  const home = join(realHome, '.portunus');
+  // Portunus creates a home it is pointed at; a missing one is "cannot read", not a new empty vault.
+  if (!existsSync(home)) return null;
+  return ['--home', home];
+}
+
+export const readPortunusRegistry: RegistryReader = () => {
+  const homeArgs = portunusHomeArgs();
+  if (homeArgs === null) return null;
+  try {
+    return execFileSync('portunus', [...homeArgs, 'reg', 'json'], {
+      stdio: ['ignore', 'pipe', 'ignore'], timeout: 30_000, maxBuffer: 64 * 1024 * 1024, encoding: 'utf8',
+    });
+  } catch {
+    return null;
+  }
+};
+
+/** The entry names (`name` and `sm_name`) in a registry listing, and nothing else of it. Null when it is not one. */
+export function entryNamesOf(registryJson: string): string[] | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(registryJson);
+  } catch {
+    return null;
+  }
+  if (data === null || typeof data !== 'object') return null;
+  const names = new Set<string>();
+  for (const entry of Array.isArray(data) ? data : Object.values(data)) {
+    if (entry === null || typeof entry !== 'object') continue;
+    for (const field of ['name', 'sm_name'] as const) {
+      const v = (entry as Record<string, unknown>)[field];
+      if (typeof v === 'string' && v.trim().length > 0) names.add(v.trim());
+    }
+  }
+  return [...names];
+}
+
+export interface VaultNames {
+  names: string[];
+  /** Where they came from, printed with the result: never a name. */
+  source: string;
+}
+
+/**
+ * The vault entry names to refuse: Portunus's, read now, joined with `planNames`. Fails when
+ * Portunus cannot be read and `planNames` is empty. Names in PUBLIC_VAULT_NAMES are left out.
+ */
+export function readVaultNames(read: RegistryReader = readPortunusRegistry, planNames: readonly string[] = PLAN_VAULT_NAMES): VaultNames {
+  const raw = read();
+  const fromVault = raw === null ? null : entryNamesOf(raw);
+  const usable = fromVault !== null && fromVault.length > 0 ? fromVault : null;
+  if (usable === null && planNames.length === 0) {
+    throw new CheckError('cannot read the vault entry names from Portunus, and no list of them exists');
+  }
+  const exempt = new Set(PUBLIC_VAULT_NAMES.map((n) => n.toLowerCase()));
+  const names = [...new Set([...(usable ?? []), ...planNames])].filter((n) => !exempt.has(n.toLowerCase())).sort();
+  const source = usable === null
+    ? `${names.length} vault entry names from the plan's list (Portunus could not be read)`
+    : `${names.length} vault entry names from Portunus and the plan's list`;
+  return { names, source };
+}
+
+let vaultNamesOnce: VaultNames | null = null;
+
 export interface RuleInputs {
   hostName: string;
   userName: string;
   storyIds: readonly string[];
+  vaultNames: readonly string[];
 }
 
-/** Host and user of this machine and the story ids, read now. Fails when any cannot be read. */
-export function readRuleInputs(): RuleInputs {
+/** Host and user of this machine, the story ids and the vault entry names, read now. Fails when any cannot be read. */
+export function readRuleInputs(): RuleInputs & { vaultSource: string } {
   const hostName = hostname().trim();
   const userName = userInfo().username.trim();
   if (!hostName) throw new CheckError('cannot read the host name');
   if (!userName) throw new CheckError('cannot read the OS user name');
-  return { hostName, userName, storyIds: readStoryIds() };
+  vaultNamesOnce ??= readVaultNames();
+  return { hostName, userName, storyIds: readStoryIds(), vaultNames: vaultNamesOnce.names, vaultSource: vaultNamesOnce.source };
 }
 
 export function buildRules(inputs: RuleInputs): Rule[] {
@@ -108,12 +243,15 @@ export function buildRules(inputs: RuleInputs): Rule[] {
   const rules: Rule[] = FIXED_STRINGS.map(([id, text]) => literal(id, text));
   if (!inputs.hostName || !inputs.userName) throw new CheckError('the host name and the OS user name are required');
   if (inputs.storyIds.length === 0) throw new CheckError('the story ids are required');
+  if (inputs.vaultNames.length === 0) throw new CheckError('the vault entry names are required');
   rules.push(literal('host name', inputs.hostName));
   const shortHost = inputs.hostName.split('.')[0] ?? '';
   if (shortHost && shortHost !== inputs.hostName) rules.push(literal('host name', shortHost));
   rules.push(literal('OS user name', inputs.userName));
   for (const id of inputs.storyIds) rules.push(literal(`story id of this epic (${id})`, id));
-  rules.push(...KEY_RULES);
+  // One rule for every name; its id never says which name matched.
+  rules.push({ id: 'vault entry name', re: new RegExp(inputs.vaultNames.map(escapeRe).join('|'), 'i') });
+  rules.push(...PATTERN_RULES, ...KEY_RULES);
   return rules;
 }
 
@@ -306,8 +444,22 @@ function scanPatch(repo: string, sha: string, rules: readonly Rule[], short: str
   return hits;
 }
 
+export const BINARY_RULE = 'binary, image or compressed file not on the allowlist';
+
+/** Whether a file is binary, an image or compressed: by git's diff, by its name, or by its first bytes. */
+export function isBinaryLike(path: string, gitSaysBinary: boolean, bytes: Buffer): boolean {
+  if (gitSaysBinary || BINARY_EXTENSIONS.test(path) || bytes.includes(0)) return true;
+  return COMPRESSED_MAGIC.some((magic) => bytes.length >= magic.length && bytes.subarray(0, magic.length).equals(magic));
+}
+
+export interface RangeOptions {
+  /** Defaults to BINARY_ALLOWLIST. */
+  binaryAllowlist?: ReadonlyArray<{ readonly path: string; readonly blob: string }>;
+}
+
 /** Every hit in the commits of a range. */
-export function checkRange(repo: string, range: ResolvedRange, rules: readonly Rule[]): Hit[] {
+export function checkRange(repo: string, range: ResolvedRange, rules: readonly Rule[], options: RangeOptions = {}): Hit[] {
+  const allow = options.binaryAllowlist ?? BINARY_ALLOWLIST;
   const hits: Hit[] = [];
   for (const sha of range.commits) {
     const short = sha.slice(0, 12);
@@ -318,11 +470,22 @@ export function checkRange(repo: string, range: ResolvedRange, rules: readonly R
     hits.push(...scanText(message, rules, (n) => `commit ${short}, message line ${n}`));
     for (const { path, binary } of changedPaths(repo, sha)) {
       for (const rule of matchRules(path, rules)) hits.push({ rule, where: `commit ${short}, file name ${path}` });
-      if (binary) hits.push(...scanBinary(git(repo, ['cat-file', 'blob', `${sha}:${path}`]), rules, `commit ${short}, ${path}`));
+      const bytes = git(repo, ['cat-file', 'blob', `${sha}:${path}`]);
+      if (!isBinaryLike(path, binary, bytes)) continue;
+      // Refused on its own, whatever it holds, unless this path with exactly this blob is allowed.
+      const blob = git(repo, ['rev-parse', '--verify', '--quiet', `${sha}:${path}`]).toString('utf8').trim();
+      if (!allow.some((a) => a.path === path && a.blob === blob)) hits.push({ rule: BINARY_RULE, where: `commit ${short}, ${path}` });
+      // And searched like before, so a hit inside it is named as well.
+      hits.push(...scanBinary(bytes, rules, `commit ${short}, ${path}`));
     }
     hits.push(...scanPatch(repo, sha, rules, short));
   }
   return hits;
+}
+
+/** Hits in a ref name, such as the destination of a push. */
+export function checkRefName(ref: string, rules: readonly Rule[]): Hit[] {
+  return matchRules(ref, rules).map((rule) => ({ rule, where: `ref name ${ref}` }));
 }
 
 /** Every hit in a text file, such as a PR body. */
@@ -341,21 +504,27 @@ interface Args {
   repo: string;
   range: string | null;
   texts: string[];
+  refs: string[];
 }
 
 function parseArgs(argv: readonly string[]): Args {
-  const args: Args = { repo: process.cwd(), range: null, texts: [] };
+  const args: Args = { repo: process.cwd(), range: null, texts: [], refs: [] };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     const value = argv[i + 1];
-    if (flag !== '--repo' && flag !== '--range' && flag !== '--text') throw new CheckError(`unknown argument "${flag}"`);
+    if (flag !== '--repo' && flag !== '--range' && flag !== '--text' && flag !== '--ref') throw new CheckError(`unknown argument "${flag}"`);
     if (value === undefined) throw new CheckError(`${flag} needs a value`);
     if (flag === '--repo') args.repo = resolve(value);
     else if (flag === '--range') args.range = value;
-    else args.texts.push(value);
+    else if (flag === '--ref') {
+      if (value.trim() === '') throw new CheckError('--ref needs a ref name');
+      args.refs.push(value);
+    } else args.texts.push(value);
     i++;
   }
-  if (args.range === null && args.texts.length === 0) throw new CheckError('give --range <base>..<head>, --text <file>, or both');
+  if (args.range === null && args.texts.length === 0 && args.refs.length === 0) {
+    throw new CheckError('give --range <base>..<head>, --text <file>, --ref <name>, or several');
+  }
   return args;
 }
 
@@ -363,9 +532,14 @@ export function main(argv: readonly string[], out: (line: string) => void = (l) 
   const say = (line: string): void => out(`simman-public-check: ${line}`);
   try {
     const args = parseArgs(argv);
-    const rules = buildRules(readRuleInputs());
+    const inputs = readRuleInputs();
+    const rules = buildRules(inputs);
     const hits: Hit[] = [];
     const checked: string[] = [];
+    for (const ref of args.refs) {
+      hits.push(...checkRefName(ref, rules));
+      checked.push(`ref name ${ref}`);
+    }
     if (args.range !== null) {
       const range = resolveRange(args.repo, args.range);
       hits.push(...checkRange(args.repo, range, rules));
@@ -380,12 +554,12 @@ export function main(argv: readonly string[], out: (line: string) => void = (l) 
       say(`FAILED: ${hits.length} hit(s) in ${checked.join(', ')}. Send nothing.`);
       return 1;
     }
-    say(`clean: ${checked.join(', ')}`);
+    say(`clean: ${checked.join(', ')} (${inputs.vaultSource})`);
     return 0;
   } catch (e) {
     if (!(e instanceof CheckError)) throw e;
     say(`could not run: ${e.message}`);
-    say('Usage: simman-public-check.ts [--repo <SimMan worktree>] --range <base>..<head> | --text <file>');
+    say('Usage: simman-public-check.ts [--repo <SimMan worktree>] [--range <base>..<head>] [--text <file>] [--ref <name>]');
     return 2;
   }
 }

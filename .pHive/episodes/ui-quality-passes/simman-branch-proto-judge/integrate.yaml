@@ -6,15 +6,24 @@ artifacts:
   - scripts/ui-quality/simman-pre-push.sh
   - test/ui-quality-simman-public.test.ts
 # For proof-grade-home: the first pin candidate (it writes scenarios/ui-quality/simman.pin; this story does not).
+# head_sha is the SHA to pin. It moved after review (fast-forward, 2026-12-02); 9600fba is superseded.
 simman:
   repository: firefly-events/simman
   integration_branch: integration/judge
   base_sha: c7d86435ec949136a93054720089c6fa9eb37c0f
-  head_sha: 9600fbaab8a3ec94722f66c2ded16da925ede2b4
+  head_sha: c81d15e14d65111ec0b39f18e9b9c79a30298ee1
+  previous_heads: [9600fbaab8a3ec94722f66c2ded16da925ede2b4]
   worktree: /pantheon/code/worktrees/simman/integration-judge
-  npm_test_at_head: "exit 0, 273 of 273 (227 from the base commit, 46 in engine/__tests__/judge.test.mjs)"
+  npm_test_at_head: "exit 0, 278 of 278 (227 from the base commit, 51 in engine/__tests__/judge.test.mjs)"
   canary_test_name: "judge canary: the key reaches no output"
   package_version: "0.2.0"
+# Reviewer's guidance for proof-grade-home (review marker, 2026-12-02):
+proof_grade_home_guidance:
+  - "Pin c81d15e14d65111ec0b39f18e9b9c79a30298ee1 (not 9600fba): it redacts the key from the report and from error text, and its canary covers all three providers in a child process."
+  - "Run the judge with a cleaned environment: no *_PROXY variables (HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, NO_PROXY, in either case), and no NODE_USE_ENV_PROXY, NODE_OPTIONS, NODE_EXTRA_CA_CERTS or NODE_TLS_REJECT_UNAUTHORIZED."
+  - "Pass --thinking 0 or a small token budget for gemini-2.5-flash, so thinking tokens do not crowd out the 2048-token reply."
+  - "Never use `gh release` or `gh api .../git/refs` on SimMan: a release creates a tag, which publishes to npm."
+  - "Before any push to SimMan, run simman-pre-push.sh --check. The installed hook runs the public check from the checkout it was installed from (PUBLIC_CHECK_ROOT, now the lane-ops worktree); once that worktree is gone the hook refuses every push (fail closed) until it is re-installed (rm the old hook by hand, then --install) from a checkout that has the scripts."
 pushes:
   - remote: "origin (git@github.com:firefly-events/simman.git)"
     refspec: "HEAD:refs/heads/integration/judge"
@@ -22,6 +31,15 @@ pushes:
     resulting_sha: 9600fbaab8a3ec94722f66c2ded16da925ede2b4
     public_check: "simman-public-check.ts --range c7d86435ec949136a93054720089c6fa9eb37c0f..9600fbaab8a3ec94722f66c2ded16da925ede2b4: clean, exit 0, run in the same command chain as the push"
     hook: "simman-pre-push.sh --check held immediately before; a dry run to refs/notes/hook-probe was refused by the hook in this worktree"
+    remote_tags_before: ["v0.1.1 1da9d3385639d13b1c2694b05a930e0d9bc45718", "v0.2.0 c15b52fb4aaafb9b390cd6fb17caa5c3c9916e9b"]
+    remote_tags_after: ["v0.1.1 1da9d3385639d13b1c2694b05a930e0d9bc45718", "v0.2.0 c15b52fb4aaafb9b390cd6fb17caa5c3c9916e9b"]
+  - remote: "origin (git@github.com:firefly-events/simman.git)"
+    refspec: "HEAD:refs/heads/integration/judge"
+    kind: "fast-forward 9600fba..c81d15e, no force (review fixes)"
+    resulting_sha: c81d15e14d65111ec0b39f18e9b9c79a30298ee1
+    public_check: "simman-public-check.ts --range 9600fbaab8a3ec94722f66c2ded16da925ede2b4..c81d15e14d65111ec0b39f18e9b9c79a30298ee1 --ref refs/heads/integration/judge: clean, exit 0 (901 vault entry names from Portunus and the plan's list), in the same command chain as the push; the hook ran the same check itself and printed the same clean line. c7d8643..c81d15e is clean too."
+    hook: "re-installed (the old copy was confirmed identical to the 2afa72d source, removed by hand, then --install); --check held from the main checkout and the worktree; dry-run probes were refused by it: --force c7d8643:refs/heads/integration/judge (append-only) and :refs/heads/integration/judge (delete)"
+    ls_remote_diff: "only refs/heads/integration/judge changed (9600fba -> c81d15e); HEAD, main, feat/fill-wait-file, feat/phone-auth-block, refs/pull/1 and refs/pull/2 unchanged"
     remote_tags_before: ["v0.1.1 1da9d3385639d13b1c2694b05a930e0d9bc45718", "v0.2.0 c15b52fb4aaafb9b390cd6fb17caa5c3c9916e9b"]
     remote_tags_after: ["v0.1.1 1da9d3385639d13b1c2694b05a930e0d9bc45718", "v0.2.0 c15b52fb4aaafb9b390cd6fb17caa5c3c9916e9b"]
 remote_heads_after: [feat/fill-wait-file, feat/phone-auth-block, integration/judge, main]

@@ -2,7 +2,10 @@
 // the public-content check (scripts/ui-quality/simman-public-check.ts, plan audit MOD-8) and the
 // pre-push hook (scripts/ui-quality/simman-pre-push.sh, MOD-7). Each forbidden string is planted
 // here, and a tag and a commit for `main` are pushed through the hook to a local bare repository.
-// Specs: .pHive/epics/ui-quality-passes/specs/simman-branch-proto-judge.feature (AC11, AC13).
+// The review fixes are covered too: a force-push, a lease push, a +refspec and a deletion of an
+// integration branch are refused; the hook runs the public check itself; every binary, image or
+// compressed file is refused; vault entry names and the extra string rules are found.
+// Specs: .pHive/epics/ui-quality-passes/specs/simman-branch-proto-judge.feature (AC11, AC13, review fixes).
 //
 // Key-shaped strings are put together at run time, so this file holds none.
 import { after, test } from 'node:test';
@@ -14,7 +17,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 import {
-  buildRules, CheckError, main, matchRules, pngTextChunks, readStoryIds, resolveRange, scanBinary,
+  BINARY_RULE, buildRules, CheckError, checkRange, entryNamesOf, main, matchRules, PLAN_VAULT_NAMES, pngTextChunks,
+  PUBLIC_VAULT_NAMES, readStoryIds, readVaultNames, resolveRange, scanBinary, type RuleInputs,
 } from '../scripts/ui-quality/simman-public-check.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -22,6 +26,9 @@ const HOOK = join(REPO, 'scripts', 'ui-quality', 'simman-pre-push.sh');
 const HOST = hostname();
 const USER = userInfo().username;
 const STORY_ID = 'simman-branch-proto-judge';
+const VAULT_NAME = PLAN_VAULT_NAMES[1] ?? '';
+const inputs = (over: Partial<RuleInputs> = {}): RuleInputs =>
+  ({ hostName: HOST, userName: USER, storyIds: [STORY_ID], vaultNames: [...PLAN_VAULT_NAMES], ...over });
 
 const made: string[] = [];
 function tmp(prefix: string): string {
@@ -36,9 +43,15 @@ after(() => {
 // ---------- git helpers: no global or system config, a fixed identity, no prompt ----------
 
 const GIT_HOME = tmp('git-home');
+const LANE_ENV = Object.fromEntries(
+  ['TMPDIR', 'ARIADNE_HOME', 'ARIADNE_SANDBOX_HOME', 'ARIADNE_REAL_HOME', 'npm_config_cache', 'PLAYWRIGHT_BROWSERS_PATH', 'UV_CACHE_DIR']
+    .flatMap((k) => (process.env[k] ? [[k, process.env[k] as string]] : [])),
+);
 function gitEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   return {
     PATH: process.env.PATH ?? '',
+    // The hook runs the public check through scripts/env.sh: these keep it on this lane's paths.
+    ...LANE_ENV,
     HOME: GIT_HOME,
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_NOSYSTEM: '1',
@@ -147,6 +160,9 @@ const keyChars = (n: number): string => 'A1b2C3d4E5f6G7h8I9j0'.repeat(4).slice(0
 const GOOGLE_SHAPED = `${'AI'}${'za'}${keyChars(35)}`;
 const SK_SHAPED = `${'s'}${'k-'}${keyChars(24)}`;
 const SK_ANT_SHAPED = `${'s'}${'k-'}${'ant-'}${keyChars(24)}`;
+const GHP_SHAPED = `${'gh'}${'p_'}${keyChars(36).replaceAll('-', 'x')}`;
+const GITHUB_PAT_SHAPED = `${'github'}${'_pat_'}${keyChars(22)}_${keyChars(59)}`;
+const NPM_SHAPED = `${'np'}${'m_'}${keyChars(36)}`;
 
 /** [the rule a hit must name, the text planted]. One entry for each string the criterion lists. */
 const PLANTED: ReadonlyArray<readonly [rule: string, text: string]> = [
@@ -168,6 +184,25 @@ const PLANTED: ReadonlyArray<readonly [rule: string, text: string]> = [
   ['key-shaped string (AIza + 35)', `x-goog-api-key: ${GOOGLE_SHAPED}`],
   ['key-shaped string (sk- prefix)', `Authorization: Bearer ${SK_SHAPED}`],
   ['key-shaped string (sk-ant- prefix)', `x-api-key: ${SK_ANT_SHAPED}`],
+  // Review fixes: the bare word, escaped slashes, backslash paths, localhost ports, token prefixes, vault names.
+  ['Pantheon (bare word)', 'the Pantheon gods run this'],
+  ['Pantheon (bare word)', 'const root = ["", "PANTHEON", "code"].join(sep);'],
+  ['escaped host path (pantheon)', 'fetch("/files?dir=%2Fpantheon%2Fscratch")'],
+  ['escaped host path (pantheon)', 'const p = "\\x2Fpantheon\\x2Fcode";'],
+  ['escaped host path (pantheon)', 'const p = "\\u002Fpantheon";'],
+  ['escaped host path (pantheon)', '{"dir":"\\/pantheon\\/scratch"}'],
+  ['escaped host path (pantheon)', 'D:\\pantheon\\scratch'],
+  ['backslash path', 'saved to C:\\Users\\someone\\shots'],
+  ['backslash path', '"C:\\\\Users\\\\someone"'],
+  ['backslash path', 'copied from \\\\fileserver\\share'],
+  ['backslash path', 'under \\home\\someone'],
+  ['localhost with a port', 'open http://localhost:3000/ first'],
+  ['localhost with a port', 'url=http%3A%2F%2Flocalhost%3A5173'],
+  ['key-shaped string (ghp_ prefix)', `token: ${GHP_SHAPED}`],
+  ['key-shaped string (github_pat_ prefix)', `token: ${GITHUB_PAT_SHAPED}`],
+  ['key-shaped string (npm_ prefix)', `//registry.npmjs.org/:_authToken=${NPM_SHAPED}`],
+  ['vault entry name', `resolve ${VAULT_NAME} at run time`],
+  ['vault entry name', `resolve ${VAULT_NAME.toUpperCase()} at run time`],
 ];
 
 /** Text that looks close to a forbidden string and is not one. */
@@ -176,7 +211,10 @@ const HARMLESS = [
   'the homepage and /homework',
   `AIza${keyChars(10)} is too short to be a key`,
   'the local model listens on 127.0.0.1:8089',
-  'pantheon of gods, no path',
+  'npm_config_cache and npm_package_name are set by npm; so is npm_lifecycle_event',
+  'a data:\\w regex, a "\\n" escape, "\\d+\\.\\d+" and "\\\\n\\\\t" are not paths',
+  'the localhost name on its own, and a/b/c paths',
+  'GOOGLE_GENERATIVE_AI_API_KEY is the SDK\'s own variable',
 ].join('\n');
 
 // ---------- the check: every forbidden string, in every place ----------
@@ -203,11 +241,19 @@ test('public check: each forbidden string planted in diff content is found', () 
 test('public check: every story id of the epic is a rule, read from the stories folder', () => {
   const ids = readStoryIds();
   assert.ok(ids.includes(STORY_ID) && ids.includes('proof-grade-home') && ids.length > 50, `${ids.length} ids`);
-  const rules = buildRules({ hostName: 'host-x', userName: 'user-x', storyIds: ids });
+  const rules = buildRules({ hostName: 'host-x', userName: 'user-x', storyIds: ids, vaultNames: ['vault-x-name'] });
   for (const id of ids) assert.deepEqual(matchRules(`see ${id.toUpperCase()}`, rules), [`story id of this epic (${id})`]);
   assert.throws(() => readStoryIds(tmp('no-stories')), CheckError);
-  assert.throws(() => buildRules({ hostName: '', userName: 'u', storyIds: ids }), CheckError);
-  assert.throws(() => buildRules({ hostName: 'h', userName: 'u', storyIds: [] }), CheckError);
+  assert.throws(() => buildRules({ hostName: '', userName: 'u', storyIds: ids, vaultNames: ['v-1'] }), CheckError);
+  assert.throws(() => buildRules({ hostName: 'h', userName: 'u', storyIds: [], vaultNames: ['v-1'] }), CheckError);
+  assert.throws(() => buildRules({ hostName: 'h', userName: 'u', storyIds: ids, vaultNames: [] }), CheckError);
+});
+
+test('public check: the new string rules leave look-alikes alone', () => {
+  const rules = buildRules(inputs());
+  for (const line of HARMLESS.split('\n')) assert.deepEqual(matchRules(line, rules), [], line);
+  // Each planted string is found by its own rule (other rules may match too).
+  for (const [rule, text] of PLANTED) assert.ok(matchRules(text, rules).includes(rule), `${rule}: ${text}`);
 });
 
 test('public check: a forbidden string in an added file name is found', () => {
@@ -262,15 +308,21 @@ test('public check: a forbidden string in a text chunk of an added image is foun
     assert.ok(r.out.includes(`assets/shot.png, ${expected}`), `expected "${expected}" in: ${r.out}`);
   }
   // The compressed chunks are found by inflating them: the raw bytes do not hold the string.
-  const rules = buildRules({ hostName: HOST, userName: USER, storyIds: [STORY_ID] });
+  const rules = buildRules(inputs());
   const compressed = png(zTXt('Comment', 'kept in /pantheon/x'));
   assert.equal(compressed.toString('latin1').includes('/pantheon'), false);
-  assert.deepEqual(scanBinary(compressed, rules, 'x').map((h) => h.where), ['x, zTXt chunk']);
+  assert.deepEqual(scanBinary(compressed, rules, 'x').map((h) => `${h.where}: ${h.rule}`), ['x, zTXt chunk: host path /pantheon', 'x, zTXt chunk: Pantheon (bare word)']);
   assert.deepEqual(pngTextChunks(png(tEXt('A', 'b'), zTXt('C', 'd'))).map((c) => c.text), ['A\nb', 'C\nd']);
 
-  // A clean image passes; a text chunk that cannot be read does not.
+  // A clean image is still refused (every image is), and passes only on the allowlist, by path and blob.
   const clean = commitOn(seed, seed.base, { files: { 'assets/shot.png': png(tEXt('Comment', 'a generic fixture page')) } });
-  assert.equal(checkRangeOf(seed, clean).code, 0);
+  const rc = checkRangeOf(seed, clean);
+  assert.equal(rc.code, 1, rc.out);
+  assert.ok(rc.out.includes(`assets/shot.png: ${BINARY_RULE}`), rc.out);
+  const blob = gitOk(seed.dir, ['rev-parse', `${clean}:assets/shot.png`]);
+  const range = resolveRange(seed.dir, `${seed.base}..${clean}`);
+  assert.deepEqual(checkRange(seed.dir, range, rules, { binaryAllowlist: [{ path: 'assets/shot.png', blob }] }), []);
+  // A text chunk that cannot be read is a hit of its own.
   const broken = chunk('zTXt', Buffer.concat([Buffer.from('Comment\0\0', 'latin1'), Buffer.from('not deflate data')]));
   const unreadable = commitOn(seed, seed.base, { files: { 'assets/shot.png': png(broken) } });
   const r = checkRangeOf(seed, unreadable);
@@ -437,11 +489,17 @@ function refused(r: SpawnSyncReturns<string>, why: RegExp): void {
   assert.match(r.stderr, /simman-pre-push: nothing was sent/);
 }
 
+/** What --install writes: the source with PUBLIC_CHECK_ROOT set to this checkout. */
+const renderedHook = (root: string = REPO): string =>
+  readFileSync(HOOK, 'utf8').replace(/^PUBLIC_CHECK_ROOT=''$/m, `PUBLIC_CHECK_ROOT='${root}'`);
+
 test('pre-push hook: the source is executable and installs into the common git directory', () => {
   assert.ok((statSync(HOOK).mode & 0o111) !== 0, 'scripts/ui-quality/simman-pre-push.sh is executable');
+  assert.match(readFileSync(HOOK, 'utf8'), /^PUBLIC_CHECK_ROOT=''$/m, 'the source leaves the checkout empty');
   const r = cloneWithHook();
   const installed = join(r.work, '.git', 'hooks', 'pre-push');
-  assert.deepEqual(readFileSync(installed), readFileSync(HOOK));
+  assert.equal(readFileSync(installed, 'utf8'), renderedHook());
+  assert.notEqual(renderedHook(), readFileSync(HOOK, 'utf8'));
   assert.ok((statSync(installed).mode & 0o111) !== 0);
   const checkHook = (dir: string): SpawnSyncReturns<string> => spawnSync('sh', [HOOK, '--check', dir], { encoding: 'utf8', env: gitEnv() });
   assert.equal(checkHook(r.work).status, 0);
@@ -460,6 +518,10 @@ test('pre-push hook: the source is executable and installs into the common git d
   gitOk(r.work, ['config', '--unset', 'core.hooksPath']);
   writeFileSync(installed, '#!/bin/sh\nexit 0\n');
   assert.equal(checkHook(r.work).status, 1);
+  // A plain copy of the source (no checkout filled in) is not the installed hook either.
+  copyFileSync(HOOK, installed);
+  assert.equal(checkHook(r.work).status, 1);
+  writeFileSync(installed, '#!/bin/sh\nexit 0\n');
   // --install does not overwrite a hook it does not recognise.
   const again = spawnSync('sh', [HOOK, '--install', r.work], { encoding: 'utf8', env: gitEnv() });
   assert.equal(again.status, 1);
@@ -553,8 +615,215 @@ test('pre-push hook: without it the same pushes go through (the refusals above a
   gitOk(work, ['tag', 'v9.9.9']);
   assert.equal(git(work, ['push', 'origin', 'v9.9.9']).status, 0);
   assert.equal(git(work, ['push', 'origin', 'HEAD:refs/heads/main']).status, 0);
-  // Installing a copy by hand is the same as --install.
+  // A plain copy of the source refuses main the same way, and refuses every other push because it
+  // does not know where the public check is (fail closed).
   copyFileSync(HOOK, join(work, '.git', 'hooks', 'pre-push'));
   commitIn(work, 'y.txt');
   refused(git(work, ['push', 'origin', 'HEAD:refs/heads/main']), /refused: a push to refs\/heads\/main/);
+  refused(git(work, ['push', 'origin', 'HEAD:refs/heads/side']), /has no PUBLIC_CHECK_ROOT; install it with --install/);
+});
+
+// ---------- review fixes ----------
+
+test('public check: every added binary, image or compressed file is refused unless it is allowlisted', () => {
+  const seed = seedRepo();
+  const rules = buildRules(inputs());
+  const gzip = deflateSync(Buffer.from('plain words')); // raw deflate: no NUL needed, no extension
+  const cases: ReadonlyArray<readonly [string, Buffer | string]> = [
+    ['assets/clean.png', png()],
+    ['assets/logo.svg', '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>\n'],
+    ['data/blob.dat', Buffer.from([0x00, 0x01, 0x02, 0x03])],
+    ['data/archive', Buffer.concat([Buffer.from([0x1f, 0x8b, 0x08, 0x00]), gzip])],
+    ['data/bundle.zip', Buffer.from('PK\x03\x04 not really a zip, but the name and the magic say so', 'latin1')],
+    ['fonts/face.woff2', 'wOF2 text-looking font'],
+  ];
+  for (const [path, content] of cases) {
+    const head = commitOn(seed, seed.base, { files: { [path]: content } });
+    const r = checkRangeOf(seed, head);
+    assert.equal(r.code, 1, `${path}: ${r.out}`);
+    assert.ok(r.out.includes(`${path}: ${BINARY_RULE}`), `${path}: ${r.out}`);
+    // On the allowlist with its exact blob it passes; the same path with another blob does not.
+    const blob = gitOk(seed.dir, ['rev-parse', `${head}:${path}`]);
+    const range = resolveRange(seed.dir, `${seed.base}..${head}`);
+    assert.deepEqual(checkRange(seed.dir, range, rules, { binaryAllowlist: [{ path, blob }] }), [], path);
+    assert.equal(checkRange(seed.dir, range, rules, { binaryAllowlist: [{ path, blob: '0'.repeat(40) }] }).length, 1, path);
+  }
+  // A binary that a later commit changes is refused again in that commit.
+  const first = commitOn(seed, seed.base, { files: { 'assets/clean.png': png() } });
+  const changed = commitOn(seed, first, { files: { 'assets/clean.png': png(tEXt('Comment', 'v2')) } });
+  const rc = checkRangeOf(seed, changed, first);
+  assert.equal(rc.code, 1, rc.out);
+  assert.ok(rc.out.includes(`commit ${changed.slice(0, 12)}, assets/clean.png: ${BINARY_RULE}`), rc.out);
+  // Text files are not touched by this rule.
+  const text = commitOn(seed, seed.base, { files: { 'docs/notes.md': 'clean\n', 'src/a.mjs': 'export const a = 1;\n' } });
+  assert.equal(checkRangeOf(seed, text).code, 0);
+});
+
+test('public check: vault entry names are rules, read from Portunus by name only, else from the plan; never printed', () => {
+  // A registry listing: only `name` and `sm_name` are taken from it.
+  const registry = JSON.stringify({
+    'ref-one': { name: 'ref-one-token', sm_name: 'sm-one-secret', description: 'words-in-a-description', project: 'proj-x' },
+    'ref-two': { name: 'ref-two-key', sm_name: '', purpose: 'another-field' },
+    'ref-three': { name: PUBLIC_VAULT_NAMES[0], sm_name: 'sm-three-key' },
+  });
+  assert.deepEqual(entryNamesOf(registry)?.sort(), ['ref-one-token', 'ref-two-key', 'sm-one-secret', 'sm-three-key', PUBLIC_VAULT_NAMES[0]].sort());
+  assert.equal(entryNamesOf('not json'), null);
+
+  const fromVault = readVaultNames(() => registry, PLAN_VAULT_NAMES);
+  assert.ok(fromVault.names.includes('sm-one-secret') && fromVault.names.includes(VAULT_NAME), fromVault.names.join(' '));
+  assert.equal(fromVault.names.includes('words-in-a-description'), false, 'only names are read');
+  assert.equal(fromVault.names.includes(PUBLIC_VAULT_NAMES[0] ?? ''), false, 'a public SDK variable name is not a rule');
+  assert.match(fromVault.source, /from Portunus and the plan's list/);
+
+  // Portunus cannot be read (no output, not JSON, or an empty registry): the plan's list is used.
+  for (const read of [() => null, () => 'Traceback', () => '{}', () => '[]']) {
+    const v = readVaultNames(read, PLAN_VAULT_NAMES);
+    assert.deepEqual(v.names, [...PLAN_VAULT_NAMES].sort());
+    assert.match(v.source, /Portunus could not be read/);
+  }
+  // ... and with no list either, the check does not run.
+  assert.throws(() => readVaultNames(() => null, []), CheckError);
+  assert.throws(() => readVaultNames(() => '{}', []), CheckError);
+
+  // The rule matches any case, and a hit names the rule, never the entry.
+  const rules = buildRules(inputs({ vaultNames: fromVault.names }));
+  assert.deepEqual(matchRules('token: SM-ONE-SECRET', rules), ['vault entry name']);
+  const seed = seedRepo();
+  const head = commitOn(seed, seed.base, { files: { 'notes.txt': `first\nexport KEY_NAME=${VAULT_NAME}\n` }, message: `Use ${VAULT_NAME}` });
+  const r = checkRangeOf(seed, head);
+  assert.equal(r.code, 1, r.out);
+  assert.ok(r.out.includes('notes.txt:2: vault entry name'), r.out);
+  assert.ok(r.out.includes('message line 1: vault entry name'), r.out);
+  assert.equal(r.out.includes(VAULT_NAME), false, 'the name is not printed');
+  // The run says where its names came from.
+  const clean = check(['--repo', seed.dir, '--range', `${seed.base}..${commitOn(seed, seed.base, { files: { 'notes.txt': 'clean\n' } })}`]);
+  assert.equal(clean.code, 0, clean.out);
+  assert.match(clean.out, /\(\d+ vault entry names from /);
+});
+
+test('public check: --ref applies the rules to a destination ref name', () => {
+  assert.equal(check(['--ref', 'refs/heads/integration/judge']).code, 0);
+  for (const [ref, rule] of [
+    ['refs/heads/ariadne-sync', 'private repository name'],
+    [`refs/heads/${STORY_ID}`, `story id of this epic (${STORY_ID})`],
+    ['refs/heads/pantheon/fix', 'Pantheon (bare word)'],
+    [`refs/heads/${USER}/wip`, 'OS user name'],
+  ] as const) {
+    const r = check(['--ref', ref]);
+    assert.equal(r.code, 1, `${ref}: ${r.out}`);
+    assert.ok(r.out.includes(`ref name ${ref}: ${rule}`), r.out);
+  }
+  assert.equal(check(['--ref', ' ']).code, 2);
+  assert.equal(check(['--ref']).code, 2);
+});
+
+/** A clone with the hook, and integration/judge already on the remote at one commit. */
+function cloneWithIntegrationBranch(): Remote & { first: string } {
+  const r = cloneWithHook();
+  gitOk(r.work, ['checkout', '-q', '-b', 'integration/judge']);
+  const first = commitIn(r.work, 'judge.txt');
+  const push = git(r.work, ['push', '-u', 'origin', 'HEAD:refs/heads/integration/judge']);
+  assert.equal(push.status, 0, push.stderr);
+  assert.equal(gitOk(r.bare, ['rev-parse', 'refs/heads/integration/judge']), first);
+  return { ...r, first };
+}
+
+test('pre-push hook: an integration branch is append-only (force, lease, +refspec and delete are refused)', () => {
+  const r = cloneWithIntegrationBranch();
+  // A rewrite: the same branch, but without the pushed commit.
+  gitOk(r.work, ['reset', '-q', '--hard', r.mainSha]);
+  const rewritten = commitIn(r.work, 'other.txt');
+  assert.equal(git(r.work, ['merge-base', '--is-ancestor', r.first, rewritten]).status, 1);
+  const before = remoteRefs(r);
+
+  const appendOnly = /refused: refs\/heads\/integration\/judge is append-only/;
+  refused(git(r.work, ['push', '--force', 'origin', 'HEAD:refs/heads/integration/judge']), appendOnly);
+  refused(git(r.work, ['push', '--force-with-lease', 'origin', 'HEAD:refs/heads/integration/judge']), appendOnly);
+  refused(git(r.work, ['push', 'origin', '+HEAD:refs/heads/integration/judge']), appendOnly);
+  refused(git(r.work, ['push', 'origin', ':refs/heads/integration/judge']), /refused: deleting refs\/heads\/integration\/judge/);
+  refused(git(r.work, ['push', '--delete', 'origin', 'integration/judge']), /refused: deleting refs\/heads\/integration\/judge/);
+  // A deletion of any branch is refused, not only an integration branch.
+  gitOk(r.bare, ['branch', 'side', r.mainSha]);
+  refused(git(r.work, ['push', 'origin', ':refs/heads/side']), /refused: deleting refs\/heads\/side/);
+  gitOk(r.bare, ['branch', '-D', 'side']);
+  assert.equal(remoteRefs(r), before, 'the remote did not change');
+
+  // A remote SHA this repository does not have is refused too: someone else pushed, nothing was fetched.
+  const other = join(dirname(r.work), 'other');
+  gitOk(dirname(r.work), ['clone', '-q', '-b', 'integration/judge', r.bare, other]);
+  const theirs = commitIn(other, 'theirs.txt');
+  gitOk(other, ['push', '-q', 'origin', 'HEAD:refs/heads/integration/judge']); // no hook in that clone
+  assert.equal(git(r.work, ['cat-file', '-e', `${theirs}^{commit}`]).status, 128);
+  refused(git(r.work, ['push', '--force', 'origin', 'HEAD:refs/heads/integration/judge']), /is not in this repository; fetch it first/);
+  assert.equal(gitOk(r.bare, ['rev-parse', 'refs/heads/integration/judge']), theirs);
+
+  // A fast-forward still goes through.
+  gitOk(r.work, ['fetch', '-q', 'origin']);
+  gitOk(r.work, ['reset', '-q', '--hard', 'origin/integration/judge']);
+  const next = commitIn(r.work, 'judge-3.txt');
+  const ff = git(r.work, ['push', 'origin', 'HEAD:refs/heads/integration/judge']);
+  assert.equal(ff.status, 0, ff.stderr);
+  assert.equal(gitOk(r.bare, ['rev-parse', 'refs/heads/integration/judge']), next);
+  assert.match(ff.stderr, /simman-public-check: clean: ref name refs\/heads\/integration\/judge, 1 commit\(s\)/);
+});
+
+test('pre-push hook: it runs the public check on each pushed range and destination name, and fails closed', () => {
+  const r = cloneWithIntegrationBranch();
+  const before = remoteRefs(r);
+  const failed = /refused: the public check found a forbidden string or file for refs\/heads\/integration\/judge/;
+
+  // A forbidden string in a commit on top of the remote SHA.
+  writeFileSync(join(r.work, 'notes.txt'), 'kept in /pantheon/scratch\n');
+  gitOk(r.work, ['add', '-A']);
+  gitOk(r.work, ['commit', '-q', '-m', 'Add notes']);
+  const leak = git(r.work, ['push', 'origin', 'HEAD:refs/heads/integration/judge']);
+  refused(leak, failed);
+  assert.match(leak.stderr, /notes\.txt:1: host path \/pantheon/);
+  // ... in an earlier commit of the range, with a clean commit on top.
+  writeFileSync(join(r.work, 'notes.txt'), 'kept elsewhere\n');
+  gitOk(r.work, ['commit', '-q', '-am', 'Clean the notes']);
+  refused(git(r.work, ['push', 'origin', 'HEAD:refs/heads/integration/judge']), failed);
+  gitOk(r.work, ['reset', '-q', '--hard', r.first]);
+
+  // A binary file, a vault entry name, and a new branch (its range starts at the merge-base with main).
+  writeFileSync(join(r.work, 'shot.png'), png());
+  gitOk(r.work, ['add', '-A']);
+  gitOk(r.work, ['commit', '-q', '-m', 'Add a screenshot']);
+  const bin = git(r.work, ['push', 'origin', 'HEAD:refs/heads/integration/judge']);
+  refused(bin, failed);
+  assert.ok(bin.stderr.includes(`shot.png: ${BINARY_RULE}`), bin.stderr);
+  gitOk(r.work, ['reset', '-q', '--hard', r.first]);
+  writeFileSync(join(r.work, 'env.txt'), `KEY=${VAULT_NAME}\n`);
+  gitOk(r.work, ['add', '-A']);
+  gitOk(r.work, ['commit', '-q', '-m', 'Add env']);
+  const vault = git(r.work, ['push', 'origin', 'HEAD:refs/heads/integration/new-one']);
+  refused(vault, /refused: the public check found a forbidden string or file for refs\/heads\/integration\/new-one/);
+  assert.match(vault.stderr, /env\.txt:1: vault entry name/);
+  assert.match(vault.stderr, /2 commit\(s\)|commit [0-9a-f]{12}, env\.txt/);
+  gitOk(r.work, ['reset', '-q', '--hard', r.first]);
+
+  // A forbidden destination name, on content that is clean.
+  const name = git(r.work, ['push', 'origin', 'HEAD:refs/heads/ariadne-copy']);
+  refused(name, /refused: the public check found a forbidden string or file for refs\/heads\/ariadne-copy/);
+  assert.match(name.stderr, /ref name refs\/heads\/ariadne-copy: private repository name/);
+  assert.equal(remoteRefs(r), before, 'the remote did not change');
+
+  // The check cannot run: a checkout that is not there. Nothing is sent.
+  const hookPath = join(r.work, '.git', 'hooks', 'pre-push');
+  writeFileSync(hookPath, renderedHook(join(tmp('no-checkout'), 'gone')));
+  const next = commitIn(r.work, 'judge-2.txt');
+  refused(git(r.work, ['push', 'origin', 'HEAD:refs/heads/integration/judge']), /refused: the public check could not run for refs\/heads\/integration\/judge \(exit \d+\)/);
+  // No merge-base with main: the outgoing range is unknown.
+  writeFileSync(hookPath, renderedHook());
+  gitOk(r.work, ['checkout', '-q', '--orphan', 'unrelated']);
+  gitOk(r.work, ['commit', '-q', '-m', 'Unrelated root']);
+  refused(git(r.work, ['push', 'origin', 'HEAD:refs/heads/unrelated']), /no merge-base of refs\/remotes\/origin\/main/);
+  assert.equal(remoteRefs(r), before, 'the remote did not change');
+
+  // The clean fast-forward goes through, with the check's own line in the output.
+  gitOk(r.work, ['checkout', '-q', 'integration/judge']);
+  gitOk(r.work, ['reset', '-q', '--hard', next]);
+  const ok = git(r.work, ['push', 'origin', 'HEAD:refs/heads/integration/judge']);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stderr, /simman-public-check: clean: ref name refs\/heads\/integration\/judge, 1 commit\(s\) in [0-9a-f]{40}\.\.[0-9a-f]{40}/);
 });

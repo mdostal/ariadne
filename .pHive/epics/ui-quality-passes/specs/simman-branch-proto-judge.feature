@@ -263,3 +263,43 @@ Feature: SimMan integration branch and a prototype judge of a stored image
     When it is about to run
     Then simman-public-check.ts ran first on the exact outgoing range, and the push runs only when it exited 0
     And the story opens no PR, so no PR text exists
+
+  # ---------- Review fixes (review marker of 2026-12-02) ----------
+  Scenario Outline: An integration branch is append-only at the hook
+    Given integration/judge on a local bare clone at a commit the local branch no longer contains
+    When "<push>" runs
+    Then the hook refuses it and nothing is sent
+
+    Examples:
+      | push                                                                 |
+      | git push --force origin HEAD:refs/heads/integration/judge            |
+      | git push --force-with-lease origin HEAD:refs/heads/integration/judge |
+      | git push origin +HEAD:refs/heads/integration/judge                   |
+      | git push origin :refs/heads/integration/judge                        |
+
+  Scenario: A remote SHA that is not in the local repository is refused
+    Given someone else moved integration/judge and nothing was fetched
+    When a forced push to it runs
+    Then the hook refuses it and asks for a fetch
+
+  Scenario: The hook runs the public check itself and fails closed
+    Given the hook installed with --install
+    When a ref is pushed
+    Then the hook runs simman-public-check.ts on <remote SHA, or the merge-base with main>..<pushed SHA> and on the destination ref name
+    And a hit, a check that cannot run, or a range with no merge-base refuses the push
+
+  Scenario: Every binary, image or compressed file is refused unless allowlisted
+    Given a commit that adds a PNG, an SVG, a gzip stream, a zip, a font or a file with a NUL byte
+    When the public check reads the range
+    Then each is a hit, and only an allowlist entry with its path and blob lets it through
+
+  Scenario: Vault entry names are rules, by name only
+    Given the Portunus registry is readable with no prompt
+    Then its entry names are rules joined with the plan's list, and a hit never prints the name
+    And when neither the registry nor a list can be read, the check does not run
+
+  Scenario: The key never leaves the judge, even when a provider echoes it
+    Given a fake provider that answers 200 with a reply echoing the request headers
+    When the judge runs for each provider, in process and in a child process
+    Then stdout and stderr hold "[redacted]" where the key was, and never the key
+    And a write straight to file descriptor 2 in the child is caught by the canary test

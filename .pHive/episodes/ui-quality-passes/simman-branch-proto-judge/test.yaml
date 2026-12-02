@@ -22,3 +22,23 @@ notes:
   - "No live provider call: every judge test runs on an injected fetch, and the canary test's child process preloads a replacement fetch."
   - "Seven planted regressions were each caught by a judge test (error text forwarded, response body forwarded, an unknown error printed, the key in a query string, a regex fallback for a score, the config spread into the report, redirects followed)."
   - "Not run on Node 20.19 (SimMan's engines floor): only Node 24.18.1 is installed on this host."
+review_fixes:
+  timestamp: "2026-12-02T03:40:00Z"
+  results:
+    - command: "lane-env.sh ops node --import tsx --test test/ui-quality-simman-public.test.ts"
+      exit: 0
+      tests: 24
+      pass: 24
+    - command: "lane-env.sh ops npm run typecheck"
+      exit: 0
+    - command: "lane-env.sh ops node --test <simman worktree>/engine/__tests__/judge.test.mjs"
+      exit: 0
+      tests: 51
+      pass: 51
+    - command: "lane-env.sh ops npm --prefix /pantheon/code/worktrees/simman/integration-judge test"
+      exit: 0
+      tests: 278
+      pass: 278
+  notes:
+    - "Planted fd-2 leak (fs.writeSync(2, key) in the anthropic request builder) in a scratch copy: the new canary fails on it (the child-process stderr of the anthropic runs holds the key); the canary as pushed at 9600fba passes on the same plant. The scratch copies were deleted."
+
