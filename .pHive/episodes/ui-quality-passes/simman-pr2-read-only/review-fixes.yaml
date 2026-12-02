@@ -1,0 +1,56 @@
+step_id: review-fixes
+status: completed
+timestamp: "2026-12-02T11:50:00Z"
+artifacts:
+  - "simman:engine/browser-context.mjs"
+  - "simman:engine/flow-runner.mjs (shutdown order and blockedDropped only; the coordinator's fix 1 names this file although the story's DO NOT list it)"
+  - "simman:agent/synthesize.mjs (same shutdown order)"
+  - "simman:cli/config.mjs"
+  - "simman:cli/run.mjs"
+  - "simman:README.md"
+  - "simman:CHANGELOG.md"
+  - "simman:engine/__tests__/phone-auth-block.test.mjs (+14)"
+  - "simman:cli/__tests__/phone-auth-block.test.mjs (+5)"
+  - scripts/ui-quality/simman-smoke.ts
+  - test/ui-sandbox.test.ts
+  - scenarios/ui-quality/simman.pin
+  - docs/ui-quality/spend-ledger.jsonl
+simman:
+  pr: https://github.com/firefly-events/simman/pull/4
+  pr_head_sha: a4438c0691e499082334022eb61f6894ce36f1f5
+  previous_pr_head: af73b013b952b2977d52e57a6a015764b65674bb
+  integration_head: 6420d6fc0ebd61c5df5beacfd9afaa101aa764a0
+  previous_pin: 209273ca4f943c54b8bd9f7f492bf6dec1072a75
+  merge: "git merge --no-ff feat/read-only; parents 209273c and a4438c0"
+  pr_body: "rewritten (what is covered, what is not); public check clean on the body file before gh pr edit 4 --body-file"
+fixes:
+  - {n: 1, severity: major, fix: "runActualFlow (own browser) and agent synthesize close the context, then the browser, with the policy installed; removeBlockRouting runs only for a caller-owned page.", test: "[SEC] shutdown: a page that POSTs on a 5 ms timer gets no write through after runActualFlow returns (3 runs, 0 writes at A, 0 hits at B)"}
+  - {n: 2, severity: major, fix: "Browser-level backstop (newBrowserCDPSession, Fetch.enable '*' at Request stage) applies the rules to every request of every target; context.routeWebSocket refuses a page socket the rules refuse as method WEBSOCKET or by origin (read-only refuses all); under --allow-origin an init script makes speculation rules inert, the backstop refuses application/speculationrules+json responses, and Page.setPrerenderingAllowed(false) on guarded pages. No Chromium flag disabled speculation prefetch in this build (four variants probed).", tests: ["[SEC] --read-only / --allow-origin: beacons and keepalive fetches sent on pagehide and visibilitychange are stopped", "[SEC] --read-only / --allow-origin: requests from a SharedWorker are stopped", "[SEC] --allow-origin: the redirect hop of a service-worker fetch to an unlisted origin is stopped", "[SEC] --allow-origin: a window.open / target=_blank to the listed origin that 302s to an unlisted one never reaches it, and the popup is closed", "[SEC] WebSocket: a socket to an unlisted origin is refused under --allow-origin, and every socket under --read-only", "[SEC] --allow-origin: speculation rules (in the page, inserted by script, or in a response header) never prefetch or prerender an unlisted origin", "[SEC] the backstop is removed with the policy on a caller-owned page"], negative_control: "with the backstop, socket routing, speculation script and shutdown order switched off, 10 of these tests fail; with them on, all pass"}
+  - {n: 3, severity: minor, fix: "Method tokens in any case, spaces around commas; a rule with a space that is not '<methods> <pattern>' throws (createBlockState and resolveBrowserOptions), never read as a URL.", tests: ["method rule: any case and spaces after commas parse as methods; a rule with a space that is not a method rule is refused", "CLI method rules: any case and spaces after commas work; a rule with a space that is not a method rule exits 2"]}
+  - {n: 4, severity: minor, fix: "allowOrigin [] or null is a config error ('omit it for no allowlist'); an origin containing '*' is refused.", tests: ["CLI allowOrigin an empty list / null in the config exits 2 and says to omit it", "CLI an origin with a wildcard exits 2, from the flag and from the config", "allowlist: an origin with a wildcard host is refused"]}
+  - {n: 5, severity: minor, fix: "simman-smoke.ts: when the candidate descends from 209273c (CONFINED_SINCE), a look run or a keyed run whose usage lacks --read-only or --allow-origin is refused (confinement-flags-missing) before the key is resolved.", test: "[review fix 5] from the confined pin on, a look run or a keyed run whose usage lacks --read-only or --allow-origin is refused before the key"}
+  - {n: 6, severity: minor, fix: "blocked[] keeps the first BLOCKED_LIMIT = 500 entries and counts the rest in state.blockedDropped (report field blockedDropped); truth exclusion evaluates the fixed rules instead of an unbounded key set.", test: "blocked list: the first BLOCKED_LIMIT entries are kept and the rest counted; truths stay excluded"}
+  - {n: 7, severity: nit, fix: "README 'Request blocking', CHANGELOG, --help and PR #4 body state where the rules apply and what stays outside."}
+residual:
+  - "WebSockets opened by a worker (dedicated, shared, service) are outside: routeWebSocket sees page sockets only and the Fetch domain never sees a handshake (probe: two worker sockets reached B). Stated in README and PR body. The Ariadne UI opens no socket and starts no worker (reviewer's grep)."
+  - "With a caller-owned page the backstop applies to the whole browser during the run."
+pushes:
+  - {refspec: "HEAD:refs/heads/feat/read-only", kind: "fast-forward af73b01..a4438c0, no force", guard_check: held, public_check: "--range af73b01..a4438c0 --ref refs/heads/feat/read-only clean before the push; hook's check clean"}
+  - {refspec: "HEAD:refs/heads/integration/judge", kind: "fast-forward 209273c..6420d6f (merge commit), no force", guard_check: held, public_check: "--range 209273c..6420d6f --ref refs/heads/integration/judge clean before the push; hook's check clean"}
+remote_tags: "v0.1.1 1da9d33 and v0.2.0 c15b52f only, before and after each push; main c7d8643 unchanged"
+pin_move: "6420d6f descends from 209273c, reachable from origin/integration/judge after a fetch; version 0.2.0 on a4438c0 and 6420d6f; git diff c7d8643..6420d6f -- package.json package-lock.json empty; npm ci --ignore-scripts with PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1"
+smoke:
+  session: simman-pr2-read-only-20261202T114345Z-94613b2b
+  instance: "act instance started with 'start --build d211bca --mode act' (no file under ui/ or src/ changed since d211bca; the lane tree held the uncommitted fixes, which build refuses), passed with --state"
+  exit: 0
+  result: "npm test 379/379 with the canary; job file written after the marker and hash checks, hash without it equal; simman run exit 0 in 12.2 s, 4/4, flags --read-only and --allow-origin; blocked POST /api/jobs/<id> at step 1 and the listener GET at step 3; listener 0 hits; stub.log 0 lines; job running; env checks 24 reads, no holder"
+  browser_held_key: "yes (SEC MOD-2), as before; --read-only and --allow-origin with the instance's origin only; no vision or fill step"
+  spend: {reserved_usd: 0.72, settled_usd: 0.18, calls: 3, estimated: true, ledger_sum_before: 0.724238, ledger_sum_after: 0.904238}
+commands:
+  - {cmd: "lane-env.sh ops npm --prefix <feat/read-only> test @a4438c0", exit: 0, pass: "328/328 (274 at 066ba6f)"}
+  - {cmd: "lane-env.sh ops npm --prefix <integration-judge> test @6420d6f", exit: 0, pass: "379/379, judge canary passed"}
+  - {cmd: "node --test engine/__tests__/phone-auth-block.test.mjs", exit: 0, pass: "67/67"}
+  - {cmd: "node --test cli/__tests__/phone-auth-block.test.mjs", exit: 0, pass: "52/52"}
+  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts", exit: 0, pass: "52/52"}
+  - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, pass: "12/12"}
+  - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}

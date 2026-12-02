@@ -92,13 +92,18 @@ export const VISION_ALLOWED = [
 ];
 /** The one file allowed a `goto` with an absolute URL (its foreign-origin step tests the allowlist). */
 export const GOTO_URL_ALLOWED = ['scenarios/ui-quality/smoke/simman-pr2-read-only.yaml'];
+/**
+ * The first pin whose `simman run` has --read-only and --allow-origin (SimMan PR 2). A candidate that
+ * descends from it must list both in its usage text before a look run or a keyed run starts.
+ */
+export const CONFINED_SINCE = '209273ca4f943c54b8bd9f7f492bf6dec1072a75';
 const PACKAGE_FIELDS = ['version', 'dependencies', 'files', 'bin', 'scripts'] as const;
 
-export interface SmokeDeps extends Deps { remote: string; integrationBranch: string; baseSha: string }
+export interface SmokeDeps extends Deps { remote: string; integrationBranch: string; baseSha: string; confinedSince: string }
 
 export function productionSmokeDeps(): SmokeDeps {
   const d = productionDeps();
-  return { ...d, say: (l) => process.stderr.write(`simman-smoke: ${l}\n`), remote: 'origin', integrationBranch: 'integration/judge', baseSha: BASE_SHA };
+  return { ...d, say: (l) => process.stderr.write(`simman-smoke: ${l}\n`), remote: 'origin', integrationBranch: 'integration/judge', baseSha: BASE_SHA, confinedSince: CONFINED_SINCE };
 }
 
 // ------------------------------------------------------------------------------------------ the scenario lint
@@ -592,6 +597,12 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     const hasReport = /--report\b/.test(usage);
     const needsKey = steps.some((x) => x.act === 'vision') || !hasReport;
     const usageReadOnly = /--read-only\b/.test(usage);
+    // [review fix 5] From the PR 2 pin on, a look run or a keyed run never starts unconfined: a usage text
+    // without either flag means a regressed or wrong worktree, and the run is refused, not run without it.
+    const confined = deps.confinedSince !== '' && gitOk(wt, ['merge-base', '--is-ancestor', deps.confinedSince, p.candidate]);
+    if (confined && (st.mode === 'look' || needsKey) && (!usageReadOnly || !/--allow-origin\b/.test(usage))) {
+      throw new Refusal('confinement-flags-missing', `the pinned SimMan descends from ${deps.confinedSince.slice(0, 12)} but its usage lacks --read-only or --allow-origin`);
+    }
     if (p.readOnly === true && !usageReadOnly) throw new Refusal('read-only-unsupported', 'the pinned SimMan has no --read-only', EXIT.refused);
     const readOnly = usageReadOnly && (p.readOnly === true || st.mode === 'look');
     if (needsKey) {

@@ -1029,6 +1029,8 @@ let baseSha = '';
 let candidate = '';
 /** The prlimit the runner entry uses ('/usr/bin/prlimit'; a test points it at /bin/false). */
 let entryPrlimit = '/usr/bin/prlimit';
+/** The first confined pin the runner entry uses ('' = none; a test sets the stand-in base). */
+let entryConfinedSince = '';
 
 /** The stand-in `simman`: does what control.json says and writes a probe of what it was given. */
 const STAND_SIMMAN = `"use strict";
@@ -1191,7 +1193,7 @@ const deps = {
   simmanRoot: cfg.simmanRoot, scratchRoot: cfg.scratchRoot, resolver: () => ({ argv: [cfg.resolver], env: { PATH: cfg.childPath } }),
   childPath: cfg.childPath, playwrightBrowsers: undefined, say: (l: string) => process.stderr.write('runner: ' + l + '\\n'),
   sandboxScript: cfg.sandboxScript, remote: 'origin', integrationBranch: 'integration/judge', baseSha: cfg.baseSha,
-  prlimit: cfg.prlimit,
+  prlimit: cfg.prlimit, confinedSince: cfg.confinedSince,
 };
 const code = await (cfg.which === 'judge' ? judgeMain : smokeMain)(process.argv.slice(4), deps as never);
 process.exit(code);
@@ -1204,7 +1206,7 @@ function runRunner(which: 'judge' | 'smoke', args: string[], env: Record<string,
   writeFileSync(cfgFile, JSON.stringify({
     which, repoRoot: UIQ_REPO, ledgerHost: UIQ_LEDGER, sandboxRoot: UIQ_SANDBOX, simmanRoot: UIQ_SIMMAN, scratchRoot: UIQ_SCRATCH,
     resolver: UIQ_STAND_RESOLVER, childPath: `${dirname(process.execPath)}:/usr/bin:/bin`, sandboxScript: UIQ_STAND_SANDBOX, baseSha,
-    prlimit: entryPrlimit,
+    prlimit: entryPrlimit, confinedSince: entryConfinedSince,
   }));
   const child = spawn(process.execPath, ['--import', TSX, UIQ_ENTRY, cfgFile, '--', ...args], {
     cwd, env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TMPDIR: process.env.TMPDIR ?? '', npm_config_cache: process.env.npm_config_cache ?? '', ...env },
@@ -2052,6 +2054,37 @@ catch (e) { console.log(e.rule); }`;
         setControl({});
       });
     }
+
+    test('[review fix 5] from the confined pin on, a look run or a keyed run whose usage lacks --read-only or --allow-origin is refused before the key', async () => {
+      const lookArgs = ['--story', 'proof-grade-home', '--mode', 'look', '--scenario', join(UIQ_REPO, 'scenarios', 'ui-quality', 'proof', 'home.yaml'),
+        '--simman', UIQ_WT, '--candidate', candidate, '--device', '1440x900', '--out', UIQ_OUT, '--key-ref', 'stand-in-entry'];
+      entryConfinedSince = baseSha;
+      try {
+        for (const usage of ['usage: simman run <scenario> [--allow-origin <origin>] [--json]\n', 'usage: simman run <scenario> [--read-only] [--json]\n', 'usage: simman run <scenario> [--json]\n']) {
+          writeFileSync(pinFile, `${baseSha}\n`);
+          clearProbes();
+          const calls = resolverCalls();
+          setControl({ usage });
+          const r = await runRunner('smoke', lookArgs);
+          assert.notEqual(r.status, 0, usage);
+          assert.match(r.stderr, /refused \[confinement-flags-missing\]/);
+          assert.ok(!runProbe(), 'simman run started');
+          assert.equal(resolverCalls(), calls, 'the key was resolved');
+          assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`);
+        }
+        // With both flags the look run goes ahead and passes both.
+        clearProbes();
+        setControl({ usage: USAGE_PR2 });
+        const ok = await runRunner('smoke', lookArgs);
+        assert.equal(ok.status, 0, ok.stderr);
+        const argv = runProbe()?.argv as string[];
+        assert.ok(argv.includes('--read-only') && argv.includes('--allow-origin'));
+      } finally {
+        entryConfinedSince = '';
+        writeFileSync(pinFile, `${candidate}\n`);
+        setControl({});
+      }
+    });
 
     test('[decision 8] --read-only is refused without the flag in the usage; a look run passes it when the usage lists it', async () => {
       writeFileSync(pinFile, `${baseSha}\n`);
