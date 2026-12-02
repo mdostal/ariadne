@@ -16,6 +16,7 @@ load pauses, screenshot and checkpoint time, blocked edges by kind, size of `scr
 | 2026-11-24 | flayr.social | signed-out | desktop, tablet, mobile (full mode, queued) | 153, 156, 122 | 2141, 1153, 784 | superseded (disk floor, then a redeploy); chunks 2, 2, 1 | [full chunks](2026-11-24-flayr-signed-out-full-chunks.md) |
 | 2026-11-27 | flayr.social | signed-out | desktop, tablet, mobile (full mode, queued) | 132, 139, 149 | 1338, 944, 987 | stopped: flayr redeployed mid-set; chunks 1, 1, 1 | [full chunks](2026-11-24-flayr-signed-out-full-chunks.md) |
 | 2026-12-01 | flayr.social | signed-out | desktop, tablet, mobile (full mode, queued) | 216, 235, 253 | 2925, 2488, 3312 | done: chunks 5, 5, 5 on one build (frontier 98, 113, 100 left) | [full chunks](2026-11-24-flayr-signed-out-full-chunks.md) |
+| 2026-12-02 | Ariadne UI (look instance, 127.0.0.1:3390) | local | desktop 1440x900, tablet 768x1024, mobile 390x844 | 30 each | 332 each | budget-exhausted (30 states; 8 of 15 route views) | [self-crawl](2026-12-02-ariadne-ui-sandbox.md) |
 
 ## Notes on the first flayr runs (2026-11-17)
 

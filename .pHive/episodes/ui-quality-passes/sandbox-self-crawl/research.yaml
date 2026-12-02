@@ -1,0 +1,43 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T14:38:00Z"
+artifacts:
+  - configs/flayr-signed-out.json
+  - src/config.ts
+  - src/cli.ts
+  - src/lock.ts
+  - src/paths.ts
+  - src/safety.ts
+  - src/crawler.ts
+  - scripts/ui-sandbox.sh
+  - scripts/env.sh
+  - ui/lib/security-headers.ts
+  - ui/lib/host-guard.ts
+  - docs/runs/README.md
+  - docs/decisions.md
+  - .pHive/cross-cutting-concerns.yaml
+  - scenarios/ui-quality/views
+notes: >-
+  (1) The config is merged over DEFAULTS with arrays replaced, so a config that adds safety patterns must
+  repeat the defaults. The default patterns do not name the UI's write buttons (Measure, Cancel, Requeue,
+  Accept, Run again, Resume, Add to queue, Add rule, Edit weight, Keep); "Reject", "Remove" and "Save" are
+  matched. The config therefore keeps every default pattern and adds those names to actionPatterns (a
+  tightening: they apply to buttons only, so same-origin links stay followed). Every form submit is mapped
+  (blockFormSubmit), including the GET "Apply" and sort buttons. Even a pressed write button only reaches
+  fetch POST /api/*, which the route layer and the browser-wide Fetch session abort (D3).
+  (2) The record of aborted requests is stats.blockedRequests per member (route layer, Fetch session, guard
+  script); there is no per-request list. On a loopback origin with no third-party request, every count is a
+  request the safety rules refused (mutating, egress or a pattern).
+  (3) ARIADNE_LOCK overrides ARIADNE_HOME/crawl.lock (src/lock.ts); scripts/env.sh passes ARIADNE_LOCK and
+  ARIADNE_RUNS through only under /pantheon. The lane wrapper exports its own ARIADNE_HOME, so the crawl is run
+  as lane-env.sh ui2 env ARIADNE_HOME=... ARIADNE_LOCK=... ARIADNE_RUNS=... scripts/env.sh node ...
+  (4) The UI answers only to loopback Host names, sends a nonce CSP and frame-ancestors none. The collector
+  runs through Playwright's evaluate and init scripts, which CSP does not govern; that is the unknown the run
+  answers.
+  (5) The baseline build is the kept build 0d0e7061 (the seed-freeze build, served by the other Step 2 look
+  instance); its src/ and ui/ trees equal the lane base c4e52be. The frozen seed is 88105fd5..., equal to HEAD's
+  scenarios/ui-quality/seed.id.
+  (6) The manifest has 15 `kind: route` entries; their `route` templates (with {param} as one path segment)
+  are matched against each state's route.
+  (7) Host load is high (1-minute load 45 to 99 on 2026-12-02). maxLoadAvg is the only pause; the budget's
+  time limit does not count load pauses.

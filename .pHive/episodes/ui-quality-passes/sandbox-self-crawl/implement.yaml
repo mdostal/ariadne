@@ -1,0 +1,17 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T15:25:00Z"
+artifacts:
+  - configs/ariadne-ui-sandbox.json
+  - docs/runs/2026-12-02-ariadne-ui-sandbox.md
+  - docs/runs/README.md
+  - /pantheon/shared/ariadne/ui-quality/self-crawl/SHA256SUMS
+notes: >-
+  Look instance on port 3390 from build 0d0e7061 and seed 88105fd5 (accepted by the C6 consumer rule; six planted
+  copies refused). Crawl set ariadne-ui-local-set-20261202T144615Z, complete: desktop, tablet and mobile at 30 states
+  and 332 edges each, budget-exhausted, 1690 s wall (960 s load pauses at maxLoadAvg 64). Own ARIADNE_LOCK, HOME and
+  RUNS under /pantheon/scratch/ariadne/ui-quality/self-crawl/; the machine-wide lock never existed during the run.
+  blockedRequests 0 in every member, instance listing identical before and after, stub.log empty. 8 of 15 manifest
+  route views reached. The set is copied to /pantheon/shared/ariadne/ui-quality/self-crawl/ with SHA256SUMS. The
+  config adds the UI's write verbs to actionPatterns (tightening): without them 19 write buttons per member would
+  have been pressed (their POSTs aborted). No file under src/, ui/ or scripts/ changed.
