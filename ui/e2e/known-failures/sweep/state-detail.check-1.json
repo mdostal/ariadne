@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "family": "sweep",
+  "view": "state-detail",
+  "check": "check-1",
+  "sizes": [
+    "phone",
+    "tablet",
+    "half-window",
+    "reflow"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-state-detail",
+  "recorded": "2026-12-02",
+  "note": "loaded scrolls sideways at every check-1 size (566px at phone, 187px at tablet, 235px at half-window, 635px at reflow); stale at phone and reflow; not-measured by 3px at reflow."
+}

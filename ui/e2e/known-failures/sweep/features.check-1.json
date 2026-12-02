@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "family": "sweep",
+  "view": "features",
+  "check": "check-1",
+  "sizes": [
+    "phone",
+    "reflow"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-foundation",
+  "recorded": "2026-12-02",
+  "note": "table.facts.features-table is 710px wide inside the page (176px at phone, 246px at reflow); the shared facts table has no phone pattern yet."
+}

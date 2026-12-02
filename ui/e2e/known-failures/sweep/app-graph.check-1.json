@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "sweep",
+  "view": "app-graph",
+  "check": "check-1",
+  "sizes": [
+    "reflow"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-app-graph",
+  "recorded": "2026-12-02",
+  "note": "At 320 wide every page state but empty scrolls sideways by 60px; nothing overflows at 390."
+}

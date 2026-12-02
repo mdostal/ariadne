@@ -107,13 +107,26 @@ export function axeViolationsSoFar(): number {
   return axeTotal;
 }
 
-/** An axe scan with the story's tags; returns the violations (id and target) for a readable assertion. */
-export async function axe(page: Page): Promise<{ id: string; nodes: string[] }[]> {
+/**
+ * The existing suite's axe tags (WCAG 2.0 and 2.1, A and AA). They stay without wcag22aa: with it the
+ * suite did not hold (2026-12-02, mobile-projects-harness): axe target-size failed on the State detail
+ * overlay's boxes in metric-tree.spec.ts:379, state-detail.spec.ts:303 and viewport-switcher.spec.ts:120
+ * (3 failed, 13 did not run, 259 passed). The sweep records the same rule (known-failures/sweep).
+ */
+export const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] as const;
+/** The same tags with WCAG 2.2 AA (wcag22aa), which the manifest-driven sweep always scans with (check 7). */
+export const AXE_TAGS_WCAG22 = [...AXE_TAGS, "wcag22aa"] as const;
+
+/**
+ * An axe scan; returns the violations (id and target) for a readable assertion. `tags` defaults to the
+ * existing suite's list, AXE_TAGS; the sandbox sweep passes AXE_TAGS_WCAG22.
+ */
+export async function axe(page: Page, tags: readonly string[] = AXE_TAGS): Promise<{ id: string; nodes: string[] }[]> {
   // Next streams <title> in its own Suspense boundary, so under load it can land after the body is
   // visible; scanning first fails document-title on a race, not on the page. Wait for it briefly, and
   // let axe report a page that really has no title.
   await page.waitForFunction(() => document.title.trim() !== "", null, { timeout: 10_000 }).catch(() => {});
-  const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const result = await new AxeBuilder({ page }).withTags([...tags]).analyze();
   axeTotal += result.violations.length;
   return result.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target.join(" ")) }));
 }

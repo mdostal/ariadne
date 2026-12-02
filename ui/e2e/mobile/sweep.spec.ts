@@ -1,0 +1,355 @@
+// The sweep (story mobile-projects-harness): checks 1, 7 and 8 of design discussion 3.5 on every view of
+// the manifest (C1), at the sizes where each runs, against a sandbox instance served from the frozen
+// seed. Run it through playwright.sandbox.config.ts (see its header); it repairs nothing.
+//
+//   check 1  no sideways page scroll: the scrolling element's scrollWidth - clientWidth <= 1 px, on load
+//            and again after each control with aria-expanded="false" in the main region is opened in turn
+//            (pickers are found on the page, not listed in C1). Sizes: C9 check_sizes check-1.
+//   check 7  axe with the WCAG 2.2 AA tag (helpers.ts AXE_TAGS_WCAG22), in light and in dark. C9 is
+//            silent: every size the entry lists. Geometry does not change with the colour scheme, so only
+//            this check runs twice.
+//   check 8  no console error, no page error, no failed request and no subresource answering 400 or more
+//            (the document's own status belongs to the page state: not-found answers 404). Sizes: every
+//            size the entry lists.
+//
+// One named test per view, check and size ("<view> check-<n> at <size>", tagged @<size>, so it is listed
+// only in the project of that size). A test visits every page state of the entry whose seed-index entry
+// is clock: static (a restamped one would read "not responding" on a look instance). The C8 rule
+// (known-failures.ts) decides each outcome: a failure with a file under ui/e2e/known-failures/sweep/
+// listing the size (and, for check 7, the scheme) holds; the check holding while such a file exists
+// fails and names the file to delete; a failure with no file fails. Nothing is retried.
+//
+// First, the pointer test (every project), then the page-less unit tests of the C8 rule and of the
+// null-threshold skip (desktop project only).
+import fs from "node:fs";
+import path from "node:path";
+import { expect, test, type ConsoleMessage, type Page, type Request, type Response } from "@playwright/test";
+import { axe, AXE_TAGS_WCAG22 } from "../helpers";
+import { readSandboxState, seedIndexPath, urlForKind } from "../sandbox-state";
+import { loadBrowserInputs, thresholdValue, type PageState, type View } from "./inputs";
+import {
+  c8Verdict, C1_VIEWS, CheckFailure, EXPECTED_FAILURE, isCheckFailure, KnownFailures, NOT_SERVED, NULL_THRESHOLD, parseKnownFailure,
+  readFamily, skipForNullThresholds, type Scheme, type SizeId,
+} from "./known-failures";
+
+const state = readSandboxState();
+const inputs = loadBrowserInputs(seedIndexPath(state));
+const known = new KnownFailures("sweep", undefined, { isFailure: isCheckFailure });
+
+/** The checks this spec runs; a view runs only those its entry lists. */
+const SWEEP_CHECKS = [1, 7, 8] as const;
+const SCHEMES: Scheme[] = ["light", "dark"];
+/** The sizes that are projects of the sandbox config (C15 ids). */
+const PROJECT_SIZES = ["phone", "tablet", "tablet-landscape", "half-window", "reflow", "desktop"];
+/** What a sweep C8 file's fix_story may name: a Step 6 story, or intake (story decision). */
+export const STEP6_STORIES = [
+  "mobile-foundation", "mobile-app-graph", "mobile-state-detail", "mobile-states-table", "mobile-flows-table",
+  "mobile-viewport-compare", "mobile-flow-detail", "viewer-fixes", "guide-fixes", "a11y-motion-forced-colors", "drift-measure-action",
+  "drift-skeletons-error", "polish-non-motion", "perf-screenshot-route", "perf-read-caches", "perf-states-pagination",
+  "perf-graph-layout-cache", "perf-lossy-webp-check", "visual-qa-mobile", "fix-round-1-intake", "intake",
+];
+const POINTER_COARSE: Record<string, boolean> = { phone: true, tablet: true, "tablet-landscape": true, "half-window": false };
+
+// ---------- the pointer, first ----------
+
+test("pointer: (pointer: coarse) matches on the touch sizes and not with a mouse", async ({ page }, testInfo) => {
+  const size = inputs.sizes[testInfo.project.name];
+  test.skip(!size, `project ${testInfo.project.name} is not a C15 size`);
+  await page.goto("about:blank");
+  const coarse = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+  expect(coarse, `(pointer: coarse) in project ${testInfo.project.name} (C15 touch: ${String(size.touch)})`).toBe(size.touch);
+  if (testInfo.project.name in POINTER_COARSE) expect(coarse).toBe(POINTER_COARSE[testInfo.project.name]);
+});
+
+// ---------- measuring ----------
+
+/** Waits for the page to settle: load, then network quiet for a moment (at most 5 s: some pages poll), then fonts. */
+async function settle(page: Page): Promise<void> {
+  await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+}
+
+async function open(page: Page, base: string, ps: PageState): Promise<Response | null> {
+  const res = await page.goto(new URL(ps.path, base).toString(), { waitUntil: "load", timeout: 90_000 });
+  await settle(page);
+  return res;
+}
+
+/** How far the page scrolls sideways: the scrolling element's scrollWidth - clientWidth, in CSS px. */
+function sideways(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const el = document.scrollingElement ?? document.documentElement;
+    return el.scrollWidth - el.clientWidth;
+  });
+}
+
+/** Check 1 on one page state: on load, then after opening each closed aria-expanded control in the main region. */
+async function check1(page: Page, base: string, ps: PageState, notes: string[]): Promise<string[]> {
+  const problems: string[] = [];
+  await open(page, base, ps);
+  const first = await sideways(page);
+  if (first > 1) problems.push(`${ps.name}: the page scrolls sideways by ${first}px`);
+  const pickers = await page.locator('main [aria-expanded="false"]').elementHandles();
+  for (const [i, h] of pickers.entries()) {
+    if (!(await h.isVisible())) continue;
+    const name = ((await h.getAttribute("aria-label")) ?? (await h.textContent()) ?? `control ${i + 1}`).trim().replace(/\s+/g, " ").slice(0, 40);
+    try {
+      await h.click({ timeout: 5_000 });
+    } catch (e) {
+      notes.push(`${ps.name}: "${name}" could not be opened (${(e as Error).message.split("\n")[0]})`);
+      continue;
+    }
+    await page.waitForTimeout(150);
+    const after = await sideways(page);
+    if (after > 1) problems.push(`${ps.name}: with "${name}" open, the page scrolls sideways by ${after}px`);
+    if ((await h.getAttribute("aria-expanded").catch(() => null)) === "true") await h.click({ timeout: 5_000 }).catch(() => page.keyboard.press("Escape"));
+    if (new URL(page.url()).pathname !== new URL(ps.path, base).pathname) await open(page, base, ps);
+  }
+  return problems;
+}
+
+/** Check 7 on one page state: the violations per scheme. */
+async function check7(page: Page, base: string, ps: PageState, out: Record<Scheme, string[]>): Promise<void> {
+  await page.emulateMedia({ colorScheme: "light" });
+  await open(page, base, ps);
+  for (const scheme of SCHEMES) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const v of await axe(page, AXE_TAGS_WCAG22)) out[scheme].push(`${ps.name}: ${v.id} at ${v.nodes.slice(0, 3).join(", ")}${v.nodes.length > 3 ? ` (+${v.nodes.length - 3})` : ""}`);
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+}
+
+/** Check 8 on one page state: console errors, page errors, failed requests and subresources answering 400 or more. */
+async function check8(page: Page, base: string, ps: PageState): Promise<string[]> {
+  const problems: string[] = [];
+  const consoleErrors: { text: string; url: string }[] = [];
+  const onConsole = (m: ConsoleMessage) => {
+    if (m.type() === "error") consoleErrors.push({ text: m.text(), url: m.location().url });
+  };
+  const onPageError = (e: Error) => problems.push(`${ps.name}: page error: ${e.message.slice(0, 200)}`);
+  const onFailed = (r: Request) => problems.push(`${ps.name}: request failed: ${r.method()} ${r.url()} (${r.failure()?.errorText ?? "?"})`);
+  const onResponse = (r: Response) => {
+    const req = r.request();
+    if (req.isNavigationRequest() && req.frame() === page.mainFrame()) return;
+    if (r.status() >= 400) problems.push(`${ps.name}: ${req.method()} ${r.url()} answered ${r.status()}`);
+  };
+  page.on("console", onConsole);
+  page.on("pageerror", onPageError);
+  page.on("requestfailed", onFailed);
+  page.on("response", onResponse);
+  let doc: Response | null;
+  try {
+    doc = await open(page, base, ps);
+  } finally {
+    page.off("console", onConsole);
+    page.off("pageerror", onPageError);
+    page.off("requestfailed", onFailed);
+    page.off("response", onResponse);
+  }
+  for (const m of consoleErrors) {
+    // The browser logs the document's own error status ("Failed to load resource") for a page state
+    // whose answer is an error page by design (not-found: 404); that status is the page state's.
+    if (doc && doc.status() >= 400 && m.url === doc.url() && /^Failed to load resource/.test(m.text)) continue;
+    problems.push(`${ps.name}: console error: ${m.text.slice(0, 200)}`);
+  }
+  return problems;
+}
+
+function fail(what: string, problems: string[]): void {
+  if (problems.length > 0) throw new CheckFailure(`${what}:\n  ${problems.join("\n  ")}`);
+}
+
+// ---------- the sweep: one test per view, check and size ----------
+
+function staticStates(v: View): PageState[] {
+  return (v.page_states ?? []).filter((ps) => ps.clock === "static");
+}
+
+for (const view of inputs.views) {
+  for (const n of SWEEP_CHECKS.filter((c) => view.checks.includes(c))) {
+    const check = `check-${n}`;
+    for (const size of view.check_sizes[check]) {
+      if (!PROJECT_SIZES.includes(size)) throw new Error(`${view.id} ${check} runs at ${size}, which is not a project of the sandbox config`);
+      const schemes: (Scheme | null)[] = n === 7 ? SCHEMES : [null];
+      for (const scheme of schemes) known.plan({ view: view.id, check, size: size as SizeId, scheme });
+
+      test(`${view.id} ${check} at ${size}`, { tag: `@${size}` }, async ({ page }, testInfo) => {
+        test.skip(testInfo.project.name !== size, `${size} runs in the ${size} project`);
+        const { url: base, field } = urlForKind(state, view.kind);
+        if (base === null) {
+          testInfo.annotations.push({ type: NOT_SERVED, description: `the state file's ${field} is null (sandbox-viewer-guide serves it)` });
+          test.skip(true, `the instance serves no ${view.kind} (state file ${field} is null); skipped, never counted as holding`);
+          return;
+        }
+        const states = staticStates(view);
+        for (const ps of view.page_states ?? []) {
+          if (ps.clock !== "static") testInfo.annotations.push({ type: "page-state-skipped", description: `${ps.key} is clock: ${ps.clock}` });
+        }
+        expect(states.length, `${view.id} has no page state marked clock: static`).toBeGreaterThan(0);
+        const confirm = (r: Awaited<ReturnType<KnownFailures["run"]>>, sch: Scheme | null) => {
+          if (r.status === "expected-failure") {
+            testInfo.annotations.push({ type: EXPECTED_FAILURE, description: `${path.relative(process.cwd(), r.file)} :: ${view.id} ${check} at ${size}${sch ? ` (${sch})` : ""}` });
+          }
+        };
+
+        if (n === 1) {
+          const notes: string[] = [];
+          const r = await known.run({ view: view.id, check, size: size as SizeId, scheme: null }, async () => {
+            const problems: string[] = [];
+            for (const ps of states) problems.push(...(await check1(page, base, ps, notes)));
+            fail(`${view.id} scrolls sideways at ${size}`, problems);
+          });
+          for (const note of notes) testInfo.annotations.push({ type: "picker", description: note });
+          confirm(r, null);
+        } else if (n === 7) {
+          const found: Record<Scheme, string[]> = { light: [], dark: [] };
+          for (const ps of states) await check7(page, base, ps, found);
+          const errors: string[] = [];
+          for (const scheme of SCHEMES) {
+            try {
+              confirm(await known.run({ view: view.id, check, size: size as SizeId, scheme }, () => fail(`axe (wcag22aa) on ${view.id} at ${size} in ${scheme}`, found[scheme])), scheme);
+            } catch (e) {
+              errors.push((e as Error).message);
+            }
+          }
+          if (errors.length > 0) throw new Error(errors.join("\n\n"));
+        } else {
+          const r = await known.run({ view: view.id, check, size: size as SizeId, scheme: null }, async () => {
+            const problems: string[] = [];
+            for (const ps of states) problems.push(...(await check8(page, base, ps)));
+            fail(`${view.id} logs errors or fails requests at ${size}`, problems);
+          });
+          confirm(r, null);
+        }
+      });
+    }
+  }
+}
+
+// ---------- the C8 rule and the null-threshold skip, page-less (desktop project only) ----------
+
+test.describe("C8 rule and null thresholds (unit)", { tag: "@desktop" }, () => {
+  test.beforeEach(({}, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop", "unit tests run once, in the desktop project");
+  });
+
+  /** A family folder with the given C8 files, under this test's output folder. */
+  function plant(testInfo: { outputPath: (...p: string[]) => string }, files: Record<string, object>): string {
+    const root = testInfo.outputPath("known-failures");
+    fs.mkdirSync(path.join(root, "sweep"), { recursive: true });
+    for (const [name, body] of Object.entries(files)) fs.writeFileSync(path.join(root, "sweep", name), JSON.stringify(body));
+    return root;
+  }
+  const file = (view: string, check: string, sizes: string[], scheme: Scheme | null = null) => ({
+    schema: 1, family: "sweep", view, check, sizes, scheme, fix_story: "mobile-foundation", recorded: "2026-12-02", note: "planted",
+  });
+  const failing = () => { throw new CheckFailure("measured: fails"); };
+  const holding = () => undefined;
+
+  test("a file expects the failure: the run holds", async ({}, testInfo) => {
+    const kf = new KnownFailures("sweep", plant(testInfo, { "home.check-1.json": file("home", "check-1", ["phone"]) }), { isFailure: isCheckFailure });
+    kf.plan({ view: "home", check: "check-1", size: "phone", scheme: null });
+    const r = await kf.run({ view: "home", check: "check-1", size: "phone", scheme: null }, failing);
+    expect(r.status).toBe("expected-failure");
+  });
+
+  test("a file expects the failure but the check holds: the run fails and names the file to delete", async ({}, testInfo) => {
+    const kf = new KnownFailures("sweep", plant(testInfo, { "home.check-1.json": file("home", "check-1", ["phone"]) }), { isFailure: isCheckFailure });
+    kf.plan({ view: "home", check: "check-1", size: "phone", scheme: null });
+    await expect(kf.run({ view: "home", check: "check-1", size: "phone", scheme: null }, holding)).rejects.toThrow(/home check-1 at phone holds, but .*home\.check-1\.json says it fails there\. Delete /);
+  });
+
+  test("no file and the check fails: the run fails", async ({}, testInfo) => {
+    const kf = new KnownFailures("sweep", plant(testInfo, {}), { isFailure: isCheckFailure });
+    kf.plan({ view: "home", check: "check-1", size: "phone", scheme: null });
+    await expect(kf.run({ view: "home", check: "check-1", size: "phone", scheme: null }, failing)).rejects.toThrow(/home check-1 at phone fails, and no known-failure file sweep\/home\.check-1\.json expects it/);
+  });
+
+  test("no file and the check holds: the run holds", async ({}, testInfo) => {
+    const kf = new KnownFailures("sweep", plant(testInfo, {}), { isFailure: isCheckFailure });
+    kf.plan({ view: "home", check: "check-1", size: "phone", scheme: null });
+    expect((await kf.run({ view: "home", check: "check-1", size: "phone", scheme: null }, holding)).status).toBe("held");
+  });
+
+  test("a file covers only the sizes it lists", async ({}, testInfo) => {
+    const kf = new KnownFailures("sweep", plant(testInfo, { "home.check-1.json": file("home", "check-1", ["phone"]) }), { isFailure: isCheckFailure });
+    kf.plan({ view: "home", check: "check-1", size: "tablet", scheme: null });
+    await expect(kf.run({ view: "home", check: "check-1", size: "tablet", scheme: null }, failing)).rejects.toThrow(/sweep\/home\.check-1\.json does not list tablet/);
+  });
+
+  test("check 7 with scheme dark: a dark failure holds, a light failure fails, a dark hold names the file", async ({}, testInfo) => {
+    const kf = new KnownFailures("sweep", plant(testInfo, { "home.check-7.json": file("home", "check-7", ["phone"], "dark") }), { isFailure: isCheckFailure });
+    for (const scheme of SCHEMES) kf.plan({ view: "home", check: "check-7", size: "phone", scheme });
+    expect((await kf.run({ view: "home", check: "check-7", size: "phone", scheme: "dark" }, failing)).status).toBe("expected-failure");
+    await expect(kf.run({ view: "home", check: "check-7", size: "phone", scheme: "light" }, failing)).rejects.toThrow(/does not list phone in dark/);
+    expect((await kf.run({ view: "home", check: "check-7", size: "phone", scheme: "light" }, holding)).status).toBe("held");
+    await expect(kf.run({ view: "home", check: "check-7", size: "phone", scheme: "dark" }, holding)).rejects.toThrow(/home check-7 at phone \(dark\) holds, but .*Delete/);
+  });
+
+  test("check 7 with scheme light: only the light failure is covered", async ({}, testInfo) => {
+    const kf = new KnownFailures("sweep", plant(testInfo, { "home.check-7.json": file("home", "check-7", ["phone"], "light") }), { isFailure: isCheckFailure });
+    for (const scheme of SCHEMES) kf.plan({ view: "home", check: "check-7", size: "phone", scheme });
+    expect((await kf.run({ view: "home", check: "check-7", size: "phone", scheme: "light" }, failing)).status).toBe("expected-failure");
+    await expect(kf.run({ view: "home", check: "check-7", size: "phone", scheme: "dark" }, failing)).rejects.toThrow(/does not list phone in light/);
+  });
+
+  test("an error that is not a check failure is rethrown, file or no file", async ({}, testInfo) => {
+    const kf = new KnownFailures("sweep", plant(testInfo, { "home.check-8.json": file("home", "check-8", ["phone"]) }), { isFailure: isCheckFailure });
+    kf.plan({ view: "home", check: "check-8", size: "phone", scheme: null });
+    await expect(kf.run({ view: "home", check: "check-8", size: "phone", scheme: null }, () => { throw new Error("page crashed"); })).rejects.toThrow(/^page crashed$/);
+  });
+
+  test("the rule as one pure function, both directions", () => {
+    const f = { file: path.join(process.cwd(), "x.json"), sizes: ["phone"], scheme: null };
+    expect(c8Verdict("w", f, false)).toBeNull();
+    expect(c8Verdict("w", null, true)).toBeNull();
+    expect(c8Verdict("w", f, true)).toMatch(/^w holds, but x\.json says it fails there\. Delete x\.json/);
+    expect(c8Verdict("w", null, false)).toMatch(/^w fails, and no known-failure file expects it/);
+  });
+
+  test("one file per view and check: a file named for another view or check, or in another family, is rejected", () => {
+    const body = (o: object) => JSON.stringify({ ...file("home", "check-1", ["phone"]), ...o });
+    expect(() => parseKnownFailure(body({}), "sweep", "home.check-1.json")).not.toThrow();
+    expect(() => parseKnownFailure(body({}), "sweep", "home.check-1.phone.json")).toThrow(/file name must be "home\.check-1\.json"/);
+    expect(() => parseKnownFailure(body({}), "sweep", "set.check-1.json")).toThrow(/file name must be/);
+    expect(() => parseKnownFailure(body({ family: "geometry" }), "sweep", "home.check-1.json")).toThrow(/is not its folder's/);
+    expect(() => parseKnownFailure(body({ extra: 1 }), "sweep", "home.check-1.json")).toThrow(/unknown key "extra"/);
+    expect(() => parseKnownFailure(body({ schema: 2 }), "sweep", "home.check-1.json")).toThrow(/unknown schema 2/);
+    expect(() => parseKnownFailure(body({ check: "check-7", scheme: "dim" }), "sweep", "home.check-7.json")).toThrow(/scheme must be light, dark or null/);
+    expect(() => parseKnownFailure(body({ check: "check-7", scheme: "dark" }), "sweep", "home.check-7.json")).not.toThrow();
+  });
+
+  test("a null threshold skips the test, names the threshold and leaves its C8 file unsatisfied", async ({}, testInfo) => {
+    const kf = new KnownFailures("sweep", plant(testInfo, { "home.check-5.json": file("home", "check-5", ["phone"]) }), { isFailure: isCheckFailure });
+    const run = { view: "home", check: "check-5", size: "phone" as SizeId, scheme: null };
+    kf.plan(run);
+    const value = (n: string) => thresholdValue(inputs.thresholds, n);
+    // The real thresholds.yaml: lazy_distance_px is null (clean-checks-gesture-lazy sets it).
+    expect(value("lazy_distance_px")).toBeNull();
+    expect(value("target_min_px")).toBe(44);
+    const skipped: string[] = [];
+    const fake = { annotations: [] as { type: string; description?: string }[], skip: (c: boolean, d?: string) => { if (c) { skipped.push(d ?? ""); throw new Error("skipped"); } } };
+    let ran = false;
+    expect(() => { skipForNullThresholds(fake, ["target_min_px", "lazy_distance_px"], value, { known: kf, run }); ran = true; }).toThrow("skipped");
+    expect(ran).toBe(false);
+    expect(skipped).toEqual([expect.stringMatching(/null threshold: lazy_distance_px .*never counted as holding/)]);
+    expect(fake.annotations).toEqual([{ type: NULL_THRESHOLD, description: expect.stringMatching(/^lazy_distance_px; .*home\.check-5\.json is not satisfied/) }]);
+    // Every threshold set: the test goes on.
+    const set = { annotations: [] as { type: string; description?: string }[], skip: () => { throw new Error("must not skip"); } };
+    skipForNullThresholds(set, ["target_min_px", "sticky_max_fraction.phone"], value);
+    expect(set.annotations).toEqual([]);
+    // A name the file does not hold is an error, never "not set".
+    expect(() => value("lazy_distanse_px")).toThrow(/no threshold named/);
+  });
+
+  test("the sweep's own C8 files: one per view and check, family sweep, checks 1, 7 and 8, a Step 6 story or intake, every listed size planned", () => {
+    const files = readFamily("sweep");
+    for (const kf of files.values()) {
+      expect(["check-1", "check-7", "check-8"], path.basename(kf.file)).toContain(kf.check);
+      expect(STEP6_STORIES, `${path.basename(kf.file)} fix_story`).toContain(kf.fix_story);
+      if (kf.check === "check-7") expect(kf.scheme, `${path.basename(kf.file)}: a check-7 file names its scheme, or null for both`).not.toBe(undefined);
+      else expect(kf.scheme, `${path.basename(kf.file)}: only check 7 depends on the scheme`).toBeNull();
+    }
+    expect(known.unplanned(C1_VIEWS)).toEqual([]);
+  });
+});

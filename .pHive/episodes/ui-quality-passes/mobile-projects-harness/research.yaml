@@ -1,0 +1,14 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T15:20:00Z"
+artifacts: []
+notes:
+  - "ui/playwright.config.ts (e2e-per-lane-ports): one chromium project, workers 1, its own webServer on the slot's E2E_PORT (3301, 3304 or 3307), a slot lock under /pantheon/scratch/ariadne/ui-quality/slots. ui/e2e/env.ts: slot ports 3301-3309, 3310-3399 left to sandbox instances."
+  - "ui/e2e/helpers.ts:110 axe(page) scans with wcag2a, wcag2aa, wcag21a, wcag21aa; every existing spec calls it with one argument."
+  - "scripts/ui-sandbox.sh start prints <instance>/state.json (C6). Its header states the consumer rule: accept only seed_id == git show HEAD:scenarios/ui-quality/seed.id, refuse REAL-DATA, TEST-SEED, BUILD-OVERRIDE (and test_seed: true); data: fixture alone proves nothing. viewer_url, guide_url, guide_host_url are written null at this commit (sandbox-viewer-guide, pending, fills them)."
+  - "scripts/ui-quality/manifest.ts and test/known-failures.ts are ES modules that use import.meta.url. Playwright 1.64.1 compiles a file required from ui/ (no type: module) to CommonJS, so importing either from ui/ fails with 'Cannot use import.meta outside a module' (probed). The browser side therefore gets the manifest through a child process (node --import tsx), and the C8 mechanism moves into ui/e2e/mobile/known-failures.ts (no import.meta) with test/known-failures.ts re-exporting it."
+  - "manifest.ts loadThresholds reads only exception_rules and check_sizes and does not reject unknown keys; the strict C9 reader is new (scripts/ui-quality/thresholds.ts, built on readYaml)."
+  - "Seed index: worst-case set 54 keys (job.running is the only clock: restamped one), default set 20 keys including viewer-graph.loaded, viewer-table.loaded and guide-card.loaded."
+  - "Playwright 1.64.1 Chromium (probed): hasTouch: true alone makes (pointer: coarse) and (hover: none) match, devicePixelRatio follows deviceScaleFactor; isMobile: true also honours the meta viewport (980px layout without one). The UI (Next default) and src/viewer/index.html both carry width=device-width, so touch projects use hasTouch and isMobile together, as Playwright's phone and tablet descriptors do."
+  - "Pickers: ColumnPicker.tsx:62 and ViewportSwitcher.tsx:125 use aria-expanded; MetricTreeFamily.tsx:32 and SuggestionList.tsx:262 are disclosures with aria-expanded too and are opened the same way."
+  - "Sandbox build d211bca serves the same src/ and ui/ (except the seed generator) as c4e52be; instance i-3311 started from it in look mode with fixture data."

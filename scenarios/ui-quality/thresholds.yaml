@@ -1,0 +1,32 @@
+# Contract C9: the check thresholds of plan ui-quality-passes. First values, from the design discussion
+# (section 3.5), written by mobile-projects-harness. clean-checks-gesture-lazy sets lazy_distance_px;
+# mobile-foundation replaces the values with the mobile addendum's (source: mobile-addendum) and
+# re-records the C8 files against them in the same story.
+#
+# Read only through scripts/ui-quality/thresholds.ts (the strict reader: it rejects an unknown key and a
+# schema other than 1) and, for exception_rules and check_sizes, scripts/ui-quality/manifest.ts.
+# A threshold whose value is null is not set yet: a test that needs it is skipped and listed with the
+# threshold's name, and a skipped test never counts as holding.
+# Where a check runs: at the sizes check_sizes gives for it ("check-<n>": C15 size ids); where this file
+# is silent (checks 3, 4, 6, 7 and 8), at every size the view's entry lists.
+schema: 1
+source: design-discussion-3.5
+target_min_px: 44
+target_gap_px: 8
+text_min_rem: 0.75
+control_text_min_px_touch: 16
+sticky_max_fraction: { phone: 0, tablet: 0.34 }
+scroll_owners_max_phone: 1
+chrome_max_fraction_phone: 0.40
+map_max_fraction_phone: 0.60
+lazy_distance_px: null              # set by clean-checks-gesture-lazy
+exception_rules:
+  inline-link: { min_px: 24, scope: global }
+  equivalent:  { measure: mirror, scope: per-view }
+check_sizes:
+  check-1:  [phone, tablet, reflow, half-window]
+  check-2:  [phone, tablet, tablet-landscape]
+  check-5:  [phone, tablet]
+  check-9:  [phone, tablet, half-window]
+  check-10: [phone, tablet, half-window]
+  check-11: [phone]

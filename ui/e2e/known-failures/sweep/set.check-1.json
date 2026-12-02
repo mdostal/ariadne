@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "family": "sweep",
+  "view": "set",
+  "check": "check-1",
+  "sizes": [
+    "phone",
+    "reflow"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-foundation",
+  "recorded": "2026-12-02",
+  "note": "table.facts.members (552px wide) scrolls the page sideways in loaded, stale and not-measured (131 to 251px at phone, 201 to 321px at reflow)."
+}

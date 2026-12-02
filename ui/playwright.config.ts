@@ -128,6 +128,8 @@ if (!process.env.TEST_WORKER_INDEX) {
 
 export default defineConfig({
   testDir: "./e2e",
+  // The manifest-driven folders run only through playwright.sandbox.config.ts, against a sandbox instance.
+  testIgnore: ["mobile/**", "a11y-tree/**", "a11y-modes/**", "perf/**"],
   // Wipes and regenerates E2E_RUNS (the fixture crawl and the synthetic xss-fixture snapshot).
   globalSetup: "./e2e/global-setup.ts",
   fullyParallel: false,
