@@ -90,10 +90,31 @@ case "${1:-}" in
         exit 1
       }
     fi
-    if [ ! -f "$target" ] || ! rendered | cmp -s - "$target"; then
-      echo "simman-pre-push: $target is missing or is not this hook" >&2
+    if [ ! -f "$target" ]; then
+      echo "simman-pre-push: $target is missing" >&2
       exit 1
     fi
+    # --check from any checkout: the installed hook may name another (stable) install root. It holds
+    # when the hook is this file rendered with that root, and that root's two scripts are byte-identical
+    # to this checkout's, so a lane can confirm the guard without reinstalling it (review of
+    # simman-pr1-provider-fix: only the installing checkout could check it before).
+    installed_root="$(sed -n "s|^PUBLIC_CHECK_ROOT='\(.*\)'\$|\1|p" "$target" | head -n 1)"
+    case "$installed_root" in
+      '' | *[!A-Za-z0-9/._-]*)
+        echo "simman-pre-push: $target names no usable install root" >&2
+        exit 1
+        ;;
+    esac
+    if ! sed "s|^PUBLIC_CHECK_ROOT=''\$|PUBLIC_CHECK_ROOT='$installed_root'|" "$self" | cmp -s - "$target"; then
+      echo "simman-pre-push: $target is not this hook" >&2
+      exit 1
+    fi
+    for f in scripts/ui-quality/simman-pre-push.sh scripts/ui-quality/simman-public-check.ts; do
+      if ! cmp -s "$root/$f" "$installed_root/$f"; then
+        echo "simman-pre-push: $installed_root/$f differs from $root/$f; the installed guard is not this one" >&2
+        exit 1
+      fi
+    done
     if [ ! -x "$target" ]; then
       echo "simman-pre-push: $target is not executable" >&2
       exit 1

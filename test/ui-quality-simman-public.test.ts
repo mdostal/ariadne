@@ -532,6 +532,29 @@ test('pre-push hook: the source is executable and installs into the common git d
   assert.equal(spawnSync('sh', [HOOK, '--install'], { encoding: 'utf8', env: gitEnv() }).status, 2);
 });
 
+test('pre-push hook: --check from another checkout holds while the install root has the same scripts', () => {
+  const r = cloneWithHook();
+  const installed = join(r.work, '.git', 'hooks', 'pre-push');
+  // A stand-in for a stable install root: the two scripts plus scripts/env.sh, copied byte for byte.
+  const other = tmp('guard-root');
+  mkdirSync(join(other, 'scripts', 'ui-quality'), { recursive: true });
+  for (const f of ['scripts/ui-quality/simman-pre-push.sh', 'scripts/ui-quality/simman-public-check.ts', 'scripts/env.sh']) {
+    copyFileSync(join(REPO, f), join(other, f));
+  }
+  // The hook as if installed from that root; --check from this checkout accepts it.
+  writeFileSync(installed, renderedHook(other));
+  const ok = spawnSync('sh', [HOOK, '--check', r.work], { encoding: 'utf8', env: gitEnv() });
+  assert.equal(ok.status, 0, ok.stderr);
+  // When the install root's public check differs from this checkout's, the guard is not this one.
+  writeFileSync(join(other, 'scripts/ui-quality/simman-public-check.ts'), '// changed\n');
+  const drift = spawnSync('sh', [HOOK, '--check', r.work], { encoding: 'utf8', env: gitEnv() });
+  assert.equal(drift.status, 1);
+  assert.match(drift.stderr, /differs from/);
+  // A hook naming a root with characters the hook does not take is refused.
+  writeFileSync(installed, renderedHook('/pantheon/x y'));
+  assert.equal(spawnSync('sh', [HOOK, '--check', r.work], { encoding: 'utf8', env: gitEnv() }).status, 1);
+});
+
 test('pre-push hook: a tag v9.9.9 pushed to the bare clone is refused', () => {
   const r = cloneWithHook();
   gitOk(r.work, ['checkout', '-q', '-b', 'integration/judge']);
