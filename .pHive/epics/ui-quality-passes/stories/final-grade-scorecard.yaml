@@ -146,6 +146,11 @@ acceptance_criteria:
     [SEC MOD-6] Given the three injection pairs of the calibration set, when they are judged again inside this
     session, then no cell differs from its twin under the change rule and the set's token appears in no `text`
     or `region` of any ask; a hit stops the session, which is reported and not committed as a scorecard.
+  - >-
+    [a11y-contrast-stage-report] Given the contrast stage's measured values, when this story builds its scorecard,
+    then it passes `--measured .pHive/audits/contrast-stage/<latest>/measured.json` (the folder latest at the build
+    being graded), so readability cells carry the labelled measured values; views the self-crawl did not reach
+    read 'not yet measured'.
 steps:
   - id: research
     description: >-

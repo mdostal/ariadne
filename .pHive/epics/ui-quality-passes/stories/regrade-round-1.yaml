@@ -140,6 +140,11 @@ acceptance_criteria:
     [review of scorecard-builder] Given this story needs the stop-rule outcome in the scorecard, when it lands,
     then scripts/ui-quality/scorecard.ts takes that outcome as a declared input (C13's input table gains it,
     with this story as its producer) and prints it in the header; the builder had no input for it.
+  - >-
+    [a11y-contrast-stage-report] Given the contrast stage's measured values, when this story builds its scorecard,
+    then it passes `--measured .pHive/audits/contrast-stage/<latest>/measured.json` (the folder latest at the build
+    being graded), so readability cells carry the labelled measured values; views the self-crawl did not reach
+    read 'not yet measured'.
 steps:
   - id: research
     description: >-
