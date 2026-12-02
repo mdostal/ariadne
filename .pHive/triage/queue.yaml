@@ -915,3 +915,67 @@ items:
   state_history:
   - state: inbox
     at: '2026-11-30T19:00:00Z'
+- id: t-053
+  state: inbox
+  kind: bug
+  title: "Crawler.root() records a root on a non-allowed origin without fetching that origin's robots.txt"
+  description: "After a start-URL redirect to an origin outside safety.allowedOrigins, Crawler.root() records the root there without fetching that origin's robots.txt. Seen in the contrast-port review's redirect probe (2026-12-01). The probe browser was fixed to judge its start URL as the crawler does; the crawler itself was left as is."
+  reporter: contrast-port review
+  reported_at: '2026-12-01T23:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-01T23:00:00Z'
+- id: t-054
+  state: inbox
+  kind: bug
+  title: "Start-page check reads a cached or static landing page as 'app up' during a backend outage"
+  description: 'Known limit of the start-page check added before the 5-timeout stop (commit 248b080). If a static or cached landing page still answers while the backend hangs, the session goes on and states tried during that outage use up their attempts. Consider a second signal (an app route, or the app-version read) before treating the app as up.'
+  reporter: triage-t042-t044 final review
+  reported_at: '2026-12-01T23:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-01T23:00:00Z'
+- id: t-055
+  state: inbox
+  kind: task
+  title: 'Guide server follow-ups from the merge of main: non-loopback bind and drift log path'
+  description: '`ariadne guide serve --host` allows a non-loopback bind, while `ariadne ui` deliberately has no host option. The guide drift log is written with plain appendFileSync to runs/guide-drift.jsonl relative to the working directory, not through paths.ts and not 0600. Both came in with PANT-1391 and were left as main had them (merge 7567073).'
+  reporter: merge of origin/main
+  reported_at: '2026-12-01T23:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-01T23:00:00Z'
+- id: t-056
+  state: inbox
+  kind: bug
+  title: 'A page that reloads under the crawler fails the chunk (redeploy mid-chunk); retried actions are not risk-checked'
+  description: "2026-12-01 21:56Z: flayr redeployed mid-chunk, its pages reloaded onto the new build, and the control lookup threw 'Execution context was destroyed', failing the tablet chunk before the redeploy check ran. Fix on lane/crawler (514c26f): reloads are recorded and retried, the app version is read at once. Its review found that a retried or replayed action is not re-checked for risk on the live page (also true of the older t-044 'moved' retry); that fix is in progress and must land before any signed-in crawl."
+  reporter: flayr crawl 2026-12-01; t-056 review
+  reported_at: '2026-12-01T23:00:00Z'
+  priority: null
+  severity: null
+  linked_epic: null
+  linked_story: null
+  closed_reason: null
+  closed_at: null
+  state_history:
+  - state: inbox
+    at: '2026-12-01T23:00:00Z'
