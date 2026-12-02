@@ -30,10 +30,10 @@
 // Refusals throw LedgerError(rule): host-missing, host-not-regular, host-mode, host-in-worktree,
 // copy-not-in-host, over-ceiling, bad-line (also: an estimated line whose usd is not calls x max),
 // bad-limits, lock-timeout, copy-not-empty (init).
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
-  closeSync, constants, existsSync, fsyncSync, lstatSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync,
+  closeSync, constants, existsSync, fsyncSync, lstatSync, openSync, readFileSync, readSync, renameSync, statSync,
   writeFileSync, writeSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -196,64 +196,29 @@ export function checkCopy(paths: LedgerPaths): void {
 
 // ------------------------------------------------------------------------------------------ the lock
 
-const sleepMs = (ms: number): void => {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-};
 /** util-linux flock(1). */
 export const FLOCK = '/usr/bin/flock';
-let lockSeq = 0;
 
 /**
- * Run `fn` holding an exclusive kernel lock (flock) on <host>.lock. A holder process, `flock -x -o <lock>`,
- * takes the lock and starts a shell that writes its pid to a marker file and waits; this process waits for
- * the marker, runs `fn`, then kills the holder and its shell. The kernel releases the lock when the holder
- * dies. When this process is killed mid-section, its end of the shell's stdin closes, `cat` ends, and flock
- * exits and releases the lock. No pid is read from the lock file, and a stale or planted lock file is never
- * "taken over": its content is ignored, so two takers can never both hold the lock.
+ * Run `fn` holding an exclusive kernel lock (flock) on <host>.lock, on a descriptor this process owns: the
+ * runner opens the lock file, and `flock -x -w <s> 3` is started with that descriptor as its fd 3, takes the
+ * lock on the shared open file description and exits. The lock then stays with the runner's descriptor:
+ * nothing another process does (killing a helper included) releases it, only closing the descriptor, which
+ * withLock does after `fn`, or the runner's own death. The descriptor is opened close-on-exec, so no child
+ * the runner starts inherits it. The lock file's content is never read, so a stale or planted lock file is
+ * never "taken over".
  */
 export function withLock<T>(host: string, fn: () => T, timeoutMs = 30_000): T {
   const lock = `${host}.lock`;
-  const mark = `${lock}.held-${process.pid}-${++lockSeq}`;
-  rmSync(mark, { force: true });
-  const holder = spawn(FLOCK, ['-x', '-o', '-w', String(Math.ceil(timeoutMs / 1000)), lock, '/bin/sh', '-c', 'echo $$ > "$1"; exec cat > /dev/null', 'sh', mark], {
-    stdio: ['pipe', 'ignore', 'ignore'], env: { PATH: '/usr/bin:/bin' },
-  });
-  holder.unref();
-  let shell = 0;
-  const release = (): void => {
-    for (const pid of [holder.pid ?? 0, shell]) {
-      if (pid > 1) {
-        try {
-          process.kill(pid, 'SIGKILL');
-        } catch {
-          // gone
-        }
-      }
-    }
-    holder.stdin?.destroy();
-    rmSync(mark, { force: true });
-  };
-  const until = Date.now() + timeoutMs + 2_000;
-  for (;;) {
-    try {
-      const t = readFileSync(mark, 'utf8');
-      if (t.endsWith('\n')) {
-        shell = Number.parseInt(t, 10);
-        break;
-      }
-    } catch {
-      // not yet
-    }
-    if (Date.now() > until) {
-      release();
-      throw new LedgerError('lock-timeout', `could not take ${lock}`);
-    }
-    sleepMs(5);
-  }
+  const fd = openSync(lock, constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
   try {
+    const r = spawnSync(FLOCK, ['-x', '-w', String(Math.ceil(timeoutMs / 1000)), '3'], {
+      stdio: ['ignore', 'ignore', 'ignore', fd], env: { PATH: '/usr/bin:/bin' }, timeout: timeoutMs + 5_000,
+    });
+    if (r.status !== 0) throw new LedgerError('lock-timeout', `could not take ${lock}`);
     return fn();
   } finally {
-    release();
+    closeSync(fd);
   }
 }
 

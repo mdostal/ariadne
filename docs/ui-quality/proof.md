@@ -297,7 +297,9 @@ real key. Its fixes, with their tests in `test/ui-sandbox.test.ts` ("security re
    keeps it unless its report gives the usage; the key is resolved before any charge. A smoke step counts
    its worst case (a vision step 10: 3 tap attempts of up to 3 grounding calls, and a verify), and a run
    whose report does not account for every step settles the whole reservation.
-4. **The ledger lock** is a kernel lock (`flock -x -o`) held by a helper process; a stale or planted lock
+4. **The ledger lock** is a kernel lock (flock) on a descriptor the runner opens itself: `flock -x -w N 3`
+   locks it and exits, and only closing that descriptor or the runner's death releases it (round 2 of the
+   review: a lock held by a helper process was freed when the helper was killed). A stale or planted lock
    file is never taken over.
 5. **The resolver's interpreter** is `<passwd home>/.local/share/uv/tools/pantheon-portunus/bin/python`,
    never looked up on PATH.

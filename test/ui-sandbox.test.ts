@@ -2028,34 +2028,81 @@ catch (e) { console.log(e.rule); }`;
       assert.equal(reportCalls(null, steps), null);
     });
 
-    test('[review 4] two takers of a planted stale lock never hold the ledger lock at the same time', async () => {
-      const dead = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
-      writeFileSync(`${UIQ_LEDGER}.lock`, `${dead}\n`);
-      const log = join(UIQ, 'lock-log.txt');
-      rmSync(log, { force: true });
+    /** A taker process: holds the ledger lock for `holdMs`, logging "in"/"out" with its pid and the time. */
+    function taker(log: string, holdMs: number): ReturnType<typeof spawn> {
       const src = `import { appendFileSync } from 'node:fs';
 import { withLock } from ${JSON.stringify(join(REPO, 'scripts', 'ui-quality', 'ledger.ts'))};
 withLock(${JSON.stringify(UIQ_LEDGER)}, () => {
   appendFileSync(${JSON.stringify(log)}, 'in ' + process.pid + ' ' + Date.now() + '\\n');
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${holdMs});
   appendFileSync(${JSON.stringify(log)}, 'out ' + process.pid + ' ' + Date.now() + '\\n');
 });`;
-      writeFileSync(join(UIQ, 'taker.mts'), src);
-      const one = (): Promise<number | null> => new Promise((res) => {
-        const c = spawn(process.execPath, ['--import', TSX, join(UIQ, 'taker.mts')], { stdio: 'ignore' });
-        c.on('close', (code) => res(code));
-      });
-      assert.deepEqual(await Promise.all([one(), one(), one()]), [0, 0, 0]);
-      const events = readFileSync(log, 'utf8').trim().split('\n').map((l) => l.split(' '));
-      assert.equal(events.length, 6);
-      // Strictly nested in/out pairs: every "in" is followed by the "out" of the same process.
+      const f = join(UIQ, `taker-${holdMs}.mts`);
+      writeFileSync(f, src);
+      return spawn(process.execPath, ['--import', TSX, f], { stdio: 'ignore' });
+    }
+    const exited = (c: ReturnType<typeof spawn>): Promise<number | null> => new Promise((res) => {
+      if (c.exitCode !== null || c.signalCode !== null) res(c.exitCode);
+      else c.on('close', (code) => res(code));
+    });
+    const logEvents = (log: string): string[][] => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => l.split(' ')) : []);
+    async function until(cond: () => boolean, ms: number): Promise<boolean> {
+      const end = Date.now() + ms;
+      while (!cond() && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+      return cond();
+    }
+
+    test('[review 4] six takers of a planted stale lock never hold the ledger lock at the same time', async () => {
+      const dead = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
+      writeFileSync(`${UIQ_LEDGER}.lock`, `${dead}\n`);
+      const log = join(UIQ, 'lock-log.txt');
+      rmSync(log, { force: true });
+      const takers = Array.from({ length: 6 }, () => taker(log, 300));
+      assert.deepEqual(await Promise.all(takers.map(exited)), [0, 0, 0, 0, 0, 0]);
+      const events = logEvents(log);
+      assert.equal(events.length, 12);
+      // Strictly paired in/out: every "in" is followed by the "out" of the same process.
       for (let i = 0; i < events.length; i += 2) {
         assert.equal(events[i]?.[0], 'in');
         assert.equal(events[i + 1]?.[0], 'out');
         assert.equal(events[i]?.[1], events[i + 1]?.[1], 'two takers held the lock at once');
       }
-      // The lock is free again: a ledger sum still works.
       assert.ok(Number.isFinite(ledgerSum(uiqPaths)));
+    });
+
+    test('[review 4, round 2] killing any helper of a holder does not free the lock; only the holder closing or dying does', async () => {
+      const log = join(UIQ, 'lock-kill-log.txt');
+      rmSync(log, { force: true });
+      // A holds the lock; every process it started (a flock helper, if any were still alive) is SIGKILLed.
+      const a = taker(log, 2500);
+      assert.ok(await until(() => logEvents(log).some((e) => e[0] === 'in'), 20_000), 'A never took the lock');
+      for (const p of pidsAll()) {
+        try {
+          const st = readFileSync(`/proc/${p}/stat`, 'utf8');
+          const ppid = Number(st.slice(st.lastIndexOf(')') + 2).split(' ')[1]);
+          if (ppid === a.pid) process.kill(p, 'SIGKILL');
+        } catch {
+          // gone
+        }
+      }
+      // B must not enter before A closes.
+      const b = taker(log, 50);
+      assert.deepEqual(await Promise.all([exited(a), exited(b)]), [0, 0]);
+      const ev = logEvents(log);
+      assert.deepEqual(ev.map((e) => e[0]), ['in', 'out', 'in', 'out']);
+      assert.equal(ev[0]?.[1], String(a.pid));
+      assert.ok(Number(ev[2]?.[2]) >= Number(ev[1]?.[2]), 'B entered while A held the lock');
+      // The holder's own death releases it: C holds for 60 s and is SIGKILLed; D then enters promptly.
+      rmSync(log, { force: true });
+      const c = taker(log, 60_000);
+      assert.ok(await until(() => logEvents(log).some((e) => e[0] === 'in'), 20_000), 'C never took the lock');
+      c.kill('SIGKILL');
+      await exited(c);
+      const d = taker(log, 10);
+      const t0 = Date.now();
+      assert.equal(await exited(d), 0);
+      assert.ok(Date.now() - t0 < 20_000, 'D waited for a dead holder');
+      assert.deepEqual(logEvents(log).map((e) => e[0]), ['in', 'in', 'out']);
     });
 
     test('[review 5] the resolver interpreter is fixed: a portunus planted earlier on PATH is never used', () => {

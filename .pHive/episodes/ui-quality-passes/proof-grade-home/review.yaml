@@ -1,18 +1,18 @@
 step_id: review
-status: failed
-timestamp: "2026-12-02T10:05:00Z"
-verdict: NEEDS_FIXES
-reviewer: security review (Hive reviewer, plan ui-quality-passes)
+status: passed
+timestamp: "2026-12-02T11:20:00Z"
+verdict: needs_optimization
+reviewer: security re-review (Hive reviewer, plan ui-quality-passes), fixes in e2b6c52
 summary: >-
-  Key path sound: one resolver (Portunus library via an isolated Python bridge, value on a pipe), key only in
-  the SimMan child's allowlisted environment, no key-shaped string in any committed file, commit, ledger line,
-  session folder, the scratch tree or shell history; no push to SimMan; pin worktree detached at c81d15e.
-  Tests 67/67 and 12/12, typecheck 0. Three small fixes before calibration-run builds on this path:
-  (1) the leak check misses a JSON-escaped key and the runner then echoes decoded report fields
-  (simman-smoke.ts:452-453, judge-session.ts:900) and writes smoke.json unchecked (simman-smoke.ts:526);
-  (2) the runner process holds the key with core dumps unlimited on a systemd-coredump host
-  (judge-session.ts:978-980); (3) a missing report or a vision step settles fewer calls than could have been
-  made (judge-session.ts:874, simman-smoke.ts:476-483). Improvements: stale-lock takeover race
-  (ledger.ts:215-223), resolver interpreter taken from the caller's PATH (judge-session.ts:140-154,189),
-  resolver writes under /home (gcloud gce file, Portunus audit with actor 'unknown') and proof.md section 13
-  understates it, owner-decision provenance (orchestrator opt-out notice, no explicit owner reply found).
+  All eight earlier findings verified fixed by probe: a \u-escaped stand-in key is flagged in compact,
+  pretty and line JSON and readChildJson refuses (exit 6, file deleted, value not in the message); main
+  takes the runner's core limit from unlimited to 0 0; a missing or short report settles the worst case;
+  six concurrent takers over a planted stale lock never overlap; a portunus planted first on PATH is ignored.
+  Resolving the key before charging cannot allow an unreserved call: the reserved line is appended before
+  resolveKey, and no child runs before the invocation is charged. typecheck 0, scenario lint 12/12,
+  ui-sandbox 78/78. One remaining improvement: if the flock helper is killed mid-section, the kernel
+  releases the lock while the runner is still inside, and a second taker entered (probe). Fix by locking a
+  file descriptor the runner owns (open <host>.lock, then flock -x -w N 3 with that fd as stdio[3], and
+  close it to release), so only the runner's death can release it. Nit: the builder committed the review
+  marker in e2b6c52. calibration-run, capture and rubric may build on this key path; the owner's explicit
+  confirmation is still owed before calibration-run spends.
