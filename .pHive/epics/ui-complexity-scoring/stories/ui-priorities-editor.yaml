@@ -1,7 +1,7 @@
 id: ui-priorities-editor
 epic: ui-complexity-scoring
 title: Priorities editor view writing the target overlay through the CLI
-status: in_progress
+status: complete
 complexity: medium
 methodology: bdd
 step: 2b

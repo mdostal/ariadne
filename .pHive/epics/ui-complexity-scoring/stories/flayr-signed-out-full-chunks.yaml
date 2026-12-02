@@ -1,7 +1,7 @@
 id: flayr-signed-out-full-chunks
 epic: ui-complexity-scoring
 title: Run flayr signed-out full-mode chunks unattended from the queue until 5 completed chunks on every viewport member
-status: done
+status: complete
 complexity: medium
 methodology: bdd
 step: 2a
