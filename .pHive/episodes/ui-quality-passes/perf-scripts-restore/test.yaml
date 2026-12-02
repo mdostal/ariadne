@@ -27,3 +27,9 @@ notes: >-
   index.json. Suites: `scripts/env.sh npm run typecheck` exit 0; `scripts/env.sh npm test` exit 0,
   1274 tests, 1274 pass, 0 fail, 0 cancelled, 0 skipped (7,368 s, load1 31.4 at start, 56.9 at end).
   git status --porcelain: only scripts/perf/ and this story's .pHive files.
+confirmation_on_fixed_build: >-
+  After commit 0ff7397 (the orchestrator's check-trace fix) was picked onto the lane, `ui-sandbox.sh build`
+  exited 0 (check-trace ok). A perf / local-real instance of that build serving runs-x1 gave the same rows
+  (153/156/122), 57 elements per row, HTML bytes and 1,603 drawn edges for 153 desktop states. A first start
+  with the whole 1 GB runs folder at load1 about 60 did not come up (home listing slower than start's 5 s
+  probe); it was stopped by its own PIDs and its folder removed.

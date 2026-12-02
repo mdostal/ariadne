@@ -226,8 +226,20 @@ video or trace archive from the real-data instance (the only images are the 9 fi
 ### Build note
 
 `scripts/ui-sandbox.sh build` at 635c579 exits 1 in the UI's postbuild `check-trace.mjs` ("ui/e2e is in the
-standalone output"): Turbopack traces `ui/e2e/known-failures/viewer-guide/*.json` into every page's
-`.nft.json`. `next build` itself succeeds and `copy-standalone-assets.mjs` runs before the check, so the
-standalone server and its static assets are complete; the instance above served that output. The browser
-suite's web-server command (`ui/playwright.config.ts:147`) runs the same `npm run build`, so it is expected
-to fail the same way at this tip; that suite was not run here.
+standalone output"): Turbopack traced `ui/e2e/known-failures/viewer-guide/*.json` into every page's
+`.nft.json`. `next build` itself succeeded and `copy-standalone-assets.mjs` runs before the check, so the
+standalone server and its static assets were complete, and the record above was taken from that output.
+Commit 0ff7397 (`outputFileTracingExcludes` for `e2e/**` in `ui/next.config.mjs`, on
+`feat/ui-quality-passes`) fixes it. With 0ff7397 picked onto this branch the build exits 0 (check-trace
+ok), and a perf instance of that build serving the three ×1 members (`--source .../perf/runs-x1`) gave
+the same figures: rows 153 / 156 / 122, 57 elements per row (min 57, max 58, means 57.12 / 57.03 / 57.02,
+270 elements outside the rows), HTML 1,378 / 1,404 / 1,104 KB and 42 / 44 / 36 KB transferred, 9,010 /
+9,166 / 7,227 elements, and 1,603 edges drawn for 153 desktop states (load1 54 to 58).
+
+### Start note
+
+A perf instance serving the whole `runs` folder (12 runs, 1 GB) started at load1 about 20 but not at about
+60: `start` waits for a 200 on `/` with a 5 s probe, the home page lists every run (3.7 to 6 s here), and
+each timed-out probe leaves another listing running, so the server never answers in time. The
+confirmation run above therefore served `runs-x1`. A caller that needs the larger sets served should start
+the instance when the host is quieter, or serve a smaller folder.
