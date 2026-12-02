@@ -1,0 +1,14 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T09:57:24Z"
+artifacts: []
+notes:
+  - "SimMan main and origin/main are at c7d86435ec949136a93054720089c6fa9eb37c0f; integration/judge at c81d15e14d65111ec0b39f18e9b9c79a30298ee1 (the current pin). Remote tags before the story: v0.1.1 1da9d33, v0.2.0 c15b52f."
+  - "cli/config.mjs: HOSTED_MODEL 'gemini-2.5-flash' (:25) is given to every hosted provider (:77); KEY_ENVS (:30-35) is not exported; the Google-only defaults thinkingBudget 0 and maxTokens 2048 (:79)."
+  - "cli/doctor.mjs checkProvider (:58-66) reads GEMINI_API_KEY and GOOGLE_API_KEY only; it prints the name, never the value."
+  - "engine/providers.mjs: HOSTED_DEFAULT_MODELS (:43-47) has google 'gemini-2.0-flash' (differs from the CLI's gemini-2.5-flash), openai gpt-4o, anthropic claude-sonnet-4-6. maxTokens defaults 300 (:104, :120, :137); temperature 0 hardcoded (:111, :129, :148); postJson (:96) puts 200 characters of an error body in the error text."
+  - "Finding not named in the story: resolveProviderConfig (:65-75), which engine/flow-runner.mjs ask() uses, copies only provider, model, endpoint, apiKey and timeoutMs. So the CLI's Google thinkingBudget 0 and maxTokens 2048 never reach a 'simman run' request today (it sends 300 tokens and no thinking config). Per-role temperature and thinking need it to copy those fields too; flow-runner.mjs itself is not changed."
+  - "Hosted hosts are already fixed for anthropic and google; openai uses a fixed URL in askVision; cfg.endpoint is ignored for a hosted provider but resolveProviders does not reject one."
+  - "proof.md: Google answered (gemini-2.5-flash requested, gemini-3.5-flash-lite reported since Google's 2026-12-01 routing), temperature 0 and thinking budget 0 accepted. Anthropic claude-sonnet-4-6: HTTP 400 on every ask with and without temperature and thinking; cause not visible (the judge prints only the status). OpenAI: not tried (no API key). So the working-provider count for the smoke run is 1 (Google), and claude-sonnet-4-6 is not recorded as a name that no longer answers: it stays the Anthropic default."
+  - "scripts/ui-quality/simman-smoke.ts reserves and runs with provider google / gemini-2.5-flash only (hardcoded), and refuses a pin move whose package.json changes dependencies unless the story names it under simman_package_changes. This story names none, so the js-yaml 4.2.0 -> 4.3.2 raise asked for by the orchestrator is outside this story's scope (AC SEC MOD-3)."
+  - "The judge (engine/judge.mjs) exists only on integration/judge, not on main, so a sanitised HTTP error reason in the judge cannot go into a PR based on main; this PR gives engine/providers.mjs's postJson a sanitised reason (a short provider error code or type, never the body)."
