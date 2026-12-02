@@ -454,6 +454,9 @@ describe('start --with-viewer-guide (AC2, AC5, AC7, AC8, SEC MOD-10, SEC MAJ-2)'
     const h = await get(`${s.guide_host_url}/`);
     assert.equal(h.status, 200);
     assert.match(h.body, /<h1>Fixture home<\/h1>/);
+    // The fixture app has no viewport meta: the host page adds a device-width one (touch sizes), once.
+    assert.match(h.body, /<head><meta name="viewport" content="width=device-width, initial-scale=1">/);
+    assert.equal(h.body.split('name="viewport"').length, 2);
     assert.match(h.body, /<script src="\/\.ariadne-guide\/client\.js"><\/script><script src="\/\.ariadne-guide\/start\.js"><\/script><\/body>/);
     assert.equal((await get(`${s.guide_host_url}/.ariadne-guide/client.js`)).body, STAND_IN_CLIENT);
     const st = await get(`${s.guide_host_url}/.ariadne-guide/start.js`);

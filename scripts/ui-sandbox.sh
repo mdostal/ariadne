@@ -145,8 +145,10 @@
 #                             on its own ephemeral 127.0.0.1 ports, reached only through this one) and passes its pages
 #                             through, adding to each HTML page the kept client script (/.ariadne-guide/client.js)
 #                             and one script calling AriadneGuide.start(<the config's first goal>, {server: guide_url,
-#                             persist: false, reportDrift: false}), so <guide_host_url>/ shows the guide's card.
-#           Neither added script changes what the page looks like; the viewer files and the client are the kept ones.
+#                             persist: false, reportDrift: false}), so <guide_host_url>/ shows the guide's card; a page
+#                             without a viewport meta also gets a device-width one (the fixture app has none).
+#           Neither added script changes what the page looks like; the viewport meta changes the host page's layout at
+#           touch sizes only (as any responsive host's would be). The viewer files and the client are the kept ones.
 #           The three run in the instance's process group: the group leader is a bash that starts them in the
 #           background, then execs the UI server (so pid = pgid is still the UI server's). Each gets `env -i` with
 #           its own allowlist: PATH, HOME=<instance>/vg/home, TMPDIR=<instance>/vg/tmp, HOSTNAME=127.0.0.1,
@@ -868,8 +870,12 @@ helper() { env -i PATH="$PATH" "$NODE" -e "$HELPER_JS" -- "$@"; }
 #                                ephemeral 127.0.0.1 ports) and passes every request through to it. An HTML answer
 #                                gets two script tags before </body>: /.ariadne-guide/client.js (the kept client,
 #                                read once at start) and /.ariadne-guide/start.js (one AriadneGuide.start(<goal>,
-#                                {server: <guide URL>, persist: false, reportDrift: false}) call). A Location that
-#                                names the fixture app's origin is rewritten to the host page's.
+#                                {server: <guide URL>, persist: false, reportDrift: false}) call). A page without a
+#                                viewport meta (the fixture app has none) gets <meta name="viewport"
+#                                content="width=device-width, initial-scale=1"> after <head>: without it a touch
+#                                size lays the page out 980 px wide at a scale of 0.4, the card is unreadable and the
+#                                viewport image is 1 px short (780x1687 at phone). Off touch sizes it changes nothing.
+#                                A Location that names the fixture app's origin is rewritten to the host page's.
 read -r -d '' SIDECAR_JS <<'JS' || true
 import fs from 'node:fs';
 import http from 'node:http';
@@ -882,6 +888,8 @@ const fail = (m) => { process.stderr.write(`sidecar ${role}: ${m}\n`); process.e
 const inject = (html, tags) => { const i = html.toLowerCase().lastIndexOf('</body>'); return i < 0 ? html + tags : html.slice(0, i) + tags + html.slice(i); };
 const send = (res, status, type, body, head) => { res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); res.end(head ? undefined : body); };
 const serve = (server, port) => { server.on('error', (e) => fail(e.message)); server.listen(Number(port), HOST, () => process.stdout.write(`${role}: http://${HOST}:${port}\n`)); };
+const VIEWPORT_META = '<meta name="viewport" content="width=device-width, initial-scale=1">';
+const viewportMeta = (html) => (/<meta\s[^>]*name\s*=\s*["']?viewport/i.test(html) ? html : html.replace(/<head(\s[^>]*)?>/i, (m) => m + VIEWPORT_META));
 const TABLE_SCRIPT = '<script>(function(){function go(){var b=document.getElementById("table-btn");if(!window.ariadneViewer||!b){setTimeout(go,20);return;}if(b.getAttribute("aria-pressed")!=="true")b.click();}go();})();</script>';
 if (role === 'viewer') {
   const [port, dir] = a;
@@ -923,7 +931,7 @@ if (role === 'viewer') {
       if (!/^text\/html/i.test(String(r.headers['content-type'] ?? ''))) { res.writeHead(r.statusCode ?? 502, h); r.pipe(res); return; }
       const chunks = [];
       r.on('data', (c) => chunks.push(c));
-      r.on('end', () => { delete h['content-length']; res.writeHead(r.statusCode ?? 502, h); res.end(inject(Buffer.concat(chunks).toString('utf8'), TAGS)); });
+      r.on('end', () => { delete h['content-length']; res.writeHead(r.statusCode ?? 502, h); res.end(inject(viewportMeta(Buffer.concat(chunks).toString('utf8')), TAGS)); });
     });
     up.on('error', () => { if (!res.headersSent) send(res, 502, 'text/plain; charset=utf-8', 'the fixture app did not answer\n'); else res.end(); });
     req.pipe(up);
