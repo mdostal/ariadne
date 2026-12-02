@@ -71,3 +71,18 @@ commands:
   - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, pass: "12/12"}
   - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}
   - {cmd: "probes flags.mjs, prefs.mjs (real Chromium, 127.0.0.1 listeners)", exit: 0}
+round_2:
+  timestamp: "2026-12-02T14:50:00Z"
+  scope: "Ariadne only (scripts/ui-quality/simman-smoke.ts, test/ui-sandbox.test.ts); no SimMan push, no smoke run"
+  fixes:
+    - fix: "Step 6's worktree check and the run record now come before the ledger is settled; the reservation keeps its whole worst case until then, and the per-step worst case (counted) is applied only on the success path. Any refusal up to the settle leaves closeSession to settle the whole reservation."
+      test: "[review round 2] a run that dirties its worktree is refused at step 6 before the ledger is settled: the line is the whole reservation"
+    - fix: "usageProblem: at least MIN_INPUT_TOKENS_PER_CALL = 200 input tokens per call (each call carries a screenshot); otherwise implausible, refused, settled at the reservation."
+      tests:
+        - "[review fix 1] usageProblem: ... (1/1, 399 and 400 tokens over 2 calls)"
+        - "[review fix 1] a report of 2 calls with 1 input and 1 output token (no --expect-usage): refused, no pin, settled at the whole reservation (estimated), the ledger under the ceiling"
+  deferred: "execCommand('insertHTML') into a contenteditable script retyped to speculationrules (type and attribute setters): PR 5, per the coordinator"
+  commands:
+    - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts", exit: 0, pass: "76/76"}
+    - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, pass: "12/12"}
+    - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}

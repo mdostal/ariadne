@@ -51,7 +51,8 @@
 //      on the run report carries `usage`: the settled line then holds those measured calls and tokens, priced
 //      by ledger.ts (`estimated: false`), but only once every check has passed and only when they are
 //      plausible (usageProblem: at least the calls the steps imply, at most the reservation's calls, tokens
-//      when there are calls, a cost within the reservation); implausible usage fails the run and settles the
+//      when there are calls, at least 200 input tokens per call, a cost within the reservation), and the settle
+//      comes after step 6's worktree check and the run record; implausible usage fails the run and settles the
 //      whole reservation. Before PR 4 (no `usage`), when the model has no price, or on any refusal, the line is
 //      estimated: the worst-case calls of the steps the report accounts for. The whole reservation stands when
 //      the report is missing or does not account for every step. A run that holds no key appends only a
@@ -91,7 +92,7 @@ import {
   writeSessionJson, disableOwnCoreDumps,
   type Deps, type InstanceState, type Session,
 } from './judge-session.ts';
-import { ATTEMPTS, LedgerError, newSessionId, priceOf, reserve, settle } from './ledger.ts';
+import { ATTEMPTS, LedgerError, measuredUsd, newSessionId, priceOf, readLimits, reserve, settle } from './ledger.ts';
 import { loadSizes, readYaml } from './manifest.ts';
 
 /** The base of the integration branch, the "previous pin" of the first pin. */
@@ -398,10 +399,13 @@ export function impliedCalls(steps: readonly Step[], skipVerify = false): number
   return steps.reduce((n, s) => n + (s.act === 'vision' ? 2 : s.act === 'capture' || skipVerify ? 0 : 1), 0);
 }
 
+/** Fewest input tokens a call can carry: every smoke-run call sends a screenshot (review round 2). */
+export const MIN_INPUT_TOKENS_PER_CALL = 200;
+
 /**
  * [review fix 1] Why a run report's usage cannot settle a ledger line, or null when it can: fewer calls than the
- * steps imply or more than the reservation allowed, calls with no input or output tokens, or (when the model has
- * a price) a cost above the reservation.
+ * steps imply or more than the reservation allowed, calls with no input or output tokens, fewer than
+ * MIN_INPUT_TOKENS_PER_CALL input tokens per call, or (when the model has a price) a cost above the reservation.
  */
 export function usageProblem(
   u: { calls: number; input_tokens: number; output_tokens: number },
@@ -410,6 +414,7 @@ export function usageProblem(
   if (u.calls < o.minCalls) return `fewer calls than the ${o.minCalls} its steps imply`;
   if (u.calls > o.maxCalls) return 'more calls than the reservation allowed';
   if (u.calls > 0 && (u.input_tokens < 1 || u.output_tokens < 1)) return 'calls with no input or output tokens';
+  if (u.input_tokens < MIN_INPUT_TOKENS_PER_CALL * u.calls) return `fewer than ${MIN_INPUT_TOKENS_PER_CALL} input tokens per call`;
   const usd = o.model === null ? null : priceOf(o.model, u.input_tokens, u.output_tokens);
   if (usd !== null && usd > o.maxUsd) return 'a cost above the reservation';
   return null;
@@ -808,8 +813,9 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     // 4. succeeded?
     // Read through the checked reader: a key the child wrote in escaped form fails the run here.
     const parsed = readChildJson(s, run.stdout);
+    // The calls the report accounts for (worst case per step). They settle an estimated line only on success:
+    // until then the reservation keeps its whole worst case, which any refusal settles (review round 2).
     const counted = reportCalls(parsed, steps, skipVerify);
-    if (s.reservation && counted !== null) s.reservation.calls = counted;
     if (parsed === null) throw new Refusal('bad-report', 'simman run printed no JSON report', EXIT.failed);
     const report: Record<string, unknown> = parsed;
     record.report = { flowPassed: report.flowPassed, stepsPassed: report.stepsPassed, model: report.model };
@@ -889,24 +895,6 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     }
     if (shots.length === 0) throw new Refusal('no-capture', 'the scenario captured no image', EXIT.failed);
 
-    // 5b. settle (also done by closeSession on any failure above): measured figures only now, after every check.
-    if (s.reservation && measured !== null) {
-      Object.assign(s.reservation, { model: measured.model, calls: measured.usage.calls, input: measured.usage.input_tokens, output: measured.usage.output_tokens, usd: measured.usd, estimated: false });
-    }
-    const r5 = s.reservation;
-    s.reservation = null;
-    if (r5) {
-      r5.settled = true;
-      record.settled = { calls: r5.calls, input_tokens: r5.input, output_tokens: r5.output, estimated: r5.estimated };
-      const line = settle(deps.ledger, id, {
-        story: p.story, kind: 'smoke', provider: r5.provider, model: r5.model, calls: r5.calls, input_tokens: r5.input, output_tokens: r5.output,
-        estimated: r5.estimated, ...(r5.estimated ? {} : { usd: r5.usd }),
-      });
-      record.settled_usd = line.usd;
-    } else {
-      settle(deps.ledger, id, { story: p.story, kind: 'smoke', provider: 'none', model: 'none', calls: 0, input_tokens: 0, output_tokens: 0, estimated: true });
-    }
-
     // the images and their capture index
     mkdirSync(capDir, { recursive: true, mode: 0o700 });
     const size = sizeIdOf(p.device);
@@ -926,10 +914,32 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     renameSync(`${indexOut}.tmp`, indexOut);
     record.images = entries;
 
-    // 6. the pin, last; the run record first, through the checked writer while the key is still held.
+    // 6. The last checks, then the settle, then the pin. The worktree check and the run record (written through
+    // the checked writer while the key is still held) come before the ledger is settled, so any refusal up to
+    // here leaves the reservation to closeSession, which settles it at the worst case (review round 2).
     checkWorktree(wt, p.candidate, deps, { lockHash: true });
+    const r5 = s.reservation;
+    const planned = r5 === null ? null : measured !== null
+      ? { model: measured.model, calls: measured.usage.calls, input: measured.usage.input_tokens, output: measured.usage.output_tokens, usd: measured.usd, estimated: false }
+      : { model: r5.model, calls: counted ?? r5.calls, input: r5.input, output: r5.output, usd: r5.usd, estimated: r5.estimated };
+    if (planned !== null) {
+      record.settled = { calls: planned.calls, input_tokens: planned.input, output_tokens: planned.output, estimated: planned.estimated };
+      record.settled_usd = measuredUsd({ story: p.story, kind: 'smoke', provider: 'google', model: planned.model, calls: planned.calls, input_tokens: planned.input, output_tokens: planned.output, estimated: planned.estimated, ...(planned.estimated ? {} : { usd: planned.usd }) }, readLimits(deps.ledger.repoRoot));
+    }
     record.pin = { file: PIN_REL, sha: p.candidate };
     writeRecord();
+    // 5b. settle: measured figures only now, after every check.
+    s.reservation = null;
+    if (r5 && planned) {
+      Object.assign(r5, planned);
+      r5.settled = true;
+      settle(deps.ledger, id, {
+        story: p.story, kind: 'smoke', provider: r5.provider, model: r5.model, calls: r5.calls, input_tokens: r5.input, output_tokens: r5.output,
+        estimated: r5.estimated, ...(r5.estimated ? {} : { usd: r5.usd }),
+      });
+    } else {
+      settle(deps.ledger, id, { story: p.story, kind: 'smoke', provider: 'none', model: 'none', calls: 0, input_tokens: 0, output_tokens: 0, estimated: true });
+    }
     writeFileSync(pinFile, `${p.candidate}\n`);
     deps.say(`step 6: ${PIN_REL} = ${p.candidate}`);
     ok = true;
