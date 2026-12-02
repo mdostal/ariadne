@@ -1809,3 +1809,30 @@ one of these points, the story is right.
 | Plan audit before Step 1 sandbox work | `sandbox-start-fail-closed` and `proof-grade-home` carry `requires_phase: security:plan-audit`, as well as `simman-branch-proto-judge`. `epic-base-and-timing` and `e2e-per-lane-ports` do not wait. | those two |
 | Closed placeholders | A placeholder fix story closed as deferred counts as satisfied for its dependants. | `regrade-round-1`, `final-grade-scorecard`, both intake stories |
 | Performance acceptance | Every budget row with a value or reference is asserted; CPU time is otherwise reported beside its baseline; wall time is never asserted. | the `perf-*` stories |
+
+## Security plan audit (2026-12-02)
+
+The pre-start security audit of this plan (phase P0, `security:plan-audit`) returned **needs_revision**:
+0 critical, 4 major, 10 moderate and 5 minor findings, with no redesign. Each finding is closed by acceptance
+criteria on named stories. Those criteria have been added to the story files, tagged `[SEC <finding id>]`:
+138 criteria across 27 stories. Execution may begin without a second audit; the `security:impl-audit` sidecars
+check each criterion against the code.
+
+- Report: `.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md`
+- Resolution, with every finding mapped to its stories and criterion numbers, and the audit's two
+  "must be in place" lists mapped item by item: `.pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md`
+
+The body of this outline was not rewritten. Where it and a story differ on a point below, the story is right.
+
+| Contract | Change | Stories that carry it |
+|---|---|---|
+| C6, sandbox state file | New field `content_sha256`: a hash over every file under `<instance>/home` and `<instance>/runs`, computed by `start` after the script itself populated the instance (null on a `local-real` instance). `start` populates a fixture instance itself and has no option that names a source folder for one. `start --data local-real` needs `--mode perf` and `--source <folder>` and writes the marker file `<instance>/REAL-DATA`. `capture.ts`, the session runner and every SimMan wrapper refuse on the marker, on a hash mismatch, and on a `seed_id` other than the one line committed in `scenarios/ui-quality/seed.id`. | `sandbox-start-fail-closed` (owner), `sandbox-seed-freeze`, `proof-grade-home`, `capture-route-views`, `perf-scripts-restore`, `perf-baseline-budgets` |
+| C14, spend ledger | The ledger that is summed is one host file outside every worktree, `/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl` (mode 0600, append only). `docs/ui-quality/spend-ledger.jsonl` becomes a committed copy written at each story's end. A line gains `session_id` and `phase` (`reserved` or `settled`): a session or smoke run reserves its worst case before its first call and settles after, and the sum is every settled line plus every reservation that has no settled line. The runner meters inside a session and stops before the call that would pass the ceiling. The ceiling and the maximum cost per call are read from one committed file, `scenarios/ui-quality/spend-limits.json`, and from no flag or environment variable. A re-judge happens at most once, under a new reservation. | `proof-grade-home` (owner), every story that inlines C14 |
+| SimMan PR 2 | An origin allowlist, `simman run --allow-origin <origin>` (repeatable): a request to an unlisted origin is aborted in routing and in the redirect guard and listed in `blocked[]`, and a page or popup on another origin is closed. Every Ariadne wrapper passes exactly the origins of the instance's state file from that pin on. PR 3's run report gains the step field `page_origin`, which the wrappers check. | `simman-pr2-read-only` (owner), `simman-pr3-report-evidence`, `proof-grade-home`, `capture-route-views` |
+
+Three items are the owner's and are recorded as open in `docs/ui-quality/owner-decisions.md`, which
+`proof-grade-home` creates: a provider-side budget or a key used only by this plan (the story stops before its
+first model call until the owner's answer is recorded; the local spend controls are required either way); an
+advisory for the weaknesses the audit names in published SimMan; and a tag ruleset with a protected publish
+environment on `firefly-events/simman`. The last two gate nothing: the pre-push hook and the public-content
+check are required regardless.

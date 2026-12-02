@@ -1,6 +1,6 @@
 epic_id: ui-quality-passes
 created: '2026-12-01T21:00:00Z'
-phase: planning:stories-written
+phase: executing
 branch: feat/ui-quality-passes
 depends_on_epic: ui-complexity-scoring
 git_flow:
@@ -41,3 +41,19 @@ escalations:
   reason: "tpm: these stories implement the controls the plan audit covers (fail-closed sandbox start, first use of the Portunus key, the read-only block rule, the report allowlist and canary-key test, the judge that reads untrusted screenshot text, and the two intakes); three put code in a public repository that publishes to npm"
   raised_by: tpm
   raised_at: '2026-12-01T21:30:00Z'
+specialist_phases_run:
+- phase: security:plan-audit
+  placement: pre-exec
+  ran_at: '2026-12-01'
+  agent: security-reviewer
+  report: .pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md
+  verdict: needs_revision
+  findings: {critical: 0, major: 4, moderate: 10, minor: 5}
+  resolution: applied
+  resolution_record: .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md
+  resolved_at: '2026-12-02'
+  resolution_summary: "138 acceptance criteria tagged [SEC <finding id>] added across 27 stories; contracts C6 and C14 changed and an origin allowlist added to SimMan PR 2; no redesign and no second audit needed."
+  owner_decisions_open:
+  - "MAJ-4: a provider-side budget or a key used only by this plan (gates only proof-grade-home's first model call)"
+  - "MIN-5: an advisory for the weaknesses the audit names in published SimMan (gates nothing)"
+  - "MOD-7: a tag ruleset and a protected publish environment on firefly-events/simman (gates nothing)"

@@ -29,20 +29,25 @@ description: |
   Decisions that bind it (outline section 2.1 C6, locked decisions 5 and 6, Part 3b security):
   - Modes. `look` and `perf` instances run the deny-all stub, which exits non-zero and spawns nothing. `act`
     instances run the e2e stub (ui/e2e/fixtures/bin/ariadne).
-  - Data. `data` is `fixture` or `local-real`; `local-real` is accepted only with `--mode perf`.
+  - Data. `data` is `fixture` or `local-real`; `local-real` is accepted only with `--mode perf` and
+    `--source <folder>`, and marks the instance with a `REAL-DATA` file. `start` populates a fixture
+    instance itself and records `content_sha256`, so the label follows from the data and is not just
+    declared ([SEC MAJ-2]).
   - Ports. Instances take 3310 to 3399 under a lock, or the port given by `start --port N`. The browser suite
     keeps 3301 to 3309. Port 3200 (`ariadne ui`) is never used, and nothing falls back to it.
   - `stop` ends the whole process group, not one pid.
   - The P0 security:plan-audit findings addressed to this story become acceptance criteria of it; the story
-    does not start before that phase reports.
+    does not start before that phase reports. It reported on 2026-12-01
+    (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md); its requirements here are the
+    criteria tagged `[SEC <finding>]`.
 
   DO: scripts/ui-sandbox.sh (start, stop, minimal build), ui/e2e/fixtures/bin/ariadne-deny-all,
   test/ui-sandbox.test.ts; the state file with every C6 field.
   DO NOT: add `seed`, SHA-keyed build directories or seed verification (sandbox-build-by-sha,
   sandbox-seed-freeze); serve the chart site or the guide (sandbox-viewer-guide); edit ui/e2e/fixtures/bin/ariadne,
   scripts/env.sh, scripts/check-sandbox-home.mjs, ui/playwright.config.ts or any file under ui/app or ui/lib;
-  add an option that lets a caller name another binary, home or runs folder; resolve, read or print any API
-  key; write outside /pantheon.
+  add an option that lets a caller name another binary, home or runs folder (the one exception is `--source`
+  with `--data local-real --mode perf`, [SEC MAJ-2]); resolve, read or print any API key; write outside /pantheon.
 acceptance_criteria:
   - >-
     Given a caller environment in which ARIADNE_BIN names a file that is neither ui/e2e/fixtures/bin/ariadne nor
@@ -72,12 +77,12 @@ acceptance_criteria:
     `<instance>/home`. Run directly with any argv (the test uses `measure --background --json -- x` and
     `queue add --set=x --source=ui --json`), the deny-all stub exits non-zero, starts no child and writes
     nothing but its one log line.
-  - "Given `start --data local-real`, when the mode is look or act, then `start` exits non-zero and serves nothing; with `--mode perf` it starts and state.json reads `data: local-real`. With no `--data` option state.json reads `data: fixture`."
+  - "Given `start --data local-real`, when the mode is look or act, then `start` exits non-zero and serves nothing; with `--mode perf` and `--source <folder>` it starts and state.json reads `data: local-real` (the `[SEC MAJ-2]` criteria below give the source and marker rules). With no `--data` option state.json reads `data: fixture`."
   - "Given two `start` calls made at the same moment, when both return, then their state files name two different ports, both from 3310 to 3399. Given `start --port N`, then the instance listens on N, or `start` exits non-zero when N is in use; N equal to 3200, in 3301 to 3309, or outside 3310 to 3399 is refused."
   - >-
     Given a successful `start`, when its output is read, then it has written `<instance>/state.json` with every
-    field of contract C6 (schema 1; instance, base_url, port, pid, pgid, started_at, mode, stub, data, home,
-    runs; and build_sha, build_dir, seed_id, viewer_url, guide_url and guide_host_url all null in this step),
+    field of contract C6 (schema 1; instance, base_url, port, pid, pgid, started_at, mode, stub, data,
+    content_sha256, home, runs; and build_sha, build_dir, seed_id, viewer_url, guide_url and guide_host_url all null in this step),
     printed that file's absolute path as its last line of stdout, and a GET of base_url returns 200 while the
     pid is alive.
   - "Given a running instance, when `stop <state file or instance folder>` runs, then every process of the group named by `pgid` is ended, state.json is deleted, and a second `stop` exits 0 and changes nothing."
@@ -93,6 +98,48 @@ acceptance_criteria:
   - "Given a clean working tree, when `scripts/env.sh scripts/ui-sandbox.sh build` runs, then it produces a standalone build (a `server.js` with `.next/static` beside it) that `start` serves with a 200 on `/`. Given a tree in which `git status --porcelain` prints anything, then `build` exits non-zero and builds nothing."
   - "Given the P0 security:plan-audit report, when this story is reviewed, then every finding it addresses to this story is met by a named test in test/ui-sandbox.test.ts or recorded in the story's report as not applicable with the reason."
   - "Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` run, then both exit 0, every instance the tests made is stopped and removed, nothing was written under /home, /root, /tmp or /var/tmp, and `git status --porcelain` shows only this story's three files."
+  - >-
+    [SEC MAJ-2] Given a `fixture` instance, when its state.json is read after `start`, then it carries
+    `content_sha256`: the SHA-256 over the sorted lines `<relative path> <file SHA-256>` of every file under
+    `<instance>/home` and `<instance>/runs`, computed by scripts/ui-sandbox.sh after the script itself populated
+    the instance (in this step by `start` running `node --import tsx ui/e2e/fixtures/make-runs.ts
+    <instance>/runs` before the server listens; from sandbox-seed-freeze on by `start` copying the frozen seed).
+    A test recomputes the hash from the instance's files and gets the same value, and gets another value after
+    it changes one byte under `<instance>/runs`. Paths the UI server itself writes are listed in the script's
+    header and left out of the hash; at this commit that list is empty.
+  - >-
+    [SEC MAJ-2] Given the options of `start`, when its usage text and its option parser are read, then no option
+    names a source folder for a `fixture` instance: `start --source <folder>` without `--data local-real` exits
+    non-zero and serves nothing (test).
+  - >-
+    [SEC MAJ-2] Given `start --data local-real`, when it runs, then it also requires `--mode perf` and `--source
+    <folder>` (with either missing it exits non-zero and serves nothing), copies that folder into
+    `<instance>/runs`, writes an empty marker file `<instance>/REAL-DATA` and writes `content_sha256: null`; a
+    fixture instance has no `REAL-DATA` file; and no other route of the script puts caller-supplied data into an
+    instance.
+  - >-
+    [SEC MOD-10] Given a state file whose `pid` now belongs to an unrelated process (the test starts a `sleep`
+    and writes its pid into a copy of the state file), when `stop` runs, then it signals nothing (the `sleep` is
+    still alive), deletes the state file and exits 0 with a message. `stop` signals a pid or a process group
+    only after /proc/<pid>/environ shows `ARIADNE_HOME=<instance>/home`.
+  - >-
+    [SEC MOD-10] Given an instance folder whose recorded pid is dead, when `start` would reuse its port, then it
+    removes the folder first or refuses, and it never serves an old `home` or `runs`: the test leaves a marker
+    file in the dead instance's `runs/` and finds it gone after a successful `start`, or finds that `start`
+    exited non-zero. The lock's stale-holder rule uses the same identity check as `stop`.
+  - >-
+    [SEC MOD-10] Given a running instance started from a caller that sets `HOSTNAME=0.0.0.0` and `HOST=0.0.0.0`,
+    when /proc/net/tcp and /proc/net/tcp6 are read, then every listening socket owned by a process of the
+    instance is bound to 127.0.0.1.
+  - >-
+    [SEC MIN-1] Given scripts/ui-sandbox.sh, when it runs, then it sets umask 077, and a test finds mode 0700 on
+    the instance folder, `home/` and `runs/`, and mode 0600 on state.json, stub.log, the server log and the lock
+    file.
+  - >-
+    [SEC MIN-2] Given a caller that also sets `UIQ_CANARY_SECRET` (a variable with an arbitrary name),
+    `ARIADNE_LOCK`, `ARIADNE_REAL_HOME` and `NODE_OPTIONS`, when an instance is started from it, then none of
+    the four is in /proc/<pid>/environ of any process of the instance; and `HOME` and `TMPDIR` in that
+    environment resolve under `/pantheon/`, or `start` exits non-zero and serves nothing.
 steps:
   - id: research
     description: >-
@@ -105,7 +152,7 @@ steps:
       controlled environment). Read the P0 security:plan-audit findings addressed to this story.
     agent: researcher
   - id: behavior-spec
-    description: "Gherkin specs from the acceptance criteria before implementing: the non-stub binary refusal; the outside-home and outside-runs refusals; the canary home; mode to stub; a POST on a look instance; local-real only with perf; concurrent ports and --port; the state file's fields and the printed path; stop by process group, including detached workers; the five key names absent from every process; build on a clean and on a dirty tree."
+    description: "Gherkin specs from the acceptance criteria before implementing: the non-stub binary refusal; the outside-home and outside-runs refusals; the canary home; mode to stub; a POST on a look instance; local-real only with perf; concurrent ports and --port; the state file's fields and the printed path; stop by process group, including detached workers; the five key names absent from every process; build on a clean and on a dirty tree. Then one spec per `[SEC ...]` criterion: the content hash and the populate step; no source option for a fixture instance; `local-real` with `--source` and the marker; `stop` on a reused pid; a dead instance's folder; every listener on 127.0.0.1; umask and modes; the arbitrary-name canary."
     agent: tester
     depends_on: [research]
   - id: implement
@@ -114,13 +161,18 @@ steps:
       when that is set, as the e2e stub does, then exits non-zero; no child process, no file under
       ARIADNE_HOME). Write scripts/ui-sandbox.sh with `build` (refuse a dirty tree; `npm ci` then
       `npm run build` in ui/, as the browser suite's web-server command does), `start [--mode look|act|perf]
-      [--data fixture|local-real] [--port N]` and `stop`. `start` creates the instance folder
+      [--data fixture|local-real] [--source <folder>] [--port N]` and `stop`. `start` creates the instance folder
       `<root>/i-<port>` with `home/` and `runs/` (mode 0700) under a lock, builds the server's environment
       from an allowlist with the instance's own home, runs and stub, runs one guard over that final
       environment (resolved binary is the mode's stub; resolved home and runs are inside the resolved
       instance), starts the server as the leader of its own process group, waits for a 200 on `/`, writes
       state.json and prints its path. `stop` ends the group and any worker the e2e stub detached (found by
-      ARIADNE_HOME in /proc/<pid>/environ), then deletes state.json.
+      ARIADNE_HOME in /proc/<pid>/environ), then deletes state.json. From the plan audit: the script runs
+      under umask 077; on a fixture instance `start` runs ui/e2e/fixtures/make-runs.ts into
+      `<instance>/runs` with the server's allowlisted environment before the server listens, then writes
+      `content_sha256`; `--data local-real` needs `--mode perf` and `--source`, copies the source and writes
+      `<instance>/REAL-DATA`; `stop` and the stale-lock rule trust a pid only after /proc/<pid>/environ
+      names the instance's home; `start` removes or refuses the folder of an instance whose pid is dead.
     agent: developer
     depends_on: [behavior-spec]
   - id: test
@@ -160,6 +212,7 @@ context:
     - {path: scripts/check-sandbox-home.mjs, purpose: "posttest check that the env.sh sandbox HOME is still empty; the sandbox script must write nothing there. Affected, unchanged"}
     - {path: test/host-rule.test.ts, purpose: "pattern: node:test driving scripts/env.sh with spawnSync and a controlled environment, temp folders under $TMPDIR removed in after()"}
     - {path: bin/ariadne.js, purpose: "the real CLI entry; used only as the non-stub path in the refusal test, never executed"}
+    - {path: "ui/e2e/fixtures/make-runs.ts", purpose: "the fixture generator that `start` runs into a fixture instance in this step ([SEC MAJ-2]); its runs folder must be empty or missing; read and run, not edited"}
 files_to_modify:
   - {file: scripts/ui-sandbox.sh, change: "NEW: `build` (minimal, refuses a dirty tree), `start` (fail closed, locked port, state file) and `stop` (process group)"}
   - {file: ui/e2e/fixtures/bin/ariadne-deny-all, change: "NEW: the deny-all stub for look and perf instances; logs its argv, exits non-zero, spawns nothing"}
@@ -227,6 +280,8 @@ design_decisions:
       `schema` (1); `instance` (absolute folder, /pantheon/scratch/ariadne/ui-sandbox/i-<port>); `base_url`
       (http://127.0.0.1:<port>); `port`; `pid`; `pgid`; `started_at` (ISO 8601, UTC); `mode`
       (look | act | perf); `stub` (`deny-all` on look and perf, `e2e` on act); `data` (fixture | local-real);
+      `content_sha256` (64 hexadecimal characters on a fixture instance, null on a local-real one; added by
+      the security plan audit, MAJ-2);
       `build_sha` and `build_dir` (null here; sandbox-build-by-sha); `seed_id` (null here; sandbox-seed-freeze);
       `home` (<instance>/home); `runs` (<instance>/runs); `viewer_url`, `guide_url`, `guide_host_url` (null
       here; sandbox-viewer-guide). A reader rejects an unknown `schema` and an unknown key; a field added later
@@ -253,16 +308,25 @@ design_decisions:
   - decision: "The minimal `build` runs `npm ci` and `npm run build` in ui/, as the browser suite's web-server command does, and `start` serves ui/.next/standalone/ui/server.js with HOSTNAME=127.0.0.1. state.json's `build_sha` and `build_dir` stay null until sandbox-build-by-sha."
     rationale: "Outline criterion 9 and C6 ('In Step 1, build_sha, build_dir, seed_id and the three URLs at the end are null'). npm ci, never npm install (SEC MOD-8)."
   - decision: "`--port N` must be free and inside 3310 to 3399."
-    rationale: "C6 gives instances 3310 to 3399 and the suite 3301 to 3309 and forbids 3200. The outline does not say whether N may lie outside the range; the stricter reading keeps a fixed-port instance (sandbox-self-crawl) from colliding with a suite slot."
+    rationale: "C6 gives instances 3310 to 3399 and the suite 3301 to 3309 and forbids 3200. The outline does not say whether N may lie outside the range; the stricter reading keeps a fixed-port instance (sandbox-self-crawl) from colliding with a suite slot. The plan audit agreed (its ruling 2)."
+  - decision: "[SEC MAJ-2] `data: fixture` is derived, not declared. `start` populates a fixture instance itself: in this step by running `node --import tsx ui/e2e/fixtures/make-runs.ts <instance>/runs` with the server's allowlisted environment, before the server listens; from sandbox-seed-freeze on by copying the frozen seed. It then writes `content_sha256`: the SHA-256 over the sorted lines `<relative path> <file SHA-256>` of every file under `<instance>/home` and `<instance>/runs`. Paths the UI server itself writes are listed in the script's header and left out of the hash; the list is empty at this commit. `start` has no option that names a source folder for a fixture instance. Caller-supplied data enters only through `start --data local-real --mode perf --source <folder>`, which copies the folder into `<instance>/runs`, writes the empty marker `<instance>/REAL-DATA` and leaves `content_sha256` null. The consumers (judge-session.ts, simman-smoke.ts, capture.ts) refuse on the marker and on a hash mismatch."
+    rationale: "Audit finding MAJ-2. The label was written from the caller's choice of option and never compared with the bytes served, so a copy into `<instance>/runs` after `start` left `data: fixture` in place, and every consumer accepted it. A hash the script computes over what it populated, and a marker on the one route for other data, turn a mistaken label into a refusal. Anything `start` did not populate itself carries the `local-real` label, synthetic sets included."
+  - decision: "[SEC MOD-10] A pid read from a file is trusted only after /proc/<pid>/environ shows `ARIADNE_HOME=<instance>/home`. Otherwise `stop` signals nothing, deletes the state file and exits 0 with a message. The stale-lock rule uses the same check, so a reused pid is not read as a live holder. `start` removes the folder of an instance whose recorded pid is dead before it reuses that port, or refuses. Every listener of the instance binds 127.0.0.1 whatever `HOSTNAME` or `HOST` the caller sets."
+    rationale: "Audit finding MOD-10. On a host this busy a pid is reused quickly, so a dead server's pid can name an unrelated process group, and a server bound to every interface would expose fixture pages, and on an act instance a write surface, beyond loopback."
+  - decision: "[SEC MIN-1, MIN-2] The script runs under umask 077: the instance folder, `home/` and `runs/` are 0700, and state.json, stub.log, the server log and the lock file are 0600. The environment allowlist is tested with a variable of an arbitrary name (`UIQ_CANARY_SECRET`) and with `ARIADNE_LOCK`, `ARIADNE_REAL_HOME` and `NODE_OPTIONS`. `HOME` and `TMPDIR` in the server's environment must resolve under /pantheon/, or `start` refuses."
+    rationale: "Audit findings MIN-1 and MIN-2. Only two folders had a stated mode, so every other file took the caller's umask; and the environment test named five variables although the design is an allowlist."
 cross_cutting:
   - {concern: documentation, action: "The usage header at the top of scripts/ui-sandbox.sh documents the verbs, modes, data values, the port range and each refusal rule. README.md gains its sandbox section in final-grade-scorecard, not here."}
   - {concern: security, action: "security:impl-audit rides beside this story. The security reviewer checks: every refusal exits before a listener exists; no option or variable lets a caller choose the binary, home or runs; the server environment is an allowlist and the five key names are absent from every process of the group and from a spawned stub; a look instance cannot leave a process behind; stop leaves nothing running; the script prints no environment and no secret; each P0 security:plan-audit finding addressed to this story has a named test."}
 risks:
   - {severity: high, description: "Outline risk 4: a missed override serves the real home, or a key reaches a process a model can drive.", mitigation: "The guard runs on the final environment, not on the options; the canary test feeds the env.sh case; the environment is an allowlist; the security reviewer rides beside the story."}
   - {severity: medium, description: "The e2e stub's workers are detached into their own process groups, so 'no process of the group remains' can be true while a worker still runs.", mitigation: "stop also ends processes that name the instance's home in their environment; criterion 10 asserts none remains."}
-  - {severity: medium, description: "The two readings of the home rule (refuse the inherited value, or override it and refuse on the resolved value) lead to different scripts.", mitigation: "The reading is fixed in design_decisions with its reason and flagged to the planner; if P0 rules the other way, only the guard's input changes and the tests stay."}
+  - {severity: medium, description: "The two readings of the home rule (refuse the inherited value, or override it and refuse on the resolved value) lead to different scripts.", mitigation: "Settled by the plan audit (its ruling 1): the story's reading stands, because refusing the inherited value would refuse every start made through scripts/env.sh. The canary test is the evidence."}
   - {severity: low, description: "Two starts race for a port, or a stale lock blocks every start.", mitigation: "The lock is taken around choose-port-and-create-instance only and records its holder's pid; a lock whose holder is dead is taken over. Criterion 7 runs two starts at once."}
   - {severity: low, description: "A test instance outlives a failed test run and holds a port.", mitigation: "The tests stop and remove every instance in after(), and use a root under $TMPDIR so a leftover cannot be mistaken for a real instance."}
+  - severity: medium
+    description: "[SEC MAJ-2] Each fixture `start` now runs the fixture generator, which crawls the fixture app in a browser, so a start takes as long as the generator and `npm test` gains browser time."
+    mitigation: "Refusal tests exit before the populate step. Tests that need a live fixture instance start as few as their criteria allow and reuse them, and the story report records the generator's time. From sandbox-seed-freeze on `start` copies the frozen seed and runs no generator."
 references:
   - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
     relevant_excerpt: |

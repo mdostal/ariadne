@@ -94,7 +94,7 @@ acceptance_criteria:
   - >-
     Given the report file, when its keys are listed, then the top level holds only `schema`, `scenario`,
     `result`, `simman_sha`, the model names per role, `device`, `read_only`, `skip_verify` and the steps, and
-    each step holds only `action`, `result`, `basis`, `screenshot`, `console`, `page_errors`,
+    each step holds only `action`, `result`, `basis`, `screenshot`, `page_origin`, `console`, `page_errors`,
     `failed_requests`, `blocked` and `timing_ms`; `usage` is absent.
   - >-
     Given a run with `--report <file>`, when a step ends, then that step carries a viewport-sized screenshot
@@ -146,6 +146,49 @@ acceptance_criteria:
     Given the story has run for a day and a half and is not done, when the builder reports, then the build id,
     the viewport capture option, `--skip-verify` and the keyless start are moved to a second PR on top, and the
     smoke run and the pin move follow that second PR.
+  - >-
+    [SEC MAJ-1] Given a run with `--report`, when a step ends, then its entry also carries `page_origin`
+    (scheme, host and port of the page when the step ended; no path, no query), and the exact-key-set test of
+    the allowlist names it.
+  - >-
+    [SEC MOD-2] Given `simman run` started with a canary in every key variable, when the browser is launched,
+    then the `env` passed to the launch call contains none of the key variable names (unit test on the launch
+    options), and the same holds for the path where a caller supplies the page.
+  - >-
+    [SEC MOD-5] Given console messages and page errors, when they are written as evidence, then each entry is
+    cut to 500 characters, at most 50 are kept per step, control characters are removed, and any URL inside the
+    text gets the same redaction as a blocked request (unit test with a 2,000-character message, 80 messages in
+    one step, a message holding an escape character and one holding a URL with a query).
+  - >-
+    [SEC MIN-1] Given `simman run --report <file>`, when it writes its output under a caller umask of 022, then
+    a test finds mode 0700 on `<file>.steps` and mode 0600 on the report file and on each stored image.
+  - >-
+    [SEC MOD-3] Given this story's candidate SHA, when its smoke run and its pin move happen, then SimMan's
+    dependencies were installed with `npm ci --ignore-scripts` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`, the new
+    pin is a descendant of the previous pin and is reachable from the integration branch on the remote after a
+    `git fetch`, and `git diff c7d8643..<new pin> -- package.json package-lock.json` shows no change to
+    `version`, `dependencies`, `files`, `bin` or `scripts` (this story names none).
+  - >-
+    [SEC MOD-7] Given the integration branch and this story's PR branch, when each commit and each push of this
+    story is checked, then `version` in package.json is `0.2.0` on every commit (`git show <sha>:package.json`
+    over the range), every push named its refspec in full (`HEAD:refs/heads/<branch>`) and passed the pre-push
+    hook, and `git ls-remote --tags origin`, read before and after each push, is unchanged.
+  - >-
+    [SEC MOD-8] Given a push, a `gh pr create` or a `gh pr edit` in this story, when it is about to run, then
+    scripts/ui-quality/simman-public-check.ts ran first on the exact outgoing commit range, or on the body file
+    passed with `--body-file`, and nothing is sent when it exits non-zero; the PR title and body hold no smoke
+    output and no figure from the spend ledger.
+  - >-
+    [SEC MOD-8] Given this PR's diff, when the files it adds are listed, then any file it adds under
+    `scenarios/` or `docs/` is a generic example that passes the check, and any image it adds was produced by a
+    committed SimMan script from SimMan's own fixture page.
+  - >-
+    [SEC MIN-5] Given this PR's title, body and commit messages, when they describe a change that closes a
+    weakness the audit names in the published SimMan (the browser inheriting the key, config discovery from the
+    working directory, the host-file and absolute-URL features of scenarios), then the text describes the change
+    and not a way to misuse the released version; and docs/ui-quality/owner-decisions.md in Ariadne shows the
+    entry for an advisory, with the owner's answer or still `open` (an open entry gates nothing), before `gh pr
+    create` runs.
 steps:
   - id: research
     description: >-
@@ -182,7 +225,7 @@ steps:
       Derive tests from the behavior specs: cli/__tests__/report-file.test.mjs (new: report shape, exact key
       set, canary key, redaction, build id, skip-verify, keyless start, unchanged stdout) on the fake browser
       harness, and engine/__tests__/capture.test.mjs (the viewport option and the unchanged viewport size). Run
-      `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci` and
+      `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci --ignore-scripts` and
       `scripts/env.sh npm --prefix <worktree> test` from the Ariadne checkout.
     agent: tester
     depends_on: [implement]
@@ -229,8 +272,13 @@ contracts:
       Only allowlisted fields are written:
         schema, scenario, result (overall), simman_sha (from --build-id), model names per role, device,
         read_only, skip_verify,
-        and per step: action, result, basis, screenshot, console[], page_errors[], failed_requests[],
-        blocked[], timing_ms.
+        and per step: action, result, basis, screenshot, page_origin, console[], page_errors[],
+        failed_requests[], blocked[], timing_ms.
+      page_origin (added by the security plan audit, MAJ-1) is the scheme, host and port of the page when the
+      step ended; no path, no query.
+      console[] and page_errors[] are bounded (MOD-5): each entry is cut to 500 characters, at most 50 are kept
+      per step, control characters are removed, and a URL inside the text gets the redaction of a blocked
+      request.
       `usage` is absent before PR 4. Never a key, an environment variable or an unredacted query string.
       A step screenshot is viewport-sized and stored in `<report>.steps/NN.png`.
       Image kind: `capture` gains a viewport option. Every judged image is viewport-sized at a scroll stop.
@@ -265,21 +313,35 @@ contracts:
       base_url, pid: the base URL comes from this file only, after the liveness check (pid alive, GET 200).
       mode: `look` here (a deny-all stub). data: must be `fixture`.
   - id: C14
-    role: "produces (appends one line)"
-    file: "docs/ui-quality/spend-ledger.jsonl"
+    role: "produces (settles; no reservation)"
+    file: "/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl"
     fields: |
-      { "schema": 1, "ts": …, "story": "simman-pr3-report-evidence", "kind": "smoke", "provider": …,
-        "model": …, "calls": 0, "input_tokens": 0, "output_tokens": 0, "usd": 0.0, "estimated": … }
-      The run makes no vision call; the line records that.
+      The ledger that is summed is the host file /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl
+      (mode 0600, append only, outside every git worktree), written only by scripts/ui-quality/ledger.ts under its
+      lock. docs/ui-quality/spend-ledger.jsonl is its committed copy, rewritten by ledger.ts at this story's end.
+      One line:
+      { "schema": 1, "ts": …, "session_id": …, "phase": "reserved" | "settled", "story": "simman-pr3-report-evidence",
+        "kind": "smoke", "provider": …, "model": …, "calls": …, "input_tokens": …, "output_tokens": …, "usd": …,
+        "estimated": … }
+      Reserve, then settle: a smoke run that will make vision calls appends a `reserved` line before the scenario
+      runs (usd = its worst case: calls x 4 attempts x max_cost_per_call_usd from
+      scenarios/ui-quality/spend-limits.json) and a `settled` line with the measured figures when it ends. A run that
+      makes no vision call appends only its settled line, with calls 0 and usd 0.0. The sum is every settled line
+      plus every reservation that has no settled line. A line with `estimated: true` has usd = calls x
+      max_cost_per_call_usd, never 0 when calls is above 0. No cumulative figure is stored.
+      This smoke run makes no vision call; its one settled line records calls 0.
+      Where this story's text says "a ledger line of kind `smoke` is appended to docs/ui-quality/spend-ledger.jsonl",
+      read it under this contract: the settled line of that kind, in the host ledger, after its reservation if it
+      has one; the committed file is the copy.
 files_to_modify:
   - file: "simman:engine/flow-runner.mjs"
-    change: "Per-step evidence in runFlow (:566 onward): console, page-error and failed-request listeners beside the request listener, a viewport screenshot and timing per step, handed to a sink the caller passes; capture gains the viewport option (:410-426); the verify call on native steps (:613-625) is skipped under skip-verify; the header comment notes the opt-in"
+    change: "Per-step evidence in runFlow (:566 onward): console, page-error and failed-request listeners beside the request listener, a viewport screenshot and timing per step, handed to a sink the caller passes; capture gains the viewport option (:410-426); the verify call on native steps (:613-625) is skipped under skip-verify; the header comment notes the opt-in; each step records `page_origin`; console and page-error entries are bounded and cleaned; the browser launch (:770) passes an `env` without any key variable ([SEC MAJ-1], [SEC MOD-5], [SEC MOD-2])"
   - file: "simman:cli/run.mjs"
-    change: "`report`, `build-id` and `skip-verify` in the flag table (:62-82) and USAGE; the key check (:118-123) asks only for the roles the run will call; the report file is written after the stdout output (:150-151), which is unchanged"
+    change: "`report`, `build-id` and `skip-verify` in the flag table (:62-82) and USAGE; the key check (:118-123) asks only for the roles the run will call; the report file is written after the stdout output (:150-151), which is unchanged; the report and the step images are written with mode 0600 and the `.steps` folder with mode 0700 ([SEC MIN-1])"
   - file: "simman:cli/report.mjs"
-    change: "A pure builder that returns the allowlisted run report (C5) from the engine result, the evidence sink and the resolved options"
+    change: "A pure builder that returns the allowlisted run report (C5) from the engine result, the evidence sink and the resolved options; `page_origin` is one of the allowlisted step fields"
   - file: "simman:cli/__tests__/report-file.test.mjs"
-    change: "NEW: report shape and exact key set, the canary-key test, URL redaction, build id, skip-verify, keyless start, unchanged stdout"
+    change: "NEW: report shape and exact key set, the canary-key test, URL redaction, build id, skip-verify, keyless start, unchanged stdout; `page_origin`; the bounded console; the browser launch `env`; the file modes"
   - file: "simman:engine/__tests__/capture.test.mjs"
     change: "The viewport option: a viewport-sized PNG, the viewport size unchanged, the option rejected together with width or height; existing tests unchanged"
   - file: "simman:docs/overlay-schema.md"
@@ -297,7 +359,7 @@ files_to_modify:
     shared_append: true
     shared_append_note: "Shared file: many stories move its one line. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
   - file: docs/ui-quality/spend-ledger.jsonl
-    change: "Ariadne, created by proof-grade-home in this epic: one appended line of kind `smoke` with `calls: 0`"
+    change: "Ariadne, created by proof-grade-home in this epic: one appended line of kind `smoke` with `calls: 0`; the line goes to the host ledger through ledger.ts, and this file is the committed copy rewritten at the story's end ([SEC MAJ-4])"
     shared_append: true
     shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
 code_examples:
@@ -381,14 +443,24 @@ design_decisions:
     rationale: "C7: the wrapper checks the pin and passes the SHA; SimMan does not shell out to git."
   - decision: "If the story passes a day and a half, criteria 5 to 8 of the outline become a second PR on top."
     rationale: "Outline risk 6: this PR has grown to five changes. The split keeps the report and its security controls reviewable on their own."
+  - decision: "[SEC MAJ-1] The run report gains one allowlisted step field, `page_origin`: the scheme, host and port of the page when the step ended, with no path and no query. The exact-key-set test names it. Ariadne's wrappers refuse a run in which any step's `page_origin` is outside the instance's origins."
+    rationale: "Audit finding MAJ-1: the allowlist of PR 2 stops requests, and this field lets the wrapper prove after the fact where each stored image was taken. An origin alone carries no path and no query, so the report's redaction rule holds."
+  - decision: "[SEC MOD-2] The browser is launched with an explicit `env` from which every key variable of cli/config.mjs:30-35 has been removed, on the path where SimMan launches the browser and on the path where a caller supplies the page."
+    rationale: "Audit finding MOD-2: `chromium.launch({ headless })` passes no `env`, so every browser process, the renderer that draws page content included, inherited the provider key."
+  - decision: "[SEC MOD-5] Console messages and page errors are bounded before they are written: each entry is cut to 500 characters, at most 50 are kept per step, control characters are removed, and any URL inside the text gets the redaction of a blocked request."
+    rationale: "The plan audit's ruling 3, which this story's risk list asked for: console text is page-controlled and reaches the intake agent through the report."
+  - decision: "[SEC MIN-1] The report file and each step image are written with mode 0600 and the `<report>.steps` folder is created with mode 0700, whatever the caller's umask."
+    rationale: "Audit finding MIN-1: reports and images took the caller's umask on a host every agent shares."
+  - decision: "[SEC MOD-7, MOD-8, MOD-3] The public-repository guard of this PR. Every push goes through the pre-push hook that simman-branch-proto-judge installed (it refuses every ref under `refs/tags/` and every push to `refs/heads/main`) and names its refspec in full. Before each push, scripts/ui-quality/simman-public-check.ts runs on the exact outgoing range; before `gh pr create` and `gh pr edit`, it runs on the body file, which is passed with `--body-file`. `version` in package.json stays `0.2.0`, dependencies are installed with `npm ci --ignore-scripts`, and the pin moves only as simman-smoke.ts's pin-move rule allows."
+    rationale: "Audit findings MOD-7 and MOD-8: the rules were checked after the push, and a published npm version or a public PR text cannot be recalled. MOD-3: the pin check did not see install scripts or a changed package.json."
 cross_cutting:
   - {concern: documentation, action: "SimMan: docs/overlay-schema.md (the capture viewport option; --report, --build-id, --skip-verify), the USAGE text in cli/run.mjs, the header comment of engine/flow-runner.mjs, CHANGELOG.md `[Unreleased]`. Ariadne: no document changes."}
-  - {concern: security, action: "security:impl-audit rides on this story (sidecar security-reviewer). The reviewer checks: the report is a positive allowlist built field by field; the canary-key test covers the config file, every key variable, the report file, the step-image names, stdout and stderr; evidence URLs (failed and blocked requests) are redacted; storage-state secrets do not reach the report (the existing assertNoSecrets cases still hold); `--report` writes only the named file and its `.steps` folder; `--build-id` is stored as data only; `--skip-verify` cannot be turned on by a scenario file. The P0 audit's findings for this story are added to acceptance_criteria when the audit lands."}
+  - {concern: security, action: "security:impl-audit rides on this story (sidecar security-reviewer). The reviewer checks: the report is a positive allowlist built field by field; the canary-key test covers the config file, every key variable, the report file, the step-image names, stdout and stderr; evidence URLs (failed and blocked requests) are redacted; storage-state secrets do not reach the report (the existing assertNoSecrets cases still hold); `--report` writes only the named file and its `.steps` folder; `--build-id` is stored as data only; `--skip-verify` cannot be turned on by a scenario file. The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding)."}
 risks:
   - {severity: high, description: "Outline risk 4: a key reaches a report.", mitigation: "Field allowlist with an exact-key-set test; the canary-key test; the security-reviewer beside the review step. Capture runs hold no key at all once this PR lands."}
   - {severity: medium, description: "Outline risk 6: PR 3 has grown to five changes.", mitigation: "Sized high; the stated split into two PRs after a day and a half, with the report and evidence first."}
   - {severity: medium, description: "Evidence changes stdout or an existing report field, and breaks a caller of `--json`.", mitigation: "Evidence goes to a separate sink; a test compares stdout with and without `--report` byte for byte."}
-  - {severity: medium, description: "Console or page-error text carries data the page printed, such as a URL with a token.", mitigation: "Evidence is treated as untrusted data and stays in /pantheon scratch; URLs in failed and blocked requests are redacted; the security-reviewer decides whether console text needs the same treatment and the answer is recorded in the PR."}
+  - {severity: medium, description: "Console or page-error text carries data the page printed, such as a URL with a token.", mitigation: "Evidence is treated as untrusted data and stays in /pantheon scratch; URLs in failed and blocked requests are redacted; the plan audit decided that console text gets the same treatment (its ruling 3): entries are cut, capped, cleaned and their URLs redacted, as the `[SEC MOD-5]` criterion says."}
   - {severity: medium, description: "Outline risk 16: a public SimMan branch or PR shows Ariadne material, or a tag publishes to npm.", mitigation: "Tests use the fake browser harness and SimMan's fixtures; the review step searches the diff, commit messages and PR text; criterion 13 checks the tag list."}
 references:
   - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md

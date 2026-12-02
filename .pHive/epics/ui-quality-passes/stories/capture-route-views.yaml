@@ -74,6 +74,36 @@ acceptance_criteria:
   - "Given a manifest entry of kind viewer or guide and a state file whose `viewer_url` or `guide_host_url` is null, when the capture runs, then the entry is listed as skipped ('no URL in the state file') and the run still succeeds: the route-view capture does not depend on sandbox-viewer-guide."
   - "Given a capture root whose index already lists an image, when capture.ts runs again for the same build, seed, SimMan SHA and manifest hash, then it adds only images that are not yet listed and never rewrites a listed file; when any of the four differs it exits non-zero and changes nothing."
   - "Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` run, then both exit 0, the instance used was stopped, nothing was written under /home, /root, /tmp or /var/tmp, and `git status --porcelain` shows only the three new files."
+  - >-
+    [SEC MAJ-1] Given a capture run, when capture.ts starts `simman run`, then the command carries
+    `--allow-origin` with exactly the origins of `base_url` and of the non-null `viewer_url`, `guide_url` and
+    `guide_host_url` in state.json (the stand-in executable of the argv test asserts it). Given a run report in
+    which any step's `page_origin` is not one of those origins, then capture.ts exits non-zero and writes no
+    index entry for that step's image (test with a planted report).
+  - >-
+    [SEC MAJ-2] Given a state file, when capture.ts checks it, then besides `mode: look` and `data: fixture` it
+    requires: no `<instance>/REAL-DATA` file; `content_sha256` equal to a fresh hash of the instance before the
+    first step and after the last; and `seed_id` equal to the one line of scenarios/ui-quality/seed.id.
+    test/ui-quality-capture.test.ts covers a `local-real` state file hand-edited to `fixture`, a fixture
+    instance into whose `runs/` one snapshot folder was copied after `start`, and a seed whose embedded id is
+    self-consistent but differs from the committed id; each is refused before SimMan starts or an index is
+    written.
+  - >-
+    [SEC MAJ-2] Given the finished capture, when `index.json` is parsed, then it also carries the instance's
+    `content_sha256` beside `seed_id`, the two values judge-session.ts requires of an index.
+  - >-
+    [SEC MOD-3] Given any `simman` invocation by capture.ts, when it is spawned, then its working directory is
+    an empty folder under the capture run's scratch folder, and the SimMan worktree passed the ignored-files and
+    lock-hash checks first; a planted `simman.config.yaml` in the SimMan worktree causes a refusal before
+    anything is captured (test).
+  - >-
+    [SEC MOD-9] Given a page about to be stored as an image, when capture.ts reads the page's text, then it
+    stores nothing for that page and lists it as skipped with the reason when the text contains `/home/`, the OS
+    user name, the host name, `/pantheon/shared/` or a line of scenarios/ui-quality/page-text-deny.txt (a test
+    serves a stand-in page that holds each in turn).
+  - >-
+    [SEC MIN-1] Given capture.ts, when it runs, then it sets umask 077, and a test finds mode 0700 on the
+    capture root and its folders and mode 0600 on stored images, run reports and index.json.
 steps:
   - id: research
     description: >-
@@ -204,8 +234,14 @@ design_decisions:
     rationale: "C15: the sizes table is the only source of size names and numbers. SimMan's --device takes `WxH[@scale][,touch]`."
   - decision: "Generated scenarios are written under the capture root (`scenarios/`), not into the repository."
     rationale: "They are derived from the manifest and the seed index and contain seed ids that mean nothing outside this seed; the Files line names no committed scenario for capture."
+  - decision: "[SEC MAJ-1, MAJ-2] capture.ts is a wrapper like the two of proof-grade-home and applies the same checks through the same functions. It passes `--allow-origin` with exactly the origins of `base_url` and of the non-null `viewer_url`, `guide_url` and `guide_host_url`, and writes no index entry for a step whose `page_origin` is outside them. Besides `mode: look` and `data: fixture` it requires no `<instance>/REAL-DATA` file, `content_sha256` equal to a fresh hash of the instance before the first step and after the last, and `seed_id` equal to scenarios/ui-quality/seed.id. The capture index carries `content_sha256` beside `seed_id`."
+    rationale: "Audit findings MAJ-1 and MAJ-2 name this story for capture.ts: the capture index copies the instance's label, and the session runner trusts the index, so the index has to carry what the runner verifies. `content_sha256` is an optional field of C5 under the version rule; this story is C5's owner."
+  - decision: "[SEC MOD-3, MOD-9, MIN-1] Every `simman` invocation of capture.ts runs from an empty folder under the capture run's scratch folder, after the ignored-files and lock-hash checks of the pin check. Before an image is kept, capture.ts reads the page's text (a GET of the same path on the instance, markup stripped, as proof-grade-home set it) and keeps nothing when it holds `/home/`, the OS user name, the host name, `/pantheon/shared/` or a line of scenarios/ui-quality/page-text-deny.txt. It runs under umask 077."
+    rationale: "Audit findings MOD-3, MOD-9 and MIN-1. The audit states MOD-3 for 'any `simman` invocation by a wrapper' and MIN-1 for capture folders, and capture.ts is the wrapper that makes them; placing those two here is the planner's."
 cross_cutting:
   - {concern: documentation, action: "A usage header in each script: inputs, the refusals, the flags passed to SimMan, the path scheme and where the index is written. README.md's capture section is written by final-grade-scorecard."}
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
 risks:
   - {severity: high, description: "Outline risk 4: capture is pointed at an instance serving real data, or at an act instance whose writes reach a stub.", mitigation: "The mode and data refusals run before SimMan starts and are unit-tested; the base URL comes only from the state file; every run is --read-only on a deny-all stub."}
   - {severity: medium, description: "The image count differs from the manifest's because a page state is missing from the seed index or is not `clock: static`.", mitigation: "capture.ts prints both counts and the skipped list and exits non-zero on a difference it cannot explain by a listed skip; the loader's cross-reference report is run first."}

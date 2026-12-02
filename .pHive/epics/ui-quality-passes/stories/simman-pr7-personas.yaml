@@ -111,6 +111,38 @@ acceptance_criteria:
     Given the PR branch, its commit messages and the PR title and body, when they are searched, then there is
     no Ariadne screenshot, no `/pantheon` path and no vault entry name; and `git ls-remote --tags origin` lists
     exactly the tags it listed before the story (v0.1.1 and v0.2.0): no `v*` tag was pushed.
+  - >-
+    [SEC MOD-4] Given a persona handed to a wrapper with `--persona`, when its `storage_state` is not null, then
+    the scenario lint fails for a committed persona, and the wrapper refuses a path that resolves outside the
+    instance folder before SimMan starts (test); this story's smoke persona has `storage_state: null`, and
+    scenarios/example-persona.yaml names no storage-state file.
+  - >-
+    [SEC MOD-3] Given this story's candidate SHA, when its smoke run and its pin move happen, then SimMan's
+    dependencies were installed with `npm ci --ignore-scripts` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`, the new
+    pin is a descendant of the previous pin and is reachable from the integration branch on the remote after a
+    `git fetch`, and `git diff c7d8643..<new pin> -- package.json package-lock.json` shows no change to
+    `version`, `dependencies`, `files`, `bin` or `scripts` (this story names none).
+  - >-
+    [SEC MOD-7] Given the integration branch and this story's PR branch, when each commit and each push of this
+    story is checked, then `version` in package.json is `0.2.0` on every commit (`git show <sha>:package.json`
+    over the range), every push named its refspec in full (`HEAD:refs/heads/<branch>`) and passed the pre-push
+    hook, and `git ls-remote --tags origin`, read before and after each push, is unchanged.
+  - >-
+    [SEC MOD-8] Given a push, a `gh pr create` or a `gh pr edit` in this story, when it is about to run, then
+    scripts/ui-quality/simman-public-check.ts ran first on the exact outgoing commit range, or on the body file
+    passed with `--body-file`, and nothing is sent when it exits non-zero; the PR title and body hold no smoke
+    output and no figure from the spend ledger.
+  - >-
+    [SEC MOD-8] Given this PR's diff, when the files it adds are listed, then any file it adds under
+    `scenarios/` or `docs/` is a generic example that passes the check, and any image it adds was produced by a
+    committed SimMan script from SimMan's own fixture page.
+  - >-
+    [SEC MIN-5] Given this PR's title, body and commit messages, when they describe a change that closes a
+    weakness the audit names in the published SimMan (the browser inheriting the key, config discovery from the
+    working directory, the host-file and absolute-URL features of scenarios), then the text describes the change
+    and not a way to misuse the released version; and docs/ui-quality/owner-decisions.md in Ariadne shows the
+    entry for an advisory, with the owner's answer or still `open` (an open entry gates nothing), before `gh pr
+    create` runs.
 steps:
   - id: research
     description: >-
@@ -145,7 +177,7 @@ steps:
       Derive cli/__tests__/persona.test.mjs from the behavior specs, on the fake browser harness: persona
       beats config, flag beats persona, for device and for storage state; a broken persona exits 2 before a
       browser starts; the example persona validates; the question text is byte-identical across two personas.
-      Run `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci` and
+      Run `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci --ignore-scripts` and
       `scripts/env.sh npm --prefix <worktree> test` from the Ariadne checkout.
     agent: tester
     depends_on: [implement]
@@ -238,12 +270,26 @@ contracts:
       base_url, pid: the base URL comes from this file only, after the liveness check (pid alive, GET 200).
       mode: `look` here (a deny-all stub). data: must be `fixture`.
   - id: C14
-    role: "produces (appends one line)"
-    file: "docs/ui-quality/spend-ledger.jsonl"
+    role: "produces (settles; no reservation)"
+    file: "/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl"
     fields: |
-      { "schema": 1, "ts": …, "story": "simman-pr7-personas", "kind": "smoke", "provider": …, "model": …,
-        "calls": 0, "input_tokens": 0, "output_tokens": 0, "usd": 0.0, "estimated": false }
-      The smoke run makes no vision call.
+      The ledger that is summed is the host file /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl
+      (mode 0600, append only, outside every git worktree), written only by scripts/ui-quality/ledger.ts under its
+      lock. docs/ui-quality/spend-ledger.jsonl is its committed copy, rewritten by ledger.ts at this story's end.
+      One line:
+      { "schema": 1, "ts": …, "session_id": …, "phase": "reserved" | "settled", "story": "simman-pr7-personas",
+        "kind": "smoke", "provider": …, "model": …, "calls": …, "input_tokens": …, "output_tokens": …, "usd": …,
+        "estimated": … }
+      Reserve, then settle: a smoke run that will make vision calls appends a `reserved` line before the scenario
+      runs (usd = its worst case: calls x 4 attempts x max_cost_per_call_usd from
+      scenarios/ui-quality/spend-limits.json) and a `settled` line with the measured figures when it ends. A run that
+      makes no vision call appends only its settled line, with calls 0 and usd 0.0. The sum is every settled line
+      plus every reservation that has no settled line. A line with `estimated: true` has usd = calls x
+      max_cost_per_call_usd, never 0 when calls is above 0. No cumulative figure is stored.
+      The smoke run makes no vision call; its settled line has calls 0.
+      Where this story's text says "a ledger line of kind `smoke` is appended to docs/ui-quality/spend-ledger.jsonl",
+      read it under this contract: the settled line of that kind, in the host ledger, after its reservation if it
+      has one; the committed file is the copy.
 files_to_modify:
   - file: "simman:engine/persona.mjs"
     change: "NEW: load a persona file through the C3 validator of engine/judge.mjs and return the browser options it carries (device, storage state)"
@@ -266,7 +312,7 @@ files_to_modify:
     shared_append: true
     shared_append_note: "Shared file: many stories move its one line. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
   - file: docs/ui-quality/spend-ledger.jsonl
-    change: "Ariadne, created by proof-grade-home in this epic: one appended line of kind `smoke` with `calls: 0`"
+    change: "Ariadne, created by proof-grade-home in this epic: one appended line of kind `smoke` with `calls: 0`; the line goes to the host ledger through ledger.ts, and this file is the committed copy rewritten at the story's end ([SEC MAJ-4])"
     shared_append: true
     shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
 code_examples:
@@ -330,8 +376,14 @@ design_decisions:
     rationale: "Criterion 4 and the public-repository rule: public evidence uses SimMan's own fixtures. Ariadne's personas stay in Ariadne."
   - decision: "The smoke run uses scenarios/ui-quality/personas/phone-check-in.yaml and no key. If that file is not there yet, the smoke run uses a phone persona written in /pantheon scratch with the same device string."
     rationale: "The file comes from rubric-core-two-personas, which is not a dependency of this story. The smoke truth needs only a C3-valid persona whose device is the phone size."
+  - decision: "[SEC MOD-4] A persona can name a storage-state file, and from this PR `simman run` reads it. No persona this epic commits names one (`storage_state: null`, which the scenario lint of proof-grade-home enforces), and a wrapper refuses a storage-state path that resolves outside the instance folder before it starts SimMan. The public example persona names none."
+    rationale: "Audit finding MOD-4 names this story for the storage-state rule: the real home keeps sign-in state under `secrets/`, and a persona that pointed there would load it into a browser a model drives."
+  - decision: "[SEC MOD-7, MOD-8, MOD-3] The public-repository guard of this PR. Every push goes through the pre-push hook that simman-branch-proto-judge installed (it refuses every ref under `refs/tags/` and every push to `refs/heads/main`) and names its refspec in full. Before each push, scripts/ui-quality/simman-public-check.ts runs on the exact outgoing range; before `gh pr create` and `gh pr edit`, it runs on the body file, which is passed with `--body-file`. `version` in package.json stays `0.2.0`, dependencies are installed with `npm ci --ignore-scripts`, and the pin moves only as simman-smoke.ts's pin-move rule allows."
+    rationale: "Audit findings MOD-7 and MOD-8: the rules were checked after the push, and a published npm version or a public PR text cannot be recalled. MOD-3: the pin check did not see install scripts or a changed package.json."
 cross_cutting:
   - {concern: documentation, action: "SimMan: docs/judge.md (the persona section and the documented order), the USAGE text in cli/run.mjs, scenarios/example-persona.yaml as the public example, CHANGELOG.md `[Unreleased]`. Ariadne: no document changes."}
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
 risks:
   - {severity: medium, description: "A persona silently overrides a device the operator set, or a config device overrides the persona, and a session captures at the wrong size.", mitigation: "One documented order, tested in both directions; the run report names the device used, and the smoke run checks it against the persona."}
   - {severity: medium, description: "A persona's storage state leaks cookies or tokens into a report or an error.", mitigation: "The path goes through the existing validateStorageState; only the path is ever reported; the existing assertNoSecrets tests must still hold. Ariadne's personas set `storage_state: null`."}

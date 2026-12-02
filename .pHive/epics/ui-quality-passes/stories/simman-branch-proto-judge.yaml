@@ -50,9 +50,15 @@ description: |
   screenshot, a `/pantheon` path or a vault entry name. Test fixtures are generic and written inline in the
   test file. No `v*` tag is pushed and `npm version` is not run. Because this is the plan's first push to a
   public repository, the story waits for the pre-execution security audit (P0, `security:plan-audit`).
+  The audit reported on 2026-12-01. Its list "must be in place before anything is pushed to the public
+  repository" is met by this story's criteria tagged `[SEC <finding>]`: a pre-push hook, a public-content
+  check that runs before every push, a frozen `version`, and the judge's own canary test and header-only,
+  fixed-host key rule. The hook, the check and their test are three files in Ariadne.
 
-  DO: cut and push the integration branch; add engine/judge.mjs, engine/__tests__/judge.test.mjs and the one
-  `judge` entry in cli/run.mjs; run SimMan's unit tests under scripts/env.sh; report the head SHA.
+  DO: write the pre-push hook and scripts/ui-quality/simman-public-check.ts in Ariadne and install the hook
+  before the first push; cut and push the integration branch; add engine/judge.mjs,
+  engine/__tests__/judge.test.mjs and the one `judge` entry in cli/run.mjs; run SimMan's unit tests under
+  scripts/env.sh; report the head SHA.
   DO NOT: edit engine/providers.mjs, cli/config.mjs or the shared flag table at cli/run.mjs:62-82 (PRs 1 to 4
   edit them and are merged into this branch later); extend `verify()`; add `--view`, `--page-state`,
   `--context`, `--build-id`, schema hardening or retries (all PR 5); open a PR; push a tag; write the pin; make
@@ -85,13 +91,58 @@ acceptance_criteria:
     the prompt the judge sends is inspected, then it asks for findings before scores.
   - >-
     Given the integration worktree, when `scripts/env.sh npm --prefix <worktree> test` runs after
-    `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci`, then every test holds,
+    `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci --ignore-scripts`, then every test holds,
     including every test that held at c7d8643.
   - >-
     Given the integration branch, when `git log -p c7d8643..<integration-branch>` is searched, then it contains
     no Ariadne screenshot (no image file is added), no `/pantheon` path and no vault entry name, and
     `git diff --name-only c7d8643..<integration-branch>` lists only engine/judge.mjs,
     engine/__tests__/judge.test.mjs and cli/run.mjs.
+  - >-
+    [SEC MAJ-3] Given engine/__tests__/judge.test.mjs plants a canary key in every key variable and in the role
+    config, and a fake provider that in turn (a) answers normally, (b) answers 401 with a body that echoes the
+    request headers, (c) fails with a network error whose message holds the URL, (d) returns non-JSON for every
+    ask, when `simman judge` runs, then the canary is in none of stdout, stderr or the message of any error
+    thrown (the prototype has no `--report` and no retries; simman-pr5-judge-stored-image adds both to this
+    test). The test has the fixed name `judge canary: the key reaches no output`, which the smoke procedure
+    looks for.
+  - >-
+    [SEC MAJ-3] Given a hosted provider, when the prototype judge calls it, then the key is sent only in a
+    request header, the URL has no query string, and the host is the provider's fixed https host
+    (`generativelanguage.googleapis.com`, `api.anthropic.com`, `api.openai.com`); no flag, config key or
+    environment variable changes the host for a hosted provider, and a config that gives a hosted provider an
+    `endpoint` is rejected before any call. A unit test asserts each.
+  - >-
+    [SEC MAJ-3] Given the prototype's output, when its keys are listed, then it prints only the fields its C4
+    draft lists (inlined under `contracts`), built field by field, with no config or environment object spread
+    into it; a unit test asserts the exact key set at the top level and in `images[]`, `model`, `request`,
+    `cells[]`, `findings[]` and `usage`.
+  - >-
+    [SEC MOD-7] Given the SimMan repository and its worktrees, when the first push of this story is about to
+    run, then a pre-push hook is installed that refuses any ref under `refs/tags/` and any push to
+    `refs/heads/main`, and the push names its refspec in full (`HEAD:refs/heads/<integration-branch>`).
+    test/ui-quality-simman-public.test.ts pushes a tag `v9.9.9` to a local bare clone standing in for the remote
+    and is refused, and is refused again for a push to `refs/heads/main`.
+  - >-
+    [SEC MOD-7] Given the integration branch, when each of its commits is read, then `version` in package.json
+    is `0.2.0` on every commit, and the tag list on the remote (`git ls-remote --tags origin`) is read before
+    and after each push and is unchanged.
+  - >-
+    [SEC MOD-8] Given scripts/ui-quality/simman-public-check.ts in Ariadne, when it is given an outgoing commit
+    range or a PR text file, then it searches diff content, added file names, commit messages, author and
+    committer fields and the text chunks of added images for: `/pantheon`, `/home/`, the host name, the OS user
+    name, `portunus`, `{{secret:`, `.pHive`, `ariadne` (any case; the owner may lift this one), the real
+    target's name, this epic's story ids, `127.0.0.1:33`, and key-shaped strings (`AIza` plus 35 characters,
+    `sk-` and `sk-ant-` prefixes); it exits non-zero on a match. test/ui-quality-simman-public.test.ts plants
+    each.
+  - >-
+    [SEC MOD-8] Given a push in this story, when it is about to run, then the check ran first on the exact
+    outgoing range and nothing is sent when it fails; the story opens no PR, so no PR text exists.
+  - >-
+    [SEC MOD-3] Given the prototype commit, when `git diff c7d8643..<integration-branch> -- package.json
+    package-lock.json` runs, then it prints nothing (no change to `version`, `dependencies`, `files`, `bin` or
+    `scripts`); the diff adds no image and no file under `scenarios/` or `docs/`, and its test fixtures are
+    generic and inline.
 steps:
   - id: research
     description: >-
@@ -113,17 +164,23 @@ steps:
     description: >-
       Create the detached worktree from c7d8643 and the integration branch. Add engine/judge.mjs (load a draft
       rubric and persona with pure exported functions, build the prompt with findings before scores, call the
-      provider through its own path with an injectable fetch, parse the reply with `JSON.parse` only, print the
-      C4 draft). Add one `judge` line to the USAGE text and one early dispatch in cli/run.mjs that hands the
-      remaining arguments to the judge before the shared `parseArgs` call.
+      provider through its own path with an injectable fetch (the key in a request header only, no query
+      string, the provider's fixed https host), parse the reply with `JSON.parse` only, print the C4 draft
+      field by field). Add one `judge` line to the USAGE text and one early dispatch in cli/run.mjs that hands the
+      remaining arguments to the judge before the shared `parseArgs` call. In Ariadne, write
+      scripts/ui-quality/simman-public-check.ts and scripts/ui-quality/simman-pre-push.sh, and install the
+      hook into the SimMan repository's common git directory.
     agent: developer
     depends_on: [behavior-spec]
   - id: test
     description: >-
       Derive engine/__tests__/judge.test.mjs from the behavior specs, on a fake provider only: a non-JSON reply
       gives `unscored`; the prompt asks for findings before scores; usage and the reported model version reach
-      the output; the four flags reach the request. Run
-      `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci` and
+      the output; the four flags reach the request; the canary test named `judge canary: the key reaches no output`;
+      the header-only, no-query and fixed-host assertions; the exact key set of the output. In Ariadne, write
+      test/ui-quality-simman-public.test.ts (each forbidden string planted; a tag pushed to a local bare clone
+      is refused). Run
+      `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci --ignore-scripts` and
       `scripts/env.sh npm --prefix <worktree> test` from the Ariadne checkout. No live provider call.
     agent: tester
     depends_on: [implement]
@@ -132,13 +189,15 @@ steps:
       Check that only the three files changed, that the judge does not call `askVision` or `verify()` and has no
       regex fallback, that no reply other than strict JSON can become a number, that the shared flag table in
       cli/run.mjs is untouched, and that the diff and commit messages hold no Ariadne screenshot, `/pantheon`
-      path or vault entry name. Check each P0 finding recorded for this story.
+      path or vault entry name. Check each `[SEC ...]` criterion against its test.
     agent: reviewer
     depends_on: [test]
   - id: integrate
     description: >-
-      Commit to the integration branch and push it to firefly-events/simman with a plain `git push` (no force,
-      no tag). Record the branch name and its 40-character head SHA in the story's episode record for
+      Commit to the integration branch. With the pre-push hook installed, run simman-public-check.ts on the
+      outgoing range, read the remote's tag list, push to firefly-events/simman with the refspec in full
+      (`git push origin HEAD:refs/heads/<integration-branch>`; no force, no tag) and read the tag list again.
+      Commit the three new Ariadne files to feat/ui-quality-passes. Record the branch name and its 40-character head SHA in the story's episode record for
       `proof-grade-home`. Do not write scenarios/ui-quality/simman.pin and open no PR.
     agent: developer
     depends_on: [review]
@@ -172,6 +231,8 @@ contracts:
                       valid_asks, status: "scored" | "unscored" } ]
         findings: [ { ask, criterion, severity, region, text } ]
         usage:    { calls, retries, input_tokens, output_tokens }
+      Key set ([SEC MAJ-3]): the object holds exactly the keys listed above and is built field by field; no
+      config or environment object is spread into it.
       Rule kept from C4: a reply that is not strict JSON is never turned into a number.
       Left to PR 5: session, judged_at, view, page_state, context, persona_hash, simman_sha, prompt_hash,
       rubric_hash, counted_findings, the median and counted-findings rules, schema hardening and retries.
@@ -202,6 +263,12 @@ files_to_modify:
     change: "NEW: unit tests on a fake provider (non-JSON reply gives unscored; findings asked before scores; usage, model version and the four flags)"
   - file: "simman:cli/run.mjs"
     change: "One `judge` line in the USAGE text (:20-49) and one early dispatch to the judge before the shared parseArgs call; the flag table at :62-82 is not touched"
+  - file: "scripts/ui-quality/simman-public-check.ts"
+    change: "NEW (Ariadne): the public-content check of audit finding MOD-8; given an outgoing commit range of a SimMan worktree or a PR text file, it exits non-zero on any forbidden string"
+  - file: "scripts/ui-quality/simman-pre-push.sh"
+    change: "NEW (Ariadne): the source of the pre-push hook of audit finding MOD-7; installed into the SimMan repository's common git directory, never committed to SimMan; refuses every ref under refs/tags/ and every push to refs/heads/main"
+  - file: "test/ui-quality-simman-public.test.ts"
+    change: "NEW (Ariadne): plants each forbidden string for simman-public-check.ts, and pushes a tag `v9.9.9` and a commit for `main` to a local bare clone through the hook"
 code_examples:
   - title: "The command dispatch the `judge` entry joins (cli/run.mjs:99-107)"
     file: /pantheon/code/simman/cli/run.mjs
@@ -254,14 +321,23 @@ design_decisions:
     rationale: "parseArgs at :62-82 is strict and would reject --rubric and --persona. PRs 2, 3 and 4 all edit that flag table and are merged into this branch later, so the prototype leaves it alone to keep those merges clean."
   - decision: "Proposed, where the outline is silent: the prototype asks every criterion the draft rubric lists, takes `--asks N` (default 5, as C10's `asks`), and its rubric and persona loaders are exported pure functions that make no provider call."
     rationale: "`--view` and `--page-state` arrive with PR 5, so there is no applicability row to select yet. C4's `scores` holds one entry per ask. rubric-core-two-personas validates its files with the judge's loader at the pin and must be able to do so without a vision call."
+  - decision: "[SEC MAJ-3] The prototype's own provider call sends the key in a request header only (for Google the `x-goog-api-key` header, never a `key=` query parameter), to the provider's fixed https host, with no query string. No flag, config key or environment variable changes the host of a hosted provider, and an `endpoint` for a hosted provider is rejected before any call. An error the judge throws or prints never carries the request headers, the URL's query or more of a response body than its status. The canary test has the fixed name `judge canary: the key reaches no output`, which simman-smoke.ts looks for in the output of `npm test`; simman-pr5-judge-stored-image keeps the name when it replaces the test file."
+    rationale: "Audit finding MAJ-3. This code makes the plan's first live call and is pushed to a public repository; the story required only 'its own call path' and said nothing about how the key travels, to which host, or what an error may print. A key in stdout would reach the agent's transcript and the committed episode records. The test's name is the planner's; the audit asks only that it be fixed."
+  - decision: "[SEC MOD-7] The pre-push hook's source is committed in Ariadne (scripts/ui-quality/simman-pre-push.sh) and installed as `pre-push` in the hooks folder of the SimMan repository's common git directory (`git -C /pantheon/code/simman rev-parse --git-common-dir`), so it applies to the main checkout and to every worktree under /pantheon/code/worktrees/simman/. It refuses any ref under `refs/tags/` and any push to `refs/heads/main`. It is not committed to SimMan, so the prototype's diff stays three files. Every push in the plan names its refspec in full (`HEAD:refs/heads/<branch>`). `npm version` is never run and `version` stays `0.2.0`."
+    rationale: "Audit finding MOD-7. A `v*` tag on any commit runs the release workflow with the npm token, `npm version` produces exactly a bump plus a tag, and listing remote tags after the push detects it too late. A tag ruleset and a protected publish environment on the server are the owner's and are recorded as open in docs/ui-quality/owner-decisions.md; the hook is required regardless. Keeping the hook's source in Ariadne is the planner's placement."
+  - decision: "[SEC MOD-8] scripts/ui-quality/simman-public-check.ts takes an outgoing commit range of a SimMan worktree, or a PR text file. Over diff content, added file names, commit messages, author and committer fields and the text chunks of added images it searches for: `/pantheon`, `/home/`, the host name, the OS user name, `portunus`, `{{secret:`, `.pHive`, `ariadne` in any case (the owner may lift this one), the real target's name, this epic's story ids, `127.0.0.1:33`, and key-shaped strings (`AIza` plus 35 characters, the `sk-` and `sk-ant-` prefixes). The host and user names are read at run time, the story ids from the file names under .pHive/epics/ui-quality-passes/stories/, and the fixed strings live in the script, which is in the private repository. It runs before every push and, from simman-pr1-provider-fix on, on the body file before every `gh pr create` and `gh pr edit`."
+    rationale: "Audit finding MOD-8. The list of what must never appear was three items long and was checked once the branch and the PR text were already public; package.json also ships `scenarios/` and `docs/` to npm."
 cross_cutting:
   - {concern: documentation, action: "SimMan: the USAGE text in cli/run.mjs gains the `judge` line, marked as a prototype. No other SimMan document changes; docs/judge.md is written by simman-pr5-judge-stored-image. Ariadne: no document changes."}
-  - {concern: security, action: "Starts only after security:plan-audit (P0), because it is the first push to a public repository. The reviewer checks the diff and commit messages for Ariadne screenshots, `/pantheon` paths and vault entry names, checks that no `v*` tag was pushed, and checks each P0 finding recorded for this story."}
+  - {concern: security, action: "Starts only after security:plan-audit (P0), because it is the first push to a public repository. The reviewer checks the diff and commit messages for Ariadne screenshots, `/pantheon` paths and vault entry names, checks that no `v*` tag was pushed, and checks each `[SEC <finding>]` criterion (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md maps the audit's list 'must be in place before anything is pushed to the public repository' to them)."}
 risks:
   - {severity: medium, description: "Outline risk 16: a public SimMan branch shows Ariadne material, or a tag publishes to npm.", mitigation: "Fixtures are generic and inline; the review step greps the diff and commit messages; acceptance criteria 2 and 7 check the tag list and the changed files; the story waits for P0."}
   - {severity: medium, description: "The prototype's files collide with the PR stack when the PRs are merged into the integration branch (cli/run.mjs in PRs 2 to 4, engine/judge.mjs in PR 5).", mitigation: "The prototype touches only the USAGE text and one dispatch line in cli/run.mjs and leaves the flag table alone; PR 5's version of engine/judge.mjs replaces the prototype in its merge commit."}
   - {severity: medium, description: "Outline risk 13: a provider rejects a setting such as temperature or thinking.", mitigation: "Both are flags, are left out of the request when not given, and are echoed in the output's `request` object so proof-grade-home can record what each provider accepted."}
   - {severity: low, description: "The prototype is taken for the final judge.", mitigation: "USAGE marks it as a prototype; its output is a C4 draft; PR 5 owns the contract."}
+  - severity: medium
+    description: "[SEC MOD-7] A tag or a version bump reaches the remote and the release workflow publishes to npm, which cannot be undone."
+    mitigation: "The pre-push hook refuses every tag ref and every push to `main`, pushes name their refspec in full, `version` stays `0.2.0`, and the tag list is read before and after each push. The server-side ruleset is the owner's open decision in docs/ui-quality/owner-decisions.md."
 references:
   - path: .pHive/epics/ui-quality-passes/docs/structured-outline.md
     relevant_excerpt: |

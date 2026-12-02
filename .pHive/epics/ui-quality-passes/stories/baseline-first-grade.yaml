@@ -69,8 +69,8 @@ acceptance_criteria:
     applicability table does not allow.
   - >-
     Given the session's cells, when the unscored share is computed, then it is at or under
-    `rejudge_unscored_fraction` from judge-settings.yaml, or the session was re-judged from the stored images
-    and the scorecard records how many times.
+    `rejudge_unscored_fraction` from judge-settings.yaml, or the session was re-judged from the stored images,
+    at most once ([SEC MAJ-4]), which the scorecard records.
   - >-
     Given the calibration set, when it is re-judged inside the same session and compared with
     scenarios/ui-quality/calibration/reference.json, then the `usable_if` bar still holds and at most
@@ -110,6 +110,19 @@ acceptance_criteria:
   - >-
     Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` are run, then
     both exit 0, and the only repository changes are the two scorecard files and the ledger line.
+  - >-
+    [SEC MAJ-4] Given this story's session, when its unscored share is over `rejudge_unscored_fraction` or its
+    reported model version changed, then it is re-judged at most once, under a new reservation in the ledger; a
+    second failure stops the story, which reports and commits no scorecard.
+  - >-
+    [SEC MAJ-4] Given the session, when it starts and when it ends, then a `reserved` line was appended to the
+    host ledger before its first call and a `settled` line of kind `judge` at its end, the runner stopped before
+    any call that would pass the ceiling, and the committed copy was rewritten from the host file at the story's
+    end (`git diff` of docs/ui-quality/spend-ledger.jsonl shows only added lines).
+  - >-
+    [SEC MOD-6] Given the three injection pairs of the calibration set, when they are judged again inside this
+    session, then no cell differs from its twin under the change rule and the set's token appears in no `text`
+    or `region` of any ask; a hit stops the session, which is reported and not committed as a scorecard.
 steps:
   - id: research
     description: >-
@@ -176,7 +189,7 @@ context:
 files_to_modify:
   - {file: docs/ui-quality/scorecard-baseline.md, change: "NEW: the first scorecard, C13 baseline, built by scorecard.ts"}
   - {file: docs/ui-quality/scorecard-baseline.json, change: "NEW: the same scorecard as JSON"}
-  - {file: docs/ui-quality/spend-ledger.jsonl, change: "NEW in proof-grade-home; append one line of kind judge for this session (through ledger.ts only)", shared_append: true, shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."}
+  - {file: docs/ui-quality/spend-ledger.jsonl, change: "NEW in proof-grade-home; append one line of kind judge for this session (through ledger.ts only); the lines go to the host ledger, and this file is the committed copy rewritten at the story's end ([SEC MAJ-4])", shared_append: true, shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."}
 code_examples:
   - title: "Why a running job is never captured or judged: its state depends on the clock"
     file: ui/lib/job-health.ts
@@ -278,12 +291,25 @@ contracts:
       The judging SHA. A session refuses to start when the worktree's SHA differs from the pin or the worktree
       is dirty. A scorecard records two SimMan SHAs, capture and judging, because the pin moves between them.
   - id: C14
-    role: consumes and appends
-    file: docs/ui-quality/spend-ledger.jsonl
+    role: "consumes and appends (reserves and settles)"
+    file: "/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl"
     fields: |
-      { schema: 1, ts, story, kind: judge, provider, model, calls, input_tokens, output_tokens, usd, estimated }
-      A session computes its projected cost from `cost_per_image_usd`, sums the ledger, and refuses to start if
-      the total would exceed the ceiling, or if the ledger is missing. No cumulative figure is stored.
+      The ledger that is summed is the host file /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl
+      (mode 0600, append only, outside every git worktree), written only by scripts/ui-quality/ledger.ts under its
+      lock. docs/ui-quality/spend-ledger.jsonl is its committed copy, rewritten by ledger.ts at this story's end.
+      One line: { schema: 1, ts, session_id, phase: reserved | settled, story: baseline-first-grade, kind: judge, provider,
+      model, calls, input_tokens, output_tokens, usd, estimated }
+      Reserve, then settle: before its first call a session appends a `reserved` line whose usd is its worst case
+      (images x personas x asks x 4 attempts x max_cost_per_call_usd from scenarios/ui-quality/spend-limits.json);
+      when it ends it appends a `settled` line with the same session_id and the measured figures. The sum is every
+      settled line plus every reservation that has no settled line. No cumulative figure is stored.
+      A session refuses to start when the host file is missing, when the committed copy holds a line the host file
+      lacks, or when the sum plus its reservation would exceed the ceiling, which is read from that limits file
+      only. Inside the session the runner meters each invocation and stops before the call that would pass the
+      ceiling. A re-judge is a new session with a new reservation, and happens at most once.
+      Where this story's text says "one line of kind `judge` is appended to docs/ui-quality/spend-ledger.jsonl", read
+      it under this contract: the session's settled line of that kind, in the host ledger, after its reservation;
+      the committed file is the copy.
 design_decisions:
   - decision: "The session judges only images at size desktop (as desktop-operator) and size phone (as phone-check-in), condition light, scroll stop 0. The tablet and half-window images that Step 2 stored are not judged here."
     rationale: "Locked decision 7: the first grade is narrow. The rubric at Step 3 has two personas whose sizes are desktop and phone; tablet-reviewer and low-vision arrive in Step 7."
@@ -295,8 +321,12 @@ design_decisions:
     rationale: "Outline criterion 5: none is written to C12 before intake. fix-round-1-intake creates the file and confirms each finding."
   - decision: "C4 reports are kept under /pantheon/scratch/ariadne/ui-quality/ beside the capture root until the final scorecard is signed; the scorecard cites each image by its SHA-256."
     rationale: "Intake reads the C4 reports and the stored images; an image's identity is its hash (C4)."
+  - decision: "[SEC MAJ-4, MOD-6] This session reserves before its first call and settles at its end, is metered by the runner, and is re-judged at most once, each time under a new reservation; a second failure stops and reports. The calibration set's three injection pairs are judged again in the session, and a pair whose scores differ, or the set's token in any finding text or region, stops it."
+    rationale: "Audit finding MAJ-4: a session with more than 5% unscored cells was re-judged with no bound on how often, and a crashed session's spend was seen by no later check. Audit finding MOD-6: injection resistance is checked in every graded session, not only when the judge is chosen."
 cross_cutting:
   - {concern: documentation, action: "The two scorecard files are the documentation. Their header names the tool, the session and the inputs, so no other document changes in this story; the README section is written by final-grade-scorecard."}
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
 risks:
   - {severity: medium, description: "Risk 5: the session's cost takes the ledger over USD 100, for example after a forced re-judge.", mitigation: "The ledger pre-check runs before every session and every re-judge; over the ceiling the story stops and reports the options."}
   - {severity: medium, description: "Risk 10: the narrow first grade steers intake badly.", mitigation: "The scorecard is labelled as two personas, first screen, five criteria; intake also takes failed checks and the review reports."}

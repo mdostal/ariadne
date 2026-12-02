@@ -60,8 +60,8 @@ acceptance_criteria:
   - "Given the generator's stdout, when its last line is parsed as JSON, then it lists every page-state key the fixture provides, each with its route parameters (`snapshotId`, `setId`, `stateId`, `flowId`, `target` or a job `id`, as the view's route needs) and its `clock` value (`static`, or `restamped` for a running job written for act and smoke runs)."
   - "Given the finished story, when ui/e2e/global-setup.ts and every file under ui/e2e other than the two new ones are diffed against the story's base, then none changed, and `scripts/env.sh npm --prefix ui run test:e2e` still exits 0."
   - >-
-    Given a look instance (scripts/ui-sandbox.sh start --mode look) into which make-runs.ts and then this
-    generator were run, when each of the 15 route views is opened at 1280x720 (the `desktop-suite` size) with
+    Given a look instance (scripts/ui-sandbox.sh start --mode look, which itself runs make-runs.ts into the
+    instance) into which this generator was then run, when each of the 15 route views is opened at 1280x720 (the `desktop-suite` size) with
     the fixture's route parameters, in its loaded page state and in each empty page state the fixture
     provides, then every response is 200 and the browser console holds no error; the check is a script or
     spec run by hand against the instance's base URL from state.json and its output is in the story report.
@@ -96,8 +96,8 @@ steps:
   - id: test
     description: >-
       Derive the checks from the specs: run the generator twice into two scratch instances and compare the
-      trees; grep its source for clock and random calls; parse the summary line; start a look instance, run
-      make-runs.ts and the generator into it, and open every route view and provided empty state at 1280x720
+      trees; grep its source for clock and random calls; parse the summary line; start a look instance (`start` runs
+      make-runs.ts into it), run the generator into it, and open every route view and provided empty state at 1280x720
       collecting status codes and console errors. Run `scripts/env.sh npm --prefix ui run test:e2e` once to
       show the suite is unchanged, and `scripts/env.sh npm test`.
     agent: tester
@@ -191,6 +191,8 @@ design_decisions:
     rationale: "C16, clock-dependent page states: a frozen running job misreports itself, and `start` rewrites the heartbeat of restamped entries (sandbox-seed-freeze)."
   - decision: "The generator is not wired into ui/e2e/global-setup.ts or any spec."
     rationale: "Outline criterion 4. The suite's fixture root is regenerated per run and its specs assert exact counts on the home view; a new set there would change them."
+  - decision: "The check instance of this story is populated by `start` (make-runs.ts) and then by this story's generator. After the generator has written into it, its content no longer matches state.json's `content_sha256`, so capture.ts, the session runner and every SimMan wrapper refuse it. That is intended: the instance is opened only by this story's own check and is stopped afterwards."
+    rationale: "Security plan audit, finding MAJ-2 (sandbox-start-fail-closed): `start` populates a fixture instance itself, and anything written into it later makes it unusable for capture and judging. The frozen seed of sandbox-seed-freeze is how this fixture reaches a judged instance."
 cross_cutting:
   - {concern: documentation, action: "A header comment in each new file states the usage line, what is written under runs/ and home/, and the page-state summary. No existing document changes."}
 risks:

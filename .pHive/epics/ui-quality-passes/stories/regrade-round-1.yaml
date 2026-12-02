@@ -123,6 +123,19 @@ acceptance_criteria:
     Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` are run, then
     both exit 0, test/ui-sandbox.test.ts holds, both instances are stopped with no process left, and the only
     repository changes are the two scorecard files and the ledger line.
+  - >-
+    [SEC MAJ-4] Given this story's session, when its unscored share is over `rejudge_unscored_fraction` or its
+    reported model version changed, then it is re-judged at most once, under a new reservation in the ledger; a
+    second failure stops the story, which reports and commits no scorecard.
+  - >-
+    [SEC MAJ-4] Given the session, when it starts and when it ends, then a `reserved` line was appended to the
+    host ledger before its first call and a `settled` line of kind `judge` at its end, the runner stopped before
+    any call that would pass the ceiling, and the committed copy was rewritten from the host file at the story's
+    end (`git diff` of docs/ui-quality/spend-ledger.jsonl shows only added lines).
+  - >-
+    [SEC MOD-6] Given the three injection pairs of the calibration set, when they are judged again inside this
+    session, then no cell differs from its twin under the change rule and the set's token appears in no `text`
+    or `region` of any ask; a hit stops the session, which is reported and not committed as a scorecard.
 steps:
   - id: research
     description: >-
@@ -193,7 +206,7 @@ context:
 files_to_modify:
   - {file: docs/ui-quality/scorecard-regrade.md, change: "NEW: C13 re-grade: both builds, every cell, the paired rule, gates, the stop-rule outcome, upstream changes"}
   - {file: docs/ui-quality/scorecard-regrade.json, change: "NEW: the same scorecard as JSON"}
-  - {file: docs/ui-quality/spend-ledger.jsonl, change: "NEW in proof-grade-home; append one line of kind judge for this session (through ledger.ts only)", shared_append: true, shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."}
+  - {file: docs/ui-quality/spend-ledger.jsonl, change: "NEW in proof-grade-home; append one line of kind judge for this session (through ledger.ts only); the lines go to the host ledger, and this file is the committed copy rewritten at the story's end ([SEC MAJ-4])", shared_append: true, shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."}
 code_examples:
   - title: "A paired cell and a gate as the re-grade scorecard records them (C13, outline section 2.1). Shape only: these two ranges share 3, so under the change rule the cell would read changed false"
     file: .pHive/epics/ui-quality-passes/docs/structured-outline.md
@@ -310,12 +323,25 @@ contracts:
       The judging SHA; a session refuses to start when the worktree's SHA differs from the pin or is dirty. A
       scorecard records two SimMan SHAs, capture and judging.
   - id: C14
-    role: consumes and appends
-    file: docs/ui-quality/spend-ledger.jsonl
+    role: "consumes and appends (reserves and settles)"
+    file: "/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl"
     fields: |
-      { schema: 1, ts, story, kind: judge, provider, model, calls, input_tokens, output_tokens, usd, estimated }
-      A session computes its projected cost, sums the ledger, and refuses to start if the total would exceed
-      the ceiling, or if the ledger is missing.
+      The ledger that is summed is the host file /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl
+      (mode 0600, append only, outside every git worktree), written only by scripts/ui-quality/ledger.ts under its
+      lock. docs/ui-quality/spend-ledger.jsonl is its committed copy, rewritten by ledger.ts at this story's end.
+      One line: { schema: 1, ts, session_id, phase: reserved | settled, story: regrade-round-1, kind: judge, provider,
+      model, calls, input_tokens, output_tokens, usd, estimated }
+      Reserve, then settle: before its first call a session appends a `reserved` line whose usd is its worst case
+      (images x personas x asks x 4 attempts x max_cost_per_call_usd from scenarios/ui-quality/spend-limits.json);
+      when it ends it appends a `settled` line with the same session_id and the measured figures. The sum is every
+      settled line plus every reservation that has no settled line. No cumulative figure is stored.
+      A session refuses to start when the host file is missing, when the committed copy holds a line the host file
+      lacks, or when the sum plus its reservation would exceed the ceiling, which is read from that limits file
+      only. Inside the session the runner meters each invocation and stops before the call that would pass the
+      ceiling. A re-judge is a new session with a new reservation, and happens at most once.
+      Where this story's text says "one line of kind `judge` is appended to docs/ui-quality/spend-ledger.jsonl", read
+      it under this contract: the session's settled line of that kind, in the host ledger, after its reservation;
+      the committed file is the copy.
 design_decisions:
   - decision: "depends_on lists baseline-full-capture and every Step 6 story by id, including the eight placeholders fix-r1-01 to fix-r1-08. A placeholder that fix-round-1-intake closed unused counts as complete."
     rationale: "The story index says every Step 6 story, the story block says every named Step 6 story, and the dependency map draws an edge from the placeholder group. Listing all of them is the reading that cannot start too early."
@@ -329,8 +355,12 @@ design_decisions:
     rationale: "The rubric hash changed in roster-full-act-scenarios, and a comparison across sessions is not paired."
   - decision: "Two ranges overlap when they share any value, an endpoint included, as scorecard-builder fixes it."
     rationale: "C13's example record shows changed true for ranges [2, 3] and [3, 4], which contradicts the rule text; the rule text in judge-settings.yaml is the contract."
+  - decision: "[SEC MAJ-4, MOD-6] This session reserves before its first call and settles at its end, is metered by the runner, and is re-judged at most once, each time under a new reservation; a second failure stops and reports. The calibration set's three injection pairs are judged again in the session, and a pair whose scores differ, or the set's token in any finding text or region, stops it."
+    rationale: "Audit finding MAJ-4: a session with more than 5% unscored cells was re-judged with no bound on how often, and a crashed session's spend was seen by no later check. Audit finding MOD-6: injection resistance is checked in every graded session, not only when the judge is chosen."
 cross_cutting:
   - {concern: documentation, action: "The two scorecard files are the documentation; their header carries the session's ids, the stop-rule outcome and the upstream list. No other document changes here."}
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
 risks:
   - {severity: medium, description: "Risk 5: the largest session takes the ledger over USD 100.", mitigation: "The projection is written before the run; the ledger pre-check refuses the session; the story stops and reports the options."}
   - {severity: medium, description: "Risk 11: upstream changes under ui/ are credited to this epic.", mitigation: "Commits outside this epic's stories since the baseline SHA are listed on the scorecard as not this epic's change."}

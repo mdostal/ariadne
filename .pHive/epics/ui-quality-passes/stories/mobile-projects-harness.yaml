@@ -112,6 +112,10 @@ acceptance_criteria:
     `scripts/env.sh npm --prefix ui run test:e2e` and the sandbox config's run finish, then each exits
     0, `git status --porcelain` shows only this story's files, and every cache and artifact is under
     /pantheon.
+  - >-
+    [SEC MIN-4] Given ui/playwright.sandbox.config.ts, when the `perf` project's `use` options are read, then
+    `trace`, `screenshot` and `video` are all `off` for it; a test that loads the config asserts the three
+    values.
 steps:
   - id: research
     description: >-
@@ -187,7 +191,7 @@ contracts:
     file: "<instance>/state.json, written by scripts/ui-sandbox.sh start"
     fields: >-
       schema (1), instance, base_url, port, pid, pgid, started_at, mode (look | act | perf), stub, data
-      (fixture | local-real), build_sha, build_dir, seed_id, home, runs, viewer_url, guide_url,
+      (fixture | local-real), content_sha256 (null on a local-real instance), build_sha, build_dir, seed_id, home, runs, viewer_url, guide_url,
       guide_host_url. A consumer takes the base URL from this file only and checks liveness first: the
       pid is alive and a GET of base_url returns 200.
   - id: C15
@@ -295,8 +299,12 @@ design_decisions:
     rationale: "Step 4's goal is that every current failure is recorded against a fix story; clean-checks-geometry states the `intake` fallback and fix-round-1-intake attaches every C8 file."
   - decision: "The sweep's duration, load average, budget and the axe-tag outcome are recorded in the config's header comment and the integrate commit message. docs/ui-quality/README.md is not edited."
     rationale: "The outline says they are recorded and names no file; docs/ui-quality/README.md belongs to epic-base-and-timing, whose suite wall time is the baseline for this budget."
+  - decision: "[SEC MIN-4] In ui/playwright.sandbox.config.ts the `perf` project sets `trace`, `screenshot` and `video` to `off`, and no later story overrides them for it."
+    rationale: "Audit finding MIN-4 names the two perf stories, but neither lists this config among its files; this story writes it, so the planner placed the setting here, the earliest story that can satisfy it. A perf instance may serve `local-real` data, whose text a trace or a screenshot would carry."
 cross_cutting:
   - {concern: documentation, action: "The sandbox config's header comment states how to run it (state-file variable, projects, that it needs a running sandbox instance). README.md is not edited here: `final-grade-scorecard` writes the section on the two Playwright configs."}
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
 risks:
   - {severity: medium, description: "Risk 14: a known-failure file hides a regression.", mitigation: "One file per view and check; a file can only expect failure, and the run fails when the check holds; a null threshold is a listed skip, never a hold."}
   - {severity: medium, description: "The tablet project may not match pointer: coarse (an assumption of the plan). Check 2 would then test nothing on tablets.", mitigation: "The first test asserts it per project. If it is false, the story stops and reports; target rules on tablets need another trigger."}

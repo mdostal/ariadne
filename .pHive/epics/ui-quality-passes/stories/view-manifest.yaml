@@ -74,6 +74,11 @@ acceptance_criteria:
     progress; loading and the route-level error panel, which do not exist at 7567073).
   - "Given scenarios/ui-quality/sizes.yaml, when it is loaded, then it has `schema: 1` and exactly the eight ids of contract C15 with these values: desktop 1440x900 scale 1 mouse; desktop-suite 1280x720 scale 1 mouse; phone 390x844 scale 2 touch; tablet 768x1024 scale 2 touch; tablet-landscape 1024x768 scale 2 touch; half-window 720x900 scale 1 mouse; reflow 320x844 scale 2 touch; zoom 720x450 scale 2 mouse."
   - "Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` run, then both exit 0; `npm ci` succeeds from the committed package-lock.json; and `git status --porcelain` shows only the files listed in files_to_modify."
+  - >-
+    [SEC MIN-3] Given the YAML parser, when the story is integrated, then package.json names it at an exact
+    version (no range) and it was installed with `scripts/env.sh npm ci --ignore-scripts`; the loader in
+    scripts/ui-quality/manifest.ts uses the parser's default schema with no custom tag and refuses a file over
+    64 KiB (test with a 65 KiB file); and the story report records a clean `npm audit` for the parser.
 steps:
   - id: research
     description: >-
@@ -242,8 +247,12 @@ design_decisions:
     rationale: "C1 ('Loader') and outline criterion 6. The seed index lives in scratch inside the frozen seed, and C9 and C11 are written in Step 4, so the manifest must load before its targets exist without calling an unchecked reference valid."
   - decision: "Add one YAML parser to the root package: js-yaml at the exact version SimMan pins (4.2.0) in devDependencies, with package-lock.json updated."
     rationale: "The root package and ui/ have no YAML parser at 7567073 (neither lock file names one), and the outline makes the loader the only reader of YAML files. SimMan reads the rubric, persona and scenario files with js-yaml, so the same parser reads them the same way on both sides. The outline's Files line does not list package.json; this is flagged."
+  - decision: "[SEC MIN-3] The YAML parser is installed at an exact version with `npm ci --ignore-scripts`. The loader uses the parser's default schema with no custom tag and refuses a file over 64 KiB. The story report records a clean `npm audit` for the parser."
+    rationale: "Audit finding MIN-3: the parser was pinned and audited, and these three rules were missing. The files it reads are written in this repository, so the finding is minor."
 cross_cutting:
   - {concern: documentation, action: "A header comment in scripts/ui-quality/manifest.ts documents the entry's keys, the cross-reference report and the 'not yet checkable' rule; a comment at the top of sizes.yaml says the ids are the only size names in the epic. README.md is updated by final-grade-scorecard."}
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
 risks:
   - {severity: medium, description: "viewer-table and guide-card have no URL that shows them, so a goto-and-capture scenario cannot reach them from the files as they are.", mitigation: "The entries name paths the sandbox will answer (`/table/` under viewer_url; `/` under guide_host_url); sandbox-viewer-guide provides them; flagged to the planner as a gap in the outline."}
   - {severity: medium, description: "An entry lists a page state the seed cannot provide (the root-wide empty states of home and progress), so the manifest's count and the capture's count disagree.", mitigation: "Such states are named in a comment, not in `page_states`; the loader reports an unknown key as invalid once a seed index is passed."}

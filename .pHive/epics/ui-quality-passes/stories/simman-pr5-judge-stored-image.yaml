@@ -148,6 +148,63 @@ acceptance_criteria:
     key, a score for a criterion that was not asked, or a score of 9), when the reply is checked, then nothing
     outside the schema reaches the report and no cell gains a score it would not otherwise have; the test
     uses a fake provider.
+  - >-
+    [SEC MAJ-3] Given engine/__tests__/judge.test.mjs plants a canary key in every key variable and in the role
+    config, and a fake provider that in turn (a) answers normally, (b) answers 401 with a body that echoes the
+    request headers, (c) fails with a network error whose message holds the URL, (d) returns non-JSON until the
+    retries are used up, when `simman judge` runs with and without `--report`, then the canary is in none of
+    stdout, stderr, the report file, or the message of any error thrown. The test keeps the fixed name `judge
+    canary: the key reaches no output`, which the smoke procedure looks for.
+  - >-
+    [SEC MAJ-3] Given a hosted provider, when the judge calls it, then the key is sent only in a request header,
+    the URL has no query string, and the host is the provider's fixed https host
+    (`generativelanguage.googleapis.com`, `api.anthropic.com`, `api.openai.com`); no flag, config key or
+    environment variable changes the host for a hosted provider, and a config that gives a hosted provider an
+    `endpoint` is rejected before any call. A unit test asserts each.
+  - >-
+    [SEC MAJ-3] Given a judge report, when its keys are listed, then the top level and each of `images[]`,
+    `model`, `request`, `cells[]`, `findings[]`, `counted_findings[]` and `usage` hold exactly the keys C4 names
+    (inlined under `contracts`); the report is built field by field and no config or environment object is
+    spread into it (unit test on each key set).
+  - >-
+    [SEC MAJ-4] Given a judge run, when its requests and its usage are read, then every request carries
+    `max_output_tokens`, `usage` counts thinking tokens (in `output_tokens`), and `usage.calls + usage.retries`
+    is at most `asks` x 4; a unit test with a provider that always fails shows the bound.
+  - >-
+    [SEC MOD-5] Given a reply, when `text` and `region` are cut to length, then no control character, no
+    bidirectional control (U+202A to U+202E, U+2066 to U+2069) and no zero-width character remains in either
+    (unit test with a reply that holds each).
+  - >-
+    [SEC MOD-9] Given two runs whose `--context` differs only in keys other than `size`, `scroll_stop` and
+    `condition`, when the prompt each sends is compared, then the two are byte-identical (unit test); no other
+    context key enters the prompt.
+  - >-
+    [SEC MOD-3] Given this story's candidate SHA, when its smoke run and its pin move happen, then SimMan's
+    dependencies were installed with `npm ci --ignore-scripts` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`, the new
+    pin is a descendant of the previous pin and is reachable from the integration branch on the remote after a
+    `git fetch`, and `git diff c7d8643..<new pin> -- package.json package-lock.json` shows no change to
+    `version`, `dependencies`, `files`, `bin` or `scripts` (this story names none).
+  - >-
+    [SEC MOD-7] Given the integration branch and this story's PR branch, when each commit and each push of this
+    story is checked, then `version` in package.json is `0.2.0` on every commit (`git show <sha>:package.json`
+    over the range), every push named its refspec in full (`HEAD:refs/heads/<branch>`) and passed the pre-push
+    hook, and `git ls-remote --tags origin`, read before and after each push, is unchanged.
+  - >-
+    [SEC MOD-8] Given a push, a `gh pr create` or a `gh pr edit` in this story, when it is about to run, then
+    scripts/ui-quality/simman-public-check.ts ran first on the exact outgoing commit range, or on the body file
+    passed with `--body-file`, and nothing is sent when it exits non-zero; the PR title and body hold no smoke
+    output and no figure from the spend ledger.
+  - >-
+    [SEC MOD-8] Given this PR's diff, when the files it adds are listed, then any file it adds under
+    `scenarios/` or `docs/` is a generic example that passes the check, and any image it adds was produced by a
+    committed SimMan script from SimMan's own fixture page.
+  - >-
+    [SEC MIN-5] Given this PR's title, body and commit messages, when they describe a change that closes a
+    weakness the audit names in the published SimMan (the browser inheriting the key, config discovery from the
+    working directory, the host-file and absolute-URL features of scenarios), then the text describes the change
+    and not a way to misuse the released version; and docs/ui-quality/owner-decisions.md in Ariadne shows the
+    entry for an advisory, with the owner's answer or still `open` (an open entry gates nothing), before `gh pr
+    create` runs.
 steps:
   - id: research
     description: >-
@@ -185,7 +242,7 @@ steps:
       cases, unscored, retries, the median of four, the range, the counted-findings rule, the hashes, the
       `stops` rule, the injection case, rejected rubric and persona files) and cli/__tests__/judge.test.mjs
       (the command line, roles, `--context` copied verbatim, `--report`). No live provider call. Run
-      `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci` and
+      `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci --ignore-scripts` and
       `scripts/env.sh npm --prefix <worktree> test` from the Ariadne checkout.
     agent: tester
     depends_on: [implement]
@@ -254,6 +311,12 @@ contracts:
       finding at major or worse in at least three of five asks, or in a majority of the valid asks when fewer
       than five are valid. Counted findings are listed apart.
       status is scored or unscored. A reply that is not strict JSON is never turned into a number.
+      Added by the security plan audit: the key sets are exact (MAJ-3): the top level and each of images[],
+      model, request, cells[], findings[], counted_findings[] and usage hold exactly the keys shown above, and
+      the report is built field by field. usage.output_tokens includes thinking tokens, and usage.calls +
+      usage.retries is at most asks x 4 (MAJ-4). `text` and `region` hold no control character, no
+      bidirectional control and no zero-width character (MOD-5). Of `--context`, only size, scroll_stop and
+      condition can change the prompt (MOD-9).
       Readers: the scorecard builder, calibration, intake.
   - id: C2
     role: "owns the schema (content: rubric-core-two-personas, then roster-full-act-scenarios)"
@@ -318,11 +381,27 @@ contracts:
       One line: a 40-character SHA on the integration branch. SimMan learns its SHA from the wrapper, which
       passes `--build-id <sha>` after checking the pin. SimMan does not shell out to git.
   - id: C14
-    role: "produces (appends one line)"
-    file: "docs/ui-quality/spend-ledger.jsonl"
+    role: "produces (reserves and settles)"
+    file: "/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl"
     fields: |
-      { "schema": 1, "ts": …, "story": "simman-pr5-judge-stored-image", "kind": "smoke", "provider": …,
-        "model": …, "calls": …, "input_tokens": …, "output_tokens": …, "usd": …, "estimated": false }
+      The ledger that is summed is the host file /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl
+      (mode 0600, append only, outside every git worktree), written only by scripts/ui-quality/ledger.ts under its
+      lock. docs/ui-quality/spend-ledger.jsonl is its committed copy, rewritten by ledger.ts at this story's end.
+      One line:
+      { "schema": 1, "ts": …, "session_id": …, "phase": "reserved" | "settled", "story": "simman-pr5-judge-stored-image",
+        "kind": "smoke", "provider": …, "model": …, "calls": …, "input_tokens": …, "output_tokens": …, "usd": …,
+        "estimated": … }
+      Reserve, then settle: a smoke run that will make vision calls appends a `reserved` line before the scenario
+      runs (usd = its worst case: calls x 4 attempts x max_cost_per_call_usd from
+      scenarios/ui-quality/spend-limits.json) and a `settled` line with the measured figures when it ends. A run that
+      makes no vision call appends only its settled line, with calls 0 and usd 0.0. The sum is every settled line
+      plus every reservation that has no settled line. A line with `estimated: true` has usd = calls x
+      max_cost_per_call_usd, never 0 when calls is above 0. No cumulative figure is stored.
+      This smoke run judges one image, so it reserves first; its settled line carries the measured tokens and
+      `estimated: false`.
+      Where this story's text says "a ledger line of kind `smoke` is appended to docs/ui-quality/spend-ledger.jsonl",
+      read it under this contract: the settled line of that kind, in the host ledger, after its reservation if it
+      has one; the committed file is the copy.
 files_to_modify:
   - file: "simman:engine/judge.mjs"
     change: "NEW on the PR branch (replaces the prototype on the integration branch): exported pure loaders and validators for C2 and C3, the prompt builder, the ask loop with retries, the reply check, medians, ranges, counted findings, the C4 object"
@@ -331,7 +410,7 @@ files_to_modify:
   - file: "simman:cli/run.mjs"
     change: "One USAGE line (:20-49) and the `judge` dispatch to cli/judge.mjs before the shared parseArgs call (:60-87)"
   - file: "simman:engine/__tests__/judge.test.mjs"
-    change: "NEW on the PR branch (replaces the prototype's test on the integration branch): hardening, unscored, retries, median of four, range, counted findings, hashes, stops, injection, rejected rubric and persona"
+    change: "NEW on the PR branch (replaces the prototype's test on the integration branch): hardening, unscored, retries, median of four, range, counted findings, hashes, stops, injection, rejected rubric and persona; the canary test `judge canary: the key reaches no output` over normal, error and retry paths with and without --report; the fixed-host rule; exact key sets; the call bound; the character rule; the context rule"
   - file: "simman:cli/__tests__/judge.test.mjs"
     change: "NEW: the command line, image roles, --context copied verbatim, --build-id, --report"
   - file: "simman:docs/judge.md"
@@ -351,7 +430,7 @@ files_to_modify:
     shared_append: true
     shared_append_note: "Shared file: many stories move its one line. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
   - file: docs/ui-quality/spend-ledger.jsonl
-    change: "Ariadne, created by proof-grade-home in this epic: one appended line of kind `smoke` with measured tokens"
+    change: "Ariadne, created by proof-grade-home in this epic: one appended line of kind `smoke` with measured tokens; the line goes to the host ledger through ledger.ts, and this file is the committed copy rewritten at the story's end ([SEC MAJ-4])"
     shared_append: true
     shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
 code_examples:
@@ -427,9 +506,17 @@ design_decisions:
     rationale: "After PRs 1 and 4 the reasons for the prototype's own call path are gone: the adapters resolve the right model, accept settings and return usage and the model version. One provider layer keeps keys and requests in one place."
   - decision: "For the smoke run, the scenario stores one viewport image from the look instance and the smoke run judges that file."
     rationale: "C17 runs a scenario against an instance; the outline's truth for this story is that one stored fixture image is judged. Storing first and judging second is also the order every graded session uses."
+  - decision: "[SEC MAJ-3] `simman judge` has its own canary test, kept under the fixed name `judge canary: the key reaches no output` that the prototype set and simman-smoke.ts looks for: a canary in every key variable and in the role config, a fake provider that answers normally, answers 401 echoing the request headers, fails with a network error whose message holds the URL, and returns non-JSON until the retries are used up, with and without `--report`. The judge report is built field by field, and a test asserts the exact key set of the top level and of each nested object. The judge reaches a hosted provider only under the fixed-host, header-only rule."
+    rationale: "Audit finding MAJ-3. The canary test of PR 3 covers `simman run --report`; `simman judge` is another command with its own report, retries and error text, and its role config carries `apiKey`. The story used to leave 'holds no key' to a reviewer's reading."
+  - decision: "[SEC MAJ-4] One judge run is bounded: every request carries `max_output_tokens`, `usage.calls + usage.retries` is at most `asks` x 4 (one call and three retries per ask), and thinking tokens are counted in `usage.output_tokens`, so C4 gains no key."
+    rationale: "Audit finding MAJ-4: the session runner meters between judge invocations, so the bound on one invocation has to hold inside SimMan. Counting thinking tokens in `output_tokens` keeps C4's exact key set; that choice is the planner's."
+  - decision: "[SEC MOD-5, MOD-9] When `text` and `region` are cut to length, control characters, bidirectional controls (U+202A to U+202E, U+2066 to U+2069) and zero-width characters are removed. Of `--context`, only `size`, `scroll_stop` and `condition` can change the prompt; the object is still copied into the report verbatim."
+    rationale: "Audit findings MOD-5 and MOD-9: finding text travels from a screenshot to story files, and a context key such as a build SHA must not reach the provider through the prompt."
+  - decision: "[SEC MOD-7, MOD-8, MOD-3] The public-repository guard of this PR. Every push goes through the pre-push hook that simman-branch-proto-judge installed (it refuses every ref under `refs/tags/` and every push to `refs/heads/main`) and names its refspec in full. Before each push, scripts/ui-quality/simman-public-check.ts runs on the exact outgoing range; before `gh pr create` and `gh pr edit`, it runs on the body file, which is passed with `--body-file`. `version` in package.json stays `0.2.0`, dependencies are installed with `npm ci --ignore-scripts`, and the pin moves only as simman-smoke.ts's pin-move rule allows."
+    rationale: "Audit findings MOD-7 and MOD-8: the rules were checked after the push, and a published npm version or a public PR text cannot be recalled. MOD-3: the pin check did not see install scripts or a changed package.json."
 cross_cutting:
   - {concern: documentation, action: "SimMan: docs/judge.md (new: command, rubric and persona schemas, reply schema and limits, cell arithmetic, unscored), README.md (a short section), the USAGE text in cli/run.mjs, CHANGELOG.md `[Unreleased]`. Ariadne: no document changes; calibration-run records the settings."}
-  - {concern: security, action: "security:impl-audit rides on this story (sidecar security-reviewer). The reviewer checks schema hardening of model replies, which this story owns: strict JSON only; each rejected-or-cut case; retries then `unscored`, never a number; no regex fallback; the model cannot choose criteria or add fields; findings text, region and `--context` are stored as quoted data with length limits and are never read back as instructions; an image reaches the provider only as image content; rubric, persona and `--context` are validated before any call; the report is built field by field and holds no key. The live injection pair is calibration-set's; this story covers the same case on a fake provider. The P0 audit's findings for this story are added to acceptance_criteria when the audit lands."}
+  - {concern: security, action: "security:impl-audit rides on this story (sidecar security-reviewer). The reviewer checks schema hardening of model replies, which this story owns: strict JSON only; each rejected-or-cut case; retries then `unscored`, never a number; no regex fallback; the model cannot choose criteria or add fields; findings text, region and `--context` are stored as quoted data with length limits and are never read back as instructions; an image reaches the provider only as image content; rubric, persona and `--context` are validated before any call; the report is built field by field and holds no key. The live injection pair is calibration-set's; this story covers the same case on a fake provider. The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding)."}
 risks:
   - {severity: high, description: "Outline risk 12: screenshot text is followed as an instruction and moves a score or adds content to a report.", mitigation: "Replies are cut to the schema and off-scale scores rejected; applicability is fixed by the rubric; a unit test replays an injected reply; the calibration set carries a live injection pair whose scores must agree."}
   - {severity: high, description: "A malformed reply becomes a number.", mitigation: "JSON.parse on the whole reply and a schema check are the only path to a score; every other outcome is an invalid ask; unit tests cover each hardening case."}

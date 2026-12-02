@@ -45,7 +45,8 @@ description: |
     give exactly 5,000 states.
   - The flayr set is copied as the audit copied it: graph.json, checkpoint.json and robots.json, with no
     screens/, so the copy holds no pixels. It is served only by a `perf` sandbox instance with
-    `data: local-real`, and never to capture, judging or SimMan.
+    `data: local-real`, started with `start --mode perf --data local-real --source <copy>` ([SEC MAJ-2]), and
+    never to capture, judging or SimMan.
   - The sandbox script (scripts/ui-sandbox.sh, from sandbox-start-fail-closed in Step 1) is needed to
     serve the copy. sandbox-start-fail-closed is in this story's depends_on (planner ruling).
 
@@ -69,8 +70,9 @@ acceptance_criteria:
     checkpoint.json and robots.json only, with no screens/ directory and no image file; `ariadne measure`
     then writes scores.json into the copy, and after that the copy is read-only (no write bit).
   - >-
-    Given the flayr copy, when a sandbox instance serves it, then the instance's state file reads
-    `mode: perf` and `data: local-real`; a start in look or act mode with that copy is refused.
+    Given the flayr copy, when a sandbox instance serves it (started with `--source <copy>`, the one route by
+    which `start` takes a folder), then the instance's state file reads `mode: perf` and `data: local-real`; a
+    start in look or act mode with that copy is refused.
   - >-
     Given the copy served by the perf instance, when the restored scripts run, then the structure counts
     equal the audit's exactly: 153, 156 and 122 states for the desktop, tablet and mobile members; 57
@@ -95,6 +97,18 @@ acceptance_criteria:
   - >-
     Given the story's changes, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck`
     finish, then both exit 0 and `git status --porcelain` shows only files under scripts/perf/.
+  - >-
+    [SEC MAJ-2] Given the flayr copy, when it is served, then the instance was started with
+    `scripts/ui-sandbox.sh start --mode perf --data local-real --source <copy>`, `<instance>/REAL-DATA` exists,
+    state.json's `content_sha256` is null, and no other command of this story wrote into `<instance>/runs`; the
+    same start without `--source`, or with `--mode look` or `--mode act`, exits non-zero.
+  - >-
+    [SEC MIN-4] Given the restored scripts run against the `local-real` instance, when their browser launches
+    and their output are inspected, then trace, screenshot and video are off (a search of the scratch root after
+    the run finds no image, video or trace archive from it); scripts/perf/README.md holds counts and bytes only
+    for that run, with no title, route or URL from the data; and the story writes no capture root (no
+    `index.json`) from that instance, so no visual-QA, design-review or confirming agent can be pointed at its
+    output.
 steps:
   - id: research
     description: >-
@@ -167,7 +181,8 @@ contracts:
     file: "<instance>/state.json, written by scripts/ui-sandbox.sh start"
     fields: >-
       mode (look | act | perf) and data (fixture | local-real). `local-real` is allowed only in `perf`
-      mode. In perf mode the binary is a deny-all stub that exits non-zero and spawns nothing. base_url,
+      mode, needs `--source <folder>`, and marks the instance with `<instance>/REAL-DATA`; its
+      `content_sha256` is null. In perf mode the binary is a deny-all stub that exits non-zero and spawns nothing. base_url,
       pid and port are read from the file; the scripts take the base URL as an argument.
 files_to_modify:
   - {file: scripts/perf/make-synth-set.mjs, change: "NEW: restored from audit.md lines 433-472; paths as arguments; adds --states N for an exact state count per member"}
@@ -239,11 +254,15 @@ design_decisions:
     rationale: "The outline allows this one functional edit because K copies of 153, 156 or 122 states cannot total exactly 5,000; perf-baseline-budgets needs exactly 5,000 per member."
   - decision: "Timings are printed with the 1-minute load average and are never compared with the audit's values."
     rationale: "Host load doubled a timing during the audit; acceptance is on counts and bytes, and wall time is reported as an interleaved comparison by perf-baseline-budgets."
+  - decision: "[SEC MAJ-2, MIN-4] The flayr copy reaches an instance by one route: `scripts/ui-sandbox.sh start --mode perf --data local-real --source <copy>`, which copies it into `<instance>/runs` and writes `<instance>/REAL-DATA`. Nothing in this story writes into an instance's `runs/` itself. The restored scripts record no trace, screenshot or video against that instance, the README holds counts and bytes only for it, and the story writes no capture root from it."
+    rationale: "Audit finding MAJ-2: the plan did not say how the copy reaches a perf instance, and the same copy into a look instance would have kept the `fixture` label. Audit finding MIN-4: the copy has no pixels, but the UI renders its titles, routes and URLs as text, so a screenshot or a trace of that instance is real data."
 cross_cutting:
   - {concern: documentation, action: "scripts/perf/README.md is the documentation: each script, the audit rows it produces, its arguments, and the reproduction record. No other document changes."}
   - {concern: crawl-safety, action: "No real target is crawled. The flayr data is a copy of stored graph files. run-fixtures.mts and cpu-tree.sh crawl only the local fixture apps on 127.0.0.1, with ARIADNE_LOCK, ARIADNE_RUNS and the home under the scratch root, so the machine-wide crawl lock and the real home are never touched."}
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
 risks:
-  - {severity: medium, description: "The sandbox script needed to serve the copy (`start --mode perf` with data local-real) comes from sandbox-start-fail-closed and refuses a perf instance with data local-real.", mitigation: "sandbox-start-fail-closed is in depends_on, so the script is on the branch; if `start --mode perf` refuses the copy, the developer stops and reports, and the copy is not served any other way."}
+  - {severity: medium, description: "The sandbox script needed to serve the copy (`start --mode perf` with data local-real) comes from sandbox-start-fail-closed and refuses a perf instance with data local-real.", mitigation: "sandbox-start-fail-closed is in depends_on, so the script is on the branch, and since the security plan audit (MAJ-2) the route is specified: `start --mode perf --data local-real --source <copy>`. If that start refuses the copy, the developer stops and reports, and the copy is not served any other way."}
   - {severity: medium, description: "Risk 4: real data reaches a model. The flayr set is real crawl data.", mitigation: "Copied without screens/, so it holds no pixels; made read-only; served only by a perf instance with data local-real, which capture, judging and SimMan refuse."}
   - {severity: low, description: "The flayr set has been removed from lane-measure by the time the story runs.", mitigation: "The story records that and checks the scripts on the fixture seed; the metric is then reported as not reproducible with the reason."}
   - {severity: low, description: "Structure counts differ because the merged tree renders the states table differently from the audited build.", mitigation: "A structure difference is a finding, not a named byte difference: it is reported with the DOM diff and the story does not close as reproduced."}

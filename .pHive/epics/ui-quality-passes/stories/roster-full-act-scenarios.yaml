@@ -348,12 +348,25 @@ contracts:
       desktop 1440x900 scale 1 mouse; phone 390x844 scale 2 touch; tablet 768x1024 scale 2 touch;
       zoom 720x450 scale 2 mouse (low-vision, a stand-in for 200% zoom on 1440x900)
   - id: C14
-    role: consumes and appends
-    file: docs/ui-quality/spend-ledger.jsonl
+    role: "consumes and appends (reserves and settles)"
+    file: "/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl"
     fields: |
-      { schema: 1, ts, story, kind: calibration, provider, model, calls, input_tokens, output_tokens, usd,
-      estimated }. A session sums the ledger and refuses to start if the total would exceed the ceiling, or if
-      the ledger is missing.
+      The ledger that is summed is the host file /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl
+      (mode 0600, append only, outside every git worktree), written only by scripts/ui-quality/ledger.ts under its
+      lock. docs/ui-quality/spend-ledger.jsonl is its committed copy, rewritten by ledger.ts at this story's end.
+      One line: { schema: 1, ts, session_id, phase: reserved | settled, story: roster-full-act-scenarios, kind: calibration, provider,
+      model, calls, input_tokens, output_tokens, usd, estimated }
+      Reserve, then settle: before its first call a session appends a `reserved` line whose usd is its worst case
+      (images x personas x asks x 4 attempts x max_cost_per_call_usd from scenarios/ui-quality/spend-limits.json);
+      when it ends it appends a `settled` line with the same session_id and the measured figures. The sum is every
+      settled line plus every reservation that has no settled line. No cumulative figure is stored.
+      A session refuses to start when the host file is missing, when the committed copy holds a line the host file
+      lacks, or when the sum plus its reservation would exceed the ceiling, which is read from that limits file
+      only. Inside the session the runner meters each invocation and stops before the call that would pass the
+      ceiling. A re-judge is a new session with a new reservation, and happens at most once.
+      Where this story's text says "one line of kind `calibration` is appended to docs/ui-quality/spend-ledger.jsonl", read
+      it under this contract: the session's settled line of that kind, in the host ledger, after its reservation;
+      the committed file is the copy.
 design_decisions:
   - decision: "The applicability table starts from the matrix in design section 3.1 and is fixed with the ui-designer view by view. Where the matrix gives a persona a criterion and the view has no task for that persona, findability is left out for that view."
     rationale: "Design 3.1 calls the matrix a starting proposal that the rubric story fixes with the ui-designer; C2 ties findability to a task."

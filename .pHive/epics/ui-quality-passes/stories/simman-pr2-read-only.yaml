@@ -37,6 +37,10 @@ description: |
   - A request blocked this way is listed in the report's `blocked` array like any other, with the query
     redaction `recordBlocked` applies, and cannot satisfy a network truth.
   - `replayCommand` (cli/synthesize.mjs:76-92) emits `--read-only`.
+  - An origin allowlist, added by the security plan audit (MAJ-1): `--allow-origin <origin>`, repeatable, on
+    `simman run`. With it set, every request whose origin is not listed is aborted before it reaches the
+    network, in context routing and in the redirect guard, and a page or popup opened on another origin is
+    closed. Every Ariadne wrapper passes the instance's origins from this pin on.
   It feeds two fields of the run report that PR 3 writes (contract C5): `read_only` and `blocked[]`.
 
   The code lives in SimMan (/pantheon/code/simman, remote firefly-events/simman). This story file, its review
@@ -118,6 +122,53 @@ acceptance_criteria:
     [SEC] Given a POST that is answered with a 307 or 308 redirect, when `--read-only` is on, then the
     redirected hop (which keeps its method) is aborted before the destination server sees it, as the existing
     test for pattern blocks shows for a blocked POST 307 destination.
+  - >-
+    [SEC MAJ-1] Given an origin allowlist on `simman run` (`--allow-origin <origin>`, repeatable), when it is
+    set, then every request whose URL origin is not listed is aborted before it reaches the network, in context
+    routing and in the redirect guard, is listed in `blocked[]`, and cannot satisfy a truth; a page or popup
+    opened on another origin is closed. Unit tests cover a link click to another loopback port, a 302 from a
+    listed origin to an unlisted one, `window.open`, and a `goto` with an absolute `url`.
+  - >-
+    [SEC MAJ-1] Given the PR 2 smoke run, when the scenario has one extra `goto` whose `url` is
+    `http://127.0.0.1:<port of a listener the smoke script opened>`, then that navigation is in `blocked[]`, the
+    listener counted zero requests, and the run's remaining steps behave as this story's other criteria say.
+  - >-
+    [SEC MAJ-2] Given the PR 2 smoke run, when simman-smoke.ts writes its running-job file into the instance
+    home, then it has first passed the `REAL-DATA` marker and content-hash checks; and a fresh hash taken before
+    the scenario's first step, leaving out exactly `home/jobs/<id>.json`, equals state.json's `content_sha256`.
+    A test with a second extra file under `<instance>/home` gets a refusal before SimMan starts.
+  - >-
+    [SEC MOD-2] Given this story's keyed smoke run, which presses Cancel before simman-pr3-report-evidence
+    exists, when the story report is read, then it states that the browser held the key during that run; the run
+    carried `--read-only` and `--allow-origin` with the instance's origins only; and the scenario holds no
+    `vision` and no `fill` step.
+  - >-
+    [SEC MOD-3] Given this story's candidate SHA, when its smoke run and its pin move happen, then SimMan's
+    dependencies were installed with `npm ci --ignore-scripts` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`, the new
+    pin is a descendant of the previous pin and is reachable from the integration branch on the remote after a
+    `git fetch`, and `git diff c7d8643..<new pin> -- package.json package-lock.json` shows no change to
+    `version`, `dependencies`, `files`, `bin` or `scripts` (this story names none).
+  - >-
+    [SEC MOD-7] Given the integration branch and this story's PR branch, when each commit and each push of this
+    story is checked, then `version` in package.json is `0.2.0` on every commit (`git show <sha>:package.json`
+    over the range), every push named its refspec in full (`HEAD:refs/heads/<branch>`) and passed the pre-push
+    hook, and `git ls-remote --tags origin`, read before and after each push, is unchanged.
+  - >-
+    [SEC MOD-8] Given a push, a `gh pr create` or a `gh pr edit` in this story, when it is about to run, then
+    scripts/ui-quality/simman-public-check.ts ran first on the exact outgoing commit range, or on the body file
+    passed with `--body-file`, and nothing is sent when it exits non-zero; the PR title and body hold no smoke
+    output and no figure from the spend ledger.
+  - >-
+    [SEC MOD-8] Given this PR's diff, when the files it adds are listed, then any file it adds under
+    `scenarios/` or `docs/` is a generic example that passes the check, and any image it adds was produced by a
+    committed SimMan script from SimMan's own fixture page.
+  - >-
+    [SEC MIN-5] Given this PR's title, body and commit messages, when they describe a change that closes a
+    weakness the audit names in the published SimMan (the browser inheriting the key, config discovery from the
+    working directory, the host-file and absolute-URL features of scenarios), then the text describes the change
+    and not a way to misuse the released version; and docs/ui-quality/owner-decisions.md in Ariadne shows the
+    entry for an advisory, with the owner's answer or still `open` (an open entry gates nothing), before `gh pr
+    create` runs.
 steps:
   - id: research
     description: >-
@@ -150,7 +201,7 @@ steps:
     description: >-
       Derive tests from the behavior specs in the three phone-auth-block test files, using their existing
       `browserHarness`, `fixture` and `captureIO` helpers and SimMan's own fixture URLs. Cover a redirected
-      POST under `--read-only`. Run `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci`
+      POST under `--read-only`. Run `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci --ignore-scripts`
       and `scripts/env.sh npm --prefix <worktree> test` from the Ariadne checkout.
     agent: tester
     depends_on: [implement]
@@ -196,7 +247,7 @@ contracts:
     fields: |
       read_only: true when the run had `--read-only`. This PR produces the resolved value; PR 3 writes it.
       blocked[]: per step, each aborted request as { method, url, i, action }, the URL with its query values
-      redacted. At this PR the list is the `blocked` array of the JSON report on stdout (`--json`).
+      redacted. A request aborted by the origin allowlist is listed the same way. At this PR the list is the `blocked` array of the JSON report on stdout (`--json`).
       Never a key, an environment variable or an unredacted query string.
   - id: C17
     role: "consumes (the SimMan smoke run)"
@@ -207,7 +258,8 @@ contracts:
       3. The story's scenario, scenarios/ui-quality/smoke/simman-pr2-read-only.yaml, runs against the
          instance's base URL.
       4. The run counts as succeeded when the exit code is 0 and the truth the story names holds (here: the
-         cancel POST is in `blocked[]` and a network truth on GET of the same URL holds).
+         cancel POST is in `blocked[]`, a network truth on GET of the same URL holds, and the foreign-origin
+         `goto` is in `blocked[]` while its listener counted zero requests).
       5. A ledger line of kind `smoke` is appended.
       6. Only then does a commit in Ariadne move the pin to that SHA.
       PR 1 is based on `main`, and PR n on PR n-1's branch. The integration branch takes each in order and is
@@ -223,7 +275,8 @@ contracts:
     fields: |
       base_url, pid: the base URL comes from this file only, after the liveness check (pid alive, GET 200).
       mode: `act` here; the binary is the e2e stub. data: must be `fixture`. home: `<instance>/home`, where the
-      smoke script writes `jobs/<id>.json`.
+      smoke script writes `jobs/<id>.json`. The marker and content-hash checks of proof-grade-home run before
+      that write; afterwards the job file is the one path allowed to differ from `content_sha256`.
   - id: C16
     role: "consumes (the clock rule only)"
     file: "seed-index.json"
@@ -232,40 +285,55 @@ contracts:
       entry marked `clock: restamped` has a fresh heartbeat and is used only by act runs and smoke runs. This
       smoke run's job file is such an entry, written by the smoke script itself.
   - id: C14
-    role: "produces (appends one line)"
-    file: "docs/ui-quality/spend-ledger.jsonl"
+    role: "produces (reserves and settles)"
+    file: "/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl"
     fields: |
-      { "schema": 1, "ts": …, "story": "simman-pr2-read-only", "kind": "smoke", "provider": …, "model": …,
-        "calls": …, "input_tokens": 0, "output_tokens": 0, "usd": …, "estimated": true }
+      The ledger that is summed is the host file /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl
+      (mode 0600, append only, outside every git worktree), written only by scripts/ui-quality/ledger.ts under its
+      lock. docs/ui-quality/spend-ledger.jsonl is its committed copy, rewritten by ledger.ts at this story's end.
+      One line:
+      { "schema": 1, "ts": …, "session_id": …, "phase": "reserved" | "settled", "story": "simman-pr2-read-only",
+        "kind": "smoke", "provider": …, "model": …, "calls": …, "input_tokens": …, "output_tokens": …, "usd": …,
+        "estimated": … }
+      Reserve, then settle: a smoke run that will make vision calls appends a `reserved` line before the scenario
+      runs (usd = its worst case: calls x 4 attempts x max_cost_per_call_usd from
+      scenarios/ui-quality/spend-limits.json) and a `settled` line with the measured figures when it ends. A run that
+      makes no vision call appends only its settled line, with calls 0 and usd 0.0. The sum is every settled line
+      plus every reservation that has no settled line. A line with `estimated: true` has usd = calls x
+      max_cost_per_call_usd, never 0 when calls is above 0. No cumulative figure is stored.
+      This smoke run holds a key before PR 4, so its lines carry `estimated: true`.
+      Where this story's text says "a ledger line of kind `smoke` is appended to docs/ui-quality/spend-ledger.jsonl",
+      read it under this contract: the settled line of that kind, in the host ledger, after its reservation if it
+      has one; the committed file is the copy.
 files_to_modify:
   - file: "simman:engine/browser-context.mjs"
-    change: "matchesBlockPattern (:38) accepts a rule that names a method and takes the request method; both call sites (:84, :115) pass it; the read-only rule is exported; routing and the redirect guard install whenever the rule list is non-empty"
+    change: "matchesBlockPattern (:38) accepts a rule that names a method and takes the request method; both call sites (:84, :115) pass it; the read-only rule is exported; routing and the redirect guard install whenever the rule list is non-empty; the origin allowlist is applied in routing and in the redirect guard, and a page or popup on an unlisted origin is closed ([SEC MAJ-1])"
   - file: "simman:cli/config.mjs"
-    change: "resolveBrowserOptions (:93-115) reads `--read-only` (and `readOnly` in the config file), appends the read-only rule to `block` and returns `readOnly`"
+    change: "resolveBrowserOptions (:93-115) reads `--read-only` (and `readOnly` in the config file), appends the read-only rule to `block` and returns `readOnly`; reads `--allow-origin` (repeatable; `allowOrigin` in the config file) and returns the list ([SEC MAJ-1])"
   - file: "simman:cli/run.mjs"
-    change: "`read-only` in the flag table (:62-82) and one USAGE line"
+    change: "`read-only` and `allow-origin` in the flag table (:62-82) and a USAGE line for each"
   - file: "simman:cli/synthesize.mjs"
     change: "replayCommand (:76-92) emits `--read-only` when it was on, and does not also emit the derived rule as a `--block`"
   - file: "simman:README.md"
-    change: "\"Request blocking\": a rule may name a method; `--read-only`; what stays outside the policy"
+    change: "\"Request blocking\": a rule may name a method; `--read-only`; what stays outside the policy; `--allow-origin`"
   - file: "simman:CHANGELOG.md"
     change: "`[Unreleased]` entry (SimMan's contributing rule; the outline's file list for this PR does not name the file)"
   - file: "simman:engine/__tests__/phone-auth-block.test.mjs"
-    change: "Method rules; read-only with no pattern; the blocked list; a blocked write cannot satisfy a truth; a redirected POST under read-only"
+    change: "Method rules; read-only with no pattern; the blocked list; a blocked write cannot satisfy a truth; a redirected POST under read-only; the origin allowlist: a link click to another loopback port, a 302 from a listed origin to an unlisted one, `window.open`, and a `goto` with an absolute `url`"
   - file: "simman:cli/__tests__/phone-auth-block.test.mjs"
-    change: "`--read-only` installs routing with no pattern and reaches the engine; config `readOnly`"
+    change: "`--read-only` installs routing with no pattern and reaches the engine; config `readOnly`; `--allow-origin` reaches the engine"
   - file: "simman:cli/__tests__/synthesize-phone-auth-block.test.mjs"
     change: "The replay command contains `--read-only`; both synthesize phases apply it"
   - file: scenarios/ui-quality/smoke/simman-pr2-read-only.yaml
-    change: "NEW (Ariadne): open the job page, press Cancel (native tapRole), with a network truth on GET /api/jobs/<id>"
+    change: "NEW (Ariadne): open the job page, press Cancel (native tapRole), with a network truth on GET /api/jobs/<id>; plus one extra `goto` whose `url` is the placeholder `http://127.0.0.1:__LISTENER_PORT__/`, which the smoke script fills in a scratch copy ([SEC MAJ-1]; the one file the scenario lint excepts)"
   - file: scripts/ui-quality/simman-smoke.ts
-    change: "Ariadne, created by proof-grade-home in this epic: gains the setup for this story that writes one running-job file with a current heartbeat into the instance home (the outline's file list for this PR names SimMan files only; its criterion 5 needs this)"
+    change: "Ariadne, created by proof-grade-home in this epic: gains the setup for this story that writes one running-job file with a current heartbeat into the instance home (the outline's file list for this PR names SimMan files only; its criterion 5 needs this); it also opens a loopback listener for the foreign-origin step, fills its port into a scratch copy of the scenario, and exempts exactly the job file from the content-hash check ([SEC MAJ-1], [SEC MAJ-2])"
   - file: scenarios/ui-quality/simman.pin
     change: "Ariadne, created by proof-grade-home in this epic: its one line becomes the candidate SHA after the smoke run"
     shared_append: true
     shared_append_note: "Shared file: many stories move its one line. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
   - file: docs/ui-quality/spend-ledger.jsonl
-    change: "Ariadne, created by proof-grade-home in this epic: one appended line of kind `smoke`, `estimated: true`"
+    change: "Ariadne, created by proof-grade-home in this epic: one appended line of kind `smoke`, `estimated: true`; the line goes to the host ledger through ledger.ts, and this file is the committed copy rewritten at the story's end ([SEC MAJ-4])"
     shared_append: true
     shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
 code_examples:
@@ -333,9 +401,19 @@ design_decisions:
     rationale: "Criterion 4. Printing both would show the reader an internal rule spelling and repeat the same policy twice."
   - decision: "The smoke job file is written by the smoke script, with a fixed id and a heartbeat of now, into `<instance>/home/jobs/`."
     rationale: "Criterion 5 of the outline. The frozen seed (sandbox-seed-freeze) is not a dependency of this story, and a frozen running job would read \"not responding\" and stop fast polling (ui/lib/job-health.ts)."
+  - decision: "[SEC MAJ-1] The origin allowlist is `--allow-origin <origin>` on `simman run`, repeatable (the audit's proposed spelling, kept). When at least one origin is listed, a request whose URL origin (scheme, host and port) is not listed is aborted before it reaches the network, in context routing and in the CDP redirect guard; it goes through recordBlocked like any blocked request and cannot satisfy a truth; and a page or popup opened on another origin is closed. The rule lives in engine/browser-context.mjs beside the block rules and reaches the engine through the options resolveBrowserOptions returns, so engine/flow-runner.mjs is still not edited. With no `--allow-origin` the behaviour is unchanged."
+    rationale: "Audit finding MAJ-1. `--read-only` blocks by method and `--block` is a deny list, so neither can say 'this origin only'. `goto` accepts an absolute URL, the UI renders crawled URLs as live links to other loopback ports, and after any step that is not a capture SimMan sends a screenshot of the current page to the hosted model. One mis-grounded tap would be enough to show it the real home."
+  - decision: "[SEC MAJ-1] The smoke scenario proves the allowlist against Ariadne: the smoke script opens a listener on a free loopback port, fills that port into a scratch copy of the committed scenario (whose extra `goto` carries the placeholder URL `http://127.0.0.1:__LISTENER_PORT__/`), runs the copy with `--allow-origin` for the instance's origins only, and checks that the navigation is in `blocked[]` and that the listener counted zero requests."
+    rationale: "The audit's second criterion for this story. The committed file keeps a placeholder so that no port is written into the repository; it is the one scenario the lint lets hold a `goto` with `url`."
+  - decision: "[SEC MAJ-2] The smoke script writes its running-job file only after the instance passed the `REAL-DATA` marker and content-hash checks. It then treats that one file as the only allowed difference: before the scenario's first step it hashes the instance again, leaving out exactly `home/jobs/<id>.json`, and requires the result to equal state.json's `content_sha256`."
+    rationale: "This smoke run needs a running job with a fresh heartbeat, written after `start`; audit finding MAJ-2 refuses an instance whose content no longer matches what `start` populated. Verifying first and exempting exactly the one file the script itself wrote keeps both. The audit did not address the job file; this reconciliation is the planner's."
+  - decision: "[SEC MOD-2] This smoke run holds a key, presses a control, and runs before simman-pr3-report-evidence removes key variables from the browser's environment. The residual is recorded, not removed: the run uses `--read-only` and `--allow-origin` with the instance's origins only, its scenario has no `vision` and no `fill` step, and the story report states that the browser held the key during the run."
+    rationale: "Audit finding MOD-2 names the PR 2 smoke run among the keyed runs. Its Cancel press is the truth this story has to prove, so the scenario cannot be reduced to `goto` and `capture`; the origin allowlist and the read-only rule bound what the page can reach meanwhile."
+  - decision: "[SEC MOD-7, MOD-8, MOD-3] The public-repository guard of this PR. Every push goes through the pre-push hook that simman-branch-proto-judge installed (it refuses every ref under `refs/tags/` and every push to `refs/heads/main`) and names its refspec in full. Before each push, scripts/ui-quality/simman-public-check.ts runs on the exact outgoing range; before `gh pr create` and `gh pr edit`, it runs on the body file, which is passed with `--body-file`. `version` in package.json stays `0.2.0`, dependencies are installed with `npm ci --ignore-scripts`, and the pin moves only as simman-smoke.ts's pin-move rule allows."
+    rationale: "Audit findings MOD-7 and MOD-8: the rules were checked after the push, and a published npm version or a public PR text cannot be recalled. MOD-3: the pin check did not see install scripts or a changed package.json."
 cross_cutting:
   - {concern: documentation, action: "SimMan: README.md \"Request blocking\" (method rules, --read-only, limits of the policy), the USAGE text in cli/run.mjs, CHANGELOG.md `[Unreleased]`. Ariadne: no document changes."}
-  - {concern: security, action: "security:impl-audit rides on this story (sidecar security-reviewer). The reviewer checks: no method other than GET, HEAD and OPTIONS passes under --read-only, including on a redirected hop; routing is installed before the first navigation even with no pattern; the flag cannot be lost between CLI, config, engine, synthesize exploration and the replay command; a blocked request never satisfies a truth; blocked URLs keep their query redaction; what stays outside the policy (service-worker traffic, WebSocket frames, popup redirects) is stated in README. The P0 audit's findings for this story are added to acceptance_criteria when the audit lands."}
+  - {concern: security, action: "security:impl-audit rides on this story (sidecar security-reviewer). The reviewer checks: no method other than GET, HEAD and OPTIONS passes under --read-only, including on a redirected hop; routing is installed before the first navigation even with no pattern; the flag cannot be lost between CLI, config, engine, synthesize exploration and the replay command; a blocked request never satisfies a truth; blocked URLs keep their query redaction; what stays outside the policy (service-worker traffic, WebSocket frames, popup redirects) is stated in README. The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding)."}
 risks:
   - {severity: high, description: "A write gets past --read-only (a redirected hop, a method spelled in another case, or routing not installed), and a look run changes the instance.", mitigation: "Unit tests on each case; the smoke run proves the cancel POST is blocked while the GET continues; look instances also run a deny-all stub (C6), so a write that slipped through still spawns nothing."}
   - {severity: medium, description: "A method rule changes the meaning of an existing --block pattern.", mitigation: "A rule without a method is matched exactly as at c7d8643; every existing block test must hold unchanged."}

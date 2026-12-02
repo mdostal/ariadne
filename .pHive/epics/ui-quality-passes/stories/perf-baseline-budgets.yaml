@@ -104,6 +104,18 @@ acceptance_criteria:
     finish, then both exit 0, `git status --porcelain` shows only scripts/perf/budgets.json,
     scripts/perf/ab.mjs, scripts/perf/cdp-profile.mjs, scripts/perf/task-measure.mjs and
     docs/ui-quality/perf-baseline.md, and every set and artifact is under /pantheon.
+  - >-
+    [SEC MAJ-2] Given the 10x set and `synthetic-5000`, when a `perf` instance serves either, then it was
+    started with `scripts/ui-sandbox.sh start --mode perf --data local-real --source <set>`, its state file
+    reads `data: local-real` and `<instance>/REAL-DATA` exists; the 1x row is measured on a `perf` instance that
+    `start` populated from the frozen seed, whose state file reads `data: fixture`.
+  - >-
+    [SEC MIN-4] Given the `perf` project of ui/playwright.sandbox.config.ts and this story's three scripts, when
+    their settings are read (`playwright test --config playwright.sandbox.config.ts --project perf --list`
+    resolves the project; the scripts are searched), then trace, screenshot and video are off;
+    docs/ui-quality/perf-baseline.md holds counts, bytes and times only for rows measured on a `local-real`
+    instance, with no title, route or URL from the data; and the story writes no capture root from a perf
+    instance.
 steps:
   - id: research
     description: >-
@@ -204,8 +216,9 @@ contracts:
     file: "<instance>/state.json, written by scripts/ui-sandbox.sh start"
     fields: >-
       base_url, port, pid (liveness: the pid is alive and a GET of base_url returns 200); mode, which
-      must be `perf` for every measurement here (the binary is a deny-all stub); data (fixture for the
-      synthetic sets); build_sha and build_dir (the A/B harness serves two build directories on two
+      must be `perf` for every measurement here (the binary is a deny-all stub); data (`fixture` for the 1x
+      set, which `start` populates from the frozen seed; `local-real` for the 10x set and synthetic-5000,
+      which reach an instance only through `--data local-real --source <set>`, [SEC MAJ-2]); build_sha and build_dir (the A/B harness serves two build directories on two
       ports); seed_id (recorded for synthetic-5000). Sandbox instances take ports 3310 to 3399.
   - id: C16
     role: consumes
@@ -273,8 +286,14 @@ design_decisions:
     rationale: "The outline says the story holds the timing lock while it measures and does not define the lock; the slot locks of e2e-per-lane-ports live under /pantheon/scratch/ariadne/ui-quality/slots/."
   - decision: "synthetic-5000 stays on disk after this story, because the Step 6 budget specs run against it. perf-baseline.md names this story as its owner and gives the delete command, to be run when the epic's kept directories are cleaned up."
     rationale: "The outline says this story owns and later deletes the set, and that the budgets are asserted against it in Step 6."
+  - decision: "[SEC MAJ-2] The 10x set and `synthetic-5000` are served with `start --mode perf --data local-real --source <set>`, so their instances carry the `local-real` label and the `REAL-DATA` marker although the sets hold fixture data only. The 1x row is measured on a perf instance that `start` populated from the frozen seed (`data: fixture`)."
+    rationale: "Audit finding MAJ-2 leaves `start` no option that names a source folder for a fixture instance, so a set that `start` did not populate itself can enter only by the route for other data. The label is the cautious one: a perf instance is never captured or judged, so nothing is lost. This reading is the planner's; the audit did not address the synthetic sets."
+  - decision: "[SEC MIN-4] Trace, screenshot and video are off in the `perf` project of ui/playwright.sandbox.config.ts (mobile-projects-harness sets them) and in this story's three scripts. For rows measured on a `local-real` instance, perf-baseline.md holds counts, bytes and times only, with no title, route or URL from the data. The story writes no capture root from a perf instance."
+    rationale: "Audit finding MIN-4: text from a perf instance must not reach other tools or a committed document."
 cross_cutting:
   - {concern: documentation, action: "docs/ui-quality/perf-baseline.md is new and is the record: disk budget, sets, baseline table, phone ratios, A/B result and the method per count. scripts/perf/README.md (perf-scripts-restore) is not edited; the three new scripts document their usage in their header comments."}
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
 risks:
   - {severity: medium, description: "Risk 19: the synthetic sets exceed the disk. /pantheon had 36 GB free when the plan was written.", mitigation: "The disk budget is written first and free space is checked against it before generation; the story owns the sets and records how to delete them."}
   - {severity: medium, description: "Risk 8: host load makes timings meaningless.", mitigation: "Acceptance is on counts and bytes; load is beside every timing; wall time is reported only as an interleaved A/B ratio; the timing lock keeps this epic's own runs from overlapping."}

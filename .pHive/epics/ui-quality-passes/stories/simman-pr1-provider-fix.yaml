@@ -105,6 +105,43 @@ acceptance_criteria:
     Given the PR branch, its commit messages and the PR title and body, when they are searched, then there is
     no Ariadne screenshot, no `/pantheon` path and no vault entry name; and `git ls-remote --tags origin` lists
     exactly the tags it listed before the story (v0.1.1 and v0.2.0): no `v*` tag was pushed.
+  - >-
+    [SEC MAJ-3] Given a hosted provider, when any adapter in engine/providers.mjs calls it, then the key is sent
+    only in a request header, the URL has no query string, and the host is the provider's fixed https host
+    (`generativelanguage.googleapis.com`, `api.anthropic.com`, `api.openai.com`); no flag, config key or
+    environment variable changes the host for a hosted provider, and a config that gives a hosted provider an
+    `endpoint` is rejected before any call. A unit test asserts each.
+  - >-
+    [SEC MOD-2] Given this story's keyed smoke run (before simman-pr3-report-evidence), when its scenario is
+    read, then it holds only `goto` with a relative `path` and `capture`, and the story report states that the
+    browser held the key during that run.
+  - >-
+    [SEC MOD-3] Given this story's candidate SHA, when its smoke run and its pin move happen, then SimMan's
+    dependencies were installed with `npm ci --ignore-scripts` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`, the new
+    pin is a descendant of the previous pin and is reachable from the integration branch on the remote after a
+    `git fetch`, and `git diff c7d8643..<new pin> -- package.json package-lock.json` shows no change to
+    `version`, `dependencies`, `files`, `bin` or `scripts` (this story names none).
+  - >-
+    [SEC MOD-7] Given the integration branch and this story's PR branch, when each commit and each push of this
+    story is checked, then `version` in package.json is `0.2.0` on every commit (`git show <sha>:package.json`
+    over the range), every push named its refspec in full (`HEAD:refs/heads/<branch>`) and passed the pre-push
+    hook, and `git ls-remote --tags origin`, read before and after each push, is unchanged.
+  - >-
+    [SEC MOD-8] Given a push, a `gh pr create` or a `gh pr edit` in this story, when it is about to run, then
+    scripts/ui-quality/simman-public-check.ts ran first on the exact outgoing commit range, or on the body file
+    passed with `--body-file`, and nothing is sent when it exits non-zero; the PR title and body hold no smoke
+    output and no figure from the spend ledger.
+  - >-
+    [SEC MOD-8] Given this PR's diff, when the files it adds are listed, then any file it adds under
+    `scenarios/` or `docs/` is a generic example that passes the check, and any image it adds was produced by a
+    committed SimMan script from SimMan's own fixture page.
+  - >-
+    [SEC MIN-5] Given this PR's title, body and commit messages, when they describe a change that closes a
+    weakness the audit names in the published SimMan (the browser inheriting the key, config discovery from the
+    working directory, the host-file and absolute-URL features of scenarios), then the text describes the change
+    and not a way to misuse the released version; and docs/ui-quality/owner-decisions.md in Ariadne shows the
+    entry for an advisory, with the owner's answer or still `open` (an open entry gates nothing), before `gh pr
+    create` runs.
 steps:
   - id: research
     description: >-
@@ -136,7 +173,7 @@ steps:
     description: >-
       Derive tests from the behavior specs in cli/__tests__/config.test.mjs, cli/__tests__/doctor.test.mjs and
       engine/__tests__/providers.test.mjs (request bodies captured through a faked `fetch`; no network). Run
-      `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci` and
+      `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 scripts/env.sh npm --prefix <worktree> ci --ignore-scripts` and
       `scripts/env.sh npm --prefix <worktree> test` from the Ariadne checkout.
     agent: tester
     depends_on: [implement]
@@ -202,13 +239,26 @@ contracts:
       and a GET of base_url returns 200. mode: `look` here (the binary is a deny-all stub that exits non-zero
       and spawns nothing). data: must be `fixture`; any other value is refused.
   - id: C14
-    role: "produces (appends one line)"
-    file: "docs/ui-quality/spend-ledger.jsonl"
+    role: "produces (reserves and settles)"
+    file: "/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl"
     fields: |
-      { "schema": 1, "ts": …, "story": "simman-pr1-provider-fix", "kind": "smoke", "provider": …, "model": …,
-        "calls": …, "input_tokens": 0, "output_tokens": 0, "usd": …, "estimated": true }
-      Before PR 4 no adapter returns tokens, so the line carries `estimated: true`. No cumulative figure is
-      stored.
+      The ledger that is summed is the host file /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl
+      (mode 0600, append only, outside every git worktree), written only by scripts/ui-quality/ledger.ts under its
+      lock. docs/ui-quality/spend-ledger.jsonl is its committed copy, rewritten by ledger.ts at this story's end.
+      One line:
+      { "schema": 1, "ts": …, "session_id": …, "phase": "reserved" | "settled", "story": "simman-pr1-provider-fix",
+        "kind": "smoke", "provider": …, "model": …, "calls": …, "input_tokens": …, "output_tokens": …, "usd": …,
+        "estimated": … }
+      Reserve, then settle: a smoke run that will make vision calls appends a `reserved` line before the scenario
+      runs (usd = its worst case: calls x 4 attempts x max_cost_per_call_usd from
+      scenarios/ui-quality/spend-limits.json) and a `settled` line with the measured figures when it ends. A run that
+      makes no vision call appends only its settled line, with calls 0 and usd 0.0. The sum is every settled line
+      plus every reservation that has no settled line. A line with `estimated: true` has usd = calls x
+      max_cost_per_call_usd, never 0 when calls is above 0. No cumulative figure is stored.
+      Before PR 4 no adapter returns tokens, so this story's lines carry `estimated: true`.
+      Where this story's text says "a ledger line of kind `smoke` is appended to docs/ui-quality/spend-ledger.jsonl",
+      read it under this contract: the settled line of that kind, in the host ledger, after its reservation if it
+      has one; the committed file is the copy.
   - id: C4
     role: "enables (no field written)"
     file: "none"
@@ -242,7 +292,7 @@ files_to_modify:
     shared_append: true
     shared_append_note: "Shared file: many stories move its one line. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
   - file: docs/ui-quality/spend-ledger.jsonl
-    change: "Ariadne, created by proof-grade-home in this epic: one appended line of kind `smoke`, `estimated: true`"
+    change: "Ariadne, created by proof-grade-home in this epic: one appended line of kind `smoke`, `estimated: true`; the line goes to the host ledger through ledger.ts, and this file is the committed copy rewritten at the story's end ([SEC MAJ-4])"
     shared_append: true
     shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."
 code_examples:
@@ -304,8 +354,16 @@ design_decisions:
     rationale: "Both belong to simman-pr4-provider-shape-judge-role. Keeping the return value a string keeps PRs 2 and 3 small."
   - decision: "The integration branch takes the PR branch by a merge commit; the smoke run decides the pin."
     rationale: "C7 and C17: the integration branch only gains commits, and the pin moves only after a green unit run and a succeeded smoke run."
+  - decision: "[SEC MAJ-3] The fixed-host, header-only key rule is part of this PR, because it edits engine/providers.mjs and cli/config.mjs: each hosted adapter sends the key in a request header only, to the provider's fixed https host, with no query string; resolveProviders rejects an `endpoint` on a hosted provider before any call; engine/__tests__/providers.test.mjs and cli/__tests__/config.test.mjs assert it. Local providers (`mlx`) keep their endpoint."
+    rationale: "Audit finding MAJ-3 names this story for the rule: a later change to the provider layer can undo where the key travels, so the rule is asserted on the adapters themselves, not only on the prototype's call path."
+  - decision: "[SEC MOD-2] This story's smoke run holds a key and runs before simman-pr3-report-evidence removes key variables from the browser's environment. Its scenario is a relative `goto` and a `capture`, which the scenario lint enforces, and the story report states that the browser held the key during the run."
+    rationale: "Audit finding MOD-2: `chromium.launch` passes no `env`, so until PR 3 every browser process of a keyed run holds the key. A page that is only loaded and captured gives it nothing to act with."
+  - decision: "[SEC MOD-7, MOD-8, MOD-3] The public-repository guard of this PR. Every push goes through the pre-push hook that simman-branch-proto-judge installed (it refuses every ref under `refs/tags/` and every push to `refs/heads/main`) and names its refspec in full. Before each push, scripts/ui-quality/simman-public-check.ts runs on the exact outgoing range; before `gh pr create` and `gh pr edit`, it runs on the body file, which is passed with `--body-file`. `version` in package.json stays `0.2.0`, dependencies are installed with `npm ci --ignore-scripts`, and the pin moves only as simman-smoke.ts's pin-move rule allows."
+    rationale: "Audit findings MOD-7 and MOD-8: the rules were checked after the push, and a published npm version or a public PR text cannot be recalled. MOD-3: the pin check did not see install scripts or a changed package.json."
 cross_cutting:
   - {concern: documentation, action: "SimMan: docs/providers.md (default model per provider, per-role temperature and thinking), simman.config.example.yaml, CHANGELOG.md `[Unreleased]`. Ariadne: no document changes; the pin commit message names the SimMan SHA and the story."}
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
 risks:
   - {severity: medium, description: "Outline risk 13: a provider retires a model or rejects a setting, so a default written here stops answering.", mitigation: "Defaults are overridable per role in the config file; settings are sent only when set; the smoke run exercises every provider the proof found working before the pin moves."}
   - {severity: medium, description: "Temperature is no longer sent unless set, so grounding and verify calls that relied on the hardcoded 0 now use the provider's default.", mitigation: "The example config and docs/providers.md show `temperature: 0` for grounding and verify; CHANGELOG.md states the change; the smoke run must still exit 0."}

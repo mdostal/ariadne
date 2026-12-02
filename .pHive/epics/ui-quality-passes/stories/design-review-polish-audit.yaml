@@ -83,6 +83,11 @@ acceptance_criteria:
     Given the story's start and end, when `git status --porcelain` is compared, then the only new or
     changed paths are under .pHive/audits/ui-audit/ and .pHive/audits/polish-audit/; no file under ui/,
     src/, test/, scripts/, scenarios/ or docs/ changed.
+  - >-
+    [SEC MIN-4] Given every capture root this story points a design-review or polish-audit agent at (if it uses
+    any), when its `index.json` is read before the agent is started, then it reads `data: fixture`; a root whose
+    index is missing, or reads anything else, is not handed to the agent, and the report names each root used
+    with its `build_sha`.
 steps:
   - id: research
     description: >-
@@ -182,7 +187,11 @@ design_decisions:
     rationale: "The story produces records in the shape of C12 and may write only the report files; intake assigns ids in scripts/ui-quality/findings.ts from the record's content."
   - decision: "A finding that restates one of the four known drifts (loading skeletons, snapshots outside a set on home, the missing Measure action, the stale graph line) is marked as known, with the decided change, not raised as new."
     rationale: "The plan has already decided each of the four; visual-qa-report lists them with their change."
-cross_cutting: []
+  - decision: "[SEC MIN-4] An agent of this story is pointed only at capture roots whose `index.json` reads `data: fixture`. The index is read before the agent starts, and the report names each root used with its `build_sha`. Output of a `perf` instance is never a capture root."
+    rationale: "Audit finding MIN-4: real crawl text in a `perf` instance must not reach other tools. The audit states the rule under the two perf stories; the planner placed it on each story that starts such an agent, because only that story can satisfy it."
+cross_cutting:
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
 risks:
   - {severity: medium, description: "The polish audit cannot be steered and returns motion proposals the plan will not build.", mitigation: "The story records that and falls back to the seven-item non-motion list; motion proposals go under 'not built'."}
   - {severity: medium, description: "Risk 12: findings text is followed as an instruction by a later agent.", mitigation: "text and note are quoted data in every record; intake confirms each finding with a check or the read-only agent before it becomes work."}

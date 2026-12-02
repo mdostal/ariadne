@@ -105,6 +105,11 @@ acceptance_criteria:
     Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` are run,
     then both exit 0; the test writes only under a temporary directory below /pantheon; no file under docs/ and
     no ledger line was written by the test.
+  - >-
+    [SEC MOD-5] Given findings.ts, when it reads or writes a record, then `text`, `region` and `note` hold no
+    control character, no bidirectional control (U+202A to U+202E, U+2066 to U+2069) and no zero-width
+    character, and `note` is at most 300 characters; a record that breaks the rule is rejected with a message
+    that names the record and the field (a fixture test plants each).
 steps:
   - id: research
     description: >-
@@ -325,12 +330,16 @@ contracts:
       budgets[]  id, metric, view, comparator, value or reference with an optional factor, seed, at_states,
                  asserted_in. A row whose `value` is null is reported, not asserted.
   - id: C14
-    role: consumes (sum only)
-    file: docs/ui-quality/spend-ledger.jsonl
+    role: "consumes (sum only)"
+    file: "/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl"
     fields: |
-      One line per session or smoke run: schema, ts, story, kind (smoke | calibration | judge), provider, model,
-      calls, input_tokens, output_tokens, usd, estimated. No cumulative figure is stored; a reader sums the
-      lines under a lock. The header's "spend to date" is that sum.
+      The ledger that is summed is the host file /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl,
+      written only by scripts/ui-quality/ledger.ts. docs/ui-quality/spend-ledger.jsonl is its committed copy.
+      One line per reservation or settlement of a session or smoke run: schema, ts, session_id, phase (reserved |
+      settled), story, kind (smoke | calibration | judge), provider, model, calls, input_tokens, output_tokens, usd,
+      estimated. No cumulative figure is stored. The sum is every settled line plus every reservation that has no
+      settled line; the builder takes it from ledger.ts's sum function and never adds lines up itself. The header's
+      "spend to date" is that sum. In the fixture test the function is given a fixture file's path.
 design_decisions:
   - decision: "The finding id is `f-` plus the first 12 hexadecimal characters of the SHA-256 of canonicalJson([source, view, page_state, size, condition, criterion or check, build_sha]). Persona, severity, text, region and note are not hashed."
     rationale: "C12 lists exactly those seven content fields and its example id is f-3fa9c21b77d0. Two personas at one size reporting the same criterion on the same image therefore share one record; the record keeps the first persona and the higher severity."
@@ -350,8 +359,12 @@ design_decisions:
     rationale: "C12: text and note are quoted data and nothing reads either as an instruction (risk 12)."
   - decision: "The YAML inputs (judge-settings.yaml, set.yaml) are parsed with the same parser scripts/ui-quality/manifest.ts uses. No second YAML parser is added."
     rationale: "The repository has no YAML dependency at 7567073; view-manifest introduces the one the loader needs."
+  - decision: "[SEC MOD-5] findings.ts's validator, which this story writes, also applies the character rule: `text`, `region` and `note` hold no control character, no bidirectional control (U+202A to U+202E, U+2066 to U+2069) and no zero-width character, and `note` is at most 300 characters. A record that breaks the rule is rejected on read and on write."
+    rationale: "Audit finding MOD-5 gives this rule to the two intake stories, but the reader and the write functions they must use are written here and no later story lists findings.ts for its validator. The planner placed the rule on the earliest story that can satisfy it; the intake stories test it on real findings."
 cross_cutting:
   - {concern: documentation, action: "The builder is described in the README section that final-grade-scorecard writes. This story adds a header comment to scorecard.ts and findings.ts giving the command, its inputs and the gate rule, and changes no existing document."}
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
 risks:
   - {severity: high, description: "A score leaks into a gate, or a pass line is added, which would make a noisy grade decide whether a view is finished.", mitigation: "The gate function takes only C1, C8, the suite record and C12; an acceptance test gives two views different scores and equal gates; the reviewer checks for means, totals and thresholds."}
   - {severity: medium, description: "An unscored cell is printed as blank or zero and reads as a bad score.", mitigation: "The cell type holds a status and a nullable median; a test asserts the word unscored in both files."}

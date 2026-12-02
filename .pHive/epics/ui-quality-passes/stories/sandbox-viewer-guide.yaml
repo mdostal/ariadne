@@ -73,6 +73,16 @@ acceptance_criteria:
   - "Given the processes `start` adds, when their environments and listeners are inspected, then each listens on 127.0.0.1 only, each has the allowlisted environment of sandbox-start-fail-closed (none of the five key variables), the guide server's drift log is inside the instance folder, and nothing is written outside the instance folder."
   - "Given an instance on build <sha>, when the viewer and the guide client it serves are compared with the source at <sha>, then the chart site's viewer files and the client script are those `ariadne chart` and `ariadne guide serve` produce from that commit, and they are kept so that an instance started later on the same build serves the same bytes even after src/viewer or src/guide-client has changed in the working tree."
   - "Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` run, then both exit 0, every earlier test in test/ui-sandbox.test.ts still passes, and nothing was written under /home, /root, /tmp or /var/tmp."
+  - >-
+    [SEC MOD-10] Given a running instance with the viewer and guide on, started from a caller that sets
+    `HOSTNAME=0.0.0.0` and `HOST=0.0.0.0`, when /proc/net/tcp and /proc/net/tcp6 are read, then every listening
+    socket owned by a process of the instance (the UI server, the chart site's server, the guide server, the
+    fixture app and the host page's server) is bound to 127.0.0.1.
+  - >-
+    [SEC MAJ-2] Given a look instance with the viewer and guide on, when the three views have been opened and a
+    fresh content hash of the instance is taken, then it still equals state.json's `content_sha256`: the added
+    servers wrote nothing under `<instance>/home` or `<instance>/runs`, or each path they write is on the
+    excluded list in the script's header.
 steps:
   - id: research
     description: >-
@@ -197,8 +207,12 @@ design_decisions:
     rationale: "Outline criterion 4 (stop ends every process it started) and sandbox-start-fail-closed criteria 5, 7 and 8: the port range, the process group and the absence of key variables hold for every process of the group."
   - decision: "The three views are captured by running capture.ts against this instance; it adds them to the existing index under its add-only rule (same build_sha, seed_id, simman_sha and manifest_sha256)."
     rationale: "Outline: 'Adds three views to the capture index'; capture-route-views owns the index (C5) and its writer. One writer keeps hashes and paths consistent."
+  - decision: "[SEC MOD-10, MAJ-2] Each server this story adds binds 127.0.0.1 whatever `HOSTNAME` or `HOST` the caller sets, and writes nothing under `<instance>/home` or `<instance>/runs`: the guide's drift log and every other file they write live elsewhere in the instance folder. If one of them must write under those two folders, the path is added to the excluded list in the script's header, which the content hash leaves out."
+    rationale: "Audit finding MOD-10 names this story for the two extra servers. The second half follows from MAJ-2: a look instance is hashed again after the last step, so a server that wrote under the hashed folders would make every capture of these three views a refusal. That consequence is the planner's reading."
 cross_cutting:
   - {concern: documentation, action: "Update the usage header of scripts/ui-sandbox.sh: the switch, the three URLs, what the `/table/` path and the host page add, and where the derived chart site is kept. docs/chart.md and docs/guide.md are not changed here (viewer-fixes and guide-fixes own their changes)."}
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
 risks:
   - {severity: medium, description: "The outline gives no way to show the viewer's table or the guide's card by URL; the sandbox-side additions here are a default the planner has not seen.", mitigation: "Stated in design_decisions and flagged; the additions are one script each, change nothing visible, and live only in the sandbox script. If the planner prefers a native act, contract C1 gains an optional field through view-manifest's loader."}
   - {severity: medium, description: "The pin has moved since capture-route-views ran, so capture.ts refuses to add the three views to an index that records another SimMan SHA.", mitigation: "Run this story's capture before the next pin move where possible; otherwise record the refusal, leave the index at 15 views, and report: baseline-first-grade names the three missing views (its criterion 8)."}

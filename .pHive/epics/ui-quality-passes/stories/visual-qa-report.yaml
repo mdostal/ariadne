@@ -77,6 +77,10 @@ acceptance_criteria:
     is .pHive/audits/visual-qa/<ts>/ (report.md and any pointer file the skill writes there or beside
     it); no file under ui/, src/, test/, scripts/, scenarios/, docs/ or .pHive/design/ changed; and the
     report says phone and tablet layouts are checked later by visual-qa-mobile.
+  - >-
+    [SEC MIN-4] Given every capture root this story points the visual-QA agent at, when its `index.json` is read
+    before the agent is started, then it reads `data: fixture`; a root whose index is missing, or reads anything
+    else, is not handed to the agent, and the report names each root used with its `build_sha`.
 steps:
   - id: research
     description: >-
@@ -183,7 +187,11 @@ design_decisions:
     rationale: "The story produces records in the shape of C12 and may write only the report; intake assigns ids from the record's content."
   - decision: "No sandbox instance is started and no capture is taken. If the capture index is missing, is not `data: fixture`, or has no desktop full.png for a view, that view is 'not compared' with the reason."
     rationale: "The story is read-only and depends on capture-route-views for its images; only fixture data may be read by a model."
-cross_cutting: []
+  - decision: "[SEC MIN-4] An agent of this story is pointed only at capture roots whose `index.json` reads `data: fixture`. The index is read before the agent starts, and the report names each root used with its `build_sha`. Output of a `perf` instance is never a capture root."
+    rationale: "Audit finding MIN-4: real crawl text in a `perf` instance must not reach other tools. The audit states the rule under the two perf stories; the planner placed it on each story that starts such an agent, because only that story can satisfy it."
+cross_cutting:
+  - concern: security
+    action: "The security plan audit's requirements for this story are the criteria tagged `[SEC <finding>]` (.pHive/specialist-phases/security:plan-audit/ui-quality-passes/audit.md; .pHive/specialist-phases/security:plan-audit/ui-quality-passes/resolution.md lists them per finding). The story has no security sidecar; its review step checks each of them."
 risks:
   - {severity: medium, description: "The skill reads code and reports nothing the pictures show, or the reverse.", mitigation: "Each view's pair of images is in the report beside the skill's result, and the reviewing agent reads both images; a drift visible only in the picture is still a finding."}
   - {severity: medium, description: "Risk 12: text inside a screenshot, or findings text, is followed as an instruction.", mitigation: "Captures are fixture data; text and note are quoted data in every record; intake confirms each finding before it becomes work."}
