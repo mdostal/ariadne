@@ -7,8 +7,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo, Socket } from 'node:net';
 import {
   assetRoutes, cookieGates, crossOriginAssetRoutes, crossOriginRedirectRoutes, hangRoutes, htmlRoutes, pageHeaders, redirectRoutes, ROBOTS_STANDARD, streamRoutes,
-  type HtmlBody, type RedirectRoutes, type StreamRoute,
+  type HtmlBody, type PageContext, type RedirectRoutes, type StreamRoute,
 } from './pages/index.ts';
+import { RELOAD_HOLD_MS, RELOAD_HOLD_PATH, RELOAD_PAIR_WAIT_MS } from './pages/v2-reload.ts';
 
 export { ROBOTS_STANDARD };
 
@@ -81,6 +82,18 @@ export interface Fixture {
    * section of the app hangs while the rest of it answers (t-042 final review). Default null.
    */
   hangUnder: string | null;
+  /**
+   * Called just before the new document of a page that reloads itself (/v2/reload/, t-056) is served,
+   * with its path. A test that sets fx.appVersion here makes the page reload onto a new build: the
+   * redeploy and the reload are one event. Default null.
+   */
+  onSelfReload: ((path: string) => void) | null;
+  /**
+   * Called for every request to the app origin once it is recorded in `hits`, before it is answered. A
+   * test changes a knob at an exact request here (a redeploy as one page is asked for), or returns
+   * 'hold' to leave that request unanswered, as fx.hang does for all of them. Default null.
+   */
+  onRequest: ((hit: Hit) => 'hold' | void) | null;
   /** Closes both listeners. */
   close(): Promise<void>;
 }
@@ -194,7 +207,7 @@ function acceptWebSocket(req: IncomingMessage, socket: Socket, path: string, fra
   });
 }
 
-function bodyOf(page: HtmlBody, ctx: { url: URL; crossOriginUrl: string; udpPort: number }): string {
+function bodyOf(page: HtmlBody, ctx: PageContext): string {
   return typeof page === 'string' ? page : page(ctx);
 }
 
@@ -221,7 +234,11 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
   await new Promise<void>((r) => udp.bind(0, '127.0.0.1', () => r()));
   const udpPort = udp.address().port;
   let streamedBytes = 0;
-  const live = { appVersion: 'fixture-1' as string | null, appVersionOnlyAt: null as string[] | null, hang: false, hangUnder: null as string | null };
+  const live = {
+    appVersion: 'fixture-1' as string | null, appVersionOnlyAt: null as string[] | null, hang: false, hangUnder: null as string | null,
+    onSelfReload: null as ((path: string) => void) | null,
+    onRequest: null as ((hit: Hit) => 'hold' | void) | null,
+  };
   /** Requests each hang route has answered; and the responses held open (ended when the fixture closes). */
   const hangServed = new Map<string, number>();
   const held = new Set<ServerResponse>();
@@ -230,6 +247,50 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
     res.on('close', () => held.delete(res));
   };
   const versionFor = (path: string): string | null => (live.appVersionOnlyAt === null || live.appVersionOnlyAt.includes(path) ? live.appVersion : null);
+
+  // t-056: a page of /v2/reload/ reloading itself (pages/v2-reload.ts). Its two requests are paired by
+  // the page's path: the new document is served only once the page's blocking request is in (its main
+  // thread is held), and that request is answered RELOAD_HOLD_MS later. Neither waits for the other
+  // longer than RELOAD_PAIR_WAIT_MS, and a request whose client went away is dropped.
+  type ReloadHalf = { key: string; answer: () => void; wait: NodeJS.Timeout };
+  /** The halves waiting for their other one, by 'doc <path>' or 'hold <path>'. */
+  const reloading = new Map<string, ReloadHalf>();
+  const reloadTimers = new Set<NodeJS.Timeout>();
+  const later = (fn: () => void, ms: number): NodeJS.Timeout => {
+    const t = setTimeout(() => {
+      reloadTimers.delete(t);
+      fn();
+    }, ms);
+    reloadTimers.add(t);
+    return t;
+  };
+  /** The half no longer waits for the other one. */
+  const unpark = (h: ReloadHalf): void => {
+    clearTimeout(h.wait);
+    reloadTimers.delete(h.wait);
+    if (reloading.get(h.key) === h) reloading.delete(h.key);
+  };
+  const parkReload = (half: 'doc' | 'hold', path: string, res: ServerResponse, answer: () => void): void => {
+    hold(res);
+    const mine: ReloadHalf = {
+      key: `${half} ${path}`,
+      answer: () => {
+        unpark(mine);
+        if (!res.writableEnded && !res.destroyed) answer();
+      },
+      wait: later(() => mine.answer(), RELOAD_PAIR_WAIT_MS),
+    };
+    reloading.get(mine.key)?.answer(); // one reload of a page at a time: an older half still waiting is answered now
+    reloading.set(mine.key, mine);
+    res.on('close', () => unpark(mine));
+    const doc = reloading.get(`doc ${path}`);
+    const blocking = reloading.get(`hold ${path}`);
+    if (doc === undefined || blocking === undefined) return;
+    // Both are in: the page's main thread is held. The new document now, the blocking request later.
+    unpark(blocking);
+    doc.answer();
+    later(() => blocking.answer(), RELOAD_HOLD_MS);
+  };
 
   let appUrl = ''; // set once the app listener is up; the second listener redirects back to it
   const xo: Server = createServer((req, res) => {
@@ -246,7 +307,14 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
   const server: Server = createServer((req, res) => {
     const u = record(hits, req);
     if (live.hang || (live.hangUnder !== null && u.pathname.startsWith(live.hangUnder))) return hold(res);
+    if (live.onRequest?.(hits[hits.length - 1]) === 'hold') return hold(res);
     if (u.pathname === '/robots.txt') return serveRobots(res, robots);
+    if (u.pathname === RELOAD_HOLD_PATH) {
+      return parkReload('hold', u.searchParams.get('page') ?? '', res, () => {
+        res.writeHead(204);
+        res.end();
+      });
+    }
     const hangRoute = hangRoutes[u.pathname];
     if (hangRoute) {
       const n = hangServed.get(u.pathname) ?? 0;
@@ -254,7 +322,7 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
       const answered = n < hangRoute.served || (hangRoute.answersFrom !== undefined && n >= hangRoute.answersFrom);
       if (!answered || hangRoute.body === null) return hold(res);
       res.writeHead(200, { 'content-type': 'text/html' });
-      res.end(shell(u.pathname, bodyOf(hangRoute.body, { url: u, crossOriginUrl, udpPort }), versionFor(u.pathname)));
+      res.end(shell(u.pathname, bodyOf(hangRoute.body, { url: u, crossOriginUrl, udpPort, appVersion: live.appVersion }), versionFor(u.pathname)));
       return;
     }
     const to = redirectRoutes[u.pathname];
@@ -272,9 +340,19 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
     }
     const page = htmlRoutes[u.pathname];
     if (page === undefined) return notFound(res);
-    const body = bodyOf(page, { url: u, crossOriginUrl, udpPort });
-    res.writeHead(200, { 'content-type': 'text/html', ...pageHeaders[u.pathname], ...(gate ? { 'set-cookie': `${gate.cookie}; Path=/` } : {}) });
-    res.end(shell(u.pathname, body, versionFor(u.pathname)));
+    // The body is built as the page is served: a page may differ from build to build.
+    const serve = (): void => {
+      res.writeHead(200, { 'content-type': 'text/html', ...pageHeaders[u.pathname], ...(gate ? { 'set-cookie': `${gate.cookie}; Path=/` } : {}) });
+      res.end(shell(u.pathname, bodyOf(page, { url: u, crossOriginUrl, udpPort, appVersion: live.appVersion }), versionFor(u.pathname)));
+    };
+    // t-056: a /v2/reload/ page loading its own URL again (the request's Referer is the page itself).
+    if (u.pathname.startsWith('/v2/reload/') && req.headers.referer === new URL(req.url ?? '/', appUrl).href) {
+      return parkReload('doc', u.pathname, res, () => {
+        live.onSelfReload?.(u.pathname);
+        serve();
+      });
+    }
+    serve();
   });
   // WebSocket endpoint (crawl-unrouted-request-block): any path is accepted and recorded.
   server.on('upgrade', (req: IncomingMessage, socket: Socket) => {
@@ -325,8 +403,21 @@ export async function startFixture(opts: FixtureOptions = {}): Promise<Fixture> 
     set hangUnder(v: string | null) {
       live.hangUnder = v;
     },
+    get onSelfReload() {
+      return live.onSelfReload;
+    },
+    set onSelfReload(v: ((path: string) => void) | null) {
+      live.onSelfReload = v;
+    },
+    get onRequest() {
+      return live.onRequest;
+    },
+    set onRequest(v: ((hit: Hit) => 'hold' | void) | null) {
+      live.onRequest = v;
+    },
     close: async () => {
       for (const s of upgraded) s.destroy();
+      for (const t of reloadTimers) clearTimeout(t);
       for (const r of held) r.socket?.destroy();
       await Promise.all([closeServer(server), closeServer(xo), new Promise<void>((r) => udp.close(() => r()))]);
     },

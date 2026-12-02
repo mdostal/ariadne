@@ -13,6 +13,7 @@ import { startFixture, ROBOTS_STANDARD, type Fixture } from './fixtures/server.t
 import { assetRoutes, crossOriginAssetRoutes, crossOriginRedirectRoutes, hangRoutes, htmlRoutes, redirectRoutes, streamRoutes } from './fixtures/pages/index.ts';
 import { startExemplarSite } from './fixtures/exemplar-site.ts';
 import { ATLAS_LEAVES, ATLAS_PLACES, ATLAS_REGIONS } from './fixtures/pages/v2-atlas.ts';
+import { RELOAD_HOLD_MS, RELOAD_HOLD_PATH } from './fixtures/pages/v2-reload.ts';
 
 let fx: Fixture;
 const made: string[] = [];
@@ -130,6 +131,29 @@ const MARKERS: Record<string, string[]> = {
   '/v2/contrast/': ["localStorage.getItem('theme') || 'light'", '<nav aria-label="Themed">', '<label>Email <input name="email" required></label><button>Get started</button>', '>Open menu</button>'],
   '/v2/contrast/pricing': ['html.light .fine{color:#aaa}', 'html.dark .fine{color:#ddd}', '<p class="fine">Fine print: prices exclude tax</p>', 'role="tablist"', 'href="/v2/contrast/checkout">Checkout</a>'],
   '/v2/contrast/about': ['<h1>About</h1>', "localStorage.getItem('theme') || 'light'"],
+  '/v2/reload/': ['<h1>Reload hub</h1>', 'href="/v2/reload/once">Once</a>', 'href="/v2/reload/steady">Steady</a>'],
+  '/v2/reload/once': ['<h1>Once</h1>', 'href="/v2/reload/once/detail">Detail</a>', 'location.replace(location.href)', "'/v2/reload/hold?page='", 'seen.reads >= 2 && seen.reloads < 1;'],
+  '/v2/reload/once/detail': ['<h1>Detail</h1>', 'href="/v2/reload/">Reload hub</a>'],
+  '/v2/reload/steady': ['<h1>Steady</h1>', 'href="/v2/reload/">Reload hub</a>'],
+  '/v2/reload/loop/': ['<h1>Loop hub</h1>', 'href="/v2/reload/loop/always">Always</a>', 'href="/v2/reload/loop/storm">Storm</a>', 'href="/v2/reload/loop/notes">Notes</a>'],
+  '/v2/reload/loop/always': ['<h1>Always</h1>', 'href="/v2/reload/loop/always/more">More</a>', 'seen.reads >= 1 && seen.reloads < 1000000000;'],
+  '/v2/reload/loop/always/more': ['<h1>More</h1>'],
+  '/v2/reload/loop/storm': ['<h1>Storm</h1>', "window.addEventListener('load', function () { setTimeout(selfReload, 0); });"],
+  '/v2/reload/loop/notes': ['<h1>Notes</h1>', 'href="/v2/reload/loop/">Loop hub</a>'],
+  '/v2/reload/swap/': ['<h1>Swap hub</h1>', 'href="/v2/reload/swap/panel">Panel</a>'],
+  '/v2/reload/swap/panel': ['<h1>Panel</h1>', '<a id="act" href="/v2/reload/swap/report">Open report</a>', 'href="#changelog">Changelog</a>', 'seen.reads >= 2 && seen.reloads < 1;'],
+  '/v2/reload/swap/report': ['<h1>Report</h1>'],
+  '/v2/reload/swap/delete-account': ['<h1>Account deleted</h1>'],
+  '/v2/reload/swap/quiet/': ['<h1>Quiet hub</h1>', 'href="/v2/reload/swap/quiet/panel">Quiet panel</a>'],
+  '/v2/reload/swap/quiet/panel': ['<h1>Quiet panel</h1>', '<a id="act" href="/v2/reload/swap/report">Open report</a>', 'href="#overview">Overview</a>'],
+  '/v2/reload/swap/drawer/': ['<h1>Drawer hub</h1>', 'href="/v2/reload/swap/drawer/page">Drawer</a>'],
+  '/v2/reload/swap/drawer/page': ['<h1>Drawer</h1>', '<button id="more" type="button"', '>Show details</button>', '<p id="extra" hidden><a href="/v2/reload/swap/drawer/inner">Inner page</a></p>'],
+  '/v2/reload/swap/drawer/inner': ['<h1>Inner page</h1>'],
+  '/v2/reload/swap/mail/': ['<h1>Mailbox</h1>', '<a id="inbox" href="/v2/reload/swap/mail/list">Inbox (<span id="n">3</span>)</a>', 'setInterval('],
+  '/v2/reload/swap/mail/list': ['<h1>Message list</h1>'],
+  '/v2/reload/swap/tray/': ['<h1>Tray hub</h1>', 'href="/v2/reload/swap/tray/page">Tray</a>'],
+  '/v2/reload/swap/tray/page': ['<h1>Tray</h1>', '>Inbox (3)</button>', '<p id="mail" hidden><a href="/v2/reload/swap/tray/inner">Newest message</a></p>'],
+  '/v2/reload/swap/tray/inner': ['<h1>Message</h1>'],
   '/v2/atlas/': ['<nav aria-label="Main">', 'href="/v2/atlas/st*r">Star</a>', 'action="/v2/atlas/regions"><button type="submit">New region</button>'],
   ...Object.fromEntries(Object.entries(ATLAS_REGIONS).flatMap(([slug, label]) => [
     [`/v2/atlas/${slug}`, [`<h1>${label} region</h1>`, 'href="/v2/atlas/">Atlas hub</a>']],
@@ -336,6 +360,69 @@ test('every hit has method, path, search and at', async () => {
 });
 
 // ---------- AC5: v2Url and the cross-origin listener ----------
+
+test('/v2/reload/ (t-056): a page loading its own URL again gets its new document only once its blocking request is in, on the build of that moment; that request is answered RELOAD_HOLD_MS later', async () => {
+  const f = await startFixture();
+  try {
+    const url = `${f.url}v2/reload/once`;
+    // An ordinary load (no Referer, or another page's) is answered at once.
+    assert.equal((await fetch(url)).status, 200);
+    assert.equal((await fetch(url, { headers: { referer: `${f.url}v2/reload/` } })).status, 200);
+    const reloaded: string[] = [];
+    f.onSelfReload = (path) => {
+      reloaded.push(path);
+      f.appVersion = 'fixture-2';
+    };
+    let docAt = 0;
+    const doc = fetch(url, { headers: { referer: url } }).then(async (r) => {
+      docAt = Date.now();
+      return r.text();
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(docAt, 0, 'the reloading document waits for the blocking request');
+    assert.deepEqual(reloaded, []);
+    // Another page's blocking request does not release it.
+    // (Still held when the test ends: dropped when the fixture closes.)
+    void fetch(`${f.url}${RELOAD_HOLD_PATH.slice(1)}?page=${encodeURIComponent('/v2/reload/loop/always')}`).catch(() => null);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(docAt, 0);
+    const held = await fetch(`${f.url}${RELOAD_HOLD_PATH.slice(1)}?page=${encodeURIComponent('/v2/reload/once')}`);
+    const heldAt = Date.now();
+    assert.equal(held.status, 204);
+    assert.match(await doc, /<meta name="app-version" content="fixture-2">/, 'served on the build set as it reloaded');
+    assert.deepEqual(reloaded, ['/v2/reload/once']);
+    assert.ok(docAt > 0 && heldAt - docAt >= RELOAD_HOLD_MS - 50, `the blocking request was held ${heldAt - docAt} ms after the document`);
+    assert.ok(f.hits.every((h) => h.method === 'GET'));
+  } finally {
+    await f.close();
+  }
+});
+
+test('/v2/reload/swap/ (t-056 review): the control at one place differs from build to build, and fx.onRequest sees each request before it is answered and can hold it', async () => {
+  const f = await startFixture();
+  try {
+    const quiet = '/v2/reload/swap/quiet/panel';
+    assert.ok(!(await get(f.url, quiet)).body.includes('Delete account'));
+    // A redeploy as one page is asked for: that very answer is the new build's, with another control at #act.
+    const seen: string[] = [];
+    f.onRequest = (hit) => {
+      seen.push(`${hit.method} ${hit.path}`);
+      if (hit.path === quiet) f.appVersion = 'fixture-2';
+      return hit.path === '/v2/reload/swap/report' ? 'hold' : undefined;
+    };
+    const after = (await get(f.url, quiet)).body;
+    assert.ok(after.includes('<meta name="app-version" content="fixture-2">'));
+    assert.ok(after.includes('<a id="act" href="/v2/reload/swap/delete-account">Delete account</a>') && !after.includes('Open report'));
+    const drawer = (await get(f.url, '/v2/reload/swap/drawer/page')).body;
+    assert.ok(drawer.includes(`<button id="more" type="button" onclick="fetch('/v2/reload/swap/delete-account')">Delete account</button>`) && !drawer.includes('Inner page'));
+    // 'hold': the request is recorded and never answered.
+    const held = await Promise.race([get(f.url, '/v2/reload/swap/report').then(() => 'answered', () => 'dropped'), new Promise<string>((r) => setTimeout(() => r('held'), 500))]);
+    assert.equal(held, 'held');
+    assert.deepEqual(seen, [`GET ${quiet}`, 'GET /v2/reload/swap/drawer/page', 'GET /v2/reload/swap/report']);
+  } finally {
+    await f.close();
+  }
+});
 
 test('v2Url is the hub, and crossOriginUrl is a second listener serving the 900 px sheet', async () => {
   assert.equal(fx.v2Url, `${fx.url}v2/`);

@@ -249,6 +249,33 @@ loads the session goes on and the attempt is charged, confirmed (the state is gi
 not, the session stops and refunds as before. Only confirmed attempts are written to the checkpoint,
 and when every queued state is waiting the one whose wait ends first is next. A manual resume from a checkpoint without `appVersion` seeds its
 reference from the start page, never from `snapshot.appVersion`, which may be an `--app-version` label.
+Triage t-056 (2026-12-01): flayr redeployed during a chunk, its pages reloaded themselves onto the
+new build, and the next page call (the control lookup of an action) failed with Playwright's
+"Execution context was destroyed, most likely because of a navigation": the chunk ended as an error
+before the t-044 checks had their turn. A page that reloads or navigates by itself under a page call
+is now recorded as its own kind (`stats.pageReloads`, `stats.pageReloadLog`), the crawl goes on in a
+fresh page, and the action is tried again up to 2 more times before the attempt at the state is over
+(it then stays queued like a state lost to a timeout, and is given up after 3 attempts). The start
+page's version is read at once after every such reload, and after a screenshot dropped because the
+main document was replaced during the capture (a mask that merely moved is not a reload), since a
+self-reload is what a redeploy looks like from inside the page. A reload does not count toward the 5
+page timeouts in a row: that stop asks whether the app is down, and a page that was just served again
+says it is up. A closed page, context or browser stays an error.
+Review of t-056 (2026-12-01): the retry pressed a stale action. Candidates are judged when a state
+is collected, and the lookup of a recorded control falls back to the same CSS path and role, so on a
+page loaded again (the reload retry, the t-044 repeat after a version check, any action after the
+state was reached again, the replay that leads to a state) a control that had become "Delete account"
+on a new build was clicked. `perform`, the one place that presses anything, now gets the element with
+its control record as it is at that moment and applies the first attempt's rules to it (safety,
+excludeRoutes, robots.txt, still a candidate), and refuses a fallback match under another name. A
+risky control found that way is mapped as a blocked edge, never pressed. Also from that review: a
+child frame that detaches during a capture is not a reload (only the main document counts), a page
+that would not close is asked again between two states, and a version read that failed after a reload
+is made again instead of being dropped.
+Planner ruling (same day): the name rule is kept off ordinary first presses, where a label that
+changes between the collect and the press would cost the control, and on retries, repeats and replays
+names are compared without their numbers ("Inbox (3)" is "Inbox (12)"). The risk check stays on
+every press.
 
 **Amended 2026-11-23 (measure jobs, ui-measure-action).** Measure registers a job and never locks.
 `ariadne measure --background` writes a `kind: 'measure'` JobStatus in `ARIADNE_HOME/jobs` and runs
