@@ -307,15 +307,30 @@ together with its control record as it is now, and applies what a first attempt 
   `controls` may not hold when the page changed under it);
 - `excludeRoutes` and robots.txt on a link's present target: not followed, mapped as the `excluded`
   or `robots` edge;
-- a fallback match under another accessible name is not the recorded control: not pressed;
+- on a press that is not a first press (the table below): a fallback match under another accessible
+  name is not the recorded control, and is not pressed. Names are compared case-folded, with
+  whitespace collapsed and every run of digits as one placeholder: "Inbox (3)" and "Inbox (12)" are
+  the same control, "Show details" and "Delete account" are not;
 - a control that is disabled or hidden now, or no longer one to click, select or type into: not
   pressed.
 
 A refusal is a failed action (`x <label>: not pressed: ...` in the log, `stats.actionsFailed`); a
 refused replay makes its state unreachable. Before this check (review of t-056, 2026-12-01) all four
 paths pressed whatever the fallback found: with the app redeployed mid-chunk under `warn`, a link
-whose place held "Delete account" on the new build was clicked. A control whose name changes between
-two visits (a counter in its label) is no longer pressed through the CSS-path fallback either.
+whose place held "Delete account" on the new build was clicked.
+
+| Press | Safety rules, `excludeRoutes`, robots.txt, still a candidate | Name rule |
+|---|---|---|
+| First press: the candidates were collected on this visit, and no page reloaded under the crawler and no version check moved the page since | yes | no |
+| Retry after a reload under the crawler | yes | yes |
+| Repeat after a version check moved the page (t-044) | yes | yes |
+| Any later action of the state once either of those happened | yes | yes |
+| Replay of a recorded action to reach a state | yes | yes |
+
+A first press goes without the name rule so that a label that changes between the collect and the
+press (a counter, a clock) does not cost the control; the element pressed was still judged by every
+other rule. On the other presses a control whose label changed by more than its numbers is not
+pressed, so a state reached only by replaying such a control counts as unreachable.
 
 **The app version is read at once.** A page reloading itself is a strong sign of a redeploy, so after
 every recorded reload the start page's version is read before the next action (or the next state),

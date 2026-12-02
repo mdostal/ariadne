@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { errors, type Browser, type BrowserContext, type Page } from 'playwright';
 import { buildConfig, type CrawlConfig } from '../src/config.ts';
-import { Crawler, isPageReloaded, isPageTimeout, MAX_RELOAD_RETRIES_PER_ACTION, MAX_STATE_TIMEOUT_ATTEMPTS, type CrawlOptions } from '../src/crawler.ts';
+import { Crawler, isPageReloaded, isPageTimeout, MAX_RELOAD_RETRIES_PER_ACTION, MAX_STATE_TIMEOUT_ATTEMPTS, nameForMatch, type CrawlOptions } from '../src/crawler.ts';
 import type { CheckpointV2 } from '../src/crawl/frontier.ts';
 import { memberRefusal } from '../src/crawl/queue.ts';
 import type { AppVersionChange, Graph, PageReload } from '../src/model.ts';
@@ -638,4 +638,90 @@ test('t-056 review: an iframe that detaches during a capture is not a reload: no
   assert.ok(!lines.some((l) => l.includes('reloaded under the crawler')), text);
   assert.equal(s.appVersionChanges, undefined);
   assert.deepEqual(fx.hits.filter((h) => h.method !== 'GET'), []);
+});
+
+// ---------- planner ruling on the name rule ----------
+
+test('nameForMatch: case, whitespace and numbers do not make another control; another word does', () => {
+  assert.equal(nameForMatch('Inbox (3)'), nameForMatch('Inbox (12)'));
+  assert.equal(nameForMatch('  Inbox   (3) '), nameForMatch('inbox (3)'));
+  assert.equal(nameForMatch('Updated 12:05, 3 new'), nameForMatch('Updated 9:41, 27 new'));
+  assert.equal(nameForMatch('Inbox (3)'), 'inbox (#)');
+  assert.notEqual(nameForMatch('Show details'), nameForMatch('Delete account'));
+  assert.notEqual(nameForMatch('Inbox (3)'), nameForMatch('Drafts (3)'));
+  assert.notEqual(nameForMatch('Inbox'), nameForMatch('Inbox (3)'), 'a number that appears is a change');
+});
+
+test('t-056 ruling: on a first press a label whose counter changed since the page was collected is still pressed (no name rule), the element judged as it is', async (t) => {
+  const fx = await fixture(t);
+  const dir = out(t);
+  const lines: string[] = [];
+  // "Inbox (n)" counts up every 50 ms: the key collected is gone by the press, and the lookup falls back to the CSS path.
+  const { graph } = await new Crawler({ ...full, config: cfgFor(fx, dir, 'v2/reload/swap/mail/'), log: (m) => lines.push(m) }).run();
+  const s = graph.snapshot;
+  const text = lines.join('\n');
+  assert.equal(s.status, 'complete', `${s.status}: ${s.stopReason}\n${text}`);
+  const mailbox = byRoute(graph, '/v2/reload/swap/mail');
+  const list = byRoute(graph, '/v2/reload/swap/mail/list');
+  assert.ok(mailbox && list, text);
+  const e = graph.edges.find((x) => x.from === mailbox.id && x.to === list.id);
+  assert.ok(e?.activated, JSON.stringify(graph.edges));
+  // The action carries the label as it was collected; by the press, a polite pause later, the count had
+  // moved on (before the ruling the fallback match under the other label was refused).
+  assert.match(e.action.controlKey ?? '', /^link\|Inbox \( ?\d+ ?\)\|0$/);
+  assert.equal(s.stats.actionsFailed, 0, text);
+  assert.equal(s.stats.actionsPerformed, 1, text);
+  assert.equal(fx.hits.filter((h) => h.path === '/v2/reload/swap/mail/list').length, 2, 'the press, then the load to explore the list');
+  assert.ok(!lines.some((l) => l.includes('not pressed')), text);
+  assertSafe(fx, graph, '/v2/reload/');
+});
+
+/** A full-mode crawl of /v2/reload/swap/tray/ with the app redeployed onto `build` once the open tray (reached by replay only) is recorded. */
+async function crawlTray(fx: Fixture, dir: string, build: string): Promise<{ graph: Graph; lines: string[] }> {
+  const lines: string[] = [];
+  let trays = 0;
+  const { graph } = await new Crawler({
+    ...full, config: cfgFor(fx, dir, 'v2/reload/swap/tray/', { queue: { appVersionChange: 'warn' } }),
+    log: (m) => {
+      lines.push(m);
+      if (/^\s+\+ state \S+ d\d+ \/v2\/reload\/swap\/tray\/page/.test(m) && ++trays === 2) fx.appVersion = build;
+    },
+  }).run();
+  return { graph, lines };
+}
+
+test('t-056 ruling: a replay presses a recorded "Inbox (3)" that reads "Inbox (12)" now (numbers do not count), and the state behind it is explored', async (t) => {
+  const fx = await fixture(t);
+  const { graph, lines } = await crawlTray(fx, out(t), 'fixture-2');
+  const s = graph.snapshot;
+  const text = lines.join('\n');
+  assert.equal(s.status, 'complete', `${s.status}: ${s.stopReason}\n${text}`);
+  const [closed, open] = graph.states.filter((st) => st.route === '/v2/reload/swap/tray/page');
+  assert.ok(closed && open, text);
+  assert.deepEqual([open.parent, open.entryUrl, open.via?.controlKey], [closed.id, null, 'button|Inbox (3)|0'], 'the open tray is reached by replay only');
+  // The replay found "Inbox (12)" at the button's place (the CSS-path fallback) and pressed it: the link inside was followed.
+  assert.ok(s.stats.replays > 0);
+  assert.equal(s.stats.unreachableStates, 0, text);
+  assert.ok(!lines.some((l) => l.includes('not pressed')), text);
+  const inner = byRoute(graph, '/v2/reload/swap/tray/inner');
+  assert.ok(inner && inner.parent === open.id, text);
+  assert.ok(graph.states.every((st) => st.explored));
+  assert.equal(s.appVersionChanges?.[0]?.to, 'fixture-2', 'the replay ran on the new build');
+  assertSafe(fx, graph, '/v2/reload/');
+});
+
+test('t-056 ruling: a replay refuses a recorded "Inbox (3)" whose place holds another word, "Drafts (3)": not pressed, the state unreachable', async (t) => {
+  const fx = await fixture(t);
+  const { graph, lines } = await crawlTray(fx, out(t), 'fixture-3');
+  const s = graph.snapshot;
+  const text = lines.join('\n');
+  assert.equal(s.status, 'complete', `${s.status}: ${s.stopReason}\n${text}`);
+  const [closed, open] = graph.states.filter((st) => st.route === '/v2/reload/swap/tray/page');
+  assert.ok(closed && open, text);
+  assert.ok(lines.some((l) => l.includes(`x replay of click button|Inbox (3)|0 from ${closed.id}: not pressed: its place holds button "Drafts (3)" now, not "Inbox (3)"`)), text);
+  assert.equal(s.stats.unreachableStates, 1);
+  assert.equal(byRoute(graph, '/v2/reload/swap/tray/inner'), undefined, 'the link inside the tray was never reached');
+  // "Drafts (3)" is not risky: nothing is mapped for it, it is only not the recorded control.
+  assert.deepEqual(graph.edges.filter((e) => e.from === closed.id && e.risk !== null), []);
+  assertSafe(fx, graph, '/v2/reload/');
 });

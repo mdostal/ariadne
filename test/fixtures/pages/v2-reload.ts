@@ -35,6 +35,11 @@
 // - /v2/reload/swap/drawer/ -> "Drawer", whose button #more is "Show details" on fixture-1 (it reveals
 //   a link; that view has no URL of its own, so it is only reached by pressing the button again) and
 //   "Delete account" on any other build, where a press would GET /v2/reload/swap/delete-account.
+// Two more, for labels that hold a number (planner ruling on the name rule):
+// - /v2/reload/swap/mail/: "Mailbox", whose link #inbox is "Inbox (n)" with n counting up every 50 ms:
+//   the label a crawler collected is never the label it presses;
+// - /v2/reload/swap/tray/ -> "Tray", whose button #box reveals a link (a view reached by replay only)
+//   and is "Inbox (3)" on fixture-1, "Inbox (12)" on fixture-2 and "Drafts (3)" on any other build.
 import type { HtmlBody, HtmlRoutes } from './index.ts';
 
 /** The synchronous GET a reloading page blocks in (?page=<its path>). Not a page: the fixture holds it, then answers 204. */
@@ -101,6 +106,11 @@ const more = (appVersion: string | null): string =>
     ? `<button id="more" type="button" onclick="document.getElementById('extra').hidden = false">Show details</button><p id="extra" hidden><a href="/v2/reload/swap/drawer/inner">Inner page</a></p>`
     : `<button id="more" type="button" onclick="fetch('${SWAP_DELETE_PATH}')">Delete account</button>`;
 
+/** The button at #box: it reveals a link on every build; only its label differs. */
+const box = (appVersion: string | null): string =>
+  `<button id="box" type="button" onclick="document.getElementById('mail').hidden = false">${appVersion === 'fixture-1' ? 'Inbox (3)' : appVersion === 'fixture-2' ? 'Inbox (12)' : 'Drafts (3)'}</button>` +
+  `<p id="mail" hidden><a href="/v2/reload/swap/tray/inner">Newest message</a></p>`;
+
 const hub = `<a href="/v2/reload/">Reload hub</a>`;
 const loopHub = `<a href="/v2/reload/loop/">Loop hub</a>`;
 
@@ -123,4 +133,10 @@ export const reloadPages: HtmlRoutes = {
   '/v2/reload/swap/drawer/': `<main><h1>Drawer hub</h1><a href="/v2/reload/swap/drawer/page">Drawer</a></main>`,
   '/v2/reload/swap/drawer/page': ({ appVersion }) => `<main><h1>Drawer</h1><a href="/v2/reload/swap/drawer/">Drawer hub</a> ${more(appVersion)}${contents}</main>`,
   '/v2/reload/swap/drawer/inner': `<main><h1>Inner page</h1><p>Behind the drawer.</p></main>`,
+  '/v2/reload/swap/mail/': `<main><h1>Mailbox</h1><a id="inbox" href="/v2/reload/swap/mail/list">Inbox (<span id="n">3</span>)</a></main>
+    <script>setInterval(function () { var n = document.getElementById('n'); n.textContent = String(Number(n.textContent) + 1); }, 50);</script>`,
+  '/v2/reload/swap/mail/list': `<main><h1>Message list</h1><p>What "Inbox" leads to.</p></main>`,
+  '/v2/reload/swap/tray/': `<main><h1>Tray hub</h1><a href="/v2/reload/swap/tray/page">Tray</a></main>`,
+  '/v2/reload/swap/tray/page': ({ appVersion }) => `<main><h1>Tray</h1><a href="/v2/reload/swap/tray/">Tray hub</a> ${box(appVersion)}${contents}</main>`,
+  '/v2/reload/swap/tray/inner': `<main><h1>Message</h1><p>Behind the tray.</p></main>`,
 };

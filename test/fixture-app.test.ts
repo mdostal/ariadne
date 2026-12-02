@@ -146,6 +146,11 @@ const MARKERS: Record<string, string[]> = {
   '/v2/reload/swap/drawer/': ['<h1>Drawer hub</h1>', 'href="/v2/reload/swap/drawer/page">Drawer</a>'],
   '/v2/reload/swap/drawer/page': ['<h1>Drawer</h1>', '<button id="more" type="button"', '>Show details</button>', '<p id="extra" hidden><a href="/v2/reload/swap/drawer/inner">Inner page</a></p>'],
   '/v2/reload/swap/drawer/inner': ['<h1>Inner page</h1>'],
+  '/v2/reload/swap/mail/': ['<h1>Mailbox</h1>', '<a id="inbox" href="/v2/reload/swap/mail/list">Inbox (<span id="n">3</span>)</a>', 'setInterval('],
+  '/v2/reload/swap/mail/list': ['<h1>Message list</h1>'],
+  '/v2/reload/swap/tray/': ['<h1>Tray hub</h1>', 'href="/v2/reload/swap/tray/page">Tray</a>'],
+  '/v2/reload/swap/tray/page': ['<h1>Tray</h1>', '>Inbox (3)</button>', '<p id="mail" hidden><a href="/v2/reload/swap/tray/inner">Newest message</a></p>'],
+  '/v2/reload/swap/tray/inner': ['<h1>Message</h1>'],
   '/v2/atlas/': ['<nav aria-label="Main">', 'href="/v2/atlas/st*r">Star</a>', 'action="/v2/atlas/regions"><button type="submit">New region</button>'],
   ...Object.fromEntries(Object.entries(ATLAS_REGIONS).flatMap(([slug, label]) => [
     [`/v2/atlas/${slug}`, [`<h1>${label} region</h1>`, 'href="/v2/atlas/">Atlas hub</a>']],

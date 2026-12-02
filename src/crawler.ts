@@ -264,6 +264,15 @@ export function isPageReloaded(e: unknown): boolean {
   return /Execution context was destroyed, most likely because of a navigation|Cannot find context with specified id|Frame was detached|Unable to retrieve content because the page is navigating and changing the content/.test(m);
 }
 
+/**
+ * Triage t-056 (review, planner ruling): a control name as two readings of one control are compared
+ * (liveRefusal): case-folded, whitespace collapsed, every run of digits one placeholder. "Inbox (3)"
+ * and "Inbox (12)" are the same control; "Show details" and "Delete account" are not.
+ */
+export function nameForMatch(name: string): string {
+  return name.toLowerCase().replace(/\d+/g, '#').replace(/\s+/g, ' ').trim();
+}
+
 /** What findControl found for a recorded control key: the element, its control record as it is now, and how it was matched. */
 interface FoundControl {
   el: ElementHandle<Element>;
@@ -558,6 +567,12 @@ export class Crawler {
   private reloadSeen: string | null = null;
   /** t-056: start-page readings caused by reloads under the crawler this session (MAX_VERSION_PROBES_PER_SESSION). */
   private reloadVersionReads = 0;
+  /**
+   * t-056: reloads under the crawler and 'moved' version gates this session. explore() notes the
+   * count when it collects a state's candidates: an action performed after a later one may meet
+   * another build's page, and is judged as stale (perform, liveRefusal).
+   */
+  private pageMoves = 0;
   /** t-056: what `timedOut` was last set by: a reload under the crawler (true) or a page timeout (the log says which). */
   private lostToReload = false;
   /** t-042: attempts per state that ended in a page timeout, unconfirmed ones included (CheckpointV2.timeoutAttempts holds the confirmed ones); cleared when the state is explored. */
@@ -1274,6 +1289,7 @@ export class Crawler {
     const log = (s.pageReloadLog ??= []);
     if (log.length < PAGE_RELOAD_LOG_MAX) log.push({ during, stateId, action, url, at: new Date().toISOString(), message });
     this.reloadSeen = url;
+    this.pageMoves++;
     this.log(`  ! page reloaded under the crawler (${during})${stateId ? ` on ${stateId}` : ''}${action ? ` (${action})` : ''} at ${url}: ${message}`);
   }
 
@@ -2131,6 +2147,7 @@ export class Crawler {
       this.foreignVersions.add(seen);
       this.log(`  app version: ${url} reports ${seen}, the start page ${this.versionBaseline ?? 'none'}; treated as another app's and not checked again`);
     }
+    this.pageMoves++;
     return 'moved';
   }
 
@@ -2286,11 +2303,26 @@ export class Crawler {
    * robots.txt, disabled and hidden controls and the action's kind):
    * - risky now: not pressed, and mapped as the blocked edge any unpressed risky control gets;
    * - a link to an excluded route or one robots.txt disallows: not followed, mapped likewise;
-   * - found by a fallback under another accessible name: it is not the recorded control;
+   * - `stale` only: found by a fallback under another accessible name (nameForMatch): it is not the
+   *   recorded control;
    * - no longer a candidate for this kind of action: not pressed.
    * Nothing is requested or changed: it reads the record the lookup returned.
+   *
+   * Which press gets which check (planner ruling on the name rule):
+   *
+   * | Press                                                          | risk, excludeRoutes, robots.txt, still a candidate | name rule |
+   * |----------------------------------------------------------------|----------------------------------------------------|-----------|
+   * | first press: candidates collected on this visit, no reload     | yes                                                | no        |
+   * |   under the crawler and no 'moved' version gate since          |                                                    |           |
+   * | retry after a reload under the crawler                         | yes                                                | yes       |
+   * | repeat after a 'moved' version gate (t-044)                    | yes                                                | yes       |
+   * | any later action of a state once either of those happened      | yes                                                | yes       |
+   * | replay of a recorded action to reach a state                   | yes                                                | yes       |
+   *
+   * A first press goes without the name rule so that a label that changes between the collect and
+   * the press (a counter, a clock) does not cost the control: what is pressed was still judged above.
    */
-  private liveRefusal(a: ActionRef, found: FoundControl, from?: State): string | null {
+  private liveRefusal(a: ActionRef, found: FoundControl, from?: State, stale = false): string | null {
     const live = toControl(found.raw, this.safety);
     const what = `${live.role} "${live.name || '(unnamed)'}"`;
     const blocked = (risk: NonNullable<Edge['risk']>, note: string | null): void => {
@@ -2318,7 +2350,7 @@ export class Crawler {
     // The key is role|name|nth, and a name may hold '|': the name is what lies between the first and the last.
     const key = a.controlKey ?? '';
     const recorded = key.slice(key.indexOf('|') + 1, key.lastIndexOf('|'));
-    if (found.how !== 'key' && found.raw.name !== recorded) return `not pressed: its place holds ${what} now, not "${recorded || '(unnamed)'}"`;
+    if (stale && found.how !== 'key' && nameForMatch(found.raw.name) !== nameForMatch(recorded)) return `not pressed: its place holds ${what} now, not "${recorded || '(unnamed)'}"`;
     const still = candidateActions([found.raw], [live], this.pageUrl(), this.cfg, (u) => this.robotsBlock(u) !== null);
     if (!still.some((c) => c.action.type === a.type && (a.type !== 'select' || c.action.value === a.value))) return `not pressed: ${what} is no longer a control to ${a.type} on the page as it is now`;
     return null;
@@ -2673,7 +2705,7 @@ export class Crawler {
     const praw = await this.reach(parent, chain + 1);
     if (!praw) return null;
     this.stats.replays++;
-    const ok = await this.perform(st.via, parent);
+    const ok = await this.perform(st.via, parent, true);
     if (!ok) {
       // t-056 (review): the replay found something else in the control's place (liveRefusal). Said here: explore() only logs its own actions.
       if (this.refusedLive) this.log(`  x replay of ${actionLabel(st.via)} from ${parent.id}: ${this.lastError}`);
@@ -2691,7 +2723,12 @@ export class Crawler {
   /** t-056 (review): the last perform() ended in liveRefusal: the element found was not pressed. */
   private refusedLive = false;
 
-  private async perform(a: ActionRef, from?: State): Promise<boolean> {
+  /**
+   * Performs an action. `stale`: its candidate was not collected on the page as loaded for this visit
+   * (a replay; a retry or repeat, or any action, after a reload under the crawler or a 'moved' version
+   * gate): the name rule of liveRefusal applies too.
+   */
+  private async perform(a: ActionRef, from?: State, stale = false): Promise<boolean> {
     this.refusedLive = false;
     if (a.type === 'navigate') {
       try {
@@ -2720,7 +2757,7 @@ export class Crawler {
     const el = found.el;
     // t-056 (review): the one place a control is pressed. The element is judged as it is now, whatever
     // the action was judged as when it was recorded: a first attempt, a retry and a replay alike.
-    const refused = this.liveRefusal(a, found, from);
+    const refused = this.liveRefusal(a, found, from, stale);
     if (refused !== null) {
       this.lastError = refused;
       this.refusedLive = true;
@@ -2952,6 +2989,8 @@ export class Crawler {
     const retried = new Set<number>();
     /** t-056: per candidate, the times the page reloaded under its control lookup (MAX_RELOAD_RETRIES_PER_ACTION). */
     const reloads = new Map<number, number>();
+    /** t-056: pageMoves when the candidates were collected: an action performed after a later one is stale (perform). */
+    const collectedAt = this.pageMoves;
     for (let i = 0; i < candidates.length; i++) {
       const { action, control } = candidates[i];
       if (this.mustStop()) return false;
@@ -2998,7 +3037,7 @@ export class Crawler {
       const pagesBefore = this.livePages().length;
       let ok: boolean;
       try {
-        ok = await this.perform(action, st);
+        ok = await this.perform(action, st, this.pageMoves !== collectedAt);
       } catch (e) {
         if (!isPageReloaded(e)) throw e;
         // t-056: the page reloaded (or navigated) by itself while the action's control was looked up:

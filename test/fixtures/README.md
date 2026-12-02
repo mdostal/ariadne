@@ -45,7 +45,8 @@ other section is `/depth` (depth-semantics-best-first), which nothing links to: 
 And for `/v2/reload/` (triage t-056, a page that reloads itself under the crawler): crawls start at
 `<fixture>/v2/reload/` or `<fixture>/v2/reload/loop/`; and for its `/v2/reload/swap/` pages (review
 of t-056, a control that differs from build to build) at `<fixture>/v2/reload/swap/`,
-`<fixture>/v2/reload/swap/quiet/` or `<fixture>/v2/reload/swap/drawer/`.
+`<fixture>/v2/reload/swap/quiet/`, `<fixture>/v2/reload/swap/drawer/`, `<fixture>/v2/reload/swap/mail/`
+or `<fixture>/v2/reload/swap/tray/`.
 
 ## Route table
 
@@ -196,6 +197,11 @@ of t-056, a control that differs from build to build) at `<fixture>/v2/reload/sw
 | `/v2/reload/swap/drawer/` | html | "Drawer hub": link "Drawer"; reachable only as startUrl `<fixture>/v2/reload/swap/drawer/` | crawler-reload tests |
 | `/v2/reload/swap/drawer/page` | html | "Drawer": at `#more` the button "Show details" on fixture-1 (it reveals the link "Inner page": a view without a URL of its own, reached by replay only) but "Delete account" on any other build, where a press would GET /v2/reload/swap/delete-account | crawler-reload tests |
 | `/v2/reload/swap/drawer/inner` | html | "Inner page": behind the drawer | crawler-reload tests |
+| `/v2/reload/swap/mail/` | html | "Mailbox" (planner ruling on the name rule): at `#inbox` the link "Inbox (n)" to /v2/reload/swap/mail/list, n counting up every 50 ms, so the label collected is never the label pressed; reachable only as startUrl `<fixture>/v2/reload/swap/mail/` | crawler-reload tests |
+| `/v2/reload/swap/mail/list` | html | "Message list": what "Inbox" leads to | crawler-reload tests |
+| `/v2/reload/swap/tray/` | html | "Tray hub": link "Tray"; reachable only as startUrl `<fixture>/v2/reload/swap/tray/` | crawler-reload tests |
+| `/v2/reload/swap/tray/page` | html | "Tray": at `#box` a button that reveals the link "Newest message" (a view reached by replay only), labelled "Inbox (3)" on fixture-1, "Inbox (12)" on fixture-2 and "Drafts (3)" on any other build | crawler-reload tests |
+| `/v2/reload/swap/tray/inner` | html | "Message": behind the tray | crawler-reload tests |
 | `/v2/hang/docs` | hang | "Docs": answered once (the first visit), then every later request hangs: a page.goto to its entry URL times out | crawler-timeouts tests |
 | `/v2/hang/flaky` | hang | "Flaky": answered on its first request, held on the next two, answered from the fourth on: its entry URL times out twice and the click replay works | crawler-timeouts tests |
 | `/v2/hang/never` | hang | never answered: the "Never loads" link's navigation never commits | crawler-timeouts tests |

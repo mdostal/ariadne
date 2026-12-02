@@ -272,6 +272,10 @@ risky control found that way is mapped as a blocked edge, never pressed. Also fr
 child frame that detaches during a capture is not a reload (only the main document counts), a page
 that would not close is asked again between two states, and a version read that failed after a reload
 is made again instead of being dropped.
+Planner ruling (same day): the name rule is kept off ordinary first presses, where a label that
+changes between the collect and the press would cost the control, and on retries, repeats and replays
+names are compared without their numbers ("Inbox (3)" is "Inbox (12)"). The risk check stays on
+every press.
 
 **Amended 2026-11-23 (measure jobs, ui-measure-action).** Measure registers a job and never locks.
 `ariadne measure --background` writes a `kind: 'measure'` JobStatus in `ARIADNE_HOME/jobs` and runs
