@@ -182,6 +182,12 @@ acceptance_criteria:
     exact match. Given console or page-error text in a run report, then intake creates no finding from it and
     cites it by report path and step index only.
   - >-
+    [review of scorecard-builder] Given the C12 records of the two audit reports, when intake writes them through
+    findings.ts, then the 8 records whose `note` is over 300 characters (304 to 400; SEC MOD-5) are written with the
+    note shortened to at most 300 characters, keeping every file:line citation it holds and dropping prose first;
+    findings.ts refuses the long notes as they stand. The character rule findings.ts applies is the wider one of
+    outline C12: no Unicode Cc or Cf character and no U+2028 or U+2029 in `text`, `region` or `note`.
+  - >-
     [review of design-review-polish-audit] Given an audit finding that the reports mark as owned by an existing
     story (for example drift-skeletons-error, viewer-fixes, polish-non-motion, guide-fixes), when intake runs,
     then the finding gets that story as `fix_story` and no new fix story is opened for it. Given a finding whose

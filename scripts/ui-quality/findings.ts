@@ -12,19 +12,25 @@
 //
 // The id rule. id = "f-" + the first 12 hex characters of sha256(canonicalJson(content)), where content is
 //   [source, view, page_state, size, condition, criterion ?? check, build_sha]
-// and, for a record whose criterion and check are both null (the design-review and polish-audit sources),
-// [region, text] appended as an eighth element, so two different audit defects on one view never share an id.
-// Persona, severity, text, region and note are otherwise not hashed: a re-judge writes new text every
-// session, and status follows the key fields, never the text. Two personas at one size reporting the same
-// criterion on the same image therefore share one record; addFinding keeps the first persona and raises the
-// severity to the higher of the two.
+// with one more element for two kinds of record:
+//   - a judge record appends its image_sha256 (required for judge records). The image fixes the scroll stop, so
+//     two defects under one criterion at different stops of one view are two records (review of
+//     scorecard-builder); two personas reporting one criterion on the same image still share one record.
+//   - a record whose criterion and check are both null (the design-review and polish-audit sources) appends
+//     [region, text], so two different audit defects on one view never share an id.
+// Persona, severity and note are never hashed, and a judge record's text and region are not either: a re-judge
+// writes new text every session, and status follows the key fields, never the text. addFinding keeps the
+// first persona, text and region of a shared record and raises its severity to the higher of the two.
 //
 // Quoted data. `text`, `region` and `note` are quoted data: nothing here or in the builder reads them as an
-// instruction, a path or a command. The character rule (SEC MOD-5) applies on read and on every write: none
-// of the three holds a control character (U+0000 to U+001F, U+007F to U+009F; a newline included), a
-// bidirectional control (U+202A to U+202E, U+2066 to U+2069, and the marks U+200E, U+200F, U+061C) or a
-// zero-width character (U+200B to U+200D, U+2060 to U+2064, U+FEFF, U+180E), and `note` is at most 300
-// characters. A record that breaks it is rejected with a message naming the record and the field.
+// instruction, a path or a command. The character rule (SEC MOD-5, widened in review) applies on read and on
+// every write: none of the three holds a control character (Unicode category Cc: U+0000 to U+001F and U+007F to
+// U+009F, a newline included), a format character (category Cf: the bidirectional controls U+202A to U+202E and
+// U+2066 to U+2069, the marks U+200E, U+200F and U+061C, the zero-width characters U+200B to U+200D, U+2060 to
+// U+2064 and U+FEFF, the soft hyphen U+00AD, U+206A to U+206F, U+FFF9 to U+FFFB and the tag block U+E0000 to
+// U+E007F among them), or the separators U+2028 and U+2029. Each of these can hide text from a person while a
+// model still reads it. `note` is at most 300 characters. A record that breaks the rule is rejected with a
+// message naming the record and the field.
 //
 // Values. source, status, confirmation and severity come from their lists below; view is one of the 18 C1
 // ids; criterion is a C2 criterion id or null, check is check-1..check-11 or a dotted test id or null, and
@@ -91,7 +97,7 @@ export interface FindingRecord {
 }
 
 /** The fields the id is computed from. */
-export type FindingContent = Pick<FindingRecord, 'source' | 'view' | 'page_state' | 'size' | 'condition' | 'criterion' | 'check' | 'build_sha' | 'region' | 'text'>;
+export type FindingContent = Pick<FindingRecord, 'source' | 'view' | 'page_state' | 'size' | 'condition' | 'criterion' | 'check' | 'build_sha' | 'region' | 'text' | 'image_sha256'>;
 
 /** A record the file or a caller gave that breaks C12, naming the record (by id or position) and the reason. */
 export class FindingError extends Error {
@@ -107,8 +113,8 @@ const SHA256_RE = /^[0-9a-f]{64}$/;
 const NAME_RE = /^[a-z][a-z0-9-]*$/;
 const CHECK_RE = /^(check-(?:[1-9]|1[01])|[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+)$/;
 const TRIAGE_RE = /^t-\d+$/;
-/** Control characters, bidirectional controls and marks, and zero-width characters (SEC MOD-5). */
-const FORBIDDEN_CHAR = /[\u0000-\u001f\u007f-\u009f؜᠎​-‏‪-‮⁠-⁩﻿]/u;
+/** Control (Cc) and format (Cf) characters, and the line and paragraph separators (SEC MOD-5, widened in review). */
+export const FORBIDDEN_CHAR = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
 const RANK: Record<Severity, number> = { blocker: 3, major: 2, minor: 1 };
 
 const isMap = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -118,6 +124,7 @@ const codePoint = (ch: string): string => `U+${(ch.codePointAt(0) as number).toS
 /** The id of a finding: "f-" + 12 hex of sha256(canonicalJson(the content fields)). See the header. */
 export function findingId(c: FindingContent): string {
   const content: unknown[] = [c.source, c.view, c.page_state, c.size, c.condition, c.criterion ?? c.check, c.build_sha];
+  if (c.source === 'judge') content.push(c.image_sha256);
   if (c.criterion === null && c.check === null) content.push([c.region, c.text]);
   return `f-${createHash('sha256').update(canonicalJson(content)).digest('hex').slice(0, 12)}`;
 }
@@ -125,7 +132,7 @@ export function findingId(c: FindingContent): string {
 /** Throws unless `value` passes the character rule for `field` (SEC MOD-5). */
 export function checkQuoted(record: string, field: 'text' | 'region' | 'note', value: string): void {
   const m = value.match(FORBIDDEN_CHAR);
-  if (m) throw new FindingError(record, `${field} holds the character ${codePoint(m[0])} (a control, bidirectional or zero-width character)`);
+  if (m) throw new FindingError(record, `${field} holds the character ${codePoint(m[0])} (a control, format or separator character, which can hide text)`);
   const length = [...value].length;
   if (field === 'note' && length > NOTE_MAX) throw new FindingError(record, `note is ${length} characters, over the ${NOTE_MAX}-character limit`);
 }
@@ -162,6 +169,7 @@ export function validateFinding(v: unknown, index: number | null = null): Findin
   if (!(v.check === null || (typeof v.check === 'string' && CHECK_RE.test(v.check)))) fail(`check ${JSON.stringify(v.check)} is not check-1..check-11, a test id or null`);
   if (v.criterion !== null && v.check !== null) fail('criterion and check are both set; one of them is null');
   if (v.source === 'judge' && v.criterion === null) fail('a judge finding names its criterion');
+  if (v.source === 'judge' && v.image_sha256 === null) fail('a judge finding names the SHA-256 of its image');
   if (v.source === 'check' && v.check === null) fail('a check finding names its check');
   if (!oneOf(SEVERITIES, v.severity)) fail(`severity ${JSON.stringify(v.severity)} is not blocker, major or minor`);
   if (typeof v.region !== 'string') fail('region is not a string');
@@ -220,9 +228,9 @@ export function readBoundedText(path: string, max: number): string {
   }
 }
 
-/** Reads and validates a findings file. A missing file is an empty list. */
+/** Reads and validates a findings file. A missing file is refused: a mistyped path never reads as "no findings". */
 export function readFindings(path: string): FindingRecord[] {
-  if (!existsSync(path)) return [];
+  if (!existsSync(path)) throw new FindingError(basename(path), `does not exist (${path}); a missing findings file is never read as an empty one`);
   let doc: unknown;
   try {
     doc = JSON.parse(readBoundedText(path, MAX_FINDINGS_BYTES));
@@ -273,10 +281,12 @@ export interface NewFinding {
 /**
  * Adds a finding with confirmation `none` and status `open`, its id from findingId. When a record with that
  * id exists, the existing record is kept (its persona, text, region and note) and its severity is raised to
- * the higher of the two; nothing else changes. Returns the id and whether a record was added.
+ * the higher of the two; nothing else changes. A missing file is created. Returns the id and whether a record
+ * was added.
  */
 export function addFinding(path: string, f: NewFinding): { id: string; added: boolean } {
-  const records = readFindings(path);
+  // The one place a missing file is an empty list: the first intake creates the file.
+  const records = existsSync(path) ? readFindings(path) : [];
   const rec = validateFinding({
     schema: 1, id: findingId(f), source: f.source, view: f.view, page_state: f.page_state, size: f.size,
     condition: f.condition, persona: f.persona, criterion: f.criterion, check: f.check, severity: f.severity,

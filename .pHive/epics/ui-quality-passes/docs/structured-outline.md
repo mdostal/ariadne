@@ -122,6 +122,7 @@ Each contract has one owner story. A story that needs a new field asks the owner
 - **A scroll stop** `f` means scroll position `f × (scrollHeight − clientHeight)`. In file names and in C4 a stop is its index in the list, not the fraction.
 - **Where a check runs.** At the sizes C9's `check_sizes` gives for it; where C9 is silent, at every size the entry lists.
 - **What the gate covers.** The numbered checks in `checks`, and the tests in `tests` (keyboard, tree, modes, and each budget). A view's gate is `met` only when all of them hold.
+  A budget row whose `value` is `null` is reported, not asserted (C11): it needs no coverage and cannot hold a gate. A budget id the entry lists with no row in `budgets.json` gives the view `not-evaluated` (scorecard-builder review, 2026-12-02).
 - **Exceptions.** `rule` names a key of C9's `exception_rules`. `equivalent` means the target is exempt because an equivalent control exists; `mirror` names the selector whose targets are measured in its place. Links inside a sentence are a global rule in C9 and are not listed per view.
 - **The three non-route entries.** `viewer-graph` and `viewer-table` list checks 1, 2, 3, 7 and 8. `guide-card` lists checks 1, 2, 3 and 7.
 
@@ -211,7 +212,8 @@ storage_state: null                # optional
 - **`prompt_hash`** is the hash of the prompt template alone, without rubric or persona text. `rubric_hash` and `persona_hash` cover those.
 - **`scores`** has one entry per ask, `null` when that ask was invalid. The median of an even number of valid asks is the lower of the two middle values.
 - **Findings** from all asks are kept, each with its `ask` index. A finding **counts** when the same criterion has a finding at major or worse in at least three of five asks, or in a majority of the valid asks when fewer than five are valid. Counted findings are listed apart.
-- `status` is `scored` or `unscored`. A reply that is not strict JSON is never turned into a number.
+- `status` is `scored` or `unscored`. A reply that is not strict JSON is never turned into a number. A `scored` cell has at least `min_valid_asks` (C10) valid asks; the scorecard refuses one that has fewer.
+- **Optional and draft fields** (scorecard-builder review, 2026-12-02). `session_id` is an optional key (the session runner adds it). The draft shape `judge-session.ts` writes before `simman-pr5-judge-stored-image` (no `counted_findings`, a `null` `scroll_stop` or `build_sha`) is accepted only for a scorecard of kind `baseline`, where the header counts each draft case; a `regrade` or `final` scorecard refuses it.
 
 ```json
 { "schema": 1, "session": "baseline-first-grade", "judged_at": "2026-12-03T10:00:00Z",
@@ -379,9 +381,12 @@ The other rows are `read-warm-bytes-hashed` (value 0) and `screenshot-graph-pars
 #### C12. Finding record
 
 - **Home:** `docs/ui-quality/findings.json` (new), one file. **Written only by** the two intake stories and `final-grade-scorecard`. Scorecards print findings from it and from C4; they do not store their own copy.
+- **File shape:** `{ "schema": 1, "findings": [ <record>, … ] }`, nothing else. A reader refuses a findings path that does not exist (it is never read as "no findings"); only `addFinding`, the first write, starts from an empty list. The scorecard requires the file for kinds `regrade` and `final` and prints its path and record count in the header.
 - **Ids** are assigned in one place, `scripts/ui-quality/findings.ts`, from the record's content (source, view, page state, size, condition, criterion or check, build SHA). Two sessions cannot collide.
+  A judge record also hashes its `image_sha256` (required for judge records). The image fixes the scroll stop, so two defects under one criterion at different stops are two records; two personas reporting one criterion on the same image still share one (scorecard-builder review, 2026-12-02).
   For a record whose criterion and check are both null (the `design-review` and `polish-audit` sources), the hash also takes `region` and `text`, so two different defects on one view are never merged (review of `design-review-polish-audit`, 2026-12-02: without this, 85 audit records gave 55 ids). Judge records keep the seven fields, because a re-judge writes new text every session.
 - `text` and `note` are quoted data. Nothing reads either as an instruction.
+- **Character rule** (SEC MOD-5, widened in the scorecard-builder review): `text`, `region` and `note` hold no character of Unicode category Cc (controls, a newline included) or Cf (format characters: the bidirectional controls U+202A to U+202E and U+2066 to U+2069, the zero-width characters, the soft hyphen, U+206A to U+206F, U+FFF9 to U+FFFB and the tag block U+E0000 to U+E007F among them), and neither U+2028 nor U+2029; `note` is at most 300 characters. These hide text from a person while a model still reads it. `findings.ts` rejects a record that breaks the rule on read and on write, naming the record and the field.
 - **`confirmation`** is `none`, `check` (a deterministic check reproduces it) or `agent`. For `agent`, the ui-designer agent reads the stored image and the brief or the addendum, with read-only tools, and returns `agent` or `rejected` plus a note. It is a model checking a model, and is labelled so.
 - **Who sets `fixed`.** Only an intake story or `final-grade-scorecard`, and only on evidence. For a `check` finding: the check holds and its C8 file is gone at the `closed_by` build. For an `agent` finding: the agent reads the new capture of the same view, page state, size and condition and answers `fixed` or `open`. A re-judge writes new text every session, so status follows the key fields, never the text.
 
@@ -396,6 +401,8 @@ The other rows are `read-warm-bytes-hashed` (value 0) and `screenshot-graph-pars
 
 `source` is one of `judge`, `check`, `design-review`, `polish-audit`, `visual-qa`, `tree`, `keyboard`. `status` is `open`, `fixed`, `triaged` or `rejected`.
 
+`size` and `condition`: a `judge` or `check` record has a C15 size and `light` or `dark`. A report source (`design-review`, `polish-audit`, `visual-qa`, `tree`, `keyboard`) may also have `size: null`, and `condition: null` or `reduced-motion`, for a defect no capture reproduces (the audit reports use these). A `fixed` record names its `closed_by` build and a `triaged` record its `triage_id`.
+
 #### C13. Scorecard
 
 - **Files:** `docs/ui-quality/scorecard-<baseline|regrade|final>.md` and a `.json` beside each (new). **Owner:** `scorecard-builder` (the tool); the three grade stories (the files).
@@ -406,6 +413,15 @@ The other rows are `read-warm-bytes-hashed` (value 0) and `screenshot-graph-pars
 - Each cell with a paired comparison has `changed` and `direction` (`better`, `worse` or `none`), by the change rule in C10.
 - Beside each readability and touch-comfort cell: the measured values from checks 2 and 3, axe and the contrast report, or "not yet measured".
 - **Also:** unscored cells, the calibration re-judge result, findings from C12, triage ids.
+- **Gate inputs** (scorecard-builder review, 2026-12-02). A view is `not-evaluated` when the build has no suite record, its suite record did not hold, no known-failure folder was given for the build, a budget of the entry has no row (C1), or the suite record does not cover the view: every check of its C1 entry at every size it runs at (C9 `check_sizes`, else the entry's sizes), every test, and every asserted budget.
+- **The builder's own input formats** (each `schema: 1`; unknown keys and schemas are refused):
+
+  | Input | Shape | Produced by |
+  |---|---|---|
+  | Suite record (`--suite`, one per build) | `{ schema, build_sha, recorded, configs: [ { config, held } ], covered: [ { view, checks: ["check-<n>@<size>"], tests: ["<test or asserted budget id>"] } ] }`; it held when every config held | The grade story that runs the scorecard at that build, from its browser-suite run: `regrade-round-1` and `final-grade-scorecard` (`baseline-first-grade` where a suite run exists at the baseline SHA; otherwise none, and the gates read `not-evaluated`) |
+  | Calibration re-judge (`--calibration`) | `{ schema, session, bar_holds, status_changes, inside_tolerance }` | The grading session of each grade story (`baseline-first-grade`, `regrade-round-1`, `final-grade-scorecard`), from its re-judge of the calibration set against `reference.json` |
+  | Measured values (`--measured`) | `{ schema, values: [ { view, page_state, size, condition, name, value } ] }` | None yet. Readability and touch-comfort cells read "not yet measured" until a story writes this file from checks 2 and 3, axe and the contrast report (`a11y-contrast-stage-report`'s output is the likely source) |
+  | Upstream changes (`--upstream`) | `{ schema, changes: [ { sha, summary } ] }`; each printed as "not this epic's change", the summary as quoted data | `regrade-round-1` and `final-grade-scorecard`, from the commits under ui/, src/viewer/ and src/guide-client/ since the baseline SHA |
 
 ```json
 { "view": "flows-table", "gate": "leftovers", "failing": ["check-4@phone"],

@@ -10,7 +10,8 @@
 //     [--settings <file>]          judge settings (C10); default scenarios/ui-quality/judge-settings.yaml
 //     [--calibration <file>]       the session's re-judge of the calibration set (below)
 //     [--budgets <file>]           performance budgets (C11); default scripts/perf/budgets.json when it exists
-//     [--findings <file>]          the findings file (C12); default docs/ui-quality/findings.json when it exists
+//     [--findings <file>]          the findings file (C12); default docs/ui-quality/findings.json. Required for
+//                                  regrade and final; a path that does not exist is refused, never read as empty
 //     [--measured <file>]          measured values beside readability and touch-comfort cells (below)
 //     [--upstream <file>]          upstream changes (below)
 //     [--out <folder>]             default docs/ui-quality; writes scorecard-<kind>.md and scorecard-<kind>.json
@@ -21,7 +22,10 @@
 //
 // The gate (planner decision 5, locked decision 3). Per view: `met`, `leftovers` or `not-evaluated`.
 //   - not-evaluated: no suite record for the build, a suite record that did not hold, no known-failure folder
-//     for the build, or a budget the view's C1 entry lists that has no row in the budgets file.
+//     for the build, a budget the view's C1 entry lists that has no row in the budgets file, or a suite record
+//     that does not cover the view: every check of its C1 entry at every size it runs at (C9 check_sizes, else
+//     the entry's sizes), every test, and every asserted budget (a row whose value is null is reported, not
+//     asserted, and needs no coverage).
 //   - otherwise, with the suite green at the build, the failing checks are exactly the C8 files present for
 //     the view in that folder ("<check>@<size>" for each listed size); the gate is `met` when there are none
 //     and the view has no open finding at blocker or major with confirmation `check` or `agent`; else
@@ -38,19 +42,28 @@
 // so that markup shows as characters; the JSON holds them as plain strings. No other part of the scorecard is
 // built from them, and none of them is read as an instruction, a path or a command.
 //
-// Formats this story fixes (each `schema: 1`, unknown keys and schemas rejected):
-//   suite record   { schema, build_sha, recorded, configs: [ { config, held } ] }: the browser suite at a build;
-//                  it held when every listed Playwright config held.
+// Judge reports. For kinds regrade and final every report needs counted_findings, a scroll stop and a build
+// SHA; the draft shape of judge-session.ts (none of those) is read only for a baseline, and the header counts
+// each draft case. A scored cell under min_valid_asks valid asks is refused. Report folders are walked without
+// following links.
+//
+// Formats this story fixes (each `schema: 1`, unknown keys and schemas rejected; producers in outline C13):
+//   suite record   { schema, build_sha, recorded, configs: [ { config, held } ],
+//                    covered: [ { view, checks: ["check-<n>@<size>"], tests: ["<test or budget id>"] } ] }:
+//                  the browser suite at a build and what it ran per view; it held when every config held.
 //   calibration    { schema, session, bar_holds, status_changes, inside_tolerance }
 //   measured       { schema, values: [ { view, page_state, size, condition, name, value } ] }
 //   upstream       { schema, changes: [ { sha, summary } ] }
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { C8_FAMILIES, readFamily, type KnownFailure } from '../../test/known-failures.ts';
-import { blocksGate, CRITERIA, readBoundedText, readFindings, SEVERITIES, SIZE_IDS, type FindingRecord } from './findings.ts';
+import { blocksGate, CRITERIA, FORBIDDEN_CHAR, readBoundedText, readFindings, SEVERITIES, SIZE_IDS, type FindingRecord } from './findings.ts';
 import { ledgerSum, PRODUCTION, type LedgerPaths } from './ledger.ts';
-import { BUDGETS_PATH, describe as describeValue, loadSizes, loadViews, MANIFEST_DIR, readYaml, REPO_ROOT, type SizesTable, type ViewEntry } from './manifest.ts';
+import {
+  BUDGETS_PATH, describe as describeValue, loadSizes, loadThresholds, loadViews, MANIFEST_DIR, readYaml, REPO_ROOT, sizesForCheck, THRESHOLDS_PATH, VIEW_IDS,
+  type SizesTable, type Thresholds, type ViewEntry,
+} from './manifest.ts';
 
 export const KINDS = ['baseline', 'regrade', 'final'] as const;
 export type ScorecardKind = (typeof KINDS)[number];
@@ -141,7 +154,12 @@ export interface JudgeReport {
   cells: C4Cell[];
   findings: C4Finding[];
   counted_findings: C4Counted[];
+  /** False when the report has no counted_findings key (the draft shape); then counted_findings is []. */
+  counted_findings_present: boolean;
 }
+
+/** What a reader of judge reports allows: the draft shape (kinds other than regrade and final) and min_valid_asks. */
+export interface ReportRules { allowDraft: boolean; minValidAsks: number }
 
 const C4_KEYS = ['schema', 'session', 'judged_at', 'images', 'view', 'page_state', 'context', 'persona', 'persona_hash', 'simman_sha', 'prompt_hash', 'rubric_hash', 'model', 'request', 'cells', 'findings', 'usage'] as const;
 /** Optional keys: session_id (the draft runner adds it) and counted_findings (absent from the draft, default []). */
@@ -155,8 +173,11 @@ export function lowerMedian(values: readonly number[]): number {
   return s[Math.floor((s.length - 1) / 2)];
 }
 
-/** Parses and validates one C4 report (draft shape accepted per the version rule). */
-export function parseJudgeReport(doc: unknown, path: string, views: ReadonlyMap<string, ViewEntry>): JudgeReport {
+/**
+ * Parses and validates one C4 report. The draft shape (no counted_findings, a null scroll stop or build SHA) is
+ * accepted only when `rules.allowDraft`; a scored cell needs at least `rules.minValidAsks` valid asks.
+ */
+export function parseJudgeReport(doc: unknown, path: string, views: ReadonlyMap<string, ViewEntry>, rules: ReportRules): JudgeReport {
   const file = shown(path);
   const fail = (why: string): never => { throw new InputError(file, why); };
   if (!isMap(doc)) return fail('is not an object');
@@ -184,6 +205,11 @@ export function parseJudgeReport(doc: unknown, path: string, views: ReadonlyMap<
   }
   if (!(ctx.condition === null || ctx.condition === 'light' || ctx.condition === 'dark')) fail('context.condition is not light or dark');
   if (!(ctx.build_sha === null || (typeof ctx.build_sha === 'string' && SHA_RE.test(ctx.build_sha)))) fail('context.build_sha is not a commit SHA');
+  if (!rules.allowDraft) {
+    if (ctx.build_sha === null) fail('context.build_sha is null; a regrade or final scorecard needs the build of every report');
+    if (ctx.scroll_stop === null) fail('context.scroll_stop is null; a regrade or final scorecard needs the stop of every report');
+    if (!('counted_findings' in doc)) fail('has no counted_findings; a regrade or final scorecard needs them');
+  }
   if (typeof doc.persona !== 'string' || !NAME_RE.test(doc.persona)) fail('persona is not a persona id');
   for (const k of ['persona_hash', 'simman_sha', 'prompt_hash', 'rubric_hash'] as const) if (!strOrNull(doc[k])) fail(`${k} is not a string or null`);
   const model = doc.model;
@@ -213,6 +239,7 @@ export function parseJudgeReport(doc: unknown, path: string, views: ReadonlyMap<
     }
     if (c.status !== 'scored') return fail(`${where} status is not scored or unscored`);
     if (valid.length === 0) fail(`${where} is scored with no valid ask`);
+    if (valid.length < rules.minValidAsks) fail(`${where} is scored with ${valid.length} valid asks, under min_valid_asks ${rules.minValidAsks}`);
     const r = c.range;
     if (!isInt(c.median) || !Array.isArray(r) || r.length !== 2 || !isInt(r[0]) || !isInt(r[1])) return fail(`${where} needs an integer median and a range [lo, hi]`);
     if (c.median !== lowerMedian(valid)) fail(`${where} median is not the median of its valid scores`);
@@ -247,17 +274,19 @@ export function parseJudgeReport(doc: unknown, path: string, views: ReadonlyMap<
     persona: doc.persona as string, persona_hash: doc.persona_hash as string | null, simman_sha: doc.simman_sha as string | null,
     prompt_hash: doc.prompt_hash as string | null, rubric_hash: doc.rubric_hash as string | null,
     model: { requested: model.requested as string | null, reported: model.reported as string | null }, cells, findings, counted_findings: counted,
+    counted_findings_present: 'counted_findings' in doc,
   };
 }
 
-/** Every judge-*.json under `dir`, at any depth, in path order. */
+/** Every judge-*.json under `dir`, at any depth, in path order. A symbolic link anywhere below is refused. */
 export function judgeReportFiles(dir: string): string[] {
-  if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new InputError(shown(dir), 'is not a folder of judge reports');
+  if (!existsSync(dir) || !lstatSync(dir).isDirectory()) throw new InputError(shown(dir), 'is not a folder of judge reports (a link is refused)');
   const out: string[] = [];
   const walk = (d: string) => {
     for (const name of readdirSync(d).sort()) {
       const p = join(d, name);
-      const st = statSync(p);
+      const st = lstatSync(p);
+      if (st.isSymbolicLink()) throw new InputError(shown(p), 'is a symbolic link; the report folders are read without following links');
       if (st.isDirectory()) walk(p);
       else if (st.isFile() && /^judge-.*\.json$/.test(name)) out.push(p);
     }
@@ -266,8 +295,8 @@ export function judgeReportFiles(dir: string): string[] {
   return out;
 }
 
-export function readJudgeReports(dirs: readonly string[], views: ReadonlyMap<string, ViewEntry>): JudgeReport[] {
-  return dirs.flatMap((d) => judgeReportFiles(d)).map((f) => parseJudgeReport(readJson(f), f, views));
+export function readJudgeReports(dirs: readonly string[], views: ReadonlyMap<string, ViewEntry>, rules: ReportRules): JudgeReport[] {
+  return dirs.flatMap((d) => judgeReportFiles(d)).map((f) => parseJudgeReport(readJson(f), f, views, rules));
 }
 
 // ------------------------------------------------------------------------------------------ C8, suite record
@@ -287,13 +316,21 @@ export function readKnownFailures(root: string): KnownFailure[] {
   });
 }
 
-export interface SuiteRecord { file: string; build_sha: string; recorded: string; configs: { config: string; held: boolean }[]; held: boolean }
+/** What a suite run covered for one view: each "<check>@<size>" it ran, and each test id (and asserted budget id). */
+export interface SuiteCoverage { view: string; checks: string[]; tests: string[] }
+export interface SuiteRecord {
+  file: string; build_sha: string; recorded: string; configs: { config: string; held: boolean }[]; held: boolean;
+  covered: Map<string, { checks: Set<string>; tests: Set<string> }>;
+}
+
+const COVERED_CHECK_RE = /^check-(?:[1-9]|1[01])@[a-z][a-z0-9-]*$/;
+const TEST_ID_RE = /^[a-z][a-z0-9.-]*$/;
 
 export function readSuiteRecord(path: string): SuiteRecord {
   const file = shown(path);
   const doc = readJson(path);
   if (!isMap(doc)) throw new InputError(file, 'is not an object');
-  keys(file, '', doc, ['schema', 'build_sha', 'recorded', 'configs']);
+  keys(file, '', doc, ['schema', 'build_sha', 'recorded', 'configs', 'covered']);
   schemaOne(file, doc);
   if (typeof doc.build_sha !== 'string' || !SHA_RE.test(doc.build_sha)) throw new InputError(file, 'build_sha is not a commit SHA');
   if (typeof doc.recorded !== 'string' || Number.isNaN(Date.parse(doc.recorded))) throw new InputError(file, 'recorded is not a timestamp');
@@ -304,7 +341,31 @@ export function readSuiteRecord(path: string): SuiteRecord {
     if (typeof c.config !== 'string' || !c.config || typeof c.held !== 'boolean') throw new InputError(file, `config ${i} needs a config path and held true or false`);
     return { config: c.config, held: c.held };
   });
-  return { file, build_sha: doc.build_sha, recorded: doc.recorded, configs, held: configs.every((c) => c.held) };
+  if (!Array.isArray(doc.covered)) throw new InputError(file, 'covered is not a list');
+  const covered = new Map<string, { checks: Set<string>; tests: Set<string> }>();
+  doc.covered.forEach((c, i) => {
+    const where = `covered ${i}`;
+    if (!isMap(c)) throw new InputError(file, `${where} is not an object`);
+    keys(file, where, c, ['view', 'checks', 'tests']);
+    if (typeof c.view !== 'string' || !(VIEW_IDS as readonly string[]).includes(c.view)) throw new InputError(file, `${where} view ${describeValue(c.view)} is not a C1 view id`);
+    if (covered.has(c.view)) throw new InputError(file, `${where} lists the view ${c.view} a second time`);
+    if (!Array.isArray(c.checks) || !c.checks.every((x) => typeof x === 'string' && COVERED_CHECK_RE.test(x))) throw new InputError(file, `${where} checks is not a list of "check-<n>@<size>"`);
+    if (!Array.isArray(c.tests) || !c.tests.every((x) => typeof x === 'string' && TEST_ID_RE.test(x))) throw new InputError(file, `${where} tests is not a list of test ids`);
+    covered.set(c.view, { checks: new Set(c.checks as string[]), tests: new Set(c.tests as string[]) });
+  });
+  return { file, build_sha: doc.build_sha, recorded: doc.recorded, configs, held: configs.every((c) => c.held), covered };
+}
+
+/**
+ * What a suite run must cover for a view's gate to be evaluated: each check of the C1 entry at each size it runs
+ * at (C9's check_sizes, else the entry's sizes), each test of the entry, and each asserted budget row of the entry.
+ */
+export function requiredCoverage(entry: ViewEntry, thresholds: Thresholds | null, budgets: readonly BudgetRow[] | null): SuiteCoverage {
+  return {
+    view: entry.id,
+    checks: entry.checks.flatMap((n) => sizesForCheck(entry, n, thresholds).map((size) => `check-${n}@${size}`)),
+    tests: [...entry.tests, ...entry.budgets.filter((id) => budgets?.some((b) => b.id === id && isAsserted(b)))],
+  };
 }
 
 // ------------------------------------------------------------------------------------------ C10, C11
@@ -469,16 +530,29 @@ export interface BuildChecks { sha: string; suite: SuiteRecord | null; failures:
 export interface ViewGate { gate: Gate; failing: string[]; blocking: string[]; reason: string | null }
 
 /**
- * A view's gate. It takes the view's C1 entry, the check results at the build, the findings (C12) and the
- * budget rows (C11), and nothing else: no score can reach it.
+ * A view's gate. It takes the view's C1 entry, the check results at the build, the findings (C12), the budget
+ * rows (C11) and the check sizes of the thresholds file (C9), and nothing else: no score can reach it.
  */
-export function decideGate(entry: ViewEntry, checks: BuildChecks, findings: readonly FindingRecord[], budgets: readonly BudgetRow[] | null): ViewGate {
+export function decideGate(
+  entry: ViewEntry,
+  checks: BuildChecks,
+  findings: readonly FindingRecord[],
+  budgets: readonly BudgetRow[] | null,
+  thresholds: Thresholds | null,
+): ViewGate {
   const notEvaluated = (reason: string): ViewGate => ({ gate: 'not-evaluated', failing: [], blocking: [], reason });
   if (checks.suite === null) return notEvaluated(`no browser-suite record at ${checks.sha}`);
   if (!checks.suite.held) return notEvaluated(`the browser suite did not hold at ${checks.sha}`);
   if (checks.failures === null) return notEvaluated(`no known-failure folder was given for ${checks.sha}`);
   const missing = entry.budgets.filter((id) => !budgets?.some((b) => b.id === id));
   if (missing.length > 0) return notEvaluated(`budget ${missing.join(', ')} has no row in the budgets file`);
+  const need = requiredCoverage(entry, thresholds, budgets);
+  const ran = checks.suite.covered.get(entry.id);
+  const uncovered = [...need.checks.filter((c) => !ran?.checks.has(c)), ...need.tests.filter((t) => !ran?.tests.has(t))];
+  if (uncovered.length > 0) {
+    const shownList = uncovered.length > 6 ? `${uncovered.slice(0, 6).join(', ')} and ${uncovered.length - 6} more` : uncovered.join(', ');
+    return notEvaluated(`the suite record at ${checks.sha} does not cover ${shownList}`);
+  }
   const failing = [...new Set(checks.failures.filter((kf) => kf.view === entry.id).flatMap((kf) => kf.sizes.map((s) => `${kf.check}@${s}`)))].sort();
   const blocking = findings.filter((f) => f.view === entry.id && blocksGate(f)).map((f) => f.id).sort();
   return { gate: failing.length === 0 && blocking.length === 0 ? 'met' : 'leftovers', failing, blocking, reason: null };
@@ -556,8 +630,10 @@ function groupCells(reports: readonly JudgeReport[]): Map<string, PerImage[]> {
     for (const cell of report.cells) {
       const image = JSON.stringify([cellKey(report.view, report.page_state, report.persona, cell.criterion, report.context.condition), report.context.size, report.context.scroll_stop]);
       const prev = latest.get(image);
-      if (prev && prev.report.judged_at === report.judged_at) throw new InputError(report.file, `judges the same image and criterion as ${prev.report.file} at the same time`);
-      if (!prev || prev.report.judged_at < report.judged_at) latest.set(image, { report, cell });
+      const t = Date.parse(report.judged_at);
+      const tPrev = prev ? Date.parse(prev.report.judged_at) : -Infinity;
+      if (prev && tPrev === t) throw new InputError(report.file, `judges the same image and criterion as ${prev.report.file} at the same time`);
+      if (t > tPrev) latest.set(image, { report, cell });
     }
   }
   const out = new Map<string, PerImage[]>();
@@ -584,12 +660,17 @@ export interface ScorecardInputs {
   settings?: string;
   calibration?: string;
   budgets?: string;
+  /**
+   * The findings file (C12). Required for kinds regrade and final, and it must exist whenever it is given: a
+   * missing file is refused, never read as "no findings". The command line passes docs/ui-quality/findings.json
+   * when --findings is left out (for baseline only when that file exists).
+   */
   findings?: string;
   measured?: string;
   upstream?: string;
   ledger?: LedgerPaths;
-  /** The manifest's views folder and sizes table (tests pass scratch copies; default: the committed ones). */
-  manifest?: { viewsDir?: string; sizesPath?: string };
+  /** The manifest's views folder, sizes table and thresholds file (default: the committed ones). */
+  manifest?: { viewsDir?: string; sizesPath?: string; thresholdsPath?: string };
 }
 
 export interface ViewRecord {
@@ -629,6 +710,10 @@ export interface Scorecard {
     cells: number;
     unscored_cells: number;
     cells_with_an_unscored_stop: number;
+    /** The findings file read (null for a baseline built with none) and its record count. */
+    findings_file: { path: string | null; records: number };
+    /** Reports in the draft C4 shape (accepted for baseline only): no counted_findings, a null stop, a null build. */
+    draft_reports: { no_counted_findings: number; null_stop: number; null_build_sha: number };
   };
   views: ViewRecord[];
   findings: FindingRecord[];
@@ -646,16 +731,27 @@ export function buildScorecard(inp: ScorecardInputs): Scorecard {
   const sizes: SizesTable = loadSizes(inp.manifest?.sizesPath);
   const entries = loadViews({ viewsDir: inp.manifest?.viewsDir, sizes });
   const views = new Map(entries.map((e) => [e.id as string, e]));
+  const thresholds = loadThresholds(inp.manifest?.thresholdsPath ?? THRESHOLDS_PATH);
   const settings = readJudgeSettings(inp.settings ?? SETTINGS_PATH);
-  const current = readJudgeReports(inp.current, views);
-  const baseline = readJudgeReports(inp.baseline ?? [], views);
+  const strict = inp.kind === 'regrade' || inp.kind === 'final';
+  const rules: ReportRules = { allowDraft: !strict, minValidAsks: settings.min_valid_asks };
+  const current = readJudgeReports(inp.current, views, rules);
+  const baseline = readJudgeReports(inp.baseline ?? [], views, rules);
   for (const r of current) {
     if (r.context.build_sha !== null && r.context.build_sha !== inp.buildSha) throw new InputError(r.file, `is a report of build ${r.context.build_sha}, not the current build ${inp.buildSha}`);
   }
   const budgetsPath = inp.budgets ?? (existsSync(BUDGETS_PATH) ? BUDGETS_PATH : undefined);
   const budgets = budgetsPath ? readBudgets(budgetsPath) : null;
-  const findingsPath = inp.findings ?? (existsSync(FINDINGS_PATH) ? FINDINGS_PATH : undefined);
-  const findings = findingsPath ? readFindings(findingsPath) : [];
+  if (inp.findings === undefined && strict) throw new Error(`a findings file is required for a ${inp.kind} scorecard (--findings)`);
+  if (inp.findings !== undefined && !existsSync(inp.findings)) throw new InputError(shown(inp.findings), 'does not exist; a missing findings file is never read as "no findings"');
+  let findings: FindingRecord[] = [];
+  if (inp.findings !== undefined) {
+    try {
+      findings = readFindings(inp.findings);
+    } catch (e) {
+      throw new InputError(shown(inp.findings), (e as Error).message);
+    }
+  }
   const suites = (inp.suites ?? []).map(readSuiteRecord);
   const indexes = (inp.indexes ?? []).map(readCaptureIndex);
   const measured = inp.measured ? readMeasured(inp.measured) : null;
@@ -686,7 +782,7 @@ export function buildScorecard(inp: ScorecardInputs): Scorecard {
   let unscored = 0;
   let partlyUnscored = 0;
   const records: ViewRecord[] = entries.map((entry) => {
-    const g = decideGate(entry, buildChecks, findings, budgets);
+    const g = decideGate(entry, buildChecks, findings, budgets, thresholds);
     const cells: Cell[] = [];
     for (const [k, images] of cur) {
       const [view, pageState, persona, criterion, condition] = JSON.parse(k) as [string, string, string, string, string | null];
@@ -753,6 +849,12 @@ export function buildScorecard(inp: ScorecardInputs): Scorecard {
       cells: records.reduce((n, v) => n + v.cells.length, 0),
       unscored_cells: unscored,
       cells_with_an_unscored_stop: partlyUnscored,
+      findings_file: { path: inp.findings === undefined ? null : shown(inp.findings), records: findings.length },
+      draft_reports: {
+        no_counted_findings: [...current, ...baseline].filter((r) => !r.counted_findings_present).length,
+        null_stop: [...current, ...baseline].filter((r) => r.context.scroll_stop === null).length,
+        null_build_sha: [...current, ...baseline].filter((r) => r.context.build_sha === null).length,
+      },
     },
     views: records,
     findings,
@@ -763,20 +865,24 @@ export function buildScorecard(inp: ScorecardInputs): Scorecard {
 
 // ------------------------------------------------------------------------------------------ Markdown
 
-const VISIBLE = /[\u0000-\u001f\u007f-\u009f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/gu;
-/** Control, bidirectional and zero-width characters shown as their code points, so none acts on the text. */
-const showControls = (s: string): string => s.replace(VISIBLE, (ch) => `U+${(ch.codePointAt(0) as number).toString(16).toUpperCase().padStart(4, '0')}`);
+/** The characters findings.ts refuses in quoted data (SEC MOD-5), matched everywhere in a string. */
+const HIDDEN = new RegExp(FORBIDDEN_CHAR.source, 'gu');
+/** Control, format and separator characters shown as their code points, so none acts on the text. */
+const showControls = (s: string): string => s.replace(HIDDEN, (ch) => `U+${(ch.codePointAt(0) as number).toString(16).toUpperCase().padStart(4, '0')}`);
 
 /**
  * Escapes text for inline Markdown so that markup shows as characters: HTML is entity-escaped, the
- * punctuation that starts emphasis, code, links, images, headings and table cells is backslash-escaped,
- * and a URL scheme or "www." is broken so that no bare link forms.
+ * punctuation that starts emphasis, code, links, images, headings and table cells is backslash-escaped, and
+ * the "@" of an e-mail address, the ":" of a URL scheme and the "." after "www" are put in their own code span,
+ * which splits the text so that no autolink (GFM's extended URL, www and e-mail autolinks) can form.
  */
 export function escapeInline(s: string): string {
   return showControls(s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/[\\`*_[\]()#!|~]/g, (ch) => `\\${ch}`)
-    .replace(/:\/\//g, '\\://').replace(/\bwww\./gi, (w) => `${w.slice(0, 3)}\\.`);
+    .replace(/@/g, '`@`')
+    .replace(/:(?=\/\/)/g, '`:`')
+    .replace(/\b(www)\./gi, '$1`.`');
 }
 
 /** A block quote of quoted data: one line, prefixed "> ", escaped. The only form finding text takes. */
@@ -794,6 +900,12 @@ function sideText(s: CellSide | null, what: string): string {
   const r = s.range as [number, number];
   const extra = s.unscored_stops.length ? `; stop ${s.unscored_stops.map((x) => x ?? 'n/a').join(', ')} unscored` : '';
   return `${s.median} [${r[0]} to ${r[1]}] at stop ${s.stop ?? 'n/a'}${extra}`;
+}
+
+/** A paired value, or why there is none: no baseline cell, or a pair with one side unscored. */
+function pairText(c: Cell, value: string | null): string {
+  if (value !== null) return value;
+  return c.baseline === null ? 'no pair' : 'unscored on one side';
 }
 
 function measuredText(m: Cell['measured']): string {
@@ -840,6 +952,8 @@ export function renderMarkdown(sc: Scorecard): string {
     `| Calibration re-judge | ${h.calibration_rejudge === null ? 'not re-judged in this session' : `${h.calibration_rejudge.inside_tolerance ? 'inside tolerance' : 'outside tolerance'}; bar ${h.calibration_rejudge.bar_holds ? 'holds' : 'does not hold'}; status changes ${h.calibration_rejudge.status_changes} (session ${code(h.calibration_rejudge.session)})`} |`,
     `| Cells | ${h.cells} |`,
     `| Unscored cells | ${h.unscored_cells} unscored; ${h.cells_with_an_unscored_stop} more with an unscored stop |`,
+    `| Findings file | ${h.findings_file.path === null ? 'none given (baseline); no finding can hold a gate' : `${code(h.findings_file.path)}, ${h.findings_file.records} records`} |`,
+    `| Draft judge reports | ${h.draft_reports.no_counted_findings} without counted_findings; ${h.draft_reports.null_stop} with no scroll stop; ${h.draft_reports.null_build_sha} with no build SHA |`,
     `| Upstream changes | ${h.upstream_changes.length} (${NOT_THIS_EPIC}; listed below) |`,
     '',
     `### Upstream changes (${NOT_THIS_EPIC})`,
@@ -857,7 +971,7 @@ export function renderMarkdown(sc: Scorecard): string {
     if (v.cells.length === 0) continue;
     add(`### ${v.view}`, '', '| Page state | Persona | Criterion | Condition | Size | Baseline | Current | Changed | Direction | Measured |', '|---|---|---|---|---|---|---|---|---|---|');
     for (const c of v.cells) {
-      add(`| ${c.page_state} | ${c.persona} | ${c.criterion} | ${c.condition ?? 'n/a'} | ${c.current.size ?? 'n/a'} | ${sideText(c.baseline, 'baseline')} | ${sideText(c.current, 'current')} | ${c.changed === null ? 'no pair' : c.changed ? 'yes' : 'no'} | ${c.direction ?? 'no pair'} | ${measuredText(c.measured)} |`);
+      add(`| ${c.page_state} | ${c.persona} | ${c.criterion} | ${c.condition ?? 'n/a'} | ${c.current.size ?? 'n/a'} | ${sideText(c.baseline, 'baseline')} | ${sideText(c.current, 'current')} | ${pairText(c, c.changed === null ? null : c.changed ? 'yes' : 'no')} | ${pairText(c, c.direction)} | ${measuredText(c.measured)} |`);
     }
     add('');
   }
@@ -936,6 +1050,9 @@ export function parseArgs(argv: readonly string[]): ScorecardInputs & { out: str
   inp.kind = kind as ScorecardKind;
   if (!inp.buildSha) throw new Error(`--build is required\n${USAGE}`);
   if (inp.current.length === 0) throw new Error(`--current is required\n${USAGE}`);
+  // The committed findings file is the default: always for regrade and final (where a missing file is refused),
+  // and for baseline only when it exists.
+  if (inp.findings === undefined && (inp.kind !== 'baseline' || existsSync(FINDINGS_PATH))) inp.findings = FINDINGS_PATH;
   return inp;
 }
 

@@ -182,3 +182,39 @@ Feature: A scorecard built from judge reports, known-failure files and the view 
     When two personas add the same criterion at one size on one image, the second at a higher severity
     Then the file holds one record with the first persona and the higher severity
     And setting confirmation, status, fix_story, triage_id and closed_by goes through findings.ts and validates
+
+  # ---------- review fixes (review of 0c0f866, 2026-12-02) ----------
+  Scenario: Fix 1 a findings file that does not exist is refused, never read as "no findings"
+    Given a --findings path that does not exist
+    When the scorecard is built, of any kind
+    Then it is refused naming the file
+    And a regrade or final scorecard with no findings file is refused
+    And the header prints the findings path and its record count
+    And only addFinding starts from an empty list
+
+  Scenario: Fix 2 the character rule covers Unicode Cc and Cf and the two separators
+    Given a record whose text, region or note holds a soft hyphen, U+206A to U+206F, U+FFF9 to U+FFFB, a tag character, U+2028 or U+2029
+    When findings.ts reads or writes it
+    Then it is rejected naming the record and the field
+
+  Scenario: Fix 3 a green suite record evaluates only the views it covers
+    Given a suite record that covers every check of flows-table at every size, and its tests, and no other view
+    When the scorecard is built
+    Then flows-table is evaluated and every other view is not-evaluated, naming what was not covered
+    And leaving one check at one size, or one test, out of flows-table's coverage gives not-evaluated naming it
+
+  Scenario: Fix 4 the draft report shape is a baseline-only transition
+    Given a judge report with no counted_findings, a null scroll stop or a null build SHA
+    When a regrade or final scorecard is built
+    Then it is refused
+    And a baseline scorecard counts each draft case in its header
+
+  Scenario: Fix 5 a judge finding id includes its image, so each scroll stop has its own record
+    Given two judge findings under one criterion on two images of one view
+    When findings.ts assigns ids
+    Then the ids differ, while two personas on the same image share one
+
+  Scenario: Fix 6 a blocking finding holds only its own view's gate
+    Given an open agent-confirmed major finding on flows-table
+    When the scorecard is built
+    Then flows-table is leftovers and every other view, states-table among them, is met
