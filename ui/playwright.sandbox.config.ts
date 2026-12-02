@@ -10,8 +10,9 @@
 // - No webServer. The base URL comes from the C6 state file named by ARIADNE_SANDBOX_STATE and from
 //   nothing else: with the variable unset, the file missing, a port outside 3310 to 3399, or an instance
 //   not served from the committed seed (seed_id other than HEAD's scenarios/ui-quality/seed.id, a
-//   TEST-SEED, BUILD-OVERRIDE or REAL-DATA marker, data other than fixture), loading this file throws
-//   and no test runs (e2e/sandbox-state.ts). Nothing falls back to 3200 or to the suite's 3301 to 3309.
+//   TEST-SEED, BUILD-OVERRIDE or REAL-DATA marker, data other than fixture, a seed index other than the
+//   committed one, home/ and runs/ not hashing to content_sha256), loading this file throws and no test
+//   runs (e2e/sandbox-state.ts). Nothing falls back to 3200 or to the suite's 3301 to 3309.
 // - Liveness is checked once, before the first test (globalSetup): the state file's pid is alive and a
 //   GET of base_url returns 200. Either failing stops the run and names the reason.
 // - Projects are C15 size ids and map to folders, so a later story adds spec files, never projects:
@@ -22,6 +23,9 @@
 //   (e2e/mobile/inputs.ts runs it in a child process). A touch size sets hasTouch and isMobile, so
 //   (pointer: coarse) matches. A test tagged @<project> is listed only in that project; an untagged spec
 //   runs in every project its folder maps to and skips itself where its size is unused.
+// - A perf instance of local-real data (mode perf, REAL-DATA marker, content_sha256 null, deny-all stub,
+//   seed_id null) is accepted for the perf project alone: the config then builds no size project.
+// - Output (test results, .last-run.json) goes to $TMPDIR/ariadne-ui-sandbox-results, never under ui/.
 // - More than one worker (ARIADNE_SANDBOX_WORKERS, default 3, at least 2), fully parallel, no retries:
 //   a check that fails only under load goes to triage and is never retried until it holds.
 //
@@ -40,6 +44,9 @@
 // The WCAG 2.2 AA tag: the sweep always scans with wcag22aa (e2e/helpers.ts AXE_TAGS_WCAG22). The
 // existing suite's default list was not changed: with wcag22aa it did not hold (axe target-size on the
 // State detail overlay, 3 tests failed and 13 did not run); without it, 275 of 275 passed.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { defineConfig, devices, type Project } from "@playwright/test";
 import { loadBrowserInputs } from "./e2e/mobile/inputs";
 import { readSandboxState } from "./e2e/sandbox-state";
@@ -85,21 +92,36 @@ function otherTags(project: string): RegExp {
 
 const OFF = { trace: "off", screenshot: "off", video: "off" } as const;
 
-const projects: Project[] = [
+const perfProject: Project = {
+  name: "perf",
+  testMatch: ["perf/**/*.spec.ts"],
+  grepInvert: otherTags("perf"),
+  // SEC MIN-4: a perf instance may serve local-real data, whose text a trace or a screenshot would carry.
+  use: { ...sizeUse("desktop"), ...OFF },
+};
+
+// A perf instance of local-real data (state.perfOnly) gets the perf project alone: no size project, and
+// so no manifest-driven spec, can ever drive real data.
+const projects: Project[] = state.perfOnly ? [perfProject] : [
   ...SIZE_PROJECTS.map((id): Project => ({
     name: id,
     testMatch: id === "desktop" ? ["mobile/**/*.spec.ts", "a11y-tree/**/*.spec.ts", "a11y-modes/**/*.spec.ts"] : ["mobile/**/*.spec.ts"],
     grepInvert: otherTags(id),
     use: sizeUse(id),
   })),
-  {
-    name: "perf",
-    testMatch: ["perf/**/*.spec.ts"],
-    grepInvert: otherTags("perf"),
-    // SEC MIN-4: a perf instance may serve local-real data, whose text a trace or a screenshot would carry.
-    use: { ...sizeUse("desktop"), ...OFF },
-  },
+  perfProject,
 ];
+
+/**
+ * Where Playwright writes (test output, .last-run.json, the unit tests' planted files): a folder under
+ * the lane's TMPDIR, never under ui/, so a sandbox run and the existing suite (whose output is
+ * ui/test-results) never meet in one checkout. TMPDIR must lie under /pantheon (host rule; scripts/env.sh).
+ */
+function outputDir(): string {
+  const tmp = fs.realpathSync(os.tmpdir());
+  if (!tmp.startsWith("/pantheon/")) throw new Error(`TMPDIR ${tmp} is not under /pantheon/; run through scripts/env.sh (host rule)`);
+  return path.join(tmp, "ariadne-ui-sandbox-results");
+}
 
 export default defineConfig({
   testDir: "./e2e",
@@ -110,7 +132,7 @@ export default defineConfig({
   retries: 0,
   timeout: 300_000,
   reporter: [["list"], ["./e2e/mobile/sweep-reporter.ts"]],
-  outputDir: "test-results/sandbox",
+  outputDir: outputDir(),
   use: { baseURL: state.base_url, ...OFF },
   projects,
 });

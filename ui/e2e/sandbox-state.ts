@@ -12,13 +12,20 @@
 //   - `port` is 3310 to 3399 and base_url is exactly http://127.0.0.1:<port>: nothing here falls back to
 //     3200 (`ariadne ui`) or to the browser suite's 3301 to 3309; viewer_url, guide_url and
 //     guide_host_url are null or http://127.0.0.1:<another port of 3310 to 3399>;
-//   - the consumer rule of sandbox-seed-freeze holds: seed_id equals the one line of
-//     `git show HEAD:scenarios/ui-quality/seed.id` (never a sandbox root's own seed.id), the instance
-//     holds no TEST-SEED, BUILD-OVERRIDE or REAL-DATA marker, test_seed is not true, and data is
-//     fixture; and the instance's copy of the seed index names the same seed_id.
+//   - the instance holds no TEST-SEED or BUILD-OVERRIDE marker and test_seed is not true;
+//   - for data: fixture, the consumer rule of sandbox-seed-freeze: seed_id equals the one line of
+//     `git show HEAD:scenarios/ui-quality/seed.id` (never a sandbox root's own seed.id), no REAL-DATA
+//     marker, the instance's seed-index.json is byte for byte the committed
+//     scenarios/ui-quality/seed-index.json (schema 1, keys schema, seed_id and sets, that seed_id), and
+//     content_sha256, recomputed over home/ and runs/, matches;
+//   - for data: local-real, the perf exemption: mode perf, the REAL-DATA marker present, content_sha256
+//     null, the deny-all stub and seed_id null. Such a state is returned with perfOnly: true, and the
+//     config then builds the perf project alone, so no size project can drive real data. Any other data
+//     value is refused.
 // checkLiveness (the config's global setup, before the first test): the pid is alive and a GET of
 // base_url returns 200. Each refusal is a SandboxStateError: "sandbox config: refused [<rule>]: <reason>".
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -46,11 +53,11 @@ export interface SandboxState {
   started_at: string;
   mode: "look" | "act" | "perf";
   stub: string;
-  data: "fixture";
+  data: "fixture" | "local-real";
   content_sha256: string | null;
   build_sha: string | null;
   build_dir: string | null;
-  seed_id: string;
+  seed_id: string | null;
   home: string;
   runs: string;
   viewer_url: string | null;
@@ -59,6 +66,8 @@ export interface SandboxState {
   test_seed?: boolean;
   /** The resolved path of the state file this was read from (not a C6 key). */
   statePath: string;
+  /** True for a perf instance of local-real data: the config then builds only the perf project (not a C6 key). */
+  perfOnly: boolean;
 }
 
 export class SandboxStateError extends Error {
@@ -141,30 +150,99 @@ export function readSandboxState(env: NodeJS.ProcessEnv = process.env, repoRoot:
   }
   if (!Number.isInteger(doc.pid) || (doc.pid as number) <= 1) refuse("bad-pid", `${statePath}: pid ${JSON.stringify(doc.pid)} is not a process id`);
 
-  // The consumer rule (review of sandbox-seed-freeze): data: fixture alone proves nothing.
-  for (const m of MARKERS) {
-    if (fs.existsSync(path.join(instanceDir, m))) refuse(`marker-${m.toLowerCase()}`, `${instanceDir} holds a ${m} marker; only an instance served from the committed seed is accepted`);
+  // Markers no instance this config drives may carry, whatever its data.
+  for (const m of ["TEST-SEED", "BUILD-OVERRIDE"] as const) {
+    if (fs.existsSync(path.join(instanceDir, m))) refuse(`marker-${m.toLowerCase()}`, `${instanceDir} holds a ${m} marker; only an instance served from the committed seed (or a perf instance of local-real data) is accepted`);
   }
   if (doc.test_seed === true) refuse("marker-test-seed", `${statePath}: test_seed is true; only an instance served from the committed seed is accepted`);
   if (doc.test_seed !== undefined && typeof doc.test_seed !== "boolean") refuse("state-file-invalid", `${statePath}: test_seed is not true or false`);
-  if (doc.data !== "fixture") refuse("data-not-fixture", `${statePath}: data is ${JSON.stringify(doc.data)}; only fixture data is accepted`);
+  const realData = fs.existsSync(path.join(instanceDir, "REAL-DATA"));
+
+  if (doc.data === "local-real") {
+    // The perf exemption (review of mobile-projects-harness): a perf instance that `start --mode perf
+    // --data local-real --source <set>` made. The config then builds only the perf project.
+    if (doc.mode !== "perf") refuse("local-real-not-perf", `${statePath}: data is local-real in mode ${JSON.stringify(doc.mode)}; local-real data is accepted only in mode perf`);
+    if (!realData) refuse("local-real-no-marker", `${statePath}: data is local-real but ${instanceDir}/REAL-DATA does not exist`);
+    if (doc.content_sha256 !== null) refuse("local-real-hash", `${statePath}: a local-real instance has content_sha256 null, not ${JSON.stringify(doc.content_sha256)}`);
+    if (doc.stub !== "deny-all") refuse("local-real-stub", `${statePath}: a perf instance runs the deny-all stub, not ${JSON.stringify(doc.stub)}`);
+    if (doc.seed_id !== null) refuse("local-real-seed", `${statePath}: a local-real instance is not served from a seed, so its seed_id is null, not ${JSON.stringify(doc.seed_id)}`);
+    return { ...(doc as unknown as Omit<SandboxState, "statePath" | "perfOnly">), statePath, perfOnly: true };
+  }
+
+  // The consumer rule (review of sandbox-seed-freeze): data: fixture alone proves nothing.
+  if (doc.data !== "fixture") refuse("data-not-fixture", `${statePath}: data is ${JSON.stringify(doc.data)}; only fixture data (or local-real in a perf instance) is accepted`);
+  if (realData) refuse("marker-real-data", `${instanceDir} holds a REAL-DATA marker but its data is fixture`);
   const committed = committedSeedId(repoRoot);
   if (doc.seed_id !== committed) {
     refuse("seed-mismatch", `${statePath}: seed_id ${JSON.stringify(doc.seed_id)} is not the committed id ${committed} (git show HEAD:scenarios/ui-quality/seed.id)`);
   }
-  const indexPath = path.join(instanceDir, "seed-index.json");
-  let indexId: unknown = null;
-  try {
-    indexId = (JSON.parse(fs.readFileSync(indexPath, "utf8")) as { seed_id?: unknown }).seed_id;
-  } catch {
-    // reported below
+  checkSeedIndex(path.join(instanceDir, "seed-index.json"), committed, repoRoot);
+  if (typeof doc.content_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(doc.content_sha256)) {
+    refuse("no-content-hash", `${statePath}: content_sha256 is ${JSON.stringify(doc.content_sha256)}, not 64 hex characters`);
   }
-  if (indexId !== committed) refuse("seed-index-mismatch", `${indexPath} is missing or names another seed_id than ${committed}`);
-  return { ...(doc as unknown as Omit<SandboxState, "statePath">), statePath };
+  const hash = instanceHash(instanceDir);
+  if (hash !== doc.content_sha256) refuse("content-hash-mismatch", `${instanceDir}: home/ and runs/ hash to ${hash}, not the state file's content_sha256 ${String(doc.content_sha256)}`);
+  return { ...(doc as unknown as Omit<SandboxState, "statePath" | "perfOnly">), statePath, perfOnly: false };
 }
 
-/** The instance's copy of the seed index (C16). */
+/**
+ * The instance's copy of the seed index (C16), checked whole: schema 1 with exactly the keys schema,
+ * seed_id and sets, seed_id the committed id, and its bytes equal to the committed copy,
+ * `git show HEAD:scenarios/ui-quality/seed-index.json` (the frozen seed's own index).
+ */
+export function checkSeedIndex(indexPath: string, committed: string, repoRoot: string = REPO_ROOT): void {
+  let bytes: Buffer;
+  try {
+    bytes = fs.readFileSync(indexPath);
+  } catch {
+    return refuse("seed-index-missing", `${indexPath} does not exist`);
+  }
+  let doc: unknown;
+  try {
+    doc = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    return refuse("seed-index-invalid", `${indexPath} is not JSON`);
+  }
+  if (!isMap(doc) || doc.schema !== 1 || Object.keys(doc).sort().join(",") !== "schema,seed_id,sets" || !isMap(doc.sets)) {
+    refuse("seed-index-invalid", `${indexPath} is not a schema 1 seed index with exactly schema, seed_id and sets`);
+  }
+  if ((doc as Record<string, unknown>).seed_id !== committed) refuse("seed-index-mismatch", `${indexPath} names another seed_id than ${committed}`);
+  let head: Buffer;
+  try {
+    head = execFileSync("git", ["-C", repoRoot, "show", "HEAD:scenarios/ui-quality/seed-index.json"], { stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024 });
+  } catch {
+    return refuse("seed-index-not-committed", `git show HEAD:scenarios/ui-quality/seed-index.json failed in ${repoRoot}`);
+  }
+  if (!bytes.equals(head)) refuse("seed-index-mismatch", `${indexPath} differs from the committed scenarios/ui-quality/seed-index.json`);
+}
+
+/**
+ * content_sha256 (C6, the formula in scripts/ui-sandbox.sh's header; judge-session.ts instanceHash):
+ * SHA-256 over the lines "<path> <file SHA-256 hex>\n" for every regular file under home/ and runs/,
+ * <path> relative to the instance with "/" separators, sorted by its UTF-8 bytes. Anything that is not a
+ * file or a folder is refused. The script's exclusion list is empty at this commit.
+ */
+export function instanceHash(inst: string): string {
+  const files: string[] = [];
+  const walk = (rel: string): void => {
+    for (const name of fs.readdirSync(path.join(inst, rel))) {
+      const r = `${rel}/${name}`;
+      const st = fs.lstatSync(path.join(inst, r));
+      if (st.isDirectory()) walk(r);
+      else if (st.isFile()) files.push(r);
+      else refuse("non-regular-entry", `${inst}/${r} is neither a file nor a folder`);
+    }
+  };
+  walk("home");
+  walk("runs");
+  files.sort((x, y) => Buffer.compare(Buffer.from(x, "utf8"), Buffer.from(y, "utf8")));
+  const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
+  return sha(files.map((r) => `${r} ${sha(fs.readFileSync(path.join(inst, r)))}\n`).join(""));
+}
+
+/** The instance's copy of the seed index (C16). A local-real instance has none. */
 export function seedIndexPath(s: SandboxState): string {
+  if (s.perfOnly) throw new Error(`${s.statePath}: a local-real perf instance has no seed index; only the perf project runs against it`);
   return path.join(fs.realpathSync(path.dirname(s.statePath)), "seed-index.json");
 }
 

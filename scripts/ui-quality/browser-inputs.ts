@@ -17,6 +17,7 @@
 // a cross-reference is invalid, or a page-state key is missing from the index.
 import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { crossReferences, fillRoute, loadSizes, loadThresholds, loadViews, manifestSha256, sizesForCheck, THRESHOLDS_PATH } from './manifest.ts';
 import { readThresholds } from './thresholds.ts';
 
@@ -73,7 +74,7 @@ export function browserInputs(opts: { seedIndexPath?: string } = {}) {
   return { schema: 1, sizes, thresholds, manifest_sha256: manifestSha256(), seed_id: index?.seed_id ?? null, views };
 }
 
-const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname);
+const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const args = process.argv.slice(2);
   let seedIndexPath: string | undefined;

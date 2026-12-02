@@ -29,7 +29,7 @@ import { readSandboxState, seedIndexPath, urlForKind } from "../sandbox-state";
 import { loadBrowserInputs, thresholdValue, type PageState, type View } from "./inputs";
 import {
   c8Verdict, C1_VIEWS, CheckFailure, EXPECTED_FAILURE, isCheckFailure, KnownFailures, NOT_SERVED, NULL_THRESHOLD, parseKnownFailure,
-  readFamily, skipForNullThresholds, type Scheme, type SizeId,
+  skipForNullThresholds, type Scheme, type SizeId,
 } from "./known-failures";
 
 const state = readSandboxState();
@@ -89,8 +89,19 @@ async function check1(page: Page, base: string, ps: PageState, notes: string[]):
   await open(page, base, ps);
   const first = await sideways(page);
   if (first > 1) problems.push(`${ps.name}: the page scrolls sideways by ${first}px`);
-  const pickers = await page.locator('main [aria-expanded="false"]').elementHandles();
-  for (const [i, h] of pickers.entries()) {
+  const closed = page.locator('main [aria-expanded="false"]');
+  let pickers = await closed.elementHandles();
+  for (let i = 0; i < pickers.length; i++) {
+    let h = pickers[i];
+    // A re-navigation (below) detaches every handle taken before it: take them again, by position.
+    if (!(await h.evaluate((e) => e.isConnected).catch(() => false))) {
+      pickers = await closed.elementHandles();
+      if (i >= pickers.length) {
+        notes.push(`${ps.name}: control ${i + 1} of the main region was detached by a re-navigation and not found again; not opened`);
+        continue;
+      }
+      h = pickers[i];
+    }
     if (!(await h.isVisible())) continue;
     const name = ((await h.getAttribute("aria-label")) ?? (await h.textContent()) ?? `control ${i + 1}`).trim().replace(/\s+/g, " ").slice(0, 40);
     try {
@@ -103,7 +114,10 @@ async function check1(page: Page, base: string, ps: PageState, notes: string[]):
     const after = await sideways(page);
     if (after > 1) problems.push(`${ps.name}: with "${name}" open, the page scrolls sideways by ${after}px`);
     if ((await h.getAttribute("aria-expanded").catch(() => null)) === "true") await h.click({ timeout: 5_000 }).catch(() => page.keyboard.press("Escape"));
-    if (new URL(page.url()).pathname !== new URL(ps.path, base).pathname) await open(page, base, ps);
+    if (new URL(page.url()).pathname !== new URL(ps.path, base).pathname) {
+      notes.push(`${ps.name}: "${name}" navigated away; the page state was opened again`);
+      await open(page, base, ps);
+    }
   }
   return problems;
 }
@@ -177,7 +191,11 @@ for (const view of inputs.views) {
         test.skip(testInfo.project.name !== size, `${size} runs in the ${size} project`);
         const { url: base, field } = urlForKind(state, view.kind);
         if (base === null) {
-          testInfo.annotations.push({ type: NOT_SERVED, description: `the state file's ${field} is null (sandbox-viewer-guide serves it)` });
+          const unjudged = [...new Set((n === 7 ? SCHEMES : [null]).map((scheme) => known.expected({ view: view.id, check, size: size as SizeId, scheme })).filter((f) => f !== null).map((f) => path.relative(process.cwd(), f.file)))];
+          testInfo.annotations.push({
+            type: NOT_SERVED,
+            description: `the state file's ${field} is null (sandbox-viewer-guide serves it)${unjudged.length ? `; ${unjudged.join(", ")} is left unjudged` : "; no known-failure file is left unjudged"}`,
+          });
           test.skip(true, `the instance serves no ${view.kind} (state file ${field} is null); skipped, never counted as holding`);
           return;
         }
@@ -224,6 +242,32 @@ for (const view of inputs.views) {
       });
     }
   }
+}
+
+// ---------- the sweep's own C8 files, judged when this file loads ----------
+
+/**
+ * The rules a sweep C8 file must meet beyond its schema: check 1, 7 or 8; a Step 6 story or intake; a
+ * scheme only on check 7; and every listed size (and scheme) planned by the registration above. Returns
+ * one line per problem.
+ */
+export function sweepFileProblems(kf: KnownFailures, views: readonly string[] = C1_VIEWS): string[] {
+  const out: string[] = [];
+  for (const f of kf.files.values()) {
+    const name = path.relative(process.cwd(), f.file) || f.file;
+    if (!["check-1", "check-7", "check-8"].includes(f.check)) out.push(`${name}: the sweep runs checks 1, 7 and 8, not ${f.check}`);
+    if (!STEP6_STORIES.includes(f.fix_story)) out.push(`${name}: fix_story ${JSON.stringify(f.fix_story)} is not a Step 6 story or intake`);
+    if (f.check !== "check-7" && f.scheme !== null) out.push(`${name}: only check 7 depends on the colour scheme; scheme must be null`);
+  }
+  out.push(...kf.unplanned(views));
+  return out;
+}
+
+// At load, in every project and under any --grep, --grep-invert or --project filter: a stale or
+// malformed file fails the run before any test (outline risk 14).
+{
+  const problems = sweepFileProblems(known);
+  if (problems.length > 0) throw new Error(`the sweep's known-failure files do not hold:\n  ${problems.join("\n  ")}`);
 }
 
 // ---------- the C8 rule and the null-threshold skip, page-less (desktop project only) ----------
@@ -342,14 +386,22 @@ test.describe("C8 rule and null thresholds (unit)", { tag: "@desktop" }, () => {
     expect(() => value("lazy_distanse_px")).toThrow(/no threshold named/);
   });
 
-  test("the sweep's own C8 files: one per view and check, family sweep, checks 1, 7 and 8, a Step 6 story or intake, every listed size planned", () => {
-    const files = readFamily("sweep");
-    for (const kf of files.values()) {
-      expect(["check-1", "check-7", "check-8"], path.basename(kf.file)).toContain(kf.check);
-      expect(STEP6_STORIES, `${path.basename(kf.file)} fix_story`).toContain(kf.fix_story);
-      if (kf.check === "check-7") expect(kf.scheme, `${path.basename(kf.file)}: a check-7 file names its scheme, or null for both`).not.toBe(undefined);
-      else expect(kf.scheme, `${path.basename(kf.file)}: only check 7 depends on the scheme`).toBeNull();
-    }
-    expect(known.unplanned(C1_VIEWS)).toEqual([]);
+  test("the sweep's file rules (judged at load): a stale size, a check the sweep does not run, a story outside Step 6 and a scheme off check 7 are each named", ({}, testInfo) => {
+    expect(sweepFileProblems(known), "the real sweep files").toEqual([]);
+    const root = plant(testInfo, {
+      "home.check-1.json": file("home", "check-1", ["phone", "desktop"]),
+      "home.check-5.json": file("home", "check-5", ["phone"]),
+      "set.check-8.json": { ...file("set", "check-8", ["phone"]), fix_story: "some-other-story" },
+      "features.check-1.json": file("features", "check-1", ["phone"], "dark"),
+    });
+    const kf = new KnownFailures("sweep", root, { isFailure: isCheckFailure });
+    for (const p of known.planned) kf.plan(p);
+    const problems = sweepFileProblems(kf);
+    expect(problems).toEqual(expect.arrayContaining([
+      expect.stringMatching(/home\.check-1\.json lists desktop, where no check of home check-1 is planned/),
+      expect.stringMatching(/home\.check-5\.json: the sweep runs checks 1, 7 and 8, not check-5/),
+      expect.stringMatching(/set\.check-8\.json: fix_story "some-other-story" is not a Step 6 story or intake/),
+      expect.stringMatching(/features\.check-1\.json: only check 7 depends on the colour scheme/),
+    ]));
   });
 });

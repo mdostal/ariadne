@@ -58,6 +58,13 @@ description: |
   scripts/perf/README.md; assert a wall time anywhere; build a set from the flayr copy; serve
   `synthetic-5000` or the flayr copy to capture, judging or SimMan; write wait measurements
   (drift-skeletons-error owns scripts/perf/wait-measure.mjs).
+
+  RELIES ON (from the review of mobile-projects-harness): ui/playwright.sandbox.config.ts accepts a
+  local-real instance only through the narrow perf exemption in ui/e2e/sandbox-state.ts (mode perf, the
+  REAL-DATA marker, content_sha256 null, the deny-all stub, seed_id null, no TEST-SEED or BUILD-OVERRIDE
+  marker), and for such an instance it builds the perf project alone. AC 8 and AC 11 (`--project perf
+  --list` against a local-real 10x or synthetic-5000 instance) hold only through that exemption; this
+  story does not widen it.
 acceptance_criteria:
   - >-
     Given the two large sets (10x and 5,000 states per member) are not yet generated, when the story

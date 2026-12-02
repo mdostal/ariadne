@@ -7,13 +7,13 @@
 import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkLiveness, committedSeedId, readSandboxState, sandboxGlobalSetup, SandboxStateError, type SandboxState } from '../ui/e2e/sandbox-state.ts';
+import { checkLiveness, committedSeedId, instanceHash, readSandboxState, sandboxGlobalSetup, SandboxStateError, type SandboxState } from '../ui/e2e/sandbox-state.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const UI = join(REPO, 'ui');
@@ -25,24 +25,35 @@ after(() => {
   for (const d of made) rmSync(d, { recursive: true, force: true });
 });
 
-/** A planted instance folder <tmp>/i-<port> with a C6 state.json (edited by `edit`) and a seed index. */
-function plant(edit: (s: Record<string, unknown>) => void = () => {}, opts: { markers?: string[]; port?: number } = {}): string {
+/** Valid local-real perf state: what `start --mode perf --data local-real --source <set>` writes. */
+const LOCAL_REAL = (s: Record<string, unknown>) => {
+  Object.assign(s, { mode: 'perf', stub: 'deny-all', data: 'local-real', content_sha256: null, seed_id: null });
+};
+
+/**
+ * A planted instance folder <tmp>/i-<port> with a C6 state.json (edited by `edit`), a file in home/ and
+ * runs/, and the committed seed index. content_sha256 is computed over the planted home/ and runs/ (the
+ * C6 formula), so a fixture plant is valid until `edit` changes something.
+ */
+function plant(edit: (s: Record<string, unknown>) => void = () => {}, opts: { markers?: string[]; port?: number; index?: boolean } = {}): string {
   const root = mkdtempSync(join(tmpdir(), 'ariadne-sandbox-config-'));
   made.push(root);
   const port = opts.port ?? 3350;
   const inst = join(root, `i-${port}`);
-  mkdirSync(join(inst, 'home'), { recursive: true });
-  mkdirSync(join(inst, 'runs'));
+  mkdirSync(join(inst, 'home', 'jobs'), { recursive: true });
+  mkdirSync(join(inst, 'runs', 'r1'), { recursive: true });
+  writeFileSync(join(inst, 'home', 'jobs', 'j.json'), '{"id":"j"}');
+  writeFileSync(join(inst, 'runs', 'r1', 'set.json'), '{"setId":"s"}');
   const s: Record<string, unknown> = {
     schema: 1, instance: inst, base_url: `http://127.0.0.1:${port}`, port, pid: process.pid, pgid: process.pid,
-    started_at: '2026-12-02T09:00:00Z', mode: 'look', stub: 'deny-all', data: 'fixture', content_sha256: 'a'.repeat(64),
+    started_at: '2026-12-02T09:00:00Z', mode: 'look', stub: 'deny-all', data: 'fixture', content_sha256: instanceHash(inst),
     build_sha: 'b'.repeat(40), build_dir: join(root, 'builds', 'b'.repeat(40)), seed_id: SEED_ID, home: join(inst, 'home'),
     runs: join(inst, 'runs'), viewer_url: null, guide_url: null, guide_host_url: null,
   };
   edit(s);
   writeFileSync(join(inst, 'state.json'), JSON.stringify(s));
-  // The committed copy of the frozen seed's index (same seed_id), so the sweep can list its page states.
-  writeFileSync(join(inst, 'seed-index.json'), readFileSync(join(REPO, 'scenarios', 'ui-quality', 'seed-index.json')));
+  // The committed copy of the frozen seed's index (same bytes), so the sweep can list its page states.
+  if (opts.index ?? s.data === 'fixture') writeFileSync(join(inst, 'seed-index.json'), readFileSync(join(REPO, 'scenarios', 'ui-quality', 'seed-index.json')));
   for (const m of opts.markers ?? []) writeFileSync(join(inst, m), '');
   return join(inst, 'state.json');
 }
@@ -56,7 +67,7 @@ const LOADER = `
 const m = await import(${JSON.stringify(CONFIG)});
 const c = m.default.default ?? m.default;
 process.stdout.write(JSON.stringify({
-  webServer: c.webServer ?? null, baseURL: c.use?.baseURL, use: c.use, workers: c.workers, globalSetup: c.globalSetup, retries: c.retries,
+  webServer: c.webServer ?? null, baseURL: c.use?.baseURL, use: c.use, workers: c.workers, globalSetup: c.globalSetup, retries: c.retries, outputDir: c.outputDir,
   projects: c.projects.map((p) => ({ name: p.name, testMatch: p.testMatch, use: p.use })),
 }));
 `;
@@ -92,6 +103,18 @@ describe('loading the sandbox config', () => {
     assert.deepEqual(perf.testMatch, ['perf/**/*.spec.ts']);
     // SEC MIN-4
     assert.deepEqual([perf.use.trace, perf.use.screenshot, perf.use.video], ['off', 'off', 'off']);
+    // Output goes under the lane's TMPDIR, never under ui/.
+    assert.equal(c.outputDir, join(realpathSync(tmpdir()), 'ariadne-ui-sandbox-results'));
+    assert.ok(!c.outputDir.startsWith(`${UI}/`), c.outputDir);
+  });
+
+  test('a local-real perf instance: the config builds the perf project alone, with nothing recorded', () => {
+    const r = loadConfig({ ARIADNE_SANDBOX_STATE: plant(LOCAL_REAL, { markers: ['REAL-DATA'] }) });
+    assert.equal(r.status, 0, r.stderr);
+    const c = JSON.parse(r.stdout);
+    assert.deepEqual(c.projects.map((p: { name: string }) => p.name), ['perf']);
+    assert.deepEqual(c.projects[0].testMatch, ['perf/**/*.spec.ts']);
+    assert.deepEqual([c.projects[0].use.trace, c.projects[0].use.screenshot, c.projects[0].use.video], ['off', 'off', 'off']);
   });
 
   test('ARIADNE_SANDBOX_STATE unset: loading throws and names the variable, so no test runs', () => {
@@ -138,7 +161,55 @@ describe('the state file and the consumer rule', () => {
   test('test_seed: true', () => refusedAs('marker-test-seed', () => read(plant((s) => { s.test_seed = true; }))));
   test('a BUILD-OVERRIDE marker', () => refusedAs('marker-build-override', () => read(plant(() => {}, { markers: ['BUILD-OVERRIDE'] }))));
   test('a REAL-DATA marker', () => refusedAs('marker-real-data', () => read(plant(() => {}, { markers: ['REAL-DATA'] }))));
-  test('data: local-real', () => refusedAs('data-not-fixture', () => read(plant((s) => { s.data = 'local-real'; s.content_sha256 = null; }))));
+  test('data neither fixture nor local-real', () => refusedAs('data-not-fixture', () => read(plant((s) => { s.data = 'real'; }))));
+  test('home/ or runs/ changed after start: content_sha256 recomputed and refused', () => {
+    const p = plant();
+    writeFileSync(join(dirname(p), 'runs', 'r1', 'set.json'), '{"setId":"t"}');
+    refusedAs('content-hash-mismatch', () => read(p));
+  });
+  test('a file added under home/', () => {
+    const p = plant();
+    writeFileSync(join(dirname(p), 'home', 'extra.json'), '{}');
+    refusedAs('content-hash-mismatch', () => read(p));
+  });
+  test('a fixture instance with no content_sha256', () => refusedAs('no-content-hash', () => read(plant((s) => { s.content_sha256 = null; }))));
+  test('the seed index missing', () => refusedAs('seed-index-missing', () => read(plant(() => {}, { index: false }))));
+  test('the seed index with the same seed_id but other bytes', () => {
+    const p = plant();
+    const idx = JSON.parse(readFileSync(join(dirname(p), 'seed-index.json'), 'utf8'));
+    delete idx.sets['worst-case']['home.loaded'];
+    writeFileSync(join(dirname(p), 'seed-index.json'), JSON.stringify(idx, null, 2));
+    refusedAs('seed-index-mismatch', () => read(p));
+  });
+  test('the seed index with an extra key', () => {
+    const p = plant();
+    const idx = JSON.parse(readFileSync(join(dirname(p), 'seed-index.json'), 'utf8'));
+    writeFileSync(join(dirname(p), 'seed-index.json'), JSON.stringify({ ...idx, note: 'x' }));
+    refusedAs('seed-index-invalid', () => read(p));
+  });
+});
+
+describe('the perf exemption for local-real data', () => {
+  const real = { markers: ['REAL-DATA'] };
+  test('accepted: mode perf, REAL-DATA, content_sha256 null, deny-all stub, seed_id null; perf only', () => {
+    const s = read(plant(LOCAL_REAL, real));
+    assert.equal(s.perfOnly, true);
+    assert.equal(s.data, 'local-real');
+  });
+  test('a fixture instance is not perf-only', () => assert.equal(read(plant()).perfOnly, false));
+  test('local-real in look mode', () => refusedAs('local-real-not-perf', () => read(plant((s) => { LOCAL_REAL(s); s.mode = 'look'; }, real))));
+  test('local-real in act mode', () => refusedAs('local-real-not-perf', () => read(plant((s) => { LOCAL_REAL(s); s.mode = 'act'; s.stub = 'e2e'; }, real))));
+  test('local-real without the REAL-DATA marker', () => refusedAs('local-real-no-marker', () => read(plant(LOCAL_REAL))));
+  test('local-real with a content hash', () => refusedAs('local-real-hash', () => read(plant((s) => { LOCAL_REAL(s); s.content_sha256 = 'c'.repeat(64); }, real))));
+  test('local-real with the e2e stub', () => refusedAs('local-real-stub', () => read(plant((s) => { LOCAL_REAL(s); s.stub = 'e2e'; }, real))));
+  test('local-real with a seed_id', () => refusedAs('local-real-seed', () => read(plant((s) => { LOCAL_REAL(s); s.seed_id = SEED_ID; }, real))));
+  test('local-real with a TEST-SEED marker', () => refusedAs('marker-test-seed', () => read(plant(LOCAL_REAL, { markers: ['REAL-DATA', 'TEST-SEED'] }))));
+  test('local-real with test_seed: true', () => refusedAs('marker-test-seed', () => read(plant((s) => { LOCAL_REAL(s); s.test_seed = true; }, real))));
+  test('local-real with a BUILD-OVERRIDE marker', () => refusedAs('marker-build-override', () => read(plant(LOCAL_REAL, { markers: ['REAL-DATA', 'BUILD-OVERRIDE'] }))));
+  test('the sweep refuses to read a seed index from it', async () => {
+    const { seedIndexPath } = await import('../ui/e2e/sandbox-state.ts');
+    assert.throws(() => seedIndexPath(read(plant(LOCAL_REAL, real))), /has no seed index/);
+  });
   test('an unknown key', () => refusedAs('unknown-key', () => read(plant((s) => { s.api_key = 'x'; }))));
   test('an unknown schema', () => refusedAs('unknown-schema', () => read(plant((s) => { s.schema = 2; }))));
   test('a missing key', () => refusedAs('missing-key', () => read(plant((s) => { delete s.guide_host_url; }))));
