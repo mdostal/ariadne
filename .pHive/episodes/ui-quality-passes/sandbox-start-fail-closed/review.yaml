@@ -1,24 +1,23 @@
 step_id: review
-status: failed
-timestamp: "2026-12-02T05:41:26Z"
-verdict: NEEDS_FIXES
-reviewed_commit: 10ff4b7
+status: passed
+timestamp: "2026-12-02T06:06:23Z"
+verdict: needs_optimization
+reviewed_commit: 5a9c26e
+previous_review: "10ff4b7 NEEDS_FIXES (stop scope, act real CLI, build override, root chmod, stub link, PATH, cp refusal); all seven re-probed and fixed"
 checks:
-  - "lane-env.sh ops node --import tsx --test test/ui-sandbox.test.ts: exit 0, 28/28 pass (314 s; two fixture starts 300 s)"
+  - "lane-env.sh ops node --import tsx --test test/ui-sandbox.test.ts: exit 0, 37/37 pass"
   - "lane-env.sh ops npm run typecheck: exit 0"
-  - "git status --porcelain after the run: empty (before this marker)"
+probes:
+  - "stop on a planted non-instance folder (with and without UIQ_SANDBOX_ROOT at its parent): refused not-an-instance; a setsid sleep naming its home stayed alive"
+  - "stop on the strings /pantheon/shared/ariadne, .../state.json, a .. path into /pantheon/shared, and UIQ_SANDBOX_ROOT=/pantheon/shared/ariadne: all refused before any lookup of processes"
+  - "a sleep with forged ARIADNE_HOME and UIQ_SANDBOX_INSTANCE outside the recorded group: reported, not signalled, stop exit 1, state.json kept; state.json as a link: refused"
+  - "a forged process joining a live instance's group: setpgid EPERM (other session), so only the server's own children can be in the group"
+  - "e2e stub with UIQ_SANDBOX_INSTANCE: plan missing or 'done' -> job failed 'the real CLI never runs in a sandbox instance'; 'done-simulated' -> done; worker pgid equals the leader's; nothing left running"
+  - "UIQ_SANDBOX_BUILD with the default root: build-override-needs-root; with an own root: runs and build_dir is recorded; server PATH=/usr/bin:/bin"
+  - "existing root 0755: root-not-private, mode left 755"
+  - "stub path in the repo copy a link to bin/ariadne.js: bin-not-mode-stub; caller ARIADNE_BIN a link to the right stub: refused"
 findings:
-  - "MAJOR scripts/ui-sandbox.sh:642-697: stop accepts any folder under /pantheon and SIGTERM/SIGKILLs every process whose environ holds ARIADNE_HOME=<folder>/home. Probe: a setsid sleep with ARIADNE_HOME=<planted>/home was killed by 'stop <planted>' (no state.json, not an instance). 'stop /pantheon/shared/ariadne' would kill every process scripts/env.sh started with the default home, the production crawl included. Fix: stop accepts only <root>/i-<port> (root resolved as start does, port 3310-3399, a real folder), never a folder whose home is the caller's ARIADNE_HOME or lies under /pantheon/shared; add a test with a planted folder and a sleep."
-  - "MAJOR (plan-level) ui/e2e/fixtures/bin/ariadne:126-130 with scripts/ui-sandbox.sh:476: on an act instance a POST to the measure route makes the e2e stub's detached worker run the real bin/ariadne.js measure <instance>/runs/<id> (default plan outcome 'done'). Probe: job file read 'stub: real measure exited 1'. Contained (instance home and runs, measure takes no lock, no ARIADNE_LOCK, no key) but it breaks 'nothing a model drives runs a non-stub binary' and changes content_sha256 of act instances. Fix: start writes <instance>/home/stub-measure.json with a non-done outcome before hashing, or the plan records the exception in C6 and the impl audit accepts it."
-  - "MINOR scripts/ui-sandbox.sh:499-500,614-615: UIQ_SANDBOX_BUILD runs any server.js under /pantheon; the guard never inspects the server and state.json (build_dir null) does not record it. Probe: a planted server.js ran bin/ariadne.js --help (exit 2, usage) under a state.json identical in form to a real one. Fix: honour it only with a non-default UIQ_SANDBOX_ROOT (consumers accept only the default root), or limit it to the repo build output."
-  - "MINOR scripts/ui-sandbox.sh:508-509: chmod 700 on an existing UIQ_SANDBOX_ROOT, even when the start is then refused. Probe: a planted 755 folder became 700 after a refused start. Fix: chmod only a folder start created, or refuse a root it did not create unless it is already 0700."
-  - "NIT scripts/ui-sandbox.sh:596: the final ARIADNE_BIN guard compares the stub path with itself; a stub path that is a link to bin/ariadne.js passes (harness probe). Fix: require [ ! -L ] and a regular file, or compare with the committed blob (git hash-object vs ls-files -s)."
-  - "NIT scripts/ui-sandbox.sh:548: PATH is passed verbatim (eight /home/mdostal entries via env.sh) to the server and stubs, whose shebang resolves node through it. Fix: PATH=$(dirname $NODE):/usr/bin:/bin."
-  - "NIT scripts/ui-sandbox.sh:578: a failing cp of --source exits through set -e with no refused [rule] line."
-untested_rules_exercised:
-  env-not-allowlist: "holds (harness copy with EXTRA_LEAK in server_env: refused, folder removed)"
-  hostname-not-loopback: "holds (harness copy with HOSTNAME=0.0.0.0: refused)"
-  not-group-leader: "holds (harness copy without setsid: refused, server stopped, folder removed)"
-  non-regular-entry: "holds (real script: symlink and FIFO in --source both refused)"
-  server-failed: "holds (real script, build whose server.js exits 1: refused, folder removed)"
-  populate-failed: "holds (real script, PLAYWRIGHT_BROWSERS_PATH an empty folder: refused in 3.4 s)"
+  - "MINOR (process) ui/e2e/fixtures/bin/ariadne: edited although the story's DO NOT list forbids it; AC10 still describes detached workers and AC14 three files. Amend the story (or record the deviation in the report) before integrate; the file is shared with the browser suite."
+  - "NIT scripts/ui-sandbox.sh no-node-on-path check: requires node >= 22, package.json engines says >= 22.5."
+  - "NIT ui/e2e/fixtures/bin/ariadne: a UIQ_SANDBOX_INSTANCE exported in a developer shell reaches the browser suite's web server (Playwright merges process.env) and makes 'done' measure jobs fail; fails safe, but worth one line in the stub header or an unset in playwright.config.ts later."
+  - "NIT: the earlier review marker was committed in 5a9c26e; the brief keeps markers uncommitted."

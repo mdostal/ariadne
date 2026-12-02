@@ -44,7 +44,7 @@ description: |
   DO: scripts/ui-sandbox.sh (start, stop, minimal build), ui/e2e/fixtures/bin/ariadne-deny-all,
   test/ui-sandbox.test.ts; the state file with every C6 field.
   DO NOT: add `seed`, SHA-keyed build directories or seed verification (sandbox-build-by-sha,
-  sandbox-seed-freeze); serve the chart site or the guide (sandbox-viewer-guide); edit ui/e2e/fixtures/bin/ariadne,
+  sandbox-seed-freeze); serve the chart site or the guide (sandbox-viewer-guide); edit ui/e2e/fixtures/bin/ariadne (amended after the security review: one gated edit is allowed, see the act criterion),
   scripts/env.sh, scripts/check-sandbox-home.mjs, ui/playwright.config.ts or any file under ui/app or ui/lib;
   add an option that lets a caller name another binary, home or runs folder (the one exception is `--source`
   with `--data local-real --mode perf`, [SEC MAJ-2]); resolve, read or print any API key; write outside /pantheon.
@@ -87,9 +87,15 @@ acceptance_criteria:
     pid is alive.
   - "Given a running instance, when `stop <state file or instance folder>` runs, then every process of the group named by `pgid` is ended, state.json is deleted, and a second `stop` exits 0 and changes nothing."
   - >-
-    Given an act instance on which the e2e stub has started a detached worker (it starts them with
-    `detached: true`, which gives each its own process group), when `stop` returns, then no process of the
-    instance's group remains and no process whose environment names `<instance>/home` as ARIADNE_HOME remains.
+    Given an act instance on which the e2e stub has started a worker (inside a sandbox instance the stub keeps
+    its workers in the server's process group; outside one it still detaches them, as the browser suite expects),
+    when `stop` returns, then no process of the instance's group remains and no process whose environment names
+    `<instance>/home` as ARIADNE_HOME remains.
+  - >-
+    [security review, 2026-12-02] Given an act instance, when a guarded POST to measure runs, then the job ends
+    done through the stub's `done-simulated` outcome and no process ever runs bin/ariadne.js; inside a sandbox
+    instance (UIQ_SANDBOX_INSTANCE set) the stub refuses to run the real CLI for any plan. This is the one edit
+    to ui/e2e/fixtures/bin/ariadne this story makes, gated on that variable, so the browser suite is unchanged.
   - >-
     Given a caller shell that holds a canary value in each of GEMINI_API_KEY, GOOGLE_API_KEY,
     GOOGLE_GENERATIVE_AI_API_KEY, OPENAI_API_KEY and ANTHROPIC_API_KEY, when an instance is started from it,
@@ -97,7 +103,7 @@ acceptance_criteria:
     spawns, holds none of the five names.
   - "Given a clean working tree, when `scripts/env.sh scripts/ui-sandbox.sh build` runs, then it produces a standalone build (a `server.js` with `.next/static` beside it) that `start` serves with a 200 on `/`. Given a tree in which `git status --porcelain` prints anything, then `build` exits non-zero and builds nothing."
   - "Given the P0 security:plan-audit report, when this story is reviewed, then every finding it addresses to this story is met by a named test in test/ui-sandbox.test.ts or recorded in the story's report as not applicable with the reason."
-  - "Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` run, then both exit 0, every instance the tests made is stopped and removed, nothing was written under /home, /root, /tmp or /var/tmp, and `git status --porcelain` shows only this story's three files."
+  - "Given the finished story, when `scripts/env.sh npm test` and `scripts/env.sh npm run typecheck` run, then both exit 0, every instance the tests made is stopped and removed, nothing was written under /home, /root, /tmp or /var/tmp, and `git status --porcelain` shows only this story's files (the three new ones, the gated stub edit, the spec and markers)."
   - >-
     [SEC MAJ-2] Given a `fixture` instance, when its state.json is read after `start`, then it carries
     `content_sha256`: the SHA-256 over the sorted lines `<relative path> <file SHA-256>` of every file under

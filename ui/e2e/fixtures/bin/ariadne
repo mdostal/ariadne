@@ -23,6 +23,8 @@
 // worker exits 1 instead of running bin/ariadne.js. Its workers also stay in the server's process group
 // (not detached), so the sandbox's `stop`, which signals only that group, ends them. Outside a sandbox
 // nothing changes.
+// Never export UIQ_SANDBOX_INSTANCE in a shell that runs the browser suite: Playwright would pass it to
+// the suite's server, and every 'done' measure job would then end failed (the safe direction).
 //
 // `queue add --name=value... --source=ui --json` (ui-crawl-progress) takes exactly the two argv shapes
 // /api/queue builds (resume: --set=<id>; new: --from-set=<id>; the named set's set.json gives the config
