@@ -11,7 +11,7 @@ import { expect, test } from "@playwright/test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CrawledLink } from "../app/components/CrawledLink";
-import { E2E_ROOT, E2E_RUNS, RUNS_SUMMARY } from "./env";
+import { E2E_ROOT, E2E_RUNS, E2E_SLOT, RUNS_SUMMARY } from "./env";
 import { armXss, expectNoXss, JS_URL, TEXT_PAYLOADS, XSS_SNAPSHOT_ID, XSS_STATE_ID, XSS_TARGET } from "./fixtures/hostile";
 import { axe, axeViolationsSoFar } from "./helpers";
 
@@ -42,7 +42,8 @@ function scratch(name: string): string {
 
 test.describe("e2e data (global setup)", () => {
   test("make-runs.ts crawled the fixture at desktop (set A's desktop member), maxStates 5, into $TMPDIR/ariadne-ui-e2e/runs", () => {
-    expect(E2E_RUNS).toBe(path.join(process.env.TMPDIR ?? "", "ariadne-ui-e2e", "runs"));
+    // Slot 1 (the default) keeps the root's old name; another slot's root carries its number (env.ts).
+    expect(E2E_RUNS).toBe(path.join(process.env.TMPDIR ?? "", E2E_SLOT === 1 ? "ariadne-ui-e2e" : `ariadne-ui-e2e-${E2E_SLOT}`, "runs"));
     const { fixture } = runsSummary();
     expect(fixture.id).toMatch(/^fixture-signed-out-desktop-\d{8}T\d{6}Z$/);
     expect(fixture.states).toBeGreaterThan(0);
