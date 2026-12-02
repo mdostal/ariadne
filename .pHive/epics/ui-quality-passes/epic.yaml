@@ -85,7 +85,7 @@ stories:
   - {id: simman-pr3-report-evidence, step: 2, complexity: high, depends_on: [simman-pr2-read-only], parallel: bounded-slice, title: "SimMan PR 3: --report, evidence per step, the build id, a viewport capture option and the skip-verify flag"}
   - {id: sandbox-build-by-sha, step: 2, complexity: medium, depends_on: [sandbox-start-fail-closed], parallel: bounded-slice, title: "build keyed by SHA, with its own stubs"}
   - {id: seed-worst-case-fixture, step: 2, complexity: medium, depends_on: [epic-base-and-timing, sandbox-start-fail-closed], parallel: bounded-slice, title: "A fixture that stresses every layout"}
-  - {id: sandbox-seed-freeze, step: 2, complexity: medium, depends_on: [sandbox-build-by-sha, seed-worst-case-fixture], parallel: bounded-slice, title: "A frozen, indexed and archived seed"}
+  - {id: sandbox-seed-freeze, step: 2, complexity: medium, depends_on: [sandbox-build-by-sha, seed-worst-case-fixture, view-manifest], parallel: bounded-slice, title: "A frozen, indexed and archived seed"}
   - {id: view-manifest, step: 2, complexity: medium, depends_on: [epic-base-and-timing], parallel: bounded-slice, title: "18 view entries, the sizes table, a loader and a schema test"}
   - {id: capture-route-views, step: 2, complexity: medium, depends_on: [simman-pr3-report-evidence, sandbox-seed-freeze, view-manifest], parallel: bounded-slice, title: "Scenario generator and capture runner; 15 route views, read-only, with no key"}
   - {id: sandbox-self-crawl, step: 2, complexity: medium, depends_on: [sandbox-seed-freeze], parallel: bounded-slice, title: "A snapshot of Ariadne's own UI from a look instance"}
