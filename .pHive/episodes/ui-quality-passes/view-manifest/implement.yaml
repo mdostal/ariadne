@@ -1,0 +1,13 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T03:03:26Z"
+artifacts:
+  - scenarios/ui-quality/sizes.yaml
+  - scenarios/ui-quality/views/*.yaml (18 files)
+  - scripts/ui-quality/manifest.ts
+  - package.json
+  - package-lock.json
+notes:
+  - "js-yaml pinned at 4.3.2, not the story's 4.2.0: npm audit reports 4.0.0 - 4.3.1 high (GHSA-52cp-r559-cp3m, GHSA-5p4m-2wfm-xmqj, GHSA-2883-xcg3-v3hh); 4.3.2 (published 2026-08-26) audits clean, and SEC MIN-3 requires a clean audit. SimMan's own pin 4.2.0 carries the same advisories."
+  - "@types/js-yaml 4.0.9 added at an exact version: js-yaml ships no types and typecheck needs them."
+  - "Loader smoke on the committed files: 18 entries; 66 size references valid; 59 page-state keys, 2 exception rules and 4 budget ids not yet checkable; route walk holds."

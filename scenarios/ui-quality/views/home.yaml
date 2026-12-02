@@ -1,0 +1,29 @@
+# Contract C1, one view of plan ui-quality-passes. Owner: view-manifest; from Step 6 this view's fix
+# story owns this file. Read only through scripts/ui-quality/manifest.ts. Personas are not listed here:
+# the rubric's applicability table (C2) alone says which persona sees which view.
+#
+# View: the crawl sets list (G1 view 1a).
+# Page states (brief rule (g)):
+# - loaded: the worst-case runs root. Its Stale, Not measured and Unfinished set badges show inside
+#   this one list, so they are not separate page states.
+# - Not listed because no seed can select them by route parameters: the empty state ("No crawl sets
+#   yet") and the error panel ("Could not read the runs root") need the whole runs root to be empty or
+#   unreadable. An instance started without a seed shows the empty state.
+# Rule (g) loading and the route-level error boundary: ui/app has no loading.tsx and no error.tsx at
+# 7567073, so neither is a page state here.
+# Checks left out: 4 (no sticky column; the members tables scroll as a whole) and 6 (no screenshot or
+# thumbnail). Tests: keyboard is gated by ui/e2e/keyboard/crawl-sets.spec.ts (a11y-keyboard-specs).
+schema: 1
+id: home
+kind: route
+source: ui/app/page.tsx
+route: /
+seed: worst-case
+page_states: { loaded: home.loaded }
+primary: ".set-panel"
+scroll_stops: [0, 0.5, 1]
+sizes: [desktop, phone, tablet, half-window]
+checks: [1, 2, 3, 5, 7, 8, 9, 10, 11]
+tests: [tree, modes, keyboard]
+exceptions: []
+budgets: []
