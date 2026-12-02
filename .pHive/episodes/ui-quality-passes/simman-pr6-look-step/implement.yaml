@@ -1,0 +1,15 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T22:10:00Z"
+artifacts:
+  - "simman:engine/scenario.mjs (look in ACT_KEYS; compileLook; loadScenario resolves a judging look's relative rubric/persona from the scenario folder; header comment)"
+  - "simman:engine/bindings.mjs (look in KNOWN_ACT_VALUES; lookArgsProblem; a look is refused as a setup primitive)"
+  - "simman:engine/flow-runner.mjs (look(): scrollToStop f x (scrollHeight - clientHeight), settle, re-apply, viewport screenshot, writeNew O_EXCL|O_NOFOLLOW 0600, viewport-size check; judgeLook per stored image with scroll_stop = index and condition = colour scheme, <index>.judge.json; judge calls counted in usage; look judged by its files, verdict never reads judge results; colorScheme into the context options, emulateMedia for a provided page)"
+  - "simman:engine/browser-context.mjs (COLOR_SCHEMES, parseColorScheme)"
+  - "simman:cli/run.mjs (--color-scheme; judge key asked only for a judging look; rubric/persona loaded before the browser)"
+  - "simman:cli/judge.mjs (PR 5 nit 10: readImage compares the opened descriptor's dev/ino with the checked path before and after the open, and /proc/self/fd path inside the root)"
+  - "simman:docs/overlay-schema.md, docs/judge.md, README.md, CHANGELOG.md"
+  - scenarios/ui-quality/smoke/simman-pr6-look-step.yaml
+  - "scripts/ui-quality/simman-smoke.ts (look steps, look-judge lint rule, --color-scheme repeatable: one run per scheme, checkLookImages, metric look_images)"
+  - "scripts/ui-quality/ledger.ts, judge-session.ts, simman-smoke.ts (PR 5 nit 9: usageProblem firstCalls; the 200-token floor counts first attempts only)"
+simman_commit: 84639adab3f31e64f7cc74ee8981f9c10984983e

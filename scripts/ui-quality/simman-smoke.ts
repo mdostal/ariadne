@@ -84,6 +84,16 @@
 //                        sent, and non-zero usage that is plausible (usageProblem, requests = calls + retries); its
 //                        measured tokens settle the line. The reservation is --judge-asks x 4 calls.
 //   --judge-asks <n>     Asks of that judgement (default 3, 1 to 5).
+// Story option (simman-pr6-look-step):
+//   --color-scheme light|dark  (repeatable) Run the scenario once per scheme, in this order, each with
+//                        `--color-scheme <scheme>` (the pinned usage must list the flag), into
+//                        captures/<scheme>/ and run-report-<scheme>.json. Every check of steps 3 and 4 holds for
+//                        each run; the images go to <out>/capture/<scheme>/ with condition <scheme>. Only for a
+//                        run that holds no key (no `vision` step, no --judge-persona).
+//   A `look` step (do: { look: <name>, stops: [...] }) stores <captures>/<name>/<index>.png, one per stop: each
+//   must exist, be exactly the device's viewport, and differ from the look's other images (a page that did not
+//   scroll gives identical images), and the folder must hold nothing else. The scenario lint refuses a look that
+//   names a rubric or a persona: a look run holds no key, and judging is done later on the stored images.
 // Exit codes: as judge-session.ts (0 ok, 1 refused, 2 usage, 3 no unattended key, 4 failed, 6 key in output,
 // 7 a sandbox process held a key, 128+n on a signal). Files: umask 077.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -92,7 +102,7 @@ import {
 } from 'node:fs';
 import { createServer, request, type Server } from 'node:http';
 import { hostname, userInfo } from 'node:os';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
@@ -159,6 +169,8 @@ export function lintScenario(rel: string, doc: unknown): LintFault[] {
       if (k === 'baseUrl') add('base-url', at);
       if ((k === 'storage_state' || k === 'storageState') && x !== null) add('storage-state', at);
       if (k === 'vision' && !VISION_ALLOWED.includes(rel)) add('vision-step', at);
+      // A look in a scenario-folder file only stores: it holds no key and reads no host file (simman-pr6-look-step).
+      if (k === 'look' && ['rubric', 'persona'].some((j) => Object.hasOwn(v as object, j))) add('look-judge', at);
       if (k === 'goto' && !GOTO_URL_ALLOWED.includes(rel)) {
         const isUrl = (typeof x === 'string' && /^[a-z][a-z0-9+.-]*:/i.test(x.trim()))
           || (x !== null && typeof x === 'object' && Object.hasOwn(x as object, 'url'));
@@ -332,7 +344,7 @@ export function checkPageOrigins(report: Record<string, unknown>, origins: reado
  */
 export function runArgs(o: {
   scenario: string; st: InstanceState; device: string; captures: string; usage: string; storageState: string | null; readOnly?: boolean;
-  report?: { file: string; buildId: string } | null; skipVerify?: boolean;
+  report?: { file: string; buildId: string } | null; skipVerify?: boolean; colorScheme?: string | null;
 }): string[] {
   const args = ['run', o.scenario, '--base-url', o.st.base_url, '--device', o.device, '--captures', o.captures, '--json'];
   if (o.storageState !== null) args.push('--storage-state', o.storageState);
@@ -340,6 +352,7 @@ export function runArgs(o: {
   if (/--allow-origin\b/.test(o.usage)) for (const origin of instanceOrigins(o.st)) args.push('--allow-origin', origin);
   if (o.report != null && /--report\b/.test(o.usage)) args.push('--report', o.report.file, '--build-id', o.report.buildId);
   if (o.skipVerify === true) args.push('--skip-verify');
+  if (o.colorScheme != null) args.push('--color-scheme', o.colorScheme);
   return args;
 }
 
@@ -405,7 +418,7 @@ export function checkUsage(report: Record<string, unknown>): void {
  * a native step but capture one verify, or none under --skip-verify.
  */
 export function impliedCalls(steps: readonly Step[], skipVerify = false): number {
-  return steps.reduce((n, s) => n + (s.act === 'vision' ? 2 : s.act === 'capture' || skipVerify ? 0 : 1), 0);
+  return steps.reduce((n, s) => n + (s.act === 'vision' ? 2 : s.act === 'capture' || s.act === 'look' || skipVerify ? 0 : 1), 0);
 }
 
 // usageProblem and MIN_INPUT_TOKENS_PER_CALL live in ledger.ts, shared with judge-session.ts (simman-pr5 review 1).
@@ -447,22 +460,46 @@ export function checkCaptureSize(png: Buffer, kind: 'viewport' | 'full', device:
   if (!ok) throw new Refusal('capture-size', `the ${kind} capture ${name}.png is ${got.width}x${got.height}, not ${kind === 'viewport' ? `${w}x${h}` : `${w} wide and at least ${h} tall`}`, EXIT.failed);
 }
 
-interface Step { act: string; path: string | null; name: string | null; viewport?: boolean }
-/** The acts of a scenario's steps (from `do`), with goto paths and capture names. */
+interface Step { act: string; path: string | null; name: string | null; viewport?: boolean; stops?: number }
+/** The acts of a scenario's steps (from `do`), with goto paths, capture and look names, and a look's stop count. */
 export function scenarioSteps(doc: unknown): Step[] {
   const steps = (doc as { steps?: unknown })?.steps;
   if (!Array.isArray(steps)) throw new Refusal('bad-scenario', 'the scenario has no steps');
   return steps.map((s) => {
     const d = ((s as { do?: unknown })?.do ?? {}) as Record<string, unknown>;
-    const act = Object.keys(d).find((k) => ['fill', 'tapRole', 'tapText', 'goto', 'wait', 'vision', 'capture'].includes(k)) ?? 'vision';
+    const act = Object.keys(d).find((k) => ['fill', 'tapRole', 'tapText', 'goto', 'wait', 'vision', 'capture', 'look'].includes(k)) ?? 'vision';
     const v = d[act];
     return {
       act,
       path: act === 'goto' && typeof v === 'string' ? v : null,
-      name: act === 'capture' ? (typeof v === 'string' ? v : String((v as { name?: unknown })?.name ?? '')) : null,
+      name: act === 'capture' || act === 'look' ? (typeof v === 'string' ? v : String((v as { name?: unknown })?.name ?? '')) : null,
       ...(act === 'capture' ? { viewport: d.viewport === true } : {}),
+      ...(act === 'look' ? { stops: Array.isArray(d.stops) ? d.stops.length : 0 } : {}),
     };
   });
+}
+
+/**
+ * [simman-pr6-look-step] The images of one look: <captures>/<name>/0.png to <stops - 1>.png, and nothing else in
+ * that folder; with more than one stop, no two alike (identical images mean the page did not scroll). Returns the
+ * files in stop order. Messages name a file, never its content.
+ */
+export function checkLookImages(captures: string, name: string, stops: number): string[] {
+  const dir = join(captures, name);
+  const want = Array.from({ length: stops }, (_, k) => `${k}.png`);
+  let got: string[] = [];
+  try {
+    got = readdirSync(dir).sort();
+  } catch {
+    throw new Refusal('no-capture', `the look ${name} stored no folder of images`, EXIT.failed);
+  }
+  if (stops < 1 || got.length !== want.length || ![...want].sort().every((n, i) => n === got[i])) {
+    throw new Refusal('look-images', `the look ${name} stored ${got.length} file(s), not exactly ${want.join(', ')}`, EXIT.failed);
+  }
+  const files = want.map((n) => join(dir, n));
+  const hashes = files.map((f) => sha256(readFileSync(f)));
+  if (new Set(hashes).size !== hashes.length) throw new Refusal('look-not-scrolled', `two images of the look ${name} are identical: the page did not move between stops`, EXIT.failed);
+  return files;
 }
 
 /**
@@ -472,7 +509,8 @@ export function scenarioSteps(doc: unknown): Step[] {
  */
 export const VISION_STEP_CALLS = 3 * 3 + 1;
 /** A native step's worst case is one verify, or none under --skip-verify. */
-const callsOfAct = (act: string, skipVerify = false): number => (act === 'capture' ? 0 : act === 'vision' ? VISION_STEP_CALLS : skipVerify ? 0 : 1);
+// A look is judged by its files, never verified, and the lint refuses one that judges: no call.
+const callsOfAct = (act: string, skipVerify = false): number => (act === 'capture' || act === 'look' ? 0 : act === 'vision' ? VISION_STEP_CALLS : skipVerify ? 0 : 1);
 export const callsOf = (steps: readonly Step[], skipVerify = false): number => steps.reduce((n, s) => n + callsOfAct(s.act, skipVerify), 0);
 
 /**
@@ -608,7 +646,7 @@ export interface SmokeParams {
   story: string; mode: string; scenario: string; simman: string; candidate: string; device: string; out: string;
   keyRef: string | null; state: string | null; index: string | null; storageState: string | null; keepInstance: boolean;
   readOnly?: boolean; runningJob?: string | null; expectBlocked?: string[]; foreignListener?: boolean; expectUsage?: boolean;
-  judgePersona?: string | null; judgeAsks?: number;
+  judgePersona?: string | null; judgeAsks?: number; colorSchemes?: string[];
 }
 
 /** The rubric a judging smoke run judges against (simman-pr5-judge-stored-image). */
@@ -693,6 +731,13 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     if (p.foreignListener !== true && foreignStepIndex(doc) !== null) throw new Refusal('usage', `the scenario names ${LISTENER_PLACEHOLDER}: pass --foreign-listener`, EXIT.usage);
     const judging = p.judgePersona != null;
     const judgeAsks = p.judgeAsks ?? 3;
+    const colorSchemes = p.colorSchemes ?? [];
+    if (colorSchemes.some((x) => x !== 'light' && x !== 'dark') || new Set(colorSchemes).size !== colorSchemes.length) {
+      throw new Refusal('usage', '--color-scheme is light or dark, each at most once', EXIT.usage);
+    }
+    if (colorSchemes.length > 0 && (judging || steps.some((x) => x.act === 'vision'))) {
+      throw new Refusal('usage', '--color-scheme needs a run that holds no key (no vision step, no --judge-persona)', EXIT.usage);
+    }
     if (judging) {
       if (!Number.isInteger(judgeAsks) || judgeAsks < 1 || judgeAsks > 5) throw new Refusal('usage', '--judge-asks is 1 to 5', EXIT.usage);
       if (steps.some((x) => x.act === 'vision')) throw new Refusal('usage', '--judge-persona needs a scenario with no vision step (one key-holding child at a time)', EXIT.usage);
@@ -771,6 +816,8 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     }
     if (judging && !JUDGE_USAGE_RE.test(usage)) throw new Refusal('judge-unsupported', 'the pinned SimMan\'s usage does not list `simman judge` with C4\'s command line', EXIT.refused);
     if (judging && needsKey) throw new Refusal('usage', '--judge-persona needs a run that holds no key', EXIT.usage);
+    if (colorSchemes.length > 0 && !/--color-scheme\b/.test(usage)) throw new Refusal('color-scheme-unsupported', 'the pinned SimMan\'s usage does not list --color-scheme', EXIT.refused);
+    if (colorSchemes.length > 0 && needsKey) throw new Refusal('usage', '--color-scheme needs a run that holds no key', EXIT.usage);
 
     // From SimMan PR 3 on every run gets --skip-verify: native steps make no model call, a vision step is
     // still verified.
@@ -791,9 +838,9 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
       deps.say(`step 5: reserved USD ${res.line.usd.toFixed(4)} (${reserved} worst-case calls)`);
     }
 
-    // 3. the scenario
-    const captures = join(s.dir, 'captures');
-    mkdirSync(captures, { mode: 0o700 });
+    // 3. the scenario: once, or once per --color-scheme (simman-pr6-look-step), each run into its own captures folder
+    // and run report. Every check of step 4 holds for each run.
+    const schemes: (string | null)[] = colorSchemes.length > 0 ? colorSchemes : [null];
     // [SEC MAJ-1] The listener and the scratch copy of the scenario that names its port.
     let scenarioFile = p.scenario;
     if (foreignStep !== null) {
@@ -803,115 +850,129 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
       writeFileSync(scenarioFile, readFileSync(p.scenario, 'utf8').split(LISTENER_PLACEHOLDER).join(port), { mode: 0o600, flag: 'wx' });
       record.foreign_listener = { step: foreignStep };
     }
-    const reportFile = join(s.dir, 'run-report.json');
-    const args = runArgs({
-      scenario: scenarioFile, st, device: p.device, captures, usage, storageState: storage, readOnly,
-      report: hasReport ? { file: reportFile, buildId: p.candidate } : null, skipVerify,
-    });
-    record.run_flags = args.filter((a) => a.startsWith('--'));
     // The key first: a run whose key cannot be resolved made no call and settles calls 0. Once it is held,
     // the reservation's worst case is charged before the run, so a run that ends without a report that
     // accounts for every step settles at that worst case.
     if ((needsKey || judging) && p.keyRef !== null) await resolveKey(s, 'google', p.keyRef);
     if (s.reservation) s.reservation.calls = reserved;
-    const run = await runChild(s, { label: 'run', worktree: wt, args, provider: needsKey ? 'google' : null, keyRef: p.keyRef, instance: st, timeoutMs: 900_000 });
-    record.run = { exit: run.code, seconds: Number(run.seconds.toFixed(2)), env_checks: s.envChecks };
-    deps.say(`step 3: simman run exited ${run.code} in ${run.seconds.toFixed(1)} s`);
-
-    // 4. succeeded?
-    // Read through the checked reader: a key the child wrote in escaped form fails the run here.
-    const parsed = readChildJson(s, run.stdout);
-    // The calls the report accounts for (worst case per step). They settle an estimated line only on success:
-    // until then the reservation keeps its whole worst case, which any refusal settles (review round 2).
-    const counted = reportCalls(parsed, steps, skipVerify);
-    if (parsed === null) throw new Refusal('bad-report', 'simman run printed no JSON report', EXIT.failed);
-    const report: Record<string, unknown> = parsed;
-    record.report = { flowPassed: report.flowPassed, stepsPassed: report.stepsPassed, model: report.model };
-    // Runner messages name a report field, never its value.
-    if (run.code !== 0 || report.flowPassed !== true) throw new Refusal('run-failed', `simman run exited ${run.code}, or the report's field flowPassed is not true`, EXIT.failed);
-    // [SEC MAJ-1] Every step's page_origin: from the run report file once SimMan writes one (stdout does not
-    // carry it), else from stdout while it is optional.
-    if (hasReport) {
-      const runReport = checkRunReport(readChildJson(s, reportFile), p.candidate, basename(reportFile));
-      // [review fix 1] The report's usage is a claim from the child. It settles the line (estimated false) only
-      // when it is plausible and, below, only once every check has passed. Usage that is not plausible settles
-      // the whole reservation (the worst case it allowed) and fails the run; until the end, any refusal settles
-      // at the worst case too.
-      const used = reportUsage(runReport);
-      const priced = measuredModel(runReport);
-      record.usage = used;
-      if (used !== null && s.reservation) {
-        const problem = usageProblem(used, { minCalls: impliedCalls(steps, skipVerify), maxCalls: reserved, maxUsd: reservedUsd, model: priced });
-        if (problem !== null) {
-          s.reservation.calls = reserved;
-          record.usage_problem = problem;
-          if (p.expectUsage === true) checkUsage(runReport);
-          throw new Refusal('implausible-usage', `the field usage of the run report is not plausible (${problem}); settled at the reservation`, EXIT.failed);
-        }
-        if (counted !== null && priced !== null) measured = { usage: used, model: priced, usd: priceOf(priced, used.input_tokens, used.output_tokens) ?? reservedUsd };
-      }
-      if (p.expectUsage === true) checkUsage(runReport);
-      checkPageOrigins(runReport, instanceOrigins(st), true);
-      const rsteps = Array.isArray(runReport.steps) ? (runReport.steps as Record<string, unknown>[]) : [];
-      record.run_report = { simman_sha: 'the candidate', result: runReport.result, read_only: runReport.read_only, skip_verify: runReport.skip_verify, steps: rsteps.length, step_images: rsteps.filter((x) => typeof x?.screenshot === 'string').length };
-      if (rsteps.length !== steps.length) throw new Refusal('bad-run-report', `the run report has ${rsteps.length} step(s), the scenario ${steps.length}`, EXIT.failed);
-    } else {
-      checkPageOrigins(report, instanceOrigins(st), false);
-    }
-    // The story's own checks: the expected writes were blocked; the foreign navigation was blocked and never
-    // reached its listener; under --read-only on an act instance no write spawned the stub; the job is still running.
-    record.blocked = blockedOf(report).map((b) => ({ method: b.method, i: b.i, path: pathOf(String(b.url)), same_origin: originOf(String(b.url)) === new URL(st.base_url).origin }));
-    checkExpectedBlocked(report, st.base_url, expectBlocked);
-    if (listener !== null && foreignStep !== null) {
-      record.foreign_listener = { step: foreignStep, hits: listener.hits() };
-      checkForeignBlocked(report, listener.origin, foreignStep, listener.hits());
-    }
-    if (readOnly && st.mode === 'act') {
-      const lines = stubLogLines(st.instance);
-      record.stub_log_lines = lines;
-      if (lines !== 0) throw new Refusal('write-reached-server', `the e2e stub's log holds ${lines} line(s) after a --read-only run`, EXIT.failed);
-    }
-    if (p.runningJob != null) {
-      let state: unknown = null;
-      try {
-        state = (JSON.parse(readFileSync(join(st.instance, jobFileRel(p.runningJob)), 'utf8')) as { state?: unknown }).state;
-      } catch {
-        // unreadable
-      }
-      record.job_state_after = state;
-      if (state !== 'running') throw new Refusal('job-changed', 'the running-job file no longer reads state running', EXIT.failed);
-    }
-    if (st.mode === 'look') await checkState(stateFile, deps, false);
     const deny = denyStrings(deps.repoRoot);
     const capDir = join(p.out, 'capture');
-    const shots: { name: string; path: string; file: string; kind: 'viewport' | 'full' }[] = [];
-    let lastPath = '/';
-    for (const step of steps) {
-      if (step.act === 'goto' && step.path?.startsWith('/')) lastPath = step.path;
-      if (step.act !== 'capture' || !step.name) continue;
-      const png = join(captures, `${step.name}.png`);
-      if (!existsSync(png)) throw new Refusal('no-capture', `the capture ${step.name}.png was not written`, EXIT.failed);
-      const kind = step.viewport === true ? 'viewport' : 'full';
-      // The image kinds of C5 exist from the SimMan that writes a run report on.
-      if (hasReport) checkCaptureSize(readFileSync(png), kind, p.device, step.name);
-      const hits = await pageTextCheck(new URL(lastPath, st.base_url).href, deny);
-      if (hits.length > 0) {
-        rmSync(png, { force: true });
-        throw new Refusal('page-text-denied', `the page ${lastPath} shows ${hits.length} denied string(s); its image was deleted`, EXIT.failed);
+    const shots: { name: string; path: string; file: string; kind: 'viewport' | 'full'; condition: string | null; stop: number | null; rel: string }[] = [];
+    let counted: number | null = null;
+    const runs: Record<string, unknown>[] = [];
+    mkdirSync(join(s.dir, 'captures'), { mode: 0o700 });
+    for (const scheme of schemes) {
+      const captures = scheme === null ? join(s.dir, 'captures') : join(s.dir, 'captures', scheme);
+      if (scheme !== null) mkdirSync(captures, { mode: 0o700 });
+      const reportFile = join(s.dir, scheme === null ? 'run-report.json' : `run-report-${scheme}.json`);
+      const args = runArgs({
+        scenario: scenarioFile, st, device: p.device, captures, usage, storageState: storage, readOnly,
+        report: hasReport ? { file: reportFile, buildId: p.candidate } : null, skipVerify, colorScheme: scheme,
+      });
+      if (record.run_flags === undefined) record.run_flags = args.filter((a) => a.startsWith('--'));
+      const label = scheme === null ? 'run' : `run-${scheme}`;
+      const run = await runChild(s, { label, worktree: wt, args, provider: needsKey ? 'google' : null, keyRef: p.keyRef, instance: st, timeoutMs: 900_000 });
+      record.run = { exit: run.code, seconds: Number(run.seconds.toFixed(2)), env_checks: s.envChecks, ...(scheme === null ? {} : { color_scheme: scheme }) };
+      runs.push(record.run as Record<string, unknown>);
+      deps.say(`step 3: simman run${scheme === null ? '' : ` --color-scheme ${scheme}`} exited ${run.code} in ${run.seconds.toFixed(1)} s`);
+
+      // 4. succeeded?
+      // Read through the checked reader: a key the child wrote in escaped form fails the run here.
+      const parsed = readChildJson(s, run.stdout);
+      // The calls the report accounts for (worst case per step). They settle an estimated line only on success:
+      // until then the reservation keeps its whole worst case, which any refusal settles (review round 2).
+      counted = reportCalls(parsed, steps, skipVerify);
+      if (parsed === null) throw new Refusal('bad-report', 'simman run printed no JSON report', EXIT.failed);
+      const report: Record<string, unknown> = parsed;
+      record.report = { flowPassed: report.flowPassed, stepsPassed: report.stepsPassed, model: report.model };
+      // Runner messages name a report field, never its value.
+      if (run.code !== 0 || report.flowPassed !== true) throw new Refusal('run-failed', `simman run exited ${run.code}, or the report's field flowPassed is not true`, EXIT.failed);
+      // [SEC MAJ-1] Every step's page_origin: from the run report file once SimMan writes one (stdout does not
+      // carry it), else from stdout while it is optional.
+      if (hasReport) {
+        const runReport = checkRunReport(readChildJson(s, reportFile), p.candidate, basename(reportFile));
+        // [review fix 1] The report's usage is a claim from the child. It settles the line (estimated false) only
+        // when it is plausible and, below, only once every check has passed. Usage that is not plausible settles
+        // the whole reservation (the worst case it allowed) and fails the run; until the end, any refusal settles
+        // at the worst case too.
+        const used = reportUsage(runReport);
+        const priced = measuredModel(runReport);
+        record.usage = used;
+        if (used !== null && s.reservation) {
+          const problem = usageProblem(used, { minCalls: impliedCalls(steps, skipVerify), maxCalls: reserved, maxUsd: reservedUsd, model: priced });
+          if (problem !== null) {
+            s.reservation.calls = reserved;
+            record.usage_problem = problem;
+            if (p.expectUsage === true) checkUsage(runReport);
+            throw new Refusal('implausible-usage', `the field usage of the run report is not plausible (${problem}); settled at the reservation`, EXIT.failed);
+          }
+          if (counted !== null && priced !== null) measured = { usage: used, model: priced, usd: priceOf(priced, used.input_tokens, used.output_tokens) ?? reservedUsd };
+        }
+        if (p.expectUsage === true) checkUsage(runReport);
+        checkPageOrigins(runReport, instanceOrigins(st), true);
+        const rsteps = Array.isArray(runReport.steps) ? (runReport.steps as Record<string, unknown>[]) : [];
+        record.run_report = { simman_sha: 'the candidate', result: runReport.result, read_only: runReport.read_only, skip_verify: runReport.skip_verify, steps: rsteps.length, step_images: rsteps.filter((x) => typeof x?.screenshot === 'string').length };
+        if (rsteps.length !== steps.length) throw new Refusal('bad-run-report', `the run report has ${rsteps.length} step(s), the scenario ${steps.length}`, EXIT.failed);
+      } else {
+        checkPageOrigins(report, instanceOrigins(st), false);
       }
-      shots.push({ name: step.name, path: lastPath, file: png, kind });
+      // The story's own checks: the expected writes were blocked; the foreign navigation was blocked and never
+      // reached its listener; under --read-only on an act instance no write spawned the stub; the job is still running.
+      record.blocked = blockedOf(report).map((b) => ({ method: b.method, i: b.i, path: pathOf(String(b.url)), same_origin: originOf(String(b.url)) === new URL(st.base_url).origin }));
+      checkExpectedBlocked(report, st.base_url, expectBlocked);
+      if (listener !== null && foreignStep !== null) {
+        record.foreign_listener = { step: foreignStep, hits: listener.hits() };
+        checkForeignBlocked(report, listener.origin, foreignStep, listener.hits());
+      }
+      if (readOnly && st.mode === 'act') {
+        const lines = stubLogLines(st.instance);
+        record.stub_log_lines = lines;
+        if (lines !== 0) throw new Refusal('write-reached-server', `the e2e stub's log holds ${lines} line(s) after a --read-only run`, EXIT.failed);
+      }
+      if (p.runningJob != null) {
+        let state: unknown = null;
+        try {
+          state = (JSON.parse(readFileSync(join(st.instance, jobFileRel(p.runningJob)), 'utf8')) as { state?: unknown }).state;
+        } catch {
+          // unreadable
+        }
+        record.job_state_after = state;
+        if (state !== 'running') throw new Refusal('job-changed', 'the running-job file no longer reads state running', EXIT.failed);
+      }
+      if (st.mode === 'look') await checkState(stateFile, deps, false);
+      let lastPath = '/';
+      const sub = scheme === null ? '' : `${scheme}/`;
+      for (const step of steps) {
+        if (step.act === 'goto' && step.path?.startsWith('/')) lastPath = step.path;
+        if ((step.act !== 'capture' && step.act !== 'look') || !step.name) continue;
+        const found = step.act === 'capture'
+          ? [{ file: join(captures, `${step.name}.png`), rel: `${sub}${step.name}.png`, stop: null as number | null, kind: (step.viewport === true ? 'viewport' : 'full') as 'viewport' | 'full' }]
+          : checkLookImages(captures, step.name, step.stops ?? 0).map((file, k) => ({ file, rel: `${sub}${step.name}/${k}.png`, stop: k as number | null, kind: 'viewport' as const }));
+        for (const x of found) {
+          if (!existsSync(x.file)) throw new Refusal('no-capture', `the capture ${x.rel} was not written`, EXIT.failed);
+          // The image kinds of C5 exist from the SimMan that writes a run report on.
+          if (hasReport) checkCaptureSize(readFileSync(x.file), x.kind, p.device, x.rel.replace(/\.png$/, ''));
+        }
+        const hits = await pageTextCheck(new URL(lastPath, st.base_url).href, deny);
+        if (hits.length > 0) {
+          for (const x of found) rmSync(x.file, { force: true });
+          throw new Refusal('page-text-denied', `the page ${lastPath} shows ${hits.length} denied string(s); its image was deleted`, EXIT.failed);
+        }
+        for (const x of found) shots.push({ name: step.name, path: lastPath, file: x.file, kind: x.kind, condition: scheme, stop: x.stop, rel: x.rel });
+      }
     }
+    if (runs.length > 1) record.runs = runs;
     if (shots.length === 0) throw new Refusal('no-capture', 'the scenario captured no image', EXIT.failed);
 
     // the images and their capture index
     mkdirSync(capDir, { recursive: true, mode: 0o700 });
     const size = sizeIdOf(p.device);
     const entries = shots.map((x) => {
-      const relPath = `${x.name}.png`;
-      const dest = join(capDir, relPath);
+      const dest = join(capDir, x.rel);
+      mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
       writeFileSync(dest, readFileSync(x.file), { mode: 0o600 });
       images.push(dest);
-      return { path: relPath, sha256: sha256(readFileSync(dest)), kind: x.kind, view: x.name, route: x.path, page_state: 'loaded', size, condition: 'light', scroll_stop: null };
+      return { path: x.rel, sha256: sha256(readFileSync(dest)), kind: x.kind, view: x.name, route: x.path, page_state: 'loaded', size, condition: x.condition ?? 'light', scroll_stop: x.stop };
     });
     const index = {
       schema: 1, build_sha: null, seed_id: st.seed_id, simman_sha: p.candidate, captured_at: new Date().toISOString(),
@@ -921,6 +982,10 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
     writeFileSync(`${indexOut}.tmp`, `${JSON.stringify(index, null, 2)}\n`, { mode: 0o600 });
     renameSync(`${indexOut}.tmp`, indexOut);
     record.images = entries;
+    // The story metric (simman.images_per_view_page_state): images per look step and colour scheme.
+    if (steps.some((x) => x.act === 'look')) {
+      record.look_images = Object.fromEntries(schemes.map((sc) => [sc ?? 'none', entries.filter((e) => e.condition === (sc ?? 'light') && e.scroll_stop !== null).length]));
+    }
 
     // 4b. [simman-pr5-judge-stored-image] Judge the first viewport image with `simman judge`, holding the key.
     let judgeCalls: number | null = null;
@@ -961,7 +1026,7 @@ export async function runSmoke(p: SmokeParams, deps: SmokeDeps): Promise<SmokeRe
         if (s.reservation) s.reservation.calls = reserved;
         throw new Refusal('no-usage', 'the field usage of the judge report does not show a call with input and output tokens', EXIT.failed);
       }
-      const problem = usageProblem(used, { minCalls: 1, maxCalls: reserved, maxUsd: reservedUsd, model: priced });
+      const problem = usageProblem({ ...used, firstCalls: u.calls }, { minCalls: 1, maxCalls: reserved, maxUsd: reservedUsd, model: priced });
       if (problem !== null) {
         if (s.reservation) s.reservation.calls = reserved;
         record.usage_problem = problem;
@@ -1032,7 +1097,7 @@ export const USAGE = `usage: simman-smoke.ts --story <id> --mode look|act --scen
   --device <WxH[@scale][,touch]> --out <folder> [--key-ref <vault entry>] [--state <state.json>]
   [--index <index.json>] [--storage-state <file>] [--keep-instance]
   [--read-only] [--running-job <job id>] [--expect-blocked '<METHOD> <path>']... [--foreign-listener] [--expect-usage]
-  [--judge-persona <file>] [--judge-asks <n>]`;
+  [--judge-persona <file>] [--judge-asks <n>] [--color-scheme light|dark]...`;
 
 export function parseSmokeArgs(argv: readonly string[]): SmokeParams {
   let parsed;
@@ -1045,7 +1110,7 @@ export function parseSmokeArgs(argv: readonly string[]): SmokeParams {
         state: { type: 'string' }, index: { type: 'string' }, 'storage-state': { type: 'string' }, 'keep-instance': { type: 'boolean' },
         'read-only': { type: 'boolean' }, 'running-job': { type: 'string' }, 'expect-blocked': { type: 'string', multiple: true },
         'foreign-listener': { type: 'boolean' }, 'expect-usage': { type: 'boolean' },
-        'judge-persona': { type: 'string' }, 'judge-asks': { type: 'string' },
+        'judge-persona': { type: 'string' }, 'judge-asks': { type: 'string' }, 'color-scheme': { type: 'string', multiple: true },
       },
     });
   } catch (e) {
@@ -1062,6 +1127,7 @@ export function parseSmokeArgs(argv: readonly string[]): SmokeParams {
     readOnly: v['read-only'] === true, runningJob: v['running-job'] ?? null, expectBlocked: v['expect-blocked'] ?? [],
     foreignListener: v['foreign-listener'] === true, expectUsage: v['expect-usage'] === true,
     judgePersona: abs(v['judge-persona']), judgeAsks: v['judge-asks'] === undefined ? 3 : Number(v['judge-asks']),
+    colorSchemes: v['color-scheme'] ?? [],
   };
 }
 

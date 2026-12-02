@@ -36,6 +36,7 @@ import {
   canaryPassed, checkCaptureSize, checkPageOrigins, checkPinMove, checkRunReport, deniedIn, instanceOrigins, jobFileRel, pageTextCheck, parseExpectBlocked,
   pngSize, reportCalls, runArgs, scenarioSteps, VISION_STEP_CALLS, writeRunningJob,
   callsOf, checkUsage, impliedCalls, measuredModel, MIN_INPUT_TOKENS_PER_CALL, reportUsage, usageProblem, JUDGE_USAGE_RE, lintScenario,
+  checkLookImages, parseSmokeArgs,
 } from '../scripts/ui-quality/simman-smoke.ts';
 import {
   LINE_KEYS, LedgerError, ledgerSum, parseLine, priceOf, readLimits, reserve, settle, sumLines, writeCopy, type LedgerPaths,
@@ -1165,6 +1166,32 @@ else if (argv[0] === "judge") {
     { i: 0, how: "native", acted: true, pass: true }, { i: 1, how: "native", acted: true, pass: true, capture: path.join(cap, "home-viewport.png") },
     { i: 2, how: "native", acted: true, pass: true, capture: path.join(cap, "home-full.png") }] }) + "\\n");
   done(0);
+} else if (argv[0] === "run" && c.pr6) {
+  // simman-pr6-look-step: a goto and one look with three stops, per --color-scheme; the run report has two steps.
+  const at = (f) => argv[argv.indexOf(f) + 1];
+  const cap = at("--captures");
+  const scheme = argv.includes("--color-scheme") ? at("--color-scheme") : "none";
+  const [w, h] = at("--device").split("x").map((n) => parseInt(n, 10));
+  const png = (pw, ph, tag) => { const b = Buffer.alloc(40); Buffer.from("89504e470d0a1a0a0000000d49484452", "hex").copy(b); b.writeUInt32BE(pw, 16); b.writeUInt32BE(ph, 20); b.write(String(tag).slice(0, 16), 24); return b; };
+  const dir = path.join(cap, "states-table");
+  fs.mkdirSync(dir, { recursive: true });
+  const fail = c.pr6.failScheme === scheme;
+  for (let k = 0; k < 3; k++) {
+    if (c.pr6.missing === k) continue;
+    const size = c.pr6.size || [w, h];
+    fs.writeFileSync(path.join(dir, k + ".png"), png(size[0], size[1], c.pr6.same ? "same" : scheme + "-" + k));
+  }
+  if (c.pr6.extra) fs.writeFileSync(path.join(dir, "0.judge.json"), "{}");
+  const origin = new URL(at("--base-url")).origin;
+  const file = at("--report");
+  fs.mkdirSync(file + ".steps", { mode: 0o700 });
+  const step = (action) => ({ action, result: fail ? "fail" : "pass", basis: "native-act", screenshot: null, page_origin: origin, console: [], page_errors: [], failed_requests: [], blocked: [], timing_ms: 5 });
+  fs.writeFileSync(file, JSON.stringify({ schema: 1, scenario: "smoke-pr6-look-step", result: fail ? "fail" : "pass", simman_sha: at("--build-id"),
+    models: { grounding: "gemini-2.5-flash", verify: "gemini-2.5-flash", synth: "gemini-2.5-flash", judge: "gemini-2.5-flash" }, device: at("--device"), read_only: argv.includes("--read-only"),
+    skip_verify: argv.includes("--skip-verify"), steps: [step("Open the states table"), step("Look at the states table")] }), { mode: 0o600 });
+  process.stdout.write(JSON.stringify({ scenario: "smoke-pr6-look-step", flowPassed: !fail, stepsPassed: fail ? "1/2" : "2/2", steps: [
+    { i: 0, how: "native", acted: true, pass: true }, { i: 1, how: "native", acted: true, pass: !fail, look: { images: [0, 1, 2].map((k) => path.join(dir, k + ".png")) } }] }) + "\\n");
+  done(fail ? 1 : 0);
 } else if (argv[0] === "run" && c.pr4) {
   // simman-pr4-provider-shape-judge-role: a goto, one vision step and a viewport capture; the run report carries usage.
   const at = (f) => argv[argv.indexOf(f) + 1];
@@ -2472,6 +2499,22 @@ catch (e) { console.log(e.rule); }`;
       assert.equal(usageProblem({ calls: 2, input_tokens: 400, output_tokens: 10 }, o), null);
     });
 
+    test('[simman-pr6-look-step, PR 5 review nit 9] usageProblem: the input-token floor counts first attempts only, when they are given', () => {
+      const o = { minCalls: 1, maxCalls: 20, maxUsd: 1.2, model: 'gemini-2.5-flash' };
+      // A heavily throttled image: 5 asks, 15 retries after 429s (no tokens), 300 input tokens per success.
+      const throttled = { calls: 20, input_tokens: 1500, output_tokens: 100 };
+      assert.match(String(usageProblem(throttled, o)), /fewer than 200 input tokens per call/, 'without firstCalls every request counts, as before');
+      assert.equal(usageProblem({ ...throttled, firstCalls: 5 }, o), null);
+      assert.match(String(usageProblem({ ...throttled, input_tokens: 999, firstCalls: 5 }, o)), /fewer than 200 input tokens per call/);
+      // firstCalls is a whole number from 1 to calls (0 only with no calls).
+      for (const firstCalls of [0, 21, 2.5, -1, Number.NaN]) {
+        assert.match(String(usageProblem({ ...throttled, firstCalls }, o)), /first attempts/, String(firstCalls));
+      }
+      assert.equal(usageProblem({ calls: 0, input_tokens: 0, output_tokens: 0, firstCalls: 0 }, { ...o, minCalls: 0 }), null);
+      // The cap still counts every request.
+      assert.match(String(usageProblem({ calls: 21, firstCalls: 5, input_tokens: 5000, output_tokens: 10 }, o)), /more calls/);
+    });
+
     /** The settled line of the newest smoke session, its reservation, and the ledger sum after it. */
     const settledOf = (): { reserved: ReturnType<typeof parseLine>; settled: ReturnType<typeof parseLine>; sum: number } => {
       const sid = String(readJson(join(newest(), 'smoke.json')).session_id);
@@ -2679,6 +2722,24 @@ catch (e) { console.log(e.rule); }`;
       setControl({});
     });
 
+    test('[simman-pr6-look-step, PR 5 review nit 9] judge-session: a throttled image (5 calls, 15 token-less retries) settles measured; the floor counts first attempts', async () => {
+      setControl({ judgeUsage: { calls: 5, retries: 15, input_tokens: 1500, output_tokens: 100 } });
+      writeIndex(ANY_CONTENT);
+      const r = await runRunner('judge', judgeArgs());
+      assert.equal(r.status, 0, r.stderr);
+      const dir = newest();
+      assert.deepEqual(readdirSync(dir).filter((n) => /^judge-\d+\.json$/.test(n)), ['judge-0.json']);
+      const settled = ledgerText().trim().split('\n').map(parseLine).filter((l) => l.session_id === dir.split('/').pop() && l.phase === 'settled')[0];
+      assert.deepEqual([settled.calls, settled.input_tokens, settled.output_tokens, settled.estimated], [20, 1500, 100, false]);
+      // Below 200 input tokens per first attempt the worst case still stands.
+      setControl({ judgeUsage: { calls: 5, retries: 15, input_tokens: 999, output_tokens: 100 } });
+      writeIndex(ANY_CONTENT);
+      const low = await runRunner('judge', judgeArgs());
+      assert.notEqual(low.status, 0);
+      assert.match(low.stderr, /not plausible \(fewer than 200 input tokens per call\)/);
+      setControl({});
+    });
+
     test('[review 3] judge-session refuses --asks below 3 before anything runs', async () => {
       clearProbes();
       for (const asks of ['1', '2']) {
@@ -2762,6 +2823,150 @@ catch (e) { console.log(e.rule); }`;
       const v = await runRunner('smoke', pr5Args().map((a) => (a === scen ? vision : a)));
       assert.equal(v.status, EXIT.usage);
       assert.match(v.stderr, /--judge-persona needs a scenario with no vision step/);
+      assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`);
+      writeFileSync(pinFile, `${candidate}\n`);
+      setControl({});
+    });
+  });
+
+  // ------------------------------------------------------------------------------------ simman-pr6-look-step
+
+  describe('simman-pr6-look-step: look images, one run per colour scheme, and the six-image smoke run', () => {
+    const STORY = 'simman-pr6-look-step';
+    const rel = `scenarios/ui-quality/smoke/${STORY}.yaml`;
+    const scen = join(UIQ_REPO, rel);
+    const pinFile = join(UIQ_REPO, 'scenarios', 'ui-quality', 'simman.pin');
+    const USAGE_PR6 = 'usage: simman run <scenario> [--read-only] [--allow-origin <origin>] [--report <file>] [--build-id <id>] [--skip-verify] [--color-scheme <light|dark>] [--json]\n';
+    const pr6Args = (extra: string[] = []): string[] => ['--story', STORY, '--mode', 'look', '--scenario', scen, '--simman', UIQ_WT, '--candidate', candidate,
+      '--device', '1440x900', '--out', UIQ_OUT, '--color-scheme', 'light', '--color-scheme', 'dark', ...extra];
+    const runProbes = (): Record<string, unknown>[] => probes().filter((p) => (p.argv as string[])[0] === 'run');
+    const header = (w: number, h: number, tag: string): Buffer => {
+      const b = Buffer.alloc(40);
+      Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').copy(b);
+      b.writeUInt32BE(w, 16);
+      b.writeUInt32BE(h, 20);
+      b.write(tag, 24);
+      return b;
+    };
+    before(() => {
+      mkdirSync(dirname(scen), { recursive: true });
+      copyFileSync(join(REPO, rel), scen);
+    });
+
+    test('[AC 1, C1] the scenario is a goto and one look with stops 0, 0.5 and 1; the lint passes it and refuses a judging look', () => {
+      const doc = readYaml(join(REPO, rel));
+      assert.deepEqual(lintScenario(rel, doc), []);
+      const steps = scenarioSteps(doc);
+      assert.deepEqual(steps.map((x) => [x.act, x.name, x.stops]), [['goto', null, undefined], ['look', 'states-table', 3]]);
+      assert.equal(((doc as { steps: { do: { stops: number[] } }[] }).steps[1].do.stops).join(','), '0,0.5,1');
+      // A look stores: no call, under --skip-verify or not.
+      assert.equal(impliedCalls(steps, true), 0);
+      assert.equal(callsOf(steps, true), 0);
+      assert.equal(callsOf([{ act: 'look', path: null, name: 'x', stops: 3 }], false), 0);
+      // The lint refuses a look that names a rubric or a persona (it would hold a key and read host files).
+      for (const extra of [{ rubric: 'r.yaml' }, { persona: 'p.yaml' }, { rubric: 'r.yaml', persona: 'p.yaml', view: 'home', page_state: 'loaded' }]) {
+        const bad = { id: 'x', steps: [{ action: 'a', expected: 'b', do: { look: 'home', stops: [0], ...extra } }] };
+        assert.deepEqual(lintScenario('scenarios/ui-quality/x.yaml', bad).map((f) => f.rule), ['look-judge'], JSON.stringify(extra));
+      }
+    });
+
+    test('[C17] runArgs passes --color-scheme; parseSmokeArgs takes it repeatably', () => {
+      const st: InstanceState = { file: '', instance: '', base_url: 'http://127.0.0.1:3311', port: 3311, pid: 1, pgid: 1, mode: 'look', data: 'fixture', content_sha256: '', seed_id: null, viewer_url: null, guide_url: null, guide_host_url: null };
+      const args = runArgs({ scenario: 's.yaml', st, device: '1440x900', captures: '/c', usage: USAGE_PR6, storageState: null, readOnly: true, report: { file: '/r/run-report-dark.json', buildId: candidate }, skipVerify: true, colorScheme: 'dark' });
+      assert.deepEqual(args.slice(-2), ['--color-scheme', 'dark']);
+      assert.ok(!runArgs({ scenario: 's.yaml', st, device: '1440x900', captures: '/c', usage: USAGE_PR6, storageState: null }).includes('--color-scheme'));
+      assert.deepEqual(parseSmokeArgs(pr6Args()).colorSchemes, ['light', 'dark']);
+      assert.deepEqual(parseSmokeArgs(pr6Args().slice(0, -4)).colorSchemes, []);
+    });
+
+    test('[AC 7] checkLookImages: exactly 0.png to n-1.png, pairwise different', () => {
+      const dir = join(UIQ_SCRATCH, 'look-images');
+      const put = (name: string, files: Record<string, Buffer>): void => {
+        rmSync(join(dir, name), { recursive: true, force: true });
+        mkdirSync(join(dir, name), { recursive: true });
+        for (const [f, b] of Object.entries(files)) writeFileSync(join(dir, name, f), b);
+      };
+      put('ok', { '0.png': header(1440, 900, 'a'), '1.png': header(1440, 900, 'b'), '2.png': header(1440, 900, 'c') });
+      assert.deepEqual(checkLookImages(dir, 'ok', 3), [0, 1, 2].map((k) => join(dir, 'ok', `${k}.png`)));
+      put('same', { '0.png': header(1440, 900, 'a'), '1.png': header(1440, 900, 'a'), '2.png': header(1440, 900, 'c') });
+      assert.throws(() => checkLookImages(dir, 'same', 3), /look-not-scrolled/);
+      put('missing', { '0.png': header(1440, 900, 'a'), '2.png': header(1440, 900, 'c') });
+      assert.throws(() => checkLookImages(dir, 'missing', 3), /look-images/);
+      put('extra', { '0.png': header(1440, 900, 'a'), '1.png': header(1440, 900, 'b'), '2.png': header(1440, 900, 'c'), '0.judge.json': Buffer.from('{}') });
+      assert.throws(() => checkLookImages(dir, 'extra', 3), /look-images/);
+      put('by-fraction', { '0.png': header(1440, 900, 'a'), '0.5.png': header(1440, 900, 'b'), '1.png': header(1440, 900, 'c') });
+      assert.throws(() => checkLookImages(dir, 'by-fraction', 3), /look-images/);
+      assert.throws(() => checkLookImages(dir, 'no-such-look', 3), /no-capture/);
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    test('[C17, AC 7, 8] the PR 6 smoke run: two runs (light, dark) with no key, six viewport images, one settled calls-0 line, then the pin', async () => {
+      rmSync(pinFile, { force: true });
+      clearProbes();
+      setControl({ usage: USAGE_PR6, ledger: UIQ_LEDGER, pin: pinFile, pr6: {} });
+      const r = await runRunner('smoke', pr6Args());
+      assert.equal(r.status, 0, r.stderr);
+      const runs = runProbes();
+      assert.equal(runs.length, 2, 'not one run per scheme');
+      const schemes = runs.map((p) => { const a = p.argv as string[]; return a[a.indexOf('--color-scheme') + 1]; }).sort();
+      assert.deepEqual(schemes, ['dark', 'light']);
+      for (const p of runs) {
+        const argv = p.argv as string[];
+        for (const f of ['--read-only', '--skip-verify', '--report', '--build-id', '--allow-origin', '--color-scheme']) assert.ok(argv.includes(f), f);
+        assert.equal(p.keyVar, null, 'a run held a key');
+      }
+      const rec = readJson(join(newest(), 'smoke.json'));
+      const images = rec.images as Record<string, unknown>[];
+      assert.deepEqual(images.map((x) => [x.path, x.condition, x.scroll_stop, x.kind, x.view]), [
+        ['light/states-table/0.png', 'light', 0, 'viewport', 'states-table'], ['light/states-table/1.png', 'light', 1, 'viewport', 'states-table'], ['light/states-table/2.png', 'light', 2, 'viewport', 'states-table'],
+        ['dark/states-table/0.png', 'dark', 0, 'viewport', 'states-table'], ['dark/states-table/1.png', 'dark', 1, 'viewport', 'states-table'], ['dark/states-table/2.png', 'dark', 2, 'viewport', 'states-table'],
+      ]);
+      assert.deepEqual(rec.look_images, { light: 3, dark: 3 });
+      assert.equal((rec.runs as unknown[]).length, 2);
+      for (const x of images) assert.ok(existsSync(join(UIQ_OUT, 'capture', String(x.path))), String(x.path));
+      assert.equal(rec.owner_decision, undefined, 'a keyless run needs no owner decision');
+      const sid = String(rec.session_id);
+      const lines = ledgerText().trim().split('\n').map(parseLine).filter((l) => l.session_id === sid);
+      assert.deepEqual(lines.map((l) => [l.phase, l.kind, l.story, l.calls, l.usd]), [['settled', 'smoke', STORY, 0, 0]]);
+      assert.equal(readFileSync(pinFile, 'utf8'), `${candidate}\n`);
+      setControl({});
+    });
+
+    const failures: [string, Record<string, unknown>, RegExp][] = [
+      ['the three images of a scheme are identical (the page did not scroll)', { pr6: { same: true } }, /refused \[look-not-scrolled\]/],
+      ['an image is not the viewport size', { pr6: { size: [1440, 2400] } }, /refused \[capture-size\]/],
+      ['a stop has no image', { pr6: { missing: 1 } }, /refused \[look-images\]/],
+      ['the look folder holds another file', { pr6: { extra: true } }, /refused \[look-images\]/],
+      ['the dark run fails', { pr6: { failScheme: 'dark' } }, /refused \[run-failed\]/],
+      ['the pinned SimMan has no --color-scheme', { pr6: {}, usage: USAGE_PR6.replace(' [--color-scheme <light|dark>]', '') }, /refused \[color-scheme-unsupported\]/],
+    ];
+    for (const [what, ctl, re] of failures) {
+      test(`[C17] the PR 6 smoke run fails and moves no pin when ${what}`, async () => {
+        writeFileSync(pinFile, `${baseSha}\n`);
+        setControl({ usage: USAGE_PR6, ...ctl });
+        const r = await runRunner('smoke', pr6Args());
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, re);
+        assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`, 'the pin moved');
+        writeFileSync(pinFile, `${candidate}\n`);
+        setControl({});
+      });
+    }
+
+    test('[C17] --color-scheme takes light or dark once each, and only for a run that holds no key', async () => {
+      writeFileSync(pinFile, `${baseSha}\n`);
+      setControl({ usage: USAGE_PR6, pr6: {} });
+      clearProbes();
+      for (const extra of [['--color-scheme', 'blue'], ['--color-scheme', 'light']]) {
+        const r = await runRunner('smoke', [...pr6Args(), ...extra]);
+        assert.equal(r.status, EXIT.usage, extra.join(' '));
+        assert.match(r.stderr, /--color-scheme is light or dark, each at most once/);
+      }
+      const persona = join(REPO, 'scenarios', 'ui-quality', 'personas', 'desktop-operator.yaml');
+      const j = await runRunner('smoke', [...pr6Args(), '--key-ref', 'stand-in-entry', '--judge-persona', persona]);
+      assert.equal(j.status, EXIT.usage);
+      assert.match(j.stderr, /--color-scheme needs a run that holds no key/);
+      assert.deepEqual(runProbes(), []);
       assert.equal(readFileSync(pinFile, 'utf8'), `${baseSha}\n`);
       writeFileSync(pinFile, `${candidate}\n`);
       setControl({});

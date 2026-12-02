@@ -1,0 +1,21 @@
+step_id: test
+status: completed
+timestamp: "2026-12-02T22:20:00Z"
+artifacts:
+  - "simman:engine/__tests__/look.test.mjs (new, 23 tests)"
+  - "simman:engine/__tests__/scenario.test.mjs (+4), engine/__tests__/bindings.test.mjs (+3)"
+  - "simman:cli/__tests__/judge.test.mjs (+2: opened-file check; folder-swap race with a worker)"
+  - "test/ui-sandbox.test.ts (+2 nit-9 tests; simman-pr6 block, 11 tests; stand-in simman run for pr6)"
+install: "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 lane-env.sh ops scripts/env.sh npm --prefix <feat/look-step> ci --ignore-scripts: exit 0"
+negative_controls:
+  - "scroll formula changed to f x scrollHeight: 4 look tests fail; restored"
+  - "look verdict made to read judge results: 4 look tests fail (storing, low score/unscored/failing, key line, CLI exit code); restored"
+  - "folder-swap race test against 69f7919's readImage: 1 of 2132 reads returned the outside file (fails); with the fix 0"
+commands:
+  - {cmd: "lane-env.sh ops scripts/env.sh npm --prefix <feat/look-step> test", exit: 0, pass: "512/512 (480 at 69f7919), judge canary passed"}
+  - {cmd: "node --test engine/__tests__/look.test.mjs", exit: 0, pass: "23/23"}
+  - {cmd: "node --test engine/__tests__/scenario.test.mjs engine/__tests__/bindings.test.mjs", exit: 0, pass: "45/45"}
+  - {cmd: "node --test --test-name-pattern='file safety' cli/__tests__/judge.test.mjs", exit: 0, pass: "5/5"}
+  - {cmd: "lane-env.sh ops node --import tsx --test --test-name-pattern=proof-grade-home test/ui-sandbox.test.ts", exit: 0, pass: "112/112 (99 before)"}
+  - {cmd: "lane-env.sh ops node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, pass: "12/12"}
+  - {cmd: "lane-env.sh ops npm run typecheck", exit: 0}

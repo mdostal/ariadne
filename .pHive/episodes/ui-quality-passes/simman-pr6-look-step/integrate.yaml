@@ -1,0 +1,40 @@
+step_id: integrate
+status: completed
+timestamp: "2026-12-02T22:40:00Z"
+artifacts:
+  - scenarios/ui-quality/simman.pin
+  - docs/ui-quality/spend-ledger.jsonl
+  - scenarios/ui-quality/smoke/simman-pr6-look-step.yaml
+simman:
+  repository: firefly-events/simman
+  pr: https://github.com/firefly-events/simman/pull/8
+  pr_base: "feat/judge-stored-image 69f7919 (PR 5, #7)"
+  pr_branch: feat/look-step
+  pr_head_sha: 84639adab3f31e64f7cc74ee8981f9c10984983e
+  integration_branch: integration/judge
+  previous_pin: f73286133415242c8c3abad08d01e36daf1ef05a
+  candidate_sha: 896d03faf218ed65cc9559503a83cc466d9f0056
+  merge: "git merge --no-ff feat/look-step; parents f732861 and 84639ad; no conflict; tree == 84639ad"
+  package: "version 0.2.0 on 84639ad and 896d03f; git diff c7d8643..896d03f -- package.json package-lock.json is empty"
+  t3_link: "link_pull_request called with the PR URL"
+pushes:
+  - {refspec: "HEAD:refs/heads/feat/look-step", kind: "new branch, no force", resulting_sha: 84639ad, guard_check: "simman-guard --check held", public_check: "--range 69f7919..84639ad --ref refs/heads/feat/look-step clean before the push; the hook ran (installed, checked)"}
+  - {refspec: "HEAD:refs/heads/integration/judge", kind: "fast-forward f732861..896d03f (merge commit), no force", resulting_sha: 896d03f, guard_check: held, public_check: "--range f732861..896d03f --ref refs/heads/integration/judge clean before the push; the hook's own check clean"}
+pr_text_check: "simman-public-check.ts --text body.md --text title.txt: clean, before gh pr create --body-file; the body holds no smoke output and no ledger figure (only the npm test count)"
+owner_decision_min5: "docs/ui-quality/owner-decisions.md 'Advisory for weaknesses in published SimMan (MIN-5)': state open, gates nothing; read before gh pr create. The --image-root change concerns `simman judge`, which no released version has."
+remote_tags_before: ["v0.1.1 1da9d3385639d13b1c2694b05a930e0d9bc45718", "v0.2.0 c15b52fb4aaafb9b390cd6fb17caa5c3c9916e9b"]
+remote_tags_after: ["v0.1.1 1da9d3385639d13b1c2694b05a930e0d9bc45718", "v0.2.0 c15b52fb4aaafb9b390cd6fb17caa5c3c9916e9b"]
+ls_remote_diff: "added refs/heads/feat/look-step (84639ad), refs/pull/8/head and /merge; integration/judge f732861 -> 896d03f; HEAD and main (c7d8643), every other branch and both tags unchanged (read before and after each push)"
+smoke:
+  command: "simman-smoke.ts --story simman-pr6-look-step --mode look --scenario scenarios/ui-quality/smoke/simman-pr6-look-step.yaml --simman <detached worktree at 896d03f> --candidate 896d03f --device 1440x900 --out <scratch> --state <look instance of build 5c08eca> --color-scheme light --color-scheme dark (no --key-ref)"
+  instance: "started with 'start --build 5c08eca --mode look' (seed 88105fd5, data fixture, 127.0.0.1:3312), passed with --state, stopped after"
+  session: simman-pr6-look-step-20261202T162343Z-c1c1df2d
+  exit: 0
+  steps: "1 npm ci --ignore-scripts (PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1) + npm test 512/512 with the canary; 2 look instance, content hash checked; 3 simman run x2 (light, dark) exit 0 in 5.6 s each, flags --read-only --allow-origin --report --build-id --skip-verify --color-scheme, no key (env checks: no holder); 4 six images states-table/{0,1,2}.png per scheme, each 1440x900, pairwise different (light and dark differ too), page text clean; 6 worktree check, record, settle, pin written"
+metric: {name: simman.images_per_view_page_state, value: 3, per_scheme: {light: 3, dark: 3}, baseline: 1, target: 3}
+spend:
+  ledger_lines: "settled only (no key, no reservation): calls 0, usd 0.0, kind smoke"
+  story_usd_counted: 0
+  ledger_sum_before: 0.915716
+  ledger_sum_after: 0.915716
+  committed_copy: "ledger.ts copy; byte-identical to the host ledger"

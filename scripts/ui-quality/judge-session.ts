@@ -1144,9 +1144,10 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
       reported = repModel ?? reported;
       const u = c4.usage as Record<string, number>;
       // Every request counts: an ask's first call and its retries (C4 usage.calls + usage.retries).
+      // The input-token floor applies to first attempts only (u.calls): a retry after a 429 or 5xx carries none.
       const used = { calls: u.calls + u.retries, input_tokens: u.input_tokens, output_tokens: u.output_tokens };
       const priceModel = [repModel, model].find((x): x is string => x !== null && priceOf(x, 0, 0) !== null) ?? null;
-      const problem = usageProblem(used, { minCalls: (c4.cells as unknown[]).length > 0 ? 1 : 0, maxCalls: worstCalls, maxUsd: worstUsd, model: priceModel });
+      const problem = usageProblem({ ...used, firstCalls: u.calls }, { minCalls: (c4.cells as unknown[]).length > 0 ? 1 : 0, maxCalls: worstCalls, maxUsd: worstUsd, model: priceModel });
       if (problem !== null) {
         // Not plausible: the worst case stands, and no C4 file is kept for this image.
         inv.usage_problem = problem;
