@@ -1,0 +1,2 @@
+{ "schema": 1, "build_sha": "4c1d2e3f40516273849506a7b8c9d0e1f2a3b4c5", "recorded": "2026-12-03T09:00:00Z",
+  "configs": [ { "config": "ui/playwright.config.ts", "held": true }, { "config": "ui/playwright.sandbox.config.ts", "held": true } ] }

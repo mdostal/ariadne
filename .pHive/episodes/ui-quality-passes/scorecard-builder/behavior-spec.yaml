@@ -1,0 +1,7 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-02T09:59:19Z"
+artifacts:
+  - .pHive/epics/ui-quality-passes/specs/scorecard-builder.feature
+notes:
+  - "One scenario or outline per acceptance criterion (AC1 to AC15), plus the not-held suite record, an unknown change rule and the write functions' merge rule."

@@ -1,0 +1,10 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T10:07:28Z"
+artifacts:
+  - scripts/ui-quality/findings.ts
+  - scripts/ui-quality/scorecard.ts
+  - test/fixtures/ui-quality/ (C4 current and baseline, C8 geometry/flows-table.check-4.json, C10 judge-settings.yaml, C11 budgets.json, suite records, capture indexes, findings.json, measured.json, upstream.json, calibration-rejudge.json, spend-ledger.jsonl)
+notes:
+  - "findings.json fixture was written through findings.ts (addFinding, setConfirmation, setStatus), so its ids come from findingId."
+  - "Suite record, calibration re-judge result, measured values and upstream changes are formats this story fixes; each is documented in scorecard.ts's header comment."
