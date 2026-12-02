@@ -44,8 +44,10 @@ acceptance_criteria:
     Given `node --import tsx ui/e2e/fixtures/make-worst-case-set.ts <runsDir> <homeDir> <fromSnapshotId>` run
     into an instance that already holds a crawled fixture snapshot, when the set is read back, then it has:
     one state whose route is exactly 120 characters long; five members (five viewports in set.json, each with
-    a graph.json); scores that fill seven information groups in the States table (the State group, the Scores
-    group and five leaf families); at least one state per member whose `screenshot` is null (t-032) beside
+    a graph.json); scores that fill every information group the tables have: in the States table six (the
+    State group, the Scores group and the four state-level leaf families items, groupings, levels and
+    connectivity, all the registry has, so seven cannot show there), and in the main set's Flows table seven
+    (the Flow group, the five members side by side and the Scores group); at least one state per member whose `screenshot` is null (t-032) beside
     states that have one; and it includes the hostile fixture text from ui/e2e/fixtures/hostile.ts in one
     title.
   - >-
@@ -61,25 +63,29 @@ acceptance_criteria:
   - >-
     [view-manifest keys] Given the view manifest (scenarios/ui-quality/views/*.yaml, read through
     scripts/ui-quality/manifest.ts), when the generator's summary is compared with every `page_states` key of
-    the 15 entries whose `seed` is `worst-case`, then the summary provides every one of those keys with
-    `params` that select it, and each key shows this page state:
+    the 15 entries whose `seed` is `worst-case` (54 keys), then the summary provides every one of those keys
+    with `params` that select it, and each key shows this page state.
+    flows-table.error and viewport-compare.error left the manifest (planner ruling, 2026-12-02): no stored seed
+    can produce them, because a damaged set.json reads as not-found and a damaged member graph is skipped, so
+    their designed error panels appear only on an I/O error inside the reader; the read library's unit tests
+    cover those panels, not capture. The 54 keys:
     home.loaded, progress.loaded and not-found.loaded with empty `params` (their routes have no parameter; the
     worst-case root and home as written, and a path no route matches);
     set.loaded, set.stale (a member's scores are stale), set.not-measured (no member measured);
     features.loaded, features.empty (the set's default member has no features.json), features.error (the
     default member's features.json is damaged: the "Could not read" notice, not the "Re-derive needed"
     version notice);
-    flows-table.loaded, flows-table.empty (members measured, no flows to list), flows-table.error (the set's
-    set.json cannot be read: "Could not read this crawl set"), flows-table.stale, flows-table.not-measured (at
-    least one member measured and one not: the "Not measured yet" notice beside listed flows);
+    flows-table.loaded, flows-table.empty (members measured, no flows to list), flows-table.stale,
+    flows-table.not-measured (at least one member measured and one not: the "Not measured yet" notice beside
+    listed flows);
     flow-detail.loaded, flow-detail.partial (the shown member's path was found in a partial crawl: the
     partial-path notice), flow-detail.stale, flow-detail.not-found (the shown member's record of the flow has a
     status other than resolved: "No path matched this flow");
-    suggestions.loaded, suggestions.empty, suggestions.error (a member's suggestions file is damaged: "Could not
-    read suggestions");
+    suggestions.loaded, suggestions.empty, suggestions.error ("Could not read suggestions": the set's target
+    overlay fails validation; a damaged member suggestions.json is skipped by the read library, so it cannot
+    produce this state, and the one damaged overlay also serves priorities.error);
     viewport-compare.loaded, viewport-compare.stale, viewport-compare.not-measured (a column's member is not
-    measured), viewport-compare.error (a member's graph.json is damaged, so same-route states cannot be worked
-    out; the `snapshotId` and `stateId` are of a readable member);
+    measured);
     states-table.loaded, states-table.empty (a snapshot with no states), states-table.partial (partial or
     unexplored states: the "Partial crawl" notice), states-table.stale, states-table.not-measured (no
     scores.json), states-table.error;
@@ -95,8 +101,11 @@ acceptance_criteria:
     priorities.loaded (the fixture's target, with rules), priorities.empty (a target with an overlay and no
     rules), priorities.error (a second target whose overlay fails validation: "Could not read the overlay");
     job.loaded (the done job), job.queued (a queued job with its status file in state `queued` and its queue
-    entry), job.failed, job.cancelled, job.not-responding (the stale running job), job.running (a running job
-    whose entry is `clock: restamped`, for act and smoke runs only), job.error (a file under jobs/ at a valid
+    entry), job.failed, job.cancelled, job.not-responding (the stale running job; the job page has no
+    not-responding display and shows it as "Running", with no clock-dependent text; "Not responding." shows on
+    /progress, where it is the running job), job.running (a running job whose entry is `clock: restamped`, for
+    act and smoke runs only; written as a measure job with no queue file, so neither /progress nor any set page
+    shows it and those pages stay clock-free), job.error (a file under jobs/ at a valid
     job id that is not a valid job status: "Could not read job status").
     Every key but job.running is `clock: static`. Damaged files are placed so that no other key changes its
     page state (the job listing and the runs listing skip a damaged entry), and the summary names, for each
@@ -120,7 +129,7 @@ steps:
       make-graph-color-set.ts and make-tree-snapshot.ts. Read src/jobs.ts (JobStatus), src/crawl/queue-types.ts
       and src/crawl/overlay.ts for the home tree's file shapes, ui/lib/job-health.ts for the clock rule, and
       the 15 route pages under ui/app for the route parameters and the wording of each empty state. List the
-      leaf families in src/measure/leaves/registry.ts to choose the five that fill seven information groups.
+      leaf families in src/measure/leaves/registry.ts (four at state level: the States table shows at most six information groups; seven show on the Flows table of a five-member set).
     agent: researcher
   - id: behavior-spec
     description: "Gherkin specs from the acceptance criteria: the 120-character route, five members, seven groups and missing screenshots; an empty page state per view where a parameter can select it, and the two root-wide ones named as not provided; byte-identical output with no clock; the home tree's jobs, queue and priorities; the summary line; the suite untouched; every route view 200 with no console error on a look instance."
@@ -147,7 +156,7 @@ steps:
     agent: tester
     depends_on: [implement]
   - id: review
-    description: "Check that the fixture really stresses layouts (the long route is unbroken text, the five members have distinct widths, seven groups show in the States table), that nothing in it depends on the clock, that every page-state key has parameters and a clock value, that no existing file changed, and that the two root-wide empty states are reported rather than faked."
+    description: "Check that the fixture really stresses layouts (the long route is unbroken text, the five members have distinct widths, six groups show in the States table and seven in the Flows table), that nothing in it depends on the clock, that every page-state key has parameters and a clock value, that no existing file changed, and that the two root-wide empty states are reported rather than faked."
     agent: reviewer
     depends_on: [test]
   - id: integrate
@@ -170,7 +179,7 @@ context:
     - {path: ui/e2e/global-setup.ts, purpose: "runs make-runs.ts for the suite; must not gain this generator"}
     - {path: ui/lib/job-health.ts, purpose: "a running job whose heartbeat is older than 120 s reads 'not responding'; the reason every captured job state is terminal or stale"}
     - {path: src/jobs.ts, purpose: "JobStatus: the shape of ARIADNE_HOME/jobs/<id>.json"}
-    - {path: src/measure/leaves/registry.ts, purpose: "leaf families; five of them plus the State and Scores groups make the seven information groups"}
+    - {path: src/measure/leaves/registry.ts, purpose: "leaf families; the four state-level ones plus the State and Scores groups make the States table's six information groups"}
     - {path: scripts/ui-sandbox.sh, purpose: "NEW in sandbox-start-fail-closed: starts the look instance criterion 7 runs against"}
 files_to_modify:
   - {file: ui/e2e/fixtures/worst-case-set.ts, change: "NEW: ids, viewports, states, values, flows, features, suggestions, jobs, target and page-state keys of the worst-case set; data only"}
@@ -242,7 +251,7 @@ design_decisions:
 cross_cutting:
   - {concern: documentation, action: "A header comment in each new file states the usage line, what is written under runs/ and home/, and the page-state summary. No existing document changes."}
 risks:
-  - {severity: medium, description: "The fixture is too thin to show density problems (outline assumption: 'A larger crawl of the fixture app shows real density' may be false, in which case this fixture carries the density checks alone).", mitigation: "The review step checks the long route, five widths and seven groups in the rendered views; states per member and controls per state are stated in worst-case-set.ts and can be raised without changing ids."}
+  - {severity: medium, description: "The fixture is too thin to show density problems (outline assumption: 'A larger crawl of the fixture app shows real density' may be false, in which case this fixture carries the density checks alone).", mitigation: "The review step checks the long route, five widths, six groups in the States table and seven in the Flows table in the rendered views; states per member and controls per state are stated in worst-case-set.ts and can be raised without changing ids."}
   - {severity: medium, description: "A view returns an error or logs to the console on the fixture because a file shape is slightly wrong (scores hashes, set manifest, overlay).", mitigation: "Follow the existing generators' shapes and reuse their helpers; criterion 7 opens every route view and every provided empty state on a look instance."}
   - {severity: medium, description: "home.empty and progress.empty cannot be selected by route parameters, so the manifest and the capture cannot reach them from this seed.", mitigation: "Named in the generator's summary and in the story report; the planner decides whether an unseeded instance captures them."}
   - {severity: low, description: "A leftover Date or random call makes two runs differ and breaks the seed id.", mitigation: "Criterion 3 compares two runs byte for byte and greps the source."}

@@ -6,8 +6,12 @@
 #
 # View: one route side by side at every member of a crawl set (G1 view 3b).
 # Page states (brief rule (g)):
-# - loaded; stale (a column's Stale scores badge); not-measured (a column's Not measured badge); error
-#   (a member's files cannot be read: "Could not work out same-route states").
+# - loaded; stale (a column's Stale scores badge); not-measured (a column's Not measured badge).
+# - No error page state: no stored seed can produce it. A damaged set.json reads as not-found (the 404
+#   page) and a damaged member graph is skipped (its column has no match); the designed error panel
+#   ("Could not work out same-route states") appears only on an I/O error inside the reader, which no
+#   stored file causes. That panel stays covered by the read library's unit tests, not by capture
+#   (planner ruling, seed-worst-case-fixture).
 # - The no-match, not-crawled and several-matches columns are column states inside a page state. No
 #   empty state and no partial-coverage notice: coverage is a label per column.
 # Rule (g) loading and the route-level error boundary: ui/app has no loading.tsx and no error.tsx at
@@ -20,7 +24,7 @@ kind: route
 source: ui/app/sets/[setId]/compare/page.tsx
 route: /sets/{setId}/compare?snapshot={snapshotId}&state={stateId}
 seed: worst-case
-page_states: { loaded: viewport-compare.loaded, stale: viewport-compare.stale, not-measured: viewport-compare.not-measured, error: viewport-compare.error }
+page_states: { loaded: viewport-compare.loaded, stale: viewport-compare.stale, not-measured: viewport-compare.not-measured }
 primary: ".compare-table"
 scroll_stops: [0, 0.5, 1]
 sizes: [desktop, phone, tablet, half-window]

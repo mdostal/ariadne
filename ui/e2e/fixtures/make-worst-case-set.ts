@@ -7,7 +7,7 @@
 // only its start state's screenshot file is used, copied once per state (except the states worst-case-set.ts
 // marks without a screenshot), as make-compare-set.ts does. Everything else is built from constants.
 //
-// Under <runsDir>: sets/<id>/set.json of the eight sets, and per member a graph.json, screens/<state>.<ext>,
+// Under <runsDir>: sets/<id>/set.json of the seven sets, and per member a graph.json, screens/<state>.<ext>,
 // and where worst-case-set.ts says so a fresh scores.json (graphHash, measureConfigHash, measureVersion and
 // registryVersion match what the read library checks; every state-level leaf at its scopes; app leaves;
 // flows timed by measure's ENGINES), features.json, walkthroughs.json and suggestions.json (built with the
@@ -23,7 +23,7 @@
 // Prints one line per page-state key ("<key>  <clock>  <params>"), the empty states it does not provide with
 // the reason, and each damaged file with the keys it serves; the last line is the summary as JSON:
 //   { "seed": "worst-case", "pageStates": { "<view>.<state>": { "params": {...}, "clock": "static" | "restamped" } },
-//     "notProvided": [{ "key", "text", "reason" }], "damaged": [{ "file", "serves", "note"? }], "sets": [...] }
+//     "notProvided": [{ "key", "text", "reason" }], "damaged": [{ "file", "serves" }], "sets": [...] }
 // sandbox-seed-freeze copies pageStates into seed-index.json under sets.worst-case (C16).
 //
 // Not wired into ui/e2e/global-setup.ts or any spec: the browser suite's runs root is unchanged.
@@ -405,7 +405,7 @@ export function makeWorstCaseSet(runsDir: string, homeDir: string, fromSnapshotI
   for (const set of WC_SETS) {
     for (const m of set.members) if (m.snapshotId) writeMember(root, set, m, shot);
     const setDir = ensurePrivateDir(join(ensurePrivateDir(join(root, "sets")), set.id));
-    write(join(setDir, "set.json"), set.setJsonText ?? json(manifestOf(set)));
+    write(join(setDir, "set.json"), json(manifestOf(set)));
   }
   write(join(ensurePrivateDir(join(root, WC_BROKEN_ID)), "graph.json"), DAMAGED_GRAPH_TEXT);
 
@@ -442,6 +442,6 @@ if (process.argv[1] && /make-worst-case-set\.ts$/.test(process.argv[1])) {
   const summary = makeWorstCaseSet(runs, home, fromId);
   for (const [key, e] of Object.entries(summary.pageStates)) console.log(`${key}  ${e.clock}  ${JSON.stringify(e.params)}`);
   for (const n of summary.notProvided) console.log(`not provided: ${n.key} ("${n.text}"): ${n.reason}`);
-  for (const d of summary.damaged) console.log(`damaged: ${d.file} serves ${d.serves.join(", ")}${d.note ? ` (${d.note})` : ""}`);
+  for (const d of summary.damaged) console.log(`damaged: ${d.file} serves ${d.serves.join(", ")}`);
   console.log(JSON.stringify(summary));
 }

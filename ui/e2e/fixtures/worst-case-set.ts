@@ -22,7 +22,6 @@
 //   WC_MIXED_SET_ID    desktop measured with flows, mobile not measured
 //   WC_EMPTY_SET_ID    one member with no states, measured with no flows; no features.json, no suggestions
 //   WC_DAMAGED_SET_ID  one member whose features.json does not parse; its target's overlay fails validation
-//   WC_BADSET_SET_ID   a set.json that does not parse, and one readable snapshot that names the set
 //   WC_QUEUE_SET_ID    a full-mode set, unfinished: desktop interrupted, mobile pending (the jobs' set)
 //   WC_BROKEN_ID       a snapshot outside every set whose graph.json does not parse, with no scores.json
 // What is written under home/ (folders 0700, files 0600, as src/paths.ts writes them):
@@ -63,7 +62,6 @@ export const WC_UNMEASURED_SET_ID = setId(WC_TARGET, "unmeasured");
 export const WC_MIXED_SET_ID = setId(WC_TARGET, "mixed");
 export const WC_EMPTY_SET_ID = setId(WC_EMPTY_TARGET, "signed-out");
 export const WC_DAMAGED_SET_ID = setId(WC_DAMAGED_TARGET, "signed-out");
-export const WC_BADSET_SET_ID = setId(WC_TARGET, "badset");
 export const WC_QUEUE_SET_ID = setId(WC_TARGET, "queue");
 /** A snapshot outside every set whose graph.json does not parse and which has no scores.json. */
 export const WC_BROKEN_ID = snapId(WC_TARGET, "broken", "desktop");
@@ -376,8 +374,6 @@ export interface WcSet {
   /** The first hex digit(s) of the set's state ids. */
   prefix: string;
   members: WcMember[];
-  /** set.json is written as this text instead (a damaged file). */
-  setJsonText?: string;
 }
 
 const member = (vp: WcViewport, target: string, role: string, over: Partial<WcMember> & Pick<WcMember, "states" | "noScreenshot" | "scores">): WcMember => ({
@@ -430,11 +426,6 @@ export const WC_SETS: readonly WcSet[] = [
   {
     id: WC_DAMAGED_SET_ID, target: WC_DAMAGED_TARGET, role: "signed-out", mode: "bounded", status: "complete", createdAt: "2026-12-01T00:04:00.000Z", prefix: "e",
     members: [member(VP.desktop, WC_DAMAGED_TARGET, "signed-out", { states: [0, 1, 2], noScreenshot: [2], scores: "fresh", features: "damaged" })],
-  },
-  {
-    id: WC_BADSET_SET_ID, target: WC_TARGET, role: "badset", mode: "bounded", status: "complete", createdAt: "2026-12-01T00:03:00.000Z", prefix: "f",
-    members: [member(VP.desktop, WC_TARGET, "badset", { states: [0, 1], noScreenshot: [1], scores: "none" })],
-    setJsonText: '{"setVersion": 1, "id": "',
   },
   {
     id: WC_QUEUE_SET_ID, target: WC_TARGET, role: "queue", mode: "full", status: "unfinished", createdAt: "2026-12-01T00:02:00.000Z", prefix: "9",
@@ -549,7 +540,6 @@ const tablet = snap(WC_SET_ID, 2);
 const stale0 = snap(WC_STALE_SET_ID, 0);
 const unmeasured0 = snap(WC_UNMEASURED_SET_ID, 0);
 const empty0 = snap(WC_EMPTY_SET_ID, 0);
-const badset0 = snap(WC_BADSET_SET_ID, 0);
 /** A valid state id the broken snapshot is asked for (its graph cannot be read, so no state is known). */
 export const BROKEN_STATE_ID = stateId("8", 0);
 
@@ -572,7 +562,6 @@ export const PAGE_STATES: Record<string, PageState> = {
 
   "flows-table.loaded": ps({ setId: WC_SET_ID }),
   "flows-table.empty": ps({ setId: WC_EMPTY_SET_ID }),
-  "flows-table.error": ps({ setId: WC_BADSET_SET_ID }),
   "flows-table.stale": ps({ setId: WC_STALE_SET_ID }),
   "flows-table.not-measured": ps({ setId: WC_MIXED_SET_ID }),
 
@@ -588,7 +577,6 @@ export const PAGE_STATES: Record<string, PageState> = {
   "viewport-compare.loaded": ps({ setId: WC_SET_ID, snapshotId: main0, stateId: sid(WC_SET_ID, 1) }),
   "viewport-compare.stale": ps({ setId: WC_STALE_SET_ID, snapshotId: stale0, stateId: sid(WC_STALE_SET_ID, 1) }),
   "viewport-compare.not-measured": ps({ setId: WC_MIXED_SET_ID, snapshotId: snap(WC_MIXED_SET_ID, 0), stateId: sid(WC_MIXED_SET_ID, 1) }),
-  "viewport-compare.error": ps({ setId: WC_BADSET_SET_ID, snapshotId: badset0, stateId: sid(WC_BADSET_SET_ID, 0) }),
 
   "states-table.loaded": ps({ snapshotId: main0 }),
   "states-table.empty": ps({ snapshotId: empty0 }),
@@ -640,14 +628,15 @@ export const NOT_PROVIDED: readonly { key: string; text: string; reason: string 
   },
 ];
 
-/** Each damaged file (relative to the instance: runs/... or home/...) and the keys it serves. */
-export const DAMAGED: readonly { file: string; serves: string[]; note?: string }[] = [
+/**
+ * Each damaged file (relative to the instance: runs/... or home/...) and the keys it serves. The Flows
+ * table's and the compare view's error panels are not page states (planner ruling): a damaged set.json
+ * reads as not-found and a damaged member graph is skipped, so only an I/O error inside the reader shows
+ * them, which no stored file causes; the read library's unit tests cover them, not capture.
+ */
+export const DAMAGED: readonly { file: string; serves: string[] }[] = [
   { file: `runs/${WC_BROKEN_ID}/graph.json`, serves: ["states-table.error", "state-detail.error", "app-overview.error", "app-graph.error"] },
   { file: `runs/${snap(WC_DAMAGED_SET_ID, 0)}/features.json`, serves: ["features.error"] },
   { file: `home/targets/${WC_DAMAGED_TARGET}/overlay.json`, serves: ["priorities.error", "suggestions.error"] },
   { file: `home/jobs/${JOB_DAMAGED}.json`, serves: ["job.error"] },
-  {
-    file: `runs/sets/${WC_BADSET_SET_ID}/set.json`, serves: ["flows-table.error", "viewport-compare.error"],
-    note: "the read library reads a set.json that does not parse as an unknown set (NotFoundError), so at this commit both pages show the 404 page; their designed error panels need an I/O error inside the reader, which no stored file produces",
-  },
 ];

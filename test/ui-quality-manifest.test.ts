@@ -472,10 +472,10 @@ describe('page states per brief rule (g)', () => {
     home: ['loaded'],
     set: ['loaded', 'stale', 'not-measured'],
     features: ['loaded', 'empty', 'error'],
-    'flows-table': ['loaded', 'empty', 'error', 'stale', 'not-measured'],
+    'flows-table': ['loaded', 'empty', 'stale', 'not-measured'],
     'flow-detail': ['loaded', 'partial', 'stale', 'not-found'],
     suggestions: ['loaded', 'empty', 'error'],
-    'viewport-compare': ['loaded', 'stale', 'not-measured', 'error'],
+    'viewport-compare': ['loaded', 'stale', 'not-measured'],
     'states-table': ['loaded', 'empty', 'error', 'partial', 'stale', 'not-measured'],
     'state-detail': ['loaded', 'stale', 'not-measured', 'error'],
     'app-overview': ['loaded', 'partial', 'stale', 'not-measured', 'error'],
@@ -509,6 +509,10 @@ describe('page states per brief rule (g)', () => {
       assert.match(text, /error panel/, `${id}.yaml`);
     }
     assert.match(readFileSync(join(VIEWS, 'job.yaml'), 'utf8'), /cancel-requested is reached by pressing Cancel/);
+    // Planner ruling (seed-worst-case-fixture): their error panels need an I/O error inside the reader.
+    for (const id of ['flows-table', 'viewport-compare']) {
+      assert.match(readFileSync(join(VIEWS, `${id}.yaml`), 'utf8'), /No error page state: no stored seed can produce it/, `${id}.yaml`);
+    }
   });
 });
 

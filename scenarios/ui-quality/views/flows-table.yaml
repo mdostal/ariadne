@@ -6,9 +6,12 @@
 #
 # View: the Flows table of a crawl set (G1 view 10a).
 # Page states (brief rule (g)):
-# - loaded; empty (no flows to list); error (the set file cannot be read: "Could not read this crawl
-#   set"); stale (the Stale scores badge); not-measured (a member is not measured: the "Not measured
-#   yet" notice).
+# - loaded; empty (no flows to list); stale (the Stale scores badge); not-measured (a member is not
+#   measured: the "Not measured yet" notice).
+# - No error page state: no stored seed can produce it. A damaged set.json reads as not-found (the 404
+#   page) and a damaged member graph is skipped; the designed error panel ("Could not read this crawl
+#   set") appears only on an I/O error inside the reader, which no stored file causes. That panel stays
+#   covered by the read library's unit tests, not by capture (planner ruling, seed-worst-case-fixture).
 # - No partial-coverage notice on this view.
 # Rule (g) loading and the route-level error boundary: ui/app has no loading.tsx and no error.tsx at
 # 7567073, so neither is a page state here.
@@ -21,7 +24,7 @@ kind: route
 source: ui/app/sets/[setId]/flows/page.tsx
 route: /sets/{setId}/flows
 seed: worst-case
-page_states: { loaded: flows-table.loaded, empty: flows-table.empty, error: flows-table.error, stale: flows-table.stale, not-measured: flows-table.not-measured }
+page_states: { loaded: flows-table.loaded, empty: flows-table.empty, stale: flows-table.stale, not-measured: flows-table.not-measured }
 primary: ".flows-table"
 scroll_stops: [0, 0.5, 1]
 sizes: [desktop, phone, tablet, half-window]

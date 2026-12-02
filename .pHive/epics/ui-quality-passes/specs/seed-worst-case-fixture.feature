@@ -53,7 +53,7 @@ Feature: Page-state keys
     And a scratch seed index whose sets.worst-case is the summary's page-state map
     When crossReferences() runs over the manifest entries
     Then no page-state reference of an entry whose seed is worst-case is "invalid"
-    And there are 56 such references
+    And there are 54 such references
 
   Scenario Outline: a key's params select its page state
     Given a look instance into which make-runs.ts and then the generator have written
@@ -126,9 +126,9 @@ Feature: Page-state keys
     Then the summary names home.empty ("No crawl sets yet") and progress.empty ("Nothing is running and the queue is empty")
     And gives the reason: they show only when the whole runs root or home is empty, which no route parameter selects
 
-  Scenario: two keys the read library cannot reach from stored data are named
-    Then the summary names flows-table.error and viewport-compare.error as served by a set whose set.json does not parse
-    And says that at this commit the read library reads such a set as not found, so both pages show the 404 page
+  Scenario: the Flows table and the compare view have no error page state (planner ruling)
+    Then the manifest lists no flows-table.error and no viewport-compare.error, and the summary provides neither
+    Because a damaged set.json reads as not-found and a damaged member graph is skipped; their error panels need an I/O error inside the reader, which no stored file causes
 
 Feature: Determinism and the home tree
 
