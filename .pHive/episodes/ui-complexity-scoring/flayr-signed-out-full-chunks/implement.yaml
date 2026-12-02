@@ -1,0 +1,10 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T06:15:28Z"
+artifacts: [configs/flayr-signed-out.json, docs/runs/2026-11-24-flayr-signed-out-full-chunks.md, docs/runs/README.md]
+notes: >-
+  Escalated 2026-11-27 (redeploys); resumed 2026-12-01. Set flayr-signed-out-set-20261201T211509Z
+  stopped when flayr redeployed mid-chunk (t-056). Set flayr-signed-out-set-20261201T220412Z, job
+  20261201T220412Z-o9e1, ran cycles 0-14 on one build (vercel:dpl_Eo9rYweY3ZzSwDNMofPn9spwdvyf);
+  worker moved from 5b35f00 to 95add09 at 2026-12-02T03:45:49Z. Config: queue.appVersionChange warn.
+  Job removed with queue rm afterwards (per-cycle log lost; recorded in the run doc).
