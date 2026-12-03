@@ -1,0 +1,37 @@
+step_id: test
+status: completed
+timestamp: "2026-12-03T20:52:00Z"
+commit: 2b08763088a497f4207220d50a9a0b9a91f66b7c
+base: 08ad60f
+artifacts:
+  - ui/e2e/keyboard/ (7 spec files and keyboard.ts)
+  - ui/e2e/known-failures/keyboard/ (6 files)
+rebase:
+  from: "ab26300 on cbb46d8"
+  to: "2b08763 on feat/ui-quality-passes 08ad60f"
+  conflicts: none
+  note: "No file overlap with a11y-tree-snapshots or clean-checks-geometry; their checks, snapshots and C8 files (a11y-tree, geometry) and this story's keyboard specs and 6 keyboard C8 files are all on the rebased commit."
+commands:
+  # Every command ran through /pantheon/scratch/ariadne/execute/lane-env.sh ui4, at 2b08763.
+  - {cmd: "npm run typecheck", exit: 0}
+  - {cmd: "npm --prefix ui run typecheck", exit: 0}
+  - {cmd: "node --import tsx --test test/ui-quality-thresholds.test.ts test/ui-quality-manifest.test.ts test/ui-quality-simman-public.test.ts", exit: 0, tests: 97, pass: 97, fail: 0}
+  - {cmd: "npm --prefix ui run test:e2e -- --list", exit: 0, result: "310 tests in 27 files; 35 under keyboard/, all in the chromium project (Desktop Chrome, 1280x720)"}
+  - {cmd: "npm --prefix ui run test:e2e", exit: 0, slot: 1, pass: 310, fail: 0, wall: "10.8m (11:33-11:44 CST, includes npm ci and the production build)", note: "the six keyboard focus-after-action failures are absorbed by their C8 files"}
+  - {cmd: "npm --prefix ui run test:e2e -- --grep 'home keyboard.tab-order|states-table keyboard.focus-after-action' with a temporary home.keyboard.tab-order.json", exit: 1, pass: 1, fail: 1, result: "C8 rule, held with file present: 'home keyboard.tab-order at desktop-suite holds, but ... home.keyboard.tab-order.json says it fails there'. The expected failure passed. Temporary file removed."}
+  - {cmd: "npm --prefix ui run test:e2e -- --grep 'states-table keyboard.focus-after-action' with states-table.keyboard.focus-after-action.json moved aside", exit: 1, fail: 1, result: "C8 rule, failure with no file: 'fails, and no known-failure file ... expects it'. File restored."}
+  - {cmd: "node scripts/test-shard.mjs 1/3", exit: 0, files: "30 of 88", tests: 451, pass: 451, fail: 0, ran: "11:53-12:58 CST"}
+  - {cmd: "node scripts/test-shard.mjs 2/3", exit: 0, files: "29 of 88", tests: 539, pass: 539, fail: 0, ran: "13:28-14:01 CST"}
+  - {cmd: "node scripts/test-shard.mjs 3/3", exit: 0, files: "29 of 88", tests: 646, pass: 646, fail: 0, ran: "14:07-14:49 CST"}
+unit_suite_total: {files: 88, tests: 1636, pass: 1636, fail: 0}
+existing_specs_unchanged: "git diff --stat 08ad60f HEAD on the seven sibling specs, ui/app, ui/lib, ui/playwright.config.ts, ui/e2e/env.ts, helpers.ts and global-setup.ts is empty"
+known_failures_per_view: {states-table: 1, flows-table: 1, viewport-compare: 1, flow-detail: 1, app-overview: 1, set: 1, home: 0}
+metric:
+  name: ui_quality.specs_with_keyboard_assertions
+  baseline: 9
+  value: 16
+  target: 16
+  how: "the nine specs grep -l 'keyboard.press\\|\\.press(' finds, plus the seven files under ui/e2e/keyboard/, each of whose four assertions (tab-order, focus-visible, no-trap, focus-after-action or its stated plain test) is listed and ran in the full run above"
+notes:
+  - "Logs were kept in /pantheon/scratch/ariadne/uq/a11y-keyboard-specs/r2b08763/ and that folder was deleted after this marker was written."
+  - "The sandbox (look instance) is not used: the story runs the keyboard specs in ui/playwright.config.ts, whose webServer runs npm ci and the production build at the checked-out commit."
