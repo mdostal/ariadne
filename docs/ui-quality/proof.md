@@ -414,3 +414,24 @@ and still `claude-sonnet-4-6`, so the HTTP 400 of section 5 was not a retired mo
 - Ledger: 10 sessions of story calibration-run (2 lists, 8 probes), USD 1.189549 counted, of which USD 0.96 is
   the estimated worst case of the four refused Anthropic probes (nothing billed; each settled at its worst case of
   4 calls, the rule for an invocation without a plausible report).
+
+### 16.5 Addendum 2026-12-03 (later): `gemini-4-neon` and `gemini-4-hydrogen`, before their first call
+
+The orchestrator asked for the two models seen in the list and not probed, since a mid-priced model that judges
+well may be what lets the plan fit its ceiling. This addendum is committed before the first call to either.
+
+- **Terms and key**: the shared Gemini entry of 16.1, whose key 16.4 showed to be on the paid tier (Carbon has
+  no free tier and answered). Under the paid terms quoted in section 3, Google does not use prompts or responses
+  to improve its products. Label for both models: **no training on inputs**. Only fixture images of the
+  calibration set are sent, each hash checked against `set.yaml` immediately before it is sent.
+- **Prices** (read on 2026-12-03, 16.3; already in `PRICES` of `scripts/ui-quality/ledger.ts`), USD per 1M tokens,
+  output including thinking: `gemini-4-neon` 3.00 input / 15.00 output (no free tier); `gemini-4-hydrogen`
+  1.50 / 7.50. At the request's limits (8,000 input, 2,048 output tokens) a worst-case call costs USD 0.0547
+  (Neon) and USD 0.0274 (Hydrogen), both inside `max_cost_per_call_usd` 0.06.
+- **Probe**, exactly as 16.2: `judge-session.ts --set … --only cal-31 --asks 1 --probe`, one clean desktop image,
+  one ask, structured output, the reported model recorded, each session in the ledger. Settings: thinking `low`
+  first, the setting the two answering models needed (16.4); neither temperature nor a thinking budget is sent.
+  If a model refuses `low`, one more probe with no thinking setting.
+- **Pilot** on each model that answers: the 3 images of the earlier pilot (`cal-05`, `cal-21`, `cal-40`) at five
+  asks, the same settings, for cost and seconds per judged image. Then every answering candidate is calibrated on
+  the whole set (`docs/ui-quality/calibration.md`), within the story's own cap of USD 30 set by the orchestrator.
