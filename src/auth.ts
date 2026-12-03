@@ -92,6 +92,16 @@ async function devInstanceFor(cfg: CrawlConfig, s: SignInConfig, origin: string)
   }
 }
 
+/**
+ * An error or URL text fit for a log: the first line of a Playwright error (its call log lists
+ * request URLs and headers), with Clerk's session-bearing query values cut (testing token,
+ * dev-browser JWT, session id, handshake payload).
+ */
+export function redactAuthText(t: string): string {
+  const first = t.split(/\n(?:Call log:|=+ logs =+)/)[0];
+  return first.replace(/(__clerk_testing_token|__clerk_db_jwt|_clerk_session_id|__clerk_handshake|__session)=[^&\s"']+/g, '$1=…');
+}
+
 /** Escapes a string for a RegExp source. */
 function reEscape(v: string): string {
   return v.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
@@ -153,9 +163,11 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
     } catch {
       /* no page */
     }
-    throw Object.assign(new Error(`${e instanceof Error ? e.message : e}\n(at ${at}; screenshot ${shot})`), { refused: e instanceof AuthRefused });
+    throw Object.assign(new Error(`${redactAuthText(e instanceof Error ? e.message : String(e))}\n(at ${redactAuthText(at)}; screenshot ${shot})`), { refused: e instanceof AuthRefused });
   } finally {
     clearTimeout(timer);
+    // Routes still in flight when the browser closes would reject outside any await.
+    await probe.page.context().unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {});
     await probe.close();
   }
 
@@ -167,16 +179,22 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
       // captcha-bypassed. Registered after the probe's route, so it runs first; it covers the Frontend
       // API's /v1/ only, the one place this browser may write to.
       await page.context().route(`${fapi}/v1/**`, async (route) => {
-        const url = new URL(route.request().url());
-        url.searchParams.set('__clerk_testing_token', token);
-        const res = await route.fetch({ url: url.href });
-        if (!(res.headers()['content-type'] ?? '').includes('json')) return route.fulfill({ response: res });
-        type C = { captcha_bypass?: boolean } | undefined;
-        const json = (await res.json().catch(() => null)) as { response?: C; client?: C } | null;
-        if (!json) return route.fulfill({ response: res });
-        if (json.response?.captcha_bypass === false) json.response.captcha_bypass = true;
-        if (json.client?.captcha_bypass === false) json.client.captcha_bypass = true;
-        return route.fulfill({ response: res, json });
+        try {
+          const url = new URL(route.request().url());
+          url.searchParams.set('__clerk_testing_token', token);
+          const res = await route.fetch({ url: url.href });
+          if (!(res.headers()['content-type'] ?? '').includes('json')) return await route.fulfill({ response: res });
+          type C = { captcha_bypass?: boolean } | undefined;
+          const json = (await res.json().catch(() => null)) as { response?: C; client?: C } | null;
+          if (!json) return await route.fulfill({ response: res });
+          if (json.response?.captcha_bypass === false) json.response.captcha_bypass = true;
+          if (json.client?.captcha_bypass === false) json.client.captcha_bypass = true;
+          return await route.fulfill({ response: res, json });
+        } catch {
+          // The browser is closing, or the call failed: the request fails. Never an unhandled
+          // rejection (it would take the queue worker down and print the call's URL, token included).
+          await route.abort().catch(() => {});
+        }
       });
       log('clerk: testing token in use');
     }

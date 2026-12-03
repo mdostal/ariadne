@@ -34,7 +34,7 @@ import { join as joinPath, sep } from 'node:path';
 import { loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ConfigError, signInFor, type CrawlConfig, type PolitenessConfig, type ResolvedViewport } from '../config.ts';
-import { signInDue, signInTestUser, type SignInOptions } from '../auth.ts';
+import { redactAuthText, signInDue, signInTestUser, type SignInOptions } from '../auth.ts';
 import { AuthRefused } from '../clerk.ts';
 import { canonicalCrawlArgv, crawlConfigFor, parseCrawlArgv, type CrawlArgs } from '../cli/crawl-args.ts';
 import {
@@ -919,7 +919,7 @@ export const crawlSetChunkHandler: QueueHandler = {
         await ctx.signIn(cfg, { log: ctx.log });
       } catch (e) {
         const refused = e instanceof AuthRefused || (e as { refused?: boolean }).refused === true;
-        const message = `sign-in before the chunk failed: ${(e as Error).message.split('\n')[0]}`;
+        const message = `sign-in before the chunk failed: ${redactAuthText((e as Error).message).split('\n')[0]}`;
         ctx.log(`${message}; job failed`);
         return { ...status, member, state: 'failed', exitCode: 1, error: { code: refused ? 'invalid-config' : 'internal', message }, backoff: null };
       }

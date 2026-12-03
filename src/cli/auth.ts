@@ -4,7 +4,7 @@
 // key or address), 1 any other failure, 2 usage.
 import { parseArgs } from 'node:util';
 import { ConfigError, loadConfig, signInFor } from '../config.ts';
-import { signInDue, signInTestUser } from '../auth.ts';
+import { redactAuthText, signInDue, signInTestUser } from '../auth.ts';
 import { AuthRefused } from '../clerk.ts';
 import { acquireLock, LockError } from '../lock.ts';
 
@@ -60,7 +60,7 @@ export async function authCommand(rest: string[]): Promise<number> {
     console.log(`storageState: ${r.storageState} (0600)${r.created ? '; test user created' : ''}`);
     return 0;
   } catch (e) {
-    console.error(`auth failed: ${(e as Error).message}`);
+    console.error(`auth failed: ${redactAuthText((e as Error).message)}`);
     return e instanceof AuthRefused || (e as { refused?: boolean }).refused ? 3 : 1;
   } finally {
     release();

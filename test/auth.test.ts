@@ -11,7 +11,7 @@ import {
   AuthRefused, ClerkKeyError, discoverClerkDevInstance, frontendApiFromKey, frontendApiOrigin, isClerkHandshake, preflight,
   publishableKeysIn, resolveSignIn, SIGN_IN_DEFAULTS, signInErrors, testingToken, type SignInConfig,
 } from '../src/clerk.ts';
-import { authStatePath, signInDue, signInTestUser, storageStateAgeSec } from '../src/auth.ts';
+import { authStatePath, redactAuthText, signInDue, signInTestUser, storageStateAgeSec } from '../src/auth.ts';
 import { startClerkApp, type ClerkApp } from './fixtures/clerk-app.ts';
 
 const s: SignInConfig = { ...SIGN_IN_DEFAULTS, email: 'ariadne-trial+clerk_test@flayr.social', allowedOrigins: ['https://dev.flayr.social'] };
@@ -208,4 +208,14 @@ test('signInDue: missing, fresh, too old (role.signIn.maxAgeSec)', () => {
   assert.match(signInDue(cfg)!, /storageState is 12\d s old \(role\.signIn\.maxAgeSec 60\)/);
   // A path outside ARIADNE_HOME/auth is never written to.
   assert.throws(() => authStatePath({ ...cfg, role: { ...cfg.role, storageState: join(home, 'elsewhere.json') } }));
+});
+
+test('redactAuthText: the first line of a Playwright error, Clerk session values cut', () => {
+  const msg = 'route.fetch: Request context disposed.\nCall log:\n  - → GET https://x.clerk.accounts.dev/v1/me?__clerk_testing_token=abc&x=1\n    - cookie: __cf_bm=zzz';
+  assert.equal(redactAuthText(msg), 'route.fetch: Request context disposed.');
+  assert.equal(redactAuthText('page.waitForURL: Timeout 60000ms exceeded.\n=========================== logs ===========================\nwaiting'), 'page.waitForURL: Timeout 60000ms exceeded.');
+  assert.equal(
+    redactAuthText('https://a.test/x?__clerk_db_jwt=dvb_1&_clerk_session_id=sess_2&__clerk_testing_token=t-3&__clerk_handshake=h&keep=1'),
+    'https://a.test/x?__clerk_db_jwt=…&_clerk_session_id=…&__clerk_testing_token=…&__clerk_handshake=…&keep=1',
+  );
 });
