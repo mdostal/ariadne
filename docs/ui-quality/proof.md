@@ -322,3 +322,55 @@ error type to the message (`anthropic HTTP 400 (<type>)`, after the key-fragment
 adapter also returns the model version and token usage; but the judge that calibration and grading use is
 still the prototype until `simman-pr5-judge-stored-image`, which should carry that short reason too. Until the
 cause is read in the Anthropic console, the judging track stays on Google.
+
+## 16. Addendum 2026-12-03: which models answer from this host (story calibration-run)
+
+The owner asked for a solid judge, so calibration-run probed the providers' strong models before calibrating.
+This section was committed before the first call of the probe (MOD-9, MAJ-4); the results follow in 16.3.
+
+### 16.1 Terms and keys, read again on 2026-12-03 before the first call
+
+- **Google**: Gemini API Additional Terms of Service, still effective 2026-03-23 (aistudio.google.com/docs/terms):
+  the unpaid and paid clauses quoted in section 3 are unchanged. The key is the shared Gemini entry of
+  section 3; its billing state still cannot be read from this host. The pricing page now lists Gemini 4 Carbon
+  and Gemini 4 Neon as "not available on the Free tier", so a reply from either is evidence that the key is
+  on the paid tier, where Google does not use prompts or responses to improve its products. Label until then:
+  **terms may allow training on inputs**.
+- **Anthropic**: Commercial Terms of Service, still effective 2025-06-17 (anthropic.com/legal/commercial-terms):
+  "Anthropic may not train models on Customer Content from Services." The key is the Claude entry of section 3
+  (an Anthropic API key on the account's prepaid credits). Label: **no training on inputs**.
+- **OpenAI**: still no OpenAI API key in the vault; not tried.
+- Only fixture images are sent: the calibration set (`scenarios/ui-quality/calibration/set.yaml`), rendered
+  from a `data: fixture` look instance of build `5c08eca`; each image's SHA-256 is checked against the set
+  immediately before it is sent.
+
+### 16.2 What is probed, and how
+
+- The model list each key can see (one unbilled GET of the provider's model list, run by
+  `judge-session.ts --list-models` in the keyed child; recorded in the ledger as one call at USD 0).
+- Then one call per model (`judge-session.ts --set … --only cal-31 --asks 1 --probe`: one clean desktop image,
+  one ask), every call in the ledger: Google's strongest vision model and its current flash model as the list
+  names them, and `claude-opus-5-5`, `claude-sonnet-5-5` and `claude-haiku-5-5`.
+- Request settings: neither temperature nor thinking is sent (each model's default), because the Claude 5.5
+  models refuse any non-default temperature and Opus and Sonnet 5.5 refuse `thinking: {type: disabled}`
+  (platform.claude.com, thinking docs, read 2026-12-03). The output-token limit is SimMan's 2,048.
+- Recorded per model: the model the provider reports (not only the one requested), whether the reply was
+  strict JSON, structured output on or off, tokens, cost and seconds.
+
+### 16.3 Prices read on 2026-12-03 (USD per 1M tokens; output includes thinking)
+
+| Model | Input | Output | Source |
+|---|---|---|---|
+| `gemini-4-carbon` | 4.00 | 20.00 | aistudio.google.com/docs/pricing, paid tier (no free tier) |
+| `gemini-4-neon` | 3.00 | 15.00 | same (no free tier) |
+| `gemini-4-hydrogen` | 1.50 | 7.50 | same |
+| `gemini-3.8-flash` | 0.75 | 3.75 | same; through 2026-12-31, then 1.50 / 7.50 |
+| `claude-opus-5-5` | 4.00 | 20.00 | platform.claude.com/docs/en/about-claude/pricing |
+| `claude-sonnet-5-5` | 2.00 | 10.00 | same |
+| `claude-haiku-5-5` | 0.10 | 0.50 | same (prompts up to 100,000 tokens) |
+
+These are added to `PRICES` in `scripts/ui-quality/ledger.ts`. `max_cost_per_call_usd` stays 0.06 (the
+owner's file): at the request's limits (8,000 input, 2,048 output tokens) a call to `claude-opus-5-5` or
+`gemini-4-carbon` could cost USD 0.073, so the per-call figure no longer bounds a single worst-case call of
+those two models; the per-invocation metering (asks x 4 x 0.06) still bounds every invocation, and a measured
+call costs far less (16.4).
