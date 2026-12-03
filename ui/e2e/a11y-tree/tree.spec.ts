@@ -7,16 +7,20 @@
 // One test per route view, test id tree.landmarks: the view's loaded page state (C1 page_states.loaded,
 // a C16 entry marked clock: static) is opened on the sandbox instance and the body is matched, with one
 // aria-snapshot assertion, against the committed file snapshots/<view>.aria.yml. A file states the
-// required tree: the skip link; the banner with the brand link and the navigation named "Primary"; main
-// with the navigation named "Breadcrumb" where the view has one, the one level-1 heading, every data
-// table with its caption, and the view's controls by role and accessible name. Controls are every
-// button, link and form field outside the data-table bodies, and every button and form field inside
-// them; a link in a table body cell names its row's data, which the table's caption already covers.
+// required tree: the skip link and its target #main; the banner with the brand link and the navigation
+// named "Primary"; main with the navigation named "Breadcrumb" where the view has one, every named
+// landmark (regions, the complementary panels), the one level-1 heading, every data table with its
+// caption, and the view's controls by role and accessible name. Controls are every button, link and
+// form field outside the data-table bodies, every button and form field inside them, and the links of
+// table rows: every row of a small table, the first linked row of each table on the large-table views
+// (home, states-table, flows-table).
 //
 // A snapshot is a partial match (Playwright's default, /children: contain): it lists the required nodes
-// in order, and the page may hold more. Three counts make the parts the review needs exact, and run in
-// the same test: exactly one level-1 heading on the page; no table beyond those the file lists; the
-// Breadcrumb navigation on the page exactly when the file lists it. Text that varies between two
+// in order, and the page may hold more. Five counts make the parts the review needs exact, and run in
+// the same test: the skip link's target #main resolves to the main landmark; exactly one level-1 heading
+// on the page; no table beyond those the file lists; the Breadcrumb navigation on the page exactly when
+// the file lists it; no link, button or form field on the page without an accessible name (so an unlisted
+// row link still needs one). Text that varies between two
 // instances of one seed (the loopback tag's port, a job's elapsed time, a layout time) is left out or
 // matched by a pattern, so a file holds no port, pid or clock value.
 //
@@ -71,7 +75,9 @@ export function snapshotProblems(view: string, text: string): string[] {
   }
   const nodes = lines.filter((l) => /^\s*- /.test(l));
   const top = nodes.filter((l) => /^- /.test(l));
-  if (!top.some((l) => /^- link "Skip to content"$/.test(l))) out.push("the skip link is not required");
+  const skip = lines.findIndex((l) => /^- link "Skip to content":?$/.test(l));
+  if (skip === -1) out.push("the skip link is not required");
+  else if (lines[skip + 1] !== '  - /url: "#main"') out.push('the skip link\'s target is not required (- /url: "#main" under it)');
   if (!top.some((l) => l === "- banner:")) out.push("the banner is not required");
   if (!nodes.some((l) => /^ {2}- navigation "Primary":$/.test(l))) out.push('the navigation named "Primary" is not required inside the banner');
   if (!top.some((l) => l === "- main:")) out.push("main is not required");
@@ -167,7 +173,9 @@ const isExpectFailure = (e: unknown) => typeof e === "object" && e !== null && t
 // eslint-disable-next-line no-control-regex
 const plain = (s: string) => s.replace(/\u001b\[[0-9;]*m/g, "");
 
-const LEAF_ROLES = ["button", "link", "textbox", "combobox", "checkbox", "radio", "spinbutton", "searchbox", "slider", "switch", "tab", "menuitem", "heading", "navigation", "table", "region"];
+/** The roles of a control: each must have an accessible name (the fifth count). */
+const CONTROL_ROLES = ["button", "link", "textbox", "combobox", "checkbox", "radio", "spinbutton", "searchbox", "slider", "switch", "tab", "menuitem"] as const;
+const LEAF_ROLES = [...CONTROL_ROLES, "heading", "navigation", "table", "region", "complementary"] as string[];
 
 /**
  * A failed match prints the whole tree; this names the listed nodes that the page does not hold at all
@@ -189,7 +197,7 @@ async function missingLeaves(page: Page, template: string): Promise<string[]> {
   return out;
 }
 
-/** The review of one opened page against its file: the aria-snapshot assertion, then the three counts. */
+/** The review of one opened page against its file: the aria-snapshot assertion, then the five counts. */
 async function review(page: Page, view: string, file: string, template: string): Promise<string[]> {
   const problems: string[] = [];
   try {
@@ -203,6 +211,8 @@ async function review(page: Page, view: string, file: string, template: string):
         `:\n${plain((e as Error).message)}`,
     );
   }
+  const skipTarget = await page.getByRole("main").and(page.locator("#main")).count();
+  if (skipTarget !== 1) problems.push(`the skip link's target #main matches ${skipTarget} main landmarks; exactly one is required`);
   const h1 = await page.getByRole("heading", { level: 1 }).count();
   if (h1 !== 1) problems.push(`the tree holds ${h1} level-1 headings; exactly one is required`);
   const tables = await page.getByRole("table").count();
@@ -211,6 +221,11 @@ async function review(page: Page, view: string, file: string, template: string):
   const crumbs = await page.getByRole("navigation", { name: "Breadcrumb", exact: true }).count();
   const crumbsListed = /^ {2}- navigation "Breadcrumb":?$/m.test(template) ? 1 : 0;
   if (crumbs !== crumbsListed) problems.push(`the tree holds ${crumbs} Breadcrumb navigations and ${rel(file)} lists ${crumbsListed}`);
+  for (const role of CONTROL_ROLES) {
+    const all = await page.getByRole(role).count();
+    const named = await page.getByRole(role, { name: /\S/ }).count();
+    if (all !== named) problems.push(`the tree holds ${all - named} ${role} node(s) without an accessible name; every control is required with one`);
+  }
   return problems;
 }
 
@@ -271,6 +286,7 @@ test.describe(`Accessibility tree: ${TREE_REVIEW}`, { tag: "@desktop" }, () => {
       const bad = [
         "# not-found: somewhere",
         '- link "Skip to content"',
+        '  - /url: "#elsewhere"',
         "- main:",
         '  - heading "One" [level=1]',
         '  - heading "Two" [level=1]',
@@ -279,6 +295,7 @@ test.describe(`Accessibility tree: ${TREE_REVIEW}`, { tag: "@desktop" }, () => {
       ].join("\n");
       expect(snapshotProblems("not-found", bad)).toEqual(expect.arrayContaining([
         expect.stringMatching(/first line/),
+        expect.stringMatching(/skip link's target is not required/),
         expect.stringMatching(/banner is not required/),
         expect.stringMatching(/"Primary"/),
         expect.stringMatching(/2 level-1 headings/),

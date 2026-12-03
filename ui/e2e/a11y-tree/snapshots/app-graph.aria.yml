@@ -1,15 +1,19 @@
 # app-graph: app-graph.loaded at desktop (1440x900), a tree review, not a screen-reader pass.
 # Route /graph/{snapshotId}; page state app-graph.loaded (C1 page_states.loaded, a C16 entry marked clock: static).
-# Required (story a11y-tree-snapshots, criterion 2): the skip link; the banner with the brand link and
-# the navigation named "Primary"; main with the navigation named "Breadcrumb", the one level-1 heading,
-# no data table, and the view's controls by role and accessible name (every button, link and form field
-# outside the data-table bodies; every button and form field inside them). A partial match: the page may
-# hold more. tree.spec.ts adds three counts: exactly one level-1 heading, no table beyond those listed,
-# and the Breadcrumb navigation exactly as listed. The loopback tag (it prints the instance's port) is
-# left out; the running-job counts in the banner are patterns. The status lines (filter count, layout
-# time) are left out: the layout time is a clock value. The graph canvas is an image, not a control; the
-# state list's buttons are required.
-- link "Skip to content"
+# Required (story a11y-tree-snapshots, criterion 2): the skip link to #main; the banner with the brand
+# link and the navigation named "Primary"; main with the navigation named "Breadcrumb", every named
+# landmark, the one level-1 heading, no data table, and the view's controls by role and accessible name
+# (every button, link and form field outside the data-table bodies; every button and form field inside
+# them; the links of every table row on a small table, of the first linked row on a large one). A
+# partial match: the page may hold more. tree.spec.ts adds five counts: main#main as the skip-link
+# target, exactly one level-1 heading, no table beyond those listed, the Breadcrumb navigation exactly
+# as listed, and no link, button or form field without a name. The loopback tag (it prints the
+# instance's port) is left out; the running-job counts in the banner are patterns. The status lines
+# (filter count, layout time) are left out: the layout time is a clock value. The graph canvas is an
+# image, not a control; the state list's buttons and the complementary landmark "Selected state" (brief
+# rule (i): the right panel) are required.
+- link "Skip to content":
+  - /url: "#main"
 - banner:
   - link "Pantheon Ariadne"
   - navigation "Primary":
@@ -81,3 +85,5 @@
         - button "/archive Archive dead end complete"
       - listitem:
         - button "/reports/scheduled Scheduled reports dead end complete"
+  - complementary "Selected state":
+    - region "Legend"
