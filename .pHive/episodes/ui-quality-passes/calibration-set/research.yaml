@@ -1,0 +1,16 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T14:55:00Z"
+artifacts: []
+model_calls: none
+notes:
+  - "Read: structured-outline C10, C5, C6, C15, C16, C2 and the calibration-set block; planner decisions 19 and 22; the rubric, both personas, sizes.yaml, the rubric review (rubric-core-two-personas/review.yaml); scripts/ui-sandbox.sh header; seed-index.json; ui/lib/security-headers.ts; make-table-set.ts; hostile.ts; manifest.ts; judge-session.ts checkState()."
+  - "Instance: scripts/ui-sandbox.sh start --build 0d0e7061c72caf1dab348318c2baa5aa595c8951 --mode look (i-3310). That build's ui/, src/ and lockfiles are identical to HEAD c4e52be (git diff --stat empty), so no new build was made."
+  - "CSP probe on / (desktop): the document carries style-src 'self' 'nonce-...'. el.style.setProperty(...) applied (color rgb(255,0,0)); a constructed CSSStyleSheet in document.adoptedStyleSheets applied; an appended <style> element was refused (style-src-elem) and setAttribute('style') was refused (style-src-attr), each with a console CSP error. So CSSOM writes are allowed: the ASSUMED point holds, and the script needs no CSP bypass. The script must never write a style attribute or a style element."
+  - "Every request of the probe went to 127.0.0.1:3310 only."
+  - "Clock-dependent text: app-graph.* print 'Laid out N states in X s' (measured layout time) and progress.loaded shows the restamped running job; both are left out of the set so hashes can repeat. job.loaded ('Finished in 865 s') and state-detail values are stored numbers, not clock reads."
+  - "The shell header prints 'loopback only · 127.0.0.1:<port>' on every page, so an image's bytes depend on the instance port: the repeatability run must use a second instance on the same port (start --port N). set.yaml records the port."
+  - "Phone captures of the unfixed UI overflow sideways on home, set.*, features, flows-table, states-table (loaded, partial, stale), state-detail (loaded, stale), viewport-compare (loaded, stale), priorities and progress (scrollWidth > 390). Phone seeded images go on pages that fit (job.*, app-overview.*, flow-detail.*, suggestions.loaded, viewport-compare.not-measured, state-detail.not-measured), so the seeded defect is the only sideways overflow. No phone image is used as clean (C10)."
+  - "Desktop: flows-table (all states) and states-table (loaded, partial, stale) scroll the page sideways at 1440 (scrollWidth 1804 to 5323), so they are not clean candidates."
+  - "tsx compiles with keepNames, so a function passed to page.evaluate gets a __name call that the page lacks; the script keeps its in-page code as a plain JavaScript string."
+  - "Findability applicability (rubric.yaml): desktop-operator on job.queued, set.loaded, not-found.loaded, suggestions.loaded among others; phone-check-in only on home, progress, states-table (loaded, partial, stale) and job (queued, cancelled, not-responding). The phone primary-control-removed images are therefore on job pages."
