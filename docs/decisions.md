@@ -120,7 +120,7 @@ dropped by the black hole, which any local process can reach, so its connections
 
 | Request kind | How it is closed |
 | --- | --- |
-| WebSocket from a page frame (any frame, about:blank too) | `context.routeWebSocket` closes it (1008) before it connects: nothing leaves the browser. No allowlist in Epic 1. |
+| WebSocket from a page frame (any frame, about:blank too) | `context.routeWebSocket` closes it (1008) before it connects: nothing leaves the browser. No allowlist in Epic 1. D16: a socket whose URL matches a `safety.webSocketBlock` rule is still never connected by the browser; the crawler opens it from Node (wss, port 443, public addresses only) and relays only JSON frames that match none of the rule's `message`. |
 | WebSocket from anywhere else (dedicated worker, `WebSocketStream`) | Launch flags send every `ws://` and `wss://` connection to a SOCKS "proxy" on 127.0.0.1 that the crawler owns and that drops each connection unread (`--proxy-server=http=direct://;https=127.0.0.1:<tunnel>;socks=socks5://127.0.0.1:<black hole>`, `--proxy-bypass-list=<-loopback>`; Chromium picks the SOCKS entry for WebSocket URLs before the https one). |
 | WebTransport, from any context (page, dedicated, nested, blob: and data: workers) | The same flags send every https connection through a CONNECT tunnel on 127.0.0.1 that the crawler owns; it pipes bytes unread (TLS stays end to end), and the route layer and CDP sessions see https requests as before. Chromium's WebTransport client refuses to connect unless its proxy resolution is DIRECT, so every WebTransport session fails with `net::ERR_TUNNEL_CONNECTION_FAILED` before a single packet (tested: a worker's session to the fixture's UDP listener sends 0 datagrams, 5 to 15 without the tunnel). This holds in every worker, which an init script cannot reach. Rejected: `--disable-quic`, `--disable-features=WebTransport` and `--disable-blink-features=WebTransport` leave it working; stubbing it per worker through CDP auto-attach loses the race, because Playwright resumes each worker (`Runtime.runIfWaitingForDebugger` from any client releases it) and an http(s) worker's target only attaches after its script has loaded. The init script still removes the constructor from windows. |
 | Anything Playwright passes on unrouted: unload keepalives (`sendBeacon`, keepalive `fetch`) from any frame or worker, SharedWorker requests, a GET sub-resource's redirect hops | A browser-wide CDP Fetch session (`newBrowserCDPSession`, request stage, every target) applies the request-stage rule (`requestBlock`: egress, `blockRequestPatterns`, the mutating block) to every request and every redirect hop. A routed request gets the same verdict from both layers and is counted once, by whichever refuses it; robots.txt stays with the route layer and the page's response-stage session (D11). |
@@ -1849,3 +1849,72 @@ non-loopback address (the UI of D8 has no such option), and the drift log is app
   path, because query strings can carry personal data.
 - **Deferred:** a step-by-step flow view in the chart, ranking with drift history, and guide
   answers across roles (for example, "sign in first"). Today each answer comes from one snapshot.
+
+## D16. Signed-in crawls on the D3 layers (2026-12-03)
+
+PR #7 (`pant-1574-flayr-signed-in-crawls`) built test-user sign-in, the org guard and a WebSocket
+block on a crawler older than D3. Its sign-in, its `role.signIn` config, its testing-token handling
+and its org-guard rule are ported as they were (`src/clerk.ts`, `src/auth.ts`, docs/auth.md). Where
+its design did not fit the dev crawler, the port chose:
+
+- **WebSockets: an allowlist relay, not a frame filter in the browser.** On dev every page socket is
+  closed (D3), so PR #7's "block frames that match" became "keep the sockets a rule names, through a
+  Node relay, and drop every frame that matches the rule's `message`, is binary, or is not JSON". The
+  browser never connects any socket. The relay connects only wss on port 443 to public addresses.
+  PR #7's built-in Convex rule is not a default (it would change every config's hash); the
+  signed-in configs name it. Default `[]`: dev's behaviour.
+- **Sign-in runs in the probe browser with every D3 layer and one narrow allowance.** PR #7 turned the
+  mutation guard off during sign-in and left WebSockets open. Its `installRequestGuards` does not
+  exist on dev. Here the only writes are non-navigation requests to `<frontend API>/v1/`, the host
+  the app's own development key decodes to, so `after` steps cannot write to the app or to Convex.
+  The sign-in browser starts without the old session every time.
+- **The org guard stops the session instead of throwing.** PR #7 threw `OrgGuardError` out of the
+  crawl. On dev the guard ends the session as `interrupted` with a stop reason (`signed out:`,
+  `org guard:`, `blocked:`). The queue can then tell a session that expired (sign in again and go on)
+  from the wrong organization (fail the job). Nothing of the offending page is recorded. A role with
+  `signIn` and no `orgGuard` still checks that each page is signed in.
+- **Re-sign-in belongs to the queue worker.** Before a chunk, under the crawl lock the cycle already
+  holds, the worker signs in again when the storageState is missing or older than
+  `role.signIn.maxAgeSec` (new; default 6 h). The sign-in has a total deadline
+  (`role.signIn.totalTimeoutMs`, new; default 5 min), so a stuck sign-in fails the cycle instead of
+  hanging the queue. No new `JobErrorCode`: a refused sign-in is `invalid-config`, any other failure
+  is `internal`.
+- **The session-token refresh is the only write a signed-in crawl allows,** by URL and anchored to
+  the Frontend API host (`/v1/client/sessions/<id>/tokens`). PR #7's `(tokens|touch)` became tokens
+  only. `touch` records activity and does not renew the token, so it stays blocked.
+- **storageState lives under `$ARIADNE_HOME/auth/` only** (0700; files 0600). A signed-in role's path
+  anywhere else is a config error. `$ARIADNE_HOME` at the start of a config path is expanded.
+- **The Clerk dev-browser handshake is allowed explicitly (`safety.clerkDevHandshake`).** A fresh
+  browser on a Clerk development instance is redirected to `<frontend API>/v1/client/handshake`
+  first. The crawler reads the app's key before the first navigation (a plain GET of `keyPaths` with
+  `Accept: */*`, which Clerk answers with the page) and allows exactly that hop: decoded host,
+  handshake path, one `redirect_url` back to an allowed origin. With the setting, every other
+  off-origin hop is refused, which is stricter than dev's default (follow, record left-app). Found on
+  the way: Clerk's 307 is an HTTP/2 response with no status text and Cloudflare's Report-To and NEL
+  headers. When dev stripped those headers it continued the paused response with an empty phrase,
+  Chromium rejected that, the error was swallowed, and the navigation hung until its timeout. The
+  phrase is now the standard one (`responsePhrase`), and a response that cannot be continued fails
+  closed (crawler and probe).
+- **Not ported:** per-viewport `device` overrides (dev maps the user agent by viewport class, D9).
+  Also not ported: the production ticket sign-in, `ariadne diff`, the signed-in report and
+  `recrawl-signed-in.sh`.
+
+## D17. Pinned previews (2026-12-03)
+
+A crawl of a moving development deployment mixes builds (t-044). D17 adds pins: a record of one
+immutable preview deployment (`$ARIADNE_HOME/pins/<name>.json`: repo, PR, branch, commit, deployment
+id, URL, time), written by `ariadne pin record` from read-only `gh` calls, and a config `pin` block
+that names it.
+
+- **One place names the deployment.** A pinned config has no `startUrl`. `loadConfig` sets it from
+  the pin, adds the pin's origin to `role.signIn.allowedOrigins`, and forces
+  `queue.appVersionChange: "refuse"`. A literal start URL or `"warn"` next to a pin is a config error.
+  `ARIADNE_PIN_URL` and `ARIADNE_PIN` override the URL and the record without editing JSON.
+- **The host is checked against the config.** `pin.hostPattern` must match the pinned host, so a
+  wrong record or override cannot send the config, or its sign-in, to another project or to
+  production.
+- **Every snapshot cites the pin** (`snapshot.pin`). The `pin` block is out of `configHash`: the start
+  URL it sets is in the hash, and the record's time is not what was crawled. A resume against a
+  different pinned URL is refused.
+- **The process is documented, not automated** (docs/pinned-crawls.md). Ariadne never pushes to the
+  target's repository; a person or agent with that permission opens and closes the draft PR.
