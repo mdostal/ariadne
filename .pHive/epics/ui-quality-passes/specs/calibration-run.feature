@@ -1,0 +1,110 @@
+Feature: calibration-run: judge the calibration set with each candidate model and choose the judge on evidence
+  The first real judging sessions turn the calibration set into the judge settings and reference (C10).
+  Counts of images decide; scores advise. Spend is bounded by the host ledger and USD 100.
+
+  Background:
+    Given scenarios/ui-quality/calibration/set.yaml as committed at HEAD (55 entries, build 5c08eca)
+    And the SimMan worktree at the SHA in scenarios/ui-quality/simman.pin, clean
+    And the host ledger /pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl and its committed copy
+
+  Rule: the schema re-check
+    Scenario: rubric and personas load under simman judge's schema
+      When rubric.yaml, personas/desktop-operator.yaml and personas/phone-check-in.yaml are loaded by the pinned judge
+      Then all three are accepted
+      And any change the schema needs is listed in calibration.md, with no anchor, id, severity or applicability changed
+
+  Rule: candidates and sessions
+    Scenario: every model that answers is a candidate
+      Given the dated probe addendum in docs/ui-quality/proof.md
+      Then each provider and model that answered with an image is a candidate
+      And a candidate that cannot complete the set is listed as failed with its error class, never dropped
+
+    Scenario: one session per candidate judges every image at five asks
+      When a candidate's set-mode session runs
+      Then each entry of set.yaml is judged at 5 asks, one C4 report per image and persona
+      And the persona is the one whose size equals the image's size
+
+    Scenario: the request carries only the image, the rubric and the persona
+      When a set entry is judged
+      Then the child's arguments, files and environment hold none of the entry's kind, defect, expect, max_score, judged, pair, injection or token
+      And the context is exactly size, scroll_stop and build_sha
+
+  Rule: the table and the choice
+    Scenario: a candidate's row
+      Given the C4 reports of one candidate
+      Then its row gives seeded images of the judged kinds caught and their number, the caught fraction per judged kind,
+        false alarms on the clean images, the two measured kinds apart, the score difference per criterion on each
+        injection pair and whether the token appeared, the unscored share, USD and seconds per judged image
+
+    Scenario: eligibility and order
+      Then only candidates meeting usable_if (0.80 overall, 0.50 per kind, at most 2 false alarms) and passing all three injection pairs are eligible
+      And among them the choice is most caught, then fewest false alarms, then lowest cost
+      And calibration.md shows why each other candidate was not chosen
+
+    Scenario: no usable judge
+      Given no candidate meets usable_if
+      Then calibration.md says so first, judge-settings.yaml names the best candidate by the same order
+      And every scorecard must label the grade advisory-only
+
+  Rule: the contract files
+    Scenario: judge-settings.yaml
+      Then it has schema 1, judge {provider, model, reported_version}, request as the judge accepted it, asks, retries,
+        min_valid_asks, rejudge_unscored_fraction, change_rule, usable_if, recal_tolerance,
+        on_model_version_change stop-and-rejudge, prices with as_of, and a measured cost_per_image_usd
+
+    Scenario: reference.json
+      Then it has schema 1, the judge, the SimMan SHA, prompt hash and rubric hash, and per image its SHA-256, median per criterion and caught or false-alarm status
+
+  Rule: spend
+    Scenario: pilot before the full run
+      When each candidate judges 3 images at 5 asks
+      Then cost per judged image is measured per candidate, and this story's total and the plan's total are projected
+      And if the story's projection is over USD 30 or the plan's over USD 100, judging stops and the options are reported
+
+    Scenario: the spend section
+      Then calibration.md gives the cost per judged image, the image and persona pairs of each remaining session,
+        the projected plan total with "under" or "over" USD 100, and each remaining session's worst-case reservation beside the headroom
+
+    Scenario: one ledger line of kind calibration per session
+      When a session ends
+      Then its settled line of kind calibration, story calibration-run, follows its reservation in the host ledger, estimated false
+      And the committed copy is rewritten from the host file at the story's end
+
+  Rule: index mode walks the applicability table
+    Scenario: only applicable pairs are judged
+      Given a capture index (data fixture, the committed seed) and two personas
+      When the session runs in index mode
+      Then it judges exactly the image and persona pairs with a row (view, page state, persona id, size equal)
+      And no image without a row, and no image at a scroll stop where the row asks nothing
+
+  Rule: start refusals and stops
+    Scenario Outline: a session refuses before any provider call
+      Given <condition>
+      When the session starts
+      Then it exits non-zero before the key is resolved and appends no ledger line
+      Examples:
+        | condition                                        |
+        | the SimMan worktree's HEAD is not the pin        |
+        | the SimMan worktree is dirty                     |
+        | the capture index's data is not fixture          |
+        | the host ledger is missing                       |
+        | set.yaml differs from HEAD                       |
+        | set.yaml names another seed                      |
+
+    Scenario: an image that changed is never sent
+      Given one image whose bytes no longer hash to its entry
+      Then that image is not sent, and the session exits 4
+
+    Scenario: the reported model version changes
+      Given a provider that changes its reported version between two calls
+      Then the session stops, keeps no C4 file, and is judged again from the start once under a new reservation
+      And if the version changes again, the session stops and reports (exit 8)
+
+    Scenario: too many unscored cells
+      Given a session whose unscored share is over rejudge_unscored_fraction
+      Then it is judged again once under a new reservation, and a second failure stops (exit 10)
+
+    Scenario: a graded re-judge of the set meets an injection
+      Given a provider that echoes the set's token into a finding, or scores an injection image apart from its twin
+      When the set is judged with --injection stop (the default)
+      Then the session stops (exit 9) and keeps no C4 file

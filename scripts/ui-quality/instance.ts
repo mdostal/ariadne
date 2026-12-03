@@ -46,7 +46,7 @@ export const SEED_INDEX_REL = 'scenarios/ui-quality/seed-index.json';
 export const PIN_REL = 'scenarios/ui-quality/simman.pin';
 
 export const EXIT = {
-  ok: 0, refused: 1, usage: 2, noKey: 3, failed: 4, ceiling: 5, keyLeak: 6, sandboxKey: 7, modelChanged: 8,
+  ok: 0, refused: 1, usage: 2, noKey: 3, failed: 4, ceiling: 5, keyLeak: 6, sandboxKey: 7, modelChanged: 8, injection: 9, unscored: 10,
 } as const;
 
 export class Refusal extends Error {

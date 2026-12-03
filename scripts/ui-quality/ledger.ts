@@ -63,6 +63,15 @@ export const PRICES: Readonly<Record<string, { input: number; output: number }>>
   'gemini-2.5-flash': { input: 0.3, output: 2.5 },
   'gemini-3.5-flash-lite': { input: 0.3, output: 2.5 },
   'claude-sonnet-4-6': { input: 3, output: 15 },
+  // calibration-run, read 2026-12-03 (docs/ui-quality/proof.md, addendum 2026-12-03): Gemini API paid tier, Claude
+  // API base prices (Haiku 5.5 for prompts up to 100,000 tokens). Output prices include thinking tokens.
+  'gemini-4-carbon': { input: 4, output: 20 },
+  'gemini-4-neon': { input: 3, output: 15 },
+  'gemini-4-hydrogen': { input: 1.5, output: 7.5 },
+  'gemini-3.8-flash': { input: 0.75, output: 3.75 },
+  'claude-opus-5-5': { input: 4, output: 20 },
+  'claude-sonnet-5-5': { input: 2, output: 10 },
+  'claude-haiku-5-5': { input: 0.1, output: 0.5 },
 };
 
 export interface Limits { schema: 1; ceiling_usd: number; max_cost_per_call_usd: number }

@@ -1,0 +1,21 @@
+step_id: implement
+status: stopped
+stop_rule: "spend check of the builder brief (pilot first; stop if this story's projection is over USD 30 or the plan's over USD 100)"
+timestamp: "2026-12-03T23:05:00Z"
+artifacts:
+  - scripts/ui-quality/judge-session.ts
+  - scripts/ui-quality/list-models.mjs
+  - scripts/ui-quality/ledger.ts
+  - scripts/ui-quality/instance.ts
+  - docs/ui-quality/proof.md
+  - docs/ui-quality/spend-ledger.jsonl
+  - .pHive/episodes/ui-quality-passes/calibration-run/schema-check.mjs
+done:
+  - "Set mode, index (walk) mode, the injection checks, the one re-judge and --list-models in judge-session.ts; prices of the probed models in ledger.ts; exit codes 9 and 10 in instance.ts."
+  - "AC1: rubric.yaml and both personas load under the pinned judge (b260b746) with no change; every seeded entry's criterion is asked; each desktop findability pair's task reaches the prompt (schema-check.mjs). check-content.ts: ALL CHECKS PASS."
+  - "Probe (proof.md 16): Google answers (gemini-4-carbon, gemini-3.8-flash, both at thinking low); Anthropic does not (Claude entry HTTP 400 invalid_request_error on opus/sonnet/haiku 5.5; shared Anthropic entry HTTP 401)."
+  - "Pilot: cal-05, cal-21, cal-40 at 5 asks. gemini-4-carbon USD 0.087007 and 45.83 s per judged image; gemini-3.8-flash USD 0.010867 and 108.85 s."
+stopped_because: "Plan projection with gemini-4-carbon as the judge is about USD 346 (over USD 100); this story's own projection is USD 6.87 (under USD 30). The full calibration run was not started. Numbers and options: spend-check.yaml."
+not_done:
+  - "The full calibration sessions, docs/ui-quality/calibration.md, scenarios/ui-quality/judge-settings.yaml and scenarios/ui-quality/calibration/reference.json (they need the full run)."
+  - "The calibration table code (recompute the table from the C4 reports): written with the full run."

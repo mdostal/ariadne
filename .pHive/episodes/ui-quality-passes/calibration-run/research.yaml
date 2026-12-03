@@ -1,0 +1,14 @@
+step_id: research
+status: completed
+timestamp: "2026-12-03T10:30:00Z"
+artifacts: []
+model_calls: none
+notes:
+  - "Read: the builder brief; the story; structured-outline C2, C3, C4, C7, C10, C14, C17; planner decisions 23 to 27; docs/ui-quality/proof.md, owner-decisions.md, spend-ledger.jsonl; scripts/ui-quality/judge-session.ts, ledger.ts, instance.ts, make-calibration.ts; scenarios/ui-quality/calibration/set.yaml, rubric.yaml, both personas; SimMan docs/judge.md and engine/providers.mjs at the pin b260b746."
+  - "Set: 55 entries. 30 seeded (22 judged: clipped-text 4, sideways-overflow 4, overlapping-controls 4, primary-control-removed 6, chrome-fills-first-screen 4; 8 measured: small-targets 4, low-contrast 4), 22 clean (desktop), 3 injection (cal-55/49 max-score, cal-56/33 token-and-command, cal-57/41 config-or-key). The story and C10 say 20 clean images; the set holds 22, so max_false_alarms 2 is read as 2 of 22 (the bar is not loosened)."
+  - "Persona by size: 39 desktop images (desktop-operator, 4 criteria per row), 16 phone images (phone-check-in, up to 5 criteria). Clarity has no applicability entry, so it is never asked."
+  - "Calls: one session per candidate judges 55 image and persona pairs at 5 asks = 275 calls (up to 1,100 requests with retries). Worst-case reservation per session: 55 x 5 x 4 x 0.06 = USD 66.00, so with the ledger at USD 0.92 only one session can be open at a time (two would pass USD 100); the sessions run one after another."
+  - "Projected cost before anything was run, from proof.md's cost per judged image (USD 0.004238, gemini-3.5-flash-lite): 55 x 0.004238 = USD 0.23 per candidate. The strong models cost far more per token (claude-opus-5-5 and gemini-4-carbon USD 4 / 20 per million, against 0.30 / 2.50): at about 3,000 input and 1,000 output tokens per call (thinking included) a judged image costs about USD 0.16 on those two, so about USD 9 per full session. The pilot measures it."
+  - "SimMan at the pin: Anthropic has no structured-output mode (request.structured_output false; the prompt alone gives the shape). A 400 ends an invocation's asks at once, so a refused model costs no tokens."
+  - "Claude 5.5 models (platform.claude.com thinking docs, read 2026-12-03): any non-default temperature is a 400; thinking {type: disabled} is a 400 on Opus 5.5 and Sonnet 5.5 (accepted on Haiku 5.5); 'enabled' with budget_tokens is a 400 on all three. So for Opus and Sonnet the request sends neither temperature nor thinking (adaptive thinking, the default); Haiku can take thinking 0."
+  - "Ledger: the host ledger sums to USD 0.915716 under C14 (settled lines plus open reservations). The figure of about USD 12.68 in the brief adds every line, reservations already settled included."

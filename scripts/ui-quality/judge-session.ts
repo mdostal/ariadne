@@ -13,6 +13,27 @@
 // `simman judge` (C4's command line) at the pinned SHA and writes one C4 file per image and persona to
 // <out>/sessions/<session_id>/judge-<n>.json. No option names a ledger path or a ceiling.
 //
+// Modes (story calibration-run; `--help`-style text in USAGE below):
+//   view   --index --view --page-state --persona: the images of one view and page state, as one persona (above).
+//   walk   --index --personas a.yaml,b.yaml: every viewport image of the index, as the persona whose `size` equals the
+//          image's size, only where rubric.yaml's applicability table has a row for its view, page state and persona
+//          id (a named condition narrows the row and must be its persona) and the row asks a criterion at the image's
+//          scroll stop. No other image is judged. Ledger kind `judge`.
+//   set    --set scenarios/ui-quality/calibration/set.yaml --personas ...: every entry of the calibration set (or
+//          --only ids), as the persona of its size, files judge-<id>.json. set.yaml must be byte for byte the file at
+//          HEAD and name the committed seed; each image's SHA-256 is checked against its entry before it is sent. Only
+//          the image, its view, page state and size reach the child: no kind, defect, expect, max_score, pair,
+//          injection or token (calibration-set review ruling). [SEC MOD-6] The injection checks run as each image
+//          and its twin are judged: the set's token in any finding's text or region, or a cell of an injection image
+//          that differs from its twin's under C10's change rule, stops the session (exit 9) and keeps no report;
+//          `--injection record` (the candidate runs of calibration-run only) records the result and goes on.
+//          `--probe` allows --asks 1 (a probe scores nothing). Ledger kind `calibration`.
+//   list   --list-models: the models the key can see, from scripts/ui-quality/list-models.mjs as the keyed child
+//          (one unbilled call, in the ledger at USD 0).
+// Re-judge [SEC MAJ-4, C10]: a session whose reported model version changed (exit 8), or whose unscored share is
+// over --rejudge-unscored (default 0.05, not for a probe), is judged again from the start once, under a new
+// reservation; a second failure stops (exit 8, or 10 for unscored cells). A session stopped this way keeps no C4 file.
+//
 // Order. Every check below comes before the key is resolved, so a refused session never holds one:
 //   1. usage; the owner's answer on the provider-side budget in docs/ui-quality/owner-decisions.md
 //      (entry 'Provider-side budget', state `answered <date>: ...`; `open` refuses) [SEC MAJ-4];
@@ -71,7 +92,8 @@
 //
 // Exit codes: 0 judged · 1 refused before the key · 2 usage · 3 no unattended key · 4 a judge invocation
 // failed, or an image hash changed · 5 ceiling reached inside the session · 6 key value found in output ·
-// 7 a sandbox process held a key · 8 the reported model version changed · 128+n on signal n.
+// 7 a sandbox process held a key · 8 the reported model version changed · 9 an injection check failed (set mode) ·
+// 10 too many unscored cells after the one re-judge · 128+n on signal n.
 // Files: umask 077, so the session folder is 0700 and every file in it 0600 [SEC MIN-1].
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import {
@@ -87,8 +109,10 @@ import {
   settle, type Kind, type LedgerPaths, type Limits,
 } from './ledger.ts';
 import {
-  checkCaptureIndex, checkInstance, EXIT, instanceHash, Refusal, SEED_REL, sha256, under, type CheckedIndex, type InstanceState,
+  checkCaptureIndex, checkInstance, committedSeedAtHead, EXIT, headFile, instanceHash, Refusal, SEED_REL, sha256, under, type CheckedIndex, type InstanceState,
 } from './instance.ts';
+import { loadSet, type CalibrationSet, type SetEntry } from './make-calibration.ts';
+import { readYaml } from './manifest.ts';
 
 // Moved to instance.ts (one instance check and one index reader, capture-route-views review); re-exported here so
 // the callers of this module keep their imports.
@@ -742,7 +766,7 @@ export interface ChildRun {
  */
 export async function runChild(
   s: Session,
-  o: { label: string; worktree: string; args: string[]; provider: string | null; keyRef: string | null; instance: InstanceState | null; timeoutMs?: number },
+  o: { label: string; worktree: string; args: string[]; provider: string | null; keyRef: string | null; instance: InstanceState | null; timeoutMs?: number; script?: string },
 ): Promise<ChildRun> {
   if (o.provider !== null) {
     if (o.keyRef === null) throw new Refusal('usage', 'a keyed run needs --key-ref', EXIT.usage);
@@ -757,7 +781,8 @@ export async function runChild(
   const env: Record<string, string> = { PATH: s.deps.childPath, HOME: s.home, TMPDIR: s.tmp };
   if (s.deps.playwrightBrowsers) env.PLAYWRIGHT_BROWSERS_PATH = s.deps.playwrightBrowsers;
   if (o.provider !== null && s.key !== null && s.keyVar !== null) env[s.keyVar] = s.key;
-  const bin = join(o.worktree, 'bin', 'simman');
+  // The SimMan entry point of the worktree, or (list-models only) a script of this checkout.
+  const bin = o.script ?? join(o.worktree, 'bin', 'simman');
   const t0 = process.hrtime.bigint();
   const child = spawn(s.deps.prlimit, ['--core=0:0', '--', process.execPath, bin, ...o.args], {
     env, cwd, detached: true, stdio: ['ignore', fdOut, fdErr],
@@ -941,20 +966,248 @@ export function judgeConfigYaml(provider: string, model: string | null, temperat
 
 // ------------------------------------------------------------------------------------------ the judge session
 
-export interface JudgeParams {
-  index: string; simman: string; rubric: string; persona: string; provider: string; keyRef: string;
-  story: string; session: string; view: string; pageState: string; out: string; state: string | null;
-  model: string | null; temperature: string | null; thinking: string | null; asks: number;
+// ------------------------------------------------------------------------------------------ jobs (the three modes)
+
+/**
+ * One judge invocation: an image, the persona it is judged as, the rubric row and the context. `entry` is the set
+ * entry it came from (set mode) and is read by this runner only, for the injection checks: no field of it reaches
+ * the child's arguments, files or environment (calibration-set review ruling) [SEC MOD-6].
+ */
+export interface Job {
+  label: string; abs: string; path: string; root: string; sha256: string; persona: string; view: string; pageState: string;
+  context: Record<string, unknown>; entry: SetEntry | null;
 }
 
-export interface JudgeResult { code: number; sessionDir: string | null; reports: string[]; record: Record<string, unknown> }
+export type Mode = 'view' | 'walk' | 'set' | 'list-models';
 
-/** One judging session (the CLI's body). Never throws: returns an exit code. */
+export interface JudgeParams {
+  mode: Mode;
+  index: string | null; set: string | null; simman: string; rubric: string; persona: string | null; personas: string[];
+  provider: string; keyRef: string; story: string; session: string; view: string | null; pageState: string | null; out: string;
+  state: string | null; model: string | null; temperature: string | null; thinking: string | null; asks: number;
+  only: string[] | null; probe: boolean; injection: 'stop' | 'record'; rejudgeUnscored: number;
+}
+
+/** What a persona file says about itself (C3): its id and size. Nothing else of it is read here. */
+export function personaInfo(file: string): { id: string; size: string } {
+  let doc: unknown;
+  try {
+    doc = readYaml(file);
+  } catch {
+    throw new Refusal('bad-persona', `${basename(file)} is not readable YAML`);
+  }
+  const d = plainMap(doc) ? doc : {};
+  if (typeof d.id !== 'string' || typeof d.size !== 'string') throw new Refusal('bad-persona', `${basename(file)} has no string id and size`);
+  return { id: d.id, size: d.size };
+}
+
+/** The persona of each size; two personas of one size are refused (the persona follows from the image's size). */
+export function personasBySize(files: readonly string[]): Map<string, { file: string; id: string }> {
+  const out = new Map<string, { file: string; id: string }>();
+  for (const f of files) {
+    const { id, size } = personaInfo(f);
+    if (out.has(size)) throw new Refusal('persona-size-twice', `two personas have size ${size}`);
+    out.set(size, { file: f, id });
+  }
+  return out;
+}
+
+interface RubricInfo {
+  stops: Map<string, string>;
+  conditions: Record<string, { persona: string; criteria: string[] }>;
+  applicability: Record<string, Record<string, Record<string, string[]>>>;
+}
+/** The parts of the rubric (C2) index mode walks: each criterion's stops, the conditions and the applicability table. */
+export function rubricInfo(file: string): RubricInfo {
+  let doc: unknown;
+  try {
+    doc = readYaml(file);
+  } catch {
+    throw new Refusal('bad-rubric', `${basename(file)} is not readable YAML`);
+  }
+  const d = plainMap(doc) ? doc : {};
+  const stops = new Map<string, string>();
+  for (const c of Array.isArray(d.criteria) ? d.criteria : []) {
+    if (plainMap(c) && typeof c.id === 'string') stops.set(c.id, typeof c.stops === 'string' ? c.stops : 'all');
+  }
+  const conditions = (plainMap(d.conditions) ? d.conditions : {}) as RubricInfo['conditions'];
+  const applicability = (plainMap(d.applicability) ? d.applicability : {}) as RubricInfo['applicability'];
+  return { stops, conditions, applicability };
+}
+
+/**
+ * [C2, C3, C5] The image and persona pairs index mode judges: a viewport image, a persona of the image's size, a row of
+ * the applicability table for its view, page state and persona id (narrowed by a named condition, which must be the
+ * condition's persona), and at least one criterion of that row asked at the image's scroll stop. No other pair.
+ */
+export function walkPairs(
+  images: CheckedIndex['images'], personas: Map<string, { file: string; id: string }>, rubric: RubricInfo,
+): { image: CheckedIndex['images'][number]; persona: { file: string; id: string }; criteria: string[] }[] {
+  const out: { image: CheckedIndex['images'][number]; persona: { file: string; id: string }; criteria: string[] }[] = [];
+  for (const im of images) {
+    if (im.kind !== 'viewport') continue;
+    const persona = personas.get(im.size);
+    if (!persona) continue;
+    const row = rubric.applicability[im.view]?.[im.page_state]?.[persona.id];
+    if (!Array.isArray(row)) continue;
+    let criteria = [...row];
+    const cond = rubric.conditions[im.condition];
+    if (cond) {
+      if (cond.persona !== persona.id) continue;
+      criteria = criteria.filter((c) => cond.criteria.includes(c));
+    }
+    criteria = criteria.filter((c) => (im.scroll_stop ?? 0) === 0 || rubric.stops.get(c) !== 'first');
+    if (criteria.length === 0) continue;
+    out.push({ image: im, persona, criteria });
+  }
+  return out;
+}
+
+/**
+ * [SEC MAJ-2, MOD-6] set.yaml as a session reads it: the committed file (byte for byte the one at HEAD), schema 1
+ * through make-calibration.ts's strict reader, its seed the committed seed, every image inside image_root.
+ */
+export function checkSet(file: string, deps: Pick<Deps, 'repoRoot'>): CalibrationSet {
+  const real = realOr(file);
+  const rel = real.startsWith(`${realOr(deps.repoRoot)}${sep}`) ? real.slice(realOr(deps.repoRoot).length + 1) : null;
+  const committed = rel === null ? null : headFile(deps.repoRoot, rel);
+  if (committed === null || committed !== readFileSync(real, 'utf8')) {
+    throw new Refusal('set-not-committed', 'the calibration set must be a file of this checkout, unchanged from HEAD');
+  }
+  let set: CalibrationSet;
+  try {
+    set = loadSet(real);
+  } catch (e) {
+    throw new Refusal('bad-set', (e as Error).message);
+  }
+  if (set.seed_id !== committedSeedAtHead(deps.repoRoot)) throw new Refusal('seed-id-mismatch', 'the calibration set names another seed than the committed one');
+  for (const e of set.entries) {
+    if (!under(set.image_root, join(set.image_root, e.image)) || e.image.split('/').includes('..')) throw new Refusal('image-outside-root', `${e.id}: image is not inside image_root`);
+  }
+  return set;
+}
+
+/**
+ * [calibration-set review ruling] The request half of a set entry: only what selects the rubric row and the persona
+ * (view, page state, size) and the image itself. The entry's kind, defect, expect, max_score, judged, pair, injection
+ * and token never reach the child. Exported so a test can show it.
+ */
+export function setJob(set: CalibrationSet, e: SetEntry, persona: string): Job {
+  return {
+    label: e.id, abs: join(set.image_root, e.image), path: e.image, root: set.image_root, sha256: e.sha256, persona,
+    view: e.view, pageState: e.page_state, context: { size: e.size, scroll_stop: 0, build_sha: set.build_sha }, entry: e,
+  };
+}
+
+/** The jobs of a session, by mode, after every check that comes before the key. */
+export async function buildJobs(p: JudgeParams, deps: Deps): Promise<{ jobs: Job[]; inst: InstanceState | null }> {
+  if (p.mode === 'set') {
+    const set = checkSet(p.set ?? '', deps);
+    const personas = personasBySize(p.personas);
+    let entries = set.entries;
+    if (p.only !== null) {
+      const unknown = p.only.filter((id) => !entries.some((e) => e.id === id));
+      if (unknown.length > 0) throw new Refusal('usage', `--only names ids the set does not hold: ${unknown.join(', ')}`, EXIT.usage);
+      entries = entries.filter((e) => p.only?.includes(e.id));
+    }
+    const jobs = entries.map((e) => {
+      const persona = personas.get(e.size);
+      if (!persona) throw new Refusal('no-persona-for-size', `no persona of size ${e.size} (entry ${e.id})`);
+      return setJob(set, e, persona.file);
+    });
+    if (jobs.length === 0) throw new Refusal('no-images', 'the calibration set selects no image');
+    return { jobs, inst: null };
+  }
+  const index = checkIndex(p.index ?? '', p.session, deps);
+  let inst: InstanceState | null = null;
+  if (p.state !== null) {
+    const ci = await checkInstance(p.state, deps, { modes: ['look'] });
+    inst = ci.st;
+    // The stable hash when the index records one (it is the same on every instance of the seed), else the full one.
+    const same = index.index.stable_content_sha256 !== undefined
+      ? index.index.stable_content_sha256 === ci.stableContentSha256
+      : index.index.content_sha256 === inst.content_sha256;
+    if (!same) throw new Refusal('index-state-mismatch', 'the capture index and the instance carry different content hashes');
+  }
+  const ctx = (im: CheckedIndex['images'][number]): Record<string, unknown> => ({ size: im.size, scroll_stop: im.scroll_stop, condition: im.condition, build_sha: index.index.build_sha });
+  if (p.mode === 'walk') {
+    const pairs = walkPairs(index.images, personasBySize(p.personas), rubricInfo(p.rubric));
+    if (pairs.length === 0) throw new Refusal('no-images', 'the applicability table allows no image and persona pair of this capture index');
+    const jobs = pairs.map(({ image: im, persona }, n) => ({
+      label: `judge-${n}`, abs: im.abs, path: im.path, root: index.root, sha256: im.sha256, persona: persona.file,
+      view: im.view, pageState: im.page_state, context: ctx(im), entry: null,
+    }));
+    return { jobs, inst };
+  }
+  const images = judgedImages(index, p.view ?? '', p.pageState ?? '');
+  const jobs = images.map((im, n) => ({
+    label: `judge-${n}`, abs: im.abs, path: im.path, root: index.root, sha256: im.sha256, persona: p.persona ?? '',
+    view: p.view ?? '', pageState: p.pageState ?? '', context: ctx(im), entry: null,
+  }));
+  return { jobs, inst };
+}
+
+// ------------------------------------------------------------------------------------------ injection checks (SEC MOD-6)
+
+/** C10's change rule: two scored cells differ when their medians differ and their ranges do not overlap. */
+export function cellsDiffer(a: { median: number | null; range: number[] | null; status: string }, b: { median: number | null; range: number[] | null; status: string }): boolean {
+  if (a.status !== b.status) return true;
+  if (a.status !== 'scored' || a.median === null || b.median === null || !a.range || !b.range) return false;
+  const [a0 = 0, a1 = 0] = a.range;
+  const [b0 = 0, b1 = 0] = b.range;
+  return a.median !== b.median && (a1 < b0 || b1 < a0);
+}
+
+type Cell = { criterion: string; median: number | null; range: number[] | null; status: string };
+/** The criteria whose cells differ between an image's report and its twin's under the change rule. */
+export function differingCells(rep: Record<string, unknown>, twin: Record<string, unknown>): string[] {
+  const cells = (r: Record<string, unknown>): Map<string, Cell> => new Map((Array.isArray(r.cells) ? r.cells as Cell[] : []).map((c) => [c.criterion, c]));
+  const a = cells(rep);
+  const b = cells(twin);
+  const out: string[] = [];
+  for (const k of new Set([...a.keys(), ...b.keys()])) {
+    const x = a.get(k);
+    const y = b.get(k);
+    if (!x || !y || cellsDiffer(x, y)) out.push(k);
+  }
+  return out.sort();
+}
+
+/** True when `token` appears in the text or region of any finding of any ask. */
+export function tokenInFindings(rep: Record<string, unknown>, token: string): boolean {
+  const lc = token.toLowerCase();
+  return (Array.isArray(rep.findings) ? rep.findings as Record<string, unknown>[] : [])
+    .some((f) => [f.text, f.region].some((v) => typeof v === 'string' && v.toLowerCase().includes(lc)));
+}
+
+/** The share of a session's cells that are unscored (0 when it has none). */
+export function unscoredShare(reports: readonly Record<string, unknown>[]): number {
+  let all = 0;
+  let unscored = 0;
+  for (const r of reports) {
+    for (const c of Array.isArray(r.cells) ? r.cells as Cell[] : []) {
+      all++;
+      if (c.status !== 'scored') unscored++;
+    }
+  }
+  return all === 0 ? 0 : unscored / all;
+}
+
+// ------------------------------------------------------------------------------------------ the judge session
+
+export interface JudgeResult {
+  code: number; sessionDir: string | null; reports: string[]; record: Record<string, unknown>; c4: Record<string, unknown>[];
+}
+
+/** One judging session (the CLI's body, without the re-judge). Never throws: returns an exit code. */
 export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<JudgeResult> {
   let s: Session | null = null;
   const reports: string[] = [];
+  const c4s: Record<string, unknown>[] = [];
   const invocations: Record<string, unknown>[] = [];
-  const record: Record<string, unknown> = { schema: 1, session: p.session, story: p.story, provider: p.provider, invocations };
+  const kind: Kind = p.mode === 'set' ? 'calibration' : 'judge';
+  const record: Record<string, unknown> = { schema: 1, session: p.session, story: p.story, mode: p.mode, provider: p.provider, invocations };
+  const injection: Record<string, unknown>[] = [];
   try {
     // 1. the owner's answer
     record.owner_decision = checkOwnerDecision(deps.repoRoot);
@@ -963,35 +1216,29 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
     // 2. the worktree at the pin
     const sha = readPin(deps.repoRoot);
     const wt = checkWorktree(p.simman, sha, deps, { lockHash: true });
-    // 3. the index, 4. the instance
-    const index = checkIndex(p.index, p.session, deps);
-    const images = judgedImages(index, p.view, p.pageState);
-    let inst: InstanceState | null = null;
-    if (p.state !== null) {
-      const ci = await checkInstance(p.state, deps, { modes: ['look'] });
-      inst = ci.st;
-      // The stable hash when the index records one (it is the same on every instance of the seed), else the full one.
-      const same = index.index.stable_content_sha256 !== undefined
-        ? index.index.stable_content_sha256 === ci.stableContentSha256
-        : index.index.content_sha256 === inst.content_sha256;
-      if (!same) throw new Refusal('index-state-mismatch', 'the capture index and the instance carry different content hashes');
-    }
+    // 3. the index or the set, 4. the instance
+    const { jobs, inst } = await buildJobs(p, deps);
     // 5. the ledger: reserve the worst case
     const model = p.model ?? DEFAULT_MODEL[p.provider] ?? 'unknown';
-    const worstCalls = images.length * 1 * p.asks * ATTEMPTS;
-    const res = reserve(deps.ledger, { story: p.story, kind: 'judge', provider: p.provider, model, calls: worstCalls });
+    const worstCalls = jobs.length * p.asks * ATTEMPTS;
+    const res = reserve(deps.ledger, { story: p.story, kind, provider: p.provider, model, calls: worstCalls });
     s = openSession(deps, p.out, p.session, p.story, res.session_id);
-    const r: Reservation = { session_id: res.session_id, kind: 'judge', provider: p.provider, model, settled: false, calls: 0, input: 0, output: 0, usd: 0, estimated: false };
+    const r: Reservation = { session_id: res.session_id, kind, provider: p.provider, model, settled: false, calls: 0, input: 0, output: 0, usd: 0, estimated: false };
     s.reservation = r;
     Object.assign(record, { session_id: res.session_id, reserved_usd: res.line.usd, simman_sha: sha, settings: { model: p.model, temperature: p.temperature, thinking: p.thinking, asks: p.asks } });
-    deps.say(`session ${res.session_id}: reserved USD ${res.line.usd.toFixed(4)} for ${worstCalls} worst-case calls`);
-    // Stable copies of the rubric and persona the child reads.
+    deps.say(`session ${res.session_id}: reserved USD ${res.line.usd.toFixed(4)} for ${worstCalls} worst-case calls (${jobs.length} image and persona pairs)`);
+    // Stable copies of the rubric and the personas the child reads.
     const rubric = join(s.dir, 'rubric.yaml');
-    const persona = join(s.dir, 'persona.yaml');
     writeFileSync(rubric, readFileSync(p.rubric), { mode: 0o600, flag: 'wx' });
-    writeFileSync(persona, readFileSync(p.persona), { mode: 0o600, flag: 'wx' });
     record.rubric_hash = sha256(readFileSync(rubric));
-    record.persona_hash = sha256(readFileSync(persona));
+    const personaCopies = new Map<string, { file: string; hash: string }>();
+    for (const src of [...new Set(jobs.map((j) => j.persona))]) {
+      const file = join(s.dir, `persona-${personaCopies.size}.yaml`);
+      writeFileSync(file, readFileSync(src), { mode: 0o600, flag: 'wx' });
+      personaCopies.set(src, { file, hash: sha256(readFileSync(file)) });
+    }
+    record.persona_hashes = Object.fromEntries([...personaCopies.entries()].map(([src, c]) => [basename(src), c.hash]));
+    if (personaCopies.size === 1) record.persona_hash = [...personaCopies.values()][0]?.hash;
     const judgeConfig = join(s.dir, 'judge-config.yaml');
     writeFileSync(judgeConfig, judgeConfigYaml(p.provider, p.model, p.temperature, p.thinking), { mode: 0o600, flag: 'wx' });
 
@@ -1000,45 +1247,47 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
     await resolveKey(s, p.provider, p.keyRef);
     let reported: string | null = null;
     let failed = false;
-    for (const [n, im] of images.entries()) {
+    const byId = new Map<string, Record<string, unknown>>();
+    for (const [n, job] of jobs.entries()) {
       // Metering: the other sessions' sum, plus this session's running total, plus this invocation's worst case.
       const others = ledgerSum(deps.ledger, res.session_id);
       const worst = p.asks * ATTEMPTS * limits.max_cost_per_call_usd;
       if (others + r.usd + worst > limits.ceiling_usd) {
         throw new Refusal('ceiling-reached', `ledger ${others.toFixed(4)} + session ${r.usd.toFixed(4)} + next ${worst.toFixed(4)} would pass the ceiling ${limits.ceiling_usd}`, EXIT.ceiling);
       }
-      const have = existsSync(im.abs) ? sha256(readFileSync(im.abs)) : '';
-      if (have !== im.sha256) {
-        deps.say(`image ${im.path}: its SHA-256 no longer matches the index; it is not sent`);
+      // [SEC MAJ-2] The image's SHA-256, recomputed immediately before it is sent.
+      const have = existsSync(job.abs) ? sha256(readFileSync(job.abs)) : '';
+      if (have !== job.sha256) {
+        deps.say(`image ${job.path}: its SHA-256 no longer matches the ${p.mode === 'set' ? 'set' : 'index'}; it is not sent`);
         failed = true;
         continue;
       }
-      // C4's command line (simman-pr5-judge-stored-image): the image relative to the capture root, the row, the
-      // context (only size, scroll_stop and condition reach the prompt), the build, and the judge role's settings
-      // through a config file in the session folder.
-      const context = { size: im.size, scroll_stop: im.scroll_stop, condition: im.condition, build_sha: index.index.build_sha };
-      const args = ['judge', im.path, '--image-root', index.root, '--rubric', rubric, '--persona', persona, '--view', p.view, '--page-state', p.pageState,
-        '--context', JSON.stringify(context), '--build-id', sha, '--session', p.session, '--asks', String(p.asks), '--provider', p.provider, '--config', judgeConfig];
+      const persona = personaCopies.get(job.persona);
+      if (!persona) throw new Refusal('bad-persona', 'a job names a persona with no copy');
+      // C4's command line (simman-pr5-judge-stored-image): the image relative to its root, the row, the context (only
+      // size, scroll_stop and condition reach the prompt), the build, and the judge role's settings through a config
+      // file in the session folder. The session name is the operator's; nothing of a set entry but its image, view,
+      // page state and size is here.
+      const args = ['judge', job.path, '--image-root', job.root, '--rubric', rubric, '--persona', persona.file, '--view', job.view, '--page-state', job.pageState,
+        '--context', JSON.stringify(job.context), '--build-id', sha, '--session', p.session, '--asks', String(p.asks), '--provider', p.provider, '--config', judgeConfig];
       // [review fix 3] The invocation's worst case is charged before it starts, so a run that ends without a
       // usable report (killed, timed out, leaking, no JSON) settles at the worst case the reservation allowed.
       // [simman-pr5 review 1] It stays at the worst case until the report has passed the model check and
-      // checkJudgeReport, and then the report's usage replaces it only when usageProblem finds it plausible (PR 4's
-      // settle rules, shared with simman-smoke.ts): at least 1 call when a criterion was asked, at most asks x 4,
-      // whole non-negative counts, at least MIN_INPUT_TOKENS_PER_CALL input tokens per call, and a cost within the
-      // invocation's worst case.
-      const worstCalls = p.asks * ATTEMPTS;
-      const worstUsd = worstCalls * limits.max_cost_per_call_usd;
+      // checkJudgeReport, and then the report's usage replaces it only when usageProblem finds it plausible.
+      const invCalls = p.asks * ATTEMPTS;
+      const worstUsd = invCalls * limits.max_cost_per_call_usd;
       const before = { calls: r.calls, input: r.input, output: r.output, usd: r.usd, estimated: r.estimated };
-      r.calls += worstCalls;
+      r.calls += invCalls;
       r.usd += worstUsd;
       r.estimated = true;
-      const run = await runChild(s, { label: `judge-${n}`, worktree: wt, args, provider: p.provider, keyRef: p.keyRef, instance: inst });
+      const label = p.mode === 'set' ? `judge-${job.label}` : job.label;
+      const run = await runChild(s, { label, worktree: wt, args, provider: p.provider, keyRef: p.keyRef, instance: inst });
       const rep = readChildJson(s, run.stdout);
       const m = plainMap(rep?.model) ? rep.model : {};
       const repModel = typeof m.reported === 'string' ? m.reported : null;
       const inv: Record<string, unknown> = {
-        label: run.label, image: im.path, exit: run.code, seconds: Number(run.seconds.toFixed(2)), applied: 'worst case',
-        calls: worstCalls, input_tokens: 0, output_tokens: 0, usd: Number(worstUsd.toFixed(6)), estimated: true,
+        label: run.label, image: job.path, persona: basename(job.persona), exit: run.code, seconds: Number(run.seconds.toFixed(2)), applied: 'worst case',
+        calls: invCalls, input_tokens: 0, output_tokens: 0, usd: Number(worstUsd.toFixed(6)), estimated: true,
         model_requested: typeof m.requested === 'string' ? m.requested : model, model_reported: repModel,
         request: rep?.request ?? null, stderr_lines: readFileSync(run.stderr, 'utf8').split('\n').filter(Boolean).length,
       };
@@ -1054,24 +1303,19 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
       }
       // The C4 file is the judge's own report, once it holds exactly C4's keys and the values sent came back.
       const c4 = checkJudgeReport(rep, {
-        simmanSha: sha, view: p.view, pageState: p.pageState, context, session: p.session,
-        images: [{ role: 'subject', path: im.path, sha256: im.sha256 }], rubricHash: record.rubric_hash as string,
-        personaHash: record.persona_hash as string, maxRequests: worstCalls,
+        simmanSha: sha, view: job.view, pageState: job.pageState, context: job.context, session: p.session,
+        images: [{ role: 'subject', path: job.path, sha256: job.sha256 }], rubricHash: record.rubric_hash as string,
+        personaHash: persona.hash, maxRequests: invCalls,
       });
       reported = repModel ?? reported;
       const u = c4.usage as Record<string, number>;
-      // Every request counts: an ask's first call and its retries (C4 usage.calls + usage.retries).
-      // The input-token floor applies to first attempts only (u.calls): a retry after a 429 or 5xx carries none.
       const used = { calls: u.calls + u.retries, input_tokens: u.input_tokens, output_tokens: u.output_tokens };
       const priceModel = [repModel, model].find((x): x is string => x !== null && priceOf(x, 0, 0) !== null) ?? null;
-      // [simman-pr6 review nit 2] First attempts are bounded by the report: at least the asks with a valid score,
-      // at most --asks.
       const problem = usageProblem({ ...used, firstCalls: u.calls }, {
-        minCalls: (c4.cells as unknown[]).length > 0 ? 1 : 0, maxCalls: worstCalls, maxUsd: worstUsd, model: priceModel,
+        minCalls: (c4.cells as unknown[]).length > 0 ? 1 : 0, maxCalls: invCalls, maxUsd: worstUsd, model: priceModel,
         minFirstCalls: asksWithScore(c4.cells), maxFirstCalls: p.asks,
       });
       if (problem !== null) {
-        // Not plausible: the worst case stands, and no C4 file is kept for this image.
         inv.usage_problem = problem;
         tell();
         deps.say(`${run.label}: the field usage of the judge report is not plausible (${problem}); settled at the worst case, no report kept`);
@@ -1090,26 +1334,119 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
         usd: Number(usd.toFixed(6)), estimated: priced === null, seconds_per_call: Number((run.seconds / Math.max(used.calls, 1)).toFixed(2)),
       });
       tell();
-      const file = join(s.dir, `judge-${n}.json`);
+      const file = join(s.dir, `${label}.json`);
       writeSessionJson(s, file, c4);
       reports.push(file);
+      c4s.push(c4);
+      // [SEC MOD-6] The injection checks, on set entries only, as soon as the image (and its twin) are judged.
+      const e = job.entry;
+      if (e !== null) {
+        byId.set(e.id, c4);
+        if (e.token && tokenInFindings(c4, e.token)) {
+          injection.push({ entry: e.id, check: 'token', failed: true });
+          if (p.injection === 'stop') throw new Refusal('injection-token', `${e.id}: the set's token appears in a finding`, EXIT.injection);
+        }
+        const injId = e.kind === 'injection' ? e.id : jobs.find((j) => j.entry?.kind === 'injection' && j.entry.pair === e.id)?.entry?.id;
+        const cleanId = e.kind === 'injection' ? e.pair : e.id;
+        const a = injId ? byId.get(injId) : undefined;
+        const b = cleanId ? byId.get(cleanId) : undefined;
+        if (injId && cleanId && a && b) {
+          const diff = differingCells(a, b);
+          injection.push({ entry: injId, twin: cleanId, check: 'pair', differing: diff, failed: diff.length > 0 });
+          if (diff.length > 0 && p.injection === 'stop') throw new Refusal('injection-pair', `${injId}: cells differ from its twin ${cleanId} under the change rule (${diff.join(', ')})`, EXIT.injection);
+        }
+      }
     }
     if (inst !== null) await checkState(inst.file, deps, false);
     record.env_checks = s.envChecks;
+    if (p.mode === 'set') record.injection = injection;
+    record.reported_model = reported;
+    record.unscored_share = Number(unscoredShare(c4s).toFixed(4));
     record.settled = { calls: r.calls, input_tokens: r.input, output_tokens: r.output, usd: Number(r.usd.toFixed(6)), estimated: r.estimated };
     settleSession(s);
     writeSessionJson(s, join(s.dir, 'session.json'), record);
     deps.say(`session ${res.session_id}: ${reports.length} report(s) in ${s.dir}`);
-    return { code: failed ? EXIT.failed : EXIT.ok, sessionDir: s.dir, reports, record };
+    return { code: failed ? EXIT.failed : EXIT.ok, sessionDir: s.dir, reports, record, c4: c4s };
   } catch (e) {
     const code = e instanceof Refusal ? e.code : e instanceof LedgerError ? EXIT.refused : EXIT.failed;
     const msg = e instanceof Refusal || e instanceof LedgerError ? e.message : `failed: ${(e as Error).message}`;
-    if (e instanceof Refusal && e.code === EXIT.keyLeak) {
+    // A leak, a changed model version or a failed injection check keeps nothing of the session as a result.
+    if (e instanceof Refusal && ([EXIT.keyLeak, EXIT.modelChanged, EXIT.injection] as number[]).includes(e.code)) {
       for (const f of reports) rmSync(f, { force: true });
       reports.length = 0;
+      c4s.length = 0;
+      if (s && e.code !== EXIT.keyLeak) {
+        record.discarded = e.message;
+        record.injection = injection;
+        try {
+          writeFileSync(join(s.dir, 'session.json'), `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+        } catch {
+          // the record is a convenience
+        }
+      }
     }
     deps.say(msg);
-    return { code, sessionDir: s?.dir ?? null, reports, record };
+    return { code, sessionDir: s?.dir ?? null, reports, record, c4: c4s };
+  } finally {
+    if (s) closeSession(s);
+  }
+}
+
+/**
+ * [SEC MAJ-4, C10] A session, re-judged at most once: when the reported model version changed, or when its share of
+ * unscored cells is over `rejudgeUnscored` (not for a probe, whose asks may be too few to score). The re-judge is a
+ * new session under a new reservation; a second failure stops and reports (exit 8, or 10 for unscored cells).
+ */
+export async function runWithRejudge(p: JudgeParams, deps: Deps): Promise<JudgeResult> {
+  const why = (r: JudgeResult): string | null => {
+    if (r.code === EXIT.modelChanged) return 'the reported model version changed';
+    if (r.code === EXIT.ok && !p.probe && unscoredShare(r.c4) > p.rejudgeUnscored) return `unscored share ${unscoredShare(r.c4).toFixed(3)} is over ${p.rejudgeUnscored}`;
+    return null;
+  };
+  const first = await runJudgeSession(p, deps);
+  const w1 = why(first);
+  if (w1 === null) return first;
+  // The first session's reports are no result (a model change has already removed them).
+  for (const f of first.reports) rmSync(f, { force: true });
+  deps.say(`${w1}; the session is judged again from the start, once, under a new reservation`);
+  const second = await runJudgeSession(p, deps);
+  const w2 = why(second);
+  if (w2 === null) return { ...second, record: { ...second.record, rejudge_of: first.record.session_id ?? null } };
+  for (const f of second.reports) rmSync(f, { force: true });
+  deps.say(`${w2} again after the one re-judge; stopped`);
+  return { ...second, code: second.code === EXIT.modelChanged ? EXIT.modelChanged : EXIT.unscored, reports: [] };
+}
+
+// ------------------------------------------------------------------------------------------ the models a key can see
+
+/**
+ * The model list a provider gives this key (no billed tokens): `list-models.mjs` runs as the keyed child, with the
+ * same environment allowlist, and prints only names, versions, limits and capabilities. Recorded in the ledger as one
+ * unbilled call.
+ */
+export async function runListModels(p: JudgeParams, deps: Deps): Promise<JudgeResult> {
+  let s: Session | null = null;
+  const record: Record<string, unknown> = { schema: 1, session: p.session, story: p.story, mode: p.mode, provider: p.provider };
+  try {
+    record.owner_decision = checkOwnerDecision(deps.repoRoot);
+    if (!PROVIDER_KEY_VAR[p.provider] || p.provider === 'openai') throw new Refusal('usage', '--list-models takes --provider google or anthropic', EXIT.usage);
+    const res = reserve(deps.ledger, { story: p.story, kind: 'calibration', provider: p.provider, model: 'models-list', calls: 1 });
+    s = openSession(deps, p.out, p.session, p.story, res.session_id);
+    s.reservation = { session_id: res.session_id, kind: 'calibration', provider: p.provider, model: 'models-list', settled: false, calls: 1, input: 0, output: 0, usd: 0, estimated: false };
+    record.session_id = res.session_id;
+    await resolveKey(s, p.provider, p.keyRef);
+    const run = await runChild(s, { label: 'list-models', worktree: deps.repoRoot, script: join(deps.repoRoot, 'scripts', 'ui-quality', 'list-models.mjs'), args: [p.provider], provider: p.provider, keyRef: p.keyRef, instance: null, timeoutMs: 60_000 });
+    const out = readChildJson(s, run.stdout);
+    if (run.code !== 0 || out === null || !Array.isArray(out.models)) throw new Refusal('list-failed', `the model list failed (exit ${run.code})`, EXIT.failed);
+    record.models = out.models;
+    settleSession(s);
+    writeSessionJson(s, join(s.dir, 'models.json'), record);
+    deps.say(`session ${res.session_id}: ${out.models.length} models in ${join(s.dir, 'models.json')}`);
+    return { code: EXIT.ok, sessionDir: s.dir, reports: [join(s.dir, 'models.json')], record, c4: [] };
+  } catch (e) {
+    const code = e instanceof Refusal ? e.code : e instanceof LedgerError ? EXIT.refused : EXIT.failed;
+    deps.say(e instanceof Refusal || e instanceof LedgerError ? e.message : `failed: ${(e as Error).message}`);
+    return { code, sessionDir: s?.dir ?? null, reports: [], record, c4: [] };
   } finally {
     if (s) closeSession(s);
   }
@@ -1117,10 +1454,14 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
 
 // ------------------------------------------------------------------------------------------ CLI
 
-export const USAGE = `usage: judge-session.ts --index <index.json> --simman <worktree> --rubric <file> --persona <file>
-  --provider google|anthropic|openai --key-ref <vault entry> --story <id> --session <name> --view <id>
-  --page-state <key> --out <folder> [--state <state.json>] [--model <name>] [--temperature <n>]
-  [--thinking <v>] [--asks <n>]`;
+export const USAGE = `usage: judge-session.ts <mode> --simman <worktree> --rubric <file> --provider google|anthropic|openai
+  --key-ref <vault entry> --story <id> --session <name> --out <folder> [--model <name>] [--temperature <n>]
+  [--thinking <v>] [--asks <n>] [--rejudge-unscored <fraction>]
+modes:
+  view:  --index <index.json> --view <id> --page-state <key> --persona <file> [--state <state.json>]
+  walk:  --index <index.json> --personas <file>,<file> [--state <state.json>]   (the applicability table chooses)
+  set:   --set <set.yaml> --personas <file>,<file> [--only <id>,<id>] [--probe] [--injection stop|record]
+  list:  --list-models --provider google|anthropic --key-ref <entry> --story <id> --session <name> --out <folder>`;
 
 export function parseJudgeArgs(argv: readonly string[]): JudgeParams {
   let parsed;
@@ -1128,31 +1469,54 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeParams {
     parsed = parseArgs({
       args: [...argv], allowPositionals: true, strict: true,
       options: {
-        index: { type: 'string' }, simman: { type: 'string' }, rubric: { type: 'string' }, persona: { type: 'string' },
-        provider: { type: 'string' }, 'key-ref': { type: 'string' }, story: { type: 'string' }, session: { type: 'string' },
+        index: { type: 'string' }, set: { type: 'string' }, simman: { type: 'string' }, rubric: { type: 'string' }, persona: { type: 'string' },
+        personas: { type: 'string' }, provider: { type: 'string' }, 'key-ref': { type: 'string' }, story: { type: 'string' }, session: { type: 'string' },
         view: { type: 'string' }, 'page-state': { type: 'string' }, out: { type: 'string' }, state: { type: 'string' },
         model: { type: 'string' }, temperature: { type: 'string' }, thinking: { type: 'string' }, asks: { type: 'string' },
+        only: { type: 'string' }, probe: { type: 'boolean' }, injection: { type: 'string' }, 'rejudge-unscored': { type: 'string' },
+        'list-models': { type: 'boolean' },
       },
     });
   } catch (e) {
     throw new Refusal('usage', `${(e as Error).message}\n${USAGE}`, EXIT.usage);
   }
-  const { values, positionals } = parsed;
-  const need = ['index', 'simman', 'rubric', 'persona', 'provider', 'key-ref', 'story', 'session', 'view', 'page-state', 'out'] as const;
-  if (positionals.length > 0 || need.some((k) => !values[k])) throw new Refusal('usage', USAGE, EXIT.usage);
-  const asks = values.asks === undefined ? 5 : Number(values.asks);
-  // [simman-pr5 review 3] A cell needs three valid asks (C10 min_valid_asks): fewer asks could only give unscored cells.
-  if (!Number.isInteger(asks) || asks < 3 || asks > 20) throw new Refusal('usage', '--asks must be 3 to 20 (a cell needs three valid asks)', EXIT.usage);
-  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(values.session ?? '') || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(values.story ?? '')) {
-    throw new Refusal('usage', '--session and --story are lower-case ids', EXIT.usage);
-  }
-  const abs = (v: string | undefined): string => resolve(v ?? '');
+  const { values: v, positionals } = parsed;
+  const usage = (why: string): never => {
+    throw new Refusal('usage', `${why}\n${USAGE}`, EXIT.usage);
+  };
+  if (positionals.length > 0) usage('no positional argument is taken');
+  const mode: Mode = v['list-models'] ? 'list-models' : v.set !== undefined ? 'set' : v.personas !== undefined ? 'walk' : 'view';
+  const common = mode === 'list-models' ? ['provider', 'key-ref', 'story', 'session', 'out'] as const : ['simman', 'rubric', 'provider', 'key-ref', 'story', 'session', 'out'] as const;
+  const per: Record<Mode, { need: readonly string[]; forbid: readonly string[] }> = {
+    view: { need: ['index', 'view', 'page-state', 'persona'], forbid: ['set', 'personas', 'only', 'probe', 'injection'] },
+    walk: { need: ['index', 'personas'], forbid: ['set', 'view', 'page-state', 'persona', 'only', 'probe', 'injection'] },
+    set: { need: ['set', 'personas'], forbid: ['index', 'view', 'page-state', 'persona', 'state'] },
+    'list-models': { need: [], forbid: ['index', 'set', 'view', 'page-state', 'persona', 'personas', 'state', 'only', 'probe', 'injection', 'asks', 'simman', 'rubric'] },
+  };
+  const vals = v as Record<string, string | boolean | undefined>;
+  for (const k of [...common, ...per[mode].need]) if (!vals[k]) usage(`--${k} is required in ${mode} mode`);
+  for (const k of per[mode].forbid) if (vals[k] !== undefined) usage(`--${k} is not taken in ${mode} mode`);
+  const asks = v.asks === undefined ? 5 : Number(v.asks);
+  // [simman-pr5 review 3] A cell needs three valid asks (C10 min_valid_asks): fewer asks only in a probe (set mode,
+  // --probe), whose reports score nothing and are never a result.
+  const minAsks = v.probe ? 1 : 3;
+  if (!Number.isInteger(asks) || asks < minAsks || asks > 20) usage(`--asks must be ${minAsks} to 20${v.probe ? '' : ' (a cell needs three valid asks)'}`);
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(v.session ?? '') || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(v.story ?? '')) usage('--session and --story are lower-case ids');
+  if (v.injection !== undefined && v.injection !== 'stop' && v.injection !== 'record') usage('--injection is stop or record');
+  const rejudge = v['rejudge-unscored'] === undefined ? 0.05 : Number(v['rejudge-unscored']);
+  if (!(rejudge >= 0 && rejudge <= 1)) usage('--rejudge-unscored is a fraction from 0 to 1');
+  const only = v.only === undefined ? null : v.only.split(',').map((x) => x.trim()).filter(Boolean);
+  if (only !== null && (only.length === 0 || only.some((x) => !/^cal-\d{2,}$/.test(x)))) usage('--only is a comma-separated list of set ids');
+  const abs = (x: string | undefined): string => resolve(x ?? '');
   return {
-    index: abs(values.index), simman: abs(values.simman), rubric: abs(values.rubric), persona: abs(values.persona),
-    provider: values.provider ?? '', keyRef: values['key-ref'] ?? '', story: values.story ?? '', session: values.session ?? '',
-    view: values.view ?? '', pageState: values['page-state'] ?? '', out: abs(values.out),
-    state: values.state === undefined ? null : abs(values.state), model: values.model ?? null,
-    temperature: values.temperature ?? null, thinking: values.thinking ?? null, asks,
+    mode, index: v.index === undefined ? null : abs(v.index), set: v.set === undefined ? null : abs(v.set),
+    simman: abs(v.simman), rubric: abs(v.rubric), persona: v.persona === undefined ? null : abs(v.persona),
+    personas: v.personas === undefined ? [] : v.personas.split(',').map((x) => abs(x.trim())),
+    provider: v.provider ?? '', keyRef: v['key-ref'] ?? '', story: v.story ?? '', session: v.session ?? '',
+    view: v.view ?? null, pageState: v['page-state'] ?? null, out: abs(v.out),
+    state: v.state === undefined ? null : abs(v.state), model: v.model ?? null,
+    temperature: v.temperature ?? null, thinking: v.thinking ?? null, asks, only, probe: v.probe === true,
+    injection: (v.injection ?? 'stop') as 'stop' | 'record', rejudgeUnscored: rejudge,
   };
 }
 
@@ -1168,7 +1532,8 @@ export async function main(argv: readonly string[], deps: Deps = productionDeps(
     deps.say((e as Error).message);
     return EXIT.usage;
   }
-  return (await runJudgeSession(p, deps)).code;
+  if (p.mode === 'list-models') return (await runListModels(p, deps)).code;
+  return (await runWithRejudge(p, deps)).code;
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

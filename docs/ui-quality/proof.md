@@ -379,3 +379,38 @@ call costs far less (16.4).
   entry"), an Anthropic API key of the commercial API, so the same Commercial Terms apply (no training on inputs).
   Its account and credit state cannot be read from here. One probe call with `claude-haiku-5-5` first; the other
   two models only if it answers.
+
+### 16.4 Results (2026-12-03, 22:38 to 22:44 UTC)
+
+Model lists (one unbilled GET each): the shared Gemini entry sees 67 models, among them `gemini-4-carbon`
+(Google's strongest), `gemini-4-neon`, `gemini-4-hydrogen` and `gemini-3.8-flash` (the current flash); the
+Claude entry sees 14, among them `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-fable-5-2`
+and still `claude-sonnet-4-6`, so the HTTP 400 of section 5 was not a retired model.
+
+| Requested | Key | Settings sent | Reported model | Outcome | Calls | Tokens in / out | USD | Seconds |
+|---|---|---|---|---|---|---|---|---|
+| `gemini-4-carbon` | shared Gemini | none (defaults) | `gemini-4-carbon` | 1 valid ask after 3 replies rejected as not strict JSON: thinking used the 2,048-token output limit | 4 | 10,584 / 7,957 | 0.201476 | 149.11 |
+| `gemini-4-carbon` | shared Gemini | thinking `low` | `gemini-4-carbon` | strict JSON, structured output on, every criterion scored | 1 | 2,646 / 355 | 0.017684 | 7.67 |
+| `gemini-3.8-flash` | shared Gemini | none (defaults) | `gemini-3.8-flash` | strict JSON, structured output on; 1,746 of 2,048 output tokens used | 1 | 2,186 / 1,746 | 0.008187 | 26.35 |
+| `gemini-3.8-flash` | shared Gemini | thinking `low` | `gemini-3.8-flash` | strict JSON, structured output on, every criterion scored | 1 | 2,186 / 150 | 0.002202 | 16.09 |
+| `claude-opus-5-5` | Claude | none | none | `anthropic HTTP 400 (invalid_request_error)` | 1 | 0 / 0 | 0 billed (ledger 0.24 estimated) | 0.65 |
+| `claude-sonnet-5-5` | Claude | none | none | `anthropic HTTP 400 (invalid_request_error)` | 1 | 0 / 0 | 0 billed (ledger 0.24 estimated) | 0.65 |
+| `claude-haiku-5-5` | Claude | none | none | `anthropic HTTP 400 (invalid_request_error)` | 1 | 0 / 0 | 0 billed (ledger 0.24 estimated) | 0.43 |
+| `claude-haiku-5-5` | shared Anthropic | none | none | `HTTP 401 (authentication_error)` | 1 | 0 / 0 | 0 billed (ledger 0.24 estimated) | 0.29 |
+
+- **Google answers with structured output and an image** from both models. `gemini-4-carbon` answered, and it
+  has no free tier, so **the shared Gemini key is on the paid tier**: under the paid terms Google does not use
+  prompts or responses to improve its products. The label of section 3 moves to **no training on inputs**
+  for this key.
+- **Anthropic does not answer from this host.** The Claude entry's requests are refused with
+  `invalid_request_error` even for Haiku 5.5 at every default; the request body is the minimal one (model,
+  max_tokens, one user message with the image and the text), so a refused setting does not explain it. An
+  account-level refusal (a used-up credit balance) fits, as in section 5; it has to be read in the Anthropic
+  console. The shared Anthropic entry's key is refused as unauthenticated (revoked or wrong).
+- **Candidates for calibration-run:** `gemini-4-carbon` and `gemini-3.8-flash`, each with thinking `low`
+  (Carbon's default thinking does not fit the 2,048-token limit; Flash's default came within 302 tokens of it).
+  Neither temperature nor thinking budget is sent. `gemini-4-neon`, `gemini-4-hydrogen` and `claude-fable-5-2`
+  were seen in the lists and not probed.
+- Ledger: 10 sessions of story calibration-run (2 lists, 8 probes), USD 1.189549 counted, of which USD 0.96 is
+  the estimated worst case of the four refused Anthropic probes (nothing billed; each settled at its worst case of
+  4 calls, the rule for an invocation without a plausible report).
