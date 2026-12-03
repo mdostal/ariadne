@@ -172,6 +172,10 @@ test('signInTestUser signs up a new test user, then signs it in again; the stora
   assert.deepEqual(fapiWrites, ['/v1/client/sign_ins', '/v1/client/sign_ups', '/v1/client/sign_ups']);
   assert.deepEqual(app.hits.slice(hitsBefore).filter((h) => h.method !== 'GET'), [], 'no write to the app');
   assert.ok(!lines.some((l) => l.includes('user_ariadne-trial')), 'the session value is never logged');
+  // The app's post-sign-in server action was refused (and named in the log); a new load of the
+  // sign-in page picked the session up.
+  assert.ok(lines.some((l) => /blocked: POST http:\/\/127\.0\.0\.1:\d+\/sign-up \(a write/.test(l)), lines.join('\n'));
+  assert.ok(lines.some((l) => /loading \/sign-in again to pick up the session/.test(l)), lines.join('\n'));
 
   // Again: the user exists now, so it signs in without a sign-up; with a testing token, every
   // Frontend API call carries it.

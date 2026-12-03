@@ -162,8 +162,10 @@ export async function startClerkApp(): Promise<ClerkApp> {
     if (code.value.length < 6) return;
     call({ email: email.value, code: code.value }).then(function(r){
       if (r.status !== 'complete') { document.getElementById('msg').textContent = r.error || 'failed'; return; }
+      // As Clerk with @clerk/nextjs: the session exists now, and the app's own server action (a POST
+      // to this page) must answer before the page moves on. A browser that refuses it stays here.
       document.cookie = 'fx_session=' + encodeURIComponent(r.user) + '; path=/';
-      location.href = '/dashboard';
+      fetch(location.pathname, { method: 'POST', headers: { 'next-action': 'clerk-invalidate' }, body: '[]' }).then(function(){ location.href = '/dashboard'; });
     });
   });
 })();
@@ -174,6 +176,8 @@ export async function startClerkApp(): Promise<ClerkApp> {
     const c = cookies(req);
     const user = c.get('fx_session') || null;
     const p = u.pathname;
+    // A signed-in browser is sent on from the sign-in and sign-up pages, as Clerk's components do.
+    if ((p === '/sign-in' || p === '/sign-up') && user && req.method === 'GET') return go(res, 307, '/dashboard');
     if (p === '/sign-in') return page(res, 'Sign in', clerkJs(null, null) + form('sign_ins'));
     if (p === '/sign-up') return page(res, 'Sign up', clerkJs(null, null) + form('sign_ups'));
     if (p === '/dashboard') {

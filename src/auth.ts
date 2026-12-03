@@ -180,6 +180,22 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
       });
       log('clerk: testing token in use');
     }
+    // Writes the browser refused while signing in (method, origin and path only; never a body): the
+    // app's own requests, which stay blocked, are what a report needs to explain an onboarding stop.
+    const refusedWrites = new Set<string>();
+    page.on('requestfailed', (r) => {
+      if (r.method() === 'GET' || r.method() === 'HEAD' || !/BLOCKED_BY_CLIENT/.test(r.failure()?.errorText ?? '')) return;
+      let where = r.url();
+      try {
+        const u = new URL(where);
+        where = u.origin + u.pathname;
+      } catch {
+        /* as is */
+      }
+      const key = `${r.method()} ${where}`;
+      if (!refusedWrites.has(key)) log(`  blocked: ${key} (a write; only the Clerk Frontend API may be written to)`);
+      refusedWrites.add(key);
+    });
     await gotoAndLoad(probe, page, new URL(s!.signInPath, origin).href, s!);
     let created = false;
     if ((await enterEmailAndCode(page, s!)) === 'no-account') {
@@ -189,7 +205,16 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
       created = true;
     }
     const done = new RegExp(s!.donePath);
-    await page.waitForURL((u) => u.origin === origin && done.test(u.pathname), { timeout: s!.timeoutMs });
+    const signedIn = (u: URL): boolean => u.origin === origin && done.test(u.pathname);
+    const reached = await page.waitForURL(signedIn, { timeout: Math.min(s!.timeoutMs, 15_000) }).then(() => true, () => false);
+    if (!reached) {
+      // Clerk created the session, but the app finishes sign-in with a request of its own (Next.js:
+      // the server action @clerk/nextjs runs after setActive), and that write is refused here. A new
+      // load of the sign-in page reads the session from the Frontend API and redirects as signed in.
+      log(`sign-in did not leave ${new URL(page.url()).pathname} (the app's own post-sign-in request is refused); loading ${s!.signInPath} again to pick up the session`);
+      await gotoAndLoad(probe, page, new URL(s!.signInPath, origin).href, s!);
+    }
+    await page.waitForURL(signedIn, { timeout: s!.timeoutMs });
     await page.waitForFunction(() => !!(window as unknown as { Clerk?: { user?: unknown } }).Clerk?.user, null, { timeout: s!.timeoutMs });
     log(`signed in as ${s!.email}${created ? ' (new account)' : ''}: ${new URL(page.url()).pathname}`);
 
