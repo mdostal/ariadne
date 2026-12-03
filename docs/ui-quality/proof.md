@@ -435,3 +435,23 @@ well may be what lets the plan fit its ceiling. This addendum is committed befor
 - **Pilot** on each model that answers: the 3 images of the earlier pilot (`cal-05`, `cal-21`, `cal-40`) at five
   asks, the same settings, for cost and seconds per judged image. Then every answering candidate is calibrated on
   the whole set (`docs/ui-quality/calibration.md`), within the story's own cap of USD 30 set by the orchestrator.
+
+### 16.6 Results of 16.5 (2026-12-03, 22:59 to 23:07 UTC)
+
+| Requested | Key | Settings sent | Reported model | Outcome | Calls | Tokens in / out | USD | Seconds |
+|---|---|---|---|---|---|---|---|---|
+| `gemini-4-neon` | shared Gemini | thinking `low` | `gemini-4-neon` | strict JSON, structured output on, every criterion scored, after 1 reply rejected as not strict JSON | 2 | 5,298 / 4,017 | 0.076149 | 43.37 |
+| `gemini-4-hydrogen` | shared Gemini | thinking `low` | `gemini-4-hydrogen` | strict JSON, structured output on, every criterion scored | 1 | 2,649 / 1,587 | 0.015876 | 8.22 |
+
+Pilot (`cal-05`, `cal-21`, `cal-40`, five asks, thinking `low`; unscored share 0 on both):
+
+| Model | USD per judged image | Seconds per judged image | Tokens in / out (3 images) |
+|---|---|---|---|
+| `gemini-4-neon` | 0.147005 | 77.88 | 39,705 / 21,460 |
+| `gemini-4-hydrogen` | 0.057770 | 38.15 | 39,705 / 15,167 |
+
+- **Both answer with structured output and an image**, and both report the model requested. They join
+  `gemini-4-carbon` and `gemini-3.8-flash` as candidates for calibration-run.
+- Neon at thinking `low` spends more output tokens than Carbon (about 1,430 per ask against 340), so it costs
+  more per judged image than Carbon although its price per token is lower.
+- Ledger: 4 sessions (2 probes, 2 pilots), USD 0.70635; host ledger total USD 3.105235 after them.

@@ -1,0 +1,36 @@
+step_id: spend-check-2
+status: stopped-before-full-run
+timestamp: "2026-12-03T23:12:00Z"
+rule: "Orchestrator decision of 2026-12-03: probe gemini-4-neon and gemini-4-hydrogen, pilot each that answers, then calibrate every answering candidate in full; story cap USD 30 in total including what is spent and each candidate's one allowed re-judge; project the story total from the pilots before the full runs and stop and report if it is over USD 30."
+ledger:
+  sum_before_usd: 2.398885
+  sum_now_usd: 3.105235
+  this_story_before_usd: 1.483169
+  this_story_now_usd: 2.189519        # + probes Neon 0.076149, Hydrogen 0.015876; pilots Neon 0.441015, Hydrogen 0.17331
+candidates:                           # every model that answered with an image and structured output (proof.md 16.4, 16.6); thinking low, no temperature
+  - { model: gemini-4-carbon,   reported: gemini-4-carbon,   usd_per_judged_image: 0.087007, seconds_per_judged_image: 45.83, full_run_usd: 4.7854, full_run_hours: 0.70 }
+  - { model: gemini-3.8-flash,  reported: gemini-3.8-flash,  usd_per_judged_image: 0.010867, seconds_per_judged_image: 108.85, full_run_usd: 0.5977, full_run_hours: 1.66 }
+  - { model: gemini-4-neon,     reported: gemini-4-neon,     usd_per_judged_image: 0.147005, seconds_per_judged_image: 77.88, full_run_usd: 8.0853, full_run_hours: 1.19 }
+  - { model: gemini-4-hydrogen, reported: gemini-4-hydrogen, usd_per_judged_image: 0.057770, seconds_per_judged_image: 38.15, full_run_usd: 3.1773, full_run_hours: 0.58 }
+pilot_signal:                         # 3 images (cal-05 sideways overflow, cal-21 chrome fills first screen, cal-40 clean); not a calibration result
+  gemini-4-carbon:   "cal-05 caught (cleanliness 2); cal-21 caught (hierarchy 1); cal-40 false alarm (findability, hierarchy-density major)"
+  gemini-3.8-flash:  "cal-05 missed (cleanliness 5); cal-21 caught (hierarchy 2); cal-40 clean"
+  gemini-4-neon:     "cal-05 missed (cleanliness 3, max 2; a counted major on cleanliness); cal-21 caught (hierarchy 1); cal-40 false alarm (findability major)"
+  gemini-4-hydrogen: "cal-05 missed (cleanliness 5); cal-21 caught (hierarchy 1); cal-40 clean"
+story_projection:
+  full_runs_usd: 16.6457              # 55 images x pilot cost per image, four candidates
+  total_usd: 18.8352                  # spent 2.189519 + full runs
+  total_with_one_rejudge_each_usd: 35.4808
+  against_30: over                    # the cap includes each candidate's one allowed re-judge
+  what_fits_with_rejudges:
+    without_neon_usd: 19.3103
+    without_hydrogen_usd: 29.1261
+    without_carbon_usd: 25.9101
+    all_four_needs_cap_usd: 35.49     # plus USD 1.20 in the ledger for each invocation that fails (charged at its worst case)
+plan_projection_rest_usd:             # remaining sessions only, pair counts of spend-check.yaml (estimates): 3,885 pairs at 5 asks, 1,653 at scroll stop 0 only; flayr 2,112 pairs (3 tiles per state assumed)
+  gemini-4-carbon:   { five_asks: 338.02, three_asks: 202.81, stop_0_only: 143.82, flayr: 183.76 }
+  gemini-3.8-flash:  { five_asks: 42.22,  three_asks: 25.33,  stop_0_only: 17.96,  flayr: 22.95 }
+  gemini-4-neon:     { five_asks: 571.11, three_asks: 342.67, stop_0_only: 243.00, flayr: 310.47 }
+  gemini-4-hydrogen: { five_asks: 224.44, three_asks: 134.66, stop_0_only: 95.49,  flayr: 122.01 }
+  note: "Add this story's total (USD 18.84 expected, 35.48 with every re-judge) and the ledger before it (USD 0.92) for the plan total. The tighter-table and same-hash options need the calibration result and the capture index; not computed."
+not_done: "No full calibration session was started. calibration.md, judge-settings.yaml and reference.json wait for the full runs."
