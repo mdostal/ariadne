@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "keyboard",
+  "view": "flow-detail",
+  "check": "keyboard.focus-after-action",
+  "sizes": [
+    "desktop-suite"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-flow-detail",
+  "recorded": "2026-12-02",
+  "note": "A member tab is a link (?member=); after Enter on the tablet tab and the reload, focus is on document.body, not the tablet tab."
+}

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "keyboard",
+  "view": "flows-table",
+  "check": "keyboard.focus-after-action",
+  "sizes": [
+    "desktop-suite"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-flows-table",
+  "recorded": "2026-12-02",
+  "note": "Sorting is a GET form submit (sort-btn, flows/page.tsx:230) that reloads the page; after Enter on the desktop steps sort button focus is on document.body, not that sort button."
+}

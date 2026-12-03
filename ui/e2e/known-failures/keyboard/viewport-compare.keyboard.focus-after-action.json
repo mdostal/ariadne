@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "keyboard",
+  "view": "viewport-compare",
+  "check": "keyboard.focus-after-action",
+  "sizes": [
+    "desktop-suite"
+  ],
+  "scheme": null,
+  "fix_story": "mobile-viewport-compare",
+  "recorded": "2026-12-02",
+  "note": "A pick in the tablet chooser is a link to the view with pick.<snapshot>=<state>; after the reload focus is on document.body, not the tablet column's chooser button."
+}

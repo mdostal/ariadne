@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "family": "keyboard",
+  "view": "set",
+  "check": "keyboard.focus-after-action",
+  "sizes": [
+    "desktop-suite"
+  ],
+  "scheme": null,
+  "fix_story": "drift-measure-action",
+  "recorded": "2026-12-02",
+  "note": "Measure set keeps focus (holds). Cancel unmounts once the job reads Cancelled and focus falls to document.body instead of Run again (JobProgress.tsx, audit finding 4)."
+}

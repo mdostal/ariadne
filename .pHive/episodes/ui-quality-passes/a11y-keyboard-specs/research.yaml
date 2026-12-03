@@ -1,0 +1,11 @@
+step_id: research
+status: completed
+timestamp: "2026-12-02T18:20:00Z"
+artifacts: []
+notes:
+  - "ui/playwright.config.ts: testDir ./e2e, testIgnore mobile/, a11y-tree/, a11y-modes/, perf/ only, so ui/e2e/keyboard/ runs in it; one chromium project (devices 'Desktop Chrome', 1280x720, C15 desktop-suite), workers 1, alphabetical order: keyboard/* runs after jobs.spec.ts and before measure.spec.ts."
+  - "ui/e2e/mobile/known-failures.ts (mobile-projects-harness, landed at 1b44969) is on the branch: KnownFailures('keyboard', root, {isFailure: isCheckFailure}), plan() at registration, run() per test, unplanned(views). A Playwright spec imports it directly (no import.meta). No keyboard family folder existed."
+  - "Sibling fixtures: states-table make-table-set.ts; flows and engine-ab make-flows-set.ts (+ curves scoring-curves@1-flows in ARIADNE_HOME); viewport-compare make-compare-set.ts; app-overview make-overview-set.ts (+ overview curves); crawl-sets global-setup only; measure copies set A's stale tablet member to a standalone snapshot and drives the stub CLI through ARIADNE_HOME/stub-measure.json ('done-simulated' runs nothing)."
+  - "Keyboard patterns in the suite: tabTo (priorities.spec.ts:128), the Tab loop (graph.spec.ts:416-419), first Tab on the skip link (jobs.spec.ts:35-36). Focus ring: globals.css:127-130 (a, button, input, select, [tabindex]:focus-visible: 2px solid brass)."
+  - "Sorting on the States and Flows tables is a GET form submit (sort-btn in th[data-sort-col]); Flow detail member tabs, the compare chooser's options and the overview's Apply are full navigations. MeasureButton keeps the button mounted (aria-disabled while busy); JobProgress unmounts Cancel at a terminal state (audit finding 4)."
+  - "Controls per page (document order, from the first measured walk): states-table 37, flows-table 45, viewport-compare 14, app-overview 17, home 21, set (set A) 18, flow-detail 31, stale states-table (measure) 33, set B 14. Each spec writes its list down."
