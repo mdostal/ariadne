@@ -28,8 +28,14 @@ Feature: Clean checks 5 and 6, the two time-based ones
   Scenario: A vertical scroll owner is measured, not listed
     Given a page state of the view, loaded at scroll position 0
     When the spec counts vertical scroll owners on the first screen
-    Then it counts the document when its scrolling element's scrollHeight exceeds its clientHeight by more than 1 px
-    And it counts each element whose computed overflow-y is auto, scroll or overlay, whose scrollHeight exceeds its clientHeight by more than 1 px, and whose box intersects the first screen (the layout viewport at scroll 0)
+    Then it counts the document when the page is taller than the screen: its scrolling element's scrollHeight exceeds the visual viewport's height by more than 1 px
+    And it counts each element whose computed overflow-y is auto, scroll or overlay, whose scrollHeight exceeds its clientHeight by more than 1 px, and whose box intersects the first screen (the visual viewport's rectangle at load, planner decision 26)
+
+  Scenario: On a page that overflows sideways, check 5 reads the screen, not the layout viewport
+    Given a phone page at initial scale 1 with content wider than the screen, so the layout viewport grows past the 390x844 visual viewport
+    When the spec counts owners and drags a finger on a plain block
+    Then an inner scroll region below the screen but inside the layout viewport is not counted
+    And the drag counts as moving the page, because visualViewport.pageTop changes, while window.scrollY stays 0
     And it does not count an element inside an open full-screen viewer (an open dialog element, or role="dialog" with aria-modal="true")
 
   Scenario: The count holds at most scroll_owners_max_phone in the phone project
@@ -48,7 +54,7 @@ Feature: Clean checks 5 and 6, the two time-based ones
     And a static page state that shows <start>
     When the start element is brought to the middle of the screen
     And a touch drag upward is sent over a CDP session of the page (Input.dispatchTouchEvent), starting at the centre of the start element's visible part, ending still
-    Then window.scrollY changes, polled with expect.poll and never awaited with a fixed sleep
+    Then the page's position as the screen shows it (visualViewport.pageTop; criterion 2's window.scrollY, decision 26) changes, polled with expect.poll and never awaited with a fixed sleep
 
     Examples:
       | view         | size   | start                                   |
@@ -59,16 +65,17 @@ Feature: Clean checks 5 and 6, the two time-based ones
 
   Scenario: A view with no map and no screenshot has nothing to start a gesture on
     Given a check-5 view none of whose static page states shows a graph canvas or a screenshot
-    When its check-5 test runs at tablet
-    Then the gesture part is noted as having no start element, and only the owner count (phone) is measured
+    When its check-5 test runs at tablet, where there is no owner count
+    Then the test is skipped with a nothing-measured annotation and reason, never counted as holding (decision 26)
+    And at phone only the owner count is measured, with the gesture noted as having no start element
 
   Scenario: The two named views must offer their start element
     Given app-graph (the canvas) or state-detail (the screenshot)
     When no static page state of it shows that start element
     Then the test errors (not a check failure), so the gesture can never vanish silently
 
-  Scenario: A gesture that leaves scrollY unchanged fails check 5 at that size
-    When the poll times out with scrollY unchanged
+  Scenario: A gesture that leaves the page still fails check 5 at that size
+    When the poll times out with visualViewport.pageTop unchanged
     Then check 5 fails at that size, naming the page state, the start element and the scroll position
 
   # ---------- AC3: check 6, the attribute and the reserved ratio ----------
@@ -76,6 +83,11 @@ Feature: Clean checks 5 and 6, the two time-based ones
     Given a check-6 view's static page states (images: img[data-thumb] and img[data-shot])
     When each page loads
     Then every such image has the attribute loading="lazy", else check 6 fails naming the page state and the count
+
+  Scenario: A check-6 view with no image measured nothing
+    Given a check-6 view none of whose static page states shows a check-6 image at domcontentloaded
+    When its check-6 test runs
+    Then the test errors (not a check failure), so check 6 can never hold with nothing measured
 
   Scenario: Every placeholder reserves its aspect ratio before the image arrives
     Given every image request of the page held by page.route

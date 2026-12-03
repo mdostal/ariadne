@@ -4,19 +4,29 @@
 //
 //   check 5  One vertical scroll owner, and a thumb that lands on the map or the screenshot still moves
 //            the page. Sizes: C9 check_sizes check-5 (phone, tablet).
+//            Both parts read the page as the screen shows it, through the visual viewport (planner decision
+//            26): on a page that overflows sideways the layout viewport grows past the screen (state-detail
+//            at phone: 956x2067 behind a 390x844 screen), a drag pans the visual viewport while
+//            window.scrollY stays 0, and an element below the screen still lies inside the layout viewport.
+//            Where nothing overflows sideways the two agree, so visualViewport.pageTop equals scrollY.
 //            - The owner count (phone only; the threshold is scroll_owners_max_phone): on each page state
-//              at scroll position 0, the owners on the first screen are the document, when its scrolling
-//              element's scrollHeight exceeds its clientHeight, and each element whose computed overflow-y
-//              is auto, scroll or overlay, whose scrollHeight exceeds its clientHeight and whose box meets
-//              the first screen (the layout viewport at scroll 0). 1 px of rounding is allowed, as in
-//              check 1. An element inside an open full-screen viewer (an open <dialog>, or role="dialog"
-//              with aria-modal="true") is not counted.
+//              at scroll position 0, the owners on the first screen are the document, when the page is
+//              taller than the screen (its scrolling element's scrollHeight, never less than the layout
+//              viewport's height, exceeds the visual viewport's height), and each element whose computed overflow-y is auto, scroll or
+//              overlay, whose scrollHeight exceeds its clientHeight and whose box meets the first screen
+//              (the visual viewport's rectangle at load). 1 px of rounding is allowed, as in check 1. An
+//              element inside an open full-screen viewer (an open <dialog>, or role="dialog" with
+//              aria-modal="true") is not counted.
 //            - The gesture (phone and tablet): on each page state that shows the graph canvas
 //              ([data-graph-canvas]) or the screenshot (.shot-scroll), the start element is brought to the
 //              middle of the screen, the page is polled until still, and a 150 px touch drag is sent over
 //              a CDP session of the page (Input.dispatchTouchEvent: touchStart, fifteen touchMoves, the
-//              last point held, touchEnd). window.scrollY must change, by at least GESTURE_MIN_MOVE_PX; the
-//              test polls for it (expect.poll) and never sleeps for a fixed time. Why not Input.synthesizeScrollGesture: with gestureSourceType "touch" it moves nothing
+//              last point held, touchEnd). The page's position as the screen shows it
+//              (visualViewport.pageTop; criterion 2's window.scrollY, decision 26) must change, by at least
+//              GESTURE_MIN_MOVE_PX; the test polls for it (expect.poll) and never sleeps for a fixed time.
+//              A size where the view has nothing to measure (tablet, no start element on any static page
+//              state, and no owner count there) is skipped and listed as nothing-measured, never counted
+//              as holding (decision 26). Why not Input.synthesizeScrollGesture: with gestureSourceType "touch" it moves nothing
 //              in headless Chromium 156 (headless shell and new headless alike, probed 2026-12-02), and its
 //              mouse source is a wheel, which a phone never sends and the graph treats as zoom. A drag sent
 //              with Input.dispatchTouchEvent goes through the compositor's touch pipeline like a thumb: an
@@ -25,7 +35,8 @@
 //              elsewhere is an error, never a check result.
 //   check 6  Thumbnails load lazily. Images: img[data-thumb] (ScreenshotThumb) and img[data-shot]
 //            (ScreenshotOverlay). C9 is silent: every size the entry lists.
-//            - attribute: every such image carries loading="lazy" in the page as first loaded;
+//            - attribute: every such image carries loading="lazy" in the page as first loaded; a view whose
+//              static page states show no such image at all is an error, never a hold (nothing measured);
 //            - ratio: with every image request held (page.route), each image's box is not empty, and once
 //              the requests are released and each image has decoded, its box is within 1 px of what it was;
 //            - distance: on a fresh load at scroll position 0, no image whose top edge is more than
@@ -72,6 +83,8 @@ type StartId = (typeof STARTS)[number]["id"];
 const REQUIRED_START: Record<string, StartId> = { "app-graph": "canvas", "state-detail": "screenshot" };
 /** The images check 6 judges. */
 const CHECK6_IMAGES = "img[data-thumb], img[data-shot]";
+/** The annotation of a check-5 run skipped because the view had nothing to measure at that size. */
+export const NOTHING_MEASURED = "nothing-measured";
 /** How long a gesture may take to move the page before check 5 is read as failing (the poll's limit, not a sleep). */
 const GESTURE_POLL_MS = 5_000;
 /**
@@ -126,18 +139,25 @@ export function scrollOwners(page: Page): Promise<string[]> {
     const scrolls = (v: string) => v === "auto" || v === "scroll" || v === "overlay";
     const out: string[] = [];
     const se = document.scrollingElement ?? document.documentElement;
+    // The first screen: the visual viewport's rectangle, in the layout viewport's client coordinates. It is
+    // the layout viewport itself unless the page overflows sideways (decision 26).
+    const vv = window.visualViewport;
+    const sx = vv?.offsetLeft ?? 0, sy = vv?.offsetTop ?? 0;
+    const sw = vv?.width ?? window.innerWidth, sh = vv?.height ?? window.innerHeight;
     const htmlY = getComputedStyle(document.documentElement).overflowY;
     // The viewport's overflow: the root's, or the body's when the root's is visible (CSS propagation).
     const viewportY = htmlY === "visible" ? getComputedStyle(document.body).overflowY : htmlY;
-    if (viewportY !== "hidden" && viewportY !== "clip" && se.scrollHeight - se.clientHeight > 1) {
-      out.push(`the document (${se.scrollHeight}/${se.clientHeight})`);
+    // The page as the screen shows it: as tall as the document or the layout viewport, whichever is taller.
+    const pageH = Math.max(se.scrollHeight, se.clientHeight);
+    if (viewportY !== "hidden" && viewportY !== "clip" && pageH - sh > 1) {
+      out.push(`the document (${pageH}/${Math.round(sh)})`);
     }
     for (const el of document.querySelectorAll("body *")) {
       const cs = getComputedStyle(el);
       if (!scrolls(cs.overflowY) || cs.visibility === "hidden") continue;
       if (el.scrollHeight - el.clientHeight <= 1) continue;
       const r = el.getBoundingClientRect();
-      if (r.width === 0 || r.height === 0 || r.bottom <= 0 || r.right <= 0 || r.top >= window.innerHeight || r.left >= window.innerWidth) continue;
+      if (r.width === 0 || r.height === 0 || r.bottom <= sy || r.right <= sx || r.top >= sy + sh || r.left >= sx + sw) continue;
       if (inViewer(el)) continue;
       const cls = [...el.classList].slice(0, 2).map((c) => `.${c}`).join("");
       out.push(`${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}${cls} (${el.scrollHeight}/${el.clientHeight} at y ${Math.round(r.top)})`);
@@ -152,33 +172,41 @@ interface GestureResult { moved: boolean; from: number; to: number; at: { x: num
 
 /**
  * Brings `el` to the middle of the screen and drags a finger over it, sent over CDP. Resolves with
- * whether window.scrollY changed, polled for at most GESTURE_POLL_MS. Throws (not a check failure) when the
- * touch does not land on the element.
+ * whether the page moved on the screen (visualViewport.pageTop, which is window.scrollY wherever nothing
+ * overflows sideways), polled for at most GESTURE_POLL_MS. Throws (not a check failure) when the touch
+ * does not land on the element.
  */
 async function gesture(page: Page, cdp: CDPSession, el: Locator, what: string): Promise<GestureResult> {
   await el.evaluate((e) => e.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }));
-  // The page must be still before the drag: the same scroll position across two frames, polled.
+  // The page must be still before the drag: the same position on the screen across two frames, polled.
   const still = () => page.evaluate(() => new Promise<boolean>((done) => {
-    const y = window.scrollY;
-    requestAnimationFrame(() => requestAnimationFrame(() => done(window.scrollY === y)));
+    const top = () => window.visualViewport?.pageTop ?? window.scrollY;
+    const y = top();
+    requestAnimationFrame(() => requestAnimationFrame(() => done(top() === y)));
   }));
   await expect.poll(still, { message: `the page is still before the drag on ${what}`, timeout: 10_000 }).toBe(true);
   const g = await el.evaluate((e) => {
     const r = e.getBoundingClientRect();
     const vv = window.visualViewport;
     const scale = vv?.scale ?? 1;
-    const top = Math.max(r.top, 0), bottom = Math.min(r.bottom, window.innerHeight);
-    const left = Math.max(r.left, 0), right = Math.min(r.right, window.innerWidth);
+    // The screen: the visual viewport's rectangle, in client coordinates (decision 26).
+    const vx = vv?.offsetLeft ?? 0, vy = vv?.offsetTop ?? 0;
+    const vw = vv?.width ?? window.innerWidth, vh = vv?.height ?? window.innerHeight;
+    const top = Math.max(r.top, vy), bottom = Math.min(r.bottom, vy + vh);
+    const left = Math.max(r.left, vx), right = Math.min(r.right, vx + vw);
     const x = (left + right) / 2, y = (top + bottom) / 2;
-    const room = document.scrollingElement!.scrollHeight - window.innerHeight - window.scrollY;
+    const pageTop = vv?.pageTop ?? window.scrollY;
+    const se = document.scrollingElement!;
+    // How far the page can still move down on the screen.
+    const room = Math.max(se.scrollHeight, se.clientHeight) - vh - pageTop;
     // Where the touch lands, in the CSS pixels of the visual viewport (what Input.dispatchTouchEvent takes).
-    const sx = (x - (vv?.offsetLeft ?? 0)) * scale, sy = (y - (vv?.offsetTop ?? 0)) * scale;
+    const sx = (x - vx) * scale, sy = (y - vy) * scale;
     const w = window as unknown as { __touchedStart?: boolean | null };
     w.__touchedStart = null;
     window.addEventListener("touchstart", (ev) => { w.__touchedStart = e.contains(ev.target as Node); }, { capture: true, passive: true, once: true });
-    return { sx, sy, scrollY: window.scrollY, room, height: (bottom - top) * scale, screenH: (vv?.height ?? window.innerHeight) * scale };
+    return { sx, sy, pageTop, room, height: (bottom - top) * scale, screenH: vh * scale };
   });
-  const direction: "down" | "up" = g.room >= 40 || g.scrollY < 40 ? "down" : "up";
+  const direction: "down" | "up" = g.room >= 40 || g.pageTop < 40 ? "down" : "up";
   // A drag of 150 px, kept inside the screen; the finger moves up to scroll the page down.
   const span = Math.max(40, Math.min(150, direction === "down" ? g.sy - 5 : g.screenH - g.sy - 5));
   const sign = direction === "down" ? -1 : 1;
@@ -193,14 +221,15 @@ async function gesture(page: Page, cdp: CDPSession, el: Locator, what: string): 
   if (landed !== true) {
     throw new Error(`the touch for ${what} did not land on it (${landed === null ? "no touchstart seen" : "it landed on another element"}) at (${Math.round(g.sx)}, ${Math.round(g.sy)})`);
   }
-  let to = g.scrollY;
+  let to = g.pageTop;
   let moved = true;
   try {
-    await expect.poll(async () => Math.abs((to = await page.evaluate(() => window.scrollY)) - g.scrollY) >= GESTURE_MIN_MOVE_PX, { timeout: GESTURE_POLL_MS, intervals: [50, 100, 250] }).toBe(true);
+    const pageTop = () => page.evaluate(() => window.visualViewport?.pageTop ?? window.scrollY);
+    await expect.poll(async () => Math.abs((to = await pageTop()) - g.pageTop) >= GESTURE_MIN_MOVE_PX, { timeout: GESTURE_POLL_MS, intervals: [50, 100, 250] }).toBe(true);
   } catch {
     moved = false;
   }
-  return { moved, from: g.scrollY, to, at: { x: Math.round(g.sx), y: Math.round(g.sy) }, direction };
+  return { moved, from: Math.round(g.pageTop), to: Math.round(to), at: { x: Math.round(g.sx), y: Math.round(g.sy) }, direction };
 }
 
 // ---------- check 6 ----------
@@ -237,7 +266,7 @@ const short = (src: string) => {
  * the attribute and the boxes, releases the requests, waits for each image to decode (brought into view
  * first, so a lazy one is fetched), and compares the boxes. `gate` holds or releases the requests.
  */
-async function check6AttrRatio(page: Page, base: string, ps: PageState, gate: { hold: boolean; held: Route[] }, notes: string[]): Promise<string[]> {
+async function check6AttrRatio(page: Page, base: string, ps: PageState, gate: { hold: boolean; held: Route[] }, notes: string[]): Promise<{ problems: string[]; images: number }> {
   const problems: string[] = [];
   gate.hold = true;
   await page.goto(new URL(ps.path, base).toString(), { waitUntil: "domcontentloaded", timeout: 90_000 });
@@ -247,7 +276,7 @@ async function check6AttrRatio(page: Page, base: string, ps: PageState, gate: { 
   for (const r of gate.held.splice(0)) await r.continue().catch(() => {});
   if (before.length === 0) {
     notes.push(`${ps.name}: no thumbnail image`);
-    return problems;
+    return { problems, images: 0 };
   }
   const eager = before.filter((b) => b.loading !== "lazy");
   if (eager.length > 0) problems.push(`${ps.name}: ${eager.length} of ${before.length} thumbnail images lack loading="lazy" (${eager.slice(0, 3).map((b) => short(b.src)).join(", ")}${eager.length > 3 ? ", …" : ""})`);
@@ -278,7 +307,7 @@ async function check6AttrRatio(page: Page, base: string, ps: PageState, gate: { 
       problems.push(`${ps.name}: the placeholder of ${short(b.src)} does not reserve its box: ${Math.round(b.w)}x${Math.round(b.h)} before the image, ${Math.round(a.w)}x${Math.round(a.h)} after`);
     }
   }
-  return problems;
+  return { problems, images: before.length };
 }
 
 /** Check 6's distance part on one page state: images further than `limit` below the viewport requested on first load. */
@@ -299,12 +328,26 @@ async function check6Distance(page: Page, base: string, ps: PageState, limit: nu
 }
 
 /**
- * How check 6 settles once its parts are measured: with lazy_distance_px null, a check whose other parts
- * hold cannot be read as holding, so it is skipped and listed; one whose other parts fail is judged.
+ * How check 6 settles once its parts are measured: a view with no check-6 image on any static page state
+ * measured nothing, an error and never a hold; with lazy_distance_px null, a check whose other parts hold
+ * cannot be read as holding, so it is skipped and listed; one whose other parts fail is judged.
  */
-export function check6Settle(problems: readonly string[], lazyDistance: number | null): "judge" | "skip-null-threshold" {
+export function check6Settle(problems: readonly string[], lazyDistance: number | null, images: number): "judge" | "skip-null-threshold" | "error-no-images" {
+  if (images === 0) return "error-no-images";
   return lazyDistance === null && problems.length === 0 ? "skip-null-threshold" : "judge";
 }
+
+/**
+ * How check 5 settles at a size: at phone the owner count is always measured; at another size the check is
+ * the gesture alone, so a view with no start element on any static page state measured nothing there and
+ * is skipped and listed, never counted as holding (decision 26).
+ */
+export function check5Settle(counted: boolean, starts: number): "judge" | "skip-nothing-measured" {
+  return !counted && starts === 0 ? "skip-nothing-measured" : "judge";
+}
+
+/** Thrown inside a check-5 run that measured nothing; never a check failure, so the C8 rule never judges it. */
+class NothingMeasured extends Error {}
 
 function fail(what: string, problems: string[]): void {
   if (problems.length > 0) throw new CheckFailure(`${what}:\n  ${problems.join("\n  ")}`);
@@ -363,16 +406,29 @@ for (const view of inputs.views) {
                 if ((await el.count()) === 0) continue;
                 found.add(start.id);
                 const g = await gesture(page, cdp, el, `${start.label} on ${ps.name}`);
-                if (!g.moved) problems.push(`${ps.name}: a drag ${g.direction === "down" ? "upward" : "downward"} that starts on ${start.label} at (${g.at.x}, ${g.at.y}) moves window.scrollY from ${g.from} to ${g.to}, less than ${GESTURE_MIN_MOVE_PX}px (polled ${GESTURE_POLL_MS / 1000} s)`);
+                if (!g.moved) problems.push(`${ps.name}: a drag ${g.direction === "down" ? "upward" : "downward"} that starts on ${start.label} at (${g.at.x}, ${g.at.y}) moves the page on the screen (visualViewport.pageTop) from ${g.from} to ${g.to}, less than ${GESTURE_MIN_MOVE_PX}px (polled ${GESTURE_POLL_MS / 1000} s)`);
                 await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }));
               }
             }
             const need = REQUIRED_START[view.id];
             if (need && !found.has(need)) throw new Error(`no static page state of ${view.id} shows ${STARTS.find((s) => s.id === need)!.label} (${STARTS.find((s) => s.id === need)!.selector}); the gesture test has nothing to start on`);
             if (found.size === 0) notes.push(`gesture: no static page state of ${view.id} shows a graph canvas or a screenshot; nothing to start a gesture on`);
+            if (check5Settle(counted, found.size) === "skip-nothing-measured") throw new NothingMeasured();
             fail(`${view.id} ${counted ? "has more than one scroll owner or " : ""}keeps a scroll gesture from the page at ${size}`, problems);
-          });
-          await cdp.detach().catch(() => {});
+          }).catch((e: unknown) => {
+            if (e instanceof NothingMeasured) return null;
+            throw e;
+          }).finally(() => cdp.detach().catch(() => {}));
+          if (r === null) {
+            const f = known.expected(run);
+            testInfo.annotations.push({
+              type: NOTHING_MEASURED,
+              description: `no gesture start (graph canvas or screenshot) on any static page state, and no owner count at ${size}${f ? `; ${path.relative(process.cwd(), f.file)} is left unjudged` : ""}`,
+            });
+            for (const note of notes) testInfo.annotations.push({ type: `check-${n}`, description: note });
+            test.skip(true, `nothing measured: no gesture start on ${view.id} at ${size} (no graph canvas or screenshot on any static page state); skipped, never counted as holding`);
+            return;
+          }
           confirm(testInfo, r, `${view.id} ${check} at ${size}`);
         } else {
           const lazy = threshold("lazy_distance_px");
@@ -383,11 +439,18 @@ for (const view of inputs.views) {
             else await route.continue().catch(() => {});
           });
           const problems: string[] = [];
+          let seen = 0;
           for (const ps of states) {
             if (lazy !== null) problems.push(...(await check6Distance(page, base, ps, lazy, notes)));
-            problems.push(...(await check6AttrRatio(page, base, ps, gate, notes)));
+            const ar = await check6AttrRatio(page, base, ps, gate, notes);
+            problems.push(...ar.problems);
+            seen += ar.images;
           }
-          if (check6Settle(problems, lazy) === "skip-null-threshold") {
+          const settled = check6Settle(problems, lazy, seen);
+          if (settled === "error-no-images") {
+            throw new Error(`no static page state of ${view.id} shows a check-6 image (${CHECK6_IMAGES}) at domcontentloaded; check 6 measured nothing (${notes.join("; ")})`);
+          }
+          if (settled === "skip-null-threshold") {
             for (const note of notes) testInfo.annotations.push({ type: "check-6", description: note });
             skipForNullThresholds(testInfo, ["lazy_distance_px"], threshold, { known, run });
           }
@@ -510,10 +573,47 @@ test.describe("checks 5 and 6 (unit)", { tag: "@desktop" }, () => {
     }
   });
 
+  test("on a page that overflows sideways, the first screen and the page's movement are read from the visual viewport (decision 26)", async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+    try {
+      const page = await ctx.newPage();
+      // initial-scale=1, as the app's viewport meta: the page is not zoomed out to fit, so a 960 px wide
+      // block grows the layout viewport past the 390x844 screen.
+      await page.setContent(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>
+        body{margin:0} .wide{width:960px;height:200px} .b{height:300px} .gap{height:600px} .inner{height:300px;overflow:auto} .inner div{height:2000px}
+      </style></head><body><div class="wide"></div><div class="b" id="plain"></div><div class="gap"></div><div class="inner" id="low"><div></div></div><div class="gap"></div></body></html>`);
+      const view = () => page.evaluate(() => ({
+        innerWidth: window.innerWidth, innerHeight: window.innerHeight, scrollY: window.scrollY,
+        vw: window.visualViewport!.width, vh: window.visualViewport!.height, low: document.getElementById("low")!.getBoundingClientRect().top,
+      }));
+      const v = await view();
+      expect(v.innerWidth, `the layout viewport is wider than the screen: ${JSON.stringify(v)}`).toBeGreaterThan(v.vw + 100);
+      expect(v.low, "the inner region lies inside the layout viewport and below the screen").toBeGreaterThan(v.vh);
+      expect(v.low).toBeLessThan(v.innerHeight);
+      const ids = (owners: string[]) => owners.map((o) => (o.startsWith("the document") ? "document" : (o.match(/#([\w-]+)/)?.[1] ?? o)));
+      expect(ids(await scrollOwners(page)), "an inner region below the screen is not on the first screen").toEqual(["document"]);
+      const cdp = await ctx.newCDPSession(page);
+      const plain = await gesture(page, cdp, page.locator("#plain"), "#plain");
+      expect(plain.moved, `a drag on a plain block moves the page on the screen: ${JSON.stringify(plain)}`).toBe(true);
+      expect((await view()).scrollY, "window.scrollY does not see it: the layout viewport did not scroll").toBe(0);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test("check 5 with nothing to measure: at tablet a view with no gesture start is skipped and listed; at phone the owner count is measured", () => {
+    expect(check5Settle(false, 0)).toBe("skip-nothing-measured");
+    expect(check5Settle(false, 1)).toBe("judge");
+    expect(check5Settle(true, 0), "phone: the owner count was measured").toBe("judge");
+    expect(check5Settle(true, 2)).toBe("judge");
+  });
+
   test("check 6 with lazy_distance_px null: holding parts skip and list the threshold; failing parts are judged", async ({}, testInfo) => {
-    expect(check6Settle([], null)).toBe("skip-null-threshold");
-    expect(check6Settle(["home: 1 of 1 thumbnail images lack loading=\"lazy\""], null)).toBe("judge");
-    expect(check6Settle([], 3000)).toBe("judge");
+    expect(check6Settle([], null, 1)).toBe("skip-null-threshold");
+    expect(check6Settle(["home: 1 of 1 thumbnail images lack loading=\"lazy\""], null, 1)).toBe("judge");
+    expect(check6Settle([], 3000, 1)).toBe("judge");
+    expect(check6Settle([], 3000, 0), "a view with no check-6 image measured nothing").toBe("error-no-images");
+    expect(check6Settle([], null, 0), "no image beats a null threshold: an error, not a listed skip").toBe("error-no-images");
     const nulled: Thresholds = { ...inputs.thresholds, lazy_distance_px: null };
     const value = (n: string) => thresholdValue(nulled, n);
     const kf = new KnownFailures(FAMILY, testInfo.outputPath("none"), { isFailure: isCheckFailure });

@@ -10,5 +10,5 @@
   "scheme": null,
   "fix_story": "mobile-flow-detail",
   "recorded": "2026-12-02",
-  "note": "a touch drag that starts on a step thumbnail (.ov-thumb .shot-scroll, 11rem, overflow auto) leaves window.scrollY unchanged on loaded, partial and stale: the thumbnail region takes the gesture. The owner count holds at phone."
+  "note": "a touch drag that starts on a step thumbnail (.ov-thumb .shot-scroll, 11rem, overflow auto, 379/174) leaves the page still (visualViewport.pageTop unchanged) at phone on loaded, partial and stale, and at tablet on loaded and stale: the thumbnail region takes the gesture. (At tablet, partial sits near the bottom of the page, so the drag goes downward and the page moves.) The owner count holds at phone."
 }

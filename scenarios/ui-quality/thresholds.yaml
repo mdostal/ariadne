@@ -25,7 +25,9 @@ map_max_fraction_phone: 0.60
 # 3029 px, and every 50 px from 0 to 10,000 px, below the viewport's bottom edge; requests recorded until
 # load and network idle. An image whose top is less than 3000 CSS px below the viewport is requested on
 # first load; one at 3000 px or more is not. The same at 390x844 scale 2 touch and 1440x900 scale 1 (CSS
-# px, not device px). The spec's "lazy-load margin" test pins it in every size project.
+# px, not device px). The spec's "lazy-load margin" test pins it in every size project. Chromium's margin
+# depends on the effective connection type; the measurement and check 6's distance test both run under
+# page.route (no real network, so the unknown/4G figure), so the value and the check agree.
 lazy_distance_px: 3000
 exception_rules:
   inline-link: { min_px: 24, scope: global }
