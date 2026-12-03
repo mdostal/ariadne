@@ -1,0 +1,193 @@
+// Pinned previews (D17, docs/pinned-crawls.md): a pin record under ARIADNE_HOME/pins/, `ariadne pin
+// record` (read-only `gh`, faked here), and a config that names the pin instead of a URL: the start URL,
+// the sign-in's allowed origin and queue.appVersionChange "refuse" all come from the pin. The two pin
+// configs in configs/ load with a record and with ARIADNE_PIN_URL, and never carry a URL literal.
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { configHash, ConfigError, loadConfig } from '../src/config.ts';
+import { pinCitation, PinError, pinPath, readPinRecord, resolvePin, validatePinRecord, writePinRecord, type PinRecord } from '../src/pin.ts';
+import { pinCommand, resolvePinRecord, type GhRunner } from '../src/cli/pin.ts';
+
+const made: string[] = [];
+const saved = { ARIADNE_HOME: process.env.ARIADNE_HOME, ARIADNE_PIN: process.env.ARIADNE_PIN, ARIADNE_PIN_URL: process.env.ARIADNE_PIN_URL };
+after(() => {
+  for (const [k, v] of Object.entries(saved)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  for (const d of made) rmSync(d, { recursive: true, force: true });
+});
+
+function tempHome(): string {
+  const h = mkdtempSync(join(tmpdir(), 'ariadne-pin-'));
+  made.push(h);
+  process.env.ARIADNE_HOME = h;
+  delete process.env.ARIADNE_PIN;
+  delete process.env.ARIADNE_PIN_URL;
+  return h;
+}
+
+const COMMIT = 'a0bafa47a7be53fe48d91a16713fb830065b365d';
+const URL1 = 'https://social-engine-k8a7s1j03-firefly-events.vercel.app';
+const HOST_RE = '^social-engine-[a-z0-9-]+-firefly-events\\.vercel\\.app$';
+const record = (over: Partial<PinRecord> = {}): PinRecord => ({
+  pinVersion: 1, name: 'flayr', repo: 'firefly-events/flayr', pr: 4983, branch: 'release/ariadne-pin-20261203', commit: COMMIT,
+  deploymentId: '8269934091', environment: 'Preview', url: URL1, branchUrl: 'https://social-engine-git-release-ariadne-pin-20261203-firefly-events.vercel.app',
+  recordedAt: '2026-12-03T22:00:00.000Z', ...over,
+});
+
+/** A fake `gh`: the PR, its deployments and their statuses. */
+function fakeGh(o: { state?: string; isDraft?: boolean; deployments?: { id: number; created_at: string }[]; ok?: Record<number, string | null> } = {}): GhRunner & { calls: string[][] } {
+  const calls: string[][] = [];
+  const gh = ((args: string[]) => {
+    calls.push(args);
+    if (args[0] === 'pr') return { headRefName: 'release/ariadne-pin-20261203', headRefOid: COMMIT, state: o.state ?? 'OPEN', isDraft: o.isDraft ?? true, title: 'do not merge' };
+    const m = args[1].match(/deployments\/(\d+)\/statuses$/);
+    if (m) {
+      const url = (o.ok ?? { 8269934091: URL1 })[Number(m[1])];
+      return url ? [{ state: 'in_progress', created_at: 't0' }, { state: 'success', environment_url: `${url}/`, created_at: 't1' }] : [{ state: 'pending', created_at: 't0' }];
+    }
+    assert.match(args[1], new RegExp(`deployments\\?sha=${COMMIT}`));
+    return (o.deployments ?? [{ id: 8269934091, created_at: '2026-12-03T21:47:00Z' }]).map((d) => ({ ...d, sha: COMMIT, environment: 'Preview' }));
+  }) as GhRunner & { calls: string[][] };
+  gh.calls = calls;
+  return gh;
+}
+
+test('pin records: validated exactly, written 0600 under ARIADNE_HOME/pins (0700), read back', () => {
+  const home = tempHome();
+  assert.deepEqual(validatePinRecord(record()), record());
+  assert.equal(validatePinRecord(record({ url: `${URL1}/` })).url, URL1, 'a trailing slash is dropped');
+  for (const bad of [{ url: 'http://x.test' }, { url: `${URL1}/path` }, { commit: 'abc' }, { pr: 0 }, { name: 'Not a slug!' }, { repo: 'flayr' }, { extra: 1 }] as Partial<PinRecord>[]) {
+    assert.throws(() => validatePinRecord({ ...record(), ...bad }), PinError, JSON.stringify(bad));
+  }
+  assert.equal(readPinRecord('flayr'), null);
+  const p = writePinRecord(record());
+  assert.equal(p, join(home, 'pins', 'flayr.json'));
+  assert.equal(statSync(p).mode & 0o777, 0o600);
+  assert.equal(statSync(join(home, 'pins')).mode & 0o777, 0o700);
+  assert.deepEqual(readPinRecord('flayr'), record());
+  assert.throws(() => pinPath('../x'), PinError);
+});
+
+test('resolvePin: the record, or ARIADNE_PIN / ARIADNE_PIN_URL; the host must match hostPattern', () => {
+  tempHome();
+  const input = { name: 'flayr', hostPattern: HOST_RE };
+  assert.throws(() => resolvePin(input), /no pin record .* and no ARIADNE_PIN_URL/);
+  writePinRecord(record());
+  const r = resolvePin(input);
+  assert.deepEqual({ url: r.url, source: r.source, path: r.path, commit: r.record?.commit }, { url: URL1, source: 'record', path: '/', commit: COMMIT });
+  // An env URL overrides; the record is cited only when it names the same URL.
+  const other = 'https://social-engine-zzz999-firefly-events.vercel.app';
+  const e = resolvePin(input, { ARIADNE_PIN_URL: `${other}/` });
+  assert.deepEqual({ url: e.url, source: e.source, record: e.record }, { url: other, source: 'env', record: null });
+  assert.equal(resolvePin(input, { ARIADNE_PIN_URL: URL1 }).record?.deploymentId, '8269934091');
+  assert.throws(() => resolvePin(input, { ARIADNE_PIN_URL: 'https://flayr.social' }), /does not match pin\.hostPattern/);
+  assert.throws(() => resolvePin(input, { ARIADNE_PIN_URL: 'http://social-engine-a-firefly-events.vercel.app' }), /https origin/);
+  assert.throws(() => resolvePin(input, { ARIADNE_PIN: 'other' }), /no pin record/);
+  writePinRecord(record({ name: 'other', url: 'https://evil.test' }));
+  assert.throws(() => resolvePin(input, { ARIADNE_PIN: 'other' }), /evil\.test does not match/);
+  assert.deepEqual(pinCitation(r), {
+    name: 'flayr', url: URL1, source: 'record', repo: 'firefly-events/flayr', pr: 4983, branch: 'release/ariadne-pin-20261203', commit: COMMIT, deploymentId: '8269934091', recordedAt: '2026-12-03T22:00:00.000Z',
+  });
+});
+
+test('resolvePinRecord: the open PR\'s head commit, its newest successful deployment and that deployment\'s URL; read-only gh calls', () => {
+  const now = new Date('2026-12-03T22:00:00Z');
+  const gh = fakeGh();
+  const { record: r, notes } = resolvePinRecord({ name: 'flayr', repo: 'firefly-events/flayr', pr: 4983, branchUrl: record().branchUrl }, gh, now);
+  assert.deepEqual(r, record());
+  assert.deepEqual(notes, []);
+  assert.ok(gh.calls.every((a) => (a[0] === 'pr' && a[1] === 'view') || (a[0] === 'api' && !a.includes('-X') && !a.includes('--method'))), 'GETs and pr view only');
+  // Newest first; one without a successful status is skipped.
+  const two = fakeGh({ deployments: [{ id: 1, created_at: '2026-12-03T21:00:00Z' }, { id: 2, created_at: '2026-12-03T22:00:00Z' }], ok: { 1: URL1, 2: null } });
+  const t = resolvePinRecord({ name: 'flayr', repo: 'firefly-events/flayr', pr: 4983 }, two, now);
+  assert.equal(t.record.deploymentId, '1');
+  assert.deepEqual(t.notes, ['deployment 2: no successful status yet']);
+  assert.match(resolvePinRecord({ name: 'flayr', repo: 'firefly-events/flayr', pr: 4983 }, fakeGh({ isDraft: false }), now).notes[0], /not a draft/);
+  assert.throws(() => resolvePinRecord({ name: 'flayr', repo: 'firefly-events/flayr', pr: 4983 }, fakeGh({ state: 'CLOSED' }), now), /is CLOSED/);
+  assert.throws(() => resolvePinRecord({ name: 'flayr', repo: 'firefly-events/flayr', pr: 4983 }, fakeGh({ deployments: [] }), now), /no deployment of a0bafa47a7be yet/);
+  assert.throws(() => resolvePinRecord({ name: 'flayr', repo: 'firefly-events/flayr', pr: 4983, deployment: '7' }, fakeGh(), now), /not a deployment of/);
+});
+
+test('ariadne pin record / show', () => {
+  const home = tempHome();
+  const out: string[] = [];
+  const log = console.log;
+  const err = console.error;
+  console.log = (m: string) => out.push(m);
+  console.error = (m: string) => out.push(m);
+  try {
+    assert.equal(pinCommand(['record', '--name', 'flayr', '--repo', 'firefly-events/flayr', '--pr', '4983'], fakeGh()), 0);
+    assert.equal(pinCommand(['show', '--name', 'flayr']), 0);
+    assert.equal(pinCommand(['show', '--name', 'nope']), 1);
+    assert.equal(pinCommand(['record', '--name', 'flayr', '--repo', 'firefly-events/flayr', '--pr', 'x'], fakeGh()), 2);
+    assert.equal(pinCommand(['record', '--name', 'flayr', '--repo', 'firefly-events/flayr', '--pr', '4983'], fakeGh({ state: 'MERGED' })), 1);
+  } finally {
+    console.log = log;
+    console.error = err;
+  }
+  assert.match(out[0], /^pin flayr: firefly-events\/flayr#4983 release\/ariadne-pin-20261203 @ a0bafa47a7be, deployment 8269934091, https:\/\/social-engine-k8a7s1j03-firefly-events\.vercel\.app -> /);
+  assert.equal(JSON.parse(readFileSync(join(home, 'pins', 'flayr.json'), 'utf8')).commit, COMMIT);
+});
+
+test('configs/flayr-pin-*.json: start URL, sign-in origin and "refuse" come from the pin; no URL literal in either file', () => {
+  const home = tempHome();
+  for (const f of ['configs/flayr-pin-signed-out.json', 'configs/flayr-pin-trial.json']) {
+    const text = readFileSync(f, 'utf8');
+    assert.ok(!/vercel\.app"|https:\/\/social-engine/.test(text), `${f} names no deployment`);
+    assert.throws(() => loadConfig(f), (e) => e instanceof ConfigError && /no pin record/.test(e.message));
+  }
+  writePinRecord(record());
+  const out = loadConfig('configs/flayr-pin-signed-out.json');
+  assert.equal(out.startUrl, `${URL1}/`);
+  assert.equal(out.queue.appVersionChange, 'refuse');
+  assert.equal(out.pin?.record?.deploymentId, '8269934091');
+  assert.deepEqual(out.safety.clerkDevHandshake, { keyPaths: ['/sign-in'] });
+  assert.equal(out.safety.blockMutatingRequests, true);
+
+  const trial = loadConfig('configs/flayr-pin-trial.json');
+  assert.equal(trial.startUrl, `${URL1}/`);
+  assert.equal(trial.role.storageState, join(home, 'auth', 'flayr-pin-trial.json'));
+  assert.deepEqual(trial.role.signIn?.allowedOrigins, [URL1]);
+  assert.equal(trial.role.signIn?.email, 'ariadne-trial+clerk_test@flayr.social');
+  assert.equal(trial.safety.blockMutatingRequests, true);
+  assert.deepEqual(trial.safety.mutatingAllowPatterns, ['^https://regular-ant-26\\.clerk\\.accounts\\.dev/v1/client/sessions/[^/]+/tokens(/[^/?]*)?(\\?|$)']);
+  assert.equal(trial.safety.webSocketBlock.length, 1);
+  assert.ok(trial.role.orgGuard?.forbiddenOrgIds.length === 1);
+
+  // ARIADNE_PIN_URL points both at another deployment of the same project: the hash follows the URL.
+  process.env.ARIADNE_PIN_URL = 'https://social-engine-zzz999-firefly-events.vercel.app';
+  const moved = loadConfig('configs/flayr-pin-trial.json');
+  assert.equal(moved.startUrl, 'https://social-engine-zzz999-firefly-events.vercel.app/');
+  assert.deepEqual(moved.role.signIn?.allowedOrigins, ['https://social-engine-zzz999-firefly-events.vercel.app']);
+  assert.notEqual(configHash(moved), configHash(trial));
+  process.env.ARIADNE_PIN_URL = 'https://flayr.social';
+  assert.throws(() => loadConfig('configs/flayr-pin-trial.json'), /does not match pin\.hostPattern/);
+  delete process.env.ARIADNE_PIN_URL;
+  // The record's provenance (recordedAt) is not part of what is crawled: the hash ignores the pin block.
+  writePinRecord(record({ recordedAt: '2026-12-04T00:00:00.000Z' }));
+  assert.equal(configHash(loadConfig('configs/flayr-pin-trial.json')), configHash(trial));
+});
+
+test('a pinned config refuses a literal start URL or appVersionChange "warn"; a signed-in role keeps its session under ARIADNE_HOME/auth', () => {
+  const home = tempHome();
+  writePinRecord(record());
+  const dir = mkdtempSync(join(tmpdir(), 'ariadne-pin-cfg-'));
+  made.push(dir);
+  const write = (name: string, v: unknown): string => {
+    const p = join(dir, name);
+    writeFileSync(p, JSON.stringify(v));
+    return p;
+  };
+  const pin = { name: 'flayr', hostPattern: HOST_RE };
+  assert.throws(() => loadConfig(write('a.json', { target: 't', pin, startUrl: URL1 })), /startUrl must not be set next to pin/);
+  assert.throws(() => loadConfig(write('b.json', { target: 't', pin, queue: { appVersionChange: 'warn' } })), /appVersionChange must be "refuse"/);
+  assert.equal(loadConfig(write('c.json', { target: 't', pin: { ...pin, path: '/sign-in' } })).startUrl, `${URL1}/sign-in`);
+  const role = { name: 'trial', signIn: { email: 'a+clerk_test@x.test' } };
+  assert.throws(() => loadConfig(write('d.json', { target: 't', pin, role: { ...role, storageState: join(dir, 'state.json') } })), /must be under \$ARIADNE_HOME\/auth\//);
+  assert.equal(loadConfig(write('e.json', { target: 't', pin, role: { ...role, storageState: '$ARIADNE_HOME/auth/t.json' } })).role.storageState, join(home, 'auth', 't.json'));
+});

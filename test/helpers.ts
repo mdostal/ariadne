@@ -12,7 +12,7 @@ import { SCHEMA_VERSION, type Graph, type RawControl, type RawPage } from '../sr
  * purpose: the oracle must not read them from the code it checks.
  */
 export function hashedConfigFields(cfg: CrawlConfig): Record<string, unknown> {
-  const { outDir: _o, role: { storageState: _s, ...role }, measureConfig, priorityRules, frontier: { plateau, ...frontierWeights }, budget: { replayChainLimit, hardMaxStates, ...budget }, queue: _q, suggest, measure: _m, contrast: _c, guide: _g, ...rest } = cfg;
+  const { outDir: _o, role: { storageState: _s, ...role }, measureConfig, priorityRules, frontier: { plateau, ...frontierWeights }, budget: { replayChainLimit, hardMaxStates, ...budget }, queue: _q, suggest, measure: _m, contrast: _c, guide: _g, pin: _p, safety: { webSocketBlock, clerkDevHandshake, ...safety }, ...rest } = cfg;
   // frontier.plateau (crawl-mode-flows) is left out at its default, 25.
   const weights = { ...frontierWeights, ...(plateau !== undefined && plateau !== 25 ? { plateau } : {}) };
   // suggest (flow-suggester): each field left out at its default.
@@ -22,6 +22,9 @@ export function hashedConfigFields(cfg: CrawlConfig): Record<string, unknown> {
   };
   return {
     ...rest,
+    // D16: safety.webSocketBlock and clerkDevHandshake are left out at their defaults ([] and null);
+    // D17: the pin block never counts (the start URL it sets does).
+    safety: { ...safety, ...(webSocketBlock.length > 0 ? { webSocketBlock } : {}), ...(clerkDevHandshake != null ? { clerkDevHandshake } : {}) },
     role,
     budget: { ...budget, ...(replayChainLimit !== 10 ? { replayChainLimit } : {}), ...(hardMaxStates !== 5000 ? { hardMaxStates } : {}) },
     ...(measureConfig != null ? { measureConfig } : {}),

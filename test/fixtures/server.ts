@@ -173,8 +173,8 @@ function serveRobots(res: ServerResponse, robots: RobotsOption): void {
   }
 }
 
-/** Accepts a WebSocket upgrade (RFC 6455) and records every frame the client sends. */
-function acceptWebSocket(req: IncomingMessage, socket: Socket, path: string, frames: WsFrame[]): void {
+/** Accepts a WebSocket upgrade (RFC 6455) and records every frame the client sends (also used by clerk-app.ts). */
+export function acceptWebSocket(req: IncomingMessage, socket: Socket, path: string, frames: WsFrame[]): void {
   socket.on('error', () => {});
   const key = String(req.headers['sec-websocket-key'] ?? '');
   const accept = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');

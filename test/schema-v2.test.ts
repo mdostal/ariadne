@@ -63,7 +63,8 @@ const CRAWL_STATS_KEYS = [
   'screenshotSec', 'auditSec', 'styleSec', 'checkpointSec',
 ] as const;
 /** Optional keys, present only when there is something to say (absent from these samples): t-044, t-042 and t-056. */
-const OPTIONAL_SNAPSHOT_META_KEYS = ['appVersionChanges'] as const;
+// D16/D17 (signed-in crawls, pinned previews): pin, signIn, clerk, orgGuard and webSockets are written only when the config uses them.
+const OPTIONAL_SNAPSHOT_META_KEYS = ['appVersionChanges', 'pin', 'signIn', 'clerk', 'orgGuard', 'webSockets'] as const;
 const OPTIONAL_CRAWL_STATS_KEYS = ['pageTimeouts', 'pageTimeoutLog', 'givenUpStates', 'pageReloads', 'pageReloadLog'] as const;
 /**
  * Optional State keys (PANT-1388, merged from main): the crawler writes both on every new state; a

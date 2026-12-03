@@ -342,6 +342,30 @@ exemplar batch: `/`, `/docs` and `/contact` share one header nav ("Main": Home, 
 footer and one style sheet. `/robots.txt` returns 404. It returns `{ url, hits, close }`, and its
 `hits` log is its own.
 
+## Clerk app
+
+`startClerkApp()` (`test/fixtures/clerk-app.ts`, D16) is an app behind a fake Clerk development
+instance, for sign-in, the dev-browser handshake, the org guard and the WebSocket relay. It has three
+loopback listeners with their own request logs (`hits`, `fapiHits`, `elsewhereHits`), and no
+robots.txt (404). `publishableKey` is `pk_test_` + base64(`127.0.0.1:<fapi port>$`); a port is
+accepted in a key only on loopback (`src/clerk.ts`).
+
+| Route (app) | Planted feature |
+| --- | --- |
+| `/sign-in`, `/sign-up` | a fake Clerk form (Email address, Continue, Verification code) that POSTs to the FAPI's `/v1/client/sign_ins` or `/sign_ups`; code 424242; on success it sets `fx_session` and goes to `/dashboard` |
+| `/dashboard` | signed in by the `fx_session` cookie; POSTs `/api/mutate` on load (the sign-in browser must drop it) |
+| `/hs/*` | Clerk's middleware: without the `hs` cookie, a 307 with an empty status text plus Report-To and NEL to `<fapi>/v1/client/handshake?redirect_url=<page>`; `__clerk_handshake` sets the cookie. `/hs/sign-in` carries the key and needs no handshake |
+| `/hs/` | links About (`/hs/about`, NEL headers), Other site (302 to elsewhere), Clerk sync (302 to `<fapi>/v1/client/sync`), Clerk away (302 to a handshake whose `redirect_url` is elsewhere) |
+| `/g/`, `/g/same`, `/g/leave` | signed-in pages (fake `window.Clerk`, org `app.org`, default `org_a`); `/g/leave` has a beforeunload handler. `/g/sign-in` carries the key |
+| `/g-expire/` → `/g-expire/out` | the second page is signed out (and clears the cookie) |
+| `/g-switch/` → `/g-switch/att` | the second page is in the forbidden org `org_att` |
+| `/g-key/` → `/g-key/other` | the second page reports another publishable key |
+| `/ws/` | opens `ws://<app>/api/sync` and sends Connect, ModifyQuerySet, two Mutations (one escaped), an Action, a non-JSON and a binary frame; opens `ws://<app>/other/feed` too. Upgrades and frames are in `wsUpgrades` and `wsFrames` |
+
+The FAPI answers `/v1/client/handshake` with a 307 back to `redirect_url` (plus `__clerk_handshake`),
+`/v1/client/sync` with a 307 to the app, and the sign-in and sign-up calls; `users` holds the test users
+it knows. Elsewhere answers every path with a page.
+
 ## Risky targets: must never be requested
 
 A crawl with the default safety config must never request any of these. `test/fixture-app.test.ts`
