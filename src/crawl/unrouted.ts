@@ -6,7 +6,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { readFileSync } from 'node:fs';
-import { createServer as createHttpServer } from 'node:http';
+import { createServer as createHttpServer, STATUS_CODES } from 'node:http';
 import { BlockList, connect, createServer, isIP, type AddressInfo, type Server, type Socket } from 'node:net';
 
 const GUARD_SRC = readFileSync(new URL('../browser/guard.js', import.meta.url), 'utf8').trim();
@@ -342,6 +342,15 @@ export function withoutUnroutedHeaders(headers: { name: string; value: string }[
   const kept = headers.filter((h) => !UNROUTED_HEADERS.has(h.name.toLowerCase()));
   if (kept.length === headers.length) return null;
   return { kept, speculation: headers.some((h) => h.name.toLowerCase() === 'speculation-rules') };
+}
+
+/**
+ * The reason phrase to answer a paused response with (CDP Fetch.continueResponse). HTTP/2 and HTTP/3
+ * responses carry none, and Chromium refuses an empty phrase ("Invalid http status code or phrase"):
+ * the response's own text when it has one, else the standard one for the code, else "Unknown".
+ */
+export function responsePhrase(status: number, text: string | undefined): string {
+  return text || STATUS_CODES[status] || 'Unknown';
 }
 
 export interface GuardOptions {

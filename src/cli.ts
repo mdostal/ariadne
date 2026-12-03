@@ -13,6 +13,8 @@
 // ariadne contrast --config <file> <runDir|graph.json> [--out contrast.json] [--max-states N] [--session-limit SEC] (src/cli/contrast.ts)
 // ariadne chart <runDir|graph.json>... --out <dir> [--config <target config>] [--title T] [--no-layout] (src/cli/chart.ts)
 // ariadne guide route|serve|mcp --config <file> <runDir|graph.json>... (docs/guide.md, src/cli/guide.ts)
+// ariadne auth --config <file> [--if-stale] (src/cli/auth.ts, docs/auth.md)
+// ariadne pin record|show ... (src/cli/pin.ts, docs/pinned-crawls.md)
 // ariadne ui [--port N]
 import { spawn } from 'node:child_process';
 import { existsSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -36,6 +38,8 @@ import { digestCommand, DIGEST_USAGE } from './cli/digest.ts';
 import { contrastCommand, CONTRAST_USAGE } from './cli/contrast.ts';
 import { chartCommand, CHART_USAGE } from './cli/chart.ts';
 import { guideCommand, GUIDE_USAGE } from './cli/guide.ts';
+import { authCommand, AUTH_USAGE } from './cli/auth.ts';
+import { pinCommand, PIN_USAGE } from './cli/pin.ts';
 import { runMeasureJob, startMeasureJob } from './cli/measure-job.ts';
 import { crawlSetRefFor, measureConfigChanged, measureRun, measureSet, type CrawlSetRef, type MeasureOptions } from './measure/index.ts';
 import { requiresRemeasure, type SetScoresFile } from './measure/scores.ts';
@@ -77,6 +81,8 @@ ${DIGEST_USAGE}
 ${CONTRAST_USAGE}
 ${CHART_USAGE}
 ${GUIDE_USAGE}
+${AUTH_USAGE}
+${PIN_USAGE}
   ariadne jobs list [--active] [--json]   (marks crashed jobs failed)
   ariadne jobs cancel [--json] [--] <job id>
 ${QUEUE_USAGE}
@@ -346,6 +352,8 @@ async function crawlCommand(rest: string[]): Promise<number> {
         if (graph.states.length === 0 && /^(robots|blocked):/.test(graph.snapshot.stopReason ?? '')) refused ??= graph.snapshot.stopReason;
         // t-044: the app version changed under queue.appVersionChange "refuse": the member was refused.
         if (graph.snapshot.status === 'interrupted' && /^app version changed /.test(graph.snapshot.stopReason ?? '')) refused ??= graph.snapshot.stopReason;
+        // D16: a signed-in crawl that found itself signed out, in the wrong org, or on another Clerk key stopped there.
+        if (graph.snapshot.status === 'interrupted' && /^(signed out|org guard|blocked):/.test(graph.snapshot.stopReason ?? '')) refused ??= graph.snapshot.stopReason;
       },
     });
   } catch (e) {
@@ -398,6 +406,8 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'contrast') return contrastCommand(rest);
   if (cmd === 'chart') return chartCommand(rest);
   if (cmd === 'guide') return guideCommand(rest);
+  if (cmd === 'auth') return authCommand(rest);
+  if (cmd === 'pin') return pinCommand(rest);
   if (cmd === 'ui') return uiCommand(rest);
   console.error(USAGE);
   return cmd ? 2 : 0;

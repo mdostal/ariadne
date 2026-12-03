@@ -6,13 +6,43 @@ import type { Viewport, ViewportClass } from './model.ts';
 import { notPlainCss } from './css-selector.ts';
 import type { FrontierWeights, PriorityRule } from './crawl/frontier.ts';
 import { loadMeasureConfig, loadPriorities, MAX_PRIORITY_WEIGHT, validateMeasureConfig, validatePriorities, type MeasureConfig } from './measure/config.ts';
-import { isSlug, SLUG_RE } from './paths.ts';
+import { ariadneHome, isSlug, SLUG_RE } from './paths.ts';
+import { orgGuardErrors, resolveSignIn, signInErrors, type OrgGuardConfig, type SignInConfig } from './clerk.ts';
+import { PinError, pinInputErrors, resolvePin, type PinConfigInput, type ResolvedPin } from './pin.ts';
+
+export type { OrgGuardConfig, SignInConfig } from './clerk.ts';
 
 export interface RoleConfig {
   /** Label stored on the snapshot, e.g. "signed-out" or "trial-user". */
   name: string;
   /** Optional Playwright storageState file produced by a sign-in script for a TEST account. */
   storageState?: string | null;
+  /**
+   * How `ariadne auth` (and the run queue, before a chunk) signs this role's Clerk test user in and
+   * writes `storageState` (docs/auth.md, D16). Fields not given take SIGN_IN_DEFAULTS (src/clerk.ts).
+   * A role with signIn crawls only signed in: the crawl stops (interrupted) on a signed-out page.
+   */
+  signIn?: Partial<SignInConfig> & { email: string };
+  /**
+   * Checked after every page settles (PANT-1574): the page's Clerk state. The crawl stops at once
+   * (status interrupted) if the active organization is forbidden, differs from `expectOrgId` (null =
+   * personal, no org; omitted = the first one seen), or the session is gone. Pages without Clerk pass.
+   */
+  orgGuard?: OrgGuardConfig | null;
+}
+
+/** A WebSocket rule (safety.webSocketBlock). */
+export interface WebSocketRule {
+  /** Regex source: the sockets (by URL) this rule lets connect, through the crawler's relay. */
+  url: string;
+  /** Regex source: a client-to-server text frame on such a socket that matches is dropped. */
+  message: string;
+}
+
+/** safety.clerkDevHandshake: where the app's Clerk development key is read from. */
+export interface ClerkDevHandshakeConfig {
+  /** Paths on the start origin, tried in order, whose page source carries the publishable key (e.g. /sign-in). */
+  keyPaths: string[];
 }
 
 export interface BudgetConfig {
@@ -135,6 +165,22 @@ export interface SafetyConfig {
   /** Abort every non-GET/HEAD/OPTIONS HTTP request unless its URL matches mutatingAllowPatterns. */
   blockMutatingRequests: boolean;
   mutatingAllowPatterns: string[];
+  /**
+   * WebSockets (D3, D16). Every WebSocket is closed before it connects, except one whose URL matches a
+   * rule's `url`: that one is opened by the crawler itself (wss, port 443, public address only) and
+   * relayed, and every client-to-server frame that matches the rule's `message`, is binary, or is not
+   * JSON is dropped. Convex sends its mutations and actions over such a socket, which the HTTP guard
+   * never sees. Default []: every socket closed, as before.
+   */
+  webSocketBlock: WebSocketRule[];
+  /**
+   * Clerk development instances (D16): a fresh browser is sent off-origin once, to
+   * `<frontend API>/v1/client/handshake`, and back. When set, the app's development key is read from
+   * one of `keyPaths` before the first navigation, and exactly that handshake, to the Frontend API
+   * host the key decodes to, is allowed; every other redirect hop off the allowed origins is refused
+   * (a blocked edge). A production key (pk_live_) is refused. Default null: off.
+   */
+  clerkDevHandshake: ClerkDevHandshakeConfig | null;
   /** Extra name patterns that are always allowed even if another rule matches (use sparingly). */
   allowPatterns: string[];
   /** Honour robots.txt on every allowed origin (D11). Turning it off needs robotsOptOutReason. */
@@ -324,6 +370,12 @@ export interface CrawlConfig {
   /** Run-queue settings (crawl-run-queue). Not part of configHash. */
   queue: QueueConfig;
   /**
+   * The pinned deployment this config crawls (docs/pinned-crawls.md, D17), resolved by loadConfig from
+   * the file's `pin` section: the start URL and the sign-in origin come from it, and every snapshot
+   * cites it. null for a config without a pin. Not part of configHash (the start URL carries the deployment).
+   */
+  pin: ResolvedPin | null;
+  /**
    * The flow suggester (flow-suggester): rule-based candidate flows written to
    * runs/<id>/suggestions.json while the crawl runs. It only reads captured pages, so it never changes
    * what is crawled. Part of configHash only where it differs from its defaults.
@@ -415,6 +467,8 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     ],
     blockMutatingRequests: true,
     mutatingAllowPatterns: [],
+    webSocketBlock: [],
+    clerkDevHandshake: null,
     allowPatterns: [],
     respectRobots: true,
     robotsOptOutReason: null,
@@ -434,6 +488,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
   frontier: { goal: 1, novelty: 0.5, depthPenalty: 0.1, plateau: DEFAULT_PLATEAU },
   priorityRules: [],
   queue: { minFreeBytes: 10 * 1024 ** 3, appVersionChange: 'warn', appVersionUnknownLimitSec: 4 * 3600 },
+  pin: null,
   suggest: { enabled: true, betweennessEvery: DEFAULT_BETWEENNESS_EVERY },
   measure: {
     // Why these numbers: docs/measures.md. Controls and words dominate how heavy a screen feels;
@@ -671,6 +726,7 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
       errs.push(`suggest.betweennessEvery must be a whole number from 1 to ${MAX_BETWEENNESS_EVERY}`);
     }
   }
+  errs.push(...signedInErrors(cfg));
   if (cfg.measureConfig != null) {
     try {
       validateMeasureConfig(cfg.measureConfig);
@@ -684,6 +740,64 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
   }
   if (errs.length) throw new ConfigError(`Invalid config:\n  - ${errs.join('\n  - ')}`);
   return cfg;
+}
+
+/**
+ * Errors in the signed-in and pinned-preview settings (D16, D17): role.signIn, role.orgGuard,
+ * safety.webSocketBlock, safety.clerkDevHandshake and a resolved pin. A role that signs in keeps every
+ * guard: blockMutatingRequests stays true and a storageState path is required.
+ */
+function signedInErrors(cfg: CrawlConfig): string[] {
+  const errs: string[] = [];
+  const role = cfg.role ?? ({} as RoleConfig);
+  if (role.signIn !== undefined && role.signIn !== null) {
+    errs.push(...signInErrors(role.signIn));
+    if (!role.storageState) errs.push('role.storageState is required with role.signIn (where `ariadne auth` writes the session)');
+    if (cfg.safety.blockMutatingRequests !== true) errs.push('safety.blockMutatingRequests must stay true for a role with signIn (signed-in crawls never write)');
+  }
+  errs.push(...orgGuardErrors(role.orgGuard));
+  const ws: unknown = cfg.safety.webSocketBlock;
+  if (!Array.isArray(ws)) errs.push('safety.webSocketBlock must be an array of { url, message } rules');
+  else {
+    ws.forEach((r: unknown, i) => {
+      const o = r as Record<string, unknown>;
+      if (typeof r !== 'object' || r === null || typeof o.url !== 'string' || typeof o.message !== 'string' || Object.keys(o).some((k) => k !== 'url' && k !== 'message')) {
+        errs.push(`safety.webSocketBlock[${i}] must be { url, message } (regex sources)`);
+        return;
+      }
+      for (const k of ['url', 'message'] as const) {
+        try {
+          new RegExp(o[k] as string, 'i');
+        } catch {
+          errs.push(`safety.webSocketBlock[${i}].${k} is not a valid regex`);
+        }
+      }
+      if (!(o.message as string)) errs.push(`safety.webSocketBlock[${i}].message must not be empty (it names the frames to drop)`);
+    });
+  }
+  const ch: unknown = cfg.safety.clerkDevHandshake;
+  if (ch !== null && ch !== undefined) {
+    const o = ch as Record<string, unknown>;
+    if (typeof ch !== 'object' || Array.isArray(ch) || Object.keys(o).some((k) => k !== 'keyPaths')) errs.push('safety.clerkDevHandshake must be null or { keyPaths }');
+    else if (!Array.isArray(o.keyPaths) || o.keyPaths.length === 0 || o.keyPaths.some((k) => typeof k !== 'string' || !k.startsWith('/'))) {
+      errs.push('safety.clerkDevHandshake.keyPaths must be a non-empty array of paths starting with /');
+    }
+  }
+  const pin = cfg.pin;
+  if (pin !== null && pin !== undefined) {
+    let startOrigin: string | null = null;
+    try {
+      startOrigin = new URL(cfg.startUrl).origin;
+    } catch {
+      /* reported above */
+    }
+    if (typeof pin !== 'object' || typeof pin.url !== 'string') errs.push('pin is resolved by loadConfig (a `pin` section in the config file)');
+    else {
+      if (startOrigin !== null && startOrigin !== pin.url) errs.push(`startUrl ${cfg.startUrl} is not on the pinned deployment ${pin.url}`);
+      if (cfg.queue?.appVersionChange !== 'refuse') errs.push('queue.appVersionChange must be "refuse" for a pinned config (a pin is one deployment)');
+    }
+  }
+  return errs;
 }
 
 /** What buildConfig accepts: any part of a CrawlConfig, where `screenshots` may also be a bare boolean. */
@@ -726,9 +840,16 @@ export interface LoadConfigOptions {
  * Either file is validated (C4) and must name the same target; a bad one is a ConfigError before any crawl.
  */
 export function loadConfig(path: string, o: LoadConfigOptions = {}): CrawlConfig {
-  const raw = JSON.parse(readFileSync(path, 'utf8'));
+  const raw = applyPin(JSON.parse(readFileSync(path, 'utf8')), path) as CrawlConfigInput;
   const cfg = buildConfig(raw);
-  if (cfg.role.storageState) cfg.role.storageState = resolve(dirname(path), cfg.role.storageState);
+  if (cfg.role.storageState) cfg.role.storageState = resolve(dirname(path), expandHome(cfg.role.storageState));
+  if (cfg.role.signIn && cfg.role.storageState) {
+    // A signed-in role's session lives under ARIADNE_HOME/auth/ (0700; files 0600), never in the repo.
+    const auth = join(ariadneHome(), 'auth');
+    if (!cfg.role.storageState.startsWith(`${auth}/`)) {
+      throw new ConfigError(`Invalid config: role.storageState of a role with signIn must be under $ARIADNE_HOME/auth/ (got ${cfg.role.storageState})`);
+    }
+  }
   // Runtime paths from the CLI: `turbopackIgnore` keeps the UI's Next build (src/read reaches this
   // module) from tracing the whole project for them, as in src/paths.ts.
   const sibling = siblingMeasureConfigPath(path, cfg.target);
@@ -758,6 +879,46 @@ export function loadConfig(path: string, o: LoadConfigOptions = {}): CrawlConfig
   return cfg;
 }
 
+/** `$ARIADNE_HOME` / `${ARIADNE_HOME}` at the start of a path -> ARIADNE_HOME (src/paths.ts ariadneHome). */
+export function expandHome(p: string): string {
+  return p.replace(/^\$\{?ARIADNE_HOME\}?(?=\/|$)/, () => ariadneHome());
+}
+
+/**
+ * A config file's `pin` section, resolved (D17): the record (or ARIADNE_PIN_URL) gives the start URL
+ * (`pin.path` on the pinned origin), the pinned origin joins role.signIn.allowedOrigins, and
+ * queue.appVersionChange is "refuse". A literal startUrl, or appVersionChange "warn", next to a pin
+ * is a ConfigError: the pin is the one place the deployment is named.
+ */
+export function applyPin(raw: Record<string, unknown>, path = 'config'): Record<string, unknown> {
+  if (raw.pin === undefined || raw.pin === null) return raw;
+  const errs = pinInputErrors(raw.pin);
+  if (raw.startUrl !== undefined) errs.push('startUrl must not be set next to pin (the start URL is pin.path on the pinned deployment)');
+  const q = raw.queue as Record<string, unknown> | undefined;
+  if (q?.appVersionChange !== undefined && q.appVersionChange !== 'refuse') errs.push('queue.appVersionChange must be "refuse" (or left out) for a pinned config');
+  if (errs.length) throw new ConfigError(`Invalid config ${path}:\n  - ${errs.join('\n  - ')}`);
+  let pin: ResolvedPin;
+  try {
+    pin = resolvePin(raw.pin as PinConfigInput);
+  } catch (e) {
+    if (e instanceof PinError) throw new ConfigError(`Invalid config ${path}: ${e.message}`);
+    throw e;
+  }
+  const out: Record<string, unknown> = { ...raw, pin, startUrl: new URL(pin.path, pin.url).href, queue: { ...(q ?? {}), appVersionChange: 'refuse' } };
+  const role = raw.role as Record<string, unknown> | undefined;
+  const signIn = role?.signIn as Record<string, unknown> | undefined;
+  if (signIn && typeof signIn === 'object') {
+    const origins = Array.isArray(signIn.allowedOrigins) ? (signIn.allowedOrigins as string[]) : [];
+    out.role = { ...role, signIn: { ...signIn, allowedOrigins: [...new Set([...origins, pin.url])] } };
+  }
+  return out;
+}
+
+/** role.signIn of `cfg` over SIGN_IN_DEFAULTS, or null for a role that does not sign in. */
+export function signInFor(cfg: CrawlConfig): SignInConfig | null {
+  return cfg.role.signIn ? resolveSignIn(cfg.role.signIn) : null;
+}
+
 /**
  * JSON with object keys sorted recursively and arrays kept in order, so equal values always give
  * the same text. Undefined properties are dropped, as JSON.stringify drops them.
@@ -785,9 +946,20 @@ export function canonicalJson(v: unknown): string {
  * (enabled true, betweennessEvery 25), so a default crawl keeps its hash; any other value counts.
  * `measure`, `contrast` and `guide` (the digest, the contrast pass and the guide, merged from main)
  * are left out entirely, like `queue`: they say how a finished snapshot is read, not what is crawled.
+ * `safety.webSocketBlock` ([]) and `safety.clerkDevHandshake` (null) are left out at their defaults
+ * (D16), and `pin` entirely (D17): the start URL already names the pinned deployment. `role.signIn`
+ * and `role.orgGuard` count when present (who is signed in changes what is crawled).
  */
 export function configHash(cfg: CrawlConfig): string {
-  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, queue: _queue, suggest, measure: _measure, contrast: _contrast, guide: _guide, ...rest } = cfg;
+  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, queue: _queue, suggest, measure: _measure, contrast: _contrast, guide: _guide, pin: _pin, safety: fullSafety, ...rest } = cfg;
+  // safety.webSocketBlock and safety.clerkDevHandshake (D16) are left out at their defaults ([] and
+  // null), so a config that uses neither keeps the hash it had before they existed.
+  let safety: Partial<SafetyConfig> | undefined = fullSafety;
+  if (safety != null) {
+    safety = { ...safety };
+    if (safety.webSocketBlock === undefined || (Array.isArray(safety.webSocketBlock) && safety.webSocketBlock.length === 0)) delete safety.webSocketBlock;
+    if (safety.clerkDevHandshake === undefined || safety.clerkDevHandshake === null) delete safety.clerkDevHandshake;
+  }
   // Budget fields added after configHash existed are left out at their defaults, so older crawl sets keep their hashes.
   let budget: Partial<BudgetConfig> | undefined = fullBudget;
   if (budget != null) {
@@ -814,7 +986,7 @@ export function configHash(cfg: CrawlConfig): string {
     ...(fr != null && canonicalJson(fr) !== canonicalJson(defaultWeights) ? { frontier: fr } : {}),
     ...(Object.keys(sg).length > 0 ? { suggest: sg } : {}),
   };
-  return createHash('sha256').update(canonicalJson({ ...rest, budget, role, ...extra })).digest('hex');
+  return createHash('sha256').update(canonicalJson({ ...rest, safety, budget, role, ...extra })).digest('hex');
 }
 
 // ---------- Viewport specs (C10, D9) ----------

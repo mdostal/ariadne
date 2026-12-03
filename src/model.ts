@@ -313,6 +313,35 @@ export interface SnapshotMeta {
    * graphs written before it, and graphs that saw no change, have no such key.
    */
   appVersionChanges?: AppVersionChange[];
+  /**
+   * D17: the pinned deployment this snapshot crawls (repo, pull request, branch, commit, deployment
+   * id, URL, when it was recorded). Absent for a config without a pin.
+   */
+  pin?: PinCitation;
+  /** D16: the role's Clerk test user and when its storageState was written at the latest session start. Absent for a role without signIn. */
+  signIn?: { email: string; storageStateAt: string | null };
+  /** D16: the Clerk development instance whose dev-browser handshake was allowed (safety.clerkDevHandshake). */
+  clerk?: { frontendApi: string; keyUrl: string };
+  /**
+   * PANT-1574 (ported): the role's live Clerk state at every settle, when role.orgGuard is set or the
+   * role signs in: organizations seen and how many checks ran.
+   */
+  orgGuard?: { expectOrgId: string | null | undefined; forbiddenOrgIds: string[]; seen: (string | null)[]; checks: number };
+  /** D16: safety.webSocketBlock, summed over the snapshot's sessions. Absent when no rule is set. */
+  webSockets?: { closed: number; relayed: number; framesSent: number; framesDropped: number };
+}
+
+/** What a snapshot cites of its pin (src/pin.ts PinCitation). */
+export interface PinCitation {
+  name: string;
+  url: string;
+  source: 'record' | 'env';
+  repo: string | null;
+  pr: number | null;
+  branch: string | null;
+  commit: string | null;
+  deploymentId: string | null;
+  recordedAt: string | null;
 }
 
 /** One app version change seen during a session (t-044, SnapshotMeta.appVersionChanges). */

@@ -30,9 +30,12 @@
 // and stops with the worker (probeAppVersion); a version it could not read is unknown, which 'refuse'
 // never takes as unchanged: the chunk is not run and the job backs off (crawlSetChunkHandler).
 import { closeSync, constants, fstatSync, openSync, readFileSync, readSync, rmSync, statfsSync, writeSync, existsSync } from 'node:fs';
+import { join as joinPath, sep } from 'node:path';
 import { loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
-import { ConfigError, type CrawlConfig, type PolitenessConfig, type ResolvedViewport } from '../config.ts';
+import { ConfigError, signInFor, type CrawlConfig, type PolitenessConfig, type ResolvedViewport } from '../config.ts';
+import { signInDue, signInTestUser, type SignInOptions } from '../auth.ts';
+import { AuthRefused } from '../clerk.ts';
 import { canonicalCrawlArgv, crawlConfigFor, parseCrawlArgv, type CrawlArgs } from '../cli/crawl-args.ts';
 import {
   cancelJob, cancelRequested, createJobStatus, heartbeat, isStale, JobLog, jobCancelPath, jobLogPath, jobStatusPath, markCrashed, newJobId,
@@ -493,6 +496,8 @@ export interface QueueContext extends WorkerContext {
   stopReason(): StopReason | null;
   deps: Partial<CrawlSetDeps>;
   detectAppVersion: (cfg: CrawlConfig, vp: ResolvedViewport, log: (m: string) => void) => Promise<string | null>;
+  /** D16: signs a signed-in role's test user in again (default signInTestUser), under the lock the worker holds. */
+  signIn: (cfg: CrawlConfig, o: SignInOptions) => Promise<unknown>;
 }
 
 export interface WorkerOptions {
@@ -504,6 +509,8 @@ export interface WorkerOptions {
   deps?: Partial<CrawlSetDeps>;
   /** The app-version probe (default probeAppVersion). */
   detectAppVersion?: QueueContext['detectAppVersion'];
+  /** D16: the sign-in run before a chunk whose storageState is missing or stale (default signInTestUser). */
+  signIn?: QueueContext['signIn'];
   /** Free bytes at a path (default freeBytesAt). */
   freeBytes?: (path: string) => number;
   /** The worker's own messages (the CLI prints them to stderr). */
@@ -767,6 +774,7 @@ export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
           stopReason: () => cur.reason,
           deps: o.deps ?? {},
           detectAppVersion: o.detectAppVersion ?? ((cfg, vp, l) => probeAppVersion(cfg, vp, l, () => cur.reason !== null)),
+          signIn: o.signIn ?? signInTestUser,
         };
         try {
           final = await handler.run(job, ctx);
@@ -896,6 +904,29 @@ export const crawlSetChunkHandler: QueueHandler = {
     const before = memberCheckpoint(root, m.snapshotId);
     const cpSecBefore = before?.graph?.snapshot?.stats?.checkpointSec ?? 0;
     const completedBefore = before?.chunk?.completed ?? 0;
+
+    // D16: a signed-in role's session file must be fresh before anything loads the target signed in
+    // (the version probe below reads the start page with it). Signed in again here, under the crawl
+    // lock this cycle holds; a failure fails the cycle (and the job) with the reason: never a hang
+    // (role.signIn.totalTimeoutMs), never a crawl signed out.
+    let freshSignIn = false;
+    const due = signInDue(cfg);
+    if (due !== null) {
+      const who = signInFor(cfg)!.email;
+      ctx.log(`sign-in: ${due}; signing ${who} in again under the held crawl lock`);
+      ctx.updateStatus({ member, progress: { phase: 'sign-in', done: 0, total: null } });
+      try {
+        await ctx.signIn(cfg, { log: ctx.log });
+      } catch (e) {
+        const refused = e instanceof AuthRefused || (e as { refused?: boolean }).refused === true;
+        const message = `sign-in before the chunk failed: ${(e as Error).message.split('\n')[0]}`;
+        ctx.log(`${message}; job failed`);
+        return { ...status, member, state: 'failed', exitCode: 1, error: { code: refused ? 'invalid-config' : 'internal', message }, backoff: null };
+      }
+      freshSignIn = true;
+      ctx.log(`sign-in: ${who} signed in; storageState written`);
+    }
+    if (ctx.shouldStop()) return { ...status, member };
 
     // t-031: the app version this chunk will see, against the member's previous chunk.
     const record: AppVersionRecord = structuredClone(status.appVersion ?? { members: {}, change: null });
@@ -1059,6 +1090,19 @@ export const crawlSetChunkHandler: QueueHandler = {
     // A member that stopped for any reason but the end of its session (robots.txt refused the start URL
     // or its Crawl-delay is over the cap, a start redirect was blocked, ...) will stop the same way next
     // cycle: the job fails, as a manual crawl does (cli.ts `refused`), instead of looping.
+    // D16: the member's session found itself signed out. Right after a fresh sign-in that is a failure
+    // (it would only happen again); otherwise the stale session file is removed, so the next cycle signs
+    // in again first, and the job goes on.
+    if (done.status === 'interrupted' && /^signed out:/.test(a?.stopReason ?? '')) {
+      if (freshSignIn) {
+        const message = `member ${member} was signed out in a chunk that began with a fresh sign-in (${a!.stopReason})`;
+        ctx.log(`${message}; job failed`);
+        return { ...status, ...common, state: 'failed', exitCode: 1, error: { code: 'internal', message }, backoff: null };
+      }
+      const ss = cfg.role.storageState;
+      if (ss && ss.startsWith(joinPath(ariadneHome(), 'auth') + sep)) rmSync(ss, { force: true });
+      ctx.log(`member ${member} was signed out (${a!.stopReason}); the next cycle signs in again first`);
+    }
     const refusal = memberRefusal(done.status, a?.stopReason ?? null);
     if (refusal !== null) {
       ctx.log(`member ${member} stopped (${refusal.code}): ${refusal.message}; job failed`);
@@ -1160,6 +1204,8 @@ export function memberRefusal(status: string, stopReason: string | null): { code
   if (status !== 'interrupted') return null;
   const why = stopReason ?? '';
   if (/^(session limit|chunk states) /.test(why)) return null;
+  // D16: signed out mid-session is resumable (the worker signs in again first); the org guard is not.
+  if (/^signed out:/.test(why)) return null;
   // t-044: the build changed during the session under queue.appVersionChange 'refuse'.
   if (/^app version changed /.test(why)) return { code: 'stale-graph', message: why };
   const userMustFix = /^(robots|blocked):/.test(why) || /Crawl-delay \S+ exceeds cap/.test(why);
