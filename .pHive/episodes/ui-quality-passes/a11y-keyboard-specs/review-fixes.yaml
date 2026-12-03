@@ -1,0 +1,114 @@
+step_id: review-fixes
+status: completed
+timestamp: "2026-12-03T22:00:00Z"
+fixes_for: "review.yaml (NEEDS_FIXES) on b2ed511; committed with it unchanged"
+tree_tested: "b2ed511 on feat/ui-quality-passes 9f8efd1, plus these fixes (the review-fixes commit)"
+artifacts:
+  - ui/e2e/keyboard/keyboard.ts
+  - ui/e2e/keyboard/measure.spec.ts
+  - ui/e2e/keyboard/crawl-sets.spec.ts
+  - ui/e2e/keyboard/states-table.spec.ts
+  - ui/e2e/keyboard/flows.spec.ts
+  - ui/e2e/keyboard/viewport-compare.spec.ts
+  - ui/e2e/keyboard/app-overview.spec.ts
+  - ui/e2e/keyboard/engine-ab.spec.ts
+  - ui/e2e/known-failures/keyboard/ (the same 6 files; notes and one fix_story changed)
+  - .pHive/epics/ui-quality-passes/specs/a11y-keyboard-specs.feature
+  - .pHive/episodes/ui-quality-passes/a11y-keyboard-specs/test.yaml
+findings:
+  - id: 1
+    done: >-
+      set.keyboard.focus-after-action.json: fix_story drift-measure-action -> intake. The note says the
+      defect is in JobProgress.tsx (Cancel unmounts, focus falls to body; audit finding 4), that
+      drift-measure-action's DO NOT list forbids editing JobProgress.tsx and changing the crawl set page
+      and its scope is the Measure button on State detail and App overview, and that no Step 6 story
+      owns either, so intake routes it to a fix-r1 placeholder.
+    checked: "the file loads under verifyFiles (intake is in STEP6_STORIES); full suite 311/311 absorbs the Cancel failure; drift-measure-action.yaml:47-53 read"
+  - id: 2
+    done: >-
+      app-overview.keyboard.focus-after-action.json: fix_story stays intake; the note now says
+      snapshots/[id]/overview/page.tsx belongs to drift-measure-action (vertical-plan.md:461), the
+      per-viewport form is outside its scope, and the intake placeholder must be ordered after it.
+    checked: "full suite 311/311"
+  - id: 3
+    done: >-
+      measure.spec.ts: new plain test "set Measure set (plain assertion): ..." (line 176) asserts focus
+      stays on Measure set once the job is shown, then ends the job through the app's Cancel by mouse so
+      /api/measure accepts the next one. The C8 run (line 192) is now Cancel -> Run again only. Suite
+      count 310 -> 311 (27 files), keyboard/ 35 -> 36; stated in test.yaml's provenance note, here and
+      in the commit message (no spec, story or manifest file states the count).
+    checked: "--list 311 in 27 files, 36 under keyboard/, all [chromium]; full suite 311/311 (plain test passed, C8 run absorbed); C8 rule both ways below"
+  - id: 5
+    done: >-
+      keyboard.ts:369-372: controls that differ between the walk's load and the activation load throw a
+      plain Error (with both control lists), never a CheckFailure, so the C8 rule rethrows it whatever
+      the files say.
+    checked: >-
+      Probe (scratch, deleted afterwards): a standalone Playwright config in chromium with page.route
+      serving a page whose controls change on every load, running checkTabOrder under KnownFailures.run
+      with a temporary root. Case A, a home.keyboard.tab-order C8 file present: before the fix run()
+      resolved "expected-failure" (the bug reproduced); after it run() rejects with the plain Error
+      "...activation not measured", isCheckFailure false. Case B, no file: rejected with the same plain
+      Error. Controls: C, a measured failure on a stable page with the file, is absorbed
+      (expected-failure); D, a stable matching page with no file, holds. Before: 2 failed, 2 passed;
+      after: 4 passed.
+  - id: 4
+    done: >-
+      keyboard.ts:512-522: a LIMIT comment on checkFocusVisible: it tests criterion 2's wording only and
+      passes for a transparent outline, one the colour of the background, one clipped by an ancestor
+      (the table-scroll clip on the States and Flows tables' last-column controls), a 0.1px width, or a
+      control focused off-screen; a pass is not proof the ring is visible. The header (line 11-13) points
+      to it. The check is unchanged.
+    checked: "typecheck; full suite"
+  - id: 6
+    done: >-
+      A comment above each view's focus-after-action test lists what it does not test:
+      states-table.spec.ts:87 (other sorts, scope/Curves/Group-by Apply, ColumnPicker presets/Apply
+      columns/Close, member links), flows.spec.ts:101 (other sorts, Curves/auto-flows/Group-by Apply,
+      ColumnPicker), viewport-compare.spec.ts:66 (scope/Curves Apply, ColumnPicker),
+      app-overview.spec.ts:70 (Curves Apply, member links), engine-ab.spec.ts:86 (desktop and mobile
+      member tabs), measure.spec.ts:11 (Run again, Open job page, a job ending done or failed; the stale
+      table's sorts, Apply and ColumnPicker), crawl-sets.spec.ts header (set's run is measure.spec.ts's;
+      Re-measure set not pressed). Each of the 6 C8 notes gains a sentence that the file covers only the
+      named action and that deleting it does not make the view's focus-after-action clean.
+    checked: "full suite 311/311 (notes are free text; verifyFiles still accepts the files)"
+  - id: 7
+    done: >-
+      Left as a run, not a skip. The title now starts "structural guard:" and a comment
+      (crawl-sets.spec.ts:71-76) says why. What I found: a nothing-measured skip is mechanically possible
+      (testInfo.skip inside the body is not a CheckFailure, so KnownFailures.run rethrows it and the test
+      is skipped), it would not change the --list count (skipped tests are listed: still 311) and would
+      not touch the view manifest (home.yaml tests: [tree, modes, keyboard]; the manifest and its unit
+      test know only the coarse id "keyboard", not keyboard.* test ids). It does break the story's
+      metric: the metric counts "each file under ui/e2e/keyboard/ whose four assertions run", and
+      home's run is crawl-sets.spec.ts's only focus-after-action run (set's is measure.spec.ts's), so a
+      skip leaves crawl-sets.spec.ts with three running assertions and the metric at 15 of 16. Criterion
+      4 owes nothing on a view without an action ("on a view that has one"), and decision 27's
+      not_applicable list covers check-N runs only, so nothing downstream would read the skip either.
+    checked: "--list (title shown, count 311); full suite 311/311"
+  - id: 8
+    done: "left alone, as instructed"
+  - id: 9
+    done: >-
+      test.yaml: a provenance note and rebased_to {implementation ea08d56, marker b2ed511, base 9f8efd1}.
+      The builder's commands ran at 2b08763 on 08ad60f (git diff 2b08763 ea08d56 on the keyboard folders
+      is empty; 08ad60f..9f8efd1 touched no keyboard file, ui/app, ui/lib, config, env, helpers,
+      global-setup or known-failures.ts); the review's 310/310 ran at b2ed511; the commands below ran on
+      b2ed511 plus these fixes.
+    checked: "git diff --stat on those paths, both empty"
+known_failures_per_view: {states-table: 1, flows-table: 1, viewport-compare: 1, flow-detail: 1, app-overview: 1, set: 1, home: 0}
+commands:
+  # Every command through /pantheon/scratch/ariadne/execute/lane-env.sh ui4.
+  - {cmd: "ui/node_modules/.bin/playwright test --config <scratch>/probe.config.mjs (before the fix)", exit: 1, pass: 2, fail: 2, load_at_start: "9.25", result: "case A absorbed as expected-failure: finding 5 reproduced"}
+  - {cmd: "ui/node_modules/.bin/playwright test --config <scratch>/probe.config.mjs (after the fix)", exit: 0, pass: 4, fail: 0, load_at_start: "11.94"}
+  - {cmd: "npm run typecheck", exit: 0}
+  - {cmd: "npm --prefix ui run typecheck", exit: 0}
+  - {cmd: "node --import tsx --test test/ui-quality-thresholds.test.ts test/ui-quality-manifest.test.ts test/ui-quality-simman-public.test.ts", exit: 0, tests: 97, pass: 97, fail: 0}
+  - {cmd: "npm --prefix ui run test:e2e -- --list", exit: 0, load_at_start: "12.21", result: "311 tests in 27 files; 36 under keyboard/, all [chromium]"}
+  - {cmd: "npm --prefix ui run test:e2e", exit: 0, slot: 1, pass: 311, fail: 0, wall: "11.2m (15:39:48-15:50:59 CST, includes npm ci and the build)", load_at_start: "11.55"}
+  - {cmd: "npm --prefix ui run test:e2e -- --grep 'set keyboard.focus-after-action' with set.keyboard.focus-after-action.json moved aside", exit: 1, fail: 1, load_at_start: "13.98", result: "C8 rule, failure with no file: 'set keyboard.focus-after-action at desktop-suite fails, and no known-failure file ... expects it: after Cancel: focus is on the page (document.body), not on ... \"Run again\"'. File restored."}
+  - {cmd: "npm --prefix ui run test:e2e -- --grep 'set Measure set' with a temporary set.keyboard.measure-set.json", exit: 1, load_at_start: "11.38", result: "the spec files fail to load: 'the keyboard specs run keyboard.tab-order, ... not keyboard.measure-set' and 'no keyboard spec runs set keyboard.measure-set'. No C8 file can excuse the plain Measure-set test (it runs outside KnownFailures.run, so set.keyboard.focus-after-action.json cannot absorb it either). Temporary file removed."}
+not_run: "The three unit shards: no unit test reads ui/e2e/keyboard or the keyboard C8 folder, and no fix touched a file a unit test reads."
+after_runs: "known-failures/keyboard holds the same 6 files; the runs root holds only global-setup's sets and the xss snapshot; git status shows only this story's files."
+notes:
+  - "Probe and logs were kept in /pantheon/scratch/ariadne/uq/a11y-keyboard-specs/ and deleted after this marker was written."

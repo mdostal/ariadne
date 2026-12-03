@@ -4,7 +4,15 @@
 // not edited. The test ids and the C8 rule are in ./keyboard.ts: all four on the set page; on the States
 // table the three walk checks, since states-table keyboard.focus-after-action is the sort's run in
 // keyboard/states-table.spec.ts, and the Re-measure write's focus is a plain assertion here.
+// On the set page, set keyboard.focus-after-action is Cancel -> Run again only, and Measure set keeping
+// focus is a plain test (review finding 3), so the expected Cancel failure cannot hide it.
 // Spec: .pHive/epics/ui-quality-passes/specs/a11y-keyboard-specs.feature
+//
+// Focus after action, what this file does NOT test (review finding 6): on the set page, Run again after
+// Cancel (pressed), Open job page, and a job that ends done or failed; on the stale States table, the
+// sorts, the scope/Curves/Group-by Apply and the ColumnPicker (keyboard/states-table.spec.ts owns that
+// view's focus-after-action run and tests one sort). Deleting set.keyboard.focus-after-action.json
+// once Cancel keeps focus does not make the set page's focus-after-action clean.
 //
 // beforeAll copies set A's stale tablet member into a standalone snapshot KB_MEASURE_ID, as the sibling
 // does with its own id, so nothing the other specs read changes. Jobs run on the stub CLI with the plan
@@ -163,22 +171,36 @@ test(...kb.check("set", "keyboard.focus-visible", "every control Tab reaches on 
 test(...kb.check("set", "keyboard.no-trap", "Tab past the last control and Shift+Tab before the first leave set B's page content and come back", (page) =>
   checkNoTrap(page, setPage())));
 
-test(...kb.check("set", "keyboard.focus-after-action", "after Measure set by Enter focus stays on the Measure set button; after Cancel by Enter it is on Run again", async (page) => {
+// Not a C8 run (review finding 3): set keyboard.focus-after-action expects Cancel to fail today, so
+// Measure set keeping focus is asserted here on its own; a failure here fails the run, file or no file.
+test("set Measure set (plain assertion): after Measure set by Enter, focus stays on the Measure set button once the job is shown", async ({ page }) => {
+  test.setTimeout(90_000);
   plan({ stepMs: 60_000, outcome: "internal" });
   await openPage(page, setPage());
   const button = { selector: "button[data-measure-button]" };
   await tabTo(page, button);
   await pressMeasure(page);
-  const problems: string[] = [];
   await badge(page).waitFor();
   const queued = await focusLandsOn(page, button, "once the job is shown", 1000);
-  if (queued) problems.push(queued);
+  // End the job through the app's own Cancel (by mouse, as ui/e2e/measure.spec.ts does: Cancel's focus
+  // is the C8 run below), so the next test can start a job on set B (/api/measure refuses a second one).
+  await page.locator("[data-measure-progress] .job-actions button", { hasText: "Cancel" }).click();
+  await page.locator("[data-measure-progress] .badge", { hasText: "Cancelled" }).waitFor({ timeout: 30_000 });
+  expect(queued, "focus after Measure set on the crawl set page").toBeNull();
+});
+
+test(...kb.check("set", "keyboard.focus-after-action", "after Cancel by Enter on the running Measure set job, focus is on Run again", async (page) => {
+  plan({ stepMs: 60_000, outcome: "internal" });
+  await openPage(page, setPage());
+  // Start the job to have a Cancel button; Measure set's own focus is the plain test above.
+  await tabTo(page, { selector: "button[data-measure-button]" });
+  await pressMeasure(page);
+  await badge(page).waitFor();
   await tabTo(page, { selector: "[data-measure-progress] .job-actions button", text: "Cancel" }, 10);
   await page.keyboard.press("Enter");
   await page.locator("[data-measure-progress] .badge", { hasText: "Cancelled" }).waitFor({ timeout: 30_000 });
   const after = await focusLandsOn(page, { selector: "[data-measure-progress] .job-actions button", text: "Run again" }, "after Cancel");
-  if (after) problems.push(after);
-  fail("focus after Measure set and Cancel on the crawl set page", problems);
+  fail("focus after Cancel on the crawl set page", after ? [after] : []);
 }, { timeout: 90_000 }));
 
 kb.verifyFiles();

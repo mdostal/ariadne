@@ -67,6 +67,10 @@ test(...kb.check("app-overview", "keyboard.focus-visible", "every control Tab re
 test(...kb.check("app-overview", "keyboard.no-trap", "Tab past the last control and Shift+Tab before the first leave the content and come back", (page) =>
   checkNoTrap(page, PAGE_URL)));
 
+// Focus after action covers ONE action here, the per-viewport form's Apply (review finding 6). Not tested
+// on this view: the Curves form's Apply (a GET page change) and the member links (desktop, mobile).
+// Deleting app-overview.keyboard.focus-after-action.json once that Apply keeps focus does not make this
+// view's focus-after-action clean.
 test(...kb.check("app-overview", "keyboard.focus-after-action", "after the per-viewport change by Space and Enter on its Apply, focus is on that Apply button", async (page) => {
   await openPage(page, PAGE_URL);
   await tabTo(page, { selector: "input[data-per-viewport]" });

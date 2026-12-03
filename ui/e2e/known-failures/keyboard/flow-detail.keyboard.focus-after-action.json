@@ -9,5 +9,5 @@
   "scheme": null,
   "fix_story": "mobile-flow-detail",
   "recorded": "2026-12-02",
-  "note": "A member tab is a link (?member=); after Enter on the tablet tab and the reload, focus is on document.body, not the tablet tab."
+  "note": "A member tab is a link (?member=); after Enter on the tablet tab and the reload, focus is on document.body, not the tablet tab. This file covers only the tablet member tab: the other member tabs (desktop, mobile) are not tested, so deleting this file does not make Flow detail's focus-after-action clean."
 }

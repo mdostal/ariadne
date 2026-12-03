@@ -83,6 +83,11 @@ test(...kb.check("flow-detail", "keyboard.focus-visible", "every control Tab rea
 test(...kb.check("flow-detail", "keyboard.no-trap", "Tab past the last control and Shift+Tab before the first leave the content and come back", (page) =>
   checkNoTrap(page, PAGE_URL)));
 
+// Focus after action covers ONE action here, the tablet member tab (review finding 6). Not tested on this
+// view: the other member tabs (desktop, mobile). The screenshot boxes ("pressed: ...", "blocked: ...")
+// select an item in the page and are not a sort, a page change or a write. Deleting
+// flow-detail.keyboard.focus-after-action.json once the tablet tab keeps focus does not make this view's
+// focus-after-action clean.
 test(...kb.check("flow-detail", "keyboard.focus-after-action", "after a member change by Enter on the tablet tab, focus is on the tablet tab", async (page) => {
   await openPage(page, PAGE_URL);
   const tab = { selector: 'a.tab[data-member="tablet"]' };

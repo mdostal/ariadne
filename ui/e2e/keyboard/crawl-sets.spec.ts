@@ -1,8 +1,10 @@
 // a11y-keyboard-specs: keyboard assertions for the crawl sets list ('/', C1 view home) and the crawl set
 // page (/sets/<id>, C1 view set) at desktop-suite size, beside ui/e2e/crawl-sets.spec.ts, which is not
 // edited. The four test ids and the C8 rule are in ./keyboard.ts. The set page's one write, Measure set,
-// is asserted for focus in keyboard/measure.spec.ts (which owns set keyboard.focus-after-action);
-// '/' has no sort, page change or write, and its focus-after-action test asserts exactly that.
+// is asserted for focus in keyboard/measure.spec.ts (which owns set keyboard.focus-after-action: Cancel
+// -> Run again, with Measure set as a plain test; it lists what it does not test). Set A's Re-measure
+// set is the same MeasureButton and is not pressed here. '/' has no sort, page change or write, and its
+// focus-after-action test is a structural guard that asserts exactly that.
 // Spec: .pHive/epics/ui-quality-passes/specs/a11y-keyboard-specs.feature
 //
 // It reads only what global-setup.ts wrote (set A, set B and the xss-fixture snapshot) and writes nothing.
@@ -66,7 +68,13 @@ test(...kb.check("home", "keyboard.focus-visible", "every control Tab reaches sh
 test(...kb.check("home", "keyboard.no-trap", "Tab past the last control and Shift+Tab before the first leave the content and come back", (page) =>
   checkNoTrap(page, HOME)));
 
-test(...kb.check("home", "keyboard.focus-after-action", "the list has no sort, page change or write (only links and scroll regions), so no focus target is owed", async (page) => {
+// A structural guard, not a focus measurement (review finding 7): '/' has no sort, page change or write,
+// so criterion 4 ("on a view that has one") owes no focus target, and this run holds by asserting that
+// the page still has none. It stays a run, not a nothing-measured skip: it is crawl-sets.spec.ts's only
+// focus-after-action run (set's is measure.spec.ts's), and the story's metric counts a keyboard file
+// whose four assertions run; decision 27's not_applicable list covers check-N runs only. A control that
+// sorts, pages or writes makes it fail until a focus target is stated for it.
+test(...kb.check("home", "keyboard.focus-after-action", "structural guard: the list has no sort, page change or write (only links and scroll regions), so no focus target is owed", async (page) => {
   await openPage(page, HOME);
   const controls = await documentControls(page);
   const others = controls.filter((c) => c.role !== "link" && c.role !== "region").map((c) => c.desc);

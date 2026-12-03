@@ -9,5 +9,5 @@
   "scheme": null,
   "fix_story": "mobile-viewport-compare",
   "recorded": "2026-12-02",
-  "note": "A pick in the tablet chooser is a link to the view with pick.<snapshot>=<state>; after the reload focus is on document.body, not the tablet column's chooser button."
+  "note": "A pick in the tablet chooser is a link to the view with pick.<snapshot>=<state>; after the reload focus is on document.body, not the tablet column's chooser button. This file covers only a pick in the tablet chooser: the scope/Curves Apply and the ColumnPicker (presets, Apply columns, Close; audit finding 3) are not tested, so deleting this file does not make Viewport compare's focus-after-action clean."
 }

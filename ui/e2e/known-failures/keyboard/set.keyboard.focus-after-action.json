@@ -7,7 +7,7 @@
     "desktop-suite"
   ],
   "scheme": null,
-  "fix_story": "drift-measure-action",
+  "fix_story": "intake",
   "recorded": "2026-12-02",
-  "note": "Measure set keeps focus (holds). Cancel unmounts once the job reads Cancelled and focus falls to document.body instead of Run again (JobProgress.tsx, audit finding 4)."
+  "note": "Cancel unmounts once the job reads Cancelled and focus falls to document.body instead of Run again (JobProgress.tsx, audit finding 4). No Step 6 story owns JobProgress.tsx or the crawl set page: drift-measure-action's DO NOT list forbids editing JobProgress.tsx and changing the set page, and its scope is the Measure button on State detail and App overview, so intake routes this to a fix-r1 placeholder with audit finding 4. This file covers only Cancel -> Run again: Measure set keeping focus is a plain test in keyboard/measure.spec.ts, and Run again, Open job page and a job that ends done or failed are not tested, so deleting this file does not make the set page's focus-after-action clean."
 }

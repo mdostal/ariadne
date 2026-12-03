@@ -9,7 +9,8 @@
 //                                 for a radio group, a typed character for a text field, the arrow keys
 //                                 for a scroll region that overflows; a select must be a native one).
 //   keyboard.focus-visible        every control Tab reaches has an outline: a style other than none and
-//                                 a width above 0.
+//                                 a width above 0 (a pass is not proof the ring can be seen: see the
+//                                 limit stated at checkFocusVisible).
 //   keyboard.no-trap              Tab past the last control leaves the page content and the next Tab
 //                                 comes back to the first; Shift+Tab before the first leaves and comes
 //                                 back to the last; the reverse walk is the forward one reversed, and no
@@ -50,6 +51,8 @@ export const KEYBOARD_RUNS = {
   // states-table keyboard.focus-after-action is states-table.spec.ts's (the sort). One C8 file covers a
   // view and test id, so two specs must not assert different actions under one run: the Re-measure
   // write keeps focus today while the sort loses it. measure.spec.ts asserts the write in a plain test.
+  // Likewise set keyboard.focus-after-action is Cancel -> Run again only; Measure set keeping focus is a
+  // plain test in measure.spec.ts, so the expected Cancel failure cannot hide a regression there.
   measure: { "states-table": ["keyboard.tab-order", "keyboard.focus-visible", "keyboard.no-trap"], set: KEYBOARD_CHECKS },
 } as const satisfies Record<string, Partial<Record<(typeof C1_VIEWS)[number], readonly KeyboardCheck[]>>>;
 export type KeyboardSpec = keyof typeof KEYBOARD_RUNS;
@@ -362,7 +365,11 @@ export async function checkTabOrder(page: Page, url: string, expected: readonly 
 async function activation(page: Page, url: string, controls: Control[]): Promise<string[]> {
   await openPage(page, url);
   const again = await documentControls(page);
-  if (JSON.stringify(again) !== JSON.stringify(controls)) return ["the page's controls changed between two loads; activation not measured"];
+  // Not a measured failure: nothing was activated, so this is a plain Error (never a CheckFailure) and
+  // fails the test whatever the C8 files say (review finding 5; probed with a C8 file present).
+  if (JSON.stringify(again) !== JSON.stringify(controls)) {
+    throw new Error(`the page's controls changed between two loads of ${url}; activation not measured:\n  walk ${JSON.stringify(controls.map((c) => c.desc))}\n  now  ${JSON.stringify(again.map((c) => c.desc))}`);
+  }
   await page.evaluate(() => {
     const w = window as unknown as { __kbClicks: Element[] };
     w.__kbClicks = [];
@@ -501,7 +508,17 @@ function keysFor(role: string): string[] | "type" | "select" | "scroll" {
 
 // ---------- keyboard.focus-visible ----------
 
-/** Every control Tab reaches from the top has an outline: a style other than none and a width above 0. */
+/**
+ * Every control Tab reaches from the top has an outline: a style other than none and a width above 0.
+ *
+ * LIMIT (review finding 4): this tests exactly what criterion 2 says and no more. It reads the computed
+ * outline-style and outline-width only, so it also holds for an outline nobody can see: a transparent
+ * outline colour, a colour equal to the background behind it, an outline clipped by an ancestor's
+ * overflow (today the right edge of the ring on the last-column controls of the States and Flows tables
+ * is clipped by div.table-scroll), a sub-pixel width such as 0.1px, or a control focused off-screen.
+ * A pass here is NOT proof that the focus ring is visible; the a11y stories that read these results
+ * (contrast, forced colours) must measure visibility themselves.
+ */
 export async function checkFocusVisible(page: Page, url: string): Promise<void> {
   const w = await walk(page, url);
   const problems: string[] = [];

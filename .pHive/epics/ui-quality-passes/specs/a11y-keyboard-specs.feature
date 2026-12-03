@@ -19,7 +19,8 @@
 #                                                 (Measure set); states-table: three test ids, since its
 #                                                 focus-after-action run is the sort's (one C8 file per
 #                                                 view and test id); the Re-measure write is asserted in a
-#                                                 plain test beside it
+#                                                 plain test beside it; set: focus-after-action is Cancel
+#                                                 only, and Measure set is a plain test beside it
 
 Feature: Keyboard use of the seven views, asserted in Playwright, failures recorded in C8 files
 
@@ -150,7 +151,7 @@ Feature: Keyboard use of the seven views, asserted in Playwright, failures recor
     When Enter is pressed and the tablet member's detail has loaded
     Then focus is on the tablet tab
 
-  Scenario: '/' owes no focus target
+  Scenario: '/' owes no focus target (a structural guard)
     Given '/'
     Then every control in its document-order list is a link or a scroll region and main holds no form
     # A control that sorts, pages or writes fails this test until a target is stated for it.
@@ -162,10 +163,15 @@ Feature: Keyboard use of the seven views, asserted in Playwright, failures recor
     When the job ends and the table refreshes
     Then focus is still on the Re-measure button
 
-  Scenario: Measure set, then Cancel, on set B's page (a write)
+  Scenario: Measure set on set B's page (a write; a plain assertion, not a C8 run)
     Given set B's page with focus moved by Tab to Measure set and a stub job planned to run long
     When Enter is pressed and the job is shown
     Then focus is on the Measure set button
+    # Review finding 3: kept out of set keyboard.focus-after-action, whose C8 file expects Cancel to
+    # fail, so a regression here fails the run whatever the files say.
+
+  Scenario: Cancel on set B's page (a write; set keyboard.focus-after-action)
+    Given set B's page with a Measure set job started by Enter and shown
     When Tab reaches the job's Cancel button and Enter is pressed, and the job reads Cancelled
     Then focus is on the Run again button
 
@@ -196,6 +202,11 @@ Feature: Keyboard use of the seven views, asserted in Playwright, failures recor
   Scenario: Only a measured failure counts as the check failing
     Given a timeout, a navigation error or a crashed page during a check
     Then the test fails whatever the files say
+
+  Scenario: A tab-order run whose controls change between two loads measured nothing
+    Given the controls listed on the walk's load differ from those on the activation load
+    Then activation is not measured, the error is not a check failure
+    And the test fails whatever the files say, even with a keyboard.tab-order C8 file present
 
   # ---------- placement ----------
 

@@ -98,6 +98,12 @@ test(...kb.check("flows-table", "keyboard.focus-visible", "every control Tab rea
 test(...kb.check("flows-table", "keyboard.no-trap", "Tab past the last control and Shift+Tab before the first leave the content and come back", (page) =>
   checkNoTrap(page, PAGE_URL)));
 
+// Focus after action covers ONE action here, the desktop steps sort (review finding 6). Not tested on
+// this view: the other column sorts; the Curves/Include-auto-flows/Group-by form's Apply (a GET page
+// change); the ColumnPicker's presets, Apply columns and Close (audit finding 3 records Apply/Close
+// dropping focus to body; left to the audit's intake record). Deleting
+// flows-table.keyboard.focus-after-action.json once the sort keeps focus does not make this view's
+// focus-after-action clean.
 test(...kb.check("flows-table", "keyboard.focus-after-action", "after a sort by Enter on the desktop steps sort button, focus is on that sort button", async (page) => {
   await openPage(page, PAGE_URL);
   const button = { selector: `th[data-sort-col="${SORT_COL}"] button` };

@@ -9,5 +9,5 @@
   "scheme": null,
   "fix_story": "mobile-flows-table",
   "recorded": "2026-12-02",
-  "note": "Sorting is a GET form submit (sort-btn, flows/page.tsx:230) that reloads the page; after Enter on the desktop steps sort button focus is on document.body, not that sort button."
+  "note": "Sorting is a GET form submit (sort-btn, flows/page.tsx:230) that reloads the page; after Enter on the desktop steps sort button focus is on document.body, not that sort button. This file covers only the desktop steps sort: the other sorts, the Curves/auto-flows/Group-by Apply and the ColumnPicker (presets, Apply columns, Close; audit finding 3) are not tested, so deleting this file does not make the Flows table's focus-after-action clean."
 }

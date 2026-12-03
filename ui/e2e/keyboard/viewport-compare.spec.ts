@@ -63,6 +63,11 @@ test(...kb.check("viewport-compare", "keyboard.focus-visible", "every control Ta
 test(...kb.check("viewport-compare", "keyboard.no-trap", "Tab past the last control and Shift+Tab before the first leave the content and come back", (page) =>
   checkNoTrap(page, PAGE_URL)));
 
+// Focus after action covers ONE action here, a pick in the tablet chooser (review finding 6). Not tested
+// on this view: the scope/Curves form's Apply (a GET page change); the ColumnPicker's presets, Apply
+// columns and Close (audit finding 3 records Apply/Close dropping focus to body; left to the audit's
+// intake record). Deleting viewport-compare.keyboard.focus-after-action.json once the pick keeps focus
+// does not make this view's focus-after-action clean.
 test(...kb.check("viewport-compare", "keyboard.focus-after-action", "after a pick by Enter in the tablet chooser, focus is on the tablet column's chooser button", async (page) => {
   await openPage(page, PAGE_URL);
   const chooser = { selector: 'tr.compare-shots td[data-member="tablet"] button.switcher-button' };
