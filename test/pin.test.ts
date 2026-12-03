@@ -10,6 +10,8 @@ import { join } from 'node:path';
 import { configHash, ConfigError, loadConfig } from '../src/config.ts';
 import { pinCitation, PinError, pinPath, readPinRecord, resolvePin, validatePinRecord, writePinRecord, type PinRecord } from '../src/pin.ts';
 import { pinCommand, resolvePinRecord, type GhRunner } from '../src/cli/pin.ts';
+import { makeSafety } from '../src/safety.ts';
+import { rawControl } from './helpers.ts';
 
 const made: string[] = [];
 const saved = { ARIADNE_HOME: process.env.ARIADNE_HOME, ARIADNE_PIN: process.env.ARIADNE_PIN, ARIADNE_PIN_URL: process.env.ARIADNE_PIN_URL };
@@ -158,6 +160,14 @@ test('configs/flayr-pin-*.json: start URL, sign-in origin and "refuse" come from
   assert.deepEqual(trial.safety.mutatingAllowPatterns, ['^https://regular-ant-26\\.clerk\\.accounts\\.dev/v1/client/sessions/[^/]+/tokens(/[^/?]*)?(\\?|$)']);
   assert.equal(trial.safety.webSocketBlock.length, 1);
   assert.ok(trial.role.orgGuard?.forbiddenOrgIds.length === 1);
+
+  // Clerk's development overlay ("Organizations feature required") offers "Enable Organizations",
+  // which would change the shared dev instance: risky (mapped, never pressed) in both configs.
+  for (const c of [out, trial]) {
+    const safety = makeSafety(c.safety, c.startUrl);
+    assert.match(safety.classify(rawControl({ role: 'button', name: 'Enable Organizations' }))?.reason ?? '', /action pattern \/enable organi\[sz\]ations\?\//);
+    assert.equal(safety.classify(rawControl({ role: 'button', name: "I'll remove it myself" }))?.kind, 'destructive', 'the default /remove/ already keeps the dismiss button unpressed');
+  }
 
   // ARIADNE_PIN_URL points both at another deployment of the same project: the hash follows the URL.
   process.env.ARIADNE_PIN_URL = 'https://social-engine-zzz999-firefly-events.vercel.app';

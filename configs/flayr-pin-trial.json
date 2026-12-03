@@ -90,7 +90,8 @@
       "\\bbilling\\b",
       "manage (plan|subscription)",
       "connect",
-      "disconnect"
+      "disconnect",
+      "enable organi[sz]ations?"
     ],
     "respectRobots": false,
     "robotsOptOutReason": "Our own app (firefly-events/flayr), a pinned draft-PR preview with its own isolated backend, crawled signed in as our own +clerk_test user on Clerk's development instance. Its robots.txt is written for search engines on production and disallows the signed-in app; this config never runs against production (pin.hostPattern, pk_test_ only)."

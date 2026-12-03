@@ -79,12 +79,20 @@ It takes the crawl lock, then:
    carries it, as `@clerk/testing` does;
 4. types the address, presses Continue and types the code; if Clerk has no such account, it signs up
    at `signUpPath` the same way (a `+clerk_test` address only);
-5. waits for `donePath` and `window.Clerk.user`, runs the `after` steps (they cannot write either:
-   only the Frontend API may be written to), sets the tier if configured, and writes the
-   storageState.
+5. waits for `donePath` and `window.Clerk.user`. An app built on `@clerk/nextjs` finishes
+   `setActive` with a server action of its own (a POST to the sign-in page), which this browser
+   refuses. When the page has not moved on within 15 s, sign-in loads `signInPath` again: clerk-js
+   reads the session the Frontend API already holds and the app redirects as signed in. The app
+   write is never sent;
+6. runs the `after` steps (they cannot write either: only the Frontend API may be written to), sets
+   the tier if configured, and writes the storageState.
 
-A failure leaves a 0600 screenshot next to the storageState (`<name>-failure.png`) and says where
-the browser was.
+Every write the browser refused while signing in is logged by method, origin and path (never a
+body), e.g. `blocked: POST https://<app>/api/session/start`. That shows what a new user's
+onboarding would have written. A failure leaves a 0600 screenshot next to the storageState
+(`<name>-failure.png`) and says where the browser was. Error text keeps only the first line of a
+Playwright error (its call log lists request URLs and headers) with Clerk's session-bearing query
+values cut (`redactAuthText`).
 
 ## The run queue
 
