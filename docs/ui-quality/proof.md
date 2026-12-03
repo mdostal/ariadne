@@ -374,3 +374,8 @@ owner's file): at the request's limits (8,000 input, 2,048 output tokens) a call
 `gemini-4-carbon` could cost USD 0.073, so the per-call figure no longer bounds a single worst-case call of
 those two models; the per-invocation metering (asks x 4 x 0.06) still bounds every invocation, and a measured
 call costs far less (16.4).
+- **A second Anthropic key** (added 2026-12-03 after the Claude entry's three probe calls each returned HTTP 400
+  `invalid_request_error` with default settings): the vault's shared Anthropic entry ("the shared Anthropic
+  entry"), an Anthropic API key of the commercial API, so the same Commercial Terms apply (no training on inputs).
+  Its account and credit state cannot be read from here. One probe call with `claude-haiku-5-5` first; the other
+  two models only if it answers.
