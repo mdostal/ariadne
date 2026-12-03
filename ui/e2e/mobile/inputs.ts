@@ -39,6 +39,7 @@ export interface BrowserInputs {
   schema: 1;
   sizes: Record<string, Size>;
   thresholds: Thresholds;
+  primary_fallback: string;
   manifest_sha256: string;
   seed_id: string | null;
   views: View[];

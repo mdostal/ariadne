@@ -92,6 +92,7 @@ describe('browser-inputs (what the browser specs read)', () => {
     const out = browserInputs();
     assert.equal(out.views.length, 18);
     assert.equal(out.thresholds.lazy_distance_px, null);
+    assert.equal(out.primary_fallback, '#main');
     assert.deepEqual(out.sizes.phone, { width: 390, height: 844, scale: 2, touch: true });
     const home = out.views.find((v) => v.id === 'home')!;
     assert.deepEqual(home.check_sizes['check-1'], ['phone', 'tablet', 'reflow', 'half-window']);

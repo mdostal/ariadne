@@ -9,7 +9,7 @@
 // the C1 entries and the C15 sizes come from manifest.ts, the C9 thresholds from thresholds.ts, and the
 // page states from the instance's copy of the C16 seed index.
 //
-// Output (schema 1): sizes (C15), thresholds (C9), manifest_sha256, seed_id (of the index, or null) and
+// Output (schema 1): sizes (C15), thresholds (C9), primary_fallback (C1), manifest_sha256, seed_id (of the index, or null) and
 // views: one per C1 entry with its id, kind, route, seed, sizes, checks, tests, primary, exceptions,
 // check_sizes (for each listed check, where it runs: manifest.ts sizesForCheck) and, with an index,
 // page_states: [{ name, key, clock, params, path }] in the entry's order, `path` being the route filled
@@ -18,7 +18,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { crossReferences, fillRoute, loadSizes, loadThresholds, loadViews, manifestSha256, sizesForCheck, THRESHOLDS_PATH } from './manifest.ts';
+import { crossReferences, fillRoute, loadSizes, loadThresholds, loadViews, manifestSha256, PRIMARY_FALLBACK, sizesForCheck, THRESHOLDS_PATH } from './manifest.ts';
 import { readThresholds } from './thresholds.ts';
 
 const MAX_INDEX_BYTES = 1024 * 1024;
@@ -71,7 +71,7 @@ export function browserInputs(opts: { seedIndexPath?: string } = {}) {
       return { name, key, clock: entry.clock, params: entry.params, path: fillRoute(e.route, entry.params) };
     }),
   }));
-  return { schema: 1, sizes, thresholds, manifest_sha256: manifestSha256(), seed_id: index?.seed_id ?? null, views };
+  return { schema: 1, sizes, thresholds, primary_fallback: PRIMARY_FALLBACK, manifest_sha256: manifestSha256(), seed_id: index?.seed_id ?? null, views };
 }
 
 const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);

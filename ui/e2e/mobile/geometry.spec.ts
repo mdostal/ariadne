@@ -1,5 +1,6 @@
 // Geometry (story clean-checks-geometry): six of the deterministic "clean" checks of design discussion
-// 3.5, on every view of the manifest (C1), at the sizes where each runs, against a sandbox instance
+// 3.5, on every kind: route view of the manifest (C1; viewer and guide views are owned by the
+// viewer-guide family), at the sizes where each runs, against a sandbox instance
 // served from the frozen seed. Run it through playwright.sandbox.config.ts (see its header); it repairs
 // nothing. Every number comes from scenarios/ui-quality/thresholds.yaml (C9), read through inputs.ts; this
 // file holds no threshold value, only the C9 key names.
@@ -7,7 +8,7 @@
 //   check 2   target size and gap. Every rendered standalone control measures at least target_min_px in
 //             width and in height, and every two standalone controls whose boxes are not nested are at
 //             least target_gap_px apart. An inline link (INLINE-LINK RULE below, C9's global rule) takes
-//             exception_rules.inline-link.min_px instead and has no gap rule. An `equivalent` exception of
+//             exception_rules.inline-link.min_px on each getClientRects() fragment and has no gap rule. An `equivalent` exception of
 //             the view's entry (C1) measures nothing matching (or inside) its selector, and measures the
 //             controls matching its mirror at target_min_px in their place. Sizes: C9 check_sizes check-2.
 //   check 3   text size. No rendered text, and no form control's text, has a computed font size under
@@ -16,7 +17,7 @@
 //             every size the entry lists.
 //   check 4   sticky columns. The cells with position: sticky and a set left or right take, per table (or
 //             per parent when there is no table), at most sticky_max_fraction.<size> of the viewport
-//             width. Sizes: the entry's sizes that are keys of sticky_max_fraction (phone and tablet).
+//             width. Sizes: C9 check_sizes check-4 (phone and tablet; each must have a sticky_max_fraction key).
 //   check 9   no two interactive elements overlap. Boxes are clipped to every ancestor that clips its
 //             overflow; nested pairs are not compared; .ov-box (the overlay boxes, which nest) is exempt;
 //             the window and every scroll container are at position 0, so a sticky header is measured
@@ -41,7 +42,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { readSandboxState, seedIndexPath, urlForKind } from "../sandbox-state";
-import { loadBrowserInputs, REPO_ROOT, thresholdValue, type PageState, type View } from "./inputs";
+import { loadBrowserInputs, thresholdValue, type PageState, type View } from "./inputs";
 import {
   C1_VIEWS, CheckFailure, EXPECTED_FAILURE, isCheckFailure, KnownFailures, NOT_SERVED, skipForNullThresholds, type SizeId,
 } from "./known-failures";
@@ -64,21 +65,19 @@ export const GEOMETRY_FIX_STORIES = [
 /** C9: check 9 exempts the overlay boxes (the controls they mark nest). */
 const CHECK9_EXEMPT = ".ov-box";
 
-/**
- * The primary-content fallback of check 11 (C1): manifest.ts PRIMARY_FALLBACK, read from its source so it
- * has one definition (a spec cannot import that ES module; inputs.ts explains why).
- */
-const PRIMARY_FALLBACK = (() => {
-  const src = fs.readFileSync(path.join(REPO_ROOT, "scripts", "ui-quality", "manifest.ts"), "utf8");
-  const m = src.match(/^export const PRIMARY_FALLBACK = '([^']+)';$/m);
-  if (!m) throw new Error("scripts/ui-quality/manifest.ts no longer declares PRIMARY_FALLBACK as a quoted constant; geometry.spec.ts reads it from there");
-  return m[1];
-})();
+/** The primary-content fallback of check 11 (C1): manifest.ts PRIMARY_FALLBACK, carried by browser-inputs.ts. */
+const PRIMARY_FALLBACK = inputs.primary_fallback;
 
-/** Where a check runs: C9 check_sizes (or the entry's sizes, as the loader resolved them); check 4 at the keys of sticky_max_fraction. */
-function sizesFor(view: View, n: GeometryCheck): string[] {
+/** Where a check runs: C9 check_sizes (or the entry's sizes, as the loader resolved them); check 4 requires a sticky_max_fraction key for every listed size. */
+export function sizesFor(view: View, n: GeometryCheck): string[] {
   const listed = view.check_sizes[`check-${n}`];
-  if (n === 4) return listed.filter((s) => s in inputs.thresholds.sticky_max_fraction);
+  if (n === 4) {
+    for (const s of listed) {
+      if (!(s in inputs.thresholds.sticky_max_fraction)) {
+        throw new Error(`${view.id} check-4 runs at ${s}, which has no sticky_max_fraction key in C9`);
+      }
+    }
+  }
   return listed;
 }
 
@@ -134,8 +133,8 @@ export interface ProbeResult {
 export function probe(a: ProbeArgs): ProbeResult {
   const problems: string[] = [];
   const notes: string[] = [];
-  /** Sub-pixel tolerance of a box comparison, in CSS px (layout rounds to fractions of a pixel). */
-  const EPS = 0.5;
+  /** Sub-pixel tolerance of a box comparison, in CSS px (one 1/64 px layout unit). */
+  const EPS = 1 / 64;
   const INTERACTIVE = [
     "a[href]", "button", 'input:not([type="hidden"])', "select", "textarea", "summary",
     ...["button", "link", "checkbox", "radio", "switch", "tab", "menuitem", "menuitemcheckbox", "menuitemradio", "option",
@@ -288,11 +287,22 @@ export function probe(a: ProbeArgs): ProbeResult {
       seen.add(target);
       const inline = !isMirror && isInlineLink(target);
       const min = inline ? inlineMin : targetMin;
-      const r = target.getBoundingClientRect();
-      if (inline) inlineCount++;
-      else standalone.push(target);
-      if (r.width + EPS < min || r.height + EPS < min) {
-        small.push(`${inline ? "inline link " : isMirror ? "mirror " : ""}${shape(target)} ${round(r.width)}x${round(r.height)}`);
+      if (inline) {
+        inlineCount++;
+        const rects = [...target.getClientRects()].filter((rect) => rect.width > 0 || rect.height > 0);
+        const list = rects.length > 0 ? rects : [target.getBoundingClientRect()];
+        const bad = list.filter((rect) => rect.width + EPS < min || rect.height + EPS < min);
+        if (bad.length > 0) {
+          bad.sort((x, y) => Math.min(x.width, x.height) - Math.min(y.width, y.height));
+          const r = bad[0];
+          small.push(`inline link ${shape(target)} ${round(r.width)}x${round(r.height)}`);
+        }
+      } else {
+        standalone.push(target);
+        const r = target.getBoundingClientRect();
+        if (r.width + EPS < min || r.height + EPS < min) {
+          small.push(`${isMirror ? "mirror " : ""}${shape(target)} ${round(r.width)}x${round(r.height)}`);
+        }
       }
     }
     notes.push(`${standalone.length} standalone control(s) at target_min_px, ${inlineCount} inline link(s) at inline-link.min_px`);
@@ -469,7 +479,7 @@ function staticStates(v: View): PageState[] {
 
 // ---------- the checks: one test per view, check and size ----------
 
-for (const view of inputs.views) {
+for (const view of inputs.views.filter((v) => v.kind === "route")) {
   for (const n of GEOMETRY_CHECKS.filter((c) => view.checks.includes(c))) {
     const check = `check-${n}`;
     for (const size of sizesFor(view, n)) {
@@ -573,6 +583,13 @@ test.describe("geometry probe (unit)", { tag: "@desktop" }, () => {
     expect((await page.evaluate(probe, page2())).problems).toEqual([expect.stringMatching(/1 pair\(s\) of neighbouring controls under target_gap_px: button\.b and button\.b 0px apart/)]);
     await plant(page, `.s{display:block;width:${m - 1}px;height:${m}px;padding:0;border:0}`, `<button class="s">A</button>`);
     expect((await page.evaluate(probe, page2())).problems).toEqual([expect.stringMatching(/1 control\(s\) under the minimum: button\.s/)]);
+    // Sub-pixel tolerance is one layout unit (1/64 px), so 0.4 px under the minimum or gap fails.
+    await plant(page, `.s{display:block;width:${m - 0.4}px;height:${m}px;padding:0;border:0}`, `<button class="s">A</button>`);
+    expect((await page.evaluate(probe, page2())).problems, "0.4 px under target_min_px width").toEqual([expect.stringMatching(/1 control\(s\) under the minimum: button\.s/)]);
+    await plant(page, `.s{display:block;width:${m}px;height:${m - 0.4}px;padding:0;border:0}`, `<button class="s">A</button>`);
+    expect((await page.evaluate(probe, page2())).problems, "0.4 px under target_min_px height").toEqual([expect.stringMatching(/1 control\(s\) under the minimum: button\.s/)]);
+    await plant(page, `.b{display:block;width:${m}px;height:${m}px;margin:0 0 ${g - 0.4}px;padding:0;border:0}`, `<button class="b">A</button><button class="b">B</button>`);
+    expect((await page.evaluate(probe, page2())).problems, "0.4 px under target_gap_px").toEqual([expect.stringMatching(/1 pair\(s\) of neighbouring controls under target_gap_px/)]);
   });
 
   test("check 2, inline-link rule: a link inside a sentence takes the inline minimum; a link alone in its block is standalone", async ({ page }) => {
@@ -589,6 +606,20 @@ test.describe("geometry probe (unit)", { tag: "@desktop" }, () => {
     // Separators are not a sentence: links divided by a middle dot stay standalone.
     await plant(page, "", `<p><a href="#a">One</a> · <a href="#b">Two</a></p>`);
     expect((await page.evaluate(probe, page2())).notes).toContainEqual(expect.stringMatching(/2 standalone control\(s\) at target_min_px, 0 inline link\(s\)/));
+    // A multi-line wrapped inline link is measured per getClientRects() fragment, not by its taller union box.
+    await plant(page, `p{width:${i * 6}px;font-size:${Math.floor(i * 0.58)}px;line-height:${Math.floor(i * 0.7)}px;margin:0}a{font-size:inherit}`,
+      `<p>Read <a href="#x">the full record of this snapshot across several wrapped lines</a> before acting.</p>`);
+    const wrappedRect = await page.locator("a").evaluate((el) => { const r = el.getBoundingClientRect(); return { w: r.width, h: r.height, n: el.getClientRects().length }; });
+    expect(wrappedRect.n, "wrapped over multiple lines").toBeGreaterThan(1);
+    expect(wrappedRect.w, "union box width is over inlineMin").toBeGreaterThanOrEqual(i);
+    expect(wrappedRect.h, "union box height is over inlineMin").toBeGreaterThanOrEqual(i);
+    expect((await page.evaluate(probe, page2())).problems, "short line fragments fail").toEqual([expect.stringMatching(/1 control\(s\) under the minimum: inline link a /)]);
+    // A wrapped inline link whose every fragment meets inlineMin holds.
+    await plant(page, `p{width:${i * 10}px;font-size:${i}px;line-height:${i * 2}px;margin:0}a{font-size:${i}px}`,
+      `<p>Read <a href="#x">the whole record of this snapshot</a> before acting.</p>`);
+    const tallWrapped = await page.locator("a").evaluate((el) => el.getClientRects().length);
+    expect(tallWrapped, "tall inline link wraps").toBeGreaterThan(1);
+    expect((await page.evaluate(probe, page2())).problems, "every fragment meets inlineMin").toEqual([]);
   });
 
   test("check 2, equivalent: the excepted targets are not measured, the mirror is measured at the minimum, and a missing mirror fails", async ({ page }) => {
@@ -697,6 +728,7 @@ test.describe("geometry probe (unit)", { tag: "@desktop" }, () => {
       "set.check-3.json": file("set", "check-3", ["phone"], { scheme: "dark" }),
       "features.check-9.json": file("features", "check-9", ["phone"], { fix_story: "viewer-fixes" }),
       "home.check-4.json": file("home", "check-4", ["phone"]),
+      "viewer-graph.check-2.json": file("viewer-graph", "check-2", ["phone"]),
     };
     for (const [name, body] of Object.entries(files)) fs.writeFileSync(path.join(root, "geometry", name), JSON.stringify(body));
     const kf = new KnownFailures("geometry", root, { isFailure: isCheckFailure });
@@ -707,19 +739,26 @@ test.describe("geometry probe (unit)", { tag: "@desktop" }, () => {
       expect.stringMatching(/set\.check-3\.json: geometry runs once per size, not per colour scheme/),
       expect.stringMatching(/features\.check-9\.json: fix_story "viewer-fixes" is not/),
       expect.stringMatching(/home\.check-4\.json lists phone, where no check of home check-4 is planned/),
+      expect.stringMatching(/viewer-graph\.check-2\.json lists phone, where no check of viewer-graph check-2 is planned/),
     ]));
   });
 
-  test("the plan: one test per view, check and size, sizes from C9, check 4 only where listed, never per scheme", () => {
+  test("the plan: one test per route view, check and size, sizes from C9, viewer/guide skipped, check 4 throws on missing key", () => {
     const planned = known.planned;
     expect(planned.every((p) => p.scheme === null)).toBe(true);
     for (const view of inputs.views) {
+      if (view.kind !== "route") {
+        expect(planned.filter((p) => p.view === view.id), `${view.id} (${view.kind}) is owned by viewer-guide`).toEqual([]);
+        continue;
+      }
       for (const n of GEOMETRY_CHECKS) {
         const runs = planned.filter((p) => p.view === view.id && p.check === `check-${n}`).map((p) => p.size);
         if (!view.checks.includes(n)) { expect(runs, `${view.id} check-${n}`).toEqual([]); continue; }
-        const want = n === 3 ? view.sizes : n === 4 ? view.sizes.filter((s) => s in inputs.thresholds.sticky_max_fraction) : inputs.thresholds.check_sizes[`check-${n}`];
+        const want = n === 3 ? view.sizes : inputs.thresholds.check_sizes[`check-${n}`];
         expect(runs.sort(), `${view.id} check-${n}`).toEqual([...want].sort());
       }
     }
+    const badView: View = { ...inputs.views[0], id: "flows-table", check_sizes: { ...inputs.views[0].check_sizes, "check-4": ["phone", "desktop"] } };
+    expect(() => sizesFor(badView, 4)).toThrow(/flows-table check-4 runs at desktop, which has no sticky_max_fraction key/);
   });
 });
