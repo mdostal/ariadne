@@ -1867,7 +1867,11 @@ its design did not fit the dev crawler, the port chose:
   mutation guard off during sign-in and left WebSockets open. Its `installRequestGuards` does not
   exist on dev. Here the only writes are non-navigation requests to `<frontend API>/v1/`, the host
   the app's own development key decodes to, so `after` steps cannot write to the app or to Convex.
-  The sign-in browser starts without the old session every time.
+  The sign-in browser starts without the old session every time. An app on `@clerk/nextjs`
+  finishes `setActive` with a server action (a POST to the app), which stays refused. Sign-in loads
+  the sign-in page again, which picks up the session the Frontend API already holds (found live on
+  the flayr preview). Every refused write is logged by method and path, and errors are redacted
+  (no Playwright call log, no testing token or session ids).
 - **The org guard stops the session instead of throwing.** PR #7 threw `OrgGuardError` out of the
   crawl. On dev the guard ends the session as `interrupted` with a stop reason (`signed out:`,
   `org guard:`, `blocked:`). The queue can then tell a session that expired (sign in again and go on)
