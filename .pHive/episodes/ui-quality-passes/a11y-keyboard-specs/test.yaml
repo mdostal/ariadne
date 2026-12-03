@@ -43,5 +43,6 @@ metric:
   target: 16
   how: "the nine specs grep -l 'keyboard.press\\|\\.press(' finds, plus the seven files under ui/e2e/keyboard/, each of whose four assertions (tab-order, focus-visible, no-trap, focus-after-action or its stated plain test) is listed and ran in the full run above"
 notes:
+  - "Metric note (review round 2, N1): the fourth assertion of crawl-sets.spec.ts is the Home structural guard. It measures no focus after an action (Home has no sort, page change or write); it only fails if one appears. 16 of 16 counts files whose four assertions run, not files that measure focus after an action."
   - "Logs were kept in /pantheon/scratch/ariadne/uq/a11y-keyboard-specs/r2b08763/ and that folder was deleted after this marker was written."
   - "The sandbox (look instance) is not used: the story runs the keyboard specs in ui/playwright.config.ts, whose webServer runs npm ci and the production build at the checked-out commit."
