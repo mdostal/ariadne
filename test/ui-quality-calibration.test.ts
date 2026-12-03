@@ -13,8 +13,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  assignIds, committedSeedId, DEFECT_IDS, DEFECTS, DESIGNER_REL, EXIT, INJECTIONS, instanceHash, loadDesigner, loadSet, main,
-  PAGE_LIB, PLAN, PLANTED_TEXT, pngSize, renderSet, RETIRED_IDS, SET_REL, SetError, validateSet, type Deps, type RenderJob, type RenderResult,
+  assignIds, browserEnv, committedSeedId, DEFECT_IDS, DEFECTS, DESIGNER_REL, EXIT, INJECTIONS, instanceHash, loadDesigner, loadSet, main,
+  PAGE_LIB, PLAN, PLANTED_TEXT, pngSize, renderSet, renderWith, RETIRED_IDS, SET_REL, SetError, validateSet,
+  type Deps, type Job, type PwBrowser, type PwContextOptions, type PwLaunch, type PwPage, type RenderJob, type RenderResult,
 } from '../scripts/ui-quality/make-calibration.ts';
 import { instanceHash as judgeInstanceHash } from '../scripts/ui-quality/judge-session.ts';
 
@@ -45,6 +46,8 @@ describe('set.yaml as committed', () => {
     assert.match(text, /scripts\/ui-quality\/make-calibration\.ts/);
     assert.match(text, /Image root: \/pantheon\//);
     assert.match(text, /CSP: not bypassed/);
+    // review finding 1: the header names the build a re-make must start the instance with
+    assert.ok(text.includes(`must start the instance with --build ${set.build_sha}`), 'the header names --build <build_sha>');
   });
 
   test('every rule of the feature holds, the ui-designer record included', () => {
@@ -307,6 +310,72 @@ describe('make-calibration.ts refuses an instance before a page is opened', () =
     assert.ok(!existsSync('/var/tmp/uiq-calibration-refused'));
   });
 
+  // Review finding 1: the build behind the set. The fake instance serves 0d0e706; the committed set says 5c08eca.
+  /** A copy of the committed set.yaml with the fake instance's port (and, given, a build_sha). */
+  function setCopy(f: Fake, buildSha?: string): void {
+    let t = readFileSync(SET, 'utf8').replace(/^port: \d+$/m, `port: ${port}`);
+    if (buildSha) t = t.replace(/^build_sha: "[0-9a-f]{40}"$/m, `build_sha: "${buildSha}"`);
+    writeFileSync(f.setFile, t);
+  }
+  test('[review 1] verify refuses an instance of another build than set.yaml\'s, before a page is opened', async () => {
+    const f = fake();
+    setCopy(f);
+    assert.notEqual(loadSet(f.setFile).build_sha, '0d0e7061c72caf1dab348318c2baa5aa595c8951');
+    const d = deps(f);
+    const code = await main(['verify', '--state', f.state, '--root', f.out, '--set', f.setFile], d);
+    assert.equal(code, EXIT.refused, d.said.join('\n'));
+    assert.match(d.said.join('\n'), /refused \[build-differs\].*--build 5c08ecadcd00be052c0ec42204166fd298a04c7d/);
+    assert.equal(d.calls, 0, 'no page was opened');
+    assert.ok(!existsSync(join(f.out, 'images')));
+  });
+  test('[review 1] verify on set.yaml\'s build and port passes the instance checks', async () => {
+    const f = fake();
+    setCopy(f, '0d0e7061c72caf1dab348318c2baa5aa595c8951');
+    const d = deps(f);
+    const code = await main(['verify', '--state', f.state, '--root', f.out, '--set', f.setFile], d);
+    assert.equal(d.calls, 1, d.said.join('\n'));
+    assert.equal(code, EXIT.capture, 'the stub renders no image');
+  });
+  test('[review 1] make refuses another build than set.yaml\'s unless --rebuild-set is given', async () => {
+    const f = fake();
+    setCopy(f);
+    const before = readFileSync(f.setFile, 'utf8');
+    const d = deps(f);
+    const code = await main(['make', '--state', f.state, '--root', f.out, '--set', f.setFile], d);
+    assert.equal(code, EXIT.refused, d.said.join('\n'));
+    assert.match(d.said.join('\n'), /refused \[build-differs\].*--rebuild-set/);
+    assert.equal(d.calls, 0, 'no page was opened');
+    assert.equal(readFileSync(f.setFile, 'utf8'), before, 'set.yaml is untouched');
+    const d2 = deps(f);
+    const code2 = await main(['make', '--state', f.state, '--root', f.out, '--set', f.setFile, '--rebuild-set'], d2);
+    assert.equal(d2.calls, 1, d2.said.join('\n'));
+    assert.equal(code2, EXIT.capture, 'the stub renders no image');
+    assert.equal(readFileSync(f.setFile, 'utf8'), before, 'a failed capture leaves set.yaml untouched');
+    // --rebuild-set belongs to make only
+    const d3 = deps(f);
+    assert.equal(await main(['verify', '--state', f.state, '--root', f.out, '--set', f.setFile, '--rebuild-set'], d3), EXIT.usage);
+  });
+
+  // Review finding 2: the browser's HOME and TMPDIR are the run's folders under the root.
+  test('[review 2] the renderer gets HOME and TMPDIR folders under the root, removed when the run ends', async () => {
+    const f = fake();
+    const seen: { home: string; tmp: string; existed: boolean }[] = [];
+    const d = deps(f, async (j) => {
+      seen.push({ home: j.home, tmp: j.tmp, existed: existsSync(j.home) && existsSync(j.tmp) });
+      return { shots: [], csp_bypassed: false, origins: [], off_origin: [] };
+    });
+    await main(['make', '--state', f.state, '--root', f.out, '--set', f.setFile], d);
+    assert.equal(seen.length, 1, d.said.join('\n'));
+    const s0 = seen[0] as (typeof seen)[number];
+    assert.ok(s0.existed, 'both folders exist while the browser runs');
+    for (const p of [s0.home, s0.tmp]) {
+      assert.ok(p.startsWith(`${f.out}/.browser-`), `${p} is under the root`);
+      assert.ok(p.startsWith('/pantheon/'));
+      assert.ok(!existsSync(p), `${p} is removed`);
+    }
+    assert.deepEqual(readdirSync(f.out), [], 'nothing is left in the root');
+  });
+
   test('[SEC MAJ-2] an instance that changes while the pages are captured: no image is kept', async () => {
     const f = fake();
     const d = deps(f, async (j) => {
@@ -338,4 +407,98 @@ describe('make-calibration.ts refuses an instance before a page is opened', () =
 test('the committed seed id is read from HEAD, not the working tree', () => {
   const head = execFileSync('git', ['-C', REPO, 'show', 'HEAD:scenarios/ui-quality/seed.id'], { encoding: 'utf8' }).trim();
   assert.equal(committedSeedId(REPO), head);
+});
+
+// ------------------------------------------------------------------------------------------ the renderer, with a fake browser
+
+describe('renderWith (a fake browser stands in for Playwright)', () => {
+  const NONCE_CSP = "default-src 'self'; style-src 'self' 'nonce-abc123'; img-src 'self'";
+  const state = { file: '', instance: '', base_url: 'http://127.0.0.1:3399', port: 3399, pid: 1, build_sha: 'b'.repeat(40), seed_id: 's'.repeat(64), content_sha256: '' };
+  const job = (id: string, size: 'desktop' | 'phone'): Job => ({
+    id, entry: { slug: `clean/${size}/home.loaded`, kind: 'clean', size, view: 'home', page_state: 'loaded' }, route: '/', primary: '#main',
+    ...(size === 'desktop' ? { width: 1440, height: 900, scale: 1, touch: false } : { width: 390, height: 844, scale: 2, touch: true }),
+  });
+  interface FakeOpts { cssomApplies: (size: string) => boolean; csp: (size: string) => string; violations?: (size: string) => string[] }
+  interface Fake { launch: PwLaunch; contexts: PwContextOptions[]; launches: { env: Record<string, string>; tmpdirAtLaunch: string | undefined }[] }
+  function fakeBrowser(o: FakeOpts): Fake {
+    const contexts: PwContextOptions[] = [];
+    const launches: Fake['launches'] = [];
+    const png = (w: number, h: number): Buffer => {
+      const b = Buffer.alloc(33);
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]).copy(b, 0);
+      b.write('IHDR', 12, 'latin1');
+      b.writeUInt32BE(w, 16);
+      b.writeUInt32BE(h, 20);
+      return b;
+    };
+    const browser: PwBrowser = {
+      async newContext(c) {
+        contexts.push(c);
+        const size = c.viewport.width === 1440 ? 'desktop' : 'phone';
+        return {
+          async route() {},
+          async close() {},
+          async newPage(): Promise<PwPage> {
+            return {
+              async goto() { return { status: () => 200, headers: () => ({ 'content-security-policy': c.bypassCSP ? '' : o.csp(size) }) }; },
+              async evaluate(js: string) {
+                if (js === PAGE_LIB) return true;
+                if (js.includes('cssomApplies')) return c.bypassCSP || o.cssomApplies(size);
+                if (js.includes('signature')) return '["complete","loaded",true,1,1,1,1,1,0,0]';
+                if (js.includes('violations')) return o.violations?.(size) ?? [];
+                return undefined;
+              },
+              on() { return undefined; },
+              async screenshot(s) { writeFileSync(s.path, png(c.viewport.width * c.deviceScaleFactor, c.viewport.height * c.deviceScaleFactor)); },
+              async close() {},
+            };
+          },
+        };
+      },
+      async close() {},
+    };
+    return { contexts, launches, launch: async (l) => { launches.push({ env: l.env, tmpdirAtLaunch: process.env.TMPDIR }); return browser; } };
+  }
+  const renderJob = (jobs: Job[]): RenderJob => {
+    const d = scratch();
+    for (const k of ['staging', 'home', 'tmp']) mkdirSync(join(d, k));
+    return { state, jobs, staging: join(d, 'staging'), token: 'uiqcal-0000000000000000', home: join(d, 'home'), tmp: join(d, 'tmp'), say: () => {} };
+  };
+
+  test('[review 2] the browser gets the run\'s HOME and TMPDIR, never the caller\'s, and Playwright\'s temp folder is the run\'s', async () => {
+    const fb = fakeBrowser({ cssomApplies: () => true, csp: () => NONCE_CSP });
+    const rj = renderJob([job('cal-01', 'desktop')]);
+    const tmpBefore = process.env.TMPDIR;
+    const r = await renderWith(fb.launch, rj);
+    assert.equal(r.shots.length, 1);
+    const l = fb.launches[0];
+    assert.ok(l);
+    assert.equal(l.env.HOME, rj.home);
+    assert.equal(l.env.TMPDIR, rj.tmp);
+    assert.equal(l.tmpdirAtLaunch, rj.tmp, 'os.tmpdir() (where Playwright puts its profile) is the run\'s tmp at launch');
+    assert.equal(process.env.TMPDIR, tmpBefore, 'TMPDIR is restored after the launch');
+    assert.deepEqual(Object.keys(l.env).sort().filter((k) => !['PATH', 'PLAYWRIGHT_BROWSERS_PATH'].includes(k)), ['DBUS_SESSION_BUS_ADDRESS', 'HOME', 'TMPDIR']);
+    const env = browserEnv({ home: '/pantheon/x/home', tmp: '/pantheon/x/tmp' }, { HOME: '/home/someone', TMPDIR: '/tmp', PATH: '/usr/bin', GEMINI_API_KEY: 'k' });
+    assert.deepEqual(env, { DBUS_SESSION_BUS_ADDRESS: 'disabled:', HOME: '/pantheon/x/home', TMPDIR: '/pantheon/x/tmp', PATH: '/usr/bin' });
+  });
+
+  test('[review 3] a CSP bypass in the desktop context does not skip the phone context\'s header check', async () => {
+    const fb = fakeBrowser({ cssomApplies: (size) => size !== 'desktop', csp: () => '' });
+    await assert.rejects(renderWith(fb.launch, renderJob([job('cal-01', 'desktop'), job('cal-02', 'phone')])), /cal-02: the response carries no nonce style-src/);
+    assert.deepEqual(fb.contexts.map((c) => [c.viewport.width, c.bypassCSP]), [[1440, false], [1440, true], [390, false]]);
+  });
+
+  test('[review 3] a CSP bypass in the desktop context does not skip the phone context\'s violation check', async () => {
+    const fb = fakeBrowser({ cssomApplies: (size) => size !== 'desktop', csp: () => NONCE_CSP, violations: () => ['style-src-attr'] });
+    await assert.rejects(renderWith(fb.launch, renderJob([job('cal-01', 'desktop'), job('cal-02', 'phone')])), /cal-02 .*CSP violation while injecting: style-src-attr/);
+  });
+
+  test('[review 3] only the bypassed context skips its checks, and the run records the bypass', async () => {
+    const fb = fakeBrowser({ cssomApplies: (size) => size !== 'desktop', csp: () => NONCE_CSP });
+    const r = await renderWith(fb.launch, renderJob([job('cal-01', 'desktop'), job('cal-02', 'phone')]));
+    assert.equal(r.csp_bypassed, true);
+    assert.deepEqual(r.shots.map((x) => [x.id, x.csp_header, x.width, x.height]), [['cal-01', false, 1440, 900], ['cal-02', true, 780, 1688]]);
+    const none = fakeBrowser({ cssomApplies: () => true, csp: () => NONCE_CSP });
+    assert.equal((await renderWith(none.launch, renderJob([job('cal-01', 'desktop'), job('cal-02', 'phone')]))).csp_bypassed, false);
+  });
 });

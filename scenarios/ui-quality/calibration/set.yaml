@@ -3,6 +3,9 @@
 # Written by scripts/ui-quality/make-calibration.ts (`make`) from its PLAN table; do not edit by hand. Change the plan and run
 # it again against a look instance of the frozen seed (scripts/ui-sandbox.sh start --mode look). No model was
 # called to make it. Fixture data only.
+# Build: a re-make (or a verify) must start the instance with --build 5c08ecadcd00be052c0ec42204166fd298a04c7d (the build_sha below);
+# make refuses another build unless --rebuild-set is given, since every hash, and so every ui-designer
+# confirmation, would change.
 #
 # Image root: /pantheon/scratch/ariadne/ui-quality/calibration. `image` is relative to it. The images are regenerated, not committed; the
 # repeatability run (`make-calibration.ts verify`, against a second instance on the same port: the shell

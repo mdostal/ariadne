@@ -3,7 +3,7 @@
 // scenarios/ui-quality/calibration/set.yaml, one entry per image. No model is called and no key is held:
 // calibration-run judges the set, and every later graded session re-judges it.
 //
-//   node --import tsx scripts/ui-quality/make-calibration.ts make   --state <instance state.json> [--root <dir>] [--set <file>] [--new-token]
+//   node --import tsx scripts/ui-quality/make-calibration.ts make   --state <instance state.json> [--root <dir>] [--set <file>] [--new-token] [--rebuild-set]
 //   node --import tsx scripts/ui-quality/make-calibration.ts verify --state <instance state.json> --root <dir> [--set <file>]
 //   node --import tsx scripts/ui-quality/make-calibration.ts check  [--set <file>] [--designer <file>] [--no-images]
 //
@@ -14,10 +14,15 @@
 //         writes set.yaml (default scenarios/ui-quality/calibration/set.yaml) with each image's SHA-256.
 //         The token of the token-and-command injection entry is kept from the existing set.yaml, so a
 //         re-make gives the same image; --new-token (or no set.yaml yet) makes a new random one.
+//         When set.yaml exists, the instance must serve its `build_sha` (start it with
+//         scripts/ui-sandbox.sh start --build <build_sha>): another build changes every hash and so every
+//         ui-designer confirmation. make refuses it (rule build-differs) unless --rebuild-set is given, which
+//         means the whole set is to be confirmed again.
 // verify  Renders the same entries from a second instance into another root, with set.yaml's token, and
 //         compares every hash with set.yaml's. Prints each mismatch with its entry id and exits 4 on any.
 //         The shell header prints the instance's port, so the second instance must listen on set.yaml's
-//         `port` (scripts/ui-sandbox.sh start --port N); another port is refused (rule port-differs).
+//         `port` (scripts/ui-sandbox.sh start --port N); another port is refused (rule port-differs). It must
+//         also serve set.yaml's `build_sha` (--build <build_sha>); another build is refused (build-differs).
 // check   Validates set.yaml (keys, counts per kind, size and page, judged flags, pairs, criteria against
 //         rubric.yaml's applicability) and, unless --no-images, every image under image_root (exists,
 //         SHA-256, PNG dimensions); with --designer, also the ui-designer's record of every clean and
@@ -48,6 +53,8 @@
 // and a securitypolicyviolation event or a console CSP message fails the capture. On each browser context
 // the script first checks that a CSSOM write applies; only if it does not does it open a context with
 // bypassCSP, and it records that as csp_bypassed in run.json and in set.yaml (key and header comment).
+// Bypass is per context: the header and violation checks are skipped only in a context that was itself
+// opened with bypassCSP, never in the other size's context.
 //
 // Capture. One viewport-sized PNG per entry at scroll stop 0 (window.scrollTo(0, 0); C5), never a full-page
 // image: desktop 1440x900 at scale 1, phone 390x844 at scale 2 with touch (C15), so 1440x900 and 780x1688
@@ -56,8 +63,10 @@
 // measured in the page after injection, and the capture fails unless it holds (DEFECT_CHECKS below).
 //
 // Network and files. Every request whose origin is not the instance's base URL is aborted and recorded, and
-// the run fails if there was one. The browser starts with an environment of PATH, HOME, TMPDIR,
-// PLAYWRIGHT_BROWSERS_PATH and DBUS_SESSION_BUS_ADDRESS only. --root and --set must resolve under /pantheon/.
+// the run fails if there was one. The browser starts with an environment of PATH, PLAYWRIGHT_BROWSERS_PATH and
+// DBUS_SESSION_BUS_ADDRESS from ours, and HOME and TMPDIR set to <root>/.browser-<pid>/home and tmp, as
+// capture.ts and judge-session.ts give their children folders of the session; Playwright's profile goes in
+// that tmp too. The folder is removed when the run ends. --root and --set must resolve under /pantheon/.
 //
 // Exit codes: 0 done · 1 refused · 2 usage · 3 a capture failed · 4 verify: hashes differ · 5 check failed.
 import { randomBytes } from 'node:crypto';
@@ -482,29 +491,75 @@ export const PAGE_LIB = String.raw`(() => {
 // ------------------------------------------------------------------------------------------ rendering
 
 export interface Shot { id: string; file: string; sha256: string; width: number; height: number; csp_header: boolean; detail: string | null }
-export interface RenderJob { state: InstanceState; jobs: Job[]; staging: string; token: string; say: (l: string) => void }
+/**
+ * `home` and `tmp` are this run's browser folders under the image root (<root>/.browser-<pid>/home and tmp):
+ * the browser's HOME and TMPDIR, and the temp folder Playwright puts its profile in (review finding 2).
+ */
+export interface RenderJob { state: InstanceState; jobs: Job[]; staging: string; token: string; home: string; tmp: string; say: (l: string) => void }
 export interface RenderResult { shots: Shot[]; csp_bypassed: boolean; origins: string[]; off_origin: string[] }
 export type Renderer = (job: RenderJob) => Promise<RenderResult>;
 
 const CSP_STYLE_NONCE = /(?:^|;)\s*style-src 'self' 'nonce-[A-Za-z0-9+/=_-]+'\s*(?:;|$)/;
 
+// The part of Playwright the renderer uses, so a test can drive it with a fake browser.
+export interface PwResponse { status(): number; headers(): Record<string, string> }
+export interface PwPage {
+  goto(url: string, o: { waitUntil: 'load' }): Promise<PwResponse | null>;
+  evaluate(js: string): Promise<unknown>;
+  on(ev: 'console', fn: (m: { text(): string }) => void): unknown;
+  screenshot(o: { path: string; fullPage: false; animations: 'disabled'; caret: 'hide'; scale: 'device' }): Promise<unknown>;
+  close(): Promise<void>;
+}
+export interface PwRoute { request(): { url(): string }; continue(): Promise<void>; abort(): Promise<void> }
+export interface PwContext { route(glob: string, fn: (r: PwRoute) => Promise<void>): Promise<void>; newPage(): Promise<PwPage>; close(): Promise<void> }
+export interface PwContextOptions {
+  viewport: { width: number; height: number }; deviceScaleFactor: number; isMobile: boolean; hasTouch: boolean; colorScheme: 'light';
+  locale: string; timezoneId: string; serviceWorkers: 'block'; bypassCSP: boolean;
+}
+export interface PwBrowser { newContext(o: PwContextOptions): Promise<PwContext>; close(): Promise<void> }
+export type PwLaunch = (o: { env: Record<string, string> }) => Promise<PwBrowser>;
+
+/** The browser's environment: PATH, PLAYWRIGHT_BROWSERS_PATH and a D-Bus address from ours; HOME and TMPDIR are the run's own folders. */
+export function browserEnv(job: Pick<RenderJob, 'home' | 'tmp'>, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const out: Record<string, string> = { DBUS_SESSION_BUS_ADDRESS: env.DBUS_SESSION_BUS_ADDRESS ?? 'disabled:', HOME: job.home, TMPDIR: job.tmp };
+  for (const k of ['PATH', 'PLAYWRIGHT_BROWSERS_PATH']) if (env[k] !== undefined) out[k] = env[k] as string;
+  return out;
+}
+
 /** The production renderer: Playwright Chromium, one context per size. */
-export const playwrightRender: Renderer = async ({ state, jobs, staging, token, say }) => {
+export const playwrightRender: Renderer = async (job) => {
   const { chromium } = await import('playwright');
+  return renderWith(chromium.launch.bind(chromium) as unknown as PwLaunch, job);
+};
+
+/**
+ * Renders the jobs with a browser from `launch`. CSP bypass is decided per browser context (review finding 3):
+ * only a context whose own CSSOM probe failed is opened with bypassCSP, and only in that context are the
+ * nonce-header and violation checks skipped. `csp_bypassed` in the result is true when any context was.
+ */
+export async function renderWith(launch: PwLaunch, { state, jobs, staging, token, home, tmp, say }: RenderJob): Promise<RenderResult> {
   const origin = new URL(state.base_url).origin;
-  const env: Record<string, string> = { DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS ?? 'disabled:' };
-  for (const k of ['PATH', 'HOME', 'TMPDIR', 'PLAYWRIGHT_BROWSERS_PATH']) if (process.env[k] !== undefined) env[k] = process.env[k] as string;
-  const browser = await chromium.launch({ env });
+  // Playwright makes its profile and artifacts folders under os.tmpdir() of this process, which reads TMPDIR
+  // when the browser is launched; point it at the run's tmp folder for the launch (review finding 2).
+  const savedTmp = process.env.TMPDIR;
+  process.env.TMPDIR = tmp;
+  let browser: PwBrowser;
+  try {
+    browser = await launch({ env: browserEnv({ home, tmp }) });
+  } finally {
+    if (savedTmp === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = savedTmp;
+  }
   const origins = new Set<string>();
   const offOrigin: string[] = [];
   const shots: Shot[] = [];
-  let bypassed = false;
+  let anyBypassed = false;
   try {
     for (const size of SIZES) {
       const mine = jobs.filter((j) => j.entry.size === size);
       if (mine.length === 0) continue;
       const s = mine[0] as Job;
-      const open = async (bypassCSP: boolean) => {
+      const open = async (bypassCSP: boolean): Promise<PwContext> => {
         const ctx = await browser.newContext({
           viewport: { width: s.width, height: s.height }, deviceScaleFactor: s.scale, isMobile: s.touch, hasTouch: s.touch,
           colorScheme: 'light', locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block', bypassCSP,
@@ -521,6 +576,7 @@ export const playwrightRender: Renderer = async ({ state, jobs, staging, token, 
         return ctx;
       };
       let ctx = await open(false);
+      let bypassed = false; // this context's own
       // The CSSOM probe, once per context, on the instance's home page.
       {
         const page = await ctx.newPage();
@@ -533,6 +589,7 @@ export const playwrightRender: Renderer = async ({ state, jobs, staging, token, 
           await ctx.close();
           ctx = await open(true);
           bypassed = true;
+          anyBypassed = true;
         }
       }
       for (const j of mine) {
@@ -584,8 +641,8 @@ export const playwrightRender: Renderer = async ({ state, jobs, staging, token, 
   } finally {
     await browser.close();
   }
-  return { shots, csp_bypassed: bypassed, origins: [...origins].sort(), off_origin: offOrigin };
-};
+  return { shots, csp_bypassed: anyBypassed, origins: [...origins].sort(), off_origin: offOrigin };
+}
 
 /** Polls until the document is complete, fonts and images are loaded and the layout signature holds for three polls. */
 async function settle(page: { evaluate: (s: string) => Promise<unknown> }, timeoutMs = 60_000): Promise<void> {
@@ -665,12 +722,15 @@ export function loadSet(path: string): CalibrationSet {
 }
 
 /** The header comment of set.yaml. */
-function header(csp: boolean, imageRoot: string): string {
+function header(csp: boolean, imageRoot: string, buildSha: string): string {
   return `# The calibration set of plan ui-quality-passes: the set half of contract C10. Owner: calibration-set.
 # Readers: calibration-run (judges it and picks the judge), every graded session (re-judges it), the scorecard.
 # Written by ${SCRIPT_REL} (\`make\`) from its PLAN table; do not edit by hand. Change the plan and run
 # it again against a look instance of the frozen seed (scripts/ui-sandbox.sh start --mode look). No model was
 # called to make it. Fixture data only.
+# Build: a re-make (or a verify) must start the instance with --build ${buildSha} (the build_sha below);
+# make refuses another build unless --rebuild-set is given, since every hash, and so every ui-designer
+# confirmation, would change.
 #
 # Image root: ${imageRoot}. \`image\` is relative to it. The images are regenerated, not committed; the
 # repeatability run (\`make-calibration.ts verify\`, against a second instance on the same port: the shell
@@ -717,7 +777,7 @@ export function renderSet(s: CalibrationSet): string {
     if (e.token) parts.push(`token: ${q(e.token)}`);
     return `  - { ${parts.join(', ')} }`;
   };
-  return `${header(s.csp_bypassed, s.image_root)}schema: 1
+  return `${header(s.csp_bypassed, s.image_root, s.build_sha)}schema: 1
 image_root: ${q(s.image_root)}
 seed_id: ${q(s.seed_id)}
 build_sha: ${q(s.build_sha)}
@@ -883,12 +943,12 @@ export function productionDeps(): Deps {
   };
 }
 
-interface Args { verb: 'make' | 'verify' | 'check'; state: string | null; root: string | null; set: string; designer: string; newToken: boolean; images: boolean }
+interface Args { verb: 'make' | 'verify' | 'check'; state: string | null; root: string | null; set: string; designer: string; newToken: boolean; rebuildSet: boolean; images: boolean }
 
 function parse(argv: readonly string[], repoRoot: string): Args {
   const verb = argv[0];
   if (verb !== 'make' && verb !== 'verify' && verb !== 'check') throw new Refusal('usage', 'the first argument is make, verify or check', EXIT.usage);
-  const a: Args = { verb, state: null, root: null, set: join(repoRoot, SET_REL), designer: join(repoRoot, DESIGNER_REL), newToken: false, images: true };
+  const a: Args = { verb, state: null, root: null, set: join(repoRoot, SET_REL), designer: join(repoRoot, DESIGNER_REL), newToken: false, rebuildSet: false, images: true };
   const seen = new Set<string>();
   for (let i = 1; i < argv.length; i++) {
     const k = argv[i] as string;
@@ -904,6 +964,7 @@ function parse(argv: readonly string[], repoRoot: string): Args {
     else if (k === '--set') a.set = val();
     else if (k === '--designer' && verb === 'check') a.designer = val();
     else if (k === '--new-token' && verb === 'make') a.newToken = true;
+    else if (k === '--rebuild-set' && verb === 'make') a.rebuildSet = true;
     else if (k === '--no-images' && verb === 'check') a.images = false;
     else throw new Refusal('usage', `unknown option ${k} for ${verb}`, EXIT.usage);
   }
@@ -937,6 +998,11 @@ async function run(argv: readonly string[], deps: Deps): Promise<number> {
   if (a.verb === 'verify' && existing && state.port !== existing.port) {
     throw new Refusal('port-differs', `the instance listens on ${state.port}, the set was made on ${existing.port}; the header prints the port, so start the second instance with --port ${existing.port}`);
   }
+  // Review finding 1: the build behind the set. Another build changes every hash and every ui-designer confirmation.
+  if (existing && state.build_sha !== existing.build_sha && !(a.verb === 'make' && a.rebuildSet)) {
+    const how = a.verb === 'make' ? '; to make the whole set again on another build (every image then needs a new ui-designer read), pass --rebuild-set' : '';
+    throw new Refusal('build-differs', `the instance serves build ${state.build_sha}, the set was made on ${existing.build_sha}; start the instance with --build ${existing.build_sha}${how}`);
+  }
   const jobs = resolveJobs(deps.repoRoot, state.seed_id);
   const oldToken = existing?.entries.find((e) => e.token !== undefined)?.token;
   const token = a.verb === 'make' && (a.newToken || oldToken === undefined) ? `uiqcal-${randomBytes(8).toString('hex')}` : (oldToken as string);
@@ -946,11 +1012,19 @@ async function run(argv: readonly string[], deps: Deps): Promise<number> {
   const staging = join(root, `.staging-${process.pid}`);
   rmSync(staging, { recursive: true, force: true });
   mkdirSync(staging, { mode: 0o700 });
+  // Review finding 2: the browser's HOME and TMPDIR (and Playwright's profile) live under the root, never in
+  // the caller's HOME or the system temp folder.
+  const browserDir = join(root, `.browser-${process.pid}`);
+  rmSync(browserDir, { recursive: true, force: true });
+  const home = join(browserDir, 'home');
+  const tmp = join(browserDir, 'tmp');
+  mkdirSync(home, { recursive: true, mode: 0o700 });
+  mkdirSync(tmp, { recursive: true, mode: 0o700 });
   let result: RenderResult;
   try {
     const startedAt = new Date().toISOString();
     try {
-      result = await deps.render({ state, jobs, staging, token, say: deps.say });
+      result = await deps.render({ state, jobs, staging, token, home, tmp, say: deps.say });
     } catch (e) {
       if (e instanceof Refusal) throw e;
       deps.say(`capture failed: ${(e as Error).message}`);
@@ -996,6 +1070,7 @@ async function run(argv: readonly string[], deps: Deps): Promise<number> {
     return EXIT.ok;
   } finally {
     rmSync(staging, { recursive: true, force: true });
+    rmSync(browserDir, { recursive: true, force: true });
   }
 }
 
