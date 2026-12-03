@@ -53,6 +53,7 @@ describe('thresholds.yaml (C9), first values', () => {
       check_sizes: {
         'check-1': ['phone', 'tablet', 'reflow', 'half-window'],
         'check-2': ['phone', 'tablet', 'tablet-landscape'],
+        'check-4': ['phone', 'tablet'],
         'check-5': ['phone', 'tablet'],
         'check-9': ['phone', 'tablet', 'half-window'],
         'check-10': ['phone', 'tablet', 'half-window'],

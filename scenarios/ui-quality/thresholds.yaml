@@ -8,7 +8,7 @@
 # A threshold whose value is null is not set yet: a test that needs it is skipped and listed with the
 # threshold's name, and a skipped test never counts as holding.
 # Where a check runs: at the sizes check_sizes gives for it ("check-<n>": C15 size ids); where this file
-# is silent (checks 3, 4, 6, 7 and 8), at every size the view's entry lists.
+# is silent (checks 3, 6, 7 and 8), at every size the view's entry lists.
 schema: 1
 source: design-discussion-3.5
 target_min_px: 44
@@ -26,6 +26,7 @@ exception_rules:
 check_sizes:
   check-1:  [phone, tablet, reflow, half-window]
   check-2:  [phone, tablet, tablet-landscape]
+  check-4:  [phone, tablet]
   check-5:  [phone, tablet]
   check-9:  [phone, tablet, half-window]
   check-10: [phone, tablet, half-window]

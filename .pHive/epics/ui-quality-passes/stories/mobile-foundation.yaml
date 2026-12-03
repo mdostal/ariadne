@@ -102,7 +102,9 @@ acceptance_criteria:
     ui/e2e/mobile/geometry.spec.ts run in the `phone` and `tablet` projects, then both hold on every view
     through shared selectors in globals.css, including form controls whose sizes are set in per-view files
     such as overview.css:27 (`.overview-field select`, 0.8rem and 1.75rem) and metric-tree.css:20
-    (`.mt-field select`); check 2 also holds at `tablet-landscape`, where C9's `check_sizes` runs it.
+    (`.mt-field select`); check 2 also holds at `tablet-landscape`, where C9's `check_sizes` runs it, except
+    where a check-2 failure belongs to a view story (`app-graph`, `state-detail`, `flow-detail`), whose
+    check-2 known-failure file stays and names the view story.
   - >-
     Given a check-3 failure whose cause is a text size in a per-view file a view story owns (the 0.7rem at
     metric-tree.css:53), when shared selectors cannot reach it, then this story does not edit that file, the
