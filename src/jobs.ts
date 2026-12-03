@@ -149,10 +149,13 @@ export function writeJobStatus(job: JobStatus): void {
   writePrivateAtomic(jobStatusPath(job.id), `${JSON.stringify(job, null, 2)}\n`);
 }
 
-/** Marks a ghost job failed/crashed and returns the new status (the caller passes a job isCrashed() accepted). */
-export function markCrashed(job: JobStatus, now = new Date()): JobStatus {
+/**
+ * Marks a ghost job failed/crashed and returns the new status (the caller passes a job isCrashed() or
+ * isStale() accepted, or one it knows to be orphaned and says why in `message`).
+ */
+export function markCrashed(job: JobStatus, now = new Date(), message?: string): JobStatus {
   const beat = Date.parse(job.heartbeatAt ?? job.startedAt ?? job.queuedAt);
-  const message = pidAlive(job.pid) && Number.isFinite(beat)
+  message ??= pidAlive(job.pid) && Number.isFinite(beat)
     ? `process ${job.pid} sent no heartbeat for ${Math.round((now.getTime() - beat) / 1000)} s`
     : `process ${job.pid ?? '(none)'} ended without a final status`;
   const next: JobStatus = { ...job, state: 'failed', finishedAt: now.toISOString(), error: { code: 'crashed', message } };

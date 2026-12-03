@@ -10,6 +10,7 @@ import { atlasPages } from './v2-atlas.ts';
 import { hangPages, hangRoutes as v2HangRoutes } from './v2-hang.ts';
 import { contrastPages } from './v2-contrast.ts';
 import { reloadPages } from './v2-reload.ts';
+import { stuckPages } from './v2-stuck.ts';
 
 /** What a dynamic page may read: its own request URL and the second listener's base URL. */
 export interface PageContext {
@@ -89,7 +90,7 @@ function joinRoutes<T>(...maps: Record<string, T>[]): Record<string, T> {
   return out;
 }
 
-export const htmlRoutes: HtmlRoutes = joinRoutes<HtmlBody>(v1, v2App, v2Policy, v2Probes, v2Epic2, depthPages, questPages, atlasPages, hangPages, contrastPages, reloadPages);
+export const htmlRoutes: HtmlRoutes = joinRoutes<HtmlBody>(v1, v2App, v2Policy, v2Probes, v2Epic2, depthPages, questPages, atlasPages, hangPages, contrastPages, reloadPages, stuckPages);
 /** Extra response headers per HTML route. */
 export const pageHeaders: PageHeaders = v2PolicyHeaders;
 export const assetRoutes: AssetRoutes = joinRoutes<Asset>(v2PolicyAssets, v2Epic2Assets);

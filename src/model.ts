@@ -220,6 +220,13 @@ export interface State {
    */
   depthCapped: boolean;
   screenshot: Screenshot | null;
+  /**
+   * Dead-page triage (2026-12-03), optional: why `screenshot` is null although screenshots are on (the
+   * route matches excludeRoutes, the capture failed, the page's renderer died or a step got stuck during
+   * it), or why the image covers less than usual (a viewport-height shot of a page holding a very tall
+   * run of text). Absent when there is nothing to say, and in snapshots taken before it.
+   */
+  screenshotNote?: string;
   landmarks: Landmark[] | null;
   stepMarkers: StepMarkers | null;
   styles: StyleSample | null;
@@ -356,6 +363,12 @@ export interface PageTimeout {
    * 'page': anything else on the page timed out while a state was explored.
    */
   kind: 'navigation' | 'screenshot' | 'page';
+  /**
+   * Dead-page triage (2026-12-03), optional: set when the page could not answer rather than took too
+   * long by its own timeout. 'crashed': its renderer died; 'closed': it closed by itself; 'stuck': a
+   * page call did not settle within the crawler's step bound. Absent for a timeout or a network failure.
+   */
+  cause?: 'crashed' | 'closed' | 'stuck';
   /** The state being reached, recorded or explored (null: none yet). */
   stateId: string | null;
   /** The edge's action label when an action was being replayed or performed, else null. */

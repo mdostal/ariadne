@@ -175,7 +175,9 @@ test('t-042: a screenshot that times out on a very tall page does not hold the n
   const calibration = `T ${T} ms, CAP ${CAP} ms, NAV ${NAV} ms`;
   const lines: string[] = [];
   const { graph } = await new Crawler({
-    ...full, config: cfgFor(fx, dir, 'v2/hang/shot/', NAV), captureTimeoutMs: CAP, log: (m) => lines.push(`${new Date().toISOString().slice(11, 23)} ${m}`),
+    // Infinity: the long read is still shot full page (by default a run of text this tall gets a
+    // viewport-height shot, dead-page triage), so its capture is the slow one this test needs.
+    ...full, config: cfgFor(fx, dir, 'v2/hang/shot/', NAV), captureTimeoutMs: CAP, screenshotTextBlockMaxPx: Infinity, log: (m) => lines.push(`${new Date().toISOString().slice(11, 23)} ${m}`),
   }).run();
   const s = graph.snapshot;
   assert.equal(s.status, 'complete', `${s.status}: ${s.stopReason}`);

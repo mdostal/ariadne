@@ -768,6 +768,9 @@ function fakePage(over: {
     frames: () => (over.frames ? over.frames(phase(), main).map((f) => ({ locator, ...f })) : [main]),
     context: () => ({ newCDPSession: async () => session }),
     screenshot: () => { calls.push('screenshot'); return over.screenshot ? over.screenshot() : Promise.resolve(Buffer.alloc(0)); },
+    // The capture's guard listens for the renderer dying and the page closing (dead-page triage); this page does neither.
+    on: () => {},
+    off: () => {},
   } as unknown as Page;
   return { page, calls };
 }

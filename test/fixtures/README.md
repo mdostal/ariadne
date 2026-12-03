@@ -45,6 +45,10 @@ other section is `/depth` (depth-semantics-best-first), which nothing links to: 
 And for `/v2/contrast/` (the contrast pass, merged from main, which had planted its theme script, fine
 print and required field on the v1 pages): crawls start at `<fixture>/v2/contrast/`.
 
+And for `/v2/stuck/` (dead-page triage, 2026-12-03, a page that dies or wedges under the crawler):
+crawls start at `<fixture>/v2/stuck/` or `<fixture>/v2/stuck/freezer`; `<fixture>/v2/stuck/long-text`
+is loaded on its own.
+
 And for `/v2/reload/` (triage t-056, a page that reloads itself under the crawler): crawls start at
 `<fixture>/v2/reload/` or `<fixture>/v2/reload/loop/`; and for its `/v2/reload/swap/` pages (review
 of t-056, a control that differs from build to build) at `<fixture>/v2/reload/swap/`,
@@ -164,6 +168,10 @@ or `<fixture>/v2/reload/swap/tray/`.
 | `/v2/atlas/centre/delta` | html | place "Centre delta": link "Up to Centre", form submit "Add pin" (POST /v2/atlas/pins, never pressed) | flow-suggester |
 | `/v2/atlas/harbor` | html | leaf region "Harbor region": link "Atlas hub" only (the hub's unexplored entry the 25-state betweenness pass suggests) | flow-suggester |
 | `/v2/atlas/st*r` | html | leaf region "Star region": link "Atlas hub" only (its route holds '*': a betweenness-entry the suggester skips, SEC MOD-9) | flow-suggester |
+| `/v2/stuck/` | html | stuck hub (dead-page triage): nav "Stuck" with links Freezer and Calm; reachable only as startUrl `<fixture>/v2/stuck/`; tests kill the renderer through the crawler's test hooks | crawler-dead-page tests |
+| `/v2/stuck/freezer` | html | "Freezer": link "Stuck hub", button "Freeze" that asks for /v2/stuck/froze (404; it tells a test the freeze is under way) and then runs a script that never yields, so no page call is answered again | crawler-dead-page tests |
+| `/v2/stuck/calm` | html | "Calm": link "Stuck hub" | crawler-dead-page tests |
+| `/v2/stuck/long-text` | html | "Long text": one text node about 27,000 px tall (1,500 lines of 18 px), shot at viewport height | crawler-dead-page tests |
 | `/v2/hang/` | html | hang hub (t-042): nav "Hang" with links Docs, Flaky, Guide, Notes, Never loads; reachable only as startUrl `<fixture>/v2/hang/` | crawler-timeouts tests |
 | `/v2/hang/guide` | html | "Guide": link "Hang hub", link "Part two" to /v2/hang/guide/part-2 | crawler-timeouts tests |
 | `/v2/hang/guide/part-2` | html | "Guide part two": link "Hang hub" (explored after the hub's failures) | crawler-timeouts tests |

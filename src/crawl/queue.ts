@@ -34,7 +34,7 @@ import { ConfigError, type CrawlConfig, type PolitenessConfig, type ResolvedView
 import { canonicalCrawlArgv, crawlConfigFor, parseCrawlArgv, type CrawlArgs } from '../cli/crawl-args.ts';
 import {
   cancelJob, cancelRequested, createJobStatus, heartbeat, isStale, JobLog, jobCancelPath, jobLogPath, jobStatusPath, markCrashed, newJobId,
-  newJobStatus, updateJob, type AppVersionRecord, type JobErrorCode, type JobStatus,
+  newJobStatus, pidAlive, updateJob, type AppVersionRecord, type JobErrorCode, type JobStatus,
 } from '../jobs.ts';
 import type { AppVersionChange } from '../model.ts';
 import { acquireLock, acquireLockHandle, LockError, waitForLoad, type LockHandle } from '../lock.ts';
@@ -211,6 +211,28 @@ export function addJob(fields: Omit<QueueJob, 'jobVersion' | 'id' | 'createdAt'>
   }
 }
 
+/** The kinds the run queue owns: only its worker ever runs them. */
+function isQueueKind(kind: JobStatus['kind']): boolean {
+  return kind === 'crawl-set-chunk' || kind === 'exemplar-batch';
+}
+
+/**
+ * Dead-page triage (2026-12-03): a queued-kind job that says 'running' although the process it names
+ * is gone. Only the worker runs these jobs, and it writes a final status at the end of every cycle; a
+ * worker that was killed (SIGKILL after a hang) leaves 'running' behind with a heartbeat that is fresh
+ * for another 120 s (isCrashed), and `queue list` showed it running until then. A dead pid is enough
+ * here: nothing else could still finish the job.
+ */
+export function isOrphaned(s: JobStatus): boolean {
+  return s.state === 'running' && isQueueKind(s.kind) && !pidAlive(s.pid);
+}
+
+/** A status as `queue list`, `queue rm` and the worker must see it: a stale or orphaned running job marked failed/crashed first. */
+function reconciled(s: JobStatus): JobStatus {
+  if (isOrphaned(s)) return markCrashed(s, new Date(), `worker process ${s.pid ?? '(none)'} ended without a final status (cycle ${s.cycle})`);
+  return isStale(s) ? markCrashed(s) : s;
+}
+
 /** One row of `queue list`: a job's status and its QueueJob (null when the file is missing or refused). */
 export interface QueueEntry { status: JobStatus; job: QueueJob | null; problem: string | null }
 
@@ -219,8 +241,8 @@ export function listQueue(): QueueEntry[] {
   const home = ariadneHome();
   const out: QueueEntry[] = [];
   for (const s of listJobsIn(home)) {
-    if (s.kind !== 'crawl-set-chunk' && s.kind !== 'exemplar-batch') continue;
-    const status = isStale(s) ? markCrashed(s) : s;
+    if (!isQueueKind(s.kind)) continue;
+    const status = reconciled(s);
     try {
       out.push({ status, job: readQueueJob(status.id), problem: null });
     } catch (e) {
@@ -245,7 +267,7 @@ export class QueueError extends Error {
 export function removeJob(id: string): JobStatus {
   const status = isJobId(id) ? loadJobIn(ariadneHome(), id) : null;
   if (!status || (status.kind !== 'crawl-set-chunk' && status.kind !== 'exemplar-batch')) throw new QueueError('not-found', `No queued job ${JSON.stringify(String(id).slice(0, 80))}`);
-  const current = isStale(status) ? markCrashed(status) : status;
+  const current = reconciled(status);
   if (current.state === 'running') throw new QueueError('running', `Job ${id} is running; cancel it with \`ariadne jobs cancel ${id}\``);
   const final = current.state === 'queued' ? cancelJob(current) : current;
   for (const p of [queueJobPath(id), jobStatusPath(id), jobCancelPath(id), jobLogPath(id), `${jobLogPath(id)}.1`]) rmSync(p, { force: true });
@@ -468,11 +490,19 @@ export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
   o.signal?.addEventListener('abort', onSignal);
   if (o.signal?.aborted) signalled = true;
   try {
-    for (const s of listJobsIn(home)) if (isStale(s)) markCrashed(s); // SEC MIN-2 / C9 crash rule, at worker start
+    // SEC MIN-2 / C9 crash rule, at worker start. This worker holds worker.lock, so no other worker
+    // runs: a queued-kind job that says 'running' was left by a worker that died (dead-page triage),
+    // whatever its heartbeat or its pid (a reused pid looks alive). It is marked failed/crashed now.
+    for (const s of listJobsIn(home)) {
+      if (s.state === 'running' && isQueueKind(s.kind) && s.pid !== process.pid) {
+        const marked = markCrashed(s, new Date(), `worker process ${s.pid ?? '(none)'} ended without a final status (cycle ${s.cycle}); found when a worker started`);
+        log(`job ${s.id}: ${marked.error!.message}; marked failed`);
+      } else if (isStale(s)) markCrashed(s);
+    }
     for (;;) {
       if (signalled) break;
       if (o.maxCycles !== undefined && result.cycles.length >= o.maxCycles) break;
-      const statuses = listJobsIn(home).map((s) => (isStale(s) ? markCrashed(s) : s));
+      const statuses = listJobsIn(home).map(reconciled);
       const now = Date.now();
       const next = pickNext(statuses, undefined, now);
       if (next === null) {
@@ -662,6 +692,9 @@ export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
         written = updateJob(id, { ...base, state: final.state, finishedAt: now, exitCode: final.state === 'done' ? 0 : final.exitCode ?? 1, error: final.error });
         line(`cycle ${cycle} done; job ${final.state}${final.error ? ` (${final.error.code}: ${final.error.message})` : ''}`);
       }
+      // Dead-page triage: the worker log says when a job ends badly, not only the job's own log.
+      if (written.state === 'failed') log(`job ${id}: cycle ${cycle} failed (${written.error?.code ?? 'internal'}): ${written.error?.message ?? 'no message'}`);
+      else if (written.state === 'cancelled') log(`job ${id}: cycle ${cycle} cancelled`);
       result.cycles.push({ id, cycle, member: written.member, state: written.state });
       return 'ran';
     } catch (e) {

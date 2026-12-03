@@ -276,6 +276,22 @@ Planner ruling (same day): the name rule is kept off ordinary first presses, whe
 changes between the collect and the press would cost the control, and on retries, repeats and replays
 names are compared without their numbers ("Inbox (3)" is "Inbox (12)"). The risk check stays on
 every press.
+Dead-page triage (2026-12-03): a full-mode tablet session hung for good on flayr's /docs/ai-assistants.
+The page's renderer was gone, and the crawler waited on the screenshot's mask check, a raw DevTools
+send (DOM.getDocument) that never answers once its renderer is dead; every Playwright page call
+settles then ("Target crashed"), but a CDP session send does not. Stop, cancel and the session limit
+were flags read between steps, and the worker's own SIGTERM handler only asked for a stop, so none of
+them ended it. Every page call is now raced against the page dying, a bound (its own timeout plus
+15 s, or 60 s) and a stop; a page that dies (`crashed`), closes by itself while the browser is up
+(`closed`, which amends "a closed page stays an error" above), or wedges (`stuck`) is a page timeout
+with that `cause`, so the t-042 rules apply: the state is kept or stays queued, a fresh page is
+opened, 3 attempts then given up. A fresh page that does not open ends the session `interrupted`
+(resumable, nothing charged). A stop or the session limit during a step cuts it within 250 ms. A run
+of text taller than 16000 px gets a viewport-height shot (graph-schema.md, "Very tall text"); the
+renderer's minutes on such a capture are the likeliest reason it was terminated, not proven. The
+queue marks a job left `running` by a dead worker failed when a worker starts or the queue is
+listed, and logs a line for every failed cycle. SIGTERM still re-queues the job (resumable, as
+decided for the run queue): it ends `queued`, never `running`.
 
 **Amended 2026-11-23 (measure jobs, ui-measure-action).** Measure registers a job and never locks.
 `ariadne measure --background` writes a `kind: 'measure'` JobStatus in `ARIADNE_HOME/jobs` and runs

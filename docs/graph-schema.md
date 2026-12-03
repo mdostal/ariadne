@@ -29,6 +29,11 @@ new state, a snapshot taken before the merge has neither key, and every reader m
 absence. No existing field was renamed or retyped, so the version is still 2. The owner is asked to
 confirm this in the merge PR.
 
+**A second one: `State.screenshotNote`** (dead-page triage, 2026-12-03). Optional, not nullable, and
+absent on most states: it says why a state's image is missing or covers less than the page (below).
+It is in `graph.json` and `checkpoint.json` only, not in `graph.sqlite`. Every reader must accept its
+absence. The version is still 2.
+
 ## JSON
 
 ```jsonc
@@ -159,11 +164,12 @@ timeouts; its `attempts` count both.
 #### Page timeouts (t-042)
 
 A page that does not load, or a screenshot that does not finish, costs one state or edge, never the
-session. **PageTimeout** is `{ kind, stateId, action, url, at, message }`:
+session. **PageTimeout** is `{ kind, cause?, stateId, action, url, at, message }`:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `kind` | `'navigation' \| 'screenshot' \| 'page'` | `navigation`: loading a state's entry URL, a replayed or performed `navigate` action, or the start page for a version check timed out, failed at the network level (`net::ERR_*` other than our own `ERR_BLOCKED_BY_CLIENT`, or a crashed page) or was interrupted by another navigation (Playwright's `Navigation to "<url>" is interrupted by another navigation to "<url>"`, a load the old page still had pending). `screenshot`: the state's capture timed out (30 s); the state is kept with `screenshot: null`. `page`: any other page timeout while a state was explored; its exploration ends there. |
+| `kind` | `'navigation' \| 'screenshot' \| 'page'` | `navigation`: loading a state's entry URL, a replayed or performed `navigate` action, or the start page for a version check timed out, failed at the network level (`net::ERR_*` other than our own `ERR_BLOCKED_BY_CLIENT`, or a crashed page) or was interrupted by another navigation (Playwright's `Navigation to "<url>" is interrupted by another navigation to "<url>"`, a load the old page still had pending). `screenshot`: the state's capture timed out (30 s), or its page died or wedged during it; the state is kept with `screenshot: null` and a `screenshotNote`. `page`: any other page timeout while a state was explored, or the page died or wedged then; its exploration ends there. |
+| `cause` | `'crashed' \| 'closed' \| 'stuck'`, optional | Set when the page itself failed, not a load: `crashed`, its renderer died; `closed`, it closed by itself; `stuck`, a page call with no timeout of its own did not settle within 60 s (`PAGE_STEP_TIMEOUT_MS`). Absent for an ordinary timeout. |
 | `stateId` | `string \| null` | The state being reached, recorded or explored (for a replayed action, its source state). |
 | `action` | `string \| null` | The edge's action label for a replayed or performed action (`"app version check"` for the start-page version check), else `null`. |
 | `url` | `string` | The URL being loaded, or the page's URL. |
@@ -178,6 +184,20 @@ next navigation waits for it: on flayr a 30 s capture timeout on a 54,566 px pag
 30 s `page.goto` timeout on the same page. A page still closing when the fresh one opens (after
 10 s) is left out of the popup and new-tab accounting and its events are ignored, so its aborted
 navigations never become edges.
+
+**Dead or stuck pages (dead-page triage, 2026-12-03).** Every call the crawler awaits on the page,
+an element of it or a DevTools session to it is raced against three things: the page dying (its
+renderer crashed or it closed), a bound (the call's own timeout plus 15 s, or 60 s,
+`PAGE_STEP_TIMEOUT_MS`, for a call that has none), and a stop. A raw DevTools send to a page whose
+renderer is gone never answers, and on flayr one (the screenshot's mask check) held a session for
+good, past the session limit, a cancel and SIGTERM. Now a page that dies or wedges ends that step as
+a page timeout with its `cause`: the state being recorded is kept with what was collected (a capture
+leaves `screenshot: null` and a `screenshotNote`), the state being explored stays queued, and the
+crawl goes on in a fresh page. A fresh page that cannot be opened ends the session `interrupted`
+(`page recovery failed after ...: ... (resume to continue)`) with a valid checkpoint. A stop request,
+the session limit or the time budget arriving during a step ends the session within about a second
+(`PAUSE_SLICE_MS`): the state being explored stays at the head of the frontier with its untried
+actions, the checkpoint is written, and the session-end app version check is skipped.
 
 Reaching a state tries its entry URL twice, then replays the action that first led to it. A replay
 that works clears the entry URL only when a try loaded another state or the URL is blocked; tries
@@ -439,6 +459,7 @@ setting.
 | `actionsCapped` | Candidate actions skipped by `maxActionsPerState`. | v1 |
 | `depthCapped` | `boolean`, never null. True when bounded mode's `maxDepth` stopped expansion of the state: the crawler reached it and recorded its controls and blocked edges, but tried none of its actions. False otherwise, and false on a state that is new or was unreachable. Set on the state's `depth` when it was explored; a later shorter path lowers `depth` but never clears `depthCapped` (the state is not re-explored, so it was never expanded). Never set in `full` or `flows` mode, where `maxDepth` is only a priority penalty. | `schema-v2-contract` (1a). `depth-semantics-best-first` (2a) keeps it correct per mode. |
 | `screenshot` | `Screenshot \| null`: the full-page shot of the state. `null` when screenshots are off, the state's route matches `excludeRoutes`, or the capture failed (the crawl goes on); then there is no image file for the state either. | `screenshot-capture` (1a) |
+| `screenshotNote` | Optional `string`: why `screenshot` is `null` or covers less than the page, when the crawler knows. The capture's first error line when it failed or was cut off (`the page's renderer died during the mask check`, `the screenshot did not settle within 60 s`, ...), `its route matches excludeRoutes`, or `shot at viewport height: the page holds a <n> px run of text, above the 16000 px a full-page shot may hold`. Absent otherwise, and on every state of an older snapshot. Not in `graph.sqlite`. | dead-page triage (2026-12-03) |
 | `landmarks` | `Landmark[] \| null`: the ARIA landmarks on the screen, non-hidden only, in document order. `Control.landmark` and `Control.navLandmark` index into this array. Always an array (possibly `[]`) from the collector; `null` only in snapshots taken before it reported landmarks. Detection rules: [Structure facts](#structure-facts-collector-rules). | `collector-structure-facts` (1b) |
 | `stepMarkers` | `StepMarkers \| null`: signs that the screen is one step of a sequence. Always an object from the collector; `null` only in snapshots taken before it reported them. | `collector-structure-facts` (1b) |
 | `styles` | `StyleSample \| null`: computed style values in use. | Epic 2 (5b) |
@@ -487,6 +508,16 @@ How a shot is taken (`src/crawl/screenshot.ts`):
   CSS animations are finished or stopped for the shot (`animations: 'disabled'`).
 - **Height cap.** The image is at most `screenshots.maxHeightPx` high (default 32000; it cannot be
   switched off) and at most 16383 px wide. A larger page is cut from the top-left corner.
+- **Very tall text.** A full-page shot makes the browser lay out the whole document at once, and its
+  cost grows with the height of the tallest single run of text, not with the cut: a 27,000 px
+  `<pre>` took minutes of renderer time on this host. Before the shot the crawler measures the
+  tallest text node of 200 characters or more (its line boxes, at most 20,000 nodes read). Above
+  16000 px (`FULL_PAGE_TEXT_BLOCK_MAX_PX`) the state is shot at viewport height only, from the top
+  of the document, and gets a `screenshotNote` saying so; `kind` and `format` are unchanged and the
+  cut is derivable as above. Such a page scrolled away from its top gets no image.
+- **Bounded steps.** Every step of the capture is raced against the page dying and a bound (the
+  shot: its 30 s timeout plus 5 s; every other step 60 s). A capture the crawler gave up on writes
+  nothing, so a state recorded without an image never gets one later.
 - **Masks.** These are painted over in solid `#FF00FF`, in every frame and every open shadow
   root: `input[type=password]`, `[autocomplete~=current-password]`, `[autocomplete~=new-password]`,
   `[autocomplete~=one-time-code]` and `[autocomplete^=cc-]` (always on, no config removes them);
