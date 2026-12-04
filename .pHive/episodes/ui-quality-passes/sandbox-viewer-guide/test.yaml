@@ -1,0 +1,45 @@
+step_id: test
+status: completed
+timestamp: "2026-12-04T00:20:00Z"
+tested_at: 4a8ab68152862f39dfe70a25ba474eac157a75b6
+base: 9f8efd1 (feat/ui-quality-passes; the two story commits rebased onto it without conflict)
+artifacts:
+  - test/ui-sandbox-viewer-guide.test.ts
+  - test/ui-sandbox.test.ts
+  - test/ui-quality-capture.test.ts
+  - /pantheon/scratch/ariadne/ui-quality/captures/4a8ab68152862f39dfe70a25ba474eac157a75b6/index.json
+  - /pantheon/scratch/ariadne/ui-sandbox/derived/88105fd51c50c4f3bea731cec38141bd0bb05b082609038afc00e3de7708891d/4a8ab68152862f39dfe70a25ba474eac157a75b6/derived.json
+metric:
+  name: capture.views_captured
+  value: 18
+  how: "distinct view values among the images of the fresh root's index.json (decision 24): 18, 436 images, 436 from the manifest"
+commands:
+  # every command through /pantheon/scratch/ariadne/execute/lane-env.sh ui; load is the 1/5/15-minute average at the start
+  - {cmd: "npm run typecheck", exit: 0}
+  - {cmd: "npm --prefix ui run typecheck", exit: 0}
+  - {cmd: "node --import tsx --test test/ui-sandbox-viewer-guide.test.ts", exit: 0, tests: 9, pass: 9, load: "16.77 19.58 32.18"}
+  - {cmd: "node --import tsx --test test/ui-sandbox.test.ts", exit: 0, tests: 167, pass: 167, load: "15.68 19.15 31.77"}
+  - {cmd: "node --import tsx --test test/ui-quality-capture.test.ts", exit: 0, tests: 38, pass: 38, load: "11.58 14.36 25.27"}
+  - {cmd: "node --import tsx --test test/ui-sandbox-seed.test.ts", exit: 0, tests: 32, pass: 32, load: "9.99 13.77 24.78"}
+  - {cmd: "node --import tsx --test test/ui-sandbox-build.test.ts", exit: 0, tests: 20, pass: 20, load: "10.36 13.62 24.50"}
+  - {cmd: "node --import tsx --test test/ui-sandbox-config.test.ts", exit: 0, tests: 51, pass: 51, load: "9.65 11.92 21.16"}
+  - {cmd: "node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, tests: 12, pass: 12}
+  - {cmd: "node --import tsx --test test/ui-quality-calibration.test.ts", exit: 0, tests: 45, pass: 45}
+  - {cmd: "scripts/ui-sandbox.sh build", exit: 0, note: "builds/4a8ab68 in 24 s", load: "9.27 11.64 20.77"}
+  - {cmd: "scripts/ui-sandbox.sh seed", exit: 0, note: "seed verifies as 88105fd5; chart site of seedapp-signed-out-desktop-20261202T093016Z and the guide client kept in derived/88105fd5.../4a8ab68.../ (2 s)", load: "8.55 11.28 20.41"}
+  - {cmd: "scripts/ui-sandbox.sh seed (again)", exit: 0, note: "the derived folder verifies; nothing to do; same seed id"}
+  - {cmd: "HOSTNAME=0.0.0.0 HOST=0.0.0.0 scripts/ui-sandbox.sh start --with-viewer-guide", exit: 0, note: "i-3310 look/deny-all/fixture; viewer_url :3314, guide_url :3316, guide_host_url :3317", load: "9.36 11.31 20.28"}
+  - {cmd: "playwright hand check (scratch views.mjs): goto viewer_url/, viewer_url/table/, guide_host_url/ at desktop 1440x900 and phone 390x844@2 touch", exit: 0, note: "graph: ariadneViewer up, #table-view hidden; /table/: #table-view shown, 20 rows, Table pressed; host page: [data-ariadne-guide=card] visible 'Step 1 of 2 Click “Open menu” button (top left)'", load: "13.31 12.04 20.23"}
+  - {cmd: "instanceHash(i-3310) after the views", exit: 0, note: "3ffe5843... equals state.json content_sha256 (SEC MAJ-2)"}
+  - {cmd: "capture.ts --state i-3310/state.json --simman /pantheon/code/worktrees/simman/pin-b260b74", exit: 0, note: "218 scenarios for 18 views, 0 already listed; 436 stored of 436, 0 failed; 1 page state skipped (job.running, clock: restamped); 18 min 31 s", load: "16.38 12.93 20.26"}
+  - {cmd: "verify script (scratch verify.mts) on the fresh root", exit: 0, note: "every C5 key plus stable_content_sha256 (e33b371e...) and goto_queries; build 4a8ab68, simman b260b746 = pin, seed = HEAD seed.id, manifest sha matches; 18 views, 436 images, 436 verified, 0 size problems, 0 mode problems; viewer-graph, viewer-table, guide-card each desktop and phone, viewport and full (12); 5c08eca root untouched (424 images verify, 15 views, index sha256 ac558674...); instance hash unchanged after the capture"}
+  - {cmd: "scripts/ui-sandbox.sh stop i-3310/state.json", exit: 0, note: "the 6 pids of group 1288306 gone; 3310, 3314, 3316, 3317 and the fixture's two ephemeral ports free; state.json deleted; 0 processes whose environment names i-3310"}
+  - {cmd: "scripts/env.sh node scripts/test-shard.mjs 1/3", exit: 1, tests: 491, pass: 491, fail: 0, load: "15.07 18.34 16.77", note: "exit 1 from the posttest check-tmp-spill only: 5 empty /tmp/playwright-artifacts-* (15:16-15:44 local) during the run; lane-ui4's test:e2e (TMPDIR set) and a crawler-lane shard were running then"}
+  - {cmd: "scripts/env.sh node scripts/test-shard.mjs 2/3", exit: 0, tests: 753, pass: 753, fail: 0, load: "12.92 14.38 15.68", note: "check-sandbox-home empty, check-tmp-spill clean"}
+  - {cmd: "scripts/env.sh node scripts/test-shard.mjs 3/3", exit: 0, tests: 451, pass: 450, fail: 0, skipped: 1, load: "7.06 7.55 9.11", note: "skip is t-042's own host-speed skip; check-sandbox-home empty, check-tmp-spill clean"}
+  - {cmd: "scripts/env.sh node scripts/test-shard.mjs 1/3 (rerun)", exit: 1, tests: 491, pass: 491, fail: 0, load: "13.39 11.22 9.89", note: "again exit 1 from check-tmp-spill only (empty /tmp/playwright-artifacts-* at 17:08 and 17:45 local)"}
+  - {cmd: "each shard-1 file that launches a browser, plus ui-sandbox-build, alone between check-tmp-spill start and check", exit: 0, note: "breakpoints 44/44, chart 11/11, contrast 12/12, guide-client-quality 9/9, guide 12/12, read-sets 19/19, ui-quality-manifest 57/57, ui-sandbox-build 20/20; spill check exit 0 after every one: the /tmp entries are not this lane's (left in place)"}
+notes:
+  - "Unit suite: 90 files, 1695 tests, 1694 pass, 0 fail, 1 skipped, across the three shards at 4a8ab68."
+  - "Decision 25 (3) gives checks 2 and 3 on viewer and guide views to the viewer-guide family, which is story viewer-guide-checks (C8 family viewer-guide; its design decision names check-2 and check-3), not this story; geometry.spec.ts already registers kind: route only. Nothing changed here for it."
+  - "The pre-rebase capture root captures/83a0ff88... and derived/88105fd5.../83a0ff88... (a commit no longer on the branch) are left for the orchestrator; nothing was added to the 5c08eca root."
