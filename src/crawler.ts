@@ -7,7 +7,7 @@
 // `full` with flowsFirst runs a flows phase first (CheckpointV2.phase 'flows' -> 'full').
 // Every mode runs the flow suggester (src/measure/suggest.ts) on each new state: it only reads what
 // was captured, and the crawler is the single writer of runs/<id>/suggestions.json (C6).
-import { readFileSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, existsSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   devices, errors, request as apiRequest, type APIRequestContext, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type JSHandle, type Page, type WebSocketRoute,
@@ -35,8 +35,9 @@ import {
   GUARD_BINDING, guardScript, newTunnelSecret, proxyArgs, responsePhrase, startBlackhole, startTunnel, TUNNEL_USER, tunnelOrigins, withoutUnroutedHeaders, type LocalProxy,
 } from './crawl/unrouted.ts';
 import { frameLabel, RelayRegistry, relaySocket, wsGuard } from './crawl/ws-relay.ts';
+import { pathPattern, requestKey, Tally } from './crawl/egress-log.ts';
 import {
-  CLERK_STATE_SCRIPT, ClerkKeyError, discoverClerkDevInstance, isClerkEnvironmentTouch, isClerkHandshake, orgViolation, redactSecrets, resolveSignIn,
+  CLERK_STATE_SCRIPT, ClerkKeyError, discoverClerkDevInstance, isClerkEnvironmentTouch, isClerkHandshake, noClerkPathRe, orgViolation, redactSecrets, resolveSignIn,
   SIGN_IN_DEFAULTS, type ClerkDevInstance, type ClerkLiveState, type OrgGuardConfig,
 } from './clerk.ts';
 import { pinCitation } from './pin.ts';
@@ -59,7 +60,7 @@ import {
 import { isNearDuplicate, signatureOf, signatureParts, type SignatureParts } from './signature.ts';
 import { encodeJsonWithin, JsonSizeError, MAX_JSON_CHARS, SIZE_CEILING_FRACTION, writeFileAtomic, writeGraphJson, writeGraphSqlite } from './store.ts';
 import { waitForLoad } from './lock.ts';
-import { confine, ensurePrivateDir, runsRoot } from './paths.ts';
+import { confine, crawlRunsRoot, ensurePrivateDir, runsRoot } from './paths.ts';
 
 const COLLECT_SRC = readFileSync(new URL('./browser/collect.js', import.meta.url), 'utf8').trim();
 const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
@@ -229,8 +230,7 @@ export function pickNextToExplore(order: readonly string[], retryTurn: ReadonlyM
 export const PAGE_TIMEOUT_LOG_MAX = 200;
 /** How long the page a timeout left behind may take to close before the fresh page is used anyway. */
 const PAGE_CLOSE_WAIT_MS = 10_000;
-/** Distinct `METHOD host` keys kept per session (the rest count as "(other)"), and how many the log names. */
-const EGRESS_KEYS_MAX = 200;
+/** How many keys of each closing tally (sent writes, sent reads, refused) the log names (src/crawl/egress-log.ts). */
 const EGRESS_LOG_MAX = 30;
 
 /**
@@ -598,8 +598,16 @@ export class Crawler {
   private authStopped = false;
   /** D16 (review finding 1): what the live guard saw on each settled page, until the page is recorded (addState). */
   private authChecks = new WeakMap<RawPage, NonNullable<State['authCheck']>>();
-  /** Requests the browser-wide Fetch session let go, by `METHOD host` (never a path), for the session's last log line. */
-  private egress = new Map<string, number>();
+  /**
+   * Round-2 review N5: what left the browser this session (the browser-wide Fetch session's let-go
+   * requests and the writes sent from Node for the page), by `METHOD host/path pattern`, writes and
+   * reads apart; what was refused (every stats.blockedRequests of the session), by why and the same
+   * key; and the actions safety.webSocketAllowActions let through, by name. Log-only (egressSummary).
+   */
+  private egressWrites = new Tally();
+  private egressReads = new Tally();
+  private refused = new Tally();
+  private allowedActions = new Tally();
   /** D16 (review finding 3): the WebSocket relays this session opened (closed on navigation, page or context close, and at the end). */
   private relays = new RelayRegistry();
   private wsRules: ReturnType<typeof wsGuard> | null = null;
@@ -1142,10 +1150,10 @@ export class Crawler {
    * Runs only as the page's routeWebSocket handler; nothing here is awaited by the session.
    */
   private async onPageSocket(page: Page, ws: WebSocketRoute): Promise<void> {
-    const wsRules = (this.wsRules ??= wsGuard(this.cfg.safety.webSocketBlock));
+    const wsRules = (this.wsRules ??= wsGuard(this.cfg.safety.webSocketBlock, this.cfg.safety.webSocketAllowActions));
     const rule = wsRules.match(ws.url());
     if (rule === null) {
-      this.countBlocked();
+      this.countRefused(`ws closed (no webSocketBlock rule): ${requestKey('WS', ws.url())}`);
       if (this.graph) this.wsCounts().closed++;
       void ws.close({ code: 1008, reason: 'blocked by the crawler' }).catch(() => {});
       return;
@@ -1155,8 +1163,14 @@ export class Crawler {
       rule, guard: wsRules, origin: this.startOrigin, userAgent: this.userAgent, loopbackCrawl, counts: this.wsCounts(),
       registry: this.relays, owner: page, resolve: this.opts.wsResolve,
       onDrop: (why, frame) => {
-        this.countBlocked();
-        this.log(`  ws: dropped ${frameLabel(frame)} on ${new URL(ws.url()).host} (${why})`);
+        const host = new URL(ws.url()).host;
+        this.countRefused(`ws frame dropped: ${redactSecrets(frameLabel(frame))} on ${host}`);
+        this.log(`  ws: dropped ${frameLabel(frame)} on ${host} (${why})`);
+      },
+      onAllowedAction: (name) => {
+        const host = new URL(ws.url()).host;
+        if (this.graph) this.allowedActions.add(`Action ${name} on ${host}`);
+        this.log(`  ws: let through Action ${name} on ${host} (safety.webSocketAllowActions)`);
       },
       log: (m) => this.log(m),
     }).catch((e) => {
@@ -1183,9 +1197,22 @@ export class Crawler {
     this.tunnel = null;
   }
 
-  /** A request kind blocked outside the route layer (D3): counted like the route layer's aborts. */
-  private countBlocked = (): void => {
-    if (this.graph) this.stats.blockedRequests++;
+  /**
+   * One refused request, socket, frame or header (stats.blockedRequests), attributed for the session's
+   * closing log lines (round-2 review N5): `what` is a short why and a key with no query or id
+   * (requestKey, pathPattern).
+   */
+  private countRefused(what: string): void {
+    if (!this.graph) return;
+    this.stats.blockedRequests++;
+    this.refused.add(what);
+  }
+
+  /** What the page guard (src/browser/guard.js) refused in the page, through its binding: (kind, url). Both are the page's: sanitized. */
+  private guardRefused = (_source: unknown, kind: unknown, url: unknown): void => {
+    const k = typeof kind === 'string' && /^[a-z-]{1,30}$/.test(kind) ? kind : '?';
+    const where = typeof url === 'string' && url ? pathPattern(url) : null;
+    this.countRefused(`page guard: ${k}${where ? ` ${where}` : ''}`);
   };
 
   /**
@@ -1193,13 +1220,20 @@ export class Crawler {
    * a non-GET/HEAD/OPTIONS request outside mutatingAllowPatterns. The route layer and the
    * browser-wide Fetch session apply exactly this rule.
    */
-  private requestBlock(url: string, method: string): string | null {
+  private requestBlock(url: string, method: string, body?: string | null): string | null {
     if (!egressAllowed(url, this.startOrigin)) return 'egress refused';
     const b = this.blockRes.find((r) => r.test(url));
     if (b) return `matches blockRequestPatterns /${b.source}/`;
     const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase());
-    if (this.cfg.safety.blockMutatingRequests && mutating && !this.mutAllow.some((r) => r.test(url)) && !this.clerkEnvironmentTouch(url, method)) return `${method.toUpperCase()} outside mutatingAllowPatterns`;
+    if (this.cfg.safety.blockMutatingRequests && mutating && !this.mutAllow.some((r) => r.test(url)) && !this.clerkEnvironmentTouch(url, method, body)) return `${method.toUpperCase()} outside mutatingAllowPatterns`;
     return null;
+  }
+
+  /** The refusal tally's short why for a requestBlock reason. */
+  private static refusalClass(why: string): string {
+    if (why === 'egress refused') return 'off the allowed origins';
+    if (why.startsWith('matches blockRequestPatterns')) return 'blockRequestPatterns';
+    return 'write';
   }
 
   /**
@@ -1208,9 +1242,9 @@ export class Crawler {
    * (pk_test_), to exactly its Frontend API host. Without it clerk-js falls back to a default
    * environment in which Organizations is off and covers the page with its dev-only prompt.
    */
-  private clerkEnvironmentTouch(url: string, method: string): boolean {
+  private clerkEnvironmentTouch(url: string, method: string, body: string | null | undefined): boolean {
     return this.cfg.safety.clerkDevHandshake?.allowEnvironmentTouch === true && this.clerk !== null
-      && this.clerk.publishableKey.startsWith('pk_test_') && isClerkEnvironmentTouch(url, method, this.clerk.host);
+      && this.clerk.publishableKey.startsWith('pk_test_') && isClerkEnvironmentTouch(url, method, this.clerk.host, body);
   }
 
   /** Launches the browser with every layer of D3 in place; on failure nothing is left running (fail closed). */
@@ -1295,15 +1329,15 @@ export class Crawler {
     const startOrigin = this.startOrigin;
     // In every frame, before the page's scripts: SharedWorker stub, sendBeacon filter, speculation
     // rules neutralised, fetchLater / RTCPeerConnection / WebTransport removed (src/browser/guard.js).
-    await this.bounded('browser setup', () => this.context.exposeBinding(GUARD_BINDING, this.countBlocked), launchMs, null);
+    await this.bounded('browser setup', () => this.context.exposeBinding(GUARD_BINDING, this.guardRefused), launchMs, null);
     await this.bounded('browser setup', () => this.context.addInitScript(guardScript({ dropBeacons: this.cfg.safety.blockMutatingRequests, beaconAllow: this.cfg.safety.mutatingAllowPatterns })), launchMs, null);
     // A WebSocket opened in a page frame is closed before it connects: its handshake and frames never
     // leave the browser. The black hole catches the rest. D16: on the crawler's own page, a socket a
     // safety.webSocketBlock rule names is opened by the crawler instead and relayed (openPage, the
     // page-level route, which Playwright asks first); any other page's sockets are closed here.
-    const wsRules = wsGuard(this.cfg.safety.webSocketBlock);
+    const wsRules = wsGuard(this.cfg.safety.webSocketBlock, this.cfg.safety.webSocketAllowActions);
     await this.bounded('browser setup', () => this.context.routeWebSocket(() => true, async (ws) => {
-      this.countBlocked();
+      this.countRefused(`ws closed (not the crawler's page): ${requestKey('WS', ws.url())}`);
       if (wsRules.guards.length > 0 && this.graph) this.wsCounts().closed++;
       await ws.close({ code: 1008, reason: 'blocked by the crawler' }).catch(() => {});
     }), launchMs, null);
@@ -1315,8 +1349,9 @@ export class Crawler {
       const url = req.url();
       const method = req.method().toUpperCase();
       const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(method);
-      if (this.requestBlock(url, method) !== null) {
-        this.countBlocked();
+      const why = this.requestBlock(url, method, mutating ? bodyText(req) : null);
+      if (why !== null) {
+        this.countRefused(`${Crawler.refusalClass(why)}: ${requestKey(method, url)}`);
         return route.abort('blockedbyclient');
       }
       // robots.txt (D11): navigation requests only, in any frame, on allowed origins only. A
@@ -1859,7 +1894,7 @@ export class Crawler {
    * unbounded-ok: runs only inside the context.route handler (Playwright runs it; the session never awaits it).
    */
   private blockedHopAbort(route: Route, url: string, next: string, why: string): Promise<void> {
-    if (this.graph) this.stats.blockedRequests++;
+    this.countRefused(`redirect hop: ${requestKey(route.request().method(), url)} -> ${pathPattern(next) ?? '?'}`);
     this.navBlocked.set(url, { location: redactSecrets(next), reason: redactSecrets(why) });
     this.log(`  blocked: ${url} redirects to ${next} (${why}); aborted`);
     return route.abort('blockedbyclient');
@@ -1909,7 +1944,7 @@ export class Crawler {
           const resend = (status === 307 || status === 308) && !['GET', 'HEAD', 'OPTIONS'].includes(method) && this.cfg.safety.blockMutatingRequests;
           const blocked = resend ? `${status} would make the browser re-send the ${method} navigation` : this.hopBlock(next, startOrigin, status, false) ?? this.clerkHopBlock(next, url);
           if (blocked !== null) {
-            if (this.graph) this.stats.blockedRequests++;
+            this.countRefused(`redirect hop: ${requestKey(method, url)} -> ${pathPattern(next) ?? '?'}`);
             this.navBlocked.set(url, { location: redactSecrets(next), reason: redactSecrets(blocked) });
             this.log(`  blocked: ${url} redirects to ${next} (${blocked}); aborted`);
             await fail();
@@ -1932,7 +1967,7 @@ export class Crawler {
       // Speculation-Rules header counts as a blocked request.
       const stripped = withoutUnroutedHeaders(e.responseHeaders ?? []);
       if (stripped !== null) {
-        if (stripped.speculation) this.countBlocked();
+        if (stripped.speculation) this.countRefused(`response header Speculation-Rules: ${requestKey(e.request.method, e.request.url)}`);
         // An HTTP/2 response has no status text, and Chromium refuses an empty phrase: the request would
         // stay paused until the navigation timed out (seen on Clerk's handshake redirect, which carries
         // Cloudflare's Report-To and NEL). responsePhrase never returns an empty one.
@@ -2013,7 +2048,7 @@ export class Crawler {
   /** role.signIn's guard settings (the defaults for a role with orgGuard only). */
   private guardSettings(): { waitMs: number; noClerk: RegExp[] } {
     const si = this.cfg.role.signIn ? resolveSignIn(this.cfg.role.signIn) : SIGN_IN_DEFAULTS;
-    return { waitMs: si.clerkLoadTimeoutMs, noClerk: si.noClerkPaths.map((p) => new RegExp(p)) };
+    return { waitMs: si.clerkLoadTimeoutMs, noClerk: si.noClerkPaths.map(noClerkPathRe) };
   }
 
   /**
@@ -2087,9 +2122,62 @@ export class Crawler {
     const pinned = meta.seen.length ? meta.seen[0] : undefined;
     meta.checks++;
     if (!meta.seen.includes(live.org)) meta.seen.push(live.org);
-    const why = orgViolation(guard.g, live, pinned, guard.pin);
+    const why = orgViolation(guard.g, live, pinned, guard.pin) ?? this.userChange(meta, live.user);
     if (why) throw new AuthGuardError(`${why} (at ${url})`);
     this.authChecks.set(raw, { checked: true, signedIn: live.user !== null, org: live.org });
+  }
+
+  /**
+   * Round-2 review N8: the user is pinned like the organization. The first signed-in user the guard
+   * sees in a snapshot (orgGuard.user: the user the role's sign-in made) is the only one it may see;
+   * another one stops the session (`org guard:`, the queue fails the job: never crawled on as someone else).
+   */
+  private userChange(meta: NonNullable<SnapshotMeta['orgGuard']>, user: string | null): string | null {
+    if (user === null) return null;
+    meta.user ??= user;
+    return meta.user === user ? null : `org guard: the signed-in user is ${user}, not ${meta.user} (the user this snapshot is crawled as)`;
+  }
+
+  /**
+   * Round-2 review N1: the guard checks a page before its capture, and a page can sign out (or change
+   * user or organization) during the capture. So Clerk is read once more after it, bounded: the state
+   * is recorded only when this read agrees with the check (Clerk loaded, the same user, the same org, no
+   * dev prompt, the same key). Otherwise its image is removed and the session stops as for an unverified
+   * page (AuthGuardError). Only for a state recorded with a check (not a noClerkPaths page).
+   */
+  private async recheckAfterCapture(raw: RawPage, check: NonNullable<State['authCheck']>, shot: Screenshot | null): Promise<void> {
+    const url = raw.url;
+    const drop = (): void => {
+      if (shot === null) return;
+      try {
+        rmSync(confine(this.runDir, join(this.runDir, shot.path)), { force: true });
+      } catch {
+        /* nothing to remove */
+      }
+    };
+    let live: ClerkLiveState | null = null;
+    let readError: string | null = null;
+    try {
+      live = (await this.bounded('auth check', (p) => p.evaluate(CLERK_STATE_SCRIPT), Math.min(this.stepMs, 10_000))) as ClerkLiveState;
+    } catch (e) {
+      drop();
+      if (e instanceof PauseInterrupted) throw e;
+      readError = ((e as Error)?.message ?? String(e)).split('\n')[0].slice(0, 200);
+    }
+    const meta = this.graph.snapshot.orgGuard!;
+    meta.afterCapture = (meta.afterCapture ?? 0) + 1;
+    let why: string | null = null;
+    if (live === null) why = `signed out: unverified: the Clerk state could not be read after the capture (${redactSecrets(readError ?? 'no answer')})`;
+    else if (live.clerk !== 'loaded') why = 'signed out: unverified: Clerk was not loaded after the capture';
+    else if (live.prompt) why = `blocked: a Clerk development prompt covered the page during its capture ("${live.prompt}")`;
+    else if (this.clerk !== null && live.publishableKey && live.publishableKey !== this.clerk.publishableKey) why = 'blocked: the page\'s Clerk key changed during its capture';
+    else if (check.signedIn === true && live.user === null) why = 'signed out: the page signed out during its capture (no signed-in user after it); not recorded';
+    else if (live.user !== null && meta.user !== undefined && live.user !== meta.user) why = `org guard: the signed-in user changed during the capture to ${live.user}, not ${meta.user}`;
+    else if (live.org !== check.org) why = `org guard: the active organization changed during the capture to ${live.org ?? 'none (personal)'}, from ${check.org ?? 'none (personal)'}`;
+    if (why === null) return;
+    drop();
+    if (why.startsWith('signed out: unverified')) meta.unverified = (meta.unverified ?? 0) + 1;
+    throw new AuthGuardError(`${why} (at ${url})`);
   }
 
   /**
@@ -2102,8 +2190,10 @@ export class Crawler {
   private async onPausedRequest(e: PausedRequest): Promise<void> {
     const cdp = this.browserCdp;
     try {
-      if (this.requestBlock(e.request.url, e.request.method) !== null) {
-        this.countBlocked();
+      const r = e.request;
+      const why = this.requestBlock(r.url, r.method, r.hasPostData ? (r.postData ?? undefined) : null);
+      if (why !== null) {
+        this.countRefused(`${Crawler.refusalClass(why)}: ${requestKey(r.method, r.url)}`);
         await cdp.send('Fetch.failRequest', { requestId: e.requestId, errorReason: 'BlockedByClient' });
         return;
       }
@@ -2114,29 +2204,33 @@ export class Crawler {
     }
   }
 
-  /** One request that leaves for the network, counted by method and host only: let go by the browser-wide Fetch session, or sent from Node for the page (routeMutating). */
+  /** One request that leaves for the network (let go by the browser-wide Fetch session, or sent from Node for the page: routeMutating), by method, host and path pattern (requestKey: no query, ids as :id). */
   private countEgress(method: string, url: string): void {
-    let host: string;
-    try {
-      host = new URL(url).host || new URL(url).protocol;
-    } catch {
-      return;
-    }
-    const k = this.egress.size >= EGRESS_KEYS_MAX && !this.egress.has(`${method.toUpperCase()} ${host}`) ? '(other)' : `${method.toUpperCase()} ${host}`;
-    this.egress.set(k, (this.egress.get(k) ?? 0) + 1);
+    if (pathPattern(url) === null) return;
+    (['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase()) ? this.egressReads : this.egressWrites).add(requestKey(method, url));
   }
 
   /**
-   * The session's last word on what left the browser: requests the browser-wide Fetch session let go
-   * (any target: pages, workers) and the allowed writes the crawler sends for the page from Node (each
-   * hop), by method and host, most first. Relayed WebSocket frames are in snapshot.webSockets; the
-   * crawler's own reads (robots.txt, the Clerk key) are not counted.
+   * The session's last word on what left the browser and what did not (round-2 review N5): requests
+   * the browser-wide Fetch session let go (any target: pages, workers) and the allowed writes the
+   * crawler sends for the page from Node (each hop), by method, host and path pattern, writes first;
+   * every refusal of the session (stats.blockedRequests: requests, sockets, frames, headers, the page
+   * guard's), by why and the same key; and the actions safety.webSocketAllowActions let through. No
+   * line carries a query, a fragment or an id (src/crawl/egress-log.ts). The crawler's own reads
+   * (robots.txt, the Clerk key) are not counted.
    */
   private egressSummary(): void {
-    const all = [...this.egress].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    const total = all.reduce((n, [, c]) => n + c, 0);
-    const writes = all.filter(([k]) => !/^(GET|HEAD|OPTIONS) /.test(k)).reduce((n, [, c]) => n + c, 0);
-    this.log(`  sent: ${total} requests let out of the browser, ${writes} not GET/HEAD/OPTIONS${all.length ? `: ${all.slice(0, EGRESS_LOG_MAX).map(([k, c]) => `${k} ${c}`).join(', ')}${all.length > EGRESS_LOG_MAX ? `, ${all.length - EGRESS_LOG_MAX} more` : ''}` : ''}`);
+    const writes = this.egressWrites.total;
+    const total = writes + this.egressReads.total;
+    this.log(`  sent: ${total} requests let out of the browser, ${writes} not GET/HEAD/OPTIONS (by method, host and path; ids as :id, no query):`);
+    for (const l of this.egressWrites.lines(EGRESS_LOG_MAX)) this.log(l);
+    for (const l of this.egressReads.lines(EGRESS_LOG_MAX)) this.log(l);
+    this.log(`  refused: ${this.refused.total} this session (requests, sockets, frames; by why, method, host and path):`);
+    for (const l of this.refused.lines(EGRESS_LOG_MAX)) this.log(l);
+    if (this.allowedActions.total > 0 || this.cfg.safety.webSocketAllowActions.length > 0) {
+      this.log(`  ws: ${this.allowedActions.total} action frame(s) let through by safety.webSocketAllowActions${this.allowedActions.total ? ':' : ''}`);
+      for (const l of this.allowedActions.lines(EGRESS_LOG_MAX)) this.log(l);
+    }
   }
 
   /**
@@ -2192,7 +2286,7 @@ export class Crawler {
 
   private async initRoot(): Promise<void> {
     this.graph = { snapshot: this.newSnapshot(), states: [], edges: [] };
-    this.runDir = ensurePrivateDir(confine(runsRoot(this.cfg.outDir), this.graph.snapshot.id));
+    this.runDir = ensurePrivateDir(confine(crawlRunsRoot(this.cfg), this.graph.snapshot.id));
     this.log(`snapshot ${this.graph.snapshot.id}`);
     this.opts.onRunDir?.(this.graph.snapshot.id, this.runDir);
     await this.root();
@@ -2560,7 +2654,7 @@ export class Crawler {
     og.statesChecked = checked;
     og.statesUnchecked = states - checked;
     og.states = states;
-    this.log(`  auth guard: ${og.checks} checks this snapshot; ${checked} of ${states} states recorded with a check${states - checked > 0 ? `, ${states - checked} without (${og.noClerk ?? 0} pages on role.signIn.noClerkPaths; the rest from before the guard)` : ''}${og.unverified ? `; ${og.unverified} page(s) could not be verified` : ''}`);
+    this.log(`  auth guard: ${og.checks} checks this snapshot; ${checked} of ${states} states recorded with a check${states - checked > 0 ? `, ${states - checked} without (${og.noClerk ?? 0} pages on role.signIn.noClerkPaths; the rest from before the guard)` : ''}${og.afterCapture ? `; ${og.afterCapture} read again after the capture` : ''}${og.unverified ? `; ${og.unverified} page(s) could not be verified` : ''}`);
   }
 
   private finish(): void {
@@ -3280,6 +3374,7 @@ export class Crawler {
     // Review round 2 (N1): an image or null, never undefined (graph.sqlite cannot store undefined).
     const screenshot = captured.shot ?? null;
     const screenshotNote = captured.note;
+    if (authCheck?.checked === true) await this.recheckAfterCapture(raw, authCheck, screenshot);
     const st: State = {
       id,
       url: raw.url,
@@ -4009,7 +4104,18 @@ export class Crawler {
 /** The fields of CDP's Fetch.requestPaused (request stage) the browser-wide session reads. */
 interface PausedRequest {
   requestId: string;
-  request: { url: string; method: string };
+  /** postData: the body when Chromium has it at hand; hasPostData: there is one (empty or not is postData's). */
+  request: { url: string; method: string; postData?: string; hasPostData?: boolean };
+}
+
+/** A paused request's body as text: null without one, '' for an empty one, undefined when it cannot be read. */
+function bodyText(req: { postDataBuffer(): Buffer | null }): string | null | undefined {
+  try {
+    const b = req.postDataBuffer();
+    return b === null ? null : b.toString('latin1');
+  } catch {
+    return undefined;
+  }
 }
 
 /** The fields of CDP's Fetch.requestPaused this crawler reads. */

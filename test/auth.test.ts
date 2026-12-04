@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { buildConfig, type CrawlConfig } from '../src/config.ts';
 import {
   AuthRefused, ClerkKeyError, discoverClerkDevInstance, frontendApiFromKey, frontendApiOrigin, isClerkEnvironmentTouch, isClerkHandshake, preflight,
-  publishableKeysIn, redactSecrets, resolveSignIn, SIGN_IN_DEFAULTS, signInErrors, testingToken, type SignInConfig,
+  noClerkPathRe, publishableKeysIn, redactSecrets, resolveSignIn, SIGN_IN_DEFAULTS, signInErrors, testingToken, type SignInConfig,
 } from '../src/clerk.ts';
 import { authStatePath, failureShotPath, redactAuthText, SignInStopped, signInDue, signInTestUser, storageStateAgeSec } from '../src/auth.ts';
 import { startClerkApp, type ClerkApp } from './fixtures/clerk-app.ts';
@@ -104,8 +104,8 @@ test('isClerkHandshake: exactly the handshake path, on exactly the decoded host,
 test('isClerkEnvironmentTouch (review finding A): exactly POST <Frontend API>/v1/environment with one _method=PATCH', () => {
   const host = 'regular-ant-26.clerk.accounts.dev';
   const ok = `https://${host}/v1/environment?__clerk_api_version=2025-11-10&_clerk_js_version=5.128.3&_method=PATCH&__clerk_db_jwt=dvb_x`;
-  assert.equal(isClerkEnvironmentTouch(ok, 'POST', host), true);
-  assert.equal(isClerkEnvironmentTouch(`https://${host}/v1/environment?_method=PATCH`, 'post', host), true);
+  assert.equal(isClerkEnvironmentTouch(ok, 'POST', host, ''), true);
+  assert.equal(isClerkEnvironmentTouch(`https://${host}/v1/environment?_method=PATCH`, 'post', host, null), true);
   // What it must not match.
   for (const [url, method, why] of [
     [ok, 'PATCH', 'another method'],
@@ -124,7 +124,36 @@ test('isClerkEnvironmentTouch (review finding A): exactly POST <Frontend API>/v1
     [`https://u:p@${host}/v1/environment?_method=PATCH`, 'POST', 'credentials'],
     [`https://${host}/v1/environment?_method=PATCH#x`, 'POST', 'a fragment'],
     [`https://api.clerk.com/v1/environment?_method=PATCH`, 'POST', 'the Backend API'],
-  ] as const) assert.equal(isClerkEnvironmentTouch(url, method, host), false, why);
+  ] as const) assert.equal(isClerkEnvironmentTouch(url, method, host, ''), false, why);
+});
+
+test('round-2 review N4: the environment touch passes only with an EMPTY body and only clerk-js\'s own query keys', () => {
+  const host = 'regular-ant-26.clerk.accounts.dev';
+  const base = `https://${host}/v1/environment?__clerk_api_version=2025-11-10&_clerk_js_version=5.128.3&_method=PATCH&__clerk_db_jwt=dvb_x`;
+  assert.equal(isClerkEnvironmentTouch(base, 'POST', host, ''), true, 'an empty body');
+  assert.equal(isClerkEnvironmentTouch(base, 'POST', host, null), true, 'no body');
+  // A body: anything at all, even a form or JSON that looks harmless, is a write clerk-js never sends here.
+  for (const body of ['{}', 'organization_settings[enabled]=false', ' ', '\u0000', 'a'.repeat(5000)]) {
+    assert.equal(isClerkEnvironmentTouch(base, 'POST', host, body), false, `body ${JSON.stringify(body.slice(0, 20))}`);
+  }
+  assert.equal(isClerkEnvironmentTouch(base, 'POST', host, undefined), false, 'a body that could not be read');
+  // Query keys: clerk-js's four only, each once, with the values clerk-js sends.
+  for (const [extra, why] of [
+    ['&organization_settings[enabled]=false', 'the reviewer\'s extra key'],
+    ['&organization_settings%5Benabled%5D=false', 'the same, escaped'],
+    ['&x=1', 'any other key'],
+    ['&=1', 'an empty key'],
+    ['&__proto__=1', 'a prototype key'],
+    ['&_clerk_js_version=5.128.4', 'a key twice'],
+    ['&__clerk_db_jwt=dvb_y', 'the token twice'],
+  ] as const) assert.equal(isClerkEnvironmentTouch(base + extra, 'POST', host, ''), false, why);
+  for (const [url, why] of [
+    [`https://${host}/v1/environment?__clerk_api_version=yesterday&_method=PATCH`, 'not an API version'],
+    [`https://${host}/v1/environment?_clerk_js_version=5.128.3%26x%3D1&_method=PATCH`, 'not a version'],
+    [`https://${host}/v1/environment?__clerk_db_jwt=dvb%20x&_method=PATCH`, 'not a token'],
+    [`https://${host}/v1/environment?__clerk_api_version=2025-11-10&_clerk_js_version=5.128.3`, 'no method override'],
+  ] as const) assert.equal(isClerkEnvironmentTouch(url, 'POST', host, ''), false, why);
+  assert.equal(isClerkEnvironmentTouch(`https://${host}/v1/environment?%5Fmethod=PATCH`, 'POST', host, ''), true, '%5Fmethod is _method once decoded (harmless: PATCH)');
 });
 
 test('publishableKeysIn finds bare and RSC-escaped keys once each', () => {
@@ -200,6 +229,20 @@ test('role.signIn is validated: unknown keys, bad regexes, bad origins, and the 
   assert.ok(signInErrors({ email: 'a', tier: { value: 'pro', keyEnv: 'K', endpoint: 'https://evil.test/set-tier', header: 'x-key' } }).some((e) => /tier\.endpoint must be a path/.test(e)));
   assert.deepEqual(signInErrors({ email: 'a', tier: { value: 'pro', keyEnv: 'K', endpoint: '/api/dev/set-tier', header: 'x-key' }, after: [{ goto: '/onboarding' }] }), []);
   assert.ok(signInErrors({ email: 'a', noClerkPaths: ['('] }).some((e) => /noClerkPaths/.test(e)));
+});
+
+test('round-2 review N7: role.signIn.noClerkPaths entries must be anchored, and are matched against the whole path', () => {
+  for (const bad of ['/help', '^/help', '/help$', '^/help\\$', 'help']) {
+    assert.ok(signInErrors({ email: 'a', noClerkPaths: [bad] }).some((e) => /must be anchored/.test(e)), bad);
+  }
+  for (const good of ['^/help$', '^/legal/(terms|privacy)$', '^/a\\\\$']) assert.deepEqual(signInErrors({ email: 'a', noClerkPaths: [good] }), [], good);
+  const re = noClerkPathRe('^/help$|^/legal$');
+  assert.equal(re.test('/help'), true);
+  assert.equal(re.test('/nc/helpdesk-admin'), false, 'the reviewer\'s probe D');
+  assert.equal(noClerkPathRe('^/legal').test('/legal/x'), false, 'whole path, whatever the source\'s own anchors');
+});
+
+test('signInErrors (continued): testingToken defaults and a role with signIn needs a storageState', () => {
   assert.equal(resolveSignIn({ email: 'a', testingToken: { tokenEnv: 'T' } as SignInConfig['testingToken'] }).testingToken.secretKeyEnv, 'CLERK_SECRET_KEY');
   const role = { name: 'trial', storageState: '/pantheon/x.json', signIn: { email: 'a+clerk_test@x.test' } };
   assert.ok(buildConfig({ target: 't', startUrl: 'http://127.0.0.1:1/', role }));
@@ -294,6 +337,13 @@ test('redactSecrets (review finding 7): every Clerk session-bearing value, secre
     ['dev browser dvb_2xyz', 'dev browser dvb_…'],
     ['https://a.test/x?__clerk_db_jwt=dvb_1&_clerk_session_id=sess_2&__clerk_testing_token=t-3&__clerk_handshake=h&keep=1',
       'https://a.test/x?__clerk_db_jwt=…&_clerk_session_id=…&__clerk_testing_token=…&__clerk_handshake=…&keep=1'],
+    // Round-2 review N11: a value nested, percent-encoded, in another URL's query.
+    ['https://x.clerk.accounts.dev/v1/client/handshake?redirect_url=https%3A%2F%2Fa.test%2Fhome%3F__clerk_handshake%3DVALUE123%26keep%3D1',
+      'https://x.clerk.accounts.dev/v1/client/handshake?redirect_url=https%3A%2F%2Fa.test%2Fhome%3F__clerk_handshake%3D…%26keep%3D1'],
+    ['r=https%253A%252F%252Fa.test%252F%253F__clerk_db_jwt%253Ddvb_2abc%2526k%253D1', 'r=https%253A%252F%252Fa.test%252F%253F__clerk_db_jwt%253D…%2526k%253D1'],
+    ['x%3Dsess_2Zabc%26y', 'x%3Dsess_…%26y'],
+    ['x%3Ddvb_2Zabc', 'x%3Ddvb_…'],
+    ['k%3Dsk_test_abc', 'k%3Dsk_test_…'],
   ];
   for (const [i, o] of cases) assert.equal(redactSecrets(i), o, i);
   assert.equal(redactSecrets('https://social-engine-k8a7s1j03-firefly-events.vercel.app/home?tab=posts'), 'https://social-engine-k8a7s1j03-firefly-events.vercel.app/home?tab=posts', 'nothing else changes');

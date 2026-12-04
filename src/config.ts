@@ -43,6 +43,17 @@ export interface WebSocketRule {
   allowTypes: string[];
 }
 
+/**
+ * One named backend action that may reach the server over a relayed socket (safety.webSocketAllowActions):
+ * a Convex `Action` frame whose `udfPath` is exactly `name` and which names no component.
+ */
+export interface WebSocketAllowAction {
+  /** The function, exactly as the client sends it (`module:function`, e.g. `autumn:listProducts`). No pattern. */
+  name: string;
+  /** Why calling it changes nothing (read from the app's source): required, never empty. */
+  reason: string;
+}
+
 /** safety.clerkDevHandshake: where the app's Clerk development key is read from. */
 export interface ClerkDevHandshakeConfig {
   /** Paths on the start origin, tried in order, whose page source carries the publishable key (e.g. /sign-in). */
@@ -184,6 +195,13 @@ export interface SafetyConfig {
    * never sees. Default []: every socket closed, as before.
    */
   webSocketBlock: WebSocketRule[];
+  /**
+   * D16 (round 2): Convex `Action` frames that may still reach the server over a socket a
+   * webSocketBlock rule relays, by exact function name, each with the reason it changes nothing.
+   * Only `Action` frames: a `Mutation` (or any other type outside allowTypes) is never let through by
+   * this list. Every frame let through is counted and logged by name. Default []: every Action dropped.
+   */
+  webSocketAllowActions: WebSocketAllowAction[];
   /**
    * Clerk development instances (D16): a fresh browser is sent off-origin once, to
    * `<frontend API>/v1/client/handshake`, and back. When set, the app's development key is read from
@@ -479,6 +497,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     blockMutatingRequests: true,
     mutatingAllowPatterns: [],
     webSocketBlock: [],
+    webSocketAllowActions: [],
     clerkDevHandshake: null,
     allowPatterns: [],
     respectRobots: true,
@@ -768,7 +787,7 @@ function signedInErrors(cfg: CrawlConfig): string[] {
   }
   errs.push(...orgGuardErrors(role.orgGuard));
   const ws: unknown = cfg.safety.webSocketBlock;
-  if (!Array.isArray(ws)) errs.push('safety.webSocketBlock must be an array of { url, message } rules');
+  if (!Array.isArray(ws)) errs.push('safety.webSocketBlock must be an array of { url, allowTypes } rules');
   else {
     ws.forEach((r: unknown, i) => {
       const o = r as Record<string, unknown>;
@@ -784,6 +803,7 @@ function signedInErrors(cfg: CrawlConfig): string[] {
       if (!Array.isArray(o.allowTypes) || o.allowTypes.some((t) => typeof t !== 'string' || !t)) errs.push(`safety.webSocketBlock[${i}].allowTypes must be an array of frame types (strings)`);
     });
   }
+  errs.push(...allowActionsErrors(cfg.safety.webSocketAllowActions, Array.isArray(ws) ? ws.length : 0));
   const ch: unknown = cfg.safety.clerkDevHandshake;
   if (ch !== null && ch !== undefined) {
     const o = ch as Record<string, unknown>;
@@ -807,6 +827,30 @@ function signedInErrors(cfg: CrawlConfig): string[] {
       if (cfg.queue?.appVersionChange !== 'refuse') errs.push('queue.appVersionChange must be "refuse" for a pinned config (a pin is one deployment)');
     }
   }
+  return errs;
+}
+
+/** A Convex function name as its client sends it: `module/path:function` (letters, digits, `_`, `-`, `.`, `/`). */
+const CONVEX_FUNCTION_RE = /^[A-Za-z0-9_][A-Za-z0-9_./-]{0,127}:[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+
+/** Errors in safety.webSocketAllowActions: exact names, a reason each, no duplicate, and a socket to relay them on. */
+function allowActionsErrors(v: unknown, rules: number): string[] {
+  if (v === undefined) return [];
+  if (!Array.isArray(v)) return ['safety.webSocketAllowActions must be an array of { name, reason }'];
+  const errs: string[] = [];
+  const names = new Set<string>();
+  v.forEach((a: unknown, i) => {
+    const o = a as Record<string, unknown>;
+    if (typeof a !== 'object' || a === null || Array.isArray(a) || Object.keys(o).some((k) => k !== 'name' && k !== 'reason')) {
+      errs.push(`safety.webSocketAllowActions[${i}] must be { name, reason }`);
+      return;
+    }
+    if (typeof o.name !== 'string' || !CONVEX_FUNCTION_RE.test(o.name)) errs.push(`safety.webSocketAllowActions[${i}].name must be one exact function name, module:function (no pattern)`);
+    else if (names.has(o.name)) errs.push(`safety.webSocketAllowActions[${i}].name ${o.name} is listed twice`);
+    else names.add(o.name);
+    if (typeof o.reason !== 'string' || o.reason.trim().length < 10) errs.push(`safety.webSocketAllowActions[${i}].reason must say why the action changes nothing`);
+  });
+  if (v.length > 0 && rules === 0) errs.push('safety.webSocketAllowActions needs a safety.webSocketBlock rule: without one every socket is closed');
   return errs;
 }
 
@@ -924,6 +968,17 @@ export function applyPin(raw: Record<string, unknown>, path = 'config'): Record<
   return out;
 }
 
+/**
+ * Round-2 review N6: why the probe browser (the contrast pass, breakpoint detection) refuses `cfg`, or
+ * null. The probe has no live Clerk guard and closes every WebSocket, so with a signed-in session
+ * (role.signIn or a storageState) it would sample pages rendered without their data, or signed out,
+ * and say nothing. Refused until the probe carries the crawl's guard and relay (docs/auth.md).
+ */
+export function signedInProbeRefusal(cfg: CrawlConfig, what: string, instead: string): string | null {
+  if (!cfg.role.signIn && !cfg.role.storageState) return null;
+  return `${what} refuses a signed-in config (role ${cfg.role.name} has ${cfg.role.signIn ? 'role.signIn' : 'a storageState'}): its probe browser has no live Clerk guard and closes every WebSocket, so it would sample pages without their data, or signed out, unchecked (docs/auth.md, "Signed-in configs and the probe browser"). ${instead}`;
+}
+
 /** role.signIn of `cfg` over SIGN_IN_DEFAULTS, or null for a role that does not sign in. */
 export function signInFor(cfg: CrawlConfig): SignInConfig | null {
   return cfg.role.signIn ? resolveSignIn(cfg.role.signIn) : null;
@@ -956,7 +1011,7 @@ export function canonicalJson(v: unknown): string {
  * (enabled true, betweennessEvery 25), so a default crawl keeps its hash; any other value counts.
  * `measure`, `contrast` and `guide` (the digest, the contrast pass and the guide, merged from main)
  * are left out entirely, like `queue`: they say how a finished snapshot is read, not what is crawled.
- * `safety.webSocketBlock` ([]) and `safety.clerkDevHandshake` (null) are left out at their defaults
+ * `safety.webSocketBlock` ([]), `safety.webSocketAllowActions` ([]) and `safety.clerkDevHandshake` (null) are left out at their defaults
  * (D16), and `pin` entirely (D17): the start URL already names the pinned deployment. `role.signIn`
  * and `role.orgGuard` count when present (who is signed in changes what is crawled).
  */
@@ -968,6 +1023,7 @@ export function configHash(cfg: CrawlConfig): string {
   if (safety != null) {
     safety = { ...safety };
     if (safety.webSocketBlock === undefined || (Array.isArray(safety.webSocketBlock) && safety.webSocketBlock.length === 0)) delete safety.webSocketBlock;
+    if (safety.webSocketAllowActions === undefined || (Array.isArray(safety.webSocketAllowActions) && safety.webSocketAllowActions.length === 0)) delete safety.webSocketAllowActions;
     if (safety.clerkDevHandshake === undefined || safety.clerkDevHandshake === null) delete safety.clerkDevHandshake;
   }
   // Budget fields added after configHash existed are left out at their defaults, so older crawl sets keep their hashes.

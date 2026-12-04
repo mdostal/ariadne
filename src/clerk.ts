@@ -55,10 +55,12 @@ export interface SignInConfig {
    */
   clerkLoadTimeoutMs: number;
   /**
-   * Paths (regex sources, matched against the pathname) of pages of the target that carry no Clerk at
-   * all. Only on these may a signed-in crawl record a page whose Clerk never appears; the state is
-   * marked unchecked (State.authCheck) and counted in the snapshot. Any other page without a loaded
-   * Clerk stops the session. Default []: every page must be verified.
+   * Paths (anchored regex sources, `^...$`, matched against the WHOLE pathname: noClerkPathRe) of pages
+   * of the target that carry no Clerk at all. Only on these may a signed-in crawl record a page whose
+   * Clerk never appears; the state is marked unchecked (State.authCheck) and counted in the snapshot.
+   * Any other page without a loaded Clerk stops the session. Default []: every page must be verified.
+   * Round-2 review N7: an unanchored entry (`/help`) would also match `/nc/helpdesk-admin`, so one is a
+   * config error.
    */
   noClerkPaths: string[];
   /** The whole sign-in must finish within this many ms, or it fails (the run queue never hangs on it). */
@@ -100,6 +102,14 @@ export const SIGN_IN_KEYS = Object.keys({ ...SIGN_IN_DEFAULTS, email: '' });
 /** role.signIn over the defaults. */
 export function resolveSignIn(signIn: Partial<SignInConfig> & { email: string }): SignInConfig {
   return { ...SIGN_IN_DEFAULTS, ...signIn, testingToken: { ...SIGN_IN_DEFAULTS.testingToken, ...(signIn.testingToken ?? {}) } };
+}
+
+/**
+ * A role.signIn.noClerkPaths entry as the live guard matches it: against the whole pathname, whatever
+ * the source's own anchors (round-2 review N7; config load also refuses an unanchored entry).
+ */
+export function noClerkPathRe(source: string): RegExp {
+  return new RegExp(`^(?:${source})$`);
 }
 
 /** Errors in a role.signIn (validate() reports them with the config's other errors). */
@@ -156,7 +166,8 @@ export function signInErrors(v: unknown): string[] {
   else {
     for (const x of r.noClerkPaths) {
       try {
-        new RegExp(x);
+        noClerkPathRe(x);
+        if (!x.startsWith('^') || !/(^|[^\\])(\\\\)*\$$/.test(x)) errs.push(`role.signIn.noClerkPaths: /${x}/ must be anchored (^...$): it is matched against the whole path`);
       } catch {
         errs.push(`role.signIn.noClerkPaths: /${x}/ is not a valid regex`);
       }
@@ -449,15 +460,20 @@ export const CLERK_STATE_SCRIPT = `(() => {
 /**
  * Review finding A (2026-12-04): clerk-js's environment "touch" on a development instance. On load,
  * clerk-js (v5) sends `PATCH <Frontend API>/v1/environment` (as POST with `_method=PATCH`, its method
- * override) when the instance is a development one and the page is not on localhost; it records that
- * the instance is in use and answers with the environment. When it fails, clerk-js keeps its built-in
- * default environment, in which Organizations is off, and its dev-only "Organizations feature
- * required" prompt then covers every page that uses organizations. True only for exactly that request:
- * POST, the Frontend API origin of `host` (a development instance, from the app's own pk_test_ key),
- * path /v1/environment, one `_method` and it is PATCH, no fragment, no credentials.
+ * override, and an EMPTY body) when the instance is a development one and the page is not on
+ * localhost. It is a write to the development instance: Clerk's API reference calls it "Update
+ * environment using request origin" (round-2 review N4; docs/auth.md says what is known of it). When
+ * it fails, clerk-js keeps its built-in default environment, in which Organizations is off, and its
+ * dev-only "Organizations feature required" prompt then covers every page that uses organizations.
+ *
+ * True only for exactly that request: POST, the Frontend API origin of `host` (a development
+ * instance, from the app's own pk_test_ key), path /v1/environment, no fragment, no credentials, an
+ * empty body (`body` null or ''; undefined = not known: refused), and a query of clerk-js's own keys
+ * only (CLERK_TOUCH_QUERY), each at most once, `_method` exactly once and equal to PATCH.
  */
-export function isClerkEnvironmentTouch(url: string, method: string, host: string): boolean {
+export function isClerkEnvironmentTouch(url: string, method: string, host: string, body: string | null | undefined): boolean {
   if (method.toUpperCase() !== 'POST') return false;
+  if (body === undefined || (body !== null && body !== '')) return false;
   let u: URL;
   try {
     u = new URL(url);
@@ -465,9 +481,26 @@ export function isClerkEnvironmentTouch(url: string, method: string, host: strin
     return false;
   }
   if (u.origin !== frontendApiOrigin(host) || u.pathname !== '/v1/environment' || u.username || u.password || u.hash || url.includes('#')) return false;
-  const m = u.searchParams.getAll('_method');
-  return m.length === 1 && m[0] === 'PATCH';
+  const seen = new Set<string>();
+  for (const [k, v] of u.searchParams) {
+    const rule = CLERK_TOUCH_QUERY[k as keyof typeof CLERK_TOUCH_QUERY];
+    if (!Object.hasOwn(CLERK_TOUCH_QUERY, k) || seen.has(k) || !rule.test(v)) return false;
+    seen.add(k);
+  }
+  return seen.has('_method');
 }
+
+/**
+ * The query keys clerk-js 5 puts on its environment touch (FapiClient: the API version, its own
+ * version, the method override and, on a development instance whose dev-browser cookie cannot be
+ * used, the dev-browser token), with the values each may have. Any other key refuses the request.
+ */
+export const CLERK_TOUCH_QUERY = {
+  __clerk_api_version: /^\d{4}-\d{2}-\d{2}$/,
+  _clerk_js_version: /^\d{1,3}\.\d{1,4}\.\d{1,4}(-[A-Za-z0-9.]{1,40})?$/,
+  _method: /^PATCH$/,
+  __clerk_db_jwt: /^[A-Za-z0-9_.-]{1,1024}$/,
+} as const;
 
 // ---------- redaction ----------
 
@@ -479,12 +512,16 @@ export function isClerkEnvironmentTouch(url: string, method: string, host: strin
  * `sk_live_`), `Bearer` values and JWTs.
  */
 export function redactSecrets(t: string): string {
+  // Round-2 review N11: a value nested, percent-encoded, in another URL (`redirect_url=…%3F__clerk_handshake%3DVALUE`)
+  // is cut too: `=` may be `%3D` (or `%253D`) and the value ends at `&`, `%26` or `%2526`. An id after an
+  // escape (`%3Dsess_…`) is cut although no word boundary precedes it.
+  const id = (prefix: string): RegExp => new RegExp(`(^|[^A-Za-z0-9]|%[0-9A-Fa-f]{2})${prefix}[A-Za-z0-9]+`, 'g');
   return t
     .replace(/#__clerk_db_jwt\[[^\]]*\]?/g, '#__clerk_db_jwt[…]')
-    .replace(/((?:__clerk[A-Za-z0-9_]*|__dev_session|_clerk_session_id|__session[A-Za-z0-9_]*|__client[A-Za-z0-9_]*)=)[^&\s"';#]+/g, '$1…')
-    .replace(/\bsess_[A-Za-z0-9]+/g, 'sess_…')
-    .replace(/\bdvb_[A-Za-z0-9]+/g, 'dvb_…')
-    .replace(/\bsk_(test|live)_[^\s"'&]+/g, 'sk_$1_…')
+    .replace(/((?:__clerk[A-Za-z0-9_]*|__dev_session|_clerk_session_id|__session[A-Za-z0-9_]*|__client[A-Za-z0-9_]*)(?:=|%3[Dd]|%253[Dd]))(?:(?!%26|%2526|%23|%2523)[^&\s"';#])+/g, '$1…')
+    .replace(id('sess_'), '$1sess_…')
+    .replace(id('dvb_'), '$1dvb_…')
+    .replace(/(^|[^A-Za-z0-9]|%[0-9A-Fa-f]{2})sk_(test|live)_[^\s"'&]+/g, '$1sk_$2_…')
     .replace(/\b(Bearer)\s+[^\s"']+/gi, '$1 …')
     .replace(/\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, 'eyJ…');
 }

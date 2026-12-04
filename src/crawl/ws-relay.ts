@@ -5,8 +5,10 @@
 // relays it. Server frames reach the page as they come; a page frame reaches the server only when it
 // is a JSON text object whose top-level `type` is one of the rule's `allowTypes` (read types; review
 // finding 13: decided on the parsed value, never on a text pattern). Everything else (another type, no
-// type, an array, a binary frame, anything that is not JSON) is dropped: fail closed. Convex sends its
-// mutations and actions over such a socket.
+// type, an array, a binary frame, anything that is not JSON, an object with a key twice) is dropped:
+// fail closed. Convex sends its mutations and actions over such a socket. The one exception is
+// safety.webSocketAllowActions: a Convex `Action` frame of a function named there, exactly, with the
+// reason it only reads (never a `Mutation`).
 //
 // Lifecycle (review findings 3, 5, 10): each relay belongs to the page that opened it (RelayRegistry);
 // the crawler closes it when that page navigates away or closes, when the context or browser goes, and
@@ -19,7 +21,7 @@ import { lookup } from 'node:dns/promises';
 import { connect as netConnect, isIP, type Socket } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
 import type { WebSocketRoute } from 'playwright';
-import type { WebSocketRule } from '../config.ts';
+import type { WebSocketAllowAction, WebSocketRule } from '../config.ts';
 import { isPrivateAddress } from './unrouted.ts';
 
 /** How long the upstream may take to open before the relay gives up (close 1011 to the page). */
@@ -34,31 +36,87 @@ export interface CompiledWsRule {
   source: WebSocketRule;
 }
 
-/** The compiled rules, and the two verdicts the relay needs. */
-export function wsGuard(rules: readonly WebSocketRule[]) {
+/** What the frame filter decided: drop (why), or send (with the allowed action's name when it is one). */
+export type FrameVerdict = { drop: string; action?: undefined } | { drop: null; action: string | null };
+
+/**
+ * The compiled rules, and the verdicts the relay needs. `allowActions` (safety.webSocketAllowActions)
+ * lets a Convex `Action` frame through by its exact `udfPath`, on a root-app function only (no
+ * `componentPath`); it never lets any other type through, a `Mutation` least of all.
+ */
+export function wsGuard(rules: readonly WebSocketRule[], allowActions: readonly WebSocketAllowAction[] = []) {
   const guards: CompiledWsRule[] = rules.map((r) => ({ url: new RegExp(r.url, 'i'), allowTypes: new Set(r.allowTypes), source: r }));
+  const actions = new Set(allowActions.map((a) => a.name));
+  const verdict = (rule: CompiledWsRule, frame: string | Buffer): FrameVerdict => {
+    if (typeof frame !== 'string') return { drop: 'binary frame' };
+    let v: unknown;
+    try {
+      v = JSON.parse(frame);
+    } catch {
+      return { drop: 'not JSON' };
+    }
+    if (typeof v !== 'object' || v === null || Array.isArray(v)) return { drop: 'not a JSON object' };
+    // Round-2 review N10: parsed strictly. A key twice in one object (`{"type":"Mutation","type":"Event"}`)
+    // means what the last one says to JSON.parse and maybe something else to the server: dropped.
+    if (duplicateKey(frame)) return { drop: 'a key is repeated in one object' };
+    const o = v as { type?: unknown; udfPath?: unknown };
+    const t = o.type;
+    if (typeof t !== 'string') return { drop: 'no string type' };
+    if (rule.allowTypes.has(t)) return { drop: null, action: null };
+    if (t === 'Action' && typeof o.udfPath === 'string' && actions.has(o.udfPath) && !Object.hasOwn(o, 'componentPath')) return { drop: null, action: o.udfPath };
+    return { drop: `type ${JSON.stringify(t.slice(0, 40))} is not in allowTypes${t === 'Action' && actions.size > 0 ? ' (nor a function of safety.webSocketAllowActions)' : ''}` };
+  };
   return {
     guards,
     /** The rule that lets `url` connect (through the relay), or null: the socket is closed. */
     match(url: string): CompiledWsRule | null {
       return guards.find((g) => g.url.test(url)) ?? null;
     },
+    verdict,
     /** Why a client-to-server frame on a socket of `rule` must not reach the server, or null to send it. */
     dropReason(rule: CompiledWsRule, frame: string | Buffer): string | null {
-      if (typeof frame !== 'string') return 'binary frame';
-      let v: unknown;
-      try {
-        v = JSON.parse(frame);
-      } catch {
-        return 'not JSON';
-      }
-      if (typeof v !== 'object' || v === null || Array.isArray(v)) return 'not a JSON object';
-      const t = (v as { type?: unknown }).type;
-      if (typeof t !== 'string') return 'no string type';
-      if (!rule.allowTypes.has(t)) return `type ${JSON.stringify(t.slice(0, 40))} is not in allowTypes`;
-      return null;
+      return verdict(rule, frame).drop;
     },
   };
+}
+
+/**
+ * True when some object in `text` (valid JSON: JSON.parse accepted it) has the same key twice, compared
+ * after unescaping (`"type"` and `"\u0074ype"` are one key). A scan of the text, not of the parsed value,
+ * which has already kept only the last of them.
+ */
+export function duplicateKey(text: string): boolean {
+  /** One entry per open container: the keys of an object, or null for an array. */
+  const stack: (Set<string> | null)[] = [];
+  /** In an object, the next string is a key (after `{` or `,`). */
+  let expectKey = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      const top = stack.at(-1);
+      if (expectKey && top) {
+        const key = JSON.parse(text.slice(i, j + 1)) as string;
+        if (top.has(key)) return true;
+        top.add(key);
+        expectKey = false;
+      }
+      i = j;
+    } else if (c === '{') {
+      stack.push(new Set());
+      expectKey = true;
+    } else if (c === '[') {
+      stack.push(null);
+      expectKey = false;
+    } else if (c === '}' || c === ']') {
+      stack.pop();
+      expectKey = false;
+    } else if (c === ',') {
+      expectKey = stack.at(-1) instanceof Set;
+    }
+  }
+  return false;
 }
 
 /** A short label for a dropped frame (its JSON `type` when it has one): logged, never its content. */
@@ -66,8 +124,10 @@ export function frameLabel(frame: string | Buffer): string {
   if (typeof frame !== 'string') return `binary (${frame.length} bytes)`;
   try {
     const v = JSON.parse(frame) as { type?: unknown; udfPath?: unknown };
+    // A key twice: which type and function it names depends on the parser, so it names neither.
+    if (v !== null && typeof v === 'object' && duplicateKey(frame)) return 'repeated keys';
     const t = typeof v?.type === 'string' ? v.type.slice(0, 40).replace(/[^\x20-\x7e]/g, '?') : 'no type';
-    return typeof v?.udfPath === 'string' ? `${t} ${v.udfPath.slice(0, 80)}` : t;
+    return typeof v?.udfPath === 'string' ? `${t} ${v.udfPath.slice(0, 80).replace(/[^\x20-\x7e]/g, '?')}` : t;
   } catch {
     return `text (${frame.length} chars)`;
   }
@@ -272,6 +332,8 @@ export interface RelayOptions {
   loopbackCrawl: boolean;
   counts: WsRelayCounts;
   onDrop: (why: string, frame: string | Buffer) => void;
+  /** A frame safety.webSocketAllowActions let through: the action's name. */
+  onAllowedAction?: (name: string) => void;
   log: (m: string) => void;
   /** The registry the relay joins, and its owner there (the page). */
   registry?: RelayRegistry;
@@ -375,12 +437,13 @@ export async function relaySocket(ws: WebSocketRoute, o: RelayOptions): Promise<
   });
   ws.onMessage((m) => {
     if (closed) return;
-    const why = o.guard.dropReason(o.rule, m);
-    if (why !== null) {
+    const v = o.guard.verdict(o.rule, m);
+    if (v.drop !== null) {
       o.counts.framesDropped++;
-      o.onDrop(why, m);
+      o.onDrop(v.drop, m);
       return;
     }
+    if (v.action !== null) o.onAllowedAction?.(v.action);
     o.counts.framesSent++;
     if (upOpen) {
       server.send(m as string);

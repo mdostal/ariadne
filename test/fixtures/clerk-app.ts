@@ -258,17 +258,48 @@ export async function startClerkApp(): Promise<ClerkApp> {
     if (p === '/g-env/') {
       // A fake clerk-js that touches the environment first, as clerk-js v5 does on a development
       // instance; when the touch fails it keeps a default environment and shows its dev prompt.
+      // Round-2 review N4: ?touch=body sends a body with it, ?touch=extra an extra query key.
+      const touch = u.searchParams.get('touch');
+      const extra = touch === 'extra' ? '&organization_settings[enabled]=false' : '';
+      const touchBody = touch === 'body' ? '{"organization_settings":{"enabled":false}}' : '';
       return page(res, 'Env home', `<h1>Env home</h1><div id="slot"></div><a href="/g/same">Same org</a>
 <script>
 (function(){
   var fapi = ${j(fapiUrl.replace(/\/$/, ''))};
-  fetch(fapi + '/v1/environment?__clerk_api_version=2025-11-10&_clerk_js_version=5.128.3&_method=PATCH', { method: 'POST', body: '' })
+  fetch(fapi + '/v1/environment?__clerk_api_version=2025-11-10&_clerk_js_version=5.128.3&_method=PATCH${extra}', { method: 'POST', body: ${j(touchBody)} })
     .then(function(r){ return r.json(); }).then(function(env){ return env.organization_settings.enabled; }, function(){ return false; })
     .then(function(orgs){
       if (!orgs) document.getElementById('slot').innerHTML = '<div role="dialog"><header><h1>Organizations feature required</h1></header></div>';
       window.Clerk = { loaded: true, publishableKey: ${j(pk)}, user: ${user ? `{ id: ${j(user)} }` : 'null'}, organization: ${live.org ? `{ id: ${j(live.org)} }` : 'null'} };
     });
 })();
+</script>`);
+    }
+    // Round-2 review N1: Clerk reports the user to the guard's read, then the page signs out at once
+    // (the next task): the capture shows a signed-out page and the read after it finds no user.
+    if (p === '/g-flip/') return page(res, 'Flip home', `${clerkJs(user, live.org)}<h1>Flip home</h1><a href="/g-flip/flip">Signs out</a>`);
+    if (p === '/g-flip/flip') {
+      return page(res, 'Flip', `<h1 id="h">Signed-in page</h1><script>
+(function(){
+  var u = ${user ? `{ id: ${j(user)} }` : 'null'}, armed = false;
+  window.Clerk = { loaded: true, publishableKey: ${j(pk)}, organization: ${live.org ? `{ id: ${j(live.org)} }` : 'null'},
+    get user() {
+      if (!armed) { armed = true; setTimeout(function(){ u = null; document.getElementById('h').textContent = 'SIGNED OUT - please sign in'; }, 0); }
+      return u;
+    } };
+})();
+</script>`);
+    }
+    // Round-2 review N8: a page signed in as another user.
+    if (p === '/g-user/') return page(res, 'User home', `${clerkJs(user, live.org)}<h1>User home</h1><a href="/g-user/other">Someone else</a>`);
+    if (p === '/g-user/other') return page(res, 'Other user', `${clerkJs('user_other', live.org)}<h1>Another user</h1>`);
+    // Round-2 review N5: requests with ids, tokens and queries in their URLs, allowed and refused.
+    if (p === '/g-egress/') {
+      return page(res, 'Egress home', `${clerkJs(user, live.org)}<h1>Egress home</h1><script>
+fetch('/api/users/user_2abcDEF123/profile?secret=s3cr3t&__clerk_db_jwt=dvb_9zz').catch(function(){});
+fetch('/api/items/sess_2Zabc123/save?token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln', { method: 'POST', body: 'x' }).catch(function(){});
+fetch('/api/items/9f8e7d6c5b4a/delete#frag', { method: 'DELETE' }).catch(function(){});
+try { navigator.sendBeacon('/api/beacon/kJhGfdSaQwErTy?k=v', 'b'); } catch (e) {}
 </script>`);
     }
     // A sign-in page whose Clerk never loads (the deadline and stop tests of sign-in).
@@ -296,6 +327,24 @@ export async function startClerkApp(): Promise<ClerkApp> {
   s.onmessage = function(e){ document.getElementById('got').textContent = String(e.data); };
   var other = new WebSocket(${j(`${wsBase}other/feed`)});
   other.onopen = function(){ other.send(JSON.stringify({ type: 'Hello' })); };
+})();
+</script>`);
+    }
+    // The actions page (/ws-actions/): round-2 review N10 and safety.webSocketAllowActions.
+    if (p === '/ws-actions/') {
+      const wsBase = appUrl.replace(/^http/, 'ws');
+      return page(res, 'Actions', `<h1>Actions</h1>
+<script>
+(function(){
+  var s = new WebSocket(${j(`${wsBase}api/sync`)});
+  s.onopen = function(){
+    s.send(JSON.stringify({ type: 'Connect', sessionId: 's1' }));
+    s.send(JSON.stringify({ type: 'Action', requestId: 1, udfPath: 'billing:listProducts', args: [{}] }));
+    s.send(JSON.stringify({ type: 'Action', requestId: 2, udfPath: 'billing:charge', args: [{}] }));
+    s.send(JSON.stringify({ type: 'Mutation', requestId: 3, udfPath: 'billing:listProducts', args: [{}] }));
+    s.send(JSON.stringify({ type: 'Action', requestId: 4, udfPath: 'billing:listProducts', componentPath: 'stripe', args: [{}] }));
+    s.send('{"type":"Mutation","udfPath":"posts:create","type":"Connect"}');
+  };
 })();
 </script>`);
     }

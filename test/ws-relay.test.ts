@@ -13,10 +13,10 @@ import { createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page, WebSocketRoute } from 'playwright';
-import { buildConfig, type CrawlConfig } from '../src/config.ts';
+import { buildConfig, configHash, ConfigError, type CrawlConfig } from '../src/config.ts';
 import { crawl, Crawler } from '../src/crawler.ts';
 import { browserPid } from '../src/crawl/browser-process.ts';
-import { checkRelayTarget, frameLabel, RelayRegistry, relaySocket, relayTargetRefusal, wsGuard, type WsRelayCounts } from '../src/crawl/ws-relay.ts';
+import { checkRelayTarget, duplicateKey, frameLabel, RelayRegistry, relaySocket, relayTargetRefusal, wsGuard, type WsRelayCounts } from '../src/crawl/ws-relay.ts';
 import { acceptWebSocket, type WsFrame } from './fixtures/server.ts';
 import { startClerkApp, type ClerkApp } from './fixtures/clerk-app.ts';
 
@@ -58,6 +58,70 @@ test('wsGuard: a rule names the sockets that may connect; only frames of an allo
   assert.equal(frameLabel(JSON.stringify({ type: 'Mutation', udfPath: 'posts:create', args: [{ secret: 'x' }] })), 'Mutation posts:create');
   assert.equal(frameLabel(Buffer.from([1, 2])), 'binary (2 bytes)');
   assert.equal(frameLabel('nope'), 'text (4 chars)');
+});
+
+test('round-2 review N10: a frame with a key twice in one object is dropped, whichever value JSON.parse keeps', () => {
+  const g = wsGuard([CONVEX]);
+  const rule = g.guards[0];
+  for (const f of [
+    '{"type":"Mutation","type":"ModifyQuerySet"}',
+    '{"type":"ModifyQuerySet","type":"Mutation"}',
+    '{"type":"Mutation","\\u0074ype":"Event"}',
+    '{"type":"Event","eventType":"x","eventType":"y"}',
+    '{"type":"ModifyQuerySet","modifications":[{"type":"Add","type":"Remove"}]}',
+  ]) assert.equal(g.dropReason(rule, f), 'a key is repeated in one object', f);
+  assert.equal(duplicateKey('{"a":{"type":1},"b":{"type":2},"c":[{"type":3},{"type":4}]}'), false, 'the same key in different objects');
+  assert.equal(duplicateKey('{"a":"\\"type\\":1,\\"type\\":2","type":"Event"}'), false, 'keys inside a string value');
+  assert.equal(duplicateKey('{"a":"x\\\\","a":1}'), true, 'after an escaped backslash at the end of a string');
+  assert.equal(g.dropReason(rule, '{"type":"ModifyQuerySet","modifications":[{"type":"Add"},{"type":"Remove"}]}'), null);
+  assert.equal(frameLabel('{"type":"Mutation","udfPath":"posts:create","type":"Connect"}'), 'repeated keys', 'the label names neither value');
+});
+
+test('safety.webSocketAllowActions: only an Action of a listed name (exactly, no component) goes on; never a Mutation', () => {
+  const g = wsGuard([CONVEX], [{ name: 'autumn:listProducts', reason: 'reads the product list' }]);
+  const rule = g.guards[0];
+  const action = (o: Record<string, unknown>): string => JSON.stringify({ type: 'Action', requestId: 1, args: [{}], ...o });
+  assert.deepEqual(g.verdict(rule, action({ udfPath: 'autumn:listProducts' })), { drop: null, action: 'autumn:listProducts' });
+  assert.deepEqual(g.verdict(rule, JSON.stringify({ type: 'Connect' })), { drop: null, action: null });
+  for (const [f, why] of [
+    [JSON.stringify({ type: 'Mutation', udfPath: 'autumn:listProducts', args: [{}] }), 'a Mutation of the same name'],
+    [action({ udfPath: 'autumn:createCustomer' }), 'an Action not listed'],
+    [action({ udfPath: 'autumn:listproducts' }), 'another case'],
+    [action({ udfPath: 'autumn:listProducts ' }), 'not exactly the name'],
+    [action({ udfPath: 'autumn.js:listProducts' }), 'another spelling of the module'],
+    [action({ udfPath: 'autumn:listProducts', componentPath: 'autumn' }), 'a component\'s function'],
+    [action({ udfPath: ['autumn:listProducts'] }), 'not a string'],
+    ['{"type":"Action","udfPath":"autumn:listProducts","type":"Mutation"}', 'a duplicate type'],
+  ] as const) assert.notEqual(g.verdict(rule, f).drop, null, why);
+  assert.match(g.dropReason(rule, action({ udfPath: 'ai:generate' }))!, /not in allowTypes \(nor a function of safety\.webSocketAllowActions\)/);
+  // Without the list, every Action is dropped as before.
+  assert.match(wsGuard([CONVEX]).dropReason(rule, action({ udfPath: 'autumn:listProducts' }))!, /^type "Action" is not in allowTypes$/);
+});
+
+test('safety.webSocketAllowActions in a config: exact names with a reason, a relayed socket to use them on; the default leaves the config hash', () => {
+  const base = { target: 't', startUrl: 'https://x.test/' };
+  const ws = { webSocketBlock: [CONVEX] };
+  const ok = buildConfig({ ...base, safety: { ...ws, webSocketAllowActions: [{ name: 'autumn:listProducts', reason: 'reads the product list only' }] } } as Parameters<typeof buildConfig>[0]);
+  assert.equal(ok.safety.webSocketAllowActions.length, 1);
+  for (const [actions, re, extra] of [
+    [[{ name: 'autumn:*', reason: 'reads the product list only' }], /one exact function name/, ws],
+    [[{ name: '.*', reason: 'reads the product list only' }], /one exact function name/, ws],
+    [[{ name: 'listProducts', reason: 'reads the product list only' }], /one exact function name/, ws],
+    [[{ name: 'autumn:listProducts', reason: '' }], /reason must say why/, ws],
+    [[{ name: 'autumn:listProducts' }], /reason must say why/, ws],
+    [[{ name: 'autumn:listProducts', reason: 'reads the product list only', allowMutation: true }], /must be \{ name, reason \}/, ws],
+    [[{ name: 'a:b', reason: 'reads the product list only' }, { name: 'a:b', reason: 'reads the product list only' }], /listed twice/, ws],
+    [[{ name: 'autumn:listProducts', reason: 'reads the product list only' }], /needs a safety\.webSocketBlock rule/, {}],
+    ['autumn:listProducts', /must be an array/, ws],
+  ] as const) {
+    assert.throws(() => buildConfig({ ...base, safety: { ...extra, webSocketAllowActions: actions } } as unknown as Parameters<typeof buildConfig>[0]), (e: unknown) => e instanceof ConfigError && re.test(e.message), JSON.stringify(actions));
+  }
+  const plain = buildConfig(base);
+  assert.deepEqual(plain.safety.webSocketAllowActions, []);
+  assert.equal(configHash(buildConfig({ ...base, safety: { webSocketAllowActions: [] } } as Parameters<typeof buildConfig>[0])), configHash(plain), 'the default [] leaves the hash');
+  const fixture = { target: 'fixture', startUrl: 'http://127.0.0.1:1/' };
+  assert.equal(configHash(buildConfig(fixture)), '888a02c1e51b762436501771debdc13722ba9c9404d016971b44520c3995dbe1', 'the default config hash is unchanged');
+  assert.equal(configHash(buildConfig({ ...fixture, safety: { webSocketAllowActions: [], webSocketBlock: [], clerkDevHandshake: null } } as Parameters<typeof buildConfig>[0])), configHash(buildConfig(fixture)));
 });
 
 test('relayTargetRefusal: wss on 443 to public addresses only; loopback only in a loopback crawl', async () => {
@@ -351,4 +415,29 @@ test('review, finding 10: the relay connects to the address it checked, not to a
     srv.closeAllConnections?.();
     await new Promise((r) => srv.close(r));
   }
+});
+
+test('safety.webSocketAllowActions in a crawl: the listed action reaches the server, counted and logged by name; everything else on the page is dropped', async () => {
+  const framesBefore = app.wsFrames.length;
+  const lines: string[] = [];
+  const rule = { url: '^ws://127\\.0\\.0\\.1:\\d+/api/sync$', allowTypes: ['Connect'] };
+  const cfg = cfgFor([rule]);
+  cfg.startUrl = new URL('/ws-actions/', app.url).href;
+  cfg.safety.webSocketAllowActions = [{ name: 'billing:listProducts', reason: 'reads the product list only (test)' }];
+  const { graph } = await crawl({ config: cfg, viewport: 'desktop', log: (m) => lines.push(m) });
+  const log = lines.join('\n');
+  assert.equal(graph.states.length, 1, log);
+  const got = app.wsFrames.slice(framesBefore).filter((f) => f.opcode === 1).map((f) => JSON.parse(f.data) as { type: string; udfPath?: string; componentPath?: string });
+  const n = graph.snapshot.webSockets!.relayed; // one socket per load of the page
+  assert.ok(n >= 1, log);
+  assert.deepEqual(got.map((f) => `${f.type} ${f.udfPath ?? ''}${f.componentPath ? ` (${f.componentPath})` : ''}`.trim()), Array(n).fill(['Connect', 'Action billing:listProducts']).flat(), log);
+  assert.match(log, /ws: let through Action billing:listProducts on 127\.0\.0\.1:\d+ \(safety\.webSocketAllowActions\)/);
+  assert.match(log, /ws: dropped Action billing:charge on .* \(type "Action" is not in allowTypes \(nor a function of safety\.webSocketAllowActions\)\)/);
+  assert.match(log, /ws: dropped Mutation billing:listProducts on .*not in allowTypes/);
+  assert.match(log, /ws: dropped repeated keys on .*\(a key is repeated in one object\)/);
+  assert.match(log, new RegExp(`^ {2}ws: ${n} action frame\\(s\\) let through by safety\\.webSocketAllowActions:$`, 'm'));
+  assert.match(log, new RegExp(`^ {4}Action billing:listProducts on 127\\.0\\.0\\.1:\\d+ ${n}$`, 'm'));
+  assert.match(log, new RegExp(`^ {4}ws frame dropped: Action billing:charge on 127\\.0\\.0\\.1:\\d+ ${n}$`, 'm'));
+  assert.equal(graph.snapshot.webSockets?.framesSent, 2 * n);
+  assert.equal(graph.snapshot.webSockets?.framesDropped, 4 * n);
 });

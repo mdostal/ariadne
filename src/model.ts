@@ -343,6 +343,10 @@ export interface SnapshotMeta {
     statesChecked?: number;
     statesUnchecked?: number;
     states?: number;
+    /** Round-2 review N8: the signed-in user this snapshot is crawled as (the first one the guard saw); another one stops the session. */
+    user?: string;
+    /** Round-2 review N1: states whose Clerk state was read again after their capture (each must agree with the check). */
+    afterCapture?: number;
   };
   /** D16: safety.webSocketBlock, summed over the snapshot's sessions. Absent when no rule is set. */
   webSockets?: { closed: number; relayed: number; framesSent: number; framesDropped: number };

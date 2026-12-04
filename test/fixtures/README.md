@@ -366,7 +366,11 @@ accepts a loopback host:port in a key only with `ARIADNE_TEST_CLERK_LOOPBACK=1`,
 | `/g-late/` → `/g-late/slow` | the second page's Clerk loads 2.5 s after the page settles, with nobody signed in |
 | `/g-never/` → `/g-never/stuck` | the second page's Clerk never finishes loading |
 | `/g-prompt/` → `/g-prompt/covered` | the second page is covered by Clerk's dev prompt ("Organizations feature required") |
-| `/g-env/` | a fake clerk-js that first sends the environment touch (`POST <fapi>/v1/environment?..._method=PATCH`); if it fails, the dev prompt covers the page |
+| `/g-env/` | a fake clerk-js that first sends the environment touch (`POST <fapi>/v1/environment?..._method=PATCH`, empty body); if it fails, the dev prompt covers the page. `?touch=body` sends a body with it, `?touch=extra` an extra query key (both refused) |
+| `/g-flip/` → `/g-flip/flip` | Clerk reports the user to the guard's first read, then the page signs out (the next task): its capture shows "SIGNED OUT" |
+| `/g-user/` → `/g-user/other` | the second page is signed in as `user_other` |
+| `/g-egress/` | sends a GET, a POST, a DELETE and a beacon whose URLs carry ids, tokens, queries and a fragment |
+| `/ws-actions/` | one socket: Connect, an Action `billing:listProducts`, an Action `billing:charge`, a Mutation `billing:listProducts`, the same Action with a `componentPath`, and a frame with `type` twice |
 | `/slow-sign-in` | carries the key, but its Clerk never loads (sign-in deadline and stop tests) |
 | `/ws/` | opens `ws://<app>/api/sync` and sends Connect, ModifyQuerySet, two Mutations (one escaped), an Action, a non-JSON and a binary frame; opens `ws://<app>/other/feed` too; links to `/ws/next` (no socket; a "Show more" button that only changes its own text, so the crawler performs an action there, and a link back). Upgrades and frames are in `wsUpgrades` and `wsFrames`, open upgraded connections in `openSockets()`. The server answers a close frame and ends the connection |
 

@@ -5,7 +5,7 @@
 // (org guard). Signed in through a storageState with the fake Clerk app's session cookie.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildConfig, ConfigError, type CrawlConfig, type OrgGuardConfig } from '../src/config.ts';
@@ -27,7 +27,7 @@ after(async () => {
 const EMAIL = 'ariadne-trial+clerk_test@flayr.social';
 
 /** A config for `start` on the Clerk app, signed in as user_t through a storageState (written unless `noState`). */
-function cfgFor(start: string, o: { orgGuard?: OrgGuardConfig | null; noState?: boolean; keyPath?: string; signIn?: Record<string, unknown>; envTouch?: boolean } = {}): CrawlConfig {
+function cfgFor(start: string, o: { orgGuard?: OrgGuardConfig | null; noState?: boolean; keyPath?: string; signIn?: Record<string, unknown>; envTouch?: boolean; screenshots?: boolean } = {}): CrawlConfig {
   const dir = mkdtempSync(join(tmpdir(), 'ariadne-org-'));
   made.push(dir);
   const state = join(dir, 'auth', 'trial.json');
@@ -46,7 +46,7 @@ function cfgFor(start: string, o: { orgGuard?: OrgGuardConfig | null; noState?: 
     budget: { maxStates: 8, maxDepth: 3, timeLimitSec: 300, perRouteCap: 4, maxActionsPerState: 10, maxSelectOptions: 1 },
     politeness: { actionDelayMs: 250, settleTimeoutMs: 800, navigationTimeoutMs: 10_000, maxLoadAvg: 0, loadWaitSec: 1 },
     safety: { clerkDevHandshake: { keyPaths: [o.keyPath ?? '/g/sign-in'], ...(o.envTouch ? { allowEnvironmentTouch: true } : {}) } },
-    screenshots: false,
+    screenshots: o.screenshots ?? false,
     outDir: join(dir, 'runs'),
   } as Parameters<typeof buildConfig>[0]);
 }
@@ -92,7 +92,7 @@ test('a signed-in crawl in the expected org completes and records the guard, the
   // Review finding 1: every state was recorded with a check, and the snapshot says so.
   assert.ok(graph.states.every((st) => st.authCheck?.checked === true && st.authCheck.signedIn === true && st.authCheck.org === 'org_a'), JSON.stringify(graph.states.map((st) => st.authCheck)));
   assert.deepEqual([og.statesChecked, og.statesUnchecked, og.states], [3, 0, 3]);
-  assert.ok(lines.some((l) => /auth guard: \d+ checks this snapshot; 3 of 3 states recorded with a check$/.test(l)), lines.join('\n'));
+  assert.ok(lines.some((l) => /auth guard: \d+ checks this snapshot; 3 of 3 states recorded with a check; 3 read again after the capture$/.test(l)), lines.join('\n'));
   assert.equal(graph.snapshot.signIn?.email, EMAIL);
   assert.match(graph.snapshot.signIn?.storageStateAt ?? '', /^\d{4}-\d\d-\d\dT/);
   assert.equal(graph.snapshot.clerk?.frontendApi, app.fapiHost);
@@ -182,13 +182,74 @@ test('review, finding A: clerk-js\'s environment touch is refused by default (th
   assert.ok(touches() > before, 'sent');
   assert.notEqual(on.graph.snapshot.status, 'interrupted', `${on.graph.snapshot.stopReason}\n${lines.join('\n')}`);
   assert.ok(on.graph.states.some((st) => new URL(st.url).pathname === '/g-env/' && st.authCheck?.checked === true));
-  // The session's last line counts what left the browser by method and host: the touch is the one write.
-  const sent = lines.find((l) => /^ {2}sent: /.test(l)) ?? '';
+  // The session's closing lines count what left the browser by method, host and path (round-2 review N5): the touch is the one write.
+  const at = lines.findIndex((l) => /^ {2}sent: /.test(l));
+  const sent = lines[at] ?? '';
   const posts = touches() - before; // every POST the Frontend API received in this session
   assert.ok(posts >= 1);
-  assert.match(sent, new RegExp(`^ {2}sent: \\d+ requests let out of the browser, ${posts} not GET/HEAD/OPTIONS: .*\\bPOST ${app.fapiHost.replace(/\./g, '\\.')} ${posts}\\b`), lines.join('\n'));
-  assert.match(sent, /\bGET 127\.0\.0\.1:\d+ \d+/);
-  assert.ok(!/\/v1\/|\/g-env/.test(sent), 'hosts only, never a path');
+  assert.match(sent, new RegExp(`^ {2}sent: \\d+ requests let out of the browser, ${posts} not GET/HEAD/OPTIONS \\(by method, host and path`), lines.join('\n'));
+  assert.equal(lines[at + 1], `    POST ${app.fapiHost}/v1/environment ${posts}`, 'the write, first, with its path and no query');
+  assert.ok(lines.slice(at + 1).some((l) => /^ {4}GET 127\.0\.0\.1:\d+\/g-env\/ \d+$/.test(l)), lines.join('\n'));
   const hit = app.fapiHits.filter((h) => h.path === '/v1/environment').at(-1)!;
   assert.equal(new URLSearchParams(hit.search).get('_method'), 'PATCH');
+});
+
+// ---------- round-2 review ----------
+
+test('round-2 review N4: an environment touch with a body, or with an extra query key, is refused (the prompt then covers the page: blocked)', async () => {
+  const touches = (): number => app.fapiHits.filter((h) => h.method === 'POST' && h.path === '/v1/environment').length;
+  for (const variant of ['body', 'extra']) {
+    const before = touches();
+    const lines: string[] = [];
+    const { graph } = await crawl({ config: cfgFor(`/g-env/?touch=${variant}`, { envTouch: true }), viewport: 'desktop', log: (m) => lines.push(m) });
+    assert.equal(touches(), before, `${variant}: nothing reached the Frontend API\n${lines.join('\n')}`);
+    assert.match(graph.snapshot.stopReason ?? '', /^blocked: a Clerk development prompt covers the page/, variant);
+    assert.ok(lines.some((l) => new RegExp(`^ {4}write: POST ${app.fapiHost.replace(/\./g, '\\.')}/v1/environment 1$`).test(l)), `${variant}: the refusal is attributed\n${lines.join('\n')}`);
+  }
+});
+
+test('round-2 review N1: a page that signs out between the guard\'s check and its capture is not recorded; its image is removed and the session stops "signed out:"', async () => {
+  const lines: string[] = [];
+  const cfg = cfgFor('/g-flip/', { screenshots: true });
+  const { graph, runDir } = await crawl({ config: cfg, viewport: 'desktop', log: (m) => lines.push(m) });
+  const log = lines.join('\n');
+  assert.equal(graph.snapshot.status, 'interrupted', `${graph.snapshot.stopReason}\n${log}`);
+  assert.match(graph.snapshot.stopReason ?? '', /^signed out: the page signed out during its capture .*\(at http:\/\/127\.0\.0\.1:\d+\/g-flip\/flip\)$/, log);
+  assert.deepEqual(graph.states.map((st) => new URL(st.url).pathname), ['/g-flip/'], 'only the home was recorded');
+  assert.ok(graph.states.every((st) => st.authCheck?.checked === true && st.authCheck.signedIn === true));
+  assert.ok((graph.snapshot.orgGuard?.afterCapture ?? 0) >= 2, 'the home and the flip page were read again after their capture');
+  assert.equal(memberRefusal(graph.snapshot.status, graph.snapshot.stopReason), null, 'the queue signs in again');
+  // No image of the signed-out page is left: only the home's.
+  const shots = readdirSync(join(runDir, 'screens'));
+  assert.deepEqual(shots, [`${graph.states[0].id}.webp`], shots.join(', '));
+});
+
+test('round-2 review N8: the user is pinned: a page signed in as another user stops the session ("org guard:"), and the queue fails the job', async () => {
+  const { graph } = await crawl({ config: cfgFor('/g-user/'), viewport: 'desktop', log: () => {} });
+  assert.equal(graph.snapshot.status, 'interrupted');
+  assert.match(graph.snapshot.stopReason ?? '', /^org guard: the signed-in user is user_other, not user_t /);
+  assert.deepEqual(graph.states.map((st) => new URL(st.url).pathname), ['/g-user/']);
+  assert.equal(graph.snapshot.orgGuard?.user, 'user_t');
+  assert.equal(memberRefusal(graph.snapshot.status, graph.snapshot.stopReason)?.code, 'internal');
+});
+
+test('round-2 review N5: the closing lines count what left and what was refused by method, host and path pattern: no id, token or query', async () => {
+  const lines: string[] = [];
+  const { graph } = await crawl({ config: cfgFor('/g-egress/'), viewport: 'desktop', log: (m) => lines.push(m) });
+  const log = lines.join('\n');
+  assert.notEqual(graph.snapshot.status, 'interrupted', `${graph.snapshot.stopReason}\n${log}`);
+  const from = lines.findIndex((l) => /^ {2}sent: /.test(l));
+  assert.ok(from >= 0, log);
+  const closing = lines.slice(from).filter((l) => /^ {2}(sent|refused|ws): |^ {4}/.test(l));
+  const block = closing.join('\n');
+  assert.match(block, /^ {4}GET 127\.0\.0\.1:\d+\/api\/users\/:id\/profile \d+$/m, block);
+  assert.match(block, /^ {4}write: POST 127\.0\.0\.1:\d+\/api\/items\/:id\/save \d+$/m, block);
+  assert.match(block, /^ {4}write: DELETE 127\.0\.0\.1:\d+\/api\/items\/:id\/delete \d+$/m, block);
+  assert.match(block, /^ {4}page guard: beacon 127\.0\.0\.1:\d+\/api\/beacon\/:id \d+$/m, block);
+  const refusedLine = closing.find((l) => /^ {2}refused: /.test(l))!;
+  const refusedTotal = Number(/refused: (\d+)/.exec(refusedLine)![1]);
+  assert.equal(refusedTotal, graph.snapshot.stats.blockedRequests, 'every refusal of the (only) session is attributed');
+  for (const bad of ['?', '#', 'user_2', 'sess_2', 'eyJ', 'dvb_', 's3cr3t', 'secret=', 'token', '9f8e7d6c', 'kJhGfdSaQwErTy', 'k=v', 'frag']) {
+    assert.ok(!block.includes(bad), `${JSON.stringify(bad)} in the closing lines:\n${block}`);
+  }
 });
