@@ -51,7 +51,7 @@ import type { Checkpoint } from '../crawler.ts';
 import { APP_VERSION_SCRIPT, normalizeAppVersion } from './app-version.ts';
 import { CrawlModeError } from './frontier.ts';
 import { openProbePage, type ProbePage } from './probe-browser.ts';
-import { boundedStep, PAGE_STEP_GRACE_MS, PAGE_STEP_TIMEOUT_MS, StepCutError, withTimeout } from './browser-process.ts';
+import { boundedStep, PAGE_STEP_GRACE_MS, PAGE_STEP_TIMEOUT_MS, STOP_POLL_MS, StepCutError, withTimeout } from './browser-process.ts';
 import { ROBOTS_MAX_CRAWL_DELAY_SEC, ROBOTS_TIMEOUT_MS } from './robots.ts';
 import { isSetId, runCrawlSet, type CrawlerHandle, type CrawlSetDeps, type CrawlSetManifest } from './crawl-set.ts';
 import type { QueueJob } from './queue-types.ts';
@@ -226,8 +226,6 @@ export function addJob(fields: Omit<QueueJob, 'jobVersion' | 'id' | 'createdAt'>
   }
 }
 
-/** D16: how often a sign-in before a chunk checks whether the worker gave up on it. */
-const SIGN_IN_STOP_POLL_MS = 250;
 /** D16: the queue's own bound on a sign-in, past role.signIn.totalTimeoutMs (its bounded cleanup). */
 const SIGN_IN_MARGIN_MS = 30_000;
 const SIGN_IN_TIMED_OUT = Symbol('sign-in timed out');
@@ -926,7 +924,9 @@ export const crawlSetChunkHandler: QueueHandler = {
       ctx.log(`sign-in: ${due}; signing ${s.email} in again under the held crawl lock`);
       ctx.updateStatus({ member, progress: { phase: 'sign-in', done: 0, total: null } });
       const stop = new AbortController();
-      const poll = setInterval(() => { if (ctx.shouldStop()) stop.abort(); }, SIGN_IN_STOP_POLL_MS);
+      // Not boundedStep: a stop aborts the sign-in and then waits for it to end (SignInStopped, after its
+      // bounded cleanup closed or killed its browser), so no sign-in browser outlives this cycle's lock.
+      const poll = setInterval(() => { if (ctx.shouldStop()) stop.abort(); }, STOP_POLL_MS);
       try {
         // Review finding 4: bounded here too, while this cycle holds the crawl lock (the sign-in bounds
         // itself by role.signIn.totalTimeoutMs; the margin covers its bounded cleanup).

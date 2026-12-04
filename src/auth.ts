@@ -23,7 +23,7 @@ import {
   AuthRefused, CLERK_STATE_SCRIPT, ClerkKeyError, discoverClerkDevInstance, frontendApiOrigin, isSameOriginPath, preflight, redactAuthText, testingToken,
   type ClerkDevInstance, type ClerkLiveState, type SignInConfig,
 } from './clerk.ts';
-import { withTimeout } from './crawl/browser-process.ts';
+import { boundedStep, withTimeout } from './crawl/browser-process.ts';
 import { openProbePage, type ProbePage } from './crawl/probe-browser.ts';
 import { fetchRobots, ROBOTS_MAX_CRAWL_DELAY_SEC, ROBOTS_TIMEOUT_MS, robotsVerdict } from './crawl/robots.ts';
 import { ariadneHome, confine, ensurePrivateDir, writePrivateAtomic } from './paths.ts';
@@ -133,36 +133,18 @@ function reEscape(v: string): string {
   return v.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 }
 
-/** One sign-in step: `run()`, raced against `ms` and the cut (deadline or caller's stop). A step that lost is left running and its outcome dropped; the browser is closed after it. */
+/**
+ * One sign-in step: `run()`, raced against `ms` and the cut (deadline or caller's stop) by the crawler's
+ * own boundedStep (src/crawl/browser-process.ts), which polls the cut every STOP_POLL_MS. A step that
+ * lost is left running and its outcome dropped; the browser is closed after it. A cut step throws the
+ * cut's reason (SignInStopped, or the deadline's error), a step past `ms` the sign-in's own message.
+ */
 type Step = <T>(what: string, run: () => Promise<T>, ms: number) => Promise<T>;
 
 function stepper(cut: AbortSignal): Step {
-  return async <T>(what: string, run: () => Promise<T>, ms: number): Promise<T> => {
-    if (cut.aborted) throw cut.reason as Error;
-    let call: Promise<T>;
-    try {
-      call = run();
-    } catch (e) {
-      call = Promise.reject(e);
-    }
-    call.catch(() => {});
-    let timer: NodeJS.Timeout | undefined;
-    let onCut: (() => void) | undefined;
-    try {
-      return await Promise.race([
-        call,
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error(`sign-in: the ${what} did not finish within ${Math.round(ms / 1000)} s`)), ms);
-          timer.unref?.();
-          onCut = () => reject(cut.reason as Error);
-          cut.addEventListener('abort', onCut, { once: true });
-        }),
-      ]);
-    } finally {
-      clearTimeout(timer);
-      if (onCut) cut.removeEventListener('abort', onCut);
-    }
-  };
+  return <T>(what: string, run: () => Promise<T>, ms: number): Promise<T> => boundedStep(what, run, ms, () => cut.aborted, (why) => (
+    why === 'stopped' ? cut.reason as Error : new Error(`sign-in: the ${what} did not finish within ${Math.round(ms / 1000)} s`)
+  ));
 }
 
 /**
