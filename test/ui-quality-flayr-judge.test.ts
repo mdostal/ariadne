@@ -1573,6 +1573,11 @@ describe('flayr-judge-once: review round 3 (the label, the reservation window, t
     assert.equal(b.r.status, 0, b.r.stderr);
     assert.equal(probes().length, ENTRIES.length + TILE_IDS.length);
     assert.equal(record(b.dir).tiles.rejudge, null);
+    // [R4-n1] The killed first session wrote no marker and printed nothing; the resume wrote the marker and said so.
+    const used = JSON.parse(readFileSync(`${gate}.used.json`, 'utf8')) as Record<string, unknown>;
+    assert.deepEqual([used.session_id, used.chain_root, used.dir], [id, id, null]);
+    assert.equal(typeof used.written_by_resume, 'string');
+    assert.match(b.r.stderr, /commit now, before the session ends: .*\.used\.json/);
   });
 
   test('[R3-n2] the race: three fresh sessions reach the reservation together; exactly one reserves, the others leave no line and no folder', async () => {

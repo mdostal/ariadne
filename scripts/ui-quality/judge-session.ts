@@ -2188,7 +2188,16 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       (record.tiles as Record<string, unknown>).chain_root = mark.chain_root;
       // [review round 3, R3-n4] The operator's step now, not at integrate: a host ledger rolled back to an older copy
       // would reopen the story unless the committed copy and the marker already hold this reservation.
-      if (tiles.resumedFrom === null) {
+      // [review round 4, R4-n1] A first session killed right after its reservation line wrote no marker and printed
+      // nothing; the run that resumes that chain writes the marker (naming the chain's root) and says the same.
+      let markerNow = tiles.resumedFrom === null;
+      if (!markerNow && !existsSync(gateUsedPath(tiles.gateFile))) {
+        try {
+          writeFileSync(gateUsedPath(tiles.gateFile), `${JSON.stringify({ ...mark, session_id: mark.chain_root, dir: null, written_by_resume: res.session_id }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+          markerNow = true;
+        } catch { /* another run of the chain wrote it first: the marker is there, which is all that matters */ }
+      }
+      if (markerNow) {
         deps.say(`commit now, before the session ends: node --import tsx scripts/ui-quality/ledger.ts copy, then git add ${LEDGER_COPY_REL} ${gateUsedPath(tiles.gateFile)} and commit (the one-run rule must not rest on the host ledger alone)`);
       }
     }

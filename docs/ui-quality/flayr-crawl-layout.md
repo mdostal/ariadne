@@ -93,3 +93,12 @@ committed. So:
 - Never restore the host ledger from a backup that is older than the committed copy. `ledger.ts check` refuses a
   committed copy that holds a line the host lacks.
 
+## A session folder with no reservation
+
+A session killed before its reservation line leaves a session folder (a `reserving` journal, nothing else) and an id lock
+file beside the ledger. Nothing was reserved, no key was resolved and nothing was sent: `settle-dead` says so, `--resume`
+of that folder is refused, and a fresh session starts as if it were not there. Both may be deleted.
+
+A session killed right after its reservation line wrote no `<gate>.used.json`. The run that resumes it (after
+`settle-dead`) writes the marker and prints the "commit now" line; commit then.
+
