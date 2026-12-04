@@ -83,11 +83,23 @@ whose pinned URL differs from the checkpoint's is refused.
   Clerk test user, created on first use), storageState `$ARIADNE_HOME/auth/flayr-pin-trial.json`.
   It starts at `/home`, the signed-in app's home (`/` is the marketing page, which the signed-out
   config covers). It keeps `blockMutatingRequests` with only Clerk's session-token refresh and
-  clerk-js's environment touch allowed ([auth.md](auth.md#the-environment-touch-allowenvironmenttouch)),
-  relays Convex frames of the read-only types only, keeps flayr's paid and publishing controls as
+  clerk-js's environment touch allowed. The touch is a write to the Clerk development instance (empty
+  body, clerk-js's own query keys only), accepted knowingly
+  ([auth.md](auth.md#the-environment-touch-allowenvironmenttouch)). It relays Convex frames of the
+  read-only types only, plus two named actions (below), keeps flayr's paid and publishing controls as
   risky (generate, billing, connect, org switcher, and the "Enable Organizations" button of Clerk's
   dev prompt), and opts out of robots.txt with a reason. The preview's robots.txt disallows the
   signed-in app, and the deployment is our own.
+
+  **Actions it lets through** (`safety.webSocketAllowActions`, [auth.md](auth.md#named-read-only-actions-safetywebsocketallowactions)),
+  each read in the app's source (flayr at the pin's commit, `apps/dashboard/convex`):
+
+  | Action | What it does | Decision |
+  |---|---|---|
+  | `autumn:listProducts` | `autumn.api().listProducts` (`autumn.ts:226`): the billing provider's product list, `GET /products_beta?customer_id=` (`@useautumn/convex` 0.0.23 `client/index.js:268-281`, `autumn-js` 0.1.85). The identity comes from `identifyUser` (`autumn.ts:85-151`), which only runs queries. No mutation, usage event or email. Feeds the pricing table. | allowed |
+  | `autumn:createCustomer` | `autumn.api().createCustomer` (`autumn.ts:226`; package `client/index.js:244-266`): `POST /customers` in the billing provider's **sandbox**, a get-or-create (the provider returns an existing customer unchanged; `autumn.ts:393-395` relies on the same). No Convex write, usage event or email. The app's billing provider waits on it. | allowed, **only because the test user's customer already exists** ([step 8](#preparing-the-pins-backend)); for a user without one it would create it |
+  | `bioLinkPresence:check` | `bioLinkPresence.ts:64-87`: reads the account through a query, then calls the publishing provider's API (`_lib/bioLink/provider.ts:16-39`: its accounts list and Instagram Business Discovery) with the deployment's provider key. | **dropped**: not a read with no outside effect (calls a third-party API on behalf of the connected accounts) |
+
 
 ```sh
 npx ariadne pin record --name flayr --repo firefly-events/flayr --pr <n>
@@ -121,7 +133,9 @@ written to a file). The pin's code and deployment do not change. What was done f
    it again before a later crawl.
 6. **Brand ready**: a brand profile and a brand voice with a guide.
 7. **A schedule, a notification and a streak**, so the calendar, the bell and the streak are not empty.
-8. **A billing customer** in the billing provider's sandbox, as the test user.
+8. **A billing customer** in the billing provider's sandbox, as the test user. **Required** for the
+   signed-in config: it lets `autumn:createCustomer` through on the condition that the customer
+   already exists, so that the call only reads. Without this step the crawl would create it.
 
 Not seeded (empty states in the crawl): logo and media, analytics, inbox, campaigns, automations, API
 keys; pages that read live from a publishing provider show the two fake accounts' errors.
@@ -129,6 +143,11 @@ keys; pages that read live from a publishing provider show the two fake accounts
 Outside the pin's backend this touches only the billing sandbox customer and the analytics events the
 sign-up path sends to the development project. The backend is torn down with the PR.
 
-Check before the crawl: the development Clerk instance has Organizations enabled (read-only), and the
-signed-in config allows clerk-js's environment touch; without it Clerk's "Organizations feature
-required" prompt covers every page, and the live guard stops the session on it.
+Check before the crawl: the development Clerk instance has Organizations enabled (read-only); the
+signed-in config allows clerk-js's environment touch (a write to the development instance, accepted
+knowingly; without it Clerk's "Organizations feature required" prompt covers every page, and the live
+guard stops the session on it); and the test user's billing customer exists (step 8).
+
+The contrast pass and `auto` viewports refuse the signed-in config (its probe browser has neither the
+live guard nor the WebSocket relay; [auth.md](auth.md#signed-in-configs-and-the-probe-browser)): list
+the viewports, as above.

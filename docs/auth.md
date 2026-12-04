@@ -56,7 +56,8 @@ header }`, the key from the environment), `timeoutMs` 60000 per step, `totalTime
 whole sign-in, `maxAgeSec` 21600 (the queue signs in again when the storageState is older),
 `testingToken` `{ secretKeyEnv: "CLERK_SECRET_KEY", tokenEnv: "CLERK_TESTING_TOKEN" }`,
 `clerkLoadTimeoutMs` 15000 (how long the live guard waits for Clerk on a page) and `noClerkPaths` `[]`
-(regexes over the path of pages that legitimately carry no Clerk; see [the live guard](#the-live-guard)).
+(anchored regexes, `^...$`, over the whole path of pages that legitimately carry no Clerk; an
+unanchored entry is a config error; see [the live guard](#the-live-guard)).
 An unknown key is a config error. `signInPath`, `signUpPath`, every `after[].goto` and
 `tier.endpoint` must be same-origin paths (`/x`, never `//host`, `https://…` or `/\host`).
 
@@ -68,13 +69,14 @@ signed in.
 ## `ariadne auth`
 
 ```sh
-scripts/env.sh portunus inject --env CLERK_SECRET_KEY=flayr-dev-clerk-secret-key -- \
+scripts/env.sh portunus inject --env CLERK_SECRET_KEY=<the development instance's Clerk secret key, from the vault> -- \
   npx ariadne auth --config configs/flayr-pin-trial.json        # exit 0 ok, 3 refused, 1 failed, 2 usage
 npx ariadne auth --config configs/flayr-pin-trial.json --if-stale   # only when missing or older than maxAgeSec
 ```
 
-(The `portunus inject` line is a sketch: use the vault's own syntax. The point is that the key lives
-only in that child's environment.)
+(The `portunus inject` line is a sketch: use the vault's own syntax, and name the entry there, not
+here: no doc carries a vault entry name or a key. The point is that the key lives only in that child's
+environment. A test user that already exists needs no key at all.)
 
 It takes the crawl lock, then:
 
@@ -116,7 +118,8 @@ reaches another URL.
 **Redaction.** Error text keeps only the first line of a Playwright error (its call log lists request
 URLs and headers). Everything the sign-in and the crawler log passes through `redactSecrets`
 (`src/clerk.ts`): the values of `__clerk*`, `__session*`, `__client*`, `__dev_session` and
-`_clerk_session_id` (query, hash or cookie), `#__clerk_db_jwt[…]`, `sess_…`, `dvb_…` and
+`_clerk_session_id` (query, hash or cookie, also percent-encoded inside another URL's query, as in
+`redirect_url=…%3F__clerk_handshake%3D…`), `#__clerk_db_jwt[…]`, `sess_…`, `dvb_…` and
 `sk_test_…`/`sk_live_…` ids, `Bearer …` tokens and JWTs. That includes the redirect URLs the crawler
 logs when it refuses a hop.
 
@@ -162,20 +165,59 @@ resumably (status `interrupted`) with one of these stop reasons:
 | `blocked: a Clerk development prompt covers the page ("Organizations feature required") ...` | clerk-js shows a development-instance prompt over the app (see [the environment touch](#the-environment-touch-allowenvironmenttouch)) | the job fails (`invalid-config`): it would happen again |
 
 A page that legitimately has no Clerk at all (a static legal page, say) is named in
-`role.signIn.noClerkPaths`; there the guard waits 2 s for Clerk, and a page that still has neither
-`window.Clerk` nor a clerk-js script is recorded **unchecked**. Everywhere else an unverifiable page
-stops the session, and a state can never be recorded without a check.
+`role.signIn.noClerkPaths` (anchored: `^/legal/terms$`; each entry is matched against the whole path);
+there the guard waits 2 s for Clerk, and a page that still has neither `window.Clerk` nor a clerk-js
+script is recorded **unchecked**. That is by design: on such a path a Clerk that appears after those
+2 s, signed out or not, is not waited for, and the page is recorded unchecked. Everywhere else an
+unverifiable page stops the session, and a state can never be recorded without a check.
+
+**After the capture.** The check runs before the screenshot, and a page could sign out while it is
+taken. So every state recorded with a check has Clerk read once more after its capture (one bounded
+read). The state is recorded only when both reads agree: Clerk loaded, the same user, the same
+organization, no dev prompt, the same key. Otherwise its image is deleted, nothing of it is recorded,
+and the session stops as above (`signed out: the page signed out during its capture ...`,
+`signed out: unverified: ...` when the read fails, `org guard: ...` for another user or organization).
+
+**The user is pinned.** The first signed-in user the guard sees in a snapshot (the user the role's
+sign-in made) is recorded in `orgGuard.user`; a page signed in as anyone else stops the session
+(`org guard: the signed-in user is ..., not ...`), and the queue fails the job: a snapshot is never
+crawled on as another user.
 
 Every state of a guarded crawl carries `authCheck` (`{ checked, signedIn, org, note? }`), and the
 snapshot's `orgGuard` counts `checks`, `statesChecked`, `statesUnchecked`, `states`, `noClerk` and
-`unverified`. The run summary says it in one line:
-`auth guard: 41 checks this snapshot; 31 of 31 states recorded with a check`.
+`unverified`, `afterCapture` (states read again after their capture) and `user`. The run summary says
+it in one line:
+`auth guard: 41 checks this snapshot; 31 of 31 states recorded with a check; 31 read again after the capture`.
 
-Each session's last log lines say what was checked and what left the browser, by method and host
-only (never a path): `sent: 412 requests let out of the browser, 4 not GET/HEAD/OPTIONS: GET
-<app> 371, ..., POST <frontend API> 4`. That counts what the browser-wide interception let go
-(pages and workers) and the allowed writes the crawler sends for the page from Node; relayed
-WebSocket frames are counted in `snapshot.webSockets`.
+Each session's last log lines say what left the browser and what was refused, by method, host and
+**path pattern**: ids and tokens become `:id` (any path segment with a digit, a prefixed id such as
+`sess_…`, a hash, a percent escape), a path deeper than six segments ends in `/…`, and no line ever
+carries a query or a fragment (`src/crawl/egress-log.ts`; the key also passes `redactSecrets`). Writes
+come first, then reads, then every refusal of the session (each one counted in `stats.blockedRequests`)
+with its kind, then the actions `safety.webSocketAllowActions` let through:
+
+```text
+  sent: 1162 requests let out of the browser, 79 not GET/HEAD/OPTIONS (by method, host and path; ids as :id, no query):
+    POST <frontend API>/v1/client/sessions/:id/tokens 41
+    POST <frontend API>/v1/environment 38
+    GET <app>/_next/static/chunks/:id 702
+    ...
+  refused: 618 this session (requests, sockets, frames; by why, method, host and path):
+    ws frame dropped: Mutation users:ensureUserSelf on <deployment>.convex.cloud 38
+    write: POST <app>/home 38
+    page guard: beacon <app>/api/:id 12
+    ...
+  ws: 117 action frame(s) let through by safety.webSocketAllowActions:
+    Action autumn:createCustomer on <deployment>.convex.cloud 79
+    Action autumn:listProducts on <deployment>.convex.cloud 38
+```
+
+The kinds of refusal: `write` (a non-GET outside `mutatingAllowPatterns`), `off the allowed origins`,
+`blockRequestPatterns`, `redirect hop` (a hop safety refused), `ws closed` (a socket no rule relays, or
+one in another page), `ws frame dropped` (by frame type and function), `page guard` (a beacon, a shared
+worker or speculation rules refused in the page) and `response header Speculation-Rules`. Each table
+names at most 30 keys and says how many more there are. Relayed WebSocket frames are also counted in
+`snapshot.webSockets`.
 
 A manual `ariadne crawl` exits 1 on any of the stops. The snapshot records `signIn` (address and
 storageState time), `clerk` and `orgGuard`; see [graph-schema](graph-schema.md#snapshot).
@@ -209,13 +251,37 @@ Organizations is off, and shows its development prompt "Organizations feature re
 page of an app that uses organizations (seen live on 2026-12-04). The live guard stops on that prompt
 (`blocked:`), so a crawl never records it as the app.
 
+**It is a write to the Clerk development instance, and allowing it is a decision.** What is known:
+
+- clerk-js sends it, with an **empty body**, on every load of an app on a development instance away
+  from localhost (clerk-js 5.128.3, `Environment.fetch({ touch })`), exactly as any developer's browser
+  that opens the same preview does;
+- Clerk's API reference for this endpoint (seen through a mirror of its OpenAPI description) calls it
+  "Update environment using request origin", with the `Origin` header required: Clerk records
+  something about the requesting origin (here, the pin's URL) on the shared development instance;
+- blocked, clerk-js falls back to a default environment and covers the page with its dev prompt (above).
+
+What is not known: exactly what Clerk stores from the origin, and whether it changes anything another
+user of the development instance would see; Clerk does not document it, and nothing here has checked
+the instance's settings before and after a crawl. The owner accepts this when a config sets
+`allowEnvironmentTouch`; the flayr signed-in config does.
+
 `safety.clerkDevHandshake: { "keyPaths": [...], "allowEnvironmentTouch": true }` allows exactly that
-request, and only when all of these hold: the app's key is `pk_test_` (a development instance); the
-request is a `POST` to the origin the key decodes to; the path is exactly `/v1/environment`; the query
-has exactly one `_method`, equal to `PATCH`; no user info or fragment. It does not match a GET, another
-host (another instance, `api.clerk.com`), `/v1/environment/x`, `/v1/client/...`, `_method=DELETE`, two
-`_method` values, or anything at all on a `pk_live_` instance. It changes nothing the app shows: it
-records the instance's last-active time.
+request, and only when all of these hold:
+
+- the app's key is `pk_test_` (a development instance);
+- the request is a `POST` to the origin the key decodes to, path exactly `/v1/environment`, with no
+  user info or fragment;
+- the body is **empty** (a request whose body cannot be read is refused);
+- the query has only clerk-js's own keys, each at most once: `__clerk_api_version` (a date),
+  `_clerk_js_version` (a version), `__clerk_db_jwt` (the dev-browser token) and `_method`, which must be
+  there, once, equal to `PATCH`. Any other key refuses it (`organization_settings[enabled]=false`
+  included).
+
+It does not match a GET, a body, another host (another instance, `api.clerk.com`),
+`/v1/environment/x`, `/v1/client/...`, `_method=DELETE`, two `_method` values, or anything at all on a
+`pk_live_` instance. The session's closing lines count it on its own row
+(`POST <frontend API>/v1/environment N`), about once per document load.
 
 The prompt itself offers "Enable Organizations", which would change the shared development instance:
 the flayr configs keep it risky (mapped, never pressed) whatever this setting says.
@@ -226,17 +292,42 @@ On dev every page WebSocket is closed (D3). A signed-in app built on Convex need
 queries, so a rule can name a socket to keep:
 
 ```json
-"webSocketBlock": [{ "url": "^wss://[a-z0-9-]+\\.convex\\.cloud/", "message": "\"type\"\\s*:\\s*\"(Mutation|Action)\"" }]
+"webSocketBlock": [{ "url": "^wss://[a-z0-9-]+\\.convex\\.cloud/", "allowTypes": ["Connect", "ModifyQuerySet", "Authenticate", "Event"] }]
 ```
 
 A matching socket is never connected by the browser: the crawler opens it itself from Node (wss on
 port 443 to public addresses only) and relays it. Server frames reach the page; a page frame reaches
 the server only when it is one JSON object whose string `type` is in the rule's `allowTypes` (an
 allow-list: Convex's `Connect`, `ModifyQuerySet`, `Authenticate` and `Event`; never `Mutation` or
-`Action`). Binary frames, non-JSON text, arrays, batches and objects without a string `type` are
-dropped. Each drop is logged by type and function path only (`ws: dropped Mutation posts:create on
-...`) and counted in `stats.blockedRequests` and `snapshot.webSockets`. The default `[]` keeps dev's
-behaviour and the config hash.
+`Action`). Binary frames, non-JSON text, arrays, batches, objects without a string `type` and objects
+with a key twice (`{"type":"Mutation","type":"Event"}`: parsed strictly, since parsers disagree on
+which one counts) are dropped. Each drop is logged by type and function path only (`ws: dropped
+Mutation posts:create on ...`) and counted in `stats.blockedRequests` and `snapshot.webSockets`. The
+default `[]` keeps dev's behaviour and the config hash.
+
+### Named read-only actions (`safety.webSocketAllowActions`)
+
+A Convex `Action` can do anything (call other services, run mutations), so every one is dropped. Some
+only read, and parts of the app wait on them (flayr's pricing table on `autumn:listProducts`, its
+billing provider on `autumn:createCustomer`). A config may name such an action, exactly, with the reason
+it changes nothing, read from the app's source:
+
+```json
+"webSocketBlock": [{ "url": "^wss://[a-z0-9-]+\\.convex\\.cloud/", "allowTypes": ["Connect", "ModifyQuerySet", "Authenticate", "Event"] }],
+"webSocketAllowActions": [
+  { "name": "autumn:listProducts", "reason": "GET /products_beta of the billing provider; identity read with runQuery only; no mutation, no usage event, no email" }
+]
+```
+
+- Exact names only (`module:function`, as the client sends it in `udfPath`); no pattern. Each entry
+  needs a reason; a name listed twice, or a list without a `webSocketBlock` rule, is a config error.
+- Only `Action` frames, and only of the app's own functions (a frame with a `componentPath` is
+  dropped). A `Mutation`, or any other type outside `allowTypes`, is never let through by this list.
+- Each frame let through is logged (`ws: let through Action autumn:listProducts on ...`) and counted in
+  the session's closing lines. Default `[]`: every action dropped; the default leaves the config hash
+  as it was.
+
+What the flayr config allows, and why, is in [pinned-crawls](pinned-crawls.md#configs).
 
 The relay's Node side:
 
@@ -247,3 +338,22 @@ The relay's Node side:
 - is closed when its page navigates to a new document or closes, when the browser context closes or
   the browser goes away (killed included), and at the end of the session. The log says so:
   `ws: 1 relayed socket(s) closed (the page navigated to a new document)`.
+
+## Signed-in configs and the probe browser
+
+The contrast pass (`ariadne contrast`) and breakpoint detection (`ariadne breakpoints`, and `auto`
+viewports of a crawl set) load pages in the probe browser (`src/crawl/probe-browser.ts`). It has every
+D3 layer but neither the live Clerk guard nor the WebSocket relay: it closes every socket, so a Convex
+app renders without its data, and a session that ended would show signed-out pages, unchecked. Until
+the probe carries the crawl's guard and relay, both **refuse a config whose role has `signIn` or a
+`storageState`** (a config error, before any browser starts):
+
+- the contrast pass: run it with a signed-out config of the target;
+- breakpoints: a signed-in crawl set lists its viewports (`desktop,tablet,mobile` or `WxH`; `auto`
+  prefers 1440, 768 and 390). Detection is not run signed out against the same origin instead: on a
+  Clerk development instance a fresh browser is sent through the dev-browser handshake (a redirect the
+  probe refuses) and on to the sign-in page, so it would measure the sign-in page's style sheets, not
+  the signed-in app's.
+
+The run queue's app-version read still opens the probe on the start page with the storageState, to
+read the version marker only; it records nothing of the page.

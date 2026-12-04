@@ -1925,6 +1925,24 @@ Review of the port (2026-12-04, `signed-in-review.md`), and the first live sessi
 - **Hosts are strict:** the Frontend API must be `*.clerk.accounts.dev` (loopback only behind a
   test-only switch), and every sign-in path, `after.goto` and `tier.endpoint` must be a same-origin path.
 
+Round-2 review (2026-12-04):
+
+- **The guard reads Clerk twice per state:** before the capture (at the end of the settle) and once
+  after it. A state is recorded only when both agree; a page that signs out (or changes user or
+  organization) during its capture loses its image and stops the session. The first signed-in user
+  of a snapshot is pinned (`orgGuard.user`), like the organization. `noClerkPaths` entries are anchored
+  and matched against the whole path.
+- **The environment touch is a write to the development instance**, and docs/auth.md says what is
+  known of it. It is narrowed further: an empty body only, and only clerk-js's four query keys.
+- **What left the browser and what was refused is logged by method, host and path pattern** (ids as
+  `:id`, never a query), writes first, and every refusal is attributed. Log-only: no snapshot or
+  checkpoint field.
+- **Named read-only actions** (`safety.webSocketAllowActions`): exact Convex function names, each with
+  the reason it changes nothing, read from the app's source; only `Action` frames, never a mutation.
+  Frames with a key twice are dropped (parsers disagree on which one counts).
+- **The probe browser refuses signed-in configs** (contrast, breakpoints, `auto`): it has neither the
+  guard nor the relay. A signed-in crawl set lists its viewports.
+
 ## D17. Pinned previews (2026-12-03)
 
 A crawl of a moving development deployment mixes builds (t-044). D17 adds pins: a record of one
