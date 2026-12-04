@@ -34,7 +34,7 @@ import { join as joinPath, sep } from 'node:path';
 import { loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ConfigError, signInFor, type CrawlConfig, type PolitenessConfig, type ResolvedViewport } from '../config.ts';
-import { redactAuthText, signInDue, signInTestUser, type SignInOptions } from '../auth.ts';
+import { redactAuthText, SignInStopped, signInDue, signInTestUser, type SignInOptions } from '../auth.ts';
 import { AuthRefused } from '../clerk.ts';
 import { canonicalCrawlArgv, crawlConfigFor, parseCrawlArgv, type CrawlArgs } from '../cli/crawl-args.ts';
 import {
@@ -225,6 +225,12 @@ export function addJob(fields: Omit<QueueJob, 'jobVersion' | 'id' | 'createdAt'>
     return { job, status };
   }
 }
+
+/** D16: how often a sign-in before a chunk checks whether the worker gave up on it. */
+const SIGN_IN_STOP_POLL_MS = 250;
+/** D16: the queue's own bound on a sign-in, past role.signIn.totalTimeoutMs (its bounded cleanup). */
+const SIGN_IN_MARGIN_MS = 30_000;
+const SIGN_IN_TIMED_OUT = Symbol('sign-in timed out');
 
 /** The kinds the run queue owns: only its worker ever runs them. */
 function isQueueKind(kind: JobStatus['kind']): boolean {
@@ -912,19 +918,37 @@ export const crawlSetChunkHandler: QueueHandler = {
     let freshSignIn = false;
     const due = signInDue(cfg);
     if (due !== null) {
-      const who = signInFor(cfg)!.email;
-      ctx.log(`sign-in: ${due}; signing ${who} in again under the held crawl lock`);
+      // Review of the hang fix (point 6): a stop that is already due never starts a sign-in, and one that
+      // comes during it ends it at once (SignInStopped); the job then goes back to the queue, as for any
+      // stop of the worker, instead of failing. The sign-in's browser leaves the signals to this worker.
+      if (ctx.shouldStop()) return { ...status, member };
+      const s = signInFor(cfg)!;
+      ctx.log(`sign-in: ${due}; signing ${s.email} in again under the held crawl lock`);
       ctx.updateStatus({ member, progress: { phase: 'sign-in', done: 0, total: null } });
+      const stop = new AbortController();
+      const poll = setInterval(() => { if (ctx.shouldStop()) stop.abort(); }, SIGN_IN_STOP_POLL_MS);
       try {
-        await ctx.signIn(cfg, { log: ctx.log });
+        // Review finding 4: bounded here too, while this cycle holds the crawl lock (the sign-in bounds
+        // itself by role.signIn.totalTimeoutMs; the margin covers its bounded cleanup).
+        const r = await withTimeout(ctx.signIn(cfg, { log: ctx.log, signal: stop.signal, handleSignals: false }), s.totalTimeoutMs + SIGN_IN_MARGIN_MS, SIGN_IN_TIMED_OUT);
+        if (r === SIGN_IN_TIMED_OUT) {
+          stop.abort();
+          throw new Error(`the sign-in did not end within role.signIn.totalTimeoutMs (${s.totalTimeoutMs} ms) and a ${SIGN_IN_MARGIN_MS / 1000} s margin`);
+        }
       } catch (e) {
+        if (ctx.shouldStop() || e instanceof SignInStopped) {
+          ctx.log(`sign-in: stopped (${redactAuthText((e as Error).message).split('\n')[0]}); the job goes back to the queue`);
+          return { ...status, member };
+        }
         const refused = e instanceof AuthRefused || (e as { refused?: boolean }).refused === true;
         const message = `sign-in before the chunk failed: ${redactAuthText((e as Error).message).split('\n')[0]}`;
         ctx.log(`${message}; job failed`);
         return { ...status, member, state: 'failed', exitCode: 1, error: { code: refused ? 'invalid-config' : 'internal', message }, backoff: null };
+      } finally {
+        clearInterval(poll);
       }
       freshSignIn = true;
-      ctx.log(`sign-in: ${who} signed in; storageState written`);
+      ctx.log(`sign-in: ${s.email} signed in; storageState written`);
     }
     if (ctx.shouldStop()) return { ...status, member };
 
@@ -1097,6 +1121,16 @@ export const crawlSetChunkHandler: QueueHandler = {
       if (freshSignIn) {
         const message = `member ${member} was signed out in a chunk that began with a fresh sign-in (${a!.stopReason})`;
         ctx.log(`${message}; job failed`);
+        return { ...status, ...common, state: 'failed', exitCode: 1, error: { code: 'internal', message }, backoff: null };
+      }
+      // Review finding 8: with no further cycle to sign in again (--repeat once, or the last of
+      // maxChunks), the job must not end done: what it crawled stopped signed out or unverified.
+      const again = job.repeat.until === 'frontier-empty' && (job.repeat.maxChunks === null || status.cycle + 1 < job.repeat.maxChunks);
+      if (!again) {
+        const message = `member ${member} stopped signed out or unverified (${a!.stopReason}), and the job runs no further cycle to sign in again`;
+        ctx.log(`${message}; job failed`);
+        const ss = cfg.role.storageState;
+        if (ss && ss.startsWith(joinPath(ariadneHome(), 'auth') + sep)) rmSync(ss, { force: true });
         return { ...status, ...common, state: 'failed', exitCode: 1, error: { code: 'internal', message }, backoff: null };
       }
       const ss = cfg.role.storageState;

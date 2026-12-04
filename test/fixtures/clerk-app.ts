@@ -34,6 +34,12 @@ export interface ClerkApp {
   users: Set<string>;
   /** The organization every signed-in page reports (window.Clerk.organization.id), default 'org_a'. */
   org: string | null;
+  /** Review finding 2: the FAPI answers POST /v1/client/sign_ins with a 307 to elsewhere's /steal-post. */
+  fapiRedirectSignIn: boolean;
+  /** Upgraded WebSocket connections still open on the app server (the relay's upstream sockets). */
+  openSockets(): number;
+  /** Review finding 3: the app's WebSocket server never answers a close frame nor ends the connection (the reviewer's probe). */
+  ignoreWsClose: boolean;
   close(): Promise<void>;
 }
 
@@ -85,6 +91,9 @@ function go(res: ServerResponse, status: number, location: string, extra: Record
 }
 
 export async function startClerkApp(): Promise<ClerkApp> {
+  // The fixture's Frontend API is a loopback host:port, which src/clerk.ts accepts only with this
+  // test-only switch (review finding 6). Set for this process and the workers it spawns.
+  process.env.ARIADNE_TEST_CLERK_LOOPBACK = '1';
   const hits: Hit[] = [];
   const fapiHits: Hit[] = [];
   const elsewhereHits: Hit[] = [];
@@ -92,7 +101,7 @@ export async function startClerkApp(): Promise<ClerkApp> {
   const wsFrames: WsFrame[] = [];
   const upgraded = new Set<Socket>();
   const users = new Set<string>();
-  const live = { org: 'org_a' as string | null };
+  const live = { org: 'org_a' as string | null, redirectSignIn: false, ignoreWsClose: false };
   let appUrl = '';
   let fapiUrl = '';
   let elsewhereUrl = '';
@@ -100,6 +109,7 @@ export async function startClerkApp(): Promise<ClerkApp> {
 
   const elsewhere: Server = createServer((req, res) => {
     rec(elsewhereHits, req);
+    res.setHeader('access-control-allow-origin', '*');
     page(res, 'Elsewhere', '<h1>Elsewhere</h1>');
   });
   elsewhereUrl = await listen(elsewhere);
@@ -115,6 +125,17 @@ export async function startClerkApp(): Promise<ClerkApp> {
       return go(res, 307, to.href);
     }
     if (req.method === 'GET' && u.pathname === '/v1/client/sync') return go(res, 307, appUrl);
+    // clerk-js's environment touch (review finding A): POST with _method=PATCH, answered with the
+    // environment (Organizations on). A browser that refuses it keeps clerk-js's default (off).
+    if (req.method === 'POST' && u.pathname === '/v1/environment') {
+      res.writeHead(200, cors);
+      return res.end(j({ object: 'environment', organization_settings: { enabled: true } }));
+    }
+    if (live.redirectSignIn && req.method === 'POST' && u.pathname === '/v1/client/sign_ins') {
+      // Review finding 2: a redirect of a write to another host. 307 keeps the method and the body.
+      res.writeHead(307, { location: `${elsewhereUrl}steal-post`, ...cors });
+      return res.end();
+    }
     if (req.method === 'POST' && (u.pathname === '/v1/client/sign_ins' || u.pathname === '/v1/client/sign_ups')) {
       const { email, code } = JSON.parse((await body(req)) || '{}') as { email?: string; code?: string };
       res.writeHead(200, cors);
@@ -221,6 +242,37 @@ export async function startClerkApp(): Promise<ClerkApp> {
     if (p === '/g-expire/out') return page(res, 'Expired', `${clerkJs(null, null)}<h1>Session ended</h1>`, { 'set-cookie': 'fx_session=; Path=/; Max-Age=0' });
     if (p === '/g-switch/') return page(res, 'Switch home', `${clerkJs(user, live.org)}<h1>Switch home</h1><a href="/g-switch/att">Other org</a>`);
     if (p === '/g-switch/att') return page(res, 'Forbidden org', `${clerkJs(user, 'org_att')}<h1>Forbidden org</h1>`);
+    // Review finding 1: pages a guarded crawl cannot verify, and the one kind it may record unchecked.
+    if (p === '/g-noclerk/') return page(res, 'No Clerk home', `${clerkJs(user, live.org)}<h1>Home with Clerk</h1><a href="/g-noclerk/bare">A page without Clerk</a>`);
+    if (p === '/g-noclerk/bare') return page(res, 'Bare', '<h1>No Clerk here</h1><a href="/g-noclerk/">Home</a>');
+    if (p === '/g-late/') return page(res, 'Late home', `${clerkJs(user, live.org)}<h1>Late home</h1><a href="/g-late/slow">Clerk late</a>`);
+    if (p === '/g-late/slow') {
+      // Clerk loads 2.5 s after the page settles, and nobody is signed in by then.
+      return page(res, 'Slow', `<h1>Slow Clerk</h1><script>setTimeout(function(){ window.Clerk={loaded:true,publishableKey:${j(pk)},user:null,organization:null}; }, 2500);</script>`);
+    }
+    if (p === '/g-never/') return page(res, 'Never home', `${clerkJs(user, live.org)}<h1>Never home</h1><a href="/g-never/stuck">Clerk never loads</a>`);
+    if (p === '/g-never/stuck') return page(res, 'Stuck', `<h1>Clerk never loads</h1><script>window.Clerk={loaded:false,publishableKey:${j(pk)}};</script>`);
+    // Review finding A: a Clerk development prompt over a signed-in page.
+    if (p === '/g-prompt/') return page(res, 'Prompt home', `${clerkJs(user, live.org)}<h1>Prompt home</h1><a href="/g-prompt/covered">Covered</a>`);
+    if (p === '/g-prompt/covered') return page(res, 'Covered', `${clerkJs(user, live.org)}<h1>Covered page</h1><div role="dialog"><header><h1>Organizations feature required</h1></header><button>Enable Organizations</button></div>`);
+    if (p === '/g-env/') {
+      // A fake clerk-js that touches the environment first, as clerk-js v5 does on a development
+      // instance; when the touch fails it keeps a default environment and shows its dev prompt.
+      return page(res, 'Env home', `<h1>Env home</h1><div id="slot"></div><a href="/g/same">Same org</a>
+<script>
+(function(){
+  var fapi = ${j(fapiUrl.replace(/\/$/, ''))};
+  fetch(fapi + '/v1/environment?__clerk_api_version=2025-11-10&_clerk_js_version=5.128.3&_method=PATCH', { method: 'POST', body: '' })
+    .then(function(r){ return r.json(); }).then(function(env){ return env.organization_settings.enabled; }, function(){ return false; })
+    .then(function(orgs){
+      if (!orgs) document.getElementById('slot').innerHTML = '<div role="dialog"><header><h1>Organizations feature required</h1></header></div>';
+      window.Clerk = { loaded: true, publishableKey: ${j(pk)}, user: ${user ? `{ id: ${j(user)} }` : 'null'}, organization: ${live.org ? `{ id: ${j(live.org)} }` : 'null'} };
+    });
+})();
+</script>`);
+    }
+    // A sign-in page whose Clerk never loads (the deadline and stop tests of sign-in).
+    if (p === '/slow-sign-in') return page(res, 'Slow sign in', `<script>self.__next_f=[[1,"{\\"publishableKey\\":\\"${pk}\\"}"]];window.Clerk={loaded:false};</script><h1>Sign in</h1>`);
     if (p === '/g-key/') return page(res, 'Key home', `${clerkJs(user, live.org)}<h1>Key home</h1><a href="/g-key/other">Other key</a>`);
     if (p === '/g-key/other') return page(res, 'Other key', `${clerkJs(user, live.org, `pk_test_${Buffer.from('other.clerk.test$').toString('base64')}`)}<h1>Other key</h1>`);
 
@@ -228,7 +280,7 @@ export async function startClerkApp(): Promise<ClerkApp> {
     // action and a binary frame on one socket, and opens a second socket no rule matches.
     if (p === '/ws/') {
       const wsBase = appUrl.replace(/^http/, 'ws');
-      return page(res, 'Sockets', `<h1>Sockets</h1><p id="got">none</p>
+      return page(res, 'Sockets', `<h1>Sockets</h1><p id="got">none</p><a href="/ws/next">Next page</a>
 <script>
 (function(){
   var s = new WebSocket(${j(`${wsBase}api/sync`)});
@@ -247,6 +299,7 @@ export async function startClerkApp(): Promise<ClerkApp> {
 })();
 </script>`);
     }
+    if (p === '/ws/next') return page(res, 'No sockets', '<h1>No sockets here</h1><p id="shown"></p><button type="button" onclick="document.getElementById(\'shown\').textContent=\'shown\'">Show more</button><a href="/ws/">Back to sockets</a>');
     res.writeHead(404, { 'content-type': 'text/html' });
     res.end('<h1>Not found</h1>');
   });
@@ -254,7 +307,7 @@ export async function startClerkApp(): Promise<ClerkApp> {
     const u = rec(wsUpgrades, req);
     upgraded.add(socket);
     socket.on('close', () => upgraded.delete(socket));
-    acceptWebSocket(req, socket, u.pathname, wsFrames);
+    acceptWebSocket(req, socket, u.pathname, wsFrames, live.ignoreWsClose);
   });
   appUrl = await listen(server);
 
@@ -266,6 +319,19 @@ export async function startClerkApp(): Promise<ClerkApp> {
     },
     set org(v: string | null) {
       live.org = v;
+    },
+    get fapiRedirectSignIn() {
+      return live.redirectSignIn;
+    },
+    set fapiRedirectSignIn(v: boolean) {
+      live.redirectSignIn = v;
+    },
+    openSockets: () => upgraded.size,
+    get ignoreWsClose() {
+      return live.ignoreWsClose;
+    },
+    set ignoreWsClose(v: boolean) {
+      live.ignoreWsClose = v;
     },
     close: async () => {
       for (const s of upgraded) s.destroy();

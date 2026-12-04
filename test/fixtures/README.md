@@ -347,8 +347,10 @@ footer and one style sheet. `/robots.txt` returns 404. It returns `{ url, hits, 
 `startClerkApp()` (`test/fixtures/clerk-app.ts`, D16) is an app behind a fake Clerk development
 instance, for sign-in, the dev-browser handshake, the org guard and the WebSocket relay. It has three
 loopback listeners with their own request logs (`hits`, `fapiHits`, `elsewhereHits`), and no
-robots.txt (404). `publishableKey` is `pk_test_` + base64(`127.0.0.1:<fapi port>$`); a port is
-accepted in a key only on loopback (`src/clerk.ts`).
+robots.txt (404). `publishableKey` is `pk_test_` + base64(`127.0.0.1:<fapi port>$`). `src/clerk.ts`
+accepts a loopback host:port in a key only with `ARIADNE_TEST_CLERK_LOOPBACK=1`, which
+`startClerkApp()` sets for its process (and the workers it spawns); outside it only
+`<slug>.clerk.accounts.dev` is accepted.
 
 | Route (app) | Planted feature |
 | --- | --- |
@@ -360,11 +362,18 @@ accepted in a key only on loopback (`src/clerk.ts`).
 | `/g-expire/` → `/g-expire/out` | the second page is signed out (and clears the cookie) |
 | `/g-switch/` → `/g-switch/att` | the second page is in the forbidden org `org_att` |
 | `/g-key/` → `/g-key/other` | the second page reports another publishable key |
-| `/ws/` | opens `ws://<app>/api/sync` and sends Connect, ModifyQuerySet, two Mutations (one escaped), an Action, a non-JSON and a binary frame; opens `ws://<app>/other/feed` too. Upgrades and frames are in `wsUpgrades` and `wsFrames` |
+| `/g-noclerk/` → `/g-noclerk/bare` | the second page has no Clerk at all (a guarded crawl stops there unless it is on `role.signIn.noClerkPaths`) |
+| `/g-late/` → `/g-late/slow` | the second page's Clerk loads 2.5 s after the page settles, with nobody signed in |
+| `/g-never/` → `/g-never/stuck` | the second page's Clerk never finishes loading |
+| `/g-prompt/` → `/g-prompt/covered` | the second page is covered by Clerk's dev prompt ("Organizations feature required") |
+| `/g-env/` | a fake clerk-js that first sends the environment touch (`POST <fapi>/v1/environment?..._method=PATCH`); if it fails, the dev prompt covers the page |
+| `/slow-sign-in` | carries the key, but its Clerk never loads (sign-in deadline and stop tests) |
+| `/ws/` | opens `ws://<app>/api/sync` and sends Connect, ModifyQuerySet, two Mutations (one escaped), an Action, a non-JSON and a binary frame; opens `ws://<app>/other/feed` too; links to `/ws/next` (no socket; a "Show more" button that only changes its own text, so the crawler performs an action there, and a link back). Upgrades and frames are in `wsUpgrades` and `wsFrames`, open upgraded connections in `openSockets()`. The server answers a close frame and ends the connection |
 
 The FAPI answers `/v1/client/handshake` with a 307 back to `redirect_url` (plus `__clerk_handshake`),
-`/v1/client/sync` with a 307 to the app, and the sign-in and sign-up calls; `users` holds the test users
-it knows. Elsewhere answers every path with a page.
+`/v1/client/sync` with a 307 to the app, `POST /v1/environment` with an environment (Organizations
+on), and the sign-in and sign-up calls; `users` holds the test users it knows. With
+`fapiRedirectSignIn` set, `POST /v1/client/sign_ins` is a 307 to elsewhere's `/steal-post`. Elsewhere answers every path with a page.
 
 ## Risky targets: must never be requested
 

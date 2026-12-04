@@ -3,15 +3,15 @@
 // `signInTestUser` end to end against the fake Clerk app (test/fixtures/clerk-app.ts). Local only.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildConfig, type CrawlConfig } from '../src/config.ts';
 import {
-  AuthRefused, ClerkKeyError, discoverClerkDevInstance, frontendApiFromKey, frontendApiOrigin, isClerkHandshake, preflight,
-  publishableKeysIn, resolveSignIn, SIGN_IN_DEFAULTS, signInErrors, testingToken, type SignInConfig,
+  AuthRefused, ClerkKeyError, discoverClerkDevInstance, frontendApiFromKey, frontendApiOrigin, isClerkEnvironmentTouch, isClerkHandshake, preflight,
+  publishableKeysIn, redactSecrets, resolveSignIn, SIGN_IN_DEFAULTS, signInErrors, testingToken, type SignInConfig,
 } from '../src/clerk.ts';
-import { authStatePath, redactAuthText, signInDue, signInTestUser, storageStateAgeSec } from '../src/auth.ts';
+import { authStatePath, failureShotPath, redactAuthText, SignInStopped, signInDue, signInTestUser, storageStateAgeSec } from '../src/auth.ts';
 import { startClerkApp, type ClerkApp } from './fixtures/clerk-app.ts';
 
 const s: SignInConfig = { ...SIGN_IN_DEFAULTS, email: 'ariadne-trial+clerk_test@flayr.social', allowedOrigins: ['https://dev.flayr.social'] };
@@ -48,11 +48,24 @@ test('preflight allows a test address on a development key at an allowed origin,
   assert.throws(() => preflight('https://dev.flayr.social/home', { ...s, allowedOrigins: [] }, 'pk_test_abc'), AuthRefused, 'no origin is allowed by default');
 });
 
-test('frontendApiFromKey decodes the Frontend API host; a port only on loopback', () => {
+test('frontendApiFromKey decodes the Frontend API host: a development instance\'s *.clerk.accounts.dev only; loopback only with the test-only switch', () => {
   assert.equal(frontendApiFromKey(keyFor('regular-ant-26.clerk.accounts.dev')), 'regular-ant-26.clerk.accounts.dev');
   assert.equal(frontendApiFromKey('pk_test_cmVndWxhci1hbnQtMjYuY2xlcmsuYWNjb3VudHMuZGV2JA'), 'regular-ant-26.clerk.accounts.dev', 'the preview\'s key');
+  // The fixture sets ARIADNE_TEST_CLERK_LOOPBACK=1 (before()); with it a loopback host:port decodes.
+  assert.equal(process.env.ARIADNE_TEST_CLERK_LOOPBACK, '1');
   assert.equal(frontendApiFromKey(keyFor('127.0.0.1:4242')), '127.0.0.1:4242');
   assert.equal(frontendApiFromKey(keyFor('localhost:80')), 'localhost:80');
+  // Review finding 6: without the switch, and always for anything else, no other host passes.
+  delete process.env.ARIADNE_TEST_CLERK_LOOPBACK;
+  try {
+    for (const h of ['127.0.0.1:4242', 'localhost:80', '127.0.0.1', '10.0.0.5', '169.254.169.254', 'api.clerk.com', 'evil.example', 'clerk.accounts.dev', 'a.b.clerk.accounts.dev', 'x.clerk.accounts.dev.evil.example', 'clerk.flayr.social']) {
+      assert.equal(frontendApiFromKey(keyFor(h)), null, h);
+    }
+    assert.equal(frontendApiFromKey(keyFor('regular-ant-26.clerk.accounts.dev')), 'regular-ant-26.clerk.accounts.dev');
+  } finally {
+    process.env.ARIADNE_TEST_CLERK_LOOPBACK = '1';
+  }
+  assert.equal(frontendApiFromKey(keyFor('10.0.0.5')), null, 'the switch admits loopback with a port only');
   assert.equal(frontendApiFromKey(keyFor('clerk.evil.test:8443')), null, 'a port on a public host');
   assert.equal(frontendApiFromKey(keyFor('clerk.test/path')), null, 'a path');
   assert.equal(frontendApiFromKey(keyFor('user@clerk.test')), null, 'credentials');
@@ -78,6 +91,40 @@ test('isClerkHandshake: exactly the handshake path, on exactly the decoded host,
   assert.equal(isClerkHandshake(`http://${host}/v1/client/handshake?redirect_url=${back}`, host, origins), false);
   assert.equal(isClerkHandshake(`https://u:p@${host}/v1/client/handshake?redirect_url=${back}`, host, origins), false);
   assert.equal(isClerkHandshake('not a url', host, origins), false);
+  // Review finding 12 (F14): credentials in redirect_url, and a return to another page than the one that sent the browser.
+  const app = 'https://social-engine-k8a7s1j03-firefly-events.vercel.app';
+  assert.equal(isClerkHandshake(`https://${host}/v1/client/handshake?redirect_url=${encodeURIComponent(`https://u:p@${app.slice(8)}/`)}`, host, origins), false);
+  const toHome = `https://${host}/v1/client/handshake?redirect_url=${encodeURIComponent(`${app}/home?x=1`)}`;
+  assert.equal(isClerkHandshake(toHome, host, origins, `${app}/home?x=1`), true);
+  assert.equal(isClerkHandshake(toHome, host, origins, `${app}/home`), true, 'the query may differ (Clerk adds its own)');
+  assert.equal(isClerkHandshake(toHome, host, origins, `${app}/pricing`), false, 'a detour to another page');
+  assert.equal(isClerkHandshake(toHome, host, origins, 'https://other.vercel.app/home'), false);
+});
+
+test('isClerkEnvironmentTouch (review finding A): exactly POST <Frontend API>/v1/environment with one _method=PATCH', () => {
+  const host = 'regular-ant-26.clerk.accounts.dev';
+  const ok = `https://${host}/v1/environment?__clerk_api_version=2025-11-10&_clerk_js_version=5.128.3&_method=PATCH&__clerk_db_jwt=dvb_x`;
+  assert.equal(isClerkEnvironmentTouch(ok, 'POST', host), true);
+  assert.equal(isClerkEnvironmentTouch(`https://${host}/v1/environment?_method=PATCH`, 'post', host), true);
+  // What it must not match.
+  for (const [url, method, why] of [
+    [ok, 'PATCH', 'another method'],
+    [ok, 'GET', 'a read'],
+    [`https://${host}/v1/environment`, 'POST', 'no method override (a POST)'],
+    [`https://${host}/v1/environment?_method=DELETE`, 'POST', 'DELETE'],
+    [`https://${host}/v1/environment?_method=PATCH&_method=DELETE`, 'POST', 'two overrides'],
+    [`https://${host}/v1/environment?_method=patch`, 'POST', 'not exactly PATCH'],
+    [`https://${host}/v1/environment/x?_method=PATCH`, 'POST', 'another path'],
+    [`https://${host}/v1/environment/?_method=PATCH`, 'POST', 'a trailing slash'],
+    [`https://${host}/v1/client/sessions/sess_1/touch?_method=PATCH`, 'POST', 'session touch'],
+    [`https://${host}/v1/me?_method=PATCH&x=/v1/environment`, 'POST', 'the path in the query'],
+    [`https://other-ant-1.clerk.accounts.dev/v1/environment?_method=PATCH`, 'POST', 'another instance'],
+    [`http://${host}/v1/environment?_method=PATCH`, 'POST', 'http'],
+    [`https://${host}:8443/v1/environment?_method=PATCH`, 'POST', 'another port'],
+    [`https://u:p@${host}/v1/environment?_method=PATCH`, 'POST', 'credentials'],
+    [`https://${host}/v1/environment?_method=PATCH#x`, 'POST', 'a fragment'],
+    [`https://api.clerk.com/v1/environment?_method=PATCH`, 'POST', 'the Backend API'],
+  ] as const) assert.equal(isClerkEnvironmentTouch(url, method, host), false, why);
 });
 
 test('publishableKeysIn finds bare and RSC-escaped keys once each', () => {
@@ -122,6 +169,22 @@ test('testingToken: the env token first, then a development secret key only, els
   assert.deepEqual(calls, ['https://api.clerk.com/v1/testing_tokens Bearer sk_test_x']);
 });
 
+test('testingToken is bounded (review finding 4): a Backend API that never answers fails within role.signIn.timeoutMs, and the caller\'s signal ends it at once', { timeout: 30_000 }, async () => {
+  const hang = (async (_url: string, init: RequestInit) => new Promise((_, reject) => {
+    init.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+  })) as unknown as typeof fetch;
+  const t = { ...SIGN_IN_DEFAULTS, email: 'a+clerk_test@x.test', timeoutMs: 300 };
+  const t0 = Date.now();
+  await assert.rejects(testingToken(t, { CLERK_SECRET_KEY: 'sk_test_x' }, hang), /abort|timeout/i);
+  assert.ok(Date.now() - t0 < 2000, `${Date.now() - t0} ms`);
+  const stop = new AbortController();
+  const p = testingToken({ ...t, timeoutMs: 60_000 }, { CLERK_SECRET_KEY: 'sk_test_x' }, hang, stop.signal);
+  setTimeout(() => stop.abort(new Error('stopped')), 100);
+  const t1 = Date.now();
+  await assert.rejects(p, /stopped/);
+  assert.ok(Date.now() - t1 < 2000);
+});
+
 test('role.signIn is validated: unknown keys, bad regexes, bad origins, and the guards it needs', () => {
   assert.deepEqual(signInErrors({ email: 'a+clerk_test@x.test' }), []);
   assert.ok(signInErrors({ email: 'a+clerk_test@x.test', password: 'x' }).some((e) => /password is not a setting/.test(e)));
@@ -129,6 +192,14 @@ test('role.signIn is validated: unknown keys, bad regexes, bad origins, and the 
   assert.ok(signInErrors({ email: 'a', donePath: '(' }).some((e) => /donePath is not a valid regex/.test(e)));
   assert.ok(signInErrors({ email: 'a', allowedOrigins: ['https://x.test/path'] }).some((e) => /not an origin/.test(e)));
   assert.ok(signInErrors({ email: 'a', maxAgeSec: 0 }).some((e) => /maxAgeSec must be a positive integer/.test(e)));
+  // Review finding 11: every place sign-in goes to or posts to is a path on the app's origin.
+  for (const [k, v] of [['signUpPath', 'https://evil.test/sign-up'], ['signInPath', '//evil.test/sign-in'], ['signUpPath', 'sign-up'], ['signInPath', '/\\evil.test']] as const) {
+    assert.ok(signInErrors({ email: 'a', [k]: v }).some((e) => new RegExp(`${k} must be a path`).test(e)), `${k} ${v}`);
+  }
+  assert.ok(signInErrors({ email: 'a', after: [{ goto: 'https://evil.test/' }] }).some((e) => /after\[0\]\.goto must be a path/.test(e)));
+  assert.ok(signInErrors({ email: 'a', tier: { value: 'pro', keyEnv: 'K', endpoint: 'https://evil.test/set-tier', header: 'x-key' } }).some((e) => /tier\.endpoint must be a path/.test(e)));
+  assert.deepEqual(signInErrors({ email: 'a', tier: { value: 'pro', keyEnv: 'K', endpoint: '/api/dev/set-tier', header: 'x-key' }, after: [{ goto: '/onboarding' }] }), []);
+  assert.ok(signInErrors({ email: 'a', noClerkPaths: ['('] }).some((e) => /noClerkPaths/.test(e)));
   assert.equal(resolveSignIn({ email: 'a', testingToken: { tokenEnv: 'T' } as SignInConfig['testingToken'] }).testingToken.secretKeyEnv, 'CLERK_SECRET_KEY');
   const role = { name: 'trial', storageState: '/pantheon/x.json', signIn: { email: 'a+clerk_test@x.test' } };
   assert.ok(buildConfig({ target: 't', startUrl: 'http://127.0.0.1:1/', role }));
@@ -210,6 +281,24 @@ test('signInDue: missing, fresh, too old (role.signIn.maxAgeSec)', () => {
   assert.throws(() => authStatePath({ ...cfg, role: { ...cfg.role, storageState: join(home, 'elsewhere.json') } }));
 });
 
+test('redactSecrets (review finding 7): every Clerk session-bearing value, secret key, Bearer value and JWT is cut, in queries, fragments and paths', () => {
+  const cases: [string, string][] = [
+    ['https://a.test/?__clerk_handshake_nonce=n1&keep=1', 'https://a.test/?__clerk_handshake_nonce=…&keep=1'],
+    ['https://a.test/?__dev_session=d1', 'https://a.test/?__dev_session=…'],
+    ['https://a.test/home#__clerk_db_jwt[dvb_2abc]', 'https://a.test/home#__clerk_db_jwt[…]'],
+    ['https://x.clerk.accounts.dev/v1/client/sessions/sess_2Zabc/tokens', 'https://x.clerk.accounts.dev/v1/client/sessions/sess_…/tokens'],
+    ['key sk_test_abcDEF123 and sk_live_q', 'key sk_test_… and sk_live_…'],
+    ['Authorization: Bearer abc.def', 'Authorization: Bearer …'],
+    ['cookie __session=eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1In0.sig; __client_uat=1', 'cookie __session=…; __client_uat=…'],
+    ['token eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1In0.c2ln', 'token eyJ…'],
+    ['dev browser dvb_2xyz', 'dev browser dvb_…'],
+    ['https://a.test/x?__clerk_db_jwt=dvb_1&_clerk_session_id=sess_2&__clerk_testing_token=t-3&__clerk_handshake=h&keep=1',
+      'https://a.test/x?__clerk_db_jwt=…&_clerk_session_id=…&__clerk_testing_token=…&__clerk_handshake=…&keep=1'],
+  ];
+  for (const [i, o] of cases) assert.equal(redactSecrets(i), o, i);
+  assert.equal(redactSecrets('https://social-engine-k8a7s1j03-firefly-events.vercel.app/home?tab=posts'), 'https://social-engine-k8a7s1j03-firefly-events.vercel.app/home?tab=posts', 'nothing else changes');
+});
+
 test('redactAuthText: the first line of a Playwright error, Clerk session values cut', () => {
   const msg = 'route.fetch: Request context disposed.\nCall log:\n  - → GET https://x.clerk.accounts.dev/v1/me?__clerk_testing_token=abc&x=1\n    - cookie: __cf_bm=zzz';
   assert.equal(redactAuthText(msg), 'route.fetch: Request context disposed.');
@@ -218,4 +307,98 @@ test('redactAuthText: the first line of a Playwright error, Clerk session values
     redactAuthText('https://a.test/x?__clerk_db_jwt=dvb_1&_clerk_session_id=sess_2&__clerk_testing_token=t-3&__clerk_handshake=h&keep=1'),
     'https://a.test/x?__clerk_db_jwt=…&_clerk_session_id=…&__clerk_testing_token=…&__clerk_handshake=…&keep=1',
   );
+});
+
+// ---------- review findings 2, 4 and 15: the token route, the deadline, the stop ----------
+
+/** Live processes descending from this one (the browsers a sign-in launched), by parent pid. */
+function descendants(): number[] {
+  const parent = new Map<number, number>();
+  for (const n of readdirSync('/proc').filter((x) => /^\d+$/.test(x))) {
+    try {
+      const raw = readFileSync(`/proc/${n}/stat`, 'utf8');
+      const rest = raw.slice(raw.lastIndexOf(')') + 2).split(' ');
+      if (rest[0] !== 'Z') parent.set(Number(n), Number(rest[1]));
+    } catch {
+      /* gone */
+    }
+  }
+  const out: number[] = [];
+  const walk = (p: number): void => {
+    for (const [c, pp] of parent) if (pp === p) {
+      out.push(c);
+      walk(c);
+    }
+  };
+  walk(process.pid);
+  return out;
+}
+
+/** The descendants that were not there before (`base`): the test process keeps helpers of its own (tsx's esbuild). */
+async function noBrowserLeft(base: number[], ms = 5000): Promise<number[]> {
+  const t0 = Date.now();
+  for (;;) {
+    const left = descendants().filter((p) => !base.includes(p));
+    if (left.length === 0 || Date.now() - t0 > ms) return left;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+test('review, finding 2: with a testing token, a Frontend API write answered by a redirect to another host is not followed in Node; the other host receives nothing', { timeout: 120_000 }, async () => {
+  const home = tempHome();
+  const base = descendants();
+  const cfg = signInCfg(home, { totalTimeoutMs: 40_000, timeoutMs: 5_000 });
+  app.users.add('ariadne-trial+clerk_test@flayr.social');
+  app.fapiRedirectSignIn = true;
+  const before = app.elsewhereHits.length;
+  const fapiBefore = app.fapiHits.length;
+  const lines: string[] = [];
+  try {
+    await assert.rejects(signInTestUser(cfg, { log: (m) => lines.push(m), env: { CLERK_TESTING_TOKEN: 'tok-redirect' } }));
+  } finally {
+    app.fapiRedirectSignIn = false;
+  }
+  assert.ok(app.fapiHits.slice(fapiBefore).some((h) => h.method === 'POST' && h.path === '/v1/client/sign_ins'), `the write reached the Frontend API\n${lines.join('\n')}`);
+  assert.deepEqual(app.elsewhereHits.slice(before), [], `the other host got nothing\n${lines.join('\n')}`);
+  assert.equal(existsSync(authStatePath(cfg)), false, 'no session written');
+  assert.deepEqual(await noBrowserLeft(base), []);
+});
+
+test('review, findings 4 and 15: a sign-in that runs out of role.signIn.totalTimeoutMs ends within it (and the bounded cleanup), writes no storageState, leaves a 0600 screenshot and no browser; a later success removes the screenshot', { timeout: 120_000 }, async () => {
+  const home = tempHome();
+  const base = descendants();
+  const cfg = signInCfg(home, { signInPath: '/slow-sign-in', totalTimeoutMs: 4_000, timeoutMs: 60_000 });
+  const t0 = Date.now();
+  await assert.rejects(signInTestUser(cfg, { log: () => {}, env: {} }), (e: Error) => /totalTimeoutMs \(4000 ms\)/.test(e.message) && /screenshot /.test(e.message));
+  const took = Date.now() - t0;
+  assert.ok(took < 4_000 + 15_000, `ended ${took} ms after it started`);
+  assert.equal(existsSync(authStatePath(cfg)), false, 'no session written');
+  const shot = failureShotPath(cfg);
+  assert.equal(statSync(shot).mode & 0o777, 0o600);
+  assert.deepEqual(await noBrowserLeft(base), [], 'the sign-in browser is gone');
+  // The next sign-in that works leaves no stale screenshot behind.
+  const ok = signInCfg(home);
+  assert.equal(failureShotPath(ok), shot);
+  await signInTestUser(ok, { log: () => {}, env: {} });
+  assert.equal(existsSync(shot), false, 'the stale screenshot is gone');
+  assert.equal(existsSync(authStatePath(ok)), true);
+});
+
+test('a sign-in its caller stops (SignInOptions.signal) ends at once with SignInStopped: nothing written, no browser left', { timeout: 120_000 }, async () => {
+  const home = tempHome();
+  const base = descendants();
+  const cfg = signInCfg(home, { signInPath: '/slow-sign-in', totalTimeoutMs: 60_000 });
+  const stop = new AbortController();
+  const hits = app.hits.length;
+  const p = signInTestUser(cfg, { log: () => {}, env: {}, signal: stop.signal, handleSignals: false });
+  // Stop once the browser has asked for the sign-in page.
+  // (the key read is the first GET of /slow-sign-in, the browser's load the second)
+  for (let i = 0; i < 400 && app.hits.slice(hits).filter((h) => h.path === '/slow-sign-in').length < 2; i++) await new Promise((r) => setTimeout(r, 50));
+  const t0 = Date.now();
+  stop.abort();
+  await assert.rejects(p, SignInStopped);
+  assert.ok(Date.now() - t0 < 10_000, `${Date.now() - t0} ms`);
+  assert.equal(existsSync(authStatePath(cfg)), false);
+  assert.equal(existsSync(failureShotPath(cfg)), false, 'a stop is not a failure: no screenshot');
+  assert.deepEqual(await noBrowserLeft(base), []);
 });

@@ -193,11 +193,11 @@ function isNavigation(req: Request): boolean {
 
 /**
  * Opens the probe page with every layer in place; on failure nothing is left running (fail closed).
- * unbounded-ok: every caller bounds this open as a whole (test/unbounded-calls.ts checks each caller in a session module): the queue's probeAppVersion in one step() raced against its bound and a stop, breakpoint detection under its deadline. A caller that gives up aborts `signal` (the browser is then closed, or its process killed) and closes the probe on every path.
+ * unbounded-ok: every caller bounds this open as a whole (test/unbounded-calls.ts checks each caller in a session module): inside a queue cycle, the queue's probeAppVersion and signInTestUser (src/auth.ts, D16) each run it in one step() raced against its bound and a stop; breakpoint detection runs it under its deadline. A caller that gives up aborts `signal` (the browser is then closed, or its process killed) and closes the probe on every path.
  *
  * Review round 2 (N4): this covers openProbePage's own body only, not the methods of the ProbePage it
  * returns (goto has its own justification), and it holds only while every caller bounds the open: a new
- * caller inside a queue cycle (sign-in) is flagged until it runs the open inside a bound (boundedStep,
+ * caller inside a queue cycle is flagged until it runs the open inside a bound (boundedStep,
  * src/crawl/browser-process.ts) and launches without Playwright's signal handlers (handleSignals: false).
  */
 export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promise<ProbePage> {

@@ -174,8 +174,12 @@ function serveRobots(res: ServerResponse, robots: RobotsOption): void {
 }
 
 /** Accepts a WebSocket upgrade (RFC 6455) and records every frame the client sends (also used by clerk-app.ts). */
-export function acceptWebSocket(req: IncomingMessage, socket: Socket, path: string, frames: WsFrame[]): void {
+/** `ignoreClose`: a server that never answers a close frame (nor ends the connection); the relay's own teardown must. */
+export function acceptWebSocket(req: IncomingMessage, socket: Socket, path: string, frames: WsFrame[], ignoreClose = false): void {
   socket.on('error', () => {});
+  // The http server hands upgraded sockets over half-open: end ours when the client ends its side (its
+  // TCP is gone), as any server does. A close *frame* is a separate matter (ignoreClose).
+  socket.on('end', () => socket.end());
   const key = String(req.headers['sec-websocket-key'] ?? '');
   const accept = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
   socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
@@ -203,6 +207,11 @@ export function acceptWebSocket(req: IncomingMessage, socket: Socket, path: stri
       if (mask) for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i % 4];
       frames.push({ path, opcode: buf[0] & 0x0f, data: payload.toString('utf8'), at: Date.now() });
       buf = buf.subarray(end);
+      // A close frame is answered with one and the connection ends, as a server does (RFC 6455 5.5.1).
+      if (frames.at(-1)!.opcode === 8 && !ignoreClose) {
+        socket.end(Buffer.from([0x88, 0x00]));
+        return;
+      }
     }
   });
 }
