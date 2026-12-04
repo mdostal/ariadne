@@ -148,6 +148,22 @@ A chunk that stops `signed out:` (including `signed out: unverified:`) drops the
 the next cycle signs in first. When there is no next cycle (`--repeat once`, or the job's last chunk),
 the job fails `internal` instead of ending `done`: what it crawled stopped signed out.
 
+**With the "version unknown" wait** (`queue.appVersionChange: "refuse"`, which a pin forces; see
+`docs/graph-schema.md`, `backoff.versionWaits`). Each cycle signs in first only when the storageState is
+missing or older than `role.signIn.maxAgeSec`, then reads the start page's app version:
+- A sign-in that fails fails the job at once: no version is read and nothing is crawled.
+- A version that cannot be read runs no chunk and backs off (60 s doubling to 10 minutes) until
+  `queue.appVersionUnknownLimitSec` (default 4 hours), and the session file it signed in for stays: the
+  waits do not sign in again (unless the file passes `maxAgeSec` meanwhile; that sign-in, during an
+  outage, fails the job).
+- A sign-in whose session no chunk has used yet is remembered in the job (`JobStatus.signInUnused`)
+  across such waits: a chunk that then stops signed out on it fails the job as one right after a fresh
+  sign-in does, instead of dropping the file and signing in again. So a signed-out stop followed by
+  unreadable versions ends: the waits by their time limit, the sign-ins by this rule.
+- Each wait is one job cycle. A job added without `--max-chunks` (the commands above) has no cycle
+  limit (`repeat.maxChunks` null), so waits never use one up; with `--max-chunks N`, a 20-minute outage
+  costs about 5 cycles (readings at 0, 1, 3, 7 and 15 minutes fail; the one at 25 minutes works).
+
 ## The live guard
 
 At the end of every settle, before anything of the page is recorded, the crawler reads

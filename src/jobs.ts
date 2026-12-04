@@ -48,6 +48,13 @@ export interface JobStatus {               // ARIADNE_HOME/jobs/<id>.json, MUTAB
    */
   pidBoot?: string | null; pidStart?: string | null; pidNs?: string | null;
   /**
+   * Additive to C9, crawl-set-chunk jobs of a role that signs in (D16, hang-fix rebase): when the worker
+   * signed the role in, while no chunk has run on that session yet (a cycle that then backed off for an
+   * unreadable app version, or was stopped, keeps it). A chunk that finds itself signed out on such a
+   * session fails the job, as one that began with a sign-in in its own cycle does. null or absent: none.
+   */
+  signInUnused?: string | null;
+  /**
    * Additive to C9, crawl-set-chunk jobs only (crawl-run-queue): consecutive cycles that added no state
    * and completed no chunk although the host load let them work (`stalls`, which fail the job at 3),
    * cycles that made no progress because the session was spent waiting for the host load

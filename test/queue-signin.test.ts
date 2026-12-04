@@ -48,7 +48,7 @@ function tmp(name: string): string {
 }
 
 /** A fresh ARIADNE_HOME, a runs root and a signed-in config file starting at `start`. */
-function setup(start: string, maxAgeSec: number, signIn: Record<string, unknown> = {}): { home: string; out: string; cfg: string; state: string } {
+function setup(start: string, maxAgeSec: number, signIn: Record<string, unknown> = {}, queue: Record<string, unknown> = {}): { home: string; out: string; cfg: string; state: string } {
   const home = tmp('home');
   process.env.ARIADNE_HOME = home;
   const out = tmp('runs');
@@ -62,7 +62,7 @@ function setup(start: string, maxAgeSec: number, signIn: Record<string, unknown>
     politeness: { actionDelayMs: 250, settleTimeoutMs: 800, navigationTimeoutMs: 10_000, maxLoadAvg: 0, loadWaitSec: 1 },
     safety: { clerkDevHandshake: { keyPaths: ['/g/sign-in'] } },
     screenshots: false,
-    queue: { minFreeBytes: 1024 * 1024 },
+    queue: { minFreeBytes: 1024 * 1024, ...queue },
   }));
   return { home, out, cfg, state: join(home, 'auth', 'trial.json') };
 }
@@ -328,4 +328,82 @@ test('hang-fix review, point 6: a real SIGTERM to `queue run` during the sign-in
   assert.equal(s.error, null);
   assert.equal(existsSync(state), false, 'no storageState written');
   assert.match(readFileSync(join(home, 'jobs', `${id}.log`), 'utf8'), /sign-in: stopped \(.*\); the job goes back to the queue/);
+});
+
+// ---------- the hang fix's "version unknown" wait and the signed-out handling, in one job (rebase) ----------
+
+test('hang-fix rebase, refuse: a signed-out stop, then app versions that cannot be read, then a chunk signed out again on that same session: the waits do not sign in again, and the job fails as right after a fresh sign-in', { timeout: 120_000 }, async () => {
+  const { home, cfg, state } = setup('/g-expire/', 3600, {}, { appVersionChange: 'refuse' });
+  writeSession(state); // fresh: the first chunk runs without signing in
+  const id = await add(cfg);
+  const rec: Rec = { events: [], results: [], lockHeldAtSignIn: [] };
+  const signIn = fakeSignIn(rec, state);
+  // Reading 1 works (the first chunk records clerk-1); readings 2 and 3 fail (the deploy window); then it reads again.
+  const readings: string[] = [];
+  const o = workerOpts(rec, signIn);
+  const r = await runWorker({
+    ...o,
+    stallBackoffMs: 1,
+    detectAppVersion: async () => {
+      readings.push(rec.events.join(' '));
+      rec.events.push('version');
+      if (readings.length === 2 || readings.length === 3) throw new Error('page.goto: net::ERR_CONNECTION_REFUSED');
+      return 'clerk-1';
+    },
+  });
+  // Before the rebase fix the session signed in during cycle 2 looked used by cycle 4's chunk (the sign-in
+  // was in another cycle): the stale file was dropped, the job signed in and crawled once more, signed out
+  // again, and only then failed.
+  assert.deepEqual(rec.events, ['version', 'crawl', 'sign-in', 'version', 'version', 'version', 'crawl'], rec.events.join(' '));
+  assert.equal(r.cycles.length, 4, JSON.stringify(r.cycles));
+  const s = loadJobIn(home, id)!;
+  assert.equal(s.state, 'failed');
+  assert.match(s.error?.message ?? '', /^member desktop was signed out in a chunk that began with a fresh sign-in \(signed out: /);
+  assert.equal(s.signInUnused ?? null, null, 'the session counts as used once its chunk ran');
+  assert.equal(s.backoff, null);
+  assert.equal(s.appVersion?.members.desktop, 'clerk-1');
+});
+
+test('hang-fix rebase, refuse: a version that cannot be read backs off without signing in again, and fails at queue.appVersionUnknownLimitSec; a sign-in that fails still fails the job at once', { timeout: 120_000 }, async () => {
+  {
+    const { home, cfg, state } = setup('/g/', 3600, {}, { appVersionChange: 'refuse', appVersionUnknownLimitSec: 2 });
+    const id = await add(cfg);
+    const rec: Rec = { events: [], results: [], lockHeldAtSignIn: [] };
+    const r = await runWorker({
+      ...workerOpts(rec, fakeSignIn(rec, state)),
+      stallBackoffMs: 200,
+      detectAppVersion: async () => {
+        rec.events.push('version');
+        throw new Error('page.goto: net::ERR_CONNECTION_REFUSED');
+      },
+    });
+    assert.equal(rec.events[0], 'sign-in');
+    assert.equal(rec.events.filter((e) => e === 'sign-in').length, 1, `one sign-in for every wait: ${rec.events.join(' ')}`);
+    assert.ok(!rec.events.includes('crawl'), 'nothing was crawled');
+    assert.ok(rec.events.filter((e) => e === 'version').length >= 3, rec.events.join(' '));
+    assert.equal(r.cycles.length, rec.events.filter((e) => e === 'version').length, 'each reading is one cycle');
+    const s = loadJobIn(home, id)!;
+    assert.equal(s.state, 'failed');
+    assert.match(s.error?.message ?? '', /^start page unreadable: the app version of member desktop could not be read for /);
+    assert.ok(s.signInUnused, 'the session no chunk ran on is remembered');
+  }
+  {
+    const { home, cfg } = setup('/g/', 3600, {}, { appVersionChange: 'refuse' });
+    const id = await add(cfg);
+    const rec: Rec = { events: [], results: [], lockHeldAtSignIn: [] };
+    await runWorker({
+      ...workerOpts(rec, async () => {
+        rec.events.push('sign-in');
+        throw new Error('page.waitForURL: Timeout 60000ms exceeded');
+      }),
+      detectAppVersion: async () => {
+        rec.events.push('version');
+        return 'clerk-1';
+      },
+    });
+    assert.deepEqual(rec.events, ['sign-in'], 'no version probe and no chunk after a failed sign-in');
+    const s = loadJobIn(home, id)!;
+    assert.equal(s.state, 'failed');
+    assert.equal(s.error?.message, 'sign-in before the chunk failed: page.waitForURL: Timeout 60000ms exceeded');
+  }
 });

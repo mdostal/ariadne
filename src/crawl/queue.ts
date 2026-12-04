@@ -800,6 +800,7 @@ export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
         member: final.member, lastRunDir: final.lastRunDir, progress: final.progress, checkpointSec: final.checkpointSec,
         heartbeatAt: now, pid: null, ...(final.appVersion ? { appVersion: final.appVersion } : {}),
         ...(final.backoff !== undefined ? { backoff: final.backoff } : {}),
+        ...(final.signInUnused !== undefined ? { signInUnused: final.signInUnused } : {}),
       };
       let written: JobStatus;
       if (reason === 'signal' && final.state !== 'failed') {
@@ -913,7 +914,6 @@ export const crawlSetChunkHandler: QueueHandler = {
     // (the version probe below reads the start page with it). Signed in again here, under the crawl
     // lock this cycle holds; a failure fails the cycle (and the job) with the reason: never a hang
     // (role.signIn.totalTimeoutMs), never a crawl signed out.
-    let freshSignIn = false;
     const due = signInDue(cfg);
     if (due !== null) {
       // Review of the hang fix (point 6): a stop that is already due never starts a sign-in, and one that
@@ -947,7 +947,10 @@ export const crawlSetChunkHandler: QueueHandler = {
       } finally {
         clearInterval(poll);
       }
-      freshSignIn = true;
+      // Hang-fix rebase: remembered in the job until a chunk runs on this session, so a cycle that backs
+      // off before its chunk (an app version that cannot be read) does not make the session look used.
+      status = { ...status, signInUnused: new Date().toISOString() };
+      ctx.updateStatus({ signInUnused: status.signInUnused });
       ctx.log(`sign-in: ${s.email} signed in; storageState written`);
     }
     if (ctx.shouldStop()) return { ...status, member };
@@ -1018,6 +1021,13 @@ export const crawlSetChunkHandler: QueueHandler = {
     ctx.updateStatus({ member, appVersion: record, progress: { phase: 'crawl', done: 0, total: args.chunkMaxNewStates } });
     // A cancel, a signal or a disk floor that arrived during the probe: no browser is started for the member.
     if (ctx.shouldStop()) return { ...status, member, appVersion: record };
+    // D16: this chunk is the first on a session signed in for it (in this cycle, or in an earlier one
+    // that ran no chunk); from here on the session counts as used.
+    const freshSignIn = status.signInUnused != null;
+    if (freshSignIn) {
+      status = { ...status, signInUnused: null };
+      ctx.updateStatus({ signInUnused: null });
+    }
 
     // Progress and the disk floor come from a structured signal: the state count the member's
     // checkpoint records (totals.states), read every ctx.progressMs once its run directory is known.

@@ -1424,7 +1424,9 @@ version, or the member's first chunk) runs no chunk and is never a stall (review
 `backoff.versionWaits` (readings that failed in a row), `versionWaitSince` (the first of them) and
 `waitingFor` (what the job waits for, in words), waits 60 s doubling up to 10 minutes, and fails the job
 `internal` ("start page unreadable: ...") once `queue.appVersionUnknownLimitSec` (default 4 hours) has
-passed since `versionWaitSince`; a reading that works removes the three fields. Progress is read from the
+passed since `versionWaitSince`; a reading that works removes the three fields. A job of a role that
+signs in (D16) also keeps `signInUnused` (additive): when the worker signed the role in, while no chunk
+has run on that session yet; a chunk that stops signed out on it fails the job (docs/auth.md). Progress is read from the
 member's checkpoint (`totals.states`: the last 64 KiB, then 1 MiB, then the whole file), never from
 log text. A wait for a crawl lock held by another crawl is logged once.
 
