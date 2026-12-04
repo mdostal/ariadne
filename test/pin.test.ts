@@ -178,15 +178,21 @@ test('configs/flayr-pin-*.json: start URL, sign-in origin and "refuse" come from
   assert.equal(trial.role.signIn?.email, 'ariadne-trial+clerk_test@flayr.social');
   assert.equal(trial.safety.blockMutatingRequests, true);
   // Review finding 12: the token refresh only (no method override); relayed Convex frames by type.
-  assert.deepEqual(trial.safety.mutatingAllowPatterns, ['^https://regular-ant-26\\.clerk\\.accounts\\.dev/v1/client/sessions/sess_[A-Za-z0-9]+/tokens(/[A-Za-z0-9_-]+)?(\\?(?!.*_method=)[^#]*)?$']);
-  const tokenRe = new RegExp(trial.safety.mutatingAllowPatterns[0]);
+  assert.deepEqual(trial.safety.mutatingAllowPatterns, ['^https://regular-ant-26\\.clerk\\.accounts\\.dev/v1/client/sessions/sess_[A-Za-z0-9]+/tokens(/[A-Za-z0-9_-]+)?(\\?(?![^#]*(_method|%))[^#]*)?$']);
+  const tokenRe = new RegExp(trial.safety.mutatingAllowPatterns[0], 'i'); // as the crawler compiles it
   assert.ok(tokenRe.test('https://regular-ant-26.clerk.accounts.dev/v1/client/sessions/sess_2abc/tokens?__clerk_api_version=2025-11-10'));
   assert.ok(tokenRe.test('https://regular-ant-26.clerk.accounts.dev/v1/client/sessions/sess_2abc/tokens/convex'));
   for (const bad of ['https://regular-ant-26.clerk.accounts.dev/v1/client/sessions/sess_2abc/tokens?_method=DELETE', 'https://regular-ant-26.clerk.accounts.dev/v1/client/sessions/sess_2abc/tokens?a=1&_method=PATCH',
+    // Round-2 review N11: the method override, escaped.
+    'https://regular-ant-26.clerk.accounts.dev/v1/client/sessions/sess_2abc/tokens?%5Fmethod=DELETE', 'https://regular-ant-26.clerk.accounts.dev/v1/client/sessions/sess_2abc/tokens?%5fmethod=DELETE',
+    'https://regular-ant-26.clerk.accounts.dev/v1/client/sessions/sess_2abc/tokens?_%6Dethod=DELETE', 'https://regular-ant-26.clerk.accounts.dev/v1/client/sessions/sess_2abc/tokens?_METHOD=DELETE',
     'https://regular-ant-26.clerk.accounts.dev/v1/client/sessions/../tokens', 'https://regular-ant-26.clerk.accounts.dev/v1/client/sessions/sess_2abc/touch', 'https://regular-ant-26.clerk.accounts.dev/v1/client/sessions/sess_2abc/tokens/a/b']) {
     assert.ok(!tokenRe.test(bad), bad);
   }
   assert.deepEqual(trial.safety.webSocketBlock.map((r) => r.allowTypes), [['Connect', 'ModifyQuerySet', 'Authenticate', 'Event']]);
+  // Two named read-only backend actions (checked in the app's source; docs/pinned-crawls.md), never a mutation.
+  assert.deepEqual(trial.safety.webSocketAllowActions.map((a) => a.name), ['autumn:listProducts', 'autumn:createCustomer']);
+  assert.match(trial.safety.webSocketAllowActions[1].reason, /must be created when the pin's backend is prepared/);
   // Live finding A: clerk-js's environment touch, in the signed-in config only.
   assert.deepEqual(trial.safety.clerkDevHandshake, { keyPaths: ['/sign-in'], allowEnvironmentTouch: true });
   assert.ok(trial.role.orgGuard?.forbiddenOrgIds.length === 1);
