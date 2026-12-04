@@ -27,7 +27,7 @@ after(async () => {
 const EMAIL = 'ariadne-trial+clerk_test@flayr.social';
 
 /** A config for `start` on the Clerk app, signed in as user_t through a storageState (written unless `noState`). */
-function cfgFor(start: string, o: { orgGuard?: OrgGuardConfig | null; noState?: boolean; keyPath?: string } = {}): CrawlConfig {
+function cfgFor(start: string, o: { orgGuard?: OrgGuardConfig | null; noState?: boolean; keyPath?: string; signIn?: Record<string, unknown>; envTouch?: boolean } = {}): CrawlConfig {
   const dir = mkdtempSync(join(tmpdir(), 'ariadne-org-'));
   made.push(dir);
   const state = join(dir, 'auth', 'trial.json');
@@ -42,10 +42,10 @@ function cfgFor(start: string, o: { orgGuard?: OrgGuardConfig | null; noState?: 
   return buildConfig({
     target: 'clerk-app',
     startUrl: new URL(start, app.url).href,
-    role: { name: 'trial', storageState: state, signIn: { email: EMAIL, allowedOrigins: [origin] }, orgGuard: o.orgGuard ?? undefined },
+    role: { name: 'trial', storageState: state, signIn: { email: EMAIL, allowedOrigins: [origin], clerkLoadTimeoutMs: 4_000, ...o.signIn }, orgGuard: o.orgGuard ?? undefined },
     budget: { maxStates: 8, maxDepth: 3, timeLimitSec: 300, perRouteCap: 4, maxActionsPerState: 10, maxSelectOptions: 1 },
     politeness: { actionDelayMs: 250, settleTimeoutMs: 800, navigationTimeoutMs: 10_000, maxLoadAvg: 0, loadWaitSec: 1 },
-    safety: { clerkDevHandshake: { keyPaths: [o.keyPath ?? '/g/sign-in'] } },
+    safety: { clerkDevHandshake: { keyPaths: [o.keyPath ?? '/g/sign-in'], ...(o.envTouch ? { allowEnvironmentTouch: true } : {}) } },
     screenshots: false,
     outDir: join(dir, 'runs'),
   } as Parameters<typeof buildConfig>[0]);
@@ -89,6 +89,10 @@ test('a signed-in crawl in the expected org completes and records the guard, the
   assert.deepEqual(og.seen, ['org_a']);
   assert.deepEqual(og.forbiddenOrgIds, ['org_att']);
   assert.ok(og.checks >= 3);
+  // Review finding 1: every state was recorded with a check, and the snapshot says so.
+  assert.ok(graph.states.every((st) => st.authCheck?.checked === true && st.authCheck.signedIn === true && st.authCheck.org === 'org_a'), JSON.stringify(graph.states.map((st) => st.authCheck)));
+  assert.deepEqual([og.statesChecked, og.statesUnchecked, og.states], [3, 0, 3]);
+  assert.ok(lines.some((l) => /auth guard: \d+ checks this snapshot; 3 of 3 states recorded with a check$/.test(l)), lines.join('\n'));
   assert.equal(graph.snapshot.signIn?.email, EMAIL);
   assert.match(graph.snapshot.signIn?.storageStateAt ?? '', /^\d{4}-\d\d-\d\dT/);
   assert.equal(graph.snapshot.clerk?.frontendApi, app.fapiHost);
@@ -124,4 +128,60 @@ test('a role that signs in never crawls signed out: no storageState is a config 
   const before = app.hits.length;
   await assert.rejects(crawl({ config: cfgFor('/g/', { noState: true }), viewport: 'desktop', log: () => {} }), (e) => e instanceof ConfigError && /run `ariadne auth --config <file>` first/.test(e.message));
   assert.equal(app.hits.length, before);
+});
+
+// ---------- review finding 1: pages the guard cannot verify ----------
+
+for (const [name, start, why] of [
+  ['a page without Clerk', '/g-noclerk/', /^signed out: unverified: no Clerk on the page within 4 s; .*\(at http:\/\/127\.0\.0\.1:\d+\/g-noclerk\/bare\)$/],
+  ['a page whose Clerk loads late, with nobody signed in', '/g-late/', /^signed out: no signed-in user on the page .*\/g-late\/slow\)$/],
+  ['a page whose Clerk never finishes loading', '/g-never/', /^signed out: unverified: Clerk did not finish loading within 4 s; .*\/g-never\/stuck\)$/],
+] as const) {
+  test(`review, finding 1: ${name} stops a signed-in session (interrupted, "signed out:"), and is not recorded`, async () => {
+    const lines: string[] = [];
+    const { graph } = await crawl({ config: cfgFor(start), viewport: 'desktop', log: (m) => lines.push(m) });
+    const log = lines.join('\n');
+    assert.equal(graph.snapshot.status, 'interrupted', `${graph.snapshot.stopReason}\n${log}`);
+    assert.match(graph.snapshot.stopReason ?? '', why, log);
+    assert.deepEqual(graph.states.map((st) => new URL(st.url).pathname), [start], 'only the verified home was recorded');
+    assert.ok(graph.states.every((st) => st.authCheck?.checked === true));
+    assert.equal(memberRefusal(graph.snapshot.status, graph.snapshot.stopReason), null, 'the queue signs in again (or fails right after a fresh sign-in)');
+  });
+}
+
+test('review, finding 1: a page named in role.signIn.noClerkPaths that carries no Clerk is recorded unchecked, and the snapshot counts it', async () => {
+  const lines: string[] = [];
+  const { graph } = await crawl({ config: cfgFor('/g-noclerk/', { signIn: { noClerkPaths: ['^/g-noclerk/bare$'] } }), viewport: 'desktop', log: (m) => lines.push(m) });
+  const log = lines.join('\n');
+  assert.equal(graph.snapshot.status, 'complete', `${graph.snapshot.stopReason}\n${log}`);
+  const bare = graph.states.find((st) => new URL(st.url).pathname === '/g-noclerk/bare')!;
+  assert.deepEqual(bare.authCheck, { checked: false, signedIn: null, org: null, note: 'no Clerk on this page (role.signIn.noClerkPaths)' });
+  const og = graph.snapshot.orgGuard!;
+  assert.deepEqual([og.statesChecked, og.statesUnchecked, og.states], [1, 1, 2]);
+  assert.ok((og.noClerk ?? 0) >= 1);
+  assert.match(log, /auth guard: \d+ checks this snapshot; 1 of 2 states recorded with a check, 1 without \(\d+ pages on role\.signIn\.noClerkPaths/);
+});
+
+test('review, finding A: a page covered by a Clerk development prompt stops the session (blocked), and is not recorded', async () => {
+  const { graph } = await crawl({ config: cfgFor('/g-prompt/'), viewport: 'desktop', log: () => {} });
+  assert.equal(graph.snapshot.status, 'interrupted');
+  assert.match(graph.snapshot.stopReason ?? '', /^blocked: a Clerk development prompt covers the page \("Organizations feature required"\)/);
+  assert.deepEqual(graph.states.map((st) => new URL(st.url).pathname), ['/g-prompt/']);
+  assert.equal(memberRefusal(graph.snapshot.status, graph.snapshot.stopReason)?.code, 'invalid-config', 'the queue fails the job: it would happen again');
+});
+
+test('review, finding A: clerk-js\'s environment touch is refused by default (the prompt covers the page: blocked) and sent with safety.clerkDevHandshake.allowEnvironmentTouch, to the decoded host only', async () => {
+  const touches = (): number => app.fapiHits.filter((h) => h.method === 'POST' && h.path === '/v1/environment').length;
+  const before = touches();
+  const off = await crawl({ config: cfgFor('/g-env/'), viewport: 'desktop', log: () => {} });
+  assert.equal(touches(), before, 'refused: nothing reached the Frontend API');
+  assert.match(off.graph.snapshot.stopReason ?? '', /^blocked: a Clerk development prompt covers the page/);
+  assert.deepEqual(off.graph.states, []);
+  const lines: string[] = [];
+  const on = await crawl({ config: cfgFor('/g-env/', { envTouch: true }), viewport: 'desktop', log: (m) => lines.push(m) });
+  assert.ok(touches() > before, 'sent');
+  assert.notEqual(on.graph.snapshot.status, 'interrupted', `${on.graph.snapshot.stopReason}\n${lines.join('\n')}`);
+  assert.ok(on.graph.states.some((st) => new URL(st.url).pathname === '/g-env/' && st.authCheck?.checked === true));
+  const hit = app.fapiHits.filter((h) => h.path === '/v1/environment').at(-1)!;
+  assert.equal(new URLSearchParams(hit.search).get('_method'), 'PATCH');
 });

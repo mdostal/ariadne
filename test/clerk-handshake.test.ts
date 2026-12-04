@@ -60,7 +60,7 @@ test('the default config hash is unchanged: clerkDevHandshake null and webSocket
   assert.notEqual(configHash(buildConfig({ ...base, safety: { clerkDevHandshake: { keyPaths: ['/sign-in'] } } } as Parameters<typeof buildConfig>[0])), h);
   assert.notEqual(configHash(buildConfig({ ...base, safety: { webSocketBlock: [{ url: '^wss://', allowTypes: ['Connect'] }] } } as Parameters<typeof buildConfig>[0])), h);
   assert.throws(() => buildConfig({ ...base, safety: { clerkDevHandshake: { keyPaths: [] } } } as Parameters<typeof buildConfig>[0]), /keyPaths must be a non-empty array/);
-  assert.throws(() => buildConfig({ ...base, safety: { clerkDevHandshake: { keyPaths: ['/x'], extra: 1 } } } as Parameters<typeof buildConfig>[0]), /must be null or \{ keyPaths \}/);
+  assert.throws(() => buildConfig({ ...base, safety: { clerkDevHandshake: { keyPaths: ['/x'], extra: 1 } } } as Parameters<typeof buildConfig>[0]), /must be null or \{ keyPaths, allowEnvironmentTouch\? \}/);
 });
 
 test('crawl: the handshake to the decoded Frontend API is followed; every other off-origin redirect is refused before it is requested', async () => {

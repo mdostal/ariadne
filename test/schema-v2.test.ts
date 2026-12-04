@@ -70,9 +70,10 @@ const OPTIONAL_CRAWL_STATS_KEYS = ['pageTimeouts', 'pageTimeoutLog', 'givenUpSta
  * Optional State keys (PANT-1388, merged from main): the crawler writes both on every new state; a
  * snapshot taken before the merge has neither (absent from these samples), and `ariadne digest` then
  * estimates words from textLength and leaves sections out. `screenshotNote` (dead-page triage) is
- * present only when there is something to say about a state's image.
+ * present only when there is something to say about a state's image. `authCheck` (D16) only in a crawl
+ * with a live Clerk guard.
  */
-const OPTIONAL_STATE_KEYS = ['wordCount', 'sectionCount', 'screenshotNote'] as const;
+const OPTIONAL_STATE_KEYS = ['wordCount', 'sectionCount', 'screenshotNote', 'authCheck'] as const;
 
 export const C1_PARITY: {
   schemaVersion: Same<typeof SCHEMA_VERSION, 2>;

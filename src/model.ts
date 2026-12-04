@@ -229,6 +229,13 @@ export interface State {
    * before it. `screenshot` itself is always an image record or null, never missing (review round 2, N1).
    */
   screenshotNote?: string;
+  /**
+   * D16 (review finding 1), optional: what the live Clerk guard saw on this page before it was
+   * recorded, in a crawl with a guard (role.signIn or role.orgGuard). `checked` false only for a page
+   * on role.signIn.noClerkPaths that carries no Clerk (`note` says so). Absent without a guard, and in
+   * snapshots taken before it.
+   */
+  authCheck?: { checked: boolean; signedIn: boolean | null; org: string | null; note?: string };
   landmarks: Landmark[] | null;
   stepMarkers: StepMarkers | null;
   styles: StyleSample | null;
@@ -326,7 +333,17 @@ export interface SnapshotMeta {
    * PANT-1574 (ported): the role's live Clerk state at every settle, when role.orgGuard is set or the
    * role signs in: organizations seen and how many checks ran.
    */
-  orgGuard?: { expectOrgId: string | null | undefined; forbiddenOrgIds: string[]; seen: (string | null)[]; checks: number };
+  orgGuard?: {
+    expectOrgId: string | null | undefined; forbiddenOrgIds: string[]; seen: (string | null)[]; checks: number;
+    /** Review finding 1: pages taken as without Clerk on role.signIn.noClerkPaths (recorded unchecked). */
+    noClerk?: number;
+    /** Review finding 1: pages that could not be verified (the session stopped `signed out: unverified`). */
+    unverified?: number;
+    /** At the end of each session: states recorded with a check, without one, and in all (State.authCheck). */
+    statesChecked?: number;
+    statesUnchecked?: number;
+    states?: number;
+  };
   /** D16: safety.webSocketBlock, summed over the snapshot's sessions. Absent when no rule is set. */
   webSockets?: { closed: number; relayed: number; framesSent: number; framesDropped: number };
 }

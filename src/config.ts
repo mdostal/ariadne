@@ -47,6 +47,13 @@ export interface WebSocketRule {
 export interface ClerkDevHandshakeConfig {
   /** Paths on the start origin, tried in order, whose page source carries the publishable key (e.g. /sign-in). */
   keyPaths: string[];
+  /**
+   * Allow clerk-js's environment touch (`POST <Frontend API>/v1/environment?..._method=PATCH`) to the
+   * Frontend API host the app's development key decodes to, and nothing else (docs/auth.md). Without it
+   * clerk-js falls back to a default environment (Organizations off) and its dev prompt covers the page.
+   * Default false.
+   */
+  allowEnvironmentTouch?: boolean;
 }
 
 export interface BudgetConfig {
@@ -780,7 +787,8 @@ function signedInErrors(cfg: CrawlConfig): string[] {
   const ch: unknown = cfg.safety.clerkDevHandshake;
   if (ch !== null && ch !== undefined) {
     const o = ch as Record<string, unknown>;
-    if (typeof ch !== 'object' || Array.isArray(ch) || Object.keys(o).some((k) => k !== 'keyPaths')) errs.push('safety.clerkDevHandshake must be null or { keyPaths }');
+    if (typeof ch !== 'object' || Array.isArray(ch) || Object.keys(o).some((k) => k !== 'keyPaths' && k !== 'allowEnvironmentTouch')) errs.push('safety.clerkDevHandshake must be null or { keyPaths, allowEnvironmentTouch? }');
+    else if (o.allowEnvironmentTouch !== undefined && typeof o.allowEnvironmentTouch !== 'boolean') errs.push('safety.clerkDevHandshake.allowEnvironmentTouch must be true or false');
     else if (!Array.isArray(o.keyPaths) || o.keyPaths.length === 0 || o.keyPaths.some((k) => typeof k !== 'string' || !k.startsWith('/'))) {
       errs.push('safety.clerkDevHandshake.keyPaths must be a non-empty array of paths starting with /');
     }

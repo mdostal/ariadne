@@ -7,9 +7,11 @@
 // (test/fixtures/clerk-app.ts) is what the injected sign-in writes; temp ARIADNE_HOME and lock only.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { CrawlConfig } from '../src/config.ts';
 import { Crawler, type CrawlOptions, type CrawlResult } from '../src/crawler.ts';
 import { AuthRefused } from '../src/clerk.ts';
@@ -19,6 +21,7 @@ import { acquireLockHandle } from '../src/lock.ts';
 import { loadJobIn } from '../src/read/queue.ts';
 import { startClerkApp, type ClerkApp } from './fixtures/clerk-app.ts';
 
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 let app: ClerkApp;
 let LOCK = '';
 const made: string[] = [];
@@ -45,7 +48,7 @@ function tmp(name: string): string {
 }
 
 /** A fresh ARIADNE_HOME, a runs root and a signed-in config file starting at `start`. */
-function setup(start: string, maxAgeSec: number): { home: string; out: string; cfg: string; state: string } {
+function setup(start: string, maxAgeSec: number, signIn: Record<string, unknown> = {}): { home: string; out: string; cfg: string; state: string } {
   const home = tmp('home');
   process.env.ARIADNE_HOME = home;
   const out = tmp('runs');
@@ -55,7 +58,7 @@ function setup(start: string, maxAgeSec: number): { home: string; out: string; c
     target: 'clerk-app',
     startUrl: new URL(start, app.url).href,
     outDir: out,
-    role: { name: 'trial', storageState: '$ARIADNE_HOME/auth/trial.json', signIn: { email: 'ariadne-trial+clerk_test@flayr.social', allowedOrigins: [origin], maxAgeSec } },
+    role: { name: 'trial', storageState: '$ARIADNE_HOME/auth/trial.json', signIn: { email: 'ariadne-trial+clerk_test@flayr.social', allowedOrigins: [origin], maxAgeSec, ...signIn } },
     politeness: { actionDelayMs: 250, settleTimeoutMs: 800, navigationTimeoutMs: 10_000, maxLoadAvg: 0, loadWaitSec: 1 },
     safety: { clerkDevHandshake: { keyPaths: ['/g/sign-in'] } },
     screenshots: false,
@@ -103,8 +106,8 @@ const fakeSignIn = (rec: Rec, state: string) => async (cfg: CrawlConfig): Promis
   return { storageState: state, created: false };
 };
 
-async function add(cfg: string): Promise<string> {
-  const r = await queueAdd(['--config', cfg, '--viewports', 'desktop', '--mode', 'full', '--session-limit', '120', '--repeat', 'until-empty']);
+async function add(cfg: string, repeat = 'until-empty'): Promise<string> {
+  const r = await queueAdd(['--config', cfg, '--viewports', 'desktop', '--mode', 'full', '--session-limit', '120', '--repeat', repeat]);
   assert.equal(r.exit, 0, JSON.stringify(r.env));
   return r.env.jobId!;
 }
@@ -182,4 +185,147 @@ test('a chunk signed out mid-session: the stale session is dropped and the next 
   // No page of the signed-out session was recorded.
   for (const r of rec.results) assert.ok(r.graph.states.every((x) => new URL(x.url).pathname !== '/g-expire/out'));
   assert.ok(JSON.parse(readFileSync(state, 'utf8')).cookies.length === 1);
+});
+
+// ---------- review findings 8 and 13; the hang-fix review, point 6 ----------
+
+test('review, finding 13: the real signInTestUser runs inside the worker against the fake Clerk app; the chunk then crawls signed in', { timeout: 180_000 }, async () => {
+  const { home, cfg, state } = setup('/g/', 3600);
+  const id = await add(cfg);
+  const rec: Rec = { events: [], results: [], lockHeldAtSignIn: [] };
+  const lines: string[] = [];
+  const o = workerOpts(rec, undefined, (c) => ({ ...c, chunkMaxNewStates: 2 }));
+  await runWorker({ ...o, log: (m) => lines.push(m), maxCycles: 1 });
+  assert.ok(existsSync(state), lines.join('\n'));
+  assert.equal(statSync(state).mode & 0o777, 0o600);
+  assert.equal(rec.events[0], 'crawl');
+  const r = rec.results[0];
+  // The chunk ends at its state cap (interrupted, resumable): never signed out, unverified, blocked or off-org.
+  assert.doesNotMatch(r.graph.snapshot.stopReason ?? '', /^(signed out|blocked|org guard)/, lines.join('\n'));
+  assert.ok(r.graph.states.length >= 1 && r.graph.states.every((x) => x.authCheck?.checked === true && x.authCheck.signedIn === true));
+  assert.equal(r.graph.snapshot.signIn?.email, 'ariadne-trial+clerk_test@flayr.social');
+  const s = loadJobIn(home, id)!;
+  assert.notEqual(s.state, 'failed', JSON.stringify(s.error));
+});
+
+test('review, finding 8: under --repeat once, a chunk that stops signed out fails the job (never done/0), and the stale session is removed', async () => {
+  const { home, cfg, state } = setup('/g-expire/', 3600);
+  writeSession(state);
+  const id = await add(cfg, 'once');
+  const rec: Rec = { events: [], results: [], lockHeldAtSignIn: [] };
+  await runWorker(workerOpts(rec, fakeSignIn(rec, state)));
+  assert.deepEqual(rec.events, ['crawl'], 'one cycle, no sign-in');
+  assert.match(rec.results[0].graph.snapshot.stopReason ?? '', /^signed out:/);
+  const s = loadJobIn(home, id)!;
+  assert.equal(s.state, 'failed');
+  assert.notEqual(s.exitCode, 0);
+  assert.equal(s.error?.code, 'internal');
+  assert.match(s.error?.message ?? '', /^member desktop stopped signed out or unverified \(signed out: .*\), and the job runs no further cycle to sign in again$/);
+  assert.equal(existsSync(state), false);
+});
+
+test('review, finding 1: a chunk stopped "signed out: unverified" is handled as signed out (the next cycle signs in first; again right after a fresh sign-in fails the job)', { timeout: 120_000 }, async () => {
+  const { home, cfg, state } = setup('/g-noclerk/', 3600, { clerkLoadTimeoutMs: 2_000 });
+  writeSession(state);
+  const id = await add(cfg);
+  const rec: Rec = { events: [], results: [], lockHeldAtSignIn: [] };
+  await runWorker(workerOpts(rec, fakeSignIn(rec, state)));
+  assert.deepEqual(rec.events, ['crawl', 'sign-in', 'crawl']);
+  for (const r of rec.results) assert.match(r.graph.snapshot.stopReason ?? '', /^signed out: unverified: no Clerk on the page/);
+  const s = loadJobIn(home, id)!;
+  assert.equal(s.state, 'failed');
+  assert.match(s.error?.message ?? '', /^member desktop was signed out in a chunk that began with a fresh sign-in \(signed out: unverified: /);
+  for (const r of rec.results) assert.ok(r.graph.states.every((x) => new URL(x.url).pathname !== '/g-noclerk/bare'));
+});
+
+test('hang-fix review, point 6: a stop already due when the cycle starts never starts a sign-in; the job goes back to queued', async () => {
+  const { home, cfg, state } = setup('/g/', 3600);
+  const id = await add(cfg);
+  const rec: Rec = { events: [], results: [], lockHeldAtSignIn: [] };
+  const ac = new AbortController();
+  const o = workerOpts(rec, fakeSignIn(rec, state));
+  const r = await runWorker({
+    ...o,
+    signal: ac.signal,
+    // The stop arrives while the cycle takes the crawl lock: after the pick, before the sign-in.
+    acquire: (path, info) => {
+      const h = acquireLockHandle(path, info);
+      ac.abort();
+      return h;
+    },
+  });
+  assert.equal(r.stopped, true);
+  assert.deepEqual(rec.events, [], 'no sign-in, no crawl');
+  assert.equal(existsSync(state), false);
+  const s = loadJobIn(home, id)!;
+  assert.equal(s.state, 'queued', JSON.stringify(s.error));
+  assert.equal(s.cycle, 0);
+});
+
+/** Live processes descending from `root`, by parent pid. */
+function descendantsOf(root: number): number[] {
+  const parent = new Map<number, number>();
+  for (const n of readdirSync('/proc').filter((x) => /^\d+$/.test(x))) {
+    try {
+      const raw = readFileSync(`/proc/${n}/stat`, 'utf8');
+      const rest = raw.slice(raw.lastIndexOf(')') + 2).split(' ');
+      if (rest[0] !== 'Z') parent.set(Number(n), Number(rest[1]));
+    } catch {
+      /* gone */
+    }
+  }
+  const out: number[] = [];
+  const walk = (p: number): void => {
+    for (const [c, pp] of parent) if (pp === p) {
+      out.push(c);
+      walk(c);
+    }
+  };
+  walk(root);
+  return out;
+}
+
+const alive = (pid: number): boolean => {
+  try {
+    const st = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return st.slice(st.lastIndexOf(')') + 2)[0] !== 'Z';
+  } catch {
+    return false;
+  }
+};
+
+test('hang-fix review, point 6: a real SIGTERM to `queue run` during the sign-in puts the job back to queued (exit 0), writes no session and leaves no browser', { timeout: 180_000 }, async () => {
+  const { home, cfg, state } = setup('/g/', 3600, { signInPath: '/slow-sign-in', totalTimeoutMs: 120_000 });
+  const id = await add(cfg);
+  const e: NodeJS.ProcessEnv = { ...process.env, ARIADNE_HOME: home, ARIADNE_LOCK: LOCK };
+  delete e.NODE_TEST_CONTEXT;
+  delete e.ARIADNE_RUNS;
+  const hits = app.hits.length;
+  const child = spawn(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'queue', 'run', '--json'], { cwd: REPO, env: e });
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { err += d; });
+  const exited = new Promise<number | null>((r) => child.on('exit', (c) => r(c)));
+  // The key read is the first GET of /slow-sign-in, the sign-in browser's load the second: the browser runs.
+  const deadline = Date.now() + 90_000;
+  while (app.hits.slice(hits).filter((h) => h.path === '/slow-sign-in').length < 2) {
+    assert.ok(Date.now() < deadline, `the sign-in never loaded its page\n${err}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const browser = descendantsOf(child.pid!);
+  assert.ok(browser.length > 0, 'the sign-in browser is a descendant of the worker');
+  assert.equal(loadJobIn(home, id)!.progress?.phase, 'sign-in');
+  child.kill('SIGTERM');
+  const code = await exited;
+  assert.equal(code, 0, `${out}\n${err}`);
+  assert.equal(JSON.parse(out.trim()).ok, true, out);
+  const t0 = Date.now();
+  while (browser.some(alive) && Date.now() - t0 < 10_000) await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(browser.filter(alive), [], 'no browser left behind');
+  const s = loadJobIn(home, id)!;
+  assert.equal(s.state, 'queued', `${JSON.stringify(s.error)}\n${err}`);
+  assert.equal(s.error, null);
+  assert.equal(existsSync(state), false, 'no storageState written');
+  assert.match(readFileSync(join(home, 'jobs', `${id}.log`), 'utf8'), /sign-in: stopped \(.*\); the job goes back to the queue/);
 });
