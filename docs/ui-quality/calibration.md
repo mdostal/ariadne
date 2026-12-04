@@ -166,10 +166,23 @@ the reported version does not change, so `on_model_version_change` cannot see it
 against that drift is the calibration set re-judged inside every grade session: walk mode with `--set` judges the
 55 set images in the same session as the index (one reservation, one reported model across both, the three injection
 pairs re-checked under the MOD-6 rule). Since review round 2 `--set` is required, so every graded session holds the
-set. `calibration-table.ts --recal <session folder>` then compares the set's reports with `reference.json` and writes
-`recal.json` beside `session.json` (exit 0 inside the tolerance, 5 outside it, 3 when the session cannot be
-compared); the scorecard reads that result, never recomputes it, and refuses a session without a result inside the
-tolerance.
+set. `calibration-table.ts --recal <session folder>` then compares the set's reports with the committed
+`reference.json`, holds the count against the committed `recal_tolerance` (since review round 3 the command line
+names no other reference or settings file), and writes `recal.json` beside `session.json` (exit 0 inside the
+tolerance with `usable_if` holding, 5 outside the tolerance, 6 inside it with `usable_if` not holding, 3 when the
+session cannot be compared). `recal.json` records both results, the tolerance and reference session it used, and the
+SHA-256 of `session.json` and of each set report it read. The scorecard refuses a session unless `recal.json` names
+the session, its hashes match the files (recomputed), its `max_status_changes` is this file's with `status_changes`
+within it, its `reference_session` is the committed reference's, it is inside the tolerance, and `usable_if` holds.
+The scorecard also refuses a session whose `session.json` records an exit other than 0 (a failed image), and grades
+only the reports `session.json` lists, each with the SHA-256 it was written with.
+
+**C10 as amended (planner's ruling, review round 3).** A graded session is refused when the calibration set re-judged
+in it is outside `recal_tolerance`, and also when the re-judged set no longer meets `usable_if` (caught fraction, per
+kind fraction, false alarms; the injection pairs as in eligibility). Inside a tolerance of 3 each condition can fail:
+3 caught entries lost leaves 17 of 22 (77%); 2 lost on a kind of 4 leaves 25%; 3 new false alarms exceed 2. Such a
+session judges like a model this plan would not have chosen; the price of the refusal is a re-run or a recalibration
+decision.
 
 **What the drift guard sees and does not see.** `recal_tolerance` counts only changes of status: a seeded image that
 was caught and is no longer (or the reverse), and a clean image that gains or loses a false alarm (a counted blocker or
@@ -178,8 +191,13 @@ kinds. Up to 3 such changes of the 44 counted images are tolerated. So a silent 
 only when it changes which images the judge catches or false-alarms on, and then only beyond 3 changes. A shift in
 scores that flips no status is not seen: a moderate image's median moving within its side of `max_score`, a 4 against
 a 5 on a clean image, findings that change below major. Section 8 already says such score shifts are not quality
-changes; they are not drift alarms either. `--recal` also reports whether `usable_if` still holds on the re-judged set
-(`bar_holds`); that is shown in the scorecard header and does not decide the exit.
+changes; they are not drift alarms either. `--recal` also records whether `usable_if` still holds on the re-judged set
+(`bar_holds`, with the reasons in `bar_why_not`); under the amended C10 above it decides the exit (6) and the scorecard
+refuses on it.
+
+**A failed image (review round 3).** An image whose judge run fails (no report kept) counts its cells as unscored, so
+a session with a failure over `rejudge_unscored_fraction` is judged again once. A session that still ends with a failed
+image (exit 4) is not graded.
 
 ## 7. The reference (`scenarios/ui-quality/calibration/reference.json`)
 

@@ -60,3 +60,22 @@ review_fixes_2:
     - { cmd: "calibration-table.ts --set ... (Carbon, Flash, Hydrogen sessions, Neon pilot) --check docs/ui-quality/calibration.md", exit: 0 }
     - { cmd: "calibration-table.ts --recal <copy of Hydrogen session> --set scenarios/ui-quality/calibration/set.yaml", exit: 0 }
   shards: "not run: two other lanes hold the shard slots; the orchestrator runs them on the integration branch after the merge"
+review_fixes_3:
+  timestamp: "2026-12-04T18:15:00Z"
+  model_calls: none
+  new_tests_shown_failing_first: "each fix disabled in turn on the fixed tree (a one-off script in scratch), the matching tests run by name, the file restored byte for byte (SHA-256 compared): G scorecard checks -> scorecard [finding G] 1 fail, calibration-run [G] 1 fail; G CLI flags -> [recal] outside 1 fail; usable_if scorecard refusal -> scorecard [planner ruling] 1 fail, calibration-run [usable_if] exit-6 test 1 fail; usable_if exit 6 -> both calibration-run usable_if tests fail; H scorecard exit -> scorecard [finding H] 1 fail, calibration-run probe P2 1 fail; H runner failed cells -> calibration-run [H] re-judge 1 fail, ui-sandbox 'unknown call counts' 1 fail; I scorecard -> scorecard [finding I] 1 fail, calibration-run [I] 1 fail; I --recal hash check -> calibration-run [I] 1 fail; J -> scorecard [finding J] 1 fail"
+  recal_on_copies: "copies under /pantheon/scratch/ariadne/uq/calibration-run/recal-copies; stored folders untouched (no recal.json in them): Hydrogen ae924691 exit 0 (0 changes, usable_if holds); Flash fb7001ff exit 5 (9 changes, usable_if does not hold: 9 false alarms); Carbon a203cd5b exit 5 (15 changes, usable_if does not hold: 13 false alarms)"
+  commands:
+    - { cmd: "npm run typecheck", exit: 0 }
+    - { cmd: "npm --prefix ui run typecheck", exit: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-calibration-run.test.ts", exit: 0, pass: 50, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-calibration.test.ts", exit: 0, pass: 45, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-scorecard.test.ts", exit: 0, pass: 46, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-manifest.test.ts", exit: 0, pass: 57, fail: 0 }
+    - { cmd: "node --import tsx --test --test-name-pattern='judge|key|vision|ledger|price|proof' test/ui-sandbox.test.ts", load_1min_at_start: 7.83, exit: 0, pass: 130, fail: 0 }
+    - { cmd: "calibration-table.ts --set ... (Carbon, Flash, Hydrogen sessions, Neon pilot) --check docs/ui-quality/calibration.md", exit: 0 }
+    - { cmd: "calibration-table.ts --recal <copy of Hydrogen ae924691>", exit: 0 }
+    - { cmd: "calibration-table.ts --recal <copy of Flash fb7001ff>", exit: 5 }
+    - { cmd: "calibration-table.ts --recal <copy of Carbon a203cd5b>", exit: 5 }
+    - { cmd: "sha256 docs/ui-quality/spend-ledger.jsonl vs git show 9d9cd02:docs/ui-quality/spend-ledger.jsonl", result: "identical, 4e7782bf..." }
+  shards: "not run, as the prompt said: the orchestrator runs them on the integration branch after the merge"

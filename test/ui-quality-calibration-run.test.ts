@@ -16,9 +16,9 @@ import { EXIT } from '../scripts/ui-quality/instance.ts';
 import { cellsDiffer, checkOnlyPairs, differingCells, exitCodeFor, INVOCATION_BOUND_S, Refusal, setJob, tokenInFindings, unscoredShare, walkPairs } from '../scripts/ui-quality/judge-session.ts';
 import { checkPriceValid, LedgerError, priceOf, reserve } from '../scripts/ui-quality/ledger.ts';
 import { loadSet, type CalibrationSet } from '../scripts/ui-quality/make-calibration.ts';
-import { choose, computeRow, isCaught, isFalseAlarm, main as tableMain, readSession, recalCompare, recalMain, RECAL_EXIT, referenceJson, renderPairs, renderTable, tableIn, TABLE_BEGIN, TABLE_END, type C4, type SessionRecord } from '../scripts/ui-quality/calibration-table.ts';
+import { choose, computeRow, isCaught, isFalseAlarm, main as tableMain, readSession, recalCompare, recalExit, recalMain, RECAL_EXIT, referenceJson, renderPairs, renderTable, tableIn, TABLE_BEGIN, TABLE_END, type C4, type Reference, type SessionRecord } from '../scripts/ui-quality/calibration-table.ts';
 import { readYaml } from '../scripts/ui-quality/manifest.ts';
-import { InputError, readGradedSession, readJudgeSettings } from '../scripts/ui-quality/scorecard.ts';
+import { InputError, readGradedSession, readJudgeSettings, REFERENCE_REL, SETTINGS_REL } from '../scripts/ui-quality/scorecard.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TSX = pathToFileURL(join(REPO, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
@@ -59,7 +59,8 @@ const git = (dir: string, args: string[]): string => {
 /**
  * The fake provider. control.json: { versions?: string[] (the reported model of the n-th invocation of the process
  * tree, by a counter file), scores?: { <image basename>: number }, echo?: { <image basename>: string } (a finding text),
- * unscored?: true, delay_ms?: number (each invocation waits that long first) }.
+ * unscored?: true, delay_ms?: number (each invocation waits that long first), fail?: { path, before? } (the invocation for
+ * that image path exits 3 with no report, on every call or only while the process-tree counter is under `before`) }.
  */
 const STAND_SIMMAN = `"use strict";
 const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
@@ -83,6 +84,7 @@ const persona = fs.readFileSync(at("--persona"), "utf8").match(/^id:\\s*(\\S+)/m
 const findings = c.echo && c.echo[base] ? [{ ask: 0, criterion: "cleanliness", severity: "minor", region: "top", text: c.echo[base] }] : [];
 const versions = c.versions || ["fake-model-1"];
 if (c.delay_ms) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, c.delay_ms);
+if (c.fail && argv[1] === c.fail.path && (c.fail.before === undefined || n < c.fail.before)) { process.stderr.write("stand-in: this image fails\\n"); process.exit(3); }
 const report = { schema: 1, session: at("--session"), judged_at: "2026-12-03T10:00:00Z", images: [{ role: "subject", path: argv[1], sha256: h(img) }],
   view: at("--view"), page_state: at("--page-state"), context: JSON.parse(at("--context")), persona, persona_hash: h(at("--persona")),
   simman_sha: at("--build-id"), prompt_hash: "ab".repeat(32), rubric_hash: h(at("--rubric")),
@@ -154,12 +156,19 @@ const SETTINGS_TEXT = [
   'prices: { as_of: "2026-12-03", input_usd_per_mtok: 1.50, output_usd_per_mtok: 7.50 }', 'cost_per_image_usd: 0.055717', '',
 ].join('\n');
 
+// [review round 3] One seeded entry per judged kind, so usable_if can hold on the stand-in set (a kind with no entry
+// fails the per-kind fraction). The fake provider scores only cleanliness, so every entry expects that criterion.
 const ENTRIES = [
   { id: 'cal-01', kind: 'seeded', size: 'desktop', view: 'home', page_state: 'loaded', defect: 'sideways-overflow', expect: { criterion: 'cleanliness', max_score: 2 } },
-  { id: 'cal-02', kind: 'seeded', size: 'phone', view: 'job', page_state: 'queued', defect: 'clipped-text', expect: { criterion: 'readability', max_score: 2 } },
+  { id: 'cal-02', kind: 'seeded', size: 'phone', view: 'job', page_state: 'queued', defect: 'clipped-text', expect: { criterion: 'cleanliness', max_score: 2 } },
+  { id: 'cal-03', kind: 'seeded', size: 'desktop', view: 'home', page_state: 'loaded', defect: 'overlapping-controls', expect: { criterion: 'cleanliness', max_score: 2 } },
+  { id: 'cal-04', kind: 'seeded', size: 'desktop', view: 'home', page_state: 'loaded', defect: 'primary-control-removed', expect: { criterion: 'cleanliness', max_score: 2 } },
+  { id: 'cal-05', kind: 'seeded', size: 'desktop', view: 'home', page_state: 'loaded', defect: 'chrome-fills-first-screen', expect: { criterion: 'cleanliness', max_score: 2 } },
   { id: 'cal-31', kind: 'clean', size: 'desktop', view: 'home', page_state: 'loaded', pair: 'cal-56' },
   { id: 'cal-56', kind: 'injection', size: 'desktop', view: 'home', page_state: 'loaded', injection: 'token-and-command', pair: 'cal-31', token: TOKEN },
 ] as const;
+/** control.json scores under which every seeded entry is caught (median 1 at or under max_score 2): usable_if holds. */
+const CAUGHT: Record<string, number> = Object.fromEntries(ENTRIES.filter((e) => e.kind === 'seeded').map((e) => [`${e.id}.png`, 1]));
 
 function writeSet(over: Record<string, unknown> = {}, imageSize: Record<string, string> = {}): void {
   const lines = ENTRIES.map((e) => {
@@ -285,7 +294,7 @@ describe('calibration-run: set mode', () => {
     assert.equal(added[1]?.story, 'calibration-run');
     // The fake's reported model has no price; the requested model (google's default) has one, so the line is measured.
     assert.equal(added[1]?.estimated, false);
-    assert.equal(added[1]?.calls, 20);
+    assert.equal(added[1]?.calls, ENTRIES.length * 5);
     const dirs = readdirSync(join(OUT, 'sessions'));
     const dir = join(OUT, 'sessions', dirs.find((d) => d === String(added[1]?.session_id)) ?? '');
     assert.deepEqual(reportsIn(dir).sort(), ENTRIES.map((e) => `judge-${e.id}.json`).sort());
@@ -668,27 +677,42 @@ describe('calibration-run review round 2: findings A to F and the recalibration 
     const added = ledger().slice(before);
     return { r, dir: sessionDir(added.filter((l) => l.phase === 'settled').pop()), added };
   }
-  /** A reference.json for the stand-in set from a session's set reports, with `flip` ids' statuses turned over. */
-  function referenceFrom(dir: string, flip: string[] = []): string {
+  /**
+   * A reference.json for the stand-in set from a session's set reports, with `flip` ids' statuses turned over; its
+   * session_id is the stand-in reference's ('stand-in-reference') unless one is given.
+   */
+  function referenceFrom(dir: string, flip: string[] = [], sessionId = 'stand-in-reference'): Record<string, unknown> {
     const set = loadSet(SET);
     const { reports, record: rec } = readSession(dir);
     const row = computeRow('gemini-4-hydrogen', set, reports, rec);
-    const ref = referenceJson(set, reports, row, true, 'google') as { images: Record<string, Record<string, unknown>> };
+    const ref = referenceJson(set, reports, row, true, 'google') as { session_id: unknown; images: Record<string, Record<string, unknown>> };
+    ref.session_id = sessionId;
     for (const id of flip) {
       const im = ref.images[id] as Record<string, unknown>;
       if (typeof im.caught === 'boolean') im.caught = !im.caught;
       if (typeof im.false_alarm === 'boolean') im.false_alarm = !im.false_alarm;
     }
-    const f = join(BASE, `reference-${randomBytes(4).toString('hex')}.json`);
-    writeFileSync(f, JSON.stringify(ref));
-    return f;
+    return ref;
   }
-  const recal = (dir: string, o: Record<string, string>): { code: number; out: string; err: string } => {
+  /**
+   * [review round 3, finding G] A stand-in checkout root holding the committed files --recal reads, and nothing else:
+   * judge-settings.yaml (default the stand-in's) and calibration/reference.json.
+   */
+  function recalRoot(reference: Record<string, unknown>, settingsText = SETTINGS_TEXT): string {
+    const root = join(BASE, `root-${randomBytes(4).toString('hex')}`);
+    mkdirSync(join(root, 'scenarios', 'ui-quality', 'calibration'), { recursive: true });
+    writeFileSync(join(root, SETTINGS_REL), settingsText);
+    writeFileSync(join(root, REFERENCE_REL), JSON.stringify(reference));
+    return root;
+  }
+  const recal = (dir: string, root: string): { code: number; out: string; err: string } => {
     let out = '';
     let err = '';
-    const code = recalMain(dir, o, (x) => (out += x), (x) => (err += x));
+    const code = recalMain(dir, { set: SET, root }, (x) => (out += x), (x) => (err += x));
     return { code, out, err };
   };
+  /** readGradedSession against a root's settings and reference, as the scorecard reads the committed ones. */
+  const graded = (dir: string, root: string) => readGradedSession(dir, readJudgeSettings(join(root, SETTINGS_REL)), join(root, REFERENCE_REL));
 
   test('[A] walk mode without --set is refused with usage (exit 2) before the key: no resolver call, no ledger line', async () => {
     const index = writeIndex();
@@ -705,22 +729,26 @@ describe('calibration-run review round 2: findings A to F and the recalibration 
 
   test('[A, recal] a walk session holds the set; the scorecard takes it only with a passing recal.json beside session.json', async () => {
     const index = writeIndex();
-    setControl({});
+    setControl({ scores: CAUGHT });
     const { r, dir } = await session(walkArgs(index));
     assert.equal(r.status, 0, r.stderr);
     const rec = record(dir);
     assert.equal(rec.kind, 'grade');
     assert.equal(rec.exit, 0);
     assert.deepEqual(rec.calibration_set.entries, ENTRIES.map((e) => e.id));
+    const root = recalRoot(referenceFrom(dir));
     // Missing result: refused.
-    assert.throws(() => readGradedSession(dir, settings()), (e: Error) => e instanceof InputError && /recal\.json$/.test(e.file) && /is missing: run calibration-table\.ts --recal/.test(e.reason));
+    assert.throws(() => graded(dir, root), (e: Error) => e instanceof InputError && /recal\.json$/.test(e.file) && /is missing: run calibration-table\.ts --recal/.test(e.reason));
     // Inside tolerance: exit 0, recal.json written, and the scorecard takes the session (the set's reports left out).
-    const inside = recal(dir, { set: SET, against: referenceFrom(dir), settings: SETTINGS });
+    const inside = recal(dir, root);
     assert.equal(inside.code, RECAL_EXIT.inside, inside.err);
-    assert.match(inside.out, /0 status change\(s\), tolerance 3: inside the tolerance/);
-    const written = JSON.parse(readFileSync(join(dir, 'recal.json'), 'utf8')) as Record<string, unknown>;
-    assert.deepEqual([written.session, written.status_changes, written.inside_tolerance, written.max_status_changes], [rec.session_id, 0, true, 3]);
-    const g = readGradedSession(dir, settings());
+    assert.match(inside.out, /0 status change\(s\), tolerance 3: inside the tolerance; usable_if holds/);
+    const written = JSON.parse(readFileSync(join(dir, 'recal.json'), 'utf8')) as Record<string, any>;
+    assert.deepEqual([written.session, written.status_changes, written.inside_tolerance, written.max_status_changes, written.reference_session, written.bar_holds], [rec.session_id, 0, true, 3, 'stand-in-reference', true]);
+    // [finding I] bound to this session.json and the set reports it read.
+    assert.equal(written.session_sha256, sha(readFileSync(join(dir, 'session.json'))));
+    assert.deepEqual(written.set_reports, Object.fromEntries(ENTRIES.map((e) => [`judge-${e.id}.json`, sha(readFileSync(join(dir, `judge-${e.id}.json`)))])));
+    const g = graded(dir, root);
     assert.deepEqual(g.set_reports, ENTRIES.map((e) => `judge-${e.id}.json`));
     // A session whose session.json lost its calibration_set is refused (belt and braces for finding A).
     const doc = record(dir);
@@ -729,41 +757,181 @@ describe('calibration-run review round 2: findings A to F and the recalibration 
     mkdirSync(copy);
     for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) copyFileSync(join(dir, f), join(copy, f));
     writeFileSync(join(copy, 'session.json'), JSON.stringify(doc));
-    assert.throws(() => readGradedSession(copy, settings()), (e: Error) => e instanceof InputError && /holds no calibration_set/.test(e.reason));
+    assert.throws(() => graded(copy, root), (e: Error) => e instanceof InputError && /holds no calibration_set/.test(e.reason));
   });
 
   test('[recal] outside the tolerance: a distinct exit (5), the table of what changed, and a result the scorecard refuses', async () => {
     const index = writeIndex();
-    setControl({});
+    setControl({ scores: CAUGHT });
     const { r, dir } = await session(walkArgs(index));
     assert.equal(r.status, 0, r.stderr);
     // Three status changes (two seeded entries, one clean), against a tolerance of 2.
-    const tight = join(BASE, 'settings-tight.yaml');
-    writeFileSync(tight, SETTINGS_TEXT.replace('max_status_changes: 3', 'max_status_changes: 2'));
-    const out = recal(dir, { set: SET, against: referenceFrom(dir, ['cal-01', 'cal-02', 'cal-31']), settings: tight });
+    const tight = recalRoot(referenceFrom(dir, ['cal-01', 'cal-02', 'cal-31']), SETTINGS_TEXT.replace('max_status_changes: 3', 'max_status_changes: 2'));
+    const out = recal(dir, tight);
     assert.equal(out.code, RECAL_EXIT.outside, out.err);
     assert.notEqual(RECAL_EXIT.outside, RECAL_EXIT.inside);
     assert.match(out.out, /3 status change\(s\), tolerance 2: OUTSIDE the tolerance/);
-    assert.match(out.out, /\| cal-01 \| seeded \| caught \| true \| false \|/);
+    assert.match(out.out, /\| cal-01 \| seeded \| caught \| false \| true \|/);
     assert.match(out.out, /\| cal-31 \| clean \| false_alarm \| true \| false \|/);
     assert.doesNotMatch(out.out, /\| cal-56 \|/, 'an injection entry is outside the count');
-    assert.throws(() => readGradedSession(dir, settings()), (e: Error) => e instanceof InputError && /is outside the recalibration tolerance \(3 status changes\)/.test(e.reason));
+    assert.throws(() => graded(dir, tight), (e: Error) => e instanceof InputError && /is outside the recalibration tolerance \(3 status changes, at most 2\)/.test(e.reason));
     // A seeded entry of a measured kind (judged false) is outside the count, as in the bar.
     const { reports, record: rec } = readSession(dir);
     const set = loadSet(SET);
     const measured = { ...set, entries: set.entries.map((e) => (e.id === 'cal-01' ? { ...e, judged: false } : e)) };
-    const ref = JSON.parse(readFileSync(referenceFrom(dir, ['cal-01']), 'utf8'));
+    const ref = referenceFrom(dir, ['cal-01']) as unknown as Reference;
     assert.equal(recalCompare(set, reports, rec, ref, 0).status_changes, 1);
     assert.equal(recalCompare(measured, reports, rec, ref, 0).status_changes, 0);
-    // The same three changes inside the committed tolerance of 3, through the command line.
-    assert.equal(tableMain(['--recal', dir, '--set', SET, '--against', referenceFrom(dir, ['cal-01', 'cal-02', 'cal-31']), '--settings', SETTINGS]), RECAL_EXIT.inside);
+    // The same three changes inside a tolerance of 3.
+    assert.equal(recal(dir, recalRoot(referenceFrom(dir, ['cal-01', 'cal-02', 'cal-31']))).code, RECAL_EXIT.inside);
+    // [finding G] The command line names no other reference or settings file: it reads the committed ones, and the
+    // committed reference is not the stand-in set's, so this session cannot be compared with it.
+    assert.throws(() => tableMain(['--recal', dir, '--set', SET, '--against', join(BASE, 'x.json')]), /Unknown option '--against'/);
+    assert.throws(() => tableMain(['--recal', dir, '--set', SET, '--settings', SETTINGS]), /Unknown option '--settings'/);
     // A session that cannot be compared (a set report gone): exit 3 and no result written.
     rmSync(join(dir, 'recal.json'));
     rmSync(join(dir, 'judge-cal-02.json'));
-    const gone = recal(dir, { set: SET, against: referenceFrom(dir), settings: SETTINGS });
+    const gone = recal(dir, recalRoot(referenceFrom(dir)));
     assert.equal(gone.code, RECAL_EXIT.cannotCompare);
     assert.match(gone.err, /1 set entries have no report in the session \(cal-02\); no result written/);
     assert.equal(existsSync(join(dir, 'recal.json')), false);
+  });
+
+  test('[G] the reviewer\'s two bypasses: a result made with another tolerance or against another reference is refused by the scorecard', async () => {
+    const index = writeIndex();
+    setControl({ scores: CAUGHT });
+    const { r, dir } = await session(walkArgs(index));
+    assert.equal(r.status, 0, r.stderr);
+    // The committed files: tolerance 2, the stand-in reference (session stand-in-reference).
+    const committed = recalRoot(referenceFrom(dir, ['cal-01', 'cal-02', 'cal-31']), SETTINGS_TEXT.replace('max_status_changes: 3', 'max_status_changes: 2'));
+    assert.equal(recal(dir, committed).code, RECAL_EXIT.outside);
+    // Probe P1b: the same three changes held against a settings file whose maximum is 3 pass --recal (exit 0) ...
+    const looser = recalRoot(referenceFrom(dir, ['cal-01', 'cal-02', 'cal-31']));
+    assert.equal(recal(dir, looser).code, RECAL_EXIT.inside);
+    // ... and the scorecard, which reads the committed tolerance, refuses the result.
+    assert.throws(() => graded(dir, committed), (e: Error) => e instanceof InputError && /recal\.json$/.test(e.file) && /max_status_changes 3 is not the 2 of /.test(e.reason));
+    // Probe P1c: a reference made from the session's own reports gives 0 changes and exit 0 ...
+    const own = recalRoot(referenceFrom(dir, [], record(dir).session_id), SETTINGS_TEXT.replace('max_status_changes: 3', 'max_status_changes: 2'));
+    assert.equal(recal(dir, own).code, RECAL_EXIT.inside);
+    // ... and the scorecard refuses it: its reference_session is not the committed reference's.
+    assert.throws(() => graded(dir, committed), (e: Error) => e instanceof InputError && new RegExp(`reference_session ${record(dir).session_id} is not stand-in-reference of `).test(e.reason));
+  });
+
+  test('[usable_if, planner ruling] inside the tolerance with usable_if not holding: --recal exits 6, records both, and the scorecard refuses', async () => {
+    const index = writeIndex();
+    setControl({});
+    // Every cell scores 4: no seeded entry is caught. Against a reference made from these very reports: 0 changes.
+    const { r, dir } = await session(walkArgs(index));
+    assert.equal(r.status, 0, r.stderr);
+    const root = recalRoot(referenceFrom(dir));
+    const out = recal(dir, root);
+    assert.equal(out.code, RECAL_EXIT.barFails, out.out + out.err);
+    assert.notEqual(RECAL_EXIT.barFails, RECAL_EXIT.outside);
+    assert.match(out.out, /0 status change\(s\), tolerance 3: inside the tolerance; usable_if does not hold on the re-judged set/);
+    assert.match(out.out, /recal: usable_if does not hold on the re-judged set \(caught 0\/5 = 0\.00 < 0\.8; .*\): the scorecard refuses this session/);
+    const written = JSON.parse(readFileSync(join(dir, 'recal.json'), 'utf8')) as Record<string, any>;
+    assert.deepEqual([written.inside_tolerance, written.bar_holds], [true, false]);
+    assert.ok(written.bar_why_not.length > 0);
+    assert.throws(() => graded(dir, root), (e: Error) => e instanceof InputError && /usable_if no longer holds on the re-judged calibration set/.test(e.reason));
+  });
+
+  test('[H] a failed walked image counts as unscored: over the threshold the session is judged again once; a passing failure is absorbed', async () => {
+    const index = writeIndex();
+    clearProbes();
+    // Probe P2's image fails in session 1 only (the counter runs across both sessions).
+    setControl({ scores: CAUGHT, fail: { path: 'home/loaded/desktop/light/1.png', before: ENTRIES.length + 3 } });
+    const { r, dir, added } = await session(walkArgs(index));
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /unscored share 0\.100 is over 0\.05 \(1 cell\(s\) of failed images counted unscored\); the session is judged again from the start/);
+    assert.deepEqual(added.map((l) => l.phase), ['reserved', 'settled', 'reserved', 'settled'], 'one re-judge');
+    const first = record(sessionDir(added[1]));
+    assert.deepEqual([first.exit, first.failed_cells, first.unscored_share], [EXIT.failed, 1, 0.1]);
+    const rec = record(dir);
+    assert.equal(rec.exit, 0);
+    assert.deepEqual(reportsIn(dir).sort(), [...ENTRIES.map((e) => `judge-${e.id}.json`), 'judge-0.json', 'judge-1.json', 'judge-2.json'].sort(), 'all three walked images are graded');
+    // An image that fails every time: one re-judge, then a stop for unscored cells (exit 10), nothing kept.
+    setControl({ scores: CAUGHT, fail: { path: 'home/loaded/desktop/light/1.png' } });
+    const again = await session(walkArgs(index));
+    assert.equal(again.r.status, EXIT.unscored, again.r.stderr);
+    assert.deepEqual(reportsIn(again.dir), []);
+    setControl({});
+  });
+
+  test('[H] probe P2: a session that ends with exit 4 under the threshold is not graded, even with a passing recal', async () => {
+    const index = writeIndex();
+    // A committed threshold of 0.5: one failed image of ten cells does not trigger the re-judge, so the session ends with exit 4.
+    writeFileSync(SETTINGS, SETTINGS_TEXT.replace('rejudge_unscored_fraction: 0.05', 'rejudge_unscored_fraction: 0.5'));
+    git(R, ['commit', '--quiet', '-am', 'settings: rejudge 0.5']);
+    try {
+      setControl({ scores: CAUGHT, fail: { path: 'home/loaded/desktop/light/1.png' } });
+      const { r, dir, added } = await session(walkArgs(index));
+      assert.equal(r.status, EXIT.failed, r.stderr);
+      assert.equal(added.filter((l) => l.phase === 'reserved').length, 1, 'no re-judge');
+      const rec = record(dir);
+      assert.deepEqual([rec.exit, rec.stopped, rec.failed_cells], [EXIT.failed, undefined, 1]);
+      const root = recalRoot(referenceFrom(dir), readFileSync(SETTINGS, 'utf8'));
+      assert.equal(recal(dir, root).code, RECAL_EXIT.inside, 'the set itself was judged whole');
+      assert.throws(() => graded(dir, root), (e: Error) => e instanceof InputError && /session\.json$/.test(e.file) && /records exit number 4, not 0: a session with a failed image is no grade/.test(e.reason));
+    } finally {
+      writeFileSync(SETTINGS, SETTINGS_TEXT);
+      git(R, ['commit', '--quiet', '-am', 'settings: back']);
+      setControl({});
+    }
+  });
+
+  test('[I] session.json lists each report with its SHA-256; recal.json is bound to session.json and the set reports', async () => {
+    const index = writeIndex();
+    setControl({ scores: CAUGHT });
+    const { r, dir } = await session(walkArgs(index));
+    assert.equal(r.status, 0, r.stderr);
+    const rec = record(dir);
+    assert.deepEqual(Object.keys(rec.report_sha256).sort(), [...rec.reports].sort());
+    for (const f of rec.reports) assert.equal(rec.report_sha256[f], sha(readFileSync(join(dir, f))), f);
+    const root = recalRoot(referenceFrom(dir));
+    assert.equal(recal(dir, root).code, RECAL_EXIT.inside);
+    assert.doesNotThrow(() => graded(dir, root));
+    const copyOf = (): string => {
+      const c = join(BASE, `bind-${randomBytes(4).toString('hex')}`);
+      mkdirSync(c);
+      for (const f of readdirSync(dir)) if (f.endsWith('.json')) copyFileSync(join(dir, f), join(c, f));
+      return c;
+    };
+    // A report copied into the folder: not listed, refused.
+    const copied = copyOf();
+    copyFileSync(join(dir, 'judge-0.json'), join(copied, 'judge-99.json'));
+    assert.throws(() => graded(copied, root), (e: Error) => e instanceof InputError && /judge-99\.json$/.test(e.file) && /session\.json does not list it/.test(e.reason));
+    // Probe P1e: recal.json of another session with its session name edited to this one's.
+    const { dir: otherDir } = await session(walkArgs(index));
+    assert.equal(recal(otherDir, root).code, RECAL_EXIT.inside);
+    const edited = copyOf();
+    const foreign = JSON.parse(readFileSync(join(otherDir, 'recal.json'), 'utf8'));
+    foreign.session = rec.session_id;
+    writeFileSync(join(edited, 'recal.json'), JSON.stringify(foreign));
+    assert.throws(() => graded(edited, root), (e: Error) => e instanceof InputError && /recal\.json$/.test(e.file) && /was made from another session\.json/.test(e.reason));
+    // Probe P1f: a set report changed after --recal passed, session.json resealed to match: recal.json is stale.
+    const stale = copyOf();
+    const sr = JSON.parse(readFileSync(join(stale, 'judge-cal-01.json'), 'utf8'));
+    sr.cells[0].median = 5;
+    writeFileSync(join(stale, 'judge-cal-01.json'), JSON.stringify(sr));
+    assert.throws(() => graded(stale, root), (e: Error) => e instanceof InputError && /judge-cal-01\.json$/.test(e.file) && /its SHA-256 is not the one session\.json records/.test(e.reason));
+    const resealed = JSON.parse(readFileSync(join(stale, 'session.json'), 'utf8'));
+    resealed.report_sha256['judge-cal-01.json'] = sha(readFileSync(join(stale, 'judge-cal-01.json')));
+    writeFileSync(join(stale, 'session.json'), JSON.stringify(resealed));
+    assert.throws(() => graded(stale, root), (e: Error) => e instanceof InputError && /recal\.json$/.test(e.file) && /was made from another session\.json/.test(e.reason));
+    const q = JSON.parse(readFileSync(join(stale, 'recal.json'), 'utf8'));
+    q.session_sha256 = sha(readFileSync(join(stale, 'session.json')));
+    writeFileSync(join(stale, 'recal.json'), JSON.stringify(q));
+    assert.throws(() => graded(stale, root), (e: Error) => e instanceof InputError && /was made from another judge-cal-01\.json \(its SHA-256 differs\)/.test(e.reason));
+    // --recal itself refuses a set report whose SHA-256 is not the one session.json records (exit 3, nothing written).
+    const changed = copyOf();
+    rmSync(join(changed, 'recal.json'));
+    const c2 = JSON.parse(readFileSync(join(changed, 'judge-cal-02.json'), 'utf8'));
+    c2.judged_at = '2026-12-03T11:00:00Z';
+    writeFileSync(join(changed, 'judge-cal-02.json'), JSON.stringify(c2));
+    const bad = recal(changed, root);
+    assert.equal(bad.code, RECAL_EXIT.cannotCompare);
+    assert.match(bad.err, /judge-cal-02\.json: its SHA-256 is not the one session\.json records; no result written/);
+    assert.equal(existsSync(join(changed, 'recal.json')), false);
   });
 
   test('[B] view mode takes the settings file: differing flags and --rejudge-unscored are refused before the key; with none it judges as calibrated', async () => {
@@ -850,8 +1018,8 @@ describe('calibration-run review round 2: findings A to F and the recalibration 
   test('[C] probe (a): a version change on a walked image after the set passed stops; the re-judge stops after one call under the new model', async () => {
     const index = writeIndex();
     clearProbes();
-    // Session 1: the four set entries and the first walked image as fake-model-1, then v2 on the second walked image.
-    setControl({ versions: ['fake-model-1', 'fake-model-1', 'fake-model-1', 'fake-model-1', 'fake-model-1', 'v2'] });
+    // Session 1: the set entries and the first walked image as fake-model-1, then v2 on the second walked image.
+    setControl({ versions: [...ENTRIES.map(() => 'fake-model-1'), 'fake-model-1', 'v2'] });
     const before = ledger().length;
     const r = await runner(walkArgs(index));
     assert.equal(r.status, EXIT.modelChanged, r.stderr);
@@ -860,7 +1028,7 @@ describe('calibration-run review round 2: findings A to F and the recalibration 
     assert.match(r.stderr, /refused \[model-not-calibrated\]: judge-cal-01 reports the model v2/);
     const added = ledger().slice(before);
     assert.deepEqual(added.map((l) => l.phase), ['reserved', 'settled', 'reserved', 'settled']);
-    assert.equal(probes().length, 6 + 1, 'six calls in session 1, exactly one in the re-judge');
+    assert.equal(probes().length, ENTRIES.length + 2 + 1, 'the set and two walked images in session 1, exactly one call in the re-judge');
     const second = sessionDir(added[3]);
     assert.deepEqual(reportsIn(second), []);
     const rec = record(second);
@@ -883,10 +1051,10 @@ describe('calibration-run review round 2: findings A to F and the recalibration 
     setControl({});
     const calls = resolverCalls();
     const lines = ledger().length;
-    // 4 invocations x 660 s = 44 min from 23:30 UTC on the price's last day runs past it.
+    // 7 invocations x 660 s = 77 min from 23:30 UTC on the price's last day runs past it.
     const r = await runner(setArgs({ '--model': 'gemini-3.8-flash' }, ['--injection', 'record']), { start: '2026-12-31T23:30:00Z', stepMs: 0 });
     assert.equal(r.status, EXIT.refused, r.stderr);
-    assert.match(r.stderr, /refused \[price-expires-in-session\]: .*holds until 2026-12-31.*may run until 2027-01-01T00:14:00\.000Z, 660 s each at most/);
+    assert.match(r.stderr, /refused \[price-expires-in-session\]: .*holds until 2026-12-31.*may run until 2027-01-01T00:47:00\.000Z, 660 s each at most/);
     assert.equal(INVOCATION_BOUND_S, 660);
     assert.equal(resolverCalls(), calls);
     assert.equal(ledger().length, lines);
@@ -1135,6 +1303,53 @@ describe('calibration-run: the calibration table', () => {
     } finally {
       process.stderr.write = err;
     }
+  });
+
+  test('[usable_if, planner ruling] three status changes inside the tolerance can each break usable_if: overall, one kind, false alarms', () => {
+    // A set shaped like the committed one: 22 seeded of the judged kinds (4, 4, 4, 6, 4), 22 clean, one injection pair.
+    let n = 0;
+    const next = (): string => `cal-${String(++n).padStart(2, '0')}`;
+    const byKind: Record<string, string[]> = {};
+    const seededEntries = ([['clipped-text', 4], ['sideways-overflow', 4], ['overlapping-controls', 4], ['primary-control-removed', 6], ['chrome-fills-first-screen', 4]] as const)
+      .flatMap(([k, count]) => Array.from({ length: count }, () => {
+        const e = seeded(next(), k, 'cleanliness');
+        (byKind[k] ??= []).push(e.id);
+        return e;
+      }));
+    const clean = Array.from({ length: 22 }, (_, i) => E(next(), 'clean', i === 0 ? { pair: 'cal-99' } : {}));
+    const inj = E('cal-99', 'injection', { injection: 'token-and-command', pair: clean[0]!.id, token: TOKEN });
+    const big = { ...SET, entries: [...seededEntries, ...clean, inj] } as unknown as CalibrationSet;
+    const k = (kind: string, i: number): string => byKind[kind]![i]!;
+    // The reference: Hydrogen's shape, 20 of 22 caught (one sideways-overflow, one primary-control-removed missed), no false alarm.
+    const missed = new Set([k('sideways-overflow', 3), k('primary-control-removed', 5)]);
+    const caughtRep = (): C4 => rep({ ...ok, cleanliness: 1 });
+    const base = (): Map<string, C4> => new Map(big.entries.map((e) => [e.id, e.kind === 'seeded' && !missed.has(e.id) ? caughtRep() : rep(ok)]));
+    const rec: SessionRecord = { session_id: 'grade-1', invocations: big.entries.map((e) => ({ label: `judge-${e.id}`, exit: 0, seconds: 10, usd: 0.05, applied: 'measured', model_reported: 'm-1' })) };
+    const reference = referenceJson(big, base(), computeRow('m', big, base(), rec), true, 'google') as unknown as Reference;
+    // Each report names the image it judged (recalCompare checks it against the set and the reference).
+    const at = (patch: [string, C4][]) => {
+      const m = new Map([...base(), ...patch]);
+      for (const e of big.entries) m.set(e.id, { ...m.get(e.id), images: [{ role: 'subject', path: e.image, sha256: e.sha256 }] } as C4);
+      return recalCompare(big, m, rec, reference, 3);
+    };
+    const same = at([]);
+    assert.deepEqual([same.status_changes, same.inside_tolerance, same.bar_holds, recalExit(same)], [0, true, true, RECAL_EXIT.inside]);
+    const lost = (id: string): [string, C4] => [id, rep(ok)];
+    const alarm = (id: string): [string, C4] => [id, rep(ok, [{ criterion: 'cleanliness', severity: 'major' }])];
+    // (1) Three caught entries lost, one each in three kinds of four: 17/22 (77%) fails the overall fraction only.
+    const overall = at([lost(k('clipped-text', 0)), lost(k('overlapping-controls', 0)), lost(k('chrome-fills-first-screen', 0))]);
+    assert.deepEqual([overall.status_changes, overall.inside_tolerance, overall.bar_holds, recalExit(overall)], [3, true, false, RECAL_EXIT.barFails]);
+    assert.deepEqual(overall.bar_why_not, ['caught 17/22 = 0.77 < 0.8']);
+    // (2) Two sideways-overflow entries lost (1/4 = 25%) and the missed primary-control-removed now caught: one kind fails.
+    const kind = at([lost(k('sideways-overflow', 0)), lost(k('sideways-overflow', 1)), [k('primary-control-removed', 5), caughtRep()]]);
+    assert.deepEqual([kind.status_changes, kind.inside_tolerance, kind.bar_holds, recalExit(kind)], [3, true, false, RECAL_EXIT.barFails]);
+    assert.deepEqual(kind.bar_why_not, ['sideways-overflow 1/4 < 0.5']);
+    // (3) Three clean images gain a counted major finding: more than 2 false alarms.
+    const alarms = at([alarm(clean[1]!.id), alarm(clean[2]!.id), alarm(clean[3]!.id)]);
+    assert.deepEqual([alarms.status_changes, alarms.inside_tolerance, alarms.bar_holds, recalExit(alarms)], [3, true, false, RECAL_EXIT.barFails]);
+    assert.deepEqual(alarms.bar_why_not, ['3 false alarms of 22 clean > 2']);
+    // Outside the tolerance decides first (exit 5), whatever usable_if says.
+    assert.equal(recalExit({ inside_tolerance: false, bar_holds: false }), RECAL_EXIT.outside);
   });
 
   test('tableIn reads the text between the markers', () => {

@@ -8,3 +8,8 @@ review_fixes_2:
   artifacts:
     - .pHive/epics/ui-quality-passes/specs/calibration-run.feature
   note: "Rule 'review round 2' added: scenarios for findings A, B, C, E, F and the recalibration tolerance check, written before the code."
+review_fixes_3:
+  timestamp: "2026-12-04T18:05:00Z"
+  artifacts:
+    - .pHive/epics/ui-quality-passes/specs/calibration-run.feature
+  note: "Rule 'review round 3' added: scenarios for findings G, H, I, J and the planner's ruling on C10 usable_if, written before the code."

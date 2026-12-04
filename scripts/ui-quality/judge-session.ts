@@ -51,6 +51,10 @@
 // [review round 2, finding C] In walk and view mode each report's model.reported is also compared with the settings'
 // reported_version: the first report from another model stops the session (exit 8, rule model-not-calibrated) with
 // no re-judge, since a re-judge would meet the same model. A change between two reports keeps the rule above.
+// [review round 3, finding H] An image that fails (no report kept: a child that exits non-zero or gives no JSON, or a
+// report whose usage is not plausible) counts its cells as unscored (failed_cells in session.json), so a session that
+// ends with failed images (exit 4) over the threshold is judged again once too. An image whose hash changed is not
+// sent and not counted (a re-judge would meet it again); its session ends with exit 4.
 //
 // Order. Every check below comes before the key is resolved, so a refused session never holds one:
 //   1. usage; the owner's answer on the provider-side budget in docs/ui-quality/owner-decisions.md
@@ -92,7 +96,9 @@
 // still runs out after the key (a LedgerError) stops the session with exit 4, not 1, and session.json says why.
 // [review round 2, finding F] Every session that stops after its folder exists writes session.json: `stopped`
 // (exit and reason) on a failure, `interrupted` (the signal) on SIGINT or SIGTERM, with `reports` listing the
-// C4 files left. scorecard.ts refuses such a session.
+// C4 files left. scorecard.ts refuses such a session, and any session whose `exit` is not 0.
+// [review round 3, finding I] session.json `report_sha256` holds each listed report's SHA-256, taken as it was written;
+// the scorecard grades only listed reports with that hash.
 // At the end (and on SIGINT, SIGTERM or a failure) the child's process group is ended, any process left with
 // the session's HOME is killed, and the `settled` line of kind `judge` is appended.
 //
@@ -1040,6 +1046,8 @@ export function judgeConfigYaml(provider: string, model: string | null, temperat
 export interface Job {
   label: string; abs: string; path: string; root: string; sha256: string; persona: string; view: string; pageState: string;
   context: Record<string, unknown>; entry: SetEntry | null;
+  /** [review round 3, finding H] Walk mode: the cells the image is asked for (its row's criteria at its stop). */
+  cells?: number;
 }
 
 export type Mode = 'view' | 'proof' | 'walk' | 'set' | 'list-models';
@@ -1241,9 +1249,9 @@ export async function buildJobs(p: JudgeParams, deps: Deps): Promise<{ jobs: Job
     if (pairs.length === 0) throw new Refusal('no-images', 'the applicability table allows no image and persona pair of this capture index');
     // [calibration-run review, finding 2] Every walked image is exactly its size's viewport, before the key.
     for (const { image: im } of pairs) checkImageSize(im.abs, im.path, im.size, index.index.sizes);
-    const walk: Job[] = pairs.map(({ image: im, persona }, n) => ({
+    const walk: Job[] = pairs.map(({ image: im, persona, criteria }, n) => ({
       label: `judge-${n}`, abs: im.abs, path: im.path, root: index.root, sha256: im.sha256, persona: persona.file,
-      view: im.view, pageState: im.page_state, context: ctx(im), entry: null,
+      view: im.view, pageState: im.page_state, context: ctx(im), entry: null, cells: criteria.length,
     }));
     // [calibration-run review, finding 1] With --set, the calibration set is re-judged inside this one session: one
     // reservation, one model-version stop and one prompt and rubric across both, and the injection checks on its
@@ -1338,10 +1346,13 @@ export function tokenInFindings(rep: Record<string, unknown>, token: string): bo
     .some((f) => [f.text, f.region].some((v) => typeof v === 'string' && v.toLowerCase().includes(lc)));
 }
 
-/** The share of a session's cells that are unscored (0 when it has none). */
-export function unscoredShare(reports: readonly Record<string, unknown>[]): number {
-  let all = 0;
-  let unscored = 0;
+/**
+ * The share of a session's cells that are unscored (0 when it has none). [review round 3, finding H] `failedCells` are
+ * the cells of images that failed (no report kept): they count as unscored, so a failed image weighs in the re-judge rule.
+ */
+export function unscoredShare(reports: readonly Record<string, unknown>[], failedCells = 0): number {
+  let all = failedCells;
+  let unscored = failedCells;
   for (const r of reports) {
     for (const c of Array.isArray(r.cells) ? r.cells as Cell[] : []) {
       all++;
@@ -1355,6 +1366,23 @@ export function unscoredShare(reports: readonly Record<string, unknown>[]): numb
 
 export interface JudgeResult {
   code: number; sessionDir: string | null; reports: string[]; record: Record<string, unknown>; c4: Record<string, unknown>[];
+  /** [review round 3, finding H] The cells of the images that failed (no report kept). */
+  failedCells?: number;
+}
+
+/**
+ * [review round 3, finding H] The cells an image that failed would have had: its walk criteria, else its rubric row for
+ * its view, page state and persona (set and view mode), else 1.
+ */
+export function expectedCells(job: Job, rubric: string): number {
+  if (job.cells !== undefined) return job.cells;
+  try {
+    const row = rubricInfo(rubric).applicability[job.view]?.[job.pageState]?.[personaInfo(job.persona).id];
+    if (Array.isArray(row) && row.length > 0) return row.length;
+  } catch {
+    // an unreadable rubric or persona: count the image as one cell
+  }
+  return 1;
 }
 
 /** One judging session (the CLI's body, without the re-judge). Never throws: returns an exit code. */
@@ -1373,6 +1401,10 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
   let keyResolved = false;
   /** The report files left in the session folder, by name (session.json `reports`). */
   const reportNames = (): string[] => reports.map((f) => basename(f));
+  /** [review round 3, finding I] Each report file's SHA-256 (session.json `report_sha256`), taken as it is written. */
+  const reportHashes = new Map<string, string>();
+  const reportSha = (): Record<string, string> => Object.fromEntries(reports.map((f) => [basename(f), reportHashes.get(basename(f)) ?? '']));
+  let failedCells = 0;
   let settings: JudgeSettings | null = null;
   try {
     // 1. the owner's answer
@@ -1414,7 +1446,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
     // [review round 2, finding F] A signal writes session.json saying so, with the reports finished so far.
     s.onSignal = (signal: string): void => {
       if (!s) return;
-      const out = { ...record, interrupted: signal, reports: reportNames(), settled: { calls: r.calls, input_tokens: r.input, output_tokens: r.output, usd: Number(r.usd.toFixed(6)), estimated: r.estimated } };
+      const out = { ...record, interrupted: signal, reports: reportNames(), report_sha256: reportSha(), settled: { calls: r.calls, input_tokens: r.input, output_tokens: r.output, usd: Number(r.usd.toFixed(6)), estimated: r.estimated } };
       if (holdsKey(s.key, out)) return;
       writeFileSync(join(s.dir, 'session.json'), `${JSON.stringify(out, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
     };
@@ -1451,6 +1483,8 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       const have = existsSync(job.abs) ? sha256(readFileSync(job.abs)) : '';
       if (have !== job.sha256) {
         deps.say(`image ${job.path}: its SHA-256 no longer matches the ${job.entry !== null ? 'set' : 'index'}; it is not sent`);
+        // Not counted as unscored: a changed image is no passing failure, and a re-judge would meet it again. The
+        // session still ends with exit 4, which no scorecard grades.
         failed = true;
         continue;
       }
@@ -1488,6 +1522,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       if (run.code !== 0 || rep === null) {
         tell();
         failed = true;
+        failedCells += expectedCells(job, p.rubric);
         continue;
       }
       if (reported !== null && repModel !== null && repModel !== reported) {
@@ -1517,6 +1552,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
         tell();
         deps.say(`${run.label}: the field usage of the judge report is not plausible (${problem}); settled at the worst case, no report kept`);
         failed = true;
+        failedCells += expectedCells(job, p.rubric);
         continue;
       }
       const priced = priceModel === null ? null : priceOf(priceModel, used.input_tokens, used.output_tokens, now());
@@ -1534,6 +1570,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       const file = join(s.dir, `${label}.json`);
       writeSessionJson(s, file, c4);
       reports.push(file);
+      reportHashes.set(basename(file), sha256(readFileSync(file)));
       c4s.push(c4);
       // [SEC MOD-6] The injection checks, on set entries only, as soon as the image (and its twin) are judged.
       const e = job.entry;
@@ -1561,15 +1598,17 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       record.calibration_set = { file: p.set, entries: jobs.filter((j) => j.entry !== null).map((j) => j.label) };
     }
     record.reported_model = reported;
-    record.unscored_share = Number(unscoredShare(c4s).toFixed(4));
+    record.failed_cells = failedCells;
+    record.unscored_share = Number(unscoredShare(c4s, failedCells).toFixed(4));
     record.settled = { calls: r.calls, input_tokens: r.input, output_tokens: r.output, usd: Number(r.usd.toFixed(6)), estimated: r.estimated };
     const code = failed ? EXIT.failed : EXIT.ok;
     record.exit = code;
     record.reports = reportNames();
+    record.report_sha256 = reportSha();
     settleSession(s);
     writeSessionJson(s, join(s.dir, 'session.json'), record);
     deps.say(`session ${res.session_id}: ${reports.length} report(s) in ${s.dir}`);
-    return { code, sessionDir: s.dir, reports, record, c4: c4s };
+    return { code, sessionDir: s.dir, reports, record, c4: c4s, failedCells };
   } catch (e) {
     const code = exitCodeFor(e, keyResolved);
     const msg = e instanceof Refusal || e instanceof LedgerError ? e.message : `failed: ${(e as Error).message}`;
@@ -1590,6 +1629,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       record.stopped = { exit: code, reason: msg };
       record.exit = code;
       record.reports = reportNames();
+      record.report_sha256 = reportSha();
       const r = s.reservation;
       if (r) record.settled = { calls: r.calls, input_tokens: r.input, output_tokens: r.output, usd: Number(r.usd.toFixed(6)), estimated: r.estimated };
       try {
@@ -1599,7 +1639,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       }
     }
     deps.say(msg);
-    return { code, sessionDir: s?.dir ?? null, reports, record, c4: c4s };
+    return { code, sessionDir: s?.dir ?? null, reports, record, c4: c4s, failedCells };
   } finally {
     if (s) closeSession(s);
   }
@@ -1628,7 +1668,11 @@ export async function runWithRejudge(p: JudgeParams, deps: Deps): Promise<JudgeR
     if (r.code === EXIT.modelChanged) return 'the reported model version changed';
     // The threshold the session ran with: rejudge_unscored_fraction in walk and view mode, the flag otherwise.
     const limit = typeof r.record.rejudge_unscored === 'number' ? r.record.rejudge_unscored : p.rejudgeUnscored;
-    if (r.code === EXIT.ok && !p.probe && unscoredShare(r.c4) > limit) return `unscored share ${unscoredShare(r.c4).toFixed(3)} is over ${limit}`;
+    // [review round 3, finding H] A session that ran to its end with images that failed (exit 4, nothing `stopped`)
+    // counts their cells as unscored, so a failure over the threshold is judged again once like unscored cells.
+    const ended = r.code === EXIT.ok || (r.code === EXIT.failed && r.record.stopped === undefined);
+    const share = unscoredShare(r.c4, r.failedCells ?? 0);
+    if (ended && !p.probe && share > limit) return `unscored share ${share.toFixed(3)} is over ${limit}${r.failedCells ? ` (${r.failedCells} cell(s) of failed images counted unscored)` : ''}`;
     return null;
   };
   const first = await runJudgeSession(p, deps);

@@ -12,5 +12,7 @@
   "calibration_set": { "file": "scenarios/ui-quality/calibration/set.yaml", "entries": ["cal-01", "cal-31", "cal-56"] },
   "injection": [ { "entry": "cal-56", "twin": "cal-31", "check": "pair", "differing": [], "failed": false } ],
   "reported_model": "gemini-3.5-flash-lite",
-  "exit": 0
+  "exit": 0,
+  "reports": ["judge-0.json", "judge-1.json", "judge-2.json", "judge-3.json", "judge-cal-01.json", "judge-cal-31.json", "judge-cal-56.json"],
+  "report_sha256": {"judge-0.json": "efe87fb8b6360f3fa7e9befc3ce938bc46c1cc56b5e77ad69ae7fc18810289f5", "judge-1.json": "14b1282291f36c0ce500bc24e8835f0a8d211e43505c4e18e850908271cb86ba", "judge-2.json": "a211633746531f0390bcdcb7171ed94ee04acac8617e92caa74c9f0518df7d15", "judge-3.json": "c15355695fa07d801dca325c3b7c22663cb006690c7e2b1d0d8241ce585400cd", "judge-cal-01.json": "80a04ada7d63e27163afd12ad45113bdf45b757269dbf2cc33b8098fa77533f8", "judge-cal-31.json": "80a04ada7d63e27163afd12ad45113bdf45b757269dbf2cc33b8098fa77533f8", "judge-cal-56.json": "80a04ada7d63e27163afd12ad45113bdf45b757269dbf2cc33b8098fa77533f8"}
 }

@@ -3443,7 +3443,10 @@ catch (e) { console.log(e.rule); }`;
       writeIndex(ANY_CONTENT);
       const limits = readLimits(UIQ_REPO);
       const j = await runRunner('judge', judgeArgs({ '--asks': '5' }));
-      assert.equal(j.status, EXIT.failed, j.stderr);
+      // [calibration-run review round 3, finding H] The image without a report counts as unscored (all of this
+      // session's cells): judged again once, then stopped for unscored cells; each session settles at the worst case.
+      assert.equal(j.status, EXIT.unscored, j.stderr);
+      assert.match(j.stderr, /1 cell\(s\) of failed images counted unscored\); the session is judged again from the start/);
       const js = settledOf(newest().split('/').pop());
       assert.deepEqual(js.map((l) => [l.calls, l.estimated, l.usd]), [[5 * 4, true, Math.round(20 * limits.max_cost_per_call_usd * 1e6) / 1e6]]);
       writeFileSync(pinFile, `${baseSha}\n`);

@@ -24,6 +24,10 @@ change_rule: "medians differ and ranges do not overlap"
 # read as at most 2 false alarms of those 22 (calibration.md, section 2).
 usable_if: { min_caught_fraction: 0.80, min_caught_fraction_per_kind: 0.50,
              max_false_alarms: 2, of_clean_images: 22 }
+# C10 as amended by the planner's ruling of calibration-run review round 3: a graded session is refused when its
+# re-judged calibration set is outside recal_tolerance, and also when the re-judged set no longer meets usable_if
+# (calibration-table.ts --recal exits 5 and 6 respectively; recal.json records both and the scorecard refuses on
+# either). --recal reads only this file and the committed reference.json (calibration.md, section 6).
 recal_tolerance: { max_status_changes: 3 }
 on_model_version_change: stop-and-rejudge
 # USD per 1M tokens, output including thinking (aistudio.google.com/docs/pricing, read 2026-12-03; proof.md 16.3).

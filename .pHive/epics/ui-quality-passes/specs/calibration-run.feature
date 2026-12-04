@@ -201,3 +201,31 @@ Feature: calibration-run: judge the calibration set with each candidate model an
       When a walk session gets SIGTERM after its first report
       Then it exits 143, settles the ledger, and writes session.json with interrupted and the reports left
       And the scorecard refuses it
+
+  Rule: review round 3 (findings G to J and the planner's ruling on C10 usable_if)
+
+    Scenario: the scorecard checks what recal.json was made with (G)
+      Given calibration-table.ts --recal takes no --settings and no --against: it reads the committed judge-settings.yaml and reference.json
+      When a recal.json holds a max_status_changes other than the settings file's, a status_changes over it, or a reference_session
+        other than the committed reference's session_id
+      Then the scorecard refuses the session, naming recal.json and the field
+
+    Scenario: a re-judged set that no longer meets usable_if is refused (C10 as amended)
+      Given three status changes inside the tolerance of 3
+      When they leave under 80% caught overall, or a judged kind under half caught, or more than 2 false alarms
+      Then --recal exits 6 (distinct from 5, outside the tolerance) with a line saying usable_if does not hold and why
+      And recal.json records both inside_tolerance and bar_holds, and the scorecard refuses on either
+
+    Scenario: a session with a failed image is not a grade (H)
+      Given a walk session in which one walked image fails (the child exits non-zero, no report)
+      Then the failed image's cells count as unscored, and over rejudge_unscored_fraction the session is judged again once
+      And a session that still ends with exit 4 is refused by the scorecard (session.json exit is not 0)
+
+    Scenario: the scorecard grades only what the session says it produced (I)
+      Given session.json lists each report with its SHA-256 and recal.json holds the SHA-256 of session.json and of each set report
+      Then the scorecard refuses a folder with an unlisted judge-*.json, a listed report missing or changed,
+        a recal.json made from another session.json (an edited session name), and one made before a set report changed
+      And --recal exits 3 when a set report's SHA-256 is not the one session.json records
+
+    Scenario: no --calibration input (J)
+      Then the scorecard's command line refuses --calibration; the header shows the current session's own recal.json

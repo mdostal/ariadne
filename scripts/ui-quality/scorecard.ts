@@ -8,7 +8,6 @@
 //     [--checks <sha>=<folder>]    (repeatable) the known-failure folder (C8, ui/e2e/known-failures) at that build
 //     [--suite <suite.json>]       (repeatable) a browser-suite record (below), one per build
 //     [--settings <file>]          judge settings (C10); default scenarios/ui-quality/judge-settings.yaml
-//     [--calibration <file>]       the session's re-judge of the calibration set (below)
 //     [--budgets <file>]           performance budgets (C11); default scripts/perf/budgets.json when it exists
 //     [--findings <file>]          the findings file (C12); default docs/ui-quality/findings.json. Required for
 //                                  regrade and final; a path that does not exist is refused, never read as empty
@@ -48,26 +47,34 @@
 // the settings' judge.reported_version is refused (for kinds regrade and final, one that reports no model too).
 // Report folders are walked without following links.
 //
-// Graded sessions (calibration-run review round 2, findings A, B, C, F and the recalibration check). Every folder that
-// holds a judge report must hold the session.json judge-session.ts wrote beside it, and that record must say:
-// kind `grade` and mode walk (set mode is calibration and proof mode a proof: never a grade; view mode holds no set),
-// a calibration_set with entries (the set re-judged in the same session), settings_source the settings file (not
-// flags) and settings equal to its model, temperature, thinking and asks, and no `interrupted`, `stopped` or
-// `discarded`. Beside it, recal.json (written by `calibration-table.ts --recal`, format `calibration` below, read and
-// never recomputed here) must name the session and be inside tolerance. The set's own reports (judge-<set id>.json,
-// listed in calibration_set) are not cells of the grade and are skipped. Each report's request must be the settings'
-// request (temperature, thinking, max_output_tokens, structured_output), its model.requested the settings' model and
-// each cell hold one score per ask of the settings.
+// Graded sessions (calibration-run review rounds 2 and 3). Every folder that holds a judge report must hold the
+// session.json judge-session.ts wrote beside it, and that record must say: kind `grade` and mode walk (set mode is
+// calibration and proof mode a proof: never a grade; view mode holds no set), a calibration_set with entries (the set
+// re-judged in the same session), settings_source the settings file (not flags) and settings equal to its model,
+// temperature, thinking and asks, no `interrupted`, `stopped` or `discarded`, and exit 0 (a session with a failed image
+// lacks its cells). It lists its reports with a SHA-256 each (`reports`, `report_sha256`): only listed reports are
+// graded, and a folder with an unlisted judge-*.json, a listed report missing or a listed report whose SHA-256 differs
+// is refused. Beside it, recal.json (written by `calibration-table.ts --recal`, format `calibration` below) must name
+// the session, hold the SHA-256 of this session.json and of each set report (recomputed here), hold
+// max_status_changes equal to the settings' recal_tolerance with status_changes within it, name as reference_session
+// the session of the committed scenarios/ui-quality/calibration/reference.json, be inside tolerance, and record that
+// usable_if still holds on the re-judged set (bar_holds; C10 as amended by the planner's ruling of review round 3).
+// The set's own reports (judge-<set id>.json, listed in calibration_set) are not cells of the grade and are skipped.
+// Each report's request must be the settings' request (temperature, thinking, max_output_tokens, structured_output),
+// its model.requested the settings' model and each cell hold one score per ask of the settings. The header shows the
+// current session's recal.json result; there is no --calibration input.
 //
 // Formats this story fixes (each `schema: 1`, unknown keys and schemas rejected; producers in outline C13):
 //   suite record   { schema, build_sha, recorded, configs: [ { config, held } ],
 //                    covered: [ { view, checks: ["check-<n>@<size>"], tests: ["<test or budget id>"] } ] }:
 //                  the browser suite at a build and what it ran per view; it held when every config held.
-//   calibration    { schema, session, bar_holds, status_changes, inside_tolerance
-//                    [, max_status_changes, reference_session, changes] }  (recal.json from calibration-table.ts --recal)
+//   calibration    { schema, session, bar_holds, status_changes, inside_tolerance, max_status_changes,
+//                    reference_session, session_sha256, set_reports: { <file>: <sha256> } [, changes, bar_why_not] }
+//                  (recal.json from calibration-table.ts --recal)
 //   measured       { schema, values: [ { view, page_state, size, condition, name, value } ] }
 //   upstream       { schema, changes: [ { sha, summary } ] }
-import { existsSync, lstatSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { C8_FAMILIES, readFamily, type KnownFailure } from '../../test/known-failures.ts';
@@ -475,18 +482,31 @@ export const isAsserted = (b: BudgetRow): boolean => !('value' in b) || b.value 
 
 // ------------------------------------------------------------------------------------------ optional inputs
 
+/** The recalibration result as the scorecard header shows it. */
 export interface CalibrationResult { session: string; bar_holds: boolean; status_changes: number; inside_tolerance: boolean }
 
-export function readCalibration(path: string): CalibrationResult {
+/** recal.json as calibration-table.ts --recal writes it (review round 3, findings G and I: the binding fields). */
+export interface RecalRecord extends CalibrationResult {
+  max_status_changes: number; reference_session: string; session_sha256: string; set_reports: Record<string, string>;
+}
+
+export function readCalibration(path: string): RecalRecord {
   const file = shown(path);
   const doc = readJson(path);
   if (!isMap(doc)) throw new InputError(file, 'is not an object');
-  keys(file, '', doc, ['schema', 'session', 'bar_holds', 'status_changes', 'inside_tolerance'], ['max_status_changes', 'reference_session', 'changes']);
+  keys(file, '', doc, ['schema', 'session', 'bar_holds', 'status_changes', 'inside_tolerance', 'max_status_changes', 'reference_session', 'session_sha256', 'set_reports'], ['changes', 'bar_why_not']);
   schemaOne(file, doc);
   if (typeof doc.session !== 'string' || typeof doc.bar_holds !== 'boolean' || !isInt(doc.status_changes) || typeof doc.inside_tolerance !== 'boolean') {
     throw new InputError(file, 'needs session, bar_holds, status_changes and inside_tolerance');
   }
-  return { session: doc.session, bar_holds: doc.bar_holds, status_changes: doc.status_changes, inside_tolerance: doc.inside_tolerance };
+  if (!isInt(doc.max_status_changes) || typeof doc.reference_session !== 'string') throw new InputError(file, 'needs max_status_changes (a count) and reference_session (a session id)');
+  if (typeof doc.session_sha256 !== 'string' || !SHA256_RE.test(doc.session_sha256)) throw new InputError(file, 'session_sha256 is not a SHA-256');
+  const sr = doc.set_reports;
+  if (!isMap(sr) || !Object.values(sr).every((h) => typeof h === 'string' && SHA256_RE.test(h))) throw new InputError(file, 'set_reports is not a map of report file to SHA-256');
+  return {
+    session: doc.session, bar_holds: doc.bar_holds, status_changes: doc.status_changes, inside_tolerance: doc.inside_tolerance,
+    max_status_changes: doc.max_status_changes, reference_session: doc.reference_session, session_sha256: doc.session_sha256, set_reports: sr as Record<string, string>,
+  };
 }
 
 /** The file `calibration-table.ts --recal` writes beside a session's session.json. */
@@ -494,14 +514,26 @@ export const RECAL_FILE = 'recal.json';
 export const SESSION_FILE = 'session.json';
 /** The settings file a graded session must have read (judge-session.ts SETTINGS_REL). */
 export const SETTINGS_REL = 'scenarios/ui-quality/judge-settings.yaml';
+/** The committed reference the recalibration compares with (C10; calibration-table.ts --recal reads only this file). */
+export const REFERENCE_REL = 'scenarios/ui-quality/calibration/reference.json';
+export const REFERENCE_PATH = join(REPO_ROOT, REFERENCE_REL);
+const REPORT_NAME_RE = /^judge-.*\.json$/;
+const fileSha256 = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex');
 
-export interface GradedSession { dir: string; session_id: string; set_reports: string[]; recal: CalibrationResult }
+/** The session_id of a reference.json (the session the reference was made from). */
+export function readReferenceSession(path: string): string {
+  const doc = readJson(path);
+  if (!isMap(doc) || typeof doc.session_id !== 'string' || !doc.session_id) throw new InputError(shown(path), 'has no session_id');
+  return doc.session_id;
+}
+
+export interface GradedSession { dir: string; session_id: string; set_reports: string[]; reports: string[]; recal: CalibrationResult }
 
 /**
  * [calibration-run review round 2, findings A, B, F; recalibration check] The session.json and recal.json of a folder
  * of judge reports, as a grade needs them (see the header). Throws an InputError naming the file and the reason.
  */
-export function readGradedSession(dir: string, settings: JudgeSettings): GradedSession {
+export function readGradedSession(dir: string, settings: JudgeSettings, referencePath: string = REFERENCE_PATH): GradedSession {
   const recordPath = join(dir, SESSION_FILE);
   const file = shown(recordPath);
   if (!existsSync(recordPath)) throw new InputError(file, 'is missing: a folder of judge reports must be a judge-session.ts session folder with its session.json');
@@ -512,6 +544,8 @@ export function readGradedSession(dir: string, settings: JudgeSettings): GradedS
   if (doc.interrupted !== undefined) throw new InputError(file, `records an interrupted session (${describeValue(doc.interrupted)}); its reports are no grade`);
   if (doc.stopped !== undefined) throw new InputError(file, 'records a session that stopped before its end; its reports are no grade');
   if (doc.discarded !== undefined) throw new InputError(file, 'records a discarded session; its reports are no grade');
+  // [review round 3, finding H] A session that ended with a failed image (exit 4) lacks that image's cells.
+  if (doc.exit !== 0) throw new InputError(file, `records exit ${describeValue(doc.exit)}, not 0: a session with a failed image is no grade (its cells are missing)`);
   if (doc.kind !== 'grade' || doc.mode !== 'walk') {
     throw new InputError(file, `is a session of kind ${describeValue(doc.kind)} in mode ${describeValue(doc.mode)}, not a grade (kind grade, walk mode); set-mode calibration, view and proof sessions are never graded`);
   }
@@ -531,23 +565,61 @@ export function readGradedSession(dir: string, settings: JudgeSettings): GradedS
     const b = k === 'asks' ? want[k] : asText(want[k]);
     if (a !== b) throw new InputError(file, `settings.${k} ${describeValue(got[k])} is not ${describeValue(want[k])} of ${settings.file}`);
   }
+  // [review round 3, finding I] The reports are the ones session.json lists, each with the SHA-256 it was written with.
+  const listed = doc.reports;
+  const hashes = doc.report_sha256;
+  if (!Array.isArray(listed) || !listed.every((f) => typeof f === 'string' && REPORT_NAME_RE.test(f) && basename(f) === f) || new Set(listed).size !== listed.length
+    || !isMap(hashes) || JSON.stringify(Object.keys(hashes).sort()) !== JSON.stringify([...listed].sort())
+    || !Object.values(hashes).every((h) => typeof h === 'string' && SHA256_RE.test(h))) {
+    throw new InputError(file, 'does not list its reports with a SHA-256 each (reports and report_sha256)');
+  }
+  const names = listed as string[];
+  for (const f of readdirSync(dir).filter((x) => REPORT_NAME_RE.test(x))) {
+    if (!names.includes(f)) throw new InputError(shown(join(dir, f)), `is not a report of the session: ${SESSION_FILE} does not list it`);
+  }
+  for (const f of names) {
+    const p = join(dir, f);
+    if (!existsSync(p)) throw new InputError(shown(p), `is listed in ${SESSION_FILE} but missing`);
+    if (fileSha256(p) !== (hashes as Record<string, string>)[f]) throw new InputError(shown(p), `its SHA-256 is not the one ${SESSION_FILE} records: the report changed after the session`);
+  }
+  const setReports = (set.entries as string[]).map((id) => `judge-${id}.json`);
+  for (const f of setReports) if (!names.includes(f)) throw new InputError(file, `does not list the set report ${f}`);
   const recalPath = join(dir, RECAL_FILE);
-  if (!existsSync(recalPath)) throw new InputError(shown(recalPath), 'is missing: run calibration-table.ts --recal on the session; a graded session needs a passing recalibration result');
+  const rfile = shown(recalPath);
+  if (!existsSync(recalPath)) throw new InputError(rfile, 'is missing: run calibration-table.ts --recal on the session; a graded session needs a passing recalibration result');
   const recal = readCalibration(recalPath);
-  if (recal.session !== doc.session_id) throw new InputError(shown(recalPath), `names the session ${recal.session}, not ${doc.session_id}`);
-  if (!recal.inside_tolerance) throw new InputError(shown(recalPath), `is outside the recalibration tolerance (${recal.status_changes} status changes)`);
-  return { dir, session_id: doc.session_id, set_reports: (set.entries as string[]).map((id) => `judge-${id}.json`), recal };
+  if (recal.session !== doc.session_id) throw new InputError(rfile, `names the session ${recal.session}, not ${doc.session_id}`);
+  // [finding I] recal.json is bound to this session.json and to the set reports it read, recomputed here.
+  if (recal.session_sha256 !== fileSha256(recordPath)) throw new InputError(rfile, `was made from another ${SESSION_FILE} (its session_sha256 differs): run --recal again`);
+  if (JSON.stringify(Object.keys(recal.set_reports).sort()) !== JSON.stringify([...setReports].sort())) throw new InputError(rfile, 'set_reports does not name exactly the set reports of the session');
+  for (const f of setReports) {
+    if (recal.set_reports[f] !== fileSha256(join(dir, f))) throw new InputError(rfile, `was made from another ${f} (its SHA-256 differs): run --recal again`);
+  }
+  // [finding G] The tolerance is the settings file's and the reference the committed one, whatever --recal was given.
+  const max = settings.recal_tolerance.max_status_changes;
+  if (recal.max_status_changes !== max) throw new InputError(rfile, `max_status_changes ${recal.max_status_changes} is not the ${max} of ${settings.file}`);
+  const refSession = readReferenceSession(referencePath);
+  if (recal.reference_session !== refSession) throw new InputError(rfile, `reference_session ${recal.reference_session} is not ${refSession} of ${shown(referencePath)}`);
+  if (!recal.inside_tolerance || recal.status_changes > max) throw new InputError(rfile, `is outside the recalibration tolerance (${recal.status_changes} status changes, at most ${max})`);
+  // [planner ruling, C10 amended] The re-judged set must still meet usable_if.
+  if (!recal.bar_holds) throw new InputError(rfile, 'records that usable_if no longer holds on the re-judged calibration set: the session judges like a model this plan would not choose');
+  const header: CalibrationResult = { session: recal.session, bar_holds: recal.bar_holds, status_changes: recal.status_changes, inside_tolerance: recal.inside_tolerance };
+  return { dir, session_id: doc.session_id, set_reports: setReports, reports: names, recal: header };
 }
 
 /**
  * The judge reports of the given folders that make a grade: each folder's session checked by readGradedSession, the
  * set's own reports left out. Returns the report files and the sessions read.
  */
-export function gradedReportFiles(dirs: readonly string[], settings: JudgeSettings): { files: string[]; sessions: GradedSession[] } {
+export function gradedReportFiles(dirs: readonly string[], settings: JudgeSettings, referencePath: string = REFERENCE_PATH): { files: string[]; sessions: GradedSession[] } {
   const all = dirs.flatMap((d) => judgeReportFiles(d));
   const sessions = new Map<string, GradedSession>();
-  for (const d of new Set(all.map((f) => dirname(f)))) sessions.set(d, readGradedSession(d, settings));
-  const files = all.filter((f) => !(sessions.get(dirname(f))?.set_reports.includes(basename(f)) ?? false));
+  for (const d of new Set(all.map((f) => dirname(f)))) sessions.set(d, readGradedSession(d, settings, referencePath));
+  // [review round 3, finding I] Only the reports session.json lists (readGradedSession refused any other), less the set's.
+  const files = all.filter((f) => {
+    const g = sessions.get(dirname(f));
+    return g !== undefined && g.reports.includes(basename(f)) && !g.set_reports.includes(basename(f));
+  });
   return { files, sessions: [...sessions.values()] };
 }
 
@@ -748,7 +820,12 @@ export interface ScorecardInputs {
   checks?: { sha: string; dir: string }[];
   suites?: string[];
   settings?: string;
-  calibration?: string;
+  /**
+   * The reference.json whose session_id each recal.json must name (tests only; no flag): default the committed
+   * scenarios/ui-quality/calibration/reference.json. [calibration-run review round 3, finding J] There is no
+   * --calibration input: the result is read only from each session's own recal.json.
+   */
+  reference?: string;
   budgets?: string;
   /**
    * The findings file (C12). Required for kinds regrade and final, and it must exist whenever it is given: a
@@ -826,8 +903,8 @@ export function buildScorecard(inp: ScorecardInputs): Scorecard {
   const strict = inp.kind === 'regrade' || inp.kind === 'final';
   const rules: ReportRules = { allowDraft: !strict, minValidAsks: settings.min_valid_asks };
   // [round 2, findings A, B, F; recalibration check] Only reports of graded sessions, the set's own reports left out.
-  const graded = gradedReportFiles(inp.current, settings);
-  const gradedBase = gradedReportFiles(inp.baseline ?? [], settings);
+  const graded = gradedReportFiles(inp.current, settings, inp.reference);
+  const gradedBase = gradedReportFiles(inp.baseline ?? [], settings, inp.reference);
   const current = graded.files.map((f) => parseJudgeReport(readJson(f), f, views, rules));
   const baseline = gradedBase.files.map((f) => parseJudgeReport(readJson(f), f, views, rules));
   for (const r of current) {
@@ -858,8 +935,8 @@ export function buildScorecard(inp: ScorecardInputs): Scorecard {
   const indexes = (inp.indexes ?? []).map(readCaptureIndex);
   const measured = inp.measured ? readMeasured(inp.measured) : null;
   const upstream = inp.upstream ? readUpstream(inp.upstream) : [];
-  // The current session's recalibration result, unless a file is named (the --calibration flag).
-  const calibration = inp.calibration ? readCalibration(inp.calibration) : graded.sessions[0]?.recal ?? null;
+  // The current session's recalibration result, from its own recal.json (checked by readGradedSession).
+  const calibration = graded.sessions[0]?.recal ?? null;
   const spend = ledgerSum(inp.ledger ?? PRODUCTION);
 
   const suiteAt = (sha: string): SuiteRecord | null => {
@@ -1116,7 +1193,7 @@ export function writeScorecard(sc: Scorecard, outDir: string = OUT_DIR): { md: s
 
 export const USAGE = `usage: scorecard.ts --kind baseline|regrade|final --build <sha> --current <dir> [--current <dir> ...]
   [--baseline <dir>] [--index <index.json>] [--checks <sha>=<dir>] [--suite <file>] [--settings <file>]
-  [--calibration <file>] [--budgets <file>] [--findings <file>] [--measured <file>] [--upstream <file>] [--out <dir>]`;
+  [--budgets <file>] [--findings <file>] [--measured <file>] [--upstream <file>] [--out <dir>]`;
 
 export function parseArgs(argv: readonly string[]): ScorecardInputs & { out: string } {
   const inp: ScorecardInputs & { out: string } = { kind: 'baseline', buildSha: '', current: [], baseline: [], indexes: [], checks: [], suites: [], out: OUT_DIR };
@@ -1140,7 +1217,6 @@ export function parseArgs(argv: readonly string[]): ScorecardInputs & { out: str
       }
       case '--suite': inp.suites?.push(resolve(val)); break;
       case '--settings': inp.settings = resolve(val); break;
-      case '--calibration': inp.calibration = resolve(val); break;
       case '--budgets': inp.budgets = resolve(val); break;
       case '--findings': inp.findings = resolve(val); break;
       case '--measured': inp.measured = resolve(val); break;
