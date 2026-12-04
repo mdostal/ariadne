@@ -175,9 +175,7 @@ test('t-042: a screenshot that times out on a very tall page does not hold the n
   const calibration = `T ${T} ms, CAP ${CAP} ms, NAV ${NAV} ms`;
   const lines: string[] = [];
   const { graph } = await new Crawler({
-    // Infinity: the long read is still shot full page (by default a run of text this tall gets a
-    // viewport-height shot, dead-page triage), so its capture is the slow one this test needs.
-    ...full, config: cfgFor(fx, dir, 'v2/hang/shot/', NAV), captureTimeoutMs: CAP, screenshotTextBlockMaxPx: Infinity, log: (m) => lines.push(`${new Date().toISOString().slice(11, 23)} ${m}`),
+    ...full, config: cfgFor(fx, dir, 'v2/hang/shot/', NAV), captureTimeoutMs: CAP, log: (m) => lines.push(`${new Date().toISOString().slice(11, 23)} ${m}`),
   }).run();
   const s = graph.snapshot;
   assert.equal(s.status, 'complete', `${s.status}: ${s.stopReason}`);
@@ -189,7 +187,12 @@ test('t-042: a screenshot that times out on a very tall page does not hold the n
   const shot = log.filter((x) => x.kind === 'screenshot' && x.stateId === long.id);
   assert.equal(shot.length, 1, `${calibration}: ${JSON.stringify(log)}\n${lines.join('\n')}`);
   assert.equal(shot[0].url, `${fx.url}v2/hang/shot/long`);
-  assert.equal(long.screenshot, null);
+  // Kept without an image, or (review of the dead-page change, finding 3) with the viewport-height shot
+  // tried after the full-page one timed out, which then says so.
+  if (long.screenshot !== null) {
+    assert.ok(long.screenshot.height < long.pageHeight, `${calibration}: a cut image`);
+    assert.match(long.screenshotNote ?? '', /^shot at viewport height: the full-page shot did not finish within /);
+  }
   // ...and no navigation timed out afterwards: the fresh page loaded at once.
   assert.deepEqual(log.filter((x) => x.kind !== 'screenshot'), [], `${calibration}: ${JSON.stringify(log)}\n${lines.join('\n')}`);
   assert.ok(lines.some((l) => l.includes('~ fresh page (after a screenshot timeout)')));

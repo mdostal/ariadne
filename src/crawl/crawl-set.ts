@@ -324,6 +324,7 @@ export async function runCrawlSet(opts: CrawlSetOptions & CrawlSetExtras & { loc
   };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
+  process.on('SIGHUP', onSignal); // dead-page triage review: the crawler owns SIGHUP too
   try {
     const hash = configHash(cfg);
     let manifest: CrawlSetManifest;
@@ -416,6 +417,7 @@ export async function runCrawlSet(opts: CrawlSetOptions & CrawlSetExtras & { loc
   } finally {
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
+    process.off('SIGHUP', onSignal);
     if (!opts.lockHeld) handle.release();
   }
 }

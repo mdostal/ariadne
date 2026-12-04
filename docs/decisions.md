@@ -286,12 +286,32 @@ them ended it. Every page call is now raced against the page dying, a bound (its
 (`closed`, which amends "a closed page stays an error" above), or wedges (`stuck`) is a page timeout
 with that `cause`, so the t-042 rules apply: the state is kept or stays queued, a fresh page is
 opened, 3 attempts then given up. A fresh page that does not open ends the session `interrupted`
-(resumable, nothing charged). A stop or the session limit during a step cuts it within 250 ms. A run
-of text taller than 16000 px gets a viewport-height shot (graph-schema.md, "Very tall text"); the
-renderer's minutes on such a capture are the likeliest reason it was terminated, not proven. The
+(resumable, nothing charged). A stop or the session limit during a step cuts it within 250 ms. The
 queue marks a job left `running` by a dead worker failed when a worker starts or the queue is
 listed, and logs a line for every failed cycle. SIGTERM still re-queues the job (resumable, as
 decided for the run queue): it ends `queued`, never `running`.
+Review of that change (same day, NEEDS_FIXES), amended: (1) the queue's pre-chunk version probe had
+no bound and ignored a cancel (a start page that never yields hung the worker with a fresh heartbeat):
+every probe step is now raced against its bound and the worker's stop, and a cut probe is a version
+that could not be read. Under `queue.appVersionChange: "refuse"`, with a previous version to compare,
+such a chunk is not run and the job backs off like a cycle without progress (3 in a row fail it,
+`internal`); under `warn` the chunk runs and the crawler compares what its pages report. A start page
+that reports no version is unchanged: nothing to compare. (2) The browser is launched without
+Playwright's own SIGINT/SIGTERM/SIGHUP handlers (they closed the browser under the step in flight and
+the page's close was recorded as `cause: "closed"`); the crawler, `runCrawlSet` and the queue worker
+take SIGHUP like SIGTERM, and a page that fails while a stop is due records nothing. A process killed
+outright takes its browser with it (Chromium exits when its DevTools pipe closes), checked per signal.
+(3) The 16000 px "very tall text" rule is gone: it could not be reproduced inside the crawler (27,000
+to 60,000 px pages shot in 1.4 to 4 s) and cut most of the image off pages that shot fine. Every page
+is shot full page; only a shot that times out gets a viewport-height shot after it, with a note
+(graph-schema.md, "Full-page timeout"). (4) The session-end version check runs on a fresh page when
+the limit cut a step, instead of being skipped. (5) A browser that does not close within 30 s has its
+process killed by the pid it reported (still this process's child), and that is logged. (6) "No page
+call outside a bound" is checked by test/unbounded-calls.ts, which parses src/ with the TypeScript
+checker; each Playwright call that returns a promise must be inside a bounding helper, a handler,
+`void`, or carry an `unbounded-ok:` reason. (7a) `queue list` marks a running job orphaned only when
+its pid is dead here and its heartbeat is over 30 s old (`ORPHAN_HEARTBEAT_SEC`): from another pid
+namespace a live worker's pid looks dead.
 
 **Amended 2026-11-23 (measure jobs, ui-measure-action).** Measure registers a job and never locks.
 `ariadne measure --background` writes a `kind: 'measure'` JobStatus in `ARIADNE_HOME/jobs` and runs

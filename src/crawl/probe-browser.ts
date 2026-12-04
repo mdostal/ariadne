@@ -46,6 +46,7 @@
 import { devices, chromium, type Browser, type BrowserContext, type CDPSession, type Page, type Request, type Response } from 'playwright';
 import type { CrawlConfig } from '../config.ts';
 import { waitForLoad } from '../lock.ts';
+import { browserPid, closeBrowserBounded } from './browser-process.ts';
 import {
   effectiveActionDelayMs, egressAllowed, fetchRobots, ROBOTS_MAX_CRAWL_DELAY_SEC, robotsVerdict, type RobotsPolicy,
 } from './robots.ts';
@@ -105,6 +106,18 @@ export interface ProbeOptions {
    */
   startUrlAsRoot?: boolean;
   log?: (m: string) => void;
+  /**
+   * Dead-page triage review: aborting it while the probe is still opening closes the probe browser at
+   * once (its process is killed when it does not close in time), so an open the caller gave up on
+   * never leaves a browser behind. Ignored once openProbePage has returned (close it then).
+   */
+  signal?: AbortSignal;
+  /**
+   * Whether Playwright's own SIGINT/SIGTERM/SIGHUP handlers close the probe browser (default true).
+   * The run queue's worker owns those signals (its version probe passes false): it stops the probe
+   * itself and closes it.
+   */
+  handleSignals?: boolean;
 }
 
 export interface ProbePage {
@@ -131,7 +144,11 @@ export interface ProbePage {
   readonly navigationRefused: ProbeRefusedError | null;
   /** Requests the safety layers refused so far (route layer, browser-wide session, guard, WebSockets, popups, navigations off the allowed origins or onto excludeRoutes). */
   readonly blocked: number;
-  close(): Promise<void>;
+  /**
+   * Closes the probe browser, waiting at most `waitMs` (default BROWSER_CLOSE_WAIT_MS); one that does
+   * not close in time has its process killed (src/crawl/browser-process.ts). Never throws.
+   */
+  close(waitMs?: number): Promise<void>;
 }
 
 interface PausedRequest { requestId: string; request: { url: string; method: string } }
@@ -155,7 +172,13 @@ function isNavigation(req: Request): boolean {
   }
 }
 
-/** Opens the probe page with every layer in place; on failure nothing is left running (fail closed). */
+/**
+ * Opens the probe page with every layer in place; on failure nothing is left running (fail closed).
+ * unbounded-ok: the browser calls here are bounded by the caller as a whole: inside a queue cycle,
+ * probeAppVersion runs this open in one step() raced against its bound and a stop, aborts `signal`
+ * when it gives up (the browser is then closed, or its process killed), and closes the probe on every
+ * path. Breakpoint detection and the contrast pass run outside crawl sessions.
+ */
 export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promise<ProbePage> {
   const log = opts.log ?? (() => {});
   // The caller's init script shares one script with the guard: a body that does not parse would take
@@ -288,14 +311,19 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
   let blackhole: LocalProxy | null = null;
   let tunnel: LocalProxy | null = null;
   let browser: Browser | null = null;
-  const close = async (): Promise<void> => {
-    await browser?.close().catch(() => {});
+  let pid: number | null = null;
+  const close = async (waitMs?: number): Promise<void> => {
+    const b = browser;
+    browser = null;
+    await closeBrowserBounded(b, pid, log, waitMs);
     await blackhole?.close().catch(() => {});
     await tunnel?.close().catch(() => {});
-    browser = null;
     blackhole = null;
     tunnel = null;
   };
+  // Given up on while opening: close now; the open then fails at its next browser call.
+  const onAbort = (): void => void close(5_000);
+  opts.signal?.addEventListener('abort', onAbort);
 
   try {
     // The tunnel takes only this probe's secret, held in this closure and Chromium's auth cache.
@@ -303,7 +331,15 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
     blackhole = await startBlackhole();
     tunnel = await startTunnel({ secret, origins: tunnelOrigins([opts.url, ...cfg.safety.allowedOrigins]) });
     const tunnelPort = tunnel.port;
-    browser = await chromium.launch({ headless: cfg.headless, args: proxyArgs(blackhole.port, tunnelPort) });
+    if (opts.signal?.aborted) throw new Error('the probe was given up before its browser was launched');
+    const handle = opts.handleSignals ?? true;
+    // Playwright's own launch timeout bounds the launch (and kills a browser that did not start).
+    browser = await chromium.launch({
+      headless: cfg.headless, args: proxyArgs(blackhole.port, tunnelPort), timeout: 60_000,
+      handleSIGINT: handle, handleSIGTERM: handle, handleSIGHUP: handle,
+    });
+    pid = await browserPid(browser);
+    if (opts.signal?.aborted) throw new Error('the probe was given up while its browser was launched');
 
     const browserCdp: CDPSession = await browser.newBrowserCDPSession();
     browserCdp.on('Fetch.requestPaused', (e: PausedRequest) => {
@@ -464,6 +500,8 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
     page.on('dialog', (d) => d.dismiss().catch(() => {}));
 
     const thePage = page;
+    opts.signal?.removeEventListener('abort', onAbort);
+    if (opts.signal?.aborted) throw new Error('the probe was given up while it opened');
     return {
       page: thePage,
       get blocked() {
@@ -487,6 +525,7 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
         gotoSeq++;
         if (isRoot(url)) rootChain = { url: requestKey(url), firstPending: true };
         try {
+          // unbounded-ok: bounded by the navigation timeout (context default), and by the caller's step() in a queue cycle.
           return await thePage.goto(url, { waitUntil: 'load' });
         } catch (e) {
           const r = refused.get(url) ?? [...refused.values()][0];
@@ -499,7 +538,8 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
       },
     };
   } catch (e) {
-    await close();
+    opts.signal?.removeEventListener('abort', onAbort);
+    await close(5_000);
     throw e;
   }
 }

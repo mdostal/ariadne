@@ -26,7 +26,9 @@
 // previous chunk; a change is warned about, or refused (queue.appVersionChange), and shown in
 // JobStatus.appVersion. During the chunk the crawler compares what it sees with that version (t-044,
 // CrawlOptions.expectedAppVersion): a change it records is the member's version and the job's last
-// change; under 'refuse' the session ends there and the job fails 'stale-graph'.
+// change; under 'refuse' the session ends there and the job fails 'stale-graph'. The probe is bounded
+// and stops with the worker (probeAppVersion); a version it could not read is unknown, which 'refuse'
+// never takes as unchanged: the chunk is not run and the job backs off (crawlSetChunkHandler).
 import { closeSync, constants, fstatSync, openSync, readFileSync, readSync, rmSync, statfsSync, writeSync, existsSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -45,7 +47,9 @@ import { isJobId, NotFoundError } from '../read/validate.ts';
 import type { Checkpoint } from '../crawler.ts';
 import { APP_VERSION_SCRIPT, normalizeAppVersion } from './app-version.ts';
 import { CrawlModeError } from './frontier.ts';
-import { openProbePage } from './probe-browser.ts';
+import { openProbePage, type ProbePage } from './probe-browser.ts';
+import { PAGE_STEP_GRACE_MS, PAGE_STEP_TIMEOUT_MS, withTimeout } from './browser-process.ts';
+import { ROBOTS_MAX_CRAWL_DELAY_SEC, ROBOTS_TIMEOUT_MS } from './robots.ts';
 import { isSetId, runCrawlSet, type CrawlerHandle, type CrawlSetDeps, type CrawlSetManifest } from './crawl-set.ts';
 import type { QueueJob } from './queue-types.ts';
 
@@ -217,14 +221,25 @@ function isQueueKind(kind: JobStatus['kind']): boolean {
 }
 
 /**
+ * Dead-page triage review (finding 7a): a running queued-kind job counts as orphaned only once its
+ * heartbeat is this old too. The worker beats every HEARTBEAT_MS (5 s); a pid that looks dead is not
+ * enough on its own, because `queue list` run from another pid namespace (a sandbox or container
+ * sharing ARIADNE_HOME) cannot see the worker's pid at all.
+ */
+export const ORPHAN_HEARTBEAT_SEC = 30;
+
+/**
  * Dead-page triage (2026-12-03): a queued-kind job that says 'running' although the process it names
  * is gone. Only the worker runs these jobs, and it writes a final status at the end of every cycle; a
- * worker that was killed (SIGKILL after a hang) leaves 'running' behind with a heartbeat that is fresh
- * for another 120 s (isCrashed), and `queue list` showed it running until then. A dead pid is enough
- * here: nothing else could still finish the job.
+ * worker that was killed (SIGKILL after a hang) leaves 'running' behind, and `queue list` showed it
+ * running for another 120 s (isCrashed). Now it is marked once its pid is dead here and its heartbeat
+ * (else its start) is older than ORPHAN_HEARTBEAT_SEC: a live worker, seen from wherever, beats far
+ * more often than that, and nothing else could still finish the job.
  */
-export function isOrphaned(s: JobStatus): boolean {
-  return s.state === 'running' && isQueueKind(s.kind) && !pidAlive(s.pid);
+export function isOrphaned(s: JobStatus, now = Date.now()): boolean {
+  if (s.state !== 'running' || !isQueueKind(s.kind) || pidAlive(s.pid)) return false;
+  const beat = Date.parse(s.heartbeatAt ?? s.startedAt ?? s.queuedAt);
+  return !Number.isFinite(beat) || now - beat > ORPHAN_HEARTBEAT_SEC * 1000;
 }
 
 /** A status as `queue list`, `queue rm` and the worker must see it: a stale or orphaned running job marked failed/crashed first. */
@@ -334,20 +349,97 @@ export function freeBytesAt(path: string): number {
   return Number(st.bavail) * Number(st.bsize);
 }
 
-/** Reads the app version the start page reports, at `vp`, through the read-only probe page (every crawl safety layer, robots.txt, the polite pause). */
+/**
+ * Dead-page triage review (finding 1): the version probe could not be finished, so the version is
+ * unknown (not "the start page reports none"). 'stuck': a probe step did not settle within its bound
+ * (a start page whose renderer never yields answers no evaluate); 'stopped': the worker gave up on it
+ * (a cancel, a signal, a disk floor), polled every PROBE_STOP_POLL_MS.
+ */
+export class ProbeCutError extends Error {
+  constructor(readonly why: 'stuck' | 'stopped', message: string) {
+    super(message);
+  }
+}
+
+/** How often a probe step checks whether the worker gave up on it (Crawler's PAUSE_SLICE_MS). */
+const PROBE_STOP_POLL_MS = 250;
+/** How long a probe browser may take to close after a cut before its process is killed. */
+const PROBE_CUT_CLOSE_WAIT_MS = 5_000;
+
+/**
+ * Reads the app version the start page reports, at `vp`, through the read-only probe page (every crawl
+ * safety layer, robots.txt, the polite pause). Null: the start page reports none, or `giveUp` held
+ * during the host-load wait.
+ *
+ * Every step (opening the probe, loading the start page, the load wait, the version read, the close)
+ * is raced against a bound and against `giveUp`, polled every PROBE_STOP_POLL_MS: a start page that
+ * never settles can no longer hold a queue cycle, and a cancel or SIGTERM ends it within a second. A
+ * cut throws ProbeCutError (the version is unknown) after the probe browser is closed, or its process
+ * killed (src/crawl/browser-process.ts). What queue.appVersionChange does with an unknown version is
+ * the chunk handler's (crawlSetChunkHandler). `stepMs` overrides PAGE_STEP_TIMEOUT_MS (tests).
+ */
 export async function probeAppVersion(
   cfg: CrawlConfig, vp: Pick<ResolvedViewport, 'width' | 'height'>, log: (m: string) => void = () => {}, giveUp: () => boolean = () => false,
+  opts: { stepMs?: number } = {},
 ): Promise<string | null> {
   // D4: the probe is a page load like any other, so it waits for the host load first (maxLoadAvg).
   if (!(await waitForLoad(cfg.politeness, log, undefined, giveUp))) return null;
-  // startUrlAsRoot: the version is read from the page the crawl's root() will load, redirects included.
-  const probe = await openProbePage(cfg, { url: cfg.startUrl, viewport: { width: vp.width, height: vp.height }, startUrlAsRoot: true, log });
+  const stepMs = opts.stepMs ?? PAGE_STEP_TIMEOUT_MS;
+  const pol = cfg.politeness;
+  /** One probe step: `run()`, or ProbeCutError when `ms` pass or the worker gives up first. A step that lost is left running; the probe is closed after it. */
+  const step = async <T>(what: string, run: () => Promise<T>, ms: number): Promise<T> => {
+    if (giveUp()) throw new ProbeCutError('stopped', `the app version probe was stopped before the ${what}`);
+    type Out = { ok: true; v: T } | { ok: false; e: unknown } | { stuck: true } | { stop: true };
+    let timer: NodeJS.Timeout | undefined;
+    let poll: NodeJS.Timeout | undefined;
+    let call: Promise<T>;
+    try {
+      call = run();
+    } catch (e) {
+      call = Promise.reject(e);
+    }
+    const out = await Promise.race<Out>([
+      call.then((v): Out => ({ ok: true, v }), (e: unknown): Out => ({ ok: false, e })),
+      new Promise<Out>((r) => {
+        timer = setTimeout(() => r({ stuck: true }), ms);
+        poll = setInterval(() => { if (giveUp()) r({ stop: true }); }, PROBE_STOP_POLL_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+    clearInterval(poll);
+    if ('stuck' in out) throw new ProbeCutError('stuck', `the app version probe's ${what} did not settle within ${Math.round(ms / 100) / 10} s`);
+    if ('stop' in out) throw new ProbeCutError('stopped', `the app version probe was stopped during the ${what}`);
+    if (!out.ok) throw out.e;
+    return out.v;
+  };
+  // Aborted when the open is given up on: the probe browser is closed then, or its process killed.
+  const abandon = new AbortController();
+  let probe: ProbePage | null = null;
+  let opening: Promise<ProbePage> | null = null;
   try {
-    await probe.goto(cfg.startUrl);
-    await probe.page.waitForLoadState('load', { timeout: cfg.politeness.settleTimeoutMs }).catch(() => {});
-    return normalizeAppVersion(await probe.page.evaluate(APP_VERSION_SCRIPT));
+    // startUrlAsRoot: the version is read from the page the crawl's root() will load, redirects included.
+    // handleSignals false: this worker owns SIGINT/SIGTERM (giveUp), and closes the probe itself.
+    probe = await step('open', () => (opening = openProbePage(cfg, {
+      url: cfg.startUrl, viewport: { width: vp.width, height: vp.height }, startUrlAsRoot: true, log, signal: abandon.signal, handleSignals: false,
+    })), stepMs);
+    const page = probe;
+    // The goto's own waits: robots.txt (its fetch timeout, after a polite pause), the pause before the
+    // load (up to the Crawl-delay cap), then the navigation. The host load was waited for just above.
+    const pauseMs = Math.max(pol.actionDelayMs, ROBOTS_MAX_CRAWL_DELAY_SEC * 1000);
+    await step('start page load', () => page.goto(cfg.startUrl, { hostLoadWait: false }), 2 * pauseMs + ROBOTS_TIMEOUT_MS + pol.navigationTimeoutMs + PAGE_STEP_GRACE_MS);
+    await step('load wait', () => page.page.waitForLoadState('load', { timeout: pol.settleTimeoutMs }).catch(() => {}), pol.settleTimeoutMs + PAGE_STEP_GRACE_MS);
+    return normalizeAppVersion(await step('version read', () => page.page.evaluate(APP_VERSION_SCRIPT), stepMs));
+  } catch (e) {
+    if (e instanceof ProbeCutError) log(`app version probe: ${e.message}; the version is unknown`);
+    throw e;
   } finally {
-    await probe.close();
+    abandon.abort();
+    // A probe that was cut may be wedged: its close is not waited for long (closeBrowserBounded kills
+    // it). An open that was cut is closed by the abort; it is waited for (bounded) so that no probe
+    // browser outlives this call.
+    const opened = probe as ProbePage | null;
+    if (opened !== null) await opened.close(PROBE_CUT_CLOSE_WAIT_MS);
+    else if (opening !== null) await withTimeout((opening as Promise<ProbePage>).then((p) => p.close(PROBE_CUT_CLOSE_WAIT_MS), () => {}), 3 * PROBE_CUT_CLOSE_WAIT_MS, undefined);
   }
 }
 
@@ -484,8 +576,11 @@ export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
     stopCurrent('signal');
   };
   if (o.handleSignals) {
+    // SIGHUP too (dead-page triage review): the crawler's browser no longer closes itself on any of
+    // them (handleSIGHUP false), so the worker stops the cycle resumably and the crawler closes it.
     process.on('SIGINT', onSignal);
     process.on('SIGTERM', onSignal);
+    process.on('SIGHUP', onSignal);
   }
   o.signal?.addEventListener('abort', onSignal);
   if (o.signal?.aborted) signalled = true;
@@ -528,6 +623,7 @@ export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
     if (o.handleSignals) {
       process.off('SIGINT', onSignal);
       process.off('SIGTERM', onSignal);
+      process.off('SIGHUP', onSignal);
     }
     releaseWorker();
   }
@@ -781,14 +877,35 @@ export const crawlSetChunkHandler: QueueHandler = {
     // t-031: the app version this chunk will see, against the member's previous chunk.
     const record: AppVersionRecord = structuredClone(status.appVersion ?? { members: {}, change: null });
     let seen: string | null = null;
+    /** Why the version could not be read (the probe failed or was cut), or null: it was read (null then means the page reports none). */
+    let unread: string | null = null;
     try {
       seen = await ctx.detectAppVersion(cfg, vp, ctx.log);
     } catch (e) {
-      ctx.log(`app version of ${member}: not read (${(e as Error).message.split('\n')[0]})`);
+      unread = (e as Error).message.split('\n')[0];
+      ctx.log(`app version of ${member}: not read (${unread})`);
     }
+    // A probe cut by a cancel, a signal or a disk floor: nothing more is decided here.
+    if (unread !== null && ctx.shouldStop()) return { ...status, member, appVersion: record };
     const prev = Object.hasOwn(record.members, member) ? record.members[member]
       : args.appVersion === undefined ? before?.graph?.snapshot?.appVersion ?? null : null;
     ctx.log(`cycle ${status.cycle} member ${member}: app version ${seen ?? 'unknown'}${prev !== null && prev !== undefined ? ` (previous chunk: ${prev})` : ''}`);
+    if (unread !== null && prev != null && cfg.queue.appVersionChange === 'refuse') {
+      // Dead-page triage review (finding 1): under 'refuse' a version that could not be read is not
+      // taken as unchanged. The chunk is not run, and the job is tried again after a backoff, as a cycle
+      // without progress (MAX_STALLS of them in a row fail it). Under 'warn' the chunk runs, as before:
+      // the crawler compares the versions its pages report during the session (t-044).
+      const stalls = (status.backoff?.stalls ?? 0) + 1;
+      const msg = `app version of member ${member} could not be read (${unread}); queue.appVersionChange is "refuse": chunk not run`;
+      if (stalls >= MAX_STALLS) {
+        ctx.log(`${msg}; ${stalls} cycles in a row; job failed`);
+        return { ...status, member, appVersion: record, state: 'failed', exitCode: 1, error: { code: 'internal', message: `${msg} (${stalls} cycles in a row)` }, backoff: { stalls, notBefore: new Date().toISOString() } };
+      }
+      const wait = backoffMs(stalls, ctx.stallBackoffMs);
+      ctx.log(`${msg}; tried again in ${Math.round(wait / 1000)} s`);
+      const keep = status.backoff?.loadWaitSince ? { loadWaitSince: status.backoff.loadWaitSince } : {};
+      return { ...status, member: status.member, appVersion: record, state: 'queued', error: null, exitCode: null, backoff: { stalls, notBefore: new Date(Date.now() + wait).toISOString(), loadWaits: status.backoff?.loadWaits ?? 0, ...keep } };
+    }
     record.members[member] = seen ?? prev ?? null;
     if (seen !== null && prev != null && seen !== prev) {
       const refused = cfg.queue.appVersionChange === 'refuse';

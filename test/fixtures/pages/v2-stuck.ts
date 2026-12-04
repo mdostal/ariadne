@@ -11,8 +11,12 @@
 // the page the action led to is the step that never settles.
 //
 // /v2/stuck/long-text: one text node about 27,000 px tall at 1440 px wide (1,500 lines of 18 px), the
-// shape of flayr's /docs/ai-assistants.md: a full-page shot of it takes far longer than its height
-// suggests, so it is shot at viewport height (FULL_PAGE_TEXT_BLOCK_MAX_PX).
+// shape of flayr's /docs/ai-assistants.md. Inside the crawler it shoots full page in a few seconds
+// (review of the dead-page change, finding 3); tests force a full-page timeout to see the
+// viewport-height shot that follows one.
+//
+// /v2/stuck/wedge-start: loads, and right after its load event starts a script that never yields: the
+// run queue's version probe loads it as a start page, and its version read is never answered.
 import type { HtmlRoutes } from './index.ts';
 
 const hub = `<a href="/v2/stuck/">Stuck hub</a>`;
@@ -28,5 +32,7 @@ export const stuckPages: HtmlRoutes = {
   '/v2/stuck/freezer': `<main><h1>Freezer</h1><p>Pressing the button wedges the page for good.</p>${hub}
     <button type="button" onclick="fetch('/v2/stuck/froze'); setTimeout(function () { for (;;) {} }, 100)">Freeze</button></main>`,
   '/v2/stuck/calm': `<main><h1>Calm</h1><p>Nothing happens here.</p>${hub}</main>`,
+  '/v2/stuck/wedge-start': `<main><h1>Wedged start</h1><p>Loads, then never answers again.</p>
+    <script>addEventListener('load', function () { setTimeout(function () { for (;;) {} }, 0); });</script></main>`,
   '/v2/stuck/long-text': `<main><h1>Long text</h1><pre style="white-space:pre;margin:0;font:18px/18px monospace">${longText}</pre></main>`,
 };

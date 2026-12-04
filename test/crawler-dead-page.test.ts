@@ -7,21 +7,22 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Page } from 'playwright';
+import { chromium, type Browser, type Page } from 'playwright';
 import { buildConfig, type CrawlConfig } from '../src/config.ts';
 import { Crawler, PAGE_STEP_TIMEOUT_MS, type CrawlOptions } from '../src/crawler.ts';
 import { assertResumableCheckpoint, type CheckpointV2 } from '../src/crawl/frontier.ts';
-import { isOrphaned, listQueue, runWorker } from '../src/crawl/queue.ts';
+import { isOrphaned, listQueue, ORPHAN_HEARTBEAT_SEC, probeAppVersion, ProbeCutError, runWorker } from '../src/crawl/queue.ts';
 import { queueAdd } from '../src/cli/queue.ts';
-import { captureState, FULL_PAGE_TEXT_BLOCK_MAX_PX } from '../src/crawl/screenshot.ts';
+import { captureState } from '../src/crawl/screenshot.ts';
 import { cancelJob, newJobStatus, writeJobStatus, type JobStatus } from '../src/jobs.ts';
 import { loadJobIn } from '../src/read/queue.ts';
 import type { Graph } from '../src/model.ts';
 import { startFixture, type Fixture } from './fixtures/server.ts';
+import { scanUnboundedCalls } from './unbounded-calls.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const made: string[] = [];
@@ -85,6 +86,64 @@ function whenRequested(path: string): Promise<number> {
       return prev?.(hit);
     };
   });
+}
+
+/** /proc/<pid>/stat: state and parent pid; null when the process is gone. */
+function procStat(pid: number): { state: string; ppid: number } | null {
+  try {
+    const raw = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const rest = raw.slice(raw.lastIndexOf(')') + 2).split(' ');
+    return { state: rest[0], ppid: Number(rest[1]) };
+  } catch {
+    return null;
+  }
+}
+
+/** True while `pid` exists and is not a zombie. */
+function alive(pid: number): boolean {
+  const st = procStat(pid);
+  return st !== null && st.state !== 'Z' && st.state !== 'X';
+}
+
+/** Every live descendant of `root` (read from /proc, by parent pid: never by name). */
+function descendants(root: number): number[] {
+  const parent = new Map<number, number>();
+  for (const n of readdirSync('/proc')) {
+    if (!/^\d+$/.test(n)) continue;
+    const st = procStat(Number(n));
+    if (st && st.state !== 'Z' && st.state !== 'X') parent.set(Number(n), st.ppid);
+  }
+  const out: number[] = [];
+  for (const pid of parent.keys()) {
+    for (let p = parent.get(pid); p !== undefined && p > 1; p = parent.get(p)) {
+      if (p === root) {
+        out.push(pid);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/** Waits until none of `pids` is alive, at most `ms`; returns those still alive. */
+async function goneWithin(pids: number[], ms: number): Promise<number[]> {
+  const until = Date.now() + ms;
+  for (;;) {
+    const left = pids.filter(alive);
+    if (left.length === 0 || Date.now() > until) return left;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+/** The pid of a browser's main process, as the browser reports it (SystemInfo.getProcessInfo). */
+async function browserProcess(browser: Browser): Promise<number> {
+  const s = await browser.newBrowserCDPSession();
+  try {
+    const info = (await s.send('SystemInfo.getProcessInfo' as never)) as { processInfo: { type: string; id: number }[] };
+    return info.processInfo.find((x) => x.type === 'browser')!.id;
+  } finally {
+    await s.detach().catch(() => {});
+  }
 }
 
 // ---------- a renderer that dies ----------
@@ -215,6 +274,49 @@ test('the session limit ends a session stuck in a page step promptly, resumably'
   assert.ok(!lines.some((l) => /session-end check failed/.test(l)), lines.join('\n'));
 });
 
+test('review, finding 4: when the session limit cuts a step, the session-end app version check still runs, on a fresh page', { timeout: 120_000 }, async () => {
+  const dir = tmp('limit-check');
+  const lines: string[] = [];
+  // From the hub: the hub, the Freezer and Calm are recorded, the Freezer is explored and wedges, and
+  // the limit passes during that stuck collect. Only the start page carries the app version, so the
+  // states after it are unconfirmed and the session-end check is due.
+  let skew = 0;
+  let froze = 0;
+  const startHits: number[] = [];
+  const prev = fx.onRequest;
+  fx.onRequest = (hit) => {
+    if (hit.path === '/v2/stuck/') startHits.push(Date.now());
+    if (hit.path === '/v2/stuck/froze' && froze === 0) {
+      froze = Date.now();
+      setTimeout(() => { skew = 3_600_000; }, 1000);
+    }
+    return prev?.(hit);
+  };
+  fx.appVersionOnlyAt = ['/v2/stuck/'];
+  let result: Awaited<ReturnType<Crawler['run']>>;
+  try {
+    result = await new Crawler({
+      ...full, config: cfgFor(dir, 'v2/stuck/'), sessionLimitSec: 600, now: () => Date.now() + skew,
+      log: (m) => lines.push(`${new Date().toISOString().slice(11, 23)} ${m}`),
+    }).run();
+  } finally {
+    fx.onRequest = prev;
+    fx.appVersionOnlyAt = null;
+  }
+  const { graph, runDir } = result;
+  const startAfter = startHits.find((t) => t > froze) ?? 0;
+  assert.ok(froze > 0, `the Freezer froze\n${lines.join('\n')}`);
+  assert.equal(graph.snapshot.status, 'interrupted');
+  assert.match(graph.snapshot.stopReason ?? '', /^session limit 600s/);
+  assert.ok(graph.states.length >= 2, lines.join('\n'));
+  assert.ok(!lines.some((l) => /session-end check is skipped/.test(l)), lines.join('\n'));
+  assert.ok(lines.some((l) => /the session-end check runs on a fresh page/.test(l)), lines.join('\n'));
+  assert.ok(startAfter > froze, `the start page was loaded again for the check\n${lines.join('\n')}`);
+  assert.ok(!lines.some((l) => /session-end check failed/.test(l)), lines.join('\n'));
+  assert.deepEqual((graph.snapshot.stats.pageTimeoutLog ?? []).filter((x) => x.cause === 'closed'), [], 'nothing recorded as closed');
+  assertResumableCheckpoint(cpOf(runDir), 'checkpoint.json');
+});
+
 test('a stop request ends a session stuck in a page step promptly, resumably', { timeout: 120_000 }, async () => {
   const dir = tmp('stop');
   const lines: string[] = [];
@@ -254,51 +356,137 @@ test('recovery that fails ends the chunk interrupted with the reason and a valid
   assert.ok(cp.frontier.entries.some((e) => e.stateId === byRoute(graph, '/v2/stuck/freezer')!.id), 'the Freezer stays queued');
 });
 
-// ---------- the screenshot of a very tall run of text ----------
+// ---------- the screenshot of a very tall page (review, finding 3) ----------
 
-test('a page holding one text node taller than FULL_PAGE_TEXT_BLOCK_MAX_PX is shot at viewport height, never full page; scrolled away from its top it gets no image', { timeout: 120_000 }, async () => {
+test('review, finding 3: a page holding one very tall text node is shot full page, scrolled or not, with no note', { timeout: 120_000 }, async () => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
     await page.goto(`${fx.url}v2/stuck/long-text`);
     const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
-    assert.ok(pageHeight > FULL_PAGE_TEXT_BLOCK_MAX_PX + 5000, `the page is ${pageHeight} px tall`);
+    assert.ok(pageHeight > 25_000, `the page is ${pageHeight} px tall`);
     const dir = tmp('shots');
     const notes: string[] = [];
-    const t0 = Date.now();
-    const shot = await captureState(page, { dir, stateId: 'long', pageHeight, maxHeightPx: 32000, masks: [], onNote: (n) => notes.push(n) });
-    assert.ok(Date.now() - t0 < 15_000, `took ${Date.now() - t0} ms`);
-    assert.equal(shot.height, 900, 'cut at the viewport height');
+    let timedOut = 0;
+    const shot = await captureState(page, { dir, stateId: 'long', pageHeight, maxHeightPx: 32000, masks: [], onNote: (n) => notes.push(n), onFullPageTimeout: () => { timedOut++; } });
+    assert.equal(shot.height, pageHeight, 'the whole page');
+    assert.equal(shot.width, 1440);
+    assert.equal(shot.format, 'png', 'the format follows pageHeight');
+    assert.deepEqual(notes, []);
+    assert.equal(timedOut, 0);
+    // Scrolled away from its top: still the whole document, from its top-left corner.
+    await page.evaluate(() => window.scrollTo(0, 500));
+    const scrolled = await captureState(page, { dir, stateId: 'scrolled', pageHeight, maxHeightPx: 32000, masks: [] });
+    assert.equal(scrolled.height, pageHeight);
+    assert.equal(scrolled.scrollY, 500);
+    assert.deepEqual(readdirSync(dir).sort(), ['long.png', 'scrolled.png']);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('review, finding 3: a full-page shot that times out is followed by a viewport-height shot with a note; scrolled away from its top, by none', { timeout: 120_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    await page.goto(`${fx.url}v2/stuck/long-text`);
+    const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+    const dir = tmp('shots-fallback');
+    const notes: string[] = [];
+    const timeouts: unknown[] = [];
+    // A 1 ms full-page timeout: Playwright gives up before the capture, as it would on a capture that grinds.
+    const shot = await captureState(page, { dir, stateId: 'long', pageHeight, maxHeightPx: 32000, masks: [], timeoutMs: 1, onNote: (n) => notes.push(n), onFullPageTimeout: (e) => timeouts.push(e) });
+    assert.equal(timeouts.length, 1);
+    assert.equal((timeouts[0] as Error).name, 'TimeoutError');
+    assert.equal(shot.height, 900, 'viewport height');
     assert.equal(shot.width, 1440);
     assert.equal(shot.format, 'png', 'the format still follows pageHeight');
     assert.equal(shot.kind, 'full-page');
     assert.ok(shot.height < pageHeight, 'the cut is derivable: height < pageHeight');
-    assert.equal(notes.length, 1);
-    assert.match(notes[0], /^shot at viewport height: the page holds a \d+ px run of text, above the 16000 px a full-page shot may hold$/);
+    assert.deepEqual(notes, ['shot at viewport height: the full-page shot did not finish within 0 s']);
     await page.evaluate(() => window.scrollTo(0, 500));
-    await assert.rejects(captureState(page, { dir, stateId: 'scrolled', pageHeight, maxHeightPx: 32000, masks: [] }), /too tall for a full-page shot, and is scrolled away from its top/);
+    await assert.rejects(captureState(page, { dir, stateId: 'scrolled', pageHeight, maxHeightPx: 32000, masks: [], timeoutMs: 1 }), (e: Error) => e.name === 'TimeoutError');
     assert.deepEqual(readdirSync(dir).sort(), ['long.png']);
   } finally {
     await browser.close();
   }
 });
 
-test('a crawled page holding a run of text taller than FULL_PAGE_TEXT_BLOCK_MAX_PX is recorded with a viewport-height image and a note saying so', { timeout: 120_000 }, async () => {
+test('review, finding 3: a crawled page holding a very tall run of text gets its full-page image and no note', { timeout: 120_000 }, async () => {
   const dir = tmp('long');
   const { graph } = await new Crawler({ ...full, config: cfgFor(dir, 'v2/stuck/long-text'), log: () => {} }).run();
   assert.equal(graph.snapshot.status, 'complete', `${graph.snapshot.status}: ${graph.snapshot.stopReason}`);
   const st = byRoute(graph, '/v2/stuck/long-text')!;
   assert.ok(st.screenshot, 'it has an image');
-  assert.equal(st.screenshot.height, 900);
-  assert.ok(st.screenshot.height < st.pageHeight, 'derivably cut');
-  assert.match(st.screenshotNote ?? '', /^shot at viewport height: /);
+  assert.equal(st.screenshot.height, st.pageHeight, 'the whole page');
+  assert.equal(st.screenshotNote, undefined);
   assert.deepEqual(graph.snapshot.stats.pageTimeoutLog ?? [], []);
 });
 
-test('no page call in the crawler is awaited outside the step bound', () => {
-  const src = readFileSync(join(REPO, 'src/crawler.ts'), 'utf8');
-  const raw = src.split('\n').map((l, i) => [i + 1, l] as const).filter(([, l]) => /await (this\.page|this\.cdp|page|p|h|el|popup)!?\.(?!isClosed)/.test(l));
-  assert.deepEqual(raw, [], 'every page, element or page-session call goes through bounded()');
+test('review, finding 3: a crawled page whose full-page shot times out keeps a viewport-height image with a note, and the timeout is recorded', { timeout: 120_000 }, async () => {
+  const dir = tmp('long-timeout');
+  const lines: string[] = [];
+  const { graph } = await new Crawler({ ...full, config: cfgFor(dir, 'v2/stuck/long-text'), captureTimeoutMs: 1, log: (m) => lines.push(m) }).run();
+  assert.equal(graph.snapshot.status, 'complete', `${graph.snapshot.status}: ${graph.snapshot.stopReason}\n${lines.join('\n')}`);
+  const st = byRoute(graph, '/v2/stuck/long-text')!;
+  assert.ok(st.screenshot, `it has an image\n${lines.join('\n')}`);
+  assert.equal(st.screenshot.height, 900);
+  assert.ok(st.screenshot.height < st.pageHeight);
+  assert.match(st.screenshotNote ?? '', /^shot at viewport height: the full-page shot did not finish within /);
+  const log = graph.snapshot.stats.pageTimeoutLog ?? [];
+  assert.deepEqual(log.map((x) => [x.kind, x.stateId]), [['screenshot', st.id]], JSON.stringify(log));
+  assert.ok(lines.some((l) => l.includes('~ fresh page (after a screenshot timeout)')), lines.join('\n'));
+});
+
+// ---------- a browser that does not close (review, finding 5) ----------
+
+test('review, finding 5: a browser that does not close in time is logged and its process killed, and it is gone', { timeout: 120_000 }, async () => {
+  const dir = tmp('close-kill');
+  const lines: string[] = [];
+  let pid = 0;
+  let c: Crawler;
+  try {
+    c = new Crawler({
+      ...full, config: cfgFor(dir, 'v2/stuck/', calmOnly), browserCloseWaitMs: 2000, log: (m) => lines.push(`${new Date().toISOString().slice(11, 23)} ${m}`),
+      testHooks: {
+        // The browser freezes (SIGSTOP: it answers nothing, a close included), and the session is asked to stop.
+        'before-perform': async (page) => {
+          if (pid !== 0) return;
+          pid = await browserProcess(page.context().browser()!);
+          assert.equal(procStat(pid)?.ppid, process.pid, 'the browser is this process\'s child');
+          process.kill(pid, 'SIGSTOP');
+          c.requestStop();
+        },
+      },
+    });
+    const t0 = Date.now();
+    const { graph } = await c.run();
+    assert.ok(pid > 0, 'the browser was frozen');
+    assert.ok(Date.now() - t0 < 60_000);
+    assert.equal(graph.snapshot.status, 'interrupted');
+    assert.deepEqual(await goneWithin([pid], 2000), [], `the browser process is gone\n${lines.join('\n')}`);
+    assert.ok(lines.some((l) => l.endsWith(`! the browser did not close within 2 s: its process ${pid} was killed and is gone`)), lines.join('\n'));
+  } finally {
+    if (pid > 0 && alive(pid)) process.kill(-pid, 'SIGKILL'); // only on failure: the browser this test froze
+  }
+});
+
+// ---------- no unbounded page call (review, finding 6) ----------
+
+/** Modules with Playwright calls that never run during a crawl session or a queue cycle. */
+const OUTSIDE_SESSION: Record<string, string> = {
+  'src/contrast.ts': 'the contrast pass (`ariadne contrast`), its own command',
+  'src/crawl/breakpoints.ts': 'breakpoint detection, when a crawl set is created (before any session)',
+};
+
+test('review, finding 6: no Playwright call in a module a session or a queue cycle uses is outside a bound', () => {
+  const r = scanUnboundedCalls(REPO);
+  // Every module that calls Playwright is either checked or named here with why it is not.
+  const session = r.touching.filter((f) => !Object.hasOwn(OUTSIDE_SESSION, f));
+  for (const f of ['src/crawler.ts', 'src/crawl/screenshot.ts', 'src/crawl/queue.ts', 'src/crawl/probe-browser.ts']) assert.ok(session.includes(f), `${f} is scanned`);
+  const found = r.unbounded.filter((u) => !Object.hasOwn(OUTSIDE_SESSION, u.file));
+  assert.deepEqual(found.map((u) => `${u.file}:${u.line} ${u.text}`), [], 'each is raced against a bound (bounded, guard, step, withTimeout), runs in a handler, is discarded with void, or says why it cannot hang (unbounded-ok)');
+  for (const j of r.justified) assert.ok(j.reason.length >= 20, `${j.file}:${j.line}: a justification says why ("${j.reason}")`);
 });
 
 // ---------- the run queue ----------
@@ -310,10 +498,10 @@ function newHome(): string {
   return h;
 }
 
-async function addJob(start: string): Promise<{ id: string; out: string }> {
+async function addJob(start: string, over: Record<string, unknown> = {}): Promise<{ id: string; out: string }> {
   const out = tmp('runs');
   const cfg = join(tmp('cfg'), 'fixture.json');
-  writeFileSync(cfg, JSON.stringify(cfgInput(out, start)));
+  writeFileSync(cfg, JSON.stringify(cfgInput(out, start, over)));
   const r = await queueAdd(['--config', cfg, '--viewports', 'desktop', '--mode', 'full', '--session-limit', '600', '--json']);
   assert.equal(r.exit, 0, JSON.stringify(r.env));
   return { id: r.env.jobId!, out };
@@ -326,12 +514,13 @@ async function deadPid(): Promise<number> {
   return child.pid!;
 }
 
-test('a crawl-set-chunk job left running by a dead worker is marked failed at once when the queue is listed', async () => {
+test('a crawl-set-chunk job left running by a dead worker is marked failed when the queue is listed, once its heartbeat is ORPHAN_HEARTBEAT_SEC old', async () => {
   const home = newHome();
   const { id } = await addJob('v2/stuck/');
   const pid = await deadPid();
   const now = new Date().toISOString();
-  writeJobStatus({ ...loadJobIn(home, id)!, state: 'running', pid, startedAt: now, heartbeatAt: now });
+  const old = new Date(Date.now() - (ORPHAN_HEARTBEAT_SEC + 1) * 1000).toISOString();
+  writeJobStatus({ ...loadJobIn(home, id)!, state: 'running', pid, startedAt: old, heartbeatAt: old });
   assert.equal(isOrphaned(loadJobIn(home, id)!), true);
   const row = listQueue().find((e) => e.status.id === id)!;
   assert.equal(row.status.state, 'failed');
@@ -340,6 +529,21 @@ test('a crawl-set-chunk job left running by a dead worker is marked failed at on
   // A job whose worker is alive is left alone.
   const live: JobStatus = { ...newJobStatus('20261203T000000Z-live', 'crawl-set-chunk'), state: 'running', pid: process.pid, startedAt: now, heartbeatAt: now };
   assert.equal(isOrphaned(live), false);
+});
+
+test('review, finding 7a: a running job whose pid looks dead but whose heartbeat is fresh (a worker in another pid namespace) is left running by `queue list`', async () => {
+  const home = newHome();
+  const { id } = await addJob('v2/stuck/');
+  // As `queue list` sees it from another pid namespace: the worker's pid does not exist here, and the
+  // worker beat a second ago.
+  const pid = await deadPid();
+  const beat = new Date(Date.now() - 1000).toISOString();
+  writeJobStatus({ ...loadJobIn(home, id)!, state: 'running', pid, startedAt: beat, heartbeatAt: beat });
+  assert.equal(isOrphaned(loadJobIn(home, id)!), false);
+  const row = listQueue().find((e) => e.status.id === id)!;
+  assert.equal(row.status.state, 'running');
+  assert.equal(row.status.error, null);
+  assert.equal(loadJobIn(home, id)!.state, 'running', 'nothing written');
 });
 
 test('a worker that starts marks every queued-kind job still running failed, whatever its heartbeat or pid, and logs it', async () => {
@@ -416,3 +620,116 @@ test('SIGTERM ends a `queue run` worker stuck in a page step promptly: the proce
   assertResumableCheckpoint(cp, 'checkpoint.json');
   assert.equal(cp.graph.snapshot.status, 'interrupted');
 });
+
+// ---------- the queue's version probe (review, finding 1) ----------
+
+test('review, finding 1: the version probe on a start page that never settles is cut at its step bound; the version is unknown and no probe browser is left', { timeout: 120_000 }, async () => {
+  const cfg = cfgFor(tmp('probe-out'), 'v2/stuck/wedge-start');
+  const before = new Set(descendants(process.pid));
+  const lines: string[] = [];
+  const t0 = Date.now();
+  // Before the fix the version read was never answered and this never returned.
+  const probe = probeAppVersion(cfg, { width: 1440, height: 900 }, (m) => lines.push(m), () => false, { stepMs: 2000 });
+  const out = await Promise.race([probe.then(() => 'returned', (e: unknown) => e), new Promise((r) => setTimeout(() => r('hung'), 45_000))]);
+  assert.notEqual(out, 'hung', `the probe was still running 45 s later\n${lines.join('\n')}`);
+  assert.ok(out instanceof ProbeCutError, `${String(out)}\n${lines.join('\n')}`);
+  assert.equal(out.why, 'stuck');
+  assert.match(out.message, /^the app version probe's version read did not settle within 2 s$/);
+  assert.ok(Date.now() - t0 < 30_000, `took ${Date.now() - t0} ms`);
+  assert.ok(lines.some((l) => /the version is unknown$/.test(l)), lines.join('\n'));
+  const left = await goneWithin(descendants(process.pid).filter((p) => !before.has(p)), 10_000);
+  assert.deepEqual(left, [], 'no probe browser process is left');
+});
+
+test('review, finding 1: a cancel during the version probe of a start page that never settles ends the cycle promptly; the job ends cancelled, no browser left', { timeout: 180_000 }, async () => {
+  const home = newHome();
+  const { id } = await addJob('v2/stuck/wedge-start');
+  const before = new Set(descendants(process.pid));
+  const lines: string[] = [];
+  let asked = 0;
+  // The probe's goto loads the page; 1.5 s later its version read is long under way and unanswered.
+  void whenRequested('/v2/stuck/wedge-start').then(() => setTimeout(() => { asked = Date.now(); cancelJob(loadJobIn(home, id)!); }, 1500));
+  // The default probe (no detectAppVersion override): the worker's own.
+  const r = await Promise.race([
+    runWorker({ heartbeatMs: 250, log: (m) => lines.push(m) }),
+    new Promise<'hung'>((res) => setTimeout(() => res('hung'), 60_000)),
+  ]);
+  assert.notEqual(r, 'hung', `the worker was still running 60 s later\n${lines.join('\n')}`);
+  assert.ok(asked > 0, 'the start page was loaded');
+  const took = Date.now() - asked;
+  assert.ok(took < 5000, `the cycle ended ${took} ms after the cancel`);
+  assert.deepEqual((r as Awaited<ReturnType<typeof runWorker>>).cycles.map((c) => c.state), ['cancelled']);
+  assert.equal(loadJobIn(home, id)!.state, 'cancelled');
+  assert.deepEqual(await goneWithin(descendants(process.pid).filter((p) => !before.has(p)), 10_000), [], 'no browser process is left');
+});
+
+test('review, finding 1: under queue.appVersionChange "refuse" a version that could not be read is not taken as unchanged: the chunk is not run, the job backs off, and fails after MAX_STALLS', async () => {
+  const home = newHome();
+  const { id } = await addJob('v2/stuck/', { queue: { minFreeBytes: 1024 * 1024, appVersionChange: 'refuse' } });
+  // The member's previous chunk ran on fixture-1.
+  writeJobStatus({ ...loadJobIn(home, id)!, appVersion: { members: { desktop: 'fixture-1' }, change: null } });
+  let crawled = 0;
+  const lines: string[] = [];
+  const opts = {
+    log: (m: string) => lines.push(m), maxCycles: 1, stallBackoffMs: 1,
+    detectAppVersion: async () => { throw new ProbeCutError('stuck', "the app version probe's version read did not settle within 60 s"); },
+    deps: { crawl: async () => { crawled++; throw new Error('the chunk must not run'); } },
+  };
+  await runWorker(opts);
+  let st = loadJobIn(home, id)!;
+  assert.equal(crawled, 0, 'the chunk was not run');
+  assert.equal(st.state, 'queued', JSON.stringify(st));
+  assert.equal(st.backoff?.stalls, 1);
+  assert.deepEqual(st.appVersion, { members: { desktop: 'fixture-1' }, change: null }, 'the member keeps its version');
+  const jobLog = readFileSync(join(home, 'jobs', `${id}.log`), 'utf8');
+  assert.match(jobLog, /app version of member desktop could not be read \(the app version probe's version read did not settle within 60 s\); queue\.appVersionChange is "refuse": chunk not run; tried again in \d+ s/);
+  for (let i = 0; i < 3 && st.state === 'queued'; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+    await runWorker(opts);
+    st = loadJobIn(home, id)!;
+  }
+  assert.equal(crawled, 0);
+  assert.equal(st.state, 'failed');
+  assert.equal(st.error?.code, 'internal');
+  assert.match(st.error?.message ?? '', /could not be read .*chunk not run \(3 cycles in a row\)$/);
+});
+
+// ---------- signals (review, finding 2) ----------
+
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGKILL'] as const) {
+  test(`review, finding 2: ${sig} to a \`queue run\` worker stuck in a page step leaves no browser process behind${sig === 'SIGKILL' ? '' : ', the job queued and nothing recorded as a page that closed by itself'}`, { timeout: 180_000 }, async () => {
+    const home = newHome();
+    const { id, out } = await addJob('v2/stuck/freezer');
+    const env: NodeJS.ProcessEnv = { ...process.env, ARIADNE_HOME: home };
+    delete env.NODE_TEST_CONTEXT;
+    const child = spawn(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'queue', 'run'], { cwd: REPO, env });
+    let err = '';
+    child.stderr.on('data', (d) => { err += d; });
+    const exited = new Promise<number | null>((r) => child.on('exit', (code) => r(code)));
+    try {
+      await whenRequested('/v2/stuck/froze');
+      await new Promise((r) => setTimeout(r, 1000));
+      // Everything the worker started (the crawler's browser and its helpers), by parent pid.
+      const tree = descendants(child.pid!);
+      assert.ok(tree.length > 0, 'the worker runs a browser');
+      child.kill(sig);
+      const code = await Promise.race([exited, new Promise<'alive'>((r) => setTimeout(() => r('alive'), 30_000))]);
+      assert.notEqual(code, 'alive', `the worker was still up 30 s after ${sig}\n${err}`);
+      assert.deepEqual(await goneWithin(tree, 10_000), [], `no process the worker started is left after ${sig}`);
+      if (sig === 'SIGKILL') return;
+      assert.equal(code, 0, err);
+      const st = loadJobIn(home, id)!;
+      assert.equal(st.state, 'queued', JSON.stringify(st));
+      assert.equal(st.pid, null);
+      const runDir = st.lastRunDir ?? join(out, readdirSync(out).find((n) => n.startsWith('fixture-'))!);
+      const cp = cpOf(runDir);
+      assertResumableCheckpoint(cp, 'checkpoint.json');
+      assert.equal(cp.graph.snapshot.status, 'interrupted');
+      assert.deepEqual(cp.graph.snapshot.stats.pageTimeoutLog ?? [], [], 'no page timeout recorded under the signal');
+      const jobLog = readFileSync(join(home, 'jobs', `${id}.log`), 'utf8');
+      assert.ok(!/closed by itself/.test(jobLog), jobLog);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    }
+  });
+}

@@ -33,16 +33,16 @@ export const CAPTURE_TIMEOUT_MS = 30_000;
 export const CAPTURE_STEP_TIMEOUT_MS = 60_000;
 
 /**
- * The tallest single run of text a full-page shot may contain (dead-page triage, 2026-12-03). For a
- * full-page shot Chromium enlarges the view to the whole document (`captureBeyondViewport`), and a
- * document holding one very tall text node is then laid out and painted at a cost that has nothing to
- * do with the clip: at 768 px wide a text/plain page of 18,026 px took 0.7 s, one of 20,726 px over 20 s,
- * and flayr's 109,250 px /docs/ai-assistants.md 232 s whether the clip was 32,000 or 2,000 px high
- * (the same clip through a bare DevTools capture, nothing else changed in the page, took 1.2 s; an HTML
- * page of 204,008 px in short paragraphs 2.1 s). The renderer keeps grinding after the 30 s capture
- * timeout. Such a page is shot at viewport height instead (see captureState).
+ * Review of the dead-page change (finding 3): the timeout of the viewport-height shot taken after a
+ * full-page shot timed out. A full-page shot makes Chromium lay out the whole document at once
+ * (captureBeyondViewport); measured on dragon on 2026-12-03, pages of 27,000 to 60,000 px of text shot
+ * full page in 1.4 to 4 s inside the crawler's own context, while in a plain Playwright page at 768 or
+ * 1440 px wrapped text over about 45,000 px did not finish within 30 to 60 s, whether it was one text
+ * node, highlighted spans or <br> lines (and flayr's 109,250 px /docs/ai-assistants.md, a text/plain
+ * page, took 232 s at 768 px). No rule on the page's shape predicts which; so every page is shot full
+ * page under its timeout first, and only a shot that times out gets this second, viewport-height try.
  */
-export const FULL_PAGE_TEXT_BLOCK_MAX_PX = 16_000;
+export const FALLBACK_SHOT_TIMEOUT_MS = 10_000;
 
 /**
  * Masked in every frame of every shot, open shadow roots included, whatever the config says
@@ -84,16 +84,22 @@ export interface CaptureOptions {
   timeoutMs?: number;
   /** The bound on every other call of the capture (default CAPTURE_STEP_TIMEOUT_MS). */
   stepTimeoutMs?: number;
-  /** Override FULL_PAGE_TEXT_BLOCK_MAX_PX (tests: Infinity keeps the full-page shot of a long read, to time it out). */
-  textBlockMaxPx?: number;
+  /** The viewport-height shot's timeout after a full-page shot timed out (default FALLBACK_SHOT_TIMEOUT_MS; tests). */
+  fallbackTimeoutMs?: number;
   /**
    * Aborted by a caller that gave up on the capture: nothing is written after that, and the capture
    * throws at its next step. A capture the crawler abandoned can therefore never leave an image behind
    * for a state it recorded without one.
    */
   signal?: AbortSignal;
-  /** Told why the image covers less than it would have (the viewport-height shot of a page with a very tall text block). */
+  /** Told why the image covers less than it would have: the full-page shot timed out and a viewport-height shot was taken instead. */
   onNote?: (note: string) => void;
+  /**
+   * Told when the full-page shot timed out (Playwright's timeout, or its step bound), before the
+   * viewport-height shot is tried. The crawler records it as a screenshot timeout (t-042) whether or
+   * not that second shot works: the timed-out capture may still be running in the renderer.
+   */
+  onFullPageTimeout?: (e: unknown) => void;
   /** Test seam (dead-page triage): runs between the shot and the mask check after it. */
   afterShot?: () => Promise<void> | void;
 }
@@ -194,6 +200,7 @@ export function imageSize(buf: Uint8Array): { format: 'webp' | 'png'; width: num
  * Describes the element about to be filled, so that later shots of its document can mask it.
  * Read-only. The function runs in the page: it must stay one arrow function with no named inner
  * function, because tsx would wrap a named one in a helper that does not exist in the page.
+ * unbounded-ok: its one caller bounds it (Crawler.perform, bounded('action')).
  */
 export async function typedField(el: ElementHandle<Element>): Promise<TypedField> {
   return el.evaluate((node) => {
@@ -323,7 +330,10 @@ function mainDocumentOf(state: string): unknown {
   return (JSON.parse(state) as { doc?: unknown }[])[0]?.doc;
 }
 
-/** Of `selectors`, those the browser's CSS parser rejects. Read-only; works on any page, about:blank included. */
+/**
+ * Of `selectors`, those the browser's CSS parser rejects. Read-only; works on any page, about:blank included.
+ * unbounded-ok: its one caller bounds it (Crawler.launchLayers, bounded('selector check')).
+ */
 export async function cssRejectedByBrowser(page: Page, selectors: string[]): Promise<string[]> {
   if (selectors.length === 0) return [];
   const facts = (await page.evaluate(pageFactsSrc(selectors))) as { invalid?: unknown };
@@ -331,43 +341,22 @@ export async function cssRejectedByBrowser(page: Page, selectors: string[]): Pro
   return facts.invalid as string[];
 }
 
-/** Text nodes measured for the tallest run of text (pageFactsSrc); a page with more is measured on its first ones. */
-const TEXT_NODES_MEASURED_MAX = 20_000;
-
 /**
- * Scroll position, document identity, the viewport, the height of the tallest single text node (its
- * own line boxes, through a Range: FULL_PAGE_TEXT_BLOCK_MAX_PX) and, of the given selectors, those the
- * browser's CSS parser rejects. Read-only: the parse runs against an empty fragment, and a Range only
- * reads layout, so nothing in the page is touched.
+ * Scroll position, document identity, the viewport and, of the given selectors, those the browser's CSS
+ * parser rejects. Read-only: the parse runs against an empty fragment, so nothing in the page is touched.
  */
 function pageFactsSrc(selectors: string[]): string {
-  return `((sels, maxNodes) => {
+  return `((sels) => {
     const probe = document.createDocumentFragment();
-    let tallText = 0;
-    const root = document.body || document.documentElement;
-    if (root) {
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      const range = document.createRange();
-      let n = 0;
-      for (let node = walker.nextNode(); node && n < maxNodes; node = walker.nextNode()) {
-        if (!node.nodeValue || node.nodeValue.length < 200) continue;
-        n++;
-        range.selectNodeContents(node);
-        const h = range.getBoundingClientRect().height;
-        if (h > tallText) tallText = h;
-      }
-      range.detach();
-    }
     return {
       scrollX: window.scrollX,
       scrollY: window.scrollY,
       doc: performance.timeOrigin,
       viewportWidth: window.innerWidth,
       viewportHeight: window.innerHeight,
-      tallText: Math.round(tallText),
       invalid: sels.filter((s) => { try { probe.querySelector(s); return false; } catch (e) { return true; } }),
     };
-  })(${JSON.stringify(selectors)}, ${TEXT_NODES_MEASURED_MAX})`;
+  })(${JSON.stringify(selectors)})`;
 }
 
 /**
@@ -375,8 +364,11 @@ function pageFactsSrc(selectors: string[]): string {
  * is above the WebP limit, and returns the Screenshot record. The image covers the document from
  * its top-left corner, at most `maxHeightPx` high and WEBP_MAX_PX wide.
  *
- * A page holding a run of text taller than FULL_PAGE_TEXT_BLOCK_MAX_PX is shot at viewport height
- * instead (onNote says so), and only when it is scrolled to its top.
+ * A full-page shot that times out is told to onFullPageTimeout and followed by one viewport-height
+ * shot (FALLBACK_SHOT_TIMEOUT_MS), only when the page is scrolled to its top: the image must start at
+ * the document's top-left corner. onNote says so. A page that died during the shot gets no second try
+ * here: its document is gone, and the masks were resolved on it (the crawler records the state without
+ * an image and with a note).
  *
  * Throws, leaving no image for the state, when a mask selector is not plain CSS, a mask locator
  * throws, an element that must be masked is inside a closed shadow root, a frame, a document or a
@@ -401,7 +393,7 @@ export async function captureState(page: Page, opts: CaptureOptions): Promise<Sc
       if (why) throw new Error(`mask selector ${JSON.stringify(s)} is not plain CSS: ${why}`);
     }
     const facts = (await guard('page facts read', () => page.evaluate(pageFactsSrc([...opts.masks, ...allTyped])))) as {
-      scrollX: number; scrollY: number; doc: number; viewportWidth: number; viewportHeight: number; tallText: number; invalid: string[];
+      scrollX: number; scrollY: number; doc: number; viewportWidth: number; viewportHeight: number; invalid: string[];
     };
     if (!Array.isArray(facts.invalid)) throw new Error('the page did not report on the mask selectors');
     if (facts.invalid.length > 0) throw new Error(`mask selector ${JSON.stringify(facts.invalid[0])} is not plain CSS: the browser does not parse it`);
@@ -421,31 +413,38 @@ export async function captureState(page: Page, opts: CaptureOptions): Promise<Sc
     const before = await maskState(page, mask, [...ALWAYS_MASK, ...added], guard);
 
     const format = opts.pageHeight > WEBP_MAX_PX ? 'png' : 'webp';
-    // A page holding one very tall run of text is shot at viewport height, never full page: what a
-    // full-page shot asks of the browser there grows with the document, not with the clip
-    // (FULL_PAGE_TEXT_BLOCK_MAX_PX). The image still starts at the document's top-left corner, so a
-    // page scrolled away from it gets no image. The cut is derivable as before (height < pageHeight).
-    const textMax = opts.textBlockMaxPx ?? FULL_PAGE_TEXT_BLOCK_MAX_PX;
-    const viewportOnly = facts.tallText > textMax;
-    if (viewportOnly && (facts.scrollX !== 0 || facts.scrollY !== 0)) {
-      throw new Error(`the page holds a ${facts.tallText} px run of text, too tall for a full-page shot, and is scrolled away from its top`);
-    }
-    const height = Math.max(1, Math.min(Math.round(opts.pageHeight), opts.maxHeightPx, viewportOnly ? facts.viewportHeight : Infinity));
+    const height = Math.max(1, Math.min(Math.round(opts.pageHeight), opts.maxHeightPx));
     const shotMs = opts.timeoutMs ?? CAPTURE_TIMEOUT_MS;
-    const buf = await guard('screenshot', () => page.screenshot({
+    const shoot = (what: string, fullPage: boolean, clip: { width: number; height: number }, timeout: number): Promise<Buffer> => guard(what, () => page.screenshot({
       type: format,
       ...(format === 'webp' ? { quality: 100 } : {}),
       scale: 'css',
       animations: 'disabled',
-      fullPage: !viewportOnly,
+      fullPage,
       // In document coordinates (the viewport's, for a viewport-height shot of an unscrolled page).
       // Playwright trims the clip to the page (or the viewport), so this only ever cuts.
-      clip: { x: 0, y: 0, width: viewportOnly ? facts.viewportWidth : WEBP_MAX_PX, height },
+      clip: { x: 0, y: 0, ...clip },
       mask,
       maskColor: MASK_COLOR,
-      timeout: shotMs,
-    }), shotMs + 5000);
-    if (viewportOnly) opts.onNote?.(`shot at viewport height: the page holds a ${facts.tallText} px run of text, above the ${textMax} px a full-page shot may hold`);
+      timeout,
+    }), timeout + 5000);
+    let buf: Buffer;
+    let note: string | null = null;
+    try {
+      buf = await shoot('screenshot', true, { width: WEBP_MAX_PX, height }, shotMs);
+    } catch (e) {
+      // Only a shot that ran out of time gets the second try (review, finding 3): Playwright's own
+      // timeout, or the step bound around it. A dead page, an abandoned capture or any other failure
+      // is passed on. So is a page scrolled away from its top: a viewport shot of it would not start
+      // at the document's top-left corner, as every image does.
+      const timedOut = (e as Error)?.name === 'TimeoutError' || (e instanceof CaptureStepError && e.why === 'stuck');
+      if (!timedOut || facts.scrollX !== 0 || facts.scrollY !== 0) throw e;
+      opts.onFullPageTimeout?.(e);
+      const fbMs = opts.fallbackTimeoutMs ?? FALLBACK_SHOT_TIMEOUT_MS;
+      buf = await shoot('viewport-height screenshot', false, { width: facts.viewportWidth, height: Math.min(height, facts.viewportHeight) }, fbMs);
+      note = `shot at viewport height: the full-page shot did not finish within ${Math.round(shotMs / 100) / 10} s`;
+    }
+    if (note !== null) opts.onNote?.(note);
     await opts.afterShot?.();
     // 4. The masks were placed a moment before the pixels were read. If anything they depend on
     //    moved in between, the image may show a field beside its mask: drop it. That is a frame
