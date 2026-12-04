@@ -21,11 +21,14 @@
 //       --out <folder> [--resume <session folder> [--rejudge-reason <text>]]
 //       Prints the projection first, stops over the ceiling (5) or when the reservation does not fit (13), then runs the
 //       tile mode of judge-session.ts with the committed rubric, overlay, calibration set and personas, and then
-//       calibration-table.ts --recal on the session folder (the drift guard; it must exit 0). A gate is used once; only
-//       the latest run of a chain resumes; tiles paid for and not judged are judged again only with --rejudge-reason.
+//       calibration-table.ts --recal on the session folder (the drift guard; it must exit 0). The story runs once: the
+//       spend ledger refuses a fresh session while it holds any line of the story (R2-M1); only the run the ledger
+//       names as the latest resumes; tiles paid for and not judged are judged again only with --rejudge-reason.
 //   flayr-judge.ts settle-dead --session <session folder>
 //       For a run that died without settling (SIGKILL, out of memory, a reboot: progress.json and no session.json):
-//       settles its open reservation from the journal, so the headroom is not held for good; it can then be resumed.
+//       settles its open reservation from the folder (each invocation started at its report's measured usage, or at its
+//       worst case), so the headroom is not held for good; it can then be resumed. Refused while the run or its judge
+//       child lives (R2-m1, R2-m2).
 //   flayr-judge.ts report --session <final session folder> --tile-list <file> [--full-list <file>] --prep <file>
 //       --docs <folder> --date <YYYY-MM-DD>
 //       Writes <date>-flayr-judge-once.record.json, .findings.json and .md under --docs.
@@ -382,6 +385,7 @@ export function writeReport(i: ReportInput, deps: FlayrDeps): { record: string; 
     ledgerAfter = null;
   }
   const notSelected = full ? full.list.tiles.filter((t) => !list.tiles.some((x) => x.id === t.id)) : [];
+  const dropped = droppedStrips(full ? full.list.tiles : list.tiles);
   const stem = `${i.date}-${STORY}`;
   mkdirSync(docs, { recursive: true });
   const findingsFile = join(docs, `${stem}.findings.json`);
@@ -398,16 +402,40 @@ export function writeReport(i: ReportInput, deps: FlayrDeps): { record: string; 
     counts: { findings: findings.length, unscored_cells: unscored.length, tiles_not_judged: notJudged.length, states_unjudged: list.unjudged.length, tiles_not_selected: notSelected.length },
     states_per_path: Object.fromEntries([...perPath.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, m]) => [k, Object.fromEntries(m)])),
     criteria: { asked, first_tile_only: firstOnly, not_judged: notAsked },
+    tiling_uncovered: dropped,
     spend: { sessions: spend, total_usd: Number(total.toFixed(6)), rejudge_usd: Number(rejudgeUsd.toFixed(6)), rejudges, ledger_total_after: ledgerAfter },
     findings_file: findingsFile, report_file: reportFile,
   };
   writeFileSync(findingsFile, `${JSON.stringify({ schema: 1, target: FLAYR_TARGET, findings }, null, 2)}\n`, { flag: 'wx' });
   writeFileSync(recordFile, `${JSON.stringify(record, null, 2)}\n`, { flag: 'wx' });
-  writeFileSync(reportFile, renderReport({ record, list, findings, unscored, notJudged, notSelected, prep, models: [...models], recal }), { flag: 'wx' });
+  writeFileSync(reportFile, renderReport({ record, list, findings, unscored, notJudged, notSelected, dropped, prep, models: [...models], recal }), { flag: 'wx' });
   return { record: recordFile, findings: findingsFile, report: reportFile, recordDoc: record };
 }
 
 const code = (s: string): string => `\`${s.replace(/`/g, '')}\``;
+
+/** One state's page px that no tile covers, and why. */
+export interface DroppedStrip { member: string; state_id: string; route: string; px: number; listed: number; tiles_in_state: number; why: 'cap' | 'remainder' }
+
+/**
+ * [review round 2, n3] Per state, the page px below its last tile in the full list that no tile covers. A state whose
+ * tiles were cut by the cap (fewer listed than it gives) is `cap`; a state whose every tile is listed but whose last
+ * part is under min_last_fraction of a viewport is `remainder`. Tiles left out by the owner's option are counted apart.
+ */
+export function droppedStrips(tiles: readonly Tile[]): DroppedStrip[] {
+  const by = new Map<string, Tile[]>();
+  for (const t of tiles) {
+    const k = `${t.member}\u0000${t.state_id}`;
+    by.set(k, [...(by.get(k) ?? []), t]);
+  }
+  const out: DroppedStrip[] = [];
+  for (const ts of by.values()) {
+    const t = ts[0]!;
+    if (t.uncovered_below_px <= 0) continue;
+    out.push({ member: t.member, state_id: t.state_id, route: routePath(t.route), px: t.uncovered_below_px, listed: ts.length, tiles_in_state: t.tiles_in_state, why: ts.length < t.tiles_in_state ? 'cap' : 'remainder' });
+  }
+  return out.sort((a, b) => a.member.localeCompare(b.member) || a.state_id.localeCompare(b.state_id));
+}
 
 /** The real path of `p`, resolving links in the part of it that exists (review n4). */
 export function realBeyond(p: string): string {
@@ -430,7 +458,7 @@ export const NOT_JUDGED_WHY: Readonly<Record<string, string>> = {
 
 /** The report (Markdown). Finding text and region are quoted data: escaped, one line each, in block quotes. Routes are paths only. */
 export function renderReport(o: {
-  record: Record<string, unknown>; list: TileList; findings: FlayrFinding[]; unscored: { tile: string; criterion: string }[]; notJudged: Tile[]; notSelected: Tile[];
+  record: Record<string, unknown>; list: TileList; findings: FlayrFinding[]; unscored: { tile: string; criterion: string }[]; notJudged: Tile[]; notSelected: Tile[]; dropped?: DroppedStrip[];
   prep: string; models: string[]; recal: { status_changes: number; inside_tolerance: boolean; bar_holds: boolean } | null;
 }): string {
   const r = o.record as {
@@ -494,10 +522,16 @@ export function renderReport(o: {
   L.push(o.list.unjudged.length ? o.list.unjudged.map((u) => `- ${code(u.member)} ${code(u.state_id)} ${code(routePath(u.route))}: ${escapeInline(u.note)}`).join('\n') : 'None.', '');
   if (o.notSelected.length) L.push('', `${o.notSelected.length} tiles of the full list were left out by the owner's option ${code(r.tile_list.option)}.`, '');
   const bottom = o.list.tiles.filter((t) => t.aligned === 'bottom');
-  const uncovered = new Set(o.list.tiles.filter((t) => t.uncovered_below_px > 0).map((t) => `${t.member}\u0000${t.state_id}`));
+  const dropped = o.dropped ?? droppedStrips(o.list.tiles);
+  const capped = dropped.filter((d) => d.why === 'cap');
+  const remainders = dropped.filter((d) => d.why === 'remainder');
   L.push('## Notes from the tiling', '');
   L.push(`- ${bottom.length} tiles are cut aligned to the bottom of their page (the last scroll stop), overlapping the tile before by ${bottom.length ? `${Math.min(...bottom.map((t) => t.overlap_px))} to ${Math.max(...bottom.map((t) => t.overlap_px))}` : 0} px.`);
-  L.push(`- ${uncovered.size} states have page below their last listed tile that no tile covers (the cap, or a remainder under min_last_fraction).`);
+  L.push(`- ${dropped.length} states have page below their last listed tile that no tile covers: ${capped.length} cut by the cap, ${remainders.length} with a remainder under min_last_fraction.`, '');
+  L.push('### Page below the cap (tiles cut by the cap)', '');
+  L.push(capped.length ? capped.map((d) => `- ${code(d.member)} ${code(d.state_id)} ${code(d.route)}: ${d.px} px not covered; ${d.listed} of ${d.tiles_in_state} tiles listed`).join('\n') : 'None.', '');
+  L.push('### Remainders dropped (under min_last_fraction of a viewport)', '');
+  L.push(remainders.length ? remainders.map((d) => `- ${code(d.member)} ${code(d.state_id)} ${code(d.route)}: ${d.px} px dropped strip; all ${d.listed} tiles listed`).join('\n') : 'None.', '');
   return `${L.join('\n')}\n`;
 }
 
@@ -602,7 +636,7 @@ export async function main(argv: readonly string[], deps: FlayrDeps = production
       need('session');
       const js = await import('./judge-session.ts');
       const r = js.settleDeadSession(resolve(v.session!), deps.ledger);
-      deps.say(`settled the dead session ${r.session_id} from its journal: USD ${r.usd.toFixed(6)} (${r.lines.length} ledger lines); its reservation is released and it can be resumed with --resume ${resolve(v.session!)}`);
+      deps.say(`settled the dead session ${r.session_id} from its folder: USD ${r.usd.toFixed(6)} (${r.lines.length} ledger lines; its journal said ${r.journal_usd === null ? 'nothing' : `USD ${r.journal_usd.toFixed(6)}`}); its reservation is released and it can be resumed with --resume ${resolve(v.session!)}`);
       return EXIT.ok;
     }
     if (cmd === 'report') {

@@ -5,26 +5,26 @@
 // folders and images made here with ImageMagick, a stand-in resolver that hands over a canary key, a stand-in `simman`
 // that records what it was given and answers as control.json says. No key, no network, no image of a real crawl.
 // Everything lives in a folder under TMPDIR (the lane wrapper puts it under /pantheon/scratch) and is removed in after().
-import { after, before, describe, test } from 'node:test';
+import { after, before, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { EXIT, Refusal } from '../scripts/ui-quality/instance.ts';
 import {
   allTiles, captureOf, checkGate, checkRunEligibility, checkRuns, CLERK_DEV_HOST_RE, CLERK_TEST_EMAIL_RE, dryRow, flayrRubricText, gateFigures, makeTileList,
-  plannedTiles, PREVIEW_ENV_RE, readOverlay, readTileList, renderDry, routePath, rubricCriteria, tileStops, tilesOf, type TileList,
+  FLAYR_STORY, main as tilesMain, plannedTiles, PREVIEW_ENV_RE, readOverlay, readTileList, renderDry, routePath, rubricCriteria, tileStops, tilesOf, type TileList,
 } from '../scripts/ui-quality/flayr-tiles.ts';
 import {
-  EXIT_RECAL, EXIT_RESERVATION, flayrFindingId, main as flayrMain, makeGate, optionRows, project, rates, selectTiles, tileFindings, writeReport, type FlayrDeps,
+  droppedStrips, EXIT_RECAL, EXIT_RESERVATION, flayrFindingId, main as flayrMain, makeGate, optionRows, project, rates, renderReport, selectTiles, tileFindings, writeReport, type FlayrDeps,
 } from '../scripts/ui-quality/flayr-judge.ts';
 import {
-  EXIT_DRIFT, failureStopReason, parseJudgeArgs, procStart, settleDeadSession, spendStopReason, tileCells, tileDriftCheck, tileJobs,
+  EXIT_DRIFT, failureStopReason, oneRunCheck, parseJudgeArgs, procStart, settleDeadSession, spendStopReason, tileCells, tileDriftCheck, tileJobs,
 } from '../scripts/ui-quality/judge-session.ts';
-import { readLimits } from '../scripts/ui-quality/ledger.ts';
+import { readLimits, reserve } from '../scripts/ui-quality/ledger.ts';
 import { recalMain, RECAL_EXIT } from '../scripts/ui-quality/calibration-table.ts';
 import { InputError, readGradedSession, readJudgeSettings, REFERENCE_REL } from '../scripts/ui-quality/scorecard.ts';
 import { readYaml } from '../scripts/ui-quality/manifest.ts';
@@ -34,7 +34,14 @@ const TSX = pathToFileURL(join(REPO, 'node_modules', 'tsx', 'dist', 'loader.mjs'
 const MAGICK = '/usr/bin/magick';
 const BASE = mkdtempSync(join(tmpdir(), 'ariadne-flayr-judge-'));
 const R = join(BASE, 'repo');
-const LEDGER = join(BASE, 'ledger', 'spend-ledger.jsonl');
+/** The scratch ledger the tile sessions use; [R2-M1] a new one for every fresh chain, as the story allows one per ledger. */
+let LEDGER = join(BASE, 'ledger', 'spend-ledger.jsonl');
+function newLedger(): string {
+  LEDGER = join(BASE, `ledger-${randomBytes(4).toString('hex')}`, 'spend-ledger.jsonl');
+  mkdirSync(dirname(LEDGER), { recursive: true });
+  writeFileSync(LEDGER, '', { mode: 0o600 });
+  return LEDGER;
+}
 const SIMMAN = join(BASE, 'simman');
 const WT = join(SIMMAN, 'wt');
 const SCRATCH = join(BASE, 'scratch');
@@ -73,6 +80,12 @@ const pngHeader = (tag: string, w: number, h: number): Buffer => {
   wh.writeUInt32BE(w, 0);
   wh.writeUInt32BE(h, 4);
   return Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), wh, Buffer.from(tag)]);
+};
+/** [R2-m4] The SHA-256 of an image's decoded 8-bit RGBA pixels, as the tiler hashes them. */
+const rgbaHash = (file: string): string => {
+  const r = spawnSync(MAGICK, [file, '-depth', '8', 'rgba:-'], { maxBuffer: 64 * 1024 * 1024 });
+  assert.equal(r.status, 0, String(r.stderr));
+  return sha(r.stdout);
 };
 const pixels = (file: string, crop: string | null = null): string => {
   const r = spawnSync(MAGICK, [file, ...(crop ? ['-crop', crop, '+repage'] : []), '-format', '%#', 'info:'], { encoding: 'utf8' });
@@ -164,7 +177,8 @@ let persona; try { persona = JSON.parse(ptext).id; } catch { persona = ptext.mat
 const counted = c.counted && c.counted[base] ? [{ criterion: "cleanliness", severity: c.counted[base], asks: [0, 1, 2] }] : [];
 const findings = counted.length ? [0, 1, 2].map((a) => ({ ask: a, criterion: "cleanliness", severity: c.counted[base], region: "top | left *x*", text: "Overlapping controls; see www.example.invalid" })) : [];
 const versions = c.versions || ["fake-model-1"];
-if (c.delay_ms) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, c.delay_ms);
+const delay = (c.delay_for && c.delay_for[argv[1]]) || c.delay_ms;
+if (delay) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
 if (c.fail && argv[1] === c.fail) { process.stderr.write("stand-in: this image fails\\n"); process.exit(3); }
 const report = { schema: 1, session: at("--session"), judged_at: "2026-12-04T10:00:00Z", images: [{ role: "subject", path: argv[1], sha256: h(img) }],
   view: at("--view"), page_state: at("--page-state"), context: JSON.parse(at("--context")), persona, persona_hash: h(at("--persona")),
@@ -172,7 +186,7 @@ const report = { schema: 1, session: at("--session"), judged_at: "2026-12-04T10:
   model: { requested: "gemini-4-hydrogen", reported: versions[Math.min(n, versions.length - 1)] },
   request: { temperature: null, thinking: "low", max_output_tokens: 2048, structured_output: true },
   cells: [{ criterion: "cleanliness", scores, median: s, range: [s, s], valid_asks: asks, status: "scored" }],
-  findings, counted_findings: counted, usage: { calls: asks, retries: 0, input_tokens: 2000 * asks, output_tokens: 300 * asks } };
+  findings, counted_findings: counted, usage: { calls: asks, retries: 0, input_tokens: (c.input_per_ask || 2000) * asks, output_tokens: 300 * asks } };
 process.stdout.write(JSON.stringify(report) + "\\n");
 process.exit(0);
 `;
@@ -309,9 +323,9 @@ const tileArgs = (over: Record<string, string | null> = {}, flags: string[] = []
   };
   return [...Object.entries(base).flatMap(([k, v]) => (v === null ? [] : [k, v])), ...flags];
 };
-const JOBS_DEPS = { repoRoot: R, scratchRoot: SCRATCH, ledger: { host: LEDGER, repoRoot: R } };
+const jobsDeps = (root = R) => ({ repoRoot: root, scratchRoot: SCRATCH, ledger: { host: LEDGER, repoRoot: root } });
 /** The checks of tile mode that come before the key and the ledger, called directly. */
-const jobsFor = (over: Record<string, string | null> = {}, flags: string[] = []) => tileJobs(parseJudgeArgs(tileArgs(over, flags)), JOBS_DEPS);
+const jobsFor = (over: Record<string, string | null> = {}, flags: string[] = []) => tileJobs(parseJudgeArgs(tileArgs(over, flags)), jobsDeps());
 const isWorst = (l: Record<string, unknown>): boolean => String(l.session_id).endsWith('-worst');
 const record = (dir: string): Record<string, any> => JSON.parse(readFileSync(join(dir, 'session.json'), 'utf8')) as Record<string, any>;
 async function session(args: string[]): Promise<{ r: Run; dir: string; added: Record<string, unknown>[] }> {
@@ -386,6 +400,34 @@ describe('flayr-judge-once: run eligibility [SEC]', () => {
     const text = readFileSync(LIST, 'utf8');
     assert.ok(!text.includes(EMAIL) && !text.includes('clerk_test@'), 'the tile list holds no account address');
     assert.match(text, /\+clerk_test user on a Clerk development instance/);
+  });
+
+  test('[R2-m3] --check-run: whether a run can be judged and exactly why not, with the pin record path it looked for', () => {
+    const run = (args: string[]): { code: number; out: string } => {
+      let out = '';
+      const code = tilesMain(args, undefined, (x) => (out += x), (x) => (out += x));
+      return { code, out };
+    };
+    const good = makeRun('desktop', 40, 30, [{ id: 'a', route: '/home', h: 30 }], () => {}, makeLane());
+    const ok = run(['--check-run', good]);
+    assert.equal(ok.code, EXIT.ok, ok.out);
+    const base = dirname(dirname(realpathSync(good)));
+    assert.ok(ok.out.includes(`pin record looked for: ${join(base, 'home', 'pins', 'flayr.json')} (present)`), ok.out);
+    assert.ok(ok.out.includes(`Ariadne home:      ${join(base, 'home')}`), ok.out);
+    assert.match(ok.out, /snapshot pin: +name flayr, source "record"/);
+    assert.match(ok.out, /verdict: +eligible: member desktop \(40x30\), 1 states, 1 with a stored screenshot; pin firefly-events\/flayr PR #4983 deployment 8269934091/);
+    // A crawl made with another layout: no pin record in the home beside its runs folder. Two runs, one of them bad: exit 1.
+    const bad = makeRun('desktop', 40, 30, [{ id: 'a', route: '/home', h: 30 }], () => {}, makeLane({}, { pin: false }));
+    const no = run(['--check-run', good, '--check-run', bad]);
+    assert.equal(no.code, EXIT.refused);
+    const bbase = dirname(dirname(realpathSync(bad)));
+    assert.ok(no.out.includes(`pin record looked for: ${join(bbase, 'home', 'pins', 'flayr.json')} (MISSING)`), no.out);
+    assert.match(no.out, /verdict: +NOT eligible \[pin-record\]: there is no pin record at /);
+    assert.equal((no.out.match(/^verdict:/gm) ?? []).length, 2, 'both runs reported');
+    // A citation from the environment, and a folder that is not a run.
+    const env = makeRun('desktop', 40, 30, [{ id: 'a', route: '/home', h: 30 }], (sn) => { (sn.pin as Record<string, unknown>).source = 'flag'; }, makeLane());
+    assert.match(run(['--check-run', env]).out, /source "flag"[\s\S]*NOT eligible \[not-a-pin-run\]: .*snapshot\.pin\.source is not record or env/);
+    assert.match(run(['--check-run', BASE]).out, /NOT eligible \[no-graph\]/);
   });
 
   test('any other run is refused, naming the field, before a tile is cut', () => {
@@ -530,6 +572,15 @@ describe('flayr-judge-once: tiling (decision 31)', () => {
   test('[review n7] two state ids that differ only in case are two tiles', () => {
     const dir = makeRun('desktop', 40, 30, [{ id: 'Ab', route: '/a', h: 30 }, { id: 'ab', route: '/b', h: 30 }]);
     assert.deepEqual(list([dir]).tiles.map((t) => t.id).sort(), ['desktop-Ab-0', 'desktop-ab-0']);
+  });
+
+  test('[n3] per state, the page px no tile covers: cut by the cap kept apart from a remainder under min_last_fraction', () => {
+    const r = makeRun('desktop', 40, 30, [{ id: 'a', route: '/a?x=1', h: 100 }, { id: 'b', route: '/b', h: 65 }, { id: 'c', route: '/c', h: 60 }], () => {}, makeLane());
+    const l = list([r], 2, 0.25);
+    assert.deepEqual(droppedStrips(l.tiles), [
+      { member: 'desktop', state_id: 'a', route: '/a', px: 40, listed: 2, tiles_in_state: 4, why: 'cap' },
+      { member: 'desktop', state_id: 'b', route: '/b', px: 5, listed: 2, tiles_in_state: 2, why: 'remainder' },
+    ]);
   });
 
   test('the capture is decided from the stored image\'s own size, never from the kind label or the note', () => {
@@ -781,6 +832,7 @@ function forge(edit: (l: TileList, root: string) => void): string {
 }
 
 describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
+  beforeEach(() => newLedger());
   test('parse: --tiles is tile mode; it needs the gate, the overlay, the set and its personas; tile flags are refused elsewhere', () => {
     const p = parseJudgeArgs(tileArgs());
     assert.equal(p.mode, 'tiles');
@@ -809,6 +861,13 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
       ['a state the run does not hold', (l) => { l.tiles[t1]!.state_id = 'zz'; }, /\[tile-not-from-run\].*state zz has no stored screenshot/],
       ['a route that is not its state\'s', (l) => { l.tiles[t1]!.route = '/elsewhere'; }, /\[tile-not-from-run\].*route/],
       ['a tile file changed after the list was made', (_l, root) => { copyFileSync(other, join(root, 'desktop', 'desktop-s1-1.png')); }, /\[tile-changed\]: tile desktop-s1-1/],
+      ['[R2-m4] one pixel of the tile changed, its file and pixel hashes updated', (l, root) => {
+        const f = join(root, l.tiles[t1]!.path);
+        const r = spawnSync(MAGICK, [f, '-fill', '#123456', '-draw', 'point 3,3', `png:${f}`], { encoding: 'utf8' });
+        assert.equal(r.status, 0, r.stderr);
+        l.tiles[t1]!.sha256 = sha(readFileSync(f));
+        l.tiles[t1]!.pixels_sha256 = rgbaHash(f);
+      }, /\[tile-recut-differs\]: tile desktop-s1-1/],
     ];
     const calls = resolverCalls();
     const lines = ledger().length;
@@ -817,6 +876,19 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
       const f = forge(edit);
       assert.throws(() => jobsFor({ '--tiles': f, '--gate': gateFor(f) }), (e: Error) => e instanceof Refusal && why.test(e.message), `${what}: ${String(why)}`);
     }
+    // [R2-m4] The same pixels re-encoded (another compression level: other bytes) pass once the file hash is updated.
+    const reenc = forge((l, root) => {
+      const f = join(root, l.tiles[t1]!.path);
+      const before = sha(readFileSync(f));
+      const r = spawnSync(MAGICK, [f, '-define', 'png:compression-level=0', '-define', 'png:exclude-chunks=date,time', `png:${f}`], { encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      assert.notEqual(sha(readFileSync(f)), before, 'the re-encoded file has other bytes');
+      assert.equal(rgbaHash(f), l.tiles[t1]!.pixels_sha256, 'and the same pixels');
+      l.tiles[t1]!.sha256 = sha(readFileSync(f));
+    });
+    const okJobs = jobsFor({ '--tiles': reenc, '--gate': gateFor(reenc) });
+    assert.equal(okJobs.tiles.imageToolNow, readTileList(reenc).list.image_tool);
+    assert.match(readTileList(LIST).list.image_tool, /^Version: ImageMagick /);
     // And through the runner: refused, nothing resolved, written or sent; the verify folder is gone.
     const f = forge(cases[0]![1]);
     const r = await runner(tileArgs({ '--tiles': f, '--gate': gateFor(f) }));
@@ -934,13 +1006,15 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
     assert.equal(recalMain(dir, { set: SET, root: R }, () => {}, () => {}), RECAL_EXIT.inside);
     // [kind tiles] the scorecard refuses it.
     assert.throws(() => readGradedSession(dir, readJudgeSettings(SETTINGS), join(R, REFERENCE_REL)), (e: Error) => e instanceof InputError && /kind string "tiles" in mode string "tiles", not a grade/.test(e.reason));
-    // [review M2] A second fresh session on the same gate is refused before the key and the ledger.
+    assert.equal(j.in_flight_child, null, 'no judge child is in flight once the run has ended');
+    assert.match(String(rec.tiles.image_tool_now), /ImageMagick/, '[R2-m4] the image tool the tiles were re-cut with');
+    // [R2-M1] A second fresh session is refused before the key and the ledger: the ledger holds this story's session.
     const calls = resolverCalls();
     const lines = ledger().length;
     clearProbes();
     const again = await runner(tileArgs({ '--gate': gate }));
     assert.equal(again.status, EXIT.refused, again.stderr);
-    assert.match(again.stderr, /refused \[gate-used\]: a session has used this owner-gate record already/);
+    assert.match(again.stderr, /refused \[tile-session-exists\]: the spend ledger already holds/);
     // A finished run has nothing left: resuming it judges nothing.
     const done = await runner(tileArgs({ '--gate': gate }, ['--resume', dir]));
     assert.match(done.stderr, /refused \[nothing-to-judge\]/);
@@ -949,6 +1023,7 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
 
   test('the model-version stop: a report from another model stops the session (exit 8), keeps nothing, and is not judged again', async () => {
     for (const [versions, rule] of [[['v2'], 'model-not-calibrated'], [['fake-model-1', 'fake-model-1', 'v2'], 'model-changed']] as const) {
+      newLedger();
       clearProbes();
       setControl({ scores: CAUGHT, versions });
       const { r, dir, added } = await session(tileArgs({ '--gate': gateFor(LIST) }));
@@ -1007,6 +1082,11 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
     const rec1 = record(first);
     assert.equal(rec1.interrupted, 'SIGTERM');
     assert.equal(rec1.in_flight, 'tile-desktop-s1-2', 'the tile being judged when the run was stopped');
+    // [R2-m2] SIGTERM ends the judge child it recorded (its process group), not by a pattern.
+    const ch = (JSON.parse(readFileSync(join(first, 'progress.json'), 'utf8')) as Record<string, any>).in_flight_child as { pid: number; start: string } | null;
+    assert.ok(ch !== null && Number.isSafeInteger(ch.pid), 'the journal named the child in flight');
+    for (let i = 0; i < 40 && procStart(ch.pid) === ch.start; i++) await sleep(50);
+    assert.notEqual(procStart(ch.pid), ch.start, 'the child was ended with the session');
     const done = (rec1.reports as string[]).filter((x) => x.startsWith('tile-'));
     assert.deepEqual(done.sort(), ['tile-desktop-s1-0.json', 'tile-desktop-s1-1.json']);
     // Resumed without a reason: the tile in flight was paid for and is not judged again; nothing judged is sent again.
@@ -1038,17 +1118,18 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
     assert.equal(recalMain(c.dir, { set: SET, root: R }, () => {}, () => {}), RECAL_EXIT.inside);
   });
 
-  test('[review M3] a run killed with SIGKILL: the journal carries its reports; resume waits for settle-dead, which releases the reservation from the journal', async () => {
+  test('[review M3, R2-m2] a run killed with SIGKILL while its judge child sleeps: settle-dead and resume wait for the child; settle-dead settles from the folder; resume waits for it', async () => {
     clearProbes();
-    setControl({ scores: CAUGHT, delay_ms: 400 });
+    const SLEEPS = 'desktop/desktop-s1-2.png';
+    setControl({ scores: CAUGHT, delay_ms: 30, delay_for: { [SLEEPS]: 6000 } });
     const gate = gateFor(LIST);
-    const before = ledger().length;
     const run = runner(tileArgs({ '--gate': gate }));
-    for (let i = 0; i < 600 && probes().length < ENTRIES.length + 3; i++) await sleep(50);
+    for (let i = 0; i < 600 && !sentTiles().includes(SLEEPS); i++) await sleep(50);
+    assert.ok(sentTiles().includes(SLEEPS), 'the child judging desktop-s1-2 has started');
     run.child.kill('SIGKILL');
     const r1 = await run;
     assert.equal(r1.status, -1, r1.stderr);
-    const added = ledger().slice(before);
+    const added = ledger();
     assert.deepEqual(added.map((l) => l.phase), ['reserved'], 'the dead run left its reservation open');
     const dir = join(OUT, 'sessions', String(added[0]!.session_id));
     assert.ok(!existsSync(join(dir, 'session.json')), 'a killed run writes no session.json');
@@ -1057,24 +1138,36 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
     assert.deepEqual((j.reports as string[]).filter((x) => x.startsWith('tile-')).sort(), ['tile-desktop-s1-0.json', 'tile-desktop-s1-1.json']);
     assert.equal(j.running.worst_calls, 20, 'the invocation in flight is held at its worst case');
     for (const name of j.reports as string[]) assert.equal(sha(readFileSync(join(dir, name))), j.report_sha256[name]);
-    // Resume before the reservation is settled: refused before the key, naming settle-dead.
+    // [R2-m2] The journal named the judge child before it was sent anything; it outlives the session (its own group).
+    const child = j.in_flight_child as { pid: number; start: string };
+    assert.ok(Number.isSafeInteger(child.pid) && typeof child.start === 'string');
+    assert.equal(procStart(child.pid), child.start, 'the orphaned judge child is still running');
     const calls = resolverCalls();
     let lines = ledger().length;
-    clearProbes();
     setControl({ scores: CAUGHT });
     const reason = 'judge failure: the session process was killed (SIGKILL) while it judged this tile';
+    assert.throws(() => settleDeadSession(dir, { host: LEDGER, repoRoot: R }), (e: Error) => /\[child-running\]: .*judge child \(process \d+, group -\d+\) is still running.*kill -TERM -- -\d+/.test(e.message));
     let r = await runner(tileArgs({ '--gate': gate }, ['--resume', dir, '--rejudge-reason', reason]));
+    assert.equal(r.status, EXIT.refused, r.stderr);
+    assert.match(r.stderr, /refused \[child-running\]/);
+    assert.equal(ledger().length, lines, 'nothing settled while the child runs');
+    for (let i = 0; i < 300 && procStart(child.pid) !== null; i++) await sleep(50);
+    assert.equal(procStart(child.pid), null, 'the child ended by itself');
+    // Resume before the reservation is settled: refused before the key, naming settle-dead.
+    clearProbes();
+    r = await runner(tileArgs({ '--gate': gate }, ['--resume', dir, '--rejudge-reason', reason]));
     assert.equal(r.status, EXIT.refused, r.stderr);
     assert.match(r.stderr, /refused \[resume-unsettled\].*flayr-judge\.ts settle-dead --session/);
     nothingHappened(calls, lines);
-    // settle-dead: the measured part at what the reports measured, the invocation in flight at its worst case.
+    // settle-dead: from the folder, the measured part at what the reports measured, the invocation in flight at its worst case.
     const out: string[] = [];
     assert.equal(await flayrMain(['settle-dead', '--session', dir], fdeps(LEDGER, out)), EXIT.ok, out.join('\n'));
     const settled = ledger().slice(lines);
     assert.deepEqual(settled.map((l) => [l.session_id, l.phase, l.estimated]), [[j.session_id, 'settled', false], [`${j.session_id}-worst`, 'reserved', true], [`${j.session_id}-worst`, 'settled', true]]);
     assert.deepEqual([settled[2]?.calls, settled[2]?.usd], [20, 1.2]);
-    assert.ok(Math.abs(Number(settled[0]?.usd) - (j.running.usd - 1.2)) < 1e-6);
-    assert.match(out.join('\n'), /its reservation is released and it can be resumed/);
+    assert.ok(Math.abs(Number(settled[0]?.usd) - (j.running.usd - 1.2)) < 1e-6, 'the folder gives what the journal said');
+    assert.equal(settled[0]?.calls, (ENTRIES.length + 2) * 5, 'nine reports kept (the set and two tiles), five calls each');
+    assert.match(out.join('\n'), /from its folder: USD [\d.]+ .*its journal said USD [\d.]+.*its reservation is released and it can be resumed/);
     assert.equal(await flayrMain(['settle-dead', '--session', dir], fdeps(LEDGER, out)), EXIT.refused, 'settled once');
     assert.throws(() => settleDeadSession(dir, { host: LEDGER, repoRoot: R }), /\[settled-already\]/);
     // The resume carries the journal's reports byte for byte and judges the tile in flight again, with the reason.
@@ -1091,13 +1184,78 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
     // The dead run now has a successor.
     r = await runner(tileArgs({ '--gate': gate }, ['--resume', dir, '--rejudge-reason', reason]));
     assert.match(r.stderr, /refused \[resume-not-latest\]/);
-    // settle-dead refuses a run that ended by itself, and one whose process is alive.
+    // settle-dead refuses a run that ended by itself, and a folder with no journal.
     assert.throws(() => settleDeadSession(res.dir, { host: LEDGER, repoRoot: R }), /\[not-dead\]/);
-    const alive = join(SCRATCH, `alive-${randomBytes(4).toString('hex')}`);
-    mkdirSync(alive);
-    writeFileSync(join(alive, 'progress.json'), JSON.stringify({ journal: 1, pid: process.pid, pid_start: procStart(process.pid), session_id: 'x', running: {} }));
-    assert.throws(() => settleDeadSession(alive, { host: LEDGER, repoRoot: R }), /\[still-running\]/);
     assert.throws(() => settleDeadSession(join(SCRATCH, 'no-such-run'), { host: LEDGER, repoRoot: R }), /\[no-journal\]/);
+  });
+
+  test('[R2-m1] a journal made by hand settles nothing: no process id, another folder, an unknown session, a live session, a journal that claims nothing ran', async () => {
+    clearProbes();
+    const SLEEPS = 'desktop/desktop-s1-1.png';
+    setControl({ scores: CAUGHT, delay_ms: 30, delay_for: { [SLEEPS]: 8000 } });
+    const gate = gateFor(LIST);
+    const run = runner(tileArgs({ '--gate': gate }));
+    for (let i = 0; i < 600 && !sentTiles().includes(SLEEPS); i++) await sleep(50);
+    const id = String(ledger()[0]!.session_id);
+    const live = join(OUT, 'sessions', id);
+    const paths = { host: LEDGER, repoRoot: R };
+    const j = JSON.parse(readFileSync(join(live, 'progress.json'), 'utf8')) as Record<string, any>;
+    try {
+      // A live run whose journal is replaced with one naming a dead process: its locks are held, so it is running.
+      const forged = { ...j, pid: 999_999_999, pid_start: '1', in_flight_child: null };
+      writeFileSync(join(live, 'progress.json'), JSON.stringify(forged));
+      assert.throws(() => settleDeadSession(live, paths), /\[still-running\]: session .* is still running/);
+      // The same journal copied into another folder named for the session: the id lock names the live folder.
+      const other = join(SCRATCH, `forge-${randomBytes(4).toString('hex')}`, 'sessions', id);
+      mkdirSync(other, { recursive: true });
+      writeFileSync(join(other, 'progress.json'), JSON.stringify(forged));
+      writeFileSync(join(other, 'session.lock'), '');
+      assert.throws(() => settleDeadSession(other, paths), /\[journal-other-folder\]: session .* ran in .*, not in/);
+      // A folder whose name is not the session id.
+      const named = join(dirname(other), 'not-the-id');
+      mkdirSync(named);
+      writeFileSync(join(named, 'progress.json'), JSON.stringify(forged));
+      assert.throws(() => settleDeadSession(named, paths), /\[journal-other-folder\]: the journal names session/);
+      // No process id, or no start time.
+      for (const drop of ['pid', 'pid_start', 'session_id']) {
+        const f = join(SCRATCH, `forge-${randomBytes(4).toString('hex')}`, 'sessions', id);
+        mkdirSync(f, { recursive: true });
+        const v = { ...forged };
+        delete (v as Record<string, unknown>)[drop];
+        writeFileSync(join(f, 'progress.json'), JSON.stringify(v));
+        assert.throws(() => settleDeadSession(f, paths), /\[bad-journal\]/, `without ${drop}`);
+      }
+      // A session the ledger does not know, with locks made by hand that no one holds.
+      const ghost = `ghost-${randomBytes(4).toString('hex')}`;
+      const gdir = join(SCRATCH, `forge-${randomBytes(4).toString('hex')}`, 'sessions', ghost);
+      mkdirSync(gdir, { recursive: true });
+      writeFileSync(join(gdir, 'progress.json'), JSON.stringify({ ...forged, session_id: ghost }));
+      writeFileSync(join(gdir, 'session.lock'), '');
+      writeFileSync(join(`${LEDGER}.sessions`, `${ghost}.lock`), JSON.stringify({ session_id: ghost, dir: realpathSync(gdir) }));
+      assert.throws(() => settleDeadSession(gdir, paths), /\[unknown-session\]: the spend ledger holds no reservation of session/);
+    } finally {
+      run.child.kill('SIGKILL');
+      await run;
+    }
+    // The run is dead now; its judge child sleeps on and holds the folder lock it was handed. A journal that no longer
+    // names the child is still refused (the lock), and the real journal names it.
+    const child = j.in_flight_child as { pid: number; start: string };
+    assert.equal(procStart(child.pid), child.start, 'the judge child outlives the session');
+    assert.throws(() => settleDeadSession(live, paths), /\[still-running\]: session .*\(it, or a judge child it started, holds its lock/);
+    assert.throws(() => jobsFor({ '--gate': gate }, ['--resume', live]), refusedWith('still-running'), 'nor resumed while the child holds the lock');
+    writeFileSync(join(live, 'progress.json'), JSON.stringify(j));
+    assert.throws(() => settleDeadSession(live, paths), /\[child-running\]/);
+    for (let i = 0; i < 300 && procStart(child.pid) === child.start; i++) await sleep(50);
+    assert.equal(procStart(child.pid), null);
+    // A journal that claims nothing ran, a stderr file gone too: every invocation the folder or the journal shows is charged.
+    const stderrs = readdirSync(live).filter((f) => f.endsWith('.stderr'));
+    assert.equal(stderrs.length, ENTRIES.length + 2, 'the set and two tiles were started');
+    writeFileSync(join(live, 'progress.json'), JSON.stringify({ ...j, report_sha256: {}, running: { ...j.running, usd: 0 } }));
+    rmSync(join(live, stderrs[0]!));
+    const settled = settleDeadSession(live, paths);
+    assert.equal(settled.journal_usd, 0);
+    assert.ok(Math.abs(settled.usd - stderrs.length * 1.2) < 1e-6, `every started invocation at its worst case (${stderrs.length} x USD 1.2), not USD 0: got ${settled.usd}`);
+    setControl({ scores: CAUGHT });
   });
 
   test('[review M4] the stop rules: the failure allowance and three in a row; the spend bound the owner agreed to', () => {
@@ -1161,9 +1319,179 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
   });
 });
 
+// ------------------------------------------------------------------------------------------ [R2-M1] the ledger is the authority
+
+/** tileJobs in another checkout of the stand-in repo: its rubric, overlay, set, personas and gate. */
+const jobsIn = (root: string, gate: string, flags: string[] = []) => {
+  const at = (f: string): string => f.replace(R, root);
+  return tileJobs(parseJudgeArgs(tileArgs({ '--gate': at(gate), '--rubric': at(RUBRIC), '--overlay': at(OVERLAY), '--set': at(SET), '--personas': `${at(PERSONA_D)},${at(PERSONA_P)}` }, flags)), jobsDeps(root));
+};
+const refusedWith = (rule: string) => (e: Error): boolean => e instanceof Refusal && e.message.includes(`[${rule}]`);
+
+describe('flayr-judge-once: [R2-M1] the ledger is the authority; the markers are the readable record', () => {
+  beforeEach(() => newLedger());
+
+  test('a fresh session is refused once the ledger holds the story: marker deleted, git clean, git stash -u, a fresh clone, a second checkout', async () => {
+    clearProbes();
+    setControl({ scores: CAUGHT });
+    const gate = gateFor(LIST);
+    const a = await session(tileArgs({ '--gate': gate }));
+    assert.equal(a.r.status, 0, a.r.stderr);
+    const used = `${gate}.used.json`;
+    const mark = readFileSync(used);
+    const gone = (what: string, g = gate): void => assert.ok(!existsSync(`${g}.used.json`), `${what}: the marker is not there`);
+    // The marker deleted: refused by the ledger, before the key and any ledger line (through the runner too).
+    rmSync(used);
+    gone('deleted');
+    assert.throws(() => jobsFor({ '--gate': gate }), refusedWith('tile-session-exists'), 'marker deleted');
+    const calls = resolverCalls();
+    const lines = ledger().length;
+    clearProbes();
+    const r = await runner(tileArgs({ '--gate': gate }));
+    assert.equal(r.status, EXIT.refused, r.stderr);
+    assert.match(r.stderr, /refused \[tile-session-exists\]/);
+    nothingHappened(calls, lines);
+    writeFileSync(used, mark);
+    // git clean -fdx (the marker is not tracked).
+    git(R, ['clean', '-fdxq', '--', 'docs/runs']);
+    gone('git clean');
+    assert.throws(() => jobsFor({ '--gate': gate }), refusedWith('tile-session-exists'), 'git clean');
+    writeFileSync(used, mark);
+    // git stash -u.
+    git(R, ['stash', 'push', '--include-untracked', '--quiet', '--', 'docs/runs']);
+    gone('git stash -u');
+    try {
+      assert.throws(() => jobsFor({ '--gate': gate }), refusedWith('tile-session-exists'), 'git stash -u');
+    } finally {
+      git(R, ['stash', 'pop', '--quiet']);
+    }
+    assert.ok(existsSync(used));
+    // A fresh clone (the marker is not in it), and a second checkout of the same repository.
+    const clone = join(BASE, `clone-${randomBytes(4).toString('hex')}`);
+    git(BASE, ['clone', '--quiet', R, clone]);
+    gone('a fresh clone', gate.replace(R, clone));
+    assert.throws(() => jobsIn(clone, gate), refusedWith('tile-session-exists'), 'a fresh clone');
+    const second = join(BASE, `checkout-${randomBytes(4).toString('hex')}`);
+    git(R, ['worktree', 'add', '--quiet', '--detach', second, 'HEAD']);
+    try {
+      gone('a second checkout', gate.replace(R, second));
+      assert.throws(() => jobsIn(second, gate), refusedWith('tile-session-exists'), 'a second checkout');
+    } finally {
+      git(R, ['worktree', 'remove', '--force', second]);
+    }
+    // A new gate (a new yes) does not reopen the story either: a second run is the owner's and the planner's call.
+    assert.throws(() => jobsFor({ '--gate': gateFor(LIST) }), refusedWith('tile-session-exists'), 'a new gate');
+  });
+
+  test('a resume only of the session the ledger names as the latest; its spend must be the ledger\'s; a clone resumes the latest', async () => {
+    clearProbes();
+    setControl({ scores: CAUGHT, fail: 'desktop/desktop-s2-0.png' });
+    const gate = gateFor(LIST);
+    const a = await session(tileArgs({ '--gate': gate }));
+    assert.equal(a.r.status, EXIT.failed, a.r.stderr);
+    setControl({ scores: CAUGHT });
+    const b = await session(tileArgs({ '--gate': gate }, ['--resume', a.dir]));
+    assert.equal(b.r.status, 0, b.r.stderr);
+    const reason = ['--rejudge-reason', 'judge failure: the child exited 3 with no report'];
+    // resumed_by.json deleted: the ledger still names B as the latest.
+    rmSync(join(a.dir, 'resumed_by.json'));
+    assert.throws(() => jobsFor({ '--gate': gate }, ['--resume', a.dir, ...reason]), refusedWith('resume-not-latest'), 'resumed_by.json deleted');
+    // The same in a fresh clone; there the latest run resumes (the marker is not needed).
+    const clone = join(BASE, `clone-${randomBytes(4).toString('hex')}`);
+    git(BASE, ['clone', '--quiet', R, clone]);
+    assert.throws(() => jobsIn(clone, gate, ['--resume', a.dir, ...reason]), refusedWith('resume-not-latest'), 'a clone, not the latest');
+    const ok = jobsIn(clone, gate, ['--resume', b.dir, ...reason]);
+    assert.deepEqual(ok.tiles.rejudged, ['tile-desktop-s2-0']);
+    // The run's own figure must be what the ledger settled for it.
+    const sj = join(b.dir, 'session.json');
+    const text = readFileSync(sj, 'utf8');
+    const doc = JSON.parse(text) as Record<string, any>;
+    writeFileSync(sj, JSON.stringify({ ...doc, settled: { ...doc.settled, usd: 0 } }));
+    try {
+      assert.throws(() => jobsFor({ '--gate': gate }, ['--resume', b.dir, ...reason]), refusedWith('resume-ledger-disagrees'));
+    } finally {
+      writeFileSync(sj, text);
+    }
+    // A session folder the ledger does not know (copied, renamed) is not the latest either.
+    const copy = join(OUT, 'sessions', `copy-${randomBytes(4).toString('hex')}`);
+    cpSync(b.dir, copy, { recursive: true });
+    const cdoc = JSON.parse(readFileSync(join(copy, 'session.json'), 'utf8')) as Record<string, any>;
+    writeFileSync(join(copy, 'session.json'), JSON.stringify({ ...cdoc, session_id: 'not-in-the-ledger' }));
+    assert.throws(() => jobsFor({ '--gate': gate }, ['--resume', copy, ...reason]), refusedWith('resume-not-latest'));
+  });
+
+  test('the rule itself, and the reservation\'s guard under the ledger lock (the check a racing second session meets)', () => {
+    const line = (id: string, phase: string, story = FLAYR_STORY) => ({ schema: 1, ts: '2026-12-04T00:00:00.000Z', session_id: id, phase, story, kind: 'judge', provider: 'google', model: 'gemini-4-hydrogen', calls: 1, input_tokens: 0, output_tokens: 0, usd: 0.06, estimated: true }) as never;
+    assert.doesNotThrow(() => oneRunCheck([line('o', 'reserved', 'calibration-run')], FLAYR_STORY, null));
+    assert.throws(() => oneRunCheck([line('a', 'reserved'), line('a', 'settled')], FLAYR_STORY, null), refusedWith('tile-session-exists'));
+    assert.throws(() => oneRunCheck([line('a-worst', 'settled')], FLAYR_STORY, null), refusedWith('tile-session-exists'), 'any line of the story');
+    const chain = [line('a', 'reserved'), line('a', 'settled'), line('a-worst', 'reserved'), line('b', 'reserved'), line('b', 'settled')];
+    assert.doesNotThrow(() => oneRunCheck(chain, FLAYR_STORY, 'b'));
+    assert.throws(() => oneRunCheck(chain, FLAYR_STORY, 'a'), refusedWith('resume-not-latest'));
+    assert.throws(() => oneRunCheck([], FLAYR_STORY, 'a'), refusedWith('resume-not-latest'));
+    // reserve() runs the guard on the lines it reads under the lock: refused, and no line written.
+    const host = newLedger();
+    writeFileSync(host, `${JSON.stringify({ ...(line('a', 'reserved') as object), usd: 0.06, calls: 1 })}\n`);
+    const before = readFileSync(host, 'utf8');
+    assert.throws(() => reserve({ host, repoRoot: R }, { story: FLAYR_STORY, kind: 'judge', provider: 'google', model: 'gemini-4-hydrogen', calls: 20 }, (ls) => oneRunCheck(ls, FLAYR_STORY, null)), refusedWith('tile-session-exists'));
+    assert.equal(readFileSync(host, 'utf8'), before);
+  });
+
+  test('[n1] three in a row counts across a resume: a tile that fails again in the resumed run is the second in a row', async () => {
+    clearProbes();
+    setControl({ scores: CAUGHT, fail: 'desktop/desktop-s1-0.png' });
+    const gate = gateFor(LIST);
+    const a = await session(tileArgs({ '--gate': gate }));
+    assert.equal(a.r.status, EXIT.failed, a.r.stderr);
+    assert.equal(record(a.dir).tiles.consecutive_failed, 1);
+    // It fails again in the resumed run: two in a row, carried from the run before.
+    clearProbes();
+    const b = await session(tileArgs({ '--gate': gate }, ['--resume', a.dir, '--rejudge-reason', 'judge failure: the child exited 3 with no report']));
+    assert.equal(b.r.status, EXIT.failed, b.r.stderr);
+    assert.deepEqual(sentTiles(), ['desktop/desktop-s1-0.png']);
+    assert.deepEqual([record(b.dir).tiles.consecutive_failed, record(b.dir).tiles.failed_total], [2, 2]);
+    setControl({ scores: CAUGHT });
+  });
+
+  test('[n2] a report the run names but that is missing on disk: refused with the way out; judged again with a reason, its spend apart', async () => {
+    clearProbes();
+    setControl({ scores: CAUGHT, fail: 'desktop/desktop-s2-0.png' });
+    const gate = gateFor(LIST);
+    const a = await session(tileArgs({ '--gate': gate }));
+    assert.equal(a.r.status, EXIT.failed, a.r.stderr);
+    setControl({ scores: CAUGHT });
+    // B carries desktop-s1-1's report from A (B never invoked it) and judges the tile A never sent.
+    const b = await session(tileArgs({ '--gate': gate }, ['--resume', a.dir]));
+    assert.equal(b.r.status, 0, b.r.stderr);
+    assert.ok(!(record(b.dir).invocations as { label: string }[]).some((i) => i.label === 'tile-desktop-s1-1'), 'carried, not invoked, in B');
+    rmSync(join(b.dir, 'tile-desktop-s1-1.json'));
+    assert.throws(() => jobsFor({ '--gate': gate }, ['--resume', b.dir]), (e: Error) => refusedWith('resume-report-missing')(e) && /\(tile-desktop-s1-1\)\. They were paid for and are not judged: resume again with --rejudge-reason/.test(e.message));
+    clearProbes();
+    const d = await session(tileArgs({ '--gate': gate }, ['--resume', b.dir, '--rejudge-reason', 'judge failure: the report of desktop-s1-1 was lost from disk']));
+    assert.equal(d.r.status, 0, d.r.stderr);
+    assert.deepEqual(sentTiles(), ['desktop/desktop-s1-1.png', 'desktop/desktop-s2-0.png']);
+    const rec = record(d.dir);
+    assert.deepEqual(rec.tiles.rejudge.labels, ['tile-desktop-s1-1', 'tile-desktop-s2-0'], 'the lost report is judged again as a re-judge');
+    assert.ok(rec.tiles.rejudge.usd > 0, 'its spend recorded apart');
+  });
+
+  test('[R2-m5] the spend stop: an invocation that could take the chain past projection + the most beyond it is never started', async () => {
+    clearProbes();
+    // About USD 0.536 per invocation: after four the next worst case (USD 1.20) would pass USD 1.87 + USD 1.20.
+    setControl({ scores: CAUGHT, input_per_ask: 70_000 });
+    const a = await session(tileArgs({ '--gate': gateFor(LIST) }));
+    assert.equal(a.r.status, EXIT.failed, a.r.stderr);
+    assert.match(a.r.stderr, /refused \[spend-stop\]: the chain has spent USD 2\.14\d+; the next invocation could take it to USD 3\.34\d+, past the USD 3\.07 the owner agreed to/);
+    assert.equal(probes().length, 4, 'four invocations, then the stop');
+    assert.equal(record(a.dir).stop_rule, 'spend-stop');
+    setControl({ scores: CAUGHT });
+  });
+});
+
 // ------------------------------------------------------------------------------------------ findings, record, report
 
 describe('flayr-judge-once: findings, the record and the report', () => {
+  beforeEach(() => newLedger());
   test('the finding id: the findings.ts rule with a target; text, region and severity never change it; routes are paths', () => {
     const base = { target: 'flayr' as const, source: 'judge' as const, route: '/home', state_id: 's1', member: 'desktop', criterion: 'cleanliness', pin_commit: COMMIT, tile_sha256: 'a'.repeat(64) };
     const id = flayrFindingId(base);
@@ -1233,6 +1561,14 @@ describe('flayr-judge-once: findings, the record and the report', () => {
     assert.match(md, /> text: Overlapping controls; see www`\.`example\.invalid/, 'quoted data cannot form an autolink');
     assert.match(md, /> region: top \\\| left \\\*x\\\*/);
     assert.match(md, /Re-judged after a recorded judge failure: none/);
+    // [n3] The dropped strips, per state: none on this list; on a list with both kinds, each listed apart with its px.
+    assert.deepEqual(rec.tiling_uncovered, []);
+    assert.match(md, /### Page below the cap \(tiles cut by the cap\)\n\nNone\.\n\n### Remainders dropped \(under min_last_fraction of a viewport\)\n\nNone\./);
+    const r2 = makeRun('desktop', 40, 30, [{ id: 'a', route: '/a?x=1', h: 100 }, { id: 'b', route: '/b', h: 65 }], () => {}, makeLane());
+    const md2 = renderReport({ record: rec, list: list([r2], 2, 0.25), findings: [], unscored: [], notJudged: [], notSelected: [], prep: 'x', models: [], recal: null });
+    assert.match(md2, /- 2 states have page below their last listed tile that no tile covers: 1 cut by the cap, 1 with a remainder under min_last_fraction\./);
+    assert.match(md2, /### Page below the cap \(tiles cut by the cap\)\n\n- `desktop` `a` `\/a`: 40 px not covered; 2 of 4 tiles listed\n/);
+    assert.match(md2, /### Remainders dropped \(under min_last_fraction of a viewport\)\n\n- `desktop` `b` `\/b`: 5 px dropped strip; all 2 tiles listed\n/);
     // [review n5] Route paths only, in every file meant to be committed.
     for (const [name, text] of [['md', md], ['findings', findingsText], ['record', recText]] as const) {
       for (const q of ['tab=', 'prompt=', 'hello there', '?x=']) assert.ok(!text.includes(q), `${name} holds ${q}`);

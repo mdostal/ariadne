@@ -295,14 +295,17 @@ export function ledgerSum(paths: LedgerPaths, excludeSession?: string): number {
 /**
  * Under the lock: refuse a missing host file, a copy with a line the host lacks, or a sum plus this
  * reservation over the ceiling; otherwise append the `reserved` line (usd = calls x max_cost_per_call_usd).
+ * `guard`, when given, reads the lines under the same lock and throws to refuse (flayr-judge-once's one-run rule,
+ * review round 2 R2-M1: the check and the reservation are one step, so two sessions cannot both pass it).
  */
-export function reserve(paths: LedgerPaths, req: ReserveRequest): Reservation {
+export function reserve(paths: LedgerPaths, req: ReserveRequest, guard?: (lines: readonly LedgerLine[]) => void): Reservation {
   const limits = readLimits(paths.repoRoot);
   if (!isCount(req.calls) || req.calls < 1) throw new LedgerError('bad-line', 'a reservation needs a whole number of calls above 0');
   checkPriceValid(req.model);
   return withLock(paths.host, () => {
     const lines = readHost(paths.host, limits);
     checkCopy(paths);
+    guard?.(lines);
     const others = sumLines(lines);
     const usd = round6(req.calls * limits.max_cost_per_call_usd);
     if (others + usd > limits.ceiling_usd) {

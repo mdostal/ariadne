@@ -67,6 +67,8 @@ import { readYaml } from './manifest.ts';
 import { ATTEMPTS } from './ledger.ts';
 
 export const FLAYR_TARGET = 'flayr';
+/** The story whose ledger lines the one-run rule reads (planner ruling on review round 2, R2-M1). */
+export const FLAYR_STORY = 'flayr-judge-once';
 /** Where tiles and tile lists may be written: a new file under /pantheon scratch (the story's criterion 2). */
 export const TILE_ROOT = '/pantheon/scratch';
 /** src/pin.ts PREVIEW_ENV_RE: Vercel names the GitHub deployment environment "Preview" (or "Preview – <project>"). */
@@ -306,6 +308,8 @@ export function plannedTiles(imageHeight: number, viewportHeight: number, cap: n
 export interface Tile {
   id: string; member: string; state_id: string; route: string; tile_index: number; tiles_in_state: number;
   path: string; sha256: string; width: number; height: number;
+  /** [R2-m4] The SHA-256 of the tile's decoded pixels (8-bit RGBA): what the re-cut is compared with. */
+  pixels_sha256: string;
   /** Where the tile is cut from the source (px from its top), how, and how many rows it shares with the tile before it. */
   y: number; aligned: 'top' | 'bottom'; overlap_px: number;
   /** Page px below the state's last listed tile that no tile covers (the cap, or a remainder under min_last_fraction). */
@@ -323,6 +327,8 @@ export interface RunRecord {
 export interface TileList {
   schema: 1; kind: typeof TILE_LIST_KIND; made_at: string; tool: string; cap: number; min_last_fraction: number;
   pin: PinInfo; pin_record: string; root: string; runs: RunRecord[]; tiles: Tile[]; unjudged: Unjudged[];
+  /** [R2-m4] `magick -version` (version and delegates) when the list was cut, for the record. */
+  image_tool: string;
   /** Set when an owner's option chose a subset (flayr-judge.ts select): the option and the SHA-256 of the full list. */
   selected?: { option: string; from_sha256: string };
 }
@@ -330,19 +336,39 @@ export interface TileList {
 export interface TileDeps { magick: string; tmp: string; now?: () => Date }
 export const productionTileDeps = (tmp: string): TileDeps => ({ magick: MAGICK, tmp });
 
-function magick(deps: TileDeps, args: string[]): { ok: boolean; out: string; err: string } {
+function magickRaw(deps: TileDeps, args: string[], input?: Buffer): { ok: boolean; out: Buffer; err: string } {
   // One thread; `identify` is a subcommand and must come first.
-  const argv = args[0] === 'identify' ? ['identify', '-limit', 'thread', '1', ...args.slice(1)] : ['-limit', 'thread', '1', ...args];
+  const argv = args[0] === 'identify' ? ['identify', '-limit', 'thread', '1', ...args.slice(1)] : args[0] === '-version' ? args : ['-limit', 'thread', '1', ...args];
   const r = spawnSync(deps.magick, argv, {
-    encoding: 'utf8', timeout: 120_000, maxBuffer: 1024 * 1024,
+    timeout: 120_000, maxBuffer: 256 * 1024 * 1024, ...(input ? { input } : { stdio: ['ignore', 'pipe', 'pipe'] }),
     env: { PATH: '/usr/bin:/bin', MAGICK_TEMPORARY_PATH: deps.tmp, TMPDIR: deps.tmp, OMP_NUM_THREADS: '1', MAGICK_THREAD_LIMIT: '1' },
   });
-  return { ok: r.status === 0, out: r.stdout ?? '', err: (r.stderr ?? '').slice(0, 400) };
+  return { ok: r.status === 0, out: r.stdout ?? Buffer.alloc(0), err: (r.stderr ?? Buffer.alloc(0)).toString('utf8').slice(0, 400) };
+}
+function magick(deps: TileDeps, args: string[], input?: Buffer): { ok: boolean; out: string; err: string } {
+  const r = magickRaw(deps, args, input);
+  return { ok: r.ok, out: r.out.toString('utf8'), err: r.err };
+}
+
+/**
+ * [review round 2, R2-m4] The SHA-256 of an image's decoded pixels (8-bit RGBA, row by row), not of its encoded bytes:
+ * the same pixels encoded again (another ImageMagick, libpng or zlib) give the same hash; one changed pixel does not.
+ */
+export function pixelHash(deps: TileDeps, input: Buffer, format: string): string | null {
+  const r = magickRaw(deps, [`${format}:-`, '-depth', '8', 'rgba:-'], input);
+  return r.ok && r.out.length > 0 ? sha256(r.out) : null;
+}
+
+/** The image tool's version and delegates, as `magick -version` prints them (recorded in the tile list). */
+export function imageToolVersion(deps: TileDeps): string {
+  const r = magick(deps, ['-version']);
+  const lines = r.out.split('\n');
+  return [lines.find((l) => l.startsWith('Version:')), lines.find((l) => l.startsWith('Delegates'))].filter(Boolean).join('; ').replace(/\s+/g, ' ').trim() || 'unknown';
 }
 
 /** The pixel size ImageMagick reads from a file (the coder named explicitly, never sniffed). */
-export function imageSize(deps: TileDeps, file: string, format: string): { width: number; height: number } | null {
-  const r = magick(deps, ['identify', '-ping', '-format', '%w %h', `${format}:${file}`]);
+export function imageSize(deps: TileDeps, file: string | Buffer, format: string): { width: number; height: number } | null {
+  const r = typeof file === 'string' ? magick(deps, ['identify', '-ping', '-format', '%w %h', `${format}:${file}`]) : magick(deps, ['identify', '-ping', '-format', '%w %h', `${format}:-`], file);
   const m = r.out.trim().match(/^(\d+) (\d+)$/);
   return r.ok && m ? { width: Number(m[1]), height: Number(m[2]) } : null;
 }
@@ -364,12 +390,15 @@ function insideRun(root: string, rel: string): string | null {
   return realpathSync(abs);
 }
 
-/** One ImageMagick call: the planned windows of `src`, each written to its file (stripped, no time chunks). */
-function cutWindows(deps: TileDeps, src: string, format: string, vw: number, vh: number, plan: readonly PlannedTile[], files: readonly string[]): { ok: boolean; err: string } {
-  const args = [`${format}:${src}`, '-strip', '-define', 'png:exclude-chunks=date,time'];
-  plan.forEach((t, i) => args.push('(', '-clone', '0', '-crop', `${vw}x${vh}+0+${t.y}`, '+repage', '-write', `png:${files[i]}`, '+delete', ')'));
+/**
+ * One ImageMagick call on the source's bytes (read once by the caller, so what is hashed is what is cut; review round 2,
+ * n4): the planned windows, each written to its file as a PNG (stripped, no time chunks) or, with `raw`, as 8-bit RGBA.
+ */
+function cutWindows(deps: TileDeps, src: Buffer, format: string, vw: number, vh: number, plan: readonly PlannedTile[], files: readonly string[], raw = false): { ok: boolean; err: string } {
+  const args = [`${format}:-`, '-strip', '-define', 'png:exclude-chunks=date,time'];
+  plan.forEach((t, i) => args.push('(', '-clone', '0', '-crop', `${vw}x${vh}+0+${t.y}`, '+repage', ...(raw ? ['-depth', '8'] : []), '-write', raw ? `rgba:${files[i]}` : `png:${files[i]}`, '+delete', ')'));
   args.push('null:');
-  const r = magick(deps, args);
+  const r = magick(deps, args, src);
   return { ok: r.ok, err: r.err };
 }
 
@@ -403,8 +432,9 @@ export function cutRun(run: EligibleRun, outDir: string, cap: number, minLast: n
       skip(st, 'the stored screenshot file is missing or outside the run folder');
       continue;
     }
-    const before = sha256(readFileSync(src));
-    const size = imageSize(deps, src, st.screenshot.format);
+    const bytes = readFileSync(src);
+    const before = sha256(bytes);
+    const size = imageSize(deps, bytes, st.screenshot.format);
     if (size === null || size.width !== st.screenshot.width || size.height !== st.screenshot.height) {
       skip(st, `the stored image is ${size ? `${size.width}x${size.height}` : 'unreadable'}, the state records ${st.screenshot.width}x${st.screenshot.height}`);
       continue;
@@ -416,7 +446,7 @@ export function cutRun(run: EligibleRun, outDir: string, cap: number, minLast: n
     }
     const plan = plannedTiles(size.height, vh, cap, minLast);
     const tmpFiles = plan.tiles.map((t) => join(dir, `.${st.id}-${t.k}-${randomBytes(4).toString('hex')}.png`));
-    const r = cutWindows(deps, src, st.screenshot.format, vw, vh, plan.tiles, tmpFiles);
+    const r = cutWindows(deps, bytes, st.screenshot.format, vw, vh, plan.tiles, tmpFiles);
     if (!r.ok) throw new Refusal('cut-failed', `${run.member} ${st.id}: the image could not be cut (${r.err.split('\n')[0] ?? ''})`, EXIT.failed);
     if (sha256(readFileSync(src)) !== before) throw new Refusal('run-changed', `${run.member} ${st.id}: the stored image changed while it was read`, EXIT.failed);
     const capture = captureOf(size.height, vh) as Exclude<Capture, 'none'>;
@@ -430,9 +460,11 @@ export function cutRun(run: EligibleRun, outDir: string, cap: number, minLast: n
       const buf = readFileSync(final);
       const got = pngSize(buf);
       if (!got || got.width !== vw || got.height !== vh) throw new Refusal('cut-failed', `${id}: the tile is not a PNG of ${vw}x${vh}`, EXIT.failed);
+      const pixels = pixelHash(deps, buf, 'png');
+      if (pixels === null) throw new Refusal('cut-failed', `${id}: the tile's pixels could not be read back`, EXIT.failed);
       tiles.push({
         id, member: run.member, state_id: st.id, route: st.route, tile_index: t.k, tiles_in_state: plan.total,
-        path: `${run.member}/${id}.png`, sha256: sha256(buf), width: vw, height: vh, y: t.y, aligned: t.aligned, overlap_px: t.overlap,
+        path: `${run.member}/${id}.png`, sha256: sha256(buf), pixels_sha256: pixels, width: vw, height: vh, y: t.y, aligned: t.aligned, overlap_px: t.overlap,
         uncovered_below_px: plan.uncovered,
         source: { path: src, sha256: before, width: size.width, height: size.height, capture, stored_kind: st.screenshot.label }, note: st.note,
       });
@@ -492,6 +524,7 @@ export function makeTileList(o: { runs: string[]; cap: number; minLast: number; 
   const list: TileList = {
     schema: 1, kind: TILE_LIST_KIND, made_at: (deps.now?.() ?? new Date()).toISOString(), tool: 'scripts/ui-quality/flayr-tiles.ts',
     cap: o.cap, min_last_fraction: o.minLast, pin: runs[0]!.pin, pin_record: runs[0]!.pin_record, root: realpathSync(tilesDir), runs: records, tiles, unjudged,
+    image_tool: imageToolVersion(deps),
   };
   const file = join(out, 'tile-list.json');
   writeNewJson(file, list);
@@ -519,15 +552,15 @@ export function readTileList(file: string): { list: TileList; sha256: string; ab
   };
   if (!isMap(v) || v.schema !== 1 || v.kind !== TILE_LIST_KIND) bad('is not schema 1 of kind flayr-tile-list');
   const l = v as unknown as TileList;
-  if (!isInt(l.cap, 1) || typeof l.min_last_fraction !== 'number' || !Array.isArray(l.tiles) || !Array.isArray(l.runs) || !Array.isArray(l.unjudged) || typeof l.root !== 'string' || !isMap(l.pin)) {
-    bad('lacks cap, min_last_fraction, root, pin, runs, tiles or unjudged');
+  if (!isInt(l.cap, 1) || typeof l.min_last_fraction !== 'number' || typeof l.image_tool !== 'string' || !Array.isArray(l.tiles) || !Array.isArray(l.runs) || !Array.isArray(l.unjudged) || typeof l.root !== 'string' || !isMap(l.pin)) {
+    bad('lacks cap, min_last_fraction, image_tool, root, pin, runs, tiles or unjudged');
   }
   if (!realpathSync(file).startsWith(`${TILE_ROOT}${sep}`) || !existsSync(l.root) || !realpathSync(l.root).startsWith(`${TILE_ROOT}${sep}`)) bad(`or its tiles are not under ${TILE_ROOT}/`);
   const vps = new Map(l.runs.map((r) => [r.member, r.viewport]));
   const abs = new Map<string, string>();
   for (const [i, t] of l.tiles.entries()) {
     if (!isMap(t) || typeof t.id !== 'string' || !TILE_ID_RE.test(t.id) || abs.has(t.id)) bad(`tiles[${i}] has no id, or one listed twice`);
-    if (!isSha64(t.sha256) || typeof t.path !== 'string' || !isInt(t.tile_index) || t.tile_index >= l.cap || typeof t.member !== 'string') bad(`tiles[${i}] lacks sha256, path, member or a tile_index under the cap`);
+    if (!isSha64(t.sha256) || !isSha64(t.pixels_sha256) || typeof t.path !== 'string' || !isInt(t.tile_index) || t.tile_index >= l.cap || typeof t.member !== 'string') bad(`tiles[${i}] lacks sha256, pixels_sha256, path, member or a tile_index under the cap`);
     if (!isInt(t.y) || (t.aligned !== 'top' && t.aligned !== 'bottom') || !isInt(t.overlap_px) || !isMap(t.source) || typeof t.source.path !== 'string' || !isSha64(t.source.sha256)) bad(`tiles[${i}] lacks y, aligned, overlap_px or its source`);
     const vp = vps.get(t.member);
     if (!vp || t.width !== vp.width || t.height !== vp.height) bad(`tiles[${i}] is not its member's viewport size`);
@@ -547,7 +580,7 @@ export function readTileList(file: string): { list: TileList; sha256: string; ab
  * min_last_fraction give; cutting the source again gives exactly the tile's bytes; and the tile file holds them.
  * Throws a Refusal naming the first tile that fails. `deps.tmp` is a new folder, removed afterwards.
  */
-export function verifyTiles(list: TileList, abs: ReadonlyMap<string, string>, runs: readonly EligibleRun[], deps: TileDeps): void {
+export function verifyTiles(list: TileList, abs: ReadonlyMap<string, string>, runs: readonly EligibleRun[], deps: TileDeps): { image_tool: string } {
   const refuse = (t: Tile, rule: string, why: string): never => {
     throw new Refusal(rule, `tile ${t.id}: ${why}; a tile is sent only when it is re-derived from an eligible run's stored screenshot`);
   };
@@ -568,30 +601,38 @@ export function verifyTiles(list: TileList, abs: ReadonlyMap<string, string>, ru
       if (!st || st.screenshot === null) refuse(t0, 'tile-not-from-run', `state ${t0.state_id} has no stored screenshot in run ${basename(run.dir)}`);
       const src = insideRun(run.dir, st!.screenshot!.path);
       if (src === null) refuse(t0, 'tile-not-from-run', 'the state\'s stored screenshot is missing or resolves outside its run folder');
-      const size = imageSize(deps, src!, st!.screenshot!.format);
+      // [review round 2, n4] The source is read once: what is hashed is what is measured and cut.
+      const bytes = readFileSync(src!);
+      const srcSha = sha256(bytes);
+      const size = imageSize(deps, bytes, st!.screenshot!.format);
       const { width: vw, height: vh } = run.viewport;
       const plan = size === null || notCutReason(size, vw, vh) !== null ? null : plannedTiles(size.height, vh, list.cap, list.min_last_fraction);
       for (const t of tiles) {
         if (st!.route !== t.route) refuse(t, 'tile-not-from-run', 'its route is not its state\'s');
         if (!existsSync(t.source.path) || realpathSync(t.source.path) !== src) refuse(t, 'tile-not-from-run', 'its source path is not its state\'s stored screenshot');
-        if (sha256(readFileSync(src!)) !== t.source.sha256) refuse(t, 'tile-source-changed', 'its source image\'s SHA-256 is not the recorded one');
+        if (srcSha !== t.source.sha256) refuse(t, 'tile-source-changed', 'its source image\'s SHA-256 is not the recorded one');
         if (size === null || size.width !== t.source.width || size.height !== t.source.height) refuse(t, 'tile-source-changed', 'its source image\'s measured size is not the recorded one');
         const w = plan?.tiles.find((x) => x.k === t.tile_index);
         if (!w || w.y !== t.y || w.aligned !== t.aligned || w.overlap !== t.overlap_px) refuse(t, 'tile-window-differs', `its window (y ${t.y}, ${t.aligned}) is not one the list's cap and min_last_fraction give`);
       }
-      const files = tiles.map((t) => join(deps.tmp, `${t.id}.png`));
-      const r = cutWindows(deps, src!, st!.screenshot!.format, vw, vh, tiles.map((t) => ({ k: t.tile_index, y: t.y, aligned: t.aligned, overlap: t.overlap_px })), files);
+      // [R2-m4] The re-cut is compared on decoded pixels (8-bit RGBA), so a newer encoder does not block the session.
+      const files = tiles.map((t) => join(deps.tmp, `${t.id}.rgba`));
+      const r = cutWindows(deps, bytes, st!.screenshot!.format, vw, vh, tiles.map((t) => ({ k: t.tile_index, y: t.y, aligned: t.aligned, overlap: t.overlap_px })), files, true);
       if (!r.ok) refuse(t0, 'tile-recut-failed', `its source could not be cut again (${r.err.split('\n')[0] ?? ''})`);
       for (const [i, t] of tiles.entries()) {
-        if (sha256(readFileSync(files[i]!)) !== t.sha256) refuse(t, 'tile-recut-differs', 'cutting its source again does not give its recorded SHA-256');
-        const f = abs.get(t.id);
-        if (f === undefined || sha256(readFileSync(f)) !== t.sha256) refuse(t, 'tile-changed', 'the tile file\'s SHA-256 is not the recorded one');
+        const recut = sha256(readFileSync(files[i]!));
         rmSync(files[i]!, { force: true });
+        const f = abs.get(t.id);
+        const tileBytes = f === undefined ? null : readFileSync(f);
+        const tilePixels = tileBytes === null ? null : pixelHash(deps, tileBytes, 'png');
+        if (tileBytes === null || sha256(tileBytes) !== t.sha256) refuse(t, 'tile-changed', 'the tile file\'s SHA-256 is not the recorded one');
+        if (recut !== t.pixels_sha256 || tilePixels !== recut) refuse(t, 'tile-recut-differs', 'cutting its source again does not give its pixels');
       }
     }
   } finally {
     rmSync(deps.tmp, { recursive: true, force: true });
   }
+  return { image_tool: imageToolVersion(deps) };
 }
 
 // ------------------------------------------------------------------------------------------ the flayr rubric overlay
@@ -880,10 +921,51 @@ export function renderDry(rows: readonly DryRow[], usdPerImage: number, setImage
   return `${lines.join('\n')}\n`;
 }
 
+// ------------------------------------------------------------------------------------------ the layout check
+
+/**
+ * [review round 2, R2-m3] Whether a run folder can be judged, and exactly why not: the run, the Ariadne home and pin
+ * record it must have been made from (docs/ui-quality/flayr-crawl-layout.md), whether that record exists, and the
+ * verdict of checkRunEligibility. Reads only; writes nothing.
+ */
+export function checkRunReport(dir: string): { eligible: boolean; text: string } {
+  const L: string[] = [];
+  const abs = resolve(dir);
+  L.push(`run folder:        ${abs}`);
+  if (!existsSync(join(abs, 'graph.json'))) {
+    L.push('verdict:           NOT eligible [no-graph]: there is no graph.json in that folder (a run folder is <ARIADNE_RUNS>/<run>)');
+    return { eligible: false, text: `${L.join('\n')}\n` };
+  }
+  let name = 'flayr';
+  let source: unknown = null;
+  try {
+    const g = JSON.parse(readFileSync(join(abs, 'graph.json'), 'utf8')) as { snapshot?: { pin?: { name?: unknown; source?: unknown } } };
+    if (typeof g.snapshot?.pin?.name === 'string' && SLUG_RE.test(g.snapshot.pin.name)) name = g.snapshot.pin.name;
+    source = g.snapshot?.pin?.source ?? null;
+  } catch {
+    // reported by the eligibility check below
+  }
+  const base = dirname(dirname(realpathSync(abs)));
+  const record = pinRecordPath(abs, name);
+  L.push(`runs folder:       ${dirname(realpathSync(abs))} (ARIADNE_RUNS when the crawl ran)`);
+  L.push(`Ariadne home:      ${join(base, 'home')} (ARIADNE_HOME must have been this: a sibling of the runs folder)`);
+  L.push(`pin record looked for: ${record} (${existsSync(record) ? 'present' : 'MISSING'})`);
+  L.push(`snapshot pin:      name ${name}, source ${JSON.stringify(source)} (must be "record" or "env", with the record above present)`);
+  try {
+    const run = checkRunEligibility(abs);
+    L.push(`verdict:           eligible: member ${run.member} (${run.viewport.width}x${run.viewport.height}), ${run.states.length} states, ${run.states.filter((x) => x.screenshot !== null).length} with a stored screenshot; pin ${run.pin.repo} PR #${run.pin.pr} deployment ${run.pin.deploymentId}`);
+    return { eligible: true, text: `${L.join('\n')}\n` };
+  } catch (e) {
+    L.push(`verdict:           NOT eligible ${e instanceof Refusal ? e.message.replace(/^refused /, '') : (e as Error).message}`);
+    return { eligible: false, text: `${L.join('\n')}\n` };
+  }
+}
+
 // ------------------------------------------------------------------------------------------ CLI
 
 export const USAGE = `usage: flayr-tiles.ts --run <run folder> [--run ...] --cap <n> --out <new folder under ${TILE_ROOT}/> [--min-last-fraction <f>]
        flayr-tiles.ts --dry --run <run folder> [--run ...] [--overlay <file>] [--min-last-fraction <f>] [--usd-per-image <n>] [--estimate-states <n> --estimate-members <n>]
+       flayr-tiles.ts --check-run <run folder> [--check-run ...]   (can it be judged, and exactly why not; exit 0 when every one can)
 The pin record is read from the Ariadne home each run was made from (<lane base>/home/pins/<name>.json), never from a flag.`;
 
 export function main(argv: readonly string[], deps?: TileDeps, out: (s: string) => void = (s) => process.stdout.write(s), err: (s: string) => void = (s) => process.stderr.write(s)): number {
@@ -895,6 +977,7 @@ export function main(argv: readonly string[], deps?: TileDeps, out: (s: string) 
         run: { type: 'string', multiple: true }, cap: { type: 'string' }, out: { type: 'string' }, overlay: { type: 'string' },
         'min-last-fraction': { type: 'string' }, dry: { type: 'boolean' }, 'usd-per-image': { type: 'string' },
         'estimate-states': { type: 'string' }, 'estimate-members': { type: 'string' }, 'set-images': { type: 'string' },
+        'check-run': { type: 'string', multiple: true },
       },
     }).values;
   } catch (e) {
@@ -902,6 +985,15 @@ export function main(argv: readonly string[], deps?: TileDeps, out: (s: string) 
     return EXIT.usage;
   }
   try {
+    if (v['check-run']?.length) {
+      let all = true;
+      for (const d of v['check-run']) {
+        const r = checkRunReport(d);
+        out(r.text);
+        all &&= r.eligible;
+      }
+      return all ? EXIT.ok : EXIT.refused;
+    }
     if (!v.run?.length) throw new Refusal('usage', `--run is required\n${USAGE}`, EXIT.usage);
     if (v.dry) {
       const runs = checkRuns(v.run.map((r) => resolve(r)));

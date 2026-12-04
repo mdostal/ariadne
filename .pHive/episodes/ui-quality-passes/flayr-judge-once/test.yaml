@@ -1,9 +1,22 @@
 step_id: test
 status: partial
-timestamp: "2026-12-04T20:42:49Z"
+timestamp: "2026-12-04T22:30:00Z"
 artifacts:
   - test/ui-quality-flayr-judge.test.ts
 notes: >-
+  Review round 2 (on eb372b3), key-less: test/ui-quality-flayr-judge.test.ts 43/43 (9 tests added: the ledger rule
+  with the marker deleted, git clean -fdx, git stash -u, a fresh clone, a second checkout and a new gate; resume of
+  the ledger's latest only, resumed_by.json deleted, in a clone, a copied folder, a spend the ledger did not settle;
+  the rule and reserve()'s guard; a journal made by hand; SIGKILL with the stand-in judge child asleep; the spend
+  stop; three in a row across a resume; a lost carried report; the dropped strips; --check-run; pixel re-cut and
+  re-encode). Unchanged and passing: ui-quality-calibration-run 50/50, ui-quality-scorecard 46/46; also
+  ui-quality-calibration 45/45, ui-quality-capture 38/38, ui-quality-simman-public 25/25, ui-sandbox 167/167; both
+  typechecks exit 0. Mutation runs in a scratch copy: 29 rules removed one at a time, 28 caught by a failing
+  assertion; not caught: the source read once (n4; it only matters if the file changes between two reads). The
+  reserve guard is tested through reserve() itself; dropping the guard argument from runJudgeSession has no test (a race). Host ledger byte-identical (4e7782bf...);
+  the 68 sample run files unchanged. Owed as before: the three unit shards (not run, by the brief); designer-confirm;
+  the owner gate; the session with the real judge; review; integrate.
+  Round 2 notes follow.
   Key-less part only: stand-in judge, stand-in resolver, synthetic images made with ImageMagick, a scratch ledger;
   the SIGKILL test kills the session process for real under the stand-in judge. Passing, one file at a time:
   test/ui-quality-flayr-judge.test.ts 34/34 (at 7db1697 the file does not load: the rules and exports it tests are

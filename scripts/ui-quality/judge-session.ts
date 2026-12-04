@@ -48,10 +48,13 @@
 //          flayr-tiles.ts. Settings from judge-settings.yaml only, as walk mode. Before the key and before any ledger
 //          line it refuses: a gate that is not a committed file of this checkout, or names another tile list, tile
 //          count or overlay, or whose projection, reservation and stop figures are not the ones the settings give;
+//          [review round 2, R2-M1] a fresh session while the spend ledger holds any line of this story (the ledger is
+//          the authority; the gate's marker and resumed_by.json are the readable record), a resume of any session but
+//          the one the ledger names as the story's latest, or one whose own spend is not what the ledger settled;
 //          a gate a session has used already (the marker beside it, review M2); an overlay that is a draft or not
 //          committed; a run that is no longer eligible; any tile that cannot be re-derived from its source (the
-//          stored screenshot of its state in an eligible run, hash for hash, cut again to the same bytes: review M1,
-//          m2); a reservation that does not fit the headroom (calibration.md 10.5, checkpoint C2). The calibration
+//          stored screenshot of its state in an eligible run, hash for hash, cut again to the same decoded pixels:
+//          review M1, m2, R2-m4); a reservation that does not fit the headroom (calibration.md 10.5, checkpoint C2). The calibration
 //          set is judged first with the committed rubric.yaml; before the first tile a set entry with no report stops
 //          the session resumably (exit 4, set-incomplete) and a set outside recal_tolerance stops it for good (exit
 //          11, drift-before-tiles). Each tile is judged as its member's overlay persona under view `flayr`, page
@@ -60,8 +63,13 @@
 //          (exit 4) when failed invocations across the chain reach the gate's failure allowance or three fail in a
 //          row (failure-stop), and before an invocation that could take the chain's spend past the projection plus
 //          max_beyond_projection_usd (spend-stop). [review M3] A progress journal (progress.json, fsync and atomic
-//          rename) is written before the key, before each invocation and after each; a session killed with no
-//          session.json is settled from it (flayr-judge.ts settle-dead) and resumed from it. `--resume <folder>`
+//          rename) is written before the key, before each invocation and after each, and names the judge child's
+//          process id and start time as soon as it is spawned (R2-m2); a SIGTERM or SIGINT ends that child by its
+//          group. The session holds <folder>/session.lock and <ledger>.sessions/<id>.lock for its whole life and
+//          hands the folder lock to its judge child (R2-m1). A session killed with no session.json is settled from
+//          its folder (flayr-judge.ts settle-dead: refused while a lock is held or the recorded child lives, for a
+//          journal with no process id, in a folder not named for its id, or of a session the ledger does not know)
+//          and resumed from it (not while the recorded child lives). `--resume <folder>`
 //          takes only the latest run of a chain (review M2: it writes resumed_by.json into that folder), carries its
 //          reports byte for byte, and never judges a judged tile again; a tile or set entry that was paid for and has
 //          no report (failed, interrupted, or discarded on a model stop) is judged again only with
@@ -152,7 +160,7 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
-  closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync,
+  closeSync, constants as fsc, existsSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync,
   renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync,
 } from 'node:fs';
 import { userInfo } from 'node:os';
@@ -160,7 +168,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-  ATTEMPTS, checkPriceValid, LedgerError, ledgerSum, PRODUCTION as LEDGER_PRODUCTION, priceOf, readHost, readLimits, REPO_ROOT, reserve, usageProblem,
+  ATTEMPTS, checkPriceValid, FLOCK, LedgerError, ledgerSum, PRODUCTION as LEDGER_PRODUCTION, priceOf, readHost, readLimits, REPO_ROOT, reserve, usageProblem,
   settle, settleSplit, withLock, type Kind, type LedgerLine, type LedgerPaths, type Limits,
 } from './ledger.ts';
 import {
@@ -170,7 +178,7 @@ import { loadSet, type CalibrationSet, type SetEntry } from './make-calibration.
 import { loadSizes, readYaml, type SizesTable } from './manifest.ts';
 import { readJudgeSettings, REFERENCE_REL, SETTINGS_REL as SCORECARD_SETTINGS_REL, type JudgeSettings } from './scorecard.ts';
 import {
-  checkCommittedOverlay, checkGate, checkRuns, flayrRubricText, FLAYR_PAGE_STATE, FLAYR_VIEW, gateUsedPath, MAGICK, personaText, pngSize, readTileList,
+  checkCommittedOverlay, checkGate, checkRuns, flayrRubricText, FLAYR_PAGE_STATE, FLAYR_STORY, FLAYR_VIEW, gateUsedPath, MAGICK, personaText, pngSize, readTileList,
   gateFigures, rubricCriteria, tileStops, verifyTiles, type OwnerGate, type Tile,
 } from './flayr-tiles.ts';
 
@@ -540,6 +548,8 @@ export interface Session {
   onSignal?: (signal: string) => void;
   /** Tile mode (review M4): settle as a measured part and a worst-case part (ledger.ts settleSplit). */
   splitSettle?: boolean;
+  /** Tile mode (review round 2, R2-m1): descriptors holding the session's kernel locks for its whole life. */
+  lockFds?: number[];
 }
 const active = new Set<Session>();
 
@@ -841,6 +851,15 @@ export function closeSession(s: Session): void {
   } catch (e) {
     s.deps.say(`could not settle the ledger: ${(e as Error).message}`);
   }
+  // The session's locks go last: until its reservation is settled, settle-dead must not take it for dead.
+  for (const fd of s.lockFds ?? []) {
+    try {
+      closeSync(fd);
+    } catch {
+      // closed already
+    }
+  }
+  s.lockFds = [];
   s.key = null;
   active.delete(s);
 }
@@ -880,7 +899,11 @@ export interface ChildRun {
  */
 export async function runChild(
   s: Session,
-  o: { label: string; worktree: string; args: string[]; provider: string | null; keyRef: string | null; instance: InstanceState | null; timeoutMs?: number; script?: string },
+  o: {
+    label: string; worktree: string; args: string[]; provider: string | null; keyRef: string | null; instance: InstanceState | null; timeoutMs?: number; script?: string;
+    /** Called once the child has a process id (tile mode journals it: review round 2, R2-m2). */
+    onSpawn?: (pid: number) => void;
+  },
 ): Promise<ChildRun> {
   if (o.provider !== null) {
     if (o.keyRef === null) throw new Refusal('usage', 'a keyed run needs --key-ref', EXIT.usage);
@@ -898,12 +921,31 @@ export async function runChild(
   // The SimMan entry point of the worktree, or (list-models only) a script of this checkout.
   const bin = o.script ?? join(o.worktree, 'bin', 'simman');
   const t0 = process.hrtime.bigint();
-  const child = spawn(s.deps.prlimit, ['--core=0:0', '--', process.execPath, bin, ...o.args], {
-    env, cwd, detached: true, stdio: ['ignore', fdOut, fdErr],
+  // [R2-m1, R2-m2] A tile session hands its folder lock to the judge child (fd 3, the same open file, so the same
+  // flock): the lock stays held while the child or anything it started lives, even after the session itself has died.
+  // [R2-m2] With onSpawn (tile mode) the child waits on a pipe (sh `read`, then exec: the same process id and start
+  // time) until the parent has journaled it, so no call can start before its record is on disk; if the parent dies
+  // first, the read meets end of file and the judge never starts.
+  const gated = o.onSpawn !== undefined;
+  const argv = gated ? ['--core=0:0', '--', '/bin/sh', '-c', 'read -r _ && exec "$@"', 'sh', process.execPath, bin, ...o.args] : ['--core=0:0', '--', process.execPath, bin, ...o.args];
+  const child = spawn(s.deps.prlimit, argv, {
+    env, cwd, detached: true, stdio: [gated ? 'pipe' : 'ignore', fdOut, fdErr, ...(s.lockFds?.length ? [s.lockFds[0]!] : [])],
   });
   closeSync(fdOut);
   closeSync(fdErr);
   s.child = child;
+  if (gated) {
+    child.stdin?.on('error', () => {});
+    let journaled = false;
+    try {
+      if (child.pid !== undefined) o.onSpawn!(child.pid);
+      journaled = child.pid !== undefined;
+    } finally {
+      // Not journaled: end of file, and the judge never starts.
+      if (journaled) child.stdin?.end('go\n');
+      else child.stdin?.end();
+    }
+  }
   let failure: Refusal | null = null;
   const watch = setInterval(() => {
     if (!o.instance || failure) return;
@@ -1300,6 +1342,12 @@ export interface TileSession {
   chainRoot: string | null;
   /** [review M4] What the chain spent and how many of its invocations failed before this run; the gate's figures. */
   chainUsdBefore: number; failedBefore: number; allowance: number; projectionUsd: number; maxBeyondUsd: number;
+  /** [review round 2, n1] Failures in a row at the end of the run resumed (the count carries across a resume). */
+  consecutiveBefore: number;
+  /** The session id of the run resumed (the ledger's latest of the story), or null for a fresh run. */
+  baseId: string | null;
+  /** [R2-m4] `magick -version` now, beside the one the tile list records. */
+  imageToolNow: string;
 }
 
 /** The criteria a tile is asked: its persona's overlay row, a `stops: first` criterion on tile 0 only (as SimMan selects). */
@@ -1336,52 +1384,154 @@ function sessionLines(paths: LedgerPaths, id: string): LedgerLine[] {
   const limits = readLimits(paths.repoRoot);
   return withLock(paths.host, () => readHost(paths.host, limits)).filter((l) => l.session_id === id || l.session_id === `${id}-worst`);
 }
+const isWorstId = (id: string): boolean => id.endsWith('-worst');
+const baseIdOf = (id: string): string => (isWorstId(id) ? id.slice(0, -'-worst'.length) : id);
+
+/**
+ * [review round 2, R2-M1; planner ruling: the ledger is the authority] The one-run rule on the host ledger's lines of
+ * the story (shared by every checkout, clone and lane; append-only; read under its lock). A fresh tile session is
+ * refused when the ledger holds any line of the story; a resume only of the session the ledger names as the latest of
+ * the story (its last `reserved` line). The gate's `.used.json` marker and `resumed_by.json` are the readable record
+ * only: deleting them, a fresh clone, a second checkout, `git clean` or `git stash -u` leave this rule as it is.
+ */
+export function oneRunCheck(lines: readonly LedgerLine[], story: string, baseId: string | null): void {
+  const mine = lines.filter((l) => l.story === story);
+  const latest = [...mine].reverse().find((l) => l.phase === 'reserved' && !isWorstId(l.session_id))?.session_id ?? null;
+  if (baseId === null && mine.length > 0) {
+    throw new Refusal('tile-session-exists', `the spend ledger already holds ${mine.length} line(s) of a ${story} tile session (the latest is ${latest ?? baseIdOf(mine[mine.length - 1]!.session_id)}): the story judges once (decision 30). Continue that chain with --resume <its latest session folder>; a second run is the owner's and the planner's decision, not a new gate`);
+  }
+  if (baseId !== null && latest !== baseId) {
+    throw new Refusal('resume-not-latest', `the spend ledger names ${latest ?? 'no session'} as the latest ${story} session, not ${baseId}: only the latest run of the chain is resumed, so no judged tile is paid twice`);
+  }
+}
+
+/** The story's settled spend in the ledger (the measured parts and the worst-case parts): what the chain has cost. */
+export function storySpend(lines: readonly LedgerLine[], story: string): number {
+  return Number(lines.filter((l) => l.story === story && l.phase === 'settled').reduce((a, l) => a + l.usd, 0).toFixed(6));
+}
+
+/** The process start time is a string of digits from /proc; a child record is { pid, start }. */
+type ChildRecord = { pid: number; start: string | null };
+const asChild = (v: unknown): ChildRecord | null =>
+  plainMap(v) && Number.isSafeInteger(v.pid) && (v.pid as number) > 0 ? { pid: v.pid as number, start: typeof v.start === 'string' ? v.start : null } : null;
+/** [R2-m2] Whether a recorded judge child is still running: the same process id with the same start time. */
+export function childAlive(v: unknown): ChildRecord | null {
+  const c = asChild(v);
+  return c !== null && c.start !== null && procStart(c.pid) === c.start ? c : null;
+}
+const childWords = (c: ChildRecord): string =>
+  `its judge child (process ${c.pid}, group -${c.pid}) is still running and may still be calling the provider with the key: wait until it has ended (at most one invocation's time), or end it with kill -TERM -- -${c.pid}`;
+
+/** [R2-m1] The session's lock files: one in its folder, one keyed by its id beside the host ledger. */
+export const SESSION_LOCK = 'session.lock';
+export const sessionIdLockPath = (host: string, id: string): string => join(`${host}.sessions`, `${id}.lock`);
+
+/** Takes an exclusive kernel lock (flock) on `file` with a descriptor this process keeps; null when another holds it. */
+function takeLock(file: string): number | null {
+  const fd = openSync(file, fsc.O_RDWR | fsc.O_CREAT | fsc.O_NOFOLLOW, 0o600);
+  const r = spawnSync(FLOCK, ['-x', '-n', '3'], { stdio: ['ignore', 'ignore', 'ignore', fd], env: { PATH: '/usr/bin:/bin' }, timeout: 10_000 });
+  if (r.status === 0) return fd;
+  closeSync(fd);
+  return null;
+}
+/** Whether a live process holds the lock on `file` (tried non-blocking, released at once). */
+export function lockHeld(file: string): boolean {
+  const fd = takeLock(file);
+  if (fd === null) return true;
+  closeSync(fd);
+  return false;
+}
+
+/**
+ * [R2-m1] A tile session holds two locks for its whole life (the kernel releases them when it dies, SIGKILL included):
+ * <session folder>/session.lock and <host ledger>.sessions/<id>.lock, which also names its folder. settle-dead takes
+ * both, non-blocking, so neither a forged process id nor a journal copied into another folder can settle a live run.
+ */
+export function takeSessionLocks(s: Session, host: string, id: string): void {
+  mkdirSync(`${host}.sessions`, { recursive: true, mode: 0o700 });
+  const fds: number[] = [];
+  for (const f of [join(s.dir, SESSION_LOCK), sessionIdLockPath(host, id)]) {
+    const fd = takeLock(f);
+    if (fd === null) {
+      for (const x of fds) closeSync(x);
+      throw new Refusal('session-locked', `${f} is held by another process`);
+    }
+    fds.push(fd);
+  }
+  const idFd = fds[1]!;
+  ftruncateSync(idFd, 0);
+  writeSync(idFd, `${JSON.stringify({ session_id: id, dir: realpathSync(s.dir), pid: process.pid, pid_start: procStart(process.pid) })}\n`, 0);
+  fsyncSync(idFd);
+  s.lockFds = fds;
+}
+
+/** A run's own record, as written: its session.json, else its progress journal; null when it has neither. */
+function rawRecord(dir: string): Record<string, unknown> | null {
+  for (const f of ['session.json', 'progress.json']) {
+    try {
+      return JSON.parse(readFileSync(join(dir, f), 'utf8')) as Record<string, unknown>;
+    } catch {
+      // the next
+    }
+  }
+  return null;
+}
 
 /**
  * [review M3] A tile run as a resume reads it: its session.json, or, when it has none (killed by SIGKILL, OOM or a
- * reboot), its progress journal, once the dead run's reservation is settled (flayr-judge.ts settle-dead).
+ * reboot), its progress journal, once the dead run's reservation is settled (flayr-judge.ts settle-dead). `spent` is
+ * what the ledger settled for it (review round 2: the ledger is the authority), and the run's own figure must agree.
  */
 export function readTileRun(dir: string, ledger: LedgerPaths): { rec: Record<string, unknown>; journal: boolean; spent: number } {
   const sj = join(dir, 'session.json');
+  let rec: Record<string, unknown>;
+  let journal = false;
+  let own: number | null = null;
   if (existsSync(sj)) {
-    let rec: Record<string, unknown>;
     try {
       rec = JSON.parse(readFileSync(sj, 'utf8')) as Record<string, unknown>;
     } catch {
       throw new Refusal('resume-unreadable', 'the session to resume has a session.json that is not JSON');
     }
-    const settled = plainMap(rec.settled) && typeof rec.settled.usd === 'number' ? rec.settled.usd : 0;
-    return { rec, journal: false, spent: settled };
+    own = plainMap(rec.settled) && typeof rec.settled.usd === 'number' ? rec.settled.usd : null;
+  } else {
+    try {
+      rec = JSON.parse(readFileSync(join(dir, 'progress.json'), 'utf8')) as Record<string, unknown>;
+    } catch {
+      throw new Refusal('resume-unreadable', 'the session to resume has neither a session.json nor a readable progress journal');
+    }
+    journal = true;
+    try {
+      const sj2 = JSON.parse(readFileSync(join(dir, 'settled-from-journal.json'), 'utf8')) as { usd?: unknown };
+      if (typeof sj2.usd === 'number') own = sj2.usd;
+    } catch {
+      own = null;
+    }
   }
-  let j: Record<string, unknown>;
-  try {
-    j = JSON.parse(readFileSync(join(dir, 'progress.json'), 'utf8')) as Record<string, unknown>;
-  } catch {
-    throw new Refusal('resume-unreadable', 'the session to resume has neither a session.json nor a readable progress journal');
+  const id = typeof rec.session_id === 'string' ? rec.session_id : '';
+  const lines = sessionLines(ledger, id);
+  if (!lines.some((l) => l.phase === 'settled' && l.session_id === id)) {
+    throw new Refusal('resume-unsettled', `the session to resume has no settlement in the ledger (its reservation is still open)${journal ? `: settle it from its journal first (flayr-judge.ts settle-dead --session ${dir})` : ''}`);
   }
-  const id = typeof j.session_id === 'string' ? j.session_id : '';
-  if (!sessionLines(ledger, id).some((l) => l.phase === 'settled')) {
-    throw new Refusal('resume-unsettled', `the session to resume ended with no session.json and its reservation is still open in the ledger: settle it from its journal first (flayr-judge.ts settle-dead --session ${dir})`);
+  const spent = Number(lines.filter((l) => l.phase === 'settled').reduce((a, l) => a + l.usd, 0).toFixed(6));
+  if (own === null || Math.abs(own - spent) > 1e-5) {
+    throw new Refusal('resume-ledger-disagrees', `the session to resume records USD ${own ?? 'nothing'} spent and the ledger settled USD ${spent.toFixed(6)} for it: its record is not the one the ledger knows`);
   }
-  const running = plainMap(j.running) ? j.running : {};
-  let spent = typeof running.usd === 'number' ? running.usd : 0;
-  try {
-    const sj2 = JSON.parse(readFileSync(join(dir, 'settled-from-journal.json'), 'utf8')) as { usd?: unknown };
-    if (typeof sj2.usd === 'number') spent = sj2.usd;
-  } catch {
-    // settled another way: the journal's running total is what was charged
-  }
-  return { rec: j, journal: true, spent };
+  return { rec, journal, spent };
 }
 
 /**
- * [review M3] Settles the open reservation of a tile run that died with no session.json (SIGKILL, OOM, a reboot), from
- * its progress journal: the measured part at what its reports measured, the worst-case part (failed invocations and the
- * one in flight when it died) at the worst case, as ledger.ts settleSplit writes them. Refused when the run ended by
- * itself (it has a session.json), its process is still alive (same pid and start time), there is no journal, or the
- * ledger shows it settled. Writes settled-from-journal.json (wx) beside the journal. Returns the lines and the total.
+ * [review M3, round 2 R2-m1] Settles the open reservation of a tile run that died with no session.json (SIGKILL, OOM, a
+ * reboot). Refused when: the run ended by itself (session.json), was settled from its journal already, has no journal
+ * with a session id, a process id and its start time, lies in a folder that is not <…>/sessions/<its id> or not the one
+ * its id lock names, still holds either of its locks or has its process alive, still has its judge child running
+ * (R2-m2), or is not a session the ledger knows (a reservation of this story, not settled).
+ * What is settled comes from the folder, not from the journal's figures: every invocation the run started left its
+ * <label>.stderr; one whose report is on disk with the SHA-256 the journal records is settled at the report's measured
+ * usage, priced as the run prices it, every other one at its worst case (ledger.ts settleSplit). Writes
+ * settled-from-journal.json (wx).
  */
-export function settleDeadSession(dir: string, ledger: LedgerPaths): { lines: LedgerLine[]; usd: number; session_id: string } {
+export function settleDeadSession(dir: string, ledger: LedgerPaths): { lines: LedgerLine[]; usd: number; session_id: string; journal_usd: number | null } {
   if (existsSync(join(dir, 'session.json'))) throw new Refusal('not-dead', 'that run ended by itself (it has a session.json) and settled its own reservation');
   if (existsSync(join(dir, 'settled-from-journal.json'))) throw new Refusal('settled-already', 'that run was settled from its journal already');
   let j: Record<string, unknown>;
@@ -1391,20 +1541,82 @@ export function settleDeadSession(dir: string, ledger: LedgerPaths): { lines: Le
     throw new Refusal('no-journal', 'that folder has no readable progress journal (progress.json)');
   }
   const id = typeof j.session_id === 'string' ? j.session_id : '';
-  const pid = typeof j.pid === 'number' ? j.pid : -1;
-  if (pid > 0 && j.pid_start !== null && procStart(pid) === j.pid_start) throw new Refusal('still-running', `the run's process ${pid} is still alive: it settles its own reservation when it ends`);
-  const run = plainMap(j.running) ? j.running : {};
-  const num = (k: string): number => (typeof run[k] === 'number' ? run[k] as number : 0);
-  const wc = num('worst_calls');
-  const max = readLimits(ledger.repoRoot).max_cost_per_call_usd;
+  const pid = j.pid;
+  if (!id || !Number.isSafeInteger(pid) || (pid as number) < 1 || typeof j.pid_start !== 'string') {
+    throw new Refusal('bad-journal', 'the journal lacks the session id, the process id or its start time a session writes: it is not a session\'s journal');
+  }
+  const real = realOr(dir);
+  if (basename(real) !== id || basename(dirname(real)) !== 'sessions') {
+    throw new Refusal('journal-other-folder', `the journal names session ${id}, and a session's journal lies in <out>/sessions/${id}/, not in ${real}`);
+  }
+  const folderLock = join(real, SESSION_LOCK);
+  const idLock = sessionIdLockPath(ledger.host, id);
+  if (!existsSync(folderLock) || !existsSync(idLock)) {
+    throw new Refusal('no-session-lock', `a session takes its locks (${SESSION_LOCK} and ${idLock}) before it writes its journal; they are missing`);
+  }
+  let named = '';
+  try {
+    named = String((JSON.parse(readFileSync(idLock, 'utf8')) as Record<string, unknown>).dir ?? '');
+  } catch {
+    named = '';
+  }
+  if (named !== real) throw new Refusal('journal-other-folder', `session ${id} ran in ${named || 'an unrecorded folder'}, not in ${real}`);
+  const child = childAlive(j.in_flight_child);
+  if (child !== null && procStart(pid as number) !== j.pid_start) throw new Refusal('child-running', `session ${id} is dead, but ${childWords(child)}; settle it after that`);
+  if (lockHeld(folderLock) || lockHeld(idLock) || procStart(pid as number) === j.pid_start) {
+    throw new Refusal('still-running', `session ${id} is still running (it, or a judge child it started, holds its lock, or its process ${String(pid)} is alive): it settles its own reservation when it ends`);
+  }
+  const all = sessionLines(ledger, id);
+  const reserved = all.find((l) => l.session_id === id && l.phase === 'reserved');
+  if (!reserved || reserved.story !== String(j.story ?? reserved.story)) throw new Refusal('unknown-session', `the spend ledger holds no reservation of session ${id}: there is nothing to settle`);
+  if (all.some((l) => l.phase === 'settled')) throw new Refusal('settled-already', `the spend ledger has settled session ${id} already`);
+  // What the run started and what it measured, from the folder.
+  const limits = readLimits(ledger.repoRoot);
+  const asks = readJudgeSettings(join(ledger.repoRoot, SCORECARD_SETTINGS_REL)).asks;
+  const hashes = plainMap(j.report_sha256) ? j.report_sha256 : {};
+  const m = { calls: 0, input: 0, output: 0, usd: 0, estimated: false };
+  let worstCalls = 0;
+  // Every invocation started: its <label>.stderr in the folder, and every one the journal names (its invocations and the
+  // one in flight), so deleting a stderr file does not make a started invocation free.
+  const started = new Set(readdirSync(real).filter((f) => f.endsWith('.stderr')).map((f) => f.slice(0, -'.stderr'.length)));
+  for (const i of Array.isArray(j.invocations) ? j.invocations.filter(plainMap) : []) if (typeof i.label === 'string' && /^[A-Za-z0-9_-]+$/.test(i.label)) started.add(i.label);
+  if (typeof j.in_flight === 'string' && /^[A-Za-z0-9_-]+$/.test(j.in_flight)) started.add(j.in_flight);
+  for (const label of [...started].sort()) {
+    const report = join(real, `${label}.json`);
+    let c4: Record<string, unknown> | null = null;
+    if (existsSync(report) && hashes[`${label}.json`] === sha256(readFileSync(report))) {
+      try {
+        c4 = JSON.parse(readFileSync(report, 'utf8')) as Record<string, unknown>;
+      } catch {
+        c4 = null;
+      }
+    }
+    const u = c4 && plainMap(c4.usage) ? c4.usage : null;
+    const n = (k: string): number => (u && Number.isSafeInteger(u[k]) && (u[k] as number) >= 0 ? u[k] as number : -1);
+    if (u === null || n('calls') < 0 || n('retries') < 0 || n('input_tokens') < 0 || n('output_tokens') < 0) {
+      worstCalls += asks * ATTEMPTS;
+      continue;
+    }
+    const calls = n('calls') + n('retries');
+    const rep = plainMap(c4!.model) && typeof c4!.model.reported === 'string' ? c4!.model.reported : null;
+    const priceModel = [rep, reserved.model].find((x): x is string => x !== null && priceOf(x, 0, 0) !== null) ?? null;
+    const priced = priceModel === null ? null : priceOf(priceModel, n('input_tokens'), n('output_tokens'));
+    m.calls += calls;
+    m.input += n('input_tokens');
+    m.output += n('output_tokens');
+    m.usd += priced ?? calls * limits.max_cost_per_call_usd;
+    m.estimated ||= priced === null;
+  }
   const lines = settleSplit(ledger, id, {
-    story: String(j.story ?? ''), kind: 'judge', provider: String(j.provider ?? ''), model: String(j.ledger_model ?? ''),
-    calls: num('calls') - wc, input_tokens: num('input'), output_tokens: num('output'), estimated: run.measured_estimated === true, usd: Math.max(0, num('usd') - wc * max),
-  }, wc);
+    story: reserved.story, kind: reserved.kind, provider: reserved.provider, model: reserved.model,
+    calls: m.calls, input_tokens: m.input, output_tokens: m.output, estimated: m.estimated, usd: m.usd,
+  }, worstCalls);
   // What was charged: the settled lines (the worst-case part's reserved line is its own reservation, not a charge).
   const usd = Number(lines.filter((l) => l.phase === 'settled').reduce((a, l) => a + l.usd, 0).toFixed(6));
-  writeFileSync(join(dir, 'settled-from-journal.json'), `${JSON.stringify({ session_id: id, settled_at: new Date().toISOString(), usd, lines }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
-  return { lines, usd, session_id: id };
+  const running = plainMap(j.running) ? j.running : {};
+  const journalUsd = typeof running.usd === 'number' ? running.usd : null;
+  writeFileSync(join(real, 'settled-from-journal.json'), `${JSON.stringify({ session_id: id, settled_at: new Date().toISOString(), usd, journal_usd: journalUsd, from: 'the session folder (stderr per invocation, reports with their recorded SHA-256)', lines }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+  return { lines, usd, session_id: id, journal_usd: journalUsd };
 }
 
 /**
@@ -1416,6 +1628,8 @@ export function settleDeadSession(dir: string, ledger: LedgerPaths): { lines: Le
  * and context { size: <member>, scroll_stop: <tile index> }: no route, URL or query string.
  */
 export function tileJobs(p: JudgeParams, deps: Pick<Deps, 'repoRoot' | 'scratchRoot' | 'ledger' | 'magick'>): { jobs: Job[]; tiles: TileSession } {
+  // [review round 2, R2-M1] The one-run rule reads the ledger's lines of this story, so tile mode is that story's only.
+  if (p.story !== FLAYR_STORY) throw new Refusal('usage', `tile mode is story ${FLAYR_STORY}'s: --story ${FLAYR_STORY}`, EXIT.usage);
   const rubricReal = realOr(p.rubric);
   const rootReal = realOr(deps.repoRoot);
   const rubricRel = rubricReal.startsWith(`${rootReal}${sep}`) ? rubricReal.slice(rootReal.length + 1) : null;
@@ -1448,7 +1662,7 @@ export function tileJobs(p: JudgeParams, deps: Pick<Deps, 'repoRoot' | 'scratchR
   if (!isAbsolute(p.out) || !(under(deps.scratchRoot, p.out) || realOr(p.out) === realOr(deps.scratchRoot))) {
     throw new Refusal('out-outside-scratch', `--out must be a folder under ${deps.scratchRoot}/`);
   }
-  verifyTiles(list, abs, runs, { magick: deps.magick ?? MAGICK, tmp: join(p.out, `.verify-${randomBytes(6).toString('hex')}`) });
+  const verified = verifyTiles(list, abs, runs, { magick: deps.magick ?? MAGICK, tmp: join(p.out, `.verify-${randomBytes(6).toString('hex')}`) });
   const rubricText = flayrRubricText(rubricReal, overlay);
   const stops = tileStops(rubricReal, overlay);
   const tileJobsList: Job[] = list.tiles.map((t) => {
@@ -1473,10 +1687,14 @@ export function tileJobs(p: JudgeParams, deps: Pick<Deps, 'repoRoot' | 'scratchR
     list: realOr(p.tiles ?? ''), listSha, gateFile, gateSha, gate: { ...gate },
     overlaySha, rubricText, setIds: set.map((j) => j.label), carried: [], resumedFrom: null, baseJournal: false, rejudged: [], leftFailed: [],
     chainRoot: null, chainUsdBefore: 0, failedBefore: 0, allowance: gate.failure_allowance_images, projectionUsd: gate.projection_usd, maxBeyondUsd: gate.max_beyond_projection_usd,
+    consecutiveBefore: 0, baseId: null, imageToolNow: verified.image_tool,
   };
   const used = gateUsedPath(gateFile);
+  // [R2-M1] The ledger first: it holds whatever the markers say.
+  const ledgerLines = withLock(deps.ledger.host, () => readHost(deps.ledger.host, readLimits(deps.ledger.repoRoot)));
   if (!p.resume) {
     if (p.rejudgeReason) throw new Refusal('usage', '--rejudge-reason is taken only with --resume', EXIT.usage);
+    oneRunCheck(ledgerLines, FLAYR_STORY, null);
     // [review M2] One run per yes: a second fresh session on a gate is refused.
     if (existsSync(used)) {
       throw new Refusal('gate-used', `a session has used this owner-gate record already (${used}): a yes is for one run. Continue that run's chain with --resume <its latest run folder>, or the owner records a new yes`);
@@ -1484,6 +1702,15 @@ export function tileJobs(p: JudgeParams, deps: Pick<Deps, 'repoRoot' | 'scratchR
   } else {
     const prev = realOr(p.resume);
     if (!under(deps.scratchRoot, prev)) throw new Refusal('resume-outside-scratch', `--resume must be a session folder under ${deps.scratchRoot}/`);
+    const raw = rawRecord(prev);
+    oneRunCheck(ledgerLines, FLAYR_STORY, raw && typeof raw.session_id === 'string' ? raw.session_id : '');
+    // [R2-m2] Not while the judge child of the run resumed may still be judging (and holding the key).
+    const orphan = childAlive(raw?.in_flight_child);
+    if (orphan !== null) throw new Refusal('child-running', `the run to resume is not running, but ${childWords(orphan)}; resume after that`);
+    // Its folder lock: held while the run or a judge child it started lives, whatever its journal says.
+    if (existsSync(join(prev, SESSION_LOCK)) && lockHeld(join(prev, SESSION_LOCK))) {
+      throw new Refusal('still-running', 'the run to resume, or a judge child it started, still holds its session lock: resume after it has ended');
+    }
     // [review M2] Only the latest run of a chain is resumed: a run that has a successor is not.
     const next = join(prev, 'resumed_by.json');
     if (existsSync(next)) {
@@ -1495,28 +1722,35 @@ export function tileJobs(p: JudgeParams, deps: Pick<Deps, 'repoRoot' | 'scratchR
       }
       throw new Refusal('resume-not-latest', `that run was resumed already (by ${by}): only the latest run of a chain can be resumed, so no judged tile is paid twice`);
     }
-    if (!existsSync(used)) throw new Refusal('resume-other-gate', 'no session has used this owner-gate record: a chain is resumed under the gate it started on');
     const base = readTileRun(prev, deps.ledger);
     const rec = base.rec;
     const t = plainMap(rec.tiles) ? rec.tiles : {};
     if (rec.mode !== 'tiles' || t.list_sha256 !== listSha) throw new Refusal('resume-other-list', 'the session to resume is not a tile session of this tile list');
     if (t.gate_sha256 !== gateSha) throw new Refusal('resume-other-gate', 'the session to resume ran under another owner-gate record');
     const root = typeof t.chain_root === 'string' ? t.chain_root : typeof rec.session_id === 'string' ? rec.session_id : '';
-    let marker: Record<string, unknown> = {};
-    try {
-      marker = JSON.parse(readFileSync(used, 'utf8')) as Record<string, unknown>;
-    } catch {
-      marker = {};
+    // The marker, where this checkout has it, is the readable record and must agree; the ledger is the rule (R2-M1).
+    if (existsSync(used)) {
+      let marker: Record<string, unknown> = {};
+      try {
+        marker = JSON.parse(readFileSync(used, 'utf8')) as Record<string, unknown>;
+      } catch {
+        marker = {};
+      }
+      if (marker.chain_root !== root) throw new Refusal('resume-other-chain', 'the session to resume is not of the chain this owner-gate record was used for');
     }
-    if (marker.chain_root !== root) throw new Refusal('resume-other-chain', 'the session to resume is not of the chain this owner-gate record was used for');
     if (rec.stop_rule === 'drift-before-tiles') throw new Refusal('resume-after-drift', 'the session to resume stopped on the drift guard: its judge is not the calibrated one');
     const listed = Array.isArray(rec.reports) ? rec.reports.filter((x): x is string => typeof x === 'string') : [];
     const hashes = plainMap(rec.report_sha256) ? rec.report_sha256 : {};
+    // [review round 2, n2] A report the run names but that is missing or changed on disk is not carried: its tile was
+    // paid for and is not judged, so it is judged again only with --rejudge-reason (refused below without one).
+    const lost: string[] = [];
     for (const name of listed) {
+      if (basename(name) !== name || !/^(judge-cal-\d+|tile-[A-Za-z0-9_-]+)\.json$/.test(name)) throw new Refusal('resume-report-changed', `${name}: not a report name of a tile session`);
       const f = join(prev, name);
       const want = hashes[name];
-      if (basename(name) !== name || !/^(judge-cal-\d+|tile-[A-Za-z0-9_-]+)\.json$/.test(name) || !isSha64(want) || !existsSync(f) || sha256(readFileSync(f)) !== want) {
-        throw new Refusal('resume-report-changed', `${name}: the earlier run's report is missing or its SHA-256 is not the one it recorded`);
+      if (!isSha64(want) || !existsSync(f) || sha256(readFileSync(f)) !== want) {
+        lost.push(name.replace(/\.json$/, ''));
+        continue;
       }
       tiles.carried.push({ name, from: f, sha256: want });
     }
@@ -1527,7 +1761,11 @@ export function tileJobs(p: JudgeParams, deps: Pick<Deps, 'repoRoot' | 'scratchR
     for (const i of Array.isArray(rec.invocations) ? rec.invocations.filter(plainMap) : []) if (typeof i.label === 'string') paid.add(i.label);
     if (typeof rec.in_flight === 'string') paid.add(rec.in_flight);
     for (const l of Array.isArray(t.left_failed) ? t.left_failed : []) if (typeof l === 'string') paid.add(l);
+    for (const l of lost) paid.add(l);
     for (const l of carriedLabels) paid.delete(l);
+    if (lost.length > 0 && (p.rejudgeReason === null || p.rejudgeReason === undefined)) {
+      throw new Refusal('resume-report-missing', `the run to resume names ${lost.length} report(s) that are missing or changed on disk (${lost.join(', ')}). They were paid for and are not judged: resume again with --rejudge-reason "<the judge failure>" to judge ${lost.length === 1 ? 'it' : 'them'} again, recorded with its own spend`);
+    }
     const labelOf = (j: Job): string => (j.entry !== null ? `judge-${j.label}` : j.label);
     jobs = jobs.filter((j) => !carriedLabels.has(labelOf(j)));
     tiles.rejudged = jobs.filter((j) => paid.has(labelOf(j))).map(labelOf);
@@ -1539,8 +1777,11 @@ export function tileJobs(p: JudgeParams, deps: Pick<Deps, 'repoRoot' | 'scratchR
     tiles.resumedFrom = prev;
     tiles.baseJournal = base.journal;
     tiles.chainRoot = root;
-    tiles.chainUsdBefore = (typeof t.chain_usd_before === 'number' ? t.chain_usd_before : 0) + base.spent;
+    tiles.baseId = typeof rec.session_id === 'string' ? rec.session_id : null;
+    // [R2-M1] What the chain has spent is the ledger's word: every settled line of the story.
+    tiles.chainUsdBefore = storySpend(ledgerLines, FLAYR_STORY);
     tiles.failedBefore = typeof t.failed_total === 'number' ? t.failed_total : 0;
+    tiles.consecutiveBefore = typeof t.consecutive_failed === 'number' ? t.consecutive_failed : 0;
   }
   if (jobs.length === 0) throw new Refusal('nothing-to-judge', 'every tile and set entry of the list is judged already (or was paid for with no report, and no --rejudge-reason was given)');
   return { jobs, tiles };
@@ -1805,6 +2046,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
         rejudge: tiles.rejudged.length > 0 ? { reason: p.rejudgeReason ?? null, labels: tiles.rejudged, usd: 0 } : null, left_failed: tiles.leftFailed,
         chain_root: tiles.chainRoot, chain_usd_before: Number(tiles.chainUsdBefore.toFixed(6)), failed_before: tiles.failedBefore, failed_total: tiles.failedBefore,
         failure_allowance_images: tiles.allowance, projection_usd: tiles.projectionUsd, max_beyond_projection_usd: tiles.maxBeyondUsd,
+        consecutive_failed: tiles.consecutiveBefore, image_tool_now: tiles.imageToolNow,
       };
     }
     // 5. the ledger: reserve the worst case
@@ -1825,10 +2067,13 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
         throw new Refusal('reservation-does-not-fit', `this run must reserve its worst case up front: USD ${need.toFixed(2)} for ${jobs.length} invocations (${p.asks} asks x ${ATTEMPTS} attempts x USD ${limits.max_cost_per_call_usd} each). The ledger stands at USD ${total.toFixed(6)}, which leaves USD ${(limits.ceiling_usd - total).toFixed(2)} under the USD ${limits.ceiling_usd} ceiling. How much a session must reserve is the owner's open decision at checkpoint C2 (calibration.md 10.5); until it is made, pick a smaller option (flayr-judge.ts project lists them) or ask the owner. Nothing was sent and nothing was written to the ledger`);
       }
     }
-    const res = reserve(deps.ledger, { story: p.story, kind, provider: p.provider, model, calls: worstCalls });
+    // [R2-M1] In tile mode the one-run rule is checked again under the ledger's lock, in the same step as the reservation.
+    const res = reserve(deps.ledger, { story: p.story, kind, provider: p.provider, model, calls: worstCalls }, tiles ? (lines) => oneRunCheck(lines, FLAYR_STORY, tiles.baseId) : undefined);
     s = openSession(deps, p.out, p.session, p.story, res.session_id);
     const r: Reservation = { session_id: res.session_id, kind, provider: p.provider, model, settled: false, calls: 0, input: 0, output: 0, usd: 0, estimated: false, worstCalls: 0, measuredEstimated: false };
     s.reservation = r;
+    // [R2-m1] The session's kernel locks, held until it has settled: settle-dead refuses while they are held.
+    if (tiles) takeSessionLocks(s, deps.ledger.host, res.session_id);
     const sess = s;
     /** [review M3] The progress journal: progress.json, written to a temporary file, fsynced, renamed, the folder fsynced. */
     const journal = (): void => {
@@ -1836,7 +2081,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       const value = {
         journal: 1, pid: process.pid, pid_start: procStart(process.pid), session_id: res.session_id, session: p.session, story: p.story, mode: p.mode, kind: sessionKind,
         provider: p.provider, ledger_model: model, simman_sha: record.simman_sha ?? null, tiles: record.tiles, stop_rule: record.stop_rule ?? null,
-        invocations: invocations.map((i) => ({ label: i.label, applied: i.applied, usd: i.usd })), in_flight: record.in_flight ?? null, reports: reportNames(), report_sha256: reportSha(),
+        invocations: invocations.map((i) => ({ label: i.label, applied: i.applied, usd: i.usd })), in_flight: record.in_flight ?? null, in_flight_child: record.in_flight_child ?? null, reports: reportNames(), report_sha256: reportSha(),
         running: { calls: r.calls, input: r.input, output: r.output, usd: Number(r.usd.toFixed(6)), estimated: r.estimated, worst_calls: r.worstCalls ?? 0, measured_estimated: r.measuredEstimated ?? false },
       };
       if (holdsKey(sess.key, value)) throw new Refusal('key-in-output', LEAK_MESSAGE, EXIT.keyLeak);
@@ -1926,13 +2171,15 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
     let failed = false;
     const byId = new Map<string, Record<string, unknown>>();
     let failedHere = 0;
-    let inARow = 0;
+    // [review round 2, n1] Three in a row counts across a resume.
+    let inARow = tiles?.consecutiveBefore ?? 0;
     /** [review M4] Tile mode, after a failed invocation: count it across the chain and stop resumably at the gate's rule. */
     const tileFailure = (): void => {
       if (!tiles) return;
       failedHere++;
       inARow++;
       (record.tiles as Record<string, unknown>).failed_total = tiles.failedBefore + failedHere;
+      (record.tiles as Record<string, unknown>).consecutive_failed = inARow;
       journal();
       const why = failureStopReason({ failedTotal: tiles.failedBefore + failedHere, consecutive: inARow, allowance: tiles.allowance });
       if (why !== null) throw new Refusal('failure-stop', `${why}; stopped, resumable (a failed tile is judged again only with --rejudge-reason)`, EXIT.failed);
@@ -1991,8 +2238,16 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
         record.in_flight = label;
         journal();
       }
-      const run = await runChild(s, { label, worktree: wt, args, provider: p.provider, keyRef: p.keyRef, instance: inst });
-      if (tiles) record.in_flight = null;
+      // [R2-m2] Tile mode journals the judge child's process id and start time as soon as it has them.
+      const onSpawn = tiles ? (pid: number): void => {
+        record.in_flight_child = { pid, start: procStart(pid) };
+        journal();
+      } : undefined;
+      const run = await runChild(s, { label, worktree: wt, args, provider: p.provider, keyRef: p.keyRef, instance: inst, onSpawn });
+      if (tiles) {
+        record.in_flight = null;
+        record.in_flight_child = null;
+      }
       const rep = readChildJson(s, run.stdout);
       const m = plainMap(rep?.model) ? rep.model : {};
       const repModel = typeof m.reported === 'string' ? m.reported : null;
@@ -2053,6 +2308,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
         r.worstCalls = (r.worstCalls ?? 0) - invCalls;
         r.measuredEstimated = (r.measuredEstimated ?? false) || priced === null;
         inARow = 0;
+        (record.tiles as Record<string, unknown>).consecutive_failed = 0;
       }
       Object.assign(inv, {
         applied: 'measured', calls: used.calls, input_tokens: used.input_tokens, output_tokens: used.output_tokens,

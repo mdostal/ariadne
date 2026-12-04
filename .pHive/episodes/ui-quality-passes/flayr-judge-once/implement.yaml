@@ -1,6 +1,6 @@
 step_id: implement
 status: completed
-timestamp: "2026-12-04T20:42:49Z"
+timestamp: "2026-12-04T22:20:00Z"
 artifacts:
   - scripts/ui-quality/flayr-tiles.ts
   - scripts/ui-quality/flayr-judge.ts
@@ -8,7 +8,28 @@ artifacts:
   - scripts/ui-quality/ledger.ts
   - scenarios/ui-quality/flayr-rubric-overlay.yaml
   - .pHive/epics/ui-quality-passes/stories/flayr-judge-once.yaml
+  - .pHive/epics/ui-quality-passes/specs/flayr-judge-once.feature
+  - docs/ui-quality/flayr-crawl-layout.md
 notes: >-
+  Review round 2 fixed (on eb372b3). R2-M1 (planner ruling): the spend ledger is the authority. A fresh tile session
+  is refused (tile-session-exists) while the host ledger holds any line of flayr-judge-once, checked before the key
+  and again inside the reservation under the ledger lock (ledger.ts reserve's guard); a resume only of the session
+  the ledger names as the story's latest (resume-not-latest), and only when the run's own spend is what the ledger
+  settled for it (resume-ledger-disagrees). The gate marker and resumed_by.json stay as the readable record; the
+  story's integrate step now commits <gate>.used.json. R2-m1: a tile session holds <folder>/session.lock and
+  <ledger>.sessions/<id>.lock (flock) for its whole life and hands the folder lock to its judge child; settle-dead
+  refuses a held lock, a journal with no pid or start time, a folder not named <out>/sessions/<id>, a folder the id
+  lock does not name, and a session with no reservation in the ledger, and settles from the folder (every invocation
+  its stderr files or journal show; measured only where the report is there with its recorded SHA-256). R2-m2: the
+  journal names the judge child's pid and start time before the child may start (it waits on a pipe until then);
+  SIGTERM/SIGINT end it by its group; settle-dead and --resume refuse while it lives (child-running), saying how to
+  end it. R2-m4: the re-cut is compared on decoded 8-bit RGBA pixels; the tile list records the image tool's version.
+  R2-m5: a test for the spend stop. R2-m3: flayr-tiles.ts --check-run and docs/ui-quality/flayr-crawl-layout.md.
+  Nits: three in a row carried across a resume; a report named but missing is refused with the way out and is then
+  paid-but-unjudged (judged again only with --rejudge-reason); the report lists per state the px no tile covers,
+  cut by the cap apart from remainders under min_last_fraction; the re-cut reads its source once. No hosted-model
+  call was made; no key or vault entry was used.
+  Round 1 notes follow.
   Review round 1 fixed (on 7db1697). M1: before the key and any ledger line every tile is re-derived from its source
   (inside an eligible run folder, hash, the state points to it, the tiler's window, the re-cut gives the tile's hash,
   the tile file holds it); the gate is a committed, unchanged file of the checkout that records the tile list and the

@@ -93,7 +93,12 @@ acceptance_criteria:
   session; a re-judge of any part needs a recorded reason (a judge failure, not a change of mind) and its spend
   is reported separately. The owner''s yes is a committed gate record naming the tile list and overlay SHA-256 and
   the most the session may spend beyond the projection; it is used once, and only the latest run of a chain resumes.
-  Tile mode never re-judges by itself (decision 31).'
+  Tile mode never re-judges by itself (decision 31). [planner, review round 2, R2-M1] The spend ledger is the
+  authority: a fresh tile session is refused while the ledger holds any line of a flayr-judge-once tile session,
+  whatever the gate file or markers say; a resume is allowed only for the session the ledger names as the story''s
+  latest, and only for tiles the ledger and the journal agree are not judged; a paid but unjudged tile (its report
+  lost) is judged again only with --rejudge-reason, its spend recorded apart. The markers (`<gate>.used.json`,
+  `resumed_by.json`) stay as the readable record.'
 - '[SEC] Given signed-in screenshots go to a hosted model, when the tile list is made, then tiles come only from
   a run whose snapshot names a pin (a Preview deployment) and whose role is a +clerk_test user on a Clerk development
   instance, and the story refuses any other run; no credential, cookie value or URL query string is in any prompt;
@@ -131,7 +136,9 @@ steps:
     file or run folder changed.
   agent: reviewer
 - id: integrate
-  description: Commit the record and the report (no images) on the plan branch.
+  description: Commit the record and the report (no images) on the plan branch, and the gate's use marker
+    `<gate>.used.json` beside the committed gate record (R2-M1: the readable record of the gate's one use; the
+    ledger stays the rule).
   agent: developer
 context:
   codebase: /pantheon/code/ariadne

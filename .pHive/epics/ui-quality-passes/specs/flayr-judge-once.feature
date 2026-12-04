@@ -117,10 +117,30 @@ Feature: flayr-judge-once: judge the signed-in crawl of the pinned flayr preview
       Then project exits 13, gate refuses and the session refuses before any call, naming the reservation rule and checkpoint C2
         (calibration.md 10.5)
 
-    Scenario: a gate is used once
-      Given a gate a session has started on (its marker beside it)
-      When a second fresh session is started on it
-      Then it is refused (gate-used); only --resume of the latest run of that chain continues
+    Scenario: the story runs once: the ledger is the authority (planner ruling, review round 2 R2-M1)
+      Given the spend ledger holds any line of a flayr-judge-once tile session
+      When a fresh tile session is started, on that gate or on a new one
+      Then it is refused (tile-session-exists) before the key and any ledger line, whatever the gate's marker says
+      And it is refused the same with the marker deleted, after git clean -fdx or git stash -u, in a fresh clone, or in a
+        second checkout of the repository
+      And the reservation checks the rule again under the ledger lock
+
+    Scenario Outline: a resume only of the session the ledger names as the latest
+      Given a chain of tile sessions in the spend ledger
+      When <run> is resumed <where>
+      Then it is <outcome>
+
+      Examples:
+        | run                                                    | where                         | outcome                           |
+        | a run that has a successor                             | with its resumed_by.json gone | refused (resume-not-latest)       |
+        | a run that has a successor                             | in a fresh clone              | refused (resume-not-latest)       |
+        | the latest run                                         | in a fresh clone              | allowed                           |
+        | a session folder copied under an id the ledger lacks   | anywhere                      | refused (resume-not-latest)       |
+        | the latest run whose own spend is not the ledger's     | anywhere                      | refused (resume-ledger-disagrees) |
+
+    Scenario: the markers are the readable record
+      Then the gate's <gate>.used.json and a run's resumed_by.json are still written
+      And the integrate step commits <gate>.used.json beside the gate record
 
   Rule: every tile is re-derived before the key [SEC]
     Scenario: a tile not cut from an eligible run is refused
@@ -129,6 +149,14 @@ Feature: flayr-judge-once: judge the signed-in crawl of the pinned flayr preview
         the re-cut of its source
       When the tile session is started
       Then it is refused before the key and before any ledger line
+
+    Scenario: the re-cut is compared on decoded pixels (R2-m4)
+      Given the tile list records each tile's pixel hash (8-bit RGBA) and the image tool's version
+      When a tile's file is the same pixels encoded again, its file hash updated
+      Then the session is not refused
+      When one pixel of a tile is changed, its file and pixel hashes updated
+      Then it is refused (tile-recut-differs)
+      And the source is read once: opened, hashed and cut from the same bytes
 
   Rule: the tile mode of judge-session.ts
     Scenario: settings from judge-settings.yaml only
@@ -159,20 +187,51 @@ Feature: flayr-judge-once: judge the signed-in crawl of the pinned flayr preview
       And a run that is not the latest of its chain cannot be resumed
 
     Scenario: a run killed outright
-      Given a tile session killed with SIGKILL after k reports (no session.json)
+      Given a tile session killed with SIGKILL after k reports (no session.json), its judge child still asleep
       Then its progress journal (written with fsync and an atomic rename after each report) holds the k reports
-      And --resume refuses it until flayr-judge.ts settle-dead settles its open reservation from the journal
+      And it names the judge child's process id and start time, written before the child is sent anything
+      And settle-dead and --resume are refused (child-running) while that child lives, saying how to end it by its group
+      And --resume refuses it until flayr-judge.ts settle-dead settles its open reservation
+      And settle-dead settles from the folder: each invocation started (its stderr file, or named by the journal) at its
+        report's measured usage when the report is there with its recorded SHA-256, else at its worst case
       And the resumed run carries the k reports byte for byte
+
+    Scenario: a session ends its judge child
+      When a tile session is stopped with SIGTERM or SIGINT
+      Then it ends the recorded child by its process group, never by a pattern
+
+    Scenario Outline: a journal made by hand settles nothing (R2-m1)
+      Given a tile session holds <session folder>/session.lock and <ledger>.sessions/<id>.lock for its whole life,
+        and hands the folder lock to its judge child
+      When settle-dead is given <folder>
+      Then it is refused (<rule>)
+
+      Examples:
+        | folder                                                             | rule                 |
+        | a live session's folder with its journal naming a dead process     | still-running        |
+        | a dead session's folder whose child lives, the journal not naming it | still-running      |
+        | a copy of the journal in another <out>/sessions/<id>/ folder       | journal-other-folder |
+        | a folder whose name is not the session id                          | journal-other-folder |
+        | a journal with no process id, start time or session id             | bad-journal          |
+        | a session the ledger holds no reservation of                       | unknown-session      |
+      And a journal that claims nothing ran settles every invocation the folder or journal shows at its worst case, not USD 0
 
     Scenario: a re-judge needs a recorded reason
       Given a resumed run whose previous run has tiles that failed or were paid for and not judged
       Then those tiles are judged again only with --rejudge-reason, which is recorded and reported as a re-judge with its spend apart
       And tile mode never re-judges by itself
 
+    Scenario: a report named but missing on disk
+      Given the run to resume names a report that is missing or changed on disk
+      When it is resumed without --rejudge-reason
+      Then it is refused (resume-report-missing), saying the tile was paid for and is judged again only with --rejudge-reason
+      And with a reason that tile is judged again as a re-judge with its own spend
+
     Scenario: the stop rules
       When failed calls of the chain reach the projection's failure allowance, or three tiles fail in a row,
         or the next invocation could take the chain past the projection plus the most beyond it
       Then the session stops, resumably, and records the stop rule
+      And three in a row counts across a resume (the count is carried in the run's record)
 
     Scenario: a set entry fails
       Given a calibration set entry with no report
@@ -195,3 +254,14 @@ Feature: flayr-judge-once: judge the signed-in crawl of the pinned flayr preview
       And it says the judge was calibrated with Ariadne's own personas and views, not flayr's
       And it lists the criteria not judged and why, with touch-comfort among them
       And it and every committed file print a route's path only, query text dropped, with the count of states per path
+      And per state it gives the page px no tile covers, the states cut by the cap ("k of n tiles listed") apart from
+        those with a remainder under min_last_fraction
+
+  Rule: the crawl layout (R2-m3)
+    Scenario: a run can be checked before tiles are cut
+      When flayr-tiles.ts --check-run <run folder> is run
+      Then it prints the runs folder, the Ariadne home it expects (<base>/home), the pin record path it looked for
+        (present or MISSING), the snapshot's pin name and source, and eligible or NOT eligible [rule] with why
+      And it exits 0 only when every run given is eligible
+      And docs/ui-quality/flayr-crawl-layout.md gives the layout: ARIADNE_HOME=<X>/home, ARIADNE_RUNS=<X>/<folder>,
+        the pin recorded into that home, the snapshot citing it with pin.source record
