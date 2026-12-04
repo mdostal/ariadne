@@ -1393,6 +1393,10 @@ function runRunner(which: 'judge' | 'smoke', args: string[], env: Record<string,
   return p;
 }
 
+/**
+ * The proof session's arguments: view mode's flags plus --proof (calibration-run review round 2, finding B). View mode
+ * itself now judges only with judge-settings.yaml; the proof keeps its free flags as proof mode, ledger kind smoke.
+ */
 const judgeArgs = (over: Record<string, string | null> = {}): string[] => {
   const base: Record<string, string | null> = {
     '--index': join(UIQ_CAPTURE, 'index.json'), '--simman': UIQ_WT, '--rubric': join(UIQ, 'rubric.yaml'),
@@ -1400,7 +1404,7 @@ const judgeArgs = (over: Record<string, string | null> = {}): string[] => {
     '--key-ref': 'stand-in-entry', '--story': 'proof-grade-home', '--session': 'proof-grade-home', '--view': 'home',
     '--page-state': 'loaded', '--out': UIQ_OUT, '--asks': '5', ...over,
   };
-  return Object.entries(base).flatMap(([k, v]) => (v === null ? [] : [k, v]));
+  return [...Object.entries(base).flatMap(([k, v]) => (v === null ? [] : [k, v])), '--proof'];
 };
 
 /** A C5 index image entry of the stand-in capture (a viewport image of home loaded at desktop unless told otherwise). */
@@ -1970,7 +1974,7 @@ catch (e) { console.log(e.rule); }`;
       assert.match(r.stderr, /refused \[ceiling-reached\]/);
       assert.equal(probes().filter((p) => (p.argv as string[])[0] === 'judge').length, 1, 'the second invocation ran');
       const lines = ledgerText().trim().split('\n').map(parseLine);
-      const settled = lines.filter((l) => l.phase === 'settled' && l.story === 'proof-grade-home' && l.kind === 'judge').pop();
+      const settled = lines.filter((l) => l.phase === 'settled' && l.story === 'proof-grade-home' && l.kind === 'smoke').pop();
       assert.ok(settled && settled.calls === 5 && !settled.estimated, 'the first invocation\'s measured usage was settled');
       // Take the filler back out of the stand-in ledger so later tests have room.
       writeFileSync(UIQ_LEDGER, `${lines.filter((l) => l.session_id !== 'filler-metering').map((l) => JSON.stringify(l)).join('\n')}\n`, { mode: 0o600 });
@@ -3439,7 +3443,10 @@ catch (e) { console.log(e.rule); }`;
       writeIndex(ANY_CONTENT);
       const limits = readLimits(UIQ_REPO);
       const j = await runRunner('judge', judgeArgs({ '--asks': '5' }));
-      assert.equal(j.status, EXIT.failed, j.stderr);
+      // [calibration-run review round 3, finding H] The image without a report counts as unscored (all of this
+      // session's cells): judged again once, then stopped for unscored cells; each session settles at the worst case.
+      assert.equal(j.status, EXIT.unscored, j.stderr);
+      assert.match(j.stderr, /1 cell\(s\) of failed images counted unscored\); the session is judged again from the start/);
       const js = settledOf(newest().split('/').pop());
       assert.deepEqual(js.map((l) => [l.calls, l.estimated, l.usd]), [[5 * 4, true, Math.round(20 * limits.max_cost_per_call_usd * 1e6) / 1e6]]);
       writeFileSync(pinFile, `${baseSha}\n`);

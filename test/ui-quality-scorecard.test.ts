@@ -5,7 +5,8 @@
 // given a temporary ledger and a temporary output folder, never docs/ or the host ledger.
 import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,6 +70,36 @@ const FIXTURE_SPEND = 0.184238;
 
 const EMPTY_KF = tmp('kf-empty');
 
+const fileSha = (p: string): string => createHash('sha256').update(readFileSync(p)).digest('hex');
+/**
+ * [calibration-run review round 3, finding I] recal.json bound again to the folder's session.json and set reports, as
+ * `calibration-table.ts --recal` would write it after a test changed them on purpose.
+ */
+function rebind(d: string): void {
+  const q = join(d, 'recal.json');
+  if (!existsSync(q)) return;
+  const rec = JSON.parse(readFileSync(join(d, 'session.json'), 'utf8'));
+  const doc = JSON.parse(readFileSync(q, 'utf8'));
+  doc.session_sha256 = fileSha(join(d, 'session.json'));
+  const ids: string[] = Array.isArray(rec.calibration_set?.entries) ? rec.calibration_set.entries : [];
+  doc.set_reports = Object.fromEntries(ids.filter((id) => existsSync(join(d, `judge-${id}.json`))).map((id) => [`judge-${id}.json`, fileSha(join(d, `judge-${id}.json`))]));
+  writeFileSync(q, JSON.stringify(doc));
+}
+/**
+ * After a test changed or added reports in a copied session folder: session.json lists every judge-*.json with its
+ * SHA-256 again (as judge-session.ts writes it) and recal.json is bound to it again.
+ */
+function reseal(d: string): string {
+  const p = join(d, 'session.json');
+  const rec = JSON.parse(readFileSync(p, 'utf8'));
+  const names = readdirSync(d).filter((f) => /^judge-.*\.json$/.test(f)).sort();
+  rec.reports = names;
+  rec.report_sha256 = Object.fromEntries(names.map((f) => [f, fileSha(join(d, f))]));
+  writeFileSync(p, JSON.stringify(rec));
+  rebind(d);
+  return d;
+}
+
 /**
  * The manifest the builder reads in these tests: the committed views, with flows-table replaced by the fixture
  * copy of its entry (so later edits to that view file do not move the coverage tests), and no thresholds file
@@ -100,7 +131,7 @@ function inputs(over: Partial<ScorecardInputs> = {}): ScorecardInputs {
     kind: 'regrade', buildSha: B, current: [FX('c4/current')], baseline: [FX('c4/baseline')],
     indexes: [FX('capture-index-current.json'), FX('capture-index-baseline.json')],
     checks: [{ sha: B, dir: EMPTY_KF }], suites: [FULL_SUITE], settings: FX('judge-settings.yaml'),
-    calibration: FX('calibration-rejudge.json'), budgets: FX('budgets.json'), findings: FX('findings.json'),
+    budgets: FX('budgets.json'), findings: FX('findings.json'),
     measured: FX('measured.json'), upstream: FX('upstream.json'), ledger: LEDGER, manifest: MANIFEST, ...over,
   };
 }
@@ -294,6 +325,7 @@ describe('the gate', () => {
     edit('judge-0.json', (r) => { delete r.counted_findings; });
     edit('judge-1.json', (r) => { (r.context as Record<string, unknown>).scroll_stop = null; });
     edit('judge-3.json', (r) => { (r.context as Record<string, unknown>).build_sha = null; });
+    reseal(d);
     for (const kind of ['regrade', 'final'] as const) {
       assert.throws(() => buildScorecard(inputs({ kind, current: [d] })), (e: Error) => e instanceof InputError && /has no counted_findings|scroll_stop is null|build_sha is null/.test(e.reason), kind);
     }
@@ -311,6 +343,7 @@ describe('the gate', () => {
       const r = JSON.parse(readFileSync(join(one, name), 'utf8'));
       fn(r);
       writeFileSync(join(one, name), JSON.stringify(r));
+      reseal(one);
       assert.throws(() => buildScorecard(inputs({ current: [one] })), (e: Error) => e instanceof InputError && why.test(e.reason));
     }
   });
@@ -332,6 +365,8 @@ describe('the gate', () => {
     const scoresTo = (n: number) => {
       const d = tmp(`scores-${n}`);
       for (const f of readdirSync(FX('c4/current'))) {
+        // session.json and recal.json (the graded session's record) are copied as they are.
+        if (!f.startsWith('judge-')) { copyFileSync(join(FX('c4/current'), f), join(d, f)); continue; }
         const r = JSON.parse(readFileSync(join(FX('c4/current'), f), 'utf8'));
         for (const c of r.cells) {
           if (c.status !== 'scored') continue;
@@ -341,6 +376,7 @@ describe('the gate', () => {
         }
         writeFileSync(join(d, f), JSON.stringify(r));
       }
+      reseal(d);
       return d;
     };
     const low = buildScorecard(inputs({ current: [scoresTo(1)] }));
@@ -542,7 +578,7 @@ describe('rejection', () => {
     const r = JSON.parse(readFileSync(join(d, 'judge-0.json'), 'utf8'));
     edit(r);
     writeFileSync(join(d, 'judge-0.json'), JSON.stringify(r));
-    return d;
+    return reseal(d);
   }
   const views = new Map(ENTRIES.map((e) => [e.id as string, e]));
   const STRICT = { allowDraft: false, minValidAsks: 3 };
@@ -550,16 +586,183 @@ describe('rejection', () => {
   const inputRejects = (fn: () => unknown, file: RegExp, re: RegExp) =>
     assert.throws(fn, (e: Error) => e instanceof InputError && file.test(e.file) && re.test(e.reason), `expected ${re}`);
 
+  test('[calibration-run review, finding 3] a report of a model other than the settings\' reported_version is refused, naming the file', () => {
+    const other = c4With((r) => { (r.model as Record<string, unknown>).reported = 'gemini-3.8-flash'; });
+    inputRejects(() => buildScorecard(inputs({ current: [other] })), /judge-0\.json$/, /is a report of model gemini-3\.8-flash, not the calibrated judge gemini-3\.5-flash-lite of .*judge-settings\.yaml/);
+    inputRejects(() => buildScorecard(inputs({ baseline: [other] })), /judge-0\.json$/, /not the calibrated judge/);
+    // A report that names no model: refused for regrade and final, read for a draft kind.
+    const none = c4With((r) => { (r.model as Record<string, unknown>).reported = null; });
+    inputRejects(() => buildScorecard(inputs({ current: [none] })), /judge-0\.json$/, /is a report of model none reported/);
+    assert.doesNotThrow(() => buildScorecard(inputs({ kind: 'baseline', current: [none], findings: undefined })));
+    assert.doesNotThrow(() => buildScorecard(inputs()), 'the fixtures name the settings\' model');
+  });
+
+  /** A copy of the fixture C4 folder with its session.json and recal.json changed (null removes the file). */
+  function sessionWith(edit: ((rec: Record<string, any>) => void) | null, recal: ((r: Record<string, any>) => void) | null = () => {}): string {
+    const d = tmp('session');
+    for (const f of readdirSync(FX('c4/current'))) copyFileSync(join(FX('c4/current'), f), join(d, f));
+    const rewrite = (name: string, change: ((x: Record<string, any>) => void) | null): void => {
+      if (change === null) {
+        rmSync(join(d, name));
+        return;
+      }
+      const doc = JSON.parse(readFileSync(join(d, name), 'utf8'));
+      change(doc);
+      writeFileSync(join(d, name), JSON.stringify(doc));
+    };
+    rewrite('session.json', edit);
+    // recal.json as --recal would have written it for the edited session.json, then the test's own change to it.
+    if (edit !== null) rebind(d);
+    rewrite('recal.json', recal);
+    return d;
+  }
+  const SESSION_FILE_RE = /session\.json$/;
+
+  test('[calibration-run review round 2, finding A] a folder of reports with no session.json, or whose session holds no calibration set, is refused', () => {
+    for (const kind of ['baseline', 'regrade'] as const) {
+      const findings = kind === 'baseline' ? undefined : FX('findings.json');
+      inputRejects(() => buildScorecard(inputs({ kind, findings, current: [sessionWith(null)] })), SESSION_FILE_RE, /is missing: a folder of judge reports must be a judge-session\.ts session folder/);
+      inputRejects(() => buildScorecard(inputs({ kind, findings, current: [sessionWith((r) => { delete r.calibration_set; })] })), SESSION_FILE_RE, /holds no calibration_set/);
+      inputRejects(() => buildScorecard(inputs({ kind, findings, current: [sessionWith((r) => { r.calibration_set.entries = []; })] })), SESSION_FILE_RE, /holds no calibration_set/);
+      inputRejects(() => buildScorecard(inputs({ kind, findings, baseline: [sessionWith((r) => { delete r.calibration_set; })] })), SESSION_FILE_RE, /holds no calibration_set/);
+    }
+  });
+
+  test('[calibration-run review round 2, finding A] the set\'s own reports in a graded session are skipped, not graded', () => {
+    const d = sessionWith(() => {});
+    // A set report as judge-session.ts writes it in walk mode: the set's build, no condition in its context.
+    const r = JSON.parse(readFileSync(join(d, 'judge-0.json'), 'utf8'));
+    r.context = { size: 'desktop', scroll_stop: 0, build_sha: 'f'.repeat(40) };
+    writeFileSync(join(d, 'judge-cal-01.json'), JSON.stringify(r));
+    reseal(d);
+    const sc = buildScorecard(inputs({ current: [d] }));
+    assert.ok(!sc.header.build_shas.reports.includes('f'.repeat(40)), 'no report of the set\'s build was read');
+    assert.ok(!JSON.stringify(sc).includes('judge-cal-'), 'the set reports are no cell and no finding');
+    // A session whose calibration_set does not name a set report it holds is refused.
+    const other = sessionWith((rec) => { rec.calibration_set.entries = ['cal-02']; });
+    assert.throws(() => buildScorecard(inputs({ current: [other] })), InputError);
+  });
+
+  test('[calibration-run review round 2, finding B] set-mode, view and proof sessions, flags, and settings other than the calibrated ones are refused', () => {
+    const cases: [(r: Record<string, any>) => void, RegExp][] = [
+      [(r) => { r.mode = 'set'; r.kind = 'calibration'; }, /is a session of kind string "calibration" in mode string "set", not a grade/],
+      [(r) => { r.mode = 'view'; r.kind = 'view'; }, /kind string "view" in mode string "view", not a grade/],
+      [(r) => { r.mode = 'proof'; r.kind = 'proof'; }, /kind string "proof" in mode string "proof", not a grade/],
+      [(r) => { delete r.kind; }, /kind undefined undefined in mode string "walk", not a grade/],
+      [(r) => { r.settings_source = 'flags'; }, /did not take its judge settings from scenarios\/ui-quality\/judge-settings\.yaml/],
+      [(r) => { r.settings.thinking = 'high'; }, /settings\.thinking string "high" is not null of/],
+      [(r) => { r.settings.temperature = '1.5'; }, /settings\.temperature string "1\.5" is not null of/],
+      [(r) => { r.settings.model = 'gemini-3.8-flash'; }, /settings\.model string "gemini-3\.8-flash" is not string "gemini-2\.5-flash"/],
+      [(r) => { r.settings.asks = 3; }, /settings\.asks number 3 is not number 5/],
+    ];
+    for (const [edit, why] of cases) inputRejects(() => buildScorecard(inputs({ current: [sessionWith(edit)] })), SESSION_FILE_RE, why);
+    // Each report's own request is compared too.
+    const req = (k: string, v: unknown) => c4With((r) => { (r.request as Record<string, unknown>)[k] = v; });
+    inputRejects(() => buildScorecard(inputs({ current: [req('thinking', 'low')] })), /judge-0\.json$/, /request\.thinking string "low" is not null/);
+    inputRejects(() => buildScorecard(inputs({ current: [req('temperature', 0)] })), /judge-0\.json$/, /request\.temperature number 0 is not null/);
+    inputRejects(() => buildScorecard(inputs({ current: [req('max_output_tokens', 4096)] })), /judge-0\.json$/, /request\.max_output_tokens number 4096 is not number 2048/);
+    inputRejects(() => buildScorecard(inputs({ current: [c4With((r) => { r.request = null; })] })), /judge-0\.json$/, /records no request/);
+    inputRejects(() => buildScorecard(inputs({ current: [c4With((r) => { (r.model as Record<string, unknown>).requested = 'gemini-3.8-flash'; })] })), /judge-0\.json$/, /requested the model gemini-3\.8-flash, not gemini-2\.5-flash/);
+    const sixAsks = c4With((r) => {
+      for (const c of r.cells as Record<string, any>[]) Object.assign(c, { scores: [4, 4, 4, 4, 4, 4], median: 4, range: [4, 4], valid_asks: 6, status: 'scored' });
+    });
+    inputRejects(() => buildScorecard(inputs({ current: [sixAsks] })), /judge-0\.json$/, /holds 6 asks, not the 5 of/);
+  });
+
+  test('[calibration-run review round 2, finding F] an interrupted, stopped or discarded session is refused', () => {
+    inputRejects(() => buildScorecard(inputs({ current: [sessionWith((r) => { r.interrupted = 'SIGTERM'; r.reports = ['judge-0.json']; })] })), SESSION_FILE_RE, /records an interrupted session \(string "SIGTERM"\)/);
+    inputRejects(() => buildScorecard(inputs({ current: [sessionWith((r) => { r.stopped = { exit: 4, reason: 'price-expired' }; })] })), SESSION_FILE_RE, /records a session that stopped before its end/);
+    inputRejects(() => buildScorecard(inputs({ current: [sessionWith((r) => { r.discarded = 'model changed'; })] })), SESSION_FILE_RE, /records a discarded session/);
+  });
+
+  test('[calibration-run review round 2, recalibration] a graded session needs recal.json for that session, inside tolerance', () => {
+    inputRejects(() => buildScorecard(inputs({ current: [sessionWith(() => {}, null)] })), /recal\.json$/, /is missing: run calibration-table\.ts --recal on the session/);
+    inputRejects(() => buildScorecard(inputs({ current: [sessionWith(() => {}, (r) => { r.inside_tolerance = false; r.status_changes = 4; })] })), /recal\.json$/, /is outside the recalibration tolerance \(4 status changes, at most 3\)/);
+    inputRejects(() => buildScorecard(inputs({ current: [sessionWith(() => {}, (r) => { r.session = 'another-session'; })] })), /recal\.json$/, /names the session another-session, not fixture-grade-current/);
+    inputRejects(() => buildScorecard(inputs({ current: [sessionWith(() => {}, (r) => { r.extra = 1; })] })), /recal\.json$/, /unknown key "extra"/);
+    // The scorecard reads the result; the header shows the current session's.
+    const sc = buildScorecard(inputs());
+    assert.deepEqual(sc.header.calibration_rejudge, { session: 'fixture-grade-current-20261203T100000Z-00000001', bar_holds: true, status_changes: 1, inside_tolerance: true });
+  });
+
+  test('[calibration-run review round 3, finding G] recal.json must hold the settings\' tolerance, changes within it, and the committed reference\'s session', () => {
+    // Made with another tolerance (the --settings bypass): refused even though it says inside.
+    inputRejects(() => buildScorecard(inputs({ current: [sessionWith(() => {}, (r) => { r.max_status_changes = 4; r.status_changes = 4; })] })), /recal\.json$/, /max_status_changes 4 is not the 3 of .*judge-settings\.yaml/);
+    // A count over the settings' tolerance, marked inside: refused.
+    inputRejects(() => buildScorecard(inputs({ current: [sessionWith(() => {}, (r) => { r.status_changes = 4; })] })), /recal\.json$/, /is outside the recalibration tolerance \(4 status changes, at most 3\)/);
+    // Made against another reference (the --against bypass): refused.
+    inputRejects(() => buildScorecard(inputs({ current: [sessionWith(() => {}, (r) => { r.reference_session = 'fixture-grade-current-20261203T100000Z-00000001'; })] })), /recal\.json$/, /reference_session fixture-grade-current-\S+ is not calibration-run-20261204T001529Z-ae924691 of scenarios\/ui-quality\/calibration\/reference\.json/);
+    // A recal.json of the old shape (no binding fields) is refused.
+    inputRejects(() => buildScorecard(inputs({ current: [sessionWith(() => {}, (r) => { delete r.max_status_changes; })] })), /recal\.json$/, /missing key "max_status_changes"|needs max_status_changes/);
+    // The reference read is the one named (default the committed file).
+    const ref = join(tmp('reference'), 'reference.json');
+    writeFileSync(ref, JSON.stringify({ session_id: 'another-reference' }));
+    inputRejects(() => buildScorecard(inputs({ reference: ref })), /recal\.json$/, /reference_session calibration-run-\S+ is not another-reference/);
+  });
+
+  test('[calibration-run review round 3, planner ruling on C10] a session whose re-judged set no longer meets usable_if is refused', () => {
+    inputRejects(() => buildScorecard(inputs({ current: [sessionWith(() => {}, (r) => { r.bar_holds = false; r.bar_why_not = ['caught 17/22 = 0.77 < 0.8']; })] })), /recal\.json$/, /usable_if no longer holds on the re-judged calibration set/);
+    inputRejects(() => buildScorecard(inputs({ baseline: [sessionWith(() => {}, (r) => { r.bar_holds = false; })] })), /recal\.json$/, /usable_if no longer holds/);
+  });
+
+  test('[calibration-run review round 3, finding H] a session whose session.json records an exit other than 0 (a failed image) is refused', () => {
+    inputRejects(() => buildScorecard(inputs({ current: [sessionWith((r) => { r.exit = 4; })] })), SESSION_FILE_RE, /records exit number 4, not 0: a session with a failed image is no grade/);
+    inputRejects(() => buildScorecard(inputs({ current: [sessionWith((r) => { delete r.exit; })] })), SESSION_FILE_RE, /records exit undefined/);
+  });
+
+  test('[calibration-run review round 3, finding I] only the reports session.json lists, with their SHA-256, are graded; recal.json is bound to the session', () => {
+    // A report copied in (here from the baseline session) that session.json does not list.
+    const copied = sessionWith(() => {});
+    copyFileSync(join(FX('c4/baseline'), 'judge-0.json'), join(copied, 'judge-99.json'));
+    inputRejects(() => buildScorecard(inputs({ current: [copied] })), /judge-99\.json$/, /is not a report of the session: session\.json does not list it/);
+    // A listed report changed after the session.
+    const changed = sessionWith(() => {});
+    const r = JSON.parse(readFileSync(join(changed, 'judge-1.json'), 'utf8'));
+    r.cells[0].median = r.cells[0].median;
+    r.judged_at = '2026-12-03T11:00:00Z';
+    writeFileSync(join(changed, 'judge-1.json'), JSON.stringify(r));
+    inputRejects(() => buildScorecard(inputs({ current: [changed] })), /judge-1\.json$/, /its SHA-256 is not the one session\.json records/);
+    // A listed report that is gone, and a session.json without the hashes.
+    const gone = sessionWith(() => {});
+    rmSync(join(gone, 'judge-2.json'));
+    inputRejects(() => buildScorecard(inputs({ current: [gone] })), /judge-2\.json$/, /is listed in session\.json but missing/);
+    inputRejects(() => buildScorecard(inputs({ current: [sessionWith((rec) => { delete rec.report_sha256; })] })), SESSION_FILE_RE, /does not list its reports with a SHA-256 each/);
+    // The baseline's recal.json copied into the current session with its session name edited: bound to another session.json.
+    const swapped = sessionWith(() => {});
+    const other = JSON.parse(readFileSync(join(FX('c4/baseline'), 'recal.json'), 'utf8'));
+    other.session = 'fixture-grade-current-20261203T100000Z-00000001';
+    writeFileSync(join(swapped, 'recal.json'), JSON.stringify(other));
+    inputRejects(() => buildScorecard(inputs({ current: [swapped] })), /recal\.json$/, /was made from another session\.json \(its session_sha256 differs\)/);
+    // A set report changed after --recal passed (session.json resealed to match it): the result is stale.
+    const stale = sessionWith(() => {});
+    const sr = JSON.parse(readFileSync(join(stale, 'judge-cal-01.json'), 'utf8'));
+    sr.judged_at = '2026-12-03T12:00:00Z';
+    writeFileSync(join(stale, 'judge-cal-01.json'), JSON.stringify(sr));
+    const rec = JSON.parse(readFileSync(join(stale, 'session.json'), 'utf8'));
+    rec.report_sha256['judge-cal-01.json'] = fileSha(join(stale, 'judge-cal-01.json'));
+    writeFileSync(join(stale, 'session.json'), JSON.stringify(rec));
+    const q = JSON.parse(readFileSync(join(stale, 'recal.json'), 'utf8'));
+    q.session_sha256 = fileSha(join(stale, 'session.json'));
+    writeFileSync(join(stale, 'recal.json'), JSON.stringify(q));
+    inputRejects(() => buildScorecard(inputs({ current: [stale] })), /recal\.json$/, /was made from another judge-cal-01\.json \(its SHA-256 differs\)/);
+    // The fixtures as they are pass.
+    assert.doesNotThrow(() => buildScorecard(inputs()));
+  });
+
+  test('[calibration-run review round 3, finding J] there is no --calibration input: the result comes only from the session\'s recal.json', () => {
+    assert.throws(() => parseArgs(['--kind', 'regrade', '--build', B, '--current', '/x', '--calibration', '/x/c.json']), /unknown option --calibration/);
+  });
+
   test('AC10 a C4 report with an unknown key or schema is rejected naming the file; the draft keys session_id and counted_findings are optional', () => {
-    assert.equal(readJudgeReports([FX('c4/current')], views, STRICT).length, 4);
+    assert.equal(readJudgeReports([FX('c4/current')], views, STRICT).length, 7, 'four graded reports and the three set reports');
     inputRejects(() => readJudgeReports([c4With((r) => { r.verdict = 'great'; })], views, STRICT), /judge-0\.json$/, /unknown key "verdict"/);
     inputRejects(() => readJudgeReports([c4With((r) => { r.schema = 2; })], views, STRICT), /judge-0\.json$/, /unknown schema/);
     inputRejects(() => readJudgeReports([c4With((r) => { (r.context as Record<string, unknown>).zoom = 2; })], views, STRICT), /judge-0\.json$/, /unknown key "zoom" in context/);
     inputRejects(() => readJudgeReports([c4With((r) => { (r.cells as Record<string, unknown>[])[1].median = 0; })], views, STRICT), /judge-0\.json$/, /unscored but carries a median/);
     inputRejects(() => readJudgeReports([c4With((r) => { (r.cells as Record<string, unknown>[])[0].median = 4; })], views, STRICT), /judge-0\.json$/, /median is not the median of its valid scores/);
     // session_id is optional; the draft shape (no counted_findings) is read only for a baseline.
-    assert.equal(readJudgeReports([c4With((r) => { r.session_id = 'fixture-grade-1'; })], views, STRICT).length, 4);
-    assert.equal(readJudgeReports([c4With((r) => { delete r.counted_findings; })], views, DRAFT).length, 4);
+    assert.equal(readJudgeReports([c4With((r) => { r.session_id = 'fixture-grade-1'; })], views, STRICT).length, 7);
+    assert.equal(readJudgeReports([c4With((r) => { delete r.counted_findings; })], views, DRAFT).length, 7);
     inputRejects(() => readJudgeReports([c4With((r) => { delete r.counted_findings; })], views, STRICT), /judge-0\.json$/, /has no counted_findings/);
     // A scored cell under min_valid_asks is refused (cleanliness has 4 valid asks).
     inputRejects(() => readJudgeReports([FX('c4/current')], views, { allowDraft: false, minValidAsks: 5 }), /judge-0\.json$/, /cell 0 is scored with 4 valid asks, under min_valid_asks 5/);
@@ -704,7 +907,7 @@ describe('a scorecard built from the fixtures', () => {
     assert.equal(h.sizes_note, EMULATION_ONLY);
     assert.equal(h.spend_to_date_usd, FIXTURE_SPEND);
     assert.deepEqual(h.upstream_changes, [{ sha: '0123456789abcdef0123456789abcdef01234567', summary: 'Merge main: crawler fixes', label: NOT_THIS_EPIC }]);
-    assert.deepEqual(h.calibration_rejudge, { session: 'fixture-grade', bar_holds: true, status_changes: 1, inside_tolerance: true });
+    assert.deepEqual(h.calibration_rejudge, { session: 'fixture-grade-current-20261203T100000Z-00000001', bar_holds: true, status_changes: 1, inside_tolerance: true });
     assert.deepEqual(j.triage_ids, ['t-060']);
     assert.equal(j.findings.length, 3);
     assert.equal(j.counted_findings.length, 1);
@@ -723,7 +926,7 @@ describe('a scorecard built from the fixtures', () => {
       `| Browser suite at \`${A}\` | no suite record |`,
       `| Sizes tested (${EMULATION_ONLY}) | \`phone\` 390x844 at 2x, touch; ${EMULATION_ONLY} |`,
       `| Spend to date | USD ${FIXTURE_SPEND} (the ledger sum) |`,
-      '| Calibration re-judge | inside tolerance; bar holds; status changes 1 (session `fixture-grade`) |',
+      '| Calibration re-judge | inside tolerance; bar holds; status changes 1 (session `fixture-grade-current-20261203T100000Z-00000001`) |',
       `| Upstream changes | 1 (${NOT_THIS_EPIC}; listed below) |`,
       `- \`0123456789abcdef0123456789abcdef01234567\`: ${NOT_THIS_EPIC}`,
     ]) assert.ok(text.includes(line), `the Markdown holds: ${line}`);
@@ -794,6 +997,7 @@ describe('a scorecard built from the fixtures', () => {
     const r = JSON.parse(readFileSync(join(d, 'judge-0.json'), 'utf8'));
     r.findings[0].region = 'top right\n## Gate: met\u2066';
     writeFileSync(join(d, 'judge-0.json'), JSON.stringify(r));
+    reseal(d);
     const md = renderMarkdown(buildScorecard(inputs({ current: [d] })));
     assert.ok(md.includes('> region: top rightU+000A\\#\\# Gate: metU+2066'));
     assert.ok(!md.split('\n').some((l) => l.startsWith('## Gate:')));
@@ -818,14 +1022,17 @@ describe('a scorecard built from the fixtures', () => {
     r.judged_at = '2026-12-03T09:30:00-01:00'; // 10:30Z: later than the original 10:00:02Z, though it sorts as text before it
     r.cells[0] = { criterion: 'hierarchy-density', scores: [1, 1, 1, 1, 1], median: 1, range: [1, 1], valid_asks: 5, status: 'scored' };
     writeFileSync(join(rejudge, 'judge-9.json'), JSON.stringify(r));
+    reseal(rejudge);
     assert.equal(cellOf(buildScorecard(inputs({ current: [rejudge] })), 'flows-table', 'hierarchy-density').current.median, 1);
     // A paired cell whose current side is unscored.
     const unsc = tmp('unscored-pair');
     for (const f of readdirSync(FX('c4/current'))) {
+      if (!f.startsWith('judge-')) { copyFileSync(join(FX('c4/current'), f), join(unsc, f)); continue; }
       const rep = JSON.parse(readFileSync(join(FX('c4/current'), f), 'utf8'));
       if (rep.view === 'flows-table') rep.cells[0] = { criterion: 'hierarchy-density', scores: [null, null, null, null, null], median: null, range: null, valid_asks: 0, status: 'unscored' };
       writeFileSync(join(unsc, f), JSON.stringify(rep));
     }
+    reseal(unsc);
     const sc = buildScorecard(inputs({ current: [unsc] }));
     const c = cellOf(sc, 'flows-table', 'hierarchy-density');
     assert.deepEqual([c.current.status, c.baseline?.status, c.changed, c.direction], ['unscored', 'scored', null, null]);

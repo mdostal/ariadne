@@ -237,7 +237,9 @@ All Ariadne commands ran through the lane wrapper (`scripts/env.sh`). Entry name
    …/i-3310/state.json --simman /pantheon/code/worktrees/simman/pin-c81d15e --rubric …/proof/rubric-draft.yaml
    --persona scenarios/ui-quality/personas/desktop-operator.yaml --provider google --thinking 0 --temperature 0
    --asks 5 --key-ref <the shared Gemini entry> --story proof-grade-home --session proof-grade-home --view home
-   --page-state loaded --out /pantheon/scratch/ariadne/ui-quality/proof`: exit 0.
+   --page-state loaded --out /pantheon/scratch/ariadne/ui-quality/proof`: exit 0. (Since calibration-run's review
+   round 2, view mode takes its settings from `judge-settings.yaml`; this proof session's free flags are proof mode:
+   the same command with `--proof`, ledger kind `smoke`, never a grade.)
 6. The same with `--provider anthropic --key-ref <the Claude entry>`: exit 4 (HTTP 400 on every ask).
 7. The same with `--provider anthropic --asks 1` and no `--thinking` or `--temperature`: exit 4 (HTTP 400).
 8. `scripts/ui-sandbox.sh stop …/i-3310/state.json`; `ledger.ts copy`.
@@ -322,3 +324,136 @@ error type to the message (`anthropic HTTP 400 (<type>)`, after the key-fragment
 adapter also returns the model version and token usage; but the judge that calibration and grading use is
 still the prototype until `simman-pr5-judge-stored-image`, which should carry that short reason too. Until the
 cause is read in the Anthropic console, the judging track stays on Google.
+
+## 16. Addendum 2026-12-03: which models answer from this host (story calibration-run)
+
+The owner asked for a solid judge, so calibration-run probed the providers' strong models before calibrating.
+This section was committed before the first call of the probe (MOD-9, MAJ-4); the results follow in 16.3.
+
+### 16.1 Terms and keys, read again on 2026-12-03 before the first call
+
+- **Google**: Gemini API Additional Terms of Service, still effective 2026-03-23 (aistudio.google.com/docs/terms):
+  the unpaid and paid clauses quoted in section 3 are unchanged. The key is the shared Gemini entry of
+  section 3; its billing state still cannot be read from this host. The pricing page now lists Gemini 4 Carbon
+  and Gemini 4 Neon as "not available on the Free tier", so a reply from either is evidence that the key is
+  on the paid tier, where Google does not use prompts or responses to improve its products. Label until then:
+  **terms may allow training on inputs**.
+- **Anthropic**: Commercial Terms of Service, still effective 2025-06-17 (anthropic.com/legal/commercial-terms):
+  "Anthropic may not train models on Customer Content from Services." The key is the Claude entry of section 3
+  (an Anthropic API key on the account's prepaid credits). Label: **no training on inputs**.
+- **OpenAI**: still no OpenAI API key in the vault; not tried.
+- Only fixture images are sent: the calibration set (`scenarios/ui-quality/calibration/set.yaml`), rendered
+  from a `data: fixture` look instance of build `5c08eca`; each image's SHA-256 is checked against the set
+  immediately before it is sent.
+
+### 16.2 What is probed, and how
+
+- The model list each key can see (one unbilled GET of the provider's model list, run by
+  `judge-session.ts --list-models` in the keyed child; recorded in the ledger as one call at USD 0).
+- Then one call per model (`judge-session.ts --set … --only cal-31 --asks 1 --probe`: one clean desktop image,
+  one ask), every call in the ledger: Google's strongest vision model and its current flash model as the list
+  names them, and `claude-opus-5-5`, `claude-sonnet-5-5` and `claude-haiku-5-5`.
+- Request settings: neither temperature nor thinking is sent (each model's default), because the Claude 5.5
+  models refuse any non-default temperature and Opus and Sonnet 5.5 refuse `thinking: {type: disabled}`
+  (platform.claude.com, thinking docs, read 2026-12-03). The output-token limit is SimMan's 2,048.
+- Recorded per model: the model the provider reports (not only the one requested), whether the reply was
+  strict JSON, structured output on or off, tokens, cost and seconds.
+
+### 16.3 Prices read on 2026-12-03 (USD per 1M tokens; output includes thinking)
+
+| Model | Input | Output | Source |
+|---|---|---|---|
+| `gemini-4-carbon` | 4.00 | 20.00 | aistudio.google.com/docs/pricing, paid tier (no free tier) |
+| `gemini-4-neon` | 3.00 | 15.00 | same (no free tier) |
+| `gemini-4-hydrogen` | 1.50 | 7.50 | same |
+| `gemini-3.8-flash` | 0.75 | 3.75 | same; through 2026-12-31, then 1.50 / 7.50 |
+| `claude-opus-5-5` | 4.00 | 20.00 | platform.claude.com/docs/en/about-claude/pricing |
+| `claude-sonnet-5-5` | 2.00 | 10.00 | same |
+| `claude-haiku-5-5` | 0.10 | 0.50 | same (prompts up to 100,000 tokens) |
+
+These are added to `PRICES` in `scripts/ui-quality/ledger.ts`. `max_cost_per_call_usd` stays 0.06 (the
+owner's file): at the request's limits (8,000 input, 2,048 output tokens) a call to `claude-opus-5-5` or
+`gemini-4-carbon` could cost USD 0.073, so the per-call figure no longer bounds a single worst-case call of
+those two models; the per-invocation metering (asks x 4 x 0.06) still bounds every invocation, and a measured
+call costs far less (16.4).
+- **A second Anthropic key** (added 2026-12-03 after the Claude entry's three probe calls each returned HTTP 400
+  `invalid_request_error` with default settings): the vault's shared Anthropic entry ("the shared Anthropic
+  entry"), an Anthropic API key of the commercial API, so the same Commercial Terms apply (no training on inputs).
+  Its account and credit state cannot be read from here. One probe call with `claude-haiku-5-5` first; the other
+  two models only if it answers.
+
+### 16.4 Results (2026-12-03, 22:38 to 22:44 UTC)
+
+Model lists (one unbilled GET each): the shared Gemini entry sees 67 models, among them `gemini-4-carbon`
+(Google's strongest), `gemini-4-neon`, `gemini-4-hydrogen` and `gemini-3.8-flash` (the current flash); the
+Claude entry sees 14, among them `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-fable-5-2`
+and still `claude-sonnet-4-6`, so the HTTP 400 of section 5 was not a retired model.
+
+| Requested | Key | Settings sent | Reported model | Outcome | Calls | Tokens in / out | USD | Seconds |
+|---|---|---|---|---|---|---|---|---|
+| `gemini-4-carbon` | shared Gemini | none (defaults) | `gemini-4-carbon` | 1 valid ask after 3 replies rejected as not strict JSON: thinking used the 2,048-token output limit | 4 | 10,584 / 7,957 | 0.201476 | 149.11 |
+| `gemini-4-carbon` | shared Gemini | thinking `low` | `gemini-4-carbon` | strict JSON, structured output on, every criterion scored | 1 | 2,646 / 355 | 0.017684 | 7.67 |
+| `gemini-3.8-flash` | shared Gemini | none (defaults) | `gemini-3.8-flash` | strict JSON, structured output on; 1,746 of 2,048 output tokens used | 1 | 2,186 / 1,746 | 0.008187 | 26.35 |
+| `gemini-3.8-flash` | shared Gemini | thinking `low` | `gemini-3.8-flash` | strict JSON, structured output on, every criterion scored | 1 | 2,186 / 150 | 0.002202 | 16.09 |
+| `claude-opus-5-5` | Claude | none | none | `anthropic HTTP 400 (invalid_request_error)` | 1 | 0 / 0 | 0 billed (ledger 0.24 estimated) | 0.65 |
+| `claude-sonnet-5-5` | Claude | none | none | `anthropic HTTP 400 (invalid_request_error)` | 1 | 0 / 0 | 0 billed (ledger 0.24 estimated) | 0.65 |
+| `claude-haiku-5-5` | Claude | none | none | `anthropic HTTP 400 (invalid_request_error)` | 1 | 0 / 0 | 0 billed (ledger 0.24 estimated) | 0.43 |
+| `claude-haiku-5-5` | shared Anthropic | none | none | `HTTP 401 (authentication_error)` | 1 | 0 / 0 | 0 billed (ledger 0.24 estimated) | 0.29 |
+
+- **Google answers with structured output and an image** from both models. `gemini-4-carbon` answered, and it
+  has no free tier, so **the shared Gemini key is on the paid tier**: under the paid terms Google does not use
+  prompts or responses to improve its products. The label of section 3 moves to **no training on inputs**
+  for this key.
+- **Anthropic does not answer from this host.** The Claude entry's requests are refused with
+  `invalid_request_error` even for Haiku 5.5 at every default; the request body is the minimal one (model,
+  max_tokens, one user message with the image and the text), so a refused setting does not explain it. An
+  account-level refusal (a used-up credit balance) fits, as in section 5; it has to be read in the Anthropic
+  console. The shared Anthropic entry's key is refused as unauthenticated (revoked or wrong).
+- **Candidates for calibration-run:** `gemini-4-carbon` and `gemini-3.8-flash`, each with thinking `low`
+  (Carbon's default thinking does not fit the 2,048-token limit; Flash's default came within 302 tokens of it).
+  Neither temperature nor thinking budget is sent. `gemini-4-neon`, `gemini-4-hydrogen` and `claude-fable-5-2`
+  were seen in the lists and not probed.
+- Ledger: 10 sessions of story calibration-run (2 lists, 8 probes), USD 1.189549 counted, of which USD 0.96 is
+  the estimated worst case of the four refused Anthropic probes (nothing billed; each settled at its worst case of
+  4 calls, the rule for an invocation without a plausible report).
+
+### 16.5 Addendum 2026-12-03 (later): `gemini-4-neon` and `gemini-4-hydrogen`, before their first call
+
+The orchestrator asked for the two models seen in the list and not probed, since a mid-priced model that judges
+well may be what lets the plan fit its ceiling. This addendum is committed before the first call to either.
+
+- **Terms and key**: the shared Gemini entry of 16.1, whose key 16.4 showed to be on the paid tier (Carbon has
+  no free tier and answered). Under the paid terms quoted in section 3, Google does not use prompts or responses
+  to improve its products. Label for both models: **no training on inputs**. Only fixture images of the
+  calibration set are sent, each hash checked against `set.yaml` immediately before it is sent.
+- **Prices** (read on 2026-12-03, 16.3; already in `PRICES` of `scripts/ui-quality/ledger.ts`), USD per 1M tokens,
+  output including thinking: `gemini-4-neon` 3.00 input / 15.00 output (no free tier); `gemini-4-hydrogen`
+  1.50 / 7.50. At the request's limits (8,000 input, 2,048 output tokens) a worst-case call costs USD 0.0547
+  (Neon) and USD 0.0274 (Hydrogen), both inside `max_cost_per_call_usd` 0.06.
+- **Probe**, exactly as 16.2: `judge-session.ts --set … --only cal-31 --asks 1 --probe`, one clean desktop image,
+  one ask, structured output, the reported model recorded, each session in the ledger. Settings: thinking `low`
+  first, the setting the two answering models needed (16.4); neither temperature nor a thinking budget is sent.
+  If a model refuses `low`, one more probe with no thinking setting.
+- **Pilot** on each model that answers: the 3 images of the earlier pilot (`cal-05`, `cal-21`, `cal-40`) at five
+  asks, the same settings, for cost and seconds per judged image. Then every answering candidate is calibrated on
+  the whole set (`docs/ui-quality/calibration.md`), within the story's own cap of USD 30 set by the orchestrator.
+
+### 16.6 Results of 16.5 (2026-12-03, 22:59 to 23:07 UTC)
+
+| Requested | Key | Settings sent | Reported model | Outcome | Calls | Tokens in / out | USD | Seconds |
+|---|---|---|---|---|---|---|---|---|
+| `gemini-4-neon` | shared Gemini | thinking `low` | `gemini-4-neon` | strict JSON, structured output on, every criterion scored, after 1 reply rejected as not strict JSON | 2 | 5,298 / 4,017 | 0.076149 | 43.37 |
+| `gemini-4-hydrogen` | shared Gemini | thinking `low` | `gemini-4-hydrogen` | strict JSON, structured output on, every criterion scored | 1 | 2,649 / 1,587 | 0.015876 | 8.22 |
+
+Pilot (`cal-05`, `cal-21`, `cal-40`, five asks, thinking `low`; unscored share 0 on both):
+
+| Model | USD per judged image | Seconds per judged image | Tokens in / out (3 images) |
+|---|---|---|---|
+| `gemini-4-neon` | 0.147005 | 77.88 | 39,705 / 21,460 |
+| `gemini-4-hydrogen` | 0.057770 | 38.15 | 39,705 / 15,167 |
+
+- **Both answer with structured output and an image**, and both report the model requested. They join
+  `gemini-4-carbon` and `gemini-3.8-flash` as candidates for calibration-run.
+- Neon at thinking `low` spends more output tokens than Carbon (about 1,430 per ask against 340), so it costs
+  more per judged image than Carbon although its price per token is lower.
+- Ledger: 4 sessions (2 probes, 2 pilots), USD 0.70635; host ledger total USD 3.105235 after them.
