@@ -44,19 +44,31 @@
 //          `--probe` allows --asks 1 (a probe scores nothing). Ledger kind `calibration`, session kind `calibration`;
 //          free flags (calibrating candidates is what set mode is for), never a grade.
 //   tiles  --tiles <tile-list.json> --gate <owner-gate.json> --overlay <flayr-rubric-overlay.yaml> --set --personas
-//          (story flayr-judge-once): the viewport tiles of the signed-in flayr pin crawl, made by flayr-tiles.ts.
-//          Settings from judge-settings.yaml only, as walk mode (a differing flag is refused before the key). Refused
-//          before the key and the ledger without an owner-gate record for this tile list's SHA-256, with an overlay
-//          that is a draft or not committed, or with a run that is no longer eligible (flayr-tiles.ts checkRuns).
-//          The calibration set is judged first in the same session, under the one reservation and model-version
-//          stop, with the committed rubric.yaml; before the first tile its results are compared with the reference
-//          (calibration-table.ts recalCompare) and a set outside recal_tolerance stops the session (exit 11,
-//          drift-before-tiles). Each tile is then judged as its member's overlay persona under view `flayr`, page
-//          state `signed-in`, context { size, scroll_stop } only (no route, URL or query string reaches the child),
-//          with the tile rubric (rubric.yaml's criteria, the overlay's applicability). No automatic re-judge.
-//          `--resume <earlier tile session folder>` carries its judged reports (SHA-256 checked, copied byte for
-//          byte) and judges the rest; its failed tiles are judged again only with `--rejudge-reason`, recorded with
-//          their own reservation. Ledger kind `judge`, session kind `tiles`, never a grade (scorecard.ts refuses it).
+//          (story flayr-judge-once, decisions 30 and 31): the viewport tiles of the signed-in flayr pin crawl, made by
+//          flayr-tiles.ts. Settings from judge-settings.yaml only, as walk mode. Before the key and before any ledger
+//          line it refuses: a gate that is not a committed file of this checkout, or names another tile list, tile
+//          count or overlay, or whose projection, reservation and stop figures are not the ones the settings give;
+//          a gate a session has used already (the marker beside it, review M2); an overlay that is a draft or not
+//          committed; a run that is no longer eligible; any tile that cannot be re-derived from its source (the
+//          stored screenshot of its state in an eligible run, hash for hash, cut again to the same bytes: review M1,
+//          m2); a reservation that does not fit the headroom (calibration.md 10.5, checkpoint C2). The calibration
+//          set is judged first with the committed rubric.yaml; before the first tile a set entry with no report stops
+//          the session resumably (exit 4, set-incomplete) and a set outside recal_tolerance stops it for good (exit
+//          11, drift-before-tiles). Each tile is judged as its member's overlay persona under view `flayr`, page
+//          state `signed-in`, context { size, scroll_stop } only, with the tile rubric (rubric.yaml's criteria, the
+//          overlay's applicability and stops_first). No automatic re-judge. [review M4] The session stops resumably
+//          (exit 4) when failed invocations across the chain reach the gate's failure allowance or three fail in a
+//          row (failure-stop), and before an invocation that could take the chain's spend past the projection plus
+//          max_beyond_projection_usd (spend-stop). [review M3] A progress journal (progress.json, fsync and atomic
+//          rename) is written before the key, before each invocation and after each; a session killed with no
+//          session.json is settled from it (flayr-judge.ts settle-dead) and resumed from it. `--resume <folder>`
+//          takes only the latest run of a chain (review M2: it writes resumed_by.json into that folder), carries its
+//          reports byte for byte, and never judges a judged tile again; a tile or set entry that was paid for and has
+//          no report (failed, interrupted, or discarded on a model stop) is judged again only with
+//          `--rejudge-reason`, recorded with its own spend. Ledger kind `judge`, settled as a measured part plus a
+//          worst-case part (ledger.ts settleSplit); session kind `tiles`, never a grade (scorecard.ts refuses it).
+//   list   --list-models: the models the key can see, from scripts/ui-quality/list-models.mjs as the keyed child
+//          (one unbilled call, in the ledger at USD 0).
 // Re-judge [SEC MAJ-4, C10]: a session whose reported model version changed (exit 8), or whose unscored share is
 // over --rejudge-unscored (default 0.05, not for a probe), is judged again from the start once, under a new
 // reservation; a second failure stops (exit 8, or 10 for unscored cells). A session stopped this way keeps no C4 file.
@@ -138,17 +150,18 @@
 // 10 too many unscored cells after the one re-judge · 128+n on signal n.
 // Files: umask 077, so the session folder is 0700 and every file in it 0600 [SEC MIN-1].
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import {
-  closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync,
-  rmSync, statSync, unlinkSync, writeFileSync,
+  closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync,
+  renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync,
 } from 'node:fs';
 import { userInfo } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-  ATTEMPTS, checkPriceValid, LedgerError, ledgerSum, PRODUCTION as LEDGER_PRODUCTION, priceOf, readLimits, REPO_ROOT, reserve, usageProblem,
-  settle, type Kind, type LedgerPaths, type Limits,
+  ATTEMPTS, checkPriceValid, LedgerError, ledgerSum, PRODUCTION as LEDGER_PRODUCTION, priceOf, readHost, readLimits, REPO_ROOT, reserve, usageProblem,
+  settle, settleSplit, withLock, type Kind, type LedgerLine, type LedgerPaths, type Limits,
 } from './ledger.ts';
 import {
   checkCaptureIndex, checkInstance, committedSeedAtHead, EXIT, headFile, instanceHash, Refusal, SEED_REL, sha256, under, type CheckedIndex, type InstanceState,
@@ -157,8 +170,8 @@ import { loadSet, type CalibrationSet, type SetEntry } from './make-calibration.
 import { loadSizes, readYaml, type SizesTable } from './manifest.ts';
 import { readJudgeSettings, REFERENCE_REL, SETTINGS_REL as SCORECARD_SETTINGS_REL, type JudgeSettings } from './scorecard.ts';
 import {
-  checkCommittedOverlay, checkGate, checkRuns, flayrRubricText, FLAYR_PAGE_STATE, FLAYR_VIEW, personaText, pngSize, readTileList, rubricCriteria,
-  type Tile,
+  checkCommittedOverlay, checkGate, checkRuns, flayrRubricText, FLAYR_PAGE_STATE, FLAYR_VIEW, gateUsedPath, MAGICK, personaText, pngSize, readTileList,
+  gateFigures, rubricCriteria, tileStops, verifyTiles, type OwnerGate, type Tile,
 } from './flayr-tiles.ts';
 
 // Moved to instance.ts (one instance check and one index reader, capture-route-views review); re-exported here so
@@ -215,6 +228,8 @@ export interface Deps {
   sandboxScript: string;
   /** util-linux prlimit (PRLIMIT); a test points it elsewhere to show the refusal when it fails. */
   prlimit: string;
+  /** ImageMagick, to re-derive flayr tiles (tile mode); /usr/bin/magick when unset. */
+  magick?: string;
   /** The clock the price checks read (default: the system clock); a test moves it to show finding E. */
   now?: () => Date;
 }
@@ -511,6 +526,8 @@ export function checkStorageStatePath(p: string, instance: string): string {
 export interface Reservation {
   session_id: string; kind: Kind; provider: string; model: string; settled: boolean;
   calls: number; input: number; output: number; usd: number; estimated: boolean;
+  /** Tile mode (review M4): the calls charged at the worst case (failed or in flight), and whether a measured part had no price. */
+  worstCalls?: number; measuredEstimated?: boolean;
 }
 export interface Session {
   name: string; story: string; dir: string; home: string; tmp: string; deps: Deps;
@@ -521,6 +538,8 @@ export interface Session {
   envChecks: { reads: number; processes: number; holders: string[] };
   /** [review round 2, finding F] Called on SIGINT or SIGTERM before the session is closed: writes session.json. */
   onSignal?: (signal: string) => void;
+  /** Tile mode (review M4): settle as a measured part and a worst-case part (ledger.ts settleSplit). */
+  splitSettle?: boolean;
 }
 const active = new Set<Session>();
 
@@ -793,6 +812,15 @@ export function settleSession(s: Session): void {
   const r = s.reservation;
   if (!r || r.settled) return;
   r.settled = true;
+  if (s.splitSettle) {
+    const wc = r.worstCalls ?? 0;
+    const max = readLimits(s.deps.ledger.repoRoot).max_cost_per_call_usd;
+    settleSplit(s.deps.ledger, r.session_id, {
+      story: s.story, kind: r.kind, provider: r.provider, model: r.model, calls: r.calls - wc, input_tokens: r.input, output_tokens: r.output,
+      estimated: r.measuredEstimated ?? false, usd: Math.max(0, r.usd - wc * max),
+    }, wc);
+    return;
+  }
   settle(s.deps.ledger, r.session_id, {
     story: s.story, kind: r.kind, provider: r.provider, model: r.model, calls: r.calls, input_tokens: r.input,
     output_tokens: r.output, estimated: r.estimated, ...(r.estimated ? {} : { usd: r.usd }),
@@ -1258,13 +1286,20 @@ export function setJobs(p: JudgeParams, deps: Pick<Deps, 'repoRoot'>): Job[] {
 
 /** What a tile session carries beside its jobs: the inputs it checked, and what a resumed run takes over. */
 export interface TileSession {
-  list: string; listSha: string; gateSha: string; gate: { owner: string; said_at: string; option: string; wording: string };
+  list: string; listSha: string; gateFile: string; gateSha: string; /** The owner-gate record as committed (who, when, the wording, the option, the list and overlay SHA-256, the figures). */
+  gate: OwnerGate;
   overlaySha: string; rubricText: string; setIds: string[];
   /** Reports a resumed run takes over: file name, the file it is copied from, its SHA-256 as the earlier run recorded it. */
   carried: { name: string; from: string; sha256: string }[];
   resumedFrom: string | null;
-  /** Labels whose invocation failed in the earlier run and are judged again (with --rejudge-reason), or left (without). */
+  /** The earlier run had no session.json and was read from its progress journal (review M3). */
+  baseJournal: boolean;
+  /** Labels paid for in the chain with no report kept, judged again here (with --rejudge-reason) or left (without). */
   rejudged: string[]; leftFailed: string[];
+  /** The session id of the chain's first run (null: this run starts the chain). */
+  chainRoot: string | null;
+  /** [review M4] What the chain spent and how many of its invocations failed before this run; the gate's figures. */
+  chainUsdBefore: number; failedBefore: number; allowance: number; projectionUsd: number; maxBeyondUsd: number;
 }
 
 /** The criteria a tile is asked: its persona's overlay row, a `stops: first` criterion on tile 0 only (as SimMan selects). */
@@ -1272,21 +1307,115 @@ export function tileCells(row: readonly string[], stops: Map<string, string>, ti
   return row.filter((c) => tileIndex === 0 || stops.get(c) !== 'first').length;
 }
 
+/** [review M4] Why the chain stops after a failed invocation, or null: the gate's failure allowance, or three in a row. */
+export function failureStopReason(o: { failedTotal: number; consecutive: number; allowance: number }): string | null {
+  if (o.failedTotal >= o.allowance) return `${o.failedTotal} failed invocations in the chain reach the failure allowance of ${o.allowance} the owner agreed to`;
+  if (o.consecutive >= 3) return `${o.consecutive} invocations in a row failed`;
+  return null;
+}
+
+/** [review M4] Why the next invocation is not started, or null: it could take the chain past the projection plus the agreed margin. */
+export function spendStopReason(o: { chainBefore: number; runUsd: number; nextWorst: number; projection: number; maxBeyond: number }): string | null {
+  const could = o.chainBefore + o.runUsd + o.nextWorst;
+  const bound = o.projection + o.maxBeyond;
+  return could > bound + 1e-9 ? `the chain has spent USD ${(o.chainBefore + o.runUsd).toFixed(6)}; the next invocation could take it to USD ${could.toFixed(6)}, past the USD ${bound.toFixed(2)} the owner agreed to (projection USD ${o.projection.toFixed(2)} + USD ${o.maxBeyond.toFixed(2)})` : null;
+}
+
+/** The start time of a process (field 22 of /proc/<pid>/stat), or null when there is no such process. */
+export function procStart(pid: number): string | null {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The ledger lines of one session id (and its -worst part), read under the lock. */
+function sessionLines(paths: LedgerPaths, id: string): LedgerLine[] {
+  const limits = readLimits(paths.repoRoot);
+  return withLock(paths.host, () => readHost(paths.host, limits)).filter((l) => l.session_id === id || l.session_id === `${id}-worst`);
+}
+
 /**
- * [story flayr-judge-once, decision 30] The jobs of a tile session, after every check that comes before the key:
- *   - rubric.yaml and the flayr rubric overlay are the committed files (byte for byte at HEAD); the overlay is confirmed
- *     (a draft refuses) and its tiling equals the tile list's;
- *   - the tile list (flayr-tiles.ts readTileList) and, again, the eligibility of every run it names: a pin run on a
- *     Preview deployment, signed in as a +clerk_test user on a Clerk development instance [SEC];
- *   - the owner-gate record names this tile list's SHA-256 and tile count (no gate, no session);
- *   - the calibration set (set mode's checks, through setJobs) goes first, then every tile as the overlay persona of its
- *     member, each tile a PNG of exactly its member's viewport;
- *   - with --resume, the earlier run's listed reports (each with the SHA-256 it recorded) are carried and not judged
- *     again; a tile or set entry whose invocation failed there is judged again only with --rejudge-reason.
- * Each child gets the tile, view `flayr`, page state `signed-in` and context { size: <member>, scroll_stop: <tile index> }:
- * no route, URL or query string.
+ * [review M3] A tile run as a resume reads it: its session.json, or, when it has none (killed by SIGKILL, OOM or a
+ * reboot), its progress journal, once the dead run's reservation is settled (flayr-judge.ts settle-dead).
  */
-export function tileJobs(p: JudgeParams, deps: Pick<Deps, 'repoRoot' | 'scratchRoot'>): { jobs: Job[]; tiles: TileSession } {
+export function readTileRun(dir: string, ledger: LedgerPaths): { rec: Record<string, unknown>; journal: boolean; spent: number } {
+  const sj = join(dir, 'session.json');
+  if (existsSync(sj)) {
+    let rec: Record<string, unknown>;
+    try {
+      rec = JSON.parse(readFileSync(sj, 'utf8')) as Record<string, unknown>;
+    } catch {
+      throw new Refusal('resume-unreadable', 'the session to resume has a session.json that is not JSON');
+    }
+    const settled = plainMap(rec.settled) && typeof rec.settled.usd === 'number' ? rec.settled.usd : 0;
+    return { rec, journal: false, spent: settled };
+  }
+  let j: Record<string, unknown>;
+  try {
+    j = JSON.parse(readFileSync(join(dir, 'progress.json'), 'utf8')) as Record<string, unknown>;
+  } catch {
+    throw new Refusal('resume-unreadable', 'the session to resume has neither a session.json nor a readable progress journal');
+  }
+  const id = typeof j.session_id === 'string' ? j.session_id : '';
+  if (!sessionLines(ledger, id).some((l) => l.phase === 'settled')) {
+    throw new Refusal('resume-unsettled', `the session to resume ended with no session.json and its reservation is still open in the ledger: settle it from its journal first (flayr-judge.ts settle-dead --session ${dir})`);
+  }
+  const running = plainMap(j.running) ? j.running : {};
+  let spent = typeof running.usd === 'number' ? running.usd : 0;
+  try {
+    const sj2 = JSON.parse(readFileSync(join(dir, 'settled-from-journal.json'), 'utf8')) as { usd?: unknown };
+    if (typeof sj2.usd === 'number') spent = sj2.usd;
+  } catch {
+    // settled another way: the journal's running total is what was charged
+  }
+  return { rec: j, journal: true, spent };
+}
+
+/**
+ * [review M3] Settles the open reservation of a tile run that died with no session.json (SIGKILL, OOM, a reboot), from
+ * its progress journal: the measured part at what its reports measured, the worst-case part (failed invocations and the
+ * one in flight when it died) at the worst case, as ledger.ts settleSplit writes them. Refused when the run ended by
+ * itself (it has a session.json), its process is still alive (same pid and start time), there is no journal, or the
+ * ledger shows it settled. Writes settled-from-journal.json (wx) beside the journal. Returns the lines and the total.
+ */
+export function settleDeadSession(dir: string, ledger: LedgerPaths): { lines: LedgerLine[]; usd: number; session_id: string } {
+  if (existsSync(join(dir, 'session.json'))) throw new Refusal('not-dead', 'that run ended by itself (it has a session.json) and settled its own reservation');
+  if (existsSync(join(dir, 'settled-from-journal.json'))) throw new Refusal('settled-already', 'that run was settled from its journal already');
+  let j: Record<string, unknown>;
+  try {
+    j = JSON.parse(readFileSync(join(dir, 'progress.json'), 'utf8')) as Record<string, unknown>;
+  } catch {
+    throw new Refusal('no-journal', 'that folder has no readable progress journal (progress.json)');
+  }
+  const id = typeof j.session_id === 'string' ? j.session_id : '';
+  const pid = typeof j.pid === 'number' ? j.pid : -1;
+  if (pid > 0 && j.pid_start !== null && procStart(pid) === j.pid_start) throw new Refusal('still-running', `the run's process ${pid} is still alive: it settles its own reservation when it ends`);
+  const run = plainMap(j.running) ? j.running : {};
+  const num = (k: string): number => (typeof run[k] === 'number' ? run[k] as number : 0);
+  const wc = num('worst_calls');
+  const max = readLimits(ledger.repoRoot).max_cost_per_call_usd;
+  const lines = settleSplit(ledger, id, {
+    story: String(j.story ?? ''), kind: 'judge', provider: String(j.provider ?? ''), model: String(j.ledger_model ?? ''),
+    calls: num('calls') - wc, input_tokens: num('input'), output_tokens: num('output'), estimated: run.measured_estimated === true, usd: Math.max(0, num('usd') - wc * max),
+  }, wc);
+  // What was charged: the settled lines (the worst-case part's reserved line is its own reservation, not a charge).
+  const usd = Number(lines.filter((l) => l.phase === 'settled').reduce((a, l) => a + l.usd, 0).toFixed(6));
+  writeFileSync(join(dir, 'settled-from-journal.json'), `${JSON.stringify({ session_id: id, settled_at: new Date().toISOString(), usd, lines }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+  return { lines, usd, session_id: id };
+}
+
+/**
+ * [story flayr-judge-once, decisions 30 and 31] The jobs of a tile session, after every check that comes before the key
+ * and before any ledger line (see the header's tiles paragraph): the committed rubric and overlay; the tile list and,
+ * again, every run it names [SEC]; the committed gate, for this list, tile count, overlay and the figures the settings
+ * give; every tile re-derived from its source (review M1, m2); the gate unused for a fresh session, or, with --resume,
+ * the latest run of the chain on this gate (review M2). Each child gets the tile, view `flayr`, page state `signed-in`
+ * and context { size: <member>, scroll_stop: <tile index> }: no route, URL or query string.
+ */
+export function tileJobs(p: JudgeParams, deps: Pick<Deps, 'repoRoot' | 'scratchRoot' | 'ledger' | 'magick'>): { jobs: Job[]; tiles: TileSession } {
   const rubricReal = realOr(p.rubric);
   const rootReal = realOr(deps.repoRoot);
   const rubricRel = rubricReal.startsWith(`${rootReal}${sep}`) ? rubricReal.slice(rootReal.length + 1) : null;
@@ -1299,16 +1428,29 @@ export function tileJobs(p: JudgeParams, deps: Pick<Deps, 'repoRoot' | 'scratchR
   if (list.cap !== overlay.tiling.cap_per_state || list.min_last_fraction !== overlay.tiling.min_last_fraction) {
     throw new Refusal('tiling-differs', `the tile list was cut with cap ${list.cap} and min_last_fraction ${list.min_last_fraction}, the overlay says ${overlay.tiling.cap_per_state} and ${overlay.tiling.min_last_fraction}`);
   }
-  // [SEC] The runs again, as they are now: the tile list's word for it is not taken.
-  const runs = checkRuns(list.runs.map((r) => r.dir), list.pin_record);
+  // [SEC] The runs again, as they are now, with the pin record of their own Ariadne home: the list's word is not taken.
+  const runs = checkRuns(list.runs.map((r) => r.dir));
   for (const run of runs) {
-    const rec = list.runs.find((r) => r.member === run.member);
-    if (!rec || run.pin.deploymentId !== list.pin.deploymentId || run.pin.commit !== list.pin.commit) throw new Refusal('pin-mismatch', `${run.member}: the run does not cite the tile list's pin`);
+    if (run.pin.deploymentId !== list.pin.deploymentId || run.pin.commit !== list.pin.commit || run.pin.recordedAt !== list.pin.recordedAt) {
+      throw new Refusal('pin-mismatch', `${run.member}: the run does not cite the tile list's pin`);
+    }
   }
-  const { gate, sha256: gateSha } = checkGate(p.gate ?? null, listSha, list.tiles.length);
-  const rubricText = flayrRubricText(rubricReal, overlay);
-  const stops = rubricInfo(rubricReal).stops;
+  const { gate, sha256: gateSha, file: gateFile } = checkGate(p.gate ?? null, { listSha, tiles: list.tiles.length, overlaySha, repoRoot: deps.repoRoot });
   const set = setJobs(p, deps);
+  // [review M4, m1] The gate's figures are the ones the committed settings give for this list and set.
+  const settings = readJudgeSettings(join(deps.repoRoot, SETTINGS_REL));
+  const limits = readLimits(deps.repoRoot);
+  const fig = gateFigures(settings, limits.max_cost_per_call_usd, set.length, list.tiles.length);
+  for (const k of ['projection_usd', 'reservation_usd', 'failure_allowance_images', 'max_beyond_projection_usd'] as const) {
+    if (Math.abs(gate[k] - fig[k]) > 0.005) throw new Refusal('gate-other-figures', `the owner-gate record's ${k} (${gate[k]}) is not the ${fig[k]} the committed settings give for this list: the yes was for other figures`);
+  }
+  // [review M1, m2] Every tile re-derived from its source and its file's hash checked, before the set is judged.
+  if (!isAbsolute(p.out) || !(under(deps.scratchRoot, p.out) || realOr(p.out) === realOr(deps.scratchRoot))) {
+    throw new Refusal('out-outside-scratch', `--out must be a folder under ${deps.scratchRoot}/`);
+  }
+  verifyTiles(list, abs, runs, { magick: deps.magick ?? MAGICK, tmp: join(p.out, `.verify-${randomBytes(6).toString('hex')}`) });
+  const rubricText = flayrRubricText(rubricReal, overlay);
+  const stops = tileStops(rubricReal, overlay);
   const tileJobsList: Job[] = list.tiles.map((t) => {
     const persona = overlay.personas[t.member];
     if (!persona) throw new Refusal('no-persona-for-member', `the overlay has no persona for member ${t.member}`);
@@ -1328,50 +1470,79 @@ export function tileJobs(p: JudgeParams, deps: Pick<Deps, 'repoRoot' | 'scratchR
   });
   let jobs: Job[] = [...set, ...tileJobsList];
   const tiles: TileSession = {
-    list: realOr(p.tiles ?? ''), listSha, gateSha, gate: { owner: gate.owner, said_at: gate.said_at, option: gate.option, wording: gate.wording },
-    overlaySha, rubricText, setIds: set.map((j) => j.label), carried: [], resumedFrom: null, rejudged: [], leftFailed: [],
+    list: realOr(p.tiles ?? ''), listSha, gateFile, gateSha, gate: { ...gate },
+    overlaySha, rubricText, setIds: set.map((j) => j.label), carried: [], resumedFrom: null, baseJournal: false, rejudged: [], leftFailed: [],
+    chainRoot: null, chainUsdBefore: 0, failedBefore: 0, allowance: gate.failure_allowance_images, projectionUsd: gate.projection_usd, maxBeyondUsd: gate.max_beyond_projection_usd,
   };
-  if (p.resume) {
+  const used = gateUsedPath(gateFile);
+  if (!p.resume) {
+    if (p.rejudgeReason) throw new Refusal('usage', '--rejudge-reason is taken only with --resume', EXIT.usage);
+    // [review M2] One run per yes: a second fresh session on a gate is refused.
+    if (existsSync(used)) {
+      throw new Refusal('gate-used', `a session has used this owner-gate record already (${used}): a yes is for one run. Continue that run's chain with --resume <its latest run folder>, or the owner records a new yes`);
+    }
+  } else {
     const prev = realOr(p.resume);
     if (!under(deps.scratchRoot, prev)) throw new Refusal('resume-outside-scratch', `--resume must be a session folder under ${deps.scratchRoot}/`);
-    let rec: Record<string, unknown>;
-    try {
-      rec = JSON.parse(readFileSync(join(prev, 'session.json'), 'utf8')) as Record<string, unknown>;
-    } catch {
-      throw new Refusal('resume-unreadable', 'the session to resume has no readable session.json');
+    // [review M2] Only the latest run of a chain is resumed: a run that has a successor is not.
+    const next = join(prev, 'resumed_by.json');
+    if (existsSync(next)) {
+      let by = '';
+      try {
+        by = String((JSON.parse(readFileSync(next, 'utf8')) as Record<string, unknown>).dir ?? '');
+      } catch {
+        by = 'unreadable';
+      }
+      throw new Refusal('resume-not-latest', `that run was resumed already (by ${by}): only the latest run of a chain can be resumed, so no judged tile is paid twice`);
     }
+    if (!existsSync(used)) throw new Refusal('resume-other-gate', 'no session has used this owner-gate record: a chain is resumed under the gate it started on');
+    const base = readTileRun(prev, deps.ledger);
+    const rec = base.rec;
     const t = plainMap(rec.tiles) ? rec.tiles : {};
     if (rec.mode !== 'tiles' || t.list_sha256 !== listSha) throw new Refusal('resume-other-list', 'the session to resume is not a tile session of this tile list');
-    if (rec.discarded !== undefined) throw new Refusal('resume-discarded', 'the session to resume was discarded (a model change or a failed injection check): nothing of it is carried');
+    if (t.gate_sha256 !== gateSha) throw new Refusal('resume-other-gate', 'the session to resume ran under another owner-gate record');
+    const root = typeof t.chain_root === 'string' ? t.chain_root : typeof rec.session_id === 'string' ? rec.session_id : '';
+    let marker: Record<string, unknown> = {};
+    try {
+      marker = JSON.parse(readFileSync(used, 'utf8')) as Record<string, unknown>;
+    } catch {
+      marker = {};
+    }
+    if (marker.chain_root !== root) throw new Refusal('resume-other-chain', 'the session to resume is not of the chain this owner-gate record was used for');
     if (rec.stop_rule === 'drift-before-tiles') throw new Refusal('resume-after-drift', 'the session to resume stopped on the drift guard: its judge is not the calibrated one');
     const listed = Array.isArray(rec.reports) ? rec.reports.filter((x): x is string => typeof x === 'string') : [];
     const hashes = plainMap(rec.report_sha256) ? rec.report_sha256 : {};
     for (const name of listed) {
       const f = join(prev, name);
       const want = hashes[name];
-      if (basename(name) !== name || !/^(judge-cal-\d+|tile-[a-z0-9-]+)\.json$/.test(name) || !isSha64(want) || !existsSync(f) || sha256(readFileSync(f)) !== want) {
-        throw new Refusal('resume-report-changed', `${name}: the earlier run's report is missing or its SHA-256 is not the one its session.json records`);
+      if (basename(name) !== name || !/^(judge-cal-\d+|tile-[A-Za-z0-9_-]+)\.json$/.test(name) || !isSha64(want) || !existsSync(f) || sha256(readFileSync(f)) !== want) {
+        throw new Refusal('resume-report-changed', `${name}: the earlier run's report is missing or its SHA-256 is not the one it recorded`);
       }
       tiles.carried.push({ name, from: f, sha256: want });
     }
     const carriedLabels = new Set(tiles.carried.map((c) => c.name.replace(/\.json$/, '')));
-    const invs = Array.isArray(rec.invocations) ? rec.invocations.filter(plainMap) : [];
-    const failed = new Set(invs.filter((i) => typeof i.label === 'string' && !carriedLabels.has(i.label)).map((i) => i.label as string));
-    // Failed tiles an earlier resume left unjudged stay failed: they too need a recorded reason.
-    for (const l of Array.isArray(t.left_failed) ? t.left_failed : []) if (typeof l === 'string' && !carriedLabels.has(l)) failed.add(l);
+    // Paid for and no report kept: every invocation the earlier run started (failed, discarded on a model stop, or in
+    // flight when it was stopped), and what earlier runs left. Judged again only with a recorded reason.
+    const paid = new Set<string>();
+    for (const i of Array.isArray(rec.invocations) ? rec.invocations.filter(plainMap) : []) if (typeof i.label === 'string') paid.add(i.label);
+    if (typeof rec.in_flight === 'string') paid.add(rec.in_flight);
+    for (const l of Array.isArray(t.left_failed) ? t.left_failed : []) if (typeof l === 'string') paid.add(l);
+    for (const l of carriedLabels) paid.delete(l);
     const labelOf = (j: Job): string => (j.entry !== null ? `judge-${j.label}` : j.label);
     jobs = jobs.filter((j) => !carriedLabels.has(labelOf(j)));
-    tiles.rejudged = jobs.filter((j) => failed.has(labelOf(j))).map(labelOf);
+    tiles.rejudged = jobs.filter((j) => paid.has(labelOf(j))).map(labelOf);
     if (p.rejudgeReason === null || p.rejudgeReason === undefined) {
       tiles.leftFailed = tiles.rejudged;
       tiles.rejudged = [];
-      jobs = jobs.filter((j) => !failed.has(labelOf(j)));
+      jobs = jobs.filter((j) => !paid.has(labelOf(j)));
     }
     tiles.resumedFrom = prev;
-  } else if (p.rejudgeReason) {
-    throw new Refusal('usage', '--rejudge-reason is taken only with --resume', EXIT.usage);
+    tiles.baseJournal = base.journal;
+    tiles.chainRoot = root;
+    tiles.chainUsdBefore = (typeof t.chain_usd_before === 'number' ? t.chain_usd_before : 0) + base.spent;
+    tiles.failedBefore = typeof t.failed_total === 'number' ? t.failed_total : 0;
   }
-  if (jobs.length === 0) throw new Refusal('nothing-to-judge', 'every tile and set entry of the list is judged already (or failed, with no --rejudge-reason)');
+  if (jobs.length === 0) throw new Refusal('nothing-to-judge', 'every tile and set entry of the list is judged already (or was paid for with no report, and no --rejudge-reason was given)');
   return { jobs, tiles };
 }
 
@@ -1539,7 +1710,7 @@ export function expectedCells(job: Job, rubric: string): number {
  */
 export async function tileDriftCheck(
   p: JudgeParams, deps: Pick<Deps, 'repoRoot'>, sessionId: string, judged: ReadonlyMap<string, Record<string, unknown>>,
-  carried: ReadonlyMap<string, Record<string, unknown>>, invocations: readonly Record<string, unknown>[],
+  carried: ReadonlyMap<string, Record<string, unknown>>, invocations: readonly Record<string, unknown>[], setIds: readonly string[] = [],
 ): Promise<Record<string, unknown>> {
   // Imported when used: calibration-table.ts imports this module.
   const { recalCompare, recalExit } = await import('./calibration-table.ts');
@@ -1553,6 +1724,12 @@ export async function tileDriftCheck(
   const set = loadSet(realOr(p.set ?? ''));
   const max = readJudgeSettings(join(deps.repoRoot, SETTINGS_REL)).recal_tolerance.max_status_changes;
   const reports = new Map([...carried, ...judged]);
+  // [review m3] A set entry with no report is a judge failure, not drift: the run stops resumably (exit 4) and the
+  // entry is judged again on resume with a recorded reason.
+  const missing = setIds.filter((id) => !reports.has(id));
+  if (missing.length > 0) {
+    throw new Refusal('set-incomplete', `${missing.length} calibration set entr${missing.length === 1 ? 'y has' : 'ies have'} no report (${missing.join(', ')}): the drift guard cannot be run, so no tile is sent; resume with --rejudge-reason to judge ${missing.length === 1 ? 'it' : 'them'} again`, EXIT.failed);
+  }
   let r;
   try {
     r = recalCompare(set, reports as never, { session_id: sessionId, invocations: invocations as never }, reference as never, max);
@@ -1566,6 +1743,15 @@ export async function tileDriftCheck(
       : `the re-judged calibration set is outside recal_tolerance (${r.status_changes} status changes, at most ${r.max_status_changes})`);
   }
   return out;
+}
+
+/** Tile mode: the spend of the invocations judged again under --rejudge-reason, kept apart in the record. */
+function tileSpendApart(record: Record<string, unknown>): void {
+  const t = plainMap(record.tiles) ? record.tiles : null;
+  if (!t || !plainMap(t.rejudge) || !Array.isArray(t.rejudge.labels)) return;
+  const labels = new Set(t.rejudge.labels as string[]);
+  const invs = Array.isArray(record.invocations) ? (record.invocations as Record<string, unknown>[]) : [];
+  t.rejudge.usd = Number(invs.filter((i) => labels.has(String(i.label))).reduce((a, i) => a + (typeof i.usd === 'number' ? i.usd : 0), 0).toFixed(6));
 }
 
 /** One judging session (the CLI's body, without the re-judge). Never throws: returns an exit code. */
@@ -1589,6 +1775,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
   const reportSha = (): Record<string, string> => Object.fromEntries(reports.map((f) => [basename(f), reportHashes.get(basename(f)) ?? '']));
   let failedCells = 0;
   let settings: JudgeSettings | null = null;
+  let tileRef: TileSession | undefined;
   try {
     // 1. the owner's answer
     record.owner_decision = checkOwnerDecision(deps.repoRoot);
@@ -1610,11 +1797,14 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
     const wt = checkWorktree(p.simman, sha, deps, { lockHash: true });
     // 3. the index or the set, 4. the instance
     const { jobs, inst, tiles } = await buildJobs(p, deps);
+    tileRef = tiles;
     if (tiles) {
       record.tiles = {
-        list: tiles.list, list_sha256: tiles.listSha, gate_sha256: tiles.gateSha, gate: tiles.gate, overlay_sha256: tiles.overlaySha,
-        flayr_rubric_hash: sha256(tiles.rubricText), resumed_from: tiles.resumedFrom, carried: tiles.carried.map((c) => c.name),
-        rejudge: tiles.rejudged.length > 0 ? { reason: p.rejudgeReason ?? null, labels: tiles.rejudged } : null, left_failed: tiles.leftFailed,
+        list: tiles.list, list_sha256: tiles.listSha, gate_file: tiles.gateFile, gate_sha256: tiles.gateSha, gate: tiles.gate, overlay_sha256: tiles.overlaySha,
+        flayr_rubric_hash: sha256(tiles.rubricText), resumed_from: tiles.resumedFrom, resumed_from_journal: tiles.baseJournal, carried: tiles.carried.map((c) => c.name),
+        rejudge: tiles.rejudged.length > 0 ? { reason: p.rejudgeReason ?? null, labels: tiles.rejudged, usd: 0 } : null, left_failed: tiles.leftFailed,
+        chain_root: tiles.chainRoot, chain_usd_before: Number(tiles.chainUsdBefore.toFixed(6)), failed_before: tiles.failedBefore, failed_total: tiles.failedBefore,
+        failure_allowance_images: tiles.allowance, projection_usd: tiles.projectionUsd, max_beyond_projection_usd: tiles.maxBeyondUsd,
       };
     }
     // 5. the ledger: reserve the worst case
@@ -1627,10 +1817,58 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
     } catch (e) {
       throw new Refusal('price-expires-in-session', `${(e as Error).message} (this session of ${jobs.length} invocations may run until ${latestEnd.toISOString()}, ${INVOCATION_BOUND_S} s each at most)`);
     }
+    // [review m1] Tile mode: a reservation that does not fit is refused in words an operator can act on.
+    if (tiles) {
+      const total = ledgerSum(deps.ledger);
+      const need = worstCalls * limits.max_cost_per_call_usd;
+      if (total + need > limits.ceiling_usd + 1e-9) {
+        throw new Refusal('reservation-does-not-fit', `this run must reserve its worst case up front: USD ${need.toFixed(2)} for ${jobs.length} invocations (${p.asks} asks x ${ATTEMPTS} attempts x USD ${limits.max_cost_per_call_usd} each). The ledger stands at USD ${total.toFixed(6)}, which leaves USD ${(limits.ceiling_usd - total).toFixed(2)} under the USD ${limits.ceiling_usd} ceiling. How much a session must reserve is the owner's open decision at checkpoint C2 (calibration.md 10.5); until it is made, pick a smaller option (flayr-judge.ts project lists them) or ask the owner. Nothing was sent and nothing was written to the ledger`);
+      }
+    }
     const res = reserve(deps.ledger, { story: p.story, kind, provider: p.provider, model, calls: worstCalls });
     s = openSession(deps, p.out, p.session, p.story, res.session_id);
-    const r: Reservation = { session_id: res.session_id, kind, provider: p.provider, model, settled: false, calls: 0, input: 0, output: 0, usd: 0, estimated: false };
+    const r: Reservation = { session_id: res.session_id, kind, provider: p.provider, model, settled: false, calls: 0, input: 0, output: 0, usd: 0, estimated: false, worstCalls: 0, measuredEstimated: false };
     s.reservation = r;
+    const sess = s;
+    /** [review M3] The progress journal: progress.json, written to a temporary file, fsynced, renamed, the folder fsynced. */
+    const journal = (): void => {
+      if (!tiles) return;
+      const value = {
+        journal: 1, pid: process.pid, pid_start: procStart(process.pid), session_id: res.session_id, session: p.session, story: p.story, mode: p.mode, kind: sessionKind,
+        provider: p.provider, ledger_model: model, simman_sha: record.simman_sha ?? null, tiles: record.tiles, stop_rule: record.stop_rule ?? null,
+        invocations: invocations.map((i) => ({ label: i.label, applied: i.applied, usd: i.usd })), in_flight: record.in_flight ?? null, reports: reportNames(), report_sha256: reportSha(),
+        running: { calls: r.calls, input: r.input, output: r.output, usd: Number(r.usd.toFixed(6)), estimated: r.estimated, worst_calls: r.worstCalls ?? 0, measured_estimated: r.measuredEstimated ?? false },
+      };
+      if (holdsKey(sess.key, value)) throw new Refusal('key-in-output', LEAK_MESSAGE, EXIT.keyLeak);
+      const tmp = join(sess.dir, `.progress-${process.pid}.tmp`);
+      const fd = openSync(tmp, 'w', 0o600);
+      try {
+        writeSync(fd, `${JSON.stringify(value, null, 2)}\n`);
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+      renameSync(tmp, join(sess.dir, 'progress.json'));
+      const dfd = openSync(sess.dir, 'r');
+      try {
+        fsyncSync(dfd);
+      } finally {
+        closeSync(dfd);
+      }
+    };
+    if (tiles) {
+      s.splitSettle = true;
+      // [review M2] The gate is used once: a fresh run writes the marker beside it; a resumed run writes resumed_by.json
+      // into the run it continues, so that run can never be resumed again. Both are new files (wx): a race loses.
+      const mark = { session_id: res.session_id, dir: s.dir, at: now().toISOString(), chain_root: tiles.chainRoot ?? res.session_id };
+      try {
+        if (tiles.resumedFrom === null) writeFileSync(gateUsedPath(tiles.gateFile), `${JSON.stringify(mark, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+        else writeFileSync(join(tiles.resumedFrom, 'resumed_by.json'), `${JSON.stringify(mark, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+      } catch {
+        throw new Refusal(tiles.resumedFrom === null ? 'gate-used' : 'resume-not-latest', tiles.resumedFrom === null ? 'another session used this owner-gate record first' : 'another run resumed that run first');
+      }
+      (record.tiles as Record<string, unknown>).chain_root = mark.chain_root;
+    }
     Object.assign(record, { session_id: res.session_id, reserved_usd: res.line.usd, simman_sha: sha, settings: { model: p.model, temperature: p.temperature, thinking: p.thinking, asks: p.asks } });
     deps.say(`session ${res.session_id}: reserved USD ${res.line.usd.toFixed(4)} for ${worstCalls} worst-case calls (${jobs.length} image and persona pairs)`);
     // [review round 2, finding F] A signal writes session.json saying so, with the reports finished so far.
@@ -1640,6 +1878,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       if (holdsKey(s.key, out)) return;
       writeFileSync(join(s.dir, 'session.json'), `${JSON.stringify(out, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
     };
+    journal();
     // Stable copies of the rubric and the personas the child reads.
     const rubric = join(s.dir, 'rubric.yaml');
     writeFileSync(rubric, readFileSync(p.rubric), { mode: 0o600, flag: 'wx' });
@@ -1686,19 +1925,36 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
     let reported: string | null = null;
     let failed = false;
     const byId = new Map<string, Record<string, unknown>>();
+    let failedHere = 0;
+    let inARow = 0;
+    /** [review M4] Tile mode, after a failed invocation: count it across the chain and stop resumably at the gate's rule. */
+    const tileFailure = (): void => {
+      if (!tiles) return;
+      failedHere++;
+      inARow++;
+      (record.tiles as Record<string, unknown>).failed_total = tiles.failedBefore + failedHere;
+      journal();
+      const why = failureStopReason({ failedTotal: tiles.failedBefore + failedHere, consecutive: inARow, allowance: tiles.allowance });
+      if (why !== null) throw new Refusal('failure-stop', `${why}; stopped, resumable (a failed tile is judged again only with --rejudge-reason)`, EXIT.failed);
+    };
     for (const [n, job] of jobs.entries()) {
       // Tile mode: before the first tile, the re-judged calibration set (this run's and any carried) is compared with
       // reference.json as calibration-table.ts --recal does; outside recal_tolerance, or usable_if not holding, stops
       // the session before a tile is paid for (EXIT_DRIFT). --recal on the finished folder stays the record's guard.
       if (tiles && job.entry === null && !driftChecked) {
         driftChecked = true;
-        record.drift_precheck = await tileDriftCheck(p, deps, res.session_id, byId, carriedSet, invocations);
+        record.drift_precheck = await tileDriftCheck(p, deps, res.session_id, byId, carriedSet, invocations, tiles.setIds);
       }
       // Metering: the other sessions' sum, plus this session's running total, plus this invocation's worst case.
       const others = ledgerSum(deps.ledger, res.session_id);
       const worst = p.asks * ATTEMPTS * limits.max_cost_per_call_usd;
       if (others + r.usd + worst > limits.ceiling_usd) {
         throw new Refusal('ceiling-reached', `ledger ${others.toFixed(4)} + session ${r.usd.toFixed(4)} + next ${worst.toFixed(4)} would pass the ceiling ${limits.ceiling_usd}`, EXIT.ceiling);
+      }
+      // [review M4] Tile mode: never start an invocation that could take the chain past what the owner agreed to.
+      if (tiles) {
+        const why = spendStopReason({ chainBefore: tiles.chainUsdBefore, runUsd: r.usd, nextWorst: worst, projection: tiles.projectionUsd, maxBeyond: tiles.maxBeyondUsd });
+        if (why !== null) throw new Refusal('spend-stop', `${why}; stopped before the next invocation, resumable`, EXIT.failed);
       }
       // [SEC MAJ-2] The image's SHA-256, recomputed immediately before it is sent.
       const have = existsSync(job.abs) ? sha256(readFileSync(job.abs)) : '';
@@ -1730,7 +1986,13 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       r.usd += worstUsd;
       r.estimated = true;
       const label = job.entry !== null ? `judge-${job.label}` : job.label;
+      if (tiles) {
+        r.worstCalls = (r.worstCalls ?? 0) + invCalls;
+        record.in_flight = label;
+        journal();
+      }
       const run = await runChild(s, { label, worktree: wt, args, provider: p.provider, keyRef: p.keyRef, instance: inst });
+      if (tiles) record.in_flight = null;
       const rep = readChildJson(s, run.stdout);
       const m = plainMap(rep?.model) ? rep.model : {};
       const repModel = typeof m.reported === 'string' ? m.reported : null;
@@ -1746,6 +2008,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
         tell();
         failed = true;
         failedCells += expectedCells(job, p.rubric);
+        tileFailure();
         continue;
       }
       if (reported !== null && repModel !== null && repModel !== reported) {
@@ -1776,6 +2039,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
         deps.say(`${run.label}: the field usage of the judge report is not plausible (${problem}); settled at the worst case, no report kept`);
         failed = true;
         failedCells += expectedCells(job, p.rubric);
+        tileFailure();
         continue;
       }
       const priced = priceModel === null ? null : priceOf(priceModel, used.input_tokens, used.output_tokens, now());
@@ -1785,6 +2049,11 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       r.output = before.output + used.output_tokens;
       r.usd = before.usd + usd;
       r.estimated = before.estimated || priced === null;
+      if (tiles) {
+        r.worstCalls = (r.worstCalls ?? 0) - invCalls;
+        r.measuredEstimated = (r.measuredEstimated ?? false) || priced === null;
+        inARow = 0;
+      }
       Object.assign(inv, {
         applied: 'measured', calls: used.calls, input_tokens: used.input_tokens, output_tokens: used.output_tokens,
         usd: Number(usd.toFixed(6)), estimated: priced === null, seconds_per_call: Number((run.seconds / Math.max(used.calls, 1)).toFixed(2)),
@@ -1795,6 +2064,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       reports.push(file);
       reportHashes.set(basename(file), sha256(readFileSync(file)));
       c4s.push(c4);
+      journal();
       // [SEC MOD-6] The injection checks, on set entries only, as soon as the image (and its twin) are judged.
       const e = job.entry;
       if (e !== null) {
@@ -1822,6 +2092,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
     }
     // Tile mode: the set is judged once across a resumed chain; the record names every entry (judged here or carried).
     if (tiles) record.calibration_set = { file: p.set, entries: tiles.setIds };
+    tileSpendApart(record);
     record.reported_model = reported;
     record.failed_cells = failedCells;
     record.unscored_share = Number(unscoredShare(c4s, failedCells).toFixed(4));
@@ -1839,8 +2110,12 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
     const msg = e instanceof Refusal || e instanceof LedgerError ? e.message : `failed: ${(e as Error).message}`;
     // A leak, a changed model version or a failed injection check keeps nothing of the session as a result.
     if (e instanceof Refusal && ([EXIT.keyLeak, EXIT.modelChanged, EXIT.injection] as number[]).includes(e.code)) {
-      for (const f of reports) rmSync(f, { force: true });
+      // Tile mode: reports carried from an earlier run of the chain were judged under the calibrated model and stay.
+      const keep = tileRef && e.code !== EXIT.keyLeak ? new Set(tileRef.carried.map((c) => c.name)) : new Set<string>();
+      for (const f of reports) if (!keep.has(basename(f))) rmSync(f, { force: true });
+      const kept = reports.filter((f) => keep.has(basename(f)));
       reports.length = 0;
+      reports.push(...kept);
       c4s.length = 0;
       if (e.code !== EXIT.keyLeak) {
         record.discarded = e.message;
@@ -1848,6 +2123,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       }
     }
     if (e instanceof Refusal) record.stop_rule = e.rule;
+    tileSpendApart(record);
     // [review round 2, findings E and F] Every stop after the session folder exists leaves a session.json that says
     // so and lists the reports left (a leak excepted: that folder holds nothing to read).
     if (s && !(e instanceof Refusal && e.code === EXIT.keyLeak)) {

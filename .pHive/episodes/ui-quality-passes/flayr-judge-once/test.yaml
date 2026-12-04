@@ -1,12 +1,15 @@
 step_id: test
 status: partial
-timestamp: "2026-12-04T19:49:30Z"
+timestamp: "2026-12-04T20:42:49Z"
 artifacts:
   - test/ui-quality-flayr-judge.test.ts
 notes: >-
-  Key-less part only: stand-in judge, stand-in resolver, synthetic images made with ImageMagick, a scratch ledger.
-  Passing, one file at a time: test/ui-quality-flayr-judge.test.ts 27/27, ui-quality-calibration-run 50/50
-  (unchanged), ui-quality-scorecard 46/46 (unchanged), ui-quality-calibration 45/45, ui-quality-simman-public 25/25,
-  ui-quality-capture 38/38, ui-sandbox 167/167; npm run typecheck and npm --prefix ui run typecheck exit 0.
-  Owed: the three unit shards (not run, by the brief); designer-confirm; the owner gate; the tile session itself
-  with the real judge and calibration-table.ts --recal on its folder (after the owner's yes); review; integrate.
+  Key-less part only: stand-in judge, stand-in resolver, synthetic images made with ImageMagick, a scratch ledger;
+  the SIGKILL test kills the session process for real under the stand-in judge. Passing, one file at a time:
+  test/ui-quality-flayr-judge.test.ts 34/34 (at 7db1697 the file does not load: the rules and exports it tests are
+  absent), ui-quality-calibration-run 50/50 and ui-quality-scorecard 46/46 (both unchanged), ui-quality-calibration
+  45/45, ui-quality-capture 38/38, ui-quality-simman-public 25/25, ui-sandbox 167/167; npm run typecheck and
+  npm --prefix ui run typecheck exit 0. Dry projection rerun on the two sample runs with the bottom-aligned last tile.
+  Host ledger byte-identical (sha256 4e7782bf...); the 68 sample run files unchanged. Owed: the three unit shards
+  (not run, by the brief); designer-confirm; the owner gate; the tile session with the real judge and
+  calibration-table.ts --recal on its folder (after the owner's yes); review; integrate.

@@ -1,15 +1,29 @@
 step_id: implement
 status: completed
-timestamp: "2026-12-04T19:49:30Z"
+timestamp: "2026-12-04T20:42:49Z"
 artifacts:
   - scripts/ui-quality/flayr-tiles.ts
   - scripts/ui-quality/flayr-judge.ts
   - scripts/ui-quality/judge-session.ts
+  - scripts/ui-quality/ledger.ts
   - scenarios/ui-quality/flayr-rubric-overlay.yaml
+  - .pHive/epics/ui-quality-passes/stories/flayr-judge-once.yaml
 notes: >-
-  Tile list (run eligibility, tiling, dry projection), the tile mode of judge-session.ts (additive; walk, view and
-  set mode unchanged), the projection, options, owner-gate record, flayr record and report, and the overlay DRAFT
-  (status draft: a session refuses it until the ui-designer confirms; step designer-confirm). Orchestrator note
-  applied: the capture (full page, viewport only, none) is decided from the stored image's measured height against
-  the member's viewport height, never from the crawler's kind label (its fallback is still labelled full-page).
-  No hosted-model call was made; no key or vault entry was used.
+  Review round 1 fixed (on 7db1697). M1: before the key and any ledger line every tile is re-derived from its source
+  (inside an eligible run folder, hash, the state points to it, the tiler's window, the re-cut gives the tile's hash,
+  the tile file holds it); the gate is a committed, unchanged file of the checkout that records the tile list and the
+  overlay SHA-256 (n6) and the figures. M2: a gate is used once (a .used.json marker beside it); only the latest run of
+  a chain resumes (resumed_by.json); paid-and-not-judged work (failed, in flight) is judged again only with
+  --rejudge-reason, recorded with its own spend. M3: progress.json journal (fsync, atomic rename) before the key,
+  before each child and after each report; --resume reads it; flayr-judge.ts settle-dead settles a dead run's open
+  reservation from it. M4: failure stop (the chain's failures reach the allowance, or 3 in a row) and spend stop
+  (projection plus one invocation's worst case); the projection prints the allowance and "at most USD X beyond";
+  the gate records it; ledger.ts settleSplit keeps the measured part measured and the failed part at its worst case
+  (C14 unchanged). m1: no gate, project exit 13 and a session refusal when the reservation does not fit, naming
+  checkpoint C2 (calibration.md 10.5). m2: every tile hash checked before the set. m3: a set entry with no report is
+  set-incomplete (exit 4, resumable), not drift. m4: the pin record is <lane base>/home/pins/<name>.json of the home
+  the run was made from (0600, owned, a private pins folder), branch and recordedAt compared; no flag. Nits n1-n4, n7
+  fixed. Decision 31 rulings 1-7 applied (bottom-aligned last tile, min_last_fraction 0.25; narrower or wider images
+  unjudged; cleanliness on tile 0 only; touch-comfort not judged; the calibration statement; route paths only with
+  states per path; no automatic re-judge). The story's criteria 2, 5, 8 and 9 reworded to match. No hosted-model call
+  was made; no key or vault entry was used.

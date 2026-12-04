@@ -1,5 +1,9 @@
 step_id: behavior-spec
 status: completed
-timestamp: "2026-12-04T19:35:00Z"
+timestamp: "2026-12-04T20:42:49Z"
 artifacts:
   - .pHive/epics/ui-quality-passes/specs/flayr-judge-once.feature
+notes: >-
+  Round 2: scenarios added or changed for the bottom-aligned last tile and min_last_fraction, narrower or wider
+  images, the pin record of the run's own home, the committed gate used once, tiles re-derived before the key, the
+  reservation refusal, the journal and settle-dead, the stop rules, set-incomplete and the report's wording (decision 31).

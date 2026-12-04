@@ -6,7 +6,7 @@ Feature: flayr-judge-once: judge the signed-in crawl of the pinned flayr preview
 
   Background:
     Given the three member run folders of the pin crawl, read only
-    And the pin record of the pin (ARIADNE_HOME/pins/flayr.json)
+    And the pin record in the Ariadne home the run was made from (<lane>/home/pins/flayr.json beside <lane>/runs/<run>)
     And scenarios/ui-quality/judge-settings.yaml, rubric.yaml and flayr-rubric-overlay.yaml as committed at HEAD
     And the host ledger and its committed copy
 
@@ -14,7 +14,9 @@ Feature: flayr-judge-once: judge the signed-in crawl of the pinned flayr preview
     Scenario: a signed-in pin run is eligible
       Given a run folder whose graph.json snapshot names target flayr, a pin citation with repo, pr, commit, deploymentId and url,
         signIn.email matching +clerk_test@, and clerk.frontendApi on <slug>.clerk.accounts.dev
-      And a pin record whose environment is a Preview one and which agrees with the citation on repo, pr, commit, deploymentId and url
+      And the pin record of the run's own Ariadne home (a regular file of mode 0600, owned by this user, in a pins folder no one else
+        can write) whose environment is a Preview one and which agrees with the citation on repo, pr, branch, commit, deploymentId,
+        url and recordedAt
       When the tile list is made
       Then the run is accepted and its member is its snapshot's viewport name
 
@@ -27,8 +29,12 @@ Feature: flayr-judge-once: judge the signed-in crawl of the pinned flayr preview
         | snapshot.pin          | missing (a signed-out or unpinned run)  |
         | pin record            | environment Production                  |
         | pin record            | another deploymentId than the citation  |
+        | pin record            | another branch or recordedAt            |
+        | pin record            | only beside the run, or passed by flag  |
+        | snapshot.states       | two states with one id                  |
+        | run folders           | two runs of one member                  |
         | snapshot.signIn       | missing                                 |
-        | snapshot.signIn.email | not a +clerk_test address               |
+        | snapshot.signIn.email | not a +clerk_test address, or a list    |
         | snapshot.clerk        | a production Frontend API host          |
         | snapshot.target       | not flayr                               |
         | snapshot.startUrl     | not on the pin's origin                 |
@@ -40,9 +46,17 @@ Feature: flayr-judge-once: judge the signed-in crawl of the pinned flayr preview
   Rule: tiling
     Scenario: a full-page screenshot is cut into viewport tiles, top to bottom
       Given a state whose screenshot is 1440 x 2000 on the desktop member (1440 x 900) and a cap of 3
-      Then it gives tiles 0, 1 and 2, each a PNG of exactly 1440 x 900
-      And tile 2 holds 200 px of the page and 700 px of padding in the source's bottom-left colour, recorded as padded_px 700
+      Then it gives tiles 0 and 1 at y 0 and 900, and tile 2 at y 1100, each a PNG of exactly 1440 x 900 and none padded
+      And tile 2 records aligned bottom and overlap_px 700 (decision 31)
       And each tile records its source image path and SHA-256, the state id, member, route and tile index
+
+    Scenario: a small remainder gives no extra tile
+      Given a state whose screenshot is 1440 x 1900 on the desktop member and min_last_fraction 0.25
+      Then it gives tiles 0 and 1 only, and 100 px below tile 1 are recorded as uncovered
+
+    Scenario: an image narrower or wider than the viewport is not cut
+      Given a state whose image is 1400 or 1500 px wide on the desktop member
+      Then no tile is cut for it, and it is listed as unjudged with the reason and counted (decision 31)
 
     Scenario: the cap per state
       Given a state of 5 tiles and a cap of 2
@@ -89,12 +103,32 @@ Feature: flayr-judge-once: judge the signed-in crawl of the pinned flayr preview
 
   Rule: the owner gate (decision 30)
     Scenario: no gate, no session
-      Given no owner-gate record, or one for another tile list hash, or one without the date and wording of the yes
+      Given no owner-gate record, or one for another tile list hash or overlay hash, or one without the date and wording of the yes,
+        or one that is not a committed, unchanged file of the checkout, or one whose figures are not the settings' for this list
       When the tile session is started
       Then it is refused before the key and before any ledger line
 
     Scenario: the gate record
-      Then it names who said yes, when, the wording, the option chosen, the tile list's SHA-256 and who recorded it
+      Then it names who said yes, when, the wording, the option chosen, the tile list's and the overlay's SHA-256, the projection,
+        the reservation, the failure allowance, the most beyond the projection ("at most USD X") and who recorded it
+
+    Scenario: no yes for a list that cannot reserve
+      Given a projection whose worst-case reservation does not fit the ledger's headroom
+      Then project exits 13, gate refuses and the session refuses before any call, naming the reservation rule and checkpoint C2
+        (calibration.md 10.5)
+
+    Scenario: a gate is used once
+      Given a gate a session has started on (its marker beside it)
+      When a second fresh session is started on it
+      Then it is refused (gate-used); only --resume of the latest run of that chain continues
+
+  Rule: every tile is re-derived before the key [SEC]
+    Scenario: a tile not cut from an eligible run is refused
+      Given a tile list or tile made by hand: a source outside an eligible run folder (or through a link out of it), a source
+        whose hash differs, a state that does not point to the source, a window that is not the tiler's, or a tile that is not
+        the re-cut of its source
+      When the tile session is started
+      Then it is refused before the key and before any ledger line
 
   Rule: the tile mode of judge-session.ts
     Scenario: settings from judge-settings.yaml only
@@ -122,15 +156,33 @@ Feature: flayr-judge-once: judge the signed-in crawl of the pinned flayr preview
       When it is started again with --resume on its folder
       Then the k judged tiles (and the set) are carried with their recorded SHA-256 and not judged again
       And only the tiles not yet judged are sent
+      And a run that is not the latest of its chain cannot be resumed
+
+    Scenario: a run killed outright
+      Given a tile session killed with SIGKILL after k reports (no session.json)
+      Then its progress journal (written with fsync and an atomic rename after each report) holds the k reports
+      And --resume refuses it until flayr-judge.ts settle-dead settles its open reservation from the journal
+      And the resumed run carries the k reports byte for byte
 
     Scenario: a re-judge needs a recorded reason
-      Given a resumed run whose previous run has tiles that failed
-      Then those tiles are judged again only with --rejudge-reason, which is recorded with their spend apart
+      Given a resumed run whose previous run has tiles that failed or were paid for and not judged
+      Then those tiles are judged again only with --rejudge-reason, which is recorded and reported as a re-judge with its spend apart
+      And tile mode never re-judges by itself
+
+    Scenario: the stop rules
+      When failed calls of the chain reach the projection's failure allowance, or three tiles fail in a row,
+        or the next invocation could take the chain past the projection plus the most beyond it
+      Then the session stops, resumably, and records the stop rule
+
+    Scenario: a set entry fails
+      Given a calibration set entry with no report
+      Then the session exits 4 (set-incomplete, not drift) and stays resumable
 
   Rule: overlay, records and report
     Scenario: applicability from the overlay
       Then the rubric each tile is judged with has the criteria of rubric.yaml and the applicability of the overlay for its persona
       And a draft overlay refuses a session
+      And cleanliness and hierarchy-density are asked on tile 0 only; touch-comfort is not asked (decision 31)
 
     Scenario: findings go to the flayr record
       Then findings go to docs/runs/<date>-flayr-judge-once.findings.json, never to docs/ui-quality/findings.json or a scorecard
@@ -140,3 +192,6 @@ Feature: flayr-judge-once: judge the signed-in crawl of the pinned flayr preview
       Then it groups counted blocker and major findings by route and member, links each to its tile and source screenshot,
         lists unscored cells and unjudged states, the model version, the SimMan SHA, the pin, the backend preparation and the total spend,
         and says the judge detects gross defects and does not grade moderate quality; routes are not ranked by score
+      And it says the judge was calibrated with Ariadne's own personas and views, not flayr's
+      And it lists the criteria not judged and why, with touch-comfort among them
+      And it and every committed file print a route's path only, query text dropped, with the count of states per path

@@ -4,20 +4,28 @@
 // docs/ui-quality/findings.json or any Ariadne scorecard.
 //
 //   flayr-judge.ts project --tile-list <tile-list.json>
-//       Prints the projection and the ledger's current total. Exit 0 when the plan total stays within the ceiling,
-//       5 (and the options with their tile counts and costs) when it would pass it.
+//       Prints the projection, the stop rules and the most the session may spend beyond the projection, and the ledger's
+//       current total. Exit 0 when the plan total stays within the ceiling and the worst-case reservation fits the
+//       headroom; 5 (with the options) when it would pass the ceiling; 13 when the reservation does not fit (checkpoint
+//       C2, calibration.md 10.5).
 //   flayr-judge.ts select --tile-list <tile-list.json> --option <id>
 //       Writes tile-list.<option>.json beside it: the tiles the owner's option keeps (first-tile, one-state-per-route,
 //       members=<a,b>, joined with +). Fewer asks is a settings change (judge-settings.yaml), not a selection.
 //   flayr-judge.ts gate --tile-list <file> --owner <name> --said-at <date> --wording <the owner's words> --option <id>
 //       --recorded-by <name> --out <owner-gate.json>
-//       Writes the owner-gate record the tile session refuses to start without (decision 30: no tile is sent before
-//       the owner's yes in so many words). Refused when the projection would pass the ceiling.
+//       Writes the owner-gate record (decision 30: no tile is sent before the owner's yes in so many words) as a new file
+//       of this checkout, outside docs/ui-quality; it is committed before the session, which reads only a committed,
+//       unchanged gate. It records the tile list's and the overlay's SHA-256, the projection, the reservation, the failure
+//       allowance and the most beyond the projection. Refused over the ceiling (5) and when the reservation does not fit (13).
 //   flayr-judge.ts session --tile-list <file> --gate <file> --simman <worktree> --key-ref <entry> --session <name>
 //       --out <folder> [--resume <session folder> [--rejudge-reason <text>]]
-//       Prints the projection first, stops (exit 5) over the ceiling, then runs the tile mode of judge-session.ts with
-//       the committed rubric, overlay, calibration set and personas, and then calibration-table.ts --recal on the
-//       session folder (the drift guard; it must exit 0).
+//       Prints the projection first, stops over the ceiling (5) or when the reservation does not fit (13), then runs the
+//       tile mode of judge-session.ts with the committed rubric, overlay, calibration set and personas, and then
+//       calibration-table.ts --recal on the session folder (the drift guard; it must exit 0). A gate is used once; only
+//       the latest run of a chain resumes; tiles paid for and not judged are judged again only with --rejudge-reason.
+//   flayr-judge.ts settle-dead --session <session folder>
+//       For a run that died without settling (SIGKILL, out of memory, a reboot: progress.json and no session.json):
+//       settles its open reservation from the journal, so the headroom is not held for good; it can then be resumed.
 //   flayr-judge.ts report --session <final session folder> --tile-list <file> [--full-list <file>] --prep <file>
 //       --docs <folder> --date <YYYY-MM-DD>
 //       Writes <date>-flayr-judge-once.record.json, .findings.json and .md under --docs.
@@ -36,7 +44,8 @@ import { parseArgs } from 'node:util';
 import { canonicalJson } from '../../src/config.ts';
 import { checkQuoted, FindingError } from './findings.ts';
 import {
-  checkGateShape, FLAYR_TARGET, OVERLAY_REL, readTileList, TILE_ROOT, type OwnerGate, type Tile, type TileList,
+  checkCommittedOverlay, checkGateShape, FLAYR_TARGET, gateFigures, OVERLAY_REL, readOverlay, readTileList, routePath, rubricCriteria, TILE_ROOT,
+  tileStops, type Overlay, type OwnerGate, type Tile, type TileList,
 } from './flayr-tiles.ts';
 import { EXIT, Refusal, sha256 } from './instance.ts';
 import { ATTEMPTS, ledgerSum, PRODUCTION as LEDGER_PRODUCTION, readLimits, REPO_ROOT, type LedgerPaths, type Limits } from './ledger.ts';
@@ -46,6 +55,8 @@ import { escapeInline, readJudgeSettings, SETTINGS_REL, type JudgeSettings } fro
 export const STORY = 'flayr-judge-once';
 /** session: the tile session ended but calibration-table.ts --recal on its folder did not exit 0 (the drift guard). */
 export const EXIT_RECAL = 12;
+/** project, gate, session: the worst-case reservation does not fit the headroom (review m1; checkpoint C2). */
+export const EXIT_RESERVATION = 13;
 export const SET_REL = 'scenarios/ui-quality/calibration/set.yaml';
 export const RUBRIC_REL = 'scenarios/ui-quality/rubric.yaml';
 export const PERSONA_RELS = ['scenarios/ui-quality/personas/desktop-operator.yaml', 'scenarios/ui-quality/personas/phone-check-in.yaml'];
@@ -62,7 +73,9 @@ const usd = (n: number): string => n.toFixed(2);
 
 // ------------------------------------------------------------------------------------------ the projection
 
-export interface Rates { asks: number; perAsk: number; setImages: number; rejudgeFraction: number; worstPerImage: (asks: number) => number }
+export interface Rates {
+  asks: number; perAsk: number; setImages: number; rejudgeFraction: number; costPerImage: number; maxCostPerCall: number; worstPerImage: (asks: number) => number;
+}
 /** The rates the projection uses, from judge-settings.yaml, spend-limits.json and set.yaml. */
 export function rates(settings: JudgeSettings, limits: Limits, setImages: number): Rates {
   if (settings.cost_per_image_usd === null || !(settings.cost_per_image_usd > 0)) {
@@ -70,6 +83,7 @@ export function rates(settings: JudgeSettings, limits: Limits, setImages: number
   }
   return {
     asks: settings.asks, perAsk: settings.cost_per_image_usd / settings.asks, setImages, rejudgeFraction: settings.rejudge_unscored_fraction,
+    costPerImage: settings.cost_per_image_usd, maxCostPerCall: limits.max_cost_per_call_usd,
     worstPerImage: (asks) => asks * ATTEMPTS * limits.max_cost_per_call_usd,
   };
 }
@@ -78,23 +92,31 @@ export interface Projection {
   tiles: number; asks: number; tiles_usd: number; set_images: number; set_usd: number; allowance_images: number; allowance_usd: number;
   session_usd: number; ledger_usd: number; plan_usd: number; ceiling_usd: number; over: boolean;
   reservation_usd: number; reservation_fits: boolean; headroom_usd: number;
+  /** [review M4] The most the chain may spend beyond session_usd (one invocation's worst case), and that bound. */
+  max_beyond_usd: number; bound_usd: number;
 }
-/** One projection (see the header): `tiles` judged at `asks`, the set once, the failure allowance, against the ledger. */
+/**
+ * One projection (see the header): `tiles` judged at `asks`, the set once, the failure allowance, against the ledger.
+ * The figures a gate binds are flayr-tiles.ts gateFigures', which the tile session recomputes.
+ */
 export function project(tiles: number, asks: number, r: Rates, ledger: number, limits: Limits): Projection {
-  const image = asks * r.perAsk;
-  const images = tiles + r.setImages;
-  const allowanceImages = Math.ceil(r.rejudgeFraction * images);
-  const tilesUsd = tiles * image;
-  const setUsd = r.setImages * image;
-  const allowanceUsd = allowanceImages * r.worstPerImage(asks);
-  const session = tilesUsd + setUsd + allowanceUsd;
-  const reservation = images * r.worstPerImage(asks);
+  const f = gateFigures({ cost_per_image_usd: r.costPerImage, asks: r.asks, rejudge_unscored_fraction: r.rejudgeFraction }, limits.max_cost_per_call_usd, r.setImages, tiles, asks);
+  const tilesUsd = tiles * f.per_image_usd;
+  const setUsd = r.setImages * f.per_image_usd;
+  const allowanceUsd = f.failure_allowance_images * f.worst_per_image_usd;
+  const session = f.projection_usd;
   return {
-    tiles, asks, tiles_usd: round2(tilesUsd), set_images: r.setImages, set_usd: round2(setUsd), allowance_images: allowanceImages, allowance_usd: round2(allowanceUsd),
-    session_usd: round2(session), ledger_usd: ledger, plan_usd: round2(ledger + session), ceiling_usd: limits.ceiling_usd, over: ledger + session > limits.ceiling_usd,
-    reservation_usd: round2(reservation), reservation_fits: ledger + reservation <= limits.ceiling_usd, headroom_usd: round2(limits.ceiling_usd - ledger),
+    tiles, asks, tiles_usd: round2(tilesUsd), set_images: r.setImages, set_usd: round2(setUsd), allowance_images: f.failure_allowance_images, allowance_usd: round2(allowanceUsd),
+    session_usd: session, ledger_usd: ledger, plan_usd: round2(ledger + session), ceiling_usd: limits.ceiling_usd, over: ledger + session > limits.ceiling_usd,
+    reservation_usd: f.reservation_usd, reservation_fits: ledger + f.reservation_usd <= limits.ceiling_usd, headroom_usd: round2(limits.ceiling_usd - ledger),
+    max_beyond_usd: f.max_beyond_projection_usd, bound_usd: round2(session + f.max_beyond_projection_usd),
   };
 }
+
+/** [review m1] Why no yes can be recorded and no session started for a list whose reservation does not fit, in words an operator can act on. */
+export const reservationWords = (p: Projection): string =>
+  `the session must reserve its worst case up front, USD ${usd(p.reservation_usd)}, and the ledger at USD ${p.ledger_usd.toFixed(6)} leaves only USD ${usd(p.headroom_usd)} under the USD ${p.ceiling_usd} ceiling. `
+  + 'How much a session must reserve is the owner\'s open decision at checkpoint C2 (calibration.md 10.5). Until it is made, choose a smaller option (the table below) or ask the owner';
 
 // ------------------------------------------------------------------------------------------ options
 
@@ -157,8 +179,10 @@ export function renderProjection(list: TileList, listSha: string, p: Projection,
     `  tiles x asks x cost per ask: ${p.tiles} x ${p.asks} = USD ${usd(p.tiles_usd)}`,
     `  calibration set once:        ${p.set_images} images = USD ${usd(p.set_usd)}`,
     `  failures at the worst case:  ${p.allowance_images} images x USD ${usd(p.allowance_images ? p.allowance_usd / p.allowance_images : 0)} = USD ${usd(p.allowance_usd)}`,
-    `  session:                     USD ${usd(p.session_usd)}; plan total after it USD ${usd(p.plan_usd)}: ${p.over ? 'OVER the ceiling' : 'within the ceiling'}`,
-    `  reservation (worst case, up front, as walk mode reserves): USD ${usd(p.reservation_usd)}: ${p.reservation_fits ? 'fits the headroom' : 'does NOT fit the headroom (calibration.md 10.5: the reservation rule waits on the owner at checkpoint C2)'}`,
+    `  session (the projection):    USD ${usd(p.session_usd)}; plan total after it USD ${usd(p.plan_usd)}: ${p.over ? 'OVER the ceiling' : 'within the ceiling'}`,
+    `  stop rules: the session stops, resumably, when ${p.allowance_images} invocations of the chain have failed (the allowance above) or 3 fail in a row, and never starts an invocation that could take the chain past USD ${usd(p.bound_usd)}`,
+    `  the owner agrees to at most USD ${usd(p.max_beyond_usd)} beyond the projection (one invocation's worst case): USD ${usd(p.bound_usd)} in all`,
+    `  reservation (worst case, up front, as walk mode reserves): USD ${usd(p.reservation_usd)}: ${p.reservation_fits ? 'fits the headroom' : `does NOT fit: ${reservationWords(p)}`}`,
   ];
   if (rows !== null) {
     lines.push('', 'options (tiles, cost of the session, plan total after it, within USD 100, reservation fits):',
@@ -181,15 +205,22 @@ export function projectList(file: string, deps: FlayrDeps): { list: TileList; sh
 // ------------------------------------------------------------------------------------------ the owner gate record
 
 export interface GateInput { owner: string; saidAt: string; wording: string; option: string; recordedBy: string }
-/** The owner-gate record for a tile list (decision 30). Refused when the projection passes the ceiling. */
+/**
+ * The owner-gate record for a tile list (decision 30), binding the list, the committed and confirmed overlay, the
+ * projection, the reservation and the stop figures. Refused when the projection passes the ceiling or the reservation
+ * does not fit (review m1): a yes is never recorded for a session that cannot start.
+ */
 export function makeGate(file: string, g: GateInput, deps: FlayrDeps): OwnerGate {
   const { list, sha, p } = projectList(file, deps);
   if (p.over) throw new Refusal('over-ceiling', `the projection takes the plan total to USD ${usd(p.plan_usd)}, over USD ${p.ceiling_usd}: no yes can be recorded for it`, EXIT.ceiling);
+  if (!p.reservation_fits) throw new Refusal('reservation-does-not-fit', `no yes can be recorded for this list: ${reservationWords(p)}`, EXIT_RESERVATION);
   const chosen = list.selected?.option ?? 'all';
   if (g.option !== chosen) throw new Refusal('gate-other-option', `the tile list is option ${chosen}; the gate names ${g.option}`);
+  const { sha256: overlaySha } = checkCommittedOverlay(deps.repoRoot, join(deps.repoRoot, OVERLAY_REL), rubricCriteria(join(deps.repoRoot, RUBRIC_REL)));
   return checkGateShape({
     schema: 1, kind: 'flayr-owner-gate', owner: g.owner, said_at: g.saidAt, wording: g.wording, option: g.option, tile_list_sha256: sha,
-    tiles: list.tiles.length, projection_usd: p.session_usd, recorded_by: g.recordedBy, recorded_at: deps.now().toISOString(),
+    tiles: list.tiles.length, overlay_sha256: overlaySha, projection_usd: p.session_usd, reservation_usd: p.reservation_usd,
+    failure_allowance_images: p.allowance_images, max_beyond_projection_usd: p.max_beyond_usd, recorded_by: g.recordedBy, recorded_at: deps.now().toISOString(),
   });
 }
 
@@ -203,7 +234,7 @@ export interface FlayrFinding {
 
 /**
  * The id rule of findings.ts with a target field: "f-" + the first 12 hex of sha256(canonicalJson(content)), content
- * [target, source, view, page_state, size, condition, criterion, build_sha, image_sha256] with the route as view, the
+ * [target, source, view, page_state, size, condition, criterion, build_sha, image_sha256] with the route's path (no query) as view, the
  * state id as page state, the member as size, no condition (stored screenshots), the pin's commit as the build and the
  * tile's SHA-256 as the image. Text, region, persona and severity are never hashed.
  */
@@ -224,7 +255,7 @@ export function tileFindings(tile: Tile, c4: C4, root: string, pinCommit: string
     const region = said?.region ?? '';
     const text = said?.text ?? '';
     const base = {
-      target: 'flayr' as const, source: 'judge' as const, member: tile.member, route: tile.route, state_id: tile.state_id, tile_id: tile.id,
+      target: 'flayr' as const, source: 'judge' as const, member: tile.member, route: routePath(tile.route), state_id: tile.state_id, tile_id: tile.id,
       tile_index: tile.tile_index, persona: c4.persona ?? '', criterion: cf.criterion, severity: cf.severity as 'blocker' | 'major', asks: [...cf.asks], region, text,
       tile_path: join(root, tile.path), tile_sha256: tile.sha256, source_image: tile.source.path, source_image_sha256: tile.source.sha256, pin_commit: pinCommit, status: 'open' as const,
     };
@@ -244,10 +275,21 @@ export function tileFindings(tile: Tile, c4: C4, root: string, pinCommit: string
 interface SessionDoc {
   session_id?: string; mode?: string; kind?: string; exit?: number; reports?: string[]; report_sha256?: Record<string, string>; reported_model?: string | null;
   simman_sha?: string; settled?: { usd?: number }; settings_source?: { sha256?: string }; rubric_hash?: string; invocations?: { label?: string; applied?: string }[];
-  tiles?: { list_sha256?: string; gate?: OwnerGate; gate_sha256?: string; overlay_sha256?: string; flayr_rubric_hash?: string; resumed_from?: string | null; rejudge?: { reason: string; labels: string[] } | null; left_failed?: string[] };
+  tiles?: { list_sha256?: string; gate?: OwnerGate; gate_sha256?: string; overlay_sha256?: string; flayr_rubric_hash?: string; resumed_from?: string | null; rejudge?: { reason: string; labels: string[]; usd?: number } | null; left_failed?: string[]; failed_total?: number };
   stopped?: unknown; interrupted?: unknown; drift_precheck?: unknown;
 }
-const readDoc = (dir: string): SessionDoc => JSON.parse(readFileSync(join(dir, 'session.json'), 'utf8')) as SessionDoc;
+/** A run's record: its session.json, or for a run that died, its progress journal with what settle-dead settled. */
+function readDoc(dir: string): SessionDoc {
+  if (existsSync(join(dir, 'session.json'))) return JSON.parse(readFileSync(join(dir, 'session.json'), 'utf8')) as SessionDoc;
+  const j = JSON.parse(readFileSync(join(dir, 'progress.json'), 'utf8')) as SessionDoc & { running?: { usd?: number } };
+  let usdSettled = j.running?.usd;
+  try {
+    usdSettled = (JSON.parse(readFileSync(join(dir, 'settled-from-journal.json'), 'utf8')) as { usd?: number }).usd ?? usdSettled;
+  } catch {
+    // not settled from the journal: the journal's running total is what was charged
+  }
+  return { ...j, settled: { usd: usdSettled }, exit: undefined, stopped: 'killed: no session.json (read from its progress journal)' };
+}
 
 /** The chain of runs of one resumed session, oldest first, each with its spend (a re-judge run's spend kept apart). */
 export function sessionChain(finalDir: string): { dir: string; doc: SessionDoc }[] {
@@ -271,9 +313,11 @@ export interface ReportInput { session: string; tileList: string; fullList: stri
 export function writeReport(i: ReportInput, deps: FlayrDeps): { record: string; findings: string; report: string; recordDoc: Record<string, unknown> } {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(i.date)) throw new Refusal('usage', '--date is YYYY-MM-DD', EXIT.usage);
   const docs = resolve(i.docs);
+  // [review n4] Compared after links: a link into docs/ui-quality is refused as the folder itself is.
+  const realDocs = realBeyond(docs);
   for (const a of ARIADNE_ONLY) {
-    const ariadne = join(deps.repoRoot, a);
-    if (docs === ariadne || docs.startsWith(`${ariadne}${sep}`)) throw new Refusal('ariadne-record', `--docs must not be ${a}: flayr findings stay apart from Ariadne's`, EXIT.usage);
+    const ariadne = realBeyond(join(deps.repoRoot, a));
+    if (realDocs === ariadne || realDocs.startsWith(`${ariadne}${sep}`)) throw new Refusal('ariadne-record', `--docs must not be ${a}: flayr findings stay apart from Ariadne's`, EXIT.usage);
   }
   const { list, sha256: listSha } = readTileList(i.tileList);
   const full = i.fullList ? readTileList(i.fullList) : null;
@@ -284,6 +328,11 @@ export function writeReport(i: ReportInput, deps: FlayrDeps): { record: string; 
   const recalPath = join(last.dir, 'recal.json');
   const recal = existsSync(recalPath) ? JSON.parse(readFileSync(recalPath, 'utf8')) as { status_changes: number; inside_tolerance: boolean; bar_holds: boolean; max_status_changes: number } : null;
   const prep = readFileSync(i.prep, 'utf8').trim();
+  const overlayFile = join(deps.repoRoot, OVERLAY_REL);
+  if (doc.tiles?.overlay_sha256 && sha256(readFileSync(overlayFile)) !== doc.tiles.overlay_sha256) throw new Refusal('overlay-changed', `${OVERLAY_REL} is not the overlay the session judged with`);
+  const rubricFile = join(deps.repoRoot, RUBRIC_REL);
+  const criteria = rubricCriteria(rubricFile);
+  const overlay = readOverlay(overlayFile, criteria);
   // Reports: only those session.json lists, each with its recorded SHA-256.
   const byLabel = new Map<string, C4>();
   for (const name of doc.reports ?? []) {
@@ -310,9 +359,22 @@ export function writeReport(i: ReportInput, deps: FlayrDeps): { record: string; 
     findings.push(...tileFindings(t, c4, list.root, list.pin.commit));
   }
   for (const [label, c4] of byLabel) if (label.startsWith('judge-cal-') && c4.model?.reported) models.add(c4.model.reported);
-  const spend = chain.map((c) => ({ session_id: c.doc.session_id ?? null, dir: c.dir, usd: c.doc.settled?.usd ?? null, rejudge: c.doc.tiles?.rejudge ?? null, exit: c.doc.exit ?? null }));
+  const spend = chain.map((c) => ({ session_id: c.doc.session_id ?? null, dir: c.dir, usd: c.doc.settled?.usd ?? null, rejudge: c.doc.tiles?.rejudge ?? null, exit: c.doc.exit ?? null, stop_rule: (c.doc as { stop_rule?: string }).stop_rule ?? null }));
   const total = spend.reduce((a, s) => a + (s.usd ?? 0), 0);
-  const rejudgeUsd = spend.filter((s) => s.rejudge !== null).reduce((a, s) => a + (s.usd ?? 0), 0);
+  // [owner, 2026-12-02] A re-judge's spend is reported apart: the invocations judged again under a recorded reason.
+  const rejudgeUsd = spend.reduce((a, s) => a + (s.rejudge?.usd ?? 0), 0);
+  const rejudges = spend.filter((s) => s.rejudge !== null).map((s) => ({ session_id: s.session_id, reason: s.rejudge!.reason, labels: s.rejudge!.labels, usd: s.rejudge!.usd ?? 0 }));
+  // [decision 31, review n5] States per route path (query text dropped), by member.
+  const perPath = new Map<string, Map<string, number>>();
+  for (const st of [...new Map([...list.tiles.map((t) => [`${t.member}\u0000${t.state_id}`, t] as const)]).values(), ...list.unjudged]) {
+    const m = perPath.get(routePath(st.route)) ?? new Map<string, number>();
+    m.set(st.member, (m.get(st.member) ?? 0) + 1);
+    perPath.set(routePath(st.route), m);
+  }
+  const stops = tileStops(rubricFile, overlay);
+  const asked = [...new Set(Object.values(overlay.applicability).flat())];
+  const notAsked = criteria.filter((c) => !asked.includes(c)).map((c) => ({ criterion: c, why: NOT_JUDGED_WHY[c] ?? 'not in the overlay\'s applicability' }));
+  const firstOnly = asked.filter((c) => stops.get(c) === 'first');
   let ledgerAfter: number | null = null;
   try {
     ledgerAfter = ledgerSum(deps.ledger);
@@ -327,14 +389,16 @@ export function writeReport(i: ReportInput, deps: FlayrDeps): { record: string; 
   const reportFile = join(docs, `${stem}.md`);
   const record: Record<string, unknown> = {
     schema: 1, kind: 'flayr-judging-record', story: STORY, target: FLAYR_TARGET, made_at: deps.now().toISOString(),
-    pin: list.pin, members: list.runs.map((r) => ({ member: r.member, snapshot_id: r.snapshot_id, run: r.dir, viewport: r.viewport, states: r.states, with_image: r.with_image, unjudged: r.unjudged, run_files_sha256: r.files_sha256, unchanged: r.unchanged })),
+    pin: { ...list.pin }, members: list.runs.map((r) => ({ member: r.member, snapshot_id: r.snapshot_id, run: r.dir, viewport: r.viewport, states: r.states, with_image: r.with_image, unjudged: r.unjudged, run_files_sha256: r.files_sha256, unchanged: r.unchanged })),
     tile_list: { file: realpathSync(i.tileList), sha256: listSha, cap: list.cap, min_last_fraction: list.min_last_fraction, option: list.selected?.option ?? 'all', from_sha256: list.selected?.from_sha256 ?? null, tiles: list.tiles.length },
     gate: doc.tiles?.gate ?? null, gate_sha256: doc.tiles?.gate_sha256 ?? null,
     judge: { reported_models: [...models].sort(), simman_sha: doc.simman_sha ?? null, prompt_hashes: [...prompts].sort(), rubric_hash: doc.rubric_hash ?? null, flayr_rubric_hash: doc.tiles?.flayr_rubric_hash ?? null, settings_sha256: doc.settings_source?.sha256 ?? null, overlay_sha256: doc.tiles?.overlay_sha256 ?? null },
     drift_guard: recal === null ? { recal: 'missing' } : { recal_exit: !recal.inside_tolerance ? 5 : !recal.bar_holds ? 6 : 0, status_changes: recal.status_changes, max_status_changes: recal.max_status_changes, inside_tolerance: recal.inside_tolerance, bar_holds: recal.bar_holds },
     metric: { name: 'ui_quality.flayr.images_judged', judged, listed: list.tiles.length, ratio: list.tiles.length ? Number((judged / list.tiles.length).toFixed(4)) : 0 },
     counts: { findings: findings.length, unscored_cells: unscored.length, tiles_not_judged: notJudged.length, states_unjudged: list.unjudged.length, tiles_not_selected: notSelected.length },
-    spend: { sessions: spend, total_usd: Number(total.toFixed(6)), rejudge_usd: Number(rejudgeUsd.toFixed(6)), ledger_total_after: ledgerAfter },
+    states_per_path: Object.fromEntries([...perPath.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, m]) => [k, Object.fromEntries(m)])),
+    criteria: { asked, first_tile_only: firstOnly, not_judged: notAsked },
+    spend: { sessions: spend, total_usd: Number(total.toFixed(6)), rejudge_usd: Number(rejudgeUsd.toFixed(6)), rejudges, ledger_total_after: ledgerAfter },
     findings_file: findingsFile, report_file: reportFile,
   };
   writeFileSync(findingsFile, `${JSON.stringify({ schema: 1, target: FLAYR_TARGET, findings }, null, 2)}\n`, { flag: 'wx' });
@@ -345,12 +409,35 @@ export function writeReport(i: ReportInput, deps: FlayrDeps): { record: string; 
 
 const code = (s: string): string => `\`${s.replace(/`/g, '')}\``;
 
-/** The report (Markdown). Finding text and region are quoted data: escaped, one line each, in block quotes. */
+/** The real path of `p`, resolving links in the part of it that exists (review n4). */
+export function realBeyond(p: string): string {
+  let head = resolve(p);
+  const tail: string[] = [];
+  while (!existsSync(head) && dirname(head) !== head) {
+    tail.unshift(basename(head));
+    head = dirname(head);
+  }
+  return join(existsSync(head) ? realpathSync(head) : head, ...tail);
+}
+
+/** Why a criterion of rubric.yaml is not asked of flayr tiles (decision 31 and the overlay draft's reasons). */
+export const NOT_JUDGED_WHY: Readonly<Record<string, string>> = {
+  clarity: 'no calibrated catch or false-alarm rate (no seeded kind in the calibration set)',
+  findability: 'judged against a task per screen; one view id for every flayr route gives no task, and the model would be choosing it',
+  'touch-comfort': 'not calibrated on phone or tablet images (no clean touch-screen image in the set); small targets are measured, not judged (decision 31)',
+  'feedback-recovery': 'needs a before and after pair; stored crawl states are single screens',
+};
+
+/** The report (Markdown). Finding text and region are quoted data: escaped, one line each, in block quotes. Routes are paths only. */
 export function renderReport(o: {
   record: Record<string, unknown>; list: TileList; findings: FlayrFinding[]; unscored: { tile: string; criterion: string }[]; notJudged: Tile[]; notSelected: Tile[];
   prep: string; models: string[]; recal: { status_changes: number; inside_tolerance: boolean; bar_holds: boolean } | null;
 }): string {
-  const r = o.record as { pin: TileList['pin']; spend: { total_usd: number; rejudge_usd: number; ledger_total_after: number | null }; judge: Record<string, unknown>; gate: OwnerGate | null; metric: { judged: number; listed: number; ratio: number }; tile_list: { option: string; cap: number } };
+  const r = o.record as {
+    pin: TileList['pin']; spend: { total_usd: number; rejudge_usd: number; rejudges: { session_id: string | null; reason: string; labels: string[]; usd: number }[]; ledger_total_after: number | null };
+    judge: Record<string, unknown>; gate: OwnerGate | null; metric: { judged: number; listed: number; ratio: number }; tile_list: { option: string; cap: number; min_last_fraction: number };
+    states_per_path: Record<string, Record<string, number>>; criteria: { asked: string[]; first_tile_only: string[]; not_judged: { criterion: string; why: string }[] };
+  };
   const L: string[] = [];
   L.push(`# flayr judged once: the signed-in crawl of the pinned preview`, '');
   L.push('## What this judge can and cannot tell', '');
@@ -358,20 +445,31 @@ export function renderReport(o: {
     'filling the first screen. Its scores are nearly binary. It is **not a grader of moderate quality**: a screen with no finding',
     'here is not thereby good, and two screens with different scores are not ranked by them. Routes are not ranked by score in',
     'this report. Findings below are the ones a majority of its five asks agreed on (counted findings) at blocker or major.', '',
-    'Tiles stand for scroll stops but are cut from a full-page image: a sticky header shows once (tile 0), not on every stop; a',
-    'last partial tile is padded below the page with the page\'s bottom-left colour. The pin runs on its own backend with seeded',
-    'sample data, so some screens show sample or empty data that a real account would not (see the preparation below).', '');
+    'It was **calibrated with Ariadne\'s own personas and views** (desktop-operator and phone-check-in on Ariadne\'s screens), not',
+    'with flayr\'s: the calibration covers the model, the settings and rubric.yaml\'s criteria, not the flayr personas or the',
+    'flayr screens judged here (decision 31).', '',
+    'Tiles stand for scroll stops and are cut from a full-page image: a sticky header shows once (tile 0), not on every stop.',
+    'Tiles are never padded: the last one is cut aligned to the bottom of the page and overlaps the tile before it; a remainder',
+    `under ${r.tile_list.min_last_fraction} of a viewport gives no tile. Every tile after the first starts with a row cut by the tile edge, so`,
+    `${r.criteria.first_tile_only.map(code).join(' and ') || 'no criterion'} ${r.criteria.first_tile_only.length === 1 ? 'is' : 'are'} asked on tile 0 only. The pin runs on its own backend with seeded sample data,`,
+    'so some screens show sample or empty data that a real account would not (see the preparation below).', '');
   L.push('## What was judged', '');
-  L.push(`- Pin: ${code(r.pin.repo)} PR #${r.pin.pr}, commit ${code(r.pin.commit)}, deployment ${code(r.pin.deploymentId)} (${code(r.pin.environment)}), ${code(r.pin.url)}`);
-  for (const m of o.list.runs) L.push(`- Member ${code(m.member)} (${m.viewport.width}x${m.viewport.height}): snapshot ${code(m.snapshot_id)}, ${m.states} states, ${m.with_image} with an image, ${m.unjudged} unjudged; run folder unchanged: ${m.unchanged ? 'yes' : 'NO'}`);
-  L.push(`- Tile list: cap ${r.tile_list.cap} per state, option ${code(r.tile_list.option)}; ${r.metric.judged} of ${r.metric.listed} tiles judged (ratio ${r.metric.ratio})`);
-  if (r.gate) L.push(`- Owner's yes: ${escapeInline(r.gate.owner)}, ${code(r.gate.said_at)}, option ${code(r.gate.option)}: "${escapeInline(r.gate.wording)}"`);
-  L.push('', '## How the pin\'s backend was prepared', '', o.prep, '');
+  L.push(`- Pin: ${code(r.pin.repo)} PR #${r.pin.pr}, branch ${code(r.pin.branch)}, commit ${code(r.pin.commit)}, deployment ${code(r.pin.deploymentId)} (${code(r.pin.environment)}), recorded ${code(r.pin.recordedAt)}, ${code(r.pin.url)}`);
+  for (const m of o.list.runs) L.push(`- Member ${code(m.member)} (${m.viewport.width}x${m.viewport.height}): snapshot ${code(m.snapshot_id)}, ${m.states} states, ${m.with_image} with an image cut, ${m.unjudged} unjudged; run folder unchanged: ${m.unchanged ? 'yes' : 'NO'}`);
+  L.push(`- Tile list: cap ${r.tile_list.cap} per state, min_last_fraction ${r.tile_list.min_last_fraction}, option ${code(r.tile_list.option)}; ${r.metric.judged} of ${r.metric.listed} tiles judged (ratio ${r.metric.ratio})`);
+  L.push(`- Criteria asked: ${r.criteria.asked.map(code).join(', ')}${r.criteria.first_tile_only.length ? ` (on tile 0 only: ${r.criteria.first_tile_only.map(code).join(', ')})` : ''}`);
+  if (r.gate) L.push(`- Owner's yes: ${escapeInline(r.gate.owner)}, ${code(r.gate.said_at)}, option ${code(r.gate.option)}: "${escapeInline(r.gate.wording)}"; projection USD ${usd(r.gate.projection_usd)}, at most USD ${usd(r.gate.max_beyond_projection_usd)} beyond it`);
+  L.push('', '## Not judged, and why', '');
+  L.push(r.criteria.not_judged.length ? r.criteria.not_judged.map((n) => `- ${code(n.criterion)}: ${escapeInline(n.why)}`).join('\n') : 'None.', '');
+  L.push('## How the pin\'s backend was prepared', '', o.prep, '');
   L.push('## The judge', '');
   L.push(`- Reported model: ${o.models.length ? o.models.map(code).join(', ') : 'none'}; SimMan ${code(String(r.judge.simman_sha ?? 'unknown'))}; prompt ${((r.judge.prompt_hashes as string[]) ?? []).map((h) => code(h.slice(0, 12))).join(', ') || 'none'}`);
   L.push(`- Settings ${code(String(r.judge.settings_sha256 ?? '').slice(0, 12))}, overlay ${code(String(r.judge.overlay_sha256 ?? '').slice(0, 12))}, flayr rubric ${code(String(r.judge.flayr_rubric_hash ?? '').slice(0, 12))}`);
   L.push(`- Drift guard (calibration-table.ts --recal on the session): ${o.recal === null ? '**missing**' : `${o.recal.status_changes} status changes, ${o.recal.inside_tolerance ? 'inside' : '**outside**'} the tolerance, usable_if ${o.recal.bar_holds ? 'holds' : '**does not hold**'}`}`);
-  L.push(`- Spend: USD ${r.spend.total_usd.toFixed(6)} in all${r.spend.rejudge_usd > 0 ? `, of which USD ${r.spend.rejudge_usd.toFixed(6)} re-judged after a recorded judge failure` : ''}; ledger total after: ${r.spend.ledger_total_after === null ? 'not read' : `USD ${r.spend.ledger_total_after.toFixed(6)}`}`, '');
+  L.push(`- Spend: USD ${r.spend.total_usd.toFixed(6)} in all; ledger total after: ${r.spend.ledger_total_after === null ? 'not read' : `USD ${r.spend.ledger_total_after.toFixed(6)}`}`);
+  L.push(`- Re-judged after a recorded judge failure: ${r.spend.rejudges.length === 0 ? 'none' : `USD ${r.spend.rejudge_usd.toFixed(6)}, apart from the rest`}`);
+  for (const j of r.spend.rejudges) L.push(`  - ${code(j.session_id ?? '')}: ${j.labels.length} invocation(s), USD ${j.usd.toFixed(6)}; reason: "${escapeInline(j.reason)}"`);
+  L.push('');
   L.push('## Counted blocker and major findings, by route and member', '');
   if (o.findings.length === 0) L.push('None.', '');
   const routes = [...new Set(o.findings.map((f) => f.route))].sort();
@@ -383,18 +481,23 @@ export function renderReport(o: {
       L.push(`  > region: ${escapeInline(f.region)}`, '  >', `  > text: ${escapeInline(f.text)}`, '');
     }
   }
+  L.push('## States per route path', '');
+  L.push('Query text is dropped from every route in this report and the findings file; states that share a path are counted together.', '');
+  L.push('| path | ' + o.list.runs.map((m) => m.member).join(' | ') + ' |', '|---|' + o.list.runs.map(() => '---|').join(''));
+  for (const [path, m] of Object.entries(r.states_per_path)) L.push(`| ${code(path)} | ${o.list.runs.map((x) => m[x.member] ?? 0).join(' | ')} |`);
+  L.push('');
   L.push('## Unscored cells', '');
   L.push(o.unscored.length ? o.unscored.map((u) => `- ${code(u.tile)} ${code(u.criterion)}`).join('\n') : 'None.', '');
   L.push('## Tiles listed but not judged (no report kept)', '');
-  L.push(o.notJudged.length ? o.notJudged.map((t) => `- ${code(t.id)} (${code(t.route)})`).join('\n') : 'None.', '');
+  L.push(o.notJudged.length ? o.notJudged.map((t) => `- ${code(t.id)} (${code(routePath(t.route))})`).join('\n') : 'None.', '');
   L.push('## States not judged', '');
-  L.push(o.list.unjudged.length ? o.list.unjudged.map((u) => `- ${code(u.member)} ${code(u.state_id)} ${code(u.route)}: ${escapeInline(u.note)}`).join('\n') : 'None.', '');
+  L.push(o.list.unjudged.length ? o.list.unjudged.map((u) => `- ${code(u.member)} ${code(u.state_id)} ${code(routePath(u.route))}: ${escapeInline(u.note)}`).join('\n') : 'None.', '');
   if (o.notSelected.length) L.push('', `${o.notSelected.length} tiles of the full list were left out by the owner's option ${code(r.tile_list.option)}.`, '');
-  const wide = o.list.tiles.filter((t) => t.wider_than_viewport);
-  const padded = o.list.tiles.filter((t) => t.padded_px > 0);
+  const bottom = o.list.tiles.filter((t) => t.aligned === 'bottom');
+  const uncovered = new Set(o.list.tiles.filter((t) => t.uncovered_below_px > 0).map((t) => `${t.member}\u0000${t.state_id}`));
   L.push('## Notes from the tiling', '');
-  L.push(`- ${padded.length} tiles are padded below the page (a last partial tile).`);
-  L.push(`- ${wide.length} tiles come from a page wider than the viewport (the tile shows the left viewport-wide window; the overflow itself is a deterministic finding, not the judge's).${wide.length ? ` States: ${[...new Set(wide.map((t) => `${t.member} ${t.state_id}`))].map(code).join(', ')}` : ''}`);
+  L.push(`- ${bottom.length} tiles are cut aligned to the bottom of their page (the last scroll stop), overlapping the tile before by ${bottom.length ? `${Math.min(...bottom.map((t) => t.overlap_px))} to ${Math.max(...bottom.map((t) => t.overlap_px))}` : 0} px.`);
+  L.push(`- ${uncovered.size} states have page below their last listed tile that no tile covers (the cap, or a remainder under min_last_fraction).`);
   return `${L.join('\n')}\n`;
 }
 
@@ -404,6 +507,7 @@ export const USAGE = `usage: flayr-judge.ts project --tile-list <file>
        flayr-judge.ts select --tile-list <file> --option <id>
        flayr-judge.ts gate --tile-list <file> --owner <name> --said-at <date> --wording <text> --option <id> --recorded-by <name> --out <file>
        flayr-judge.ts session --tile-list <file> --gate <file> --simman <worktree> --key-ref <entry> --session <name> --out <folder> [--resume <folder> [--rejudge-reason <text>]]
+       flayr-judge.ts settle-dead --session <folder>
        flayr-judge.ts report --session <folder> --tile-list <file> [--full-list <file>] --prep <file> --docs <folder> --date <YYYY-MM-DD>`;
 
 export async function main(argv: readonly string[], deps: FlayrDeps = productionFlayrDeps()): Promise<number> {
@@ -431,6 +535,10 @@ export async function main(argv: readonly string[], deps: FlayrDeps = production
         deps.say(`stopped: the plan total would pass USD ${limits.ceiling_usd}; the owner chooses an option (flayr-judge.ts select) or a different ceiling`);
         return EXIT.ceiling;
       }
+      if (!p.reservation_fits) {
+        deps.say(`stopped: ${reservationWords(p)}`);
+        return EXIT_RESERVATION;
+      }
       return EXIT.ok;
     }
     if (cmd === 'select') {
@@ -447,11 +555,17 @@ export async function main(argv: readonly string[], deps: FlayrDeps = production
     }
     if (cmd === 'gate') {
       need('tile-list', 'owner', 'said-at', 'wording', 'option', 'recorded-by', 'out');
-      const out = resolve(v.out!);
-      if (!out.startsWith(`${TILE_ROOT}${sep}`)) throw new Refusal('usage', `--out must be under ${TILE_ROOT}/`, EXIT.usage);
+      // [review M1] The gate is a committed file of this checkout (the session checks it is unchanged at HEAD), never in
+      // docs/ui-quality, never through a link out of the checkout.
+      const out = realBeyond(v.out!);
+      const root = realBeyond(deps.repoRoot);
+      const ui = realBeyond(join(deps.repoRoot, 'docs', 'ui-quality'));
+      if (!out.startsWith(`${root}${sep}`) || out === ui || out.startsWith(`${ui}${sep}`) || out.includes(`${sep}.git${sep}`)) {
+        throw new Refusal('usage', `--out must be a new file in this checkout (${deps.repoRoot}), outside docs/ui-quality: the session reads only a committed gate`, EXIT.usage);
+      }
       const g = makeGate(resolve(v['tile-list']!), { owner: v.owner!, saidAt: v['said-at']!, wording: v.wording!, option: v.option!, recordedBy: v['recorded-by']! }, deps);
       writeFileSync(out, `${JSON.stringify(g, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
-      deps.say(`${out}: owner's yes recorded for tile list ${g.tile_list_sha256.slice(0, 12)} (${g.tiles} tiles, projected USD ${usd(g.projection_usd)})`);
+      deps.say(`${out}: owner's yes recorded for tile list ${g.tile_list_sha256.slice(0, 12)} (${g.tiles} tiles, projected USD ${usd(g.projection_usd)}, at most USD ${usd(g.max_beyond_projection_usd)} beyond it); commit it before the session, which refuses a gate that is not committed and unchanged`);
       return EXIT.ok;
     }
     if (cmd === 'session') {
@@ -461,6 +575,10 @@ export async function main(argv: readonly string[], deps: FlayrDeps = production
       if (p.over) {
         deps.say('stopped before any call: the plan total would pass the ceiling');
         return EXIT.ceiling;
+      }
+      if (!v.resume && !p.reservation_fits) {
+        deps.say(`stopped before any call: ${reservationWords(p)}`);
+        return EXIT_RESERVATION;
       }
       const js = await import('./judge-session.ts');
       const jdeps = js.productionDeps();
@@ -479,6 +597,13 @@ export async function main(argv: readonly string[], deps: FlayrDeps = production
       const recal = recalMain(res.sessionDir, {});
       deps.say(`drift guard: calibration-table.ts --recal exit ${recal}${recal === 0 ? '' : ' (the session\'s findings are not to be reported as the calibrated judge\'s)'}`);
       return recal === 0 ? EXIT.ok : EXIT_RECAL;
+    }
+    if (cmd === 'settle-dead') {
+      need('session');
+      const js = await import('./judge-session.ts');
+      const r = js.settleDeadSession(resolve(v.session!), deps.ledger);
+      deps.say(`settled the dead session ${r.session_id} from its journal: USD ${r.usd.toFixed(6)} (${r.lines.length} ledger lines); its reservation is released and it can be resumed with --resume ${resolve(v.session!)}`);
+      return EXIT.ok;
     }
     if (cmd === 'report') {
       need('session', 'tile-list', 'prep', 'docs', 'date');

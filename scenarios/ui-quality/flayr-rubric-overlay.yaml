@@ -9,26 +9,33 @@
 # Every tile is judged under the one view id `flayr` and page state `signed-in`: the view never enters SimMan's prompt
 # (it only selects a persona's task), and no route, URL or query string reaches the judge.
 #
-# Draft reasoning, per criterion (the story's report gives it in full):
+# Draft reasoning, per criterion (the story's report gives it in full; planner decision 31 settles the open points):
 # - clarity: left out. rubric.yaml has no entry for it in Ariadne's table either, and the calibration set has no
 #   seeded kind for it, so the calibrated judge has no measured catch or false-alarm rate on it.
 # - findability: left out. It is judged against the persona's task for the view; with one view id for every flayr
 #   route there is no task per screen, and a findability score without a task is the model choosing the task.
 #   (Calibrated only through primary-control-removed, which needs the task.)
-# - hierarchy-density: asked on every member. Calibrated (chrome-fills-first-screen). `stops: first`, so SimMan asks
-#   it on tile 0 only: a sticky header appears once in a full-page image and must not be judged again on later tiles.
-# - cleanliness: asked on every member and every tile. Calibrated (clipped-text, sideways-overflow,
-#   overlapping-controls). Padded last tiles are a known risk for it (a padded band can read as an empty region).
+# - hierarchy-density: asked on every member. Calibrated (chrome-fills-first-screen). `stops: first` in rubric.yaml,
+#   so SimMan asks it on tile 0 only: a sticky header appears once in a full-page image and must not be judged again.
+# - cleanliness: asked on every member, on tile 0 only (stops_first below; decision 31, ruling 3). Calibrated
+#   (clipped-text, sideways-overflow, overlapping-controls), but only on whole first screens: every later tile starts
+#   with a row cut by the tile edge, which can read as clipped text or a broken layout. It stays on tile 0 until the
+#   ui-designer has read later tiles and says it can be asked there.
 # - readability: asked on every member and every tile. Calibrated through clipped-text; contrast and size are
-#   measured elsewhere and the note keeps the judge off them.
-# - touch-comfort: tablet and mobile only (the touch members), as in Ariadne's phone rows. Its false-alarm rate on
-#   touch screens is not measured (calibration.md planner finding 7: every clean image of the set is desktop).
+#   measured elsewhere and the note keeps the judge off them. (A row cut by the top edge of a later tile is a known
+#   risk; the ui-designer checks it when reading later tiles.)
+# - touch-comfort: left out (decision 31, ruling 4). Its false-alarm rate on touch screens is not measured
+#   (calibration.md planner finding 7: every clean image of the set is desktop); the report lists it under
+#   "not judged, and why". Small targets are measured, not judged.
 # - feedback-recovery: left out. It needs a before and after pair or a designed state page; stored crawl states are
 #   single screens with no action recorded beside them.
 #
-# Tiling (the cap is the ui-designer's to confirm with the owner's option): at most cap_per_state tiles per state,
-# top to bottom; a last partial tile holding less than min_last_fraction of a viewport is dropped (0 keeps every
-# partial tile, the story's rule). The tile list must be made with the same values.
+# Tiling (decision 31, ruling 1; the cap and min_last_fraction are the ui-designer's to confirm with the owner's
+# option): at most cap_per_state tiles per state, a viewport high each, top to bottom. Tiles are never padded: the last
+# one is cut aligned to the bottom of the page, overlapping the tile before it (the tile records aligned: bottom and the
+# overlap in px). When the page left below the last full tile is under min_last_fraction of a viewport, there is no
+# extra tile for it. An image narrower or wider than the member's viewport, or shorter than it, is not cut: the state is
+# listed as unjudged with the reason (ruling 2). The tile list must be made with the same values.
 schema: 1
 status: draft
 confirmed_by: null
@@ -36,7 +43,9 @@ confirmed_at: null
 target: flayr
 view: flayr
 page_state: signed-in
-tiling: { cap_per_state: 3, min_last_fraction: 0 }
+tiling: { cap_per_state: 3, min_last_fraction: 0.25 }
+# Criteria asked on tile 0 only (SimMan `stops: first`), besides those rubric.yaml already marks so.
+stops_first: [cleanliness]
 personas:
   desktop:
     schema: 1
@@ -73,5 +82,5 @@ personas:
     storage_state: null
 applicability:
   flayr-desktop-creator: [hierarchy-density, cleanliness, readability]
-  flayr-tablet-reviewer: [hierarchy-density, cleanliness, readability, touch-comfort]
-  flayr-phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]
+  flayr-tablet-reviewer: [hierarchy-density, cleanliness, readability]
+  flayr-phone-check-in: [hierarchy-density, cleanliness, readability]
