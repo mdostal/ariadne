@@ -1,0 +1,5 @@
+step_id: behavior-spec
+status: completed
+timestamp: "2026-12-04T19:35:00Z"
+artifacts:
+  - .pHive/epics/ui-quality-passes/specs/flayr-judge-once.feature

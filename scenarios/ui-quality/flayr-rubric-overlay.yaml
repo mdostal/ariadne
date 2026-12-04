@@ -1,0 +1,77 @@
+# The flayr rubric overlay of plan ui-quality-passes (story flayr-judge-once, planner decision 30).
+# DRAFT by the developer for the ui-designer to confirm (story step designer-confirm). A session refuses a draft:
+# the ui-designer sets status: confirmed, confirmed_by and confirmed_at, and commits it.
+#
+# What it decides, so that the model never chooses: for each member of the signed-in pin crawl (desktop 1440x900,
+# tablet 768x1024, mobile 390x844) the persona the judge takes, and which of rubric.yaml's criteria are asked of that
+# persona's tiles. The criteria's questions, notes, anchors, `stops` and the severity scale are rubric.yaml's,
+# unchanged: scripts/ui-quality/flayr-tiles.ts flayrRubricText() composes the tile rubric from rubric.yaml and this file.
+# Every tile is judged under the one view id `flayr` and page state `signed-in`: the view never enters SimMan's prompt
+# (it only selects a persona's task), and no route, URL or query string reaches the judge.
+#
+# Draft reasoning, per criterion (the story's report gives it in full):
+# - clarity: left out. rubric.yaml has no entry for it in Ariadne's table either, and the calibration set has no
+#   seeded kind for it, so the calibrated judge has no measured catch or false-alarm rate on it.
+# - findability: left out. It is judged against the persona's task for the view; with one view id for every flayr
+#   route there is no task per screen, and a findability score without a task is the model choosing the task.
+#   (Calibrated only through primary-control-removed, which needs the task.)
+# - hierarchy-density: asked on every member. Calibrated (chrome-fills-first-screen). `stops: first`, so SimMan asks
+#   it on tile 0 only: a sticky header appears once in a full-page image and must not be judged again on later tiles.
+# - cleanliness: asked on every member and every tile. Calibrated (clipped-text, sideways-overflow,
+#   overlapping-controls). Padded last tiles are a known risk for it (a padded band can read as an empty region).
+# - readability: asked on every member and every tile. Calibrated through clipped-text; contrast and size are
+#   measured elsewhere and the note keeps the judge off them.
+# - touch-comfort: tablet and mobile only (the touch members), as in Ariadne's phone rows. Its false-alarm rate on
+#   touch screens is not measured (calibration.md planner finding 7: every clean image of the set is desktop).
+# - feedback-recovery: left out. It needs a before and after pair or a designed state page; stored crawl states are
+#   single screens with no action recorded beside them.
+#
+# Tiling (the cap is the ui-designer's to confirm with the owner's option): at most cap_per_state tiles per state,
+# top to bottom; a last partial tile holding less than min_last_fraction of a viewport is dropped (0 keeps every
+# partial tile, the story's rule). The tile list must be made with the same values.
+schema: 1
+status: draft
+confirmed_by: null
+confirmed_at: null
+target: flayr
+view: flayr
+page_state: signed-in
+tiling: { cap_per_state: 3, min_last_fraction: 0 }
+personas:
+  desktop:
+    schema: 1
+    id: flayr-desktop-creator
+    who: "A creator or small-team marketer who plans and makes social posts with flayr at a desk"
+    knowledge: returning
+    goal: "Plan, generate and schedule social content for a brand, and see how it performs."
+    tasks: {}
+    size: desktop
+    device: "1440x900"
+    point_of_view: "You use flayr regularly on a desktop screen with a mouse; you scan each screen for what to make or check next."
+    storage_state: null
+  tablet:
+    schema: 1
+    id: flayr-tablet-reviewer
+    who: "A marketer who reviews drafts and recent posts in flayr on a tablet between meetings"
+    knowledge: returning
+    goal: "Review what is drafted and scheduled, and check how recent posts did."
+    tasks: {}
+    size: tablet
+    device: "768x1024,touch"
+    point_of_view: "You know flayr and use it on a tablet held in both hands, by touch."
+    storage_state: null
+  mobile:
+    schema: 1
+    id: flayr-phone-check-in
+    who: "A creator checking flayr on a phone, away from the desk"
+    knowledge: returning
+    goal: "See what is scheduled and how recent posts did, and make a quick change."
+    tasks: {}
+    size: mobile
+    device: "390x844,touch"
+    point_of_view: "You know flayr and are using it one-handed on a phone."
+    storage_state: null
+applicability:
+  flayr-desktop-creator: [hierarchy-density, cleanliness, readability]
+  flayr-tablet-reviewer: [hierarchy-density, cleanliness, readability, touch-comfort]
+  flayr-phone-check-in: [hierarchy-density, cleanliness, readability, touch-comfort]

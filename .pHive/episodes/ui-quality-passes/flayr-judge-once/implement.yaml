@@ -1,0 +1,15 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-04T19:49:30Z"
+artifacts:
+  - scripts/ui-quality/flayr-tiles.ts
+  - scripts/ui-quality/flayr-judge.ts
+  - scripts/ui-quality/judge-session.ts
+  - scenarios/ui-quality/flayr-rubric-overlay.yaml
+notes: >-
+  Tile list (run eligibility, tiling, dry projection), the tile mode of judge-session.ts (additive; walk, view and
+  set mode unchanged), the projection, options, owner-gate record, flayr record and report, and the overlay DRAFT
+  (status draft: a session refuses it until the ui-designer confirms; step designer-confirm). Orchestrator note
+  applied: the capture (full page, viewport only, none) is decided from the stored image's measured height against
+  the member's viewport height, never from the crawler's kind label (its fallback is still labelled full-page).
+  No hosted-model call was made; no key or vault entry was used.

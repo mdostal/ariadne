@@ -43,8 +43,20 @@
 //          `--injection record` (the candidate runs of calibration-run only) records the result and goes on.
 //          `--probe` allows --asks 1 (a probe scores nothing). Ledger kind `calibration`, session kind `calibration`;
 //          free flags (calibrating candidates is what set mode is for), never a grade.
-//   list   --list-models: the models the key can see, from scripts/ui-quality/list-models.mjs as the keyed child
-//          (one unbilled call, in the ledger at USD 0).
+//   tiles  --tiles <tile-list.json> --gate <owner-gate.json> --overlay <flayr-rubric-overlay.yaml> --set --personas
+//          (story flayr-judge-once): the viewport tiles of the signed-in flayr pin crawl, made by flayr-tiles.ts.
+//          Settings from judge-settings.yaml only, as walk mode (a differing flag is refused before the key). Refused
+//          before the key and the ledger without an owner-gate record for this tile list's SHA-256, with an overlay
+//          that is a draft or not committed, or with a run that is no longer eligible (flayr-tiles.ts checkRuns).
+//          The calibration set is judged first in the same session, under the one reservation and model-version
+//          stop, with the committed rubric.yaml; before the first tile its results are compared with the reference
+//          (calibration-table.ts recalCompare) and a set outside recal_tolerance stops the session (exit 11,
+//          drift-before-tiles). Each tile is then judged as its member's overlay persona under view `flayr`, page
+//          state `signed-in`, context { size, scroll_stop } only (no route, URL or query string reaches the child),
+//          with the tile rubric (rubric.yaml's criteria, the overlay's applicability). No automatic re-judge.
+//          `--resume <earlier tile session folder>` carries its judged reports (SHA-256 checked, copied byte for
+//          byte) and judges the rest; its failed tiles are judged again only with `--rejudge-reason`, recorded with
+//          their own reservation. Ledger kind `judge`, session kind `tiles`, never a grade (scorecard.ts refuses it).
 // Re-judge [SEC MAJ-4, C10]: a session whose reported model version changed (exit 8), or whose unscored share is
 // over --rejudge-unscored (default 0.05, not for a probe), is judged again from the start once, under a new
 // reservation; a second failure stops (exit 8, or 10 for unscored cells). A session stopped this way keeps no C4 file.
@@ -143,7 +155,11 @@ import {
 } from './instance.ts';
 import { loadSet, type CalibrationSet, type SetEntry } from './make-calibration.ts';
 import { loadSizes, readYaml, type SizesTable } from './manifest.ts';
-import { readJudgeSettings, SETTINGS_REL as SCORECARD_SETTINGS_REL, type JudgeSettings } from './scorecard.ts';
+import { readJudgeSettings, REFERENCE_REL, SETTINGS_REL as SCORECARD_SETTINGS_REL, type JudgeSettings } from './scorecard.ts';
+import {
+  checkCommittedOverlay, checkGate, checkRuns, flayrRubricText, FLAYR_PAGE_STATE, FLAYR_VIEW, personaText, pngSize, readTileList, rubricCriteria,
+  type Tile,
+} from './flayr-tiles.ts';
 
 // Moved to instance.ts (one instance check and one index reader, capture-route-views review); re-exported here so
 // the callers of this module keep their imports.
@@ -1048,16 +1064,22 @@ export interface Job {
   context: Record<string, unknown>; entry: SetEntry | null;
   /** [review round 3, finding H] Walk mode: the cells the image is asked for (its row's criteria at its stop). */
   cells?: number;
+  /** Tile mode: the rubric and persona file contents this job is judged with (composed from the overlay), and its tile. */
+  rubricText?: string;
+  personaText?: string;
+  tile?: Tile;
 }
 
-export type Mode = 'view' | 'proof' | 'walk' | 'set' | 'list-models';
+export type Mode = 'view' | 'proof' | 'walk' | 'set' | 'tiles' | 'list-models';
 /**
  * What a session is, recorded as session.json `kind` (calibration-run review round 2, findings A and B). scorecard.ts
  * takes `grade` only: a walk session, which holds the calibration set and judges with the calibrated settings.
  */
-export const SESSION_KIND: Readonly<Record<Exclude<Mode, 'list-models'>, string>> = { walk: 'grade', view: 'view', proof: 'proof', set: 'calibration' };
+export const SESSION_KIND: Readonly<Record<Exclude<Mode, 'list-models'>, string>> = { walk: 'grade', view: 'view', proof: 'proof', set: 'calibration', tiles: 'tiles' };
 /** Modes that judge with judge-settings.yaml (provider, model, temperature, thinking, asks, rejudge_unscored_fraction). */
-export const SETTINGS_MODES: readonly Mode[] = ['walk', 'view'];
+export const SETTINGS_MODES: readonly Mode[] = ['walk', 'view', 'tiles'];
+/** Tile mode: the re-judged calibration set is outside recal_tolerance, or no longer meets usable_if, before any tile. */
+export const EXIT_DRIFT = 11;
 /** [finding E] The longest one invocation may take: runChild's 600 s timeout plus 60 s for the checks around it. */
 export const INVOCATION_BOUND_S = 660;
 
@@ -1069,6 +1091,8 @@ export interface JudgeParams {
   only: string[] | null; probe: boolean; injection: 'stop' | 'record'; rejudgeUnscored: number;
   /** The judge settings flags given on the command line (model, temperature, thinking, asks, rejudge-unscored); walk and view mode refuse any that differs from judge-settings.yaml. */
   given: string[];
+  /** Tile mode (story flayr-judge-once): the tile list, the owner-gate record, the flayr rubric overlay, a session folder to resume, and the recorded reason for judging failed tiles again. */
+  tiles?: string | null; gate?: string | null; overlay?: string | null; resume?: string | null; rejudgeReason?: string | null;
 }
 
 /** What a persona file says about itself (C3): its id and size. Nothing else of it is read here. */
@@ -1229,9 +1253,132 @@ export function setJobs(p: JudgeParams, deps: Pick<Deps, 'repoRoot'>): Job[] {
   return jobs;
 }
 
+
+// ------------------------------------------------------------------------------------------ tile mode (flayr-judge-once)
+
+/** What a tile session carries beside its jobs: the inputs it checked, and what a resumed run takes over. */
+export interface TileSession {
+  list: string; listSha: string; gateSha: string; gate: { owner: string; said_at: string; option: string; wording: string };
+  overlaySha: string; rubricText: string; setIds: string[];
+  /** Reports a resumed run takes over: file name, the file it is copied from, its SHA-256 as the earlier run recorded it. */
+  carried: { name: string; from: string; sha256: string }[];
+  resumedFrom: string | null;
+  /** Labels whose invocation failed in the earlier run and are judged again (with --rejudge-reason), or left (without). */
+  rejudged: string[]; leftFailed: string[];
+}
+
+/** The criteria a tile is asked: its persona's overlay row, a `stops: first` criterion on tile 0 only (as SimMan selects). */
+export function tileCells(row: readonly string[], stops: Map<string, string>, tileIndex: number): number {
+  return row.filter((c) => tileIndex === 0 || stops.get(c) !== 'first').length;
+}
+
+/**
+ * [story flayr-judge-once, decision 30] The jobs of a tile session, after every check that comes before the key:
+ *   - rubric.yaml and the flayr rubric overlay are the committed files (byte for byte at HEAD); the overlay is confirmed
+ *     (a draft refuses) and its tiling equals the tile list's;
+ *   - the tile list (flayr-tiles.ts readTileList) and, again, the eligibility of every run it names: a pin run on a
+ *     Preview deployment, signed in as a +clerk_test user on a Clerk development instance [SEC];
+ *   - the owner-gate record names this tile list's SHA-256 and tile count (no gate, no session);
+ *   - the calibration set (set mode's checks, through setJobs) goes first, then every tile as the overlay persona of its
+ *     member, each tile a PNG of exactly its member's viewport;
+ *   - with --resume, the earlier run's listed reports (each with the SHA-256 it recorded) are carried and not judged
+ *     again; a tile or set entry whose invocation failed there is judged again only with --rejudge-reason.
+ * Each child gets the tile, view `flayr`, page state `signed-in` and context { size: <member>, scroll_stop: <tile index> }:
+ * no route, URL or query string.
+ */
+export function tileJobs(p: JudgeParams, deps: Pick<Deps, 'repoRoot' | 'scratchRoot'>): { jobs: Job[]; tiles: TileSession } {
+  const rubricReal = realOr(p.rubric);
+  const rootReal = realOr(deps.repoRoot);
+  const rubricRel = rubricReal.startsWith(`${rootReal}${sep}`) ? rubricReal.slice(rootReal.length + 1) : null;
+  if (rubricRel === null || headFile(deps.repoRoot, rubricRel) !== readFileSync(rubricReal, 'utf8')) {
+    throw new Refusal('rubric-not-committed', 'tile mode reads the rubric as committed: --rubric must be a file of this checkout, unchanged from HEAD');
+  }
+  const criteria = rubricCriteria(rubricReal);
+  const { overlay, sha256: overlaySha } = checkCommittedOverlay(deps.repoRoot, p.overlay ?? '', criteria);
+  const { list, sha256: listSha, abs } = readTileList(p.tiles ?? '');
+  if (list.cap !== overlay.tiling.cap_per_state || list.min_last_fraction !== overlay.tiling.min_last_fraction) {
+    throw new Refusal('tiling-differs', `the tile list was cut with cap ${list.cap} and min_last_fraction ${list.min_last_fraction}, the overlay says ${overlay.tiling.cap_per_state} and ${overlay.tiling.min_last_fraction}`);
+  }
+  // [SEC] The runs again, as they are now: the tile list's word for it is not taken.
+  const runs = checkRuns(list.runs.map((r) => r.dir), list.pin_record);
+  for (const run of runs) {
+    const rec = list.runs.find((r) => r.member === run.member);
+    if (!rec || run.pin.deploymentId !== list.pin.deploymentId || run.pin.commit !== list.pin.commit) throw new Refusal('pin-mismatch', `${run.member}: the run does not cite the tile list's pin`);
+  }
+  const { gate, sha256: gateSha } = checkGate(p.gate ?? null, listSha, list.tiles.length);
+  const rubricText = flayrRubricText(rubricReal, overlay);
+  const stops = rubricInfo(rubricReal).stops;
+  const set = setJobs(p, deps);
+  const tileJobsList: Job[] = list.tiles.map((t) => {
+    const persona = overlay.personas[t.member];
+    if (!persona) throw new Refusal('no-persona-for-member', `the overlay has no persona for member ${t.member}`);
+    const file = abs.get(t.id) ?? '';
+    let got: { width: number; height: number } | null = null;
+    try {
+      got = pngSize(readFileSync(file));
+    } catch {
+      got = null;
+    }
+    if (!got || got.width !== t.width || got.height !== t.height) throw new Refusal('image-size', `${t.path} is not a PNG of ${t.width}x${t.height}, its member's viewport`);
+    return {
+      label: `tile-${t.id}`, abs: file, path: t.path, root: list.root, sha256: t.sha256, persona: `overlay:${persona.id}`, view: FLAYR_VIEW, pageState: FLAYR_PAGE_STATE,
+      context: { size: t.member, scroll_stop: t.tile_index }, entry: null, cells: tileCells(overlay.applicability[persona.id] ?? [], stops, t.tile_index),
+      rubricText, personaText: personaText(persona), tile: t,
+    };
+  });
+  let jobs: Job[] = [...set, ...tileJobsList];
+  const tiles: TileSession = {
+    list: realOr(p.tiles ?? ''), listSha, gateSha, gate: { owner: gate.owner, said_at: gate.said_at, option: gate.option, wording: gate.wording },
+    overlaySha, rubricText, setIds: set.map((j) => j.label), carried: [], resumedFrom: null, rejudged: [], leftFailed: [],
+  };
+  if (p.resume) {
+    const prev = realOr(p.resume);
+    if (!under(deps.scratchRoot, prev)) throw new Refusal('resume-outside-scratch', `--resume must be a session folder under ${deps.scratchRoot}/`);
+    let rec: Record<string, unknown>;
+    try {
+      rec = JSON.parse(readFileSync(join(prev, 'session.json'), 'utf8')) as Record<string, unknown>;
+    } catch {
+      throw new Refusal('resume-unreadable', 'the session to resume has no readable session.json');
+    }
+    const t = plainMap(rec.tiles) ? rec.tiles : {};
+    if (rec.mode !== 'tiles' || t.list_sha256 !== listSha) throw new Refusal('resume-other-list', 'the session to resume is not a tile session of this tile list');
+    if (rec.discarded !== undefined) throw new Refusal('resume-discarded', 'the session to resume was discarded (a model change or a failed injection check): nothing of it is carried');
+    if (rec.stop_rule === 'drift-before-tiles') throw new Refusal('resume-after-drift', 'the session to resume stopped on the drift guard: its judge is not the calibrated one');
+    const listed = Array.isArray(rec.reports) ? rec.reports.filter((x): x is string => typeof x === 'string') : [];
+    const hashes = plainMap(rec.report_sha256) ? rec.report_sha256 : {};
+    for (const name of listed) {
+      const f = join(prev, name);
+      const want = hashes[name];
+      if (basename(name) !== name || !/^(judge-cal-\d+|tile-[a-z0-9-]+)\.json$/.test(name) || !isSha64(want) || !existsSync(f) || sha256(readFileSync(f)) !== want) {
+        throw new Refusal('resume-report-changed', `${name}: the earlier run's report is missing or its SHA-256 is not the one its session.json records`);
+      }
+      tiles.carried.push({ name, from: f, sha256: want });
+    }
+    const carriedLabels = new Set(tiles.carried.map((c) => c.name.replace(/\.json$/, '')));
+    const invs = Array.isArray(rec.invocations) ? rec.invocations.filter(plainMap) : [];
+    const failed = new Set(invs.filter((i) => typeof i.label === 'string' && !carriedLabels.has(i.label)).map((i) => i.label as string));
+    // Failed tiles an earlier resume left unjudged stay failed: they too need a recorded reason.
+    for (const l of Array.isArray(t.left_failed) ? t.left_failed : []) if (typeof l === 'string' && !carriedLabels.has(l)) failed.add(l);
+    const labelOf = (j: Job): string => (j.entry !== null ? `judge-${j.label}` : j.label);
+    jobs = jobs.filter((j) => !carriedLabels.has(labelOf(j)));
+    tiles.rejudged = jobs.filter((j) => failed.has(labelOf(j))).map(labelOf);
+    if (p.rejudgeReason === null || p.rejudgeReason === undefined) {
+      tiles.leftFailed = tiles.rejudged;
+      tiles.rejudged = [];
+      jobs = jobs.filter((j) => !failed.has(labelOf(j)));
+    }
+    tiles.resumedFrom = prev;
+  } else if (p.rejudgeReason) {
+    throw new Refusal('usage', '--rejudge-reason is taken only with --resume', EXIT.usage);
+  }
+  if (jobs.length === 0) throw new Refusal('nothing-to-judge', 'every tile and set entry of the list is judged already (or failed, with no --rejudge-reason)');
+  return { jobs, tiles };
+}
+
 /** The jobs of a session, by mode, after every check that comes before the key. */
-export async function buildJobs(p: JudgeParams, deps: Deps): Promise<{ jobs: Job[]; inst: InstanceState | null }> {
+export async function buildJobs(p: JudgeParams, deps: Deps): Promise<{ jobs: Job[]; inst: InstanceState | null; tiles?: TileSession }> {
   if (p.mode === 'set') return { jobs: setJobs(p, deps), inst: null };
+  if (p.mode === 'tiles') return { ...tileJobs(p, deps), inst: null };
   const index = checkIndex(p.index ?? '', p.session, deps);
   let inst: InstanceState | null = null;
   if (p.state !== null) {
@@ -1385,6 +1532,42 @@ export function expectedCells(job: Job, rubric: string): number {
   return 1;
 }
 
+/**
+ * Tile mode's drift guard before the first tile: the set reports of the run (and any carried) against the committed
+ * reference.json and judge-settings.yaml's recal_tolerance, by calibration-table.ts recalCompare (the code --recal runs).
+ * Throws a Refusal with EXIT_DRIFT when the set cannot be compared, is outside the tolerance or no longer meets usable_if.
+ */
+export async function tileDriftCheck(
+  p: JudgeParams, deps: Pick<Deps, 'repoRoot'>, sessionId: string, judged: ReadonlyMap<string, Record<string, unknown>>,
+  carried: ReadonlyMap<string, Record<string, unknown>>, invocations: readonly Record<string, unknown>[],
+): Promise<Record<string, unknown>> {
+  // Imported when used: calibration-table.ts imports this module.
+  const { recalCompare, recalExit } = await import('./calibration-table.ts');
+  const drift = (why: string): Refusal => new Refusal('drift-before-tiles', `${why}; no tile is sent`, EXIT_DRIFT);
+  let reference: unknown;
+  try {
+    reference = JSON.parse(readFileSync(join(deps.repoRoot, REFERENCE_REL), 'utf8'));
+  } catch {
+    throw drift(`${REFERENCE_REL} cannot be read`);
+  }
+  const set = loadSet(realOr(p.set ?? ''));
+  const max = readJudgeSettings(join(deps.repoRoot, SETTINGS_REL)).recal_tolerance.max_status_changes;
+  const reports = new Map([...carried, ...judged]);
+  let r;
+  try {
+    r = recalCompare(set, reports as never, { session_id: sessionId, invocations: invocations as never }, reference as never, max);
+  } catch (e) {
+    throw drift(`the re-judged calibration set cannot be compared with ${REFERENCE_REL} (${(e as Error).message})`);
+  }
+  const out = { status_changes: r.status_changes, max_status_changes: r.max_status_changes, inside_tolerance: r.inside_tolerance, bar_holds: r.bar_holds, bar_why_not: r.bar_why_not, changed: r.changes.map((c) => c.id) };
+  if (recalExit(r) !== 0) {
+    throw drift(r.inside_tolerance
+      ? `the re-judged calibration set no longer meets usable_if (${r.bar_why_not.join('; ')})`
+      : `the re-judged calibration set is outside recal_tolerance (${r.status_changes} status changes, at most ${r.max_status_changes})`);
+  }
+  return out;
+}
+
 /** One judging session (the CLI's body, without the re-judge). Never throws: returns an exit code. */
 export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<JudgeResult> {
   let p = given;
@@ -1426,7 +1609,14 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
     const sha = readPin(deps.repoRoot);
     const wt = checkWorktree(p.simman, sha, deps, { lockHash: true });
     // 3. the index or the set, 4. the instance
-    const { jobs, inst } = await buildJobs(p, deps);
+    const { jobs, inst, tiles } = await buildJobs(p, deps);
+    if (tiles) {
+      record.tiles = {
+        list: tiles.list, list_sha256: tiles.listSha, gate_sha256: tiles.gateSha, gate: tiles.gate, overlay_sha256: tiles.overlaySha,
+        flayr_rubric_hash: sha256(tiles.rubricText), resumed_from: tiles.resumedFrom, carried: tiles.carried.map((c) => c.name),
+        rejudge: tiles.rejudged.length > 0 ? { reason: p.rejudgeReason ?? null, labels: tiles.rejudged } : null, left_failed: tiles.leftFailed,
+      };
+    }
     // 5. the ledger: reserve the worst case
     const model = p.model ?? DEFAULT_MODEL[p.provider] ?? 'unknown';
     const worstCalls = jobs.length * p.asks * ATTEMPTS;
@@ -1457,13 +1647,37 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
     const personaCopies = new Map<string, { file: string; hash: string }>();
     for (const src of [...new Set(jobs.map((j) => j.persona))]) {
       const file = join(s.dir, `persona-${personaCopies.size}.yaml`);
-      writeFileSync(file, readFileSync(src), { mode: 0o600, flag: 'wx' });
+      // Tile mode: an overlay persona has no file of its own; its C3 text is written here.
+      const text = jobs.find((j) => j.persona === src)?.personaText;
+      writeFileSync(file, text ?? readFileSync(src), { mode: 0o600, flag: 'wx' });
       personaCopies.set(src, { file, hash: sha256(readFileSync(file)) });
     }
     record.persona_hashes = Object.fromEntries([...personaCopies.entries()].map(([src, c]) => [basename(src), c.hash]));
     if (personaCopies.size === 1) record.persona_hash = [...personaCopies.values()][0]?.hash;
     const judgeConfig = join(s.dir, 'judge-config.yaml');
     writeFileSync(judgeConfig, judgeConfigYaml(p.provider, p.model, p.temperature, p.thinking), { mode: 0o600, flag: 'wx' });
+    // Tile mode: the composed flayr rubric (rubric.yaml's criteria, the overlay's applicability), one copy.
+    const rubricCopies = new Map<string, { file: string; hash: string }>();
+    for (const text of [...new Set(jobs.map((j) => j.rubricText).filter((x): x is string => x !== undefined))]) {
+      const file = join(s.dir, `rubric-flayr-${rubricCopies.size}.yaml`);
+      writeFileSync(file, text, { mode: 0o600, flag: 'wx' });
+      rubricCopies.set(text, { file, hash: sha256(readFileSync(file)) });
+    }
+    // Tile mode, --resume: the earlier run's reports are carried byte for byte (their SHA-256 checked again) and not judged.
+    const carriedSet = new Map<string, Record<string, unknown>>();
+    for (const c of tiles?.carried ?? []) {
+      const bytes = readFileSync(c.from);
+      if (sha256(bytes) !== c.sha256) throw new Refusal('resume-report-changed', `${c.name}: changed since the earlier run`);
+      const file = join(s.dir, c.name);
+      writeFileSync(file, bytes, { mode: 0o600, flag: 'wx' });
+      reports.push(file);
+      reportHashes.set(c.name, c.sha256);
+      const c4 = JSON.parse(bytes.toString('utf8')) as Record<string, unknown>;
+      c4s.push(c4);
+      const id = c.name.match(/^judge-(cal-\d+)\.json$/)?.[1];
+      if (id) carriedSet.set(id, c4);
+    }
+    let driftChecked = false;
 
     // The key, once, before any invocation is charged: a session whose key is refused made no call and
     // settles calls 0.
@@ -1473,6 +1687,13 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
     let failed = false;
     const byId = new Map<string, Record<string, unknown>>();
     for (const [n, job] of jobs.entries()) {
+      // Tile mode: before the first tile, the re-judged calibration set (this run's and any carried) is compared with
+      // reference.json as calibration-table.ts --recal does; outside recal_tolerance, or usable_if not holding, stops
+      // the session before a tile is paid for (EXIT_DRIFT). --recal on the finished folder stays the record's guard.
+      if (tiles && job.entry === null && !driftChecked) {
+        driftChecked = true;
+        record.drift_precheck = await tileDriftCheck(p, deps, res.session_id, byId, carriedSet, invocations);
+      }
       // Metering: the other sessions' sum, plus this session's running total, plus this invocation's worst case.
       const others = ledgerSum(deps.ledger, res.session_id);
       const worst = p.asks * ATTEMPTS * limits.max_cost_per_call_usd;
@@ -1494,7 +1715,9 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       // size, scroll_stop and condition reach the prompt), the build, and the judge role's settings through a config
       // file in the session folder. The session name is the operator's; nothing of a set entry but its image, view,
       // page state and size is here.
-      const args = ['judge', job.path, '--image-root', job.root, '--rubric', rubric, '--persona', persona.file, '--view', job.view, '--page-state', job.pageState,
+      const rub = job.rubricText !== undefined ? rubricCopies.get(job.rubricText) : { file: rubric, hash: record.rubric_hash as string };
+      if (!rub) throw new Refusal('bad-rubric', 'a job names a rubric with no copy');
+      const args = ['judge', job.path, '--image-root', job.root, '--rubric', rub.file, '--persona', persona.file, '--view', job.view, '--page-state', job.pageState,
         '--context', JSON.stringify(job.context), '--build-id', sha, '--session', p.session, '--asks', String(p.asks), '--provider', p.provider, '--config', judgeConfig];
       // [review fix 3] The invocation's worst case is charged before it starts, so a run that ends without a
       // usable report (killed, timed out, leaking, no JSON) settles at the worst case the reservation allowed.
@@ -1536,7 +1759,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       // The C4 file is the judge's own report, once it holds exactly C4's keys and the values sent came back.
       const c4 = checkJudgeReport(rep, {
         simmanSha: sha, view: job.view, pageState: job.pageState, context: job.context, session: p.session,
-        images: [{ role: 'subject', path: job.path, sha256: job.sha256 }], rubricHash: record.rubric_hash as string,
+        images: [{ role: 'subject', path: job.path, sha256: job.sha256 }], rubricHash: rub.hash,
         personaHash: persona.hash, maxRequests: invCalls,
       });
       reported = repModel ?? reported;
@@ -1597,6 +1820,8 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       record.injection = injection;
       record.calibration_set = { file: p.set, entries: jobs.filter((j) => j.entry !== null).map((j) => j.label) };
     }
+    // Tile mode: the set is judged once across a resumed chain; the record names every entry (judged here or carried).
+    if (tiles) record.calibration_set = { file: p.set, entries: tiles.setIds };
     record.reported_model = reported;
     record.failed_cells = failedCells;
     record.unscored_share = Number(unscoredShare(c4s, failedCells).toFixed(4));
@@ -1740,6 +1965,10 @@ modes:
          model, temperature, thinking, asks and --rejudge-unscored come from scenarios/ui-quality/judge-settings.yaml,
          and a flag that differs from it is refused)
   set:   --set <set.yaml> --personas <file>,<file> [--only <id>,<id>] [--probe] [--injection stop|record]
+  tiles: --tiles <tile-list.json> --gate <owner-gate.json> --overlay <flayr-rubric-overlay.yaml> --set <set.yaml>
+         --personas <file>,<file> [--resume <session folder> [--rejudge-reason <text>]]
+         (story flayr-judge-once: the settings of judge-settings.yaml as in walk mode; the set judged first, once; kind
+         tiles, never a grade; no automatic re-judge)
   list:  --list-models --provider google|anthropic --key-ref <entry> --story <id> --session <name> --out <folder>`;
 
 export function parseJudgeArgs(argv: readonly string[]): JudgeParams {
@@ -1754,6 +1983,7 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeParams {
         model: { type: 'string' }, temperature: { type: 'string' }, thinking: { type: 'string' }, asks: { type: 'string' },
         only: { type: 'string' }, probe: { type: 'boolean' }, injection: { type: 'string' }, 'rejudge-unscored': { type: 'string' },
         'list-models': { type: 'boolean' }, proof: { type: 'boolean' },
+        tiles: { type: 'string' }, gate: { type: 'string' }, overlay: { type: 'string' }, resume: { type: 'string' }, 'rejudge-reason': { type: 'string' },
       },
     });
   } catch (e) {
@@ -1766,15 +1996,19 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeParams {
   if (positionals.length > 0) usage('no positional argument is taken');
   // --set with --index is walk mode holding the calibration set (calibration-run review, finding 1); --set alone is set mode.
   // --proof with view mode's flags is proof mode (proof-grade-home: free flags, never a grade; review round 2, finding B).
-  const mode: Mode = v['list-models'] ? 'list-models' : v.set !== undefined && v.index === undefined ? 'set' : v.personas !== undefined ? 'walk' : v.proof ? 'proof' : 'view';
+  // --tiles is tile mode (story flayr-judge-once), whatever else is given.
+  const mode: Mode = v['list-models'] ? 'list-models' : v.tiles !== undefined ? 'tiles' : v.set !== undefined && v.index === undefined ? 'set' : v.personas !== undefined ? 'walk' : v.proof ? 'proof' : 'view';
   const common = mode === 'list-models' ? ['provider', 'key-ref', 'story', 'session', 'out'] as const : ['simman', 'rubric', 'provider', 'key-ref', 'story', 'session', 'out'] as const;
+  const tileOnly = ['gate', 'overlay', 'resume', 'rejudge-reason'];
   const per: Record<Mode, { need: readonly string[]; forbid: readonly string[] }> = {
-    view: { need: ['index', 'view', 'page-state', 'persona'], forbid: ['set', 'personas', 'only', 'probe', 'injection'] },
-    proof: { need: ['index', 'view', 'page-state', 'persona'], forbid: ['set', 'personas', 'only', 'probe', 'injection'] },
+    view: { need: ['index', 'view', 'page-state', 'persona'], forbid: ['set', 'personas', 'only', 'probe', 'injection', ...tileOnly] },
+    proof: { need: ['index', 'view', 'page-state', 'persona'], forbid: ['set', 'personas', 'only', 'probe', 'injection', ...tileOnly] },
     // [review round 2, finding A] --set is required in walk mode: every graded session holds the calibration set.
-    walk: { need: ['index', 'personas', 'set'], forbid: ['view', 'page-state', 'persona', 'only', 'probe', 'injection', 'proof'] },
-    set: { need: ['set', 'personas'], forbid: ['index', 'view', 'page-state', 'persona', 'state', 'proof'] },
-    'list-models': { need: [], forbid: ['index', 'set', 'view', 'page-state', 'persona', 'personas', 'state', 'only', 'probe', 'injection', 'asks', 'simman', 'rubric', 'proof'] },
+    walk: { need: ['index', 'personas', 'set'], forbid: ['view', 'page-state', 'persona', 'only', 'probe', 'injection', 'proof', ...tileOnly] },
+    set: { need: ['set', 'personas'], forbid: ['index', 'view', 'page-state', 'persona', 'state', 'proof', ...tileOnly] },
+    // Story flayr-judge-once: the set is judged whole (no --only), injection checks stop, no sandbox instance.
+    tiles: { need: ['tiles', 'set', 'personas', 'gate', 'overlay'], forbid: ['index', 'view', 'page-state', 'persona', 'state', 'only', 'probe', 'injection', 'proof'] },
+    'list-models': { need: [], forbid: ['index', 'set', 'view', 'page-state', 'persona', 'personas', 'state', 'only', 'probe', 'injection', 'asks', 'simman', 'rubric', 'proof', ...tileOnly] },
   };
   const vals = v as Record<string, string | boolean | undefined>;
   for (const k of [...common, ...per[mode].need]) if (!vals[k]) usage(`--${k} is required in ${mode} mode`);
@@ -1789,6 +2023,10 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeParams {
   const rejudge = v['rejudge-unscored'] === undefined ? 0.05 : Number(v['rejudge-unscored']);
   if (!(rejudge >= 0 && rejudge <= 1)) usage('--rejudge-unscored is a fraction from 0 to 1');
   const only = v.only === undefined ? null : v.only.split(',').map((x) => x.trim()).filter(Boolean);
+  const reason = v['rejudge-reason'];
+  if (reason !== undefined && (v.resume === undefined || !reason.trim() || [...reason].length > 300 || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(reason))) {
+    usage('--rejudge-reason is taken with --resume: plain text of at most 300 characters naming the judge failure');
+  }
   if (only !== null && (only.length === 0 || only.some((x) => !/^cal-\d{2,}$/.test(x)))) usage('--only is a comma-separated list of set ids');
   const abs = (x: string | undefined): string => resolve(x ?? '');
   return {
@@ -1801,6 +2039,8 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeParams {
     temperature: v.temperature ?? null, thinking: v.thinking ?? null, asks, only, probe: v.probe === true,
     injection: (v.injection ?? 'stop') as 'stop' | 'record', rejudgeUnscored: rejudge,
     given: (['model', 'temperature', 'thinking', 'asks', 'rejudge-unscored'] as const).filter((k) => v[k] !== undefined),
+    tiles: v.tiles === undefined ? null : abs(v.tiles), gate: v.gate === undefined ? null : abs(v.gate),
+    overlay: v.overlay === undefined ? null : abs(v.overlay), resume: v.resume === undefined ? null : abs(v.resume), rejudgeReason: reason ?? null,
   };
 }
 
@@ -1817,6 +2057,9 @@ export async function main(argv: readonly string[], deps: Deps = productionDeps(
     return EXIT.usage;
   }
   if (p.mode === 'list-models') return (await runListModels(p, deps)).code;
+  // Tile mode never re-judges a whole session by itself (story flayr-judge-once: one run; a re-judge of any part needs a
+  // recorded judge failure, through --resume and --rejudge-reason).
+  if (p.mode === 'tiles') return (await runJudgeSession(p, deps)).code;
   return (await runWithRejudge(p, deps)).code;
 }
 
