@@ -29,6 +29,11 @@ new state, a snapshot taken before the merge has neither key, and every reader m
 absence. No existing field was renamed or retyped, so the version is still 2. The owner is asked to
 confirm this in the merge PR.
 
+**A second one: `State.screenshotNote`** (dead-page triage, 2026-12-03). Optional, not nullable, and
+absent on most states: it says why a state's image is missing or covers less than the page (below).
+It is in `graph.json` and `checkpoint.json` only, not in `graph.sqlite`. Every reader must accept its
+absence. The version is still 2.
+
 ## JSON
 
 ```jsonc
@@ -159,11 +164,12 @@ timeouts; its `attempts` count both.
 #### Page timeouts (t-042)
 
 A page that does not load, or a screenshot that does not finish, costs one state or edge, never the
-session. **PageTimeout** is `{ kind, stateId, action, url, at, message }`:
+session. **PageTimeout** is `{ kind, cause?, stateId, action, url, at, message }`:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `kind` | `'navigation' \| 'screenshot' \| 'page'` | `navigation`: loading a state's entry URL, a replayed or performed `navigate` action, or the start page for a version check timed out, failed at the network level (`net::ERR_*` other than our own `ERR_BLOCKED_BY_CLIENT`, or a crashed page) or was interrupted by another navigation (Playwright's `Navigation to "<url>" is interrupted by another navigation to "<url>"`, a load the old page still had pending). `screenshot`: the state's capture timed out (30 s); the state is kept with `screenshot: null`. `page`: any other page timeout while a state was explored; its exploration ends there. |
+| `kind` | `'navigation' \| 'screenshot' \| 'page'` | `navigation`: loading a state's entry URL, a replayed or performed `navigate` action, or the start page for a version check timed out, failed at the network level (`net::ERR_*` other than our own `ERR_BLOCKED_BY_CLIENT`, or a crashed page) or was interrupted by another navigation (Playwright's `Navigation to "<url>" is interrupted by another navigation to "<url>"`, a load the old page still had pending). `screenshot`: the state's capture timed out (30 s), or its page died or wedged during it; the state is kept with `screenshot: null` and a `screenshotNote`, or, when only the full-page shot timed out and the viewport-height shot after it (taken in the fresh page) worked, with that image and a note saying so. That second shot, its reload of the state's URL and its settle are recorded as a page timeout of their own when they time out or the page dies (`kind: "screenshot"`, `action: "viewport-height shot in a fresh page"`). `page`: any other page timeout while a state was explored, or the page died or wedged then; its exploration ends there. |
+| `cause` | `'crashed' \| 'closed' \| 'stuck'`, optional | Set when the page itself failed, not a load: `crashed`, its renderer died; `closed`, it closed by itself; `stuck`, a page call did not settle within its bound: 60 s (`PAGE_STEP_TIMEOUT_MS`) for a call with no timeout of its own (an evaluate, a DevTools send), its own timeout plus 15 s (`PAGE_STEP_GRACE_MS`) for one that has one (a navigation, a click, a load wait). Absent for an ordinary timeout. Never recorded while a stop is due (a stop request, a signal, the session limit): a page that fails then ends the session instead, as a cut-short step. |
 | `stateId` | `string \| null` | The state being reached, recorded or explored (for a replayed action, its source state). |
 | `action` | `string \| null` | The edge's action label for a replayed or performed action (`"app version check"` for the start-page version check), else `null`. |
 | `url` | `string` | The URL being loaded, or the page's URL. |
@@ -178,6 +184,34 @@ next navigation waits for it: on flayr a 30 s capture timeout on a 54,566 px pag
 30 s `page.goto` timeout on the same page. A page still closing when the fresh one opens (after
 10 s) is left out of the popup and new-tab accounting and its events are ignored, so its aborted
 navigations never become edges.
+
+**Dead or stuck pages (dead-page triage, 2026-12-03).** Every call the crawler awaits on the page,
+an element of it or a DevTools session to it is raced against three things: the page dying (its
+renderer crashed or it closed), a bound (the call's own timeout plus 15 s, or 60 s,
+`PAGE_STEP_TIMEOUT_MS`, for a call that has none), and a stop. A raw DevTools send to a page whose
+renderer is gone never answers, and on flayr one (the screenshot's mask check) held a session for
+good, past the session limit, a cancel and SIGTERM. Now a page that dies or wedges ends that step as
+a page timeout with its `cause`: the state being recorded is kept with what was collected (a capture
+leaves `screenshot: null` and a `screenshotNote`), the state being explored stays queued, and the
+crawl goes on in a fresh page. A fresh page that cannot be opened ends the session `interrupted`
+(`page recovery failed after ...: ... (resume to continue)`) with a valid checkpoint. A stop request,
+the session limit or the time budget arriving during a step ends the session within about a second
+(`PAUSE_SLICE_MS`): the state being explored stays at the head of the frontier with its untried
+actions, the checkpoint is written, and the session-end app version check runs on a fresh page
+(the old one may be dead or wedged; only a stop request cuts that check, and each of its steps is
+bounded). A page that fails while a stop is due records nothing (no `cause: "closed"` from a page
+closing under SIGTERM): the browser is launched without Playwright's own SIGINT, SIGTERM and SIGHUP
+handlers, so the crawler owns shutdown on all three, as a stop request. A browser that does not close
+within 30 s is logged and its process killed (by the pid the browser reported at launch, only while it
+is still this process's child), so a queue worker that never exits does not collect them. The run
+queue's version probe is bounded the same way: every step of it is raced against its bound and the
+worker's stop, and a probe that is cut is a version that could not be read. It loads the start page
+as the crawler does (to `domcontentloaded`, then a `load` wait that may fail), so a page whose `load`
+comes late reads fine (review round 2, N2). A running queued job records its worker's boot id, pid start
+time and pid namespace (`JobStatus.pidBoot`, `pidStart`, `pidNs`, additive): `queue list` marks it
+orphaned only when the worker is visibly gone from here (its pid dead, or alive with another start time)
+and its heartbeat is over 30 s old; a worker in another pid namespace or boot is left to the 10-minute
+stale rule. A job file without them is judged by its pid alone, as before.
 
 Reaching a state tries its entry URL twice, then replays the action that first led to it. A replay
 that works clears the entry URL only when a try loaded another state or the URL is blocked; tries
@@ -439,6 +473,7 @@ setting.
 | `actionsCapped` | Candidate actions skipped by `maxActionsPerState`. | v1 |
 | `depthCapped` | `boolean`, never null. True when bounded mode's `maxDepth` stopped expansion of the state: the crawler reached it and recorded its controls and blocked edges, but tried none of its actions. False otherwise, and false on a state that is new or was unreachable. Set on the state's `depth` when it was explored; a later shorter path lowers `depth` but never clears `depthCapped` (the state is not re-explored, so it was never expanded). Never set in `full` or `flows` mode, where `maxDepth` is only a priority penalty. | `schema-v2-contract` (1a). `depth-semantics-best-first` (2a) keeps it correct per mode. |
 | `screenshot` | `Screenshot \| null`: the full-page shot of the state. `null` when screenshots are off, the state's route matches `excludeRoutes`, or the capture failed (the crawl goes on); then there is no image file for the state either. | `screenshot-capture` (1a) |
+| `screenshotNote` | Optional `string`: why `screenshot` is `null` or covers less than the page, when the crawler knows. The capture's first error line when it failed or was cut off (`the page's renderer died during the mask check`, `the screenshot did not settle within 35 s` (the shot's own bound: its 30 s timeout plus 5 s), `page.screenshot: Timeout 30000ms exceeded.`, ...), `its route matches excludeRoutes`, `shot at viewport height in a fresh page: the full-page shot did not finish within 30 s` (an image), or `no image: the full-page shot did not finish within 30 s, and the viewport-height shot in a fresh page failed: <why>` / `... was not taken: <why>` (none; for example the URL shows another state when loaded again). A state of a checkpoint written before review round 2 that has no `screenshot` key at all is resumed as `screenshot: null` with `no image: the capture failed (...)`. `screenshot` is never missing. Absent otherwise, and on every state of an older snapshot. Not in `graph.sqlite`. | dead-page triage (2026-12-03) |
 | `landmarks` | `Landmark[] \| null`: the ARIA landmarks on the screen, non-hidden only, in document order. `Control.landmark` and `Control.navLandmark` index into this array. Always an array (possibly `[]`) from the collector; `null` only in snapshots taken before it reported landmarks. Detection rules: [Structure facts](#structure-facts-collector-rules). | `collector-structure-facts` (1b) |
 | `stepMarkers` | `StepMarkers \| null`: signs that the screen is one step of a sequence. Always an object from the collector; `null` only in snapshots taken before it reported them. | `collector-structure-facts` (1b) |
 | `styles` | `StyleSample \| null`: computed style values in use. | Epic 2 (5b) |
@@ -487,6 +522,40 @@ How a shot is taken (`src/crawl/screenshot.ts`):
   CSS animations are finished or stopped for the shot (`animations: 'disabled'`).
 - **Height cap.** The image is at most `screenshots.maxHeightPx` high (default 32000; it cannot be
   switched off) and at most 16383 px wide. A larger page is cut from the top-left corner.
+- **Full-page timeout.** Every page is shot full page first, under the 30 s timeout. A full-page
+  shot makes the browser lay out the whole document at once (`captureBeyondViewport`). Measured on
+  dragon (2026-12-03): inside the crawler's own browser context, pages of 27,000 to 60,000 px of text
+  shot full page in 1.4 to 4 s; in a plain Playwright page at 768 or 1440 px, wrapped text over about
+  45,000 px did not finish within 30 to 60 s, whatever its shape (one text node, highlighted spans,
+  `<br>` lines); flayr's 109,250 px `/docs/ai-assistants.md` (a text/plain page) took 232 s at 768 px.
+  So no rule on the page's shape is applied in advance: only a full-page shot that times out is
+  followed by one viewport-height shot (10 s timeout, `FALLBACK_SHOT_TIMEOUT_MS`), from the top of the
+  document, which gets a `screenshotNote` saying so; `kind` and `format` are unchanged and the cut is
+  derivable as above. The full-page timeout is recorded against the state (a screenshot page timeout)
+  and the crawl goes on in a fresh page, since the timed-out capture may still be running in the
+  renderer. Review round 2 (N1, N3): the viewport-height shot is taken **in that fresh page**: the
+  state's URL is loaded again (robots.txt, the polite pause, every safety layer), settled, and shot only
+  when it shows the same state (the same signature). It used to be taken in the renderer that had just
+  timed out, which on a page that really grinds (flayr: 232 s) is still busy, so that shot timed out
+  too, and the state was then stored without a `screenshot` key, which broke `graph.sqlite` at every
+  session end and every resume. A page scrolled away from its top, or one that died during the shot,
+  gets no second shot (the image must start at the document's top-left corner).
+- **What a grinding page costs a chunk** (review round 2, N3). A page whose full-page shot does not
+  finish costs, from the request for it to its state being recorded: the full-page timeout (30 s), the
+  old page's close (up to 10 s, then it is left behind and asked again later; in both runs below Chromium closed it at once),
+  the reload and settle of its URL in the fresh page, and the viewport-height shot. Measured on dragon
+  (2026-12-04, `/v2/stuck/grind`, default timeouts): 32.5 s, with a 1440×900 image, when the fresh page's renderer is
+  free (the flayr shape: only the page that took the full-page shot is busy) and 42.9 s, with no image, when the
+  page grinds on every shot (the second shot times out at 10 s and is recorded as a second page
+  timeout). Round 2 measured 40 to 55 s per such state before, ending without an image. In a 30-minute
+  chunk, five such pages cost about 3 to 3.5 minutes and fifteen (a docs section) about 8 to 11 minutes;
+  pages that shoot within the timeout cost nothing extra (27,000 to 60,000 px pages: 1.4 to 4 s).
+- **Bounded steps.** Every step of the capture is raced against the page dying and a bound (the
+  shot: its 30 s timeout plus 5 s; the viewport-height shot after a timeout: 10 s plus 5 s; every
+  other step 60 s). A capture the crawler gave up on writes
+  nothing, so a state recorded without an image never gets one later. The other way round too (review
+  round 2, N6): a state that a stop drops while it is being added (the stop came due during the
+  recovery after its shot timed out) leaves no image file behind.
 - **Masks.** These are painted over in solid `#FF00FF`, in every frame and every open shadow
   root: `input[type=password]`, `[autocomplete~=current-password]`, `[autocomplete~=new-password]`,
   `[autocomplete~=one-time-code]` and `[autocomplete^=cc-]` (always on, no config removes them);
@@ -1340,7 +1409,13 @@ stalls; with neither signal the cycle is a stall), `loadWaits` rises and the
 wait doubles from 60 s up to 10 minutes; only 24 hours of such cycles in a row (from `loadWaitSince`)
 fail the job `internal` ("no progress under sustained load"). Otherwise `stalls` rises
 (60 s, then 120 s) and the third stall in a row fails it `internal`, with a message saying that no
-state finished within the session limit and to raise `--session-limit`. Progress is read from the
+state finished within the session limit and to raise `--session-limit`. A cycle whose start-page app
+version could not be read where the chunk needs it (`queue.appVersionChange: "refuse"` with a previous
+version, or the member's first chunk) runs no chunk and is never a stall (review round 2, N2): it sets
+`backoff.versionWaits` (readings that failed in a row), `versionWaitSince` (the first of them) and
+`waitingFor` (what the job waits for, in words), waits 60 s doubling up to 10 minutes, and fails the job
+`internal` ("start page unreadable: ...") once `queue.appVersionUnknownLimitSec` (default 4 hours) has
+passed since `versionWaitSince`; a reading that works removes the three fields. Progress is read from the
 member's checkpoint (`totals.states`: the last 64 KiB, then 1 MiB, then the whole file), never from
 log text. A wait for a crawl lock held by another crawl is logged once.
 

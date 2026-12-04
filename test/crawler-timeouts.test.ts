@@ -187,7 +187,13 @@ test('t-042: a screenshot that times out on a very tall page does not hold the n
   const shot = log.filter((x) => x.kind === 'screenshot' && x.stateId === long.id);
   assert.equal(shot.length, 1, `${calibration}: ${JSON.stringify(log)}\n${lines.join('\n')}`);
   assert.equal(shot[0].url, `${fx.url}v2/hang/shot/long`);
-  assert.equal(long.screenshot, null);
+  // Kept without an image, or (review of the dead-page change, finding 3) with the viewport-height shot
+  // tried after the full-page one timed out, which then says so; since review round 2 (N3) that shot is
+  // taken in a fresh page.
+  if (long.screenshot !== null) {
+    assert.ok(long.screenshot.height < long.pageHeight, `${calibration}: a cut image`);
+    assert.match(long.screenshotNote ?? '', /^shot at viewport height in a fresh page: the full-page shot did not finish within /);
+  }
   // ...and no navigation timed out afterwards: the fresh page loaded at once.
   assert.deepEqual(log.filter((x) => x.kind !== 'screenshot'), [], `${calibration}: ${JSON.stringify(log)}\n${lines.join('\n')}`);
   assert.ok(lines.some((l) => l.includes('~ fresh page (after a screenshot timeout)')));

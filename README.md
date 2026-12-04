@@ -697,7 +697,14 @@ between two chunks of one member, or during a chunk: the crawler re-reads the ve
 records from, on the start page every 10 states not confirmed by their own page and at session end.
 With `refuse` a change ends the session before anything of the new build is recorded and the job
 fails `stale-graph`; with `warn` the snapshot records where it happened (`snapshot.appVersionChanges`,
-docs/graph-schema.md). `jobs list` shows the version each member's last chunk saw. One page that
+docs/graph-schema.md). Before each chunk the worker reads the start page's version (loaded as the crawler
+loads it: to `domcontentloaded`, then a `load` wait that may fail). When it cannot be read (the site is
+down, a deploy window, a start page that never answers) and the chunk needs it (under `refuse` once a
+previous chunk recorded a version, and on a member's first chunk in either mode), no chunk runs: the job
+waits 60 s, doubled each time up to 10 minutes, with one line per wait in its log and `backoff.waitingFor`
+/ `backoff.notBefore` in its status, and fails (`internal`, "start page unreadable: ...") only after
+`queue.appVersionUnknownLimitSec` (default 14400: 4 hours) of it in a row. So under `refuse` a site that is
+down holds the job rather than failing it. A reading that works resets the count; a cancel ends the wait. `jobs list` shows the version each member's last chunk saw. One page that
 times out (its load, or its screenshot) costs that state or edge, recorded in
 `stats.pageTimeoutLog`, never the chunk: the crawl goes on in a fresh page, a state it could not
 reach stays queued for up to 3 attempts, spaced 3 other states apart (then `stats.givenUpStates`).

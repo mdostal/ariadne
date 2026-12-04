@@ -403,12 +403,26 @@ async function main(argv: string[]): Promise<number> {
   return cmd ? 2 : 0;
 }
 
+/**
+ * Exits once stdout and stderr have flushed. Writes to a pipe are asynchronous in Node, and a bare
+ * process.exit() dropped everything past the first 8,191 bytes of `ariadne queue list --json | ...`.
+ * An empty write's callback runs after every write before it.
+ */
+function exitFlushed(code: number): void {
+  let left = 2;
+  const done = (): void => {
+    if (--left === 0) process.exit(code);
+  };
+  process.stdout.write('', done);
+  process.stderr.write('', done);
+}
+
 main(process.argv.slice(2)).then(
-  (code) => process.exit(code),
+  (code) => exitFlushed(code),
   (err) => {
     console.error(err instanceof Error ? err.message : err);
     // A strict parseArgs refusal (unknown option, missing value) is a usage error: exit 2.
     const code = (err as { code?: unknown })?.code;
-    process.exit(typeof code === 'string' && code.startsWith('ERR_PARSE_ARGS') ? 2 : 1);
+    exitFlushed(typeof code === 'string' && code.startsWith('ERR_PARSE_ARGS') ? 2 : 1);
   },
 );

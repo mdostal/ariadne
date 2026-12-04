@@ -8,6 +8,7 @@ import type { RawPage } from './model.ts';
 
 export const COLLECT_SRC = readFileSync(new URL('./browser/collect.js', import.meta.url), 'utf8').trim();
 
+/** unbounded-ok: used only by the contrast pass (src/contrast.ts), never during a crawl session. */
 export async function collectPage(page: Page, ignoreSelectors: string[]): Promise<RawPage> {
   return (await page.evaluate(`(${COLLECT_SRC})(${JSON.stringify({ ignoreSelectors })})`)) as RawPage;
 }

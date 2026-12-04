@@ -26,7 +26,9 @@
 // previous chunk; a change is warned about, or refused (queue.appVersionChange), and shown in
 // JobStatus.appVersion. During the chunk the crawler compares what it sees with that version (t-044,
 // CrawlOptions.expectedAppVersion): a change it records is the member's version and the job's last
-// change; under 'refuse' the session ends there and the job fails 'stale-graph'.
+// change; under 'refuse' the session ends there and the job fails 'stale-graph'. The probe is bounded
+// and stops with the worker (probeAppVersion); a version it could not read is unknown, which 'refuse'
+// never takes as unchanged: the chunk is not run and the job backs off (crawlSetChunkHandler).
 import { closeSync, constants, fstatSync, openSync, readFileSync, readSync, rmSync, statfsSync, writeSync, existsSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -34,10 +36,10 @@ import { ConfigError, type CrawlConfig, type PolitenessConfig, type ResolvedView
 import { canonicalCrawlArgv, crawlConfigFor, parseCrawlArgv, type CrawlArgs } from '../cli/crawl-args.ts';
 import {
   cancelJob, cancelRequested, createJobStatus, heartbeat, isStale, JobLog, jobCancelPath, jobLogPath, jobStatusPath, markCrashed, newJobId,
-  newJobStatus, updateJob, type AppVersionRecord, type JobErrorCode, type JobStatus,
+  newJobStatus, pidAlive, updateJob, type AppVersionRecord, type JobErrorCode, type JobStatus,
 } from '../jobs.ts';
 import type { AppVersionChange } from '../model.ts';
-import { acquireLock, acquireLockHandle, LockError, waitForLoad, type LockHandle } from '../lock.ts';
+import { acquireLock, acquireLockHandle, bootId, LockError, pidNamespace, processStartTime, waitForLoad, type LockHandle } from '../lock.ts';
 import { ariadneHome, confine, ensurePrivateDir, homePath, isSlug, openPrivateExclusive, runsRoot as runsRootOf } from '../paths.ts';
 import { listJobsIn, loadJobIn } from '../read/queue.ts';
 import { readCrawlSetManifest } from '../read/sets.ts';
@@ -45,7 +47,9 @@ import { isJobId, NotFoundError } from '../read/validate.ts';
 import type { Checkpoint } from '../crawler.ts';
 import { APP_VERSION_SCRIPT, normalizeAppVersion } from './app-version.ts';
 import { CrawlModeError } from './frontier.ts';
-import { openProbePage } from './probe-browser.ts';
+import { openProbePage, type ProbePage } from './probe-browser.ts';
+import { boundedStep, PAGE_STEP_GRACE_MS, PAGE_STEP_TIMEOUT_MS, StepCutError, withTimeout } from './browser-process.ts';
+import { ROBOTS_MAX_CRAWL_DELAY_SEC, ROBOTS_TIMEOUT_MS } from './robots.ts';
 import { isSetId, runCrawlSet, type CrawlerHandle, type CrawlSetDeps, type CrawlSetManifest } from './crawl-set.ts';
 import type { QueueJob } from './queue-types.ts';
 
@@ -77,6 +81,14 @@ export const MAX_STALLS = 3;
 export const LOAD_BACKOFF_CAP_MS = 10 * 60_000;
 /** ...but after this long of consecutive load-waiting cycles with no progress, the job fails ('internal', 'no progress under sustained load'). */
 export const LOAD_WAIT_LIMIT_MS = 24 * 3_600_000;
+
+/**
+ * Review round 2 (N2): a cycle whose start-page app version could not be read, where the chunk needs it
+ * (queue.appVersionChange 'refuse' with a previous version, or a member's first chunk), runs no chunk and
+ * waits STALL_BACKOFF_MS x 2^(n-1), at most this long, before the next reading. It never counts as a
+ * stall; queue.appVersionUnknownLimitSec of such readings in a row fail the job.
+ */
+export const VERSION_BACKOFF_CAP_MS = 10 * 60_000;
 
 /** The n-th (from 1) backoff: base x 2^(n-1), at most `cap`. */
 export function backoffMs(n: number, base: number, cap = Number.POSITIVE_INFINITY): number {
@@ -211,6 +223,65 @@ export function addJob(fields: Omit<QueueJob, 'jobVersion' | 'id' | 'createdAt'>
   }
 }
 
+/** The kinds the run queue owns: only its worker ever runs them. */
+function isQueueKind(kind: JobStatus['kind']): boolean {
+  return kind === 'crawl-set-chunk' || kind === 'exemplar-batch';
+}
+
+/**
+ * Dead-page triage review (finding 7a): a running queued-kind job counts as orphaned only once its
+ * heartbeat is this old too. The worker beats every HEARTBEAT_MS (5 s); a pid that looks dead is not
+ * enough on its own, because `queue list` run from another pid namespace (a sandbox or container
+ * sharing ARIADNE_HOME) cannot see the worker's pid at all.
+ */
+export const ORPHAN_HEARTBEAT_SEC = 30;
+
+/**
+ * Dead-page triage (2026-12-03): a queued-kind job that says 'running' although the process it names
+ * is gone. Only the worker runs these jobs, and it writes a final status at the end of every cycle; a
+ * worker that was killed (SIGKILL after a hang) leaves 'running' behind, and `queue list` showed it
+ * running for another 120 s (isCrashed). Now it is marked once its worker is gone (workerSeen) and its
+ * heartbeat (else its start) is older than ORPHAN_HEARTBEAT_SEC.
+ *
+ * Review round 2: a worker that cannot be seen from here (another pid namespace, another boot) is never
+ * marked by this rule, however long it has been quiet (frozen, SIGSTOPped): only isStale's
+ * STALE_HEARTBEAT_SEC (10 minutes) applies to it, as to any job. A pid that is alive here but started
+ * at another time than the worker's is a reused pid, so the worker is gone.
+ */
+export function isOrphaned(s: JobStatus, now = Date.now()): boolean {
+  if (s.state !== 'running' || !isQueueKind(s.kind)) return false;
+  const beat = Date.parse(s.heartbeatAt ?? s.startedAt ?? s.queuedAt);
+  if (Number.isFinite(beat) && now - beat <= ORPHAN_HEARTBEAT_SEC * 1000) return false;
+  return workerSeen(s) === 'gone';
+}
+
+/**
+ * Whether a running job's worker process is alive as seen from this process. With the identity the
+ * worker records (JobStatus.pidBoot, pidStart, pidNs): 'unseen' when this process is in another boot or
+ * pid namespace (the pid means nothing here), else 'alive' only when the pid is alive and started when
+ * the worker's did. A job file without it (older workers): by the pid alone, as before.
+ */
+export function workerSeen(s: Pick<JobStatus, 'pid' | 'pidBoot' | 'pidStart' | 'pidNs'>): 'alive' | 'gone' | 'unseen' {
+  if (typeof s.pidBoot === 'string' && typeof s.pidStart === 'string' && typeof s.pidNs === 'string') {
+    const boot = bootId();
+    const ns = pidNamespace();
+    if (boot === null || ns === null || boot !== s.pidBoot || ns !== s.pidNs) return 'unseen';
+    return pidAlive(s.pid) && processStartTime(s.pid!) === s.pidStart ? 'alive' : 'gone';
+  }
+  return pidAlive(s.pid) ? 'alive' : 'gone';
+}
+
+/** This process's identity as JobStatus records it with its pid (workerSeen). */
+export function workerIdentity(): Pick<JobStatus, 'pid' | 'pidBoot' | 'pidStart' | 'pidNs'> {
+  return { pid: process.pid, pidBoot: bootId(), pidStart: processStartTime(process.pid), pidNs: pidNamespace() };
+}
+
+/** A status as `queue list`, `queue rm` and the worker must see it: a stale or orphaned running job marked failed/crashed first. */
+function reconciled(s: JobStatus): JobStatus {
+  if (isOrphaned(s)) return markCrashed(s, new Date(), `worker process ${s.pid ?? '(none)'} ended without a final status (cycle ${s.cycle})`);
+  return isStale(s) ? markCrashed(s) : s;
+}
+
 /** One row of `queue list`: a job's status and its QueueJob (null when the file is missing or refused). */
 export interface QueueEntry { status: JobStatus; job: QueueJob | null; problem: string | null }
 
@@ -219,8 +290,8 @@ export function listQueue(): QueueEntry[] {
   const home = ariadneHome();
   const out: QueueEntry[] = [];
   for (const s of listJobsIn(home)) {
-    if (s.kind !== 'crawl-set-chunk' && s.kind !== 'exemplar-batch') continue;
-    const status = isStale(s) ? markCrashed(s) : s;
+    if (!isQueueKind(s.kind)) continue;
+    const status = reconciled(s);
     try {
       out.push({ status, job: readQueueJob(status.id), problem: null });
     } catch (e) {
@@ -245,7 +316,7 @@ export class QueueError extends Error {
 export function removeJob(id: string): JobStatus {
   const status = isJobId(id) ? loadJobIn(ariadneHome(), id) : null;
   if (!status || (status.kind !== 'crawl-set-chunk' && status.kind !== 'exemplar-batch')) throw new QueueError('not-found', `No queued job ${JSON.stringify(String(id).slice(0, 80))}`);
-  const current = isStale(status) ? markCrashed(status) : status;
+  const current = reconciled(status);
   if (current.state === 'running') throw new QueueError('running', `Job ${id} is running; cancel it with \`ariadne jobs cancel ${id}\``);
   const final = current.state === 'queued' ? cancelJob(current) : current;
   for (const p of [queueJobPath(id), jobStatusPath(id), jobCancelPath(id), jobLogPath(id), `${jobLogPath(id)}.1`]) rmSync(p, { force: true });
@@ -312,20 +383,71 @@ export function freeBytesAt(path: string): number {
   return Number(st.bavail) * Number(st.bsize);
 }
 
-/** Reads the app version the start page reports, at `vp`, through the read-only probe page (every crawl safety layer, robots.txt, the polite pause). */
+/**
+ * Dead-page triage review (finding 1): the version probe could not be finished, so the version is
+ * unknown (not "the start page reports none"). 'stuck': a probe step did not settle within its bound
+ * (a start page whose renderer never yields answers no evaluate); 'stopped': the worker gave up on it
+ * (a cancel, a signal, a disk floor), polled every STOP_POLL_MS (boundedStep, src/crawl/browser-process.ts).
+ */
+export class ProbeCutError extends StepCutError {}
+/** How long a probe browser may take to close after a cut before its process is killed. */
+const PROBE_CUT_CLOSE_WAIT_MS = 5_000;
+
+/**
+ * Reads the app version the start page reports, at `vp`, through the read-only probe page (every crawl
+ * safety layer, robots.txt, the polite pause). Null: the start page reports none, or `giveUp` held
+ * during the host-load wait.
+ *
+ * Every step (opening the probe, loading the start page, the load wait, the version read, the close)
+ * is raced against a bound and against `giveUp`, polled every STOP_POLL_MS (boundedStep): a start page that
+ * never settles can no longer hold a queue cycle, and a cancel or SIGTERM ends it within a second. A
+ * cut throws ProbeCutError (the version is unknown) after the probe browser is closed, or its process
+ * killed (src/crawl/browser-process.ts). What queue.appVersionChange does with an unknown version is
+ * the chunk handler's (crawlSetChunkHandler). `stepMs` overrides PAGE_STEP_TIMEOUT_MS (tests).
+ */
 export async function probeAppVersion(
   cfg: CrawlConfig, vp: Pick<ResolvedViewport, 'width' | 'height'>, log: (m: string) => void = () => {}, giveUp: () => boolean = () => false,
+  opts: { stepMs?: number } = {},
 ): Promise<string | null> {
   // D4: the probe is a page load like any other, so it waits for the host load first (maxLoadAvg).
   if (!(await waitForLoad(cfg.politeness, log, undefined, giveUp))) return null;
-  // startUrlAsRoot: the version is read from the page the crawl's root() will load, redirects included.
-  const probe = await openProbePage(cfg, { url: cfg.startUrl, viewport: { width: vp.width, height: vp.height }, startUrlAsRoot: true, log });
+  const stepMs = opts.stepMs ?? PAGE_STEP_TIMEOUT_MS;
+  const pol = cfg.politeness;
+  /** One probe step: `run()`, or ProbeCutError when `ms` pass or the worker gives up first (boundedStep). A step that lost is left running; the probe is closed after it. */
+  const step = <T>(what: string, run: () => Promise<T>, ms: number): Promise<T> => boundedStep(what, run, ms, giveUp, (why, message) => new ProbeCutError(why, why === 'stuck'
+    ? message.replace(/^the /, "the app version probe's ")
+    : message.replace(/^stopped (before|during) the /, 'the app version probe was stopped $1 the ')));
+  // Aborted when the open is given up on: the probe browser is closed then, or its process killed.
+  const abandon = new AbortController();
+  let probe: ProbePage | null = null;
+  let opening: Promise<ProbePage> | null = null;
   try {
-    await probe.goto(cfg.startUrl);
-    await probe.page.waitForLoadState('load', { timeout: cfg.politeness.settleTimeoutMs }).catch(() => {});
-    return normalizeAppVersion(await probe.page.evaluate(APP_VERSION_SCRIPT));
+    // startUrlAsRoot: the version is read from the page the crawl's root() will load, redirects included.
+    // handleSignals false: this worker owns SIGINT/SIGTERM (giveUp), and closes the probe itself.
+    probe = await step('open', () => (opening = openProbePage(cfg, {
+      url: cfg.startUrl, viewport: { width: vp.width, height: vp.height }, startUrlAsRoot: true, log, signal: abandon.signal, handleSignals: false,
+    })), stepMs);
+    const page = probe;
+    // The goto's own waits: robots.txt (its fetch timeout, after a polite pause), the pause before the
+    // load (up to the Crawl-delay cap), then the navigation. The host load was waited for just above.
+    const pauseMs = Math.max(pol.actionDelayMs, ROBOTS_MAX_CRAWL_DELAY_SEC * 1000);
+    // Review round 2 (N2): the start page is loaded as the crawler loads it (Crawler.startPageVersion):
+    // to 'domcontentloaded', then a `load` wait of settleTimeoutMs that may fail. A page whose `load` came
+    // late (a slow image, a long poll) failed every probe while the crawl itself ran.
+    await step('start page load', () => page.goto(cfg.startUrl, { hostLoadWait: false, waitUntil: 'domcontentloaded' }), 2 * pauseMs + ROBOTS_TIMEOUT_MS + pol.navigationTimeoutMs + PAGE_STEP_GRACE_MS);
+    await step('load wait', () => page.page.waitForLoadState('load', { timeout: pol.settleTimeoutMs }).catch(() => {}), pol.settleTimeoutMs + PAGE_STEP_GRACE_MS);
+    return normalizeAppVersion(await step('version read', () => page.page.evaluate(APP_VERSION_SCRIPT), stepMs));
+  } catch (e) {
+    if (e instanceof ProbeCutError) log(`app version probe: ${e.message}; the version is unknown`);
+    throw e;
   } finally {
-    await probe.close();
+    abandon.abort();
+    // A probe that was cut may be wedged: its close is not waited for long (closeBrowserBounded kills
+    // it). An open that was cut is closed by the abort; it is waited for (bounded) so that no probe
+    // browser outlives this call.
+    const opened = probe as ProbePage | null;
+    if (opened !== null) await opened.close(PROBE_CUT_CLOSE_WAIT_MS);
+    else if (opening !== null) await withTimeout((opening as Promise<ProbePage>).then((p) => p.close(PROBE_CUT_CLOSE_WAIT_MS), () => {}), 3 * PROBE_CUT_CLOSE_WAIT_MS, undefined);
   }
 }
 
@@ -364,6 +486,8 @@ export interface QueueContext extends WorkerContext {
   loadBackoffCapMs: number;
   /** The absolute limit of consecutive load waits without progress (LOAD_WAIT_LIMIT_MS). */
   loadWaitLimitMs: number;
+  /** The cap of the backoff after an app version that could not be read (VERSION_BACKOFF_CAP_MS). */
+  versionBackoffCapMs: number;
   /** The host load reader (1-minute load average). */
   load: () => number;
   stopReason(): StopReason | null;
@@ -397,6 +521,7 @@ export interface WorkerOptions {
   stallBackoffMs?: number;
   loadBackoffCapMs?: number;
   loadWaitLimitMs?: number;
+  versionBackoffCapMs?: number;
   /** The host load reader the worker waits on before taking the lock (default: the 1-minute load average). */
   load?: () => number;
 }
@@ -462,26 +587,46 @@ export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
     stopCurrent('signal');
   };
   if (o.handleSignals) {
+    // SIGHUP too (dead-page triage review): the crawler's browser no longer closes itself on any of
+    // them (handleSIGHUP false), so the worker stops the cycle resumably and the crawler closes it.
     process.on('SIGINT', onSignal);
     process.on('SIGTERM', onSignal);
+    process.on('SIGHUP', onSignal);
   }
   o.signal?.addEventListener('abort', onSignal);
   if (o.signal?.aborted) signalled = true;
   try {
-    for (const s of listJobsIn(home)) if (isStale(s)) markCrashed(s); // SEC MIN-2 / C9 crash rule, at worker start
+    // SEC MIN-2 / C9 crash rule, at worker start. This worker holds worker.lock, so no other worker
+    // runs: a queued-kind job that says 'running' was left by a worker that died (dead-page triage),
+    // whatever its heartbeat or its pid (a reused pid looks alive). It is marked failed/crashed now.
+    for (const s of listJobsIn(home)) {
+      if (s.state === 'running' && isQueueKind(s.kind) && s.pid !== process.pid) {
+        const marked = markCrashed(s, new Date(), `worker process ${s.pid ?? '(none)'} ended without a final status (cycle ${s.cycle}); found when a worker started`);
+        log(`job ${s.id}: ${marked.error!.message}; marked failed`);
+      } else if (isStale(s)) markCrashed(s);
+    }
     for (;;) {
       if (signalled) break;
       if (o.maxCycles !== undefined && result.cycles.length >= o.maxCycles) break;
-      const statuses = listJobsIn(home).map((s) => (isStale(s) ? markCrashed(s) : s));
+      const statuses = listJobsIn(home).map(reconciled);
       const now = Date.now();
       const next = pickNext(statuses, undefined, now);
       if (next === null) {
         // Jobs waiting out a stall backoff: wait for the first (a non-watch worker too: they are queued).
-        const waits = statuses.filter((s) => s.state === 'queued' && HANDLERS.has(s.kind as QueueJob['kind']) && backingOff(s, now))
-          .map((s) => Date.parse(s.backoff!.notBefore) - now);
+        const backing = statuses.filter((s) => s.state === 'queued' && HANDLERS.has(s.kind as QueueJob['kind']) && backingOff(s, now));
+        const waits = backing.map((s) => Date.parse(s.backoff!.notBefore) - now);
         if (!o.watch && waits.length === 0) break;
         const poll = o.pollMs ?? WATCH_POLL_MS;
-        await sleep(waits.length > 0 ? (o.watch ? Math.min(poll, ...waits) : Math.min(...waits)) : poll, () => signalled);
+        // Review round 2 (N2): a backoff can be 10 minutes long. A job cancelled (or removed) while the
+        // worker waits for it ends the wait, checked about once a second, so the worker does not sleep
+        // out a backoff nobody waits for any more.
+        let checked = Date.now();
+        const gone = (): boolean => {
+          if (Date.now() - checked < 1000) return false;
+          checked = Date.now();
+          return backing.some((s) => cancelRequested(s.id) || loadJobIn(home, s.id)?.state !== 'queued');
+        };
+        await sleep(waits.length > 0 ? (o.watch ? Math.min(poll, ...waits) : Math.min(...waits)) : poll, () => signalled || (backing.length > 0 && gone()));
         continue;
       }
       const outcome = await runCycle(next);
@@ -498,6 +643,7 @@ export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
     if (o.handleSignals) {
       process.off('SIGINT', onSignal);
       process.off('SIGTERM', onSignal);
+      process.off('SIGHUP', onSignal);
     }
     releaseWorker();
   }
@@ -575,7 +721,7 @@ export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
       let timer: ReturnType<typeof setInterval> | null = null;
       let final: JobStatus;
       try {
-        updateJob(id, { state: 'running', pid: process.pid, startedAt: iso(), heartbeatAt: iso(), finishedAt: null, exitCode: null, error: null, progress: { phase: 'crawl', done: 0, total: null } });
+        updateJob(id, { state: 'running', ...workerIdentity(), startedAt: iso(), heartbeatAt: iso(), finishedAt: null, exitCode: null, error: null, progress: { phase: 'crawl', done: 0, total: null } });
         line(`cycle ${cycle} started (pid ${process.pid})`);
         log(`job ${id}: cycle ${cycle}`);
         const pollCancel = (): void => {
@@ -616,6 +762,7 @@ export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
           stallBackoffMs: o.stallBackoffMs ?? STALL_BACKOFF_MS,
           loadBackoffCapMs: o.loadBackoffCapMs ?? LOAD_BACKOFF_CAP_MS,
           loadWaitLimitMs: o.loadWaitLimitMs ?? LOAD_WAIT_LIMIT_MS,
+          versionBackoffCapMs: o.versionBackoffCapMs ?? VERSION_BACKOFF_CAP_MS,
           load,
           stopReason: () => cur.reason,
           deps: o.deps ?? {},
@@ -657,11 +804,16 @@ export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
       } else if (final.state === 'queued') {
         // Re-queue: a new status cycle at the FIFO tail (round-robin), same job id.
         written = updateJob(id, { ...base, state: 'queued', cycle: cycle + 1, queuedAt: now, startedAt: null, finishedAt: null, exitCode: null, error: null });
-        line(`cycle ${cycle} done; re-queued as cycle ${cycle + 1}${written.backoff ? ` (no progress ${written.backoff.stalls}x: not before ${written.backoff.notBefore})` : ''}`);
+        const b = written.backoff;
+        const why = !b ? '' : b.waitingFor ? ` (${b.waitingFor}: not before ${b.notBefore})` : ` (no progress ${b.stalls}x: not before ${b.notBefore})`;
+        line(`cycle ${cycle} done; re-queued as cycle ${cycle + 1}${why}`);
       } else {
         written = updateJob(id, { ...base, state: final.state, finishedAt: now, exitCode: final.state === 'done' ? 0 : final.exitCode ?? 1, error: final.error });
         line(`cycle ${cycle} done; job ${final.state}${final.error ? ` (${final.error.code}: ${final.error.message})` : ''}`);
       }
+      // Dead-page triage: the worker log says when a job ends badly, not only the job's own log.
+      if (written.state === 'failed') log(`job ${id}: cycle ${cycle} failed (${written.error?.code ?? 'internal'}): ${written.error?.message ?? 'no message'}`);
+      else if (written.state === 'cancelled') log(`job ${id}: cycle ${cycle} cancelled`);
       result.cycles.push({ id, cycle, member: written.member, state: written.state });
       return 'ran';
     } catch (e) {
@@ -732,13 +884,13 @@ export const crawlSetChunkHandler: QueueHandler = {
   },
   async run(job, ctx) {
     const { args, cfg, manifest } = ctx.prepared.data as ChunkPrep;
-    const status = ctx.status;
-    const member = nextMember(manifest, status.member);
+    const member = nextMember(manifest, ctx.status.member);
     if (member === null) {
       ctx.log('every member is finished; nothing to run');
-      return { ...status, state: 'done', error: null };
+      return { ...ctx.status, state: 'done', error: null };
     }
     const root = ctx.runsRoot;
+    let status = ctx.status;
     const m = manifest.members.find((x) => x.viewportName === member)!;
     const vp = manifest.viewports.find((v) => v.name === member)!;
     const before = memberCheckpoint(root, m.snapshotId);
@@ -748,14 +900,55 @@ export const crawlSetChunkHandler: QueueHandler = {
     // t-031: the app version this chunk will see, against the member's previous chunk.
     const record: AppVersionRecord = structuredClone(status.appVersion ?? { members: {}, change: null });
     let seen: string | null = null;
+    /** Why the version could not be read (the probe failed or was cut), or null: it was read (null then means the page reports none). */
+    let unread: string | null = null;
     try {
       seen = await ctx.detectAppVersion(cfg, vp, ctx.log);
     } catch (e) {
-      ctx.log(`app version of ${member}: not read (${(e as Error).message.split('\n')[0]})`);
+      unread = (e as Error).message.split('\n')[0];
+      ctx.log(`app version of ${member}: not read (${unread})`);
     }
+    // A probe cut by a cancel, a signal or a disk floor: nothing more is decided here.
+    if (unread !== null && ctx.shouldStop()) return { ...status, member, appVersion: record };
     const prev = Object.hasOwn(record.members, member) ? record.members[member]
       : args.appVersion === undefined ? before?.graph?.snapshot?.appVersion ?? null : null;
     ctx.log(`cycle ${status.cycle} member ${member}: app version ${seen ?? 'unknown'}${prev !== null && prev !== undefined ? ` (previous chunk: ${prev})` : ''}`);
+    // Review round 2 (N2, and the planner's ruling on N7): the chunk needs the version under 'refuse'
+    // once a previous chunk recorded one (an unknown version is never taken as unchanged), and on the
+    // member's first chunk in either mode (a start page that cannot be read now is the page that chunk
+    // would start from). Then a version that could not be read runs no chunk: the job waits on a counter
+    // of its own, never a stall (a late `load`, a short outage or a deploy window is not "no progress"),
+    // with a capped backoff, and fails only after queue.appVersionUnknownLimitSec of it.
+    const firstChunk = (before?.graph?.states?.length ?? 0) === 0;
+    const refuseGate = prev != null && cfg.queue.appVersionChange === 'refuse';
+    if (unread !== null && (refuseGate || firstChunk)) {
+      const b = status.backoff;
+      const waits = (b?.versionWaits ?? 0) + 1;
+      const since = b?.versionWaitSince ?? new Date().toISOString();
+      const elapsedMs = Math.max(0, Date.now() - Date.parse(since));
+      const limitSec = cfg.queue.appVersionUnknownLimitSec;
+      const needs = refuseGate ? 'queue.appVersionChange is "refuse"' : "it is the member's first chunk";
+      const keep = { stalls: b?.stalls ?? 0, ...(b?.loadWaits ? { loadWaits: b.loadWaits } : {}), ...(b?.loadWaitSince ? { loadWaitSince: b.loadWaitSince } : {}) };
+      if (elapsedMs >= limitSec * 1000) {
+        const message = `start page unreadable: the app version of member ${member} could not be read for ${durationText(elapsedMs)} (${waits} readings in a row since ${since}; queue.appVersionUnknownLimitSec is ${limitSec}); ${needs}, so no chunk ran. Last reading: ${unread}`;
+        ctx.log(`${message}; job failed`);
+        return { ...status, member: status.member, appVersion: record, state: 'failed', exitCode: 1, error: { code: 'internal', message }, backoff: { ...keep, versionWaits: waits, versionWaitSince: since, notBefore: new Date().toISOString() } };
+      }
+      const wait = backoffMs(waits, ctx.stallBackoffMs, ctx.versionBackoffCapMs);
+      const notBefore = new Date(Date.now() + wait).toISOString();
+      ctx.log(`app version of member ${member} could not be read (${unread}); ${needs}: chunk not run; waiting ${durationText(wait)}, next reading at ${notBefore} (reading ${waits} in a row, unreadable for ${durationText(elapsedMs)} of the ${durationText(limitSec * 1000)} limit)`);
+      return {
+        ...status, member: status.member, appVersion: record, state: 'queued', error: null, exitCode: null,
+        backoff: { ...keep, versionWaits: waits, versionWaitSince: since, notBefore, waitingFor: `waiting for the app version of member ${member} (unreadable ${waits}x since ${since})` },
+      };
+    }
+    // A chunk runs: a run of unknown versions is over (a reading that worked, or one this chunk does not need).
+    if (status.backoff?.versionWaits !== undefined) {
+      const { versionWaits: _w, versionWaitSince: _s, waitingFor: _f, ...rest } = status.backoff;
+      status = { ...status, backoff: rest.stalls > 0 || rest.loadWaits ? rest : null };
+      ctx.updateStatus({ backoff: status.backoff });
+      ctx.log(`app version of member ${member}: read again after ${_w} failed reading${_w === 1 ? '' : 's'} in a row`);
+    }
     record.members[member] = seen ?? prev ?? null;
     if (seen !== null && prev != null && seen !== prev) {
       const refused = cfg.queue.appVersionChange === 'refuse';
@@ -919,6 +1112,14 @@ export const crawlSetChunkHandler: QueueHandler = {
     return { ...status, ...common, state: more ? 'queued' : 'done', error: null, exitCode: more ? null : 0, backoff: null };
   },
 };
+
+/** A duration for a log line: `45 s`, `12 min`, `3.5 h`. */
+function durationText(ms: number): string {
+  const sec = ms / 1000;
+  if (sec < 120) return `${Math.round(sec)} s`;
+  if (sec < 7200) return `${Math.round(sec / 60)} min`;
+  return `${Math.round(sec / 360) / 10} h`;
+}
 
 /**
  * Whether a cycle without progress was held up by the host load rather than the target. Either signal

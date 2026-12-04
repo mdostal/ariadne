@@ -276,6 +276,72 @@ Planner ruling (same day): the name rule is kept off ordinary first presses, whe
 changes between the collect and the press would cost the control, and on retries, repeats and replays
 names are compared without their numbers ("Inbox (3)" is "Inbox (12)"). The risk check stays on
 every press.
+Dead-page triage (2026-12-03): a full-mode tablet session hung for good on flayr's /docs/ai-assistants.
+The page's renderer was gone, and the crawler waited on the screenshot's mask check, a raw DevTools
+send (DOM.getDocument) that never answers once its renderer is dead; every Playwright page call
+settles then ("Target crashed"), but a CDP session send does not. Stop, cancel and the session limit
+were flags read between steps, and the worker's own SIGTERM handler only asked for a stop, so none of
+them ended it. Every page call is now raced against the page dying, a bound (its own timeout plus
+15 s, or 60 s) and a stop; a page that dies (`crashed`), closes by itself while the browser is up
+(`closed`, which amends "a closed page stays an error" above), or wedges (`stuck`) is a page timeout
+with that `cause`, so the t-042 rules apply: the state is kept or stays queued, a fresh page is
+opened, 3 attempts then given up. A fresh page that does not open ends the session `interrupted`
+(resumable, nothing charged). A stop or the session limit during a step cuts it within 250 ms. The
+queue marks a job left `running` by a dead worker failed when a worker starts or the queue is
+listed, and logs a line for every failed cycle. SIGTERM still re-queues the job (resumable, as
+decided for the run queue): it ends `queued`, never `running`.
+Review of that change (same day, NEEDS_FIXES), amended: (1) the queue's pre-chunk version probe had
+no bound and ignored a cancel (a start page that never yields hung the worker with a fresh heartbeat):
+every probe step is now raced against its bound and the worker's stop, and a cut probe is a version
+that could not be read. Under `queue.appVersionChange: "refuse"`, with a previous version to compare,
+such a chunk is not run and the job backs off like a cycle without progress (3 in a row fail it,
+`internal`); under `warn` the chunk runs and the crawler compares what its pages report. A start page
+that reports no version is unchanged: nothing to compare. (2) The browser is launched without
+Playwright's own SIGINT/SIGTERM/SIGHUP handlers (they closed the browser under the step in flight and
+the page's close was recorded as `cause: "closed"`); the crawler, `runCrawlSet` and the queue worker
+take SIGHUP like SIGTERM, and a page that fails while a stop is due records nothing. A process killed
+outright takes its browser with it (Chromium exits when its DevTools pipe closes), checked per signal.
+(3) The 16000 px "very tall text" rule is gone: it could not be reproduced inside the crawler (27,000
+to 60,000 px pages shot in 1.4 to 4 s) and cut most of the image off pages that shot fine. Every page
+is shot full page; only a shot that times out gets a viewport-height shot after it, with a note
+(graph-schema.md, "Full-page timeout"). (4) The session-end version check runs on a fresh page when
+the limit cut a step, instead of being skipped. (5) A browser that does not close within 30 s has its
+process killed by the pid it reported (still this process's child), and that is logged. (6) "No page
+call outside a bound" is checked by test/unbounded-calls.ts, which parses src/ with the TypeScript
+checker; each Playwright call that returns a promise must be inside a bounding helper, a handler,
+`void`, or carry an `unbounded-ok:` reason. (7a) `queue list` marks a running job orphaned only when
+its pid is dead here and its heartbeat is over 30 s old (`ORPHAN_HEARTBEAT_SEC`): from another pid
+namespace a live worker's pid looks dead.
+Round 2 of that review (2026-12-04, NEEDS_FIXES), amended: (N1) the viewport-height shot after a full-page
+timeout used to run in the renderer that had just timed out; on a page that really grinds it timed out
+too and the state was stored with no `screenshot` key, which broke `graph.sqlite` at every session end and
+resume, for good. Now `screenshot` is an image or null at every layer (the capture, `graph.sqlite`
+storing a missing value as NULL, a checkpoint loaded with a missing one), and (N3) the second shot is
+taken in the fresh page the crawler opens after the timeout, with the state's URL loaded again and only
+when it shows the same state; the note says what happened. Its cost per grinding state is in
+graph-schema.md ("What a grinding page costs a chunk"). (N2) Under `queue.appVersionChange: "refuse"`, a
+version that cannot be read no longer counts as a stall (3 of which failed the job in 3 to 5 minutes
+for a late `load` event or a short outage): the probe loads the start page as the crawler does
+(`domcontentloaded`, then an optional `load` wait), and an unread version has its own counter, a backoff
+of 60 s doubling to at most 10 minutes, and a limit in time, `queue.appVersionUnknownLimitSec` (default
+4 hours), after which the job fails `internal` with "start page unreadable: ..." (JobErrorCode gains no
+member, as for the disk floor). The planner ruled on N7 that a start page that cannot be read on a
+member's first chunk is handled the same way, in either mode, rather than failing the job after about 2
+minutes in the crawler's first collect. (N4) The unbounded-call scanner checks the modules a session or
+a queue cycle can load (their import closure) instead of exempting two files, flags indirect uses of
+Playwright methods (`.bind`/`.call`/`.apply`, assignment, `page['evaluate']`), closures run outside the
+guard they were made in and promises that wait on a Playwright event, stops a function's justification
+at nested functions, and checks every caller of a function justified as a whole; its own fixtures hold
+the eight calls the review added (test/unbounded-calls.test.ts). (Round-1 point 4) A running job records
+its worker's boot id, pid start time and pid namespace: a reused pid is no longer taken for the worker,
+and a worker in another namespace or boot, which cannot be seen from here, is left to the 10-minute
+stale rule however long it is quiet. (N6) A state a stop drops while it is being added leaves no image.
+For code that runs a browser inside a queue cycle (the sign-in branch builds on this),
+src/crawl/browser-process.ts exports `launchChromium` / `OWN_SIGNALS` (Playwright's signal handlers off,
+as the crawler and the probe launch), `stopCheck` (a stop check to run before a long step, throwing
+`StepCutError('stopped')`) and `boundedStep` (a step raced against its time limit and a stop, which the
+scanner treats as a bound), next to `withTimeout`. `openProbePage`'s justification holds only while every
+caller bounds the open, so a new unbounded caller is flagged by the scanner.
 
 **Amended 2026-11-23 (measure jobs, ui-measure-action).** Measure registers a job and never locks.
 `ariadne measure --background` writes a `kind: 'measure'` JobStatus in `ARIADNE_HOME/jobs` and runs
