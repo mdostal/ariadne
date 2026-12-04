@@ -22,6 +22,7 @@ import { connect as netConnect, isIP, type Socket } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
 import type { WebSocketRoute } from 'playwright';
 import type { WebSocketAllowAction, WebSocketRule } from '../config.ts';
+import { withTimeout } from './browser-process.ts';
 import { isPrivateAddress } from './unrouted.ts';
 
 /** How long the upstream may take to open before the relay gives up (close 1011 to the page). */
@@ -291,8 +292,16 @@ export interface RelayHandle {
  */
 export class RelayRegistry {
   private relays = new Set<RelayHandle>();
-  add(h: RelayHandle): void {
+  private shut = false;
+  /** Joins `h`; false (nothing joined) once closeAll ran: the session's relays are over for good. */
+  add(h: RelayHandle): boolean {
+    if (this.shut) return false;
     this.relays.add(h);
+    return true;
+  }
+  /** True once closeAll ran (the session ended, or its context or browser went away). */
+  get closed(): boolean {
+    return this.shut;
   }
   delete(h: RelayHandle): void {
     this.relays.delete(h);
@@ -308,8 +317,9 @@ export class RelayRegistry {
     }
     return n;
   }
-  /** Closes every relay. Returns how many were open. */
+  /** Closes every relay, and refuses any later one. Returns how many were open. */
   closeAll(why: string): number {
+    this.shut = true;
     let n = 0;
     for (const h of [...this.relays]) {
       if (h.open) n++;
@@ -357,7 +367,23 @@ function sendableCode(code: number | undefined): number {
  */
 export async function relaySocket(ws: WebSocketRoute, o: RelayOptions): Promise<RelayHandle | null> {
   const url = ws.url();
-  const target = await checkRelayTarget(url, { loopbackCrawl: o.loopbackCrawl, resolve: o.resolve });
+  const connectMs = o.connectTimeoutMs ?? RELAY_CONNECT_TIMEOUT_MS;
+  // Hang-fix rebase (review 3, F8: the scanner does not see node-side waits): the relay is in the
+  // registry before its one await, so a page close, a navigation or the session's end during the DNS
+  // lookup cancels it; the lookup is bounded by the connect timeout; and a relay cancelled meanwhile
+  // never opens its upstream connection (nothing would close it afterwards).
+  let cancelled = false;
+  const waiting: RelayHandle = { url, owner: o.owner ?? ws, open: false, close: () => { cancelled = true; } };
+  if (o.registry && !o.registry.add(waiting)) cancelled = true;
+  const target = cancelled ? { refusal: 'the session\'s relays are closed' } as RelayTarget
+    : await withTimeout(checkRelayTarget(url, { loopbackCrawl: o.loopbackCrawl, resolve: o.resolve }), connectMs, { refusal: `the address of ${url.replace(/^wss?:\/\/([^/:]+).*$/, '$1')} was not found within ${Math.round(connectMs / 1000)} s` } as RelayTarget);
+  o.registry?.delete(waiting);
+  if (cancelled || o.registry?.closed) {
+    o.counts.closed++;
+    o.log(`  ws: ${url} not relayed (its page or the session closed while the relay was being set up); closed`);
+    void ws.close({ code: 1001, reason: 'closed by the crawler' }).catch(() => {});
+    return null;
+  }
   const pinned = target.refusal === null && !o.WebSocketImpl ? pinnedDispatcher(target.addresses[0]) : null;
   const refusal = target.refusal ?? (pinned === null && !o.WebSocketImpl ? 'no pinned connection available (Node\'s undici Agent was not found)' : null);
   if (refusal !== null) {
@@ -406,9 +432,9 @@ export async function relaySocket(ws: WebSocketRoute, o: RelayOptions): Promise<
   o.registry?.add(handle);
   const connectTimer = setTimeout(() => {
     if (upOpen || closed) return;
-    o.log(`  ws: ${new URL(url).host} did not open within ${Math.round((o.connectTimeoutMs ?? RELAY_CONNECT_TIMEOUT_MS) / 1000)} s; closed`);
+    o.log(`  ws: ${new URL(url).host} did not open within ${Math.round(connectMs / 1000)} s; closed`);
     closeBoth(1000, 1011, 'relay connect timeout');
-  }, o.connectTimeoutMs ?? RELAY_CONNECT_TIMEOUT_MS);
+  }, connectMs);
   connectTimer.unref?.();
   server.addEventListener('open', () => {
     if (closed) return;

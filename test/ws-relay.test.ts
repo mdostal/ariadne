@@ -417,6 +417,47 @@ test('review, finding 10: the relay connects to the address it checked, not to a
   }
 });
 
+test('hang-fix rebase (review 3, F8): a relay whose page or session closes during its DNS lookup never connects upstream; a lookup that never answers is given up at the connect bound', async () => {
+  const srv = await silentServer();
+  try {
+    const url = `ws://slow-dns.invalid:${srv.port}/api/sync`;
+    // The session ends (closeAll) while the name is being looked up.
+    let answer: (a: string[]) => void = () => {};
+    const f = fakeRoute(url);
+    const reg = new RelayRegistry();
+    const c = counts();
+    const p = relaySocket(f.route, relayOpts({ resolve: () => new Promise<string[]>((r) => { answer = r; }), registry: reg, owner: {}, counts: c }));
+    assert.equal(reg.closeAll('the session ended'), 0, 'a relay still looking up its name is not open');
+    answer(['127.0.0.1']);
+    assert.equal(await p, null);
+    assert.deepEqual(f.closes, [{ code: 1001, reason: 'closed by the crawler' }]);
+    assert.deepEqual([c.relayed, c.closed], [0, 1]);
+    // Its page closes (or navigates) during the lookup: the same.
+    const owner = {};
+    const reg2 = new RelayRegistry();
+    const g = fakeRoute(url);
+    const p2 = relaySocket(g.route, relayOpts({ resolve: () => new Promise<string[]>((r) => { answer = r; }), registry: reg2, owner }));
+    reg2.closeOwner(owner, 'the page closed');
+    answer(['127.0.0.1']);
+    assert.equal(await p2, null);
+    // A later relay of a closed registry is refused without a lookup.
+    let looked = 0;
+    assert.equal(await relaySocket(fakeRoute(url).route, relayOpts({ resolve: async () => { looked++; return ['127.0.0.1']; }, registry: reg })), null);
+    assert.equal(looked, 0);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(srv.open(), 0, 'no upstream connection was opened');
+    // A lookup that never answers: refused at the connect bound, the page socket closed (1008).
+    const h = fakeRoute(url);
+    const t0 = Date.now();
+    assert.equal(await relaySocket(h.route, relayOpts({ resolve: () => new Promise<string[]>(() => {}), connectTimeoutMs: 400, registry: new RelayRegistry(), owner: {} })), null);
+    assert.ok(Date.now() - t0 < 2000, `given up after ${Date.now() - t0} ms`);
+    assert.deepEqual(h.closes, [{ code: 1008, reason: 'blocked by the crawler' }]);
+    assert.equal(srv.open(), 0);
+  } finally {
+    await srv.close();
+  }
+});
+
 test('safety.webSocketAllowActions in a crawl: the listed action reaches the server, counted and logged by name; everything else on the page is dropped', async () => {
   const framesBefore = app.wsFrames.length;
   const lines: string[] = [];
