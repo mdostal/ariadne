@@ -317,3 +317,26 @@ test('hang-fix rebase: a full-page shot that times out gets its viewport-height 
   assert.equal(og.afterCapture, graph.states.length, 'each read again after its capture, in the fresh page');
   assert.equal(og.afterCaptureNoPage ?? 0, 0);
 });
+
+test('hang-fix rebase (round-3 F10): a viewport-height shot\'s reload in a fresh page that comes back signed out gives no image: the state is not recorded and the session stops "signed out:"', { timeout: 180_000 }, async () => {
+  const lines: string[] = [];
+  let cleared = 0;
+  const { graph, runDir } = await crawl({
+    config: cfgFor('/g/', { orgGuard: ATT, screenshots: true }), viewport: 'desktop', log: (m) => lines.push(m), captureTimeoutMs: 1,
+    testHooks: {
+      // Runs as the timed-out page is replaced (the first fresh page): the session cookie goes, so the
+      // reload of the state in the fresh page loads signed out.
+      'page-open': async (replaced) => {
+        if (cleared++ === 0) await replaced.context().clearCookies();
+      },
+    },
+  });
+  const log = lines.join('\n');
+  assert.equal(cleared >= 1, true, log);
+  assert.equal(graph.snapshot.status, 'interrupted', `${graph.snapshot.stopReason}\n${log}`);
+  assert.match(graph.snapshot.stopReason ?? '', /^signed out: /, log);
+  assert.equal(graph.states.length, 0, 'the start page was not recorded from the signed-out reload');
+  const shots = (() => { try { return readdirSync(join(runDir, 'screens')); } catch { return []; } })();
+  assert.deepEqual(shots, [], `no image: ${shots.join(', ')}`);
+  assert.equal(memberRefusal(graph.snapshot.status, graph.snapshot.stopReason), null, 'the queue signs in again');
+});

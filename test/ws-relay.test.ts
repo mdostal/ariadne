@@ -137,7 +137,7 @@ test('relayTargetRefusal: wss on 443 to public addresses only; loopback only in 
   assert.equal(await relayTargetRefusal('ws://127.0.0.1:9/', { loopbackCrawl: true }), null);
 });
 
-function cfgFor(rules: { url: string; allowTypes: string[] }[], maxStates = 1): CrawlConfig {
+function cfgFor(rules: { url: string; allowTypes: string[] }[], maxStates = 1, screenshots = false): CrawlConfig {
   const outDir = mkdtempSync(join(tmpdir(), 'ariadne-ws-'));
   made.push(outDir);
   return buildConfig({
@@ -146,7 +146,7 @@ function cfgFor(rules: { url: string; allowTypes: string[] }[], maxStates = 1): 
     budget: { maxStates, maxDepth: 2, timeLimitSec: 120, perRouteCap: 2, maxActionsPerState: 2, maxSelectOptions: 1 },
     politeness: { actionDelayMs: 250, settleTimeoutMs: 1500, navigationTimeoutMs: 10_000, maxLoadAvg: 0, loadWaitSec: 1 },
     safety: { webSocketBlock: rules },
-    screenshots: false,
+    screenshots,
     outDir,
   } as Parameters<typeof buildConfig>[0]);
 }
@@ -440,4 +440,25 @@ test('safety.webSocketAllowActions in a crawl: the listed action reaches the ser
   assert.match(log, new RegExp(`^ {4}ws frame dropped: Action billing:charge on 127\\.0\\.0\\.1:\\d+ ${n}$`, 'm'));
   assert.equal(graph.snapshot.webSockets?.framesSent, 2 * n);
   assert.equal(graph.snapshot.webSockets?.framesDropped, 4 * n);
+});
+
+test('hang-fix rebase (round-3 F10): the viewport-height shot\'s reload in a fresh page goes through the relay like any page: only the named socket connects, only safe frames reach the server', { timeout: 120_000 }, async () => {
+  const upBefore = app.wsUpgrades.length;
+  const framesBefore = app.wsFrames.length;
+  const lines: string[] = [];
+  // captureTimeoutMs 1: the full-page shot times out, and the state is loaded again in a fresh page.
+  const { graph } = await crawl({ config: cfgFor([RULE], 1, true), viewport: 'desktop', log: (m) => lines.push(m), captureTimeoutMs: 1 });
+  const log = lines.join('\n');
+  assert.equal(graph.states.length, 1, log);
+  assert.match(graph.states[0].screenshotNote ?? '', /^shot at viewport height in a fresh page: /, log);
+  assert.ok(log.includes('~ fresh page (after a screenshot timeout)'), log);
+  const ups = app.wsUpgrades.slice(upBefore).map((h) => h.path);
+  assert.ok(ups.every((p) => p === '/api/sync'), `only the named socket connects: ${ups}`);
+  const ws = graph.snapshot.webSockets!;
+  assert.ok(ws.relayed >= 2, `the first load and the reload in the fresh page are both relayed: ${JSON.stringify(ws)}\n${log}`);
+  assert.equal(ws.framesDropped, 5 * ws.relayed, 'every relayed socket, the fresh page\'s too, dropped its unsafe frames');
+  const all = app.wsFrames.slice(framesBefore);
+  assert.ok(!all.some((f) => f.opcode === 2), 'no binary frame reached the server');
+  const types = all.filter((f) => f.opcode === 1).map((f) => (JSON.parse(f.data) as { type: string }).type);
+  assert.ok(types.every((t) => t === 'Connect' || t === 'ModifyQuerySet'), `only safe frames reached the server: ${types}`);
 });
