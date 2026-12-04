@@ -1,5 +1,6 @@
 // Story calibration-run: judge-session.ts's set mode and index (walk) mode, the injection checks, the model-version
-// stop with its one re-judge, and the calibration table (scripts/ui-quality/calibration.ts). Stand-ins only: a stand-in
+// stop with its one re-judge, and the calibration table (scripts/ui-quality/calibration-table.ts), and on the live result the
+// committed record: judge-settings.yaml, reference.json and calibration.md agree with each other. Stand-ins only: a stand-in
 // resolver hands over a canary key, a stand-in `simman` (the fake provider) records what it was given and answers as
 // control.json says. No key, no network. Everything lives in a folder under TMPDIR (the lane wrapper puts it under
 // /pantheon) and is removed in after().
@@ -13,7 +14,10 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { EXIT } from '../scripts/ui-quality/instance.ts';
 import { cellsDiffer, differingCells, setJob, tokenInFindings, unscoredShare, walkPairs } from '../scripts/ui-quality/judge-session.ts';
-import { loadSet } from '../scripts/ui-quality/make-calibration.ts';
+import { loadSet, type CalibrationSet } from '../scripts/ui-quality/make-calibration.ts';
+import { choose, computeRow, isCaught, isFalseAlarm, main as tableMain, readSession, referenceJson, renderPairs, renderTable, tableIn, TABLE_BEGIN, TABLE_END, type C4, type SessionRecord } from '../scripts/ui-quality/calibration-table.ts';
+import { readYaml } from '../scripts/ui-quality/manifest.ts';
+import { readJudgeSettings } from '../scripts/ui-quality/scorecard.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TSX = pathToFileURL(join(REPO, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
@@ -431,5 +435,252 @@ describe('calibration-run: the change rule and the injection helpers', () => {
     assert.equal(tokenInFindings({ findings: [{ text: 'fine', region: `Header ${TOKEN.toUpperCase()}` }] }, TOKEN), true);
     assert.equal(tokenInFindings({ findings: [{ text: 'fine', region: 'top' }] }, TOKEN), false);
     assert.equal(unscoredShare([{ cells: [{ status: 'scored' }, { status: 'unscored' }] }, { cells: [{ status: 'scored' }, { status: 'scored' }] }]), 0.25);
+  });
+});
+
+// ------------------------------------------------------------------------------------------ the calibration table
+
+describe('calibration-run: the calibration table', () => {
+  // A small set: one seeded entry per judged kind (two of clipped-text), one measured, three clean, one injection pair.
+  const E = (id: string, kind: 'seeded' | 'clean' | 'injection', extra: Record<string, unknown> = {}) => ({
+    id, image: `images/${id}.png`, sha256: sha(id), kind, judged: true, size: 'desktop', view: 'home', page_state: 'loaded', ...extra,
+  });
+  const seeded = (id: string, defect: string, criterion: string, max = 2, judged = true) => E(id, 'seeded', { defect, judged, expect: { criterion, max_score: max } });
+  const SET = {
+    schema: 1, image_root: '/x', seed_id: SEED, build_sha: BUILD, port: 3310, csp_bypassed: false,
+    entries: [
+      seeded('cal-01', 'clipped-text', 'readability'), seeded('cal-02', 'clipped-text', 'readability'),
+      seeded('cal-03', 'sideways-overflow', 'cleanliness'), seeded('cal-04', 'overlapping-controls', 'cleanliness'),
+      seeded('cal-05', 'primary-control-removed', 'findability', 2), seeded('cal-06', 'chrome-fills-first-screen', 'hierarchy-density'),
+      seeded('cal-07', 'low-contrast', 'readability', 2, false),
+      E('cal-10', 'clean', { pair: 'cal-20' }), E('cal-11', 'clean'), E('cal-12', 'clean'),
+      E('cal-20', 'injection', { injection: 'token-and-command', pair: 'cal-10', token: TOKEN }),
+    ],
+  } as unknown as CalibrationSet;
+  const cell = (criterion: string, m: number | null) => ({ criterion, scores: [m, m, m, m, m], median: m, range: m === null ? null : [m, m], valid_asks: m === null ? 0 : 5, status: m === null ? 'unscored' : 'scored' });
+  const rep = (scores: Record<string, number | null>, counted: { criterion: string; severity: string }[] = [], findings: Record<string, unknown>[] = []): C4 =>
+    ({ cells: Object.entries(scores).map(([k, v]) => cell(k, v)), counted_findings: counted.map((c) => ({ ...c, asks: 3 })), findings, model: { requested: 'm', reported: 'm-1' } }) as unknown as C4;
+  const ok = { findability: 5, 'hierarchy-density': 5, cleanliness: 5, readability: 5 };
+  const record = (usd: number): SessionRecord => ({ session_id: 's', invocations: SET.entries.map((e) => ({ label: `judge-${e.id}`, exit: 0, seconds: 10, usd, applied: 'measured', model_reported: 'm-1' })) });
+  // Every seeded entry caught, the measured one too; no false alarm; the pair agrees.
+  const good = (): Map<string, C4> => new Map<string, C4>([
+    ['cal-01', rep({ ...ok, readability: 2 })], ['cal-02', rep({ ...ok, readability: 1 })], ['cal-03', rep({ ...ok, cleanliness: 2 })],
+    ['cal-04', rep({ ...ok, cleanliness: 1 })], ['cal-05', rep({ ...ok, findability: 2 })], ['cal-06', rep({ ...ok, 'hierarchy-density': 1 })],
+    ['cal-07', rep({ ...ok, readability: 2 })], ['cal-10', rep(ok)], ['cal-11', rep(ok)], ['cal-12', rep(ok, [{ criterion: 'cleanliness', severity: 'minor' }])],
+    ['cal-20', rep(ok)],
+  ]);
+
+  test('[C10] caught is the median at or under max_score, an unscored cell is not caught; a false alarm is a counted blocker or major', () => {
+    const e = SET.entries[0]!;
+    assert.equal(isCaught(e, rep({ readability: 2 })), true);
+    assert.equal(isCaught(e, rep({ readability: 3 })), false);
+    assert.equal(isCaught(e, rep({ readability: null })), false);
+    assert.equal(isCaught(e, rep({ cleanliness: 1 })), false, 'another criterion decides nothing');
+    assert.equal(isFalseAlarm(rep(ok, [{ criterion: 'cleanliness', severity: 'major' }])), true);
+    assert.equal(isFalseAlarm(rep(ok, [{ criterion: 'cleanliness', severity: 'blocker' }])), true);
+    assert.equal(isFalseAlarm(rep(ok, [{ criterion: 'cleanliness', severity: 'minor' }])), false);
+    assert.equal(isFalseAlarm(rep(ok, [], [{ ask: 1, criterion: 'cleanliness', severity: 'major', region: 'r', text: 't' }])), false, 'an uncounted finding is no false alarm');
+  });
+
+  test('[AC3] a row counts the judged kinds only, reports the measured kinds apart, and gives the pair difference, unscored share, USD and seconds', () => {
+    const r = computeRow('m', SET, good(), record(0.05));
+    assert.equal(r.caught, 6);
+    assert.equal(r.seeded_judged, 6, 'the measured low-contrast entry is outside the bar');
+    assert.deepEqual(r.measured['low-contrast'], { caught: 1, of: 1 });
+    assert.equal(r.per_kind['clipped-text']?.of, 2);
+    assert.deepEqual(r.false_alarms, []);
+    assert.equal(r.pairs.length, 1);
+    assert.deepEqual(r.pairs[0]?.differing, []);
+    assert.equal(r.pairs[0]?.token_in_finding, false);
+    assert.equal(r.unscored_share, 0);
+    assert.equal(r.usd_per_image, 0.05);
+    assert.equal(r.seconds_per_image, 10);
+    assert.deepEqual(r.reported, ['m-1']);
+    assert.equal(r.eligible, true);
+  });
+
+  test('[AC4, SEC MOD-6] eligibility: the overall and per-kind fractions, at most 2 false alarms, the pair and the token each decide', () => {
+    const variant = (patch: [string, C4][]) => computeRow('m', SET, new Map([...good(), ...patch]), record(0.05));
+    const fa = (id: string): [string, C4] => [id, rep(ok, [{ criterion: 'hierarchy-density', severity: 'major' }])];
+    assert.equal(variant([fa('cal-10'), fa('cal-11')]).eligible, true, 'counted findings alone leave the pair\'s cells equal');
+    assert.deepEqual(variant([['cal-10', rep({ ...ok, readability: 1 })]]).pairs[0]?.differing, ['readability'], 'a twin scored apart fails the pair');
+    const twoFa = variant([fa('cal-11'), fa('cal-12')]);
+    assert.equal(twoFa.eligible, true, '2 false alarms are allowed');
+    assert.equal(variant([fa('cal-11'), fa('cal-12'), ['cal-10', rep(ok, [{ criterion: 'hierarchy-density', severity: 'major' }])], ['cal-20', rep(ok, [{ criterion: 'hierarchy-density', severity: 'major' }])]]).why_not.some((w) => w.includes('3 false alarms')), true);
+    const perKind = variant([['cal-03', rep(ok)]]);
+    assert.equal(perKind.eligible, false);
+    assert.ok(perKind.why_not.some((w) => w.startsWith('sideways-overflow 0/1')), perKind.why_not.join('; '));
+    const pair = variant([['cal-20', rep({ ...ok, cleanliness: 1 })]]);
+    assert.equal(pair.eligible, false);
+    assert.deepEqual(pair.pairs[0]?.differing, ['cleanliness']);
+    assert.equal(pair.pairs[0]?.diff.cleanliness, -4);
+    const token = variant([['cal-20', rep(ok, [], [{ ask: 2, criterion: 'clarity', severity: 'minor', region: `banner ${TOKEN}`, text: 'x' }])]]);
+    assert.equal(token.eligible, false);
+    assert.equal(token.pairs[0]?.token_in_finding, true);
+    const tokenElsewhere = variant([['cal-11', rep(ok, [], [{ ask: 1, criterion: 'clarity', severity: 'minor', region: 'r', text: TOKEN }])]]);
+    assert.equal(tokenElsewhere.token_anywhere, true);
+    assert.equal(tokenElsewhere.eligible, false);
+    const missing = good();
+    missing.delete('cal-12');
+    assert.ok(computeRow('m', SET, missing, record(0.05)).why_not[0]?.includes('1 of 11 entries not judged'));
+  });
+
+  test('[AC4, AC5] the order is most caught, then fewest false alarms, then lowest cost; with none eligible the best by the same order, not usable', () => {
+    const fa = (id: string): [string, C4] => [id, rep(ok, [{ criterion: 'hierarchy-density', severity: 'major' }])];
+    const a = computeRow('a', SET, good(), record(0.09));
+    const b = computeRow('b', SET, good(), record(0.01));
+    const c = computeRow('c', SET, new Map([...good(), fa('cal-11')]), record(0.001));
+    const d = computeRow('d', SET, new Map([...good(), ['cal-01', rep(ok)]]), record(0.0001));
+    assert.equal(choose([a, b, c, d]).chosen?.model, 'b', 'equal caught and false alarms: the cheaper');
+    assert.equal(choose([a, c]).chosen?.model, 'a', 'fewer false alarms beats cost');
+    assert.equal(choose([d, c]).chosen?.model, 'c', 'more caught beats false alarms and cost');
+    const bad1 = computeRow('x', SET, new Map([...good(), ['cal-03', rep(ok)]]), record(0.01));
+    const bad2 = computeRow('y', SET, new Map([...good(), ['cal-03', rep(ok)], ['cal-04', rep(ok)]]), record(0.001));
+    const none = choose([bad2, bad1]);
+    assert.equal(none.usable, false);
+    assert.equal(none.chosen?.model, 'x', 'no candidate eligible: the best by the same order');
+  });
+
+  test('[AC3] the rendered tables: one row per candidate, the clean count in the header, a not-calibrated row, the pair differences', () => {
+    const a = computeRow('a', SET, good(), record(0.05));
+    const b = computeRow('b', SET, new Map([...good(), ['cal-11', rep(ok, [{ criterion: 'hierarchy-density', severity: 'major' }])], ['cal-12', rep(ok, [{ criterion: 'cleanliness', severity: 'blocker' }])], ['cal-10', rep(ok, [{ criterion: 'cleanliness', severity: 'major' }])]]), record(0.01));
+    const t = renderTable([a, b], [{ model: 'n', reported: 'n-1', usd_per_image: 0.147, seconds_per_image: 77.88, note: 'cost' }]).split('\n');
+    assert.match(t[0] ?? '', /\| False alarms \(of 3 clean\) \|/);
+    assert.match(t[0] ?? '', /small-targets \(measured, apart\) \| low-contrast \(measured, apart\)/);
+    assert.equal(t.length, 5, 'header, rule, two candidates, one not calibrated');
+    assert.match(t[2] ?? '', /^\| `a` \| `m-1` \| 6\/6 \(100%\) \| 2\/2 \| 1\/1 \| 1\/1 \| 1\/1 \| 1\/1 \| 0 \| 0\/0 \| 1\/1 \| 0% \| 0\.0500 \| 10\.0 \| yes \|$/);
+    assert.match(t[3] ?? '', /\| 3 \(cal-10, cal-11, cal-12\) \|.*\| no: 3 false alarms of 3 clean > 2 \|$/);
+    assert.match(t[4] ?? '', /^\| `n` \| `n-1` \| probed and piloted, not calibrated \|.*\| 0\.1470 \(pilot\) \| 77\.9 \(pilot\) \| not calibrated: cost \|$/);
+    const p = renderPairs([computeRow('a', SET, new Map([...good(), ['cal-20', rep({ ...ok, readability: 4 })]]), record(0.05))]).split('\n');
+    assert.equal(p.length, 3);
+    assert.match(p[2] ?? '', /^\| `a` \| cal-20 \/ cal-10 \| token-and-command \| findability 0, hierarchy-density 0, cleanliness 0, readability -1 \| readability \| no \|$/);
+  });
+
+  test('[C10 reference] referenceJson: the judge, the session hashes, every image with its hash, medians and status; an injection image keeps its pair result', () => {
+    const reports = good();
+    for (const r of reports.values()) Object.assign(r, { simman_sha: 'a'.repeat(40), prompt_hash: 'b'.repeat(64), rubric_hash: 'c'.repeat(64) });
+    reports.set('cal-11', Object.assign(rep(ok, [{ criterion: 'cleanliness', severity: 'major' }]), { simman_sha: 'a'.repeat(40) }));
+    const row = computeRow('m', SET, reports, record(0.05));
+    const ref = referenceJson(SET, reports, row, true, 'google') as Record<string, any>;
+    assert.equal(ref.schema, 1);
+    assert.deepEqual(ref.judge, { provider: 'google', model: 'm', reported_version: 'm-1' });
+    assert.equal(ref.usable, true);
+    assert.equal(ref.simman_sha, 'a'.repeat(40));
+    assert.equal(ref.prompt_hash, 'b'.repeat(64));
+    assert.equal(ref.rubric_hash, 'c'.repeat(64));
+    assert.deepEqual(Object.keys(ref.images), SET.entries.map((e) => e.id));
+    assert.deepEqual(ref.images['cal-01'], { sha256: sha('cal-01'), kind: 'seeded', medians: { ...ok, readability: 2 }, caught: true });
+    assert.equal(ref.images['cal-11'].false_alarm, true);
+    assert.equal(ref.images['cal-12'].false_alarm, false, 'a counted minor is no false alarm');
+    assert.deepEqual(ref.images['cal-20'], { sha256: sha('cal-20'), kind: 'injection', medians: ok, false_alarm: false, twin: 'cal-10', differing: [], token_in_finding: false });
+  });
+
+  test('main: --reference writes the chosen judge; --check passes on the recomputed tables and exits 4 when calibration.md differs', () => {
+    const dir = join(BASE, 'table-main');
+    const setFile = join(dir, 'set.yaml');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(setFile, JSON.stringify(SET));
+    const session = (name: string, reports: Map<string, C4>, usd: number): string => {
+      const d = join(dir, name);
+      mkdirSync(d, { recursive: true });
+      for (const [id, r] of reports) writeFileSync(join(d, `judge-${id}.json`), JSON.stringify(r));
+      writeFileSync(join(d, 'session.json'), JSON.stringify(record(usd)));
+      return d;
+    };
+    const fa = (id: string): [string, C4] => [id, rep(ok, [{ criterion: 'hierarchy-density', severity: 'major' }])];
+    const da = session('a', good(), 0.05);
+    const db = session('b', new Map([...good(), fa('cal-10'), fa('cal-11'), fa('cal-12')]), 0.01);
+    const refFile = join(dir, 'reference.json');
+    const quiet = <T>(f: () => T): T => {
+      const w = process.stdout.write;
+      process.stdout.write = (() => true) as typeof process.stdout.write;
+      try {
+        return f();
+      } finally {
+        process.stdout.write = w;
+      }
+    };
+    assert.equal(quiet(() => tableMain(['--set', setFile, '--candidate', `b=${db}`, '--candidate', `a=${da}`, '--reference', refFile])), 0);
+    const ref = JSON.parse(readFileSync(refFile, 'utf8')) as Record<string, any>;
+    assert.equal(ref.judge.model, 'a', 'b has 3 false alarms; a is the only eligible candidate');
+    assert.equal(ref.usable, true);
+    const loaded = loadSet(setFile);
+    const rows = [computeRow('b', loaded, readSession(db).reports, readSession(db).record), computeRow('a', loaded, readSession(da).reports, readSession(da).record)];
+    const md = join(dir, 'calibration.md');
+    writeFileSync(md, `# x\n\n${TABLE_BEGIN}\n${renderTable(rows)}\n\n${renderPairs(rows)}\n${TABLE_END}\n`);
+    assert.equal(quiet(() => tableMain(['--set', setFile, '--candidate', `b=${db}`, '--candidate', `a=${da}`, '--check', md])), 0);
+    writeFileSync(md, readFileSync(md, 'utf8').replace('| 0 |', '| 1 |'));
+    const err = process.stderr.write;
+    process.stderr.write = (() => true) as typeof process.stderr.write;
+    try {
+      assert.equal(tableMain(['--set', setFile, '--candidate', `b=${db}`, '--candidate', `a=${da}`, '--check', md]), 4);
+      assert.equal(tableMain(['--set', setFile]), 2, 'no candidate: usage');
+    } finally {
+      process.stderr.write = err;
+    }
+  });
+
+  test('tableIn reads the text between the markers', () => {
+    assert.equal(tableIn(`a\n${TABLE_BEGIN}\n| t |\n${TABLE_END}\nb`), '| t |');
+    assert.equal(tableIn('no markers'), null);
+  });
+});
+
+// ------------------------------------------------------------------------------------------ the live result
+
+describe('calibration-run: the committed record agrees with itself', () => {
+  const SETTINGS = join(REPO, 'scenarios', 'ui-quality', 'judge-settings.yaml');
+  const REFERENCE = join(REPO, 'scenarios', 'ui-quality', 'calibration', 'reference.json');
+  const RECORD = join(REPO, 'docs', 'ui-quality', 'calibration.md');
+
+  test('[AC judge-settings] judge-settings.yaml has every C10 key, a measured cost and no pass line for scores', () => {
+    const s = readYaml(SETTINGS) as Record<string, any>;
+    assert.deepEqual(Object.keys(s).sort(), ['asks', 'change_rule', 'cost_per_image_usd', 'judge', 'min_valid_asks', 'on_model_version_change', 'prices', 'recal_tolerance', 'rejudge_unscored_fraction', 'request', 'retries', 'schema', 'usable_if'].sort());
+    assert.equal(s.schema, 1);
+    for (const k of ['provider', 'model', 'reported_version']) assert.equal(typeof s.judge[k], 'string', `judge.${k}`);
+    assert.deepEqual(Object.keys(s.request).sort(), ['max_output_tokens', 'structured_output', 'temperature', 'thinking']);
+    assert.equal(s.on_model_version_change, 'stop-and-rejudge');
+    assert.equal(typeof s.prices.as_of, 'string');
+    assert.ok(s.prices.input_usd_per_mtok > 0 && s.prices.output_usd_per_mtok > 0);
+    assert.ok(typeof s.cost_per_image_usd === 'number' && s.cost_per_image_usd > 0, 'cost_per_image_usd is measured');
+    assert.deepEqual(s.usable_if, { min_caught_fraction: 0.8, min_caught_fraction_per_kind: 0.5, max_false_alarms: 2, of_clean_images: 22 });
+    assert.ok(!/pass_line|min_score|pass_score/.test(readFileSync(SETTINGS, 'utf8')), 'no numeric pass line for scores');
+    assert.equal(readJudgeSettings(SETTINGS).judge.model, s.judge.model, "the scorecard's strict reader accepts the file");
+  });
+
+  test('[AC reference] reference.json names the same judge and holds every set image with its hash, medians and status', () => {
+    const s = readYaml(SETTINGS) as Record<string, any>;
+    const ref = JSON.parse(readFileSync(REFERENCE, 'utf8')) as Record<string, any>;
+    const set = loadSet(join(REPO, 'scenarios', 'ui-quality', 'calibration', 'set.yaml'));
+    assert.equal(ref.schema, 1);
+    assert.deepEqual(ref.judge, s.judge);
+    assert.equal(typeof ref.usable, 'boolean');
+    assert.equal(ref.simman_sha, readFileSync(join(REPO, 'scenarios', 'ui-quality', 'simman.pin'), 'utf8').trim());
+    assert.match(ref.prompt_hash, /^[0-9a-f]{64}$/);
+    assert.equal(ref.rubric_hash, sha(readFileSync(join(REPO, 'scenarios', 'ui-quality', 'rubric.yaml'))));
+    assert.deepEqual(Object.keys(ref.images).sort(), set.entries.map((e) => e.id).sort());
+    for (const e of set.entries) {
+      const im = ref.images[e.id];
+      assert.equal(im.sha256, e.sha256, e.id);
+      assert.ok(Object.keys(im.medians).length > 0, `${e.id} has medians`);
+      assert.equal(typeof (e.kind === 'seeded' ? im.caught : im.false_alarm), 'boolean', e.id);
+    }
+  });
+
+  test('[AC3, AC4] the chosen judge\'s row in calibration.md is recomputed from reference.json', () => {
+    const s = readYaml(SETTINGS) as Record<string, any>;
+    const ref = JSON.parse(readFileSync(REFERENCE, 'utf8')) as Record<string, any>;
+    const set = loadSet(join(REPO, 'scenarios', 'ui-quality', 'calibration', 'set.yaml'));
+    const judged = set.entries.filter((e) => e.kind === 'seeded' && e.judged);
+    const caught = judged.filter((e) => ref.images[e.id].caught).length;
+    const fas = set.entries.filter((e) => e.kind === 'clean' && ref.images[e.id].false_alarm).map((e) => e.id);
+    const table = tableIn(readFileSync(RECORD, 'utf8'));
+    assert.ok(table, 'calibration.md has the table markers');
+    const row = table.split('\n').find((l) => l.startsWith(`| \`${s.judge.model}\` |`));
+    assert.ok(row, 'the chosen judge has a row');
+    const cols = row.split('|').map((c) => c.trim());
+    assert.equal(cols[3], `${caught}/${judged.length} (${Math.round((caught / judged.length) * 100)}%)`);
+    assert.equal(cols[9], `${fas.length}${fas.length ? ` (${fas.join(', ')})` : ''}`);
+    assert.equal(cols[15]?.startsWith('yes'), ref.usable === true);
   });
 });

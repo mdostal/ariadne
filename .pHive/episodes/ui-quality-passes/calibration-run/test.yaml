@@ -1,0 +1,25 @@
+step_id: test
+status: completed
+timestamp: "2026-12-04T01:30:00Z"
+model_calls: none
+artifacts:
+  - test/ui-quality-calibration-run.test.ts
+  - docs/ui-quality/calibration.md
+commands:
+  - { cmd: "node --import tsx --test test/ui-quality-calibration-run.test.ts", exit: 0, pass: 26, fail: 0 }
+  - { cmd: "node --import tsx --test test/ui-quality-scorecard.test.ts", exit: 0, pass: 35, fail: 0 }
+  - { cmd: "node --import tsx --test test/ui-quality-calibration.test.ts", exit: 0, pass: 45, fail: 0 }
+  - { cmd: "node --import tsx --test test/ui-quality-manifest.test.ts", exit: 0, pass: 57, fail: 0 }
+  - { cmd: "node --import tsx --test test/ui-quality-capture.test.ts", exit: 0, pass: 33, fail: 0 }
+  - { cmd: "node --import tsx --test test/ui-sandbox.test.ts", exit: 0, pass: 167, fail: 0, note: "no vision key in any sandbox process" }
+  - { cmd: "npm run typecheck", exit: 0 }
+  - { cmd: "npm --prefix ui run typecheck", exit: 0 }
+  - { cmd: "calibration-table.ts --check docs/ui-quality/calibration.md (three sessions, Neon pilot)", exit: 0 }
+  - { cmd: "ledger.ts copy; cmp with the host file", exit: 0, note: "byte copy, 6 lines added, none removed" }
+  - { cmd: "scripts/env.sh node scripts/test-shard.mjs 1/3", exit: 1, pass: 452, fail: 0, note: "exit 1 only from check-tmp-spill: five /tmp/playwright-artifacts-* directories written by another session during the run (known host problem); every test passed" }
+  - { cmd: "scripts/env.sh node scripts/test-shard.mjs 2/3", exit: 0, pass: 784, fail: 0 }
+  - { cmd: "scripts/env.sh node scripts/test-shard.mjs 3/3", exit: 0, pass: 470, fail: 0, skipped: 1, note: "t-042 skip: this host captures the long page too fast to hold a navigation" }
+live_result:
+  - "Tables recomputed from the stored C4 reports by calibration-table.ts and, independently, from the raw reports (medians from scores, counted findings from findings): every number in calibration.md matches."
+  - "judge-settings.yaml read by the scorecard's strict reader; reference.json holds all 55 images; the chosen judge's row of calibration.md recomputed from reference.json."
+  - "Ledger: host sum 11.476928 (under USD 100); this story 10.561212."
