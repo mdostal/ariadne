@@ -535,7 +535,7 @@ Each PR story names its base branch: PR 1 is based on `main`, and PR n on PR nâˆ
 | 8 | `fix-r2-01` to `fix-r2-06` | low or medium | `fix-round-2-intake` and any story whose files they share | â€– variation |
 | 9 | `final-grade-scorecard` | medium | `fix-r2-01` to `fix-r2-06`, or `regrade-round-1` if the stop rule fired | serial |
 | 10 | `stretch-self-complexity` | high | `final-grade-scorecard`, `sandbox-self-crawl` | serial |
-| 10 | `flayr-judge-once` | high | `final-grade-scorecard`, `calibration-run` | serial |
+| 4 (moved from 10 by decision 30) | `flayr-judge-once` | high | `calibration-run`, and the finished signed-in pin crawl | serial |
 
 **Changes from revision 1.** `sandbox-build-seed` is split into `sandbox-build-by-sha` and `sandbox-seed-freeze`. Two stories are added: `sandbox-self-crawl` and `visual-qa-mobile`. `simman-pr3-report-evidence` grows from medium to high. Dependency edges added to existing stories: `simman-branch-proto-judge` on P0; `seed-worst-case-fixture` on `sandbox-start-fail-closed`; `rubric-core-two-personas` on `view-manifest`; `a11y-tree-snapshots` on `mobile-projects-harness`; `a11y-contrast-stage-report` on `sandbox-self-crawl`; `viewer-fixes` on `mobile-addendum`; `drift-skeletons-error` on `perf-read-caches` and `perf-screenshot-route`; `roster-full-act-scenarios` on `calibration-run`; `fix-round-2-intake` on `visual-qa-mobile`; `stretch-self-complexity` on `sandbox-self-crawl`. Both intake stories are serial.
 

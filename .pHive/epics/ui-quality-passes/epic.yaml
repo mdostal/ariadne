@@ -145,7 +145,7 @@ stories:
   # step 9
   - {id: final-grade-scorecard, step: 9, complexity: medium, depends_on: [regrade-round-1, fix-r2-01, fix-r2-02, fix-r2-03, fix-r2-04, fix-r2-05, fix-r2-06], title: "Final capture, one paired judging session with the baseline images re-judged, the before-and-after scorecard, the design of record and the closing of findings"}
   # step 10
-  - {id: flayr-judge-once, step: 10, complexity: high, depends_on: [final-grade-scorecard, calibration-run], title: "Judge the whole flayr signed-out set once, from its stored screenshots, after every Ariadne fix has landed"}
+  - {id: flayr-judge-once, step: 4, complexity: high, depends_on: [calibration-run], title: "Judge the whole signed-in flayr crawl of the pinned preview once, from its stored screenshots"}
   - {id: stretch-self-complexity, step: 10, complexity: high, depends_on: [final-grade-scorecard, sandbox-self-crawl], title: "Ariadne's own raw complexity values for its own UI, baseline and final, as one column on the final scorecard outside the gate"}
 
 # 14 placeholder fix stories. They have no file until their intake story runs. A placeholder that its
