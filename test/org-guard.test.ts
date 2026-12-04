@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Page } from 'playwright';
 import { buildConfig, ConfigError, type CrawlConfig, type OrgGuardConfig } from '../src/config.ts';
 import { crawl } from '../src/crawler.ts';
 import { orgViolation } from '../src/clerk.ts';
@@ -252,4 +253,67 @@ test('round-2 review N5: the closing lines count what left and what was refused 
   for (const bad of ['?', '#', 'user_2', 'sess_2', 'eyJ', 'dvb_', 's3cr3t', 'secret=', 'token', '9f8e7d6c', 'kJhGfdSaQwErTy', 'k=v', 'frag']) {
     assert.ok(!block.includes(bad), `${JSON.stringify(bad)} in the closing lines:\n${block}`);
   }
+});
+
+// ---------- the hang fix's screenshot recovery, with the guard after the capture (rebase) ----------
+
+/** Crashes `page`'s renderer and waits for Playwright to see it (as test/crawler-dead-page.test.ts does). */
+async function killRenderer(page: Page): Promise<void> {
+  const crashed = page.waitForEvent('crash', { timeout: 10_000 });
+  const s = await page.context().newCDPSession(page);
+  void s.send('Page.crash').catch(() => {});
+  await crashed;
+}
+
+test('hang-fix rebase: a state whose capture died is kept with screenshot null on its check before the capture; the blank fresh page is not read as signed out, and the session completes', { timeout: 180_000 }, async () => {
+  const lines: string[] = [];
+  let killed = 0;
+  const { graph, runDir } = await crawl({
+    config: cfgFor('/g/', { orgGuard: ATT, screenshots: true }), viewport: 'desktop', log: (m) => lines.push(m),
+    testHooks: {
+      'capture-after-shot': async (page) => {
+        if (killed === 0 && new URL(page.url()).pathname === '/g/same') {
+          killed++;
+          await killRenderer(page);
+        }
+      },
+    },
+  });
+  const log = lines.join('\n');
+  assert.equal(killed, 1);
+  // Before the fix the read after the capture ran in the blank fresh page and stopped the session
+  // "signed out: unverified: Clerk was not loaded after the capture".
+  assert.equal(graph.snapshot.status, 'complete', `${graph.snapshot.stopReason}\n${log}`);
+  const same = graph.states.find((st) => new URL(st.url).pathname === '/g/same')!;
+  assert.ok(same, log);
+  assert.equal(same.screenshot, null);
+  assert.match(same.screenshotNote ?? '', /renderer died/);
+  assert.deepEqual([same.authCheck?.checked, same.authCheck?.signedIn, same.authCheck?.org], [true, true, 'org_a']);
+  const og = graph.snapshot.orgGuard!;
+  assert.equal(og.afterCaptureNoPage, 1, log);
+  assert.equal(og.afterCapture, graph.states.length - 1, 'every other state was read again after its capture');
+  assert.equal(og.unverified ?? 0, 0);
+  assert.ok(lines.some((l) => l.includes('has no image and its page was replaced after a page timeout')), log);
+  assert.ok(lines.some((l) => /; 1 without an image and a page to read after a page timeout/.test(l)), log);
+  // Every other state has its image; none is left for the state without one.
+  for (const st of graph.states.filter((x) => x.id !== same.id)) assert.ok(st.screenshot, `${st.url} has an image`);
+  assert.ok(!readdirSync(join(runDir, 'screens')).some((f) => f.startsWith(same.id)), 'no image file for the state without one');
+});
+
+test('hang-fix rebase: a full-page shot that times out gets its viewport-height shot in a fresh page, which the guard checks before and reads again after; the session completes', { timeout: 180_000 }, async () => {
+  const lines: string[] = [];
+  // captureTimeoutMs 1: every full-page shot times out before it starts (an idle renderer), so every
+  // state takes the fallback: the state's URL loaded again in a fresh page, settled (the guard), shot.
+  const { graph } = await crawl({ config: cfgFor('/g/', { orgGuard: ATT, screenshots: true }), viewport: 'desktop', log: (m) => lines.push(m), captureTimeoutMs: 1 });
+  const log = lines.join('\n');
+  assert.equal(graph.snapshot.status, 'complete', `${graph.snapshot.stopReason}\n${log}`);
+  assert.ok(graph.states.length >= 3, log);
+  for (const st of graph.states) {
+    assert.ok(st.screenshot, `${st.url} has an image\n${log}`);
+    assert.match(st.screenshotNote ?? '', /^shot at viewport height in a fresh page: /);
+    assert.equal(st.authCheck?.signedIn, true);
+  }
+  const og = graph.snapshot.orgGuard!;
+  assert.equal(og.afterCapture, graph.states.length, 'each read again after its capture, in the fresh page');
+  assert.equal(og.afterCaptureNoPage ?? 0, 0);
 });

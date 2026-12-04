@@ -347,6 +347,11 @@ export interface SnapshotMeta {
     user?: string;
     /** Round-2 review N1: states whose Clerk state was read again after their capture (each must agree with the check). */
     afterCapture?: number;
+    /**
+     * Hang-fix rebase: states recorded on their check before the capture alone, because the capture timed
+     * out, left no image and its page was replaced by a blank fresh one (nothing to read, nothing to guard).
+     */
+    afterCaptureNoPage?: number;
   };
   /** D16: safety.webSocketBlock, summed over the snapshot's sessions. Absent when no rule is set. */
   webSockets?: { closed: number; relayed: number; framesSent: number; framesDropped: number };

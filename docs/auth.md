@@ -177,6 +177,13 @@ read). The state is recorded only when both reads agree: Clerk loaded, the same 
 organization, no dev prompt, the same key. Otherwise its image is deleted, nothing of it is recorded,
 and the session stops as above (`signed out: the page signed out during its capture ...`,
 `signed out: unverified: ...` when the read fails, `org guard: ...` for another user or organization).
+A capture that times out is recovered in a fresh page (the crawler's dead-page handling). When the
+viewport-height shot is then taken there, that page shows the state loaded again, checked by the guard
+before the shot and read again after it, as above. When the capture leaves no image and its page was
+replaced by a blank one, there is nothing to read and no image to guard: the state is recorded on its
+check before the capture (its DOM was collected before that check), counted in
+`orgGuard.afterCaptureNoPage`, and the crawler loads a page again, through the guard, before anything
+else is recorded or pressed.
 
 **The user is pinned.** The first signed-in user the guard sees in a snapshot (the user the role's
 sign-in made) is recorded in `orgGuard.user`; a page signed in as anyone else stops the session

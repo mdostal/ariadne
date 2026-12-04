@@ -2144,9 +2144,25 @@ export class Crawler {
    * is recorded only when this read agrees with the check (Clerk loaded, the same user, the same org, no
    * dev prompt, the same key). Otherwise its image is removed and the session stops as for an unverified
    * page (AuthGuardError). Only for a state recorded with a check (not a noClerkPaths page).
+   *
+   * With the hang fix (dead-page triage, round 2): a capture that timed out, died or got stuck is
+   * recovered in a fresh page. When the viewport-height shot was then taken there, that page shows the
+   * state (loaded again, settled and checked by the guard before the shot), and it is read as above.
+   * When the capture left no image and the page that showed the state is gone (`pageGone`: the fresh
+   * page is blank), there is no page to read and no image to guard: the state is recorded on its check
+   * before the capture (its DOM was collected before that check), counted in orgGuard.afterCaptureNoPage,
+   * and the caller reaches a state again before anything else, so the next settle's guard checks the
+   * session before anything more is recorded or pressed. Reading the blank page would stop the session as
+   * "signed out: unverified" (no Clerk there) after every screenshot timeout.
    */
-  private async recheckAfterCapture(raw: RawPage, check: NonNullable<State['authCheck']>, shot: Screenshot | null): Promise<void> {
+  private async recheckAfterCapture(raw: RawPage, check: NonNullable<State['authCheck']>, shot: Screenshot | null, pageGone = false): Promise<void> {
     const url = raw.url;
+    if (pageGone) {
+      const meta = this.graph.snapshot.orgGuard!;
+      meta.afterCaptureNoPage = (meta.afterCaptureNoPage ?? 0) + 1;
+      this.log(`  auth guard: ${url} has no image and its page was replaced after a page timeout: recorded on its check before the capture; the next settle checks the session again`);
+      return;
+    }
     const drop = (): void => {
       if (shot === null) return;
       try {
@@ -2654,7 +2670,7 @@ export class Crawler {
     og.statesChecked = checked;
     og.statesUnchecked = states - checked;
     og.states = states;
-    this.log(`  auth guard: ${og.checks} checks this snapshot; ${checked} of ${states} states recorded with a check${states - checked > 0 ? `, ${states - checked} without (${og.noClerk ?? 0} pages on role.signIn.noClerkPaths; the rest from before the guard)` : ''}${og.afterCapture ? `; ${og.afterCapture} read again after the capture` : ''}${og.unverified ? `; ${og.unverified} page(s) could not be verified` : ''}`);
+    this.log(`  auth guard: ${og.checks} checks this snapshot; ${checked} of ${states} states recorded with a check${states - checked > 0 ? `, ${states - checked} without (${og.noClerk ?? 0} pages on role.signIn.noClerkPaths; the rest from before the guard)` : ''}${og.afterCapture ? `; ${og.afterCapture} read again after the capture` : ''}${og.afterCaptureNoPage ? `; ${og.afterCaptureNoPage} without an image and a page to read after a page timeout` : ''}${og.unverified ? `; ${og.unverified} page(s) could not be verified` : ''}`);
   }
 
   private finish(): void {
@@ -3362,6 +3378,8 @@ export class Crawler {
       throw new AuthGuardError(`signed out: unverified: the page was about to be recorded without a check by the live guard (at ${raw.url})`);
     }
     let captured: { shot: Screenshot | null; note: string | null };
+    /** The page the state was collected (and guard-checked) in: a capture that timed out replaces it (pageTimeout, freshPage). */
+    const pageAtCapture = this.page;
     try {
       captured = await this.capture(id, raw);
     } catch (e) {
@@ -3374,7 +3392,7 @@ export class Crawler {
     // Review round 2 (N1): an image or null, never undefined (graph.sqlite cannot store undefined).
     const screenshot = captured.shot ?? null;
     const screenshotNote = captured.note;
-    if (authCheck?.checked === true) await this.recheckAfterCapture(raw, authCheck, screenshot);
+    if (authCheck?.checked === true) await this.recheckAfterCapture(raw, authCheck, screenshot, screenshot === null && this.page !== pageAtCapture);
     const st: State = {
       id,
       url: raw.url,
