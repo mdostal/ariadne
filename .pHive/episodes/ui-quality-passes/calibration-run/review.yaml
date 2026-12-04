@@ -1,0 +1,183 @@
+step_id: review
+round: 3
+status: passed
+timestamp: "2026-12-04T17:45:00Z"
+agent: reviewer
+verdict: needs_optimization
+reviewed: { base: 02bfd42, commit: 9d9cd02, branch: uq/calibration-run }
+model_calls: none
+key_or_vault_access: none
+summary: >-
+  Round 2's findings A to F are closed, and the builder's claims hold under probes and tests. Walk mode refuses to
+  run without --set. View mode takes the settings file. Proof mode keeps free flags as ledger kind smoke. The first
+  report from an uncalibrated model stops the session after one call, with no re-judge. Every stop writes
+  session.json, and the scorecard refuses a stopped or interrupted session. --recal on copies of the stored sessions
+  gives Hydrogen 0, Flash 9 and Carbon 15 changes (exits 0, 5, 5). The plan total is unchanged at USD 11.476928:
+  the committed ledger is byte for byte the same, and the sum does not read kind. Real Hydrogen reports pass the new
+  per-report settings check. Every acceptance criterion passes. Four gaps remain in the new recal and scorecard
+  binding. (G) recal.json is not tied to the committed tolerance or reference: the documented --settings and
+  --against flags let a session outside tolerance pass. (H) A session that ends with exit 4 is graded with the failed
+  image's cells missing, with no warning. (I) The scorecard grades any judge-*.json in the folder, not only the
+  reports session.json lists, and recal.json holds no hash. (J) --calibration replaces the header's result without a
+  check. G and H are a few lines each in readGradedSession. Fix them before baseline-first-grade starts, because that
+  story's DO NOT bars it from editing scorecard.ts beyond a defect fix.
+round_2_findings:
+  - { id: A, closed: true, how: "test [A] plus probe P5: walk without --set gives exit 2 with no resolver call and no ledger line; walk --proof and set --proof give exit 2. readGradedSession refuses a folder with no session.json (probe P5 'bare'), a kind other than grade or a mode other than walk (probe P5 proof), and a missing or empty calibration_set (test). The set's own reports are skipped (probe P1g: graded files are judge-0/1/2 only)" }
+  - { id: B, closed: true, how: "probe P5: view with --temperature 1.5, --thinking high, --asks 3 or --rejudge-unscored 1, and walk with --rejudge-unscored 1, each exit 1 [settings-differ] with 0 ledger lines. Walk with --rejudge-unscored 0.05 (equal) runs. A proof session (free flags) is ledger kind smoke and session kind proof, and readGradedSession refuses it. checkReportSettings run on the stored Hydrogen reports: requested gemini-4-hydrogen, request {temperature null, thinking low, max_output_tokens 2048, structured_output true}, 5 scores per cell. That is exactly judge-settings.yaml, so a real grade passes" }
+  - { id: C, closed: true, how: "probe P4: a provider that reports v2 from the start gives exit 8 after 1 provider call, one reserved and one settled ledger line (kind judge), no re-judge, 0 reports kept, and session.json with stop_rule model-not-calibrated and both discarded and stopped set. The builder's test covers a change after the set passed. AC11 (a change between two calls is re-judged once) still holds: the between-calls check runs first" }
+  - { id: D, closed: true, how: "calibration.md section 6 has a new paragraph, 'What the drift guard sees and does not see' (44 counted images, injection and measured kinds outside, a shift within a status not seen). The settings comment says 'held only by ... beyond recal_tolerance'" }
+  - { id: E, closed: true, how: "tests [E]: a session that could outlast its price is refused before the key (exit 1, no resolver call, no ledger line). A price that runs out after the key gives exit 4, with session.json stopped.reason price-expired and the reports listed. exitCodeFor maps a LedgerError before or after the key correctly" }
+  - { id: F, closed: true, how: "test [F]: SIGTERM gives exit 143, session.json interrupted SIGTERM listing every report left, the session settled, and the scorecard refuses it. Probes P2 and P3: a run that ends with exit 4 also writes session.json (exit 4, reports listed)" }
+  - { id: recal, closed: "as claimed; see G and I", how: "copies of the stored sessions in the probe folder. Hydrogen ae924691: exit 0, 0 changes, bar holds. Flash fb7001ff: exit 5, 9 changes (all clean entries turned false alarms), bar does not hold. Carbon a203cd5b: exit 5, 15 changes (13 false alarms, 2 seeded entries now caught), bar does not hold. A copied recal.json naming another session is refused (probe P1d). A missing set report gives exit 3 with no result written (probe P3 and the builder's test). Nothing was written into the stored session folders" }
+findings:
+  - id: G
+    severity: minor
+    where: scripts/ui-quality/scorecard.ts:536-538 (reads only session and inside_tolerance); scripts/ui-quality/calibration-table.ts:9-10, recalMain (--set, --against and --settings are documented CLI flags)
+    issue: >-
+      recal.json records max_status_changes and reference_session, but the scorecard checks neither, and it does not
+      hold status_changes against its own recal_tolerance. So the gate this round added depends on how --recal was
+      invoked. Probe P1b: a session with 3 status changes against the committed reference, tolerance 2, gives exit 5.
+      With --settings naming a file whose max is 3, it gives exit 0, and readGradedSession (tolerance 2) accepts it.
+      Probe P1c: --against a reference made from the session's own reports gives 0 changes and exit 0, and the
+      scorecard accepts it. reference_session is then the graded session itself, not the committed reference's
+      ae924691.
+    failure: "baseline-first-grade runs --recal with a stray --against or --settings (both in the usage line), and a session that drifted past tolerance is graded with nothing edited by hand"
+    fix: >-
+      In readGradedSession, require max_status_changes and reference_session to be present. Require
+      recal.max_status_changes == settings.recal_tolerance.max_status_changes, status_changes <= that maximum, and
+      reference_session == the session_id of the committed scenarios/ui-quality/calibration/reference.json. Better
+      still, have recal.json record the SHA-256 of the reference and the settings it used, and have the scorecard
+      compare them with the files at HEAD. Or drop --against and --settings from the CLI (the tests can call
+      recalMain directly). Add one scorecard test per override.
+  - id: H
+    severity: minor
+    where: scripts/ui-quality/scorecard.ts:507-539 (session.json exit not read); scripts/ui-quality/judge-session.ts:1563-1566 and runWithRejudge (a failed pair's cells are not in the unscored share)
+    issue: >-
+      This is the builder's open point 1. A walk session in which one image fails after its retries ends with exit
+      4. Its session.json has exit 4 and no 'stopped'. The failed pair's cells are not counted as unscored, so the
+      re-judge rule does not fire. The scorecard accepts the session, and the failed pair's cells are missing from
+      the grade without a warning: the scorecard has no coverage check against the index. Probe P2: a fake provider
+      fails home/loaded/desktop stop 1, and the result is exit 4, recal exit 0, and 2 graded reports where 3 were
+      walked. If a set entry fails, --recal exits 3 (probe P3), so only walked images slip through.
+    failure: "a baseline or final scorecard lacks the cells of a view and size that failed, which breaks baseline-first-grade AC1 ('every applicable cell is a median with a range, or unscored') and C10's unscored-share rule, with no warning"
+    fix: >-
+      In readGradedSession, refuse a session.json whose exit is not 0. In the runner, count a failed pair's
+      applicable cells as unscored in the share that runWithRejudge reads, so that the one re-judge absorbs a
+      transient failure as C10 intends. Add a fake-provider test (stand-in exits non-zero for one image).
+  - id: I
+    severity: minor
+    where: scripts/ui-quality/scorecard.ts:546-551 (gradedReportFiles grades every judge-*.json found); calibration-table.ts recalCompare (no report hash in the result)
+    issue: >-
+      Two parts. (1) The scorecard ties reports to a session by folder alone. session.json now lists `reports` on
+      every path, but the scorecard does not read that list. Probe P1g: a report from a view-mode session, copied in
+      as judge-99.json, is graded as a cell of the walk session. A report judged with the calibrated settings passes
+      every per-report check, so nothing else catches this. (2) recal.json binds by session name only. Probe P1e: a
+      copied recal.json with its session field edited is accepted. Probe P1f: a set report changed after --recal
+      passed is accepted, because the result is never recomputed. The scorecard cannot tell that the result is
+      stale.
+    failure: "reports from two sessions merged in one folder are graded as one session (regrade-round-1's decision forbids exactly that). A recal result outlives the reports it was computed from"
+    fix: >-
+      Grade only the files in session.json `reports` (minus the set's), and refuse a folder whose judge-*.json files
+      differ from that list. Have --recal write the SHA-256 of session.json and of each set report it read, and have
+      the scorecard recompute them (55 small files). Optionally, for regrade and final, refuse more than one session
+      across --current and --baseline.
+  - id: J
+    severity: nit
+    where: scripts/ui-quality/scorecard.ts:862
+    issue: "--calibration <file> replaces the header's recalibration result with any file, which is never checked against the graded session; with several sessions only sessions[0] is shown"
+    fix: "Refuse a --calibration file whose session is not one of the graded sessions, or drop the flag now that recal.json is read from the session folder; show one row per session"
+answers:
+  scorecard_strictness_and_other_stories: >-
+    The only code that calls scorecard.ts is its own tests and calibration-table.ts and judge-session.ts, which import
+    readJudgeSettings, RECAL_FILE and SETTINGS_REL from it. No committed judge-*.json, session.json or recal.json
+    exists under docs/ui-quality/ or scenarios/ui-quality/. The only stored C4 reports are
+    test/fixtures/ui-quality/c4/{baseline,current}, and this commit gave them session.json and recal.json (scorecard
+    tests 41/41). The stored calibration sessions are read by calibration-table.ts, never by the scorecard: --check
+    on Carbon, Flash, Hydrogen and the Neon pilot still exits 0. Real Hydrogen reports pass checkReportSettings, so
+    a legitimate walk grade is accepted. The new refusals break no committed evidence. One forward item for the
+    planner, not caused by this round: regrade-round-1 and final-grade-scorecard judge two builds 'in one session',
+    but walk mode takes one --index. The scorecard reads --current and --baseline as separate folders, each of which
+    now needs its own session.json and recal.json. Those stories need either walk mode over two indexes with the
+    scorecard splitting one folder by build_sha, or a written rule for how one session's reports are presented as
+    two folders.
+  proof_grade_home_ledger: >-
+    The change applies to future runs only. docs/ui-quality/spend-ledger.jsonl has the same sha256 at 02bfd42 and
+    9d9cd02 (4e7782bf...), and its 3 proof-grade-home lines of kind judge, reserved and settled, are untouched.
+    ledger.ts sumLines sums settled lines plus reservations with no settlement, and never reads kind. No code filters
+    the ledger by kind outside tests. Recomputed by C14's rule on 9d9cd02: 67 lines, USD 11.476928, equal to the
+    contract figure. proof.md step 5 keeps the historical command and adds a note that it is now proof mode.
+  recal_binding: >-
+    Only the session_id binds recal.json to its session (probe P1d: a copy into another session is refused). It
+    holds no hash of the reports, session.json, reference or settings. An edited copy is accepted (P1e). A result
+    made before a set report changed is accepted (P1f). One made with another reference or tolerance is accepted
+    (P1b, P1c; finding G). A result made before the session finished cannot exist: --recal needs session.json, which
+    is written only at the end or at a stop, and the scorecard refuses a stopped or interrupted one. See findings G
+    and I.
+  planner_usable_if: >-
+    Yes, refuse a graded session whose re-judged set no longer meets usable_if, as well as one outside tolerance. The
+    numbers: Hydrogen's reference catches 20 of 22 judged-kind seeded images (91%) with 0 false alarms of 22 clean,
+    and per kind clipped-text 4/4, sideways-overflow 3/4, overlapping-controls 4/4, primary-control-removed 5/6,
+    chrome-fills-first-screen 4/4. The bar needs 18 of 22 caught, at least 50% per kind and at most 2 false alarms.
+    Inside the tolerance of 3, each condition can fail. 3 caught entries lost leaves 17/22 (77%) and fails the
+    overall fraction. 2 lost on sideways-overflow leaves 1/4 (25%) and fails per kind. 3 new false alarms fail
+    max_false_alarms. So inside_tolerance with bar_holds false is reachable, and such a session judges like a model
+    this plan would not have chosen. The cost of refusing is a re-run (about USD 9 per walk) or a recalibration
+    decision, which is the right price for an advisory grade. It is a one-line check in readGradedSession once the
+    planner amends C10, which today names only recal_tolerance.
+  open_points:
+    exit_4: "A defect here (finding H, minor). The scorecard is this story's code on that path, and the fix is one refusal plus counting failed cells as unscored"
+    flayr_judge_once: >-
+      A planner item, not a defect here: no acceptance criterion of this story covers tiles. flayr-judge-once must
+      send every tile through judge-session.ts, but no mode takes tiles. Walk, view and proof need a C5 capture index
+      with data fixture. Set mode needs the committed set.yaml. flayr-judge-once's files_to_modify does not list
+      judge-session.ts, and baseline-first-grade-style DO NOT rules would stop it. It needs a tile mode in
+      judge-session.ts with: a tile manifest (source image hash, member, state, tile index) instead of an index; the
+      calibrated settings via applyJudgeSettings; the viewport-size check (padded tiles fit it); ledger kind judge
+      and a session kind such as flayr, never grade; its own guard in place of the data-fixture refusal (signed-out
+      set only, under owner decision 23); and a decision on resume. The runner re-judges from the start and the
+      scorecard refuses interrupted sessions, while flayr's AC asks to resume from the last tile. The planner should
+      also say whether flayr re-judges the calibration set as its drift guard (55 x 0.0557, about USD 3.06).
+      Recommendation: add judge-session.ts to flayr-judge-once's files_to_modify, or give the mode to a small
+      prerequisite story.
+acceptance_criteria:
+  - { n: 1, result: pass, how: "rubric.yaml and the personas not in the diff; round-1 evidence stands" }
+  - { n: 2, result: pass, how: "stored sessions untouched (no recal.json written into them; copies used); 55 reports each for Carbon, Flash and Hydrogen" }
+  - { n: 3, result: pass, how: "calibration-table.ts --check on the three stored sessions and the Neon pilot b66b5285: exit 0, 'the table matches the reports'" }
+  - { n: 4, result: pass, how: "rule and Neon decision unchanged in calibration.md sections 1 and 4" }
+  - { n: 5, result: pass, how: "not triggered; unchanged" }
+  - { n: 6, result: pass, how: "judge-settings.yaml changed in comments only; parsed by readJudgeSettings in the tests and the probes" }
+  - { n: 7, result: pass, how: "reference.json not in the diff; its fields read by --recal (session_id ae924691, per-image sha256, medians, caught or false_alarm)" }
+  - { n: 8, result: pass, how: "spend section unchanged; total recomputed USD 11.476928" }
+  - { n: 9, result: pass, how: "walk tests and probes: only pairs with a row are judged (set entries plus walked pairs)" }
+  - { n: 10, result: pass, how: "start refusals tested; the new ones (no --set, settings-differ in view mode, price-expires-in-session) are refused before the key with 0 ledger lines (probe P5, tests [A] and [E])" }
+  - { n: 11, result: pass, how: "builder's tests; a change between two calls is still re-judged once; probe P4 for the calibrated-model stop" }
+  - { n: 12, result: pass, how: "this story's committed lines unchanged; ledger byte-identical to 02bfd42" }
+  - { n: 13, result: pass, how: "both typechecks exit 0; ui-sandbox judge, key, vision, ledger, price and proof tests 130/130; git status shows only this marker; shards not run, as the prompt said (the orchestrator runs them after the merge)" }
+  - { n: 14, result: pass, how: "unchanged; eligibility rows reproduced by --check" }
+  - { n: 15, result: pass, how: "walk mode now always holds the set (A); the pair and token tests stop with exit 9 and keep nothing" }
+  - { n: 16, result: pass, how: "builder's test: two version changes give one re-judge, then exit 8; the threshold is now the settings file's (test [B] re-judge threshold)" }
+  - { n: 17, result: pass, how: "reserve and settle on every path, including the new exit 8 (probe P4: reserved and settled) and exit 4 (probe P2)" }
+  - { n: 18, result: pass, how: "unchanged; size and hash checks before the key in every mode, proof included (ui-sandbox tests)" }
+  - { n: 19, result: pass, how: "unchanged from round 1" }
+commands:
+  - { cmd: "lane-env.sh measure2 npm run typecheck", exit: 0 }
+  - { cmd: "lane-env.sh measure2 npm --prefix ui run typecheck", exit: 0 }
+  - { cmd: "lane-env.sh measure2 node --import tsx --test test/ui-quality-calibration-run.test.ts", exit: 0, result: "44/44" }
+  - { cmd: "lane-env.sh measure2 node --import tsx --test test/ui-quality-calibration.test.ts", exit: 0, result: "45/45" }
+  - { cmd: "lane-env.sh measure2 node --import tsx --test test/ui-quality-scorecard.test.ts", exit: 0, result: "41/41" }
+  - { cmd: "lane-env.sh measure2 node --import tsx --test test/ui-quality-manifest.test.ts", exit: 0, result: "57/57" }
+  - { cmd: "uptime (1-min load 5.34), then lane-env.sh measure2 node --import tsx --test --test-name-pattern='judge|key|vision|ledger|price|proof' test/ui-sandbox.test.ts", exit: 0, result: "130/130" }
+  - { cmd: "lane-env.sh measure2 calibration-table.ts --set set.yaml --candidate carbon=a203cd5b --candidate flash=fb7001ff --candidate hydrogen=ae924691 --not-calibrated neon=b66b5285 --check docs/ui-quality/calibration.md", exit: 0 }
+  - { cmd: "lane-env.sh measure2 calibration-table.ts --recal <copy of Hydrogen ae924691>", exit: 0, result: "0 changes, bar holds" }
+  - { cmd: "lane-env.sh measure2 calibration-table.ts --recal <copy of Flash fb7001ff>", exit: 5, result: "9 changes, bar does not hold" }
+  - { cmd: "lane-env.sh measure2 calibration-table.ts --recal <copy of Carbon a203cd5b>", exit: 5, result: "15 changes, bar does not hold" }
+  - { cmd: "C14 sum of git show 9d9cd02:docs/ui-quality/spend-ledger.jsonl (python); sha256 at 02bfd42 and 9d9cd02", exit: 0, result: "67 lines, USD 11.476928; files identical" }
+  - { cmd: "own fake-provider probes (copy of the test harness, stand-in can fail one image): P1 recal binding (a-g), P2 exit-4 walk, P3 failed set entry, P4 uncalibrated model, P5 view, walk and proof flag refusals, proof and bare folder", exit: 0, note: "results in findings G to I and round_2_findings; deleted after the review" }
+orchestrator_followup:
+  timestamp: "2026-12-04T18:40:00Z"
+  commit: 479b5f1
+  note: >-
+    Round 3's findings G to J and the planner's usable_if ruling (decision 29) were fixed in 479b5f1 after this
+    review. No fourth review round was run: the orchestrator read the scorecard and recal diff (9d9cd02..479b5f1),
+    the builder showed each new test failing with its fix off, and the unit shards run on the integration branch
+    after the merge.
