@@ -138,6 +138,22 @@ Feature: flayr-judge-once: judge the signed-in crawl of the pinned flayr preview
         | a session folder copied under an id the ledger lacks   | anywhere                      | refused (resume-not-latest)       |
         | the latest run whose own spend is not the ledger's     | anywhere                      | refused (resume-ledger-disagrees) |
 
+    Scenario: no other session may be labelled with the story (review round 3, R3-M1)
+      When set mode, walk mode, view mode, --list-models or simman-smoke.ts is given --story flayr-judge-once
+      Then it is refused (one-run-story, exit 2) before the key and before any ledger line, naming planner decision 23
+      And ledger.ts refuses a reservation of the story without the tile-mode guard, and a settlement of it without its
+        reservation, whoever calls it
+      And the story's one run is still there to be made
+
+    Scenario: sessions started together (review round 3, R3-n2)
+      Given three fresh tile sessions that pass the early check and reach the reservation together
+      Then exactly one reservation line is written and one key resolved
+      And the other two are refused (tile-session-exists) and leave no folder and no lock file
+
+    Scenario: the refusal says how the rule is reopened
+      Then tile-session-exists names the one-run rule of planner decision 23 (the owner's "judge once") and says that
+        reopening it is the owner's decision, recorded by the planner, and needs a change to the code; a new gate does not
+
     Scenario: the markers are the readable record
       Then the gate's <gate>.used.json and a run's resumed_by.json are still written
       And the integrate step commits <gate>.used.json beside the gate record
@@ -195,6 +211,20 @@ Feature: flayr-judge-once: judge the signed-in crawl of the pinned flayr preview
       And settle-dead settles from the folder: each invocation started (its stderr file, or named by the journal) at its
         report's measured usage when the report is there with its recorded SHA-256, else at its worst case
       And the resumed run carries the k reports byte for byte
+
+    Scenario: a run killed between its reservation line and its first call (review round 3, R3-m1)
+      Given a tile session writes its id, its folder, both locks and a first journal (phase reserving) before its
+        reservation line
+      When it is killed with SIGKILL right after that line
+      Then no key was resolved and nothing was sent
+      And settle-dead releases the reservation at USD 0, but not when the folder or journal shows a call or a child
+      And --resume of it then runs the chain with no reason needed
+      And a reservation refused under the guard leaves no folder and no lock file
+
+    Scenario: a lock file made again is not the session's lock (review round 3, R3-m2)
+      Given the journal records the device and inode of both lock files as the session took them
+      When a lock file at the same path has another inode
+      Then settle-dead refuses (lock-replaced)
 
     Scenario: a session ends its judge child
       When a tile session is stopped with SIGTERM or SIGINT
@@ -257,6 +287,12 @@ Feature: flayr-judge-once: judge the signed-in crawl of the pinned flayr preview
       And per state it gives the page px no tile covers, the states cut by the cap ("k of n tiles listed") apart from
         those with a remainder under min_last_fraction
 
+  Rule: the one run, as the operator keeps it (review round 3, R3-n4)
+    Scenario: the ledger copy and the marker are committed as soon as the first session has reserved
+      When the first tile session has reserved
+      Then it prints "commit now" with the ledger copy command and the marker path
+      And the operator commits docs/ui-quality/spend-ledger.jsonl and <gate>.used.json then, not at integrate
+
   Rule: the crawl layout (R2-m3)
     Scenario: a run can be checked before tiles are cut
       When flayr-tiles.ts --check-run <run folder> is run
@@ -265,3 +301,6 @@ Feature: flayr-judge-once: judge the signed-in crawl of the pinned flayr preview
       And it exits 0 only when every run given is eligible
       And docs/ui-quality/flayr-crawl-layout.md gives the layout: ARIADNE_HOME=<X>/home, ARIADNE_RUNS=<X>/<folder>,
         the pin recorded into that home, the snapshot citing it with pin.source record
+      And it spells out the shared home (ARIADNE_HOME=/pantheon/shared/ariadne/home, ARIADNE_RUNS=/pantheon/shared/ariadne/runs,
+        ariadne pin record before the first chunk, --check-run after the first chunk) and that run folders are never
+        moved or renamed after the crawl

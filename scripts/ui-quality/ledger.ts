@@ -273,6 +273,15 @@ function appendLine(host: string, line: LedgerLine): void {
 
 // ------------------------------------------------------------------------------------------ the API
 
+/**
+ * [review round 3, R3-M1] Stories the owner allowed one run of (planner decision 23: flayr is judged once). Their
+ * lines are written only by a session that passes the story's one-run guard (judge-session.ts tile mode): any other
+ * reservation labelled with them would use up the one run. Reopening a story is the owner's decision and a code change.
+ */
+export const ONE_RUN_STORIES: readonly string[] = ['flayr-judge-once'];
+export const oneRunWords = (story: string): string =>
+  `story ${story} is judged once (planner decision 23, the owner's "judge once"): only its own guarded session (judge-session.ts --tiles) may write a line of it, so no other session, smoke run or model listing may be labelled with it. Use another --story. Reopening it is the owner's decision, recorded by the planner, and needs a change to this code`;
+
 export interface ReserveRequest { story: string; kind: Kind; provider: string; model: string; calls: number; sessionId?: string }
 export interface Reservation { session_id: string; line: LedgerLine; others: number; limits: Limits }
 
@@ -301,6 +310,8 @@ export function ledgerSum(paths: LedgerPaths, excludeSession?: string): number {
 export function reserve(paths: LedgerPaths, req: ReserveRequest, guard?: (lines: readonly LedgerLine[]) => void): Reservation {
   const limits = readLimits(paths.repoRoot);
   if (!isCount(req.calls) || req.calls < 1) throw new LedgerError('bad-line', 'a reservation needs a whole number of calls above 0');
+  // [R3-M1] One central rule: a one-run story is reserved only with its guard.
+  if (ONE_RUN_STORIES.includes(req.story) && guard === undefined) throw new LedgerError('one-run-story', oneRunWords(req.story));
   checkPriceValid(req.model);
   return withLock(paths.host, () => {
     const lines = readHost(paths.host, limits);
@@ -343,6 +354,10 @@ export function settle(paths: LedgerPaths, sessionId: string, m: Measured): Ledg
   };
   return withLock(paths.host, () => {
     checkHost(paths.host);
+    // [R3-M1] A one-run story's settlement only for a reservation of it (written under its guard).
+    if (ONE_RUN_STORIES.includes(m.story) && !readHost(paths.host, limits).some((l) => l.session_id === sessionId && l.phase === 'reserved' && l.story === m.story)) {
+      throw new LedgerError('one-run-story', `${sessionId} has no reservation of ${m.story}: ${oneRunWords(m.story)}`);
+    }
     appendLine(paths.host, line);
     return line;
   });

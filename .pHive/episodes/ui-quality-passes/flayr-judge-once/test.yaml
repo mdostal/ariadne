@@ -1,9 +1,18 @@
 step_id: test
 status: partial
-timestamp: "2026-12-04T22:30:00Z"
+timestamp: "2026-12-04T23:10:00Z"
 artifacts:
   - test/ui-quality-flayr-judge.test.ts
 notes: >-
+  Review round 3 (on 23d6dbd): test/ui-quality-flayr-judge.test.ts 47/47 (4 tests added: the label in set mode,
+  --list-models, the smoke parser, reserve() and settle(); SIGKILL paused right after the reservation line, released at
+  USD 0 and resumed; three sessions held at a barrier before the reservation, one reserves; lock files made again).
+  Unchanged and passing: ui-quality-calibration-run 50/50, ui-quality-scorecard 46/46; the smoke script's tests
+  ui-sandbox 167/167 and ui-quality-capture 38/38; ui-quality-calibration 45/45, ui-quality-simman-public 25/25;
+  both typechecks exit 0. Mutation runs (evidence/round4): the 12 rules of this round, the call-site guard argument
+  (removed, and made a no-op) and round 2's #18, #23 and #28: all caught but #28 (the source read once, which only
+  matters if the file changes between two reads). The round-2 evidence log was the first pass and is annotated.
+  Host ledger byte-identical (4e7782bf...); the 68 sample run files unchanged.
   Review round 2 (on eb372b3), key-less: test/ui-quality-flayr-judge.test.ts 43/43 (9 tests added: the ledger rule
   with the marker deleted, git clean -fdx, git stash -u, a fresh clone, a second checkout and a new gate; resume of
   the ledger's latest only, resumed_by.json deleted, in a clone, a copied folder, a spend the ledger did not settle;

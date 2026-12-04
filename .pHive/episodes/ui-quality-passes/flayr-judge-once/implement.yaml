@@ -1,6 +1,6 @@
 step_id: implement
 status: completed
-timestamp: "2026-12-04T22:20:00Z"
+timestamp: "2026-12-04T23:10:00Z"
 artifacts:
   - scripts/ui-quality/flayr-tiles.ts
   - scripts/ui-quality/flayr-judge.ts
@@ -11,6 +11,18 @@ artifacts:
   - .pHive/epics/ui-quality-passes/specs/flayr-judge-once.feature
   - docs/ui-quality/flayr-crawl-layout.md
 notes: >-
+  Review round 3 fixed (on 23d6dbd). R3-M1: ledger.ts reserve() refuses story flayr-judge-once without the
+  tile-mode guard and settle() refuses a line of it with no reservation (ONE_RUN_STORIES); judge-session.ts refuses
+  --story flayr-judge-once in every mode but tiles (--list-models included) and simman-smoke.ts refuses it. Callers of
+  reserve(): judge-session.ts tile mode (guarded), its other modes and --list-models, simman-smoke.ts. R3-m1: tile
+  mode picks the session id, makes the folder, takes both locks and writes a first journal (phase reserving) before
+  the reservation line; a refused reservation removes the folder and the id lock; settle-dead releases a reserving
+  run at USD 0, never one whose folder or journal shows a call or a child. R3-m2: the journal and the id lock record
+  each lock file's device and inode; settle-dead refuses another inode (lock-replaced). R3-n1: the refusals name
+  planner decision 23 and say reopening needs the owner and a code change; still-running names fuser. R3-n3: the
+  layout doc spells out the shared home and forbids moving run folders. R3-n4: the session prints "commit now" after
+  its first reservation; the story's test step and the doc make it the operator's step. No hosted-model call; no key
+  or vault entry used.
   Review round 2 fixed (on eb372b3). R2-M1 (planner ruling): the spend ledger is the authority. A fresh tile session
   is refused (tile-session-exists) while the host ledger holds any line of flayr-judge-once, checked before the key
   and again inside the reservation under the ledger lock (ledger.ts reserve's guard); a resume only of the session

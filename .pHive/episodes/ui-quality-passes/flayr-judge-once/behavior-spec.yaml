@@ -1,6 +1,6 @@
 step_id: behavior-spec
 status: completed
-timestamp: "2026-12-04T22:20:00Z"
+timestamp: "2026-12-04T23:10:00Z"
 artifacts:
   - .pHive/epics/ui-quality-passes/specs/flayr-judge-once.feature
 notes: >-
@@ -12,3 +12,6 @@ notes: >-
   checkout cases); the markers as the readable record, committed at integrate; pixel re-cut; the child record and
   child-running; settle-dead from the folder and the journal-made-by-hand outline; a report missing on disk; three in
   a row across a resume; the dropped strips per state; the crawl layout and --check-run.
+  Round 4 (review round 3): the story label refused outside tile mode; three sessions at once; the refusal's wording
+  (decision 23); a kill between the reservation line and the first call; lock files made again; the operator's
+  commit of the ledger copy and the marker as soon as the first session has reserved; the shared home in the layout.

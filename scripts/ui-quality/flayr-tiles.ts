@@ -64,11 +64,11 @@ import { parseArgs } from 'node:util';
 import { EXIT, headFile, Refusal, sha256, under } from './instance.ts';
 import { FORBIDDEN_CHAR } from './findings.ts';
 import { readYaml } from './manifest.ts';
-import { ATTEMPTS } from './ledger.ts';
+import { ATTEMPTS, ONE_RUN_STORIES } from './ledger.ts';
 
 export const FLAYR_TARGET = 'flayr';
-/** The story whose ledger lines the one-run rule reads (planner ruling on review round 2, R2-M1). */
-export const FLAYR_STORY = 'flayr-judge-once';
+/** The story (and its one-run rule, ledger.ts ONE_RUN_STORIES: planner decision 23). */
+export const FLAYR_STORY: string = ONE_RUN_STORIES[0]!;
 /** Where tiles and tile lists may be written: a new file under /pantheon scratch (the story's criterion 2). */
 export const TILE_ROOT = '/pantheon/scratch';
 /** src/pin.ts PREVIEW_ENV_RE: Vercel names the GitHub deployment environment "Preview" (or "Preview – <project>"). */

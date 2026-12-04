@@ -9,7 +9,7 @@ import { after, before, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -24,7 +24,8 @@ import {
 import {
   EXIT_DRIFT, failureStopReason, oneRunCheck, parseJudgeArgs, procStart, settleDeadSession, spendStopReason, tileCells, tileDriftCheck, tileJobs,
 } from '../scripts/ui-quality/judge-session.ts';
-import { readLimits, reserve } from '../scripts/ui-quality/ledger.ts';
+import { LedgerError, readLimits, reserve, settle } from '../scripts/ui-quality/ledger.ts';
+import { parseSmokeArgs } from '../scripts/ui-quality/simman-smoke.ts';
 import { recalMain, RECAL_EXIT } from '../scripts/ui-quality/calibration-table.ts';
 import { InputError, readGradedSession, readJudgeSettings, REFERENCE_REL } from '../scripts/ui-quality/scorecard.ts';
 import { readYaml } from '../scripts/ui-quality/manifest.ts';
@@ -196,7 +197,7 @@ const fs = require("node:fs");
 fs.appendFileSync(${JSON.stringify(RESOLVER_LOG)}, fs.readFileSync(0, "utf8").trim() + "\\n");
 process.stdout.write(${JSON.stringify(CANARY)});
 `;
-const ENTRY_SRC = `import { readFileSync } from 'node:fs';
+const ENTRY_SRC = `import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { main } from ${JSON.stringify(join(REPO, 'scripts', 'ui-quality', 'judge-session.ts'))};
 const cfg = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const deps = {
@@ -205,12 +206,23 @@ const deps = {
   childPath: cfg.childPath, playwrightBrowsers: undefined, say: (l: string) => process.stderr.write('runner: ' + l + '\\n'),
   sandboxScript: '/bin/false', prlimit: '/usr/bin/prlimit',
 };
+// Test hooks at the reservation (review round 3): a barrier that holds every session until n have arrived, and a pause
+// right after the reservation line so the test can kill the session there.
+const nap = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+const h = cfg.hooks ?? {};
+(deps as Record<string, unknown>).hooks = {
+  beforeReserve: h.barrier ? () => {
+    writeFileSync(h.barrier.dir + '/' + process.pid, '');
+    for (let i = 0; i < 400 && readdirSync(h.barrier.dir).length < h.barrier.n; i++) nap(50);
+  } : undefined,
+  afterReserve: h.pauseAfter ? () => { writeFileSync(h.pauseAfter, String(process.pid)); nap(30_000); } : undefined,
+};
 process.exit(await main(process.argv.slice(4), deps as never));
 `;
 interface Run { status: number | null; stderr: string }
-function runner(args: string[], ledgerHost = LEDGER): Promise<Run> & { child: ReturnType<typeof spawn> } {
+function runner(args: string[], ledgerHost = LEDGER, hooks: Record<string, unknown> = {}): Promise<Run> & { child: ReturnType<typeof spawn> } {
   const cfg = join(BASE, `cfg-${randomBytes(4).toString('hex')}.json`);
-  writeFileSync(cfg, JSON.stringify({ repoRoot: R, ledgerHost, sandboxRoot: join(BASE, 'sandbox'), simmanRoot: SIMMAN, scratchRoot: SCRATCH, resolver: RESOLVER, childPath: `${dirname(process.execPath)}:/usr/bin:/bin` }));
+  writeFileSync(cfg, JSON.stringify({ hooks, repoRoot: R, ledgerHost, sandboxRoot: join(BASE, 'sandbox'), simmanRoot: SIMMAN, scratchRoot: SCRATCH, resolver: RESOLVER, childPath: `${dirname(process.execPath)}:/usr/bin:/bin` }));
   const child = spawn(process.execPath, ['--import', TSX, ENTRY, cfg, '--', ...args], { cwd: R, env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TMPDIR: process.env.TMPDIR ?? '' }, stdio: ['ignore', 'ignore', 'pipe'] });
   let stderr = '';
   child.stderr?.on('data', (d: Buffer) => (stderr += d.toString()));
@@ -1015,6 +1027,7 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
     const again = await runner(tileArgs({ '--gate': gate }));
     assert.equal(again.status, EXIT.refused, again.stderr);
     assert.match(again.stderr, /refused \[tile-session-exists\]: the spend ledger already holds/);
+    assert.match(again.stderr, /one-run rule of planner decision 23 \(the owner's "judge once"\).*Reopening the story is the owner's decision, recorded by the planner, and needs a change to this code; a new gate does not reopen it/);
     // A finished run has nothing left: resuming it judges nothing.
     const done = await runner(tileArgs({ '--gate': gate }, ['--resume', dir]));
     assert.match(done.stderr, /refused \[nothing-to-judge\]/);
@@ -1204,7 +1217,7 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
       // A live run whose journal is replaced with one naming a dead process: its locks are held, so it is running.
       const forged = { ...j, pid: 999_999_999, pid_start: '1', in_flight_child: null };
       writeFileSync(join(live, 'progress.json'), JSON.stringify(forged));
-      assert.throws(() => settleDeadSession(live, paths), /\[still-running\]: session .* is still running/);
+      assert.throws(() => settleDeadSession(live, paths), /\[still-running\]: session .* is still running.*fuser -v /);
       // The same journal copied into another folder named for the session: the id lock names the live folder.
       const other = join(SCRATCH, `forge-${randomBytes(4).toString('hex')}`, 'sessions', id);
       mkdirSync(other, { recursive: true });
@@ -1232,6 +1245,8 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
       writeFileSync(join(gdir, 'progress.json'), JSON.stringify({ ...forged, session_id: ghost }));
       writeFileSync(join(gdir, 'session.lock'), '');
       writeFileSync(join(`${LEDGER}.sessions`, `${ghost}.lock`), JSON.stringify({ session_id: ghost, dir: realpathSync(gdir) }));
+      const inode = (f: string): string => { const st = statSync(f); return `${st.dev}:${st.ino}`; };
+      writeFileSync(join(gdir, 'progress.json'), JSON.stringify({ ...forged, session_id: ghost, locks: { folder: inode(join(gdir, 'session.lock')), id: inode(join(`${LEDGER}.sessions`, `${ghost}.lock`)) } }));
       assert.throws(() => settleDeadSession(gdir, paths), /\[unknown-session\]: the spend ledger holds no reservation of session/);
     } finally {
       run.child.kill('SIGKILL');
@@ -1485,6 +1500,127 @@ describe('flayr-judge-once: [R2-M1] the ledger is the authority; the markers are
     assert.equal(probes().length, 4, 'four invocations, then the stop');
     assert.equal(record(a.dir).stop_rule, 'spend-stop');
     setControl({ scores: CAUGHT });
+  });
+});
+
+// ------------------------------------------------------------------------------------------ review round 3
+
+describe('flayr-judge-once: review round 3 (the label, the reservation window, the race, the lock files)', () => {
+  beforeEach(() => newLedger());
+
+  test('[R3-M1] the story label outside tile mode is refused before any ledger line: set mode, list-models, the smoke script, reserve() and settle() without the guard', async () => {
+    const calls = resolverCalls();
+    clearProbes();
+    const words = /refused \[one-run-story\]: story flayr-judge-once is judged once \(planner decision 23, the owner's "judge once"\).*Reopening it is the owner's decision, recorded by the planner, and needs a change to this code/;
+    const set = await runner(['--set', SET, '--personas', `${PERSONA_D},${PERSONA_P}`, '--simman', WT, '--rubric', RUBRIC, '--provider', 'google', '--key-ref', 'stand-in', '--story', FLAYR_STORY, '--session', 'cal', '--out', OUT]);
+    assert.equal(set.status, EXIT.usage, set.stderr);
+    assert.match(set.stderr, words);
+    const list = await runner(['--list-models', '--provider', 'google', '--key-ref', 'stand-in', '--story', FLAYR_STORY, '--session', 'models', '--out', OUT]);
+    assert.equal(list.status, EXIT.usage, list.stderr);
+    assert.match(list.stderr, words);
+    nothingHappened(calls, 0);
+    assert.throws(() => parseSmokeArgs(['--story', FLAYR_STORY, '--mode', 'judge', '--scenario', SET, '--simman', WT, '--candidate', 'a'.repeat(40), '--out', OUT, '--device', 'desktop']), (e: Error) => refusedWith('one-run-story')(e) && /judged once/.test(e.message));
+    // The ledger's own rule, for any other caller: no reservation of the story without its guard, no settlement of it
+    // without its reservation. Nothing is written.
+    const paths = { host: LEDGER, repoRoot: R };
+    assert.throws(() => reserve(paths, { story: FLAYR_STORY, kind: 'calibration', provider: 'google', model: 'gemini-4-hydrogen', calls: 1 }), (e: Error) => e instanceof LedgerError && e.rule === 'one-run-story' && /planner decision 23/.test(e.message));
+    assert.throws(() => settle(paths, `${FLAYR_STORY}-x`, { story: FLAYR_STORY, kind: 'judge', provider: 'google', model: 'gemini-4-hydrogen', calls: 0, input_tokens: 0, output_tokens: 0, estimated: true }), (e: Error) => e instanceof LedgerError && e.rule === 'one-run-story');
+    assert.equal(readFileSync(LEDGER, 'utf8'), '');
+    // Other stories are untouched, and the story's one run is still there to be made.
+    const other = reserve(paths, { story: 'calibration-run', kind: 'calibration', provider: 'google', model: 'gemini-4-hydrogen', calls: 1 });
+    settle(paths, other.session_id, { story: 'calibration-run', kind: 'calibration', provider: 'google', model: 'gemini-4-hydrogen', calls: 0, input_tokens: 0, output_tokens: 0, estimated: true });
+    setControl({ scores: CAUGHT });
+    const t = await session(tileArgs({ '--gate': gateFor(LIST) }));
+    assert.equal(t.r.status, 0, t.r.stderr);
+    assert.match(t.r.stderr, /commit now, before the session ends: node --import tsx scripts\/ui-quality\/ledger\.ts copy, then git add docs\/ui-quality\/spend-ledger\.jsonl .*\.used\.json/);
+  });
+
+  test('[R3-m1] SIGKILL right after the reservation line: the folder, its locks and a first journal exist; settle-dead releases it at USD 0 (not with a call record); the chain resumes', async () => {
+    clearProbes();
+    setControl({ scores: CAUGHT });
+    const gate = gateFor(LIST);
+    const calls = resolverCalls();
+    const flag = join(BASE, `paused-${randomBytes(4).toString('hex')}`);
+    const run = runner(tileArgs({ '--gate': gate }), LEDGER, { pauseAfter: flag });
+    for (let i = 0; i < 600 && !existsSync(flag); i++) await sleep(50);
+    assert.ok(existsSync(flag), 'the session is paused right after its reservation line');
+    run.child.kill('SIGKILL');
+    const r1 = await run;
+    assert.equal(r1.status, -1, r1.stderr);
+    const lines = ledger();
+    assert.deepEqual(lines.map((l) => l.phase), ['reserved']);
+    const id = String(lines[0]!.session_id);
+    const dir = join(OUT, 'sessions', id);
+    assert.ok(existsSync(join(dir, 'progress.json')), 'a first journal was written before the reservation line');
+    const j = JSON.parse(readFileSync(join(dir, 'progress.json'), 'utf8')) as Record<string, any>;
+    assert.deepEqual([j.phase, j.session_id, j.invocations, j.in_flight_child], ['reserving', id, [], null]);
+    assert.ok(typeof j.locks?.folder === 'string' && typeof j.locks?.id === 'string');
+    assert.equal(resolverCalls(), calls, 'no key was resolved');
+    assert.deepEqual(probes(), [], 'nothing was sent');
+    // The story is locked by the line: no fresh start; no resume until it is settled.
+    assert.throws(() => jobsFor({ '--gate': gate }), refusedWith('tile-session-exists'));
+    assert.throws(() => jobsFor({ '--gate': gate }, ['--resume', dir]), refusedWith('resume-unsettled'));
+    // Not released at USD 0 when the folder shows a call.
+    writeFileSync(join(dir, 'judge-cal-01.stderr'), '');
+    assert.throws(() => settleDeadSession(dir, { host: LEDGER, repoRoot: R }), refusedWith('reserving-has-calls'));
+    rmSync(join(dir, 'judge-cal-01.stderr'));
+    const out: string[] = [];
+    assert.equal(await flayrMain(['settle-dead', '--session', dir], fdeps(LEDGER, out)), EXIT.ok, out.join('\n'));
+    assert.deepEqual(ledger().slice(1).map((l) => [l.session_id, l.phase, l.usd]), [[id, 'settled', 0]], 'released at USD 0');
+    // The chain goes on from it: everything is judged, nothing needs a reason.
+    clearProbes();
+    const b = await session(tileArgs({ '--gate': gate }, ['--resume', dir]));
+    assert.equal(b.r.status, 0, b.r.stderr);
+    assert.equal(probes().length, ENTRIES.length + TILE_IDS.length);
+    assert.equal(record(b.dir).tiles.rejudge, null);
+  });
+
+  test('[R3-n2] the race: three fresh sessions reach the reservation together; exactly one reserves, the others leave no line and no folder', async () => {
+    clearProbes();
+    setControl({ scores: CAUGHT });
+    const gate = gateFor(LIST);
+    const calls = resolverCalls();
+    const bar = join(BASE, `barrier-${randomBytes(4).toString('hex')}`);
+    mkdirSync(bar);
+    const before = existsSync(join(OUT, 'sessions')) ? readdirSync(join(OUT, 'sessions')) : [];
+    const rs = await Promise.all([0, 1, 2].map(() => runner(tileArgs({ '--gate': gate }), LEDGER, { barrier: { dir: bar, n: 3 } })));
+    assert.equal(readdirSync(bar).length, 3, 'all three passed the early check and reached the reservation');
+    assert.equal(ledger().filter((l) => l.phase === 'reserved' && !isWorst(l)).length, 1, 'exactly one reservation line');
+    assert.deepEqual(rs.map((r) => r.status).sort(), [0, 1, 1], rs.map((r) => r.stderr).join('\n---\n'));
+    assert.equal(rs.filter((r) => /refused \[tile-session-exists\]/.test(r.stderr)).length, 2);
+    assert.equal(resolverCalls(), calls + 1, 'one key');
+    const added = readdirSync(join(OUT, 'sessions')).filter((d) => !before.includes(d));
+    assert.equal(added.length, 1, 'the refused sessions left no folder');
+    assert.deepEqual(readdirSync(`${LEDGER}.sessions`), [`${added[0]}.lock`], 'and no id lock');
+  });
+
+  test('[R3-m2] lock files made again at their paths (new inodes) and a journal naming a dead process: settle-dead refuses a live session', async () => {
+    clearProbes();
+    const SLEEPS = 'desktop/desktop-s1-0.png';
+    setControl({ scores: CAUGHT, delay_ms: 30, delay_for: { [SLEEPS]: 8000 } });
+    const run = runner(tileArgs({ '--gate': gateFor(LIST) }));
+    let child: { pid: number; start: string } | null = null;
+    try {
+      for (let i = 0; i < 600 && !sentTiles().includes(SLEEPS); i++) await sleep(50);
+      const id = String(ledger()[0]!.session_id);
+      const live = join(OUT, 'sessions', id);
+      const j = JSON.parse(readFileSync(join(live, 'progress.json'), 'utf8')) as Record<string, any>;
+      child = j.in_flight_child;
+      const idLock = join(`${LEDGER}.sessions`, `${id}.lock`);
+      for (const f of [join(live, 'session.lock'), idLock]) {
+        const keep = readFileSync(f);
+        rmSync(f);
+        writeFileSync(f, keep);
+      }
+      writeFileSync(join(live, 'progress.json'), JSON.stringify({ ...j, pid: 999_999_999, pid_start: '1', in_flight_child: null }));
+      assert.throws(() => settleDeadSession(live, { host: LEDGER, repoRoot: R }), /\[lock-replaced\]: the folder lock .* is not the file session .* locked/);
+      assert.equal(ledger().length, 1, 'nothing settled');
+    } finally {
+      run.child.kill('SIGKILL');
+      await run;
+      for (let i = 0; i < 300 && child !== null && procStart(child.pid) === child.start; i++) await sleep(50);
+      setControl({ scores: CAUGHT });
+    }
   });
 });
 

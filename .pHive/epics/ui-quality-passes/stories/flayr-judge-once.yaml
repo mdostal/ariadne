@@ -98,7 +98,9 @@ acceptance_criteria:
   whatever the gate file or markers say; a resume is allowed only for the session the ledger names as the story''s
   latest, and only for tiles the ledger and the journal agree are not judged; a paid but unjudged tile (its report
   lost) is judged again only with --rejudge-reason, its spend recorded apart. The markers (`<gate>.used.json`,
-  `resumed_by.json`) stay as the readable record.'
+  `resumed_by.json`) stay as the readable record. [review round 3, R3-M1] No other session may be labelled with this
+  story: the ledger refuses a reservation of it without the tile-mode guard, and judge-session.ts (every mode but
+  tiles, --list-models included) and simman-smoke.ts refuse the label.'
 - '[SEC] Given signed-in screenshots go to a hosted model, when the tile list is made, then tiles come only from
   a run whose snapshot names a pin (a Preview deployment) and whose role is a +clerk_test user on a Clerk development
   instance, and the story refuses any other run; no credential, cookie value or URL query string is in any prompt;
@@ -129,16 +131,20 @@ steps:
     before any tile is sent.
 - id: test
   description: Unit tests for tiling, eligibility, projection and the tile mode (no key); one dry projection on the
-    real crawl; then, after the owner gate, the single session.
+    real crawl; then, after the owner gate, the single session. [review round 3, R3-n4] As soon as the first session
+    has reserved (it prints "commit now"), the operator runs `ledger.ts copy` and commits the ledger copy
+    docs/ui-quality/spend-ledger.jsonl and `<gate>.used.json` on the plan branch, while the session runs, and the copy
+    again after each resume or settle-dead (docs/ui-quality/flayr-crawl-layout.md, "The one run"). A host ledger
+    rolled back to an older copy would otherwise reopen the story.
   agent: tester
 - id: review
   description: Reviewer checks the criteria, the owner gate, the spend against the ceiling, and that no Ariadne scorecard
     file or run folder changed.
   agent: reviewer
 - id: integrate
-  description: Commit the record and the report (no images) on the plan branch, and the gate's use marker
-    `<gate>.used.json` beside the committed gate record (R2-M1: the readable record of the gate's one use; the
-    ledger stays the rule).
+  description: Commit the record and the report (no images) on the plan branch, and the final ledger copy; the gate's
+    use marker `<gate>.used.json` is already committed (the test step commits it with the ledger copy as soon as the
+    first session has reserved; R2-M1: the readable record of the gate's one use; the ledger stays the rule).
   agent: developer
 context:
   codebase: /pantheon/code/ariadne

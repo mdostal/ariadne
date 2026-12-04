@@ -48,7 +48,8 @@
 //          flayr-tiles.ts. Settings from judge-settings.yaml only, as walk mode. Before the key and before any ledger
 //          line it refuses: a gate that is not a committed file of this checkout, or names another tile list, tile
 //          count or overlay, or whose projection, reservation and stop figures are not the ones the settings give;
-//          [review round 2, R2-M1] a fresh session while the spend ledger holds any line of this story (the ledger is
+//          [review round 3, R3-M1] the story label in any other mode (ledger.ts also refuses the story's reservation
+//          without this mode's guard); [review round 2, R2-M1] a fresh session while the spend ledger holds any line of this story (the ledger is
 //          the authority; the gate's marker and resumed_by.json are the readable record), a resume of any session but
 //          the one the ledger names as the story's latest, or one whose own spend is not what the ledger settled;
 //          a gate a session has used already (the marker beside it, review M2); an overlay that is a draft or not
@@ -63,7 +64,9 @@
 //          (exit 4) when failed invocations across the chain reach the gate's failure allowance or three fail in a
 //          row (failure-stop), and before an invocation that could take the chain's spend past the projection plus
 //          max_beyond_projection_usd (spend-stop). [review M3] A progress journal (progress.json, fsync and atomic
-//          rename) is written before the key, before each invocation and after each, and names the judge child's
+//          rename) is written first with phase `reserving`, after the session id, the folder and both locks and before
+//          the reservation line (R3-m1: a kill right after the line leaves a run settle-dead releases at USD 0), then
+//          before the key, before each invocation and after each; it records the lock files' inodes (R3-m2) and names the judge child's
 //          process id and start time as soon as it is spawned (R2-m2); a SIGTERM or SIGINT ends that child by its
 //          group. The session holds <folder>/session.lock and <ledger>.sessions/<id>.lock for its whole life and
 //          hands the folder lock to its judge child (R2-m1). A session killed with no session.json is settled from
@@ -160,7 +163,7 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
-  closeSync, constants as fsc, existsSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync,
+  closeSync, constants as fsc, existsSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync,
   renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync,
 } from 'node:fs';
 import { userInfo } from 'node:os';
@@ -168,7 +171,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-  ATTEMPTS, checkPriceValid, FLOCK, LedgerError, ledgerSum, PRODUCTION as LEDGER_PRODUCTION, priceOf, readHost, readLimits, REPO_ROOT, reserve, usageProblem,
+  ATTEMPTS, checkPriceValid, COPY_REL as LEDGER_COPY_REL, FLOCK, LedgerError, ledgerSum, newSessionId, ONE_RUN_STORIES, oneRunWords, PRODUCTION as LEDGER_PRODUCTION, priceOf, readHost, readLimits, REPO_ROOT, reserve, usageProblem,
   settle, settleSplit, withLock, type Kind, type LedgerLine, type LedgerPaths, type Limits,
 } from './ledger.ts';
 import {
@@ -240,6 +243,11 @@ export interface Deps {
   magick?: string;
   /** The clock the price checks read (default: the system clock); a test moves it to show finding E. */
   now?: () => Date;
+  /**
+   * Test hooks of tile mode only (never set in production): called just before and just after the reservation line,
+   * so a test can start sessions together at the reservation (the race) or kill one right after it (review round 3).
+   */
+  hooks?: { beforeReserve?: () => void; afterReserve?: () => void };
 }
 
 /** Where the Portunus tool is installed (uv), relative to the account's passwd home. Never taken from PATH. */
@@ -550,6 +558,8 @@ export interface Session {
   splitSettle?: boolean;
   /** Tile mode (review round 2, R2-m1): descriptors holding the session's kernel locks for its whole life. */
   lockFds?: number[];
+  /** [R3-m2] The device and inode of each lock file, as taken (recorded in the journal and in the id lock). */
+  lockInodes?: { folder: string; id: string };
 }
 const active = new Set<Session>();
 
@@ -1398,7 +1408,7 @@ export function oneRunCheck(lines: readonly LedgerLine[], story: string, baseId:
   const mine = lines.filter((l) => l.story === story);
   const latest = [...mine].reverse().find((l) => l.phase === 'reserved' && !isWorstId(l.session_id))?.session_id ?? null;
   if (baseId === null && mine.length > 0) {
-    throw new Refusal('tile-session-exists', `the spend ledger already holds ${mine.length} line(s) of a ${story} tile session (the latest is ${latest ?? baseIdOf(mine[mine.length - 1]!.session_id)}): the story judges once (decision 30). Continue that chain with --resume <its latest session folder>; a second run is the owner's and the planner's decision, not a new gate`);
+    throw new Refusal('tile-session-exists', `the spend ledger already holds ${mine.length} line(s) of a ${story} tile session (the latest is ${latest ?? baseIdOf(mine[mine.length - 1]!.session_id)}): this is the one-run rule of planner decision 23 (the owner's "judge once"). Continue that chain with --resume <its latest session folder> (or, for a run that died, flayr-judge.ts settle-dead first). Reopening the story is the owner's decision, recorded by the planner, and needs a change to this code; a new gate does not reopen it`);
   }
   if (baseId !== null && latest !== baseId) {
     throw new Refusal('resume-not-latest', `the spend ledger names ${latest ?? 'no session'} as the latest ${story} session, not ${baseId}: only the latest run of the chain is resumed, so no judged tile is paid twice`);
@@ -1459,10 +1469,34 @@ export function takeSessionLocks(s: Session, host: string, id: string): void {
     fds.push(fd);
   }
   const idFd = fds[1]!;
+  const ino = (fd: number): string => {
+    const st = fstatSync(fd);
+    return `${st.dev}:${st.ino}`;
+  };
+  s.lockInodes = { folder: ino(fds[0]!), id: ino(idFd) };
   ftruncateSync(idFd, 0);
-  writeSync(idFd, `${JSON.stringify({ session_id: id, dir: realpathSync(s.dir), pid: process.pid, pid_start: procStart(process.pid) })}\n`, 0);
+  writeSync(idFd, `${JSON.stringify({ session_id: id, dir: realpathSync(s.dir), pid: process.pid, pid_start: procStart(process.pid), locks: s.lockInodes })}\n`, 0);
   fsyncSync(idFd);
   s.lockFds = fds;
+}
+
+/** [review M3] Writes progress.json: to a temporary file, fsynced, renamed, the folder fsynced. */
+function writeJournal(dir: string, value: unknown): void {
+  const tmp = join(dir, `.progress-${process.pid}.tmp`);
+  const fd = openSync(tmp, 'w', 0o600);
+  try {
+    writeSync(fd, `${JSON.stringify(value, null, 2)}\n`);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  renameSync(tmp, join(dir, 'progress.json'));
+  const dfd = openSync(dir, 'r');
+  try {
+    fsyncSync(dfd);
+  } finally {
+    closeSync(dfd);
+  }
 }
 
 /** A run's own record, as written: its session.json, else its progress journal; null when it has neither. */
@@ -1561,14 +1595,39 @@ export function settleDeadSession(dir: string, ledger: LedgerPaths): { lines: Le
     named = '';
   }
   if (named !== real) throw new Refusal('journal-other-folder', `session ${id} ran in ${named || 'an unrecorded folder'}, not in ${real}`);
+  // [review round 3, R3-m2] The lock files must be the ones the session took: a file made again at the same path
+  // (another inode) is never held, so it says nothing about whether the session is alive.
+  const locks = plainMap(j.locks) ? j.locks : null;
+  const inoOf = (f: string): string => {
+    const st = lstatSync(f);
+    return `${st.dev}:${st.ino}`;
+  };
+  if (locks === null || typeof locks.folder !== 'string' || typeof locks.id !== 'string') {
+    throw new Refusal('bad-journal', 'the journal does not record its lock files\' inodes, as a session writes them: it is not a session\'s journal');
+  }
+  for (const [what, f, want] of [['folder lock', folderLock, locks.folder], ['id lock', idLock, locks.id]] as const) {
+    if (inoOf(f) !== want) throw new Refusal('lock-replaced', `the ${what} ${f} is not the file session ${id} locked (inode ${inoOf(f)}, the journal recorded ${String(want)}): it was made again, so whether the session is alive cannot be read from it`);
+  }
   const child = childAlive(j.in_flight_child);
   if (child !== null && procStart(pid as number) !== j.pid_start) throw new Refusal('child-running', `session ${id} is dead, but ${childWords(child)}; settle it after that`);
   if (lockHeld(folderLock) || lockHeld(idLock) || procStart(pid as number) === j.pid_start) {
-    throw new Refusal('still-running', `session ${id} is still running (it, or a judge child it started, holds its lock, or its process ${String(pid)} is alive): it settles its own reservation when it ends`);
+    throw new Refusal('still-running', `session ${id} is still running (it, or a judge child it started, holds its lock, or its process ${String(pid)} is alive): it settles its own reservation when it ends. To see what holds the lock: fuser -v ${folderLock} ${idLock}; end that process or its group if it is a stray judge child`);
+  }
+  // [review round 3, R3-m1] A session killed between its first journal and its first call: released at USD 0, and
+  // only when nothing in the folder or the journal shows a call or a child.
+  const reserving = j.phase === 'reserving';
+  if (reserving) {
+    const calls = readdirSync(real).filter((f) => f.endsWith('.stderr') || f.endsWith('.stdout') || f.startsWith('cwd-'));
+    const named2 = (Array.isArray(j.invocations) && j.invocations.length > 0) || j.in_flight != null || j.in_flight_child != null || (Array.isArray(j.reports) && j.reports.length > 0);
+    if (calls.length > 0 || named2) {
+      throw new Refusal('reserving-has-calls', `session ${id}'s journal says it had not reached its first call, but ${calls.length > 0 ? `its folder holds ${calls.slice(0, 3).join(', ')}` : 'the journal names a call or a child'}: it is not released at USD 0`);
+    }
   }
   const all = sessionLines(ledger, id);
   const reserved = all.find((l) => l.session_id === id && l.phase === 'reserved');
-  if (!reserved || reserved.story !== String(j.story ?? reserved.story)) throw new Refusal('unknown-session', `the spend ledger holds no reservation of session ${id}: there is nothing to settle`);
+  if (!reserved || reserved.story !== String(j.story ?? reserved.story)) {
+    throw new Refusal('unknown-session', `the spend ledger holds no reservation of session ${id}: there is nothing to settle${reserving ? ' (it died before its reservation was written: nothing was reserved or spent, and a fresh session can start)' : ''}`);
+  }
   if (all.some((l) => l.phase === 'settled')) throw new Refusal('settled-already', `the spend ledger has settled session ${id} already`);
   // What the run started and what it measured, from the folder.
   const limits = readLimits(ledger.repoRoot);
@@ -2067,39 +2126,53 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
         throw new Refusal('reservation-does-not-fit', `this run must reserve its worst case up front: USD ${need.toFixed(2)} for ${jobs.length} invocations (${p.asks} asks x ${ATTEMPTS} attempts x USD ${limits.max_cost_per_call_usd} each). The ledger stands at USD ${total.toFixed(6)}, which leaves USD ${(limits.ceiling_usd - total).toFixed(2)} under the USD ${limits.ceiling_usd} ceiling. How much a session must reserve is the owner's open decision at checkpoint C2 (calibration.md 10.5); until it is made, pick a smaller option (flayr-judge.ts project lists them) or ask the owner. Nothing was sent and nothing was written to the ledger`);
       }
     }
-    // [R2-M1] In tile mode the one-run rule is checked again under the ledger's lock, in the same step as the reservation.
-    const res = reserve(deps.ledger, { story: p.story, kind, provider: p.provider, model, calls: worstCalls }, tiles ? (lines) => oneRunCheck(lines, FLAYR_STORY, tiles.baseId) : undefined);
-    s = openSession(deps, p.out, p.session, p.story, res.session_id);
+    let res: ReturnType<typeof reserve>;
+    if (tiles) {
+      // [review round 3, R3-m1] Tile mode: the session id first, then its folder, its kernel locks (held until it has
+      // settled: R2-m1) and a first journal (phase reserving, no call), and only then the reservation line. A run
+      // killed right after that line leaves a folder settle-dead can release (USD 0) and a chain --resume continues.
+      const id = newSessionId(p.story);
+      const opened = openSession(deps, p.out, p.session, p.story, id);
+      s = opened;
+      takeSessionLocks(opened, deps.ledger.host, id);
+      writeJournal(opened.dir, {
+        journal: 1, phase: 'reserving', pid: process.pid, pid_start: procStart(process.pid), session_id: id, session: p.session, story: p.story, mode: p.mode, kind: sessionKind,
+        provider: p.provider, ledger_model: model, simman_sha: null, tiles: record.tiles, stop_rule: null, locks: opened.lockInodes,
+        invocations: [], in_flight: null, in_flight_child: null, reports: [], report_sha256: {}, running: { calls: 0, input: 0, output: 0, usd: 0, estimated: false, worst_calls: 0, measured_estimated: false },
+      });
+      deps.hooks?.beforeReserve?.();
+      try {
+        // [R2-M1] The one-run rule again, under the ledger's lock, in the same step as the reservation.
+        res = reserve(deps.ledger, { story: p.story, kind, provider: p.provider, model, calls: worstCalls, sessionId: id }, (lines) => oneRunCheck(lines, FLAYR_STORY, tiles.baseId));
+      } catch (e) {
+        // Refused: nothing was reserved, so nothing of this session stays (its folder and its id lock go).
+        for (const fd of opened.lockFds ?? []) closeSync(fd);
+        opened.lockFds = [];
+        active.delete(opened);
+        rmSync(opened.dir, { recursive: true, force: true });
+        rmSync(sessionIdLockPath(deps.ledger.host, id), { force: true });
+        s = null;
+        throw e;
+      }
+      deps.hooks?.afterReserve?.();
+    } else {
+      res = reserve(deps.ledger, { story: p.story, kind, provider: p.provider, model, calls: worstCalls });
+      s = openSession(deps, p.out, p.session, p.story, res.session_id);
+    }
     const r: Reservation = { session_id: res.session_id, kind, provider: p.provider, model, settled: false, calls: 0, input: 0, output: 0, usd: 0, estimated: false, worstCalls: 0, measuredEstimated: false };
     s.reservation = r;
-    // [R2-m1] The session's kernel locks, held until it has settled: settle-dead refuses while they are held.
-    if (tiles) takeSessionLocks(s, deps.ledger.host, res.session_id);
     const sess = s;
     /** [review M3] The progress journal: progress.json, written to a temporary file, fsynced, renamed, the folder fsynced. */
     const journal = (): void => {
       if (!tiles) return;
       const value = {
-        journal: 1, pid: process.pid, pid_start: procStart(process.pid), session_id: res.session_id, session: p.session, story: p.story, mode: p.mode, kind: sessionKind,
+        journal: 1, phase: 'running', locks: sess.lockInodes, pid: process.pid, pid_start: procStart(process.pid), session_id: res.session_id, session: p.session, story: p.story, mode: p.mode, kind: sessionKind,
         provider: p.provider, ledger_model: model, simman_sha: record.simman_sha ?? null, tiles: record.tiles, stop_rule: record.stop_rule ?? null,
         invocations: invocations.map((i) => ({ label: i.label, applied: i.applied, usd: i.usd })), in_flight: record.in_flight ?? null, in_flight_child: record.in_flight_child ?? null, reports: reportNames(), report_sha256: reportSha(),
         running: { calls: r.calls, input: r.input, output: r.output, usd: Number(r.usd.toFixed(6)), estimated: r.estimated, worst_calls: r.worstCalls ?? 0, measured_estimated: r.measuredEstimated ?? false },
       };
       if (holdsKey(sess.key, value)) throw new Refusal('key-in-output', LEAK_MESSAGE, EXIT.keyLeak);
-      const tmp = join(sess.dir, `.progress-${process.pid}.tmp`);
-      const fd = openSync(tmp, 'w', 0o600);
-      try {
-        writeSync(fd, `${JSON.stringify(value, null, 2)}\n`);
-        fsyncSync(fd);
-      } finally {
-        closeSync(fd);
-      }
-      renameSync(tmp, join(sess.dir, 'progress.json'));
-      const dfd = openSync(sess.dir, 'r');
-      try {
-        fsyncSync(dfd);
-      } finally {
-        closeSync(dfd);
-      }
+      writeJournal(sess.dir, value);
     };
     if (tiles) {
       s.splitSettle = true;
@@ -2113,6 +2186,11 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
         throw new Refusal(tiles.resumedFrom === null ? 'gate-used' : 'resume-not-latest', tiles.resumedFrom === null ? 'another session used this owner-gate record first' : 'another run resumed that run first');
       }
       (record.tiles as Record<string, unknown>).chain_root = mark.chain_root;
+      // [review round 3, R3-n4] The operator's step now, not at integrate: a host ledger rolled back to an older copy
+      // would reopen the story unless the committed copy and the marker already hold this reservation.
+      if (tiles.resumedFrom === null) {
+        deps.say(`commit now, before the session ends: node --import tsx scripts/ui-quality/ledger.ts copy, then git add ${LEDGER_COPY_REL} ${gateUsedPath(tiles.gateFile)} and commit (the one-run rule must not rest on the host ledger alone)`);
+      }
     }
     Object.assign(record, { session_id: res.session_id, reserved_usd: res.line.usd, simman_sha: sha, settings: { model: p.model, temperature: p.temperature, thinking: p.thinking, asks: p.asks } });
     deps.say(`session ${res.session_id}: reserved USD ${res.line.usd.toFixed(4)} for ${worstCalls} worst-case calls (${jobs.length} image and persona pairs)`);
@@ -2551,6 +2629,8 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeParams {
   const minAsks = v.probe ? 1 : 3;
   if (!Number.isInteger(asks) || asks < minAsks || asks > 20) usage(`--asks must be ${minAsks} to 20${v.probe ? '' : ' (a cell needs three valid asks)'}`);
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(v.session ?? '') || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(v.story ?? '')) usage('--session and --story are lower-case ids');
+  // [review round 3, R3-M1] A one-run story's label is taken in its own guarded mode only (ledger.ts refuses it too).
+  if (ONE_RUN_STORIES.includes(v.story ?? '') && mode !== 'tiles') throw new Refusal('one-run-story', `${oneRunWords(v.story ?? '')}\n${USAGE}`, EXIT.usage);
   if (v.injection !== undefined && v.injection !== 'stop' && v.injection !== 'record') usage('--injection is stop or record');
   const rejudge = v['rejudge-unscored'] === undefined ? 0.05 : Number(v['rejudge-unscored']);
   if (!(rejudge >= 0 && rejudge <= 1)) usage('--rejudge-unscored is a fraction from 0 to 1');
