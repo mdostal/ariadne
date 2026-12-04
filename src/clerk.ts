@@ -77,6 +77,9 @@ export interface SignInConfig {
   testingToken: { secretKeyEnv: string; tokenEnv: string };
 }
 
+/** The most role.signIn.timeoutMs, totalTimeoutMs and clerkLoadTimeoutMs may be (each becomes a timer). */
+export const SIGN_IN_MAX_TIMEOUT_MS = 3_600_000;
+
 export const SIGN_IN_DEFAULTS: Omit<SignInConfig, 'email'> = {
   kind: 'clerk-test-email',
   code: '424242',
@@ -175,6 +178,11 @@ export function signInErrors(v: unknown): string[] {
   }
   for (const k of ['timeoutMs', 'totalTimeoutMs', 'maxAgeSec', 'clerkLoadTimeoutMs'] as const) {
     if (!(Number.isSafeInteger(r[k]) && r[k] > 0)) errs.push(`role.signIn.${k} must be a positive integer`);
+  }
+  // Hang-fix rebase (review 3): the sign-in's bounds become timers (boundedStep, withTimeout), and Node
+  // fires a timer of more than 2^31-1 ms at once. An hour is far above any real sign-in step.
+  for (const k of ['timeoutMs', 'totalTimeoutMs', 'clerkLoadTimeoutMs'] as const) {
+    if (Number.isSafeInteger(r[k]) && r[k] > SIGN_IN_MAX_TIMEOUT_MS) errs.push(`role.signIn.${k} must be at most ${SIGN_IN_MAX_TIMEOUT_MS} (one hour)`);
   }
   if (r.kind !== 'clerk-test-email') errs.push('role.signIn.kind must be "clerk-test-email"');
   return errs;

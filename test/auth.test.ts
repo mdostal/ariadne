@@ -221,6 +221,11 @@ test('role.signIn is validated: unknown keys, bad regexes, bad origins, and the 
   assert.ok(signInErrors({ email: 'a', donePath: '(' }).some((e) => /donePath is not a valid regex/.test(e)));
   assert.ok(signInErrors({ email: 'a', allowedOrigins: ['https://x.test/path'] }).some((e) => /not an origin/.test(e)));
   assert.ok(signInErrors({ email: 'a', maxAgeSec: 0 }).some((e) => /maxAgeSec must be a positive integer/.test(e)));
+  // Hang-fix rebase: a bound past 2^31-1 ms would fire at once as a timer; an hour is the most.
+  for (const k of ['timeoutMs', 'totalTimeoutMs', 'clerkLoadTimeoutMs']) {
+    assert.ok(signInErrors({ email: 'a', [k]: 2 ** 31 }).some((e) => new RegExp(`${k} must be at most 3600000`).test(e)), k);
+    assert.ok(!signInErrors({ email: 'a', [k]: 3_600_000 }).some((e) => e.includes(k)), k);
+  }
   // Review finding 11: every place sign-in goes to or posts to is a path on the app's origin.
   for (const [k, v] of [['signUpPath', 'https://evil.test/sign-up'], ['signInPath', '//evil.test/sign-in'], ['signUpPath', 'sign-up'], ['signInPath', '/\\evil.test']] as const) {
     assert.ok(signInErrors({ email: 'a', [k]: v }).some((e) => new RegExp(`${k} must be a path`).test(e)), `${k} ${v}`);
