@@ -7,7 +7,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +16,7 @@ import { buildConfig, type CrawlConfig } from '../src/config.ts';
 import { Crawler, PAGE_STEP_TIMEOUT_MS, type CrawlOptions } from '../src/crawler.ts';
 import { assertResumableCheckpoint, type CheckpointV2 } from '../src/crawl/frontier.ts';
 import { isOrphaned, listQueue, ORPHAN_HEARTBEAT_SEC, probeAppVersion, ProbeCutError, runWorker } from '../src/crawl/queue.ts';
+import { bootId, processStartTime } from '../src/lock.ts';
 import { queueAdd } from '../src/cli/queue.ts';
 import { captureState } from '../src/crawl/screenshot.ts';
 import { cancelJob, newJobStatus, writeJobStatus, type JobStatus } from '../src/jobs.ts';
@@ -366,13 +367,11 @@ test('review, finding 3: a page holding one very tall text node is shot full pag
     const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
     assert.ok(pageHeight > 25_000, `the page is ${pageHeight} px tall`);
     const dir = tmp('shots');
-    const notes: string[] = [];
     let timedOut = 0;
-    const shot = await captureState(page, { dir, stateId: 'long', pageHeight, maxHeightPx: 32000, masks: [], onNote: (n) => notes.push(n), onFullPageTimeout: () => { timedOut++; } });
+    const shot = await captureState(page, { dir, stateId: 'long', pageHeight, maxHeightPx: 32000, masks: [], onFullPageTimeout: () => { timedOut++; } });
     assert.equal(shot.height, pageHeight, 'the whole page');
     assert.equal(shot.width, 1440);
     assert.equal(shot.format, 'png', 'the format follows pageHeight');
-    assert.deepEqual(notes, []);
     assert.equal(timedOut, 0);
     // Scrolled away from its top: still the whole document, from its top-left corner.
     await page.evaluate(() => window.scrollTo(0, 500));
@@ -385,27 +384,36 @@ test('review, finding 3: a page holding one very tall text node is shot full pag
   }
 });
 
-test('review, finding 3: a full-page shot that times out is followed by a viewport-height shot with a note; scrolled away from its top, by none', { timeout: 120_000 }, async () => {
+test('review, finding 3 and round 2 (N3): a full-page shot that times out is reported and thrown, and a viewport-height shot (viewportOnly) is the second try; scrolled away from its top, neither', { timeout: 120_000 }, async () => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
     await page.goto(`${fx.url}v2/stuck/long-text`);
     const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
     const dir = tmp('shots-fallback');
-    const notes: string[] = [];
     const timeouts: unknown[] = [];
-    // A 1 ms full-page timeout: Playwright gives up before the capture, as it would on a capture that grinds.
-    const shot = await captureState(page, { dir, stateId: 'long', pageHeight, maxHeightPx: 32000, masks: [], timeoutMs: 1, onNote: (n) => notes.push(n), onFullPageTimeout: (e) => timeouts.push(e) });
+    // A 1 ms full-page timeout: Playwright gives up before the capture starts, on an idle renderer. It
+    // stands in for a capture that grinds only as far as the timeout goes; the busy renderer itself is
+    // the /v2/stuck/grind tests below (review round 2: the 1 ms tests never exercised one).
+    await assert.rejects(
+      captureState(page, { dir, stateId: 'long', pageHeight, maxHeightPx: 32000, masks: [], timeoutMs: 1, onFullPageTimeout: (e) => timeouts.push(e) }),
+      (e: Error) => e.name === 'TimeoutError',
+    );
     assert.equal(timeouts.length, 1);
     assert.equal((timeouts[0] as Error).name, 'TimeoutError');
+    assert.deepEqual(readdirSync(dir), [], 'nothing written for the timed-out shot');
+    // The crawler's second try (in a fresh page): one viewport-height shot.
+    const shot = await captureState(page, { dir, stateId: 'long', pageHeight, maxHeightPx: 32000, masks: [], viewportOnly: true });
     assert.equal(shot.height, 900, 'viewport height');
     assert.equal(shot.width, 1440);
     assert.equal(shot.format, 'png', 'the format still follows pageHeight');
     assert.equal(shot.kind, 'full-page');
     assert.ok(shot.height < pageHeight, 'the cut is derivable: height < pageHeight');
-    assert.deepEqual(notes, ['shot at viewport height: the full-page shot did not finish within 0 s']);
     await page.evaluate(() => window.scrollTo(0, 500));
-    await assert.rejects(captureState(page, { dir, stateId: 'scrolled', pageHeight, maxHeightPx: 32000, masks: [], timeoutMs: 1 }), (e: Error) => e.name === 'TimeoutError');
+    const scrolledTimeouts: unknown[] = [];
+    await assert.rejects(captureState(page, { dir, stateId: 'scrolled', pageHeight, maxHeightPx: 32000, masks: [], timeoutMs: 1, onFullPageTimeout: (e) => scrolledTimeouts.push(e) }), (e: Error) => e.name === 'TimeoutError');
+    assert.equal(scrolledTimeouts.length, 0, 'a page scrolled away from its top gets no second try');
+    await assert.rejects(captureState(page, { dir, stateId: 'scrolled', pageHeight, maxHeightPx: 32000, masks: [], viewportOnly: true }), /scrolled away from its top/);
     assert.deepEqual(readdirSync(dir).sort(), ['long.png']);
   } finally {
     await browser.close();
@@ -426,16 +434,128 @@ test('review, finding 3: a crawled page holding a very tall run of text gets its
 test('review, finding 3: a crawled page whose full-page shot times out keeps a viewport-height image with a note, and the timeout is recorded', { timeout: 120_000 }, async () => {
   const dir = tmp('long-timeout');
   const lines: string[] = [];
+  // captureTimeoutMs 1: the full-page shot times out before it starts, so the renderer is idle; the
+  // /v2/stuck/grind tests below keep it busy (review round 2: both kinds are kept).
   const { graph } = await new Crawler({ ...full, config: cfgFor(dir, 'v2/stuck/long-text'), captureTimeoutMs: 1, log: (m) => lines.push(m) }).run();
   assert.equal(graph.snapshot.status, 'complete', `${graph.snapshot.status}: ${graph.snapshot.stopReason}\n${lines.join('\n')}`);
   const st = byRoute(graph, '/v2/stuck/long-text')!;
   assert.ok(st.screenshot, `it has an image\n${lines.join('\n')}`);
   assert.equal(st.screenshot.height, 900);
   assert.ok(st.screenshot.height < st.pageHeight);
-  assert.match(st.screenshotNote ?? '', /^shot at viewport height: the full-page shot did not finish within /);
+  assert.match(st.screenshotNote ?? '', /^shot at viewport height in a fresh page: the full-page shot did not finish within /);
   const log = graph.snapshot.stats.pageTimeoutLog ?? [];
   assert.deepEqual(log.map((x) => [x.kind, x.stateId]), [['screenshot', st.id]], JSON.stringify(log));
   assert.ok(lines.some((l) => l.includes('~ fresh page (after a screenshot timeout)')), lines.join('\n'));
+});
+
+// ---------- a renderer that stays busy past the shot (review round 2, N1 and N3) ----------
+
+/**
+ * Every image file in the run's screens/ belongs to a state of the checkpoint, and every state of it has
+ * `screenshot` as an image record or null (never a missing key).
+ */
+function assertImagesMatchStates(runDir: string): CheckpointV2 {
+  const cp = cpOf(runDir);
+  for (const st of cp.graph.states) assert.ok(Object.hasOwn(st, 'screenshot') && st.screenshot !== undefined, `${st.route} has a screenshot key`);
+  const ids = new Set(cp.graph.states.map((x) => x.id));
+  const files = existsSync(join(runDir, 'screens')) ? readdirSync(join(runDir, 'screens')) : [];
+  for (const f of files) assert.ok(ids.has(f.replace(/\.(webp|png)$/, '')), `${f} belongs to a recorded state`);
+  return cp;
+}
+
+test('review round 2, N3: a page whose renderer is still grinding after the full-page timeout gets its viewport-height shot in a fresh page', { timeout: 180_000 }, async () => {
+  // once=1: the page grinds for good from its first shot on, in the page the crawler shot it in (as
+  // flayr's 109k px page did), and not in the fresh page that loads it again.
+  const dir = tmp('grind-once');
+  const lines: string[] = [];
+  const t0 = Date.now();
+  const { graph, runDir } = await new Crawler({
+    ...full, config: cfgFor(dir, 'v2/stuck/grind?ms=-1&once=1', calmOnly), captureTimeoutMs: 3000, browserCloseWaitMs: 5000,
+    log: (m) => lines.push(`${((Date.now() - t0) / 1000).toFixed(1)} ${m}`),
+  }).run();
+  assert.equal(graph.snapshot.status, 'complete', `${graph.snapshot.status}: ${graph.snapshot.stopReason}\n${lines.join('\n')}`);
+  const st = graph.states.find((x) => new URL(x.url).pathname === '/v2/stuck/grind')!;
+    assert.ok(st, `the grind state was recorded: ${graph.states.map((x) => `${x.route} ${x.url}`).join(', ')}\n${lines.join('\n')}`);
+  assert.ok(st.screenshot, `it has an image\n${lines.join('\n')}`);
+  assert.equal(st.screenshot.height, Math.min(900, st.pageHeight), 'viewport height');
+  assert.equal(st.screenshotNote, 'shot at viewport height in a fresh page: the full-page shot did not finish within 3 s');
+  const log = graph.snapshot.stats.pageTimeoutLog ?? [];
+  assert.deepEqual(log.map((x) => [x.kind, x.stateId, x.action]), [['screenshot', st.id, null]], JSON.stringify(log));
+  assert.ok(byRoute(graph, '/v2/stuck/calm')?.screenshot, 'the next state is shot normally');
+  assert.ok(existsSync(join(runDir, 'graph.sqlite')), 'graph.sqlite is written');
+  assertImagesMatchStates(runDir);
+});
+
+for (const [name, ms] of [['grinds 25 s', 25_000], ['wedges for good', -1]] as const) {
+  test(`review round 2, N1: a page whose renderer ${name} on every shot is kept with screenshot null and a note; the session ends, graph.sqlite is written, and a resume finishes`, { timeout: 240_000 }, async () => {
+    // Before the fix: the viewport-height shot in the busy renderer timed out too, the state was stored
+    // without a `screenshot` key, and every session end (and every resume) threw in graph.sqlite.
+    const dir = tmp(`grind-${ms}`);
+    const lines: string[] = [];
+    const t0 = Date.now();
+    const log = (m: string): void => { lines.push(`${((Date.now() - t0) / 1000).toFixed(1)} ${m}`); };
+    const opts = { ...full, config: cfgFor(dir, `v2/stuck/grind?ms=${ms}`, calmOnly), captureTimeoutMs: 3000, browserCloseWaitMs: 5000, log };
+    const { graph, runDir } = await new Crawler(opts).run();
+    assert.equal(graph.snapshot.status, 'complete', `${graph.snapshot.status}: ${graph.snapshot.stopReason}\n${lines.join('\n')}`);
+    const st = graph.states.find((x) => new URL(x.url).pathname === '/v2/stuck/grind')!;
+    assert.ok(st, `the grind state was recorded: ${graph.states.map((x) => `${x.route} ${x.url}`).join(', ')}\n${lines.join('\n')}`);
+    assert.equal(st.screenshot, null);
+    assert.match(st.screenshotNote ?? '', /^no image: the full-page shot did not finish within 3 s, and the viewport-height shot in a fresh page failed: /, lines.join('\n'));
+    const timeouts = (graph.snapshot.stats.pageTimeoutLog ?? []).map((x) => [x.kind, x.stateId, x.action]);
+    assert.deepEqual(timeouts, [['screenshot', st.id, null], ['screenshot', st.id, 'viewport-height shot in a fresh page']], lines.join('\n'));
+    assert.ok(existsSync(join(runDir, 'graph.sqlite')), 'graph.sqlite is written');
+    const cp = assertImagesMatchStates(runDir);
+    assert.equal(cp.graph.states.find((x) => x.id === st.id)!.screenshot, null, 'stored as null');
+    // A resume of the same snapshot ends too (before the fix it threw the same way, for good).
+    rmSync(join(runDir, 'graph.sqlite'));
+    const again = await new Crawler({ ...opts, resumeDir: runDir }).run();
+    assert.equal(again.graph.snapshot.status, 'complete', `${again.graph.snapshot.status}: ${again.graph.snapshot.stopReason}`);
+    assert.ok(existsSync(join(runDir, 'graph.sqlite')), 'graph.sqlite is written again by the resume');
+  });
+}
+
+test('review round 2, N1: a checkpoint that stored a state without its screenshot key loads, and the session finishes with graph.sqlite', { timeout: 180_000 }, async () => {
+  const dir = tmp('poisoned');
+  const lines: string[] = [];
+  // One state, then a stop: the snapshot is left resumable.
+  let c: Crawler;
+  c = new Crawler({ ...full, config: cfgFor(dir, 'v2/stuck/', calmOnly), log: (m) => { lines.push(m); if (/^ {2}\+ state /.test(m)) c.requestStop(); } });
+  const first = await c.run();
+  assert.equal(first.graph.snapshot.status, 'interrupted', lines.join('\n'));
+  const runDir = first.runDir;
+  // Poisoned as the bug left it: the state has no `screenshot` key (and no note).
+  const cp = cpOf(runDir);
+  const hub = cp.graph.states[0];
+  delete (hub as Partial<typeof hub>).screenshot;
+  delete hub.screenshotNote;
+  rmSync(join(runDir, 'screens', `${hub.id}.webp`), { force: true });
+  writeFileSync(join(runDir, 'checkpoint.json'), JSON.stringify(cp));
+  rmSync(join(runDir, 'graph.sqlite'), { force: true });
+  const { graph } = await new Crawler({ ...full, config: cfgFor(dir, 'v2/stuck/', calmOnly), resumeDir: runDir, log: (m) => lines.push(m) }).run();
+  assert.equal(graph.snapshot.status, 'complete', `${graph.snapshot.status}: ${graph.snapshot.stopReason}\n${lines.join('\n')}`);
+  assert.ok(existsSync(join(runDir, 'graph.sqlite')), 'graph.sqlite is written');
+  const after = graph.states.find((x) => x.id === hub.id)!;
+  assert.equal(after.screenshot, null);
+  assert.match(after.screenshotNote ?? '', /^no image: the capture failed/);
+  assert.ok(Object.hasOwn(cpOf(runDir).graph.states.find((x) => x.id === hub.id)!, 'screenshot'), 'the key is back in the checkpoint');
+});
+
+test('review round 2, N6: a stop that comes due while a state whose shot timed out is being added leaves no image without a state', { timeout: 180_000 }, async () => {
+  const dir = tmp('n6');
+  const lines: string[] = [];
+  let c: Crawler;
+  // The stop is asked for as soon as the capture of the state has failed (the full-page timeout): the
+  // state is then dropped (found again next session), and so must be any image of it.
+  c = new Crawler({
+    ...full, config: cfgFor(dir, 'v2/stuck/long-text'), captureTimeoutMs: 1,
+    log: (m) => { lines.push(m); if (/no screenshot for|shot at viewport height/.test(m)) c.requestStop(); },
+  });
+  const { graph, runDir } = await c.run();
+  assert.equal(graph.snapshot.status, 'interrupted', `${graph.snapshot.status}: ${graph.snapshot.stopReason}\n${lines.join('\n')}`);
+  assert.equal(byRoute(graph, '/v2/stuck/long-text'), undefined, 'the state was not recorded');
+  const files = existsSync(join(runDir, 'screens')) ? readdirSync(join(runDir, 'screens')) : [];
+  assert.deepEqual(files, [], `no image for a state that was not recorded\n${lines.join('\n')}`);
+  assertImagesMatchStates(runDir);
 });
 
 // ---------- a browser that does not close (review, finding 5) ----------
@@ -473,19 +593,16 @@ test('review, finding 5: a browser that does not close in time is logged and its
 
 // ---------- no unbounded page call (review, finding 6) ----------
 
-/** Modules with Playwright calls that never run during a crawl session or a queue cycle. */
-const OUTSIDE_SESSION: Record<string, string> = {
-  'src/contrast.ts': 'the contrast pass (`ariadne contrast`), its own command',
-  'src/crawl/breakpoints.ts': 'breakpoint detection, when a crawl set is created (before any session)',
-};
-
-test('review, finding 6: no Playwright call in a module a session or a queue cycle uses is outside a bound', () => {
+test('review, finding 6 and round 2 (N4): no Playwright call in a module a session or a queue cycle can load is outside a bound', () => {
   const r = scanUnboundedCalls(REPO);
-  // Every module that calls Playwright is either checked or named here with why it is not.
-  const session = r.touching.filter((f) => !Object.hasOwn(OUTSIDE_SESSION, f));
-  for (const f of ['src/crawler.ts', 'src/crawl/screenshot.ts', 'src/crawl/queue.ts', 'src/crawl/probe-browser.ts']) assert.ok(session.includes(f), `${f} is scanned`);
-  const found = r.unbounded.filter((u) => !Object.hasOwn(OUTSIDE_SESSION, u.file));
-  assert.deepEqual(found.map((u) => `${u.file}:${u.line} ${u.text}`), [], 'each is raced against a bound (bounded, guard, step, withTimeout), runs in a handler, is discarded with void, or says why it cannot hang (unbounded-ok)');
+  // The modules checked are those a session or a queue cycle can load (the import closure of the crawler,
+  // the queue and the crawl-set runner); no whole-file exemption. Today only the contrast pass's modules
+  // are outside it; the day a session module imports one of them, it is checked too.
+  for (const f of ['src/crawler.ts', 'src/crawl/screenshot.ts', 'src/crawl/queue.ts', 'src/crawl/probe-browser.ts', 'src/crawl/breakpoints.ts', 'src/crawl/browser-process.ts']) {
+    assert.ok(r.session.includes(f), `${f} is checked`);
+  }
+  assert.deepEqual(r.outside, ['src/actions.ts', 'src/contrast.ts'], 'only the contrast pass is outside sessions');
+  assert.deepEqual(r.unbounded.map((u) => `${u.file}:${u.line} ${u.text}`), [], 'each is raced against a bound (bounded, guard, step, withTimeout, boundedStep), runs in a handler, is discarded with void, or says why it cannot hang (unbounded-ok, whose callers are checked when it covers a function)');
   for (const j of r.justified) assert.ok(j.reason.length >= 20, `${j.file}:${j.line}: a justification says why ("${j.reason}")`);
 });
 
@@ -544,6 +661,42 @@ test('review, finding 7a: a running job whose pid looks dead but whose heartbeat
   assert.equal(row.status.state, 'running');
   assert.equal(row.status.error, null);
   assert.equal(loadJobIn(home, id)!.state, 'running', 'nothing written');
+});
+
+test('review round 2: a running job whose worker is in another pid namespace is not marked failed by `queue list` however long it is quiet (only the 10-minute stale rule applies)', async () => {
+  const home = newHome();
+  const { id } = await addJob('v2/stuck/');
+  // A worker in another pid namespace, frozen for a minute: its pid means nothing here.
+  const pid = await deadPid();
+  const beat = new Date(Date.now() - 60_000).toISOString();
+  writeJobStatus({ ...loadJobIn(home, id)!, state: 'running', pid, ...{ pidBoot: bootId(), pidStart: '12345', pidNs: 'pid:[1]' }, startedAt: beat, heartbeatAt: beat });
+  assert.equal(isOrphaned(loadJobIn(home, id)!), false);
+  const row = listQueue().find((e) => e.status.id === id)!;
+  assert.equal(row.status.state, 'running');
+  assert.equal(loadJobIn(home, id)!.state, 'running', 'nothing written');
+  // Past STALE_HEARTBEAT_SEC (600 s) it is marked, as any job is.
+  const old = new Date(Date.now() - 601_000).toISOString();
+  writeJobStatus({ ...loadJobIn(home, id)!, heartbeatAt: old });
+  assert.equal(listQueue().find((e) => e.status.id === id)!.status.state, 'failed');
+});
+
+test('review round 2: a running job whose pid was reused by another process is marked failed once its heartbeat is ORPHAN_HEARTBEAT_SEC old; its live worker is not', async () => {
+  const home = newHome();
+  const { id } = await addJob('v2/stuck/');
+  const me = { pid: process.pid, pidBoot: bootId(), pidStart: processStartTime(process.pid), pidNs: readlinkSync('/proc/self/ns/pid') };
+  const beat = new Date(Date.now() - (ORPHAN_HEARTBEAT_SEC + 30) * 1000).toISOString();
+  // The pid is alive (this test's parent), but it started at another time than the worker did.
+  writeJobStatus({ ...loadJobIn(home, id)!, state: 'running', pid: process.ppid, pidBoot: me.pidBoot, pidStart: '1', pidNs: me.pidNs, startedAt: beat, heartbeatAt: beat });
+  assert.equal(isOrphaned(loadJobIn(home, id)!), true);
+  const row = listQueue().find((e) => e.status.id === id)!;
+  assert.equal(row.status.state, 'failed');
+  assert.equal(row.status.error?.code, 'crashed');
+  // The same job with this process as its worker (alive, same start time) is not marked, however quiet.
+  const live: JobStatus = { ...newJobStatus('20261203T000000Z-live', 'crawl-set-chunk'), state: 'running', ...me, startedAt: beat, heartbeatAt: beat };
+  assert.equal(isOrphaned(live), false);
+  // A job file from before the identity was recorded is judged by its pid, as before.
+  const legacy: JobStatus = { ...newJobStatus('20261203T000000Z-old0', 'crawl-set-chunk'), state: 'running', pid: process.ppid, startedAt: beat, heartbeatAt: beat };
+  assert.equal(isOrphaned(legacy), false, 'an old file: a live pid is the worker');
 });
 
 test('a worker that starts marks every queued-kind job still running failed, whatever its heartbeat or pid, and logs it', async () => {
@@ -663,35 +816,140 @@ test('review, finding 1: a cancel during the version probe of a start page that 
   assert.deepEqual(await goneWithin(descendants(process.pid).filter((p) => !before.has(p)), 10_000), [], 'no browser process is left');
 });
 
-test('review, finding 1: under queue.appVersionChange "refuse" a version that could not be read is not taken as unchanged: the chunk is not run, the job backs off, and fails after MAX_STALLS', async () => {
-  const home = newHome();
-  const { id } = await addJob('v2/stuck/', { queue: { minFreeBytes: 1024 * 1024, appVersionChange: 'refuse' } });
-  // The member's previous chunk ran on fixture-1.
-  writeJobStatus({ ...loadJobIn(home, id)!, appVersion: { members: { desktop: 'fixture-1' }, change: null } });
-  let crawled = 0;
-  const lines: string[] = [];
-  const opts = {
-    log: (m: string) => lines.push(m), maxCycles: 1, stallBackoffMs: 1,
-    detectAppVersion: async () => { throw new ProbeCutError('stuck', "the app version probe's version read did not settle within 60 s"); },
-    deps: { crawl: async () => { crawled++; throw new Error('the chunk must not run'); } },
-  };
-  await runWorker(opts);
+// ---------- an app version that cannot be read (review round 2, N2 and N7) ----------
+
+const refuseQueue = (over: Record<string, unknown> = {}) => ({ queue: { minFreeBytes: 1024 * 1024, appVersionChange: 'refuse', ...over } });
+
+/** Runs `runWorker(opts)` until the job leaves 'queued' (at most `n` times); returns its status. */
+async function untilSettled(home: string, id: string, opts: Parameters<typeof runWorker>[0], n = 10): Promise<JobStatus> {
   let st = loadJobIn(home, id)!;
-  assert.equal(crawled, 0, 'the chunk was not run');
-  assert.equal(st.state, 'queued', JSON.stringify(st));
-  assert.equal(st.backoff?.stalls, 1);
-  assert.deepEqual(st.appVersion, { members: { desktop: 'fixture-1' }, change: null }, 'the member keeps its version');
-  const jobLog = readFileSync(join(home, 'jobs', `${id}.log`), 'utf8');
-  assert.match(jobLog, /app version of member desktop could not be read \(the app version probe's version read did not settle within 60 s\); queue\.appVersionChange is "refuse": chunk not run; tried again in \d+ s/);
-  for (let i = 0; i < 3 && st.state === 'queued'; i++) {
-    await new Promise((r) => setTimeout(r, 20));
+  for (let i = 0; i < n && st.state === 'queued'; i++) {
+    if (i > 0) await new Promise((r) => setTimeout(r, 30));
     await runWorker(opts);
     st = loadJobIn(home, id)!;
   }
-  assert.equal(crawled, 0);
-  assert.equal(st.state, 'failed');
+  return st;
+}
+
+test('review round 2, N2: under "refuse", a start page whose `load` comes late (an image never answered) is read like the crawler reads it, and the job crawls to done', { timeout: 240_000 }, async () => {
+  const home = newHome();
+  const { id } = await addJob('v2/stuck/late-load', { ...calmOnly, ...refuseQueue() });
+  // The member's previous chunk ran on fixture-1: under "refuse" its version must be known.
+  writeJobStatus({ ...loadJobIn(home, id)!, appVersion: { members: { desktop: 'fixture-1' }, change: null } });
+  const prev = fx.onRequest;
+  fx.onRequest = (hit) => (hit.path === '/v2/stuck/slow.png' ? 'hold' : prev?.(hit));
+  const lines: string[] = [];
+  let st: JobStatus;
+  try {
+    st = await untilSettled(home, id, { log: (m) => lines.push(m), stallBackoffMs: 1 }, 5);
+  } finally {
+    fx.onRequest = prev;
+  }
+  const jobLog = readFileSync(join(home, 'jobs', `${id}.log`), 'utf8');
+  assert.equal(st.state, 'done', `${JSON.stringify(st)}\n${jobLog}`);
+  assert.match(jobLog, /member desktop: app version fixture-1 \(previous chunk: fixture-1\)/);
+  assert.ok(!/could not be read/.test(jobLog), jobLog);
+});
+
+test('review round 2, N2: an outage of a few minutes under "refuse" holds the job (no chunk, its own counter, never a stall) and the job crawls on once the version reads again', { timeout: 240_000 }, async () => {
+  const home = newHome();
+  const { id } = await addJob('v2/stuck/', { ...calmOnly, ...refuseQueue() });
+  // Three minutes into the outage: two readings failed already.
+  const since = new Date(Date.now() - 3 * 60_000).toISOString();
+  writeJobStatus({ ...loadJobIn(home, id)!, appVersion: { members: { desktop: 'fixture-1' }, change: null }, backoff: { stalls: 0, notBefore: since, versionWaits: 2, versionWaitSince: since } as JobStatus['backoff'] });
+  let reads = 0;
+  const lines: string[] = [];
+  const opts = {
+    log: (m: string) => lines.push(m), stallBackoffMs: 1,
+    // Down for three more readings (connection refused), then up.
+    detectAppVersion: async () => {
+      reads++;
+      if (reads <= 3) throw new Error('page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:9/');
+      return 'fixture-1';
+    },
+  };
+  const st = await untilSettled(home, id, opts, 8);
+  const jobLog = readFileSync(join(home, 'jobs', `${id}.log`), 'utf8');
+  assert.equal(st.state, 'done', `${JSON.stringify(st)}\n${jobLog}`);
+  assert.equal(reads, 4);
+  assert.equal(st.backoff ?? null, null, 'the counter is gone once the version read again');
+  assert.equal((jobLog.match(/could not be read \(page\.goto: net::ERR_CONNECTION_REFUSED/g) ?? []).length, 3, jobLog);
+  assert.match(jobLog, /queue\.appVersionChange is "refuse": chunk not run; waiting \d+ s, next reading at \S+ \(reading 3 in a row, unreadable for 3 min of the 4 h limit\)/);
+  assert.match(jobLog, /app version of member desktop: read again after 5 failed readings in a row/);
+});
+
+test('review round 2, N2: under "refuse", a version unreadable past queue.appVersionUnknownLimitSec fails the job with a message naming the cause, and no chunk ever runs', { timeout: 60_000 }, async () => {
+  const home = newHome();
+  const { id } = await addJob('v2/stuck/', refuseQueue({ appVersionUnknownLimitSec: 1 }));
+  writeJobStatus({ ...loadJobIn(home, id)!, appVersion: { members: { desktop: 'fixture-1' }, change: null } });
+  let crawled = 0;
+  const opts = {
+    log: () => {}, stallBackoffMs: 1,
+    detectAppVersion: async () => { throw new ProbeCutError('stuck', "the app version probe's start page load did not settle within 85 s"); },
+    deps: { crawl: async () => { crawled++; throw new Error('the chunk must not run'); } },
+  };
+  let st = loadJobIn(home, id)!;
+  const states: string[] = [];
+  for (let i = 0; i < 200 && st.state === 'queued'; i++) {
+    await runWorker({ ...opts, maxCycles: 1 });
+    st = loadJobIn(home, id)!;
+    states.push(st.state);
+    if (st.state === 'queued') {
+      // Each wait is in the job record: what it waits for and when the next reading is due.
+      assert.match(st.backoff?.waitingFor ?? '', /^waiting for the app version of member desktop/);
+      assert.ok(Number.isFinite(Date.parse(st.backoff!.notBefore)));
+      assert.equal(st.backoff?.stalls, 0, 'never a stall');
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+  assert.equal(crawled, 0, 'no chunk ran');
+  assert.equal(st.state, 'failed', JSON.stringify(st));
   assert.equal(st.error?.code, 'internal');
-  assert.match(st.error?.message ?? '', /could not be read .*chunk not run \(3 cycles in a row\)$/);
+  assert.match(st.error?.message ?? '', /^start page unreadable: the app version of member desktop could not be read for \d+ s \(\d+ readings in a row since \S+; queue\.appVersionUnknownLimitSec is 1\); queue\.appVersionChange is "refuse", so no chunk ran\. Last reading: the app version probe's start page load did not settle within 85 s$/);
+  assert.ok(states.length >= 2, 'it waited before it failed');
+});
+
+test('review round 2 (planner ruling on N7): a start page that cannot be read on a member\'s first chunk backs off instead of running the chunk, under "warn" too', async () => {
+  const home = newHome();
+  const { id } = await addJob('v2/stuck/');
+  let crawled = 0;
+  const lines: string[] = [];
+  await runWorker({
+    log: (m) => lines.push(m), maxCycles: 1,
+    detectAppVersion: async () => { throw new ProbeCutError('stuck', "the app version probe's version read did not settle within 60 s"); },
+    deps: { crawl: async () => { crawled++; throw new Error('the chunk must not run'); } },
+  });
+  const st = loadJobIn(home, id)!;
+  assert.equal(crawled, 0, 'the chunk was not run');
+  assert.equal(st.state, 'queued');
+  assert.equal(st.backoff?.versionWaits, 1);
+  assert.equal(st.backoff?.stalls, 0);
+  const due = Date.parse(st.backoff!.notBefore) - Date.now();
+  assert.ok(due > 50_000 && due <= 60_000, `the first wait is 60 s (${due} ms)`);
+  const jobLog = readFileSync(join(home, 'jobs', `${id}.log`), 'utf8');
+  assert.match(jobLog, /could not be read \(the app version probe's version read did not settle within 60 s\); it is the member's first chunk: chunk not run; waiting 60 s, next reading at /);
+  assert.match(jobLog, /re-queued as cycle 1 \(waiting for the app version of member desktop/);
+});
+
+test('review round 2, N2: a cancel while the job waits out a version backoff ends the worker\'s wait at once; the job ends cancelled', { timeout: 60_000 }, async () => {
+  const home = newHome();
+  const { id } = await addJob('v2/stuck/', refuseQueue());
+  const now = new Date().toISOString();
+  writeJobStatus({
+    ...loadJobIn(home, id)!, appVersion: { members: { desktop: 'fixture-1' }, change: null },
+    backoff: { stalls: 0, notBefore: new Date(Date.now() + 60_000).toISOString(), versionWaits: 1, versionWaitSince: now } as JobStatus['backoff'],
+  });
+  let crawled = 0;
+  let asked = 0;
+  setTimeout(() => { asked = Date.now(); cancelJob(loadJobIn(home, id)!); }, 1000);
+  const r = await Promise.race([
+    runWorker({ log: () => {}, detectAppVersion: async () => 'fixture-1', deps: { crawl: async () => { crawled++; throw new Error('the chunk must not run'); } } }),
+    new Promise<'slept'>((res) => setTimeout(() => res('slept'), 15_000)),
+  ]);
+  assert.notEqual(r, 'slept', 'the worker was still waiting out the backoff 14 s after the cancel');
+  assert.ok(asked > 0 && Date.now() - asked < 5000, `returned ${Date.now() - asked} ms after the cancel`);
+  assert.equal(loadJobIn(home, id)!.state, 'cancelled');
+  assert.equal(crawled, 0);
 });
 
 // ---------- signals (review, finding 2) ----------

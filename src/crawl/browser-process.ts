@@ -3,6 +3,18 @@
 // withTimeout: the one plain "this promise, or give up after ms" race the crawler, the capture and the
 // queue's version probe share (test/unbounded-calls.ts treats its arguments as bounded).
 //
+// For any code that runs a browser inside a crawl session or a queue cycle (review round 2: the sign-in
+// branch, which calls openProbePage and Playwright inside a queue cycle, builds on these):
+// - OWN_SIGNALS / launchChromium: launch Chromium with Playwright's own SIGINT/SIGTERM/SIGHUP handlers
+//   off, as the crawler and the queue's version probe do. With them on, a signal closes the browser
+//   under the step in flight, which then fails as if the page had closed by itself and fails the job;
+//   the worker owns those signals and stops the cycle resumably instead.
+// - stopCheck / StepCutError: a stop check to run before a long step (a cancel, a signal, a disk floor:
+//   QueueContext.shouldStop), which throws StepCutError('stopped') when the stop is due.
+// - boundedStep: one step raced against its time limit and a stop polled every STOP_POLL_MS: the step's
+//   value, or StepCutError ('stuck' or 'stopped'). The step that lost is left running; close its
+//   browser afterwards (closeBrowserBounded). test/unbounded-calls.ts treats its arguments as bounded.
+//
 // The browser process: a browser that does not close in time used to be left to Playwright, which
 // kills the browsers it launched when this process exits. A queue worker never exits between cycles,
 // so those piled up. Now its process is killed, by the pid the browser itself reports for its main
@@ -11,7 +23,7 @@
 // (its parent pid, from /proc) and leads its own process group (Playwright launches browsers detached,
 // so the group is exactly that browser and its helpers): never a pid found by name, never a reused pid.
 import { readFileSync, readdirSync } from 'node:fs';
-import type { Browser } from 'playwright';
+import { chromium, type Browser, type LaunchOptions } from 'playwright';
 
 /** The bound on a page call that has no timeout of its own (an evaluate, a handle read, a DevTools send). */
 export const PAGE_STEP_TIMEOUT_MS = 60_000;
@@ -21,6 +33,73 @@ export const PAGE_STEP_GRACE_MS = 15_000;
 export const BROWSER_CLOSE_WAIT_MS = 30_000;
 /** How long a killed browser process group may take to be gone. */
 const KILL_WAIT_MS = 5_000;
+
+/** How often boundedStep checks whether a stop came due (the crawler's PAUSE_SLICE_MS). */
+export const STOP_POLL_MS = 250;
+
+/** Playwright's own signal handlers, off: the process owns SIGINT, SIGTERM and SIGHUP (see the top of this file). */
+export const OWN_SIGNALS = Object.freeze({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false } as const);
+
+/**
+ * chromium.launch with Playwright's signal handlers off (OWN_SIGNALS), as the crawler and the queue's
+ * version probe launch. Bound it like any browser call (boundedStep), with Playwright's own `timeout`
+ * set, and read browserPid() right after, so closeBrowserBounded can kill a browser that hangs on close.
+ */
+// unbounded-ok: Playwright's own launch timeout bounds it, and every caller bounds it as well (test/unbounded-calls.ts checks each caller).
+export function launchChromium(opts: Omit<LaunchOptions, 'handleSIGINT' | 'handleSIGTERM' | 'handleSIGHUP'>): Promise<Browser> {
+  return chromium.launch({ ...opts, ...OWN_SIGNALS });
+}
+
+/** A step was cut short: 'stuck', it did not settle within its time limit; 'stopped', a stop came due (boundedStep, stopCheck). */
+export class StepCutError extends Error {
+  constructor(readonly why: 'stuck' | 'stopped', message: string) {
+    super(message);
+  }
+}
+
+/** Throws StepCutError('stopped') when `stop()` holds: run it before a long step. `what` names the step for the message. */
+export function stopCheck(stop: () => boolean, what: string, cut: (why: 'stopped', message: string) => Error = (w, m) => new StepCutError(w, m)): void {
+  if (stop()) throw cut('stopped', `stopped before the ${what}`);
+}
+
+/**
+ * Runs one step, `run()`, raced against `ms` and against `stop`, polled every STOP_POLL_MS. Returns its
+ * value, passes on its own error, or throws (through `cut`, default StepCutError) 'stuck' when `ms`
+ * passed first ("the <what> did not settle within <s> s") or 'stopped' when the stop came due first
+ * ("stopped during the <what>"). A stop already due throws before the step starts. The step that lost
+ * is left running, its outcome dropped: whoever owns its browser closes it afterwards.
+ */
+export async function boundedStep<T>(
+  what: string, run: () => Promise<T>, ms: number, stop: () => boolean = () => false,
+  cut: (why: 'stuck' | 'stopped', message: string) => Error = (w, m) => new StepCutError(w, m),
+): Promise<T> {
+  stopCheck(stop, what, cut);
+  type Out = { ok: true; v: T } | { ok: false; e: unknown } | { stuck: true } | { stop: true };
+  let timer: NodeJS.Timeout | undefined;
+  let poll: NodeJS.Timeout | undefined;
+  let call: Promise<T>;
+  try {
+    call = run();
+  } catch (e) {
+    call = Promise.reject(e);
+  }
+  try {
+    const out = await Promise.race<Out>([
+      call.then((v): Out => ({ ok: true, v }), (e: unknown): Out => ({ ok: false, e })),
+      new Promise<Out>((r) => {
+        timer = setTimeout(() => r({ stuck: true }), ms);
+        poll = setInterval(() => { if (stop()) r({ stop: true }); }, STOP_POLL_MS);
+      }),
+    ]);
+    if ('stuck' in out) throw cut('stuck', `the ${what} did not settle within ${Math.round(ms / 100) / 10} s`);
+    if ('stop' in out) throw cut('stopped', `stopped during the ${what}`);
+    if (!out.ok) throw out.e;
+    return out.v;
+  } finally {
+    clearTimeout(timer);
+    clearInterval(poll);
+  }
+}
 
 /** `p`'s outcome, or `fallback` once `ms` have passed (a rejection of `p` before then is passed on). The timer never keeps the process alive. */
 export async function withTimeout<T, U>(p: Promise<T>, ms: number, fallback: U): Promise<T | U> {

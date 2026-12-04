@@ -1,6 +1,6 @@
 // Politeness guards: one crawl at a time per machine, and no crawling while the host is busy.
 import { randomBytes } from 'node:crypto';
-import { closeSync, fstatSync, linkSync, lstatSync, readFileSync, rmSync, writeSync } from 'node:fs';
+import { closeSync, fstatSync, linkSync, lstatSync, readFileSync, readlinkSync, rmSync, writeSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import type { PolitenessConfig } from './config.ts';
@@ -28,6 +28,19 @@ export class LockError extends Error {}
 export function bootId(): string | null {
   try {
     return readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * This process's pid namespace (`pid:[<inode>]`, the /proc/self/ns/pid link), or null where there is
+ * none. Two processes with the same one see the same pids; a pid recorded in another one cannot be
+ * looked up here at all (review round 2: isOrphaned).
+ */
+export function pidNamespace(): string | null {
+  try {
+    return readlinkSync('/proc/self/ns/pid') || null;
   } catch {
     return null;
   }

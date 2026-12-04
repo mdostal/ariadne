@@ -60,6 +60,15 @@ export interface QueueConfig {
    * chunk and fails the job 'stale-graph'.
    */
   appVersionChange: 'warn' | 'refuse';
+  /**
+   * Dead-page triage, review round 2 (N2): how long, in seconds, a job may go on not reading its start
+   * page's app version before it fails ('internal', with a message naming the cause). Applies when the
+   * version must be known before a chunk runs: under appVersionChange 'refuse' once a previous chunk
+   * recorded one, and on a member's first chunk in either mode. Meanwhile the job backs off (60 s,
+   * doubled each time, at most 10 minutes) and runs no chunk; a reading that works resets it. Counted
+   * from the first failed reading in a row. A positive integer, default 14400 (4 hours).
+   */
+  appVersionUnknownLimitSec: number;
 }
 
 /**
@@ -424,7 +433,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
   measureConfig: null,
   frontier: { goal: 1, novelty: 0.5, depthPenalty: 0.1, plateau: DEFAULT_PLATEAU },
   priorityRules: [],
-  queue: { minFreeBytes: 10 * 1024 ** 3, appVersionChange: 'warn' },
+  queue: { minFreeBytes: 10 * 1024 ** 3, appVersionChange: 'warn', appVersionUnknownLimitSec: 4 * 3600 },
   suggest: { enabled: true, betweennessEvery: DEFAULT_BETWEENNESS_EVERY },
   measure: {
     // Why these numbers: docs/measures.md. Controls and words dominate how heavy a screen feels;
@@ -489,7 +498,7 @@ export class ConfigError extends Error {
 }
 
 const SCREENSHOT_KEYS = ['enabled', 'maskSelectors', 'maxHeightPx'];
-const QUEUE_KEYS = ['minFreeBytes', 'appVersionChange'];
+const QUEUE_KEYS = ['minFreeBytes', 'appVersionChange', 'appVersionUnknownLimitSec'];
 const FRONTIER_KEYS = ['goal', 'novelty', 'depthPenalty'];
 const FRONTIER_SETTINGS = [...FRONTIER_KEYS, 'plateau'];
 const SUGGEST_KEYS = ['enabled', 'betweennessEvery'];
@@ -646,6 +655,9 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
       errs.push('queue.minFreeBytes must be a positive integer number of bytes (the disk floor cannot be switched off)');
     }
     if (q.appVersionChange !== 'warn' && q.appVersionChange !== 'refuse') errs.push('queue.appVersionChange must be "warn" or "refuse"');
+    if (!Number.isSafeInteger(q.appVersionUnknownLimitSec) || (q.appVersionUnknownLimitSec as number) < 1) {
+      errs.push('queue.appVersionUnknownLimitSec must be a positive integer number of seconds');
+    }
   }
   const sg: unknown = cfg.suggest;
   if (!isPlainObject(sg)) {

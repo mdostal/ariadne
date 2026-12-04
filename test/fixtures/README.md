@@ -47,7 +47,8 @@ print and required field on the v1 pages): crawls start at `<fixture>/v2/contras
 
 And for `/v2/stuck/` (dead-page triage, 2026-12-03, a page that dies or wedges under the crawler):
 crawls start at `<fixture>/v2/stuck/` or `<fixture>/v2/stuck/freezer`; `<fixture>/v2/stuck/long-text`
-and `<fixture>/v2/stuck/wedge-start` are loaded on their own.
+and `<fixture>/v2/stuck/wedge-start` are loaded on their own, as are `<fixture>/v2/stuck/grind` (with its query) and
+`<fixture>/v2/stuck/late-load`.
 
 And for `/v2/reload/` (triage t-056, a page that reloads itself under the crawler): crawls start at
 `<fixture>/v2/reload/` or `<fixture>/v2/reload/loop/`; and for its `/v2/reload/swap/` pages (review
@@ -173,6 +174,8 @@ or `<fixture>/v2/reload/swap/tray/`.
 | `/v2/stuck/calm` | html | "Calm": link "Stuck hub" | crawler-dead-page tests |
 | `/v2/stuck/long-text` | html | "Long text": one text node about 27,000 px tall (1,500 lines of 18 px); shot full page (a test forces a full-page timeout to get the viewport-height shot after it) | crawler-dead-page tests |
 | `/v2/stuck/wedge-start` | html | "Wedged start": right after its load event a script that never yields starts, so the queue's version probe never gets its version read answered | crawler-dead-page tests |
+| `/v2/stuck/grind` | html | "Grind": link "Calm", an element with an infinite CSS animation; when a screenshot cancels the animation (`animations: 'disabled'`) the page loops for `?ms=` ms (default and -1: for good), with `&once=1` only the first time in the browser context (localStorage), so the renderer is busy while a shot runs (review round 2, N1 and N3) | crawler-dead-page tests |
+| `/v2/stuck/late-load` | html | "Late load": link "Calm" and an image /v2/stuck/slow.png that tests hold unanswered, so its `load` event never comes while the page itself is up (review round 2, N2); without a test the image is a 404 | crawler-dead-page tests |
 | `/v2/hang/` | html | hang hub (t-042): nav "Hang" with links Docs, Flaky, Guide, Notes, Never loads; reachable only as startUrl `<fixture>/v2/hang/` | crawler-timeouts tests |
 | `/v2/hang/guide` | html | "Guide": link "Hang hub", link "Part two" to /v2/hang/guide/part-2 | crawler-timeouts tests |
 | `/v2/hang/guide/part-2` | html | "Guide part two": link "Hang hub" (explored after the hub's failures) | crawler-timeouts tests |

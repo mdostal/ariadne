@@ -40,6 +40,14 @@ export interface JobStatus {               // ARIADNE_HOME/jobs/<id>.json, MUTAB
    */
   appVersion?: AppVersionRecord;
   /**
+   * Additive to C9, queued kinds only (dead-page triage, review round 2): who `pid` is, recorded by the
+   * worker with it: the host's boot id, the pid's start time (clock ticks since boot) and the pid
+   * namespace the worker ran in (src/lock.ts). A reader in the same boot and namespace can then tell a
+   * reused pid from the worker, and one elsewhere knows it cannot see the worker at all (isOrphaned).
+   * Absent in older job files (their pid is judged as before).
+   */
+  pidBoot?: string | null; pidStart?: string | null; pidNs?: string | null;
+  /**
    * Additive to C9, crawl-set-chunk jobs only (crawl-run-queue): consecutive cycles that added no state
    * and completed no chunk although the host load let them work (`stalls`, which fail the job at 3),
    * cycles that made no progress because the session was spent waiting for the host load
@@ -47,7 +55,18 @@ export interface JobStatus {               // ARIADNE_HOME/jobs/<id>.json, MUTAB
    * `loadWaitSince`), and the time before which the worker does not run the job again (exponential
    * backoff). null or absent: none (any progress clears it).
    */
-  backoff?: { stalls: number; notBefore: string; loadWaits?: number; loadWaitSince?: string } | null;
+  backoff?: {
+    stalls: number; notBefore: string; loadWaits?: number; loadWaitSince?: string;
+    /**
+     * Review round 2 (N2): start-page app version readings that failed in a row where the chunk needed
+     * the version (queue.appVersionChange 'refuse', or a member's first chunk), and when the first of
+     * them was. They never count as stalls; queue.appVersionUnknownLimitSec of them fail the job. Absent
+     * when the last reading worked.
+     */
+    versionWaits?: number; versionWaitSince?: string;
+    /** What the job is waiting for, in words, while it backs off for a reason other than no progress (N2). */
+    waitingFor?: string;
+  } | null;
 }
 
 /** JobStatus.appVersion (additive to C9, t-031). */

@@ -117,6 +117,8 @@ const MARKERS: Record<string, string[]> = {
   '/v2/stuck/calm': ['<h1>Calm</h1>'],
   '/v2/stuck/long-text': ['<h1>Long text</h1>', '1500. Lorem ipsum'],
   '/v2/stuck/wedge-start': ['<h1>Wedged start</h1>', 'setTimeout(function () { for (;;) {} }, 0)'],
+  '/v2/stuck/grind': ['<h1>Grind</h1>', "addEventListener('animationcancel'", 'var ms = -1, once = false;'],
+  '/v2/stuck/late-load': ['<h1>Late load</h1>', '<img src="/v2/stuck/slow.png"'],
   '/v2/hang/': ['<nav aria-label="Hang">', 'href="/v2/hang/docs">Docs</a>', 'href="/v2/hang/flaky">Flaky</a>', 'href="/v2/hang/never">Never loads</a>'],
   '/v2/hang/guide': ['<h1>Guide</h1>', 'href="/v2/hang/guide/part-2">Part two</a>'],
   '/v2/hang/guide/part-2': ['<h1>Guide part two</h1>'],

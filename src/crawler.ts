@@ -10,7 +10,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  chromium, devices, errors, request as apiRequest, type APIRequestContext, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type JSHandle, type Page,
+  devices, errors, request as apiRequest, type APIRequestContext, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type JSHandle, type Page,
   type Route,
 } from 'playwright';
 import {
@@ -26,10 +26,10 @@ import { OverlayBusyError, overlayFlows, overlayHash, overlayRules, readOverlay,
 import { LiveFeatureMap, walkableFlows, WalkthroughTracker, writeWalkthroughs } from './crawl/walkthrough.ts';
 import { deriveFeatures, writeFeatures } from './measure/features.ts';
 import {
-  BROWSER_CLOSE_WAIT_MS, browserPid, closeBrowserBounded, PAGE_STEP_GRACE_MS, PAGE_STEP_TIMEOUT_MS, withTimeout,
+  BROWSER_CLOSE_WAIT_MS, browserPid, closeBrowserBounded, launchChromium, PAGE_STEP_GRACE_MS, PAGE_STEP_TIMEOUT_MS, withTimeout,
 } from './crawl/browser-process.ts';
 import {
-  CAPTURE_TIMEOUT_MS, CaptureStepError, captureState, FALLBACK_SHOT_TIMEOUT_MS, cssRejectedByBrowser, DocumentReloadedError, SCREENS_DIR, typedField, type TypedField,
+  CAPTURE_TIMEOUT_MS, CaptureStepError, captureState, dropStateImages, FALLBACK_SHOT_TIMEOUT_MS, cssRejectedByBrowser, DocumentReloadedError, SCREENS_DIR, typedField, type TypedField,
 } from './crawl/screenshot.ts';
 import {
   GUARD_BINDING, guardScript, newTunnelSecret, proxyArgs, startBlackhole, startTunnel, TUNNEL_USER, tunnelOrigins, withoutUnroutedHeaders, type LocalProxy,
@@ -223,6 +223,8 @@ export const PAGE_TIMEOUT_LOG_MAX = 200;
 const PAGE_CLOSE_WAIT_MS = 10_000;
 /** t-056: how long a page that reloaded under the crawler may take to answer from its new document before it is closed anyway (reloadCommitted). */
 const RELOAD_COMMIT_WAIT_MS = 1000;
+/** Review round 2 (N3): the `action` of a page timeout of the viewport-height shot in a fresh page (stats.pageTimeoutLog). */
+export const VIEWPORT_SHOT_ACTION = 'viewport-height shot in a fresh page';
 /** t-056: a page that did not close is asked again at most this many times, one between two states (closeLeftBehind). */
 const MAX_CLOSE_RETRIES = 3;
 /**
@@ -1136,9 +1138,8 @@ export class Crawler {
     // handler kills it on a normal exit): test/crawler-dead-page.test.ts checks every signal.
     // The launch and its setup are bounded by PAGE_STEP_TIMEOUT_MS itself, never a test's short step bound.
     const launchMs = PAGE_STEP_TIMEOUT_MS;
-    this.browser = await this.bounded('browser launch', () => chromium.launch({
+    this.browser = await this.bounded('browser launch', () => launchChromium({
       headless: this.cfg.headless, args: proxyArgs(this.blackhole!.port, tunnelPort), timeout: launchMs,
-      handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false,
     }), launchMs + PAGE_STEP_GRACE_MS, null);
     this.browserPid = await browserPid(this.browser);
     // Every request of every target (SharedWorkers, out-of-process frames, workers, keepalive
@@ -1347,6 +1348,7 @@ export class Crawler {
       let timer: NodeJS.Timeout | undefined;
       const waited = new Promise<void>((r) => { timer = setTimeout(r, RELOAD_COMMIT_WAIT_MS); });
       let onClose: (() => void) | undefined;
+      // unbounded-ok: only ever raced against the timer `waited`, inside withTimeout below.
       const closed = new Promise<void>((r) => { onClose = () => r(); page.once('close', onClose); });
       // Bounded as a whole (RELOAD_COMMIT_WAIT_MS); its own browser session is detached within it, or
       // left to the browser's close.
@@ -1503,6 +1505,7 @@ export class Crawler {
 
   /** Watches a page the crawler opened for its death under it (gone, crashed). Its own close counts too; nothing waits on a page the crawler closed. */
   private watchPage(page: Page): void {
+    // unbounded-ok: never awaited alone; bounded() races it against the step and its time limit.
     this.gone.set(page, new Promise((resolve) => {
       page.once('crash', () => {
         this.crashed.add(page);
@@ -1741,6 +1744,7 @@ export class Crawler {
    * the session never awaits it (a paused navigation is bounded by the navigation's own step bound).
    */
   private async onPausedResponse(cdp: CDPSession, e: PausedResponse, startOrigin: string): Promise<void> {
+    // unbounded-ok: a helper of this paused-response handler, called only inside it (run from the CDP handler with void; the session never awaits it).
     const fail = (): Promise<unknown> => cdp.send('Fetch.failRequest', { requestId: e.requestId, errorReason: 'BlockedByClient' });
     try {
       const status = e.responseStatusCode ?? 0;
@@ -2048,6 +2052,14 @@ export class Crawler {
       throw new ConfigError(`Checkpoint ${file} was crawled at ${this.vp.name} ${sizeOf(was)}, not ${sizeOf(this.vp)}: resume it at its own size (the crawl-set runner does), or start a new crawl`);
     }
     this.graph = cp.graph;
+    // Review round 2 (N1): a state stored without its `screenshot` key (a viewport-height shot that
+    // failed after a full-page timeout, before this was fixed) made every session end throw in
+    // graph.sqlite, for good. It has no image: null, with a note when it has none.
+    for (const st of this.graph.states) {
+      if (st.screenshot !== undefined) continue;
+      st.screenshot = null;
+      st.screenshotNote ??= 'no image: the capture failed (the snapshot was resumed from a checkpoint that stored no screenshot for this state)';
+    }
     // A stored class outside the four (a hand-edited or damaged checkpoint) takes this viewport's class.
     if (!['desktop', 'tablet', 'mobile', 'custom'].includes(this.graph.snapshot.viewport.class)) this.graph.snapshot.viewport.class = this.vp.class;
     // A snapshot from before crawl sets (crawlSet null) joins the set that resumes it.
@@ -2751,57 +2763,83 @@ export class Crawler {
    * is no image (the state is on an excluded route, the capture failed, the page died or got stuck
    * during it), or why the image covers less than usual. Both null when screenshots are off. A failure
    * is logged and never stops the crawl; a mask failure leaves no image.
+   *
+   * A full-page shot that times out on a page at its top (review, finding 3) is recorded as a page
+   * timeout and the crawl goes on in a fresh page, as any screenshot timeout (t-042). Review round 2
+   * (N1, N3): the viewport-height shot that may replace it is taken there, in the fresh page, with the
+   * state's URL loaded again (viewportShot), never in the renderer that timed out: one still grinding on
+   * the full-page shot timed that second shot out too, and the state was then stored with no image and
+   * no `screenshot` key at all. `shot` is an image or null, never anything else.
    */
   private async capture(stateId: string, raw: RawPage): Promise<{ shot: Screenshot | null; note: string | null }> {
-    const sc = this.cfg.screenshots;
-    if (!sc.enabled) return { shot: null, note: null };
-    // An excluded route is never visited on purpose. If the page is on one anyway (the start URL,
-    // a redirect), or shows one in a frame, its pixels are not kept. Every frame counts, whatever
-    // its origin.
-    const excluded = [raw.url, ...this.page.frames().map((f) => f.url())].find((u) => this.onExcludedRoute(u));
-    if (excluded !== undefined) {
-      const note = `${excluded === raw.url ? 'its route' : `the frame ${excluded}`} matches excludeRoutes`;
-      this.log(`  ! no screenshot for ${stateId}: ${note}`);
-      return { shot: null, note };
+    if (!this.cfg.screenshots.enabled) return { shot: null, note: null };
+    const excluded = this.excludedFrameNote(raw.url);
+    if (excluded !== null) {
+      this.log(`  ! no screenshot for ${stateId}: ${excluded}`);
+      return { shot: null, note: excluded };
     }
+    const shotMs = this.opts.captureTimeoutMs ?? CAPTURE_TIMEOUT_MS;
+    const first = await this.shoot(stateId, raw, false, shotMs);
+    if (first.shot !== null) return { shot: first.shot, note: null };
+    if (first.timedOut === null) return { shot: null, note: first.note };
+    // t-042: the timed-out capture may still be running in the page and would hold its next navigation:
+    // recorded against the state (kept, without an image), and the crawl goes on in a fresh page. So
+    // is a capture the page died or got stuck under (dead-page triage).
+    const goOn = await this.pageTimeout('screenshot', stateId, null, raw.url, first.timedOut);
+    if (!first.fullPageTimedOut || !goOn) return { shot: null, note: first.note };
+    return this.viewportShot(stateId, raw, shotMs);
+  }
+
+  /**
+   * Why the page's pixels are not kept, or null. An excluded route is never visited on purpose. If the
+   * page is on one anyway (the start URL, a redirect), or shows one in a frame, its pixels are not kept.
+   * Every frame counts, whatever its origin.
+   */
+  private excludedFrameNote(url: string): string | null {
+    const excluded = [url, ...this.page.frames().map((f) => f.url())].find((u) => this.onExcludedRoute(u));
+    if (excluded === undefined) return null;
+    return `${excluded === url ? 'its route' : `the frame ${excluded}`} matches excludeRoutes`;
+  }
+
+  /**
+   * One captureState of the crawler's page, bounded (dead-page triage): the image, or null with the
+   * note (the error's first line) and, when the page timed out, died or got stuck, that error
+   * (`timedOut`: the caller records it and recovers). `fullPageTimedOut`: the full-page shot itself ran
+   * out of time on a page at its top, so a viewport-height shot may be tried in a fresh page.
+   */
+  private async shoot(stateId: string, raw: RawPage, viewportOnly: boolean, timeoutMs: number): Promise<{ shot: Screenshot | null; note: string; timedOut: unknown; fullPageTimedOut: boolean }> {
+    const sc = this.cfg.screenshots;
     const t0 = performance.now();
-    let timedOut: unknown = null;
-    let note = '';
     /** t-056: the page's own document before the capture (undefined: not read yet). */
     let doc: number | undefined;
     // Dead-page triage: a capture the crawler gives up on is told so, and writes nothing afterwards.
     const abandon = new AbortController();
-    let cut: string | null = null;
-    /** Review, finding 3: the full-page shot timed out (a viewport-height shot was tried after it). */
-    let fullPageTimeout: unknown = null;
-    let shot: Screenshot;
+    let fullPageTimedOut = false;
     try {
       doc = (await this.bounded('screenshot', (p) => p.evaluate('performance.timeOrigin'))) as number;
-      const shotMs = this.opts.captureTimeoutMs ?? CAPTURE_TIMEOUT_MS;
       const hook = this.opts.testHooks?.['capture-after-shot'];
-      shot = await this.bounded('screenshot', (p) => captureState(p, {
+      const shot = await this.bounded('screenshot', (p) => captureState(p, {
         dir: join(this.runDir, SCREENS_DIR),
         stateId,
         pageHeight: raw.pageHeight,
         maxHeightPx: sc.maxHeightPx,
         masks: [...this.cfg.signature.ignoreSelectors, ...sc.maskSelectors],
         typed: this.typed,
-        timeoutMs: this.opts.captureTimeoutMs,
+        timeoutMs,
+        viewportOnly,
         stepTimeoutMs: this.stepMs,
         signal: abandon.signal,
-        onNote: (n) => { cut = n; },
-        onFullPageTimeout: (e) => { fullPageTimeout = e; },
+        onFullPageTimeout: () => { fullPageTimedOut = true; },
         afterShot: hook ? () => hook(p) : undefined,
-      }), shotMs + FALLBACK_SHOT_TIMEOUT_MS + 2 * this.stepMs + 2 * PAGE_STEP_GRACE_MS);
-      if (cut !== null) this.log(`  ~ screenshot of ${stateId} ${cut}`);
-      if (fullPageTimeout === null) return { shot, note: cut };
+      }), timeoutMs + FALLBACK_SHOT_TIMEOUT_MS + 2 * this.stepMs + 2 * PAGE_STEP_GRACE_MS);
+      return { shot, note: '', timedOut: null, fullPageTimedOut: false };
     } catch (e) {
       abandon.abort();
       if (e instanceof PauseInterrupted) throw e;
-      // The capture's own dead-page findings are the crawler's (a page timeout, recovered from below).
+      // The capture's own dead-page findings are the crawler's (a page timeout, recovered from by the caller).
       if (e instanceof CaptureStepError && e.why !== 'aborted') e = new PageStepError(e.why, 'screenshot', e.message);
-      note = (e as Error).message.split('\n')[0];
-      this.log(`  ! no screenshot for ${stateId}: ${note}`);
+      const note = (e as Error).message.split('\n')[0];
+      this.log(`  ! no ${viewportOnly ? 'viewport-height ' : ''}screenshot for ${stateId}: ${note}`);
       // t-056: the page reloaded during the capture. The state is kept without an image, as before; the
       // reload is recorded and the start page's version read before the next action. Nothing is loaded
       // from here. Only the page's own document counts: the capture reads every frame, and a child
@@ -2812,24 +2850,56 @@ export class Crawler {
       if (e instanceof DocumentReloadedError || (isPageReloaded(e) && (doc === undefined || (await this.mainDocument()) !== doc))) {
         this.noteReload('screenshot', stateId, null, raw.url, e);
       }
-      if (!isPageTimeout(e)) return { shot: null, note };
-      timedOut = e;
+      return { shot: null, note, timedOut: isPageTimeout(e) ? e : null, fullPageTimedOut };
     } finally {
       this.screenshotMs += performance.now() - t0;
       this.stats.screenshotSec = toSec(this.screenshotMs);
     }
-    if (fullPageTimeout !== null) {
-      // Review, finding 3: the full-page shot timed out and the viewport-height shot after it worked.
-      // The state keeps that image and its note; the timeout is still recorded against it (t-042: the
-      // timed-out capture may still be running in the page), and the crawl goes on in a fresh page.
-      await this.pageTimeout('screenshot', stateId, null, raw.url, fullPageTimeout);
-      return { shot: shot!, note: cut };
+  }
+
+  /**
+   * Review round 2 (N1, N3): the second try for a state whose full-page shot timed out. pageTimeout has
+   * recorded that timeout and opened a fresh page; the state's URL is loaded there like any page (robots.txt,
+   * the polite pause, every safety layer), settled, and shot at viewport height (FALLBACK_SHOT_TIMEOUT_MS)
+   * only when it shows the same state (the same signature: a state reached by actions, a dialog say, does
+   * not come back from its URL). The note says what happened either way. A step of this that times out,
+   * dies or gets stuck is a page timeout of its own, recorded against the state (action
+   * VIEWPORT_SHOT_ACTION), with a fresh page after it; nothing here is retried. The crawl then goes on as
+   * after any screenshot timeout (`timedOut` is set): the caller reaches the state again before acting.
+   * Cost of a state whose full-page shot grinds: the full-page timeout (30 s), the old page's close
+   * (up to 10 s when its renderer is busy), the reload and settle, and the viewport shot (about a second
+   * when the fresh renderer is free, at most 10 s plus a 5 s guard when it is not): docs/graph-schema.md.
+   */
+  private async viewportShot(stateId: string, raw: RawPage, shotMs: number): Promise<{ shot: Screenshot | null; note: string }> {
+    const why = `the full-page shot did not finish within ${Math.round(shotMs / 100) / 10} s`;
+    this.log(`  ~ screenshot of ${stateId}: ${why}; trying a viewport-height shot in a fresh page`);
+    const failed = async (what: string, e: unknown): Promise<{ shot: null; note: string }> => {
+      const msg = e === null ? '' : ((e as Error)?.message ?? String(e)).split('\n')[0].slice(0, 300);
+      const note = `no image: ${why}, and the viewport-height shot in a fresh page ${what}${msg ? `: ${msg}` : ''}`;
+      this.log(`  ! ${stateId}: ${note}`);
+      if (e !== null && isPageTimeout(e)) await this.pageTimeout('screenshot', stateId, VIEWPORT_SHOT_ACTION, raw.url, e);
+      return { shot: null, note };
+    };
+    let again: RawPage;
+    try {
+      await this.goto(raw.url);
+      again = await this.settle();
+    } catch (e) {
+      // A stop that came due, a browser that is gone: as anywhere else. A page that reloaded under the
+      // collect, a navigation that was refused or failed: no image, noted.
+      if (e instanceof PauseInterrupted || (!isPageTimeout(e) && !isBlockedNavigation(e) && !isPageReloaded(e))) throw e;
+      return failed(`was not taken: ${raw.url} did not load again`, e);
     }
-    // t-042: the timed-out capture may still be running in the page and would hold its next navigation:
-    // recorded against the state (kept, without an image), and the crawl goes on in a fresh page. So
-    // is a capture the page died or got stuck under (dead-page triage).
-    await this.pageTimeout('screenshot', stateId, null, raw.url, timedOut);
-    return { shot: null, note };
+    if (this.sig(again).id !== stateId) return failed(`was not taken: ${raw.url} shows another state when loaded again`, null);
+    const excluded = this.excludedFrameNote(again.url);
+    if (excluded !== null) return failed(`was not taken: ${excluded}`, null);
+    const second = await this.shoot(stateId, again, true, FALLBACK_SHOT_TIMEOUT_MS);
+    if (second.shot !== null) {
+      const note = `shot at viewport height in a fresh page: ${why}`;
+      this.log(`  ~ screenshot of ${stateId} ${note}`);
+      return { shot: second.shot, note };
+    }
+    return failed('failed', second.timedOut ?? new Error(second.note));
   }
 
   /**
@@ -2838,7 +2908,19 @@ export class Crawler {
    */
   private async addState(raw: RawPage, depth: number, parent: string | null, via: ActionRef | null, entryUrl: string | null): Promise<State> {
     const { id, parts } = this.sig(raw);
-    const { shot: screenshot, note: screenshotNote } = await this.capture(id, raw);
+    let captured: { shot: Screenshot | null; note: string | null };
+    try {
+      captured = await this.capture(id, raw);
+    } catch (e) {
+      // Review round 2 (N6): a stop that came due while the state was being added (in the recovery
+      // after a screenshot timeout, or the viewport-height shot) drops the state: it is found again
+      // next session. So is any image already written for it: an image never outlives its state.
+      if (e instanceof PauseInterrupted && this.cfg.screenshots.enabled) dropStateImages(join(this.runDir, SCREENS_DIR), id);
+      throw e;
+    }
+    // Review round 2 (N1): an image or null, never undefined (graph.sqlite cannot store undefined).
+    const screenshot = captured.shot ?? null;
+    const screenshotNote = captured.note;
     const st: State = {
       id,
       url: raw.url,

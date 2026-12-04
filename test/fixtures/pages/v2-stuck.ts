@@ -17,7 +17,34 @@
 //
 // /v2/stuck/wedge-start: loads, and right after its load event starts a script that never yields: the
 // run queue's version probe loads it as a start page, and its version read is never answered.
+//
+// /v2/stuck/grind?ms=<n>[&once=1] (review round 2, N1 and N3): a page whose renderer gets busy as soon as
+// a screenshot starts. Playwright's `animations: 'disabled'` cancels its infinite CSS animation, and the
+// page then loops on `animationcancel` for <n> ms (-1: for good). The full-page shot times out while the
+// renderer is still busy, the case the viewport-height fallback exists for (flayr's 232 s grind). With
+// once=1 it grinds only the first time in the browser context (localStorage), so the fresh page the
+// crawler loads it in again after the timeout shoots normally.
+//
+// /v2/stuck/late-load (review round 2, N2): loads, but its `load` event waits for /v2/stuck/slow.png,
+// which tests hold unanswered (fx.onRequest); without a test it is a 404 and `load` comes at once.
 import type { HtmlRoutes } from './index.ts';
+
+/** The /v2/stuck/grind body for its query (ms, once). */
+function grind(url: URL): string {
+  const ms = Number(url.searchParams.get('ms') ?? '-1');
+  const once = url.searchParams.get('once') === '1';
+  return `<main><h1>Grind</h1><p>A screenshot makes this page busy.</p><a href="/v2/stuck/calm">Calm</a>
+    <div id="spin" style="width:20px;height:20px;background:#08c;animation:ariadne-spin 1s linear infinite"></div>
+    <style>@keyframes ariadne-spin { from { transform: rotate(0deg) } to { transform: rotate(360deg) } }</style>
+    <script>(function () {
+      var ms = ${Number.isFinite(ms) ? ms : -1}, once = ${once};
+      document.getElementById('spin').addEventListener('animationcancel', function () {
+        if (once) { try { if (localStorage.getItem('ariadne-ground')) return; localStorage.setItem('ariadne-ground', '1'); } catch (e) {} }
+        var end = ms < 0 ? Infinity : Date.now() + ms;
+        while (Date.now() < end) {}
+      });
+    })();</script></main>`;
+}
 
 const hub = `<a href="/v2/stuck/">Stuck hub</a>`;
 const LINE = 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore.';
@@ -34,5 +61,8 @@ export const stuckPages: HtmlRoutes = {
   '/v2/stuck/calm': `<main><h1>Calm</h1><p>Nothing happens here.</p>${hub}</main>`,
   '/v2/stuck/wedge-start': `<main><h1>Wedged start</h1><p>Loads, then never answers again.</p>
     <script>addEventListener('load', function () { setTimeout(function () { for (;;) {} }, 0); });</script></main>`,
+  '/v2/stuck/grind': ({ url }) => grind(url),
+  '/v2/stuck/late-load': `<main><h1>Late load</h1><p>Its load event waits for a slow image.</p><a href="/v2/stuck/calm">Calm</a>
+    <img src="/v2/stuck/slow.png" alt="slow" width="10" height="10"></main>`,
   '/v2/stuck/long-text': `<main><h1>Long text</h1><pre style="white-space:pre;margin:0;font:18px/18px monospace">${longText}</pre></main>`,
 };

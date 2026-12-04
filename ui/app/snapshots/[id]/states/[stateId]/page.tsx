@@ -157,6 +157,12 @@ function Facts({ g, s }: { g: SnapshotGraph; s: GraphState }) {
         <dt>Screenshot</dt>
         <dd data-fact="screenshot">
           {shot && num(shot.width) && num(shot.height) ? `${num(shot.width)} × ${num(shot.height)} px, ${text(shot.format)}` : "none"}
+          {/* Why there is no image, or why it covers less than the page (State.screenshotNote, dead-page triage). */}
+          {text((s as { screenshotNote?: unknown }).screenshotNote) !== "" && (
+            <span className="screenshot-note" data-fact="screenshot-note">
+              {`; ${text((s as { screenshotNote?: unknown }).screenshotNote)}`}
+            </span>
+          )}
         </dd>
         {targets.length > 0 && (
           <>

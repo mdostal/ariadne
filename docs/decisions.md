@@ -312,6 +312,36 @@ checker; each Playwright call that returns a promise must be inside a bounding h
 `void`, or carry an `unbounded-ok:` reason. (7a) `queue list` marks a running job orphaned only when
 its pid is dead here and its heartbeat is over 30 s old (`ORPHAN_HEARTBEAT_SEC`): from another pid
 namespace a live worker's pid looks dead.
+Round 2 of that review (2026-12-04, NEEDS_FIXES), amended: (N1) the viewport-height shot after a full-page
+timeout used to run in the renderer that had just timed out; on a page that really grinds it timed out
+too and the state was stored with no `screenshot` key, which broke `graph.sqlite` at every session end and
+resume, for good. Now `screenshot` is an image or null at every layer (the capture, `graph.sqlite`
+storing a missing value as NULL, a checkpoint loaded with a missing one), and (N3) the second shot is
+taken in the fresh page the crawler opens after the timeout, with the state's URL loaded again and only
+when it shows the same state; the note says what happened. Its cost per grinding state is in
+graph-schema.md ("What a grinding page costs a chunk"). (N2) Under `queue.appVersionChange: "refuse"`, a
+version that cannot be read no longer counts as a stall (3 of which failed the job in 3 to 5 minutes
+for a late `load` event or a short outage): the probe loads the start page as the crawler does
+(`domcontentloaded`, then an optional `load` wait), and an unread version has its own counter, a backoff
+of 60 s doubling to at most 10 minutes, and a limit in time, `queue.appVersionUnknownLimitSec` (default
+4 hours), after which the job fails `internal` with "start page unreadable: ..." (JobErrorCode gains no
+member, as for the disk floor). The planner ruled on N7 that a start page that cannot be read on a
+member's first chunk is handled the same way, in either mode, rather than failing the job after about 2
+minutes in the crawler's first collect. (N4) The unbounded-call scanner checks the modules a session or
+a queue cycle can load (their import closure) instead of exempting two files, flags indirect uses of
+Playwright methods (`.bind`/`.call`/`.apply`, assignment, `page['evaluate']`), closures run outside the
+guard they were made in and promises that wait on a Playwright event, stops a function's justification
+at nested functions, and checks every caller of a function justified as a whole; its own fixtures hold
+the eight calls the review added (test/unbounded-calls.test.ts). (Round-1 point 4) A running job records
+its worker's boot id, pid start time and pid namespace: a reused pid is no longer taken for the worker,
+and a worker in another namespace or boot, which cannot be seen from here, is left to the 10-minute
+stale rule however long it is quiet. (N6) A state a stop drops while it is being added leaves no image.
+For code that runs a browser inside a queue cycle (the sign-in branch builds on this),
+src/crawl/browser-process.ts exports `launchChromium` / `OWN_SIGNALS` (Playwright's signal handlers off,
+as the crawler and the probe launch), `stopCheck` (a stop check to run before a long step, throwing
+`StepCutError('stopped')`) and `boundedStep` (a step raced against its time limit and a stop, which the
+scanner treats as a bound), next to `withTimeout`. `openProbePage`'s justification holds only while every
+caller bounds the open, so a new unbounded caller is flagged by the scanner.
 
 **Amended 2026-11-23 (measure jobs, ui-measure-action).** Measure registers a job and never locks.
 `ariadne measure --background` writes a `kind: 'measure'` JobStatus in `ARIADNE_HOME/jobs` and runs

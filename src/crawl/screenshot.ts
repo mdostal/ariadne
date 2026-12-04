@@ -34,7 +34,9 @@ export const CAPTURE_STEP_TIMEOUT_MS = 60_000;
 
 /**
  * Review of the dead-page change (finding 3): the timeout of the viewport-height shot taken after a
- * full-page shot timed out. A full-page shot makes Chromium lay out the whole document at once
+ * full-page shot timed out. Round 2 (N1, N3): that shot is taken in the fresh page the crawler opens
+ * after the timeout (the state's URL loaded again), never in the renderer that just timed out: a
+ * renderer still grinding on the full-page shot (flayr: 232 s) timed that second shot out too. A full-page shot makes Chromium lay out the whole document at once
  * (captureBeyondViewport); measured on dragon on 2026-12-03, pages of 27,000 to 60,000 px of text shot
  * full page in 1.4 to 4 s inside the crawler's own context, while in a plain Playwright page at 768 or
  * 1440 px wrapped text over about 45,000 px did not finish within 30 to 60 s, whether it was one text
@@ -84,24 +86,38 @@ export interface CaptureOptions {
   timeoutMs?: number;
   /** The bound on every other call of the capture (default CAPTURE_STEP_TIMEOUT_MS). */
   stepTimeoutMs?: number;
-  /** The viewport-height shot's timeout after a full-page shot timed out (default FALLBACK_SHOT_TIMEOUT_MS; tests). */
-  fallbackTimeoutMs?: number;
+  /**
+   * Review round 2 (N3): a viewport-height shot (not full page), for a state whose full-page shot timed
+   * out, in the fresh page the crawler loaded it in again. Only from the document's top-left corner: a
+   * page scrolled away from its top throws. `timeoutMs` is then the viewport shot's timeout
+   * (the crawler passes FALLBACK_SHOT_TIMEOUT_MS).
+   */
+  viewportOnly?: boolean;
   /**
    * Aborted by a caller that gave up on the capture: nothing is written after that, and the capture
    * throws at its next step. A capture the crawler abandoned can therefore never leave an image behind
    * for a state it recorded without one.
    */
   signal?: AbortSignal;
-  /** Told why the image covers less than it would have: the full-page shot timed out and a viewport-height shot was taken instead. */
-  onNote?: (note: string) => void;
   /**
-   * Told when the full-page shot timed out (Playwright's timeout, or its step bound), before the
-   * viewport-height shot is tried. The crawler records it as a screenshot timeout (t-042) whether or
-   * not that second shot works: the timed-out capture may still be running in the renderer.
+   * Told when the full-page shot timed out (Playwright's timeout, or its step bound) on a page scrolled
+   * to its top, just before that error is thrown. The crawler records the timeout (t-042: the capture
+   * may still be running in the renderer), opens a fresh page, and takes the viewport-height shot there
+   * (viewportOnly). A page scrolled away from its top gets no second try: its image would not start at
+   * the document's top-left corner.
    */
   onFullPageTimeout?: (e: unknown) => void;
   /** Test seam (dead-page triage): runs between the shot and the mask check after it. */
   afterShot?: () => Promise<void> | void;
+}
+
+/**
+ * Removes every image file of `stateId` under `dir` (review round 2, N6): a state the crawler does not
+ * record (a stop that came due while it was being added) must leave no image behind, or a later
+ * session would find an image without a state. Throws only for a state id that leaves `dir`.
+ */
+export function dropStateImages(dir: string, stateId: string): void {
+  for (const ext of ['webp', 'png']) rmSync(confine(dir, join(dir, `${stateId}.${ext}`)), { force: true });
 }
 
 /**
@@ -364,11 +380,9 @@ function pageFactsSrc(selectors: string[]): string {
  * is above the WebP limit, and returns the Screenshot record. The image covers the document from
  * its top-left corner, at most `maxHeightPx` high and WEBP_MAX_PX wide.
  *
- * A full-page shot that times out is told to onFullPageTimeout and followed by one viewport-height
- * shot (FALLBACK_SHOT_TIMEOUT_MS), only when the page is scrolled to its top: the image must start at
- * the document's top-left corner. onNote says so. A page that died during the shot gets no second try
- * here: its document is gone, and the masks were resolved on it (the crawler records the state without
- * an image and with a note).
+ * A full-page shot that times out on a page scrolled to its top is told to onFullPageTimeout, and its
+ * error thrown: the second, viewport-height try is the crawler's, in a fresh page (review round 2, N3:
+ * the renderer that timed out is usually still busy). `viewportOnly` takes that second shot.
  *
  * Throws, leaving no image for the state, when a mask selector is not plain CSS, a mask locator
  * throws, an element that must be masked is inside a closed shadow root, a frame, a document or a
@@ -414,7 +428,9 @@ export async function captureState(page: Page, opts: CaptureOptions): Promise<Sc
 
     const format = opts.pageHeight > WEBP_MAX_PX ? 'png' : 'webp';
     const height = Math.max(1, Math.min(Math.round(opts.pageHeight), opts.maxHeightPx));
-    const shotMs = opts.timeoutMs ?? CAPTURE_TIMEOUT_MS;
+    const shotMs = opts.timeoutMs ?? (opts.viewportOnly ? FALLBACK_SHOT_TIMEOUT_MS : CAPTURE_TIMEOUT_MS);
+    const atTop = facts.scrollX === 0 && facts.scrollY === 0;
+    if (opts.viewportOnly && !atTop) throw new Error('not shot at viewport height: the page is scrolled away from its top');
     const shoot = (what: string, fullPage: boolean, clip: { width: number; height: number }, timeout: number): Promise<Buffer> => guard(what, () => page.screenshot({
       type: format,
       ...(format === 'webp' ? { quality: 100 } : {}),
@@ -429,22 +445,20 @@ export async function captureState(page: Page, opts: CaptureOptions): Promise<Sc
       timeout,
     }), timeout + 5000);
     let buf: Buffer;
-    let note: string | null = null;
-    try {
-      buf = await shoot('screenshot', true, { width: WEBP_MAX_PX, height }, shotMs);
-    } catch (e) {
-      // Only a shot that ran out of time gets the second try (review, finding 3): Playwright's own
-      // timeout, or the step bound around it. A dead page, an abandoned capture or any other failure
-      // is passed on. So is a page scrolled away from its top: a viewport shot of it would not start
-      // at the document's top-left corner, as every image does.
-      const timedOut = (e as Error)?.name === 'TimeoutError' || (e instanceof CaptureStepError && e.why === 'stuck');
-      if (!timedOut || facts.scrollX !== 0 || facts.scrollY !== 0) throw e;
-      opts.onFullPageTimeout?.(e);
-      const fbMs = opts.fallbackTimeoutMs ?? FALLBACK_SHOT_TIMEOUT_MS;
-      buf = await shoot('viewport-height screenshot', false, { width: facts.viewportWidth, height: Math.min(height, facts.viewportHeight) }, fbMs);
-      note = `shot at viewport height: the full-page shot did not finish within ${Math.round(shotMs / 100) / 10} s`;
+    if (opts.viewportOnly) {
+      buf = await shoot('viewport-height screenshot', false, { width: facts.viewportWidth, height: Math.min(height, facts.viewportHeight) }, shotMs);
+    } else {
+      try {
+        buf = await shoot('screenshot', true, { width: WEBP_MAX_PX, height }, shotMs);
+      } catch (e) {
+        // A shot that ran out of time (review, finding 3): Playwright's own timeout, or the step bound
+        // around it. The caller may try a viewport-height shot in a fresh page (only of a page at its
+        // top: every image starts at the document's top-left corner). Any other failure is just thrown.
+        const timedOut = (e as Error)?.name === 'TimeoutError' || (e instanceof CaptureStepError && e.why === 'stuck');
+        if (timedOut && atTop) opts.onFullPageTimeout?.(e);
+        throw e;
+      }
     }
-    if (note !== null) opts.onNote?.(note);
     await opts.afterShot?.();
     // 4. The masks were placed a moment before the pixels were read. If anything they depend on
     //    moved in between, the image may show a field beside its mask: drop it. That is a frame

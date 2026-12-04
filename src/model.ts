@@ -223,8 +223,10 @@ export interface State {
   /**
    * Dead-page triage (2026-12-03), optional: why `screenshot` is null although screenshots are on (the
    * route matches excludeRoutes, the capture failed, the page's renderer died or a step got stuck during
-   * it), or why the image covers less than usual (a viewport-height shot of a page holding a very tall
-   * run of text). Absent when there is nothing to say, and in snapshots taken before it.
+   * it, the full-page shot timed out and the viewport-height shot after it did too), or why the image
+   * covers less than usual (the full-page shot timed out, and the image is a viewport-height shot taken
+   * in a fresh page: review round 2, N3). Absent when there is nothing to say, and in snapshots taken
+   * before it. `screenshot` itself is always an image record or null, never missing (review round 2, N1).
    */
   screenshotNote?: string;
   landmarks: Landmark[] | null;
