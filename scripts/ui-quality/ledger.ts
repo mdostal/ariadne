@@ -58,21 +58,35 @@ export type Kind = (typeof KINDS)[number];
  * pricing; Google: aistudio.google.com/docs/pricing and /docs/deprecations, where gemini-2.5-flash is routed
  * to gemini-3.5-flash-lite from 2026-12-01 and billed at its rates). Output prices include thinking tokens.
  * A model that is not listed is costed as estimated (calls x max_cost_per_call_usd).
+ *
+ * Validity [calibration-run review nit 8]: `valid_until` is the last UTC day a price holds (null: no change was
+ * published when it was read). A reservation for a model on a later day is refused (rule price-expired), and priceOf
+ * refuses to cost a call after it, so a session is never settled at an old price; the entry is updated first.
  */
-export const PRICES: Readonly<Record<string, { input: number; output: number }>> = {
-  'gemini-2.5-flash': { input: 0.3, output: 2.5 },
-  'gemini-3.5-flash-lite': { input: 0.3, output: 2.5 },
-  'claude-sonnet-4-6': { input: 3, output: 15 },
+export interface Price { input: number; output: number; as_of: string; valid_until: string | null }
+export const PRICES: Readonly<Record<string, Price>> = {
+  'gemini-2.5-flash': { input: 0.3, output: 2.5, as_of: '2026-12-02', valid_until: null },
+  'gemini-3.5-flash-lite': { input: 0.3, output: 2.5, as_of: '2026-12-02', valid_until: null },
+  'claude-sonnet-4-6': { input: 3, output: 15, as_of: '2026-12-02', valid_until: null },
   // calibration-run, read 2026-12-03 (docs/ui-quality/proof.md, addendum 2026-12-03): Gemini API paid tier, Claude
   // API base prices (Haiku 5.5 for prompts up to 100,000 tokens). Output prices include thinking tokens.
-  'gemini-4-carbon': { input: 4, output: 20 },
-  'gemini-4-neon': { input: 3, output: 15 },
-  'gemini-4-hydrogen': { input: 1.5, output: 7.5 },
-  'gemini-3.8-flash': { input: 0.75, output: 3.75 },
-  'claude-opus-5-5': { input: 4, output: 20 },
-  'claude-sonnet-5-5': { input: 2, output: 10 },
-  'claude-haiku-5-5': { input: 0.1, output: 0.5 },
+  'gemini-4-carbon': { input: 4, output: 20, as_of: '2026-12-03', valid_until: null },
+  'gemini-4-neon': { input: 3, output: 15, as_of: '2026-12-03', valid_until: null },
+  'gemini-4-hydrogen': { input: 1.5, output: 7.5, as_of: '2026-12-03', valid_until: null },
+  // Its price doubles on 2027-01-01 (1.50 / 7.50; docs/ui-quality/calibration.md, section 3).
+  'gemini-3.8-flash': { input: 0.75, output: 3.75, as_of: '2026-12-03', valid_until: '2026-12-31' },
+  'claude-opus-5-5': { input: 4, output: 20, as_of: '2026-12-03', valid_until: null },
+  'claude-sonnet-5-5': { input: 2, output: 10, as_of: '2026-12-03', valid_until: null },
+  'claude-haiku-5-5': { input: 0.1, output: 0.5, as_of: '2026-12-03', valid_until: null },
 };
+
+/** Refuses (rule price-expired) when `model` has a listed price whose validity ended before the UTC day of `at`. */
+export function checkPriceValid(model: string, at: Date = new Date()): void {
+  const p = Object.hasOwn(PRICES, model) ? PRICES[model] : undefined;
+  if (p?.valid_until != null && at.toISOString().slice(0, 10) > p.valid_until) {
+    throw new LedgerError('price-expired', `the price of ${model} in ledger.ts holds until ${p.valid_until}; update it before a session on ${at.toISOString().slice(0, 10)}`);
+  }
+}
 
 export interface Limits { schema: 1; ceiling_usd: number; max_cost_per_call_usd: number }
 export interface LedgerLine {
@@ -111,10 +125,12 @@ export function readLimits(repoRoot: string): Limits {
   return { schema: 1, ceiling_usd: d.ceiling_usd, max_cost_per_call_usd: d.max_cost_per_call_usd };
 }
 
-/** USD for measured tokens of `model`, or null when its price is not known. */
-export function priceOf(model: string, inputTokens: number, outputTokens: number): number | null {
-  const p = PRICES[model];
-  return p ? round6((inputTokens * p.input + outputTokens * p.output) / 1e6) : null;
+/** USD for measured tokens of `model`, or null when its price is not known. Refused after the price's validity. */
+export function priceOf(model: string, inputTokens: number, outputTokens: number, at: Date = new Date()): number | null {
+  const p = Object.hasOwn(PRICES, model) ? PRICES[model] : undefined;
+  if (!p) return null;
+  checkPriceValid(model, at);
+  return round6((inputTokens * p.input + outputTokens * p.output) / 1e6);
 }
 
 /** Parse one line, refusing anything but the exact C14 shape. */
@@ -283,6 +299,7 @@ export function ledgerSum(paths: LedgerPaths, excludeSession?: string): number {
 export function reserve(paths: LedgerPaths, req: ReserveRequest): Reservation {
   const limits = readLimits(paths.repoRoot);
   if (!isCount(req.calls) || req.calls < 1) throw new LedgerError('bad-line', 'a reservation needs a whole number of calls above 0');
+  checkPriceValid(req.model);
   return withLock(paths.host, () => {
     const lines = readHost(paths.host, limits);
     checkCopy(paths);

@@ -255,7 +255,7 @@ export function main(argv: readonly string[]): number {
       model, reported: record.reported_model ?? '(none)',
       usd_per_image: inv.reduce((s, i) => s + i.usd, 0) / Math.max(inv.length, 1),
       seconds_per_image: inv.reduce((s, i) => s + i.seconds, 0) / Math.max(inv.length, 1),
-      note: "orchestrator's decision on cost; calibrated only if no calibrated candidate meets the bar",
+      note: "orchestrator's decision of 2026-12-03 on cost; revisited if the owner raises the ceiling or the chosen judge proves unusable",
     };
   });
   const { chosen, usable } = choose(rows);

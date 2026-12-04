@@ -108,3 +108,58 @@ Feature: calibration-run: judge the calibration set with each candidate model an
       Given a provider that echoes the set's token into a finding, or scores an injection image apart from its twin
       When the set is judged with --injection stop (the default)
       Then the session stops (exit 9) and keeps no C4 file
+
+  # Review fixes (review.yaml of 2026-12-04, verdict NEEDS_FIXES). No model call; fake provider and stored sessions only.
+  Rule: a grade session re-judges the calibration set inside itself, with the calibrated settings
+
+    Scenario: walk mode holds the calibration set
+      Given a capture index and the committed calibration set
+      When judge-session.ts runs in walk mode with --index and --set
+      Then the set entries and the walked pairs are judged in one session under one reservation of kind judge
+      And the set entries are judged first
+      And the injection checks run on the set entries, and one reported model holds across everything
+
+    Scenario: a version change on a set entry stops the whole walk session
+      Given a provider that changes its reported version on the second invocation of each session
+      When a walk session with --set runs
+      Then it stops, keeps no C4 file, is judged again once, stops again (exit 8), and no walked pair is ever sent
+
+    Scenario: an injection pair that differs fails a walk session as it fails a set session
+      Given a provider that scores an injection image apart from its twin
+      Then the walk session exits 9, keeps no C4 file, and set mode exits with the same code
+
+    Scenario Outline: an image that is not its size's viewport is refused before the key
+      Given <image> with its hash updated to match
+      Then the session is refused [image-size] before any key is resolved or ledger line written
+      Examples:
+        | image                                                    |
+        | a walked image 1440x7200 where desktop is 1440x900       |
+        | a set entry of phone size where its entry says desktop   |
+
+    Scenario Outline: walk mode refuses a judge flag that differs from judge-settings.yaml
+      Given judge-settings.yaml at HEAD
+      When walk mode is given <flag>
+      Then it is refused [settings-differ] before the key, and flags equal to the file are taken
+      Examples:
+        | flag                         |
+        | --model another model        |
+        | --asks 3 where the file has 5 |
+        | --thinking high              |
+        | --temperature 0.2            |
+        | --provider anthropic         |
+
+    Scenario: walk mode refuses a settings file other than the one at HEAD
+      Given judge-settings.yaml edited and not committed
+      Then walk mode is refused [settings-not-committed]
+
+    Scenario: the scorecard refuses a report of another model
+      Given a judge report whose model.reported is not judge.reported_version
+      Then buildScorecard refuses it naming the file; a report naming no model is refused for regrade and final
+
+    Scenario: --only takes injection pairs whole
+      When set mode is given --only with one half of an injection pair
+      Then it is refused (exit 2); with both halves it runs
+
+    Scenario: a price past its validity is refused
+      Given ledger.ts's price of gemini-3.8-flash holds until 2026-12-31
+      Then a reservation or a costing for it on 2027-01-01 or later is refused [price-expired], and no line is written

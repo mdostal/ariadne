@@ -2,6 +2,14 @@ step_id: spend-check-2
 status: stopped-before-full-run
 timestamp: "2026-12-03T23:12:00Z"
 rule: "Orchestrator decision of 2026-12-03: probe gemini-4-neon and gemini-4-hydrogen, pilot each that answers, then calibrate every answering candidate in full; story cap USD 30 in total including what is spent and each candidate's one allowed re-judge; project the story total from the pilots before the full runs and stop and report if it is over USD 30."
+# [calibration-run review, finding 5] The rule above was replaced later the same day; it no longer holds.
+rule_superseded:
+  date: "2026-12-03"
+  by: orchestrator
+  decision: "Do not calibrate gemini-4-neon. Calibrate gemini-4-carbon, gemini-3.8-flash and gemini-4-hydrogen in full; the choice is made among those three."
+  reason: "Cost: Neon's pilot measured about USD 0.147 per judged image (full session about USD 8.09 of the USD 30 story cap), against a USD 100 ceiling for the whole plan."
+  revisit_if: "The owner raises the ceiling, or gemini-4-hydrogen proves unusable (fails its re-calibration, or its model changes)."
+  recorded_in: "docs/ui-quality/calibration.md, section 4"
 ledger:
   sum_before_usd: 2.398885
   sum_now_usd: 3.105235

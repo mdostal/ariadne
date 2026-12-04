@@ -550,6 +550,17 @@ describe('rejection', () => {
   const inputRejects = (fn: () => unknown, file: RegExp, re: RegExp) =>
     assert.throws(fn, (e: Error) => e instanceof InputError && file.test(e.file) && re.test(e.reason), `expected ${re}`);
 
+  test('[calibration-run review, finding 3] a report of a model other than the settings\' reported_version is refused, naming the file', () => {
+    const other = c4With((r) => { (r.model as Record<string, unknown>).reported = 'gemini-3.8-flash'; });
+    inputRejects(() => buildScorecard(inputs({ current: [other] })), /judge-0\.json$/, /is a report of model gemini-3\.8-flash, not the calibrated judge gemini-3\.5-flash-lite of .*judge-settings\.yaml/);
+    inputRejects(() => buildScorecard(inputs({ baseline: [other] })), /judge-0\.json$/, /not the calibrated judge/);
+    // A report that names no model: refused for regrade and final, read for a draft kind.
+    const none = c4With((r) => { (r.model as Record<string, unknown>).reported = null; });
+    inputRejects(() => buildScorecard(inputs({ current: [none] })), /judge-0\.json$/, /is a report of model none reported/);
+    assert.doesNotThrow(() => buildScorecard(inputs({ kind: 'baseline', current: [none], findings: undefined })));
+    assert.doesNotThrow(() => buildScorecard(inputs()), 'the fixtures name the settings\' model');
+  });
+
   test('AC10 a C4 report with an unknown key or schema is rejected naming the file; the draft keys session_id and counted_findings are optional', () => {
     assert.equal(readJudgeReports([FX('c4/current')], views, STRICT).length, 4);
     inputRejects(() => readJudgeReports([c4With((r) => { r.verdict = 'great'; })], views, STRICT), /judge-0\.json$/, /unknown key "verdict"/);

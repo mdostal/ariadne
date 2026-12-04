@@ -44,8 +44,9 @@
 //
 // Judge reports. For kinds regrade and final every report needs counted_findings, a scroll stop and a build
 // SHA; the draft shape of judge-session.ts (none of those) is read only for a baseline, and the header counts
-// each draft case. A scored cell under min_valid_asks valid asks is refused. Report folders are walked without
-// following links.
+// each draft case. A scored cell under min_valid_asks valid asks is refused. A report whose model.reported is not
+// the settings' judge.reported_version is refused (for kinds regrade and final, one that reports no model too).
+// Report folders are walked without following links.
 //
 // Formats this story fixes (each `schema: 1`, unknown keys and schemas rejected; producers in outline C13):
 //   suite record   { schema, build_sha, recorded, configs: [ { config, held } ],
@@ -739,6 +740,14 @@ export function buildScorecard(inp: ScorecardInputs): Scorecard {
   const baseline = readJudgeReports(inp.baseline ?? [], views, rules);
   for (const r of current) {
     if (r.context.build_sha !== null && r.context.build_sha !== inp.buildSha) throw new InputError(r.file, `is a report of build ${r.context.build_sha}, not the current build ${inp.buildSha}`);
+  }
+  // [calibration-run review, finding 3] Every report is the calibrated judge's: a reported model other than the
+  // settings' reported_version is refused (for kinds regrade and final, a report that names none is refused too).
+  for (const r of [...current, ...baseline]) {
+    const got = r.model.reported;
+    if (got === null ? strict : got !== settings.judge.reported_version) {
+      throw new InputError(r.file, `is a report of model ${got === null ? 'none reported' : got}, not the calibrated judge ${settings.judge.reported_version} of ${settings.file}`);
+    }
   }
   const budgetsPath = inp.budgets ?? (existsSync(BUDGETS_PATH) ? BUDGETS_PATH : undefined);
   const budgets = budgetsPath ? readBudgets(budgetsPath) : null;

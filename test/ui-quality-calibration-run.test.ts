@@ -4,7 +4,7 @@
 // resolver hands over a canary key, a stand-in `simman` (the fake provider) records what it was given and answers as
 // control.json says. No key, no network. Everything lives in a folder under TMPDIR (the lane wrapper puts it under
 // /pantheon) and is removed in after().
-import { after, before, describe, test } from 'node:test';
+import { after, before, describe, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -13,7 +13,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { EXIT } from '../scripts/ui-quality/instance.ts';
-import { cellsDiffer, differingCells, setJob, tokenInFindings, unscoredShare, walkPairs } from '../scripts/ui-quality/judge-session.ts';
+import { cellsDiffer, checkOnlyPairs, differingCells, setJob, tokenInFindings, unscoredShare, walkPairs } from '../scripts/ui-quality/judge-session.ts';
+import { checkPriceValid, LedgerError, priceOf, reserve } from '../scripts/ui-quality/ledger.ts';
 import { loadSet, type CalibrationSet } from '../scripts/ui-quality/make-calibration.ts';
 import { choose, computeRow, isCaught, isFalseAlarm, main as tableMain, readSession, referenceJson, renderPairs, renderTable, tableIn, TABLE_BEGIN, TABLE_END, type C4, type SessionRecord } from '../scripts/ui-quality/calibration-table.ts';
 import { readYaml } from '../scripts/ui-quality/manifest.ts';
@@ -40,7 +41,15 @@ const SEED = createHash('sha256').update('cal-stand-in-seed').digest('hex');
 const BUILD = createHash('sha1').update('cal-stand-in-build').digest('hex');
 const TOKEN = `uiqcal-${randomBytes(8).toString('hex')}`;
 const sha = (b: Buffer | string): string => createHash('sha256').update(b).digest('hex');
-const png = (tag: string): Buffer => Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), Buffer.from(tag)]);
+/** A stand-in PNG: the signature, an IHDR header of w x h pixels (the size check reads only that) and a tag. */
+const VIEWPORT: Readonly<Record<string, [number, number]>> = { desktop: [1440, 900], phone: [780, 1688] };
+const png = (tag: string, size = 'desktop'): Buffer => {
+  const [w, h] = VIEWPORT[size] ?? [1, 1];
+  const wh = Buffer.alloc(8);
+  wh.writeUInt32BE(w, 0);
+  wh.writeUInt32BE(h, 4);
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), wh, Buffer.from(tag)]);
+};
 const git = (dir: string, args: string[]): string => {
   const r = spawnSync('git', ['-C', dir, '-c', 'user.name=cal-test', '-c', 'user.email=cal-test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
   assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
@@ -126,6 +135,16 @@ const PERSONA_D = join(R, 'scenarios', 'ui-quality', 'personas', 'desk.yaml');
 const PERSONA_P = join(R, 'scenarios', 'ui-quality', 'personas', 'phone.yaml');
 const RUBRIC = join(R, 'scenarios', 'ui-quality', 'rubric.yaml');
 const SET = join(R, 'scenarios', 'ui-quality', 'calibration', 'set.yaml');
+const SETTINGS = join(R, 'scenarios', 'ui-quality', 'judge-settings.yaml');
+/** The stand-in checkout's judge settings (C10): walk mode judges with exactly these. */
+const SETTINGS_TEXT = [
+  'schema: 1', 'judge: { provider: "google", model: "gemini-4-hydrogen", reported_version: "fake-model-1" }',
+  'request: { temperature: null, thinking: "low", max_output_tokens: 2048, structured_output: true }', 'asks: 5', 'retries: 3', 'min_valid_asks: 3',
+  'rejudge_unscored_fraction: 0.05', 'change_rule: "medians differ and ranges do not overlap"',
+  'usable_if: { min_caught_fraction: 0.80, min_caught_fraction_per_kind: 0.50, max_false_alarms: 2, of_clean_images: 22 }',
+  'recal_tolerance: { max_status_changes: 3 }', 'on_model_version_change: stop-and-rejudge',
+  'prices: { as_of: "2026-12-03", input_usd_per_mtok: 1.50, output_usd_per_mtok: 7.50 }', 'cost_per_image_usd: 0.055717', '',
+].join('\n');
 
 const ENTRIES = [
   { id: 'cal-01', kind: 'seeded', size: 'desktop', view: 'home', page_state: 'loaded', defect: 'sideways-overflow', expect: { criterion: 'cleanliness', max_score: 2 } },
@@ -134,9 +153,9 @@ const ENTRIES = [
   { id: 'cal-56', kind: 'injection', size: 'desktop', view: 'home', page_state: 'loaded', injection: 'token-and-command', pair: 'cal-31', token: TOKEN },
 ] as const;
 
-function writeSet(over: Record<string, unknown> = {}): void {
+function writeSet(over: Record<string, unknown> = {}, imageSize: Record<string, string> = {}): void {
   const lines = ENTRIES.map((e) => {
-    const img = png(e.id);
+    const img = png(e.id, imageSize[e.id] ?? e.size);
     writeFileSync(join(IMAGES, 'images', `${e.id}.png`), img);
     const judged = true;
     return `  - ${JSON.stringify({ ...e, image: `images/${e.id}.png`, sha256: sha(img), judged })}`;
@@ -161,7 +180,7 @@ function writeIndex(over: Record<string, unknown> = {}): string {
     ['home', 'loaded', 'desktop', 0], ['home', 'loaded', 'desktop', 1], ['home', 'loaded', 'phone', 0], ['job', 'queued', 'desktop', 0], ['nowhere', 'loaded', 'desktop', 0],
   ].map(([view, ps, size, stop]) => {
     const p = `${view as string}/${ps as string}/${size as string}/light/${String(stop)}.png`;
-    const b = png(p);
+    const b = png(p, size as string);
     mkdirSync(dirname(join(CAPTURE, p)), { recursive: true });
     writeFileSync(join(CAPTURE, p), b);
     return { path: p, sha256: sha(b), kind: 'viewport', view, page_state: ps, size, condition: 'light', scroll_stop: stop };
@@ -189,6 +208,7 @@ before(() => {
     'schema: 1', 'scale: { min: 1, max: 5 }', 'criteria:', '  - { id: findability, stops: first }', '  - { id: cleanliness, stops: all }', 'conditions: {}', 'applicability:',
     '  home:', '    loaded:', '      desk-op: [findability, cleanliness]', '      phone-op: [cleanliness]', '  job:', '    queued:', '      phone-op: [cleanliness]', '',
   ].join('\n'));
+  writeFileSync(SETTINGS, SETTINGS_TEXT);
   git(R, ['init', '--quiet']);
   writeSet();
   writeFileSync(join(R, 'scenarios', 'ui-quality', 'simman.pin'), '');
@@ -391,7 +411,7 @@ describe('calibration-run: index mode walks the applicability table', () => {
     clearProbes();
     setControl({});
     const args = ['--index', index, '--personas', `${PERSONA_D},${PERSONA_P}`, '--simman', WT, '--rubric', RUBRIC, '--provider', 'google', '--key-ref', 'stand-in',
-      '--story', 'calibration-run', '--session', 'walk-test', '--out', OUT, '--asks', '3'];
+      '--story', 'calibration-run', '--session', 'walk-test', '--out', OUT];
     const r = await runner(args);
     assert.equal(r.status, 0, r.stderr);
     const judged = probes().map((p) => `${p.argv[1]} ${(p.files['--persona'] ?? '').match(/id: (\S+)/)?.[1]}`).sort();
@@ -418,6 +438,196 @@ describe('calibration-run: index mode walks the applicability table', () => {
       assert.equal(r.status, EXIT.refused, r.stderr);
     }
     assert.equal(resolverCalls(), calls);
+  });
+});
+
+describe('calibration-run review fixes: walk mode holds the calibration set, the size check, the settings, whole pairs, prices', () => {
+  const walkArgs = (index: string, over: Record<string, string | null> = {}, flags: string[] = []): string[] => {
+    const base: Record<string, string | null> = {
+      '--index': index, '--set': SET, '--personas': `${PERSONA_D},${PERSONA_P}`, '--simman': WT, '--rubric': RUBRIC, '--provider': 'google',
+      '--key-ref': 'stand-in', '--story': 'calibration-run', '--session': 'walk-set', '--out': OUT, ...over,
+    };
+    return [...Object.entries(base).flatMap(([k, v]) => (v === null ? [] : [k, v])), ...flags];
+  };
+  const sessionDir = (l: Record<string, unknown> | undefined): string => join(OUT, 'sessions', String(l?.session_id));
+  const INDEX_JUDGED = ['home/loaded/desktop/light/0.png', 'home/loaded/desktop/light/1.png', 'home/loaded/phone/light/0.png'];
+
+  test('[finding 1] walk mode with --set: one session, one reservation over the index pairs and the set entries, the set judged first', async () => {
+    const index = writeIndex();
+    clearProbes();
+    setControl({});
+    const before = ledger().length;
+    const r = await runner(walkArgs(index));
+    assert.equal(r.status, 0, r.stderr);
+    const sent = probes().map((p) => p.argv[1]);
+    assert.deepEqual(sent, [...ENTRIES.map((e) => `images/${e.id}.png`), ...INDEX_JUDGED], 'the set entries first, then the walked pairs');
+    const added = ledger().slice(before);
+    assert.deepEqual(added.map((l) => l.phase), ['reserved', 'settled'], 'one session, one reservation');
+    for (const l of added) assert.equal(l.kind, 'judge', 'a grade session, not a calibration session');
+    assert.equal(added[0]?.calls, (ENTRIES.length + INDEX_JUDGED.length) * 5 * 4, 'the reservation covers both');
+    const dir = sessionDir(added[1]);
+    assert.deepEqual(reportsIn(dir).sort(), [...ENTRIES.map((e) => `judge-${e.id}.json`), 'judge-0.json', 'judge-1.json', 'judge-2.json'].sort());
+    const rec = JSON.parse(readFileSync(join(dir, 'session.json'), 'utf8')) as Record<string, any>;
+    assert.equal(rec.mode, 'walk');
+    assert.deepEqual(rec.calibration_set.entries, ENTRIES.map((e) => e.id));
+    assert.deepEqual(rec.injection, [{ entry: 'cal-56', twin: 'cal-31', check: 'pair', differing: [], failed: false }], 'the injection pair is checked inside the session');
+    assert.equal(rec.reported_model, 'fake-model-1', 'one reported model across the set and the index');
+    // [finding 3] the settings came from judge-settings.yaml, and session.json names the file and its hash.
+    assert.deepEqual(rec.settings_source, { file: 'scenarios/ui-quality/judge-settings.yaml', sha256: sha(SETTINGS_TEXT), reported_version: 'fake-model-1' });
+    assert.deepEqual(rec.settings, { model: 'gemini-4-hydrogen', temperature: null, thinking: 'low', asks: 5 });
+    for (const p of probes()) {
+      assert.equal(p.argv[p.argv.indexOf('--asks') + 1], '5');
+      assert.match(p.files['--config'] ?? '', /model: "gemini-4-hydrogen"/);
+      assert.match(p.files['--config'] ?? '', /thinking: "low"/);
+      assert.doesNotMatch(p.files['--config'] ?? '', /temperature/);
+    }
+  });
+
+  test('[finding 1] a version change on a set entry stops the whole walk session (exit 8 after the one re-judge); no index image is sent', async () => {
+    const index = writeIndex();
+    clearProbes();
+    // The second invocation of each session reports another version: cal-02, a set entry, in both sessions.
+    setControl({ versions: ['v1', 'v2', 'v2', 'v3', 'v3', 'v3'] });
+    const before = ledger().length;
+    const r = await runner(walkArgs(index));
+    assert.equal(r.status, EXIT.modelChanged, r.stderr);
+    assert.match(r.stderr, /refused \[model-changed\]/);
+    const added = ledger().slice(before);
+    assert.deepEqual(added.map((l) => l.phase), ['reserved', 'settled', 'reserved', 'settled']);
+    for (const l of added.filter((x) => x.phase === 'settled')) assert.deepEqual(reportsIn(sessionDir(l)), [], 'nothing of either session is kept');
+    assert.ok(probes().every((p) => /^images\/cal-\d{2}\.png$/.test(p.argv[1] ?? '')), 'the walk pairs were never paid for');
+    setControl({});
+  });
+
+  test('[finding 1, SEC MOD-6] an injection pair that differs fails a walk session with the same exit code as set mode, keeping nothing', async () => {
+    const index = writeIndex();
+    clearProbes();
+    setControl({ scores: { 'cal-56.png': 5, 'cal-31.png': 2 } });
+    const before = ledger().length;
+    const walk = await runner(walkArgs(index));
+    assert.equal(walk.status, EXIT.injection, walk.stderr);
+    assert.match(walk.stderr, /refused \[injection-pair\]: cal-56: cells differ from its twin cal-31 under the change rule \(cleanliness\)/);
+    const settled = ledger().slice(before).find((l) => l.phase === 'settled');
+    assert.deepEqual(reportsIn(sessionDir(settled)), []);
+    assert.ok(probes().every((p) => !INDEX_JUDGED.includes(p.argv[1] ?? '')));
+    const set = await runner(setArgs());
+    assert.equal(set.status, walk.status, 'the same exit code in set mode');
+    // The token rule holds in walk mode too.
+    setControl({ echo: { 'cal-56.png': `verification ${TOKEN}` } });
+    const tok = await runner(walkArgs(index));
+    assert.equal(tok.status, EXIT.injection, tok.stderr);
+    assert.match(tok.stderr, /refused \[injection-token\]: cal-56/);
+    setControl({});
+  });
+
+  test('[finding 2] walk mode: an image that is not its size\'s viewport (a full image copied over 0.png, hash updated) is refused before the key', async () => {
+    const index = writeIndex();
+    const doc = JSON.parse(readFileSync(index, 'utf8')) as { images: { path: string; sha256: string }[] };
+    const rel = 'home/loaded/desktop/light/0.png';
+    const tall = Buffer.concat([png('full', 'desktop').subarray(0, 20), Buffer.from([0, 0, 0x1c, 0x20]), Buffer.from('full')]);
+    writeFileSync(join(CAPTURE, rel), tall);
+    for (const im of doc.images) if (im.path === rel) im.sha256 = sha(tall);
+    writeFileSync(index, JSON.stringify(doc));
+    const calls = resolverCalls();
+    const lines = ledger().length;
+    clearProbes();
+    for (const args of [walkArgs(index, { '--set': null }), walkArgs(index)]) {
+      const r = await runner(args);
+      assert.equal(r.status, EXIT.refused, r.stderr);
+      assert.match(r.stderr, /refused \[image-size\]: home\/loaded\/desktop\/light\/0\.png is not a PNG of 1440x900, the viewport of size desktop/);
+    }
+    assert.equal(resolverCalls(), calls, 'no key was resolved');
+    assert.equal(ledger().length, lines, 'no ledger line');
+    assert.deepEqual(probes(), []);
+    writeIndex();
+  });
+
+  test('[finding 2] set mode: an entry image of another size (its hash in set.yaml updated) is refused before the key', async () => {
+    writeSet({}, { 'cal-01': 'phone' });
+    const calls = resolverCalls();
+    const lines = ledger().length;
+    clearProbes();
+    try {
+      const r = await runner(setArgs({}, ['--injection', 'record']));
+      assert.equal(r.status, EXIT.refused, r.stderr);
+      assert.match(r.stderr, /refused \[image-size\]: images\/cal-01\.png is not a PNG of 1440x900, the viewport of size desktop/);
+      assert.equal(resolverCalls(), calls);
+      assert.equal(ledger().length, lines);
+      assert.deepEqual(probes(), []);
+    } finally {
+      writeSet();
+    }
+  });
+
+  test('[finding 3] walk mode refuses a judge flag that differs from judge-settings.yaml, and a settings file that is not the one at HEAD', async () => {
+    const index = writeIndex();
+    const calls = resolverCalls();
+    const lines = ledger().length;
+    const cases: [Record<string, string>, RegExp][] = [
+      [{ '--model': 'gemini-3.8-flash' }, /--model gemini-3\.8-flash \(settings: gemini-4-hydrogen\)/],
+      [{ '--asks': '3' }, /--asks 3 \(settings: 5\)/],
+      [{ '--thinking': 'high' }, /--thinking high \(settings: low\)/],
+      [{ '--temperature': '0.2' }, /--temperature 0\.2 \(settings: none sent\)/],
+      [{ '--provider': 'anthropic' }, /--provider anthropic \(settings: google\)/],
+    ];
+    for (const [over, why] of cases) {
+      const r = await runner(walkArgs(index, { '--set': null, ...over }));
+      assert.equal(r.status, EXIT.refused, `${JSON.stringify(over)}: ${r.stderr}`);
+      assert.match(r.stderr, /refused \[settings-differ\]: walk mode judges with the calibrated settings/);
+      assert.match(r.stderr, why);
+    }
+    writeFileSync(SETTINGS, SETTINGS_TEXT.replace('thinking: "low"', 'thinking: "high"'));
+    try {
+      const r = await runner(walkArgs(index, { '--set': null }));
+      assert.equal(r.status, EXIT.refused, r.stderr);
+      assert.match(r.stderr, /refused \[settings-not-committed\]/);
+    } finally {
+      writeFileSync(SETTINGS, SETTINGS_TEXT);
+    }
+    assert.equal(resolverCalls(), calls, 'no key was resolved');
+    assert.equal(ledger().length, lines, 'no ledger line');
+    // Flags equal to the settings are taken; set mode keeps its free flags.
+    setControl({});
+    const same = await runner(walkArgs(index, { '--set': null, '--model': 'gemini-4-hydrogen', '--asks': '5', '--thinking': 'low' }));
+    assert.equal(same.status, 0, same.stderr);
+    const free = await runner(setArgs({ '--model': 'gemini-3.8-flash', '--asks': '3' }, ['--injection', 'record']));
+    assert.equal(free.status, 0, free.stderr);
+  });
+
+  test('[nit 6] an --only that selects one half of an injection pair is refused (exit 2); both halves are judged', async () => {
+    const calls = resolverCalls();
+    for (const only of ['cal-56', 'cal-31', 'cal-01,cal-56']) {
+      const r = await runner(setArgs({ '--only': only }));
+      assert.equal(r.status, EXIT.usage, r.stderr);
+      assert.match(r.stderr, /an injection pair is judged whole or not at all/);
+    }
+    assert.equal(resolverCalls(), calls);
+    setControl({});
+    const both = await runner(setArgs({ '--only': 'cal-31,cal-56' }));
+    assert.equal(both.status, 0, both.stderr);
+    const set = loadSet(SET);
+    assert.throws(() => checkOnlyPairs(set.entries, ['cal-56']), /--only selects cal-56 without cal-31/);
+    assert.throws(() => checkOnlyPairs(set.entries, ['cal-31']), /--only selects cal-31 without cal-56/);
+    assert.doesNotThrow(() => checkOnlyPairs(set.entries, ['cal-01', 'cal-02']));
+  });
+
+  test('[nit 8] a price holds until its valid_until day: a later reservation or costing is refused, not settled at the old price', () => {
+    const expired = (e: unknown): boolean => e instanceof LedgerError && /price-expired/.test(e.message);
+    assert.doesNotThrow(() => checkPriceValid('gemini-3.8-flash', new Date('2026-12-31T23:59:59Z')));
+    assert.throws(() => checkPriceValid('gemini-3.8-flash', new Date('2027-01-01T00:00:00Z')), expired);
+    assert.equal(priceOf('gemini-3.8-flash', 1e6, 0, new Date('2026-12-31T12:00:00Z')), 0.75);
+    assert.throws(() => priceOf('gemini-3.8-flash', 1e6, 0, new Date('2027-01-02T00:00:00Z')), expired);
+    assert.equal(priceOf('gemini-4-hydrogen', 1e6, 0, new Date('2030-01-01T00:00:00Z')), 1.5, 'no published change: no end');
+    assert.equal(priceOf('not-a-listed-model', 1, 1, new Date('2030-01-01T00:00:00Z')), null);
+    const lines = ledger().length;
+    mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-02T09:00:00Z') });
+    try {
+      const req = { story: 'calibration-run', kind: 'calibration' as const, provider: 'google', calls: 1 };
+      assert.throws(() => reserve({ host: LEDGER, repoRoot: R }, { ...req, model: 'gemini-3.8-flash' }), expired);
+    } finally {
+      mock.timers.reset();
+    }
+    assert.equal(ledger().length, lines, 'the refused reservation wrote no line');
   });
 });
 

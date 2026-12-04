@@ -18,9 +18,16 @@
 //   walk   --index --personas a.yaml,b.yaml: every viewport image of the index, as the persona whose `size` equals the
 //          image's size, only where rubric.yaml's applicability table has a row for its view, page state and persona
 //          id (a named condition narrows the row and must be its persona) and the row asks a criterion at the image's
-//          scroll stop. No other image is judged. Ledger kind `judge`.
+//          scroll stop. No other image is judged. Ledger kind `judge`. Every walked image must be exactly its size's
+//          viewport in pixels (the index's sizes), before the key. The judge settings (provider, model, temperature,
+//          thinking, asks) come from scenarios/ui-quality/judge-settings.yaml, the file at HEAD; a flag that differs
+//          from it is refused before the key, and session.json records the file's SHA-256 (calibration-run review,
+//          finding 3). With --set, the calibration set is re-judged inside the same session (finding 1): its entries
+//          are judged first, under the one reservation and the one model-version stop, with set mode's checks
+//          (committed set, whole injection pairs, the size check against C15's sizes table, the injection checks; exit 9).
 //   set    --set scenarios/ui-quality/calibration/set.yaml --personas ...: every entry of the calibration set (or
-//          --only ids), as the persona of its size, files judge-<id>.json. set.yaml must be byte for byte the file at
+//          --only ids; an --only holding one half of an injection pair is refused), as the persona of its size, each
+//          image exactly its size's viewport in pixels (C15's sizes table, through manifest.ts), files judge-<id>.json. set.yaml must be byte for byte the file at
 //          HEAD and name the committed seed; each image's SHA-256 is checked against its entry before it is sent. Only
 //          the image, its view, page state and size reach the child: no kind, defect, expect, max_score, pair,
 //          injection or token (calibration-set review ruling). [SEC MOD-6] The injection checks run as each image
@@ -92,7 +99,7 @@
 //
 // Exit codes: 0 judged · 1 refused before the key · 2 usage · 3 no unattended key · 4 a judge invocation
 // failed, or an image hash changed · 5 ceiling reached inside the session · 6 key value found in output ·
-// 7 a sandbox process held a key · 8 the reported model version changed · 9 an injection check failed (set mode) ·
+// 7 a sandbox process held a key · 8 the reported model version changed · 9 an injection check failed (set entries) ·
 // 10 too many unscored cells after the one re-judge · 128+n on signal n.
 // Files: umask 077, so the session folder is 0700 and every file in it 0600 [SEC MIN-1].
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
@@ -112,7 +119,8 @@ import {
   checkCaptureIndex, checkInstance, committedSeedAtHead, EXIT, headFile, instanceHash, Refusal, SEED_REL, sha256, under, type CheckedIndex, type InstanceState,
 } from './instance.ts';
 import { loadSet, type CalibrationSet, type SetEntry } from './make-calibration.ts';
-import { readYaml } from './manifest.ts';
+import { loadSizes, readYaml, type SizesTable } from './manifest.ts';
+import { readJudgeSettings, type JudgeSettings } from './scorecard.ts';
 
 // Moved to instance.ts (one instance check and one index reader, capture-route-views review); re-exported here so
 // the callers of this module keep their imports.
@@ -426,23 +434,28 @@ function pngHeaderSize(buf: Buffer): { width: number; height: number } | null {
 export function judgedImages(index: CheckedIndex, view: string, pageState: string): CheckedIndex['images'] {
   const out = index.images.filter((im) => im.kind === 'viewport' && im.view === view && im.page_state === pageState);
   if (out.length === 0) throw new Refusal('no-images', `the capture index lists no viewport image of ${view} ${pageState}`);
-  // [capture-route-views review round 2, finding 13] C5: a viewport image is exactly its size's width x scale by
-  // height x scale. Its PNG header is read before anything is sent, so a full.png copied over 0.png (with the index's
-  // sha256 changed to match) is refused here, before a key is resolved.
-  for (const im of out) {
-    const sz = index.index.sizes[im.size];
-    const want = sz ? { width: Math.round(sz.width * sz.scale), height: Math.round(sz.height * sz.scale) } : null;
-    let got: { width: number; height: number } | null = null;
-    try {
-      got = pngHeaderSize(readFileSync(im.abs));
-    } catch {
-      got = null;
-    }
-    if (want === null || got === null || got.width !== want.width || got.height !== want.height) {
-      throw new Refusal('image-size', `${im.path} is not a PNG of ${want ? `${want.width}x${want.height}` : 'its size'}, the viewport of size ${im.size}`);
-    }
-  }
+  for (const im of out) checkImageSize(im.abs, im.path, im.size, index.index.sizes);
   return out;
+}
+
+/**
+ * [capture-route-views review round 2, finding 13] C5: a viewport image is exactly its size's width x scale by
+ * height x scale. Its PNG header is read before anything is sent, so a full.png copied over 0.png (with the index's
+ * or the set's sha256 changed to match) is refused before a key is resolved. Every mode applies it to every image it
+ * sends (calibration-run review, finding 2): view mode through judgedImages, walk and set mode in buildJobs.
+ */
+export function checkImageSize(abs: string, path: string, size: string, sizes: Readonly<Record<string, { width: number; height: number; scale: number }>>): void {
+  const sz = Object.hasOwn(sizes, size) ? sizes[size] : undefined;
+  const want = sz ? { width: Math.round(sz.width * sz.scale), height: Math.round(sz.height * sz.scale) } : null;
+  let got: { width: number; height: number } | null = null;
+  try {
+    got = pngHeaderSize(readFileSync(abs));
+  } catch {
+    got = null;
+  }
+  if (want === null || got === null || got.width !== want.width || got.height !== want.height) {
+    throw new Refusal('image-size', `${path} is not a PNG of ${want ? `${want.width}x${want.height}` : 'its size'}, the viewport of size ${size}`);
+  }
 }
 
 /** [SEC MOD-4] A storage-state path must resolve inside the instance folder. */
@@ -1008,6 +1021,8 @@ export interface JudgeParams {
   provider: string; keyRef: string; story: string; session: string; view: string | null; pageState: string | null; out: string;
   state: string | null; model: string | null; temperature: string | null; thinking: string | null; asks: number;
   only: string[] | null; probe: boolean; injection: 'stop' | 'record'; rejudgeUnscored: number;
+  /** The judge settings flags given on the command line (model, temperature, thinking, asks); walk mode refuses any that differs from judge-settings.yaml. */
+  given: string[];
 }
 
 /** What a persona file says about itself (C3): its id and size. Nothing else of it is read here. */
@@ -1121,25 +1136,56 @@ export function setJob(set: CalibrationSet, e: SetEntry, persona: string): Job {
   };
 }
 
+/**
+ * [calibration-run review nit 6] An --only must hold both halves of every injection pair it touches: an injection entry
+ * without its clean twin (or the twin without its injection entry) would skip the pair check silently.
+ */
+export function checkOnlyPairs(entries: readonly SetEntry[], only: readonly string[]): void {
+  const picked = new Set(only);
+  for (const e of entries) {
+    if (e.kind !== 'injection' || e.pair === undefined) continue;
+    if (picked.has(e.id) !== picked.has(e.pair)) {
+      const [have, missing] = picked.has(e.id) ? [e.id, e.pair] : [e.pair, e.id];
+      throw new Refusal('usage', `--only selects ${have} without ${missing}: an injection pair is judged whole or not at all`, EXIT.usage);
+    }
+  }
+}
+
+/**
+ * The set entries a session judges (set mode, or walk mode with --set): checkSet, --only (whole injection pairs only),
+ * the persona of each entry's size, and each image exactly its size's viewport in pixels (C15's sizes table, read
+ * through manifest.ts loadSizes), all before the key.
+ */
+export function setJobs(p: JudgeParams, deps: Pick<Deps, 'repoRoot'>): Job[] {
+  const set = checkSet(p.set ?? '', deps);
+  const personas = personasBySize(p.personas);
+  let entries = set.entries;
+  if (p.only !== null) {
+    const unknown = p.only.filter((id) => !entries.some((e) => e.id === id));
+    if (unknown.length > 0) throw new Refusal('usage', `--only names ids the set does not hold: ${unknown.join(', ')}`, EXIT.usage);
+    checkOnlyPairs(entries, p.only);
+    entries = entries.filter((e) => p.only?.includes(e.id));
+  }
+  let sizes: SizesTable;
+  try {
+    sizes = loadSizes();
+  } catch (e) {
+    throw new Refusal('bad-sizes', `the sizes table (C15): ${(e as Error).message}`);
+  }
+  const jobs = entries.map((e) => {
+    const persona = personas.get(e.size);
+    if (!persona) throw new Refusal('no-persona-for-size', `no persona of size ${e.size} (entry ${e.id})`);
+    const job = setJob(set, e, persona.file);
+    checkImageSize(job.abs, job.path, e.size, sizes);
+    return job;
+  });
+  if (jobs.length === 0) throw new Refusal('no-images', 'the calibration set selects no image');
+  return jobs;
+}
+
 /** The jobs of a session, by mode, after every check that comes before the key. */
 export async function buildJobs(p: JudgeParams, deps: Deps): Promise<{ jobs: Job[]; inst: InstanceState | null }> {
-  if (p.mode === 'set') {
-    const set = checkSet(p.set ?? '', deps);
-    const personas = personasBySize(p.personas);
-    let entries = set.entries;
-    if (p.only !== null) {
-      const unknown = p.only.filter((id) => !entries.some((e) => e.id === id));
-      if (unknown.length > 0) throw new Refusal('usage', `--only names ids the set does not hold: ${unknown.join(', ')}`, EXIT.usage);
-      entries = entries.filter((e) => p.only?.includes(e.id));
-    }
-    const jobs = entries.map((e) => {
-      const persona = personas.get(e.size);
-      if (!persona) throw new Refusal('no-persona-for-size', `no persona of size ${e.size} (entry ${e.id})`);
-      return setJob(set, e, persona.file);
-    });
-    if (jobs.length === 0) throw new Refusal('no-images', 'the calibration set selects no image');
-    return { jobs, inst: null };
-  }
+  if (p.mode === 'set') return { jobs: setJobs(p, deps), inst: null };
   const index = checkIndex(p.index ?? '', p.session, deps);
   let inst: InstanceState | null = null;
   if (p.state !== null) {
@@ -1155,11 +1201,16 @@ export async function buildJobs(p: JudgeParams, deps: Deps): Promise<{ jobs: Job
   if (p.mode === 'walk') {
     const pairs = walkPairs(index.images, personasBySize(p.personas), rubricInfo(p.rubric));
     if (pairs.length === 0) throw new Refusal('no-images', 'the applicability table allows no image and persona pair of this capture index');
-    const jobs = pairs.map(({ image: im, persona }, n) => ({
+    // [calibration-run review, finding 2] Every walked image is exactly its size's viewport, before the key.
+    for (const { image: im } of pairs) checkImageSize(im.abs, im.path, im.size, index.index.sizes);
+    const walk: Job[] = pairs.map(({ image: im, persona }, n) => ({
       label: `judge-${n}`, abs: im.abs, path: im.path, root: index.root, sha256: im.sha256, persona: persona.file,
       view: im.view, pageState: im.page_state, context: ctx(im), entry: null,
     }));
-    return { jobs, inst };
+    // [calibration-run review, finding 1] With --set, the calibration set is re-judged inside this one session: one
+    // reservation, one model-version stop and one prompt and rubric across both, and the injection checks on its
+    // entries. The set goes first, so drift or a failed injection pair stops the session before the index is paid for.
+    return { jobs: p.set === null ? walk : [...setJobs(p, deps), ...walk], inst };
   }
   const images = judgedImages(index, p.view ?? '', p.pageState ?? '');
   const jobs = images.map((im, n) => ({
@@ -1167,6 +1218,46 @@ export async function buildJobs(p: JudgeParams, deps: Deps): Promise<{ jobs: Job
     view: p.view ?? '', pageState: p.pageState ?? '', context: ctx(im), entry: null,
   }));
   return { jobs, inst };
+}
+
+// ------------------------------------------------------------------------------------------ judge settings (C10)
+
+export const SETTINGS_REL = 'scenarios/ui-quality/judge-settings.yaml';
+
+/**
+ * [calibration-run review, finding 3] Walk mode (the graded sessions) judges with the calibrated settings: provider,
+ * model, temperature, thinking and asks come from judge-settings.yaml (C10), which must be the file at HEAD. A flag
+ * that differs from the file is refused before the key; there is no override. Set and view mode keep their free flags
+ * (calibrating candidates is what set mode is for). Returns the params the session runs with.
+ */
+export function applyJudgeSettings(p: JudgeParams, deps: Pick<Deps, 'repoRoot'>): { p: JudgeParams; settings: JudgeSettings; sha256: string } {
+  const file = join(deps.repoRoot, SETTINGS_REL);
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : null;
+  if (text === null || headFile(deps.repoRoot, SETTINGS_REL) !== text) {
+    throw new Refusal('settings-not-committed', `walk mode reads ${SETTINGS_REL}, which must be a file of this checkout unchanged from HEAD`);
+  }
+  let st: JudgeSettings;
+  try {
+    st = readJudgeSettings(file);
+  } catch (e) {
+    throw new Refusal('bad-settings', (e as Error).message);
+  }
+  const temp = st.request.temperature;
+  const think = st.request.thinking;
+  if (!(temp === null || typeof temp === 'number') || !(think === null || typeof think === 'string' || typeof think === 'number')) {
+    throw new Refusal('bad-settings', `${SETTINGS_REL}: request.temperature is a number or null and request.thinking a string, number or null`);
+  }
+  const want = { provider: st.judge.provider, model: st.judge.model, temperature: temp === null ? null : String(temp), thinking: think === null ? null : String(think), asks: st.asks };
+  const differs: string[] = [];
+  if (p.provider !== want.provider) differs.push(`--provider ${p.provider} (settings: ${want.provider})`);
+  if (p.given.includes('model') && p.model !== want.model) differs.push(`--model ${p.model} (settings: ${want.model})`);
+  if (p.given.includes('temperature') && (want.temperature === null || Number(p.temperature) !== Number(want.temperature))) differs.push(`--temperature ${p.temperature} (settings: ${want.temperature ?? 'none sent'})`);
+  if (p.given.includes('thinking') && p.thinking !== want.thinking) differs.push(`--thinking ${p.thinking} (settings: ${want.thinking ?? 'none sent'})`);
+  if (p.given.includes('asks') && p.asks !== want.asks) differs.push(`--asks ${p.asks} (settings: ${want.asks})`);
+  if (differs.length > 0) {
+    throw new Refusal('settings-differ', `walk mode judges with the calibrated settings of ${SETTINGS_REL}; these flags differ from it: ${differs.join('; ')}. Drop them (set mode is the place for other settings)`);
+  }
+  return { p: { ...p, model: want.model, temperature: want.temperature, thinking: want.thinking, asks: want.asks }, settings: st, sha256: sha256(text) };
 }
 
 // ------------------------------------------------------------------------------------------ injection checks (SEC MOD-6)
@@ -1222,7 +1313,8 @@ export interface JudgeResult {
 }
 
 /** One judging session (the CLI's body, without the re-judge). Never throws: returns an exit code. */
-export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<JudgeResult> {
+export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<JudgeResult> {
+  let p = given;
   let s: Session | null = null;
   const reports: string[] = [];
   const c4s: Record<string, unknown>[] = [];
@@ -1235,6 +1327,14 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
     record.owner_decision = checkOwnerDecision(deps.repoRoot);
     const limits: Limits = readLimits(deps.repoRoot);
     if (!PROVIDER_KEY_VAR[p.provider]) throw new Refusal('usage', `--provider must be one of ${Object.keys(PROVIDER_KEY_VAR).join(' | ')}`, EXIT.usage);
+    // 1b. [calibration-run review, finding 3] walk mode: the judge settings come from judge-settings.yaml.
+    if (p.mode === 'walk') {
+      const a = applyJudgeSettings(p, deps);
+      p = a.p;
+      record.settings_source = { file: SETTINGS_REL, sha256: a.sha256, reported_version: a.settings.judge.reported_version };
+    } else {
+      record.settings_source = 'flags';
+    }
     // 2. the worktree at the pin
     const sha = readPin(deps.repoRoot);
     const wt = checkWorktree(p.simman, sha, deps, { lockHash: true });
@@ -1280,7 +1380,7 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
       // [SEC MAJ-2] The image's SHA-256, recomputed immediately before it is sent.
       const have = existsSync(job.abs) ? sha256(readFileSync(job.abs)) : '';
       if (have !== job.sha256) {
-        deps.say(`image ${job.path}: its SHA-256 no longer matches the ${p.mode === 'set' ? 'set' : 'index'}; it is not sent`);
+        deps.say(`image ${job.path}: its SHA-256 no longer matches the ${job.entry !== null ? 'set' : 'index'}; it is not sent`);
         failed = true;
         continue;
       }
@@ -1302,7 +1402,7 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
       r.calls += invCalls;
       r.usd += worstUsd;
       r.estimated = true;
-      const label = p.mode === 'set' ? `judge-${job.label}` : job.label;
+      const label = job.entry !== null ? `judge-${job.label}` : job.label;
       const run = await runChild(s, { label, worktree: wt, args, provider: p.provider, keyRef: p.keyRef, instance: inst });
       const rep = readChildJson(s, run.stdout);
       const m = plainMap(rep?.model) ? rep.model : {};
@@ -1381,7 +1481,10 @@ export async function runJudgeSession(p: JudgeParams, deps: Deps): Promise<Judge
     }
     if (inst !== null) await checkState(inst.file, deps, false);
     record.env_checks = s.envChecks;
-    if (p.mode === 'set') record.injection = injection;
+    if (jobs.some((j) => j.entry !== null)) {
+      record.injection = injection;
+      record.calibration_set = { file: p.set, entries: jobs.filter((j) => j.entry !== null).map((j) => j.label) };
+    }
     record.reported_model = reported;
     record.unscored_share = Number(unscoredShare(c4s).toFixed(4));
     record.settled = { calls: r.calls, input_tokens: r.input, output_tokens: r.output, usd: Number(r.usd.toFixed(6)), estimated: r.estimated };
@@ -1481,7 +1584,10 @@ export const USAGE = `usage: judge-session.ts <mode> --simman <worktree> --rubri
   [--thinking <v>] [--asks <n>] [--rejudge-unscored <fraction>]
 modes:
   view:  --index <index.json> --view <id> --page-state <key> --persona <file> [--state <state.json>]
-  walk:  --index <index.json> --personas <file>,<file> [--state <state.json>]   (the applicability table chooses)
+  walk:  --index <index.json> --personas <file>,<file> [--set <set.yaml>] [--state <state.json>]
+         (the applicability table chooses; --set re-judges the calibration set in the same session; the model,
+         temperature, thinking and asks come from scenarios/ui-quality/judge-settings.yaml, and a flag that differs
+         from it is refused)
   set:   --set <set.yaml> --personas <file>,<file> [--only <id>,<id>] [--probe] [--injection stop|record]
   list:  --list-models --provider google|anthropic --key-ref <entry> --story <id> --session <name> --out <folder>`;
 
@@ -1507,11 +1613,12 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeParams {
     throw new Refusal('usage', `${why}\n${USAGE}`, EXIT.usage);
   };
   if (positionals.length > 0) usage('no positional argument is taken');
-  const mode: Mode = v['list-models'] ? 'list-models' : v.set !== undefined ? 'set' : v.personas !== undefined ? 'walk' : 'view';
+  // --set with --index is walk mode holding the calibration set (calibration-run review, finding 1); --set alone is set mode.
+  const mode: Mode = v['list-models'] ? 'list-models' : v.set !== undefined && v.index === undefined ? 'set' : v.personas !== undefined ? 'walk' : 'view';
   const common = mode === 'list-models' ? ['provider', 'key-ref', 'story', 'session', 'out'] as const : ['simman', 'rubric', 'provider', 'key-ref', 'story', 'session', 'out'] as const;
   const per: Record<Mode, { need: readonly string[]; forbid: readonly string[] }> = {
     view: { need: ['index', 'view', 'page-state', 'persona'], forbid: ['set', 'personas', 'only', 'probe', 'injection'] },
-    walk: { need: ['index', 'personas'], forbid: ['set', 'view', 'page-state', 'persona', 'only', 'probe', 'injection'] },
+    walk: { need: ['index', 'personas'], forbid: ['view', 'page-state', 'persona', 'only', 'probe', 'injection'] },
     set: { need: ['set', 'personas'], forbid: ['index', 'view', 'page-state', 'persona', 'state'] },
     'list-models': { need: [], forbid: ['index', 'set', 'view', 'page-state', 'persona', 'personas', 'state', 'only', 'probe', 'injection', 'asks', 'simman', 'rubric'] },
   };
@@ -1539,6 +1646,7 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeParams {
     state: v.state === undefined ? null : abs(v.state), model: v.model ?? null,
     temperature: v.temperature ?? null, thinking: v.thinking ?? null, asks, only, probe: v.probe === true,
     injection: (v.injection ?? 'stop') as 'stop' | 'record', rejudgeUnscored: rejudge,
+    given: (['model', 'temperature', 'thinking', 'asks'] as const).filter((k) => v[k] !== undefined),
   };
 }
 

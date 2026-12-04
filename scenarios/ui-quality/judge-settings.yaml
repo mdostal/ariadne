@@ -1,7 +1,11 @@
 # The settings half of contract C10 (owner: calibration-run). Readers: every judging session, the scorecard.
 # Version rule: schema 1; a reader rejects an unknown schema and an unknown key.
 # Chosen on 2026-12-04 by the rule of docs/ui-quality/calibration.md (eligible by usable_if and the three injection pairs,
-# then most caught, then fewest false alarms, then lowest cost): gemini-4-hydrogen, the only eligible candidate.
+# then most caught, then fewest false alarms, then lowest cost): gemini-4-hydrogen, the only eligible one of the three
+# calibrated candidates (gemini-4-neon was not calibrated: the orchestrator's decision of 2026-12-03 on cost).
+# Walk mode (graded sessions) takes provider, model, temperature, thinking and asks from this file and refuses a flag
+# that differs; reported_version is the alias Gemini reports, so a silent update behind it is caught only by the
+# calibration set re-judged in each grade session (calibration.md, section 6).
 # Session calibration-run-20261204T001529Z-ae924691 (55 images at 5 asks; reference.json beside the set).
 # The scores advise; no pass line for scores is set here. The gate per view stays the deterministic checks and tests
 # plus no open confirmed blocker or major finding.
