@@ -51,9 +51,13 @@ acceptance_criteria:
   asks and the re-judge threshold from scenarios/ui-quality/judge-settings.yaml and nothing else, uses the SimMan
   pin calibration-run recorded, and refuses to start if any is missing.
 - Given the three member run folders of the pin crawl, when the tile list is made, then each state with a stored
-  screenshot is cut into tiles of the member's viewport size (top to bottom, a last partial tile padded, at most
-  a fixed cap of tiles per state recorded in the story's record); a state whose screenshot is null is listed as
-  unjudged with its note and counted; every tile is a new file under /pantheon scratch with its source image hash,
+  screenshot is cut into tiles of the member's viewport size (top to bottom, at most a fixed cap of tiles per state
+  recorded in the story's record; per decision 31 the last tile is not padded but cut aligned to the bottom of the page,
+  overlapping the tile before it, and its record says aligned bottom and the overlap in px; when the page left below
+  the last full tile is under min_last_fraction of a viewport (0.25, a named setting in the flayr rubric overlay for
+  the ui-designer to confirm) there is no extra tile); whether a state is cut is decided from the stored image's own
+  size against the member's viewport, never from its kind label; a state whose screenshot is null, or whose image is
+  narrower or wider than the viewport or shorter than it, is listed as unjudged with its reason and counted; every tile is a new file under /pantheon scratch with its source image hash,
   state id, member, route and tile index; and no file in the run folders changes (hashes before and after).
 - Given the tile list, when the session is projected, then the projection (tiles x asks x the measured cost per
   image from calibration-run, plus the calibration set once, plus retries at the worst case) and the ledger's current
@@ -68,7 +72,10 @@ acceptance_criteria:
   a tile list instead of a capture index, the calibration set re-judged once in the same session as the drift guard
   (calibration-table.ts --recal must exit 0), a stop at the first report from a model other than the calibrated
   reported_version, session kind `tiles` (never `grade`, so no scorecard accepts it), and resumable: an interrupted
-  session continues from the last judged tile without re-judging it.'
+  session continues from the last judged tile without re-judging it (a progress journal written after each report
+  carries the reports of a run killed outright; a dead run''s open reservation is settled from its journal); the
+  session stops, resumably, when failed calls have cost more than the projection''s retry allowance or three tiles
+  fail in a row.'
 - Given the per-persona applicability for flayr, when tiles are judged, then it comes from a flayr rubric overlay
   file decided with the ui-designer, never chosen by the model.
 - Given flayr is a different target from Ariadne's UI, when findings are written, then they go to a flayr judging
@@ -79,10 +86,21 @@ acceptance_criteria:
   by flayr route and member, links each to its tile and source screenshot path, states unscored cells and unjudged
   states, the model version, the SimMan SHA, the pin (PR, commit, deployment id), how the pin's backend was prepared
   (the seeded account and tier) and the total spend, and says what the judge can and cannot tell (a detector of
-  gross defects).
+  gross defects) and, beside it, that the judge was calibrated with Ariadne's own personas and views, not flayr's
+  (decision 31); it lists the criteria not judged and why (touch-comfort among them), and prints a route's path only
+  (query text dropped) with a count of states per path, in the report and every committed file.
 - '[owner, 2026-12-02] Given the decision to judge flayr once, when this story runs, then it runs a single full
   session; a re-judge of any part needs a recorded reason (a judge failure, not a change of mind) and its spend
-  is reported separately.'
+  is reported separately. The owner''s yes is a committed gate record naming the tile list and overlay SHA-256 and
+  the most the session may spend beyond the projection; it is used once, and only the latest run of a chain resumes.
+  Tile mode never re-judges by itself (decision 31). [planner, review round 2, R2-M1] The spend ledger is the
+  authority: a fresh tile session is refused while the ledger holds any line of a flayr-judge-once tile session,
+  whatever the gate file or markers say; a resume is allowed only for the session the ledger names as the story''s
+  latest, and only for tiles the ledger and the journal agree are not judged; a paid but unjudged tile (its report
+  lost) is judged again only with --rejudge-reason, its spend recorded apart. The markers (`<gate>.used.json`,
+  `resumed_by.json`) stay as the readable record. [review round 3, R3-M1] No other session may be labelled with this
+  story: the ledger refuses a reservation of it without the tile-mode guard, and judge-session.ts (every mode but
+  tiles, --list-models included) and simman-smoke.ts refuse the label.'
 - '[SEC] Given signed-in screenshots go to a hosted model, when the tile list is made, then tiles come only from
   a run whose snapshot names a pin (a Preview deployment) and whose role is a +clerk_test user on a Clerk development
   instance, and the story refuses any other run; no credential, cookie value or URL query string is in any prompt;
@@ -113,14 +131,20 @@ steps:
     before any tile is sent.
 - id: test
   description: Unit tests for tiling, eligibility, projection and the tile mode (no key); one dry projection on the
-    real crawl; then, after the owner gate, the single session.
+    real crawl; then, after the owner gate, the single session. [review round 3, R3-n4] As soon as the first session
+    has reserved (it prints "commit now"), the operator runs `ledger.ts copy` and commits the ledger copy
+    docs/ui-quality/spend-ledger.jsonl and `<gate>.used.json` on the plan branch, while the session runs, and the copy
+    again after each resume or settle-dead (docs/ui-quality/flayr-crawl-layout.md, "The one run"). A host ledger
+    rolled back to an older copy would otherwise reopen the story.
   agent: tester
 - id: review
   description: Reviewer checks the criteria, the owner gate, the spend against the ceiling, and that no Ariadne scorecard
     file or run folder changed.
   agent: reviewer
 - id: integrate
-  description: Commit the record and the report (no images) on the plan branch.
+  description: Commit the record and the report (no images) on the plan branch, and the final ledger copy; the gate's
+    use marker `<gate>.used.json` is already committed (the test step commits it with the ledger copy as soon as the
+    first session has reserved; R2-M1: the readable record of the gate's one use; the ledger stays the rule).
   agent: developer
 context:
   codebase: /pantheon/code/ariadne
@@ -175,8 +199,8 @@ risks:
 - severity: medium
   description: Tiles of a masked full-page screenshot may differ from what a user sees at that scroll position (sticky
     headers repeat on screen but appear once in a full-page image).
-  mitigation: The report says so; the ui-designer decides whether hierarchy-density is judged on the first tile
-    only.
+  mitigation: The report says so; hierarchy-density (rubric.yaml) and cleanliness (the overlay's stops_first,
+    decision 31) are asked on the first tile only, until the ui-designer has read later tiles.
 - severity: medium
   description: The pin's backend is seeded, so some screens show sample or empty data (insights with no connected
     account, an empty characters list) that a real account would not.
@@ -188,7 +212,9 @@ references:
 - path: .pHive/epics/ui-quality-passes/docs/planner-decisions.md
   relevant_excerpt: 'Decision 30 (2026-12-04): the signed-in crawl of the pin is the set; no tile is sent until the
     owner has said yes; tile mode; stop at USD 100. Decision 23: one run. Decision 29: the calibrated settings and
-    the drift guard.'
+    the drift guard. Decision 31: the last tile is bottom-aligned, not padded (min_last_fraction 0.25); narrower or
+    wider images are unjudged; cleanliness on tile 0 only; touch-comfort not judged; the report says the judge was
+    calibrated with Ariadne''s personas and views; route paths only; no automatic re-judge in tile mode.'
 code_examples:
 - title: One judge invocation through the session runner (the pattern each tile follows)
   file: scripts/ui-quality/judge-session.ts

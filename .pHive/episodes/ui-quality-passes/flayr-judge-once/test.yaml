@@ -1,0 +1,37 @@
+step_id: test
+status: partial
+timestamp: "2026-12-04T23:10:00Z"
+artifacts:
+  - test/ui-quality-flayr-judge.test.ts
+notes: >-
+  Review round 3 (on 23d6dbd): test/ui-quality-flayr-judge.test.ts 47/47 (4 tests added: the label in set mode,
+  --list-models, the smoke parser, reserve() and settle(); SIGKILL paused right after the reservation line, released at
+  USD 0 and resumed; three sessions held at a barrier before the reservation, one reserves; lock files made again).
+  Unchanged and passing: ui-quality-calibration-run 50/50, ui-quality-scorecard 46/46; the smoke script's tests
+  ui-sandbox 167/167 and ui-quality-capture 38/38; ui-quality-calibration 45/45, ui-quality-simman-public 25/25;
+  both typechecks exit 0. Mutation runs (evidence/round4): the 12 rules of this round, the call-site guard argument
+  (removed, and made a no-op) and round 2's #18, #23 and #28: all caught but #28 (the source read once, which only
+  matters if the file changes between two reads). The round-2 evidence log was the first pass and is annotated.
+  Host ledger byte-identical (4e7782bf...); the 68 sample run files unchanged.
+  Review round 2 (on eb372b3), key-less: test/ui-quality-flayr-judge.test.ts 43/43 (9 tests added: the ledger rule
+  with the marker deleted, git clean -fdx, git stash -u, a fresh clone, a second checkout and a new gate; resume of
+  the ledger's latest only, resumed_by.json deleted, in a clone, a copied folder, a spend the ledger did not settle;
+  the rule and reserve()'s guard; a journal made by hand; SIGKILL with the stand-in judge child asleep; the spend
+  stop; three in a row across a resume; a lost carried report; the dropped strips; --check-run; pixel re-cut and
+  re-encode). Unchanged and passing: ui-quality-calibration-run 50/50, ui-quality-scorecard 46/46; also
+  ui-quality-calibration 45/45, ui-quality-capture 38/38, ui-quality-simman-public 25/25, ui-sandbox 167/167; both
+  typechecks exit 0. Mutation runs in a scratch copy: 29 rules removed one at a time, 28 caught by a failing
+  assertion; not caught: the source read once (n4; it only matters if the file changes between two reads). The
+  reserve guard is tested through reserve() itself; dropping the guard argument from runJudgeSession has no test (a race). Host ledger byte-identical (4e7782bf...);
+  the 68 sample run files unchanged. Owed as before: the three unit shards (not run, by the brief); designer-confirm;
+  the owner gate; the session with the real judge; review; integrate.
+  Round 2 notes follow.
+  Key-less part only: stand-in judge, stand-in resolver, synthetic images made with ImageMagick, a scratch ledger;
+  the SIGKILL test kills the session process for real under the stand-in judge. Passing, one file at a time:
+  test/ui-quality-flayr-judge.test.ts 34/34 (at 7db1697 the file does not load: the rules and exports it tests are
+  absent), ui-quality-calibration-run 50/50 and ui-quality-scorecard 46/46 (both unchanged), ui-quality-calibration
+  45/45, ui-quality-capture 38/38, ui-quality-simman-public 25/25, ui-sandbox 167/167; npm run typecheck and
+  npm --prefix ui run typecheck exit 0. Dry projection rerun on the two sample runs with the bottom-aligned last tile.
+  Host ledger byte-identical (sha256 4e7782bf...); the 68 sample run files unchanged. Owed: the three unit shards
+  (not run, by the brief); designer-confirm; the owner gate; the tile session with the real judge and
+  calibration-table.ts --recal on its folder (after the owner's yes); review; integrate.

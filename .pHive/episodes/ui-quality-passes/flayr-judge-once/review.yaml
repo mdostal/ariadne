@@ -1,0 +1,18 @@
+step_id: review
+status: passed
+timestamp: "2026-12-04T23:25:00Z"
+verdict: needs_optimization
+round: 4
+review_file: /pantheon/scratch/ariadne/review/flayr-judge-once-review-4.md
+reviewed: "23d6dbd..8ffda20"
+notes: >-
+  R3-M1 closed (set, list-models, walk/probe parse, smoke parse, reserve() without guard all refused one-run-story,
+  no ledger line; tile session then exit 0). R3-m1 closed (SIGKILL after the line: reserving journal, settle-dead
+  USD 0, resume exit 0; kill before the line leaves a harmless folder, fresh start exit 0). Race closed (5 rounds x 3:
+  one reserved, one key, losers leave nothing, winner intact; no-op call-site guard caught). R3-m2 partly closed: a
+  4-edit forgery (new inodes written into the journal) still settles a live session (same-user residual). New nits:
+  R4-n1 a chain whose first run died in the R3-m1 window never writes the gate marker or prints commit-now; R4-n2
+  same-user forgery residuals (bounded per forgery by the run's reservation; provider budget is the backstop);
+  R4-n3 leftover folder and id lock after a kill before the line. flayr 47/47, calibration-run 50/50, scorecard
+  46/46, scenario-lint 12/12, smoke/ledger part of ui-sandbox 129/129, typecheck 0. Real ledger 4e7782bf unchanged
+  (11.476928), no .sessions beside it, sample run files unchanged. Ready for the unit shards, designer and owner gate.

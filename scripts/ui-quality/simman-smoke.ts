@@ -121,7 +121,7 @@ import {
   writeSessionJson, disableOwnCoreDumps,
   type Deps, type InstanceState, type Session,
 } from './judge-session.ts';
-import { ATTEMPTS, LedgerError, measuredUsd, newSessionId, priceOf, readLimits, reserve, settle, usageProblem } from './ledger.ts';
+import { ATTEMPTS, LedgerError, measuredUsd, newSessionId, ONE_RUN_STORIES, oneRunWords, priceOf, readLimits, reserve, settle, usageProblem } from './ledger.ts';
 import { loadSizes, ManifestError, readYaml, readYamlOnce, type SizesTable } from './manifest.ts';
 
 /** The base of the integration branch, the "previous pin" of the first pin. */
@@ -1363,6 +1363,8 @@ export function parseSmokeArgs(argv: readonly string[]): SmokeParams {
   // A device comes from --device or from the --persona file, never both.
   if ((v.device === undefined || v.device === '') === (v.persona === undefined || v.persona === '')) throw new Refusal('usage', `give exactly one of --device and --persona\n${USAGE}`, EXIT.usage);
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(v.story ?? '')) throw new Refusal('usage', '--story is a story id', EXIT.usage);
+  // [flayr-judge-once review round 3, R3-M1] A one-run story's lines are its guarded session's only (ledger.ts refuses too).
+  if (ONE_RUN_STORIES.includes(v.story ?? '')) throw new Refusal('one-run-story', oneRunWords(v.story ?? ''), EXIT.usage);
   const abs = (x: string | undefined): string | null => (x === undefined ? null : resolve(x));
   return {
     story: v.story ?? '', mode: v.mode ?? '', scenario: resolve(v.scenario ?? ''), simman: resolve(v.simman ?? ''),

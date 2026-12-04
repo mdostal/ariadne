@@ -273,6 +273,15 @@ function appendLine(host: string, line: LedgerLine): void {
 
 // ------------------------------------------------------------------------------------------ the API
 
+/**
+ * [review round 3, R3-M1] Stories the owner allowed one run of (planner decision 23: flayr is judged once). Their
+ * lines are written only by a session that passes the story's one-run guard (judge-session.ts tile mode): any other
+ * reservation labelled with them would use up the one run. Reopening a story is the owner's decision and a code change.
+ */
+export const ONE_RUN_STORIES: readonly string[] = ['flayr-judge-once'];
+export const oneRunWords = (story: string): string =>
+  `story ${story} is judged once (planner decision 23, the owner's "judge once"): only its own guarded session (judge-session.ts --tiles) may write a line of it, so no other session, smoke run or model listing may be labelled with it. Use another --story. Reopening it is the owner's decision, recorded by the planner, and needs a change to this code`;
+
 export interface ReserveRequest { story: string; kind: Kind; provider: string; model: string; calls: number; sessionId?: string }
 export interface Reservation { session_id: string; line: LedgerLine; others: number; limits: Limits }
 
@@ -295,14 +304,19 @@ export function ledgerSum(paths: LedgerPaths, excludeSession?: string): number {
 /**
  * Under the lock: refuse a missing host file, a copy with a line the host lacks, or a sum plus this
  * reservation over the ceiling; otherwise append the `reserved` line (usd = calls x max_cost_per_call_usd).
+ * `guard`, when given, reads the lines under the same lock and throws to refuse (flayr-judge-once's one-run rule,
+ * review round 2 R2-M1: the check and the reservation are one step, so two sessions cannot both pass it).
  */
-export function reserve(paths: LedgerPaths, req: ReserveRequest): Reservation {
+export function reserve(paths: LedgerPaths, req: ReserveRequest, guard?: (lines: readonly LedgerLine[]) => void): Reservation {
   const limits = readLimits(paths.repoRoot);
   if (!isCount(req.calls) || req.calls < 1) throw new LedgerError('bad-line', 'a reservation needs a whole number of calls above 0');
+  // [R3-M1] One central rule: a one-run story is reserved only with its guard.
+  if (ONE_RUN_STORIES.includes(req.story) && guard === undefined) throw new LedgerError('one-run-story', oneRunWords(req.story));
   checkPriceValid(req.model);
   return withLock(paths.host, () => {
     const lines = readHost(paths.host, limits);
     checkCopy(paths);
+    guard?.(lines);
     const others = sumLines(lines);
     const usd = round6(req.calls * limits.max_cost_per_call_usd);
     if (others + usd > limits.ceiling_usd) {
@@ -340,8 +354,49 @@ export function settle(paths: LedgerPaths, sessionId: string, m: Measured): Ledg
   };
   return withLock(paths.host, () => {
     checkHost(paths.host);
+    // [R3-M1] A one-run story's settlement only for a reservation of it (written under its guard).
+    if (ONE_RUN_STORIES.includes(m.story) && !readHost(paths.host, limits).some((l) => l.session_id === sessionId && l.phase === 'reserved' && l.story === m.story)) {
+      throw new LedgerError('one-run-story', `${sessionId} has no reservation of ${m.story}: ${oneRunWords(m.story)}`);
+    }
     appendLine(paths.host, line);
     return line;
+  });
+}
+
+/**
+ * [flayr-judge-once review M4] Settles a session whose invocations were partly measured and partly charged at the worst
+ * case (a failed or interrupted invocation), without pricing the measured part at the worst case too. Under one lock
+ * it appends: the `settled` line of `sessionId` for the measured part (estimated only when a measured part had no
+ * known price, then at calls x max as every estimated line is), and, when `worstCalls` > 0, a `reserved` and a
+ * `settled` line of `<sessionId>-worst` for the worst-case calls (estimated, calls x max). The two parts together never
+ * pass the session's own reservation, which held the whole worst case from the start; nothing is written otherwise.
+ * Every line keeps C14's shape and the rule that an estimated line's usd is calls x max_cost_per_call_usd.
+ */
+export function settleSplit(paths: LedgerPaths, sessionId: string, measured: Measured, worstCalls: number): LedgerLine[] {
+  const limits = readLimits(paths.repoRoot);
+  if (!isCount(worstCalls)) throw new LedgerError('bad-line', 'worst-case calls are a whole number');
+  const mEstimated = measured.estimated || measured.usd === undefined;
+  const ts = new Date().toISOString();
+  const base = { schema: 1 as const, story: measured.story, kind: measured.kind, provider: measured.provider, model: measured.model };
+  const m: LedgerLine = {
+    ...base, ts, session_id: sessionId, phase: 'settled', calls: measured.calls, input_tokens: measured.input_tokens,
+    output_tokens: measured.output_tokens, usd: measuredUsd(measured, limits), estimated: mEstimated,
+  } as LedgerLine;
+  const worstUsd = round6(worstCalls * limits.max_cost_per_call_usd);
+  const w = (phase: 'reserved' | 'settled'): LedgerLine => ({
+    ...base, ts, session_id: `${sessionId}-worst`, phase, calls: worstCalls, input_tokens: 0, output_tokens: 0, usd: worstUsd, estimated: true,
+  } as LedgerLine);
+  // C14's key order.
+  const ordered = (l: LedgerLine): LedgerLine => Object.fromEntries(LINE_KEYS.map((k) => [k, (l as unknown as Record<string, unknown>)[k]])) as unknown as LedgerLine;
+  return withLock(paths.host, () => {
+    const lines = readHost(paths.host, limits);
+    const reserved = lines.find((l) => l.session_id === sessionId && l.phase === 'reserved');
+    if (!reserved) throw new LedgerError('no-reservation', `${sessionId} has no reserved line`);
+    if (lines.some((l) => (l.session_id === sessionId || l.session_id === `${sessionId}-worst`) && l.phase === 'settled')) throw new LedgerError('settled-twice', `${sessionId} is settled already`);
+    if (m.usd + worstUsd > reserved.usd + 1e-9) throw new LedgerError('over-reservation', `${sessionId}: settling USD ${(m.usd + worstUsd).toFixed(6)} would pass its reservation USD ${reserved.usd.toFixed(6)}`);
+    const out = [ordered(m), ...(worstCalls > 0 ? [ordered(w('reserved')), ordered(w('settled'))] : [])];
+    for (const l of out) appendLine(paths.host, l);
+    return out;
   });
 }
 

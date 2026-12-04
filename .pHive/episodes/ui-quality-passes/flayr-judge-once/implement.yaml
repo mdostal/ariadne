@@ -1,0 +1,62 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-04T23:10:00Z"
+artifacts:
+  - scripts/ui-quality/flayr-tiles.ts
+  - scripts/ui-quality/flayr-judge.ts
+  - scripts/ui-quality/judge-session.ts
+  - scripts/ui-quality/ledger.ts
+  - scenarios/ui-quality/flayr-rubric-overlay.yaml
+  - .pHive/epics/ui-quality-passes/stories/flayr-judge-once.yaml
+  - .pHive/epics/ui-quality-passes/specs/flayr-judge-once.feature
+  - docs/ui-quality/flayr-crawl-layout.md
+notes: >-
+  Review round 3 fixed (on 23d6dbd). R3-M1: ledger.ts reserve() refuses story flayr-judge-once without the
+  tile-mode guard and settle() refuses a line of it with no reservation (ONE_RUN_STORIES); judge-session.ts refuses
+  --story flayr-judge-once in every mode but tiles (--list-models included) and simman-smoke.ts refuses it. Callers of
+  reserve(): judge-session.ts tile mode (guarded), its other modes and --list-models, simman-smoke.ts. R3-m1: tile
+  mode picks the session id, makes the folder, takes both locks and writes a first journal (phase reserving) before
+  the reservation line; a refused reservation removes the folder and the id lock; settle-dead releases a reserving
+  run at USD 0, never one whose folder or journal shows a call or a child. R3-m2: the journal and the id lock record
+  each lock file's device and inode; settle-dead refuses another inode (lock-replaced). R3-n1: the refusals name
+  planner decision 23 and say reopening needs the owner and a code change; still-running names fuser. R3-n3: the
+  layout doc spells out the shared home and forbids moving run folders. R3-n4: the session prints "commit now" after
+  its first reservation; the story's test step and the doc make it the operator's step. No hosted-model call; no key
+  or vault entry used.
+  Review round 2 fixed (on eb372b3). R2-M1 (planner ruling): the spend ledger is the authority. A fresh tile session
+  is refused (tile-session-exists) while the host ledger holds any line of flayr-judge-once, checked before the key
+  and again inside the reservation under the ledger lock (ledger.ts reserve's guard); a resume only of the session
+  the ledger names as the story's latest (resume-not-latest), and only when the run's own spend is what the ledger
+  settled for it (resume-ledger-disagrees). The gate marker and resumed_by.json stay as the readable record; the
+  story's integrate step now commits <gate>.used.json. R2-m1: a tile session holds <folder>/session.lock and
+  <ledger>.sessions/<id>.lock (flock) for its whole life and hands the folder lock to its judge child; settle-dead
+  refuses a held lock, a journal with no pid or start time, a folder not named <out>/sessions/<id>, a folder the id
+  lock does not name, and a session with no reservation in the ledger, and settles from the folder (every invocation
+  its stderr files or journal show; measured only where the report is there with its recorded SHA-256). R2-m2: the
+  journal names the judge child's pid and start time before the child may start (it waits on a pipe until then);
+  SIGTERM/SIGINT end it by its group; settle-dead and --resume refuse while it lives (child-running), saying how to
+  end it. R2-m4: the re-cut is compared on decoded 8-bit RGBA pixels; the tile list records the image tool's version.
+  R2-m5: a test for the spend stop. R2-m3: flayr-tiles.ts --check-run and docs/ui-quality/flayr-crawl-layout.md.
+  Nits: three in a row carried across a resume; a report named but missing is refused with the way out and is then
+  paid-but-unjudged (judged again only with --rejudge-reason); the report lists per state the px no tile covers,
+  cut by the cap apart from remainders under min_last_fraction; the re-cut reads its source once. No hosted-model
+  call was made; no key or vault entry was used.
+  Round 1 notes follow.
+  Review round 1 fixed (on 7db1697). M1: before the key and any ledger line every tile is re-derived from its source
+  (inside an eligible run folder, hash, the state points to it, the tiler's window, the re-cut gives the tile's hash,
+  the tile file holds it); the gate is a committed, unchanged file of the checkout that records the tile list and the
+  overlay SHA-256 (n6) and the figures. M2: a gate is used once (a .used.json marker beside it); only the latest run of
+  a chain resumes (resumed_by.json); paid-and-not-judged work (failed, in flight) is judged again only with
+  --rejudge-reason, recorded with its own spend. M3: progress.json journal (fsync, atomic rename) before the key,
+  before each child and after each report; --resume reads it; flayr-judge.ts settle-dead settles a dead run's open
+  reservation from it. M4: failure stop (the chain's failures reach the allowance, or 3 in a row) and spend stop
+  (projection plus one invocation's worst case); the projection prints the allowance and "at most USD X beyond";
+  the gate records it; ledger.ts settleSplit keeps the measured part measured and the failed part at its worst case
+  (C14 unchanged). m1: no gate, project exit 13 and a session refusal when the reservation does not fit, naming
+  checkpoint C2 (calibration.md 10.5). m2: every tile hash checked before the set. m3: a set entry with no report is
+  set-incomplete (exit 4, resumable), not drift. m4: the pin record is <lane base>/home/pins/<name>.json of the home
+  the run was made from (0600, owned, a private pins folder), branch and recordedAt compared; no flag. Nits n1-n4, n7
+  fixed. Decision 31 rulings 1-7 applied (bottom-aligned last tile, min_last_fraction 0.25; narrower or wider images
+  unjudged; cleanliness on tile 0 only; touch-comfort not judged; the calibration statement; route paths only with
+  states per path; no automatic re-judge). The story's criteria 2, 5, 8 and 9 reworded to match. No hosted-model call
+  was made; no key or vault entry was used.
