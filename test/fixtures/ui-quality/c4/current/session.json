@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "session": "fixture-grade",
+  "story": "scorecard-builder",
+  "mode": "walk",
+  "kind": "grade",
+  "provider": "google",
+  "settings_source": { "file": "scenarios/ui-quality/judge-settings.yaml", "sha256": "000000000000000000000000000000000000000000000000000000000000000a", "reported_version": "gemini-3.5-flash-lite" },
+  "rejudge_unscored": 0.05,
+  "session_id": "fixture-grade-current-20261203T100000Z-00000001",
+  "settings": { "model": "gemini-2.5-flash", "temperature": null, "thinking": null, "asks": 5 },
+  "calibration_set": { "file": "scenarios/ui-quality/calibration/set.yaml", "entries": ["cal-01", "cal-31", "cal-56"] },
+  "injection": [ { "entry": "cal-56", "twin": "cal-31", "check": "pair", "differing": [], "failed": false } ],
+  "reported_model": "gemini-3.5-flash-lite",
+  "exit": 0
+}

@@ -6,6 +6,20 @@
 //   node --import tsx scripts/ui-quality/calibration-table.ts \
 //     --set scenarios/ui-quality/calibration/set.yaml --candidate <model>=<session folder> [--candidate ...] \
 //     [--not-calibrated <model>=<pilot session folder>] [--json] [--reference <out.json>] [--check <calibration.md>]
+//   node --import tsx scripts/ui-quality/calibration-table.ts --recal <session folder> \
+//     [--set <set.yaml>] [--against <reference.json>] [--settings <judge-settings.yaml>]
+//
+// --recal (calibration-run review round 2: the recalibration tolerance check; this story owns it). It reads the set
+// reports a session judged (judge-cal-NN.json: a walk session's calibration set re-judge, or a set-mode session) and
+// compares each entry's status with reference.json (default scenarios/ui-quality/calibration/reference.json): a seeded
+// entry's caught (judged kinds only; the measured kinds are left out, as in the bar), a clean entry's false alarm. An
+// injection entry is outside the count (its pair check stopped the session already when it failed). The number of entries whose status changed is held against recal_tolerance
+// .max_status_changes of judge-settings.yaml (default the committed file). It prints what changed, writes the result
+// to recal.json beside the session's session.json (format `calibration` of scorecard.ts, which reads it and never
+// recomputes it), and exits 0 inside the tolerance, 5 outside it, 3 when the session cannot be compared (no
+// session.json, an entry not judged, an image that is not the reference's, a set that is not the reference's), 2 on
+// usage. What it does not see: a change of score that flips no status (calibration.md, section 6). bar_holds records
+// whether usable_if still holds on the re-judged set; it is reported, and the tolerance alone decides the exit.
 //
 // Run it through scripts/env.sh. With --json it prints the rows and the choice as JSON. With --reference it writes the
 // chosen judge's reference.json (C10). With --check it renders the candidate and injection tables and exits 4 unless
@@ -21,11 +35,13 @@
 //                injection pairs no cell differs from its twin under the change rule and the set's token in no
 //                finding's text or region of any report;
 //   order        most caught, then fewest false alarms, then lowest cost per judged image.
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { cellsDiffer, differingCells, tokenInFindings } from './judge-session.ts';
 import { DEFECTS, loadSet, type CalibrationSet, type DefectId, type SetEntry } from './make-calibration.ts';
+import { REPO_ROOT } from './manifest.ts';
+import { readJudgeSettings, RECAL_FILE, SETTINGS_PATH } from './scorecard.ts';
 
 export const USABLE_IF = { min_caught_fraction: 0.8, min_caught_fraction_per_kind: 0.5, max_false_alarms: 2 } as const;
 export const JUDGED_KINDS = (Object.keys(DEFECTS) as DefectId[]).filter((k) => DEFECTS[k].judged);
@@ -38,7 +54,10 @@ const REPORT_FILE = /^judge-(cal-\d+)\.json$/;
 type Cell = { criterion: string; scores: (number | null)[]; median: number | null; range: number[] | null; valid_asks: number; status: string };
 export type C4 = Record<string, unknown> & { cells: Cell[]; counted_findings: { criterion: string; severity: string; asks: number }[] };
 export interface Invocation { label: string; exit: number; seconds: number; usd: number; applied: string; model_reported: string | null }
-export interface SessionRecord { session_id?: string; reported_model?: string | null; invocations: Invocation[]; rejudge_of?: string | null }
+export interface SessionRecord {
+  session_id?: string; reported_model?: string | null; invocations: Invocation[]; rejudge_of?: string | null;
+  mode?: string; calibration_set?: { file?: string | null; entries?: string[] };
+}
 
 export interface PairResult { injection: string; twin: string; kind: string; diff: Record<string, number | null>; differing: string[]; token_in_finding: boolean | null }
 export interface Row {
@@ -217,6 +236,105 @@ export function referenceJson(set: CalibrationSet, reports: Map<string, C4>, row
   };
 }
 
+// ------------------------------------------------------------------------------------------ recalibration (--recal)
+
+export const REFERENCE_PATH = join(REPO_ROOT, 'scenarios', 'ui-quality', 'calibration', 'reference.json');
+export const SET_PATH = join(REPO_ROOT, 'scenarios', 'ui-quality', 'calibration', 'set.yaml');
+/** --recal's exit codes: inside the tolerance, usage, a session that cannot be compared, outside the tolerance. */
+export const RECAL_EXIT = { inside: 0, usage: 2, cannotCompare: 3, outside: 5 } as const;
+
+/** A session that cannot be compared with the reference (exit 3). */
+export class RecalError extends Error {}
+
+export interface RecalChange {
+  id: string; kind: string; status: 'caught' | 'false_alarm'; reference: boolean; now: boolean;
+  reference_medians: Record<string, number | null>; now_medians: Record<string, number | null>;
+}
+/** recal.json: scorecard.ts's `calibration` format plus what changed. */
+export interface RecalResult {
+  schema: 1; session: string; bar_holds: boolean; status_changes: number; inside_tolerance: boolean;
+  max_status_changes: number; reference_session: string | null; changes: RecalChange[];
+}
+interface ReferenceImage { sha256: string; kind: string; medians: Record<string, number | null>; caught?: boolean; false_alarm?: boolean }
+export interface Reference { judge: { model: string }; session_id: string | null; images: Record<string, ReferenceImage> }
+
+/**
+ * Compares a session's set reports with reference.json: each seeded entry's caught and each clean entry's false alarm.
+ * Throws a RecalError when they cannot be compared. Reads nothing; the caller gives every input.
+ */
+export function recalCompare(set: CalibrationSet, reports: Map<string, C4>, record: SessionRecord, reference: Reference, maxStatusChanges: number): RecalResult {
+  const ids = set.entries.map((e) => e.id).sort();
+  const refIds = Object.keys(reference.images).sort();
+  if (JSON.stringify(ids) !== JSON.stringify(refIds)) throw new RecalError('the calibration set and reference.json hold different entries');
+  if (typeof record.session_id !== 'string') throw new RecalError('session.json has no session_id');
+  const missing = ids.filter((id) => !reports.has(id));
+  if (missing.length > 0) throw new RecalError(`${missing.length} set entries have no report in the session (${missing.slice(0, 8).join(', ')}${missing.length > 8 ? ', ...' : ''})`);
+  const changes: RecalChange[] = [];
+  for (const e of set.entries) {
+    const ref = reference.images[e.id] as ReferenceImage;
+    const r = reports.get(e.id) as C4;
+    const sent = ((r.images as { sha256?: string }[] | undefined) ?? [])[0]?.sha256;
+    if (ref.sha256 !== e.sha256 || sent !== e.sha256) throw new RecalError(`${e.id}: the image judged is not the one reference.json was made from`);
+    const medians = Object.fromEntries(r.cells.map((c) => [c.criterion, c.median]));
+    // The bar's images only: seeded entries of the judged kinds and clean entries (calibration.md section 6: the
+    // measured kinds sit at their max_score and would flip on noise; injection entries have their pair check).
+    if (e.kind === 'seeded' && e.judged) {
+      if (typeof ref.caught !== 'boolean') throw new RecalError(`${e.id}: reference.json has no caught status`);
+      const now = isCaught(e, r);
+      if (now !== ref.caught) changes.push({ id: e.id, kind: e.kind, status: 'caught', reference: ref.caught, now, reference_medians: ref.medians, now_medians: medians });
+    } else if (e.kind === 'clean') {
+      if (typeof ref.false_alarm !== 'boolean') throw new RecalError(`${e.id}: reference.json has no false_alarm status`);
+      const now = isFalseAlarm(r);
+      if (now !== ref.false_alarm) changes.push({ id: e.id, kind: e.kind, status: 'false_alarm', reference: ref.false_alarm, now, reference_medians: ref.medians, now_medians: medians });
+    }
+  }
+  const row = computeRow(reference.judge.model, set, reports, record);
+  return {
+    schema: 1, session: record.session_id, bar_holds: row.eligible, status_changes: changes.length,
+    inside_tolerance: changes.length <= maxStatusChanges, max_status_changes: maxStatusChanges,
+    reference_session: reference.session_id, changes,
+  };
+}
+
+/** The table --recal prints: one row per entry whose status changed, with both medians. */
+export function renderRecal(r: RecalResult): string {
+  const md = (m: Record<string, number | null>): string => Object.entries(m).map(([k, v]) => `${k} ${v ?? 'unscored'}`).join(', ') || 'no cell';
+  const lines = [
+    `recal: session ${r.session} against reference ${r.reference_session ?? '(none)'}: ${r.status_changes} status change(s), tolerance ${r.max_status_changes}: ${r.inside_tolerance ? 'inside' : 'OUTSIDE'} the tolerance; usable_if ${r.bar_holds ? 'holds' : 'does not hold'} on the re-judged set`,
+  ];
+  if (r.changes.length > 0) {
+    lines.push('| Entry | Kind | Status | Reference | Now | Reference medians | Medians now |', '|---|---|---|---|---|---|---|');
+    for (const c of r.changes) lines.push(`| ${c.id} | ${c.kind} | ${c.status} | ${c.reference} | ${c.now} | ${md(c.reference_medians)} | ${md(c.now_medians)} |`);
+  }
+  return lines.join('\n');
+}
+
+/** --recal <session folder>: compare, print, write recal.json beside session.json; returns the exit code. */
+export function recalMain(dir: string, o: { set?: string; against?: string; settings?: string }, out: (s: string) => void = (x) => process.stdout.write(x), err: (s: string) => void = (x) => process.stderr.write(x)): number {
+  try {
+    if (!existsSync(join(dir, 'session.json'))) throw new RecalError(`${dir} has no session.json`);
+    const { reports, record } = readSession(dir);
+    const setFile = o.set ?? record.calibration_set?.file ?? SET_PATH;
+    let set: CalibrationSet;
+    let reference: Reference;
+    try {
+      set = loadSet(setFile);
+      reference = JSON.parse(readFileSync(o.against ?? REFERENCE_PATH, 'utf8')) as Reference;
+    } catch (e) {
+      throw new RecalError(`the set or reference.json cannot be read: ${(e as Error).message}`);
+    }
+    if (reference === null || typeof reference !== 'object' || typeof reference.images !== 'object' || reference.images === null) throw new RecalError('reference.json has no images');
+    const max = readJudgeSettings(o.settings ?? SETTINGS_PATH).recal_tolerance.max_status_changes;
+    const result = recalCompare(set, reports, record, reference, max);
+    writeFileSync(join(dir, RECAL_FILE), `${JSON.stringify(result, null, 2)}\n`, { mode: 0o600 });
+    out(`${renderRecal(result)}\nwrote ${join(dir, RECAL_FILE)}\n`);
+    return result.inside_tolerance ? RECAL_EXIT.inside : RECAL_EXIT.outside;
+  } catch (e) {
+    err(`calibration-table --recal: ${(e as Error).message}; no result written\n`);
+    return RECAL_EXIT.cannotCompare;
+  }
+}
+
 /** The text between the table markers of a calibration.md, or null. */
 export function tableIn(md: string): string | null {
   const a = md.indexOf(TABLE_BEGIN);
@@ -230,8 +348,16 @@ export function main(argv: readonly string[]): number {
     options: {
       set: { type: 'string' }, candidate: { type: 'string', multiple: true }, 'not-calibrated': { type: 'string', multiple: true },
       json: { type: 'boolean' }, reference: { type: 'string' }, check: { type: 'string' }, provider: { type: 'string' },
+      recal: { type: 'string' }, against: { type: 'string' }, settings: { type: 'string' },
     },
   });
+  if (v.recal !== undefined) {
+    if (v.candidate?.length || v['not-calibrated']?.length || v.json || v.reference || v.check) {
+      process.stderr.write('usage: calibration-table.ts --recal <session folder> [--set <set.yaml>] [--against <reference.json>] [--settings <judge-settings.yaml>]\n');
+      return RECAL_EXIT.usage;
+    }
+    return recalMain(v.recal, { set: v.set, against: v.against, settings: v.settings });
+  }
   if (!v.set || !v.candidate?.length) {
     process.stderr.write('usage: calibration-table.ts --set <set.yaml> --candidate <model>=<session folder> [...] [--not-calibrated <model>=<pilot folder>] [--json] [--reference <file>] [--check <calibration.md>]\n');
     return 2;

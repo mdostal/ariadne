@@ -43,3 +43,20 @@ review_fixes_1:
     - { cmd: "scripts/env.sh node scripts/test-shard.mjs 1/3", load_1min_at_start: 13.07, exit: 0, pass: 466, fail: 0 }
     - { cmd: "scripts/env.sh node scripts/test-shard.mjs 2/3", load_1min_at_start: 13.34, exit: 0, pass: 604, fail: 0 }
     - { cmd: "scripts/env.sh node scripts/test-shard.mjs 3/3", load_1min_at_start: 6.32, exit: 1, pass: 660, fail: 0, note: "exit 1 only from check-tmp-spill: 15 /tmp/playwright-artifacts-* directories (e.g. -1pbEPc, -8G2tVO, -JY6rls) appeared during the run; the lane wrapper sets TMPDIR under /pantheon; known host problem; every test passed" }
+review_fixes_2:
+  timestamp: "2026-12-04T17:35:00Z"
+  model_calls: none
+  new_tests_shown_failing_first: "each fix disabled in turn on the fixed tree, the matching tests run, the files restored byte for byte (cmp) after each case: A runner (--set) -> 1 fail; A scorecard (session.json, calibration_set) -> 1 fail; A scorecard set-report skip -> 1 fail; B view-mode settings -> 1 fail; B rejudge threshold -> 2 fail; B scorecard kind/mode -> 1 fail in scorecard, 1 in calibration-run; B report request/model/asks -> 1 fail; C first other model -> 2 fail; E start window -> 1 fail; E exit 4 and session.json -> 1 fail; F runner signal record -> 1 fail; F scorecard interrupted -> 1 + 1 fail; recal scorecard requirement -> 1 + 2 fail; recal compare -> 1 fail"
+  recal_smoke: "on copies (session.json and judge-cal-*.json) of the stored sessions under /pantheon/scratch/ariadne/uq/calibration-run/recal-smoke; the stored folders untouched: Hydrogen ae924691 0 status changes, exit 0; Flash fb7001ff 9 (clean images now false-alarmed), exit 5; Carbon a203cd5b 15, exit 5"
+  commands:
+    - { cmd: "npm run typecheck", exit: 0 }
+    - { cmd: "npm --prefix ui run typecheck", exit: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-calibration-run.test.ts", exit: 0, pass: 44, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-calibration.test.ts", exit: 0, pass: 45, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-scorecard.test.ts", exit: 0, pass: 41, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-manifest.test.ts", exit: 0, pass: 57, fail: 0 }
+    - { cmd: "node --import tsx --test --test-name-pattern='judge|key|vision|ledger|price' test/ui-sandbox.test.ts", load_1min_at_start: 12.77, exit: 0, pass: 83, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-sandbox.test.ts (whole file, touched)", load_1min_at_start: 11.62, exit: 0, pass: 167, fail: 0 }
+    - { cmd: "calibration-table.ts --set ... (Carbon, Flash, Hydrogen sessions, Neon pilot) --check docs/ui-quality/calibration.md", exit: 0 }
+    - { cmd: "calibration-table.ts --recal <copy of Hydrogen session> --set scenarios/ui-quality/calibration/set.yaml", exit: 0 }
+  shards: "not run: two other lanes hold the shard slots; the orchestrator runs them on the integration branch after the merge"

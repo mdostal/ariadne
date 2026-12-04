@@ -237,7 +237,9 @@ All Ariadne commands ran through the lane wrapper (`scripts/env.sh`). Entry name
    …/i-3310/state.json --simman /pantheon/code/worktrees/simman/pin-c81d15e --rubric …/proof/rubric-draft.yaml
    --persona scenarios/ui-quality/personas/desktop-operator.yaml --provider google --thinking 0 --temperature 0
    --asks 5 --key-ref <the shared Gemini entry> --story proof-grade-home --session proof-grade-home --view home
-   --page-state loaded --out /pantheon/scratch/ariadne/ui-quality/proof`: exit 0.
+   --page-state loaded --out /pantheon/scratch/ariadne/ui-quality/proof`: exit 0. (Since calibration-run's review
+   round 2, view mode takes its settings from `judge-settings.yaml`; this proof session's free flags are proof mode:
+   the same command with `--proof`, ledger kind `smoke`, never a grade.)
 6. The same with `--provider anthropic --key-ref <the Claude entry>`: exit 4 (HTTP 400 on every ask).
 7. The same with `--provider anthropic --asks 1` and no `--thinking` or `--temperature`: exit 4 (HTTP 400).
 8. `scripts/ui-sandbox.sh stop …/i-3310/state.json`; `ledger.ts copy`.

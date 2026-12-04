@@ -147,19 +147,39 @@ The metric of the story (`ui_quality.calibration.caught_fraction_judged_kinds`) 
 No pass line for scores is written. The gate per view stays the deterministic checks and tests plus no open
 confirmed blocker or major finding; scores advise and are reported with their spread.
 
-**How the settings are held (review fix).** A graded session runs `judge-session.ts` in walk mode, which takes the
-provider, model, temperature, thinking and asks from this file (the file at HEAD) and refuses a flag that differs
-from it; `session.json` records the file's SHA-256. Set mode (calibrating candidates) keeps free flags. The
-scorecard refuses a judge report whose reported model is not `judge.reported_version`.
+**How the settings are held (review fixes, rounds 1 and 2).** A graded session runs `judge-session.ts` in walk mode,
+with `--set` required, so every graded session holds the calibration set. Walk mode and view mode take the provider,
+model, temperature, thinking, asks and the re-judge threshold (`rejudge_unscored_fraction`) from this file (the file at
+HEAD) and refuse a flag that differs from it; `session.json` records the file's SHA-256 and the session's kind
+(`grade` for walk mode). Each report's `model.reported` is compared with `judge.reported_version` as it arrives: the
+first report from another model stops the session (exit 8) with no re-judge. Set mode (calibrating candidates, kind
+`calibration`) and proof mode (`--proof`, the proof session of proof-grade-home, kind `proof`, ledger kind `smoke`)
+keep free flags and are never a grade. The scorecard takes only reports of a `grade` session: it reads the
+`session.json` beside the reports (walk mode, a `calibration_set`, the settings from this file, not interrupted,
+stopped or discarded), skips the set's own reports, refuses a report whose reported model is not
+`judge.reported_version` or whose requested model, request (temperature, thinking, output limit, structured output) or
+number of asks differs from this file, and needs a passing recalibration result beside `session.json` (below).
 
 **What the version rule cannot see.** `reported_version` is `gemini-4-hydrogen`, the same string as the model:
 Gemini reports the alias (its `modelVersion` field), not a dated build. If Google updates the model behind the alias,
 the reported version does not change, so `on_model_version_change` cannot see it and no session stops. The guard
 against that drift is the calibration set re-judged inside every grade session: walk mode with `--set` judges the
 55 set images in the same session as the index (one reservation, one reported model across both, the three injection
-pairs re-checked under the MOD-6 rule), and by the grade stories' rule (baseline-first-grade and after) the session's
-results are usable only if the set's results are inside `recal_tolerance` of `reference.json`. A silent update that changes how the judge scores shows up there; one that does
-not change its scores does not matter to the grade.
+pairs re-checked under the MOD-6 rule). Since review round 2 `--set` is required, so every graded session holds the
+set. `calibration-table.ts --recal <session folder>` then compares the set's reports with `reference.json` and writes
+`recal.json` beside `session.json` (exit 0 inside the tolerance, 5 outside it, 3 when the session cannot be
+compared); the scorecard reads that result, never recomputes it, and refuses a session without a result inside the
+tolerance.
+
+**What the drift guard sees and does not see.** `recal_tolerance` counts only changes of status: a seeded image that
+was caught and is no longer (or the reverse), and a clean image that gains or loses a false alarm (a counted blocker or
+major). Injection images are outside the count (their pair check stops the session itself), and so are the measured
+kinds. Up to 3 such changes of the 44 counted images are tolerated. So a silent update behind the alias shows up there
+only when it changes which images the judge catches or false-alarms on, and then only beyond 3 changes. A shift in
+scores that flips no status is not seen: a moderate image's median moving within its side of `max_score`, a 4 against
+a 5 on a clean image, findings that change below major. Section 8 already says such score shifts are not quality
+changes; they are not drift alarms either. `--recal` also reports whether `usable_if` still holds on the re-judged set
+(`bar_holds`); that is shown in the scorecard header and does not decide the exit.
 
 ## 7. The reference (`scenarios/ui-quality/calibration/reference.json`)
 

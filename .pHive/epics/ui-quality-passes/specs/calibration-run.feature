@@ -163,3 +163,41 @@ Feature: calibration-run: judge the calibration set with each candidate model an
     Scenario: a price past its validity is refused
       Given ledger.ts's price of gemini-3.8-flash holds until 2026-12-31
       Then a reservation or a costing for it on 2027-01-01 or later is refused [price-expired], and no line is written
+
+  Rule: review round 2 (findings A to F and the recalibration check)
+
+    Scenario: a graded walk session always holds the calibration set (A)
+      When walk mode is run without --set
+      Then it is refused with usage (exit 2) before the key: no resolver call, no ledger line
+      And the scorecard refuses reports from a folder with no session.json, or whose session.json has no calibration_set
+
+    Scenario: no route to a grade with other settings (B)
+      When view mode is given --model, --thinking, --temperature, --asks or --rejudge-unscored that differs from judge-settings.yaml
+      Then it is refused [settings-differ] before the key, as walk mode is; walk mode refuses a differing --rejudge-unscored
+      And the re-judge threshold is the file's rejudge_unscored_fraction in both modes
+      And the scorecard refuses a session that is not kind grade in walk mode (set mode, view mode, proof mode),
+        one whose settings are not the file's, and a report whose requested model, request or number of asks differs
+      And set mode and proof mode (view mode with --proof, ledger kind smoke) keep free flags and are never a grade
+
+    Scenario: stop at the first report from another model (C)
+      Given a walk session whose reports change from the calibrated model to v2 on a walked image
+      Then the change rule stops it (exit 8) and judges it again once
+      And the re-judge stops at its first report, from v2, with no further re-judge (one call)
+      And a session whose first report is from another model stops after one call with no re-judge
+
+    Scenario: the recalibration tolerance check
+      Given a walk session's set reports and reference.json
+      When calibration-table.ts --recal runs on the session folder
+      Then it prints what changed, writes recal.json beside session.json and exits 0 inside recal_tolerance, 5 outside it,
+        3 when the session cannot be compared
+      And the scorecard refuses a graded session with no recal.json, one outside the tolerance, or one naming another session
+
+    Scenario: a session that could outlast its price (E)
+      Given the price of the requested model ends before the session's latest possible end
+      Then the session is refused at the start (exit 1, before the key)
+      And a price that runs out after the key stops the session with exit 4 and a session.json that says why
+
+    Scenario: an interrupted session (F)
+      When a walk session gets SIGTERM after its first report
+      Then it exits 143, settles the ledger, and writes session.json with interrupted and the reports left
+      And the scorecard refuses it

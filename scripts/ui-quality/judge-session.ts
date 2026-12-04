@@ -14,17 +14,24 @@
 // <out>/sessions/<session_id>/judge-<n>.json. No option names a ledger path or a ceiling.
 //
 // Modes (story calibration-run; `--help`-style text in USAGE below):
-//   view   --index --view --page-state --persona: the images of one view and page state, as one persona (above).
-//   walk   --index --personas a.yaml,b.yaml: every viewport image of the index, as the persona whose `size` equals the
+//   view   --index --view --page-state --persona: the images of one view and page state, as one persona (above). It
+//          judges with the calibrated settings exactly as walk mode does (calibration-run review round 2, finding B);
+//          it holds no calibration set, so no scorecard takes its reports as a grade. Session kind `view`.
+//   proof  view mode with --proof: the proof session of proof-grade-home and its tests. Free model, temperature,
+//          thinking, asks and --rejudge-unscored flags, ledger kind `smoke`, session kind `proof`: never a grade.
+//   walk   --index --personas a.yaml,b.yaml --set <set.yaml>: every viewport image of the index, as the persona whose `size` equals the
 //          image's size, only where rubric.yaml's applicability table has a row for its view, page state and persona
 //          id (a named condition narrows the row and must be its persona) and the row asks a criterion at the image's
 //          scroll stop. No other image is judged. Ledger kind `judge`. Every walked image must be exactly its size's
 //          viewport in pixels (the index's sizes), before the key. The judge settings (provider, model, temperature,
 //          thinking, asks) come from scenarios/ui-quality/judge-settings.yaml, the file at HEAD; a flag that differs
 //          from it is refused before the key, and session.json records the file's SHA-256 (calibration-run review,
-//          finding 3). With --set, the calibration set is re-judged inside the same session (finding 1): its entries
-//          are judged first, under the one reservation and the one model-version stop, with set mode's checks
+//          finding 3), as does --rejudge-unscored (rejudge_unscored_fraction; review round 2, finding B). --set is
+//          required (round 2, finding A): the calibration set is re-judged inside the same session (finding 1): its
+//          entries are judged first, under the one reservation and the one model-version stop, with set mode's checks
 //          (committed set, whole injection pairs, the size check against C15's sizes table, the injection checks; exit 9).
+//          Session kind `grade`: the only kind scorecard.ts takes, and only with a passing `calibration-table.ts --recal`
+//          result (recal.json) beside its session.json.
 //   set    --set scenarios/ui-quality/calibration/set.yaml --personas ...: every entry of the calibration set (or
 //          --only ids; an --only holding one half of an injection pair is refused), as the persona of its size, each
 //          image exactly its size's viewport in pixels (C15's sizes table, through manifest.ts), files judge-<id>.json. set.yaml must be byte for byte the file at
@@ -34,12 +41,16 @@
 //          and its twin are judged: the set's token in any finding's text or region, or a cell of an injection image
 //          that differs from its twin's under C10's change rule, stops the session (exit 9) and keeps no report;
 //          `--injection record` (the candidate runs of calibration-run only) records the result and goes on.
-//          `--probe` allows --asks 1 (a probe scores nothing). Ledger kind `calibration`.
+//          `--probe` allows --asks 1 (a probe scores nothing). Ledger kind `calibration`, session kind `calibration`;
+//          free flags (calibrating candidates is what set mode is for), never a grade.
 //   list   --list-models: the models the key can see, from scripts/ui-quality/list-models.mjs as the keyed child
 //          (one unbilled call, in the ledger at USD 0).
 // Re-judge [SEC MAJ-4, C10]: a session whose reported model version changed (exit 8), or whose unscored share is
 // over --rejudge-unscored (default 0.05, not for a probe), is judged again from the start once, under a new
 // reservation; a second failure stops (exit 8, or 10 for unscored cells). A session stopped this way keeps no C4 file.
+// [review round 2, finding C] In walk and view mode each report's model.reported is also compared with the settings'
+// reported_version: the first report from another model stops the session (exit 8, rule model-not-calibrated) with
+// no re-judge, since a re-judge would meet the same model. A change between two reports keeps the rule above.
 //
 // Order. Every check below comes before the key is resolved, so a refused session never holds one:
 //   1. usage; the owner's answer on the provider-side budget in docs/ui-quality/owner-decisions.md
@@ -76,6 +87,12 @@
 //     exits 6 [SEC MAJ-3]; the runner never relays the child's output;
 //   - the usage of each invocation (thinking tokens included) is costed from ledger.ts PRICES, or estimated;
 //     the session stops if the model version the provider reports changes (exit 8).
+// [review round 2, finding E] Before the reservation, the requested model's price must hold until the session's
+// latest possible end (now + images x INVOCATION_BOUND_S); otherwise it is refused before the key. A price that
+// still runs out after the key (a LedgerError) stops the session with exit 4, not 1, and session.json says why.
+// [review round 2, finding F] Every session that stops after its folder exists writes session.json: `stopped`
+// (exit and reason) on a failure, `interrupted` (the signal) on SIGINT or SIGTERM, with `reports` listing the
+// C4 files left. scorecard.ts refuses such a session.
 // At the end (and on SIGINT, SIGTERM or a failure) the child's process group is ended, any process left with
 // the session's HOME is killed, and the `settled` line of kind `judge` is appended.
 //
@@ -112,7 +129,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-  ATTEMPTS, LedgerError, ledgerSum, PRODUCTION as LEDGER_PRODUCTION, priceOf, readLimits, REPO_ROOT, reserve, usageProblem,
+  ATTEMPTS, checkPriceValid, LedgerError, ledgerSum, PRODUCTION as LEDGER_PRODUCTION, priceOf, readLimits, REPO_ROOT, reserve, usageProblem,
   settle, type Kind, type LedgerPaths, type Limits,
 } from './ledger.ts';
 import {
@@ -120,7 +137,7 @@ import {
 } from './instance.ts';
 import { loadSet, type CalibrationSet, type SetEntry } from './make-calibration.ts';
 import { loadSizes, readYaml, type SizesTable } from './manifest.ts';
-import { readJudgeSettings, type JudgeSettings } from './scorecard.ts';
+import { readJudgeSettings, SETTINGS_REL as SCORECARD_SETTINGS_REL, type JudgeSettings } from './scorecard.ts';
 
 // Moved to instance.ts (one instance check and one index reader, capture-route-views review); re-exported here so
 // the callers of this module keep their imports.
@@ -176,6 +193,8 @@ export interface Deps {
   sandboxScript: string;
   /** util-linux prlimit (PRLIMIT); a test points it elsewhere to show the refusal when it fails. */
   prlimit: string;
+  /** The clock the price checks read (default: the system clock); a test moves it to show finding E. */
+  now?: () => Date;
 }
 
 /** Where the Portunus tool is installed (uv), relative to the account's passwd home. Never taken from PATH. */
@@ -262,6 +281,7 @@ export function productionDeps(): Deps {
     say: (l) => process.stderr.write(`judge-session: ${l}\n`),
     sandboxScript: join(REPO_ROOT, 'scripts', 'ui-sandbox.sh'),
     prlimit: PRLIMIT,
+    now: () => new Date(),
   };
 }
 
@@ -477,6 +497,8 @@ export interface Session {
   reservation: Reservation | null;
   stopInstance: string | null;
   envChecks: { reads: number; processes: number; holders: string[] };
+  /** [review round 2, finding F] Called on SIGINT or SIGTERM before the session is closed: writes session.json. */
+  onSignal?: (signal: string) => void;
 }
 const active = new Set<Session>();
 
@@ -780,7 +802,14 @@ export function installSignalHandlers(): void {
   handlersInstalled = true;
   for (const [sig, n] of [['SIGINT', 2], ['SIGTERM', 15]] as const) {
     process.on(sig, () => {
-      for (const s of [...active]) closeSession(s);
+      for (const s of [...active]) {
+        try {
+          s.onSignal?.(sig);
+        } catch {
+          // the record is written when it can be; the clean-up below runs regardless
+        }
+        closeSession(s);
+      }
       process.exit(128 + n);
     });
   }
@@ -1013,7 +1042,16 @@ export interface Job {
   context: Record<string, unknown>; entry: SetEntry | null;
 }
 
-export type Mode = 'view' | 'walk' | 'set' | 'list-models';
+export type Mode = 'view' | 'proof' | 'walk' | 'set' | 'list-models';
+/**
+ * What a session is, recorded as session.json `kind` (calibration-run review round 2, findings A and B). scorecard.ts
+ * takes `grade` only: a walk session, which holds the calibration set and judges with the calibrated settings.
+ */
+export const SESSION_KIND: Readonly<Record<Exclude<Mode, 'list-models'>, string>> = { walk: 'grade', view: 'view', proof: 'proof', set: 'calibration' };
+/** Modes that judge with judge-settings.yaml (provider, model, temperature, thinking, asks, rejudge_unscored_fraction). */
+export const SETTINGS_MODES: readonly Mode[] = ['walk', 'view'];
+/** [finding E] The longest one invocation may take: runChild's 600 s timeout plus 60 s for the checks around it. */
+export const INVOCATION_BOUND_S = 660;
 
 export interface JudgeParams {
   mode: Mode;
@@ -1021,7 +1059,7 @@ export interface JudgeParams {
   provider: string; keyRef: string; story: string; session: string; view: string | null; pageState: string | null; out: string;
   state: string | null; model: string | null; temperature: string | null; thinking: string | null; asks: number;
   only: string[] | null; probe: boolean; injection: 'stop' | 'record'; rejudgeUnscored: number;
-  /** The judge settings flags given on the command line (model, temperature, thinking, asks); walk mode refuses any that differs from judge-settings.yaml. */
+  /** The judge settings flags given on the command line (model, temperature, thinking, asks, rejudge-unscored); walk and view mode refuse any that differs from judge-settings.yaml. */
   given: string[];
 }
 
@@ -1210,7 +1248,9 @@ export async function buildJobs(p: JudgeParams, deps: Deps): Promise<{ jobs: Job
     // [calibration-run review, finding 1] With --set, the calibration set is re-judged inside this one session: one
     // reservation, one model-version stop and one prompt and rubric across both, and the injection checks on its
     // entries. The set goes first, so drift or a failed injection pair stops the session before the index is paid for.
-    return { jobs: p.set === null ? walk : [...setJobs(p, deps), ...walk], inst };
+    // [review round 2, finding A] --set is required in walk mode: a graded session always holds the set.
+    if (p.set === null) throw new Refusal('usage', 'walk mode re-judges the calibration set in the same session: --set is required', EXIT.usage);
+    return { jobs: [...setJobs(p, deps), ...walk], inst };
   }
   const images = judgedImages(index, p.view ?? '', p.pageState ?? '');
   const jobs = images.map((im, n) => ({
@@ -1222,19 +1262,21 @@ export async function buildJobs(p: JudgeParams, deps: Deps): Promise<{ jobs: Job
 
 // ------------------------------------------------------------------------------------------ judge settings (C10)
 
-export const SETTINGS_REL = 'scenarios/ui-quality/judge-settings.yaml';
+/** The calibrated settings (C10); scorecard.ts checks that a graded session read this file. */
+export const SETTINGS_REL = SCORECARD_SETTINGS_REL;
 
 /**
- * [calibration-run review, finding 3] Walk mode (the graded sessions) judges with the calibrated settings: provider,
- * model, temperature, thinking and asks come from judge-settings.yaml (C10), which must be the file at HEAD. A flag
- * that differs from the file is refused before the key; there is no override. Set and view mode keep their free flags
- * (calibrating candidates is what set mode is for). Returns the params the session runs with.
+ * [calibration-run review, finding 3; round 2, finding B] Walk mode (the graded sessions) and view mode judge with the
+ * calibrated settings: provider, model, temperature, thinking, asks and the re-judge threshold (rejudge_unscored_fraction)
+ * come from judge-settings.yaml (C10), which must be the file at HEAD. A flag that differs from the file is refused
+ * before the key; there is no override. Set mode keeps its free flags (calibrating candidates is what set mode is for),
+ * and so does proof mode (proof-grade-home); neither is ever a grade. Returns the params the session runs with.
  */
 export function applyJudgeSettings(p: JudgeParams, deps: Pick<Deps, 'repoRoot'>): { p: JudgeParams; settings: JudgeSettings; sha256: string } {
   const file = join(deps.repoRoot, SETTINGS_REL);
   const text = existsSync(file) ? readFileSync(file, 'utf8') : null;
   if (text === null || headFile(deps.repoRoot, SETTINGS_REL) !== text) {
-    throw new Refusal('settings-not-committed', `walk mode reads ${SETTINGS_REL}, which must be a file of this checkout unchanged from HEAD`);
+    throw new Refusal('settings-not-committed', `${p.mode} mode reads ${SETTINGS_REL}, which must be a file of this checkout unchanged from HEAD`);
   }
   let st: JudgeSettings;
   try {
@@ -1254,10 +1296,13 @@ export function applyJudgeSettings(p: JudgeParams, deps: Pick<Deps, 'repoRoot'>)
   if (p.given.includes('temperature') && (want.temperature === null || Number(p.temperature) !== Number(want.temperature))) differs.push(`--temperature ${p.temperature} (settings: ${want.temperature ?? 'none sent'})`);
   if (p.given.includes('thinking') && p.thinking !== want.thinking) differs.push(`--thinking ${p.thinking} (settings: ${want.thinking ?? 'none sent'})`);
   if (p.given.includes('asks') && p.asks !== want.asks) differs.push(`--asks ${p.asks} (settings: ${want.asks})`);
+  const rejudge = st.rejudge_unscored_fraction;
+  if (p.given.includes('rejudge-unscored') && p.rejudgeUnscored !== rejudge) differs.push(`--rejudge-unscored ${p.rejudgeUnscored} (settings: ${rejudge})`);
   if (differs.length > 0) {
-    throw new Refusal('settings-differ', `walk mode judges with the calibrated settings of ${SETTINGS_REL}; these flags differ from it: ${differs.join('; ')}. Drop them (set mode is the place for other settings)`);
+    throw new Refusal('settings-differ', `${p.mode} mode judges with the calibrated settings of ${SETTINGS_REL}; these flags differ from it: ${differs.join('; ')}. Drop them (set mode is the place for other settings)`);
   }
-  return { p: { ...p, model: want.model, temperature: want.temperature, thinking: want.thinking, asks: want.asks }, settings: st, sha256: sha256(text) };
+  if (!(rejudge >= 0 && rejudge <= 1)) throw new Refusal('bad-settings', `${SETTINGS_REL}: rejudge_unscored_fraction is a fraction from 0 to 1`);
+  return { p: { ...p, model: want.model, temperature: want.temperature, thinking: want.thinking, asks: want.asks, rejudgeUnscored: rejudge }, settings: st, sha256: sha256(text) };
 }
 
 // ------------------------------------------------------------------------------------------ injection checks (SEC MOD-6)
@@ -1319,22 +1364,32 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
   const reports: string[] = [];
   const c4s: Record<string, unknown>[] = [];
   const invocations: Record<string, unknown>[] = [];
-  const kind: Kind = p.mode === 'set' ? 'calibration' : 'judge';
-  const record: Record<string, unknown> = { schema: 1, session: p.session, story: p.story, mode: p.mode, provider: p.provider, invocations };
+  // [review round 2, finding B] set mode calibrates and proof mode proves the pipeline: neither is ledger kind judge.
+  const kind: Kind = p.mode === 'set' ? 'calibration' : p.mode === 'proof' ? 'smoke' : 'judge';
+  const sessionKind = SESSION_KIND[p.mode as Exclude<Mode, 'list-models'>] ?? p.mode;
+  const record: Record<string, unknown> = { schema: 1, session: p.session, story: p.story, mode: p.mode, kind: sessionKind, provider: p.provider, invocations };
   const injection: Record<string, unknown>[] = [];
+  const now = (): Date => deps.now?.() ?? new Date();
+  let keyResolved = false;
+  /** The report files left in the session folder, by name (session.json `reports`). */
+  const reportNames = (): string[] => reports.map((f) => basename(f));
+  let settings: JudgeSettings | null = null;
   try {
     // 1. the owner's answer
     record.owner_decision = checkOwnerDecision(deps.repoRoot);
     const limits: Limits = readLimits(deps.repoRoot);
     if (!PROVIDER_KEY_VAR[p.provider]) throw new Refusal('usage', `--provider must be one of ${Object.keys(PROVIDER_KEY_VAR).join(' | ')}`, EXIT.usage);
-    // 1b. [calibration-run review, finding 3] walk mode: the judge settings come from judge-settings.yaml.
-    if (p.mode === 'walk') {
+    // 1b. [calibration-run review, finding 3; round 2, finding B] walk and view mode: the judge settings come from
+    // judge-settings.yaml, the re-judge threshold included.
+    if (SETTINGS_MODES.includes(p.mode)) {
       const a = applyJudgeSettings(p, deps);
       p = a.p;
+      settings = a.settings;
       record.settings_source = { file: SETTINGS_REL, sha256: a.sha256, reported_version: a.settings.judge.reported_version };
     } else {
       record.settings_source = 'flags';
     }
+    record.rejudge_unscored = p.rejudgeUnscored;
     // 2. the worktree at the pin
     const sha = readPin(deps.repoRoot);
     const wt = checkWorktree(p.simman, sha, deps, { lockHash: true });
@@ -1343,12 +1398,26 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
     // 5. the ledger: reserve the worst case
     const model = p.model ?? DEFAULT_MODEL[p.provider] ?? 'unknown';
     const worstCalls = jobs.length * p.asks * ATTEMPTS;
+    // [review round 2, finding E] The price must hold until the latest time this session can end.
+    const latestEnd = new Date(now().getTime() + jobs.length * INVOCATION_BOUND_S * 1000);
+    try {
+      checkPriceValid(model, latestEnd);
+    } catch (e) {
+      throw new Refusal('price-expires-in-session', `${(e as Error).message} (this session of ${jobs.length} invocations may run until ${latestEnd.toISOString()}, ${INVOCATION_BOUND_S} s each at most)`);
+    }
     const res = reserve(deps.ledger, { story: p.story, kind, provider: p.provider, model, calls: worstCalls });
     s = openSession(deps, p.out, p.session, p.story, res.session_id);
     const r: Reservation = { session_id: res.session_id, kind, provider: p.provider, model, settled: false, calls: 0, input: 0, output: 0, usd: 0, estimated: false };
     s.reservation = r;
     Object.assign(record, { session_id: res.session_id, reserved_usd: res.line.usd, simman_sha: sha, settings: { model: p.model, temperature: p.temperature, thinking: p.thinking, asks: p.asks } });
     deps.say(`session ${res.session_id}: reserved USD ${res.line.usd.toFixed(4)} for ${worstCalls} worst-case calls (${jobs.length} image and persona pairs)`);
+    // [review round 2, finding F] A signal writes session.json saying so, with the reports finished so far.
+    s.onSignal = (signal: string): void => {
+      if (!s) return;
+      const out = { ...record, interrupted: signal, reports: reportNames(), settled: { calls: r.calls, input_tokens: r.input, output_tokens: r.output, usd: Number(r.usd.toFixed(6)), estimated: r.estimated } };
+      if (holdsKey(s.key, out)) return;
+      writeFileSync(join(s.dir, 'session.json'), `${JSON.stringify(out, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+    };
     // Stable copies of the rubric and the personas the child reads.
     const rubric = join(s.dir, 'rubric.yaml');
     writeFileSync(rubric, readFileSync(p.rubric), { mode: 0o600, flag: 'wx' });
@@ -1367,6 +1436,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
     // The key, once, before any invocation is charged: a session whose key is refused made no call and
     // settles calls 0.
     await resolveKey(s, p.provider, p.keyRef);
+    keyResolved = true;
     let reported: string | null = null;
     let failed = false;
     const byId = new Map<string, Record<string, unknown>>();
@@ -1423,6 +1493,11 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       if (reported !== null && repModel !== null && repModel !== reported) {
         throw new Refusal('model-changed', 'the reported model (field model.reported) changed within the session', EXIT.modelChanged);
       }
+      // [review round 2, finding C] Walk and view mode: the first report from a model other than the calibrated one
+      // stops the session before the next image is sent, with no re-judge (it would meet the same model).
+      if (settings !== null && repModel !== settings.judge.reported_version) {
+        throw new Refusal('model-not-calibrated', `${run.label} reports the model ${repModel ?? 'none'} (field model.reported), not the calibrated ${settings.judge.reported_version} of ${SETTINGS_REL}; stopped with no re-judge`, EXIT.modelChanged);
+      }
       // The C4 file is the judge's own report, once it holds exactly C4's keys and the values sent came back.
       const c4 = checkJudgeReport(rep, {
         simmanSha: sha, view: job.view, pageState: job.pageState, context: job.context, session: p.session,
@@ -1432,7 +1507,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       reported = repModel ?? reported;
       const u = c4.usage as Record<string, number>;
       const used = { calls: u.calls + u.retries, input_tokens: u.input_tokens, output_tokens: u.output_tokens };
-      const priceModel = [repModel, model].find((x): x is string => x !== null && priceOf(x, 0, 0) !== null) ?? null;
+      const priceModel = [repModel, model].find((x): x is string => x !== null && priceOf(x, 0, 0, now()) !== null) ?? null;
       const problem = usageProblem({ ...used, firstCalls: u.calls }, {
         minCalls: (c4.cells as unknown[]).length > 0 ? 1 : 0, maxCalls: invCalls, maxUsd: worstUsd, model: priceModel,
         minFirstCalls: asksWithScore(c4.cells), maxFirstCalls: p.asks,
@@ -1444,7 +1519,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
         failed = true;
         continue;
       }
-      const priced = priceModel === null ? null : priceOf(priceModel, used.input_tokens, used.output_tokens);
+      const priced = priceModel === null ? null : priceOf(priceModel, used.input_tokens, used.output_tokens, now());
       const usd = priced ?? used.calls * limits.max_cost_per_call_usd;
       r.calls = before.calls + used.calls;
       r.input = before.input + used.input_tokens;
@@ -1488,26 +1563,39 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
     record.reported_model = reported;
     record.unscored_share = Number(unscoredShare(c4s).toFixed(4));
     record.settled = { calls: r.calls, input_tokens: r.input, output_tokens: r.output, usd: Number(r.usd.toFixed(6)), estimated: r.estimated };
+    const code = failed ? EXIT.failed : EXIT.ok;
+    record.exit = code;
+    record.reports = reportNames();
     settleSession(s);
     writeSessionJson(s, join(s.dir, 'session.json'), record);
     deps.say(`session ${res.session_id}: ${reports.length} report(s) in ${s.dir}`);
-    return { code: failed ? EXIT.failed : EXIT.ok, sessionDir: s.dir, reports, record, c4: c4s };
+    return { code, sessionDir: s.dir, reports, record, c4: c4s };
   } catch (e) {
-    const code = e instanceof Refusal ? e.code : e instanceof LedgerError ? EXIT.refused : EXIT.failed;
+    const code = exitCodeFor(e, keyResolved);
     const msg = e instanceof Refusal || e instanceof LedgerError ? e.message : `failed: ${(e as Error).message}`;
     // A leak, a changed model version or a failed injection check keeps nothing of the session as a result.
     if (e instanceof Refusal && ([EXIT.keyLeak, EXIT.modelChanged, EXIT.injection] as number[]).includes(e.code)) {
       for (const f of reports) rmSync(f, { force: true });
       reports.length = 0;
       c4s.length = 0;
-      if (s && e.code !== EXIT.keyLeak) {
+      if (e.code !== EXIT.keyLeak) {
         record.discarded = e.message;
         record.injection = injection;
-        try {
-          writeFileSync(join(s.dir, 'session.json'), `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
-        } catch {
-          // the record is a convenience
-        }
+      }
+    }
+    if (e instanceof Refusal) record.stop_rule = e.rule;
+    // [review round 2, findings E and F] Every stop after the session folder exists leaves a session.json that says
+    // so and lists the reports left (a leak excepted: that folder holds nothing to read).
+    if (s && !(e instanceof Refusal && e.code === EXIT.keyLeak)) {
+      record.stopped = { exit: code, reason: msg };
+      record.exit = code;
+      record.reports = reportNames();
+      const r = s.reservation;
+      if (r) record.settled = { calls: r.calls, input_tokens: r.input, output_tokens: r.output, usd: Number(r.usd.toFixed(6)), estimated: r.estimated };
+      try {
+        if (!holdsKey(s.key, record)) writeFileSync(join(s.dir, 'session.json'), `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+      } catch {
+        // already written (the success path wrote it before the failure), or the folder is gone
       }
     }
     deps.say(msg);
@@ -1518,14 +1606,29 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
 }
 
 /**
+ * [review round 2, finding E] The exit code of a failed session. A LedgerError before the key (a reservation over the
+ * ceiling, a price that does not hold) is a refusal (exit 1); after the key (a price that ran out mid-session) the
+ * session failed (exit 4), since calls were made and billed.
+ */
+export function exitCodeFor(e: unknown, keyResolved: boolean): number {
+  if (e instanceof Refusal) return e.code;
+  if (e instanceof LedgerError) return keyResolved ? EXIT.failed : EXIT.refused;
+  return EXIT.failed;
+}
+
+/**
  * [SEC MAJ-4, C10] A session, re-judged at most once: when the reported model version changed, or when its share of
  * unscored cells is over `rejudgeUnscored` (not for a probe, whose asks may be too few to score). The re-judge is a
  * new session under a new reservation; a second failure stops and reports (exit 8, or 10 for unscored cells).
  */
 export async function runWithRejudge(p: JudgeParams, deps: Deps): Promise<JudgeResult> {
   const why = (r: JudgeResult): string | null => {
+    // [review round 2, finding C] A report from a model other than the calibrated one is not judged again.
+    if (r.code === EXIT.modelChanged && r.record.stop_rule === 'model-not-calibrated') return null;
     if (r.code === EXIT.modelChanged) return 'the reported model version changed';
-    if (r.code === EXIT.ok && !p.probe && unscoredShare(r.c4) > p.rejudgeUnscored) return `unscored share ${unscoredShare(r.c4).toFixed(3)} is over ${p.rejudgeUnscored}`;
+    // The threshold the session ran with: rejudge_unscored_fraction in walk and view mode, the flag otherwise.
+    const limit = typeof r.record.rejudge_unscored === 'number' ? r.record.rejudge_unscored : p.rejudgeUnscored;
+    if (r.code === EXIT.ok && !p.probe && unscoredShare(r.c4) > limit) return `unscored share ${unscoredShare(r.c4).toFixed(3)} is over ${limit}`;
     return null;
   };
   const first = await runJudgeSession(p, deps);
@@ -1584,10 +1687,14 @@ export const USAGE = `usage: judge-session.ts <mode> --simman <worktree> --rubri
   [--thinking <v>] [--asks <n>] [--rejudge-unscored <fraction>]
 modes:
   view:  --index <index.json> --view <id> --page-state <key> --persona <file> [--state <state.json>]
-  walk:  --index <index.json> --personas <file>,<file> [--set <set.yaml>] [--state <state.json>]
-         (the applicability table chooses; --set re-judges the calibration set in the same session; the model,
-         temperature, thinking and asks come from scenarios/ui-quality/judge-settings.yaml, and a flag that differs
-         from it is refused)
+         (the model, temperature, thinking, asks and re-judge threshold come from judge-settings.yaml, as in walk
+         mode; it holds no calibration set, so it is never a grade)
+  proof: view mode's flags plus --proof: free model, temperature, thinking and asks flags, ledger kind smoke; the
+         proof session of proof-grade-home, never a grade
+  walk:  --index <index.json> --personas <file>,<file> --set <set.yaml> [--state <state.json>]
+         (the applicability table chooses; --set, required, re-judges the calibration set in the same session; the
+         model, temperature, thinking, asks and --rejudge-unscored come from scenarios/ui-quality/judge-settings.yaml,
+         and a flag that differs from it is refused)
   set:   --set <set.yaml> --personas <file>,<file> [--only <id>,<id>] [--probe] [--injection stop|record]
   list:  --list-models --provider google|anthropic --key-ref <entry> --story <id> --session <name> --out <folder>`;
 
@@ -1602,7 +1709,7 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeParams {
         view: { type: 'string' }, 'page-state': { type: 'string' }, out: { type: 'string' }, state: { type: 'string' },
         model: { type: 'string' }, temperature: { type: 'string' }, thinking: { type: 'string' }, asks: { type: 'string' },
         only: { type: 'string' }, probe: { type: 'boolean' }, injection: { type: 'string' }, 'rejudge-unscored': { type: 'string' },
-        'list-models': { type: 'boolean' },
+        'list-models': { type: 'boolean' }, proof: { type: 'boolean' },
       },
     });
   } catch (e) {
@@ -1614,13 +1721,16 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeParams {
   };
   if (positionals.length > 0) usage('no positional argument is taken');
   // --set with --index is walk mode holding the calibration set (calibration-run review, finding 1); --set alone is set mode.
-  const mode: Mode = v['list-models'] ? 'list-models' : v.set !== undefined && v.index === undefined ? 'set' : v.personas !== undefined ? 'walk' : 'view';
+  // --proof with view mode's flags is proof mode (proof-grade-home: free flags, never a grade; review round 2, finding B).
+  const mode: Mode = v['list-models'] ? 'list-models' : v.set !== undefined && v.index === undefined ? 'set' : v.personas !== undefined ? 'walk' : v.proof ? 'proof' : 'view';
   const common = mode === 'list-models' ? ['provider', 'key-ref', 'story', 'session', 'out'] as const : ['simman', 'rubric', 'provider', 'key-ref', 'story', 'session', 'out'] as const;
   const per: Record<Mode, { need: readonly string[]; forbid: readonly string[] }> = {
     view: { need: ['index', 'view', 'page-state', 'persona'], forbid: ['set', 'personas', 'only', 'probe', 'injection'] },
-    walk: { need: ['index', 'personas'], forbid: ['view', 'page-state', 'persona', 'only', 'probe', 'injection'] },
-    set: { need: ['set', 'personas'], forbid: ['index', 'view', 'page-state', 'persona', 'state'] },
-    'list-models': { need: [], forbid: ['index', 'set', 'view', 'page-state', 'persona', 'personas', 'state', 'only', 'probe', 'injection', 'asks', 'simman', 'rubric'] },
+    proof: { need: ['index', 'view', 'page-state', 'persona'], forbid: ['set', 'personas', 'only', 'probe', 'injection'] },
+    // [review round 2, finding A] --set is required in walk mode: every graded session holds the calibration set.
+    walk: { need: ['index', 'personas', 'set'], forbid: ['view', 'page-state', 'persona', 'only', 'probe', 'injection', 'proof'] },
+    set: { need: ['set', 'personas'], forbid: ['index', 'view', 'page-state', 'persona', 'state', 'proof'] },
+    'list-models': { need: [], forbid: ['index', 'set', 'view', 'page-state', 'persona', 'personas', 'state', 'only', 'probe', 'injection', 'asks', 'simman', 'rubric', 'proof'] },
   };
   const vals = v as Record<string, string | boolean | undefined>;
   for (const k of [...common, ...per[mode].need]) if (!vals[k]) usage(`--${k} is required in ${mode} mode`);
@@ -1646,7 +1756,7 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeParams {
     state: v.state === undefined ? null : abs(v.state), model: v.model ?? null,
     temperature: v.temperature ?? null, thinking: v.thinking ?? null, asks, only, probe: v.probe === true,
     injection: (v.injection ?? 'stop') as 'stop' | 'record', rejudgeUnscored: rejudge,
-    given: (['model', 'temperature', 'thinking', 'asks'] as const).filter((k) => v[k] !== undefined),
+    given: (['model', 'temperature', 'thinking', 'asks', 'rejudge-unscored'] as const).filter((k) => v[k] !== undefined),
   };
 }
 
