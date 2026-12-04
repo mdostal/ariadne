@@ -23,3 +23,23 @@ live_result:
   - "Tables recomputed from the stored C4 reports by calibration-table.ts and, independently, from the raw reports (medians from scores, counted findings from findings): every number in calibration.md matches."
   - "judge-settings.yaml read by the scorecard's strict reader; reference.json holds all 55 images; the chosen judge's row of calibration.md recomputed from reference.json."
   - "Ledger: host sum 11.476928 (under USD 100); this story 10.561212."
+review_fixes_1:
+  timestamp: "2026-12-04T16:45:00Z"
+  model_calls: none
+  commit_under_test: 1e6b478
+  new_tests_shown_failing_first: "each fix disabled in turn on the fixed tree: walk+set off -> 4 fail (the three finding-1 tests and the walk size test); size check off -> 2 fail; settings off -> 2 fail in calibration-run and 1 in scorecard; --only pairs off -> 1 fail; price validity off -> 1 fail; fixed files restored byte for byte (cmp) before the runs below"
+  real_images: "the 55 images of set.yaml (image_root /pantheon/scratch/ariadne/ui-quality/calibration) all pass checkImageSize"
+  commands:
+    - { cmd: "npm run typecheck", exit: 0 }
+    - { cmd: "npm --prefix ui run typecheck", exit: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-calibration-run.test.ts", exit: 0, pass: 34, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-calibration.test.ts", exit: 0, pass: 45, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-scorecard.test.ts", exit: 0, pass: 36, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-manifest.test.ts", exit: 0, pass: 57, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-scenario-lint.test.ts", exit: 0, pass: 12, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-capture.test.ts", exit: 0, pass: 38, fail: 0 }
+    - { cmd: "node --import tsx --test --test-name-pattern='judge|key|vision|ledger|price' test/ui-sandbox.test.ts", exit: 0, pass: 83, fail: 0 }
+    - { cmd: "calibration-table.ts --check docs/ui-quality/calibration.md (three sessions, Neon pilot)", exit: 0 }
+    - { cmd: "scripts/env.sh node scripts/test-shard.mjs 1/3", load_1min_at_start: 13.07, exit: 0, pass: 466, fail: 0 }
+    - { cmd: "scripts/env.sh node scripts/test-shard.mjs 2/3", load_1min_at_start: 13.34, exit: 0, pass: 604, fail: 0 }
+    - { cmd: "scripts/env.sh node scripts/test-shard.mjs 3/3", load_1min_at_start: 6.32, exit: 1, pass: 660, fail: 0, note: "exit 1 only from check-tmp-spill: 15 /tmp/playwright-artifacts-* directories (e.g. -1pbEPc, -8G2tVO, -JY6rls) appeared during the run; the lane wrapper sets TMPDIR under /pantheon; known host problem; every test passed" }
