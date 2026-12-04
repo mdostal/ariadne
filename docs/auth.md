@@ -9,15 +9,18 @@ the port differs from PR #7.
 ## What can never happen
 
 - **No production sign-in.** Sign-in types only into a Clerk development instance: the app's own
-  publishable key must be `pk_test_` (whatever `publishableKeyPattern` says), the origin must be in
+  publishable key must be `pk_test_` (whatever `publishableKeyPattern` says) and decode to a
+  `<name>.clerk.accounts.dev` Frontend API host (any other host is refused), the origin must be in
   `role.signIn.allowedOrigins`, and the address must match `emailPattern` (default `\+clerk_test@`).
   All three are checked before anything is typed (`preflight` in `src/clerk.ts`); the origin and the
   address are checked before any request at all. Clerk accepts the fixed code `424242` for
   `+clerk_test` addresses on development instances only, so no password is ever stored.
 - **No write during a crawl.** A role with `signIn` must keep `safety.blockMutatingRequests: true`
-  (a config error otherwise). The only write a signed-in config should allow is Clerk's session-token
-  refresh, by URL (`mutatingAllowPatterns`). Convex mutations and actions go over a WebSocket; see
-  [WebSockets](#websockets-safetywebsocketblock).
+  (a config error otherwise). The only writes a signed-in config should allow are Clerk's session-token
+  refresh, by URL (`mutatingAllowPatterns`), and, on a development instance, clerk-js's environment
+  touch ([below](#the-environment-touch-allowenvironmenttouch)). Convex mutations and actions go over a
+  WebSocket; see [WebSockets](#websockets-safetywebsocketblock). The one write to the app itself is
+  sign-in's optional `tier` step (a dev override, below), never part of a crawl.
 - **No secret in a file or a log.** The development secret key (only needed to create a user past
   Clerk's bot check) is read from the environment of the one process that signs in, e.g.
   `portunus inject` or the Portunus MCP tool `portunus_resolve_exec`. It must be `sk_test_`; it is
@@ -25,7 +28,10 @@ the port differs from PR #7.
   under `$ARIADNE_HOME/auth/` (0700): a signed-in role's `storageState` anywhere else is a config
   error. Its content is never printed; `ariadne auth` prints its path only.
 - **No crawl signed out by accident.** A role with `signIn` whose storageState is missing stops
-  before the browser starts. A page with no signed-in user stops the session (below).
+  before the browser starts. A page with no signed-in user stops the session, and so does a page the
+  guard cannot verify (below): every recorded state says whether it was checked.
+- **No hang.** Every step of sign-in has a time limit, the whole sign-in ends within
+  `totalTimeoutMs`, and the queue bounds its call again while it holds the crawl lock (below).
 
 ## Config
 
@@ -47,9 +53,12 @@ the port differs from PR #7.
 config says so), `emailPattern` `\+clerk_test@`, `publishableKeyPattern` `^pk_test_`, `donePath`
 `^/(?!sign-(in|up))`, `after` `[]`, `tier` `null` (a dev tier override: `{ value, keyEnv, endpoint,
 header }`, the key from the environment), `timeoutMs` 60000 per step, `totalTimeoutMs` 300000 for the
-whole sign-in, `maxAgeSec` 21600 (the queue signs in again when the storageState is older), and
-`testingToken` `{ secretKeyEnv: "CLERK_SECRET_KEY", tokenEnv: "CLERK_TESTING_TOKEN" }`. An unknown
-key is a config error.
+whole sign-in, `maxAgeSec` 21600 (the queue signs in again when the storageState is older),
+`testingToken` `{ secretKeyEnv: "CLERK_SECRET_KEY", tokenEnv: "CLERK_TESTING_TOKEN" }`,
+`clerkLoadTimeoutMs` 15000 (how long the live guard waits for Clerk on a page) and `noClerkPaths` `[]`
+(regexes over the path of pages that legitimately carry no Clerk; see [the live guard](#the-live-guard)).
+An unknown key is a config error. `signInPath`, `signUpPath`, every `after[].goto` and
+`tier.endpoint` must be same-origin paths (`/x`, never `//host`, `https://…` or `/\host`).
 
 `role.orgGuard`: `forbiddenOrgIds` (organizations the crawl must never be in), `expectOrgId` (the
 one it must stay in; `null` = no active organization; omitted = the first one seen is pinned) and
@@ -90,9 +99,26 @@ It takes the crawl lock, then:
 Every write the browser refused while signing in is logged by method, origin and path (never a
 body), e.g. `blocked: POST https://<app>/api/session/start`. That shows what a new user's
 onboarding would have written. A failure leaves a 0600 screenshot next to the storageState
-(`<name>-failure.png`) and says where the browser was. Error text keeps only the first line of a
-Playwright error (its call log lists request URLs and headers) with Clerk's session-bearing query
-values cut (`redactAuthText`).
+(`<name>-failure.png`) and says where the browser was; a sign-in removes an old one when it starts.
+
+**Time limits.** A deadline of `totalTimeoutMs` starts before the first request. Every step (the key
+read, the testing token, the browser launch, each navigation and wait, the screenshot, the cleanup)
+races its own limit and the deadline; a sign-in that runs out stops at once, writes **no**
+storageState, and closes its browser within a bounded cleanup. The testing token request has its own
+`timeoutMs` and follows no redirect.
+
+**Redirects.** Requests the sign-in browser sends to the Frontend API with the testing token are
+made from Node without following redirects: a 3xx goes back to the browser as it is, and the
+browser's own hop checks judge where it points (a 307 that would replay the sign-in POST to another
+host sends that host nothing). The `tier` POST follows no redirect either, so its key header never
+reaches another URL.
+
+**Redaction.** Error text keeps only the first line of a Playwright error (its call log lists request
+URLs and headers). Everything the sign-in and the crawler log passes through `redactSecrets`
+(`src/clerk.ts`): the values of `__clerk*`, `__session*`, `__client*`, `__dev_session` and
+`_clerk_session_id` (query, hash or cookie), `#__clerk_db_jwt[…]`, `sess_…`, `dvb_…` and
+`sk_test_…`/`sk_live_…` ids, `Bearer …` tokens and JWTs. That includes the redirect URLs the crawler
+logs when it refuses a hop.
 
 ## The run queue
 
@@ -107,23 +133,46 @@ Before each chunk the worker, holding the crawl lock for the cycle, signs in aga
 storageState is missing or older than `maxAgeSec` (progress phase `sign-in`). The worker needs the
 secret key in its own environment only when a user must be created. A sign-in that fails fails the
 cycle and the job with `sign-in before the chunk failed: <reason>` (`invalid-config` when refused,
-else `internal`), within `totalTimeoutMs`.
+else `internal`), within `totalTimeoutMs`. The worker bounds the call again by `totalTimeoutMs` plus
+30 s while it holds the lock.
+
+A stop (SIGINT, SIGTERM, SIGHUP, a cancel) that is already due never starts a sign-in, and one that
+comes during it ends it within a quarter of a second: the sign-in browser leaves the signals to the
+worker (`handleSIGINT/SIGTERM/SIGHUP: false`), the worker aborts the sign-in and closes the browser,
+and the job goes back to `queued` with no storageState written, as for any stop of the worker.
+
+A chunk that stops `signed out:` (including `signed out: unverified:`) drops the stale storageState so
+the next cycle signs in first. When there is no next cycle (`--repeat once`, or the job's last chunk),
+the job fails `internal` instead of ending `done`: what it crawled stopped signed out.
 
 ## The live guard
 
 At the end of every settle, before anything of the page is recorded, the crawler reads
-`window.Clerk` (user, organization, publishable key). A violation stops the session resumably
-(status `interrupted`) with one of these stop reasons:
+`window.Clerk` (loaded, user, organization, publishable key) and whether a Clerk development prompt
+covers the page. Clerk loads after the page, so the read is repeated (each read bounded) until Clerk
+has loaded, for at most `role.signIn.clerkLoadTimeoutMs` (15 s). A violation stops the session
+resumably (status `interrupted`) with one of these stop reasons:
 
 | stopReason | When | Queue |
 |---|---|---|
-| `signed out: no signed-in user on the page ...` | the session ended (expired, signed out) | the worker removes the stale storageState; the next cycle signs in first. Signed out again in a chunk that began with a fresh sign-in fails the job. |
+| `signed out: no signed-in user on the page ...` | the session ended (expired, signed out) | the worker removes the stale storageState; the next cycle signs in first. Signed out again in a chunk that began with a fresh sign-in fails the job, and so does any signed-out stop with no next cycle. |
+| `signed out: unverified: no Clerk on the page within N s ...` / `... Clerk did not finish loading ...` / `... the Clerk state could not be read ...` | the guard could not check the page | as signed out |
 | `org guard: active organization ... is forbidden` / `... expected ...` | a forbidden or unexpected organization | the job fails (`internal`): never resumed into the wrong org |
 | `blocked: the page's Clerk key ... is not the development key ...` | the page uses another Clerk instance than the one whose handshake was allowed | the job fails (`invalid-config`) |
+| `blocked: a Clerk development prompt covers the page ("Organizations feature required") ...` | clerk-js shows a development-instance prompt over the app (see [the environment touch](#the-environment-touch-allowenvironmenttouch)) | the job fails (`invalid-config`): it would happen again |
 
-A manual `ariadne crawl` exits 1 on any of them. The snapshot records `signIn` (address and
-storageState time), `clerk` and `orgGuard` (checks made, organizations seen); see
-[graph-schema](graph-schema.md#snapshot).
+A page that legitimately has no Clerk at all (a static legal page, say) is named in
+`role.signIn.noClerkPaths`; there the guard waits 2 s for Clerk, and a page that still has neither
+`window.Clerk` nor a clerk-js script is recorded **unchecked**. Everywhere else an unverifiable page
+stops the session, and a state can never be recorded without a check.
+
+Every state of a guarded crawl carries `authCheck` (`{ checked, signedIn, org, note? }`), and the
+snapshot's `orgGuard` counts `checks`, `statesChecked`, `statesUnchecked`, `states`, `noClerk` and
+`unverified`. The run summary says it in one line:
+`auth guard: 41 checks this snapshot; 31 of 31 states recorded with a check`.
+
+A manual `ariadne crawl` exits 1 on any of the stops. The snapshot records `signIn` (address and
+storageState time), `clerk` and `orgGuard`; see [graph-schema](graph-schema.md#snapshot).
 
 ## The dev-browser handshake (`safety.clerkDevHandshake`)
 
@@ -138,7 +187,32 @@ No usable key (none, two, a `pk_live_` one) stops the session with `blocked: saf
 ...` before the browser loads anything. Without the setting the crawler is as on dev (off-origin hops
 are followed and recorded as left-app).
 
-The same rule applies in the probe browser and in sign-in.
+The `redirect_url` must carry no user info, and when the hop starts from a page, it must lead back to
+that page's own origin and path. The same rule applies in the probe browser and in sign-in.
+
+A Frontend API host that is not `<name>.clerk.accounts.dev` is refused everywhere. The fake Clerk app
+of the tests serves its Frontend API on loopback; only `ARIADNE_TEST_CLERK_LOOPBACK=1` (set by that
+fixture, never by a config) lets a `pk_test_` key decode to `127.0.0.1:<port>`.
+
+### The environment touch (`allowEnvironmentTouch`)
+
+clerk-js v5 on a development instance starts with
+`POST https://<frontend API>/v1/environment?…&_method=PATCH` (it "touches" the environment). The
+crawler refuses that write by default; clerk-js then falls back to a default environment in which
+Organizations is off, and shows its development prompt "Organizations feature required" over every
+page of an app that uses organizations (seen live on 2026-12-04). The live guard stops on that prompt
+(`blocked:`), so a crawl never records it as the app.
+
+`safety.clerkDevHandshake: { "keyPaths": [...], "allowEnvironmentTouch": true }` allows exactly that
+request, and only when all of these hold: the app's key is `pk_test_` (a development instance); the
+request is a `POST` to the origin the key decodes to; the path is exactly `/v1/environment`; the query
+has exactly one `_method`, equal to `PATCH`; no user info or fragment. It does not match a GET, another
+host (another instance, `api.clerk.com`), `/v1/environment/x`, `/v1/client/...`, `_method=DELETE`, two
+`_method` values, or anything at all on a `pk_live_` instance. It changes nothing the app shows: it
+records the instance's last-active time.
+
+The prompt itself offers "Enable Organizations", which would change the shared development instance:
+the flayr configs keep it risky (mapped, never pressed) whatever this setting says.
 
 ## WebSockets (`safety.webSocketBlock`)
 
@@ -151,8 +225,19 @@ queries, so a rule can name a socket to keep:
 
 A matching socket is never connected by the browser: the crawler opens it itself from Node (wss on
 port 443 to public addresses only) and relays it. Server frames reach the page; a page frame reaches
-the server only when it is JSON text that matches no rule `message`, checked both as sent and as
-re-serialised (so `Mutation` is caught). Binary frames and non-JSON frames are dropped. Each
-drop is logged by type and function path only (`ws: dropped Mutation posts:create on ...`) and
-counted in `stats.blockedRequests` and `snapshot.webSockets`. The default `[]` keeps dev's behaviour
-and the config hash.
+the server only when it is one JSON object whose string `type` is in the rule's `allowTypes` (an
+allow-list: Convex's `Connect`, `ModifyQuerySet`, `Authenticate` and `Event`; never `Mutation` or
+`Action`). Binary frames, non-JSON text, arrays, batches and objects without a string `type` are
+dropped. Each drop is logged by type and function path only (`ws: dropped Mutation posts:create on
+...`) and counted in `stats.blockedRequests` and `snapshot.webSockets`. The default `[]` keeps dev's
+behaviour and the config hash.
+
+The relay's Node side:
+
+- connects to the address it checked (the DNS answer is pinned for the connection, so a second lookup
+  cannot point it elsewhere), and keeps the `Host` header;
+- gives up after 10 s without a connection (close 1011, `relay connect timeout`), and holds at most
+  256 frames or 1 MB sent before the upstream is open (close 1011, `relay buffer full`);
+- is closed when its page navigates to a new document or closes, when the browser context closes or
+  the browser goes away (killed included), and at the end of the session. The log says so:
+  `ws: 1 relayed socket(s) closed (the page navigated to a new document)`.

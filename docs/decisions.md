@@ -120,7 +120,7 @@ dropped by the black hole, which any local process can reach, so its connections
 
 | Request kind | How it is closed |
 | --- | --- |
-| WebSocket from a page frame (any frame, about:blank too) | `context.routeWebSocket` closes it (1008) before it connects: nothing leaves the browser. No allowlist in Epic 1. D16: a socket whose URL matches a `safety.webSocketBlock` rule is still never connected by the browser; the crawler opens it from Node (wss, port 443, public addresses only) and relays only JSON frames that match none of the rule's `message`. |
+| WebSocket from a page frame (any frame, about:blank too) | `context.routeWebSocket` closes it (1008) before it connects: nothing leaves the browser. No allowlist in Epic 1. D16: a socket whose URL matches a `safety.webSocketBlock` rule is still never connected by the browser; the crawler opens it from Node (wss, port 443, public addresses only, to the address it checked) and relays only page frames that are one JSON object whose string `type` is in the rule's `allowTypes`; the Node side closes with the page's document, the page, the context and the session. |
 | WebSocket from anywhere else (dedicated worker, `WebSocketStream`) | Launch flags send every `ws://` and `wss://` connection to a SOCKS "proxy" on 127.0.0.1 that the crawler owns and that drops each connection unread (`--proxy-server=http=direct://;https=127.0.0.1:<tunnel>;socks=socks5://127.0.0.1:<black hole>`, `--proxy-bypass-list=<-loopback>`; Chromium picks the SOCKS entry for WebSocket URLs before the https one). |
 | WebTransport, from any context (page, dedicated, nested, blob: and data: workers) | The same flags send every https connection through a CONNECT tunnel on 127.0.0.1 that the crawler owns; it pipes bytes unread (TLS stays end to end), and the route layer and CDP sessions see https requests as before. Chromium's WebTransport client refuses to connect unless its proxy resolution is DIRECT, so every WebTransport session fails with `net::ERR_TUNNEL_CONNECTION_FAILED` before a single packet (tested: a worker's session to the fixture's UDP listener sends 0 datagrams, 5 to 15 without the tunnel). This holds in every worker, which an init script cannot reach. Rejected: `--disable-quic`, `--disable-features=WebTransport` and `--disable-blink-features=WebTransport` leave it working; stubbing it per worker through CDP auto-attach loses the race, because Playwright resumes each worker (`Runtime.runIfWaitingForDebugger` from any client releases it) and an http(s) worker's target only attaches after its script has loaded. The init script still removes the constructor from windows. |
 | Anything Playwright passes on unrouted: unload keepalives (`sendBeacon`, keepalive `fetch`) from any frame or worker, SharedWorker requests, a GET sub-resource's redirect hops | A browser-wide CDP Fetch session (`newBrowserCDPSession`, request stage, every target) applies the request-stage rule (`requestBlock`: egress, `blockRequestPatterns`, the mutating block) to every request and every redirect hop. A routed request gets the same verdict from both layers and is counted once, by whichever refuses it; robots.txt stays with the route layer and the page's response-stage session (D11). |
@@ -1903,6 +1903,28 @@ its design did not fit the dev crawler, the port chose:
   Also not ported: the production ticket sign-in, `ariadne diff`, the signed-in report and
   `recrawl-signed-in.sh`.
 
+Review of the port (2026-12-04, `signed-in-review.md`), and the first live sessions on the pin:
+
+- **A page the guard cannot check is not recorded.** The guard waits (bounded) for Clerk to load, and
+  a page where it cannot read a signed-in user stops the session with `signed out: unverified: ...`,
+  handled as signed out by the queue. Only pages named in `role.signIn.noClerkPaths` may be recorded
+  without a check. Each state carries `authCheck`, and the snapshot counts checked states against all
+  states. Under `--repeat once` (or on a job's last chunk) a signed-out stop fails the job: no further
+  cycle can sign in again, and a `done` job must not hide it.
+- **The relay is an allow-list of frame types** (`allowTypes`, replacing `message`): a deny pattern
+  over JSON text missed equivalent spellings. Its upstream sockets close with the page's document,
+  the page, the context, the browser and the session; it connects to the checked address, gives up
+  after 10 s and buffers at most 256 frames or 1 MB.
+- **Everything sign-in adds is bounded** with the hang fix's helpers, and the queue bounds its call
+  while it holds the crawl lock. A stop during sign-in puts the job back to `queued`.
+- **No redirect is followed in Node** for the testing-token route or the tier write.
+- **clerk-js's environment touch is a second allowed write, opt-in** (`clerkDevHandshake.allowEnvironmentTouch`).
+  Refusing it made clerk-js fall back to a default environment with Organizations off and cover every
+  page with a development prompt. It is matched narrowly (POST, the decoded development host,
+  `/v1/environment`, `_method=PATCH` only), and the guard now stops on any such prompt (`blocked:`).
+- **Hosts are strict:** the Frontend API must be `*.clerk.accounts.dev` (loopback only behind a
+  test-only switch), and every sign-in path, `after.goto` and `tier.endpoint` must be a same-origin path.
+
 ## D17. Pinned previews (2026-12-03)
 
 A crawl of a moving development deployment mixes builds (t-044). D17 adds pins: a record of one
@@ -1913,10 +1935,13 @@ that names it.
 - **One place names the deployment.** A pinned config has no `startUrl`. `loadConfig` sets it from
   the pin, adds the pin's origin to `role.signIn.allowedOrigins`, and forces
   `queue.appVersionChange: "refuse"`. A literal start URL or `"warn"` next to a pin is a config error.
-  `ARIADNE_PIN_URL` and `ARIADNE_PIN` override the URL and the record without editing JSON.
+  `ARIADNE_PIN` picks another record; `ARIADNE_PIN_URL` may only repeat the URL a record holds (review
+  of 2026-12-04: an unrecorded URL could be a production deployment).
 - **The host is checked against the config.** `pin.hostPattern` must match the pinned host, so a
-  wrong record or override cannot send the config, or its sign-in, to another project or to
-  production.
+  wrong record cannot send the config, or its sign-in, to another project. Vercel production
+  deployments have immutable URLs of the same shape, so the record must also be of a **Preview**
+  deployment (its GitHub deployment environment; `pin record` skips others). This protects the
+  signed-out config as well.
 - **Every snapshot cites the pin** (`snapshot.pin`). The `pin` block is out of `configHash`: the start
   URL it sets is in the hash, and the record's time is not what was crawled. A resume against a
   different pinned URL is refused.

@@ -2,7 +2,7 @@
   "target": "flayr",
   "pin": {
     "name": "flayr",
-    "path": "/",
+    "path": "/home",
     "hostPattern": "^social-engine-[a-z0-9-]+-firefly-events\\.vercel\\.app$"
   },
   "role": {
@@ -37,7 +37,7 @@
     "allowedOrigins": [],
     "blockMutatingRequests": true,
     "mutatingAllowPatterns": [
-      "^https://regular-ant-26\\.clerk\\.accounts\\.dev/v1/client/sessions/[^/]+/tokens(/[^/?]*)?(\\?|$)"
+      "^https://regular-ant-26\\.clerk\\.accounts\\.dev/v1/client/sessions/sess_[A-Za-z0-9]+/tokens(/[A-Za-z0-9_-]+)?(\\?(?!.*_method=)[^#]*)?$"
     ],
     "webSocketBlock": [
       {
@@ -53,7 +53,8 @@
     "clerkDevHandshake": {
       "keyPaths": [
         "/sign-in"
-      ]
+      ],
+      "allowEnvironmentTouch": true
     },
     "actionPatterns": [
       "\\bpost\\b",

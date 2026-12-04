@@ -108,7 +108,7 @@ unchanged and shown in the example above. Version 2 adds:
 | `pin` | `PinCitation`, optional | The pinned deployment the snapshot crawled (D17, [pinned-crawls.md](pinned-crawls.md)): `{ name, url, source: 'record' \| 'env', repo, pr, branch, commit, deploymentId, recordedAt }` (the last six `null` when the URL came from `ARIADNE_PIN_URL` and no record holds it). Absent on unpinned crawls. | D17 |
 | `signIn` | `{ email, storageStateAt }`, optional | The signed-in role's test address and the time its storageState was written (refreshed on resume). Never the session itself. Absent for roles without `role.signIn`. | D16 |
 | `clerk` | `{ frontendApi, keyUrl }`, optional | The Clerk development instance whose dev-browser handshake was allowed (`safety.clerkDevHandshake`): the Frontend API host and the page its key was read from. | D16 |
-| `orgGuard` | `{ expectOrgId?, forbiddenOrgIds, seen, checks }`, optional | The live Clerk guard: organizations seen (in order, `null` = none) and pages checked. Present once a signed-in or org-guarded crawl checked a page. | D16 |
+| `orgGuard` | `{ expectOrgId?, forbiddenOrgIds, seen, checks, noClerk?, unverified?, statesChecked?, statesUnchecked?, states? }`, optional | The live Clerk guard: organizations seen (in order, `null` = none) and pages checked (`checks`, this snapshot). `noClerk`: pages on `role.signIn.noClerkPaths` recorded without Clerk; `unverified`: pages the guard could not check (each stopped the session). At the end of the session, `statesChecked` / `statesUnchecked` / `states` count the graph's states by `authCheck.checked` (states of a snapshot from before the guard count unchecked). The optional fields are absent in older snapshots. Present once a signed-in or org-guarded crawl checked a page. | D16 |
 | `webSockets` | `{ closed, relayed, framesSent, framesDropped }`, optional | Page sockets closed or relayed and client frames sent on or dropped under `safety.webSocketBlock` rules. Present only when a config has a rule. | D16 |
 
 The five D16/D17 keys are in `graph.json` and `checkpoint.json` only, not in `graph.sqlite`: they
@@ -487,6 +487,7 @@ setting.
 | `styles` | `StyleSample \| null`: computed style values in use. | Epic 2 (5b) |
 | `contrastSamples` | `ContrastSample[] \| null`: text colour pairs to check for contrast. | Epic 2 (5a) |
 | `audits` | `StateAudits \| null`: accessibility engine results and contrast failures. | Epic 2 (5a) |
+| `authCheck` | Optional `{ checked, signedIn, org, note? }`: what the live Clerk guard saw on this state before it was recorded. `checked: true` with `signedIn` and the active `org` (`null` = none); `checked: false` only on a page of `role.signIn.noClerkPaths` without Clerk (`signedIn` and `org` null, `note` says why). Present on every state of a crawl with the guard on; absent otherwise and in older snapshots. Not in `graph.sqlite`. | D16 review (2026-12-04) |
 
 **Coverage (the one rule).** Every reader that asks "how much of this state did the crawl see?"
 uses these three cases and no other:

@@ -24,14 +24,17 @@ For a target whose previews come from pull requests (flayr: Vercel previews of `
    ```
 
    This reads the PR (it must be open; a warning if it is not a draft), its head commit, that
-   commit's newest deployment with a successful status, and that status's `environment_url`: the
-   **immutable** deployment URL. The record (`pinVersion` 1: name, repo, pr, branch, commit,
+   commit's newest **Preview** deployment with a successful status, and that status's
+   `environment_url`: the **immutable** deployment URL. A deployment whose GitHub environment is not
+   `Preview` (or `Preview – <project>`) is skipped, and refused when `--deployment` names it: a pin
+   never names production, whose immutable URLs look the same. The record (`pinVersion` 1: name, repo, pr, branch, commit,
    deploymentId, environment, url, branchUrl, recordedAt) is written 0600. The branch URL is kept for
    reference only; it follows new pushes and is never crawled.
-5. **Crawl** with a config that names the pin (below), through the queue as usual. Sign in first for a
+5. **Prepare the backend** for a signed-in crawl ([below](#preparing-the-pins-backend)).
+6. **Crawl** with a config that names the pin (below), through the queue as usual. Sign in first for a
    signed-in role ([auth.md](auth.md)).
-6. **Close the PR** when the crawl is done. Closing it tears the preview down. Do not merge it.
-7. **Cite the commit** in the run report: the snapshot's `pin` block carries repo, PR, branch,
+7. **Close the PR** when the crawl is done. Closing it tears the preview down. Do not merge it.
+8. **Cite the commit** in the run report: the snapshot's `pin` block carries repo, PR, branch,
    commit, deployment id and URL ([graph-schema](graph-schema.md#snapshot)).
 
 A pin is only good while its PR is open: a closed PR's deployment may be gone, and `pin record`
@@ -44,7 +47,7 @@ refuses it.
   "target": "flayr",
   "pin": {
     "name": "flayr",                 // $ARIADNE_HOME/pins/flayr.json; ARIADNE_PIN overrides
-    "path": "/",                     // the start page on the deployment (default "/")
+    "path": "/",                     // the start page on the deployment (default "/"; the signed-in config: "/home")
     "hostPattern": "^social-engine-[a-z0-9-]+-firefly-events\\.vercel\\.app$"
   }
   // no startUrl
@@ -58,26 +61,33 @@ refuses it.
   deployment never changes, so a change means the crawl is not loading what was pinned;
 - a role with `signIn` gets the pinned origin added to `role.signIn.allowedOrigins`. Sign-in is
   allowed on that deployment and nowhere else the config does not name;
-- the URL must be an https origin whose host matches `hostPattern`, so a wrong record or override can
-  never point the config (or its sign-in) at another project or at production.
+- the URL must be an https origin whose host matches `hostPattern`, so a wrong record can never
+  point the config (or its sign-in) at another project;
+- the record must be of a Preview deployment (`environment`), so it never points at production,
+  whose immutable URLs match the same `hostPattern`. This holds for the signed-out config too.
 
-`ARIADNE_PIN_URL=<https origin>` overrides the record's URL (for a deployment not recorded yet); the
-snapshot then cites `source: "env"` and no commit unless a record holds the same URL. `ARIADNE_PIN=<name>`
-picks another record.
+`ARIADNE_PIN_URL=<https origin>` may only name the URL the record already holds (the snapshot then cites
+`source: "env"`); any other URL is refused, since nothing would have checked that it is a Preview
+deployment. To crawl another deployment, record it first (`ariadne pin record --deployment <id>`).
+`ARIADNE_PIN=<name>` picks another record.
 
 The `pin` block is left out of `configHash`: the start URL, which the pin sets, is in it. A resume
 whose pinned URL differs from the checkpoint's is refused.
 
 ## Configs
 
-- `configs/flayr-pin-signed-out.json`: signed out, robots.txt respected, the Clerk dev-browser
-  handshake allowed (`safety.clerkDevHandshake`, [auth.md](auth.md#the-dev-browser-handshake-safetyclerkdevhandshake)).
+- `configs/flayr-pin-signed-out.json`: signed out, from `/`: **this config covers the marketing
+  site** (landing, pricing, legal, sign-in and sign-up pages). robots.txt respected, the Clerk
+  dev-browser handshake allowed (`safety.clerkDevHandshake`, [auth.md](auth.md#the-dev-browser-handshake-safetyclerkdevhandshake)).
 - `configs/flayr-pin-trial.json`: signed in as `ariadne-trial+clerk_test@flayr.social` (a dev
   Clerk test user, created on first use), storageState `$ARIADNE_HOME/auth/flayr-pin-trial.json`.
-  It keeps `blockMutatingRequests` with only Clerk's session-token refresh allowed, drops Convex
-  mutations and actions on the relayed socket, keeps flayr's paid and publishing controls as risky
-  (generate, billing, connect, org switcher), and opts out of robots.txt with a reason. The preview's
-  robots.txt disallows the signed-in app, and the deployment is our own.
+  It starts at `/home`, the signed-in app's home (`/` is the marketing page, which the signed-out
+  config covers). It keeps `blockMutatingRequests` with only Clerk's session-token refresh and
+  clerk-js's environment touch allowed ([auth.md](auth.md#the-environment-touch-allowenvironmenttouch)),
+  relays Convex frames of the read-only types only, keeps flayr's paid and publishing controls as
+  risky (generate, billing, connect, org switcher, and the "Enable Organizations" button of Clerk's
+  dev prompt), and opts out of robots.txt with a reason. The preview's robots.txt disallows the
+  signed-in app, and the deployment is our own.
 
 ```sh
 npx ariadne pin record --name flayr --repo firefly-events/flayr --pr <n>
@@ -86,3 +96,39 @@ npx ariadne queue add --config configs/flayr-pin-trial.json --viewports desktop,
   --mode full --session-limit 1800 --repeat until-empty
 npx ariadne queue run
 ```
+
+## Preparing the pin's backend
+
+A preview of flayr gets its own empty Convex preview backend: the Vercel build of a preview skips the
+seeds that development and production builds run. A signed-in crawl of an empty backend sees a reduced
+app (toggle-gated features hidden, empty states everywhere), which is not what the owner wants judged.
+Before the signed-in crawl, fill **the pin's own preview backend** (never the shared development
+backend), only with flayr's own functions, run with `npx convex run --preview-name <the pin's branch>`
+and the preview deploy key taken from the vault into that one command's environment (never printed or
+written to a file). The pin's code and deployment do not change. What was done for the 2026-12-03 pin
+(PR #4983), in order:
+
+1. **Deploy seeds** the preview build skipped (flayr's `scripts/vercel-build.sh` lists them): feature
+   toggles at their code defaults, the deploy launches, help videos and deals.
+2. **The user row**, by the app's own path: `users:ensureUserSelf`, run as the test user (identity
+   subject = the test user's Clerk user id, issuer = the development Clerk instance). Run
+   `ariadne auth` first so that the user exists.
+3. **Sample data** from flayr's existing dev seeds (brand voice, content, posts, chat sessions,
+   generation jobs, usage counters; two social accounts with fake provider ids), keyed to the test
+   user.
+4. **Onboarding done**: `users:markOnboardingCompleted`, `setupOverlay:dismiss`.
+5. **Tier**: `users:devSetSubscriptionOverride` to `agency`. It **expires 24 h after it is set**: set
+   it again before a later crawl.
+6. **Brand ready**: a brand profile and a brand voice with a guide.
+7. **A schedule, a notification and a streak**, so the calendar, the bell and the streak are not empty.
+8. **A billing customer** in the billing provider's sandbox, as the test user.
+
+Not seeded (empty states in the crawl): logo and media, analytics, inbox, campaigns, automations, API
+keys; pages that read live from a publishing provider show the two fake accounts' errors.
+
+Outside the pin's backend this touches only the billing sandbox customer and the analytics events the
+sign-up path sends to the development project. The backend is torn down with the PR.
+
+Check before the crawl: the development Clerk instance has Organizations enabled (read-only), and the
+signed-in config allows clerk-js's environment touch; without it Clerk's "Organizations feature
+required" prompt covers every page, and the live guard stops the session on it.
