@@ -1,0 +1,18 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-02T19:30:00Z"
+artifacts:
+  - ui/e2e/keyboard/keyboard.ts
+  - ui/e2e/keyboard/states-table.spec.ts
+  - ui/e2e/keyboard/flows.spec.ts
+  - ui/e2e/keyboard/viewport-compare.spec.ts
+  - ui/e2e/keyboard/app-overview.spec.ts
+  - ui/e2e/keyboard/crawl-sets.spec.ts
+  - ui/e2e/keyboard/engine-ab.spec.ts
+  - ui/e2e/keyboard/measure.spec.ts
+  - ui/e2e/known-failures/keyboard/ (6 files)
+notes:
+  - "Seven spec files plus one shared module (keyboard.ts: the walk, the four checks, the run table KEYBOARD_RUNS and the load-time C8 file check). The C8 rule is ui/e2e/mobile/known-failures.ts's KnownFailures with isCheckFailure; no second copy. Each spec builds its sibling's fixture set with the sibling's generator and removes it in afterAll; no sibling, ui/app, ui/lib, config, env, helpers or global-setup file is edited."
+  - "Each written list starts with SHELL_CONTROLS: the Progress link's running-jobs count and the running-jobs badge depend on jobs earlier specs leave running (the first full-suite run failed all nine tab-order tests on exactly that), so they are a pattern and an optional entry."
+  - "Measured at landing: tab-order, focus-visible and no-trap hold on all nine pages; focus-after-action fails on six views (document.body after a GET reload or a link navigation, and after Cancel on the set page). One C8 file each: states-table (mobile-states-table), flows-table (mobile-flows-table), viewport-compare (mobile-viewport-compare), flow-detail (mobile-flow-detail), app-overview (intake), set (drift-measure-action). home's focus-after-action holds (no sort, page change or write)."
+  - "Story correction: C8 keys a file by view and test id, so measure.spec.ts and states-table.spec.ts cannot both run states-table keyboard.focus-after-action: the sort loses focus while Re-measure keeps it. measure.spec.ts runs the three walk checks there and asserts the Re-measure focus in a plain test; the set page's focus-after-action is measure.spec.ts's alone (crawl-sets.spec.ts runs three checks on set)."
