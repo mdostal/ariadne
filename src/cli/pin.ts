@@ -4,7 +4,7 @@
 // target's repository is changed.
 import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
-import { PinError, readPinRecord, writePinRecord, type PinRecord } from '../pin.ts';
+import { PinError, PREVIEW_ENV_RE, readPinRecord, writePinRecord, type PinRecord } from '../pin.ts';
 
 export const PIN_USAGE = `  ariadne pin record --name <pin> --repo <owner/repo> --pr <n> [--deployment <id>] [--branch-url <origin>]
                 (reads the PR's head commit and that commit's successful deployment with \`gh\`, read-only, and
@@ -34,6 +34,10 @@ export function resolvePinRecord(
   o: { name: string; repo: string; pr: number; deployment?: string; branchUrl?: string | null }, gh: GhRunner = ghJson, now = new Date(),
 ): { record: PinRecord; notes: string[] } {
   const notes: string[] = [];
+  // Review finding 9 (nit): the arguments are checked before any `gh` call.
+  if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/.test(o.repo)) throw new PinError(`--repo must be owner/name (got ${JSON.stringify(o.repo)})`);
+  if (!(Number.isSafeInteger(o.pr) && o.pr > 0)) throw new PinError('--pr must be a pull request number');
+  if (o.deployment !== undefined && !/^\d{1,20}$/.test(o.deployment)) throw new PinError(`--deployment must be a GitHub deployment id (digits; got ${JSON.stringify(o.deployment)})`);
   const pr = gh(['pr', 'view', String(o.pr), '-R', o.repo, '--json', 'headRefName,headRefOid,state,isDraft,title']) as GhPr;
   if (pr.state !== 'OPEN') throw new PinError(`PR #${o.pr} is ${pr.state}: a pin's preview lives only while its pull request is open`);
   if (!pr.isDraft) notes.push(`warning: PR #${o.pr} is not a draft (docs/pinned-crawls.md asks for a draft do-not-merge PR)`);
@@ -42,6 +46,12 @@ export function resolvePinRecord(
   const candidates = o.deployment ? deployments.filter((d) => String(d.id) === o.deployment) : [...deployments].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   if (candidates.length === 0) throw new PinError(`deployment ${o.deployment} is not a deployment of ${pr.headRefOid.slice(0, 12)}`);
   for (const d of candidates) {
+    // A pin is a Preview deployment, never a production one (review finding 9).
+    if (typeof d.environment !== 'string' || !PREVIEW_ENV_RE.test(d.environment)) {
+      if (o.deployment) throw new PinError(`deployment ${d.id} is a ${JSON.stringify(d.environment)} deployment, not a Preview one: a pin never names production`);
+      notes.push(`deployment ${d.id}: environment ${JSON.stringify(d.environment)} is not Preview; skipped`);
+      continue;
+    }
     const statuses = gh(['api', `repos/${o.repo}/deployments/${d.id}/statuses`]) as GhStatus[];
     const ok = statuses.find((st) => st.state === 'success' && (st.environment_url || st.target_url));
     if (!ok) {
@@ -51,7 +61,7 @@ export function resolvePinRecord(
     const url = new URL((ok.environment_url || ok.target_url)!).origin;
     const record: PinRecord = {
       pinVersion: 1, name: o.name, repo: o.repo, pr: o.pr, branch: pr.headRefName, commit: pr.headRefOid,
-      deploymentId: String(d.id), environment: d.environment ?? null, url, branchUrl: o.branchUrl ?? null, recordedAt: now.toISOString(),
+      deploymentId: String(d.id), environment: d.environment, url, branchUrl: o.branchUrl ?? null, recordedAt: now.toISOString(),
     };
     return { record, notes };
   }

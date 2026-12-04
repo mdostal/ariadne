@@ -20,8 +20,8 @@ export interface PinRecord {
   commit: string;
   /** The deployment's id at the code host (GitHub deployments API). */
   deploymentId: string;
-  /** The deployment's environment, e.g. "Preview". */
-  environment: string | null;
+  /** The deployment's environment: a Preview one (PREVIEW_ENV_RE), never Production (review finding 9). */
+  environment: string;
   /** The immutable deployment URL: what a pinned crawl loads. An origin, https. */
   url: string;
   /** The branch's moving URL, kept for reference only (it follows new pushes; never crawled). */
@@ -61,6 +61,13 @@ export type { PinCitation } from './model.ts';
 
 export class PinError extends Error {}
 
+/**
+ * A pin is a Preview deployment (review finding 9): Vercel production deployments have immutable
+ * `<project>-<id>-<team>.vercel.app` URLs too, which pin.hostPattern cannot tell apart. Vercel names the
+ * GitHub deployment environment "Preview" (or "Preview – <project>" with several projects).
+ */
+export const PREVIEW_ENV_RE = /^Preview( [–-] [A-Za-z0-9._-]+)?$/;
+
 const PIN_KEYS = ['pinVersion', 'name', 'repo', 'pr', 'branch', 'commit', 'deploymentId', 'environment', 'url', 'branchUrl', 'recordedAt'];
 
 /** ARIADNE_HOME/pins/<name>.json (never creates anything). */
@@ -96,7 +103,7 @@ export function validatePinRecord(v: unknown, where = 'pin record'): PinRecord {
   if (typeof r.branch !== 'string' || !r.branch) fail('branch is required');
   if (typeof r.commit !== 'string' || !/^[0-9a-f]{40}$/.test(r.commit)) fail('commit must be 40 lower-case hex digits');
   if (typeof r.deploymentId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(r.deploymentId)) fail('deploymentId must be a short id string');
-  if (r.environment !== null && typeof r.environment !== 'string') fail('environment must be a string or null');
+  if (typeof r.environment !== 'string' || !PREVIEW_ENV_RE.test(r.environment)) fail(`environment must be a Preview deployment's (got ${JSON.stringify(r.environment ?? null)}): a pin never names a production deployment`);
   if (httpsOrigin(r.url) === null) fail('url must be an https origin');
   if (r.branchUrl !== null && httpsOrigin(r.branchUrl) === null) fail('branchUrl must be an https origin or null');
   if (typeof r.recordedAt !== 'string' || Number.isNaN(Date.parse(r.recordedAt))) fail('recordedAt must be an ISO time');
@@ -155,6 +162,9 @@ export function resolvePin(input: PinConfigInput, env: NodeJS.ProcessEnv = proce
   if (env.ARIADNE_PIN_URL) {
     const o = httpsOrigin(env.ARIADNE_PIN_URL.replace(/\/$/, ''));
     if (o === null) throw new PinError(`ARIADNE_PIN_URL must be an https origin (got ${JSON.stringify(env.ARIADNE_PIN_URL)})`);
+    // Review finding 9: only a URL a Preview record holds. An unrecorded URL could be a production
+    // deployment (hostPattern cannot tell), so it is recorded first (`ariadne pin record --deployment`).
+    if (!record || record.url !== o) throw new PinError(`ARIADNE_PIN_URL ${o} is not the URL of pin record ${pinPath(name)}: record that deployment first (\`ariadne pin record --name ${name} --deployment <id> ...\`), so that it is checked to be a Preview deployment`);
     url = o;
     source = 'env';
   } else if (record) {
