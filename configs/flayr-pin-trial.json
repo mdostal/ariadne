@@ -42,7 +42,12 @@
     "webSocketBlock": [
       {
         "url": "^wss://[a-z0-9-]+\\.convex\\.cloud/",
-        "message": "\"type\"\\s*:\\s*\"(Mutation|Action)\""
+        "allowTypes": [
+          "Connect",
+          "ModifyQuerySet",
+          "Authenticate",
+          "Event"
+        ]
       }
     ],
     "clerkDevHandshake": {

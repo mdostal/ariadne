@@ -1,18 +1,26 @@
 // safety.webSocketBlock (D16, ported from PR #7 onto the D3 layers): every page socket is closed
 // before it connects unless a rule names its URL; such a socket is relayed through Node with the
-// frame filter: JSON text that matches none of the rule's `message` goes on, anything else (a match,
-// escaped or not, a binary frame, a frame that is not JSON) is dropped. Fake Clerk app's /ws/ page.
+// frame filter: a JSON object whose top-level `type` is one of the rule's `allowTypes` goes on,
+// anything else (another type, however written, a binary frame, a frame that is not JSON) is dropped.
+// Review findings 3, 5, 10: the relay's upstream closes with its page's document, the context and the
+// browser (a kill included); it must open in time; it connects to the address that was checked.
+// Fake Clerk app's /ws/ page, plus loopback servers of its own.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer as createHttpServer, type IncomingMessage } from 'node:http';
+import { createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Page, WebSocketRoute } from 'playwright';
 import { buildConfig, type CrawlConfig } from '../src/config.ts';
-import { crawl } from '../src/crawler.ts';
-import { frameLabel, relayTargetRefusal, wsGuard } from '../src/crawl/ws-relay.ts';
+import { crawl, Crawler } from '../src/crawler.ts';
+import { browserPid } from '../src/crawl/browser-process.ts';
+import { checkRelayTarget, frameLabel, RelayRegistry, relaySocket, relayTargetRefusal, wsGuard, type WsRelayCounts } from '../src/crawl/ws-relay.ts';
+import { acceptWebSocket, type WsFrame } from './fixtures/server.ts';
 import { startClerkApp, type ClerkApp } from './fixtures/clerk-app.ts';
 
-const CONVEX = { url: '^wss://[a-z0-9-]+\\.convex\\.cloud/', message: '"type"\\s*:\\s*"(Mutation|Action)"' };
+const CONVEX = { url: '^wss://[a-z0-9-]+\\.convex\\.cloud/', allowTypes: ['Connect', 'ModifyQuerySet', 'Authenticate', 'Event'] };
 
 let app: ClerkApp;
 const made: string[] = [];
@@ -24,7 +32,7 @@ after(async () => {
   for (const d of made) rmSync(d, { recursive: true, force: true });
 });
 
-test('wsGuard: a rule names the sockets that may connect; their mutations, actions, binary and non-JSON frames are dropped', () => {
+test('wsGuard: a rule names the sockets that may connect; only frames of an allowed type go on (decided on the parsed type)', () => {
   const g = wsGuard([CONVEX]);
   const rule = g.match('wss://happy-otter-123.convex.cloud/api/1.17.0/sync')!;
   assert.ok(rule);
@@ -33,10 +41,18 @@ test('wsGuard: a rule names the sockets that may connect; their mutations, actio
   assert.equal(g.dropReason(rule, JSON.stringify({ type: 'Connect', sessionId: 's' })), null);
   assert.equal(g.dropReason(rule, JSON.stringify({ type: 'ModifyQuerySet', modifications: [] })), null);
   assert.equal(g.dropReason(rule, JSON.stringify({ type: 'Authenticate', tokenType: 'User', value: 'jwt' })), null);
-  assert.match(g.dropReason(rule, JSON.stringify({ type: 'Mutation', udfPath: 'posts:create' }))!, /matches/);
-  assert.match(g.dropReason(rule, JSON.stringify({ type: 'Action', udfPath: 'ai:generate' }))!, /matches/);
-  assert.match(g.dropReason(rule, '{"type" : "mutation"}')!, /matches/, 'case-insensitive');
-  assert.match(g.dropReason(rule, '{"type":"\\u004dutation"}')!, /matches/, 'an escaped name is caught after re-serialising');
+  assert.equal(g.dropReason(rule, JSON.stringify({ type: 'Event', eventType: 'ClientConnect' })), null);
+  assert.match(g.dropReason(rule, JSON.stringify({ type: 'Mutation', udfPath: 'posts:create' }))!, /not in allowTypes/);
+  assert.match(g.dropReason(rule, JSON.stringify({ type: 'Action', udfPath: 'ai:generate' }))!, /not in allowTypes/);
+  assert.match(g.dropReason(rule, '{"type" : "mutation"}')!, /not in allowTypes/, 'another case is another type');
+  assert.match(g.dropReason(rule, '{"type":"\\u004dutation"}')!, /not in allowTypes/, 'an escaped name parses to Mutation');
+  // Review finding 13: what the old text pattern let through.
+  assert.match(g.dropReason(rule, '{"type":"Mutation\\u0000"}')!, /not in allowTypes/, 'a trailing NUL');
+  assert.equal(g.dropReason(rule, '{"type":["Mutation"]}'), 'no string type', 'an array-typed type');
+  assert.equal(g.dropReason(rule, '{"type":"Connect ","x":1}')!.includes('not in allowTypes'), true, 'not exactly an allowed type');
+  assert.equal(g.dropReason(rule, '[{"type":"Connect"}]'), 'not a JSON object', 'a batch');
+  assert.equal(g.dropReason(rule, '{"udfPath":"posts:create"}'), 'no string type');
+  assert.equal(g.dropReason(rule, '"Connect"'), 'not a JSON object');
   assert.equal(g.dropReason(rule, Buffer.from([1, 2, 3])), 'binary frame');
   assert.equal(g.dropReason(rule, 'not json'), 'not JSON');
   assert.equal(frameLabel(JSON.stringify({ type: 'Mutation', udfPath: 'posts:create', args: [{ secret: 'x' }] })), 'Mutation posts:create');
@@ -57,13 +73,13 @@ test('relayTargetRefusal: wss on 443 to public addresses only; loopback only in 
   assert.equal(await relayTargetRefusal('ws://127.0.0.1:9/', { loopbackCrawl: true }), null);
 });
 
-function cfgFor(rules: { url: string; message: string }[]): CrawlConfig {
+function cfgFor(rules: { url: string; allowTypes: string[] }[], maxStates = 1): CrawlConfig {
   const outDir = mkdtempSync(join(tmpdir(), 'ariadne-ws-'));
   made.push(outDir);
   return buildConfig({
     target: 'clerk-app',
     startUrl: new URL('/ws/', app.url).href,
-    budget: { maxStates: 1, maxDepth: 1, timeLimitSec: 120, perRouteCap: 1, maxActionsPerState: 1, maxSelectOptions: 1 },
+    budget: { maxStates, maxDepth: 2, timeLimitSec: 120, perRouteCap: 2, maxActionsPerState: 2, maxSelectOptions: 1 },
     politeness: { actionDelayMs: 250, settleTimeoutMs: 1500, navigationTimeoutMs: 10_000, maxLoadAvg: 0, loadWaitSec: 1 },
     safety: { webSocketBlock: rules },
     screenshots: false,
@@ -83,7 +99,7 @@ test('crawl with a rule: its socket is relayed with only the safe frames; a sock
   const upBefore = app.wsUpgrades.length;
   const framesBefore = app.wsFrames.length;
   const lines: string[] = [];
-  const rule = { url: '^ws://127\\.0\\.0\\.1:\\d+/api/sync$', message: CONVEX.message };
+  const rule = { url: '^ws://127\\.0\\.0\\.1:\\d+/api/sync$', allowTypes: ['Connect', 'ModifyQuerySet'] };
   const { graph } = await crawl({ config: cfgFor([rule]), viewport: 'desktop', log: (m) => lines.push(m) });
   const log = lines.join('\n');
   assert.equal(graph.states.length, 1, log);
@@ -101,7 +117,238 @@ test('crawl with a rule: its socket is relayed with only the safe frames; a sock
   assert.ok(ws.relayed >= 1 && ws.closed >= 1, JSON.stringify(ws));
   assert.equal(ws.framesSent, types.length);
   assert.equal(ws.framesDropped, 5 * ws.relayed, 'two mutations, an action, a non-JSON and a binary frame per relayed socket');
-  assert.match(log, /ws: dropped Mutation posts:create on 127\.0\.0\.1:\d+ \(matches /);
+  assert.match(log, /ws: dropped Mutation posts:create on 127\.0\.0\.1:\d+ \(type "Mutation" is not in allowTypes\)/);
   assert.match(log, /ws: dropped binary \(3 bytes\)/);
   assert.ok(!log.includes('"title"'), 'frame content is never logged');
+});
+
+// ---------- the relay's lifecycle (review findings 3, 5, 10) ----------
+
+const RULE = { url: '^ws://127\\.0\\.0\\.1:\\d+/api/sync$', allowTypes: ['Connect', 'ModifyQuerySet'] };
+
+/** Resolves once `cond` holds (polled), or with false after `ms`. */
+async function until(cond: () => boolean, ms = 3000): Promise<boolean> {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    if (cond()) return true;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return cond();
+}
+
+/**
+ * A crawl of /ws/ (its socket relayed) that runs `onFirst` at the first action, while the relayed
+ * socket is open on the fixture; returns the crawl's outcome (or its error) and the log.
+ */
+async function crawlWith(onFirst: (page: Page, c: Crawler) => Promise<void>, maxStates = 2): Promise<{ status: string | null; error: string | null; log: string; crawler: Crawler }> {
+  const lines: string[] = [];
+  let fired = false;
+  // The reviewer's probe: an upstream that never answers a close frame, so only the relay's own
+  // teardown can end the connection.
+  app.ignoreWsClose = true;
+  const c: Crawler = new Crawler({
+    config: cfgFor([RULE], maxStates), viewport: 'desktop', log: (m) => lines.push(m),
+    testHooks: {
+      'before-perform': async (page) => {
+        if (fired || new URL(page.url()).pathname !== '/ws/') return;
+        fired = true;
+        assert.ok(await until(() => app.openSockets() >= 1), 'the relayed socket is open on the server before the event');
+        await onFirst(page, c);
+      },
+    },
+  });
+  try {
+    const { graph } = await c.run();
+    return { status: graph.snapshot.status, error: null, log: lines.join('\n'), crawler: c };
+  } catch (e) {
+    return { status: null, error: (e as Error).message, log: lines.join('\n'), crawler: c };
+  } finally {
+    app.ignoreWsClose = false;
+  }
+}
+
+test('review, finding 3: the page navigating to a new document closes its relayed socket upstream; the session end closes the rest', { timeout: 120_000 }, async () => {
+  const seen: { path: string; open: number }[] = [];
+  const lines: string[] = [];
+  app.ignoreWsClose = true; // the reviewer's probe: the upstream never answers a close frame
+  const c = new Crawler({
+    config: cfgFor([RULE], 3), viewport: 'desktop', log: (m) => lines.push(m),
+    testHooks: {
+      'before-perform': async (page) => {
+        const path = new URL(page.url()).pathname;
+        // On /ws/next, the document that opened the socket is gone: its upstream must be too.
+        seen.push({ path, open: path === '/ws/next' ? ((await until(() => app.openSockets() === 0, 3000)), app.openSockets()) : app.openSockets() });
+      },
+    },
+  });
+  let graph;
+  try {
+    ({ graph } = await c.run());
+  } finally {
+    app.ignoreWsClose = false;
+  }
+  const log = lines.join('\n');
+  assert.deepEqual(graph.states.map((s) => new URL(s.url).pathname).sort(), ['/ws/', '/ws/next'], log);
+  const onNext = seen.find((x) => x.path === '/ws/next');
+  assert.ok(onNext, `an action was tried on /ws/next: ${JSON.stringify(seen)}`);
+  assert.equal(onNext!.open, 0, `no upstream socket left open after navigating away\n${log}`);
+  // The page's own socket closing (Playwright reports it as the document goes) or the crawler's
+  // main-frame navigation hook, whichever comes first, closes the relay; its connection is destroyed
+  // after the close grace although the server never answers.
+  assert.ok(await until(() => app.openSockets() === 0), 'none open after the session');
+  assert.equal(c.openRelays, 0);
+});
+
+test('review, finding 3: the context closing closes the relayed socket upstream', { timeout: 120_000 }, async () => {
+  let after = -1;
+  const r = await crawlWith(async (page) => {
+    await page.context().close();
+    await until(() => app.openSockets() === 0);
+    after = app.openSockets();
+  });
+  assert.equal(after, 0, `${r.status ?? r.error}\n${r.log}`);
+  // Playwright closes the context's pages first: the page's own hook may report it before the context's.
+  assert.match(r.log, /ws: 1 relayed socket closed \((the page closed|the browser context closed)\)/);
+  assert.ok(await until(() => app.openSockets() === 0));
+});
+
+test('review, finding 3: the page closing closes its relayed socket upstream', { timeout: 120_000 }, async () => {
+  let after = -1;
+  const r = await crawlWith(async (page) => {
+    await page.close();
+    await until(() => app.openSockets() === 0);
+    after = app.openSockets();
+  });
+  assert.equal(after, 0, `${r.status ?? r.error}\n${r.log}`);
+  assert.match(r.log, /ws: 1 relayed socket closed \(the page closed\)/);
+  assert.ok(await until(() => app.openSockets() === 0));
+});
+
+test('review of the hang fix, point 6.4: a killed browser (the kill path of browser-process.ts) leaves no relayed socket open upstream', { timeout: 120_000 }, async () => {
+  let after = -1;
+  let pid: number | null = null;
+  const r = await crawlWith(async (page) => {
+    pid = await browserPid(page.context().browser()!);
+    assert.ok(pid, 'the browser is this process\'s child');
+    process.kill(-pid!, 'SIGKILL');
+    await until(() => app.openSockets() === 0, 5000);
+    after = app.openSockets();
+  });
+  assert.equal(after, 0, `${r.status ?? r.error}\n${r.log}`);
+  // The dead browser's pages report 'close' too: whichever hook runs first closes the relay.
+  assert.match(r.log, /ws: 1 relayed socket closed \((the page closed|the browser went away)\)/);
+  assert.ok(await until(() => app.openSockets() === 0));
+});
+
+/** A WebSocketRoute stand-in: the page side of a relay, driven by the test. */
+function fakeRoute(url: string) {
+  let onMsg: ((m: string | Buffer) => void) | null = null;
+  let onCl: ((code?: number, reason?: string) => void) | null = null;
+  const sent: (string | Buffer)[] = [];
+  const closes: { code?: number; reason?: string }[] = [];
+  const route = {
+    url: () => url,
+    onMessage: (h: (m: string | Buffer) => void) => { onMsg = h; },
+    onClose: (h: (code?: number, reason?: string) => void) => { onCl = h; },
+    send: (m: string | Buffer) => { sent.push(m); },
+    close: async (o: { code?: number; reason?: string } = {}) => { closes.push(o); },
+  } as unknown as WebSocketRoute;
+  return { route, sent, closes, fromPage: (m: string) => onMsg!(m), pageCloses: () => onCl!(1000, '') };
+}
+
+const counts = (): WsRelayCounts => ({ closed: 0, relayed: 0, framesSent: 0, framesDropped: 0 });
+const relayOpts = (over: Record<string, unknown> = {}) => ({
+  rule: wsGuard([RULE]).guards[0], guard: wsGuard([RULE]), origin: 'http://127.0.0.1:1', userAgent: 't', loopbackCrawl: true,
+  counts: counts(), onDrop: () => {}, log: () => {}, ...over,
+});
+
+/** A TCP server that accepts and never answers the upgrade. */
+async function silentServer(): Promise<{ port: number; open: () => number; close: () => Promise<void> }> {
+  const socks = new Set<Socket>();
+  const srv = createServer((s) => {
+    s.resume(); // reads (and drops) what arrives, so the client's FIN is seen and the socket closes
+    socks.add(s);
+    s.on('close', () => socks.delete(s));
+    s.on('error', () => {});
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  return {
+    port: (srv.address() as { port: number }).port,
+    open: () => socks.size,
+    close: async () => {
+      for (const s of socks) s.destroy();
+      await new Promise((r) => srv.close(r));
+    },
+  };
+}
+
+test('review, finding 5: an upstream that never answers the upgrade is given up within the connect bound: the page sees 1011 and the TCP connection is closed', async () => {
+  const srv = await silentServer();
+  try {
+    const f = fakeRoute(`ws://127.0.0.1:${srv.port}/api/sync`);
+    const reg = new RelayRegistry();
+    const t0 = Date.now();
+    const h = await relaySocket(f.route, relayOpts({ connectTimeoutMs: 700, registry: reg, owner: {} }));
+    assert.ok(h);
+    assert.ok(await until(() => srv.open() === 1, 2000), 'the relay connected');
+    assert.ok(await until(() => f.closes.length > 0, 3000), 'the page socket was closed');
+    assert.ok(Date.now() - t0 < 2500, `closed after ${Date.now() - t0} ms`);
+    assert.deepEqual(f.closes[0], { code: 1011, reason: 'relay connect timeout' });
+    assert.ok(await until(() => srv.open() === 0, 3000), 'the upstream TCP connection was closed');
+    assert.equal(reg.openCount, 0);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('review, finding 5: frames waiting for an upstream that does not open are capped; past the cap the relay closes (1011)', async () => {
+  const srv = await silentServer();
+  try {
+    const f = fakeRoute(`ws://127.0.0.1:${srv.port}/api/sync`);
+    const c = counts();
+    await relaySocket(f.route, relayOpts({ connectTimeoutMs: 30_000, counts: c }));
+    for (let i = 0; i < 300 && f.closes.length === 0; i++) f.fromPage(JSON.stringify({ type: 'ModifyQuerySet', n: i }));
+    assert.deepEqual(f.closes[0], { code: 1011, reason: 'relay buffer full' });
+    assert.equal(c.framesSent, 257);
+    assert.ok(await until(() => srv.open() === 0, 3000), 'the upstream TCP connection was closed');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('review, finding 10: the relay connects to the address it checked, not to a second DNS answer for the name', async () => {
+  const frames: WsFrame[] = [];
+  const hosts: string[] = [];
+  const srv = createHttpServer();
+  srv.on('upgrade', (req: IncomingMessage, socket: Socket) => {
+    hosts.push(String(req.headers.host));
+    acceptWebSocket(req, socket, '/api/sync', frames);
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const port = (srv.address() as { port: number }).port;
+  try {
+    // The name answers once, with the address the check accepts; any later lookup of it fails (or,
+    // in a real rebinding, would answer a private address). rebind.invalid is not a real name either.
+    let answers = 0;
+    const resolve = async (): Promise<string[]> => {
+      answers++;
+      if (answers > 1) throw new Error('a second lookup');
+      return ['127.0.0.1'];
+    };
+    const url = `ws://rebind.invalid:${port}/api/sync`;
+    assert.deepEqual(await checkRelayTarget(url, { loopbackCrawl: true, resolve: async () => ['127.0.0.1'] }), { refusal: null, addresses: ['127.0.0.1'] });
+    const f = fakeRoute(url);
+    const reg = new RelayRegistry();
+    const h = await relaySocket(f.route, relayOpts({ resolve, registry: reg, owner: {} }));
+    assert.ok(h);
+    f.fromPage(JSON.stringify({ type: 'Connect' }));
+    assert.ok(await until(() => frames.some((x) => x.opcode === 1)), `the frame reached the checked address (closes: ${JSON.stringify(f.closes)})`);
+    assert.equal(answers, 1, 'the name was resolved once, for the check');
+    assert.deepEqual(hosts, [`rebind.invalid:${port}`], 'Host (and SNI for wss) keep the name');
+    reg.closeAll('test end');
+    assert.ok(await until(() => frames.some((x) => x.opcode === 8)), 'closed with a close frame');
+  } finally {
+    srv.closeAllConnections?.();
+    await new Promise((r) => srv.close(r));
+  }
 });

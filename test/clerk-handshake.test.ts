@@ -58,7 +58,7 @@ test('the default config hash is unchanged: clerkDevHandshake null and webSocket
   assert.equal(h, '888a02c1e51b762436501771debdc13722ba9c9404d016971b44520c3995dbe1');
   assert.equal(configHash(buildConfig({ ...base, safety: { clerkDevHandshake: null, webSocketBlock: [] } } as Parameters<typeof buildConfig>[0])), h);
   assert.notEqual(configHash(buildConfig({ ...base, safety: { clerkDevHandshake: { keyPaths: ['/sign-in'] } } } as Parameters<typeof buildConfig>[0])), h);
-  assert.notEqual(configHash(buildConfig({ ...base, safety: { webSocketBlock: [{ url: '^wss://', message: 'Mutation' }] } } as Parameters<typeof buildConfig>[0])), h);
+  assert.notEqual(configHash(buildConfig({ ...base, safety: { webSocketBlock: [{ url: '^wss://', allowTypes: ['Connect'] }] } } as Parameters<typeof buildConfig>[0])), h);
   assert.throws(() => buildConfig({ ...base, safety: { clerkDevHandshake: { keyPaths: [] } } } as Parameters<typeof buildConfig>[0]), /keyPaths must be a non-empty array/);
   assert.throws(() => buildConfig({ ...base, safety: { clerkDevHandshake: { keyPaths: ['/x'], extra: 1 } } } as Parameters<typeof buildConfig>[0]), /must be null or \{ keyPaths \}/);
 });

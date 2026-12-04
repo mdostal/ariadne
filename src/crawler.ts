@@ -10,7 +10,7 @@
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  devices, errors, request as apiRequest, type APIRequestContext, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type JSHandle, type Page,
+  devices, errors, request as apiRequest, type APIRequestContext, type Browser, type BrowserContext, type CDPSession, type ElementHandle, type JSHandle, type Page, type WebSocketRoute,
   type Route,
 } from 'playwright';
 import {
@@ -34,7 +34,7 @@ import {
 import {
   GUARD_BINDING, guardScript, newTunnelSecret, proxyArgs, responsePhrase, startBlackhole, startTunnel, TUNNEL_USER, tunnelOrigins, withoutUnroutedHeaders, type LocalProxy,
 } from './crawl/unrouted.ts';
-import { frameLabel, relaySocket, wsGuard } from './crawl/ws-relay.ts';
+import { frameLabel, RelayRegistry, relaySocket, wsGuard } from './crawl/ws-relay.ts';
 import {
   CLERK_STATE_SCRIPT, ClerkKeyError, discoverClerkDevInstance, isClerkHandshake, orgViolation, type ClerkDevInstance, type OrgGuardConfig,
 } from './clerk.ts';
@@ -121,6 +121,8 @@ export interface CrawlOptions {
    */
   testHooks?: { [K in 'capture-after-shot' | 'before-perform' | 'page-open']?: (page: Page) => Promise<void> | void };
   /** Override the clock (tests). */
+  /** Tests (D16, review finding 10): how the WebSocket relay resolves a host name before it checks it (default the system resolver). */
+  wsResolve?: (host: string) => Promise<string[]>;
   now?: () => number;
   /**
    * The limit the size-ceiling guard works against, in characters and in UTF-8 bytes (tests): a
@@ -591,6 +593,9 @@ export class Crawler {
   /** The CDP session that checks this page's document redirect hops (onPausedResponse). */
   private cdp!: CDPSession;
   /** The browser-wide CDP session that judges every request of every target (onPausedRequest, D3). */
+  /** D16 (review finding 3): the WebSocket relays this session opened (closed on navigation, page or context close, and at the end). */
+  private relays = new RelayRegistry();
+  private wsRules: ReturnType<typeof wsGuard> | null = null;
   private browserCdp!: CDPSession;
   /** The listener every ws:// and wss:// connection is sent to and dropped at (D3). */
   private blackhole: LocalProxy | null = null;
@@ -1117,7 +1122,54 @@ export class Crawler {
   private countBlocked = (): void => {
     if (this.graph) this.stats.blockedRequests++;
   };
+  /** D16 (review finding 3): closes the relays `page` opened (null: every relay of the session), and logs how many were open. */
+  private closeRelays(page: Page | null, why: string): void {
+    const n = page === null ? this.relays.closeAll(why) : this.relays.closeOwner(page, why);
+    if (n > 0) this.log(`  ws: ${n} relayed socket${n === 1 ? '' : 's'} closed (${why})`);
+  }
 
+  /** SnapshotMeta.webSockets, created on first use. */
+  private wsCounts(): NonNullable<SnapshotMeta['webSockets']> {
+    return (this.graph.snapshot.webSockets ??= { closed: 0, relayed: 0, framesSent: 0, framesDropped: 0 });
+  }
+
+  /**
+   * D16: a WebSocket of the crawler's own page (its page-level route). A socket a safety.webSocketBlock
+   * rule names is relayed through Node, owned by `page` (closed with its document); any other is closed.
+   * Runs only as the page's routeWebSocket handler; nothing here is awaited by the session.
+   */
+  private async onPageSocket(page: Page, ws: WebSocketRoute): Promise<void> {
+    const wsRules = (this.wsRules ??= wsGuard(this.cfg.safety.webSocketBlock));
+    const rule = wsRules.match(ws.url());
+    if (rule === null) {
+      this.countBlocked();
+      if (this.graph) this.wsCounts().closed++;
+      void ws.close({ code: 1008, reason: 'blocked by the crawler' }).catch(() => {});
+      return;
+    }
+    const loopbackCrawl = ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(this.cfg.startUrl).hostname);
+    await relaySocket(ws, {
+      rule, guard: wsRules, origin: this.startOrigin, userAgent: this.userAgent, loopbackCrawl, counts: this.wsCounts(),
+      registry: this.relays, owner: page, resolve: this.opts.wsResolve,
+      onDrop: (why, frame) => {
+        this.countBlocked();
+        this.log(`  ws: dropped ${frameLabel(frame)} on ${new URL(ws.url()).host} (${why})`);
+      },
+      log: (m) => this.log(m),
+    }).catch((e) => {
+      this.log(`  ws: relay of ${ws.url()} failed (${(e as Error).message.split('\n')[0]}); closed`);
+      void ws.close({ code: 1011, reason: 'relay failed' }).catch(() => {});
+    });
+  }
+
+  /** D16 (tests): the relays open now. */
+  get openRelays(): number {
+    return this.relays.openCount;
+  }
+
+
+    // D16 (review finding 3): no relayed socket outlives the session, whatever happens to the browser.
+    this.closeRelays(null, 'the session ended');
   /**
    * Why safety refuses a request at the request stage, or null: egress, blockRequestPatterns, and
    * a non-GET/HEAD/OPTIONS request outside mutatingAllowPatterns. The route layer and the
@@ -1217,30 +1269,14 @@ export class Crawler {
     await this.bounded('browser setup', () => this.context.exposeBinding(GUARD_BINDING, this.countBlocked), launchMs, null);
     await this.bounded('browser setup', () => this.context.addInitScript(guardScript({ dropBeacons: this.cfg.safety.blockMutatingRequests, beaconAllow: this.cfg.safety.mutatingAllowPatterns })), launchMs, null);
     // A WebSocket opened in a page frame is closed before it connects: its handshake and frames never
-    // leave the browser. The black hole catches the rest. D16: a socket a safety.webSocketBlock rule
-    // names is opened by the crawler instead and relayed, its mutating frames dropped (src/crawl/ws-relay.ts).
+    // leave the browser. The black hole catches the rest. D16: on the crawler's own page, a socket a
+    // safety.webSocketBlock rule names is opened by the crawler instead and relayed (openPage, the
+    // page-level route, which Playwright asks first); any other page's sockets are closed here.
     const wsRules = wsGuard(this.cfg.safety.webSocketBlock);
-    const loopbackCrawl = ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(this.cfg.startUrl).hostname);
-    const wsCounts = () => (this.graph.snapshot.webSockets ??= { closed: 0, relayed: 0, framesSent: 0, framesDropped: 0 });
     await this.bounded('browser setup', () => this.context.routeWebSocket(() => true, async (ws) => {
-      const rule = wsRules.guards.length > 0 ? wsRules.match(ws.url()) : null;
-      if (rule === null) {
-        this.countBlocked();
-        if (wsRules.guards.length > 0 && this.graph) wsCounts().closed++;
-        await ws.close({ code: 1008, reason: 'blocked by the crawler' }).catch(() => {});
-        return;
-      }
-      await relaySocket(ws, {
-        rule, guard: wsRules, origin: this.startOrigin, userAgent: this.userAgent, loopbackCrawl, counts: wsCounts(),
-        onDrop: (why, frame) => {
-          this.countBlocked();
-          this.log(`  ws: dropped ${frameLabel(frame)} on ${new URL(ws.url()).host} (${why})`);
-        },
-        log: (m) => this.log(m),
-      }).catch(async (e) => {
-        this.log(`  ws: relay of ${ws.url()} failed (${(e as Error).message.split('\n')[0]}); closed`);
-        await ws.close({ code: 1011, reason: 'relay failed' }).catch(() => {});
-      });
+      this.countBlocked();
+      if (wsRules.guards.length > 0 && this.graph) this.wsCounts().closed++;
+      await ws.close({ code: 1008, reason: 'blocked by the crawler' }).catch(() => {});
     }), launchMs, null);
     await this.bounded('browser setup', () => this.context.route('**/*', async (route) => {
       const req = route.request();
@@ -1268,6 +1304,9 @@ export class Crawler {
       // the response-headers stage by the CDP session (onPausedResponse, D11), before each next hop
       // is requested.
       if (nav) return route.continue();
+    // D16 (review finding 3): relays never outlive their context or browser.
+    this.context.once('close', () => this.closeRelays(null, 'the browser context closed'));
+    this.browser.once('disconnected', () => this.closeRelays(null, 'the browser went away'));
       // An allowlisted non-GET request that is not a navigation (fetch, XHR) is sent here and its
       // redirect hops followed here, so the browser never re-sends it unchecked.
       if (mutating && this.cfg.safety.blockMutatingRequests) return this.routeMutating(route, url, startOrigin);
@@ -1352,6 +1391,16 @@ export class Crawler {
     this.log(`  ~ fresh page (${why})`);
     this.closing.add(old);
     old.once('close', () => {
+      if (this.cfg.safety.webSocketBlock.length > 0) {
+        // D16 (review finding 3): this page's relayed sockets end with its document. Page.frameNavigated
+        // fires for a new document only (a same-document navigation is Page.navigatedWithinDocument).
+        page.once('close', () => this.closeRelays(page, 'the page closed'));
+        cdp.on('Page.frameNavigated', (e: { frame: { parentId?: string } }) => {
+          if (!e.frame.parentId) this.closeRelays(page, 'the page navigated to a new document');
+        });
+        await this.bounded('page open', () => cdp.send('Page.enable'), this.stepMs, page);
+        await this.bounded('page open', () => page.routeWebSocket(() => true, (ws) => this.onPageSocket(page, ws)), this.stepMs, page);
+      }
       this.closing.delete(old);
       this.leftBehind.delete(old);
     });

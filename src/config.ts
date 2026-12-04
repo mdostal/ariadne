@@ -35,8 +35,12 @@ export interface RoleConfig {
 export interface WebSocketRule {
   /** Regex source: the sockets (by URL) this rule lets connect, through the crawler's relay. */
   url: string;
-  /** Regex source: a client-to-server text frame on such a socket that matches is dropped. */
-  message: string;
+  /**
+   * The client-to-server frames that may reach the server: JSON objects whose top-level `type` is one
+   * of these, exactly (read types; Convex: Connect, ModifyQuerySet, Authenticate, Event). Every other
+   * frame is dropped (review finding 13: decided on the parsed type, not on a text pattern).
+   */
+  allowTypes: string[];
 }
 
 /** safety.clerkDevHandshake: where the app's Clerk development key is read from. */
@@ -168,8 +172,8 @@ export interface SafetyConfig {
   /**
    * WebSockets (D3, D16). Every WebSocket is closed before it connects, except one whose URL matches a
    * rule's `url`: that one is opened by the crawler itself (wss, port 443, public address only) and
-   * relayed, and every client-to-server frame that matches the rule's `message`, is binary, or is not
-   * JSON is dropped. Convex sends its mutations and actions over such a socket, which the HTTP guard
+   * relayed, and every client-to-server frame that is not a JSON object whose `type` is one of the
+   * rule's `allowTypes` is dropped. Convex sends its mutations and actions over such a socket, which the HTTP guard
    * never sees. Default []: every socket closed, as before.
    */
   webSocketBlock: WebSocketRule[];
@@ -761,18 +765,16 @@ function signedInErrors(cfg: CrawlConfig): string[] {
   else {
     ws.forEach((r: unknown, i) => {
       const o = r as Record<string, unknown>;
-      if (typeof r !== 'object' || r === null || typeof o.url !== 'string' || typeof o.message !== 'string' || Object.keys(o).some((k) => k !== 'url' && k !== 'message')) {
-        errs.push(`safety.webSocketBlock[${i}] must be { url, message } (regex sources)`);
+      if (typeof r !== 'object' || r === null || typeof o.url !== 'string' || Object.keys(o).some((k) => k !== 'url' && k !== 'allowTypes')) {
+        errs.push(`safety.webSocketBlock[${i}] must be { url, allowTypes } (a regex source and the frame types that may reach the server)`);
         return;
       }
-      for (const k of ['url', 'message'] as const) {
-        try {
-          new RegExp(o[k] as string, 'i');
-        } catch {
-          errs.push(`safety.webSocketBlock[${i}].${k} is not a valid regex`);
-        }
+      try {
+        new RegExp(o.url as string, 'i');
+      } catch {
+        errs.push(`safety.webSocketBlock[${i}].url is not a valid regex`);
       }
-      if (!(o.message as string)) errs.push(`safety.webSocketBlock[${i}].message must not be empty (it names the frames to drop)`);
+      if (!Array.isArray(o.allowTypes) || o.allowTypes.some((t) => typeof t !== 'string' || !t)) errs.push(`safety.webSocketBlock[${i}].allowTypes must be an array of frame types (strings)`);
     });
   }
   const ch: unknown = cfg.safety.clerkDevHandshake;
