@@ -17,11 +17,16 @@
 //   5. build_sha is a 40-character SHA (an override build has none);
 //   6. <instance>/seed-index.json is a regular file byte for byte `git show HEAD:scenarios/ui-quality/seed-index.json`;
 //   7. content_sha256 equals a fresh hash of home/ and runs/ (the sandbox header's definition);
-//   8. the instance is <sandbox root>/i-33NN; base_url is http://127.0.0.1:<port>; pid and pgid are integers;
+//   8. the instance is <sandbox root>/i-33NN; base_url is http://127.0.0.1:<port>; viewer_url, guide_url and
+//      guide_host_url are each null or http://127.0.0.1:<a port of 3310 to 3399> with no path, none on `port` and no
+//      two the same (sandbox-viewer-guide; ui/e2e/sandbox-state.ts holds the same rule); pid and pgid are integers;
 //   9. with `live`, the pid is alive and GET base_url returns 200. Only then may a caller read a URL of the file.
 // It also returns the stable content hash: content_sha256's definition with the job file of every seed-index entry
-// marked `clock: restamped` left out. `start` rewrites those heartbeats, so content_sha256 differs on every
-// instance of a seed, while the stable hash is the same on all of them (95a024a0... for seed 88105fd5...).
+// marked `clock: restamped` hashed with its heartbeatAt set to STABLE_HEARTBEAT (re-serialised as `start`'s restamp
+// writes it: JSON, two-space indent, one newline). `start` rewrites those heartbeats, so content_sha256 differs on
+// every instance of a seed, while the stable hash is the same on all of them, and any other change to a restamped
+// job file still changes it (capture-route-views review round 2, finding 11; before it, those files were left out
+// and the hash of seed 88105fd5... was 95a024a0...).
 //
 // readCaptureIndex (C5, owned by capture-route-views): exactly the required keys plus any of the optional ones,
 // schema 1, mode look, data fixture, SHAs where C5 names one, sizes as {width, height, scale, touch}, and each
@@ -133,7 +138,7 @@ export function pinAtHead(repoRoot: string): string {
  * lists instance-relative paths left out (simman-smoke.ts's running-job file, SEC MAJ-2; the restamped job files
  * for the stable hash); empty by default.
  */
-export function instanceHash(inst: string, exclude: readonly string[] = []): string {
+export function instanceHash(inst: string, exclude: readonly string[] = [], transform: Readonly<Record<string, (b: Buffer) => Buffer>> = {}): string {
   const files: string[] = [];
   const walk = (rel: string): void => {
     for (const name of readdirSync(join(inst, rel))) {
@@ -148,7 +153,10 @@ export function instanceHash(inst: string, exclude: readonly string[] = []): str
   walk('runs');
   const kept = files.filter((r) => !exclude.includes(r));
   kept.sort((x, y) => Buffer.compare(Buffer.from(x, 'utf8'), Buffer.from(y, 'utf8')));
-  return sha256(kept.map((r) => `${r} ${sha256(readFileSync(join(inst, r)))}\n`).join(''));
+  return sha256(kept.map((r) => {
+    const b = readFileSync(join(inst, r));
+    return `${r} ${sha256(Object.hasOwn(transform, r) ? (transform[r] as (x: Buffer) => Buffer)(b) : b)}\n`;
+  }).join(''));
 }
 
 /** The instance-relative job files `start` restamps: home/jobs/<id>.json of each `clock: restamped` entry. */
@@ -173,9 +181,25 @@ export function restampedJobFiles(seedIndexText: string): string[] {
   return [...out].sort();
 }
 
-/** content_sha256 with the restamped job files left out: the same on every instance of one seed. */
+/** The heartbeat a restamped job file is hashed with in the stable content hash. */
+export const STABLE_HEARTBEAT = '1970-01-01T00:00:00.000Z';
+
+/** A restamped job file's bytes with heartbeatAt set to STABLE_HEARTBEAT, written as `start`'s restamp writes a job. */
+export function stableJobBytes(b: Buffer, rel = 'a restamped job file'): Buffer {
+  let job: unknown;
+  try {
+    job = JSON.parse(b.toString('utf8'));
+  } catch {
+    throw new Refusal('restamped-job-invalid', `${rel} is not JSON`);
+  }
+  if (!isMap(job)) throw new Refusal('restamped-job-invalid', `${rel} is not a job`);
+  return Buffer.from(`${JSON.stringify({ ...job, heartbeatAt: STABLE_HEARTBEAT }, null, 2)}\n`, 'utf8');
+}
+
+/** content_sha256 with each restamped job file's heartbeatAt set to a constant: the same on every instance of one seed. */
 export function stableContentHash(inst: string): string {
-  return instanceHash(inst, restampedJobFiles(readFileSync(join(inst, 'seed-index.json'), 'utf8')));
+  const files = restampedJobFiles(readFileSync(join(inst, 'seed-index.json'), 'utf8'));
+  return instanceHash(inst, [], Object.fromEntries(files.map((r) => [r, (b: Buffer) => stableJobBytes(b, r)])));
 }
 
 export interface InstanceState {
@@ -191,6 +215,17 @@ export interface InstanceOptions {
   modes?: readonly string[];
   /** Check the pid and GET base_url (default true); false for the re-check after a run. */
   live?: boolean;
+}
+/** The ports sandbox instances and the servers they add take (C6). */
+export const SANDBOX_PORT_MIN = 3310;
+export const SANDBOX_PORT_MAX = 3399;
+/** The URLs of the viewer, the guide and its host page (C6; scripts/ui-sandbox.sh start --with-viewer-guide). */
+export const URL_KEYS = ['viewer_url', 'guide_url', 'guide_host_url'] as const;
+/** The port of `http://127.0.0.1:<port>` (no path) when it is one of 3310 to 3399, else null. */
+export function sandboxUrlPort(v: unknown): number | null {
+  const m = typeof v === 'string' ? v.match(/^http:\/\/127\.0\.0\.1:(\d{4})$/) : null;
+  const p = m ? Number(m[1]) : NaN;
+  return p >= SANDBOX_PORT_MIN && p <= SANDBOX_PORT_MAX ? p : null;
 }
 /** The stub each mode runs (scripts/ui-sandbox.sh start). */
 export const STUB_OF: Readonly<Record<string, string>> = { look: 'deny-all', perf: 'deny-all', act: 'e2e' };
@@ -233,6 +268,15 @@ export async function checkInstance(stateFile: string, deps: { repoRoot: string;
   }
   const port = s.port;
   if (!Number.isInteger(port) || s.base_url !== `http://127.0.0.1:${String(port)}`) throw new Refusal('bad-base-url', 'base_url is not http://127.0.0.1:<port>');
+  const seenPorts = new Set<number>([port as number]);
+  for (const k of URL_KEYS) {
+    if (s[k] === null) continue;
+    const p = sandboxUrlPort(s[k]);
+    if (p === null || seenPorts.has(p)) {
+      throw new Refusal('url-out-of-range', `${k} is not null or http://127.0.0.1:<a port of ${SANDBOX_PORT_MIN} to ${SANDBOX_PORT_MAX}> on a port of its own`);
+    }
+    seenPorts.add(p);
+  }
   if (!Number.isInteger(s.pid) || !Number.isInteger(s.pgid)) throw new Refusal('bad-state', 'state.json has no pid and pgid');
   const st: InstanceState = {
     file: stateFile, instance: inst, base_url: s.base_url as string, port: port as number, pid: s.pid as number,

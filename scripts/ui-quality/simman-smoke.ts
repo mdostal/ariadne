@@ -321,24 +321,84 @@ export function textDenyHits(text: string, deny: readonly string[]): string[] {
  * is not shown); HTML comments are dropped (React's <!-- --> between text parts); the text is read twice, with tags
  * removed as '' (so a value split across elements or comments reads whole) and as ' '; the values of the attributes
  * a page shows (value, placeholder, alt, title, aria-label, content, label), inline style attributes and <style>
- * content are read too; entities are decoded and format and invisible characters removed before matching. Only the
- * server's HTML is read: text a page fetches after it loads is not checked.
+ * content are read too; entities are decoded and format and invisible characters removed before matching. Style text
+ * is read a second time with its CSS escapes decoded, and every data:image/svg+xml URL (percent-encoded or base64, in
+ * an attribute or a CSS url()) is decoded and read as HTML by this same rule, two levels deep (a third level is a
+ * hit) [capture-route-views review finding 9]. Only the server's HTML is read: text a page fetches after it loads is
+ * not checked.
  */
-export function pageDenyHits(html: string, deny: readonly string[]): string[] {
+export function pageDenyHits(html: string, deny: readonly string[], depth = 0): string[] {
   const noScript = html.replace(/<script\b[\s\S]*?<\/script\s*>/gi, ' ').replace(/<!--[\s\S]*?(?:-->|$)/g, '');
   const attrs: string[] = [];
   for (const m of noScript.matchAll(SHOWN_ATTRS_RE)) attrs.push(m[1] ?? m[2] ?? m[3] ?? '');
-  for (const m of noScript.matchAll(STYLE_ATTR_RE)) attrs.push(m[1] ?? m[2] ?? '');
-  const styles = [...noScript.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)].map((m) => m[1] ?? '');
+  const styleTexts: string[] = [];
+  for (const m of noScript.matchAll(STYLE_ATTR_RE)) styleTexts.push(m[1] ?? m[2] ?? '');
+  for (const m of noScript.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) styleTexts.push(m[1] ?? '');
   const body = noScript.replace(/<style\b[\s\S]*?<\/style\s*>/gi, ' ');
+  // [capture-route-views review finding 9] style text is read with its CSS escapes decoded too ('\2F home', '\6D').
+  const styles = styleTexts.map(decodeEntities).flatMap((t) => [t, decodeCssEscapes(t)]);
   const texts = [
     body.replace(/<[^>]*>/g, ''),
     body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' '),
-    ...attrs, ...styles,
+    ...attrs,
   ].map(decodeEntities);
   const hits = new Set<string>();
-  for (const t of texts) for (const h of textDenyHits(t, deny)) hits.add(h);
+  for (const t of [...texts, ...styles]) for (const h of textDenyHits(t, deny)) hits.add(h);
+  // [finding 9] text an SVG data: URL draws (src, href, srcset, CSS url()): decoded and read as HTML, two levels deep.
+  for (const svg of svgDataUrls([decodeEntities(noScript), ...styles])) {
+    if (depth >= 2) {
+      hits.add('svg data: URL nested too deep');
+      break;
+    }
+    for (const h of pageDenyHits(svg, deny, depth + 1)) hits.add(h);
+  }
   return [...hits];
+}
+
+/** CSS escapes decoded: `\` + 1 to 6 hex digits (+ one optional white space) is that code point; `\` + another character is that character; `\` + a newline is nothing. */
+export function decodeCssEscapes(t: string): string {
+  return t.replace(/\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\n\r\f])|([\s\S]))/g, (_m, hex: string | undefined, nl: string | undefined, ch: string | undefined) => {
+    if (hex !== undefined) {
+      const n = parseInt(hex, 16);
+      return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : '�';
+    }
+    return nl !== undefined ? '' : (ch ?? '');
+  });
+}
+
+/** Percent-decoding that never throws: each %XX run decoded as UTF-8 where it can be, left as is where not. */
+function percentDecode(s: string): string {
+  return s.replace(/(?:%[0-9a-fA-F]{2})+/g, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return Buffer.from(run.split('%').slice(1).map((h) => parseInt(h, 16))).toString('latin1');
+    }
+  });
+}
+
+/**
+ * The documents of every data:image/svg+xml URL in the texts (percent-encoded or base64), decoded. The URL's data
+ * runs to the quote that opened it, to the `)` of an unquoted CSS url(, or else to white space, a quote or `<>)`:
+ * an unencoded SVG inside a quoted attribute holds `<` and the other quote.
+ */
+export function svgDataUrls(texts: readonly string[]): string[] {
+  const out: string[] = [];
+  const re = /(["']|url\(\s*)?data:\s*image\/svg\+xml((?:\s*;\s*[a-z0-9=._+-]+)*)\s*,/gi;
+  for (const t of texts) {
+    for (const m of t.matchAll(re)) {
+      const opener = (m[1] ?? '').trim();
+      const from = (m.index ?? 0) + m[0].length;
+      let end: number;
+      if (opener === '"' || opener === "'") end = t.indexOf(opener, from);
+      else if (opener.startsWith('url(')) end = t.indexOf(')', from);
+      else end = from + (t.slice(from).match(/^[^"'\s)<>]*/)?.[0].length ?? 0);
+      const data = t.slice(from, end < 0 ? t.length : end);
+      const params = (m[2] ?? '').toLowerCase();
+      out.push(/;\s*base64/.test(params) ? Buffer.from(percentDecode(data).replace(/\s+/g, ''), 'base64').toString('utf8') : percentDecode(data));
+    }
+  }
+  return out;
 }
 
 export async function pageTextCheck(url: string, deny: readonly string[]): Promise<string[]> {

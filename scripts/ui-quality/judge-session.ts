@@ -413,13 +413,35 @@ export function checkIndex(indexFile: string, _session: string, deps: Pick<Deps,
   return checkCaptureIndex(indexFile, deps);
 }
 
+/** The pixel size in a PNG's header, or null (simman-smoke.ts pngSize; kept here so this module imports nothing of it). */
+function pngHeaderSize(buf: Buffer): { width: number; height: number } | null {
+  if (buf.length < 24 || buf.toString('hex', 0, 8) !== '89504e470d0a1a0a') return null;
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
+
 /**
  * The images a judging session sends: kind viewport only (C5: full.png is never judged), of the session's view and
- * page state. Refused when none is listed.
+ * page state. Refused when none is listed, or when one is not a PNG of exactly its size's viewport in pixels.
  */
 export function judgedImages(index: CheckedIndex, view: string, pageState: string): CheckedIndex['images'] {
   const out = index.images.filter((im) => im.kind === 'viewport' && im.view === view && im.page_state === pageState);
   if (out.length === 0) throw new Refusal('no-images', `the capture index lists no viewport image of ${view} ${pageState}`);
+  // [capture-route-views review round 2, finding 13] C5: a viewport image is exactly its size's width x scale by
+  // height x scale. Its PNG header is read before anything is sent, so a full.png copied over 0.png (with the index's
+  // sha256 changed to match) is refused here, before a key is resolved.
+  for (const im of out) {
+    const sz = index.index.sizes[im.size];
+    const want = sz ? { width: Math.round(sz.width * sz.scale), height: Math.round(sz.height * sz.scale) } : null;
+    let got: { width: number; height: number } | null = null;
+    try {
+      got = pngHeaderSize(readFileSync(im.abs));
+    } catch {
+      got = null;
+    }
+    if (want === null || got === null || got.width !== want.width || got.height !== want.height) {
+      throw new Refusal('image-size', `${im.path} is not a PNG of ${want ? `${want.width}x${want.height}` : 'its size'}, the viewport of size ${im.size}`);
+    }
+  }
   return out;
 }
 

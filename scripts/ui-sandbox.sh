@@ -8,7 +8,7 @@
 # Usage (run it through scripts/env.sh):
 #   scripts/ui-sandbox.sh build
 #   scripts/ui-sandbox.sh seed
-#   scripts/ui-sandbox.sh start [--build <sha | folder>] [--mode look|act|perf] [--port N]
+#   scripts/ui-sandbox.sh start [--build <sha | folder>] [--mode look|act|perf] [--port N] [--with-viewer-guide]
 #   scripts/ui-sandbox.sh start [--build <sha | folder>] --mode perf --data local-real --source <folder> [--port N]
 #   scripts/ui-sandbox.sh stop <state file | instance folder>
 #
@@ -65,6 +65,26 @@
 #             scenarios/ui-quality/seed.id. One seed runs at a time (a kernel flock on <root>/seed.lock).
 #         Replacing a seed is a deliberate act outside this script: remove the seed, its archive and the
 #         committed id together, then run seed. Nothing here deletes a seed or an archive.
+#         The chart site and the guide client (story sandbox-viewer-guide). Once the seed verifies (in each of the
+#         three cases above), seed also keeps what `start --with-viewer-guide` serves, per seed id and build SHA, in
+#         <root>/derived/<seed_id>/<build_sha>/, outside the hashed seed tree (seed_id never covers it):
+#           chart/            what `node bin/ariadne.js chart <seed>/runs/<snapshot> --out <dir>` wrote: the real
+#                             command, of the snapshot the seed index's default set names for viewer-graph.loaded
+#           guide/client.js   what GET /client.js of `node bin/ariadne.js guide serve --config
+#                             test/fixtures/configs/sandbox-guide.json <seed>/runs/<snapshot of guide-card.loaded>
+#                             --host 127.0.0.1 --port 0` answered (that server is stopped at once)
+#           derived.json      schema 1, seed_id, build_sha, built_at, chart_snapshot, guide_snapshot, and files:
+#                             every file's path and SHA-256
+#         <build_sha> is the commit HEAD names. It is built only when <root>/builds/<build_sha> exists and the tree is
+#         clean (`git status --porcelain` prints nothing, untracked files included), so the files are those that
+#         commit produces; otherwise, and when the default set names no such snapshot, a note says why and nothing is
+#         written (seed still exits 0 with the id). The commands run from the repository with an allowlisted
+#         environment (PATH, and HOME and TMPDIR inside a workspace <root>/derived/.tmp-*), read the seed only (it is
+#         verified as the same id afterwards), and the folder is frozen (folders 0500, files 0400) and renamed into
+#         place. An existing folder must verify against its derived.json (derived-mismatch otherwise) and is never
+#         rebuilt or replaced: a second seed builds nothing, and an instance started later on the same build serves
+#         the same bytes even after src/viewer or src/guide-client changed. UIQ_SANDBOX_CHART_REPO (test-only, with a
+#         root other than the default) names a stand-in checkout whose bin/ariadne.js runs instead; no clean check.
 #         seed_id: SHA-256 (hex) over the lines "<path> <file SHA-256 hex>\n", one per regular file under
 #         home/ and runs/ (<path> relative to the seed folder, sorted by its UTF-8 bytes), followed by the line
 #         "seed-index.json <SHA-256 hex of seed-index.json with its seed_id value blanked to "">\n".
@@ -108,6 +128,36 @@
 #   --port  N from 3310 to 3399, which must be free. Without it, the first free port of that range.
 #           The browser suite keeps 3301 to 3309; 3200 (`ariadne ui`) is never used and nothing falls
 #           back to it.
+#   --with-viewer-guide  (story sandbox-viewer-guide; contract C6 viewer_url, guide_url, guide_host_url) Also serves
+#           the chart viewer and the guide card, from the derived folder of the instance's seed and build
+#           (<root>/derived/<seed_id>/<build_sha>, which must verify against its derived.json). Only for a fixture
+#           instance populated from a seed and served from a build folder. Three more ports of 3310 to 3399, each
+#           taken under the same two locks as the instance port, with no listener and no instance folder:
+#             viewer_url      the chart site, served by a loopback static server (GET and HEAD only, nothing outside
+#                             the site). <viewer_url>/ is the site as built (the graph); <viewer_url>/table/ is the
+#                             same page with one script added after viewer.js that presses the Table button once the
+#                             viewer is up, so the table shows after a goto alone (/table/<file> is <file>).
+#             guide_url       `node bin/ariadne.js guide serve --config <instance>/vg/guide-config.json
+#                             <instance>/runs/<guide snapshot> --host 127.0.0.1 --port <p>`, the real command. The
+#                             config is a copy of test/fixtures/configs/sandbox-guide.json with guide.server's
+#                             corsOrigins set to the host page's origin and its drift log to <instance>/vg/guide-drift.jsonl.
+#             guide_host_url  a loopback server that runs the fixture app (startFixture() of test/fixtures/server.ts,
+#                             on its own ephemeral 127.0.0.1 ports, reached only through this one) and passes its pages
+#                             through, adding to each HTML page the kept client script (/.ariadne-guide/client.js)
+#                             and one script calling AriadneGuide.start(<the config's first goal>, {server: guide_url,
+#                             persist: false, reportDrift: false}), so <guide_host_url>/ shows the guide's card; a page
+#                             without a viewport meta also gets a device-width one (the fixture app has none).
+#           Neither added script changes what the page looks like; the viewport meta changes the host page's layout at
+#           touch sizes only (as any responsive host's would be). The viewer files and the client are the kept ones.
+#           The three run in the instance's process group: the group leader is a bash that starts them in the
+#           background, then execs the UI server (so pid = pgid is still the UI server's). Each gets `env -i` with
+#           its own allowlist: PATH, HOME=<instance>/vg/home, TMPDIR=<instance>/vg/tmp, HOSTNAME=127.0.0.1,
+#           ARIADNE_HOME=<instance>/home and UIQ_SANDBOX_INSTANCE=<instance> (the identity stop checks); no key, no
+#           ARIADNE_BIN. Each binds 127.0.0.1 itself, whatever HOSTNAME or HOST the caller set. Their logs are
+#           <instance>/vg/{viewer,guide,host}.log; they write nothing under home/ or runs/ (start checks
+#           content_sha256 again once they answer), so HASH_EXCLUDE stays empty. start waits for the chart site's /,
+#           the guide's /health and the host page's / to answer 200 and runs the listener check on each port.
+#           Without the switch nothing is added and the three fields are null.
 # stop    Takes only <root>/i-<port> (or its state.json): the root resolved as start resolves it, a port of
 #         3310 to 3399, a real folder, never one whose home is the caller's ARIADNE_HOME or ARIADNE_RUNS.
 #         With a regular state.json in it, it signals each process of the recorded process group that passes
@@ -213,6 +263,18 @@
 #                            inside a graph.json that does not parse is accepted for an *.error key only)
 #   seed-over-budget         (seed) the finished seed is larger than its disk budget
 #   seed-exists              (seed) <root>/seed appeared while seed was building or restoring; left as it is
+#   derived-not-private      <root>/derived or <root>/derived/<seed_id> is a link, not a folder, another user's or
+#                            open to group or others
+#   derived-mismatch         a derived folder is not a folder of its own, or its files differ from its derived.json
+#                            (or it names another seed or build); it is left as it is
+#   derive-failed            (seed) `ariadne chart` or `ariadne guide serve` failed, or a snapshot has no graph.json
+#   chart-repo-needs-root    UIQ_SANDBOX_CHART_REPO without a root other than the default, or no bin/ariadne.js in it
+#   viewer-guide-needs-build (start) --with-viewer-guide with the test-only override build (no build SHA)
+#   viewer-guide-needs-seed  (start) --with-viewer-guide on an instance not populated from a seed
+#   no-derived               (start) --with-viewer-guide and no derived folder of the seed and build (run seed at
+#                            that commit with a clean tree), or the guide config or snapshot is missing
+#   viewer-guide-failed      (start) an added server did not answer (its log tail is printed)
+#   content-hash-changed     (start) home/ or runs/ changed while the added servers started
 #
 # The server's environment is built from this allowlist and nothing else (`env -i`): PATH (the folder of
 # node unless it lies under /home, /root or a temp folder, then /usr/bin:/bin), HOME, TMPDIR,
@@ -271,7 +333,7 @@ die() { # rule, reason
 }
 usage_die() {
   echo "$PROG: refused [usage]: $1" >&2
-  echo "usage: $PROG build | seed | start [--build <sha | folder>] [--mode look|act|perf] [--port N] | start [--build <sha | folder>] --mode perf --data local-real --source <folder> [--port N] | stop <state file | instance folder>" >&2
+  echo "usage: $PROG build | seed | start [--build <sha | folder>] [--mode look|act|perf] [--port N] [--with-viewer-guide] | start [--build <sha | folder>] --mode perf --data local-real --source <folder> [--port N] | stop <state file | instance folder>" >&2
   exit 2
 }
 note() { echo "$PROG: $*" >&2; }
@@ -449,6 +511,23 @@ function seedWalk(dir, rel, files) {
     else fail3(`${r} is neither a file nor a folder`);
   }
 }
+// The files of a derived folder (chart/ and guide/), relative and sorted; derived.json itself is left out. A link
+// or anything but a file or a folder is refused.
+function derivedFiles(dir) {
+  const out = [];
+  const rec = (rel) => {
+    for (const name of fs.readdirSync(path.join(dir, rel)).sort()) {
+      const r = rel ? `${rel}/${name}` : name;
+      if (r === 'derived.json') continue;
+      const st = fs.lstatSync(path.join(dir, r));
+      if (st.isDirectory()) rec(r);
+      else if (st.isFile()) out.push(r);
+      else fail3(`${dir}/${r} is neither a file nor a folder`);
+    }
+  };
+  rec('');
+  return out.sort();
+}
 function walk(inst, rel, files) {
   for (const name of fs.readdirSync(path.join(inst, rel))) {
     const r = `${rel}/${name}`;
@@ -527,9 +606,10 @@ switch (cmd) {
     console.log(crypto.createHash('sha256').update(lines.join('')).digest('hex'));
     break;
   }
-  case 'probe': { // <port> [wait ms]: exit 0 on a 200 for GET http://127.0.0.1:<port>/ within the wait (default 5 s)
+  case 'probe': { // <port> [wait ms] [path]: exit 0 on a 200 for GET http://127.0.0.1:<port><path> (default /) within the wait (default 5 s)
     const wait = /^[0-9]{1,7}$/.test(a[1] || '') ? Number(a[1]) : 5000;
-    const req = http.get({ host: '127.0.0.1', port: Number(a[0]), path: '/', timeout: wait }, (res) => {
+    const p = /^\/[A-Za-z0-9._/-]*$/.test(a[2] || '') ? a[2] : '/';
+    const req = http.get({ host: '127.0.0.1', port: Number(a[0]), path: p, timeout: wait }, (res) => {
       res.resume();
       process.exit(res.statusCode === 200 ? 0 : 1);
     });
@@ -680,8 +760,69 @@ switch (cmd) {
     console.log(`${s.pid} ${s.pgid}`);
     break;
   }
-  case 'write-state': { // <file> <instance> <port> <pid> <pgid> <started_at> <mode> <stub> <data> <content_sha256|null> <build_sha|null> <build_dir|null> <seed_id|null> <test_seed 0|1>
-    const [file, instance, port, pid, pgid, startedAt, mode, stub, data, sha, buildSha, buildDir, seedId, testSeed] = a;
+  case 'fetch': { // <url> <out file>: GET a loopback URL; on a 200 the body goes to <out file> (0600, never over a file), exit 0
+    const u = new URL(a[0]);
+    if (u.protocol !== 'http:' || u.hostname !== '127.0.0.1') fail3(`${a[0]} is not an http://127.0.0.1 URL`);
+    const req = http.get(u, { timeout: 30000 }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        if (res.statusCode !== 200) fail3(`GET ${a[0]} answered ${res.statusCode}`);
+        fs.writeFileSync(a[1], Buffer.concat(chunks), { mode: 0o600, flag: 'wx' });
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', (e) => fail3(`GET ${a[0]} failed: ${e.message}`));
+    break;
+  }
+  case 'default-snapshot': { // <seed-index.json> <page-state key>: the snapshotId the index's default set gives that key, or nothing
+    let doc = null;
+    try { doc = JSON.parse(fs.readFileSync(a[0], 'utf8')); } catch { doc = null; }
+    const v = doc && doc.sets && doc.sets.default && doc.sets.default[a[1]] && doc.sets.default[a[1]].params ? doc.sets.default[a[1]].params.snapshotId : undefined;
+    if (typeof v === 'string' && ID_RE.test(v)) console.log(v);
+    break;
+  }
+  case 'write-derived': { // <folder> <seed_id> <build_sha> <chart snapshot> <guide snapshot>: <folder>/derived.json, every file's SHA-256
+    const [dir, seedId, buildSha, chartSnap, guideSnap] = a;
+    const files = {};
+    for (const r of derivedFiles(dir)) files[r] = sha256(fs.readFileSync(path.join(dir, r)));
+    const rec = { schema: 1, seed_id: seedId, build_sha: buildSha, built_at: new Date().toISOString(), chart_snapshot: chartSnap, guide_snapshot: guideSnap, files };
+    fs.writeFileSync(path.join(dir, 'derived.json'), `${JSON.stringify(rec, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+    break;
+  }
+  case 'check-derived': { // <folder> <seed_id> <build_sha>: derived.json names them and lists exactly the folder's files and hashes; prints the guide snapshot
+    const [dir, seedId, buildSha] = a;
+    const recFile = path.join(dir, 'derived.json');
+    const st = lstatOrNull(recFile);
+    if (!st || !st.isFile()) fail3(`${recFile} is not a regular file`);
+    let rec;
+    try { rec = JSON.parse(fs.readFileSync(recFile, 'utf8')); } catch { fail3(`${recFile} is not JSON`); }
+    if (!rec || rec.schema !== 1 || rec.seed_id !== seedId || rec.build_sha !== buildSha) fail3(`${recFile} does not name seed ${seedId} and build ${buildSha}`);
+    if (typeof rec.guide_snapshot !== 'string' || !ID_RE.test(rec.guide_snapshot)) fail3(`${recFile} names no guide snapshot`);
+    const want = rec.files && typeof rec.files === 'object' ? rec.files : {};
+    const got = derivedFiles(dir);
+    const bad = [];
+    for (const r of got) if (want[r] !== sha256(fs.readFileSync(path.join(dir, r)))) bad.push(r);
+    for (const r of Object.keys(want)) if (!got.includes(r)) bad.push(r);
+    if (!got.includes('chart/index.html') || !got.includes('guide/client.js')) bad.push('chart/index.html or guide/client.js missing');
+    if (bad.length > 0) fail3(`${bad.length} file(s) differ from ${recFile}: ${bad.slice(0, 5).join(', ')}`);
+    console.log(rec.guide_snapshot);
+    break;
+  }
+  case 'guide-config': { // <template> <out> <host origin> <drift log> <port>: the instance's guide config; prints the first goal's name
+    const [tpl, out, origin, drift, port] = a;
+    let cfg;
+    try { cfg = JSON.parse(fs.readFileSync(tpl, 'utf8')); } catch { fail3(`${tpl} is not JSON`); }
+    const goal = cfg && cfg.guide && Array.isArray(cfg.guide.goals) && cfg.guide.goals[0] ? cfg.guide.goals[0].name : undefined;
+    if (typeof goal !== 'string' || !/^[A-Za-z0-9 '’.,-]{1,80}$/.test(goal)) fail3(`${tpl} names no first guide goal of plain words`);
+    cfg.guide.server = { ...(cfg.guide.server || {}), host: '127.0.0.1', port: Number(port), corsOrigins: [origin], driftLog: drift };
+    fs.writeFileSync(out, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+    console.log(goal);
+    break;
+  }
+  case 'write-state': { // <file> <instance> <port> <pid> <pgid> <started_at> <mode> <stub> <data> <content_sha256|null> <build_sha|null> <build_dir|null> <seed_id|null> <test_seed 0|1> [<viewer_url> <guide_url> <guide_host_url> | null...]
+    const [file, instance, port, pid, pgid, startedAt, mode, stub, data, sha, buildSha, buildDir, seedId, testSeed, viewerUrl, guideUrl, guideHostUrl] = a;
+    const url = (v) => (typeof v === 'string' && /^http:\/\/127\.0\.0\.1:[0-9]{4}$/.test(v) ? v : null);
     const state = {
       schema: 1,
       instance,
@@ -699,9 +840,9 @@ switch (cmd) {
       seed_id: seedId === 'null' || seedId === undefined ? null : seedId,
       home: `${instance}/home`,
       runs: `${instance}/runs`,
-      viewer_url: null,
-      guide_url: null,
-      guide_host_url: null,
+      viewer_url: url(viewerUrl),
+      guide_url: url(guideUrl),
+      guide_host_url: url(guideHostUrl),
     };
     // Optional (C6 version rule: a later field is optional with a default, false): present only on an
     // instance served from a test root's seed, so the key list of every other instance is unchanged.
@@ -717,6 +858,88 @@ switch (cmd) {
 JS
 
 helper() { env -i PATH="$PATH" "$NODE" -e "$HELPER_JS" -- "$@"; }
+
+# The two servers `start --with-viewer-guide` adds besides `ariadne guide serve` (story sandbox-viewer-guide).
+# Each binds 127.0.0.1 only, whatever HOSTNAME or HOST say (it reads neither), and writes no file.
+#   viewer <port> <chart site>   the chart site as `ariadne chart` built it, GET and HEAD only, no file outside the
+#                                site folder. /table/ answers index.html with one script added after viewer.js that
+#                                presses #table-btn once window.ariadneViewer exists; /table/<file> is <file>, so the
+#                                page's relative assets load.
+#   host <port> <fixture module> <client.js> <guide URL> <goal>
+#                                starts the fixture app (startFixture() of test/fixtures/server.ts, on its own
+#                                ephemeral 127.0.0.1 ports) and passes every request through to it. An HTML answer
+#                                gets two script tags before </body>: /.ariadne-guide/client.js (the kept client,
+#                                read once at start) and /.ariadne-guide/start.js (one AriadneGuide.start(<goal>,
+#                                {server: <guide URL>, persist: false, reportDrift: false}) call). A page without a
+#                                viewport meta (the fixture app has none) gets <meta name="viewport"
+#                                content="width=device-width, initial-scale=1"> after <head>: without it a touch
+#                                size lays the page out 980 px wide at a scale of 0.4, the card is unreadable and the
+#                                viewport image is 1 px short (780x1687 at phone). Off touch sizes it changes nothing.
+#                                A Location that names the fixture app's origin is rewritten to the host page's.
+read -r -d '' SIDECAR_JS <<'JS' || true
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+const [role, ...a] = process.argv.slice(1);
+const HOST = '127.0.0.1';
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json', '.md': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8' };
+const fail = (m) => { process.stderr.write(`sidecar ${role}: ${m}\n`); process.exit(1); };
+const inject = (html, tags) => { const i = html.toLowerCase().lastIndexOf('</body>'); return i < 0 ? html + tags : html.slice(0, i) + tags + html.slice(i); };
+const send = (res, status, type, body, head) => { res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); res.end(head ? undefined : body); };
+const serve = (server, port) => { server.on('error', (e) => fail(e.message)); server.listen(Number(port), HOST, () => process.stdout.write(`${role}: http://${HOST}:${port}\n`)); };
+const VIEWPORT_META = '<meta name="viewport" content="width=device-width, initial-scale=1">';
+const viewportMeta = (html) => (/<meta\s[^>]*name\s*=\s*["']?viewport/i.test(html) ? html : html.replace(/<head(\s[^>]*)?>/i, (m) => m + VIEWPORT_META));
+const TABLE_SCRIPT = '<script>(function(){function go(){var b=document.getElementById("table-btn");if(!window.ariadneViewer||!b){setTimeout(go,20);return;}if(b.getAttribute("aria-pressed")!=="true")b.click();}go();})();</script>';
+if (role === 'viewer') {
+  const [port, dir] = a;
+  const root = fs.realpathSync(dir);
+  const index = path.join(root, 'index.html');
+  serve(http.createServer((req, res) => {
+    const head = req.method === 'HEAD';
+    if (req.method !== 'GET' && !head) return send(res, 405, 'text/plain; charset=utf-8', 'GET only\n');
+    let p;
+    try { p = decodeURIComponent(new URL(req.url ?? '/', `http://${HOST}`).pathname); } catch { return send(res, 400, 'text/plain; charset=utf-8', 'bad path\n', head); }
+    let table = false;
+    if (p.startsWith('/table/')) { p = p.slice('/table'.length); table = p === '/' || p === '/index.html'; }
+    if (p.endsWith('/')) p += 'index.html';
+    let real = null;
+    try { real = fs.realpathSync(path.join(root, p)); } catch { real = null; }
+    if (real === null || !real.startsWith(`${root}${path.sep}`) || !fs.statSync(real).isFile()) return send(res, 404, 'text/plain; charset=utf-8', 'not found\n', head);
+    let body = fs.readFileSync(real);
+    if (table && real === index) body = Buffer.from(inject(body.toString('utf8'), TABLE_SCRIPT), 'utf8');
+    return send(res, 200, TYPES[path.extname(real).toLowerCase()] ?? 'application/octet-stream', body, head);
+  }), port);
+} else if (role === 'host') {
+  const [port, fixtureModule, clientFile, guideUrl, goal] = a;
+  const client = fs.readFileSync(clientFile);
+  const startJs = `AriadneGuide.start(${JSON.stringify(goal)}, { server: ${JSON.stringify(guideUrl)}, persist: false, reportDrift: false });\n`;
+  const TAGS = '<script src="/.ariadne-guide/client.js"></script><script src="/.ariadne-guide/start.js"></script>';
+  const { startFixture } = await import(pathToFileURL(fixtureModule).href);
+  const fx = await startFixture();
+  const app = new URL(fx.url);
+  const own = `http://${HOST}:${port}`;
+  serve(http.createServer((req, res) => {
+    const u = new URL(req.url ?? '/', own);
+    if (u.pathname === '/.ariadne-guide/client.js') return send(res, 200, 'text/javascript; charset=utf-8', client, req.method === 'HEAD');
+    if (u.pathname === '/.ariadne-guide/start.js') return send(res, 200, 'text/javascript; charset=utf-8', startJs, req.method === 'HEAD');
+    const headers = { ...req.headers, host: app.host };
+    delete headers['accept-encoding'];
+    const up = http.request({ host: HOST, port: app.port, method: req.method, path: req.url, headers }, (r) => {
+      const h = { ...r.headers };
+      if (typeof h.location === 'string' && h.location.startsWith(app.origin)) h.location = own + h.location.slice(app.origin.length);
+      if (!/^text\/html/i.test(String(r.headers['content-type'] ?? ''))) { res.writeHead(r.statusCode ?? 502, h); r.pipe(res); return; }
+      const chunks = [];
+      r.on('data', (c) => chunks.push(c));
+      r.on('end', () => { delete h['content-length']; res.writeHead(r.statusCode ?? 502, h); res.end(inject(viewportMeta(Buffer.concat(chunks).toString('utf8')), TAGS)); });
+    });
+    up.on('error', () => { if (!res.headersSent) send(res, 502, 'text/plain; charset=utf-8', 'the fixture app did not answer\n'); else res.end(); });
+    req.pipe(up);
+  }), port);
+} else {
+  fail(`unknown role ${role}`);
+}
+JS
 
 # Prints the canonical form of $2 (symbolic links and ".." resolved, the tail may be missing) when it lies
 # under /pantheon/; otherwise refuses with rule $1.
@@ -1069,13 +1292,117 @@ restore_seed() {
 }
 
 SEED_WS=""
+DERIVE_WS=""
+DERIVE_GUIDE_PID=""
+CHART_TREE=""
 seed_cleanup() {
   local rc=$?
-  # Only the workspace this run made (<root>/.seed-tmp-*), never the seed or the archive.
+  # The short-lived guide server of derive (a process this run started, by its pid), then the workspaces this
+  # run made (<root>/.seed-tmp-*, <root>/derived/.tmp-*), never the seed, the archive or a derived folder.
+  if [ -n "$DERIVE_GUIDE_PID" ]; then kill -KILL "$DERIVE_GUIDE_PID" 2>/dev/null || true; fi
   case "$SEED_WS" in
     "$ROOT/.seed-tmp-"*) chmod -R u+w -- "$SEED_WS" 2>/dev/null || true; rm -rf -- "$SEED_WS" ;;
   esac
+  case "$DERIVE_WS" in
+    "$ROOT/derived/.tmp-"*) chmod -R u+w -- "$DERIVE_WS" 2>/dev/null || true; rm -rf -- "$DERIVE_WS" ;;
+  esac
   exit "$rc"
+}
+
+# The chart site and the guide client of seed $1 at the commit HEAD names (story sandbox-viewer-guide), kept in
+# <root>/derived/<seed_id>/<build_sha>/, outside the hashed seed (see the header). $2 is the committed id (or
+# empty). Built only when HEAD has a build folder and the tree is clean; otherwise a note says why and nothing
+# is written. An existing folder must verify; it is never rebuilt or replaced.
+derive_viewer_guide() {
+  local id="$1" committed="${2:-}" sha tree dest snap gsnap out
+  sha="$(head_sha)"
+  if [ -z "$sha" ] || [ ! -d "$ROOT/builds/$sha" ] || [ -L "$ROOT/builds/$sha" ]; then
+    note "no build folder for HEAD (${sha:-none}) under $ROOT/builds: the chart site and the guide client are kept per build, so none is built (run build first)"
+    return 0
+  fi
+  local derived="$ROOT/derived"
+  dest="$derived/$id/$sha"
+  if [ -e "$derived" ] || [ -L "$derived" ]; then check_private_dir derived-not-private "$derived"; fi
+  if [ -e "$dest" ] || [ -L "$dest" ]; then
+    check_private_dir derived-not-private "$derived/$id"
+    [ -d "$dest" ] && [ ! -L "$dest" ] && [ "$(realpath -- "$dest")" = "$dest" ] || die derived-mismatch "$dest is not a folder of its own"
+    out="$(helper check-derived "$dest" "$id" "$sha" 2>&1)" || die derived-mismatch "$dest no longer matches its derived.json: $out"
+    note "the chart site and the guide client of seed $id at $sha verify in $dest; nothing to do"
+    return 0
+  fi
+  if [ -n "$CHART_TREE" ]; then
+    tree="$CHART_TREE"
+  else
+    tree="$REPO"
+    local dirty
+    dirty="$(rgit status --porcelain --untracked-files=all)" || die derive-failed "git status failed in $REPO"
+    if [ -n "$dirty" ]; then
+      note "the tree is not clean (git status --porcelain prints something): the chart site and the guide client are built only from a clean tree at the build's commit, so none is built"
+      return 0
+    fi
+  fi
+  snap="$(helper default-snapshot "$SEED_DIR/seed-index.json" viewer-graph.loaded)"
+  gsnap="$(helper default-snapshot "$SEED_DIR/seed-index.json" guide-card.loaded)"
+  if [ -z "$snap" ] || [ -z "$gsnap" ]; then
+    note "the seed index's default set names no snapshot for viewer-graph.loaded or guide-card.loaded: no chart site or guide client is built"
+    return 0
+  fi
+  local s
+  for s in "$snap" "$gsnap"; do
+    [ -f "$SEED_DIR/runs/$s/graph.json" ] && [ ! -L "$SEED_DIR/runs/$s/graph.json" ] || die derive-failed "$SEED_DIR/runs/$s/graph.json is not a regular file"
+  done
+  if [ ! -e "$derived" ]; then mkdir -m 700 -- "$derived"; fi
+  check_private_dir derived-not-private "$derived"
+  # Stale workspaces of a killed seed (the seed lock is held, so no other seed is running).
+  local ws
+  for ws in "$derived"/.tmp-*; do
+    [ -e "$ws" ] || [ -L "$ws" ] || continue
+    [[ "${ws##*/}" =~ ^\.tmp-[A-Za-z0-9]+$ ]] || continue
+    chmod -R u+w -- "$ws" 2>/dev/null || true
+    rm -rf -- "$ws"
+  done
+  DERIVE_WS="$(mktemp -d -- "$derived/.tmp-XXXXXX")"
+  local W="$DERIVE_WS" t0=$SECONDS
+  mkdir -- "$W/out" "$W/out/guide" "$W/home" "$W/tmp"
+  # The commands' environment: an allowlist with a home and temp folder of the workspace's own.
+  local env=(PATH="$(node_path)" HOME="$W/home" TMPDIR="$W/tmp")
+  note "building the chart site of $snap with \`ariadne chart\` at $sha"
+  if ! (cd -- "$tree" && exec env -i "${env[@]}" timeout 1200 "$NODE" bin/ariadne.js chart "$SEED_DIR/runs/$snap" --out "$W/out/chart") >"$W/chart.log" 2>&1 </dev/null; then
+    tail -n 20 -- "$W/chart.log" >&2 || true
+    die derive-failed "ariadne chart failed (log above)"
+  fi
+  # The guide client: what `ariadne guide serve` answers on GET /client.js (an ephemeral 127.0.0.1 port, stopped at once).
+  (cd -- "$tree" && exec env -i "${env[@]}" "$NODE" bin/ariadne.js guide serve --config "$tree/test/fixtures/configs/sandbox-guide.json" "$SEED_DIR/runs/$gsnap" --host 127.0.0.1 --port 0) >"$W/guide.log" 2>&1 </dev/null &
+  DERIVE_GUIDE_PID=$!
+  local gurl="" i
+  for i in $(seq 1 600); do
+    gurl="$(grep -o -m 1 -E '^guide: http://127\.0\.0\.1:[0-9]+' -- "$W/guide.log" 2>/dev/null | cut -d' ' -f2 || true)"
+    [ -n "$gurl" ] && break
+    kill -0 "$DERIVE_GUIDE_PID" 2>/dev/null || break
+    sleep 0.1
+  done
+  if [ -z "$gurl" ]; then
+    tail -n 20 -- "$W/guide.log" >&2 || true
+    die derive-failed "ariadne guide serve did not start (log above)"
+  fi
+  out="$(helper fetch "$gurl/client.js" "$W/out/guide/client.js" 2>&1)" || die derive-failed "GET $gurl/client.js: $out"
+  kill -TERM "$DERIVE_GUIDE_PID" 2>/dev/null || true
+  for i in $(seq 1 50); do kill -0 "$DERIVE_GUIDE_PID" 2>/dev/null || break; sleep 0.1; done
+  kill -KILL "$DERIVE_GUIDE_PID" 2>/dev/null || true
+  wait "$DERIVE_GUIDE_PID" 2>/dev/null || true
+  DERIVE_GUIDE_PID=""
+  out="$(helper write-derived "$W/out" "$id" "$sha" "$snap" "$gsnap" 2>&1)" || die derive-failed "writing derived.json failed: $out"
+  freeze "$W/out"
+  if [ ! -e "$derived/$id" ]; then mkdir -m 700 -- "$derived/$id"; fi
+  check_private_dir derived-not-private "$derived/$id"
+  mv -T --no-clobber -- "$W/out" "$dest" || true
+  if [ -e "$W/out" ]; then die derived-mismatch "$dest appeared meanwhile; it is left as it is"; fi
+  chmod 0500 -- "$dest"
+  # The commands only read the seed: it must still verify as the same id.
+  local again
+  again="$(verify_seed seed-mismatch "$SEED_DIR" "$committed")" || exit 1
+  [ "$again" = "$id" ] || die seed-mismatch "the seed verifies as $again after the chart build, not $id"
+  note "kept the chart site of $snap and the guide client in $dest ($((SECONDS - t0)) s)"
 }
 
 cmd_seed() {
@@ -1092,6 +1419,14 @@ cmd_seed() {
     [ "$ROOT_OVERRIDDEN" = 1 ] || die generator-override-needs-root "UIQ_SANDBOX_SEED_GENERATOR is honoured only with a UIQ_SANDBOX_ROOT other than $DEFAULT_ROOT"
     generator="$(under_pantheon generator-override-needs-root "$UIQ_SANDBOX_SEED_GENERATOR" "UIQ_SANDBOX_SEED_GENERATOR=$UIQ_SANDBOX_SEED_GENERATOR")"
     [ -f "$generator" ] || die generator-override-needs-root "$generator is not a file"
+  fi
+  # The test-only stand-in checkout of the chart and guide commands (story sandbox-viewer-guide), checked before
+  # anything is read or locked.
+  CHART_TREE=""
+  if [ -n "${UIQ_SANDBOX_CHART_REPO:-}" ]; then
+    [ "$ROOT_OVERRIDDEN" = 1 ] || die chart-repo-needs-root "UIQ_SANDBOX_CHART_REPO is honoured only with a UIQ_SANDBOX_ROOT other than $DEFAULT_ROOT"
+    CHART_TREE="$(under_pantheon chart-repo-needs-root "$UIQ_SANDBOX_CHART_REPO" "UIQ_SANDBOX_CHART_REPO=$UIQ_SANDBOX_CHART_REPO")"
+    [ -f "$CHART_TREE/bin/ariadne.js" ] || die chart-repo-needs-root "$CHART_TREE/bin/ariadne.js is not a file"
   fi
   local committed
   committed="$(committed_seed_id)"
@@ -1130,6 +1465,7 @@ cmd_seed() {
       verify_archive_hash "$id"
     fi
     note "the seed $SEED_DIR verifies as $id; nothing to do"
+    derive_viewer_guide "$id" "$committed"
     printf '%s\n' "$id"
     return 0
   fi
@@ -1147,12 +1483,14 @@ cmd_seed() {
     [ -e "$ARCHIVE_DIR/$committed.tar" ] || [ -L "$ARCHIVE_DIR/$committed.tar" ] ||
       die seed-lost "no seed at $SEED_DIR and no archive $ARCHIVE_DIR/$committed.tar of the committed id; a new crawl would stamp other ids, so seed does not regenerate it"
     restore_seed "$committed"
+    derive_viewer_guide "$committed" "$committed"
     printf '%s\n' "$committed"
     return 0
   fi
   if [ "${#tars[@]}" -gt 1 ]; then die archive-ambiguous "$ARCHIVE_DIR holds ${#tars[@]} archives and no seed id is committed; commit the one to restore"; fi
   if [ "${#tars[@]}" -eq 1 ]; then
     restore_seed "${tars[0]%.tar}"
+    derive_viewer_guide "${tars[0]%.tar}" "$committed"
     printf '%s\n' "${tars[0]%.tar}"
     return 0
   fi
@@ -1239,6 +1577,7 @@ $out"
   cp -f -- "$record" "$ARCHIVE_DIR/$id.build.json" && chmod 0400 -- "$ARCHIVE_DIR/$id.build.json" || true
   note "seeded $id in $wall s (load average 1/5/15 min: $load0 at start, $load1 at end); the seed takes $size bytes, its archive $asize bytes; record: $record"
   note "commit the id as the one line of $SEED_ID_FILE"
+  derive_viewer_guide "$id" "$committed"
   printf '%s\n' "$id"
 }
 
@@ -1299,6 +1638,36 @@ drop_lock() {
   if [ -n "$HOST_LOCK_FD" ]; then exec {HOST_LOCK_FD}>&-; fi
   LOCK_FD=""
   HOST_LOCK_FD=""
+  local fd
+  for fd in "${SIDE_FDS[@]}"; do exec {fd}>&-; done
+  SIDE_FDS=()
+}
+
+# The ports of the servers --with-viewer-guide adds (story sandbox-viewer-guide): each one of 3310 to 3399, not
+# the instance's, under the same two kernel locks as an instance port (host-wide and per root), with no listener
+# and no instance folder <root>/i-<port>. The locks are held, as the instance port's is, until state.json is
+# written. SIDE_PORTS lists the ports taken; SIDE_FDS the lock descriptors.
+SIDE_FDS=()
+SIDE_PORTS=()
+take_side_port() {
+  local p h f hfd rfd
+  for p in $(seq "$PORT_MIN" "$PORT_MAX"); do
+    [ "$p" != "$1" ] || continue
+    case " ${SIDE_PORTS[*]} " in *" $p "*) continue ;; esac
+    h="$HOST_PORT_LOCKS/$p.lock"
+    f="$ROOT/i-$p.lock"
+    if [ -L "$h" ] || { [ -e "$h" ] && [ ! -f "$h" ]; }; then continue; fi
+    if [ -L "$f" ] || { [ -e "$f" ] && [ ! -f "$f" ]; }; then continue; fi
+    exec {hfd}>>"$h"
+    if ! flock -n "$hfd"; then exec {hfd}>&-; continue; fi
+    exec {rfd}>>"$f"
+    if ! flock -n "$rfd"; then exec {rfd}>&- {hfd}>&-; continue; fi
+    if helper port-busy "$p" || [ -e "$ROOT/i-$p" ] || [ -L "$ROOT/i-$p" ]; then exec {rfd}>&- {hfd}>&-; continue; fi
+    SIDE_FDS+=("$hfd" "$rfd")
+    SIDE_PORTS+=("$p")
+    return 0
+  done
+  die no-free-port "no port from $PORT_MIN to $PORT_MAX is free for the servers --with-viewer-guide adds"
 }
 
 # The rule an existing folder breaks, or nothing: <root>/i-<port> must be a real folder and its home/
@@ -1327,10 +1696,17 @@ port_status() {
 }
 
 cmd_start() {
-  local build_opt="" mode="" data="" source="" port="" seen=" "
+  local build_opt="" mode="" data="" source="" port="" seen=" " with_vg=0
   while [ "$#" -gt 0 ]; do
     local opt="$1" val=""
     case "$opt" in
+      --with-viewer-guide)
+        case "$seen" in *" $opt "*) usage_die "$opt given twice" ;; esac
+        seen="$seen$opt "
+        with_vg=1
+        shift
+        continue ;;
+      --with-viewer-guide=*) usage_die "--with-viewer-guide takes no value" ;;
       --build=* | --mode=* | --data=* | --source=* | --port=*) val="${opt#*=}"; opt="${opt%%=*}"; shift ;;
       --build | --mode | --data | --source | --port)
         [ "$#" -ge 2 ] || usage_die "$opt needs a value"
@@ -1481,6 +1857,22 @@ cmd_start() {
       [ -n "$seed_committed" ] || die seed-id-not-committed "no seed id is committed ($SEED_ID_FILE at HEAD, or <root>/seed.id for a test root); start serves only the committed seed"
     fi
   fi
+  # The viewer and the guide (story sandbox-viewer-guide): only for a seeded fixture instance of a build folder,
+  # from the derived folder of that seed and build, which must verify against its derived.json.
+  local vg_dir="" vg_snap="" vg_template="$REPO/test/fixtures/configs/sandbox-guide.json"
+  if [ "$with_vg" = 1 ]; then
+    [ "$kind" = sha ] || die viewer-guide-needs-build "--with-viewer-guide serves the chart site kept for a build folder; the test-only override build has none"
+    [ "$seed_mode" = 1 ] || die viewer-guide-needs-seed "--with-viewer-guide serves the snapshot of the seed; this instance is not populated from a seed"
+    vg_dir="$ROOT/derived/$seed_committed/$build_sha"
+    if [ ! -e "$vg_dir" ] && [ ! -L "$vg_dir" ]; then
+      die no-derived "$vg_dir is missing; run '$PROG seed' at commit $build_sha with a clean tree first"
+    fi
+    check_private_dir derived-not-private "$ROOT/derived"
+    check_private_dir derived-not-private "$ROOT/derived/$seed_committed"
+    [ -d "$vg_dir" ] && [ ! -L "$vg_dir" ] && [ "$(realpath -- "$vg_dir")" = "$vg_dir" ] || die derived-mismatch "$vg_dir is not a folder of its own"
+    vg_snap="$(helper check-derived "$vg_dir" "$seed_committed" "$build_sha" 2>&1)" || die derived-mismatch "$vg_dir no longer matches its derived.json: $vg_snap"
+    [ -f "$vg_template" ] && [ ! -L "$vg_template" ] || die no-derived "$vg_template is not a regular file"
+  fi
 
   # 5. The port, under its lock, and a fresh instance folder.
   # A root start creates is 0700 (umask 077); an existing one was checked above and is left as it is.
@@ -1510,6 +1902,12 @@ cmd_start() {
       drop_lock
     done
     [ -n "$port" ] || die no-free-port "no port from $PORT_MIN to $PORT_MAX is free"
+  fi
+  # The three added servers' ports: the chart site, the guide server, the host page (in that order).
+  if [ "$with_vg" = 1 ]; then
+    take_side_port "$port"
+    take_side_port "$port"
+    take_side_port "$port"
   fi
   INST="$ROOT/i-$port"
   if [ "$st" = stale ]; then
@@ -1592,6 +1990,31 @@ cmd_start() {
   hash_out="$(helper hash "$INST" "${HASH_EXCLUDE[@]}" 2>&1)" || die non-regular-entry "$hash_out"
   if [ "$data" = fixture ]; then sha="$hash_out"; fi
 
+  # 7b. The viewer and the guide (--with-viewer-guide): <instance>/vg/ holds their home, temp folder, logs, the
+  #     guide's config and its drift log, all outside home/ and runs/ (so outside content_sha256).
+  local vg_port="" guide_port="" host_port="" vg_goal="" side_env=() launch=""
+  if [ "$with_vg" = 1 ]; then
+    vg_port="${SIDE_PORTS[0]}"
+    guide_port="${SIDE_PORTS[1]}"
+    host_port="${SIDE_PORTS[2]}"
+    mkdir -m 700 -- "$INST/vg" "$INST/vg/home" "$INST/vg/tmp"
+    : >"$INST/vg/viewer.log"
+    : >"$INST/vg/guide.log"
+    : >"$INST/vg/host.log"
+    [ -f "$INST/runs/$vg_snap/graph.json" ] && [ ! -L "$INST/runs/$vg_snap/graph.json" ] ||
+      die no-derived "the guide's snapshot $vg_snap has no runs/$vg_snap/graph.json in the instance"
+    vg_goal="$(helper guide-config "$vg_template" "$INST/vg/guide-config.json" "http://127.0.0.1:$host_port" "$INST/vg/guide-drift.jsonl" "$guide_port" 2>&1)" ||
+      die no-derived "the guide config $vg_template cannot be used: $vg_goal"
+    side_env=(
+      PATH="$server_path"
+      HOME="$INST/vg/home"
+      TMPDIR="$INST/vg/tmp"
+      HOSTNAME=127.0.0.1
+      ARIADNE_HOME="$INST/home"
+      UIQ_SANDBOX_INSTANCE="$INST"
+    )
+  fi
+
   hook before-guard
   # 8. One guard over the final environment, just before the server starts.
   local kv k val allowed=" PATH HOME TMPDIR HOSTNAME PORT ARIADNE_HOME ARIADNE_RUNS ARIADNE_BIN ARIADNE_STUB_LOG ARIADNE_CURVES_REPO NEXT_TELEMETRY_DISABLED NODE_ENV UIQ_SANDBOX_INSTANCE "
@@ -1628,6 +2051,40 @@ cmd_start() {
       PORT) [ "$val" = "$port" ] || die port-out-of-range "PORT=$val" ;;
     esac
   done
+  # The added servers' environment: its own allowlist, no key, no ARIADNE_BIN or ARIADNE_RUNS; ARIADNE_HOME and
+  # UIQ_SANDBOX_INSTANCE are the identity stop checks, and HOME and TMPDIR lie inside the instance.
+  local side_allowed=" PATH HOME TMPDIR HOSTNAME ARIADNE_HOME UIQ_SANDBOX_INSTANCE "
+  for kv in "${side_env[@]}"; do
+    k="${kv%%=*}"
+    val="${kv#*=}"
+    case "$side_allowed" in *" $k "*) ;; *) die env-not-allowlist "$k is not in the allowlist of the added servers" ;; esac
+    case "$k" in
+      PATH)
+        case ":$val:" in *:/home/* | *:/root/* | *:/tmp/* | *:/var/tmp/* | *::*) die env-not-allowlist "the added servers' PATH $val holds a home, temp or empty entry" ;; esac ;;
+      HOME | TMPDIR) [ -d "$val" ] && [ "$(realpath -- "$val")" = "$inst_real/vg/${val##*/}" ] || die home-outside-instance "the added servers' $k $val resolves outside $inst_real/vg" ;;
+      ARIADNE_HOME) [ "$(realpath -- "$val")" = "$inst_real/home" ] || die home-outside-instance "the added servers' ARIADNE_HOME $val resolves outside $inst_real" ;;
+      UIQ_SANDBOX_INSTANCE) [ "$val" = "$inst_real" ] || die instance-not-folder "UIQ_SANDBOX_INSTANCE=$val" ;;
+      HOSTNAME) [ "$val" = 127.0.0.1 ] || die hostname-not-loopback "HOSTNAME=$val" ;;
+    esac
+  done
+  if [ "$with_vg" = 1 ]; then
+    # The launcher: run by bash as the group leader (setsid), it starts the three servers in the background, in
+    # the same process group and session, each with `env -i` and the allowlist above, then execs the UI server
+    # with its own allowlist, so the leader's pid stays the UI server's. Every word is quoted with printf %q.
+    local q_side="" w
+    for w in "${side_env[@]}"; do q_side+=" $(printf '%q' "$w")"; done
+    local q_srv=""
+    for w in "${server_env[@]}"; do q_srv+=" $(printf '%q' "$w")"; done
+    local qn qr qi
+    qn="$(printf '%q' "$NODE")"
+    qr="$(printf '%q' "$REPO")"
+    qi="$(printf '%q' "$INST/vg")"
+    launch="set -u"
+    launch+=$'\n'"( cd -- $qr && exec env -i$q_side $qn bin/ariadne.js guide serve --config $(printf '%q' "$INST/vg/guide-config.json") $(printf '%q' "$INST/runs/$vg_snap") --host 127.0.0.1 --port $guide_port ) >$qi/guide.log 2>&1 </dev/null &"
+    launch+=$'\n'"( cd -- $qr && exec env -i$q_side $qn --import tsx --input-type=module -e $(printf '%q' "$SIDECAR_JS") -- host $host_port $(printf '%q' "$REPO/test/fixtures/server.ts") $(printf '%q' "$vg_dir/guide/client.js") http://127.0.0.1:$guide_port $(printf '%q' "$vg_goal") ) >$qi/host.log 2>&1 </dev/null &"
+    launch+=$'\n'"( cd -- $qi && exec env -i$q_side $qn --input-type=module -e $(printf '%q' "$SIDECAR_JS") -- viewer $vg_port $(printf '%q' "$vg_dir/chart") ) >$qi/viewer.log 2>&1 </dev/null &"
+    launch+=$'\n'"exec env -i$q_srv $qn server.js"
+  fi
 
   # The server folder, re-checked as bin/ is: still the folder step 3 checked, inside the build, no link.
   if [ "$kind" = sha ]; then
@@ -1644,10 +2101,12 @@ cmd_start() {
   #    cd -P and compared once more, so a link swapped in after the guard is not followed.
   (
     exec {LOCK_FD}>&- {HOST_LOCK_FD}>&-
+    for fd in "${SIDE_FDS[@]}"; do exec {fd}>&-; done
     cd -P -- "$build" && [ "$(pwd -P)" = "$build" ] || {
       echo "$PROG: refused [server-not-in-build]: $build resolves to $(pwd -P) at the server's start" >&2
       exit 1
     }
+    if [ -n "$launch" ]; then exec setsid env -i "${server_env[@]}" "$BASH" -c "$launch"; fi
     exec setsid env -i "${server_env[@]}" "$NODE" server.js
   ) >"$INST/server.log" 2>&1 </dev/null &
   SERVER_PID=$!
@@ -1671,8 +2130,36 @@ cmd_start() {
   helper identity "$SERVER_PID" "$INST" || die server-failed "the process on the recorded pid is not this instance's server"
   helper listen-check "$SERVER_PID" "$INST" "$port" || die listener-not-loopback "the instance must listen on 127.0.0.1:$port only"
 
+  # 9b. The added servers: each answers (the chart site on /, the guide on /health, the host page on /), each
+  #     port is a listener of the instance's own, every listener of the instance is on 127.0.0.1, and they
+  #     wrote nothing under home/ or runs/ (content_sha256 is unchanged).
+  local urls=(null null null)
+  if [ "$with_vg" = 1 ]; then
+    local sp spath sname ok deadline=$((SECONDS + 180))
+    for sp in "$vg_port:/:viewer" "$guide_port:/health:guide" "$host_port:/:host"; do
+      sname="${sp##*:}"
+      spath="${sp#*:}"
+      spath="${spath%:*}"
+      ok=0
+      while [ "$SECONDS" -lt "$deadline" ]; do
+        if helper probe "${sp%%:*}" 30000 "$spath"; then ok=1; break; fi
+        [ -n "$(helper members "$SERVER_PID" "$INST")" ] || break
+        sleep 0.25
+      done
+      if [ "$ok" != 1 ]; then
+        tail -n 20 -- "$INST/vg/$sname.log" >&2 || true
+        die viewer-guide-failed "the $sname server did not answer 200 on http://127.0.0.1:${sp%%:*}$spath (log above)"
+      fi
+      helper listen-check "$SERVER_PID" "$INST" "${sp%%:*}" || die listener-not-loopback "the $sname server must listen on 127.0.0.1:${sp%%:*} only"
+    done
+    local again
+    again="$(helper hash "$INST" "${HASH_EXCLUDE[@]}" 2>&1)" || die non-regular-entry "$again"
+    [ "$again" = "$hash_out" ] || die content-hash-changed "home/ or runs/ changed while the added servers started"
+    urls=("http://127.0.0.1:$vg_port" "http://127.0.0.1:$guide_port" "http://127.0.0.1:$host_port")
+  fi
+
   # 10. state.json (C6), then its path as the last line of stdout.
-  helper write-state "$INST/state.json" "$INST" "$port" "$SERVER_PID" "$pgid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$mode" "$stub" "$data" "$sha" "$build_sha" "$build_dir" "$seed_id" "$test_seed"
+  helper write-state "$INST/state.json" "$INST" "$port" "$SERVER_PID" "$pgid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$mode" "$stub" "$data" "$sha" "$build_sha" "$build_dir" "$seed_id" "$test_seed" "${urls[@]}"
   STARTED=1
   drop_lock
   note "$mode instance ($stub stub, $data data) at http://127.0.0.1:$port"
