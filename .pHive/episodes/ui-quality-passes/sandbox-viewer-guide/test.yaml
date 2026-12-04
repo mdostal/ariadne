@@ -43,3 +43,8 @@ notes:
   - "Unit suite: 90 files, 1695 tests, 1694 pass, 0 fail, 1 skipped, across the three shards at 4a8ab68."
   - "Decision 25 (3) gives checks 2 and 3 on viewer and guide views to the viewer-guide family, which is story viewer-guide-checks (C8 family viewer-guide; its design decision names check-2 and check-3), not this story; geometry.spec.ts already registers kind: route only. Nothing changed here for it."
   - "The pre-rebase capture root captures/83a0ff88... and derived/88105fd5.../83a0ff88... (a commit no longer on the branch) are left for the orchestrator; nothing was added to the 5c08eca root."
+review_notes:
+  - "Review finding 3: the 5c08eca capture index was edited in place on 2026-12-02 at 13:33 (host time): its stable_content_sha256 changed from 95a024a0… (the value the capture-route-views review recorded) to e33b371e…. Only that field changed; no image was added and 424 of 424 images verify. No copy of the original index was kept, so 'the old root is untouched' holds only since that edit."
+  - "Review finding 4: commit 4a8ab68 adds a device-width viewport meta to the sandbox host page when the page has none. It changes the host page's layout at touch sizes (without it the guide card is drawn at 0.4 scale). Accepted as a deviation in planner decision 28."
+  - "Review finding 5: the branch is integrated by a merge, not a rebase, so 4a8ab68 (the commit the fresh capture root, the build folder and the derived folder are named after) stays reachable."
+  - "Review findings 1, 2 and 6 to 10 (an outside anchor for derived.json, guide answers served from the working tree, URLs not tied to their listeners, UDP unchecked, header text, host page methods, seed gaps) are improvements and are in the triage list as a hardening follow-up."
