@@ -171,6 +171,12 @@ snapshot's `orgGuard` counts `checks`, `statesChecked`, `statesUnchecked`, `stat
 `unverified`. The run summary says it in one line:
 `auth guard: 41 checks this snapshot; 31 of 31 states recorded with a check`.
 
+Each session's last log lines say what was checked and what left the browser, by method and host
+only (never a path): `sent: 412 requests let out of the browser, 4 not GET/HEAD/OPTIONS: GET
+<app> 371, ..., POST <frontend API> 4`. That counts what the browser-wide interception let go
+(pages and workers) and the allowed writes the crawler sends for the page from Node; relayed
+WebSocket frames are counted in `snapshot.webSockets`.
+
 A manual `ariadne crawl` exits 1 on any of the stops. The snapshot records `signIn` (address and
 storageState time), `clerk` and `orgGuard`; see [graph-schema](graph-schema.md#snapshot).
 

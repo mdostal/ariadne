@@ -229,6 +229,10 @@ export function pickNextToExplore(order: readonly string[], retryTurn: ReadonlyM
 export const PAGE_TIMEOUT_LOG_MAX = 200;
 /** How long the page a timeout left behind may take to close before the fresh page is used anyway. */
 const PAGE_CLOSE_WAIT_MS = 10_000;
+/** Distinct `METHOD host` keys kept per session (the rest count as "(other)"), and how many the log names. */
+const EGRESS_KEYS_MAX = 200;
+const EGRESS_LOG_MAX = 30;
+
 /**
  * D16: on a page of role.signIn.noClerkPaths, how long the live guard looks for Clerk (window.Clerk or
  * its script) before it takes the page as one without Clerk. Every other page waits for Clerk up to
@@ -594,6 +598,8 @@ export class Crawler {
   private authStopped = false;
   /** D16 (review finding 1): what the live guard saw on each settled page, until the page is recorded (addState). */
   private authChecks = new WeakMap<RawPage, NonNullable<State['authCheck']>>();
+  /** Requests the browser-wide Fetch session let go, by `METHOD host` (never a path), for the session's last log line. */
+  private egress = new Map<string, number>();
   /** D16 (review finding 3): the WebSocket relays this session opened (closed on navigation, page or context close, and at the end). */
   private relays = new RelayRegistry();
   private wsRules: ReturnType<typeof wsGuard> | null = null;
@@ -2102,9 +2108,35 @@ export class Crawler {
         return;
       }
       await cdp.send('Fetch.continueRequest', { requestId: e.requestId });
+      this.countEgress(e.request.method, e.request.url);
     } catch {
       // The request, its target or the browser went away while it was paused.
     }
+  }
+
+  /** One request that leaves for the network, counted by method and host only: let go by the browser-wide Fetch session, or sent from Node for the page (routeMutating). */
+  private countEgress(method: string, url: string): void {
+    let host: string;
+    try {
+      host = new URL(url).host || new URL(url).protocol;
+    } catch {
+      return;
+    }
+    const k = this.egress.size >= EGRESS_KEYS_MAX && !this.egress.has(`${method.toUpperCase()} ${host}`) ? '(other)' : `${method.toUpperCase()} ${host}`;
+    this.egress.set(k, (this.egress.get(k) ?? 0) + 1);
+  }
+
+  /**
+   * The session's last word on what left the browser: requests the browser-wide Fetch session let go
+   * (any target: pages, workers) and the allowed writes the crawler sends for the page from Node (each
+   * hop), by method and host, most first. Relayed WebSocket frames are in snapshot.webSockets; the
+   * crawler's own reads (robots.txt, the Clerk key) are not counted.
+   */
+  private egressSummary(): void {
+    const all = [...this.egress].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const total = all.reduce((n, [, c]) => n + c, 0);
+    const writes = all.filter(([k]) => !/^(GET|HEAD|OPTIONS) /.test(k)).reduce((n, [, c]) => n + c, 0);
+    this.log(`  sent: ${total} requests let out of the browser, ${writes} not GET/HEAD/OPTIONS${all.length ? `: ${all.slice(0, EGRESS_LOG_MAX).map(([k, c]) => `${k} ${c}`).join(', ')}${all.length > EGRESS_LOG_MAX ? `, ${all.length - EGRESS_LOG_MAX} more` : ''}` : ''}`);
   }
 
   /**
@@ -2118,6 +2150,8 @@ export class Crawler {
     let walker: APIRequestContext | null = null;
     try {
       const timeout = this.cfg.politeness.navigationTimeoutMs;
+      const method = route.request().method();
+      this.countEgress(method, url);
       let res = await route.fetch({ maxRedirects: 0, timeout });
       let hopUrl = url;
       let resend = true;
@@ -2139,6 +2173,7 @@ export class Crawler {
         }
         if (!/^https?:$/.test(new URL(next).protocol)) break;
         await res.dispose().catch(() => {});
+        this.countEgress(resend ? method : 'GET', next);
         if (resend) {
           res = await route.fetch({ url: next, maxRedirects: 0, timeout });
         } else {
@@ -2573,6 +2608,7 @@ export class Crawler {
       this.walk.reconcileFeatures(deriveFeatures(this.graph, null).features);
     }
     this.guardSummary();
+    this.egressSummary();
     this.finishSuggestions();
     this.checkpoint();
     try {

@@ -182,6 +182,13 @@ test('review, finding A: clerk-js\'s environment touch is refused by default (th
   assert.ok(touches() > before, 'sent');
   assert.notEqual(on.graph.snapshot.status, 'interrupted', `${on.graph.snapshot.stopReason}\n${lines.join('\n')}`);
   assert.ok(on.graph.states.some((st) => new URL(st.url).pathname === '/g-env/' && st.authCheck?.checked === true));
+  // The session's last line counts what left the browser by method and host: the touch is the one write.
+  const sent = lines.find((l) => /^ {2}sent: /.test(l)) ?? '';
+  const posts = touches() - before; // every POST the Frontend API received in this session
+  assert.ok(posts >= 1);
+  assert.match(sent, new RegExp(`^ {2}sent: \\d+ requests let out of the browser, ${posts} not GET/HEAD/OPTIONS: .*\\bPOST ${app.fapiHost.replace(/\./g, '\\.')} ${posts}\\b`), lines.join('\n'));
+  assert.match(sent, /\bGET 127\.0\.0\.1:\d+ \d+/);
+  assert.ok(!/\/v1\/|\/g-env/.test(sent), 'hosts only, never a path');
   const hit = app.fapiHits.filter((h) => h.path === '/v1/environment').at(-1)!;
   assert.equal(new URLSearchParams(hit.search).get('_method'), 'PATCH');
 });
