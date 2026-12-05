@@ -142,9 +142,10 @@ steps:
     file or run folder changed.
   agent: reviewer
 - id: integrate
-  description: Commit the record and the report (no images) on the plan branch, and the final ledger copy; the gate's
+  description: >-
+    Commit the record and the report (no images) on the plan branch, and the final ledger copy; the gate's
     use marker `<gate>.used.json` is already committed (the test step commits it with the ledger copy as soon as the
-    first session has reserved; R2-M1: the readable record of the gate's one use; the ledger stays the rule).
+    first session has reserved; R2-M1, the readable record of the gate's one use; the ledger stays the rule).
   agent: developer
 context:
   codebase: /pantheon/code/ariadne
