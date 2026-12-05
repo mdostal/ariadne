@@ -3,9 +3,14 @@
 // into each member's run folder by an atomic rename. No browser, no network, no model call, no lock:
 // like `measure` and `features`, it only reads files and writes one derived sibling file. Every member
 // is checked before anything is written, so a refusal (a folder with no graph.json, another schema, a
-// finding that carries a secret) writes nothing at all. Rules and format: docs/quality.md.
-import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+// finding that carries a secret) writes nothing at all.
+//
+// `ariadne check --triage` (story triage-and-judge): computes the deterministic judge triage list
+// (contract Q4: <--out>/triage.json) from stored findings.json (crawl form) or a C5 capture index and
+// C8 known-failure files (capture-index form), using scenarios/ui-quality/triage.yaml only (no r/min/seed
+// flags or env overrides). Rules and format: docs/quality.md.
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ConfigError } from '../config.ts';
 import { crawlSetRefFor } from '../measure/index.ts';
@@ -16,12 +21,26 @@ import { readCrawlSetManifest } from '../read/sets.ts';
 import { NotFoundError, resolveIn } from '../read/validate.ts';
 import { buildFindingsFile, FINDINGS_FILE, FindingsRefused, findingsJson, signInAddress, type FindingsFile } from './findings.ts';
 import { measureFacts, measuresFromJson, RULES_VERSION, runRules } from './rules.ts';
+import {
+  readOverlaysTriageOptions,
+  triageCaptureIndex,
+  triageCrawl,
+  TriageError,
+  TriageSecError,
+  writeTriageFile,
+  type TriageCaptureIndexFile,
+  type TriageCrawlFile,
+} from './triage.ts';
 
 export const CHECK_USAGE =
   `  ariadne check <run-dir|set-dir|set-id>
                 (findings.json per member run from graph.json and measures.json: page overflow, target size,
                  chrome share, names, landmarks, navigation drift, overlap and edge flags; docs/quality.md.
-                 Reads stored files only: no browser, no network)`;
+                 Reads stored files only: no browser, no network)
+  ariadne check --triage <run-dir|set-dir|set-id>... --out <dir> [--overlay <yaml>[,<yaml>...]]
+  ariadne check --triage --capture-index <index.json> --out <dir> [--checks <dir>] [--earlier <file>]
+                (triage.json (contract Q4) from stored findings.json or a capture index using
+                 scenarios/ui-quality/triage.yaml only; no r/min/seed flags, no browser, no network)`;
 
 /** A run folder that cannot be checked. Nothing is written. */
 export class CheckError extends Error {}
@@ -90,6 +109,19 @@ export function summaryLine(r: CheckedRun): string {
     + `undecided: ${undecided.length ? undecided.join(', ') : 'none'}; excluded ${f.excluded.length}; ${join(r.runDir, FINDINGS_FILE)}`;
 }
 
+function crawlTriageSummaryLines(file: TriageCrawlFile, outPath: string): string[] {
+  return file.members.map((m) => {
+    const tiles = m.judged.reduce((s, j) => s + j.tiles.length, 0);
+    return `${m.run} (${m.member.name} ${m.member.width}x${m.member.height}): `
+      + `judged ${m.judged.length} states / ${tiles} tiles, not_judged ${m.not_judged.length}; ${outPath}`;
+  });
+}
+
+function captureIndexTriageSummaryLines(file: TriageCaptureIndexFile, outPath: string): string[] {
+  return file.members.map((m) =>
+    `${m.member.name} (${m.member.width}x${m.member.height}): judged ${m.judged.length} images, not_judged ${m.not_judged.length}; ${outPath}`);
+}
+
 /**
  * The run folders `arg` names: a run folder, or the members of a crawl set (a set directory or a set id
  * under the runs root). A member with no snapshot yet, outside the runs root, behind a symlink or with
@@ -138,13 +170,101 @@ export function membersOf(arg: string): { runDirs: string[]; skipped: string[]; 
   return { runDirs, skipped, setId: ref.setId };
 }
 
-/** Exit codes: 0 every member written; 1 nothing written (a member cannot be checked, or a finding was refused); 2 usage. */
+/** Exit codes: 0 every member written; 1 nothing written (a member cannot be checked, or a finding/triage was refused); 2 usage. */
 export function checkCommand(rest: string[]): number {
+  let values: {
+    triage?: boolean;
+    out?: string;
+    overlay?: string[];
+    'capture-index'?: string;
+    'checks'?: string;
+    earlier?: string;
+  };
   let positionals: string[];
   try {
-    ({ positionals } = parseArgs({ args: rest, allowPositionals: true, options: {} }));
+    ({ values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: {
+        triage: { type: 'boolean' },
+        out: { type: 'string' },
+        overlay: { type: 'string', multiple: true },
+        'capture-index': { type: 'string' },
+        'checks': { type: 'string' },
+        earlier: { type: 'string' },
+      },
+    }));
   } catch (e) {
     console.error(`${(e as Error).message}\nUsage:\n${CHECK_USAGE}`);
+    return 2;
+  }
+
+  if (values.triage) {
+    const outDir = values.out;
+    if (!outDir) {
+      console.error(`--triage requires --out <dir>\nUsage:\n${CHECK_USAGE}`);
+      return 2;
+    }
+    const captureIndex = values['capture-index'];
+    if (captureIndex) {
+      if (positionals.length !== 0 || values.overlay) {
+        console.error(`--capture-index takes no run folder arguments or --overlay\nUsage:\n${CHECK_USAGE}`);
+        return 2;
+      }
+      try {
+        const res = triageCaptureIndex({
+          indexFile: captureIndex,
+          knownFailuresDir: values['checks'],
+          earlierFile: values.earlier,
+        });
+        // The folders read, as they are read (join and resolve collapse `..`) and as the file system opens the index.
+        const inputs = [dirname(resolve(captureIndex)), dirname(realpathSync.native(captureIndex)), ...(values['checks'] ? [resolve(values['checks'])] : [])];
+        const written = writeTriageFile(outDir, res.text, { inputs });
+        for (const line of captureIndexTriageSummaryLines(res.file, written)) console.log(line);
+        return 0;
+      } catch (e) {
+        if (e instanceof TriageError || e instanceof TriageSecError || e instanceof ConfigError || e instanceof NotFoundError) {
+          console.error(`triage refused: ${e.message}`);
+          return 1;
+        }
+        throw e;
+      }
+    }
+    if (positionals.length < 1 || values['checks'] || values.earlier) {
+      console.error(`Usage:\n${CHECK_USAGE}`);
+      return 2;
+    }
+    try {
+      const runDirs: string[] = [];
+      for (const arg of positionals) {
+        const { runDirs: dirs, skipped, setId } = membersOf(arg);
+        for (const s of skipped) console.error(`skipped ${s}`);
+        if (dirs.length === 0) throw new CheckError(`no member of crawl set ${setId} has a graph.json yet`);
+        runDirs.push(...dirs);
+      }
+      const overlayOpts = values.overlay ? readOverlaysTriageOptions(values.overlay.flatMap((v) => v.split(','))) : {};
+      const res = triageCrawl(runDirs, overlayOpts);
+      const written = writeTriageFile(outDir, res.text, { inputs: runDirs.map((d) => resolve(d)) });
+      for (const line of crawlTriageSummaryLines(res.file, written)) console.log(line);
+      return 0;
+    } catch (e) {
+      if (
+        e instanceof CheckError ||
+        e instanceof TriageError ||
+        e instanceof TriageSecError ||
+        e instanceof FindingsRefused ||
+        e instanceof ConfigError ||
+        e instanceof NotFoundError
+      ) {
+        console.error(`triage refused: ${e.message}`);
+        return 1;
+      }
+      throw e;
+    }
+  }
+
+  if (values.out || values.overlay || values['capture-index'] || values['checks'] || values.earlier) {
+    console.error(`--out, --overlay, --capture-index, --checks and --earlier require --triage\nUsage:\n${CHECK_USAGE}`);
     return 2;
   }
   if (positionals.length !== 1) {

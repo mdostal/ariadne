@@ -312,6 +312,61 @@ export const SUPERSEDED_STORIES: Readonly<Record<string, string>> = { 'flayr-jud
 export const isSuperseded = (story: string): boolean => Object.hasOwn(SUPERSEDED_STORIES, story);
 export const supersededWords = (story: string): string =>
   `story ${story} is superseded by ${SUPERSEDED_STORIES[story] ?? '?'} (planner decision 32): no line may be written under the old label; its one run belongs to ${SUPERSEDED_STORIES[story] ?? '?'}`;
+/** [triage-and-judge review F3] Stories that spend USD 0 under planner decision 32: no reservation, key or ledger line. */
+export const NO_CALL_STORIES: readonly string[] = [
+  'triage-and-judge',
+  'ledger-reservation-rule',
+  'check-stored-rules',
+  'check-live-rules',
+  'quality-facts-collector',
+  'viewer-findings',
+  'baseline-full-capture',
+  'roster-full-act-scenarios',
+  'code-calibration',
+];
+export const isNoCallStory = (story: string): boolean => NO_CALL_STORIES.includes(story);
+export const noCallWords = (story: string): string =>
+  `story ${story} makes no paid model calls (planner decision 32): no reservation, key resolution or ledger line is permitted under this story label`;
+
+/** Per-size measured rates from docs/ui-quality/calibration.md section 10.1 at 5 asks (USD per image). */
+export const SIZE_RATES_USD: Readonly<Record<string, number>> = {
+  desktop: 0.0515,
+  phone: 0.0682,
+  mobile: 0.0682,
+  tablet: 0.0682,
+};
+/** Measured calibration-set mean rate (calibration.md 10.1, 55 images at 5 asks). */
+export const CALIBRATION_SET_RATE_USD = 0.055717;
+/** Decision 32 story stop lines (USD per session, before failure allowance). */
+export const STORY_STOP_LINES_USD: Readonly<Record<string, number>> = {
+  'baseline-first-grade': 6.50,
+  'e2e-self-grade': 7.50,
+  'e2e-public-sample': 14.00,
+  'regrade-round-1': 6.50,
+  'final-grade-scorecard': 6.50,
+  'flayr-full': 35.00,
+};
+
+export function sizeRateUsd(name: string, width?: number): number {
+  if (Object.hasOwn(SIZE_RATES_USD, name)) return SIZE_RATES_USD[name]!;
+  return width !== undefined && width >= 1024 ? SIZE_RATES_USD.desktop! : SIZE_RATES_USD.phone!;
+}
+
+/**
+ * [triage-and-judge review 2, finding 5] Decision 32's dry projection of the images a session is about to judge: the
+ * calibration set's images at its mean rate, every other at its size's, scaled by asks / 5; no failure allowance.
+ */
+export function dryProjectionUsd(images: readonly { calibration: boolean; size: string; width?: number }[], asks: number): number {
+  const usd = images.reduce((sum, i) => sum + (i.calibration ? CALIBRATION_SET_RATE_USD : sizeRateUsd(i.size, i.width)), 0) * asks / 5;
+  return Math.round(usd * 100) / 100;
+}
+
+/** Why a session of `story` projected at `projectedUsd` may not start, or null. Stories with no stop line have none. */
+export function stopLineWords(story: string, projectedUsd: number): string | null {
+  const line = Object.hasOwn(STORY_STOP_LINES_USD, story) ? STORY_STOP_LINES_USD[story]! : null;
+  if (line === null || projectedUsd <= line + 1e-9) return null;
+  return `story ${story}: the dry projection of this session, USD ${projectedUsd.toFixed(2)}, is over its stop line of USD ${line.toFixed(2)} (planner decision 32): the story stops for the planner before any call`;
+}
 
 /**
  * [ledger-reservation-rule] The one reservation rule of a judge session (planner decision 32, ruling 4):
@@ -368,6 +423,8 @@ export function reserve(paths: LedgerPaths, req: ReserveRequest, guard?: (lines:
   if (!isCount(req.calls) || req.calls < 1) throw new LedgerError('bad-line', 'a reservation needs a whole number of calls above 0');
   // [ledger-reservation-rule] A superseded one-run label reserves nothing, guarded or not.
   if (isSuperseded(req.story)) throw new LedgerError('one-run-superseded', supersededWords(req.story));
+  // [triage-and-judge review F3] A decision-32 no-call story reserves nothing in any mode.
+  if (isNoCallStory(req.story)) throw new LedgerError('no-call-story', noCallWords(req.story));
   // [R3-M1] One central rule: a one-run story is reserved only with its guard.
   if (ONE_RUN_STORIES.includes(req.story) && guard === undefined) throw new LedgerError('one-run-story', oneRunWords(req.story));
   checkPriceValid(req.model);
@@ -414,6 +471,7 @@ export function settle(paths: LedgerPaths, sessionId: string, m: Measured): Ledg
   };
   // [ledger-reservation-rule] A superseded one-run label settles nothing (it can have no reservation).
   if (isSuperseded(m.story)) throw new LedgerError('one-run-superseded', supersededWords(m.story));
+  if (isNoCallStory(m.story)) throw new LedgerError('no-call-story', noCallWords(m.story));
   return withLock(paths.host, () => {
     checkHost(paths.host);
     // [R3-M1] A one-run story's settlement only for a reservation of it (written under its guard).
@@ -441,6 +499,8 @@ export function settle(paths: LedgerPaths, sessionId: string, m: Measured): Ledg
  */
 export function settleSplit(paths: LedgerPaths, sessionId: string, measured: Measured, worstCalls: number): LedgerLine[] {
   const limits = readLimits(paths.repoRoot);
+  if (isSuperseded(measured.story)) throw new LedgerError('one-run-superseded', supersededWords(measured.story));
+  if (isNoCallStory(measured.story)) throw new LedgerError('no-call-story', noCallWords(measured.story));
   if (!isCount(worstCalls)) throw new LedgerError('bad-line', 'worst-case calls are a whole number');
   const mEstimated = measured.estimated || measured.usd === undefined;
   const ts = new Date().toISOString();

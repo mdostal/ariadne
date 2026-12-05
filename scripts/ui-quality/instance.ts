@@ -71,7 +71,7 @@ const sameKeys = (o: Record<string, unknown>, keys: readonly string[]): boolean 
 };
 function realOr(p: string): string {
   try {
-    return realpathSync(p);
+    return realpathSync.native(p);
   } catch {
     return resolve(p);
   }

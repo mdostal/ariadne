@@ -66,11 +66,44 @@ function realOfNearest(abs: string): string {
       exists = false;
     }
     // realpath throws for a dangling or looping symlink: there is no way to tell where a write
-    // through it would land, so the caller refuses the path.
-    if (exists) return join(realpathSync(cur), ...tail);
+    // through it would land, so the caller refuses the path. The native one: Node's own collapses a
+    // `..` inside a link's target before it follows the links in front of it, the file system does not.
+    if (exists) return join(realpathSync.native(cur), ...tail);
     if (dirname(cur) === cur) return abs;
     tail.unshift(basename(cur));
   }
+}
+
+/**
+ * True when `p` has a `..` component. It means two things: path.resolve() and path.join() collapse it before any link
+ * is followed, the file system applies it after (`link/..` is the parent of the link's target). Such a path is not
+ * checked and then written: it is refused.
+ */
+export const hasParentComponent = (p: string): boolean => p.split(sep).includes('..');
+
+/**
+ * The one path a write is both checked at and made at: absolute, links in the existing part followed. Null when there
+ * is no such path (a `..` component, or a dangling or looping link).
+ */
+export function writeTarget(p: string): string | null {
+  if (hasParentComponent(p)) return null;
+  try {
+    return realOfNearest(resolve(p));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * True when `a` and `b` resolve to the same folder or one lies inside the other, links in the existing
+ * part of each followed. A path with no single reading (writeTarget) counts as overlapping.
+ */
+export function pathsOverlap(a: string, b: string): boolean {
+  const ra = writeTarget(a);
+  const rb = writeTarget(b);
+  if (ra === null || rb === null) return true;
+  const inside = (x: string, root: string) => x.startsWith(root.endsWith(sep) ? root : root + sep);
+  return ra === rb || inside(ra, rb) || inside(rb, ra);
 }
 
 /**
