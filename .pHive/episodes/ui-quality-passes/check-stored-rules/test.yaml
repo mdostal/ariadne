@@ -1,0 +1,23 @@
+step_id: test
+status: completed
+timestamp: "2026-12-05T02:53:29Z"
+artifacts: [test/quality-rules.test.ts, test/quality-findings.test.ts]
+metric: {name: quality.check.stored_rules_known_answers, baseline: 0, value: 0.92, reproduced: 12, known_answers: 13, value_with_explained_difference: 1.0}
+notes:
+  - "Runs checked read-only, on copies of graph.json in the story scratch (no screenshot copied): the signed-in sample (29 states, desktop), the public desktop run (216 states), the public mobile run (253 states). None has measures.json, so heavy screens use the default digest settings."
+  - "AC3 page-overflow: public mobile 2 findings, both states of /docs/ai-assistants/content (444 px on 390), and 13 states excluded as non-html-document; public desktop 0; signed-in sample 0. All as known."
+  - "AC4 target-size, signed-in sample: 3 distinct major findings (5 occurrences), 8 undecided label, 132 undecided inline. As known. Public desktop 8 distinct major (26 occurrences), mobile 10 distinct major (57) and 166 distinct minor touch-target findings (2710 occurrences, the 390 px member)."
+  - "AC5 chrome-share: 0 findings on all three; chrome-no-main 0 / 32 / 36. As known."
+  - "AC6 unnamed-control: signed-in sample 0; public desktop 27 buttons on 27 states. As known (public mobile 12 on 12)."
+  - "AC7 ambiguous-link: 25 / 72 / 80 findings against try-rules.mjs 27 / 198 / 179; 2 distinct names on the sample against 4. Every difference (2, 126, 99 per-state cases) is a name whose links differ only by query text, which this story's definition drops (query and fragment dropped before comparing)."
+  - "AC8: missing-main 0 / 32 / 36; missing-h1 0 / 21 / 14 (the states with no stored heading; research headingsEmpty 0 / 21 / 14); missing-h1 undecided heading-level 29 / 195 / 239."
+  - "AC9 nav-drift, signed-in sample: 7 findings (6 sets in 29 states, 22 on the most common). As known. Public desktop 99, public mobile 177."
+  - "AC10 error-page / empty-state: 0 flags on all three runs."
+  - "AC11 overlap: 22 / 235 / 292 flags on 13 / 60 / 58 states (research 22 / 252 / 453 pairs, of which 0 / 17 / 161 sit both in navigation). The off-canvas exclusion removes 0 / 0 / 0 pairs: the 258 public-mobile pairs with one control in navigation are an opened menu laid over the page (in the viewport), not an off-canvas drawer."
+  - "AC12 edge-overflow: signed-in sample 0 flags, 20 controls excluded as inner-scroller, all on /chat (as known). Public desktop 50 flags, 0 excluded: the / carousel's links sit on uneven tops (bottom-aligned in cards of uneven height) and a chip row on /help/features/connect-accounts has uneven widths, so neither is a row by this definition. Public mobile 150 flags, 240 excluded (inner-scroller) of the research's 390 content controls."
+  - "AC13 measure findings: dead-end 0 / 0 / 0; the research's 0 / 36 / 34 complete states without an edge are exactly the states the measure leaves n/a because the crawl logged unreachable states (undecided reach 36 / 34). heavy-screen 8 / 46 / 36."
+  - "AC2 determinism: each run checked twice, findings.json byte-identical (cmp)."
+  - "Wall time in process (second call, 1-minute load about 95): 0.06 s / 0.52 s / 0.61 s (research: 0.42 s for the 216-state run). Through the CLI with tsx start-up: 3.0 to 4.8 s."
+  - "SEC on real data: no refusal on any run; no '@', no query text and not the sign-in address in any findings.json."
+  - "Live signed-in crawl: a copy of the finished desktop member's graph.json (65 states) checked, exit 0: decisive 126, judge-confirms 42, excluded 28 (inner-scroller); the address is not in the file. Copy deleted at the end."
+  - "test/quality-rules.test.ts alone: 20/20 pass. test/quality-findings.test.ts alone: 14/14 pass. npm run typecheck: exit 0."
