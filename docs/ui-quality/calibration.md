@@ -390,11 +390,22 @@ Notes on the options:
 > session's reservation; the owner rejected it ("there is no reason for 1.20 per image"). A judge session (walk, set,
 > view and tile mode of `judge-session.ts`) now reserves **images x 1.5 x `cost_per_image_usd`** (USD 0.055717 at five
 > asks, section 10.1; scaled by asks / 5), computed in one place, `ledger.ts judgeReservationUsd`. The factor 1.5 is
-> the planner's proposal under decision 32, stated to the owner. A session stops itself, resumably, when its metered
-> spend would reach its own reservation (stop rule `reservation-reached`), so it passes it by at most one invocation,
-> which the ceiling meter bounds. The ceiling stays USD 100 and `spend-limits.json`, `judge-settings.yaml` and the
-> ledger lines are unchanged; `max_cost_per_call_usd` still prices an estimated settled line, bounds the in-session
-> meter's next-call worst case and sets the reservation of a SimMan smoke run, the proof session and a model listing.
+> the planner's proposal under decision 32, stated to the owner. A session stops itself when its spend by the
+> measured rate plus one more image would pass its own reservation (stop rule `reservation-reached`, exit 4). That
+> spend counts a priced invocation at its price and a call with no priced usage (a failed invocation, say) at the plain
+> measured per-call figure, `cost_per_image_usd` / 5 (orchestrator ruling of 2026-12-04): failures are left to decision
+> 31's failure stops, and the ledger lines, settlement and the ceiling meter still count such a call at
+> `max_cost_per_call_usd`, so a settled line may pass its reservation while the ceiling meter keeps the USD 100.
+> "Resumably" holds in tile mode only (`--resume` reserves anew for the tiles still to judge); walk and view mode keep
+> their reports and a new session reserves anew. A set run of a provider or model other than the settings' judge model
+> keeps the old worst-case reservation, since the measured figure is that model's. The ceiling stays USD 100 and
+> `spend-limits.json`, `judge-settings.yaml` and the ledger lines are unchanged; `max_cost_per_call_usd` still prices
+> an estimated settled line, bounds the in-session meter's next-call worst case and sets the reservation of a SimMan
+> smoke run, the proof session, a model listing and such a set run. Finding R4-n2 (a same-user forged progress journal
+> settling a dead tile run low) stays open: the self-stop narrows what one forgery can hide to about that run's
+> reservation plus one invocation (USD 47.22 + 1.20 at 565 images, against up to USD 87.60 before), plus the gap
+> between worst case and measured rate on the few failed invocations decision 31 lets a run have; repeated kill,
+> forge and resume cycles are bounded only by the provider-side budget.
 > At the ledger's USD 11.476928 the largest session that can reserve now has 1,059 images at five asks (565 images
 > reserve USD 47.22; 1,060 would reserve USD 88.59 and take the total to USD 100.07). The text and table below are
 > left as the record of what was decided at checkpoint C2.

@@ -113,11 +113,15 @@
 //      (ledger.ts judgeReservationUsd; cost_per_image_usd is the measured figure in judge-settings.yaml, read at
 //      HEAD; the factor 1.5 is the planner's proposal under decision 32); a settings file with no positive
 //      cost_per_image_usd refuses every one of them here, before the key. The old rule, images x asks x 4 attempts x
-//      max_cost_per_call_usd, is superseded for them and kept only by proof mode and the model listing.
-//      Such a session stops itself (exit 4, stop rule reservation-reached, settled; resumable in tile mode by
-//      --resume, which reserves anew for the images still to judge) before an invocation when its metered spend
-//      (failed invocations at their worst case) plus one image at the measured rate would pass its own reservation;
-//      it never extends its reservation, so it passes it by at most one invocation, which the ceiling meter bounds.
+//      max_cost_per_call_usd, is superseded for them and kept only by proof mode, the model listing and a set run
+//      whose provider or model is not the settings' judge model (the measured figure is that model's; orchestrator
+//      ruling 2). Such a session stops itself (exit 4, stop rule reservation-reached, settled; resumable in tile mode
+//      by --resume, which reserves anew for the images still to judge) before an invocation when its spend by the
+//      measured rate plus one image at the measured rate would pass its own reservation. That spend counts a priced
+//      invocation at its price and a call with no priced usage (a failed invocation, implausible usage, no price) at
+//      the plain measured per-call figure, cost_per_image_usd / the settings' asks (selfStopUsd; orchestrator ruling
+//      1): failures are decision 31's failure stops' to govern, and the ledger lines, settlement, settleSplit and the
+//      ceiling meter below keep each such call at max_cost_per_call_usd. It never extends its reservation.
 // Then the key is resolved (see the resolver below) and each image is judged:
 //   - its SHA-256 is recomputed immediately before the child starts; a mismatch sends nothing for it (exit 4);
 //   - before each invocation the runner stops if the ledger (other sessions) plus its running total plus the
@@ -1390,12 +1394,22 @@ export function spendStopReason(o: { chainBefore: number; runUsd: number; nextWo
 }
 
 /**
- * [ledger-reservation-rule] Why the next invocation is not started, or null: the session's metered spend (failed
- * invocations at their worst case) plus one image at the measured rate would pass its own reservation.
+ * [ledger-reservation-rule] Why the next invocation is not started, or null: the session's spend by the measured rate
+ * (selfStopUsd) plus one image at the measured rate would pass its own reservation.
  */
 export function reservationStopReason(o: { runUsd: number; nextUsd: number; reservation: number }): string | null {
   const could = o.runUsd + o.nextUsd;
-  return could > o.reservation + 1e-9 ? `the session has metered USD ${o.runUsd.toFixed(6)}; one more image at the measured USD ${o.nextUsd.toFixed(6)} would take it to USD ${could.toFixed(6)}, past its own reservation of USD ${o.reservation.toFixed(6)} (planner decision 32: a session never extends its reservation)` : null;
+  return could > o.reservation + 1e-9 ? `the session has spent USD ${o.runUsd.toFixed(6)} by the measured rate; one more image at the measured USD ${o.nextUsd.toFixed(6)} would take it to USD ${could.toFixed(6)}, past its own reservation of USD ${o.reservation.toFixed(6)} (planner decision 32: a session never extends its reservation)` : null;
+}
+
+/**
+ * [ledger-reservation-rule, orchestrator ruling 1] What one invocation adds to the self-stop's meter: its priced usage
+ * when it has one, and otherwise (a failed invocation, implausible usage, or usage with no price: an estimated call)
+ * each of its calls at the plain measured per-call figure, cost_per_image_usd / the settings' asks (no x 1.5). This
+ * meter serves the self-stop alone: the ledger lines, settlement, settleSplit and the ceiling meter keep the worst case.
+ */
+export function selfStopUsd(o: { calls: number; pricedUsd: number | null; perCallUsd: number }): number {
+  return o.pricedUsd ?? o.calls * o.perCallUsd;
 }
 
 /** The start time of a process (field 22 of /proc/<pid>/stat), or null when there is no such process. */
@@ -2147,11 +2161,16 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
     // 5. the ledger: reserve (ledger-reservation-rule: walk, set, view and tile mode by the measured cost per image)
     const model = p.model ?? DEFAULT_MODEL[p.provider] ?? 'unknown';
     const worstCalls = jobs.length * p.asks * ATTEMPTS;
-    const costSettings = MEASURED_RESERVATION_MODES.includes(p.mode) ? settings ?? committedSettings(p, deps) : null;
+    // [orchestrator ruling 2] The measured figure is the settings' judge model's: a set run that calibrates another
+    // provider or model keeps the old worst-case reservation (rare, fixture-sized); the settings' own model uses the new rule.
+    const measured = MEASURED_RESERVATION_MODES.includes(p.mode) ? settings ?? committedSettings(p, deps) : null;
+    const costSettings = measured && (p.mode !== 'set' || (p.provider === measured.judge.provider && model === measured.judge.model)) ? measured : null;
     const perImage = costSettings ? { images: jobs.length, asks: p.asks, settings: costSettings } : undefined;
     const reservationUsd = perImage ? judgeReservationUsd(perImage.images, perImage.asks, perImage.settings) : worstCalls * limits.max_cost_per_call_usd;
     /** The measured cost of one invocation at this session's asks: the self-stop's look-ahead. */
     const perImageUsd = costSettings ? (costSettings.cost_per_image_usd ?? 0) * p.asks / costSettings.asks : 0;
+    /** The plain measured cost of one call (no x 1.5): what the self-stop counts for a call with no priced usage. */
+    const perCallUsd = costSettings ? (costSettings.cost_per_image_usd ?? 0) / costSettings.asks : 0;
     // [review round 2, finding E] The price must hold until the latest time this session can end.
     const latestEnd = new Date(now().getTime() + jobs.length * INVOCATION_BOUND_S * 1000);
     try {
@@ -2301,6 +2320,8 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
     let failed = false;
     const byId = new Map<string, Record<string, unknown>>();
     let failedHere = 0;
+    /** [orchestrator ruling 1] The self-stop's meter: this run's spend by the measured rate (selfStopUsd). */
+    let selfUsd = 0;
     // [review round 2, n1] Three in a row counts across a resume.
     let inARow = tiles?.consecutiveBefore ?? 0;
     /** [review M4] Tile mode, after a failed invocation: count it across the chain and stop resumably at the gate's rule. */
@@ -2334,9 +2355,10 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
         if (why !== null) throw new Refusal('spend-stop', `${why}; stopped before the next invocation, resumable`, EXIT.failed);
       }
       // [ledger-reservation-rule] The session never extends its own reservation: it stops before an invocation that its
-      // metered spend plus one image at the measured rate would take past it.
+      // spend by the measured rate (a call with no priced usage at the measured per-call figure, orchestrator ruling 1)
+      // plus one image at the measured rate would take past it. Failures are decision 31's failure stops' to govern.
       if (perImage) {
-        const why = reservationStopReason({ runUsd: r.usd, nextUsd: perImageUsd, reservation: res.line.usd });
+        const why = reservationStopReason({ runUsd: selfUsd, nextUsd: perImageUsd, reservation: res.line.usd });
         if (why !== null) throw new Refusal('reservation-reached', `${why}; stopped before the next invocation, resumable${tiles ? ' (--resume reserves anew for the images still to judge)' : ' (a new session reserves anew for the images still to judge)'}`, EXIT.failed);
       }
       // [SEC MAJ-2] The image's SHA-256, recomputed immediately before it is sent.
@@ -2396,6 +2418,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       invocations.push(inv);
       const tell = (): void => deps.say(`${run.label}: exit ${run.code}, ${inv.seconds} s, ${inv.calls} calls, ${inv.input_tokens} in / ${inv.output_tokens} out tokens, USD ${(inv.usd as number).toFixed(6)} (${inv.applied as string})`);
       if (run.code !== 0 || rep === null) {
+        selfUsd += selfStopUsd({ calls: invCalls, pricedUsd: null, perCallUsd });
         tell();
         failed = true;
         failedCells += expectedCells(job, p.rubric);
@@ -2427,6 +2450,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       if (problem !== null) {
         inv.usage_problem = problem;
         tell();
+        selfUsd += selfStopUsd({ calls: invCalls, pricedUsd: null, perCallUsd });
         deps.say(`${run.label}: the field usage of the judge report is not plausible (${problem}); settled at the worst case, no report kept`);
         failed = true;
         failedCells += expectedCells(job, p.rubric);
@@ -2440,6 +2464,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       r.output = before.output + used.output_tokens;
       r.usd = before.usd + usd;
       r.estimated = before.estimated || priced === null;
+      selfUsd += selfStopUsd({ calls: used.calls, pricedUsd: priced, perCallUsd });
       if (tiles) {
         r.worstCalls = (r.worstCalls ?? 0) - invCalls;
         r.measuredEstimated = (r.measuredEstimated ?? false) || priced === null;

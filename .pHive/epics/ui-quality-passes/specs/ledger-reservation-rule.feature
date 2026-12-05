@@ -44,10 +44,21 @@ Feature: A judge session reserves images x 1.5 x the measured cost per image (pl
 
   Scenario: a session stops itself at its own reservation
     Given a fake provider that costs 2 x the measured figure per image
-    When the session's metered spend plus one image at the measured rate would pass its reservation
+    When the session's spend by the measured rate plus one image at the measured rate would pass its reservation
     Then it stops before the next invocation with exit 4 and stop rule reservation-reached
-    And it settles what it metered (it may pass its reservation by at most one invocation)
+    And it settles what it metered
     And it never writes a second reservation for itself
+
+  Scenario: the self-stop counts a call with no priced usage at the measured per-call figure (orchestrator ruling 1)
+    Given a 10-image walk session whose second image fails every attempt
+    Then the self-stop counts the failed invocation's 20 calls at cost_per_image_usd / 5 each (no x 1.5)
+    And the session runs to the end with the failed cells unscored and no reservation-reached stop
+    And the ledger and session.json still record the failure at the worst case (20 calls x USD 0.06)
+
+  Scenario: a set run of another model keeps the worst-case reservation (orchestrator ruling 2)
+    When a set run names a provider or model other than the settings' judge model (or none, so SimMan's default)
+    Then its reservation is images x asks x 4 x max_cost_per_call_usd, as before
+    And a set run of the settings' judge model reserves by the new rule
 
   Scenario: a tile session resumes after the self-stop under a new reservation
     Given a tile session that stopped at reservation-reached

@@ -1764,7 +1764,7 @@ describe('ledger-reservation-rule: tile mode, the self-stop and its resume, the 
   beforeEach(() => newLedger());
   const C = 0.055717;
   const round6 = (n: number): number => Math.round(n * 1e6) / 1e6;
-  const words = /refused \[reservation-reached\]: the session has metered USD [\d.]+; one more image at the measured USD 0\.055717 would take it to USD [\d.]+, past its own reservation of USD /;
+  const words = /refused \[reservation-reached\]: the session has spent USD [\d.]+ by the measured rate; one more image at the measured USD 0\.055717 would take it to USD [\d.]+, past its own reservation of USD /;
 
   test('[AC1, AC5] a tile session reserves round6(12 x 1.5 x 0.055717); the gate binds that figure, the projection and the most beyond it keep their meaning', async () => {
     const fig = gateFigures(readJudgeSettings(SETTINGS), 0.06, ENTRIES.length, 5);
