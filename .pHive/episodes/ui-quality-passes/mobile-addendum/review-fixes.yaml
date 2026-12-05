@@ -1,0 +1,17 @@
+step_id: review-fixes
+status: completed
+timestamp: "2026-12-05T02:29:16Z"
+artifacts:
+  - .pHive/design/ariadne-ui-g1/mobile-addendum.md
+  - .pHive/design/ariadne-ui-g1/mobile-addendum.html
+  - .pHive/epics/ui-quality-passes/specs/mobile-addendum.feature
+notes: >-
+  Fix round for the design review (needs_revision, 1 blocking, 7 significant, 8 cosmetic) and the architect
+  review (NEEDS_FIXES), written to the planner's ruling on chrome_max_fraction_phone (proposed 0.45 under
+  three conditions). Positions re-measured on the cited captures with a script (dominant-colour row runs for
+  panel edges, tesseract word boxes for text, divided by the capture scale) and ruler crops for controls
+  without text. Chromium 156.0.8078.4 (lane wrapper, file:// pages, load 13.6-19.4 at start): the page has
+  no sideways scroll at 390x844 and 768x1024 in light and dark; the live View options demo shows a closed
+  disclosure in a 356-388px frame (body hidden by checkVisibility, shown when opened) and inline controls in
+  a 734-766px frame, focusable; CSS.supports("selector(::details-content)") true. State detail h1 and the
+  320px top-bar row measured in the same browser with the project's font stack.

@@ -7,7 +7,7 @@ methodology: bdd
 step: 4
 depends_on: []
 # Decision 32 (2026-12-04): the first story of the first runnable slice
-# check-stored-rules -> viewer-findings -> triage-and-judge -> e2e-ariadne-self, which must give an end-to-end run on
+# check-stored-rules -> viewer-findings -> triage-and-judge -> e2e-self-grade, which must give an end-to-end run on
 # Ariadne's own UI before quality-facts-collector lands. Base: a lane branch off feat/ui-quality-passes; it touches no
 # crawler file, so it does not wait for fix/crawl-followups.
 parallel_allowed: true
@@ -270,7 +270,7 @@ cross_cutting:
   - {concern: security, action: "The [SEC] criteria: nothing sent to a target, no credential, cookie or query text in a finding, a target's findings kept apart from C12."}
 risks:
   - {severity: medium, description: "The stored-data rules are noisy on real products (overlap and edge flags).", mitigation: "They are judge-confirms flags only, with the research's exclusions written in; check-live-rules replaces them with live rules."}
-  - {severity: medium, description: "The known answers come from three runs of one product.", mitigation: "Each rule's false alarms are listed in docs/quality.md; e2e-ariadne-self and e2e-public-sample report new ones on other products."}
+  - {severity: medium, description: "The known answers come from three runs of one product.", mitigation: "Each rule's false alarms are listed in docs/quality.md; e2e-self-grade and e2e-public-sample report new ones on other products."}
   - {severity: low, description: "A run written by an older crawler lacks landmarks (null).", mitigation: "Rules that need landmarks report `undecided` with fact `landmarks`."}
 references:
   - path: /pantheon/scratch/ariadne/research/heuristics-first.md

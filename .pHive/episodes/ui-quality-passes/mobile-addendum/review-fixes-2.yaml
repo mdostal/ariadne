@@ -1,0 +1,25 @@
+step_id: review-fixes-2
+status: completed
+timestamp: "2026-12-05T05:20:00Z"
+artifacts:
+  - .pHive/design/ariadne-ui-g1/mobile-addendum.md
+  - .pHive/design/ariadne-ui-g1/mobile-addendum.html
+  - .pHive/epics/ui-quality-passes/specs/mobile-addendum.feature
+notes: >-
+  Second fix round for review round 2 (NEEDS_FIXES: 1 major, 2 minor, 3 nits), to the planner's rulings.
+  Measured in Chromium 156.0.8078.4 (lane wrapper, file:// scratch page, 1-minute load 19.6-20.6 at each
+  start) at 390x844 with the project's font stack (display face falls back to Noto Sans on this host).
+  N1: the phone tile anatomy is stated (padding 0.4rem 0.5rem, value 1.25rem/1.2, caption mono 0.75rem on
+  its own line with the full rule (c) caption, the "About engine B" link moved to the Difference tile
+  beside the value at 44px); built from today's tile CSS plus those changes the grid is 299px (bound 310);
+  today's CSS gives 438 stacked and 388 in the two-column grid (432 with the link in Engine B). First step
+  card 730px (754 two-line name; 736/766 at 30px h1 lines). N2: shell.phone.h1-line-height (1.2) added for
+  mobile-foundation; every budget row re-measured on a page built from the stated chrome with real text, at
+  24px and 30px lines; under 0.40 State detail (367) and a two-line Flow detail (339) fail, App graph 336
+  passes (342 fails at 30px lines), compare's long route 333 passes (339 fails at 30px); Flow detail fails
+  0.45 at four lines, about 84 characters (three lines, about 57, at 30px). N3: target · role leads the View
+  options summary on folded pages; flow-detail.all.flows-tab-keeps-curves added as a proposed change for the
+  view stories; the 52px jump listed under the owner's sign-off points (section 12). N4-N6: desktop CSS gains
+  .view-options-body{display:contents}; the 360px wrap is forced by a max-width 359px rule (row 1 would fit
+  to 341px); 216 names, none defined twice, 14 defined outside a table row (the "three" was in the round-1
+  report only, not in the files). No change under ui/ src/ test/ scenarios/; brief.md and index.yaml unchanged.
