@@ -2006,3 +2006,14 @@ and B-1 to B-7), fixed so a 12-hour unattended signed-in job is not ended early 
   docs: its pid means nothing here). F8: the scanner knows guards by declaration and flags casts to
   `any`/`unknown`; node-side waits stay out of its scope. F9: a page timeout of a state a stop dropped
   is taken back. t-042's screenshot test is deterministic on `/v2/stuck/grind` and never skips itself.
+- **A document that is not HTML is not a page** (F11). A signed-in crawl's guard found no Clerk on a
+  linked Markdown file and signed the whole member out. The main frame's response decides, at the
+  response-headers stage where redirect hops are already judged: a Content-Type that is set and is
+  neither `text/html` nor `application/xhtml+xml` is refused before the browser loads it (failed like a
+  refused hop), in every crawl, signed in or not. No state, no guard verdict, no sign-out; the edge
+  (`non-html: <type> <path>`, `risk: 'outbound'`, activated) is recorded like `left-app`. Rejected:
+  judging by the URL's extension (a `.md` route can serve HTML), and letting the document load then
+  skipping the guard (the guard would have to trust a page it did not verify). A response without a
+  Content-Type is judged as a page, so the guard's rule (no HTML page recorded unverified) is unchanged.
+  Snapshots crawled before this keep any such state they recorded; a resume that reaches one by its URL
+  finds it blocked and falls back to its replay.

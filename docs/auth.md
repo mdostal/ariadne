@@ -216,6 +216,16 @@ script is recorded **unchecked**. That is by design: on such a path a Clerk that
 2 s, signed out or not, is not waited for, and the page is recorded unchecked. Everywhere else an
 unverifiable page stops the session, and a state can never be recorded without a check.
 
+**Documents that are not HTML.** A link to a Markdown file, a text file or a PDF has no Clerk, and
+used to stop the member `signed out: unverified` (F11, a link to `/help/.../getting-started.md`). The
+main frame's response decides: `text/html` and `application/xhtml+xml` are pages; a response with any
+other Content-Type is not a page of the app. It is refused before it loads, so the guard never judges
+it and the session is not dropped; the action gets a `non-html: <type> <path>` edge
+([graph-schema.md](graph-schema.md)) and the crawler goes back. A response without a Content-Type may
+be a page and is judged as one. Every HTML page is still verified: one the guard cannot check stops the
+session as above. A start URL that is not HTML stops it `blocked: the start URL is not an HTML document
+(<type>)` (the job fails `invalid-config`).
+
 **After the capture.** The check runs before the screenshot, and a page could sign out while it is
 taken. So every state recorded with a check has Clerk read once more after its capture (one bounded
 read). The state is recorded only when both reads agree: Clerk loaded, the same user, the same

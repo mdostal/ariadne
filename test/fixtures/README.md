@@ -363,6 +363,7 @@ accepts a loopback host:port in a key only with `ARIADNE_TEST_CLERK_LOOPBACK=1`,
 | `/g-switch/` → `/g-switch/att` | the second page is in the forbidden org `org_att` |
 | `/g-key/` → `/g-key/other` | the second page reports another publishable key |
 | `/g-noclerk/` → `/g-noclerk/bare` | the second page has no Clerk at all (a guarded crawl stops there unless it is on `role.signIn.noClerkPaths`) |
+| `/g-docs/` → `guide.md`, `notes.txt`, `manual.pdf`, `readme.md`, `/g-docs/next` | F11: a signed-in page linking to documents that are not HTML (`text/markdown`, `text/plain`, `application/pdf`, and `Text/Markdown; charset=utf-8`) and to a signed-in page. `/g-docs-bare/` links to `guide.md` and `/g-noclerk/bare` (an HTML page the guard cannot verify) |
 | `/g-late/` → `/g-late/slow` | the second page's Clerk loads 2.5 s after the page settles, with nobody signed in |
 | `/g-never/` → `/g-never/stuck` | the second page's Clerk never finishes loading |
 | `/g-prompt/` → `/g-prompt/covered` | the second page is covered by Clerk's dev prompt ("Organizations feature required") |

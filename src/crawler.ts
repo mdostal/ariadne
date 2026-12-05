@@ -426,6 +426,27 @@ export class RobotsBlockedError extends Error {
   }
 }
 
+/** F11: the Content-Types of a document that is a page of the app; anything else is not. */
+const HTML_TYPES = new Set(['text/html', 'application/xhtml+xml']);
+
+/** F11: a response's media type (Content-Type before any `;`, trimmed, lower case), or null when it has none. */
+export function documentType(headers: { name: string; value: string }[]): string | null {
+  const v = headers.find((h) => h.name.toLowerCase() === 'content-type')?.value;
+  const type = (v ?? '').split(';')[0].trim().toLowerCase();
+  return type === '' ? null : type;
+}
+
+/** F11: the note of an edge whose action led to a document that is not HTML: `non-html: <type> <path>`. */
+export function nonHtmlNote(url: string, type: string): string {
+  let path = url;
+  try {
+    path = new URL(url).pathname;
+  } catch {
+    /* reported as is */
+  }
+  return `non-html: ${type} ${path}`;
+}
+
 /** A navigation the crawler itself refused or the interceptor aborted. */
 function isBlockedNavigation(e: unknown): boolean {
   return e instanceof RobotsBlockedError || /ERR_BLOCKED_BY_CLIENT/.test((e as Error)?.message ?? '');
@@ -673,6 +694,13 @@ export class Crawler {
   private tunnel: LocalProxy | null = null;
   /** URLs of popup navigations the current action started (never loaded): the new-tab edge targets. */
   private popupNavs: string[] = [];
+  /**
+   * F11: main-frame documents of the current action (or navigation) whose response is not HTML (its
+   * Content-Type is set and is neither text/html nor application/xhtml+xml): refused at the response
+   * stage (onPausedResponse), never loaded. Not a page of the app: no state, no auth-guard verdict, the
+   * session goes on; the action's edge says where it went (note `non-html: <type> <path>`).
+   */
+  private nonHtmlNavs: { url: string; type: string }[] = [];
   /** robots.txt verdicts per URL (without hash) for this snapshot: null allowed, else why not. */
   private robotsVerdicts = new Map<string, string | null>();
   /** The measure config's FlowDecls (joined flows are never crawled): each new state is checked against their `to` (C4). */
@@ -1499,7 +1527,11 @@ export class Crawler {
       // at the response-headers stage: the body is never read, so downloads and streamed pages pass
       // through as they arrive. Playwright's route layer only ever sees a chain's first request.
       const cdp = await this.bounded('page open', () => this.context.newCDPSession(page), this.stepMs, page);
-      cdp.on('Fetch.requestPaused', (e) => void this.onPausedResponse(cdp, e, this.startOrigin));
+      // F11: the page's main frame (its id stays the same across navigations): only its document is
+      // judged as HTML or not; a frame's document (a PDF in an iframe) is the page's business.
+      const tree = (await this.bounded('page open', () => cdp.send('Page.getFrameTree'), this.stepMs, page)) as { frameTree: { frame: { id: string } } };
+      const mainFrameId = tree.frameTree.frame.id;
+      cdp.on('Fetch.requestPaused', (e) => void this.onPausedResponse(cdp, e, this.startOrigin, mainFrameId));
       await this.bounded('page open', () => cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Response' }] }), this.stepMs, page);
       // A prerendered page never activates or runs (its speculation rules are neutralised anyway).
       await this.bounded('page open', () => cdp.send('Page.setPrerenderingAllowed', { isAllowed: false }), this.stepMs, page);
@@ -2033,7 +2065,7 @@ export class Crawler {
    * unbounded-ok: runs only from the page session's Fetch.requestPaused handler, discarded with void;
    * the session never awaits it (a paused navigation is bounded by the navigation's own step bound).
    */
-  private async onPausedResponse(cdp: CDPSession, e: PausedResponse, startOrigin: string): Promise<void> {
+  private async onPausedResponse(cdp: CDPSession, e: PausedResponse, startOrigin: string, mainFrameId?: string): Promise<void> {
     // unbounded-ok: a helper of this paused-response handler, called only inside it (run from the CDP handler with void; the session never awaits it).
     const fail = (): Promise<unknown> => cdp.send('Fetch.failRequest', { requestId: e.requestId, errorReason: 'BlockedByClient' });
     try {
@@ -2068,6 +2100,19 @@ export class Crawler {
             return;
           }
         }
+      }
+      // F11: the main frame's document is not HTML (a Markdown, text or PDF file the app links to): it
+      // is not a page of the app. Never loaded (failed like a refused hop: the explorer goes back to the
+      // state it came from), so nothing of it is recorded and the auth guard never judges it. A redirect
+      // hop (3xx with a Location, handled above) is not judged; neither is a response without a
+      // Content-Type (the browser sniffs it: it may be a page, so the guard judges it as one).
+      const isHop = status >= 300 && status < 400 && loc !== undefined;
+      const type = documentType(e.responseHeaders ?? []);
+      if (!isHop && mainFrameId !== undefined && e.frameId === mainFrameId && type !== null && !HTML_TYPES.has(type)) {
+        this.nonHtmlNavs.push({ url: e.request.url, type });
+        this.log(`  ~ ${redactSecrets(e.request.url)} is not an HTML document (${type}): not loaded`);
+        await fail();
+        return;
       }
       // Speculation-Rules, Reporting-Endpoints, Report-To and NEL headers (D3) are dropped: the
       // browser would send what they ask for (rule-set fetches, prefetches, prerenders, reports)
@@ -2438,6 +2483,15 @@ export class Crawler {
         // interceptor aborted it.
         const r = [...this.redirectBlocked.values()][0];
         const b = [...this.navBlocked.values()][0];
+        const doc = this.nonHtmlNavs[0];
+        if (doc !== undefined && !r && !b && isBlockedNavigation(e)) {
+          // F11: the start URL is a document that is not HTML: there is no page of the app to start from.
+          this.graph.snapshot.status = 'interrupted';
+          this.graph.snapshot.stopReason = `blocked: the start URL is not an HTML document (${doc.type})`;
+          this.log(`  ! ${this.graph.snapshot.stopReason}`);
+          this.checkpoint();
+          return;
+        }
         if ((!r && !b) || !isBlockedNavigation(e)) throw e;
         if (!r) {
           this.graph.snapshot.status = 'interrupted';
@@ -2571,6 +2625,20 @@ export class Crawler {
     this.addEdge({ from: st.id, to: null, action, label, activated: false, risk: 'robots', targetUrl, note: `robots:${kind}` });
     this.log(`  robots: ${label} -> ${targetUrl} (${kind})`);
     return kind;
+  }
+
+  /**
+   * F11: the action led to a main-frame document that is not HTML (nonHtmlNavs): an edge the way a link
+   * off the app is recorded (activated, risk outbound, the document's URL), its note `non-html: <type>
+   * <path>`; 'non-html', else null. Once per action: the list is emptied.
+   */
+  private nonHtmlHit(st: State, action: ActionRef, label: string): 'non-html' | null {
+    const doc = this.nonHtmlNavs[0];
+    if (doc === undefined) return null;
+    this.nonHtmlNavs = [];
+    this.addEdge({ from: st.id, to: null, action, label, activated: true, risk: 'outbound', targetUrl: doc.url, note: nonHtmlNote(doc.url, doc.type) });
+    this.log(`  ~ ${label} -> ${redactSecrets(doc.url)}: not an HTML document (${doc.type}); not recorded, the session goes on`);
+    return 'non-html';
   }
 
   private loadCheckpoint(resumeDir: string): void {
@@ -2879,6 +2947,7 @@ export class Crawler {
     const why = this.robotsBlock(url);
     if (why !== null) throw new RobotsBlockedError(url, why);
     await this.politePause();
+    this.nonHtmlNavs = [];
     await this.bounded('navigation', (p) => p.goto(url, { waitUntil: 'domcontentloaded' }), this.navStepMs);
     this.pageLoaded();
   }
@@ -2909,7 +2978,12 @@ export class Crawler {
    * captured at once (addState), so its screenshot shows what its boxes describe. The polite delay
    * is in politePause(), before the next action.
    */
-  private async settle(): Promise<RawPage> {
+  /**
+   * `afterAction` (explore only): when the action led to a document that is not HTML (F11), the page is
+   * the browser's error page for a document the crawler refused itself: returned without the auth
+   * guard's verdict, and explore records nothing of it (nonHtmlHit).
+   */
+  private async settle(opts: { afterAction?: boolean } = {}): Promise<RawPage> {
     const deadline = this.now() + this.cfg.politeness.settleTimeoutMs;
     await this.loadState('domcontentloaded');
     await this.loadState('networkidle', this.cfg.politeness.settleTimeoutMs);
@@ -2923,6 +2997,7 @@ export class Crawler {
       if (id === last) break;
       last = id;
     }
+    if (opts.afterAction && this.nonHtmlNavs.length > 0) return raw;
     // D16: the live Clerk state, before the caller records anything of this page.
     await this.checkClerk(raw);
     return raw;
@@ -4106,6 +4181,7 @@ export class Crawler {
       this.redirectBlocked.clear();
       this.navBlocked.clear();
       this.popupNavs = [];
+      this.nonHtmlNavs = [];
       const pagesBefore = this.livePages().length;
       let ok: boolean;
       try {
@@ -4128,7 +4204,7 @@ export class Crawler {
         continue;
       }
       // robots.txt (D11) is checked right after the action, and again once the page settled (a late pushState).
-      let hit = this.robotsHit(st, action, label);
+      let hit = this.robotsHit(st, action, label) ?? this.nonHtmlHit(st, action, label);
       if (!ok && !hit) {
         this.stats.actionsFailed++;
         this.log(`  x ${label}: ${this.lastError}`);
@@ -4146,7 +4222,7 @@ export class Crawler {
           await Promise.all(fresh.map((p) => this.bounded('popup load wait', () => p.waitForLoadState('domcontentloaded', { timeout: this.cfg.politeness.settleTimeoutMs }), this.ownTimeoutStepMs(this.cfg.politeness.settleTimeoutMs), null).catch((e: unknown) => {
             if (e instanceof PauseInterrupted) throw e;
           })));
-          hit = this.robotsHit(st, action, label);
+          hit = this.robotsHit(st, action, label) ?? this.nonHtmlHit(st, action, label);
           for (const [i, p] of fresh.entries()) {
             // The popup was never loaded: its target is the URL it tried to open.
             const url = this.popupNavs[i] ?? p.url();
@@ -4156,7 +4232,7 @@ export class Crawler {
         }
         if (!hit) {
           try {
-            after = await this.settle();
+            after = await this.settle({ afterAction: true });
           } catch (e) {
             if (!isPageReloaded(e)) throw e;
             // t-056: the page the action led to kept reloading while it was collected. Nothing of it
@@ -4168,7 +4244,7 @@ export class Crawler {
             onState = false;
             continue;
           }
-          hit = this.robotsHit(st, action, label);
+          hit = this.robotsHit(st, action, label) ?? this.nonHtmlHit(st, action, label);
         }
         // A popup whose page Playwright had not reported yet still left its URL behind.
         if (!hit && fresh.length === 0) {
@@ -4290,6 +4366,8 @@ function bodyText(req: { postDataBuffer(): Buffer | null }): string | null | und
 /** The fields of CDP's Fetch.requestPaused this crawler reads. */
 interface PausedResponse {
   requestId: string;
+  /** The frame the document is for (F11: the main frame's is judged as HTML or not). */
+  frameId?: string;
   request: { url: string; method: string };
   responseStatusCode?: number;
   responseStatusText?: string;
