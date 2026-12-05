@@ -136,7 +136,8 @@ test('t-056: a page that reloads itself under the control lookup no longer fails
   assert.equal(s.stats.actionsFailed, 0);
   assert.ok(lines.some((l) => l.includes(`! page reloaded under the crawler (action) on ${once.id} (click link "Detail") at ${fx.url}v2/reload/once: page.evaluateHandle: Execution context was destroyed`)), text);
   assert.equal(lines.filter((l) => l.includes('~ fresh page (after the page reloaded under the crawler)')).length, 1);
-  assert.ok(!lines.some((l) => / timeout/.test(l)), 'nothing is logged as a timeout');
+  // The capture summary always names its count ("0 page timeouts"); only a real timeout line counts.
+  assert.ok(!lines.some((l) => / timeout/.test(l) && !/: [^;]*; 0 page timeouts;/.test(l)), 'nothing is logged as a timeout');
 
   // The app version was read at once: the request after the page's own reload is the start page, then
   // the state again. The build had not changed, so nothing else is recorded.

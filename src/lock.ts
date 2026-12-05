@@ -1,6 +1,6 @@
 // Politeness guards: one crawl at a time per machine, and no crawling while the host is busy.
 import { randomBytes } from 'node:crypto';
-import { closeSync, fstatSync, linkSync, lstatSync, readFileSync, readlinkSync, rmSync, writeSync } from 'node:fs';
+import { closeSync, fstatSync, linkSync, lstatSync, readFileSync, rmSync, writeSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import type { PolitenessConfig } from './config.ts';
@@ -24,27 +24,10 @@ export class LockError extends Error {}
 
 // ---------- process identity (SEC MIN-2: a pid can be reused) ----------
 
-/** This boot's id (/proc/sys/kernel/random/boot_id), or null where there is none. */
-export function bootId(): string | null {
-  try {
-    return readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim() || null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * This process's pid namespace (`pid:[<inode>]`, the /proc/self/ns/pid link), or null where there is
- * none. Two processes with the same one see the same pids; a pid recorded in another one cannot be
- * looked up here at all (review round 2: isOrphaned).
- */
-export function pidNamespace(): string | null {
-  try {
-    return readlinkSync('/proc/self/ns/pid') || null;
-  } catch {
-    return null;
-  }
-}
+// bootId and pidNamespace live in src/proc-identity.ts (no lock code), so src/jobs.ts can use them
+// without the read library's import guards reaching this module. Re-exported for existing callers.
+import { bootId, pidNamespace } from './proc-identity.ts';
+export { bootId, pidNamespace };
 
 /** Process `pid`'s start time in clock ticks since boot (/proc/<pid>/stat field 22), or null. */
 export function processStartTime(pid: number): string | null {

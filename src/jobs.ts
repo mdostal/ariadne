@@ -13,7 +13,7 @@ import { closeSync, constants, existsSync, fchmodSync, fstatSync, openSync, rena
 import type { CoverageCounts } from './read/index.ts';
 import { loadJobIn } from './read/queue.ts';
 import { JOB_ID_RE } from './read/validate.ts';
-import { bootId, pidNamespace } from './lock.ts';
+import { bootId, pidNamespace } from './proc-identity.ts';
 import { ariadneHome, ensurePrivateDir, homePath, openPrivateExclusive, writePrivateAtomic } from './paths.ts';
 
 // ---------- C9 types (verbatim) ----------
