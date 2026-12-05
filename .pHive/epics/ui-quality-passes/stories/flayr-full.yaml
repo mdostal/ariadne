@@ -1,0 +1,222 @@
+id: flayr-full
+epic: ui-quality-passes
+title: "flayr last and once: a new signed-in crawl of a pin with the facts collector, then the checks, the triage and the judge, one session, after the owner has seen the pipeline on Ariadne and on the sample sites"
+status: pending
+complexity: high
+methodology: bdd
+step: 4
+depends_on: [e2e-public-sample, code-calibration]
+# Decision 32, rulings 1 (d) and 6. Supersedes flayr-judge-once (kept as history; nothing depended on it). Through its
+# dependencies it also needs e2e-ariadne-self, check-live-rules, quality-facts-collector, triage-and-judge and
+# ledger-reservation-rule. Runs from feat/ui-quality-passes after it has taken dev by a merge (the signed-in crawler and
+# the collector are on dev). Serial; one-run story (the ledger's guard).
+metric:
+  applies: true
+  name: ui_quality.flayr.images_judged
+  direction: up
+  unit: ratio
+  baseline: 0
+  target: 1
+  window: story close
+  source:
+    kind: manual
+    ref: >-
+      Judged images over the images of the triage list the owner approved (the gate record names the list's SHA-256);
+      the target is 1. Record beside it the states per member, the distinct screens (path plus open dialogs) per member,
+      images over states, the decisive findings per check, the session's USD and the plan total from the ledger, under
+      USD 100.
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Planner decision 32, ruling 6: flayr-judge-once is superseded by this story (the research's story 9). The owner, on
+  2026-12-04: "we need the FULL thing ready and as complete as possible before we spend 100+ crawling flayr's 100+
+  pages". So flayr comes last (ruling 1 (d)): no flayr tile is judged before e2e-ariadne-self and e2e-public-sample are
+  done and the owner has seen them (their run records hold his readings), and before code-calibration has said what
+  code catches.
+
+  It reuses what flayr-judge-once built and four review rounds passed (decisions 30 and 31): the tiler with its
+  eligibility rule for signed-in pin runs, the tile mode of judge-session.ts (calibrated settings only, kind `tiles`,
+  never `grade`, resumable, the calibration set re-judged once as the drift guard, the failure stops), the projection,
+  the committed owner-gate record (bound to the tile list hash, the overlay hash and the most the session may spend
+  beyond the projection; used once) and the one-run rule (the ledger is the authority; the label is now `flayr-full`,
+  ledger-reservation-rule). What changes: the tile list comes from the triage rule of decision 32, ruling 2, not from
+  every tile of every state; the crawl is new and carries the facts; the report joins the code findings and the judge's.
+
+  The crawls:
+  - The crawl of the pin running since 2026-12-05 is a REHEARSAL: its counts (states and distinct screens per member),
+    its endurance (wall time, sign-in renewals, page reloads, given-up states) and its stored data. `ariadne check`
+    (stored rules) and a dry triage run on it, free, to measure the distinct screens and the projection the research
+    could not (N = 704 states is calibration.md's figure, marked unverified; the images-per-state ratio of 0.53 to 0.72
+    comes from three runs). It is not the judged set.
+  - The JUDGED crawl: a new signed-in crawl of a pin (a Preview deployment of a release branch, its own backend, the
+    `+clerk_test` user with seeded sample data only), desktop 1440x900, tablet 768x1024, mobile 390x844, with
+    quality-facts-collector on (facts and axe, axe raw output not kept). The run report names the pin (PR, commit,
+    deployment id) and how its backend was prepared.
+
+  Then: measure, digest, `ariadne check` (live rules), `ariadne check --triage`, the projection, the owner gate, one
+  tile session labelled `flayr-full`, Q3 into each member folder, the report, and the owner shown the viewer.
+
+  Data consent and spend: the owner said "Yes, send them" (2026-12-04) to sending signed-in flayr screenshots to the
+  hosted judge; that is consent to the data leaving, not to any spend level. The gate still needs his yes to the
+  projection and a sample of tiles. Decision 32's table projects USD 26.23 to 34.99 (370 to 510 images at the blended
+  0.0626 plus the 55 calibration images, from the research's estimate at 704 states). Stop line USD 35.00: if the
+  projection from the judged crawl's triage list is over it, or the ledger cannot take its reservation (images x 1.5 x
+  0.055717; about USD 47.22 at 565 images), the story stops and reports the options (desktop and mobile only, r = 5%,
+  below-fold tiles only for live flags, three asks) to the planner and the owner instead of judging.
+
+  DO: the rehearsal measurement, the judged crawl, the pipeline, the projection, the gate, the one session, the report,
+  the viewer showing.
+  DO NOT: judge any flayr tile before the owner has seen e2e-ariadne-self and e2e-public-sample (recorded); judge the
+  rehearsal crawl; send any tile before the gate's yes; judge a run that is not a pin run with a `+clerk_test` role;
+  produce a session of kind `grade`; re-judge without a recorded judge failure; write to docs/ui-quality/findings.json or
+  any Ariadne scorecard; exceed the USD 100 plan ceiling; label any session `flayr-judge-once`.
+acceptance_criteria:
+  - >-
+    [order] Given the story's start, when the run records of e2e-ariadne-self and e2e-public-sample are read, then both
+    are complete and each holds the owner's reading with its date and wording, and code-calibration's section is in
+    calibration.md; otherwise the story does not start.
+  - >-
+    [rehearsal] Given the pin crawl running since 2026-12-05, when it is finished or stopped, then `ariadne check` and a
+    dry triage run on it read-only, and the story record gives per member the states, the states with a screenshot, the
+    distinct screens (path plus open dialogs), the judged images by the triage rule, the projection in USD, the wall
+    time, the sign-in renewals, page reloads and given-up states; no tile of it is sent anywhere; if the projection for
+    the judged crawl, scaled from it, is over USD 35.00, the story stops for the planner before the judged crawl.
+  - >-
+    [the judged crawl] Given a pin (a Preview deployment) with a `+clerk_test` role on a Clerk development instance, when
+    the crawl runs at desktop, tablet and mobile with the collector on, then every member has quality-facts.json and the
+    three filled State fields, no `audits/` raw file, the crawler's request record shows no request from the facts or
+    axe steps, and the run report names the pin (PR, commit, deployment id), the seeded account and its tier.
+  - >-
+    Given the judged crawl, when measure, digest, check and triage run, then each member has findings.json with `facts:
+    stored+live` and the triage list (Q4); the record gives decisive findings per check and per route path, judge-confirms
+    flags per check, undecided counts, and images over states per member.
+  - >-
+    Given the triage list, when the session is projected, then the projection (images per member at the size rates of
+    calibration.md 10.1 x asks / 5, the 55 calibration images, the failure allowance), the reservation by
+    ledger-reservation-rule and the ledger total are printed before any call; over USD 35.00, or a reservation the
+    ledger refuses, the story stops and reports the options with their counts and costs.
+  - >-
+    [owner gate, decisions 30 and 32] Given the projection, a sample of tiles and the code findings summary, when the
+    owner has not said yes to this projection in so many words, then no tile is sent; the committed gate record names the
+    triage list's and the overlay's SHA-256, the most the session may spend beyond the projection, the date and wording
+    of this yes, and quotes the 2026-12-04 consent to the data leaving.
+  - >-
+    Given the session, when it runs, then it is a tile session labelled `flayr-full` under the one-run guard (a fresh
+    session is refused while the ledger holds any line of a flayr-full tile session; a resume only for the session the
+    ledger names and only for tiles the ledger and the journal agree are not judged), with the calibrated settings, the
+    confirmed flayr overlay, each tile asked exactly its triage criteria, the calibration set re-judged once with
+    `calibration-table.ts --recal` exiting 0, a stop at the first report from a model other than the calibrated
+    reported_version, and the failure stops of decision 31; Q3 lands in each member folder.
+  - >-
+    Given the results, when the report is written, then it joins per route path and member the decisive code findings
+    and the judge's confirmed-by-median blocker and major findings (linked to tile and source screenshot path), states
+    the unjudged states, the criteria not judged and why (touch-comfort, findability, clarity, feedback-recovery), the
+    random sample's misses, the model version, the SimMan SHA, the pin, the backend's preparation and the total spend;
+    says the judge is a detector of gross defects calibrated with Ariadne's own personas and views, not flayr's; prints
+    route paths only with a count of states per path; and lists the known seed gaps beside the findings on their routes.
+  - >-
+    Given the viewer at http://127.0.0.1:3200 over the run home, when the owner is shown the result, then the set's
+    Quality tab, the State detail pages of the report's top findings and each member's filtered States table open
+    without error, and the record lists their URLs.
+  - >-
+    [owner, 2026-12-02, decision 23] Given the one-run rule, when the story runs, then it runs a single session; a
+    re-judge of any part needs a recorded judge failure (not a change of mind) and its spend is reported apart; the gate
+    record is used once and only the latest run of a chain resumes.
+  - >-
+    [SEC] Given signed-in screenshots go to a hosted model, when the tile list is made, then tiles come only from a run
+    whose snapshot names a pin (a Preview deployment) and whose role is a `+clerk_test` user on a Clerk development
+    instance (eligibility class (a), unchanged from decision 30); no credential, cookie value, sign-in address or URL
+    query string is in any prompt, finding, facts file, report or committed file; masked regions stay masked; every
+    prompt carries the judge's untrusted-image rule.
+  - >-
+    [SEC] Given flayr is a different target from Ariadne's UI, when findings are written, then they go to the flayr run
+    folders and the flayr record and report under docs/runs/, never to docs/ui-quality/findings.json or any Ariadne
+    scorecard; finding ids carry the target; text, region and note obey the C12 character rules.
+  - >-
+    Given the ledger, when the session has reserved (it prints "commit now"), then the operator runs `ledger.ts copy` and
+    commits the ledger copy and the gate's `.used.json` marker while the session runs, and again after each resume or
+    settle-dead (docs/ui-quality/flayr-crawl-layout.md, "The one run"); the plan total after the story is under USD 100.
+  - >-
+    Given the finished story, when `scripts/env.sh node scripts/test-shard.mjs 1/3`, `2/3`, `3/3` and `npm run
+    typecheck` run, then all exit 0, and `git status --porcelain` shows only the record, the report, the gate files, the
+    run README row and the ledger copy.
+steps:
+  - id: research
+    description: >-
+      Read decisions 23, 29 to 32, flayr-judge-once's record and docs/ui-quality/flayr-crawl-layout.md, the run records of
+      e2e-ariadne-self and e2e-public-sample, code-calibration's section, and the rehearsal crawl's run folders; run the
+      rehearsal measurement (check and dry triage, read-only) and write its figures down before the judged crawl.
+    agent: researcher
+  - id: behavior-spec
+    description: "Write .pHive/epics/ui-quality-passes/specs/flayr-full.feature from the acceptance criteria."
+    agent: tester
+    depends_on: [research]
+  - id: crawl
+    description: >-
+      The judged signed-in crawl of the pin at three members with the collector on, from the integration branch after
+      the merge of dev; the run report.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: implement
+    description: "Measure, digest, check, triage, the projection; the report generator's join of code and judge findings if flayr-judge.ts's report lacks it."
+    agent: developer
+    depends_on: [crawl]
+  - id: designer-confirm
+    description: "The ui-designer confirms the flayr overlay as triage-and-judge left it and reads a sample of the triage list's tiles before the gate."
+    agent: ui-designer
+    depends_on: [implement]
+  - id: owner-gate
+    description: "Show the owner the projection, the options, a sample of tiles and the code findings summary; commit the gate record with his yes."
+    agent: orchestrator
+    depends_on: [designer-confirm]
+  - id: test
+    description: >-
+      The single session after the gate (commit the ledger copy and `.used.json` as soon as it reserves); then recount the
+      report from Q3 and the C4 reports, check recal, sum the ledger, open the listed URLs; shards and typecheck.
+    agent: tester
+    depends_on: [owner-gate]
+  - id: review
+    description: "Check the order criterion, eligibility class (a), the gate, the one-run rule, the spend against the ceiling, path-only routes, and that no Ariadne scorecard or C12 file changed."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit the record, the report, the gate files and the final ledger copy (no images) on feat/ui-quality-passes."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {crawl: "dev's signed-in crawler with quality-facts-collector, via the integration branch after the merge of dev", judge: "simman judge at the pin through the tile mode of judge-session.ts, gemini-4-hydrogen, five asks"}
+  key_files:
+    - {path: scripts/ui-quality/flayr-tiles.ts, purpose: "Eligibility class (a), tiling, verifyTiles, the gate record"}
+    - {path: scripts/ui-quality/flayr-judge.ts, purpose: "project, the gate, settle-dead, the report"}
+    - {path: scripts/ui-quality/judge-session.ts, purpose: "Tile mode with per-tile criteria (triage-and-judge)"}
+    - {path: scenarios/ui-quality/flayr-rubric-overlay.yaml, purpose: "Personas per member; readability on flagged tiles"}
+    - {path: docs/ui-quality/flayr-crawl-layout.md, purpose: "Where the runs, tiles, gate and ledger copy live; 'The one run'"}
+  measured: "calibration-run: USD 0.0557 per image at five asks (desktop 0.0515, phone and tablet 0.0682); the plan total before decision 32's sessions is USD 11.476928"
+files_to_modify:
+  - {file: docs/runs/<date>-flayr-full.md, change: "NEW: the rehearsal figures, the judged crawl, the pipeline counts, the session record"}
+  - {file: docs/runs/<date>-flayr-full-findings.md, change: "NEW: the findings report for the owner"}
+  - {file: "<gate record>.json", change: "NEW: the owner-gate record and its .used.json marker, at the path flayr-judge.ts gate takes (a new committed file in the checkout, outside docs/ui-quality, as flayr-judge-once built it)"}
+  - {file: docs/runs/README.md, change: "one row"}
+  - {file: docs/ui-quality/spend-ledger.jsonl, change: "the committed copy (only added lines)", shared_append: true, shared_append_note: "Shared append-only file; the orchestrator serialises writes to it."}
+contracts:
+  - {id: Q1, role: consumes, file: "<run>/findings.json", fields: "facts: stored+live"}
+  - {id: Q2, role: consumes, file: "<run>/quality-facts.json", fields: "as quality-facts-collector"}
+  - {id: Q3, role: "produces through the session", file: "<run>/judged.json", fields: "as viewer-findings"}
+  - {id: Q4, role: consumes, file: "triage.json", fields: "as triage-and-judge"}
+design_decisions:
+  - decision: "A new crawl with the facts, not the running one."
+    rationale: "Research question 2, decided by decision 32: it costs crawl time, not money, and adds clipped text, contrast and text size signed in, which the running crawl cannot give."
+  - decision: "The tile list is the triage rule's, not every tile."
+    rationale: "Decision 32, ruling 2; flayr-judge-once's plan of 1,590 tiles projected USD 99.68 (calibration.md 10.4)."
+cross_cutting:
+  - {concern: security, action: "Eligibility class (a); no credential, cookie, address or query text anywhere; masked regions masked; untrusted-image rule; flayr findings apart from Ariadne's."}
+risks:
+  - {severity: high, description: "flayr has more distinct screens than the research's estimate, so the projection passes the stop line.", mitigation: "Measured on the rehearsal crawl first; the story stops with options before the judged crawl and again before the session."}
+  - {severity: medium, description: "The judged crawl takes many hours (about 20 s per state signed in) and the session about 4 to 5 hours serial.", mitigation: "Both are resumable; the endurance figures of the rehearsal set expectations."}
+  - {severity: medium, description: "The pin's seeded backend shows sample or empty data.", mitigation: "The report lists the known seed gaps beside the findings on those routes."}
+references:
+  - path: .pHive/epics/ui-quality-passes/stories/flayr-judge-once.yaml
+    relevant_excerpt: "The superseded story: its tiling, tile mode, gate and one-run criteria are reused here."
+  - path: /pantheon/scratch/ariadne/research/heuristics-first.md
+    relevant_excerpt: "Section 4: for the full signed-in crawl at 704 states (unverified), about 370-510 images, USD 23-32 (estimate), 3.5-4.8 h serial."

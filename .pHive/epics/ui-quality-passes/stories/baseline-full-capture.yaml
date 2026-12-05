@@ -1,7 +1,18 @@
 id: baseline-full-capture
 epic: ui-quality-passes
 title: Serve the kept unfixed build from the frozen seed again and capture it at full width, with look images at every roster size and before-and-after pairs per write flow
-status: pending
+status: deferred
+deferred:
+  reason: >-
+    Deferred with roster-full-act-scenarios by planner decision 32, ruling 3 (2026-12-04). It judged nothing and
+    still judges nothing (USD 0); its full-width capture of the unfixed build existed so that regrade-round-1 and
+    final-grade-scorecard could re-judge the unfixed build beside the new one, which decision 32 drops (the
+    calibration set's re-judge is the drift guard, and the baseline column comes from baseline-first-grade's stored
+    reports). The Step 2 capture of the baseline build (index 4a8ab68) is the before set. Nothing depends on this
+    story any more.
+  resume_when: "with roster-full-act-scenarios, if the owner asks for the wider grade"
+  decided_by: planner
+  date: "2026-12-04"
 complexity: medium
 methodology: bdd
 step: 7

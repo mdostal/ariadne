@@ -1,0 +1,129 @@
+id: code-calibration
+epic: ui-quality-passes
+title: "Run the shared in-page probe and the live rules on the 55 calibration pages and report, per kind, what code caught and its false alarms, beside the judge's row; no money"
+status: pending
+complexity: low
+methodology: bdd
+step: 4
+depends_on: [quality-facts-collector, check-live-rules]
+# On feat/ui-quality-passes after the merge of dev. It measures the same rules `ariadne check` uses (check-live-rules),
+# not the probe's own pass/fail alone; the research had it depend on the collector only (planner's report notes the
+# difference). Shares docs/ui-quality/calibration.md with ledger-reservation-rule (a note in 10.5) and
+# ui/e2e/mobile/geometry.spec.ts with the Step 6 fix stories that re-record geometry C8 files: it runs when none of
+# those is in flight on that spec.
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui_quality.code_calibration.caught_fraction_code_kinds
+  direction: up
+  unit: ratio
+  baseline: null
+  target: 0.80
+  window: "story test step"
+  source:
+    kind: manual
+    ref: >-
+      Seeded images of the kinds code is meant to decide (clipped text, sideways overflow, small targets, low contrast,
+      chrome filling the first screen) caught by code, over the number of such images; beside it the false alarms on the
+      22 clean images and, for the kinds code only flags (overlap, primary removed), flagged over seeded. The 0.80 is the
+      judge's own usable_if bar, used as a reference line; the story closes whatever the figure.
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Decision 32 makes code the first decider and the judge the last resort, so code needs the same evidence the judge
+  had: a caught fraction per seeded kind and a false-alarm count on the clean images. The calibration set
+  (`scenarios/ui-quality/calibration/set.yaml`: 30 seeded images over seven kinds, 22 clean, 3 injection pairs) is made
+  by `scripts/ui-quality/make-calibration.ts` from a look instance of the frozen seed, and each planter already checks
+  its own defect with an in-page measurement (make-calibration.ts:406-475). This story renders the same pages (not the
+  stored images: code needs the live page), runs the shared module `src/browser/quality.js` on each at the page's
+  viewport, turns the facts into findings with the live rules of `ariadne check`, and reports per kind beside
+  Hydrogen's row of calibration.md.
+
+  "Caught" for code: a decisive finding, or a judge-confirms flag, of the kind's check on the seeded page (the two are
+  counted apart). "False alarm": any decisive finding of severity major on a clean page. Primary control removed is
+  reported as not decidable without a declared primary per screen (the research's verdict), with the diff-of-two-
+  crawls note.
+
+  It also finishes the move of `probe()`: `ui/e2e/mobile/geometry.spec.ts` imports `src/browser/quality.js` for
+  checks 2, 9 and 10 (the scroll reset stays in the spec, not in the module), and the sandbox geometry run gives the
+  same results with the same C8 files.
+
+  DO: scripts/ui-quality/code-calibration.ts, a new section in calibration.md, the geometry.spec.ts import, tests.
+  DO NOT: change set.yaml, an `expect`, a planter, reference.json or judge-settings.yaml; call a model; send anything
+  outside the host; change a C8 file (the geometry results must be identical).
+acceptance_criteria:
+  - >-
+    Given a look instance of the frozen seed (`data: fixture`), when code-calibration.ts runs, then it renders every
+    seeded and clean page of set.yaml through make-calibration.ts's own page library at the entry's size, runs the shared
+    module and the live rules, and writes one result per image (findings by check and class) under /pantheon/scratch; it
+    makes no request outside the instance and holds no key.
+  - >-
+    Given the results, when the new section of docs/ui-quality/calibration.md is built (by the script, not by hand),
+    then it has one row per seeded kind with seeded images, caught by a decisive finding, caught by a flag only, missed,
+    and Hydrogen's caught count from section 5 beside it; the false alarms on the 22 clean images by check; and a line
+    for primary control removed, reported as not decidable by code without a declared primary.
+  - >-
+    Given the five kinds code is meant to decide, when the section's summary is read, then it states the caught fraction
+    over their seeded images and the false alarms, against the 0.80 reference line, without changing any decision of
+    decision 29 or the judge's eligibility.
+  - >-
+    Given ui/e2e/mobile/geometry.spec.ts, when it imports src/browser/quality.js for checks 2, 9 and 10, then the sandbox
+    geometry run holds with exactly the C8 files present before the change (none added, none removed), and the scroll
+    reset happens in the spec before the module is called.
+  - >-
+    Given the finished story, when `git diff` is read, then set.yaml, reference.json, judge-settings.yaml,
+    make-calibration.ts's planters and every C8 file are unchanged; `scripts/env.sh node scripts/test-shard.mjs 1/3`,
+    `2/3`, `3/3`, `npm run typecheck` and the sandbox geometry run exit 0.
+steps:
+  - id: research
+    description: >-
+      Read set.yaml, make-calibration.ts (PAGE_LIB at :370 and the planters' checks :406-475), calibration.md sections 5,
+      8 and 9, src/browser/quality.js and the live rules, and geometry.spec.ts's probe() call sites.
+    agent: researcher
+  - id: behavior-spec
+    description: "Write .pHive/epics/ui-quality-passes/specs/code-calibration.feature: rendering, caught and false-alarm definitions, the generated section, the unchanged geometry run."
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: "code-calibration.ts, the generated section, the geometry.spec.ts import."
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: "Run it on a look instance; recompute the section from the stored results; run the sandbox geometry project and compare the C8 set; shards and typecheck."
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: "Check the definitions, that nothing in the set or the C8 files changed, and that the section is generated."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", browser: "playwright 1.64.1 against a look sandbox instance", tests: "node:test, Playwright sandbox config"}
+  key_files:
+    - {path: scenarios/ui-quality/calibration/set.yaml, purpose: "The 55 entries: 30 seeded over seven kinds, 22 clean, 3 injection pairs"}
+    - {path: scripts/ui-quality/make-calibration.ts, purpose: "PAGE_LIB (:370), the planters and their own checks (:406-475)"}
+    - {path: docs/ui-quality/calibration.md, purpose: "Section 5, Hydrogen's row; the new section goes after 13"}
+    - {path: ui/e2e/mobile/geometry.spec.ts, purpose: "probe() (:132-133) and its scroll reset (:235-238)"}
+files_to_modify:
+  - {file: scripts/ui-quality/code-calibration.ts, change: "NEW: render, probe, rule, report"}
+  - {file: docs/ui-quality/calibration.md, change: "a new generated section: code against the calibration set"}
+  - {file: ui/e2e/mobile/geometry.spec.ts, change: "import the shared module for checks 2, 9 and 10; scroll reset kept in the spec"}
+  - {file: test/ui-quality-code-calibration.test.ts, change: "NEW: the counting and the section generation"}
+contracts:
+  - {id: C10, role: "consumes (read only)", file: "scenarios/ui-quality/calibration/set.yaml", fields: "id, kind, defect, size, expect"}
+  - {id: C8, role: "consumes; must stay unchanged", file: "ui/e2e/known-failures/geometry/", fields: "the files present before the change"}
+design_decisions:
+  - decision: "Render the pages live rather than read the stored images."
+    rationale: "Code decides from the live page's facts; the stored images carry none."
+  - decision: "Measure through check-live-rules' rules, not the probe's own assertions."
+    rationale: "The figure must describe what `ariadne check` will decide on flayr, which runs the rules, not the sandbox spec."
+risks:
+  - {severity: low, description: "A planted page renders differently from its stored image.", mitigation: "The planters' own in-page checks run first; a page whose planter check fails is listed and not counted."}
+references:
+  - path: /pantheon/scratch/ariadne/research/heuristics-first.md
+    relevant_excerpt: "Section 6, story 4: run the shared probe on the 55 calibration pages and report code caught and false alarms per kind beside Hydrogen's row. No money."

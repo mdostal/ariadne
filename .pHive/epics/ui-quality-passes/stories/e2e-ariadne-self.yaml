@@ -1,0 +1,190 @@
+id: e2e-ariadne-self
+epic: ui-quality-passes
+title: "The whole pipeline on Ariadne's own UI, end to end: crawl, measure, check, triage, judge, and the viewer, shown to the owner"
+status: pending
+complexity: low
+methodology: bdd
+step: 4
+depends_on: [check-stored-rules, viewer-findings, triage-and-judge]
+# Decision 32, ruling 1 (b). Last story of the first runnable slice; it runs on the stored-data rules alone, before
+# quality-facts-collector lands (research section 6). ledger-reservation-rule comes in through triage-and-judge.
+# Serial: it is a paid judge session, and judge sessions run one at a time.
+metric:
+  applies: true
+  name: ui_quality.e2e_self.c8_kinds_reproduced
+  direction: up
+  unit: ratio
+  baseline: null
+  target: null
+  window: "story test step"
+  source:
+    kind: manual
+    ref: >-
+      Of the view-and-kind pairs the C8 known-failure files say fail at the crawl's build (sideways scroll, targets,
+      chrome; text size, overlap and clipped text need live facts and are counted as not decidable yet), the share the
+      crawl's findings reproduce at the matching route and size; record also the findings where C8 says the view holds
+      (candidate false alarms), the judged images over states, and the session's settled USD. Report-only: no target,
+      the first measured value is the baseline for e2e-public-sample and flayr-full.
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Planner decision 32, ruling 1 (b): the whole pipeline shown on Ariadne's own UI, end to end, readable in the viewer,
+  before any outside site and before flayr. It runs the first runnable slice (check-stored-rules -> viewer-findings ->
+  triage-and-judge -> this story) on the stored-data rules alone; quality-facts-collector does not need to have landed.
+  A second pass with the live facts is not part of this story (e2e-public-sample is the first run with them).
+
+  The run:
+  1. Build and start a `look` sandbox instance of the current integration tip from the frozen seed
+     (`scripts/ui-sandbox.sh`), record its C6 state file beside the run as the instance record, and crawl it as
+     sandbox-self-crawl did: `ariadne crawl --config configs/ariadne-ui-sandbox.json --viewports
+     desktop,tablet,mobile`, the crawler's lock, home and runs under /pantheon/scratch/ariadne/uq/e2e-self/ (budget
+     30 states per member as the config says). Stop the instance.
+  2. `ariadne measure` and `ariadne digest` on the set; `ariadne check` on the set; `ariadne check --triage`.
+  3. Print the projection and stop for the planner if it is over this story's stop line (below). Otherwise one tile
+     session labelled `e2e-ariadne-self`: the desktop and phone members as `desktop-operator` and `phone-check-in`
+     (the self-crawl overlay), the tablet member checked but not judged (no calibrated tablet persona), the
+     calibration set re-judged once as the drift guard. Q3 lands in each member run folder.
+  4. Compare the findings with the known answers: the C8 files at the crawled build (research section 2: the sandbox
+     fails sideways scroll on 10 views, targets on 15, text size on 10 and chrome on 11, phone mostly; overlap and
+     clipped text fail nowhere), mapping crawled routes to views by the manifest's routes.
+  5. Show the owner (below) and write the run record.
+
+  What the owner is shown (and the run record links):
+  - The viewer: `ariadne ui` over the scratch home, at http://127.0.0.1:3200 (loopback only, decision 11; on dragon or
+    through an SSH port forward). The views: the set's Quality tab `/sets/<setId>/quality` (the summary across the
+    site: findings per check and per screen, decided by code against sent to the judge, undecided counts by missing
+    fact, what the judge saw and why, the random sample's misses, the criteria not judged and why, the spend); State
+    detail `/snapshots/<id>/states/<stateId>` for the three states with the most findings and for one random-sample
+    state (the Findings layer, the judge's tile bands with "model judgement"); the States table
+    `/snapshots/<id>/states?findings=any` for each member.
+  - A summary across the site in the run record: states per member, findings per check by class, undecided by fact,
+    the C8 comparison table, judged images and why, the random sample's misses.
+  - The spend: the session's settled USD, its images, the reservation it took, and the plan total from the ledger
+    after it, against USD 100.
+  The owner's reading is recorded (date and wording) in the run record; flayr-full requires it.
+
+  Spend (decision 32's table): projected USD 5.70 (22 desktop and 22 phone images at the research's 0.72 images per
+  state, 30 states per member, plus the 55 calibration images); worst case every state judged, USD 6.66. Stop line
+  USD 7.50: if the dry projection is over it, the story stops for the planner before any call. Reservation by
+  ledger-reservation-rule: about USD 8.27 at 99 images.
+
+  DO: the crawl, the pipeline, one tile session, the comparison, the owner's showing, the run record, the ledger copy.
+  DO NOT: change source code (a defect found goes to its owner story or to triage with the run record's evidence);
+  judge the tablet member; re-judge without a recorded judge failure; write findings to docs/ui-quality/findings.json
+  or a scorecard (this is a crawl of Ariadne's UI, not a grade session: kind `tiles`); commit an image.
+acceptance_criteria:
+  - >-
+    Given the current integration tip, when the sandbox instance is started and crawled, then the instance has `mode:
+    look` and `data: fixture`, its state file is kept beside the run as the instance record, the crawl writes a set of
+    three members under /pantheon/scratch/ariadne/uq/e2e-self/, no request other than GET, HEAD or OPTIONS reached the
+    instance (the crawler's aborted-request record and an empty stub log), and nothing was written under /home, /tmp
+    or the machine-wide Ariadne home.
+  - >-
+    Given the set, when measure, digest, check and triage run, then each member has measures.json, findings.json (Q1,
+    `facts: stored`) and the triage list (Q4); the run record gives per member the states, the findings per check by
+    class and the undecided counts by fact.
+  - >-
+    Given the triage list, when the projection is printed, then it shows images per member and size, the USD at the
+    measured rates, the 55 calibration images, the reservation and the ledger total; if the projection is over USD 7.50
+    the story stops and reports to the planner without a call.
+  - >-
+    Given the session, when it runs, then it is a tile session labelled `e2e-ariadne-self` with the calibrated settings
+    only, the self-crawl overlay confirmed by the ui-designer, the tablet member listed as not judged with its reason,
+    the calibration set re-judged once with `calibration-table.ts --recal` exiting 0, each tile asked exactly its
+    triage criteria, and Q3 written into the desktop and phone member folders; a session whose recal fails is reported
+    and its results are not shown to the owner as findings.
+  - >-
+    Given the C8 files at the crawled build and the manifest's routes, when the comparison is made, then the run record
+    has one row per kind (sideways scroll, targets, chrome, text size, overlap, clipped text) with the views C8 says
+    fail, the views the crawl's findings reproduce, the ones missed, the findings where C8 says the view holds, and the
+    kinds not decidable on stored data (text size, overlap, clipped text) marked as such.
+  - >-
+    Given the viewer at http://127.0.0.1:3200 over the scratch home, when the owner is shown the run, then the Quality
+    tab, three State detail pages with the most findings, one random-sample State detail page and each member's
+    filtered States table open without error; the run record lists their exact URLs; the owner's reading (date and
+    wording) is recorded.
+  - >-
+    Given the ledger, when the session ends, then a `reserved` line by the new rule preceded its first call, a
+    `settled` line of story `e2e-ariadne-self` followed, the committed copy docs/ui-quality/spend-ledger.jsonl was
+    rewritten from the host file (only added lines), and the run record prints the session's USD, its images and the
+    plan total, which is under USD 100.
+  - >-
+    [SEC] Given the run, when anything is sent to the hosted model, then it is a tile of a run the tiler accepted as
+    class (b) (target `ariadne-ui`, loopback start URL, an instance record with `data: fixture` and the committed seed
+    id) or a calibration image; no prompt holds a query string or a credential; every prompt carries the
+    untrusted-image rule.
+  - >-
+    [SEC] Given the findings and results, when they are written, then they stay in the run folders under scratch and
+    the run record (route paths and counts); nothing goes to docs/ui-quality/findings.json, a scorecard or
+    ui/e2e/known-failures/.
+  - >-
+    Given the finished story, when `git status --porcelain` is read, then the only repository changes are the run
+    record docs/runs/<date>-ariadne-self-quality.md, its docs/runs/README.md row and the ledger copy; `scripts/env.sh
+    node scripts/test-shard.mjs 1/3`, `2/3`, `3/3` and `npm run typecheck` still exit 0.
+steps:
+  - id: research
+    description: >-
+      Read decision 32, the Q1, Q3 and Q4 contracts, sandbox-self-crawl's record and config, the C8 files at the tip
+      and the manifest's routes. Compute the expected states and the dry projection before anything runs.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/e2e-ariadne-self.feature: the read-only crawl, the pipeline files, the
+      stop line, the session's rules, the C8 comparison, the owner's showing and the ledger.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Run steps 1 to 4 of the description; write the run record with the URLs, the summary, the C8 table and the spend.
+      No source change.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: owner-show
+    description: >-
+      Show the owner the viewer URLs and the run record; record the date and wording of his reading in the run record.
+    agent: orchestrator
+    depends_on: [implement]
+  - id: test
+    description: >-
+      Recount findings and triage from the files; recompute the C8 table; sum the ledger; open each listed URL; three
+      shards and the typecheck.
+    agent: tester
+    depends_on: [owner-show]
+  - id: review
+    description: >-
+      Check eligibility class (b), the stop line, recal, that nothing went to C12 or a scorecard, that the run record's
+      numbers match the files, and that the spend matches the ledger.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit the run record, its README row and the ledger copy to feat/ui-quality-passes."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {crawl: "ariadne crawl --viewports desktop,tablet,mobile against a look sandbox instance", judge: "tile mode of judge-session.ts, gemini-4-hydrogen, five asks", viewer: "ariadne ui, http://127.0.0.1:3200, loopback only"}
+  key_files:
+    - {path: configs/ariadne-ui-sandbox.json, purpose: "The self-crawl config: budget 30 states per member"}
+    - {path: scripts/ui-sandbox.sh, purpose: "build, start (look, fixture), stop"}
+    - {path: scenarios/ui-quality/overlays/ariadne-ui.yaml, purpose: "From triage-and-judge: the members' personas"}
+    - {path: ui/e2e/known-failures/, purpose: "C8: the known answers at the crawled build"}
+    - {path: docs/ui-quality/spend-ledger.jsonl, purpose: "The committed ledger copy"}
+files_to_modify:
+  - {file: docs/runs/<date>-ariadne-self-quality.md, change: "NEW: the run record: URLs, summary, C8 comparison, spend, the owner's reading"}
+  - {file: docs/runs/README.md, change: "one row"}
+  - {file: docs/ui-quality/spend-ledger.jsonl, change: "the committed copy rewritten from the host ledger (only added lines)", shared_append: true, shared_append_note: "Shared append-only file; the orchestrator serialises writes to it."}
+contracts:
+  - {id: Q1, role: consumes, file: "<run>/findings.json", fields: "as check-stored-rules"}
+  - {id: Q3, role: "produces through the session (owner: triage-and-judge)", file: "<run>/judged.json", fields: "as viewer-findings"}
+  - {id: C8, role: "consumes (the known answers)", file: "ui/e2e/known-failures/<family>/<view>.<check-id>.json", fields: "view, check, sizes"}
+design_decisions:
+  - decision: "The run uses the stored-data rules only."
+    rationale: "Decision 32: the first end-to-end run must not wait for quality-facts-collector; the comparison marks the kinds stored data cannot decide."
+  - decision: "This is a tile session over a crawl, not a grade session."
+    rationale: "Grade sessions judge capture indexes and feed scorecards (decision 29); a crawl of Ariadne's UI is the same pipeline flayr-full will use, and its results stay out of the scorecards."
+risks:
+  - {severity: medium, description: "The self-crawl reaches fewer route views than the manifest has (it is a 30-state budget).", mitigation: "The C8 table names views not reached; the comparison counts only reached ones."}
+  - {severity: low, description: "The drift guard fails (recal outside tolerance).", mitigation: "The session's results are not shown as findings; one re-judge only with a recorded judge failure, under a new reservation."}
+references:
+  - path: /pantheon/scratch/ariadne/research/heuristics-first.md
+    relevant_excerpt: "Section 6, story 7: self-crawl at three sizes, then measure, check, triage, judge and the viewer; compare the check findings with the C8 files."

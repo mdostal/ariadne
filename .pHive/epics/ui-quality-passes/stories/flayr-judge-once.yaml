@@ -1,7 +1,16 @@
 id: flayr-judge-once
 epic: ui-quality-passes
 title: Judge the whole signed-in flayr crawl of the pinned preview once, from its stored screenshots
-status: pending
+status: deferred
+deferred:
+  reason: >-
+    Superseded by flayr-full (planner decision 32, ruling 6, 2026-12-04). Kept as history: its tiling, tile mode,
+    projection, owner-gate record and one-run rule were built and passed review round 4 (merge 5eae9b9) and are reused
+    by flayr-full, fed by the triage rule of decision 32 instead of every tile. No session ever ran under this label,
+    and the ledger now refuses one (ledger-reservation-rule). No story depended on this one, so nothing is re-pointed.
+  superseded_by: flayr-full
+  decided_by: planner
+  date: "2026-12-04"
 complexity: high
 methodology: bdd
 step: 4
