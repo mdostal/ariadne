@@ -1,0 +1,168 @@
+{
+  "target": "flayr",
+  "pin": {
+    "name": "flayr",
+    "path": "/home",
+    "hostPattern": "^social-engine-[a-z0-9-]+-firefly-events\\.vercel\\.app$"
+  },
+  "role": {
+    "name": "trial",
+    "storageState": "$ARIADNE_HOME/auth/flayr-pin-trial.json",
+    "signIn": {
+      "email": "ariadne-trial+clerk_test@flayr.social",
+      "after": [],
+      "maxAgeSec": 18000,
+      "noClerkPaths": [
+        "^/help/features/[^/]+\\.md$"
+      ]
+    },
+    "orgGuard": {
+      "forbiddenOrgIds": [
+        "org_3D2Imw6SrkJIelwMjrFNMhwsuJO"
+      ]
+    }
+  },
+  "budget": {
+    "maxStates": 200,
+    "maxDepth": 5,
+    "timeLimitSec": 2400,
+    "perRouteCap": 4,
+    "maxActionsPerState": 60,
+    "maxSelectOptions": 2
+  },
+  "politeness": {
+    "actionDelayMs": 1000,
+    "settleTimeoutMs": 6000,
+    "navigationTimeoutMs": 30000,
+    "maxLoadAvg": 30,
+    "loadWaitSec": 60
+  },
+  "safety": {
+    "allowedOrigins": [],
+    "blockMutatingRequests": true,
+    "mutatingAllowPatterns": [
+      "^https://regular-ant-26\\.clerk\\.accounts\\.dev/v1/client/sessions/sess_[A-Za-z0-9]+/tokens(/[A-Za-z0-9_-]+)?(\\?(?![^#]*(_method|%))[^#]*)?$"
+    ],
+    "webSocketBlock": [
+      {
+        "url": "^wss://[a-z0-9-]+\\.convex\\.cloud/",
+        "allowTypes": [
+          "Connect",
+          "ModifyQuerySet",
+          "Authenticate",
+          "Event"
+        ]
+      }
+    ],
+    "webSocketAllowActions": [
+      {
+        "name": "autumn:listProducts",
+        "reason": "Reads the billing provider's product list for the pricing table: autumn.api().listProducts (apps/dashboard/convex/autumn.ts:226; @useautumn/convex 0.0.23 client/index.js:268-281) is GET /products_beta?customer_id= (autumn-js 0.1.85 sdk/index.js:369-388). Identity is read with runQuery only (identifyUser, autumn.ts:85-151); no runMutation, no track, no email."
+      },
+      {
+        "name": "autumn:createCustomer",
+        "reason": "Get-or-create of the caller's customer in the billing provider's SANDBOX (POST /customers; Autumn returns an existing customer unchanged, per its API reference and apps/dashboard/convex/autumn.ts:393-395). It only reads BECAUSE the test user's customer already exists: it must be created when the pin's backend is prepared (docs/pinned-crawls.md, step 8). No Convex write (runQuery only), no usage event, no email."
+      }
+    ],
+    "clerkDevHandshake": {
+      "keyPaths": [
+        "/sign-in"
+      ],
+      "allowEnvironmentTouch": true
+    },
+    "actionPatterns": [
+      "\\bpost\\b",
+      "subscribe",
+      "upgrade",
+      "start (free )?trial",
+      "discard",
+      "archive",
+      "invite",
+      "\\bsend\\b",
+      "submit",
+      "confirm",
+      "schedule",
+      "share",
+      "boost",
+      "report",
+      "save",
+      "create",
+      "add to cart",
+      "\\bbook\\b",
+      "reserve",
+      "apply",
+      "\\bjoin\\b",
+      "\\bfollow\\b",
+      "\\blike\\b",
+      "\\bvote\\b",
+      "claim",
+      "redeem",
+      "generate",
+      "regenerate",
+      "organi[sz]ation switcher",
+      "switch (to|organi[sz]ation|workspace|account|brand)",
+      "personal (account|workspace)",
+      "create (an )?organi[sz]ation",
+      "manage organi[sz]ation",
+      "leave organi[sz]ation",
+      "set (as )?active",
+      "make (it )?active",
+      "\\bbilling\\b",
+      "manage (plan|subscription)",
+      "connect",
+      "disconnect",
+      "enable organi[sz]ations?"
+    ],
+    "respectRobots": false,
+    "robotsOptOutReason": "Our own app (firefly-events/flayr), a pinned draft-PR preview with its own isolated backend, crawled signed in as our own +clerk_test user on Clerk's development instance. Its robots.txt is written for search engines on production and disallows the signed-in app; this config never runs against production (pin.hostPattern, pk_test_ only)."
+  },
+  "typing": [],
+  "excludeRoutes": [
+    "^/api/",
+    "^/sign-(in|up|out)",
+    "^/super-admin",
+    "^/admin",
+    "^/connect/",
+    "^/connectors/(consent|confirm-publish|preview)",
+    "^/oauth",
+    "^/billing",
+    "^/checkout",
+    "^/settings/billing",
+    "^/settings/organization/create",
+    "^/create-organization",
+    "^/org-selection",
+    "^/join",
+    "^/redeem",
+    "^/shopify/link",
+    "^/approve/lapsed/",
+    "^/invitation",
+    "^/accept-invite",
+    "org_3D2Imw6SrkJIelwMjrFNMhwsuJO"
+  ],
+  "screenshots": {
+    "enabled": true,
+    "maskSelectors": []
+  },
+  "outDir": "runs",
+  "contrast": {
+    "themes": [
+      {
+        "name": "light",
+        "localStorage": {
+          "theme": "twilight"
+        },
+        "colorScheme": "light",
+        "expectHtmlClass": "twilight"
+      },
+      {
+        "name": "dark",
+        "localStorage": {
+          "theme": "flare"
+        },
+        "colorScheme": "dark",
+        "expectHtmlClass": "flare"
+      }
+    ],
+    "maxStates": 120
+  }
+}
