@@ -60,6 +60,11 @@ export function checkRunDir(runDir: string): CheckedRun {
   } catch (e) {
     throw new CheckError(`${graphFile}: ${(e as Error).message}`);
   }
+  const vp = graph.snapshot?.viewport;
+  const sized = (n: unknown): boolean => typeof n === 'number' && Number.isFinite(n) && n > 0;
+  if (!Array.isArray(graph.states) || !Array.isArray(graph.edges) || !vp || !sized(vp.width) || !sized(vp.height)) {
+    throw new CheckError(`${graphFile}: not a complete graph (states, edges and a viewport size are required)`);
+  }
   const measuresFile = join(runDir, 'measures.json');
   let measures = null;
   if (existsSync(measuresFile)) {
@@ -96,11 +101,17 @@ export function membersOf(arg: string): { runDirs: string[]; skipped: string[]; 
   const manifest = readCrawlSetManifest(ref.root, ref.setId);
   const runDirs: string[] = [];
   const skipped: string[] = [];
+  const seen = new Set<string>();
   for (const m of manifest.members) {
     if (m.snapshotId === null) {
       skipped.push(`${m.viewportName}: not crawled`);
       continue;
     }
+    if (seen.has(m.snapshotId)) {
+      skipped.push(`${m.viewportName}: snapshot ${m.snapshotId} is already listed for another viewport`);
+      continue;
+    }
+    seen.add(m.snapshotId);
     let runDir: string;
     try {
       runDir = resolveIn(ref.root, m.snapshotId);
@@ -113,8 +124,13 @@ export function membersOf(arg: string): { runDirs: string[]; skipped: string[]; 
       skipped.push(`${m.viewportName}: snapshot ${m.snapshotId}: its run directory is a symlink`);
       continue;
     }
-    if (!existsSync(join(runDir, 'graph.json'))) {
+    const graphStat = lstatSync(join(runDir, 'graph.json'), { throwIfNoEntry: false });
+    if (!graphStat) {
       skipped.push(`${m.viewportName}: no graph.json yet (${m.status})`);
+      continue;
+    }
+    if (graphStat.isSymbolicLink()) {
+      skipped.push(`${m.viewportName}: snapshot ${m.snapshotId}: graph.json is a symlink`);
       continue;
     }
     runDirs.push(runDir);

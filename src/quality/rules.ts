@@ -58,7 +58,7 @@ export const EMPTY_PATTERN = /\b(?:no results|nothing here|no items|nothing to s
 export type FindingClass = 'decisive' | 'judge-confirms';
 export type FindingSeverity = 'major' | 'minor' | 'info';
 
-/** Every check id, in the order findings are sorted within a state. */
+/** Every check id. Within a state, findings.json sorts findings by check id alphabetically, not in this order. */
 export const CHECKS = [
   'page-overflow', 'target-size', 'chrome-share', 'chrome-no-main', 'unnamed-control', 'ambiguous-link',
   'missing-main', 'missing-h1', 'nav-drift', 'error-page', 'empty-state', 'overlap', 'edge-overflow',
@@ -339,9 +339,10 @@ function ambiguousLinks(s: State, add: Add): void {
   for (const e of byName.values()) {
     if (e.targets.size < 2) continue;
     const paths = [...new Set(e.targets.values())].sort();
+    const origins = paths.length < e.targets.size ? ' (on different sites)' : '';
     add({
       check: 'ambiguous-link', class: 'decisive', severity: 'minor', boxes: e.links.map((c) => c.box), controls: e.links.map((c) => c.key),
-      evidence: `${e.links.length} links named ${quoted(e.name)} lead to ${e.targets.size} places: ${listed(paths)}`,
+      evidence: `${e.links.length} links named ${quoted(e.name)} lead to ${e.targets.size} places: ${listed(paths)}${origins}`,
     });
   }
 }

@@ -108,7 +108,7 @@ export function buildFindingsFile(g: Graph, out: RuleOutput, rulesVersion: strin
   const ids = new Set<string>();
   const findings: QualityFinding[] = [...out.findings]
     .sort((a, b) => (order.get(a.state) ?? 0) - (order.get(b.state) ?? 0) || cmp(a.check, b.check)
-      || cmp(JSON.stringify(a.controls), JSON.stringify(b.controls)) || cmp(a.evidence, b.evidence))
+      || cmp(JSON.stringify([...a.controls].sort()), JSON.stringify([...b.controls].sort())) || cmp(a.evidence, b.evidence))
     .map((f) => {
       const where = `state ${f.state}, check ${f.check}`;
       for (const text of [f.evidence, f.path, ...f.controls]) {

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import { syncBuiltinESMExports } from 'node:module';
@@ -156,6 +156,64 @@ test('AC1: a crawl set directory checks every member with a graph.json; a member
   assert.equal(readFindings(join(root, desk.snapshot.id)).member.name, 'desktop');
   assert.deepEqual(readFindings(join(root, phone.snapshot.id)).member, { name: 'mobile', width: 390, height: 844 });
   rmSync(dirname(root), { recursive: true, force: true });
+});
+
+test('AC1: a set listing one snapshot twice checks it once; a member whose graph.json is a symlink is skipped', () => {
+  const root = join(tmp('set-dup'), 'runs');
+  const setId = 'fixture-set-20261205T000000Z';
+  const desk = fixtureGraph();
+  const phone = fixtureGraph();
+  phone.snapshot = { ...phone.snapshot, id: 'fixture-mobile-20261205T000000Z', viewport: { name: 'mobile', width: 390, height: 844, class: 'mobile' } };
+  runFolder(desk, root);
+  const phoneDir = runFolder(null, root);
+  const outside = runFolder(phone, tmp('outside'));
+  const linked = join(root, phone.snapshot.id);
+  renameSync(phoneDir, linked);
+  symlinkSync(join(outside, 'graph.json'), join(linked, 'graph.json'));
+  const vp = (name: string, width: number, height: number) => ({ name, width, height, class: name as 'desktop', source: 'preset' as const });
+  const manifest: CrawlSetManifest = {
+    setVersion: 1, id: setId, target: 't', role: 'signed-out', mode: 'bounded', configPath: '', configHash: 'c'.repeat(64),
+    createdAt: '2026-12-05T00:00:00.000Z',
+    viewports: [vp('desktop', 1280, 800), vp('tablet', 820, 1180), vp('mobile', 390, 844)],
+    members: [
+      { viewportName: 'desktop', snapshotId: desk.snapshot.id, runDir: '/nonexistent', status: 'complete' },
+      { viewportName: 'tablet', snapshotId: desk.snapshot.id, runDir: '/nonexistent', status: 'complete' },
+      { viewportName: 'mobile', snapshotId: phone.snapshot.id, runDir: '/nonexistent', status: 'complete' },
+    ],
+    status: 'unfinished', breakpoints: null,
+  };
+  mkdirSync(join(root, 'sets', setId), { recursive: true });
+  writeFileSync(join(root, 'sets', setId, 'set.json'), JSON.stringify(manifest));
+  const r = check([join(root, 'sets', setId)]);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.out.trim().split('\n').length, 1);
+  assert.match(r.err, /skipped tablet: snapshot .* is already listed for another viewport/);
+  assert.match(r.err, /skipped mobile: snapshot .*: graph\.json is a symlink/);
+  assert.ok(!existsSync(join(linked, 'findings.json')));
+  assert.ok(!existsSync(join(outside, 'findings.json')));
+  rmSync(dirname(root), { recursive: true, force: true });
+  rmSync(dirname(outside), { recursive: true, force: true });
+});
+
+test('AC1: a schema-2 graph.json missing states, edges or a viewport size is refused naming the file; nothing is written', () => {
+  for (const broken of [
+    (g: Record<string, unknown>) => { delete g.states; },
+    (g: Record<string, unknown>) => { delete g.edges; },
+    (g: Record<string, unknown>) => { delete (g.snapshot as Record<string, unknown>).viewport; },
+    (g: Record<string, unknown>) => { (g.snapshot as { viewport: { width: number } }).viewport.width = 0; },
+  ]) {
+    const g = JSON.parse(JSON.stringify(fixtureGraph())) as Record<string, unknown>;
+    broken(g);
+    const dir = runFolder(null);
+    writeFileSync(join(dir, 'graph.json'), JSON.stringify(g));
+    const before = hashes(dir);
+    const r = check([dir]);
+    assert.equal(r.code, 1);
+    assert.match(r.err, /graph\.json: /);
+    assert.doesNotMatch(r.err, /Cannot read properties/);
+    assert.deepEqual(hashes(dir), before);
+    rmSync(dirname(dir), { recursive: true, force: true });
+  }
 });
 
 test('AC2: findings.json has the shape of contract Q1, content-derived ids, tiles and query-free paths', () => {
