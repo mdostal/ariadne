@@ -78,3 +78,26 @@ Feature: mobile-addendum: the phone and tablet design for the six route views, d
   Scenario: no code changes
     When git diff --stat <base>..HEAD -- ui/ src/ test/ scenarios/ runs
     Then it prints nothing
+
+  # ---- revision 2 (design review and architect review, 2026-12-05)
+
+  Scenario: the desktop View options layout is guarded
+    When section 1.7 is read
+    Then every rule that hides the summary or shows the closed body sits inside @supports selector(::details-content)
+    And without support the summary stays visible at every width
+    And mobile-addendum.html shows the same markup as a disclosure in a narrow frame and inline in a wide one, with no script
+
+  Scenario: positions are re-measured
+    When a "Seen on the capture" position is compared with its cited image
+    Then it matches within a few CSS px, and the header says how positions were measured
+
+  Scenario: the chrome limit is a proposal with its conditions
+    When section 2.3 is read
+    Then 0.45 is proposed for mobile-foundation to apply with its source, threshold test and check-11 known-failure files in one change, and 0.40 stands until then
+    And the widened primary selectors are listed in one table
+    And each of the four table and card views has a first-data-on-first-screen assertion
+    And each view's budget is given for the fixture and a two-line title, with the title length at which it fails
+
+  Scenario: 320px
+    When section 1.14 is read
+    Then the phone layout is stated to cover 320px, and the top bar takes three rows below 360px

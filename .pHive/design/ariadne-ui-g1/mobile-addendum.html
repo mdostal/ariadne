@@ -118,6 +118,28 @@ ol.order{margin:.3rem 0 0;padding-left:1.4rem;font-size:.75rem}
 .d4{background:var(--digest-4);color:var(--scale-ink-b)}
 .d5{background:var(--digest-5);color:var(--scale-ink-b)}
 footer{margin-top:28px;font-size:.75rem;color:var(--steel-text)}
+.vo-frame{container-type:inline-size}
+.context-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;border:1px solid var(--hair);background:var(--raised);padding:6px}
+.view-options{flex:1 1 100%;min-width:0}
+.view-options>summary{min-height:44px;padding:4px 8px;border:1px solid var(--hair);background:var(--paper);cursor:pointer;list-style:none}
+.view-options>summary::-webkit-details-marker{display:none}
+.view-options>summary::before{content:"▸ ";}
+.view-options[open]>summary::before{content:"▾ ";}
+.view-options-label{font:700 .75rem var(--mono);text-transform:uppercase}
+.vo-body{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 0 0}
+.vo-body .mono{flex:1 1 100%}
+.vo-legend{flex:1 1 100%}
+@media (hover:hover){.view-options>summary:hover{border-color:var(--verd)}}
+.view-options>summary:active{background:var(--verd-soft);border-color:var(--ink)}
+@container (min-width: 721px){
+  @supports selector(::details-content){
+    .vo-frame .view-options{display:contents}
+    .vo-frame .view-options>summary{display:none}
+    .vo-frame .view-options::details-content{content-visibility:visible;display:contents}
+    .vo-frame .vo-body{display:contents}
+    .vo-frame .vo-legend{flex:1 1 220px}
+  }
+}
 </style>
 </head>
 <body>
@@ -139,18 +161,47 @@ footer{margin-top:28px;font-size:.75rem;color:var(--steel-text)}
     <span><span class="t small">tab</span> 44px target (drawn smaller where noted)</span>
   </div>
   <ul class="toc">
-    <li><a href="#shell">shell</a></li><li><a href="#app-graph">app-graph</a></li><li><a href="#state-detail">state-detail</a></li>
+    <li><a href="#view-options-live">View options</a></li><li><a href="#shell">shell</a></li><li><a href="#app-graph">app-graph</a></li><li><a href="#state-detail">state-detail</a></li>
     <li><a href="#states-table">states-table</a></li><li><a href="#flows-table">flows-table</a></li><li><a href="#flow-detail">flow-detail</a></li>
-    <li><a href="#viewport-compare">viewport-compare</a></li><li><a href="#half-window">half-window</a></li><li><a href="#ramp">digest ramp</a></li>
+    <li><a href="#viewport-compare">viewport-compare</a></li><li><a href="#narrow">320px</a></li><li><a href="#half-window">half-window</a></li><li><a href="#ramp">digest ramp</a></li>
   </ul>
 </header>
+
+<section class="view" id="view-options-live">
+  <h2>View options, live (the @supports guard)</h2>
+  <p>A working copy of rule 1.7 with no script: the same <code>&lt;details&gt;</code> renders as a disclosure in a frame narrower than 721px and inline in a wider one. The inline layout sits inside <code>@supports selector(::details-content)</code>, so a browser without it keeps the disclosure at every width and every control stays one press away. Here the rule keys on the frame's width (a container query) so both cases show on one page; the product keys it on the viewport (<code>@media (min-width: 721px)</code>).</p>
+  <div class="pair">
+    <figure class="frame phone vo-frame">
+      <figcaption><b>390 · View options, closed on load</b><span class="cite">shell.phone.view-options-closed · shell.all.view-options-supports-guard</span></figcaption>
+      <div class="body">
+        <section class="context-bar" aria-label="View options and legend (phone example)">
+          <details class="view-options"><summary><span class="view-options-label">View options:</span> desktop 1440×900 · Above the fold · none (uncalibrated) · Custom</summary>
+            <div class="vo-body"><span class="mono muted">worstcase · signed-out · desktop 1440×900 · a0000000…</span><a class="t on" href="#view-options-live">desktop 1440×900</a><a class="t" href="#view-options-live">tablet 768×1024</a><span>Scope (•) Above the fold</span><span class="t solid">Apply</span><span class="t">Columns · Custom</span></div>
+          </details>
+          <div class="vo-legend"><span class="chip q1">Q1</span> <span class="chip q3">Q3</span> <span class="chip q5">Q5</span> relative (within-set quantile, not a score)</div>
+        </section>
+      </div>
+    </figure>
+    <figure class="frame tablet vo-frame">
+      <figcaption><b>768 and wider · the same markup, inline where ::details-content is supported</b><span class="cite">shell.tablet.view-options-inline · without support this frame shows the summary, as the 390 frame does</span></figcaption>
+      <div class="body">
+        <section class="context-bar" aria-label="View options and legend (tablet example)">
+          <details class="view-options"><summary><span class="view-options-label">View options:</span> desktop 1440×900 · Above the fold · none (uncalibrated) · Custom</summary>
+            <div class="vo-body"><span class="mono muted">worstcase · signed-out · desktop 1440×900 · a0000000…</span><a class="t on" href="#view-options-live">desktop 1440×900</a><a class="t" href="#view-options-live">tablet 768×1024</a><span>Scope (•) Above the fold</span><span class="t solid">Apply</span><span class="t">Columns · Custom</span></div>
+          </details>
+          <div class="vo-legend"><span class="chip q1">Q1</span> <span class="chip q3">Q3</span> <span class="chip q5">Q5</span> relative (within-set quantile, not a score)</div>
+        </section>
+      </div>
+    </figure>
+  </div>
+</section>
 
 <section class="view" id="shell">
   <h2>Shell and the phone context bar</h2>
   <p>Shared by every view in the phone layout: a two-row top bar (at most 84px), a one-row breadcrumb (first link, ellipsis, parent), wrapping 44px tabs, and the "View options" disclosure with the legend outside it.</p>
   <div class="pair">
     <figure class="frame phone">
-      <figcaption><b>390 · shell, View options closed and open</b><span class="cite">top bar seen at 220px on app-graph/loaded/phone/light/full.png</span></figcaption>
+      <figcaption><b>390 · shell, View options closed and open</b><span class="cite">top bar seen at 200px (24%) on app-graph/loaded/phone/light/full.png; below 360px the two tabs take a row of their own (shell.phone.topbar-narrow)</span></figcaption>
       <div class="body">
         <div class="r"><span class="lab">top bar</span><div class="row"><span>ARIADNE</span><span class="t on">Crawl sets</span><span class="t">Progress · 3</span></div><p class="mono muted">loopback only · 127.0.0.1:3312</p><span class="a">shell.phone.topbar-two-rows</span></div>
         <div class="r"><span class="lab">breadcrumb</span><div class="row"><span class="t">Crawl sets</span><span aria-hidden="true">›&nbsp;…&nbsp;›</span><span class="t">desktop 1440×900 · States</span></div><span class="a">shell.phone.breadcrumb-first-and-parent</span></div>
@@ -165,7 +216,7 @@ footer{margin-top:28px;font-size:.75rem;color:var(--steel-text)}
       </div>
     </figure>
     <figure class="frame tablet">
-      <figcaption><b>768 · shell, bar inline</b><span class="cite">top bar seen at 120px on app-graph/loaded/tablet/light/full.png</span></figcaption>
+      <figcaption><b>768 · shell, bar inline</b><span class="cite">top bar seen at 100px on app-graph/loaded/tablet/light/full.png</span></figcaption>
       <div class="body">
         <div class="r"><span class="lab">top bar (as today)</span><div class="row"><span>ARIADNE</span><span class="t on">Crawl sets</span><span class="t">Progress · 3 running</span><span class="tag">▶ 3 jobs running</span><span class="tag">loopback only</span></div><span class="a">shell.tablet.targets-44-coarse</span></div>
         <div class="r"><span class="lab">breadcrumb (full, wraps)</span><p>Crawl sets › worstcase · signed-out › desktop 1440×900 › States</p><span class="a">shell.all.breadcrumb-wraps</span></div>
@@ -187,8 +238,8 @@ footer{margin-top:28px;font-size:.75rem;color:var(--steel-text)}
       <div class="body">
         <div class="r"><span class="lab">shell · breadcrumb · h1 · snapshot tabs</span><p>APP GRAPH 14 states, 13 edges</p><div class="row"><span class="t">States</span><span class="t">App overview</span><span class="t on">Graph</span></div></div>
         <div class="r closed"><span class="lab">▸ View options</span><p class="mono">Colour by: none · Above the fold · showing 14 of 14</p></div>
-        <div class="r primary"><span class="lab">List / Map switch</span><div class="row"><span class="t on wide">✓ List</span><span class="t wide">Map</span></div><span class="a">app-graph.phone.pane-switch · app-graph.phone.list-default</span></div>
-        <div class="r"><span class="lab">states (14), no inner scroll</span>
+        <div class="r"><span class="lab">List / Map switch (navigation: chrome)</span><div class="row"><span class="t on wide">✓ List</span><span class="t wide">Map</span></div><span class="a">app-graph.phone.pane-switch · app-graph.phone.list-default</span></div>
+        <div class="r primary"><span class="lab">.graph-columns starts: states (14), no inner scroll</span>
           <p>Search by route or title <span class="mono">[16px input]</span></p>
           <div class="card"><span class="mono">/ · Home <span class="tag">start</span> ● complete</span></div>
           <div class="card"><span class="mono">/reports · Reports ● complete</span>
@@ -216,8 +267,8 @@ footer{margin-top:28px;font-size:.75rem;color:var(--steel-text)}
     <figure class="frame phone">
       <figcaption><b>390 · app-graph · pane=map</b><span class="cite">drawn against app-graph/loaded/phone/light/full.png (canvas at y 1740-2295 today)</span></figcaption>
       <div class="body">
-        <div class="r primary"><div class="row"><span class="t wide">List</span><span class="t on wide">✓ Map</span></div></div>
-        <div class="r"><div class="row"><span class="t solid">✓ Explore map</span><span class="t">Fit</span><span class="t">+</span><span class="t">−</span></div>
+        <div class="r"><div class="row"><span class="t wide">List</span><span class="t on wide">✓ Map</span></div></div>
+        <div class="r primary"><div class="row"><span class="t solid">✓ Explore map</span><span class="t">Fit</span><span class="t">+</span><span class="t">−</span></div>
           <div class="canvas tall">canvas · height ≤ 60% of the screen</div>
           <p class="mono">Pan and zoom are on. Press Explore map or Escape to stop.</p>
           <span class="a">app-graph.phone.map-capped · app-graph.phone.explore-pressed-state · app-graph.phone.explore-ends</span></div>
@@ -235,8 +286,8 @@ footer{margin-top:28px;font-size:.75rem;color:var(--steel-text)}
       <figcaption><b>390 · state-detail · loaded</b><span class="cite">drawn against state-detail/loaded/phone/light/full.png (view state-detail, page state loaded, size phone; page 956px wide today)</span></figcaption>
       <div class="body">
         <div class="r"><span class="lab">shell · breadcrumb (wraps)</span></div>
-        <div class="r primary"><span class="lab">.state-detail starts: h1</span><p>QUARTERLY REVENUE BREAKDOWN BY REGION AND PRODUCT LINE, WITH THE …</p><p class="mono">/reports/quarterlyrevenuebreakdownbyregionandproductlinewithforecast…</p><p>● complete <span class="tag">a000000000000003</span></p><span class="t">Compare viewports</span><span class="a">state-detail.phone.h1-compact</span></div>
-        <div class="r"><span class="lab">toolbar</span><p>Layers [x] C Controls (12) · ▭ link ┅ action ┈ input ▨ risky</p></div>
+        <div class="r"><span class="lab">h1: title in mixed case (4 lines), then the route (3 mono lines), never cut</span><p>Quarterly revenue breakdown by region and product line, with the forecast comparison, the variance analysis and the customer segments of every sales team</p><p class="mono">/reports/quarterlyrevenuebreakdownbyregionandproductlinewithforecastcomparisonvarianceanalysisandcustomersegmentsforalls</p><p>● complete <span class="tag">a000000000000003</span></p><span class="t">Compare viewports</span><span class="a">state-detail.phone.h1-compact</span></div>
+        <div class="r primary"><span class="lab">.state-detail starts: toolbar</span><p>Layers [x] C Controls (12) · ▭ link ┅ action ┈ input ▨ risky</p></div>
         <div class="shot fold">preview, fit width · ─ ─ fold · 900 px (viewport height)</div>
         <span class="a">state-detail.phone.preview-fold-crop · state-detail.phone.fold-line-shown</span>
         <span class="t">Open full screen</span>
@@ -285,7 +336,7 @@ footer{margin-top:28px;font-size:.75rem;color:var(--steel-text)}
         <div class="r closed"><span class="lab">▸ View options</span><p class="mono">desktop 1440×900 · Above the fold · none (uncalibrated) · Custom</p></div>
         <div class="r primary"><span class="lab">legend</span><p><span class="chip q1">Q1</span> <span class="chip q3">Q3</span> <span class="chip q5">Q5</span> · <span class="nov">no value</span></p></div>
         <div class="r"><div class="row"><span class="t wide">Sort by: Controls · high to low ▾</span><span class="t">Sort</span></div><span class="a">states-table.phone.sort-select</span></div>
-        <div class="card"><span class="mono">/reports/new</span><span>New report</span><span>● complete</span><span class="cl">Controls · count · relative</span><span><span class="chip q1">3 controls</span></span><span class="t">▸ 6 more values</span><span class="t">Compare viewports →</span><span class="a">states-table.phone.card-order · states-table.phone.prominent-value</span></div>
+        <div class="card"><span class="mono">/reports/new</span><span>New report</span><span>● complete</span><span class="cl">Controls · count · relative</span><span><span class="chip q1">3 controls</span></span><span class="t">▸ 6 more values</span><span class="t">Compare viewports →</span><span class="a">states-table.phone.card-order · states-table.phone.prominent-value · states-table.phone.first-data-on-first-screen (top at 502px)</span></div>
         <div class="band">/reports · 2 states</div>
         <div class="card"><span class="mono">/reports/quarterlyrevenuebreakdownbyregionandproductlinewith…</span><span>Quarterly revenue…</span><span>● complete</span><span class="cl">Controls · count · relative</span><span><span class="chip q4">12 controls</span></span><span class="t">▾ 6 more values</span><span class="cl">Clusters · count · relative</span><span><span class="chip q1">45 clusters</span></span><span class="cl">Complexity</span><span class="muted">not yet calibrated</span><span class="t">Compare viewports →</span><span class="a">states-table.phone.more-values · states-table.phone.card-grouped</span></div>
         <div class="card"><span class="mono">/settings</span><span>Settings</span><span>◐ partial</span><span>Not measured yet</span><span class="t">Compare viewports →</span><span class="a">states-table.phone.card-not-measured</span></div>
@@ -313,7 +364,7 @@ footer{margin-top:28px;font-size:.75rem;color:var(--steel-text)}
     <figure class="frame phone">
       <figcaption><b>390 · flows-table · loaded</b><span class="cite">drawn against flows-table/loaded/phone/light/full.png (view flows-table, page state loaded, size phone)</span></figcaption>
       <div class="body">
-        <div class="r"><span class="lab">shell · breadcrumb · FLOWS · 4 · set tabs (two rows)</span><div class="row"><span class="t">Members</span><span class="t">Features</span><span class="t on">Flows</span><span class="t">Suggestions</span><span class="t">Priorities</span></div></div>
+        <div class="r"><span class="lab">shell · breadcrumb folded under the set tabs (shown on focus) · FLOWS · 4 · set tabs (two rows)</span><div class="row"><span class="t">Members</span><span class="t">Features</span><span class="t on">Flows</span><span class="t">Suggestions</span><span class="t">Priorities</span></div></div>
         <div class="r closed"><span class="lab">▸ View options (member tabs inside)</span><p class="mono">desktop 1440×900 · none (uncalibrated) · Flows</p><span class="a">flows-table.phone.one-member · flows-table.phone.default-member</span></div>
         <div class="r primary"><span class="lab">legend</span><p>relative within each viewport <span class="chip q1">Q1</span> <span class="chip q5">Q5</span></p></div>
         <div class="r"><div class="row"><span class="t wide">Sort by: Flow · A to Z ▾</span><span class="t">Sort</span></div></div>
@@ -322,7 +373,7 @@ footer{margin-top:28px;font-size:.75rem;color:var(--steel-text)}
           <span class="cl">A seconds · relative</span><span><span class="chip q3">15.9</span></span>
           <span class="cl">B seconds · relative</span><span class="muted">engine B not measured</span>
           <span class="cl">Scores</span><span>Path cost: not yet calibrated · Complexity: not yet calibrated</span>
-          <span class="a">flows-table.phone.card-order · flows-table.phone.card-b-seconds · flows-table.phone.card-scores</span></div>
+          <span class="a">flows-table.phone.card-order · flows-table.phone.card-b-seconds · flows-table.phone.card-scores · flows-table.phone.first-data-on-first-screen (top at 497px)</span></div>
         <div class="card"><span><a href="#flows-table">Export the archive</a> <span class="tag">config</span></span><span class="mono">reach-archive-export</span><span>✕ not found</span><span>no state matches to.route /archive/export</span><span class="cl">Scores</span><span>Path cost: <span class="nov">no value</span></span><span class="a">flows-table.phone.card-not-found · flows-table.phone.kind-tag</span></div>
       </div>
     </figure>
@@ -347,15 +398,16 @@ footer{margin-top:28px;font-size:.75rem;color:var(--steel-text)}
     <figure class="frame phone">
       <figcaption><b>390 · flow-detail · loaded</b><span class="cite">drawn against flow-detail/loaded/phone/light/full.png (view flow-detail, page state loaded, size phone); seam band and missing screenshot not on a capture (brief view 10b)</span></figcaption>
       <div class="body">
-        <div class="r"><span class="lab">shell · breadcrumb · CREATE A REPORT <span class="tag">config</span> · ✓ resolved · set tabs</span></div>
+        <div class="r"><span class="lab">shell · breadcrumb folded under the set tabs · CREATE A REPORT <span class="tag">config</span> · ✓ resolved · set tabs</span></div>
         <div class="r closed"><span class="lab">▸ View options (member tabs)</span><p class="mono">member: desktop 1440×900 · resolved</p><span class="a">flow-detail.phone.member-tabs</span></div>
-        <div class="r primary"><span class="lab">tiles</span><p>Engine A 15.9 relative/predicted</p><p>Engine B 14.9</p><p>Difference B − A = −1.0</p><div class="grid2"><span>Steps · clicks · typing 4 · 3 · 17</span><span>Screens · branches · hops 3 · 6 · 4</span></div><span class="a">flow-detail.phone.tiles</span></div>
+        <div class="r primary"><span class="lab">partial notice (when present) · tiles, two columns, at most 240px</span><div class="grid2"><div class="card"><span class="cl">Engine A</span><b>15.9</b><span class="mono">relative/predicted (A klm@1, mouse@1)</span></div><div class="card"><span class="cl">Engine B</span><b>14.9</b><span class="mono">relative/predicted (B cogulator@e1fd3ff, mouse@1)</span><a href="#engine-note">About engine B</a></div></div><div class="card"><span class="cl">Difference</span><span>B − A = −1.0 · B/A = 0.94, same path, two engines</span></div><div class="grid2"><div class="card"><span class="cl">Steps · clicks · typing</span><span>4 · 3 · 17</span></div><div class="card"><span class="cl">Screens · branches · fewest hops</span><span>3 · 6 · 4</span></div></div><span class="a">flow-detail.phone.tiles · flow-detail.all.note-and-notice-order</span></div>
         <div class="r"><span class="lab">steps 4 · legend ▭ pressed control ▨ blocked</span>
-          <div class="card"><span><b>1</b> click link "Reports"</span><a class="shot" href="#flow-detail">crop 16:9 · ▭ S1 outlined</a><span>from: <a href="#flow-detail">Home</a> <span class="mono">/</span></span><span class="mono">A M 1.35 · CHOICE 0.42 · P 0.89 · B 0.10</span><span class="mono">A subtotal 2.76 relative/predicted</span><span class="a">flow-detail.phone.crop-16-9 · flow-detail.phone.thumb-links-state · flow-detail.phone.operators-below</span></div>
+          <div class="card"><span><b>1</b> click link "Reports"</span><a class="shot" href="#flow-detail" tabindex="-1" aria-hidden="true">crop 16:9 · ▭ S1 outlined</a><span>from: <a href="#flow-detail">Home</a> <span class="mono">/</span></span><span class="mono">A M 1.35 · CHOICE 0.42 · P 0.89 · B 0.10</span><span class="mono">A subtotal 2.76 relative/predicted</span><span class="a">flow-detail.phone.crop-16-9 · flow-detail.phone.thumb-links-state · flow-detail.phone.operators-below · flow-detail.phone.first-data-on-first-screen (top at 672px)</span></div>
           <div class="band">Segment 2 · role member</div>
           <div class="seam"><span>role switch: declared seam, not crawled</span></div>
           <div class="card"><span><b>4</b> click button "Create report"</span><span>Blocked: never pressed (form-submit)</span><div class="shot missing">No screenshot</div><span class="a">flow-detail.phone.thumb-placeholder · flow-detail.phone.seam-band · flow-detail.phone.blocked-step</span></div>
         </div>
+        <div class="r" id="engine-note"><span class="lab">engine note (moved below the steps)</span><p>Engine B is a check on engine A's constants, not a second model …</p></div>
         <div class="r"><span class="lab">operators key</span></div>
       </div>
     </figure>
@@ -380,7 +432,7 @@ footer{margin-top:28px;font-size:.75rem;color:var(--steel-text)}
     <figure class="frame phone">
       <figcaption><b>390 · viewport-compare · loaded</b><span class="cite">drawn against viewport-compare/loaded/phone/light/full.png (view viewport-compare, page state loaded, size phone); chooser seen on viewport-compare/loaded/desktop/light/full.png</span></figcaption>
       <div class="body">
-        <div class="r"><span class="lab">shell · breadcrumb · SAME ROUTE · /reports · helper text</span></div>
+        <div class="r"><span class="lab">shell · breadcrumb · h1 SAME ROUTE, then /reports on its own mono line · helper text</span><span class="a">viewport-compare.phone.h1-route-line</span></div>
         <div class="r closed"><span class="lab">▸ View options</span><p class="mono">Above the fold · none (uncalibrated) · Overview</p></div>
         <div class="r primary"><span class="lab">legend (moved above the table)</span><p>relative within each viewport <span class="chip q1">Q1</span> <span class="chip q5">Q5</span></p><span class="a">viewport-compare.all.legend-in-bar</span></div>
         <div class="r closed"><span class="lab">▸ Showing 3 of 5 · Change members</span><span class="a">viewport-compare.phone.member-chooser · viewport-compare.phone.show-param</span></div>
@@ -393,7 +445,7 @@ footer{margin-top:28px;font-size:.75rem;color:var(--steel-text)}
           <div class="span">Items · actions · count · relative</div>
           <div><span class="chip q1">4</span></div><div><span class="chip q1">4</span></div><div>—</div>
         </div>
-        <span class="a">viewport-compare.phone.leaf-row · viewport-compare.phone.short-headers · viewport-compare.phone.chooser-fits · viewport-compare.phone.thumb-row</span>
+        <span class="a">viewport-compare.phone.leaf-row · viewport-compare.phone.short-headers · viewport-compare.phone.chooser-fits · viewport-compare.phone.thumb-row · viewport-compare.phone.first-data-on-first-screen (Screen row at 625px)</span>
         <div class="tbl c3"><div class="h">mobile</div><div class="h">narrow</div><div class="h">tablet</div><div>⊘ no same-route state in mobile 390×844</div><div>narrow 320×640: not crawled</div><div>…</div></div>
         <span class="a">viewport-compare.phone.no-match-fits (shown with show=3,4,2)</span>
       </div>
@@ -413,9 +465,18 @@ footer{margin-top:28px;font-size:.75rem;color:var(--steel-text)}
   </div>
 </section>
 
+<section class="view" id="narrow">
+  <h2>The narrowest width: 320px</h2>
+  <p>The phone layout covers 320px to 720px (C15 <code>reflow</code> 320×844 and the <code>narrow</code> member). Below 360px the top bar's row 1 (317px wide) cannot fit 296px, so the two primary tabs take a row of their own and the top bar is at most 128px. Cards stay one column, the member grid two columns, compare columns about 95px with wrapping chooser text, and no view scrolls sideways (check 1).</p>
+  <figure class="frame phone">
+    <figcaption><b>320 · top bar, three rows</b><span class="cite">shell.phone.topbar-narrow · shell.phone.reflow-no-sideways</span></figcaption>
+    <div class="body"><div class="r"><span>ARIADNE</span><div class="row"><span class="t on wide">Crawl sets</span><span class="t wide">Progress · 3</span></div><p class="mono muted">loopback only · 127.0.0.1:3312</p></div></div>
+  </figure>
+</section>
+
 <section class="view" id="half-window">
   <h2>Half-window (720 × 900, mouse)</h2>
-  <p>The phone layout applies (layout keys on width) and so do target sizes (720px and under). With a fine pointer, hover shows and a <code>title</code> attribute counts as a way to read clipped text; "Explore map" is not shown and the map pans and zooms as on desktop. Seen on app-graph/loaded/half-window/light/full.png: one column and 44px tabs already.</p>
+  <p>The phone layout applies (layout keys on width) and so do target sizes (720px and under). With a fine pointer, hover shows and a <code>title</code> attribute counts as a way to read clipped text; "Explore map" is not shown and the map pans and zooms as on desktop. Seen on app-graph/loaded/half-window/light/full.png: one column, and the snapshot tabs (y 205-249) and Fit (y 533-577) already 44px.</p>
 </section>
 
 <section class="view" id="ramp">
