@@ -213,10 +213,4 @@
   :is([data-items="findings"], [data-items="judgement"]) .item-ref,
   .ov-layer-toggle:has(:is([data-layer-toggle="findings"], [data-layer-toggle="judgement"])) { min-width: 2.75rem; min-height: 2.75rem; }
 }
-
-.breadcrumb li { min-width: 0; overflow-wrap: anywhere; }
 .state-judgement { overflow-wrap: anywhere; }
-
-/* Keep the existing metric facts inside State detail's column beside the new quality layers. */
-.state-detail .mt-leaves { overflow-x: auto; }
-.state-detail .mt-table th[scope="col"] { font-size: 0.75rem; }

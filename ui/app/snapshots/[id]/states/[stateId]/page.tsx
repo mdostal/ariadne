@@ -371,9 +371,11 @@ export default async function StateDetail({ params, searchParams }: {
         alt={`${viewportLabel} screenshot of “${title || route}”`}
         layers={layers}
         before={
-          <div className="viewport-switcher-slot" data-slot="viewport-switcher">
-            {switcher.kind === "ok" && <ViewportSwitcher current={switcher.current} entries={switcher.entries} query={viewQuery(scope, curves)} />}
-            {switcher.kind === "error" && <ViewportSwitcherError retryHref={`${statesHref}/${encodeURIComponent(stateId)}`} />}
+          <>
+            <div className="viewport-switcher-slot" data-slot="viewport-switcher">
+              {switcher.kind === "ok" && <ViewportSwitcher current={switcher.current} entries={switcher.entries} query={viewQuery(scope, curves)} />}
+              {switcher.kind === "error" && <ViewportSwitcherError retryHref={`${statesHref}/${encodeURIComponent(stateId)}`} />}
+            </div>
             {findings.status !== "available" && <p className="notice">{findings.status === "missing" ? NOT_CHECKED : findings.message}</p>}
             <section aria-label="Model judgement" className="state-judgement">
               <h2 className="section-heading">Model judgement</h2>
@@ -382,7 +384,7 @@ export default async function StateDetail({ params, searchParams }: {
                   : judgement.status === "refused" ? judgement.message : NOT_JUDGED}
               </p>
             </section>
-          </div>
+          </>
         }
         after={
           <>

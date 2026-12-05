@@ -51,6 +51,7 @@ const CONTROLS: Expected[] = [
   'link "Features"',
   'link "Flows"',
   'link "Suggestions"',
+  'link "Quality"',
   'link "Priorities of flw"',
   'link "desktop 1440×900"',
   'link "tablet 768×1024"',

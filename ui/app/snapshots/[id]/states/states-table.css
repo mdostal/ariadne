@@ -46,8 +46,7 @@
 .picker-option { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 1.5rem; font-size: 0.9rem; }
 .picker-option input { width: 1rem; height: 1rem; margin: 0; }
 
-/* Anchor absolute screen-reader labels inside the scroll region, including offscreen columns. */
-.states-scroll { position: relative; max-width: 100%; }
+.states-scroll { max-width: 100%; }
 .states-table caption { font-family: var(--font-mono); font-size: 0.8rem; color: var(--steel-text); }
 .states-table .group-head th { border-bottom: 1px solid var(--hair); }
 .states-table th[scope="colgroup"] { text-align: left; }

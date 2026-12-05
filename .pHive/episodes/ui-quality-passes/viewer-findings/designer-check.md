@@ -6,9 +6,9 @@ Checked the built State detail, States and Quality pages against design.md at 14
 - Judge bands span the stored viewport tiles, including the bottom-aligned final tile. Reasons, criteria, scores and unscored cells remain readable beside the image or stacked below it.
 - States keeps the Findings filter with the existing controls and scrolls its wide table locally. The filter and reference controls have 44 px touch targets and visible keyboard focus.
 - Quality uses a multi-column summary on desktop and stacks the same sections on phone. Tabs wrap, long paths break, and missing/refused members have explicit messages.
-- Automated checks pass for all three pages at both widths: no page overflow, no visible text below 12 px, no animation, no outbound requests or write requests. All new touch targets are at least 44×44 px.
+- Automated checks pass for all three pages at both widths (with the recorded failures below set aside): no page overflow, no visible text below 12 px, no animation, no outbound requests or write requests. All new touch targets are at least 44×44 px.
 
-The initial check found undersized existing metric-table headers and overflow from that table and offscreen States accessibility labels. Scoped CSS raises those headers to 0.75 rem, contains metric tables locally, and anchors States labels inside their scroll container. The final layout rerun passes 2/2 (exit 0).
+State detail and the States table still fail some page-wide checks that were recorded before this story: State detail's metric tree scrolls sideways and has 11.2 px column headers (`known-failures/*/state-detail.check-1` and `check-3`, story `mobile-state-detail`), and the States table widens the page (`states-table.check-1`, `mobile-states-table`). An earlier build of this story patched those with CSS. The patches were removed: they belong to those stories, would leave their known-failure files stale, and the metric-tree one made an unfocusable scroll region that axe refused. The layout test sets those two recorded failures aside in the page and applies the page-wide checks to everything else, including this story's additions. The Quality page is checked whole.
 
 Command: `/pantheon/scratch/ariadne/execute/lane-env.sh ui3 npm --prefix ui run test:e2e -- quality-findings.spec.ts --grep 'quality surfaces'`.
 

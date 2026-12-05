@@ -48,6 +48,7 @@ const SET_CONTROLS: Expected[] = [
   'link "Features"',
   'link "Flows"',
   'link "Suggestions"',
+  'link "Quality"',
   'link "Priorities of fixture"',
   /^region "Members of crawl set fixture · signed-out, created \d{4}-\d\d-\d\d \d\d:\d\d UTC"$/,
   'link "States of desktop"',
