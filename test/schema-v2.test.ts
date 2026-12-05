@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -626,6 +626,21 @@ test('public crawl provenance records configured storage even when the role is n
   assert.equal(graph.snapshot.role, 'signed-out');
   assert.equal(readGraphJson(join(runDir, 'graph.json')).snapshot.usedStorageState, true);
   assert.equal(readV2(join(runDir, 'graph.sqlite')).snapshot.usedStorageState, true);
+});
+
+test('a capped resume that never launches a browser does not record that stored credentials were loaded', async () => {
+  const config = cfgFor(tmp('schema-v2-capped'), { maxDepth: 0 });
+  const first = await crawlLogged(config, 'desktop');
+  assert.equal(first.graph.snapshot.usedStorageState, false);
+  // The checkpoint is already past the size ceiling of the resume, which names a storage file that does not exist.
+  const stringLimitChars = Math.ceil(statSync(join(first.runDir, 'checkpoint.json')).size * 1.1);
+  config.role.storageState = join(config.outDir, 'no-such-storage.json');
+  fx.hits.length = 0;
+  const again = await new Crawler({ config, viewport: 'desktop', resumeDir: first.runDir, stringLimitChars, log: () => {} }).run();
+  assert.match(again.graph.snapshot.stopReason ?? '', /^size-ceiling: /);
+  assert.deepEqual(fx.hits, [], 'no browser, no request');
+  assert.equal(readGraphJson(join(first.runDir, 'graph.json')).snapshot.usedStorageState, false);
+  assert.equal(readV2(join(first.runDir, 'graph.sqlite')).snapshot.usedStorageState, false);
 });
 
 test('AC5: a phone crawl is classed mobile and writes the same v2 defaults', async () => {

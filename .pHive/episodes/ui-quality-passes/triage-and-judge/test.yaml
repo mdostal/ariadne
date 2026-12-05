@@ -64,7 +64,7 @@ dry_triage_signed_in_sample:
   triage_mjs: { judged_states: 20, judged_tiles: 21 }
   research_mode: { judged_states: 20, judged_tiles: 21 }
   denominator_note: "The story metric (dry_ratio_all_states) is Q1 triaged images over ALL member states, not naive tiles: 62/86 = 0.7209 desktop, 61/97 = 0.6289 tablet, 20/29 = 0.6897 mobile, against the story target 0.72 (desktop is 0.0009 above it before rounding to two places). The naive tile ratios (dry_ratio_cap3, dry_ratio_all_tiles) are secondary context only."
-  note: "The two public research crawls (flayr-signed-out-desktop-20261201T220418Z, -mobile-20261201T230427Z; research counts 105/145 and 105/133) are NOT reproduced by this story: the only copies found with screenshots are in the lane-measure worktree, which the builder brief forbids touching, and the copies under /pantheon/scratch/ariadne/review/check-stored-rules-1/real/ hold graph.json only (triage hashes the screenshot bytes). Existence was checked, nothing was read from lane-measure. researchFlagsMode is verified against triage.mjs on the stored signed-in sample (20/21), the three flayr-trial runs (55/62, 61/67, 20/24) and synthetic overlap/edge fixtures."
+  note: "The two public research crawls (flayr-signed-out-desktop-20261201T220418Z, -mobile-20261201T230427Z; research counts 105/145 and 105/133) are NOT reproduced by this story: the only copies found with screenshots are in the lane-measure worktree, which the builder brief forbids touching, and the copies under /pantheon/scratch/ariadne/review/check-stored-rules-1/real/ hold graph.json only (triage hashes the screenshot bytes). Existence was checked in round 1, nothing was read from lane-measure. DOCUMENTED DEVIATION, left open by the orchestrator's ruling on review round 2 (finding 8): the public research crawls live in lane-measure, which is off-limits to agents; the trial-run substitute test is kept. researchFlagsMode is verified against triage.mjs on the stored signed-in sample (20/21), the three flayr-trial runs (55/62, 61/67, 20/24) and synthetic overlap/edge fixtures."
 dry_triage_baseline_4a8ab68:
   index: "/pantheon/scratch/ariadne/ui-quality/captures/4a8ab68152862f39dfe70a25ba474eac157a75b6/index.json"
   desktop: { judged: 22, not_judged: 34, readability_asked: 3, projected_usd: 1.13 }
@@ -101,4 +101,23 @@ review_round_1:
     - { cmd: "node --import tsx --test test/ui-quality-calibration-run.test.ts", exit_code: 0, pass: 56, fail: 0 }
     - { cmd: "node --import tsx --test test/ui-quality-capture.test.ts", exit_code: 0, pass: 38, fail: 0 }
     - { cmd: "node --import tsx --test test/quality-findings.test.ts", exit_code: 0, pass: 16, fail: 0 }
+  not_run: "the three test shards (the orchestrator runs them)"
+review_round_2:
+  date: "2026-12-05"
+  spend_usd: 0
+  ledger: "67 lines, no line of this story, last written 2026-12-03; SHA-256 4e7782bf...e622ea after this round's runs"
+  finding_8: "left open as a documented deviation (orchestrator ruling): the public research crawls live in lane-measure, off-limits to agents; the trial-run substitute test is kept; lane-measure was not read in this round"
+  commands:
+    - { cmd: "npm run typecheck", exit_code: 0 }
+    - { cmd: "node --import tsx --test test/quality-triage.test.ts", exit_code: 0, pass: 14, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-flayr-judge.test.ts", exit_code: 0, pass: 74, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-scorecard.test.ts", exit_code: 0, pass: 48, fail: 0 }
+    - { cmd: "node --import tsx --test test/schema-v2.test.ts", exit_code: 0, pass: 19, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-calibration.test.ts", exit_code: 0, pass: 45, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-calibration-run.test.ts", exit_code: 0, pass: 56, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-capture.test.ts", exit_code: 0, pass: 38, fail: 0 }
+    - { cmd: "node --import tsx --test test/quality-findings.test.ts", exit_code: 0, pass: 16, fail: 0 }
+    - { cmd: "node --import tsx --test test/read.test.ts", exit_code: 0, pass: 37, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-read-bridge.test.ts", exit_code: 0, pass: 15, fail: 0 }
+    - { cmd: "node --import tsx --test test/flows.test.ts", exit_code: 0, pass: 47, fail: 0 }
   not_run: "the three test shards (the orchestrator runs them)"

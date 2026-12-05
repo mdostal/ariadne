@@ -1,7 +1,7 @@
 import { describe, test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { deflateSync } from 'node:zlib';
@@ -14,6 +14,7 @@ import {
   triageCaptureIndex,
   parseTriageFile,
   assertNoSecrets,
+  writeTriageFile,
   TriageError,
   TriageSecError,
 } from '../src/quality/triage.ts';
@@ -309,6 +310,41 @@ describe('triage-and-judge [AC1, AC3, AC12]: crawl form, determinism, config-onl
     const out = join(TMP, 'f10-triage-ok');
     assert.equal(checkCommand(['--triage', dir, '--out', out]), 0, 'the same run triages into a folder apart from it');
     assert.equal(existsSync(join(out, 'triage.json')), true);
+  });
+
+  test('[review 2, F2] an --out with a symlink followed by a parent component is refused before anything is created', () => {
+    const dir = makeSyntheticRun({ dirName: 'r2-f2-run', states: [{ id: 's1', route: '/', shot: { w: 100, h: 100, seed: 1 } }], findings: [] });
+    mkdirSync(join(dir, 'sub'));
+    const base = mkdtempSync(join(TMP, 'r2-f2-'));
+    symlinkSync(join(dir, 'sub'), join(base, 'link'));
+    // Not join(): it would collapse the `..` that the file system applies after the link (here: into the run).
+    const probe = `${base}/link/../out`;
+    const before = readdirSync(dir).sort();
+    assert.throws(() => writeTriageFile(probe, '{}\n', { inputs: [dir] }), TriageError);
+    assert.equal(checkCommand(['--triage', dir, '--out', probe]), 1);
+    assert.deepEqual(readdirSync(dir).sort(), before, 'nothing in the run');
+    assert.deepEqual(readdirSync(base), ['link']);
+  });
+
+  test('[review 2, F3] check --triage takes one overlay per site, each applied to the runs of its target', () => {
+    const runs = ['site-a', 'site-b'].map((target) => makeSyntheticRun({ dirName: `r2-f3-${target}`, target, states: [{ id: 's1', route: '/', shot: { w: 100, h: 100, seed: 1 } }], findings: [] }));
+    const overlays = ['site-a', 'site-b'].map((target) => {
+      const file = join(TMP, `r2-f3-${target}.yaml`);
+      writeFileSync(file, [`target: ${target}`, 'tiling: { min_last_fraction: 0.25 }', ...(target === 'site-b' ? ['not_judged_members: { desktop: "no persona here" }'] : []), ''].join('\n'));
+      return file;
+    });
+    const out = join(TMP, 'r2-f3-out');
+    assert.equal(checkCommand(['--triage', ...runs, '--overlay', overlays.join(','), '--out', out]), 0);
+    const { members } = parseTriageFile(readFileSync(join(out, 'triage.json'), 'utf8')) as { members: { target: string; judged: unknown[] }[] };
+    assert.deepEqual(members.map((m) => [m.target, m.judged.length]), [['site-a', 1], ['site-b', 0]]);
+    const repeated = join(TMP, 'r2-f3-repeated');
+    assert.equal(checkCommand(['--triage', ...runs, '--overlay', overlays[0]!, '--overlay', overlays[1]!, '--out', repeated]), 0);
+    assert.equal(readFileSync(join(repeated, 'triage.json'), 'utf8'), readFileSync(join(out, 'triage.json'), 'utf8'));
+    for (const [args, name] of [[[...runs, '--overlay', `${overlays[0]},${overlays[0]}`], 'twice'], [[runs[0]!, '--overlay', overlays.join(',')], 'unused'], [[...runs, runs[0]!, '--overlay', `${overlays[1]},${join(REPO, 'scenarios', 'ui-quality', 'flayr-rubric-overlay.yaml')}`], 'uncovered']] as const) {
+      const refused = join(TMP, `r2-f3-${name}`);
+      assert.equal(checkCommand(['--triage', ...args, '--out', refused]), 1, name);
+      assert.equal(existsSync(join(refused, 'triage.json')), false, name);
+    }
   });
 
   test('[AC3] r, min, seed come only from triage.yaml: CLI refuses --r/--min/--seed and env vars have no effect', () => {

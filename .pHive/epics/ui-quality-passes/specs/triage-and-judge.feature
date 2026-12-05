@@ -98,3 +98,22 @@ Feature: Triage and judge (planner decision 32)
   Scenario: [Review round 1] Nothing asked earlier or flagged by code is dropped silently
     Given an --earlier list with an image key the new index lacks, a sampled state with a flagged later tile, or a criterion the baseline did not ask
     Then the missing key is refused, the flagged tile is cut, and the baseline side reads "not asked (decision 32)"
+
+  Scenario: [Review round 2] A publication of judged.json that died is never read as done
+    Given a publisher that exits after any of its durable steps
+    Then a reader answers pending for every run whose publication is unfinished
+    And recovery completes or undoes it, never while another process holds a run folder
+
+  Scenario: [Review round 2] A path is checked as it is written
+    Given an --out with a symbolic link followed by a parent component
+    Then it is refused before anything is created
+
+  Scenario: [Review round 2] Several public sites share one session, each under its own confirmed overlay
+    Given two approved signed-out sites that use the same state id and route
+    Then each tile is asked under its own site's overlay and persona, and each run's Q3 cites that overlay
+
+  Scenario: [Review round 2] Nothing over the line, rejected or left out passes silently
+    Then a session over its story stop line is refused before reservation and key
+    And a report whose rendered output fails the secret scan writes nothing
+    And a state the owner's selection drops is in Q3 as owner-excluded
+    And a resume that never launches a browser does not record that stored credentials were loaded

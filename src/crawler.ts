@@ -515,6 +515,7 @@ export class Crawler {
   private mutAllow: RegExp[] = [];
   /** The browser's user agent; the redirect walker of non-GET fetch/XHR requests sends it too. */
   private userAgent = '';
+  private loadedStorage = false;
   /** The CDP session that checks this page's document redirect hops (onPausedResponse). */
   private cdp!: CDPSession;
   /** The browser-wide CDP session that judges every request of every target (onPausedRequest, D3). */
@@ -1080,6 +1081,12 @@ export class Crawler {
       storageState: this.cfg.role.storageState ?? undefined,
       serviceWorkers: 'block',
     });
+    // Sticky across resumes. Older snapshots without the field stay unknown until a context does load storage. A fresh
+    // crawl has no snapshot yet: newSnapshot() reads the flag.
+    if (this.cfg.role.storageState != null) {
+      this.loadedStorage = true;
+      if (this.graph !== undefined) this.graph.snapshot.usedStorageState = true;
+    }
     this.context.setDefaultNavigationTimeout(this.cfg.politeness.navigationTimeoutMs);
     this.context.setDefaultTimeout(this.cfg.politeness.settleTimeoutMs + 2000);
     const startOrigin = this.startOrigin;
@@ -1411,7 +1418,8 @@ export class Crawler {
       startUrl: this.cfg.startUrl,
       appVersion: this.opts.appVersion ?? null,
       role: this.cfg.role.name,
-      usedStorageState: this.cfg.role.storageState != null,
+      // True once a browser context of this session was created with a storage state: one that never launches loaded none.
+      usedStorageState: this.loadedStorage,
       viewport: snapshotViewport(this.vp),
       crawlSet: this.opts.crawlSet ?? null,
       mode: this.mode,
@@ -1788,7 +1796,6 @@ export class Crawler {
       throw new ConfigError(`Checkpoint ${file} was crawled at ${this.vp.name} ${sizeOf(was)}, not ${sizeOf(this.vp)}: resume it at its own size (the crawl-set runner does), or start a new crawl`);
     }
     this.graph = cp.graph;
-    if (this.cfg.role.storageState != null) this.graph.snapshot.usedStorageState = true;
     // A stored class outside the four (a hand-edited or damaged checkpoint) takes this viewport's class.
     if (!['desktop', 'tablet', 'mobile', 'custom'].includes(this.graph.snapshot.viewport.class)) this.graph.snapshot.viewport.class = this.vp.class;
     // A snapshot from before crawl sets (crawlSet null) joins the set that resumes it.

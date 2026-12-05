@@ -9,7 +9,7 @@ import { after, before, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, constants as fsc, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -22,9 +22,12 @@ import {
   CALIBRATION_SET_RATE_USD, droppedStrips, EXIT_RECAL, EXIT_RESERVATION, flayrFindingId, main as flayrMain, makeGate, optionRows, project, projectTriage, rates, renderReport, renderTriageProjection, selectTiles, SIZE_RATES_USD, STORY_STOP_LINES_USD, tileFindings, writeReport, type FlayrDeps,
 } from '../scripts/ui-quality/flayr-judge.ts';
 import {
-  buildJudgedFile, EXIT_DRIFT, failureStopReason, oneRunCheck, parseJudgeArgs, procStart, reservationStopReason, runJudgeSession, runListModels, settleDeadSession, spendStopReason, tileCells, tileDriftCheck, tileJobs, writeJudgedFiles,
+  buildJudgedFile, EXIT_DRIFT, failureStopReason, oneRunCheck, parseJudgeArgs, procStart, reservationStopReason, runJudgeSession, runListModels, settleDeadSession, spendStopReason, tileCells, tileDriftCheck, tileJobs,
 } from '../scripts/ui-quality/judge-session.ts';
-import { LedgerError, NO_CALL_STORIES, ONE_RUN_STORIES, readHost, readLimits, reserve, settle, settleSplit } from '../scripts/ui-quality/ledger.ts';
+import { dryProjectionUsd, LedgerError, NO_CALL_STORIES, ONE_RUN_STORIES, readHost, readLimits, reserve, settle, settleSplit, stopLineWords } from '../scripts/ui-quality/ledger.ts';
+import { recoverJudgedPublication, takeLock } from '../scripts/ui-quality/judged-publish.ts';
+import { readPublishedJudged } from '../src/quality/judged-publication.ts';
+import { pathsOverlap } from '../src/paths.ts';
 import { DEFAULT_VIEWPORTS } from '../src/config.ts';
 import { parseSmokeArgs } from '../scripts/ui-quality/simman-smoke.ts';
 import { recalMain, RECAL_EXIT } from '../scripts/ui-quality/calibration-table.ts';
@@ -220,6 +223,8 @@ const h = cfg.hooks ?? {};
     for (let i = 0; i < 400 && readdirSync(h.barrier.dir).length < h.barrier.n; i++) nap(50);
   } : undefined,
   afterReserve: h.pauseAfter ? () => { writeFileSync(h.pauseAfter, String(process.pid)); nap(30_000); } : undefined,
+  // Dies in the middle of publishing judged.json, right after the named durable step (review 2, finding 1).
+  publication: h.exitAt ? { at: (step: string) => { if (step === h.exitAt) process.exit(86); } } : undefined,
 };
 process.exit(await main(process.argv.slice(4), deps as never));
 `;
@@ -2697,5 +2702,267 @@ describe('triage-and-judge review round 1 regressions', () => {
       /\[out-overlaps-run\]/,
     );
     assert.deepEqual(readdirSync(runDir).sort(), runBefore);
+  });
+});
+
+// ------------------------------------------------------------------------------------------ review round 2 regressions
+
+describe('triage-and-judge review round 2 regressions', () => {
+  beforeEach(() => newLedger());
+
+  const listedRuns = (): string[] => readTileList(LIST).list.runs.map((x) => x.dir);
+  const leftovers = (dir: string): string[] => readdirSync(dir).filter((n) => /^(\.judged-|\.completion-|judged\.pending|publication\.json)/.test(n)).sort();
+  async function dyingSession(name: string, exitAt: string): Promise<{ r: Run; dir: string }> {
+    clearProbes();
+    setControl({ scores: CAUGHT });
+    const before = ledger().length;
+    const r = await runner(tileArgs({ '--gate': gateFor(LIST), '--session': name }), LEDGER, { exitAt });
+    const id = ledger().slice(before).find((l) => l.phase === 'reserved' && !isWorst(l))?.session_id;
+    return { r, dir: join(OUT, 'sessions', String(id)) };
+  }
+
+  test('[review 2, 1] a process that dies while publishing judged.json leaves nothing a reader accepts, and recovery finishes or undoes it', async () => {
+    const [first, second] = listedRuns() as [string, string];
+    const reset = (): void => {
+      for (const rd of [first, second]) {
+        for (const n of [...leftovers(rd), 'judged.json']) rmSync(join(rd, n), { recursive: true, force: true });
+      }
+      writeFileSync(join(first, 'judged.json'), 'previous judgment');
+      newLedger();
+    };
+    const status = (): string[] => [first, second].map((rd) => readPublishedJudged(rd).status);
+
+    // The reviewer's probe: the publisher exits right after its first member rename.
+    reset();
+    const died = await dyingSession('r2-1-renamed', 'renamed:0');
+    assert.equal(died.r.status, 86, died.r.stderr);
+    assert.notEqual(readFileSync(join(first, 'judged.json'), 'utf8'), 'previous judgment', 'one new Q3');
+    assert.equal(existsSync(join(second, 'judged.json')), false, 'one missing Q3');
+    assert.deepEqual(status(), ['pending', 'pending'], 'no reader accepts either');
+    assert.equal(existsSync(join(died.dir, 'session.json')), false, 'no success is recorded');
+    assert.throws(() => settleDeadSession(died.dir, { host: LEDGER, repoRoot: R }), /\[publication-pending\]/);
+
+    // Not while another process holds a member folder.
+    const held = takeLock(second, fsc.O_RDONLY | fsc.O_DIRECTORY);
+    assert.notEqual(held, null);
+    try {
+      assert.throws(() => recoverJudgedPublication(first), /\[run-locked\]/);
+    } finally {
+      closeSync(held!);
+    }
+    const out: string[] = [];
+    assert.equal(await flayrMain(['recover', '--run', first], fdeps(LEDGER, out)), EXIT.ok, out.join('\n'));
+    assert.match(out.join('\n'), /the unfinished publication was completed/);
+    assert.deepEqual(status(), ['ok', 'ok']);
+    const done = record(died.dir);
+    assert.equal(done.exit, EXIT.ok);
+    assert.ok(existsSync(join(died.dir, 'recal.json')));
+    for (const rd of [first, second]) assert.equal(JSON.parse(readFileSync(join(rd, 'judged.json'), 'utf8')).session_id, done.session_id);
+    for (const dir of [first, second, died.dir]) assert.deepEqual(leftovers(dir), [], dir);
+
+    // Before the decision is written nothing is replaced: recovery drops what was staged.
+    reset();
+    const early = await dyingSession('r2-1-pointer', 'pointer:0');
+    assert.equal(early.r.status, 86, early.r.stderr);
+    assert.equal(readPublishedJudged(first).status, 'pending');
+    assert.equal(recoverJudgedPublication(first), 'discarded');
+    assert.equal(readFileSync(join(first, 'judged.json'), 'utf8'), 'previous judgment');
+    assert.equal(existsSync(join(second, 'judged.json')), false);
+    assert.equal(existsSync(join(early.dir, 'session.json')), false);
+    for (const rd of [first, second]) assert.deepEqual(leftovers(rd), [], rd);
+
+    // A death while still staging leaves a folder no pointer names; the next recovery of that run drops it.
+    reset();
+    mkdirSync(join(second, '.judged-orphan1'));
+    assert.equal(recoverJudgedPublication(second), 'discarded');
+    assert.deepEqual(leftovers(second), []);
+
+    // Between the pointers' removal: the run still pointed at recovers the rest.
+    reset();
+    const late = await dyingSession('r2-1-cleared', 'cleared:0');
+    assert.equal(late.r.status, 86, late.r.stderr);
+    assert.deepEqual(status(), ['ok', 'pending']);
+    assert.equal(recoverJudgedPublication(second), 'completed');
+    assert.deepEqual(status(), ['ok', 'ok']);
+    for (const dir of [first, second, late.dir]) assert.deepEqual(leftovers(dir), [], dir);
+
+    // After the last pointer only the record is left: nothing is pending, and the session is not stuck behind it.
+    reset();
+    const last = await dyingSession('r2-1-last', 'cleared:1');
+    assert.equal(last.r.status, 86, last.r.stderr);
+    assert.deepEqual(status(), ['ok', 'ok']);
+    assert.ok(existsSync(join(last.dir, 'publication.json')));
+    assert.throws(() => settleDeadSession(last.dir, { host: LEDGER, repoRoot: R }), /\[not-dead\]/);
+    assert.deepEqual(leftovers(last.dir), []);
+
+    // The next tile session on these runs recovers before it reserves.
+    reset();
+    const again = await dyingSession('r2-1-decided', 'decided');
+    assert.equal(again.r.status, 86, again.r.stderr);
+    newLedger();
+    jobsFor({ '--gate': gateFor(LIST) });
+    assert.deepEqual(status(), ['ok', 'ok']);
+    assert.equal(record(again.dir).exit, EXIT.ok);
+    for (const rd of [first, second]) rmSync(join(rd, 'judged.json'));
+  });
+
+  test('[review 2, 2] a symlink followed by a parent component is refused before anything is created', () => {
+    const run = makeRun('desktop', 40, 30, [{ id: 's1', route: '/home', h: 30 }]);
+    mkdirSync(join(run, 'sub'));
+    const base = join(SCRATCH, `r2-2-${randomBytes(4).toString('hex')}`);
+    mkdirSync(base);
+    symlinkSync(join(run, 'sub'), join(base, 'link'));
+    // Not join(): it would collapse the `..` that the file system applies after the link.
+    const probe = `${base}/link/../out`;
+    const files = folderHashes(run);
+    assert.equal(pathsOverlap(probe, run), true);
+    assert.throws(() => makeTileList({ runs: [run], cap: 3, minLast: 0.25, out: probe }, tileDeps(join(BASE, 'r2-2-tmp'))), /\[ambiguous-path\]/);
+    assert.throws(() => makeTileList({ runs: [run], cap: 3, minLast: 0.25, out: newOut() }, tileDeps(probe)), /\[ambiguous-path\]/);
+    assert.throws(() => parseJudgeArgs(tileArgs({ '--out': probe })), /\[ambiguous-path\]/);
+    assert.throws(() => tileJobs({ ...parseJudgeArgs(tileArgs()), out: probe }, jobsDeps()), /\[ambiguous-path\]/);
+    const cli = spawnSync(process.execPath, ['--import', TSX, join(REPO, 'scripts', 'ui-quality', 'flayr-tiles.ts'), '--run', run, '--cap', '3', '--out', probe], { encoding: 'utf8' });
+    assert.equal(cli.status, EXIT.usage, cli.stderr);
+    assert.match(cli.stderr + cli.stdout, /ambiguous-path/);
+    assert.equal(existsSync(join(run, 'out')), false);
+    assert.equal(existsSync(join(base, 'out')), false);
+    assert.deepEqual(folderHashes(run), files);
+  });
+
+  /** Two approved public sites in the stand-in checkout, each with its own confirmed overlay; the same state id and route on both. */
+  function publicSites(): { overlays: string[] } {
+    writeFileSync(join(R, 'scenarios', 'ui-quality', 'public-targets.yaml'), ['schema: 1', 'targets:', ...['docs-a', 'docs-b'].flatMap((t) => [
+      `  - target: ${t}`, `    origin: https://${t}.example`, '    approved_by: stand-in owner', '    approved_at: "2026-12-05"', '    wording: "Approved signed-out crawl."',
+    ]), ''].join('\n'));
+    const overlays = ['docs-a', 'docs-b'].map((t) => {
+      const file = join(R, 'scenarios', 'ui-quality', `overlay-${t}.yaml`);
+      let text = OVERLAY_TEXT('confirmed').replace('target: flayr', `target: ${t}`).replace('"A stand-in creator",', `"A reader of ${t}",`);
+      if (t === 'docs-b') text = text.replace('flayr-desk: [findability, cleanliness]', 'flayr-desk: [cleanliness]');
+      writeFileSync(file, text);
+      return file;
+    });
+    commit('public sites');
+    return { overlays };
+  }
+  function publicList(sites: { target: string; member: string; w: number; h: number; pageHeight: number; tiles: number; asked: string[] }[]): { file: string; triage: string; runs: string[] } {
+    const runs = sites.map((x) => makeRun(x.member, x.w, x.h, [{ id: 's1', route: '/', h: x.pageHeight }], (s) => {
+      s.target = x.target;
+      s.startUrl = `https://${x.target}.example/`;
+      s.role = 'signed-out';
+      s.usedStorageState = false;
+      delete s.pin; delete s.signIn; delete s.clerk;
+    }));
+    const triage = join(SCRATCH, `public-triage-${randomBytes(4).toString('hex')}.json`);
+    writeFileSync(triage, JSON.stringify({
+      schema: 1, kind: 'ariadne-triage', form: 'crawl', rule: { r: 0.1, min: 2, seed_sha256: sha('stand-in-seed') },
+      members: sites.map((x, i) => {
+        const g = JSON.parse(readFileSync(join(runs[i]!, 'graph.json'), 'utf8')) as any;
+        return {
+          run: g.snapshot.id, target: x.target, member: { name: x.member, width: x.w, height: x.h }, findings_sha256: 'a'.repeat(64),
+          judged: [{
+            state: 's1', path: '/', reason: 'representative', flags: [], image_sha256: sha(readFileSync(join(runs[i]!, g.states[0].screenshot.path))),
+            tiles: Array.from({ length: x.tiles }, (_, index) => ({ index, asked: index === 0 ? x.asked : x.asked.filter((c) => c !== 'cleanliness') })),
+          }],
+          not_judged: [],
+        };
+      }),
+    }));
+    const out = newOut();
+    const made = makeTileList({ runs, minLast: 0.25, out, triage, eligibility: { repoRoot: R } }, tileDeps(join(out, 'tmp')));
+    return { file: made.file, triage, runs };
+  }
+  const publicArgs = (l: { file: string; triage: string }, overlays: string[], session: string): string[] =>
+    tileArgs({ '--tiles': l.file, '--triage': l.triage, '--gate': null, '--story': 'e2e-public-sample', '--overlay': overlays.join(','), '--session': session });
+
+  test('[review 2, 3] two public sites, each with its own confirmed overlay, are judged in one session', async () => {
+    const { overlays } = publicSites();
+    const l = publicList([
+      { target: 'docs-a', member: 'desktop', w: 40, h: 30, pageHeight: 30, tiles: 1, asked: ['findability', 'cleanliness'] },
+      { target: 'docs-b', member: 'desktop', w: 40, h: 30, pageHeight: 30, tiles: 1, asked: ['cleanliness'] },
+    ]);
+    const [a, b] = overlays as [string, string];
+    const refused = (args: string[]): void => assert.throws(() => tileJobs(parseJudgeArgs(args), jobsDeps()), /\[overlay-target-mismatch\]/);
+    refused(publicArgs(l, [a], 'r2-3-one'));
+    refused(publicArgs(l, [a, a], 'r2-3-twice'));
+    refused(tileArgs({ '--overlay': `${OVERLAY},${OVERLAY}` }));
+    const { jobs } = tileJobs(parseJudgeArgs(publicArgs(l, [a, b], 'r2-3-jobs')), jobsDeps());
+    const tiles = jobs.filter((j) => j.entry === null);
+    assert.deepEqual(tiles.map((j) => j.persona), ['overlay:docs-a:flayr-desk', 'overlay:docs-b:flayr-desk']);
+    assert.match(tiles[0]!.personaText!, /A reader of docs-a/);
+    assert.match(tiles[1]!.personaText!, /A reader of docs-b/);
+
+    clearProbes();
+    setControl({ scores: CAUGHT });
+    const done = await session(publicArgs(l, [a, b], 'r2-3-run'));
+    assert.equal(done.r.status, EXIT.ok, done.r.stderr);
+    assert.equal(sentTiles().length, 2);
+    const rec = record(done.dir);
+    assert.equal(Object.keys(rec.persona_hashes).length >= 2, true);
+    assert.deepEqual(rec.tiles.overlays, [{ target: 'docs-a', sha256: sha(readFileSync(a)) }, { target: 'docs-b', sha256: sha(readFileSync(b)) }]);
+    for (const [i, rd] of l.runs.entries()) {
+      const q3 = JSON.parse(readFileSync(join(rd, 'judged.json'), 'utf8')) as any;
+      assert.equal(q3.overlay_sha256, sha(readFileSync(overlays[i]!)), 'each run cites its own overlay');
+      assert.deepEqual(q3.states.map((s: any) => [s.state, s.tiles.length]), [['s1', 1]]);
+      assert.deepEqual(q3.states[0].tiles[0].asked, i === 0 ? ['findability', 'cleanliness'] : ['cleanliness']);
+      assert.equal(q3.criteria_not_judged.some((c: any) => c.criterion === 'findability'), i === 1);
+    }
+  });
+
+  test('[review 2, 4] a report over a session that Q3 refused writes nothing: the rendered output is scanned first', async () => {
+    clearProbes();
+    setControl({ scores: CAUGHT, counted: { 'desktop-s1-0.png': 'major' }, finding_text: { 'desktop-s1-0.png': 'leaked sk-ant-api03-FakeSynthAnthropicKey9876543210' } });
+    const { r, dir } = await session(tileArgs({ '--gate': gateFor(LIST), '--session': 'r2-4-sec' }));
+    assert.equal(r.status, EXIT.failed, r.stderr);
+    assert.equal(record(dir).stop_rule, 'sec-refused');
+    const prep = join(BASE, 'r2-4-prep.md');
+    writeFileSync(prep, 'A stand-in prep note.\n');
+    const docs = join(BASE, 'docs-r2-4');
+    assert.throws(() => writeReport({ session: dir, tileList: LIST, fullList: null, prep, docs, date: '2026-12-04' }, fdeps(LEDGER)), /\[sec-refused\]/);
+    assert.equal(existsSync(docs), false, 'no folder and no file');
+  });
+
+  test('[review 2, 5] a session whose dry projection is over its story stop line is refused before the reservation and the key', async () => {
+    // The reviewer's probe: 70 mobile tiles and the 55 calibration images against the self-grade line.
+    const probe = [...Array(55).fill({ calibration: true, size: 'desktop' }), ...Array(70).fill({ calibration: false, size: 'mobile', width: 390 })];
+    assert.equal(dryProjectionUsd(probe, 5), 7.84);
+    assert.match(stopLineWords('e2e-self-grade', 7.84) ?? '', /7\.84.*7\.50/);
+    assert.equal(stopLineWords('e2e-self-grade', 7.5), null);
+    assert.equal(stopLineWords('calibration-run', 99), null);
+
+    const { overlays } = publicSites();
+    // 270 desktop tiles at 0.0515 and the stand-in set at 0.055717, against the public sample's USD 14.00.
+    const l = publicList([{ target: 'docs-a', member: 'desktop', w: 40, h: 30, pageHeight: 30 * 270, tiles: 270, asked: ['findability', 'cleanliness'] }]);
+    const calls = resolverCalls();
+    const lines = ledger().length;
+    clearProbes();
+    const r = await runner(publicArgs(l, [overlays[0]!], 'r2-5-over'));
+    assert.equal(r.status, EXIT.refused, r.stderr);
+    assert.match(r.stderr, /refused \[story-stop-line\].*14\.30.*14\.00/);
+    nothingHappened(calls, lines);
+  });
+
+  test('[review 2, 6] a state the owner\'s selection leaves out is recorded in Q3 as not judged, with the reason', async () => {
+    const run = makeRun('desktop', 40, 30, [{ id: 's1', route: '/home', h: 30 }, { id: 's3', route: '/home', h: 30 }]);
+    const g = JSON.parse(readFileSync(join(run, 'graph.json'), 'utf8')) as any;
+    const triage = join(SCRATCH, `r2-6-triage-${randomBytes(4).toString('hex')}.json`);
+    writeFileSync(triage, JSON.stringify({
+      schema: 1, kind: 'ariadne-triage', form: 'crawl', rule: { r: 0.1, min: 2, seed_sha256: sha('stand-in-seed') },
+      members: [{
+        run: g.snapshot.id, target: 'flayr', member: { name: 'desktop', width: 40, height: 30 }, findings_sha256: 'a'.repeat(64),
+        judged: g.states.map((st: any) => ({ state: st.id, path: '/home', reason: 'representative', flags: [], image_sha256: sha(readFileSync(join(run, st.screenshot.path))), tiles: [{ index: 0, asked: ['cleanliness'] }] })),
+        not_judged: [],
+      }],
+    }));
+    const out = newOut();
+    const full = makeTileList({ runs: [run], minLast: 0.25, out, triage }, tileDeps(join(out, 'tmp'))).file;
+    const said: string[] = [];
+    assert.equal(await flayrMain(['select', '--tile-list', full, '--option', 'one-state-per-route'], fdeps(LEDGER, said)), EXIT.ok, said.join('\n'));
+    const selected = join(dirname(full), 'tile-list.one-state-per-route.json');
+    clearProbes();
+    setControl({ scores: CAUGHT });
+    const done = await session(tileArgs({ '--tiles': selected, '--triage': triage, '--gate': gateFor(selected, { option: 'one-state-per-route' }), '--session': 'r2-6-run' }));
+    assert.equal(done.r.status, EXIT.ok, done.r.stderr);
+    const q3 = JSON.parse(readFileSync(join(run, 'judged.json'), 'utf8')) as any;
+    assert.deepEqual(q3.states.map((s: any) => s.state), ['s1']);
+    assert.deepEqual(q3.not_judged, [{ state: 's3', reason: 'owner-excluded', detail: 'left out by the owner-approved selection one-state-per-route' }]);
   });
 });

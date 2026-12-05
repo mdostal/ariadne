@@ -328,6 +328,46 @@ export const isNoCallStory = (story: string): boolean => NO_CALL_STORIES.include
 export const noCallWords = (story: string): string =>
   `story ${story} makes no paid model calls (planner decision 32): no reservation, key resolution or ledger line is permitted under this story label`;
 
+/** Per-size measured rates from docs/ui-quality/calibration.md section 10.1 at 5 asks (USD per image). */
+export const SIZE_RATES_USD: Readonly<Record<string, number>> = {
+  desktop: 0.0515,
+  phone: 0.0682,
+  mobile: 0.0682,
+  tablet: 0.0682,
+};
+/** Measured calibration-set mean rate (calibration.md 10.1, 55 images at 5 asks). */
+export const CALIBRATION_SET_RATE_USD = 0.055717;
+/** Decision 32 story stop lines (USD per session, before failure allowance). */
+export const STORY_STOP_LINES_USD: Readonly<Record<string, number>> = {
+  'baseline-first-grade': 6.50,
+  'e2e-self-grade': 7.50,
+  'e2e-public-sample': 14.00,
+  'regrade-round-1': 6.50,
+  'final-grade-scorecard': 6.50,
+  'flayr-full': 35.00,
+};
+
+export function sizeRateUsd(name: string, width?: number): number {
+  if (Object.hasOwn(SIZE_RATES_USD, name)) return SIZE_RATES_USD[name]!;
+  return width !== undefined && width >= 1024 ? SIZE_RATES_USD.desktop! : SIZE_RATES_USD.phone!;
+}
+
+/**
+ * [triage-and-judge review 2, finding 5] Decision 32's dry projection of the images a session is about to judge: the
+ * calibration set's images at its mean rate, every other at its size's, scaled by asks / 5; no failure allowance.
+ */
+export function dryProjectionUsd(images: readonly { calibration: boolean; size: string; width?: number }[], asks: number): number {
+  const usd = images.reduce((sum, i) => sum + (i.calibration ? CALIBRATION_SET_RATE_USD : sizeRateUsd(i.size, i.width)), 0) * asks / 5;
+  return Math.round(usd * 100) / 100;
+}
+
+/** Why a session of `story` projected at `projectedUsd` may not start, or null. Stories with no stop line have none. */
+export function stopLineWords(story: string, projectedUsd: number): string | null {
+  const line = Object.hasOwn(STORY_STOP_LINES_USD, story) ? STORY_STOP_LINES_USD[story]! : null;
+  if (line === null || projectedUsd <= line + 1e-9) return null;
+  return `story ${story}: the dry projection of this session, USD ${projectedUsd.toFixed(2)}, is over its stop line of USD ${line.toFixed(2)} (planner decision 32): the story stops for the planner before any call`;
+}
+
 /**
  * [ledger-reservation-rule] The one reservation rule of a judge session (planner decision 32, ruling 4):
  * images x RESERVATION_FACTOR x cost_per_image_usd x asks / settings.asks, to the micro-dollar. `settings` is

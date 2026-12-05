@@ -25,7 +25,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Box, Control, Graph, State } from '../model.ts';
-import { pathsOverlap } from '../paths.ts';
+import { hasParentComponent, pathsOverlap, writeTarget } from '../paths.ts';
 import { parseGraphJson } from '../read/graph-json.ts';
 import { loadViews, readYaml, SIZES_PATH, VIEWS_DIR } from '../../scripts/ui-quality/manifest.ts';
 import {
@@ -294,6 +294,8 @@ export interface CrawlTriageOptions {
   researchFlagsMode?: boolean;
   /** Optional map of member name -> reason why that member is not judged (e.g. tablet on ariadne-ui). */
   notJudgedMembers?: Readonly<Record<string, string>>;
+  /** Several sites, each with its own overlay: the knobs above, per graph snapshot target. They replace the ones above. */
+  byTarget?: ReadonlyMap<string, CrawlTriageOptions>;
 }
 
 function readRegularGraph(runDir: string): Graph {
@@ -339,8 +341,10 @@ export function triageRunCrawl(runDir: string, config: TriageConfig, opts: Crawl
   const address = signInAddress(graph);
   const { id: run, target, viewport } = graph.snapshot;
   const { name: memberName, width: vw, height: vh } = viewport;
-  const minLast = opts.minLastFraction ?? DEFAULT_MIN_LAST_FRACTION;
-  const cleanlinessLater = opts.cleanlinessOnFlaggedLaterTiles === true;
+  const own = opts.byTarget ? opts.byTarget.get(target ?? '') : opts;
+  if (own === undefined) throw new TriageError(`${runDir}: no overlay has this run's target ${target ?? '(none)'}`);
+  const minLast = own.minLastFraction ?? DEFAULT_MIN_LAST_FRACTION;
+  const cleanlinessLater = own.cleanlinessOnFlaggedLaterTiles === true;
   const researchMode = opts.researchFlagsMode === true;
 
   let findingsFile: FindingsFile | null = null;
@@ -355,7 +359,7 @@ export function triageRunCrawl(runDir: string, config: TriageConfig, opts: Crawl
   }
 
   // Member explicitly not judged (e.g. ariadne-ui tablet: "no calibrated persona at tablet").
-  const memberSkip = opts.notJudgedMembers?.[memberName];
+  const memberSkip = own.notJudgedMembers?.[memberName];
   if (memberSkip !== undefined) {
     const member: TriageCrawlMember = {
       run, target, member: { name: memberName, width: vw, height: vh }, findings_sha256: findingsSha,
@@ -542,6 +546,8 @@ export function triageCrawl(
     members.push(res.member);
     addresses.push(res.signIn);
   }
+  const unused = [...(opts.byTarget?.keys() ?? [])].filter((t) => !members.some((m) => m.target === t));
+  if (unused.length > 0) throw new TriageError(`overlay target(s) ${unused.join(', ')} match no run`);
   const file: TriageCrawlFile = {
     schema: TRIAGE_SCHEMA,
     kind: TRIAGE_KIND,
@@ -870,24 +876,47 @@ export function parseTriageFile(text: string): TriageFile {
  */
 export function writeTriageFile(outDir: string, text: string, opts: { root?: string; inputs?: readonly string[] } = {}): string {
   const root = opts.root ?? TRIAGE_OUT_ROOT;
+  if (hasParentComponent(outDir)) {
+    throw new TriageError('--out must not hold a `..` component (after a link it names another folder than it reads as); nothing created');
+  }
   if (!isAbsolute(outDir) || !resolve(outDir).startsWith(`${resolve(root)}${sep}`)) {
     throw new TriageError(`--out must be a folder under ${root}/`);
   }
-  const overlapped = (opts.inputs ?? []).find((dir) => pathsOverlap(outDir, dir));
+  // Checked and written at one path: links in the existing part followed, before anything is created.
+  const real = writeTarget(outDir);
+  const realRoot = writeTarget(root);
+  if (real === null || realRoot === null || !real.startsWith(`${realRoot}${sep}`)) {
+    throw new TriageError(`--out must resolve under ${root}/`);
+  }
+  const overlapped = (opts.inputs ?? []).find((dir) => pathsOverlap(real, dir));
   if (overlapped !== undefined) {
     throw new TriageError(`--out overlaps the input folder ${overlapped}; nothing created`);
   }
-  if (existsSync(outDir) && readdirSync(outDir).length > 0) {
+  if (existsSync(real) && readdirSync(real).length > 0) {
     throw new TriageError('--out must be a new or empty folder');
   }
-  mkdirSync(outDir, { recursive: true, mode: 0o700 });
-  const realOut = realpathSync(outDir);
+  mkdirSync(real, { recursive: true, mode: 0o700 });
+  const realOut = realpathSync(real);
   if (!realOut.startsWith(`${realpathSync(root)}${sep}`)) {
     throw new TriageError(`--out must resolve under ${root}/`);
   }
   const target = join(realOut, TRIAGE_FILE);
   writeFileSync(target, text, { mode: 0o600, flag: 'wx' });
   return target;
+}
+
+/** The knobs of one overlay, or, for several (one per public site), of each under its own `target`. */
+export function readOverlaysTriageOptions(overlayPaths: readonly string[]): CrawlTriageOptions {
+  if (overlayPaths.length === 1) return readOverlayTriageOptions(overlayPaths[0]!);
+  const byTarget = new Map<string, CrawlTriageOptions>();
+  for (const path of overlayPaths) {
+    const opts = readOverlayTriageOptions(path);
+    const doc = readYaml(path);
+    const target = isMap(doc) && typeof doc.target === 'string' ? doc.target : '';
+    if (!target || byTarget.has(target)) throw new TriageError(`overlay ${path}: with several overlays, each needs a target of its own`);
+    byTarget.set(target, opts);
+  }
+  return { byTarget };
 }
 
 /** Extracts triage-relevant knobs from a committed overlay YAML (no status check: dry triage can read drafts). */

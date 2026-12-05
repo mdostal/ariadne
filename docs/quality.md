@@ -198,6 +198,15 @@ seed: ariadne-ui-quality-triage-v1
 `r`, `min`, and `seed` are read **only** from `scenarios/ui-quality/triage.yaml`. There are no CLI flags
 or environment variables to override them. Two runs on the same input produce byte-identical `triage.json`.
 
+### Several sites at once
+
+`--overlay` takes several overlays (comma-separated or repeated), one per site: each needs a `target` of its own,
+every run's `snapshot.target` must have one and every overlay must match a run. Each run is triaged with its own
+overlay's `tiling`, `cleanliness_on_flagged_later_tiles` and `not_judged_members`.
+
+An `--out` with a `..` component is refused before anything is created (here and in the tiler and tile mode): what
+`..` names after a symbolic link is not what the path reads as.
+
 ## The triage file (contract Q4)
 
 `<--out folder>/triage.json`, 2-space JSON with a final newline, no timestamps.
@@ -246,11 +255,29 @@ failed write or a recal that does not exit 0 (exit 12) leaves the earlier `judge
 
 - All `counted` findings quote `region` and `text` through the C12 character rule (no Cc/Cf or line/paragraph
   separators, bounded length).
+- A state the owner's selection left without any tile (`flayr-judge.ts select`) is in `not_judged` with reason
+  `owner-excluded` and the option. Every listed state is in `states` or in `not_judged`.
+- With several overlays, each run's `overlay_sha256` is its own overlay's.
 - `criteria_not_judged` explicitly records why non-asked criteria were omitted (`touch-comfort`: not calibrated
   on touch images; `findability`: no task per screen; `clarity` and `feedback-recovery`: not calibrated or
   require a before/after pair).
 - Non-Ariadne targets write only to their run folders and run records, never to `docs/ui-quality/findings.json`
   or any scorecard. `scorecard.ts` refuses any session with `mode !== "walk"` or `kind !== "grade"`.
+
+### Publication and recovery
+
+No rename spans several run folders, so `scripts/ui-quality/judged-publish.ts` publishes from a durable record. It
+locks the run folders, stages the new and prior files in `<run>/.judged-*`, puts a pointer
+`<run>/judged.pending.json` in each, writes `<session>/publication.json` (the decision), renames each
+`judged.json` into place, links `recal.json` and then `session.json` into the session folder, and removes the
+staging, pointers and record.
+
+A reader takes `judged.json` only through `readPublishedJudged` (`src/quality/judged-publication.ts`), which answers
+`pending` while a pointer is there. A publication that died is finished or undone by
+`flayr-judge.ts recover --run <run folder>`; a tile session does the same on its runs before it reserves. With no
+record, what was staged is dropped (nothing had been replaced); with one, the publication is completed, or, if the
+publisher had begun to undo it, every prior file is restored. `settle-dead` and `--resume` refuse a session whose
+publication is unfinished (`publication-pending`).
 
 ## Who may be judged (tile mode)
 
@@ -264,7 +291,13 @@ failed write or a recal that does not exit 0 (exit 12) leaves the earlier `judge
   the origin of `snapshot.startUrl`.
 - Stories planner decision 32 lists as making no model call can reserve, settle or resolve a key in no mode
   (`NO_CALL_STORIES` in `ledger.ts`).
-- `flayr-judge.ts report` writes only for a signed-in flayr list whose runs and sessions verify as such.
+- Several signed-out sites are judged in one session with one confirmed overlay each
+  (`--overlay a.yaml,b.yaml`); a tile is identified by target, member, state and index. The other classes take
+  exactly one overlay.
+- A session whose dry projection (the images it is about to judge, at the measured rates, scaled by asks / 5, no
+  failure allowance) is over its story's stop line is refused (`story-stop-line`) before any reservation or key.
+- `flayr-judge.ts report` writes only for a signed-in flayr list whose runs and sessions verify as such. Everything
+  it renders is scanned (below) before any file or folder is made.
 
 ## Secret and untrusted-image checks on triage and judge files (SEC)
 

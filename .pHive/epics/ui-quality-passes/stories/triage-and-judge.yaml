@@ -265,6 +265,10 @@ risks:
   - {severity: medium, description: "The stored-data flags are noisy, so below-fold tiles are an upper bound until check-live-rules lands.", mitigation: "The projection is printed per member before any session; each session story has a stop line."}
   - {severity: medium, description: "The 10% random sample is too small to estimate what code misses on a small member.", mitigation: "At least 2 per member; the Quality page prints misses over random tiles with the counts, not a rate alone."}
   - {severity: low, description: "A grade session's narrower criteria make old scorecard cells look missing.", mitigation: "Cells not asked are labelled 'not asked (decision 32)', apart from unscored ones."}
+deviations:
+  - criterion: "AC2, the two public research crawls (research counts 105/145 and 105/133)"
+    status: "open, documented (orchestrator ruling on review round 2, finding 8)"
+    note: "The public research crawls live in the lane-measure worktree, which is off-limits to agents, so their reproduction is not made by this story. The trial-run substitute test (test/quality-triage.test.ts, the three flayr-trial runs) is kept."
 references:
   - path: /pantheon/scratch/ariadne/research/heuristics-first.md
     relevant_excerpt: "Section 4: the triage rule; 21 judged tiles instead of 65 on the signed-in sample; images_m = G_m + E_m + max(2, ceil(r (D_m - G_m - E_m))) + B_m."

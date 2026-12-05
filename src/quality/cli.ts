@@ -9,7 +9,7 @@
 // (contract Q4: <--out>/triage.json) from stored findings.json (crawl form) or a C5 capture index and
 // C8 known-failure files (capture-index form), using scenarios/ui-quality/triage.yaml only (no r/min/seed
 // flags or env overrides). Rules and format: docs/quality.md.
-import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ConfigError } from '../config.ts';
@@ -22,7 +22,7 @@ import { NotFoundError, resolveIn } from '../read/validate.ts';
 import { buildFindingsFile, FINDINGS_FILE, FindingsRefused, findingsJson, signInAddress, type FindingsFile } from './findings.ts';
 import { measureFacts, measuresFromJson, RULES_VERSION, runRules } from './rules.ts';
 import {
-  readOverlayTriageOptions,
+  readOverlaysTriageOptions,
   triageCaptureIndex,
   triageCrawl,
   TriageError,
@@ -37,7 +37,7 @@ export const CHECK_USAGE =
                 (findings.json per member run from graph.json and measures.json: page overflow, target size,
                  chrome share, names, landmarks, navigation drift, overlap and edge flags; docs/quality.md.
                  Reads stored files only: no browser, no network)
-  ariadne check --triage <run-dir|set-dir|set-id>... --out <dir> [--overlay <yaml>]
+  ariadne check --triage <run-dir|set-dir|set-id>... --out <dir> [--overlay <yaml>[,<yaml>...]]
   ariadne check --triage --capture-index <index.json> --out <dir> [--checks <dir>] [--earlier <file>]
                 (triage.json (contract Q4) from stored findings.json or a capture index using
                  scenarios/ui-quality/triage.yaml only; no r/min/seed flags, no browser, no network)`;
@@ -175,7 +175,7 @@ export function checkCommand(rest: string[]): number {
   let values: {
     triage?: boolean;
     out?: string;
-    overlay?: string;
+    overlay?: string[];
     'capture-index'?: string;
     'checks'?: string;
     earlier?: string;
@@ -188,7 +188,7 @@ export function checkCommand(rest: string[]): number {
       options: {
         triage: { type: 'boolean' },
         out: { type: 'string' },
-        overlay: { type: 'string' },
+        overlay: { type: 'string', multiple: true },
         'capture-index': { type: 'string' },
         'checks': { type: 'string' },
         earlier: { type: 'string' },
@@ -217,7 +217,8 @@ export function checkCommand(rest: string[]): number {
           knownFailuresDir: values['checks'],
           earlierFile: values.earlier,
         });
-        const inputs = [dirname(resolve(captureIndex)), ...(values['checks'] ? [values['checks']] : [])];
+        // The folders read, as they are read (join and resolve collapse `..`) and as the file system opens the index.
+        const inputs = [dirname(resolve(captureIndex)), dirname(realpathSync.native(captureIndex)), ...(values['checks'] ? [resolve(values['checks'])] : [])];
         const written = writeTriageFile(outDir, res.text, { inputs });
         for (const line of captureIndexTriageSummaryLines(res.file, written)) console.log(line);
         return 0;
@@ -241,9 +242,9 @@ export function checkCommand(rest: string[]): number {
         if (dirs.length === 0) throw new CheckError(`no member of crawl set ${setId} has a graph.json yet`);
         runDirs.push(...dirs);
       }
-      const overlayOpts = values.overlay ? readOverlayTriageOptions(values.overlay) : {};
+      const overlayOpts = values.overlay ? readOverlaysTriageOptions(values.overlay.flatMap((v) => v.split(','))) : {};
       const res = triageCrawl(runDirs, overlayOpts);
-      const written = writeTriageFile(outDir, res.text, { inputs: runDirs });
+      const written = writeTriageFile(outDir, res.text, { inputs: runDirs.map((d) => resolve(d)) });
       for (const line of crawlTriageSummaryLines(res.file, written)) console.log(line);
       return 0;
     } catch (e) {

@@ -50,7 +50,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { committedSeedAtHead, EXIT, headFile, Refusal, sha256, STUB_OF, under } from './instance.ts';
 import { FORBIDDEN_CHAR } from './findings.ts';
-import { pathsOverlap } from '../../src/paths.ts';
+import { hasParentComponent, pathsOverlap } from '../../src/paths.ts';
 import { readYaml } from './manifest.ts';
 import { ATTEMPTS, judgeReservationUsd, ONE_RUN_STORIES } from './ledger.ts';
 import {
@@ -713,18 +713,19 @@ export interface TileList {
 }
 
 /** The tiles an option keeps. Ids: all, first-tile, one-state-per-route, members=<a,b>; joined with +. */
-export function selectTiles<T extends Pick<Tile, 'member' | 'route' | 'state_id' | 'tile_index'>>(tiles: readonly T[], option: string): T[] {
+export function selectTiles<T extends Pick<Tile, 'target' | 'member' | 'route' | 'state_id' | 'tile_index'>>(tiles: readonly T[], option: string): T[] {
   if (option === 'all') return [...tiles];
   let out = [...tiles];
   for (const part of option.split('+')) {
     if (part === 'first-tile') out = out.filter((t) => t.tile_index === 0);
     else if (part === 'one-state-per-route') {
+      // Per (target, member, route): two sites share route paths.
+      const keyOf = (t: T): string => JSON.stringify([t.target ?? null, t.member, t.route]);
       const first = new Map<string, string>();
       for (const t of tiles) {
-        const k = `${t.member}\u0000${t.route}`;
-        if (!first.has(k)) first.set(k, t.state_id);
+        if (!first.has(keyOf(t))) first.set(keyOf(t), t.state_id);
       }
-      out = out.filter((t) => first.get(`${t.member}\u0000${t.route}`) === t.state_id);
+      out = out.filter((t) => first.get(keyOf(t)) === t.state_id);
     } else if (part.startsWith('members=')) {
       const keep = new Set(part.slice('members='.length).split(',').filter(Boolean));
       const known = new Set(tiles.map((t) => t.member));
@@ -1027,8 +1028,16 @@ export function realBeyond(p: string): string {
 
 export { pathsOverlap };
 
+/** [review 2, finding 2] A path that is written is refused when it holds `..`: nothing is created. */
+export function refuseParentComponent(p: string, what: string): void {
+  if (hasParentComponent(p)) {
+    throw new Refusal('ambiguous-path', `${what} must not hold a \`..\` component (after a link it names another folder than it reads as); nothing created`, EXIT.usage);
+  }
+}
+
 /** The output folder: absolute, under TILE_ROOT, new or empty. */
 export function checkOut(out: string, root = TILE_ROOT): string {
+  refuseParentComponent(out, '--out');
   if (!isAbsolute(out) || !(resolve(out).startsWith(`${root}${sep}`))) throw new Refusal('out-outside-scratch', `--out must be a folder under ${root}/`, EXIT.usage);
   if (!realBeyond(out).startsWith(`${realBeyond(root)}${sep}`)) throw new Refusal('out-outside-scratch', `--out must resolve under ${root}/`, EXIT.usage);
   if (existsSync(out) && readdirSync(out).length > 0) throw new Refusal('out-not-empty', '--out must be a new or empty folder: every tile is a new file', EXIT.usage);
@@ -1106,6 +1115,8 @@ export function makeTileList(
     }
   }
   // [triage-and-judge review F10] Refuse any overlap between output/temp folders and input run folders BEFORE creating anything.
+  refuseParentComponent(o.out, '--out');
+  refuseParentComponent(deps.tmp, 'the temp folder');
   for (const run of runs) {
     if (pathsOverlap(o.out, run.dir)) {
       throw new Refusal('out-overlaps-run', `--out (${o.out}) overlaps input run folder ${run.dir}; nothing created`, EXIT.usage);
@@ -1863,6 +1874,7 @@ export function main(argv: readonly string[], deps?: TileDeps, out: (s: string) 
     if ((v.cap === undefined && v.triage === undefined) || v.out === undefined) {
       throw new Refusal('usage', `(--cap or --triage) and --out are required\n${USAGE}`, EXIT.usage);
     }
+    refuseParentComponent(v.out, '--out');
     const o = resolve(v.out);
     const { list, file } = makeTileList(
       {
