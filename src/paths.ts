@@ -74,6 +74,23 @@ function realOfNearest(abs: string): string {
 }
 
 /**
+ * True when `a` and `b` resolve to the same folder or one lies inside the other, links in the existing
+ * part of each followed. A path that cannot be resolved (a dangling or looping link) counts as overlapping.
+ */
+export function pathsOverlap(a: string, b: string): boolean {
+  let ra: string;
+  let rb: string;
+  try {
+    ra = realOfNearest(resolve(a));
+    rb = realOfNearest(resolve(b));
+  } catch {
+    return true;
+  }
+  const inside = (x: string, root: string) => x.startsWith(root.endsWith(sep) ? root : root + sep);
+  return ra === rb || inside(ra, rb) || inside(rb, ra);
+}
+
+/**
  * Returns the absolute form of `p` (relative paths resolve against `root`) when it stays inside
  * `root`, and throws PathEscapeError otherwise. "Inside" is decided on real paths: `..` segments
  * and symlinks in the existing part of the path are followed before the comparison.

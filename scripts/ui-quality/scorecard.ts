@@ -1010,6 +1010,28 @@ export function buildScorecard(inp: ScorecardInputs): Scorecard {
       }
     }
   }
+  // [triage-and-judge review F8] Retain baseline omission metadata so a criterion omitted in baseline and newly asked
+  // in current (or omitted on both sides) reports baseline "not asked (decision 32)" rather than "no baseline".
+  const baseNotAskedByKey = new Map<string, { size: string; reason: string }>();
+  for (const sess of gradedBase.sessions) {
+    for (const j of sess.triage?.judged ?? []) {
+      for (const na of j.not_asked) {
+        const k = cellKey(j.view, j.page_state, j.persona, na.criterion, 'light');
+        if (base.has(k) || baseNotAskedByKey.has(k)) continue;
+        baseNotAskedByKey.set(k, { size: j.size, reason: na.reason || NOT_ASKED_LABEL });
+      }
+    }
+  }
+  const baselineSideFor = (k: string): CellSide | null => {
+    const baseImages = base.get(k);
+    if (baseImages) return pickSide(baseImages);
+    const bna = baseNotAskedByKey.get(k);
+    if (!bna) return null;
+    return {
+      status: 'not-asked', median: null, range: null, stop: 0, size: bna.size, image_sha256: null, unscored_stops: [],
+      note: bna.reason,
+    };
+  };
 
   let unscored = 0;
   let notAsked = 0;
@@ -1021,8 +1043,7 @@ export function buildScorecard(inp: ScorecardInputs): Scorecard {
       const [view, pageState, persona, criterion, condition] = JSON.parse(k) as [string, string, string, string, string | null];
       if (view !== entry.id) continue;
       const side = pickSide(images);
-      const baseImages = base.get(k);
-      const baseSide = baseImages ? pickSide(baseImages) : null;
+      const baseSide = baselineSideFor(k);
       const cmp = baseSide ? applyChangeRule(baseSide, side, settings.change_rule) : null;
       if (side.status === 'unscored') unscored++;
       else if (side.unscored_stops.length > 0) partlyUnscored++;
@@ -1034,8 +1055,7 @@ export function buildScorecard(inp: ScorecardInputs): Scorecard {
     }
     for (const na of notAskedByView.get(entry.id) ?? []) {
       const k = cellKey(entry.id, na.page_state, na.persona, na.criterion, 'light');
-      const baseImages = base.get(k);
-      const baseSide = baseImages ? pickSide(baseImages) : null;
+      const baseSide = baselineSideFor(k);
       const side: CellSide = {
         status: 'not-asked', median: null, range: null, stop: 0, size: na.size, image_sha256: null, unscored_stops: [],
         note: na.reason || NOT_ASKED_LABEL,

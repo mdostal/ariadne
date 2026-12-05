@@ -1411,6 +1411,7 @@ export class Crawler {
       startUrl: this.cfg.startUrl,
       appVersion: this.opts.appVersion ?? null,
       role: this.cfg.role.name,
+      usedStorageState: this.cfg.role.storageState != null,
       viewport: snapshotViewport(this.vp),
       crawlSet: this.opts.crawlSet ?? null,
       mode: this.mode,
@@ -1787,6 +1788,7 @@ export class Crawler {
       throw new ConfigError(`Checkpoint ${file} was crawled at ${this.vp.name} ${sizeOf(was)}, not ${sizeOf(this.vp)}: resume it at its own size (the crawl-set runner does), or start a new crawl`);
     }
     this.graph = cp.graph;
+    if (this.cfg.role.storageState != null) this.graph.snapshot.usedStorageState = true;
     // A stored class outside the four (a hand-edited or damaged checkpoint) takes this viewport's class.
     if (!['desktop', 'tablet', 'mobile', 'custom'].includes(this.graph.snapshot.viewport.class)) this.graph.snapshot.viewport.class = this.vp.class;
     // A snapshot from before crawl sets (crawlSet null) joins the set that resumes it.

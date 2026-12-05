@@ -15,6 +15,7 @@ dry_triage_flayr_trial:
       research_mode: { judged_states: 55, judged_tiles: 62 }
       triage_mjs: { judged_states: 55, judged_tiles: 62 }
       check_stored_rules: { judged_states: 55, judged_tiles: 62, not_judged: 31, unique_paths: 35 }
+      dry_ratio_all_states: 0.7209
       dry_ratio_cap3: 0.35
       dry_ratio_all_tiles: 0.32
       projected_usd: 3.19
@@ -28,6 +29,7 @@ dry_triage_flayr_trial:
       research_mode: { judged_states: 61, judged_tiles: 67 }
       triage_mjs: { judged_states: 61, judged_tiles: 67 }
       check_stored_rules: { judged_states: 60, judged_tiles: 61, not_judged: 37, unique_paths: 35 }
+      dry_ratio_all_states: 0.6289
       dry_ratio_cap3: 0.33
       dry_ratio_all_tiles: 0.31
       projected_usd: 4.16
@@ -41,6 +43,7 @@ dry_triage_flayr_trial:
       research_mode: { judged_states: 20, judged_tiles: 24 }
       triage_mjs: { judged_states: 20, judged_tiles: 24 }
       check_stored_rules: { judged_states: 20, judged_tiles: 20, not_judged: 9, unique_paths: 15 }
+      dry_ratio_all_states: 0.6897
       dry_ratio_cap3: 0.36
       dry_ratio_all_tiles: 0.22
       projected_usd: 1.36
@@ -60,7 +63,8 @@ dry_triage_signed_in_sample:
   run: flayr-trial-desktop-20261204T231033Z
   triage_mjs: { judged_states: 20, judged_tiles: 21 }
   research_mode: { judged_states: 20, judged_tiles: 21 }
-  note: "Public desktop/mobile research crawls (105/145, 105/133) are not stored on this host; researchFlagsMode verified against triage.mjs on all 4 stored crawls plus synthetic overlap/edge fixtures."
+  denominator_note: "The story metric (dry_ratio_all_states) is Q1 triaged images over ALL member states, not naive tiles: 62/86 = 0.7209 desktop, 61/97 = 0.6289 tablet, 20/29 = 0.6897 mobile, against the story target 0.72 (desktop is 0.0009 above it before rounding to two places). The naive tile ratios (dry_ratio_cap3, dry_ratio_all_tiles) are secondary context only."
+  note: "The two public research crawls (flayr-signed-out-desktop-20261201T220418Z, -mobile-20261201T230427Z; research counts 105/145 and 105/133) are NOT reproduced by this story: the only copies found with screenshots are in the lane-measure worktree, which the builder brief forbids touching, and the copies under /pantheon/scratch/ariadne/review/check-stored-rules-1/real/ hold graph.json only (triage hashes the screenshot bytes). Existence was checked, nothing was read from lane-measure. researchFlagsMode is verified against triage.mjs on the stored signed-in sample (20/21), the three flayr-trial runs (55/62, 61/67, 20/24) and synthetic overlap/edge fixtures."
 dry_triage_baseline_4a8ab68:
   index: "/pantheon/scratch/ariadne/ui-quality/captures/4a8ab68152862f39dfe70a25ba474eac157a75b6/index.json"
   desktop: { judged: 22, not_judged: 34, readability_asked: 3, projected_usd: 1.13 }
@@ -81,3 +85,20 @@ commands:
   - { cmd: "test/ui-quality-flayr-judge.test.ts (with host-rule checks)", exit_code: 0, pass: 59, fail: 0 }
   - { cmd: "test/ui-quality-capture.test.ts (with host-rule checks)", exit_code: 0, pass: 38, fail: 0 }
   - { cmd: "scripts/env.sh node scripts/test-shard.mjs 1/3", exit_code: "timeout_600s", note: "Harness hard 600s per-command timeout exceeded on loaded host (load average ~20; Playwright/crawler tests take >45s each). All 13 quality-* and ui-quality-* suites ran and passed (409/409)." }
+review_round_1:
+  date: "2026-12-05"
+  spend_usd: 0
+  ledger: "67 lines before and after, no line of this story; SHA-256 unchanged across this fixer's test runs"
+  dry_counts_after_finding_11: "unchanged on the three flayr-trial runs and the signed-in sample (asserted by test/quality-triage.test.ts, none skipped)"
+  overlays_edited_after_confirmation: "ariadne-ui.yaml member key and persona size phone -> mobile; public-template.yaml persona knowledge first-visit -> new. Mechanical, so that the pinned SimMan parser and the crawler's viewport names accept them; the ui-designer did not re-confirm them."
+  commands:
+    - { cmd: "npm run typecheck", exit_code: 0 }
+    - { cmd: "node --import tsx --test test/quality-triage.test.ts", exit_code: 0, pass: 12, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-flayr-judge.test.ts", exit_code: 0, pass: 68, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-scorecard.test.ts", exit_code: 0, pass: 48, fail: 0 }
+    - { cmd: "node --import tsx --test test/schema-v2.test.ts", exit_code: 0, pass: 18, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-calibration.test.ts", exit_code: 0, pass: 45, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-calibration-run.test.ts", exit_code: 0, pass: 56, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-capture.test.ts", exit_code: 0, pass: 38, fail: 0 }
+    - { cmd: "node --import tsx --test test/quality-findings.test.ts", exit_code: 0, pass: 16, fail: 0 }
+  not_run: "the three test shards (the orchestrator runs them)"

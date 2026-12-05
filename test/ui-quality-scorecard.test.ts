@@ -1095,6 +1095,50 @@ describe('a scorecard built from the fixtures', () => {
     assert.match(md, /| cleanliness .*| unscored |/);
   });
 
+  test('[review F8] baseline omission metadata is preserved when a criterion omitted in baseline is newly asked in current', () => {
+    const baseDir = tmp('base-not-asked');
+    const curDir = tmp('cur-newly-asked');
+    for (const f of readdirSync(FX('c4/baseline'))) copyFileSync(join(FX('c4/baseline'), f), join(baseDir, f));
+    for (const f of readdirSync(FX('c4/current'))) copyFileSync(join(FX('c4/current'), f), join(curDir, f));
+
+    // In baseline: flows-table/loaded/phone omitted readability (decision 32), while current asks and scores readability.
+    const bsPath = join(baseDir, 'session.json');
+    const bRec = JSON.parse(readFileSync(bsPath, 'utf8'));
+    bRec.triage = {
+      file_sha256: 'b'.repeat(64),
+      judged: [
+        {
+          size: 'phone',
+          persona: 'phone-check-in',
+          view: 'flows-table',
+          page_state: 'loaded',
+          asked: ['hierarchy-density', 'cleanliness'],
+          not_asked: [{ criterion: 'readability', reason: 'not asked (decision 32)' }],
+        },
+      ],
+    };
+    writeFileSync(bsPath, JSON.stringify(bRec));
+    for (const f of readdirSync(baseDir).filter((x) => x.startsWith('judge-'))) {
+      const rep = JSON.parse(readFileSync(join(baseDir, f), 'utf8'));
+      if (rep.view === 'flows-table') {
+        rep.cells = rep.cells.filter((c: any) => c.criterion !== 'readability');
+        writeFileSync(join(baseDir, f), JSON.stringify(rep));
+      }
+    }
+    reseal(baseDir);
+
+    const sc = buildScorecard(inputs({ baseline: [baseDir], current: [curDir] }));
+    const readCell = cellOf(sc, 'flows-table', 'readability');
+    assert.ok(readCell, 'readability cell must exist');
+    assert.equal(readCell.current.status, 'scored');
+    assert.equal(readCell.baseline?.status, 'not-asked', 'baseline omission must be retained, not null');
+    assert.equal(readCell.baseline?.note, 'not asked (decision 32)');
+    assert.equal(readCell.changed, null);
+    assert.equal(readCell.direction, null);
+    const md = renderMarkdown(sc);
+    assert.match(md, /\| loaded \| phone-check-in \| readability \| light \| phone \| not asked \(decision 32\) \| 4 \[4 to 4\] at stop 0 \| not asked \(decision 32\) \| not asked \(decision 32\) \|/);
+  });
+
   test('AC13 the test wrote only below /pantheon; nothing under docs/ changed and the ledger gained no line', () => {
     assert.ok(tmpdir().startsWith('/pantheon/'), `TMPDIR is ${tmpdir()}`);
     for (const d of made) assert.ok(d.startsWith('/pantheon/'), d);

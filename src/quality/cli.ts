@@ -10,7 +10,7 @@
 // C8 known-failure files (capture-index form), using scenarios/ui-quality/triage.yaml only (no r/min/seed
 // flags or env overrides). Rules and format: docs/quality.md.
 import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ConfigError } from '../config.ts';
 import { crawlSetRefFor } from '../measure/index.ts';
@@ -217,7 +217,8 @@ export function checkCommand(rest: string[]): number {
           knownFailuresDir: values['checks'],
           earlierFile: values.earlier,
         });
-        const written = writeTriageFile(outDir, res.text);
+        const inputs = [dirname(resolve(captureIndex)), ...(values['checks'] ? [values['checks']] : [])];
+        const written = writeTriageFile(outDir, res.text, { inputs });
         for (const line of captureIndexTriageSummaryLines(res.file, written)) console.log(line);
         return 0;
       } catch (e) {
@@ -242,7 +243,7 @@ export function checkCommand(rest: string[]): number {
       }
       const overlayOpts = values.overlay ? readOverlayTriageOptions(values.overlay) : {};
       const res = triageCrawl(runDirs, overlayOpts);
-      const written = writeTriageFile(outDir, res.text);
+      const written = writeTriageFile(outDir, res.text, { inputs: runDirs });
       for (const line of crawlTriageSummaryLines(res.file, written)) console.log(line);
       return 0;
     } catch (e) {

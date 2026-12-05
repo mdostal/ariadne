@@ -18,7 +18,7 @@
 //       of this checkout, outside docs/ui-quality; it is committed before the session, which reads only a committed,
 //       unchanged gate. It records the tile list's and the overlay's SHA-256, the projection, the reservation, the failure
 //       allowance and the most beyond the projection. Refused over the ceiling (5) and when the reservation does not fit (13).
-//   flayr-judge.ts session --tile-list <file> --gate <file> --simman <worktree> --key-ref <entry> --session <name>
+//   flayr-judge.ts session --tile-list <file> --triage <triage.json> [--gate <file>] --simman <worktree> --key-ref <entry> --session <name>
 //       --out <folder> [--resume <session folder> [--rejudge-reason <text>]]
 //       Prints the projection first, stops over the ceiling (5) or when the reservation does not fit (13), then runs the
 //       tile mode of judge-session.ts with the committed rubric, overlay, calibration set and personas, and then
@@ -48,7 +48,7 @@ import { parseArgs } from 'node:util';
 import { canonicalJson } from '../../src/config.ts';
 import { checkQuoted, FindingError } from './findings.ts';
 import {
-  checkCommittedOverlay, checkGateShape, FLAYR_STORY, FLAYR_TARGET, gateFigures, OVERLAY_REL, readOverlay, readTileList, routePath, rubricCriteria, TILE_ROOT,
+  checkCommittedOverlay, checkGateShape, checkRuns, realBeyond, selectTiles, writeTileList, FLAYR_STORY, FLAYR_TARGET, gateFigures, OVERLAY_REL, readOverlay, readTileList, routePath, rubricCriteria, TILE_ROOT,
   TILE_STORIES, tileStops, type Overlay, type OwnerGate, type Tile, type TileList,
 } from './flayr-tiles.ts';
 import { parseTriageFile, TriageError, type TriageFile } from '../../src/quality/triage.ts';
@@ -126,32 +126,7 @@ export const reservationWords = (p: Projection): string =>
 
 // ------------------------------------------------------------------------------------------ options
 
-/** The tiles an option keeps. Ids: all, first-tile, one-state-per-route, members=<a,b>; joined with +. */
-export function selectTiles(tiles: readonly Tile[], option: string): Tile[] {
-  if (option === 'all') return [...tiles];
-  let out = [...tiles];
-  for (const part of option.split('+')) {
-    if (part === 'first-tile') out = out.filter((t) => t.tile_index === 0);
-    else if (part === 'one-state-per-route') {
-      const first = new Map<string, string>();
-      for (const t of tiles) {
-        const k = `${t.member}\u0000${t.route}`;
-        if (!first.has(k)) first.set(k, t.state_id);
-      }
-      out = out.filter((t) => first.get(`${t.member}\u0000${t.route}`) === t.state_id);
-    } else if (part.startsWith('members=')) {
-      const keep = new Set(part.slice('members='.length).split(',').filter(Boolean));
-      const known = new Set(tiles.map((t) => t.member));
-      if (keep.size === 0 || [...keep].some((m) => !known.has(m))) throw new Refusal('usage', `option ${part}: name members of the list (${[...known].join(', ')})`, EXIT.usage);
-      out = out.filter((t) => keep.has(t.member));
-    } else if (part === 'asks-3') {
-      throw new Refusal('usage', 'fewer asks is a change to judge-settings.yaml (asks: 3; not calibrated at three asks), not a tile selection', EXIT.usage);
-    } else {
-      throw new Refusal('usage', `unknown option ${part} (all, first-tile, one-state-per-route, members=<a,b>, joined with +)`, EXIT.usage);
-    }
-  }
-  return out;
-}
+export { selectTiles, realBeyond } from './flayr-tiles.ts';
 
 export interface OptionRow { option: string; what: string; tiles: number; asks: number; p: Projection }
 /** The options the story names, with real counts and costs: first tile per state, fewer asks, fewer members, one state per route, and their combinations. */
@@ -451,7 +426,7 @@ export function tileFindings(tile: Tile, c4: C4, root: string, pinCommit: string
 }
 
 interface SessionDoc {
-  session_id?: string; mode?: string; kind?: string; exit?: number; reports?: string[]; report_sha256?: Record<string, string>; reported_model?: string | null;
+  session_id?: string; story?: string; mode?: string; kind?: string; exit?: number; reports?: string[]; report_sha256?: Record<string, string>; reported_model?: string | null;
   simman_sha?: string; settled?: { usd?: number }; settings_source?: { sha256?: string }; rubric_hash?: string; invocations?: { label?: string; applied?: string }[];
   tiles?: { list_sha256?: string; gate?: OwnerGate; gate_sha256?: string; overlay_sha256?: string; flayr_rubric_hash?: string; resumed_from?: string | null; rejudge?: { reason: string; labels: string[]; usd?: number } | null; left_failed?: string[]; failed_total?: number };
   stopped?: unknown; interrupted?: unknown; drift_precheck?: unknown;
@@ -502,12 +477,26 @@ export function writeReport(i: ReportInput, deps: FlayrDeps): { record: string; 
   const chain = sessionChain(resolve(i.session));
   const last = chain[chain.length - 1]!;
   const doc = last.doc;
-  if (doc.tiles?.list_sha256 !== listSha) throw new Refusal('other-list', 'the session judged another tile list');
+  if (chain.some(({ doc: part }) => part.tiles?.list_sha256 !== listSha)) throw new Refusal('other-list', 'the session chain judged another tile list');
+  if (full && full.sha256 !== (list.selected?.from_sha256 ?? listSha)) throw new Refusal('other-list', 'the full list does not match the session selection');
+  const allowedStory = (story?: string) => story === undefined || story === STORY || story === 'flayr-judge-once';
+  if (chain.some(({ doc: part }) => !allowedStory(part.story)) || (list.eligibility ?? 'signed-in') !== 'signed-in' ||
+      (list.target ?? FLAYR_TARGET) !== FLAYR_TARGET || !list.pin ||
+      list.runs.some((r) => (r.target ?? FLAYR_TARGET) !== FLAYR_TARGET || (r.eligibility ?? 'signed-in') !== 'signed-in')) {
+    throw new Refusal('wrong-target', 'flayr reporting requires a signed-in flayr session and tile list');
+  }
+  const verifiedRuns = checkRuns(list.runs.map((r) => r.dir), { repoRoot: deps.repoRoot, requireCommittedPublicTargets: true });
+  if (verifiedRuns.some((r, i) => r.target !== FLAYR_TARGET || r.eligibility !== 'signed-in' ||
+      r.pin?.deploymentId !== list.pin?.deploymentId || r.pin?.commit !== list.pin?.commit ||
+      r.snapshot_id !== list.runs[i]!.snapshot_id || r.member !== list.runs[i]!.member)) {
+    throw new Refusal('wrong-target', 'the run evidence does not match this pinned flayr list');
+  }
   const recalPath = join(last.dir, 'recal.json');
   const recal = existsSync(recalPath) ? JSON.parse(readFileSync(recalPath, 'utf8')) as { status_changes: number; inside_tolerance: boolean; bar_holds: boolean; max_status_changes: number } : null;
   const prep = readFileSync(i.prep, 'utf8').trim();
   const overlayFile = join(deps.repoRoot, OVERLAY_REL);
-  if (doc.tiles?.overlay_sha256 && sha256(readFileSync(overlayFile)) !== doc.tiles.overlay_sha256) throw new Refusal('overlay-changed', `${OVERLAY_REL} is not the overlay the session judged with`);
+  const overlayDigest = sha256(readFileSync(overlayFile));
+  if (chain.some(({ doc: part }) => part.tiles?.overlay_sha256 !== overlayDigest)) throw new Refusal('overlay-changed', `${OVERLAY_REL} is not the overlay the session judged with`);
   const rubricFile = join(deps.repoRoot, RUBRIC_REL);
   const criteria = rubricCriteria(rubricFile);
   const overlay = readOverlay(overlayFile, criteria);
@@ -612,17 +601,6 @@ export function droppedStrips(tiles: readonly Tile[]): DroppedStrip[] {
   return out.sort((a, b) => a.member.localeCompare(b.member) || a.state_id.localeCompare(b.state_id));
 }
 
-/** The real path of `p`, resolving links in the part of it that exists (review n4). */
-export function realBeyond(p: string): string {
-  let head = resolve(p);
-  const tail: string[] = [];
-  while (!existsSync(head) && dirname(head) !== head) {
-    tail.unshift(basename(head));
-    head = dirname(head);
-  }
-  return join(existsSync(head) ? realpathSync(head) : head, ...tail);
-}
-
 /** Why a criterion of rubric.yaml is not asked of flayr tiles (decision 31 and the overlay draft's reasons). */
 export const NOT_JUDGED_WHY: Readonly<Record<string, string>> = {
   clarity: 'no calibrated catch or false-alarm rate (no seeded kind in the calibration set)',
@@ -715,7 +693,7 @@ export function renderReport(o: {
 export const USAGE = `usage: flayr-judge.ts project (--tile-list <file> | --triage <triage.json> [--story <label>] [--asks <n>])
        flayr-judge.ts select --tile-list <file> --option <id>
        flayr-judge.ts gate --tile-list <file> --owner <name> --said-at <date> --wording <text> --option <id> --recorded-by <name> --out <file>
-       flayr-judge.ts session --tile-list <file> --gate <file> --simman <worktree> --key-ref <entry> --session <name> --out <folder> [--resume <folder> [--rejudge-reason <text>]]
+       flayr-judge.ts session --tile-list <file> --triage <triage.json> [--gate <file>] --simman <worktree> --key-ref <entry> --session <name> --out <folder> [--resume <folder> [--rejudge-reason <text>]]
        flayr-judge.ts settle-dead --session <folder>
        flayr-judge.ts report --session <folder> --tile-list <file> [--full-list <file>] --prep <file> --docs <folder> --date <YYYY-MM-DD>`;
 
@@ -790,7 +768,8 @@ export async function main(argv: readonly string[], deps: FlayrDeps = production
       const kept = selectTiles(list.tiles, v.option!);
       const out = join(dirname(file), `tile-list.${v.option!.replace(/[^a-z0-9-]+/gi, '_')}.json`);
       const sel: TileList = { ...list, tiles: kept, selected: { option: v.option!, from_sha256: sha } };
-      writeFileSync(out, `${JSON.stringify(sel, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+      const runs = checkRuns(list.runs.map((r) => r.dir), { repoRoot: deps.repoRoot });
+      writeTileList(out, sel, runs.map((r) => r.sign_in_address));
       deps.say(`${out}: ${kept.length} of ${list.tiles.length} tiles (option ${v.option}); sha256 ${sha256(readFileSync(out))}`);
       return EXIT.ok;
     }
@@ -814,9 +793,15 @@ export async function main(argv: readonly string[], deps: FlayrDeps = production
       if (!(TILE_STORIES as readonly string[]).includes(story)) {
         throw new Refusal('usage', `session --story must be one of ${TILE_STORIES.join(', ')}`, EXIT.usage);
       }
-      if (story === STORY) need('tile-list', 'gate', 'simman', 'key-ref', 'session', 'out');
-      else need('tile-list', 'simman', 'key-ref', 'session', 'out');
+      if (story === STORY) need('tile-list', 'triage', 'gate', 'simman', 'key-ref', 'session', 'out');
+      else need('tile-list', 'triage', 'simman', 'key-ref', 'session', 'out');
       const { list, sha, p } = projectList(resolve(v['tile-list']!), deps);
+      // [triage-and-judge review F1] Reject class/story mismatch before invoking judge-session.
+      const listElig = list.eligibility ?? 'signed-in';
+      const expectedStory = listElig === 'signed-in' ? STORY : listElig === 'ariadne-ui' ? 'e2e-self-grade' : 'e2e-public-sample';
+      if (story !== expectedStory) {
+        throw new Refusal('story-class-mismatch', `tile list eligibility ${listElig} requires --story ${expectedStory}, got ${story}`);
+      }
       deps.say(renderProjection(list, sha, p, null).trimEnd());
       if (p.over) {
         deps.say('stopped before any call: the plan total would pass the ceiling');
@@ -840,11 +825,7 @@ export async function main(argv: readonly string[], deps: FlayrDeps = production
         ...(v.resume ? ['--resume', resolve(v.resume)] : []), ...(v['rejudge-reason'] ? ['--rejudge-reason', v['rejudge-reason']] : [])];
       const res = await js.runJudgeSession(js.parseJudgeArgs(args), jdeps);
       deps.say(`tile session: exit ${res.code}${res.sessionDir ? `, ${res.sessionDir}` : ''}`);
-      if (res.code !== EXIT.ok || res.sessionDir === null) return res.code;
-      const { recalMain } = await import('./calibration-table.ts');
-      const recal = recalMain(res.sessionDir, {});
-      deps.say(`drift guard: calibration-table.ts --recal exit ${recal}${recal === 0 ? '' : ' (the session\'s findings are not to be reported as the calibrated judge\'s)'}`);
-      return recal === 0 ? EXIT.ok : EXIT_RECAL;
+      return res.code;
     }
     if (cmd === 'settle-dead') {
       need('session');

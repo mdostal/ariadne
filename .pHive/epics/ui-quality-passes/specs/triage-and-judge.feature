@@ -81,3 +81,20 @@ Feature: Triage and judge (planner decision 32)
     And route strings are paths only
     And non-Ariadne results never write to docs/ui-quality/findings.json or any scorecard
     And scorecard.ts refuses any session of kind "tiles"
+
+  Scenario: [Review round 1] The verified class decides who may be judged, and nothing is made where it may not be
+    Given a verified run list of one eligibility class
+    When another class's story label, another target's overlay, or a no-call story label is given in any mode
+    Then it is refused before the owner gate, any reservation and any key
+    And a public run without a signed-out role and a recorded absence of storage state is refused
+    And a self run whose instance record has another origin or no C6 mode is refused
+    And an --out that overlaps an input run folder is refused by the tiler, tile mode and check --triage before anything is created
+
+  Scenario: [Review round 1] A tile session counts only when everything it publishes was written
+    Given a finished tile session
+    When the secret scan, a member write or calibration-table.ts --recal fails
+    Then session.json records a non-zero exit and every earlier judged.json is as it was
+
+  Scenario: [Review round 1] Nothing asked earlier or flagged by code is dropped silently
+    Given an --earlier list with an image key the new index lacks, a sampled state with a flagged later tile, or a criterion the baseline did not ask
+    Then the missing key is refused, the flagged tile is cut, and the baseline side reads "not asked (decision 32)"

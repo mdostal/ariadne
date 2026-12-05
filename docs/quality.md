@@ -130,7 +130,8 @@ control keys and evidence, and `undecided` keys are sorted.
 
 Before any vision-judge session runs, `ariadne check --triage` narrows a crawl (or a capture index) to the
 images and criteria worth spending judge calls on (decision 32). It makes no network or model call and writes
-nothing into any member run folder.
+nothing into any member run folder: an `--out` that is, holds or lies in an input folder (links followed) is
+refused before anything is created. The tiler (`flayr-tiles.ts`) and tile mode refuse the same overlap.
 
 ### Crawl form
 
@@ -154,8 +155,10 @@ is refused before anything is written. For each member (in sorted member-name or
    and every flagged tile `floor(box.y / viewportHeight)` (mapped onto the tiler's real viewport-size tiles)
    are selected.
 5. From the remaining eligible non-representative, non-flagged states, a deterministic random share of
-   `max(min, ceil(r * remaining))` states is selected by sorting on `sha256(seed + ":" + member + ":" + state)`
-   and taking the first `k` (reason `random`, tile 0). Unselected remaining states are marked `not-sampled`.
+   `max(min, ceil(r * remaining))` states (all of them when fewer) is selected by sorting on
+   `sha256(JSON.stringify([seed, state]))` and taking the first `k` (reason `random`: tile 0, and the flagged
+   below-fold tiles of a sampled state that carries `judge-confirms` findings). Unselected remaining states are
+   marked `not-sampled`.
 6. Criteria asked per tile come strictly from the confirmed overlay: tile 0 asks the overlay's base criteria
    (e.g. `hierarchy-density`, `cleanliness`), plus any `flagged_only` criterion (e.g. `readability`) when
    that tile is flagged; flagged later tiles (`index > 0`) ask `flagged_only` criteria and only include
@@ -180,7 +183,8 @@ In the capture-index form (for Ariadne's own sandbox walk sessions), a screen is
   that size.
 - When `--earlier` is given (an earlier `session.json` or `triage.json`), every `(view, page_state, size)`
   key judged there is retained with at least the criteria asked previously so before-and-after pairs stay
-  comparable.
+  comparable. An earlier key the new index lacks, or a malformed earlier entry, is refused. The scorecard shows a
+  criterion the baseline did not ask as `not asked (decision 32)` on the baseline side.
 
 ### Triage configuration (`scenarios/ui-quality/triage.yaml`)
 
@@ -219,26 +223,28 @@ entry carries `view` and `page_state` (plus `key`) in place of `state` and `path
 ## The judged file (contract Q3)
 
 When a tile judge session finishes cleanly, `scripts/ui-quality/judge-session.ts` writes
-`<run folder>/judged.json` into each member run folder (and touches no other file in the run folder).
+`<run folder>/judged.json` into each member run folder (and touches no other file in the run folder). Every
+member's file is built and scanned first, then `calibration-table.ts --recal` runs on a staged copy of the
+session, and only then are the member files, `recal.json` and the exit-0 `session.json` published; a refusal, a
+failed write or a recal that does not exit 0 (exit 12) leaves the earlier `judged.json` files as they were and a
+`session.json` that records the failure.
 
 ```
-{ schema: 1, kind: "ariadne-judged-states", run, target,
-  member: { name, width, height },
-  session: { id, story, mode: "tiles", model, started_at, ended_at,
-             images, spend_usd, recal_exit_code },
-  judged: [
-    { state, path, reason, flags: [ <check> ],
+{ schema: 1, kind: "ariadne-judged-states", run, session_id, story, model: { provider, model, reported },
+  settings_sha256, overlay_sha256, simman_sha, judged_at, spend_usd, images,
+  states: [
+    { state, path, reason: "representative" | "flagged" | "random", flags: [ <check> ],
       tiles: [
-        { index, asked: [ <criterion> ], report,
-          cells: { "<criterion>": "<score>" },
-          findings: [ { criterion, severity, region, text } ] }
+        { index, y, aligned: "top" | "bottom", asked: [ <criterion> ],
+          cells: [ { criterion, median, range, status } ],
+          counted: [ { criterion, severity, region, text } ], report: "<C4 file name>" }
       ] }
   ],
   not_judged: [ { state, reason, detail } ],
   criteria_not_judged: [ { criterion, reason } ] }
 ```
 
-- All counted `findings` quote `region` and `text` through the C12 character rule (no Cc/Cf or line/paragraph
+- All `counted` findings quote `region` and `text` through the C12 character rule (no Cc/Cf or line/paragraph
   separators, bounded length).
 - `criteria_not_judged` explicitly records why non-asked criteria were omitted (`touch-comfort`: not calibrated
   on touch images; `findability`: no task per screen; `clarity` and `feedback-recovery`: not calibrated or
@@ -246,11 +252,26 @@ When a tile judge session finishes cleanly, `scripts/ui-quality/judge-session.ts
 - Non-Ariadne targets write only to their run folders and run records, never to `docs/ui-quality/findings.json`
   or any scorecard. `scorecard.ts` refuses any session with `mode !== "walk"` or `kind !== "grade"`.
 
+## Who may be judged (tile mode)
+
+- A tile session needs the Q4 file its list was cut from (`--triage`): the SHA-256 must be the list's, and the
+  list's tiles, criteria, reasons and flags must be exactly Q4's (or an owner-approved reduction of them).
+- The class the runs verify as decides the story label: signed in is `flayr-full` (owner gate, one run),
+  Ariadne's own UI is `e2e-self-grade`, a signed-out public target is `e2e-public-sample`; the overlay's target
+  is the runs' target.
+- Signed out needs `snapshot.role` `signed-out` and `snapshot.usedStorageState` `false`, and no `signIn` or
+  `clerk`. Ariadne's own UI needs an instance record whose `mode` is a C6 mode and whose loopback `base_url` is
+  the origin of `snapshot.startUrl`.
+- Stories planner decision 32 lists as making no model call can reserve, settle or resolve a key in no mode
+  (`NO_CALL_STORIES` in `ledger.ts`).
+- `flayr-judge.ts report` writes only for a signed-in flayr list whose runs and sessions verify as such.
+
 ## Secret and untrusted-image checks on triage and judge files (SEC)
 
 The same secret scanner used for `findings.json` (`assertNoSecrets`) runs before writing `triage.json`,
-`tile-list.json`, per-tile prompts, and `judged.json`. Any hit on URL query text (`?name=`), an
-email-shaped string, the run's sign-in address, or cookie headers/names (`Set-Cookie`, `Cookie:`,
+`tile-list.json` (every write of one, `flayr-judge.ts select` too), per-tile prompts, and `judged.json`. Any
+hit on URL query text (`?name=`), a bearer or authorization header, a provider token format (Anthropic, OpenAI,
+Google, GitHub, AWS, Slack, a JWT, a `sk_`/`pk_` key) or a credential assignment, an email-shaped string, the run's sign-in address, or cookie headers/names (`Set-Cookie`, `Cookie:`,
 `__session`, `__clerk`) refuses the write (exit 1, nothing written). Route paths never include query strings
 or fragments, masked regions remain masked in cut tiles, and every vision-judge prompt carries the
 untrusted-image rule.

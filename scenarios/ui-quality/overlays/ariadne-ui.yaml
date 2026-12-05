@@ -28,14 +28,14 @@ personas:
     device: "1440x900"
     point_of_view: "You know Ariadne well and use it at a desktop screen with a mouse; you scan the screen for what changed and what to open next."
     storage_state: null
-  phone:
+  mobile:
     schema: 1
     id: phone-check-in
     who: "An operator away from the desk"
     knowledge: returning
     goal: "Check on a crawl without a desk."
     tasks: {}
-    size: phone
+    size: mobile
     device: "390x844@2,touch"
     point_of_view: "You know Ariadne well and are using it one-handed on a phone."
     storage_state: null

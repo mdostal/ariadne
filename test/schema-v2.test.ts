@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -63,7 +63,7 @@ const CRAWL_STATS_KEYS = [
   'screenshotSec', 'auditSec', 'styleSec', 'checkpointSec',
 ] as const;
 /** Optional keys, present only when there is something to say (absent from these samples): t-044, t-042 and t-056. */
-const OPTIONAL_SNAPSHOT_META_KEYS = ['appVersionChanges'] as const;
+const OPTIONAL_SNAPSHOT_META_KEYS = ['appVersionChanges', 'usedStorageState'] as const;
 const OPTIONAL_CRAWL_STATS_KEYS = ['pageTimeouts', 'pageTimeoutLog', 'givenUpStates', 'pageReloads', 'pageReloadLog'] as const;
 /**
  * Optional State keys (PANT-1388, merged from main): the crawler writes both on every new state; a
@@ -157,6 +157,7 @@ function populatedGraph(): Graph {
   g.snapshot = {
     ...g.snapshot,
     viewport: { name: 'tablet', width: 768, height: 1024, isMobile: true, hasTouch: true, class: 'tablet' },
+    usedStorageState: false,
     crawlSet: 'fixture-signed-out-20261120T000000Z',
     mode: 'flows',
     theme: 'default',
@@ -216,7 +217,7 @@ test('AC1: SCHEMA_VERSION is 2 and the samples carry exactly the model keys', ()
   }
   const sameKeys = (o: object, keys: readonly string[], what: string) => assert.deepEqual(Object.keys(o).sort(), [...keys].sort(), what);
   for (const [label, g] of [['populated', populatedGraph()], ['all-null', allNullGraph()]] as const) {
-    sameKeys(g.snapshot, SNAPSHOT_META_KEYS, `${label} snapshot`);
+    sameKeys(g.snapshot, label === 'populated' ? [...SNAPSHOT_META_KEYS, 'usedStorageState'] : SNAPSHOT_META_KEYS, `${label} snapshot`);
     sameKeys(g.snapshot.stats, CRAWL_STATS_KEYS, `${label} stats`);
     for (const st of g.states) {
       sameKeys(st, STATE_KEYS, `${label} state ${st.id}`);
@@ -283,7 +284,7 @@ function readV2(path: string) {
   const db = new DatabaseSync(path);
   try {
     const snap = db.prepare(
-      'SELECT viewport_name, viewport_width, viewport_height, viewport_class, crawl_set, theme, mode, config_hash, measure_config_hash, exemplar, robots_json, stats_json, schema_version FROM snapshots',
+      'SELECT viewport_name, viewport_width, viewport_height, viewport_class, crawl_set, theme, mode, config_hash, measure_config_hash, exemplar, robots_json, stats_json, schema_version, used_storage_state FROM snapshots',
     ).get() as Record<string, unknown>;
     const states = db.prepare(
       'SELECT id, explored, actions_capped, depth_capped, screenshot_json, landmarks_json, step_markers_json, styles_json, contrast_samples_json, audits_json FROM states',
@@ -295,7 +296,7 @@ function readV2(path: string) {
       rawStates: states.map((r) => ({ ...r })),
       rawControls: controls.map((r) => ({ ...r })),
       snapshot: {
-        schemaVersion: snap.schema_version,
+        schemaVersion: snap.schema_version, usedStorageState: bool(snap.used_storage_state),
         viewport: { name: snap.viewport_name, width: snap.viewport_width, height: snap.viewport_height, class: snap.viewport_class },
         crawlSet: snap.crawl_set, theme: snap.theme, mode: snap.mode, configHash: snap.config_hash,
         measureConfigHash: snap.measure_config_hash, exemplar: snap.exemplar, robots: parse(snap.robots_json),
@@ -321,7 +322,7 @@ function assertSqliteMatches(path: string, g: Graph, label: string): ReturnType<
   const back = readV2(path);
   const s = g.snapshot;
   assert.deepEqual(back.snapshot, {
-    schemaVersion: 2,
+    schemaVersion: 2, usedStorageState: s.usedStorageState ?? null,
     viewport: { name: s.viewport.name, width: s.viewport.width, height: s.viewport.height, class: s.viewport.class },
     crawlSet: s.crawlSet, theme: s.theme, mode: s.mode, configHash: s.configHash,
     measureConfigHash: s.measureConfigHash, exemplar: s.exemplar, robots: s.robots, stats: s.stats,
@@ -368,6 +369,7 @@ test('AC3: the v2 columns exist, with depth_capped INTEGER NOT NULL', () => {
         viewport_class: { type: 'TEXT', notnull: 1 }, crawl_set: { type: 'TEXT', notnull: 0 }, theme: { type: 'TEXT', notnull: 1 }, mode: { type: 'TEXT', notnull: 1 },
         config_hash: { type: 'TEXT', notnull: 1 }, measure_config_hash: { type: 'TEXT', notnull: 0 }, exemplar: { type: 'TEXT', notnull: 0 }, robots_json: { type: 'TEXT', notnull: 0 },
         app_version_changes_json: { type: 'TEXT', notnull: 0 },
+        used_storage_state: { type: 'INTEGER', notnull: 0 },
       },
     };
     for (const [table, cols] of Object.entries(want)) {
@@ -408,7 +410,7 @@ test('AC3: an all-null v2 graph stores NULL in every nullable new column and 0 i
   const g = allNullGraph();
   writeGraphSqlite(g, p);
   const back = assertSqliteMatches(p, g, 'all-null');
-  for (const k of ['crawl_set', 'measure_config_hash', 'exemplar', 'robots_json']) assert.equal(back.rawSnapshot[k], null, `snapshots.${k}`);
+  for (const k of ['crawl_set', 'measure_config_hash', 'exemplar', 'robots_json', 'used_storage_state']) assert.equal(back.rawSnapshot[k], null, `snapshots.${k}`);
   assert.deepEqual(
     [back.rawSnapshot.viewport_class, back.rawSnapshot.theme, back.rawSnapshot.mode, back.rawSnapshot.config_hash],
     ['desktop', 'default', 'bounded', 'c'.repeat(64)],
@@ -555,6 +557,7 @@ test('AC5 AC6 AC7: a bounded maxDepth 1 crawl writes v2 defaults, flags exactly 
 
   // AC5: v2 defaults, in memory and in both stores.
   assertV2Defaults(graph, 'desktop');
+  assert.equal(graph.snapshot.usedStorageState, false);
   assert.equal(graph.snapshot.configHash, configHash(config));
   assert.deepEqual(readGraphJson(join(runDir, 'graph.json')), JSON.parse(JSON.stringify(graph)));
   const back = assertSqliteMatches(join(runDir, 'graph.sqlite'), graph, 'crawl');
@@ -612,6 +615,17 @@ test('AC5: configHash is equal across two runs of one config and changes with bu
     assert.deepEqual(r.graph.states.map((st) => [st.depth, st.depthCapped, st.explored, st.actionsCapped]), [[0, true, true, 0]]);
     assert.equal(r.graph.snapshot.stats.actionsPerformed, 0);
   }
+});
+
+test('public crawl provenance records configured storage even when the role is named signed-out', async () => {
+  const config = cfgFor(tmp('schema-v2-storage'), { maxDepth: 0 });
+  const stateFile = join(config.outDir, 'synthetic-storage.json');
+  writeFileSync(stateFile, JSON.stringify({ cookies: [], origins: [] }));
+  config.role.storageState = stateFile;
+  const { graph, runDir } = await crawlLogged(config, 'desktop');
+  assert.equal(graph.snapshot.role, 'signed-out');
+  assert.equal(readGraphJson(join(runDir, 'graph.json')).snapshot.usedStorageState, true);
+  assert.equal(readV2(join(runDir, 'graph.sqlite')).snapshot.usedStorageState, true);
 });
 
 test('AC5: a phone crawl is classed mobile and writes the same v2 defaults', async () => {

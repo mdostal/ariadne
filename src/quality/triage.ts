@@ -25,6 +25,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Box, Control, Graph, State } from '../model.ts';
+import { pathsOverlap } from '../paths.ts';
 import { parseGraphJson } from '../read/graph-json.ts';
 import { loadViews, readYaml, SIZES_PATH, VIEWS_DIR } from '../../scripts/ui-quality/manifest.ts';
 import {
@@ -44,8 +45,15 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CREDENTIAL_PATTERNS: readonly [RegExp, string][] = [
   [/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/i, 'a bearer credential'],
   [/\bAuthorization\s*:\s*\S+/i, 'an authorization header'],
+  [/\bsk-ant-[A-Za-z0-9_-]{10,}/i, 'an Anthropic API key'],
+  [/\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}/, 'an API key'],
   [/\b(?:sk|pk)_(?:live|test)_[A-Za-z0-9]{8,}/, 'an API key'],
   [/\bAIza[0-9A-Za-z_-]{20,}/, 'a Google API key'],
+  [/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/, 'a GitHub token'],
+  [/\bgithub_pat_[A-Za-z0-9_]{20,}\b/, 'a GitHub token'],
+  [/\bAKIA[0-9A-Z]{16}\b/, 'an AWS access key'],
+  [/\bxox[baprs]-[A-Za-z0-9-]{10,}/, 'a Slack token'],
+  [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, 'a JWT credential'],
   [/\b(?:password|passwd|api_key|access_token|refresh_token|client_secret)\s*[:=]\s*[^\s"',}]+/i, 'a credential value'],
 ];
 
@@ -467,7 +475,7 @@ export function triageRunCrawl(runDir: string, config: TriageConfig, opts: Crawl
   const hashOf = (id: string): string => sha256(JSON.stringify([config.seed, id]));
   rest.sort((a, b) => cmp(hashOf(a.s.id), hashOf(b.s.id)) || cmp(a.s.id, b.s.id));
   for (const x of rest.slice(0, randomN)) {
-    addJudged(x, 'random', false);
+    addJudged(x, 'random', !researchMode);
   }
   for (const x of rest.slice(randomN)) {
     const repId = repOf.get(x.s.id) ?? '';
@@ -633,9 +641,12 @@ export function extractEarlierEntries(doc: unknown): EarlierImageEntry[] {
     const out: EarlierImageEntry[] = [];
     for (const m of doc.members as TriageCaptureIndexMember[]) {
       const size = m.member?.name;
-      if (typeof size !== 'string' || !Array.isArray(m.judged)) continue;
+      if (typeof size !== 'string' || !Array.isArray(m.judged)) throw new TriageError('invalid --earlier capture-index member');
       for (const j of m.judged) {
-        const asked = Array.isArray(j.tiles?.[0]?.asked) ? j.tiles[0]!.asked : [];
+        const asked = j.tiles?.[0]?.asked;
+        if (typeof j.view !== 'string' || typeof j.page_state !== 'string' || !Array.isArray(asked) || !asked.every((c) => typeof c === 'string')) {
+          throw new TriageError('invalid --earlier capture-index image key or criteria');
+        }
         out.push({ size, view: j.view, page_state: j.page_state, asked: [...asked] });
       }
     }
@@ -645,9 +656,10 @@ export function extractEarlierEntries(doc: unknown): EarlierImageEntry[] {
   if (isMap(doc.triage) && Array.isArray(doc.triage.judged)) {
     const out: EarlierImageEntry[] = [];
     for (const j of doc.triage.judged as Record<string, unknown>[]) {
-      if (typeof j.size === 'string' && typeof j.view === 'string' && typeof j.page_state === 'string' && Array.isArray(j.asked)) {
-        out.push({ size: j.size, view: j.view, page_state: j.page_state, asked: j.asked.map(String) });
+      if (typeof j.size !== 'string' || typeof j.view !== 'string' || typeof j.page_state !== 'string' || !Array.isArray(j.asked) || !j.asked.every((c) => typeof c === 'string')) {
+        throw new TriageError('invalid --earlier walk image key or criteria');
       }
+      out.push({ size: j.size, view: j.view, page_state: j.page_state, asked: j.asked });
     }
     return out;
   }
@@ -714,6 +726,7 @@ export function triageCaptureIndex(opts: CaptureIndexTriageOptions): { file: Tri
   }
 
   const wantSizes = opts.sizes ?? ['desktop', 'phone'];
+  const matchedEarlier = new Set<string>();
   const members: TriageCaptureIndexMember[] = [];
 
   for (const size of wantSizes) {
@@ -767,7 +780,9 @@ export function triageCaptureIndex(opts: CaptureIndexTriageOptions): { file: Tri
 
       for (const im of list) {
         const key = `${im.view}\0${im.page_state}`;
-        const earlierAsked = earlierByKey.get(`${size}\0${key}`);
+        const fullEarlierKey = `${size}\0${key}`;
+        const earlierAsked = earlierByKey.get(fullEarlierKey);
+        if (earlierAsked !== undefined) matchedEarlier.add(fullEarlierKey);
         const isRep = im.page_state === rep.page_state;
         const isRand = randomKeys.has(key);
         const isCarried = earlierAsked !== undefined;
@@ -802,6 +817,14 @@ export function triageCaptureIndex(opts: CaptureIndexTriageOptions): { file: Tri
       judged,
       not_judged: notJudged,
     });
+  }
+
+  const missingEarlier = [...earlierByKey.keys()]
+    .filter((k) => !matchedEarlier.has(k))
+    .sort()
+    .map((k) => k.split('\0').join('/'));
+  if (missingEarlier.length > 0) {
+    throw new TriageError(`--earlier contains image key(s) missing from the capture index: ${missingEarlier.join(', ')}`);
   }
 
   const file: TriageCaptureIndexFile = {
@@ -841,11 +864,18 @@ export function parseTriageFile(text: string): TriageFile {
   return doc as unknown as TriageFile;
 }
 
-/** Writes triage.json into a new or empty folder under `root` (default /pantheon/scratch/). */
-export function writeTriageFile(outDir: string, text: string, opts: { root?: string } = {}): string {
+/**
+ * Writes triage.json into a new or empty folder under `root` (default /pantheon/scratch/). `inputs` are the folders
+ * the triage read: an --out that is, holds or lies in one of them is refused before anything is created.
+ */
+export function writeTriageFile(outDir: string, text: string, opts: { root?: string; inputs?: readonly string[] } = {}): string {
   const root = opts.root ?? TRIAGE_OUT_ROOT;
   if (!isAbsolute(outDir) || !resolve(outDir).startsWith(`${resolve(root)}${sep}`)) {
     throw new TriageError(`--out must be a folder under ${root}/`);
+  }
+  const overlapped = (opts.inputs ?? []).find((dir) => pathsOverlap(outDir, dir));
+  if (overlapped !== undefined) {
+    throw new TriageError(`--out overlaps the input folder ${overlapped}; nothing created`);
   }
   if (existsSync(outDir) && readdirSync(outDir).length > 0) {
     throw new TriageError('--out must be a new or empty folder');

@@ -99,6 +99,7 @@ unchanged and shown in the example above. Version 2 adds:
 | `measureConfigHash` | `string \| null` | sha256 (64 hex chars) of the target's measure config (`hashMeasureConfig()` in `src/measure/config.ts`: `canonicalJson()` of its six C4 fields, the same value `measureConfigHash()` in `src/measure/scores.ts` gives for it), or `null` when the crawl had none. Its flows' `to` matchers are the goals the crawler checks each new state against ([docs/flows.md](flows.md)). On `--resume` it keeps its first-run value, like `configHash`. A measure config that changed since the checkpoint is logged as a warning once, in the first session under it, because `CheckpointV2.measureConfigHash` records the measure config of the session that wrote it (it changes `configHash` too, so the crawl-set runner warns as well). | `statematcher-flow-config` (2a) fills it whenever a measure config is present; no field change. `crawl-mode-flows` (2c) uses the same flows to steer a `flows`-mode crawl. |
 | `exemplar` | `'good' \| null` | Set by the exemplar batch on a snapshot of a site chosen as a good example. | Epic 2 (6a, exemplar batch) |
 | `robots` | `RobotsMeta \| null` | What the crawler learned from the start origin's robots.txt, or the reasoned opt-out (D11). Every crawl since `robots-txt-respect` fills it; `null` only in snapshots written before it. | `robots-txt-respect` (1b) |
+| `usedStorageState` | `boolean`, optional | Whether any chunk of the crawl loaded a configured browser storage state (`role.storageState`); the role's name does not say so. The crawler writes it on every new snapshot, and a resume that loads a storage state sets it to `true`. Absent in older snapshots, which therefore cannot prove a signed-out crawl: the signed-out eligibility class of the tiler requires `false`. | `triage-and-judge` |
 | `appVersionChanges` | `AppVersionChange[]`, optional | App version changes seen during a session, in order ([below](#app-version-during-a-session-t-044)). The key is absent when no change was seen, so older graphs and graphs without a change are unchanged. In `graph.sqlite` it is `snapshots.app_version_changes_json` (NULL when absent). | triage t-044 |
 
 On `--resume`, `budget` is refreshed from the current config. In full mode only `perRouteCap`, `maxActionsPerState`, `maxSelectOptions`, `replayChainLimit` and `hardMaxStates` apply; `maxStates`, `maxDepth` and `timeLimitSec` are recorded but ignored (D10 part 3). `hardMaxStates` (default 5000, a positive integer up to 5000 that cannot be switched off; see [Size limit](#size-limit)) is the per-member state ceiling of full mode, and of flows mode as `min(maxStates, hardMaxStates)` (SEC MOD-7). `configHash` on the snapshot keeps its first-run value (as `measureConfigHash` does). `CheckpointV2.configHash` holds the hash of the session that wrote the checkpoint, and a resume whose config differs from it logs `warning: config changed since checkpoint (configHash <old> -> <new>)`. That happens once per change, and the crawl continues (D10).
@@ -778,7 +779,8 @@ into one database for diffing. Each run writes a fresh file. JSON-valued columns
 snapshots(id PK, schema_version, target, start_url, app_version, role, viewport_name,
           viewport_width, viewport_height, viewport_class, crawl_set, mode, theme, config_hash,
           measure_config_hash, exemplar, started_at, finished_at, status, stop_reason,
-          ariadne_version, budget_json, stats_json, robots_json, app_version_changes_json)
+          ariadne_version, budget_json, stats_json, robots_json, app_version_changes_json,
+          used_storage_state)
 states(snapshot_id, id, url, route, title, headings_json, dialogs_json, selected_tabs_json, depth,
        entry_url, parent, via_json, text_length, page_height, control_count,
        visible_control_count, discovered_at, explored, actions_capped, depth_capped,
@@ -810,6 +812,7 @@ The exact DDL is `SQL_SCHEMA` in `src/store.ts`.
 | `snapshots` | `robots_json` | TEXT | `robots` as JSON |
 | `snapshots` | `stats_json` | TEXT NOT NULL | `stats`, now with `screenshotSec`, `auditSec`, `styleSec` and `checkpointSec` (and, after a page timeout, `pageTimeouts` and `pageTimeoutLog`, after a page reloaded under the crawler, `pageReloads` and `pageReloadLog`, and once a state was given up, `givenUpStates`, t-042) |
 | `snapshots` | `app_version_changes_json` | TEXT | `appVersionChanges` as JSON; NULL when absent (t-044) |
+| `snapshots` | `used_storage_state` | INTEGER | `usedStorageState`: 1 for true, 0 for false; NULL when absent |
 | `states` | `depth_capped` | INTEGER NOT NULL | `depthCapped`: 1 for true, 0 for false |
 | `states` | `screenshot_json` | TEXT | `screenshot` as JSON |
 | `states` | `landmarks_json` | TEXT | `landmarks` as JSON |

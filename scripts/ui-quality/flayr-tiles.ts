@@ -48,8 +48,9 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { committedSeedAtHead, EXIT, headFile, Refusal, sha256, under } from './instance.ts';
+import { committedSeedAtHead, EXIT, headFile, Refusal, sha256, STUB_OF, under } from './instance.ts';
 import { FORBIDDEN_CHAR } from './findings.ts';
+import { pathsOverlap } from '../../src/paths.ts';
 import { readYaml } from './manifest.ts';
 import { ATTEMPTS, judgeReservationUsd, ONE_RUN_STORIES } from './ledger.ts';
 import {
@@ -152,6 +153,7 @@ export interface AriadneInstanceInfo {
   file: string;
   data: 'fixture';
   mode: string;
+  base_url: string;
   build_sha: string;
   seed_id: string;
   content_sha256: string;
@@ -299,7 +301,7 @@ export function checkPinFile(file: string): void {
   if (realpathSync(file) !== join(realpathSync(dirname(file)), basename(file))) throw new Refusal('pin-record', `${file} resolves elsewhere`);
 }
 
-function readAriadneInstanceBesideRun(runDir: string, repoRoot: string): AriadneInstanceInfo {
+function readAriadneInstanceBesideRun(runDir: string, repoRoot: string, expectedOrigin: string): AriadneInstanceInfo {
   const name = basename(runDir);
   for (const marker of ['REAL-DATA', 'TEST-SEED', 'BUILD-OVERRIDE']) {
     if (existsSync(join(runDir, marker))) {
@@ -333,8 +335,23 @@ function readAriadneInstanceBesideRun(runDir: string, repoRoot: string): Ariadne
   if (raw.test_seed === true) {
     throw new Refusal('instance-test-seed', `${name}: instance record has test_seed: true`);
   }
-  if (typeof raw.mode !== 'string' || !SLUG_RE.test(raw.mode)) {
-    throw new Refusal('bad-instance-record', `${name}: instance record lacks a valid mode`);
+  if (typeof raw.mode !== 'string' || !Object.hasOwn(STUB_OF, raw.mode)) {
+    throw new Refusal('bad-instance-mode', `${name}: instance record mode ${JSON.stringify(raw.mode ?? null)} is not a valid C6 mode (${Object.keys(STUB_OF).join(', ')})`);
+  }
+  if (raw.stub !== undefined && raw.stub !== STUB_OF[raw.mode]) {
+    throw new Refusal('bad-instance-record', `${name}: instance record stub ${JSON.stringify(raw.stub)} does not match mode ${raw.mode} (${STUB_OF[raw.mode]})`);
+  }
+  const instOrigin = loopbackHttpOrigin(raw.base_url);
+  if (instOrigin === null) {
+    throw new Refusal('bad-instance-record', `${name}: instance record lacks a valid loopback http:// base_url`);
+  }
+  if (raw.port !== undefined) {
+    if (!Number.isInteger(raw.port) || (new URL(instOrigin).port || '80') !== String(raw.port)) {
+      throw new Refusal('bad-instance-record', `${name}: instance record port does not match base_url`);
+    }
+  }
+  if (instOrigin !== expectedOrigin) {
+    throw new Refusal('instance-origin-mismatch', `${name}: snapshot.startUrl origin (${expectedOrigin}) does not match instance record base_url (${instOrigin})`);
   }
   if (!isSha40(raw.build_sha)) {
     throw new Refusal('bad-instance-record', `${name}: instance record lacks a 40-hex build_sha`);
@@ -350,6 +367,7 @@ function readAriadneInstanceBesideRun(runDir: string, repoRoot: string): Ariadne
     file: realpathSync(recordFile),
     data: 'fixture',
     mode: raw.mode,
+    base_url: instOrigin,
     build_sha: raw.build_sha,
     seed_id: raw.seed_id,
     content_sha256: raw.content_sha256,
@@ -417,11 +435,17 @@ export function checkRunEligibility(dir: string, opts: EligibilityOptions = {}):
     if (s.signIn !== undefined && s.signIn !== null) {
       throw new Refusal('ariadne-ui-signed-in', `${name}: ariadne-ui runs must not carry snapshot.signIn`);
     }
+    if (s.clerk !== undefined && s.clerk !== null) {
+      throw new Refusal('ariadne-ui-signed-in', `${name}: ariadne-ui runs must not carry snapshot.clerk`);
+    }
+    if (s.usedStorageState === true || (s.role !== undefined && s.role !== null && s.role !== 'signed-out')) {
+      throw new Refusal('ariadne-ui-signed-in', `${name}: ariadne-ui runs must not carry an authenticated snapshot.role (${JSON.stringify(s.role)})`);
+    }
     const loop = loopbackHttpOrigin(s.startUrl);
     if (loop === null) {
       throw new Refusal('not-loopback', `${name}: snapshot.startUrl is not a loopback http:// URL`);
     }
-    const instance = readAriadneInstanceBesideRun(realDir, repoRoot);
+    const instance = readAriadneInstanceBesideRun(realDir, repoRoot, loop);
     const states = parseRunStates(g.states as unknown[], name);
     return {
       eligibility: 'ariadne-ui',
@@ -489,8 +513,14 @@ export function checkRunEligibility(dir: string, opts: EligibilityOptions = {}):
   if (s.signIn !== undefined && s.signIn !== null) {
     throw new Refusal('public-signed-in', `${name}: signed-out public run carries snapshot.signIn`);
   }
+  if (s.clerk !== undefined && s.clerk !== null) {
+    throw new Refusal('public-signed-in', `${name}: signed-out public run carries snapshot.clerk`);
+  }
+  if (s.role !== 'signed-out' || s.usedStorageState !== false) {
+    throw new Refusal('public-signed-in', `${name}: public runs require a signed-out role and recorded absence of browser storage state`);
+  }
   if (typeof s.target !== 'string' || !SLUG_RE.test(s.target)) {
-    throw new Refusal('not-public-target', `${name}: snapshot.target ${JSON.stringify(s.target ?? null)} is not a valid target slug`);
+    throw new Refusal('not-public-target', `${name}: snapshot.target is not a valid target slug`);
   }
   const targetsFile = opts.publicTargetsFile ?? join(repoRoot, PUBLIC_TARGETS_REL);
   if (opts.requireCommittedPublicTargets) {
@@ -680,6 +710,33 @@ export interface TileList {
   triage_rule?: { r: number; min: number; seed_sha256: string };
   /** Set when an owner's option chose a subset (flayr-judge.ts select): the option and the SHA-256 of the full list. */
   selected?: { option: string; from_sha256: string };
+}
+
+/** The tiles an option keeps. Ids: all, first-tile, one-state-per-route, members=<a,b>; joined with +. */
+export function selectTiles<T extends Pick<Tile, 'member' | 'route' | 'state_id' | 'tile_index'>>(tiles: readonly T[], option: string): T[] {
+  if (option === 'all') return [...tiles];
+  let out = [...tiles];
+  for (const part of option.split('+')) {
+    if (part === 'first-tile') out = out.filter((t) => t.tile_index === 0);
+    else if (part === 'one-state-per-route') {
+      const first = new Map<string, string>();
+      for (const t of tiles) {
+        const k = `${t.member}\u0000${t.route}`;
+        if (!first.has(k)) first.set(k, t.state_id);
+      }
+      out = out.filter((t) => first.get(`${t.member}\u0000${t.route}`) === t.state_id);
+    } else if (part.startsWith('members=')) {
+      const keep = new Set(part.slice('members='.length).split(',').filter(Boolean));
+      const known = new Set(tiles.map((t) => t.member));
+      if (keep.size === 0 || [...keep].some((m) => !known.has(m))) throw new Refusal('usage', `option ${part}: name members of the list (${[...known].join(', ')})`, EXIT.usage);
+      out = out.filter((t) => keep.has(t.member));
+    } else if (part === 'asks-3') {
+      throw new Refusal('usage', 'fewer asks is a change to judge-settings.yaml (asks: 3; not calibrated at three asks), not a tile selection', EXIT.usage);
+    } else {
+      throw new Refusal('usage', `unknown option ${part} (all, first-tile, one-state-per-route, members=<a,b>, joined with +)`, EXIT.usage);
+    }
+  }
+  return out;
 }
 
 export interface TileDeps { magick: string; tmp: string; now?: () => Date }
@@ -942,11 +999,11 @@ export function cutRun(
 }
 
 /** Writes a new file (wx, 0600) holding JSON, after SEC scanning against secret/query/address patterns. */
-function writeNewJsonChecked(file: string, v: unknown, addresses: readonly (string | null)[], what: string): void {
+export function writeTileList(file: string, v: TileList, addresses: readonly (string | null)[]): void {
   const text = `${JSON.stringify(v, null, 2)}\n`;
   try {
-    if (addresses.length === 0) assertNoSecrets(text, null, what);
-    for (const addr of addresses) assertNoSecrets(text, addr, what);
+    if (addresses.length === 0) assertNoSecrets(text, null, basename(file));
+    for (const addr of addresses) assertNoSecrets(text, addr, basename(file));
   } catch (e) {
     if (e instanceof TriageSecError) throw new Refusal('sec-refused', e.message);
     throw e;
@@ -954,16 +1011,33 @@ function writeNewJsonChecked(file: string, v: unknown, addresses: readonly (stri
   writeFileSync(file, text, { mode: 0o600, flag: 'wx' });
 }
 
+/** Resolves symlinks on the longest existing ancestor of p, then appends the remaining tail. */
+export function realBeyond(p: string): string {
+  const abs = resolve(p);
+  const tail: string[] = [];
+  let cur = abs;
+  while (!existsSync(cur)) {
+    const parent = dirname(cur);
+    if (parent === cur) return abs;
+    tail.unshift(basename(cur));
+    cur = parent;
+  }
+  return join(realpathSync(cur), ...tail);
+}
+
+export { pathsOverlap };
+
 /** The output folder: absolute, under TILE_ROOT, new or empty. */
 export function checkOut(out: string, root = TILE_ROOT): string {
   if (!isAbsolute(out) || !(resolve(out).startsWith(`${root}${sep}`))) throw new Refusal('out-outside-scratch', `--out must be a folder under ${root}/`, EXIT.usage);
+  if (!realBeyond(out).startsWith(`${realBeyond(root)}${sep}`)) throw new Refusal('out-outside-scratch', `--out must resolve under ${root}/`, EXIT.usage);
   if (existsSync(out) && readdirSync(out).length > 0) throw new Refusal('out-not-empty', '--out must be a new or empty folder: every tile is a new file', EXIT.usage);
   mkdirSync(out, { recursive: true, mode: 0o700 });
   if (!realpathSync(out).startsWith(`${realpathSync(root)}${sep}`)) throw new Refusal('out-outside-scratch', `--out must resolve under ${root}/`, EXIT.usage);
   return realpathSync(out);
 }
 
-function readCrawlTriage(file: string): { triage: TriageCrawlFile; sha256: string } {
+export function readCrawlTriage(file: string): { triage: TriageCrawlFile; sha256: string } {
   let raw: string;
   try {
     raw = readFileSync(file, 'utf8');
@@ -1024,12 +1098,20 @@ export function makeTileList(
   const triageByRun = new Map<EligibleRun, TriageCrawlMember>();
   if (triageLoaded) {
     for (const run of runs) {
-      const m = triageLoaded.triage.members.find((x) => x.run === run.snapshot_id && x.member.name === run.member)
-        ?? triageLoaded.triage.members.find((x) => x.target === run.target && x.member.name === run.member);
+      const m = triageLoaded.triage.members.find((x) => x.run === run.snapshot_id && x.target === run.target && x.member.name === run.member);
       if (!m) {
         throw new Refusal('triage-mismatch', `triage.json has no member entry for ${run.snapshot_id} (${run.member})`);
       }
       triageByRun.set(run, m);
+    }
+  }
+  // [triage-and-judge review F10] Refuse any overlap between output/temp folders and input run folders BEFORE creating anything.
+  for (const run of runs) {
+    if (pathsOverlap(o.out, run.dir)) {
+      throw new Refusal('out-overlaps-run', `--out (${o.out}) overlaps input run folder ${run.dir}; nothing created`, EXIT.usage);
+    }
+    if (pathsOverlap(deps.tmp, run.dir)) {
+      throw new Refusal('tmp-overlaps-run', `temp folder (${deps.tmp}) overlaps input run folder ${run.dir}; nothing created`, EXIT.usage);
     }
   }
   const out = checkOut(o.out, o.root ?? TILE_ROOT);
@@ -1093,7 +1175,7 @@ export function makeTileList(
     ...(triageLoaded ? { triage_sha256: triageLoaded.sha256, triage_rule: triageLoaded.triage.rule } : {}),
   };
   const file = join(out, 'tile-list.json');
-  writeNewJsonChecked(file, list, runs.map((r) => r.sign_in_address), 'tile-list.json');
+  writeTileList(file, list, runs.map((r) => r.sign_in_address));
   return { list, file };
 }
 
@@ -1317,9 +1399,29 @@ export function readOverlay(file: string, criteria: readonly string[]): Overlay 
     if (!isMap(p) || Object.keys(p).some((k) => !PERSONA_KEYS.includes(k)) || p.schema !== 1) bad(`personas.${member} is not a C3 persona (schema 1, its keys only)`);
     const q = p as Record<string, unknown>;
     for (const k of ['id', 'who', 'knowledge', 'goal', 'device', 'point_of_view']) if (typeof q[k] !== 'string' || !(q[k] as string).trim()) bad(`personas.${member}.${k} is required`);
-    if (!SLUG_RE.test(q.id as string) || q.size !== member) bad(`personas.${member} needs an id and size ${member}`);
+    // [triage-and-judge review F6] Match pinned SimMan parsePersona rules (engine/judge.mjs).
+    if (q.knowledge !== 'new' && q.knowledge !== 'returning') bad(`personas.${member}.knowledge must be new or returning (got ${JSON.stringify(q.knowledge)})`);
+    const sentence = (value: unknown): boolean =>
+      typeof value === 'string' && Boolean(value.trim()) && value.length <= 300 && !/[\r\n]/.test(value.trim());
+    for (const field of ['who', 'goal']) {
+      if (!sentence(q[field])) bad(`personas.${member}.${field} must be one sentence (<= 300 chars)`);
+    }
+    if ((q.point_of_view as string).length > 2000) bad(`personas.${member}.point_of_view exceeds 2000 chars`);
+    const device = /^(\d+)x(\d+)(?:@(\d+(?:\.\d+)?))?(?:,touch)?$/.exec(q.device as string);
+    const dimensions = device && [Number(device[1]), Number(device[2]), Number(device[3] ?? 1)];
+    if (!dimensions || dimensions.some((n) => !Number.isFinite(n) || n <= 0)) {
+      bad(`personas.${member}.device must be WxH[@scale][,touch]`);
+    }
+    if (!SLUG_RE.test(member) || !SLUG_RE.test(q.id as string) || q.size !== member) bad(`personas.${member} needs an id and size ${member}`);
     if (q.storage_state !== null && q.storage_state !== undefined) bad(`personas.${member}.storage_state must be null: the judge reads stored images`);
-    if (q.tasks !== undefined && q.tasks !== null && !isMap(q.tasks)) bad(`personas.${member}.tasks is a mapping`);
+    if (q.tasks !== undefined && q.tasks !== null) {
+      if (!isMap(q.tasks)) bad(`personas.${member}.tasks is a mapping`);
+      for (const [tv, tt] of Object.entries(q.tasks as Record<string, unknown>)) {
+        if (!SLUG_RE.test(tv) || !sentence(tt)) {
+          bad(`personas.${member}.tasks.${tv} must map a view slug to one sentence`);
+        }
+      }
+    }
     if (ids.has(q.id as string)) bad(`persona id ${q.id as string} is used twice`);
     ids.add(q.id as string);
   }

@@ -16,15 +16,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { EXIT, Refusal } from '../scripts/ui-quality/instance.ts';
 import {
   allTiles, captureOf, checkCommittedOverlay, checkGate, checkRunEligibility, checkRuns, CLERK_DEV_HOST_RE, CLERK_TEST_EMAIL_RE, dryRow, flayrRubricText, flayrRubricTextFor, folderHashes, gateFigures, makeTileList,
-  FLAYR_STORY, main as tilesMain, plannedTiles, PREVIEW_ENV_RE, readOverlay, readPublicTargets, readTileList, renderDry, routePath, rubricCriteria, tileStops, tilesOf, verifyTiles, walkRubricTextFor, type TileList,
+  FLAYR_STORY, main as tilesMain, personaText, plannedTiles, PREVIEW_ENV_RE, readOverlay, readPublicTargets, readTileList, renderDry, routePath, rubricCriteria, tileStops, tilesOf, verifyTiles, walkRubricTextFor, type TileList,
 } from '../scripts/ui-quality/flayr-tiles.ts';
 import {
   CALIBRATION_SET_RATE_USD, droppedStrips, EXIT_RECAL, EXIT_RESERVATION, flayrFindingId, main as flayrMain, makeGate, optionRows, project, projectTriage, rates, renderReport, renderTriageProjection, selectTiles, SIZE_RATES_USD, STORY_STOP_LINES_USD, tileFindings, writeReport, type FlayrDeps,
 } from '../scripts/ui-quality/flayr-judge.ts';
 import {
-  buildJudgedFile, EXIT_DRIFT, failureStopReason, oneRunCheck, parseJudgeArgs, procStart, reservationStopReason, settleDeadSession, spendStopReason, tileCells, tileDriftCheck, tileJobs, writeJudgedFiles,
+  buildJudgedFile, EXIT_DRIFT, failureStopReason, oneRunCheck, parseJudgeArgs, procStart, reservationStopReason, runJudgeSession, runListModels, settleDeadSession, spendStopReason, tileCells, tileDriftCheck, tileJobs, writeJudgedFiles,
 } from '../scripts/ui-quality/judge-session.ts';
-import { LedgerError, ONE_RUN_STORIES, readHost, readLimits, reserve, settle, settleSplit } from '../scripts/ui-quality/ledger.ts';
+import { LedgerError, NO_CALL_STORIES, ONE_RUN_STORIES, readHost, readLimits, reserve, settle, settleSplit } from '../scripts/ui-quality/ledger.ts';
+import { DEFAULT_VIEWPORTS } from '../src/config.ts';
 import { parseSmokeArgs } from '../scripts/ui-quality/simman-smoke.ts';
 import { recalMain, RECAL_EXIT } from '../scripts/ui-quality/calibration-table.ts';
 import { buildScorecard, InputError, readGradedSession, readJudgeSettings, REFERENCE_REL, renderMarkdown } from '../scripts/ui-quality/scorecard.ts';
@@ -177,11 +178,13 @@ const scores = Array(asks).fill(s);
 const ptext = fs.readFileSync(at("--persona"), "utf8");
 let persona; try { persona = JSON.parse(ptext).id; } catch { persona = ptext.match(/^id:\\s*(\\S+)/m)[1]; }
 const counted = c.counted && c.counted[base] ? [{ criterion: "cleanliness", severity: c.counted[base], asks: [0, 1, 2] }] : [];
-const findings = counted.length ? [0, 1, 2].map((a) => ({ ask: a, criterion: "cleanliness", severity: c.counted[base], region: "top | left *x*", text: "Overlapping controls; see www.example.invalid" })) : [];
+const findings = counted.length ? [0, 1, 2].map((a) => ({ ask: a, criterion: "cleanliness", severity: c.counted[base], region: "top | left *x*", text: (c.finding_text && c.finding_text[base]) || "Overlapping controls; see www.example.invalid" })) : [];
 const versions = c.versions || ["fake-model-1"];
 const delay = (c.delay_for && c.delay_for[argv[1]]) || c.delay_ms;
 if (delay) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
 if (c.fail && argv[1] === c.fail) { process.stderr.write("stand-in: this image fails\\n"); process.exit(3); }
+if (c.corrupt_file && c.corrupt_on && base === c.corrupt_on) { fs.writeFileSync(c.corrupt_file, "{}"); }
+if (c.block_recal_publish === base) fs.mkdirSync(path.join(path.dirname(at("--rubric")), "recal.json"));
 const report = { schema: 1, session: at("--session"), judged_at: "2026-12-04T10:00:00Z", images: [{ role: "subject", path: argv[1], sha256: h(img) }],
   view: at("--view"), page_state: at("--page-state"), context: JSON.parse(at("--context")), persona, persona_hash: h(at("--persona")),
   simman_sha: at("--build-id"), prompt_hash: "ab".repeat(32), rubric_hash: h(at("--rubric")),
@@ -329,6 +332,7 @@ function writeSet(): void {
 /** The tile list the session tests judge: desktop 40x30 (two states, 3 tiles + 1), mobile 20x40 (one state, 1 tile; one unjudged). */
 let LIST = '';
 let LIST_SHA = '';
+let TRIAGE = '';
 /** A gate no session uses (the parse tests). */
 let GATE = '';
 /** The owner-gate record for a list, as flayr-judge.ts gate writes it, committed in the stand-in checkout (unless told not to). */
@@ -348,7 +352,7 @@ function gateFor(file: string, over: Record<string, unknown> = {}, commitIt = tr
 }
 const tileArgs = (over: Record<string, string | null> = {}, flags: string[] = []): string[] => {
   const base: Record<string, string | null> = {
-    '--tiles': LIST, '--gate': GATE, '--overlay': OVERLAY, '--set': SET, '--personas': `${PERSONA_D},${PERSONA_P}`, '--simman': WT, '--rubric': RUBRIC,
+    '--tiles': LIST, '--triage': TRIAGE, '--gate': GATE, '--overlay': OVERLAY, '--set': SET, '--personas': `${PERSONA_D},${PERSONA_P}`, '--simman': WT, '--rubric': RUBRIC,
     '--provider': 'google', '--key-ref': 'stand-in', '--story': FLAYR_STORY, '--session': 'flayr-test', '--out': OUT, ...over,
   };
   return [...Object.entries(base).flatMap(([k, v]) => (v === null ? [] : [k, v])), ...flags];
@@ -409,7 +413,55 @@ before(() => {
   setControl({ scores: CAUGHT });
   const desk = makeRun('desktop', 40, 30, [{ id: 's1', route: '/home', h: 70 }, { id: 's2', route: '/studio?tab=:id', h: 30 }]);
   const mob = makeRun('mobile', 20, 40, [{ id: 'm1', route: '/home', h: 40 }, { id: 'm2', route: '/chat?prompt=hello there', h: null, note: 'no image: the capture failed' }]);
-  const made = makeTileList({ runs: [desk, mob], cap: 3, minLast: 0.25, out: join(SCRATCH, 'list') }, tileDeps(join(SCRATCH, 'list-tmp')));
+  const deskG = JSON.parse(readFileSync(join(desk, 'graph.json'), 'utf8')) as any;
+  const mobG = JSON.parse(readFileSync(join(mob, 'graph.json'), 'utf8')) as any;
+  TRIAGE = join(SCRATCH, 'list-triage.json');
+  writeFileSync(TRIAGE, JSON.stringify({
+    schema: 1,
+    kind: 'ariadne-triage',
+    form: 'crawl',
+    rule: { r: 0.1, min: 2, seed_sha256: sha('stand-in-seed') },
+    members: [
+      {
+        run: deskG.snapshot.id,
+        target: 'flayr',
+        member: { name: 'desktop', width: 40, height: 30 },
+        findings_sha256: 'a'.repeat(64),
+        judged: [
+          {
+            state: 's1', path: '/home', reason: 'representative', flags: [],
+            image_sha256: sha(readFileSync(join(desk, deskG.states[0].screenshot.path))),
+            tiles: [
+              { index: 0, asked: ['findability', 'cleanliness'] },
+              { index: 1, asked: ['findability'] },
+              { index: 2, asked: ['findability'] },
+            ],
+          },
+          {
+            state: 's2', path: '/studio', reason: 'representative', flags: [],
+            image_sha256: sha(readFileSync(join(desk, deskG.states[1].screenshot.path))),
+            tiles: [{ index: 0, asked: ['findability', 'cleanliness'] }],
+          },
+        ],
+        not_judged: [],
+      },
+      {
+        run: mobG.snapshot.id,
+        target: 'flayr',
+        member: { name: 'mobile', width: 20, height: 40 },
+        findings_sha256: 'b'.repeat(64),
+        judged: [
+          {
+            state: 'm1', path: '/home', reason: 'representative', flags: [],
+            image_sha256: sha(readFileSync(join(mob, mobG.states[0].screenshot.path))),
+            tiles: [{ index: 0, asked: ['cleanliness'] }],
+          },
+        ],
+        not_judged: [{ state: 'm2', reason: 'unjudged', detail: 'no image: the capture failed' }],
+      },
+    ],
+  }, null, 2));
+  const made = makeTileList({ runs: [desk, mob], cap: 3, minLast: 0.25, triage: TRIAGE, out: join(SCRATCH, 'list') }, tileDeps(join(SCRATCH, 'list-tmp')));
   LIST = made.file;
   LIST_SHA = sha(readFileSync(LIST));
   GATE = gateFor(LIST);
@@ -992,7 +1044,7 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
     assert.deepEqual(probes(), []);
     // The flayr-judge.ts session command stops before it (exit 13), at USD 1.00 per image and USD 84 (see withCost).
     const lines: string[] = [];
-    const code = await withCost(1, () => flayrMain(['session', '--tile-list', LIST, '--gate', GATE, '--simman', WT, '--key-ref', 'stand-in', '--session', 'x', '--out', OUT], fdeps(ledgerAt(84), lines)));
+    const code = await withCost(1, () => flayrMain(['session', '--tile-list', LIST, '--triage', TRIAGE, '--gate', GATE, '--simman', WT, '--key-ref', 'stand-in', '--session', 'x', '--out', OUT], fdeps(ledgerAt(84), lines)));
     assert.equal(code, EXIT_RESERVATION);
     assert.match(lines.join('\n'), /stopped before any call: the session must reserve up front images x 1\.5 x the measured cost per image/);
   });
@@ -1753,7 +1805,7 @@ describe('flayr-judge-once: findings, the record and the report', () => {
     const lines: string[] = [];
     const big = ledgerAt(99.5);
     const calls = resolverCalls();
-    const code = await flayrMain(['session', '--tile-list', LIST, '--gate', GATE, '--simman', WT, '--key-ref', 'stand-in', '--session', 'x', '--out', OUT], fdeps(big, lines));
+    const code = await flayrMain(['session', '--tile-list', LIST, '--triage', TRIAGE, '--gate', GATE, '--simman', WT, '--key-ref', 'stand-in', '--session', 'x', '--out', OUT], fdeps(big, lines));
     assert.equal(code, EXIT.ceiling);
     assert.match(lines.join('\n'), /ledger total now: +USD 99\.500000[\s\S]*stopped before any call/);
     assert.equal(resolverCalls(), calls);
@@ -1976,6 +2028,7 @@ describe('triage-and-judge [AC5-AC13]: triage tiler, 3-class eligibility, per-ti
         s.target = 'ariadne-ui';
         s.startUrl = 'http://127.0.0.1:4173/runs';
         delete s.pin;
+        delete s.role;
         delete s.signIn;
         delete s.clerk;
         Object.assign(s, overGraph);
@@ -1985,6 +2038,8 @@ describe('triage-and-judge [AC5-AC13]: triage tiler, 3-class eligibility, per-ti
           schema: 1,
           data: 'fixture',
           mode: 'look',
+          base_url: 'http://127.0.0.1:4173',
+          port: 4173,
           build_sha: 'a'.repeat(40),
           seed_id: seedId,
           content_sha256: 'b'.repeat(64),
@@ -2023,12 +2078,17 @@ describe('triage-and-judge [AC5-AC13]: triage tiler, 3-class eligibility, per-ti
     const makePublicRun = (overGraph: Record<string, unknown> = {}) => makeRun('desktop', 40, 30, [{ id: 'p1', route: '/', h: 30 }], (s) => {
       s.target = 'docs-demo';
       s.startUrl = 'https://docs.demo.example/';
+      s.role = 'signed-out';
+      s.usedStorageState = false;
       delete s.pin;
       delete s.signIn;
       delete s.clerk;
       Object.assign(s, overGraph);
     });
 
+    for (const usedStorageState of [true, undefined]) {
+      assert.throws(() => checkRunEligibility(makePublicRun({ role: 'signed-out', usedStorageState }), { publicTargetsFile: pubFile }), /public-signed-in/);
+    }
     const okC = checkRunEligibility(makePublicRun(), { publicTargetsFile: pubFile });
     assert.equal(okC.eligibility, 'signed-out');
     assert.equal(okC.public_target?.target, 'docs-demo');
@@ -2173,9 +2233,9 @@ describe('triage-and-judge [AC5-AC13]: triage tiler, 3-class eligibility, per-ti
     }
     const selfOv = readOverlay(join(REPO, 'scenarios', 'ui-quality', 'overlays', 'ariadne-ui.yaml'), criteria);
     assert.equal(selfOv.personas.desktop?.id, 'desktop-operator');
-    assert.equal(selfOv.personas.phone?.id, 'phone-check-in');
+    assert.equal(selfOv.personas.mobile?.id, 'phone-check-in');
     assert.deepEqual(selfOv.personas.desktop?.tasks, {});
-    assert.deepEqual(selfOv.personas.phone?.tasks, {});
+    assert.deepEqual(selfOv.personas.mobile?.tasks, {});
     assert.equal(selfOv.not_judged_members.tablet, 'no calibrated persona at tablet');
 
     // Draft overlay is refused at session start
@@ -2246,5 +2306,396 @@ describe('triage-and-judge [AC5-AC13]: triage tiler, 3-class eligibility, per-ti
     assert.match(out55, /projected session \(expected\):USD 5\.70 \(decision 32 stop line USD 6\.50: within stop line\)/);
     assert.match(out55, /reservation \(images x 1\.5 x measured\): USD 8\.27/);
     assert.equal(readFileSync(LEDGER, 'utf8'), beforeLines, 'project writes no ledger line');
+  });
+});
+
+
+// ------------------------------------------------------------------------------------------ review round 1 regressions
+
+describe('triage-and-judge review round 1 regressions', () => {
+  beforeEach(() => newLedger());
+
+  test('[review F1] signed-in flayr tile list labelled e2e-self-grade (no gate) or paired with wrong overlay is refused before reservation and key', async () => {
+    const calls = resolverCalls();
+    const lines = ledger().length;
+    clearProbes();
+    // Reviewer probe: signed-in flayr list labelled e2e-self-grade with no --gate must be refused [story-class-mismatch].
+    assert.throws(
+      () => jobsFor({ '--story': 'e2e-self-grade', '--gate': null }),
+      (e: Error) => e instanceof Refusal && /\[story-class-mismatch\]/.test(e.message),
+    );
+    const r = await runner(tileArgs({ '--story': 'e2e-self-grade', '--gate': null }));
+    assert.equal(r.status, EXIT.refused, r.stderr);
+    assert.match(r.stderr, /refused \[story-class-mismatch\]/);
+    nothingHappened(calls, lines);
+
+    // flayr-judge.ts session also refuses class/story mismatch before calling judge-session.
+    const outLines: string[] = [];
+    const sc = await flayrMain(
+      ['session', '--story', 'e2e-self-grade', '--tile-list', LIST, '--triage', TRIAGE, '--simman', WT, '--key-ref', 'stand-in', '--session', 'f1-sess', '--out', OUT],
+      fdeps(LEDGER, outLines),
+    );
+    assert.equal(sc, EXIT.refused);
+    assert.match(outLines.join('\n'), /\[story-class-mismatch\]/);
+    nothingHappened(calls, lines);
+
+    // Wrong overlay target for signed-in flayr list (e.g. ariadne-ui overlay) is refused [overlay-target-mismatch].
+    const wrongOv = join(R, 'scenarios', 'ui-quality', `wrong-ov-${randomBytes(4).toString('hex')}.yaml`);
+    writeFileSync(wrongOv, OVERLAY_TEXT('confirmed').replace('target: flayr', 'target: ariadne-ui'));
+    commit('wrong target overlay');
+    assert.throws(
+      () => jobsFor({ '--overlay': wrongOv }),
+      (e: Error) => e instanceof Refusal && /\[overlay-target-mismatch\]/.test(e.message),
+    );
+  });
+
+  test('[review F2] run eligibility requires positive signed-out provenance and matches ariadne-ui origin and valid C6 mode', () => {
+    const seedId = readFileSync(join(REPO, 'scenarios', 'ui-quality', 'seed.id'), 'utf8').trim();
+    const pubFile = join(BASE, `f2-pub-${randomBytes(4).toString('hex')}.yaml`);
+    writeFileSync(pubFile, [
+      'schema: 1',
+      'targets:',
+      '  - target: docs-demo',
+      '    origin: https://docs.demo.example',
+      '    approved_by: Mathew Dostal',
+      '    approved_at: "2026-12-05"',
+      '    wording: "Approved signed-out public docs crawl."',
+      '',
+    ].join('\n'));
+
+    // Public run with authenticated role (storageState without signIn) or missing role must be refused [public-signed-in].
+    const authRoleRun = makeRun('desktop', 40, 30, [{ id: 'p1', route: '/', h: 30 }], (s) => {
+      s.target = 'docs-demo';
+      s.startUrl = 'https://docs.demo.example/';
+      s.role = 'authenticated-admin';
+      delete s.pin; delete s.signIn; delete s.clerk;
+    });
+    assert.throws(() => checkRunEligibility(authRoleRun, { publicTargetsFile: pubFile }), /\[public-signed-in\]/);
+
+    const missingRoleRun = makeRun('desktop', 40, 30, [{ id: 'p1', route: '/', h: 30 }], (s) => {
+      s.target = 'docs-demo';
+      s.startUrl = 'https://docs.demo.example/';
+      delete s.role; delete s.pin; delete s.signIn; delete s.clerk;
+    });
+    assert.throws(() => checkRunEligibility(missingRoleRun, { publicTargetsFile: pubFile }), /\[public-signed-in\]/);
+
+    // Self-crawl run with invalid C6 mode or mismatched loopback port must be refused.
+    const makeSelf = (startUrl: string, inst: Record<string, unknown>) => {
+      const dir = makeRun('desktop', 40, 30, [{ id: 'a1', route: '/runs', h: 30 }], (s) => {
+        s.target = 'ariadne-ui';
+        s.startUrl = startUrl;
+        s.role = 'signed-out';
+        delete s.pin; delete s.signIn; delete s.clerk;
+      });
+      writeFileSync(join(dir, 'instance.json'), JSON.stringify({
+        schema: 1, data: 'fixture', mode: 'look', base_url: 'http://127.0.0.1:3310', port: 3310,
+        build_sha: 'a'.repeat(40), seed_id: seedId, content_sha256: 'b'.repeat(64),
+        ...inst,
+      }));
+      return dir;
+    };
+    assert.throws(() => checkRunEligibility(makeSelf('http://127.0.0.1:3310/runs', { mode: 'bogus-mode' }), { repoRoot: REPO }), /\[bad-instance-mode\]/);
+    assert.throws(() => checkRunEligibility(makeSelf('http://127.0.0.1:4173/runs', { base_url: 'http://127.0.0.1:3310', port: 3310 }), { repoRoot: REPO }), /\[instance-origin-mismatch\]/);
+    assert.equal(checkRunEligibility(makeSelf('http://127.0.0.1:3310/runs', { mode: 'look', base_url: 'http://127.0.0.1:3310', port: 3310 }), { repoRoot: REPO }).eligibility, 'ariadne-ui');
+  });
+
+  test('[review F3] decision-32 no-call story labels (triage-and-judge etc.) are refused in every mode before reservation and key resolution', async () => {
+    const calls = resolverCalls();
+    const lines = ledger().length;
+    clearProbes();
+    assert.ok(NO_CALL_STORIES.includes('triage-and-judge'));
+
+    // Reviewer probe: set mode with --story triage-and-judge must be refused in parseJudgeArgs.
+    const setArgv = [
+      '--set', SET, '--personas', `${PERSONA_D},${PERSONA_P}`, '--simman', WT, '--rubric', RUBRIC,
+      '--provider', 'google', '--key-ref', 'stand-in', '--story', 'triage-and-judge', '--session', 'no-call-set', '--out', OUT,
+    ];
+    assert.throws(() => parseJudgeArgs(setArgv), (e: Error) => e instanceof Refusal && /\[no-call-story\]/.test(e.message));
+    assert.throws(() => parseJudgeArgs(['--list-models', '--provider', 'google', '--key-ref', 'stand-in', '--story', 'triage-and-judge', '--session', 'x', '--out', OUT]), /\[no-call-story\]/);
+
+    for (const story of NO_CALL_STORIES) {
+      assert.throws(() => parseJudgeArgs(setArgv.map((arg) => arg === 'triage-and-judge' ? story : arg)), /no-call-story/);
+      assert.throws(() => parseSmokeArgs(['--story', story, '--mode', 'look', '--scenario', SET, '--simman', WT, '--candidate', 'a'.repeat(40), '--out', OUT, '--device', 'desktop']), /no-call-story/);
+    }
+
+    // Direct programmatic runJudgeSession and runListModels also refuse BEFORE reservation or key resolution.
+    const validSetParams = parseJudgeArgs(setArgv.map((x) => (x === 'triage-and-judge' ? 'calibration-run' : x)));
+    const forcedNoCall = { ...validSetParams, story: 'triage-and-judge' };
+    const rSess = await runJudgeSession(forcedNoCall, {
+      repoRoot: R, ledger: { host: LEDGER, repoRoot: R }, sandboxRoot: join(BASE, 'sandbox'),
+      simmanRoot: SIMMAN, scratchRoot: SCRATCH, resolver: () => ({ argv: [RESOLVER], env: { PATH: '/usr/bin:/bin' } }),
+      childPath: '/usr/bin:/bin', playwrightBrowsers: undefined, say: () => {}, sandboxScript: '/bin/false', prlimit: '/usr/bin/prlimit',
+    });
+    assert.equal(rSess.code, EXIT.refused);
+    assert.equal(rSess.record.stop_rule, 'no-call-story');
+    nothingHappened(calls, lines);
+
+    const listParams = {
+      ...parseJudgeArgs(['--list-models', '--provider', 'google', '--key-ref', 'stand-in', '--story', 'calibration-run', '--session', 'x', '--out', OUT]),
+      story: 'triage-and-judge',
+    };
+    const rList = await runListModels(listParams, {
+      repoRoot: R, ledger: { host: LEDGER, repoRoot: R }, sandboxRoot: join(BASE, 'sandbox'),
+      simmanRoot: SIMMAN, scratchRoot: SCRATCH, resolver: () => ({ argv: [RESOLVER], env: { PATH: '/usr/bin:/bin' } }),
+      childPath: '/usr/bin:/bin', playwrightBrowsers: undefined, say: () => {}, sandboxScript: '/bin/false', prlimit: '/usr/bin/prlimit',
+    });
+    assert.equal(rList.code, EXIT.refused);
+    nothingHappened(calls, lines);
+
+    // Ledger defense in depth: reserve, settle, settleSplit all refuse no-call stories.
+    assert.throws(
+      () => reserve({ host: LEDGER, repoRoot: R }, { story: 'triage-and-judge', kind: 'calibration', provider: 'google', model: 'gemini-4-hydrogen', calls: 1 }),
+      (e: Error) => e instanceof LedgerError && e.rule === 'no-call-story',
+    );
+    assert.throws(
+      () => settle({ host: LEDGER, repoRoot: R }, 's-nc', { story: 'triage-and-judge', kind: 'calibration', provider: 'google', model: 'gemini-4-hydrogen', calls: 0, input_tokens: 0, output_tokens: 0, estimated: false, usd: 0 }),
+      (e: Error) => e instanceof LedgerError && e.rule === 'no-call-story',
+    );
+    assert.throws(
+      () => settleSplit({ host: LEDGER, repoRoot: R }, 's-nc', { story: 'triage-and-judge', kind: 'calibration', provider: 'google', model: 'gemini-4-hydrogen', calls: 0, input_tokens: 0, output_tokens: 0, estimated: false, usd: 0 }, 0),
+      (e: Error) => e instanceof LedgerError && e.rule === 'no-call-story',
+    );
+    nothingHappened(calls, lines);
+  });
+
+  test('[review F4] Q3 refuses synthetic Anthropic key in finding text and flayr-judge select refuses synthetic cookie header before writing', async () => {
+    // 1. Q3 buildJudgedFile refuses synthetic Anthropic key
+    const { list: l0 } = readTileList(LIST);
+    const firstRun = checkRuns([l0.runs[0]!.dir])[0]!;
+    const badReport = new Map<string, Record<string, unknown>>([
+      [`tile-${l0.tiles[0]!.id}.json`, {
+        cells: [{ criterion: 'cleanliness', median: 4, range: [4, 4], status: 'scored' }],
+        findings: [{ ask: 1, criterion: 'cleanliness', severity: 'major', region: 'top', text: 'leaked sk-ant-api03-FakeSynthAnthropicKey1234567890' }],
+        counted_findings: [{ criterion: 'cleanliness', severity: 'major', asks: [1] }],
+      }],
+    ]);
+    assert.throws(() => buildJudgedFile({
+      run: firstRun, runRecord: l0.runs[0]!, tiles: l0.tiles, unjudged: l0.unjudged,
+      overlay: readOverlay(OVERLAY, rubricCriteria(RUBRIC)), rubricCriteria: rubricCriteria(RUBRIC),
+      sessionId: 'f4-sec', story: FLAYR_STORY, provider: 'google', model: 'gemini-4-hydrogen',
+      reportedModel: 'gemini-4-hydrogen', settingsSha256: 'a'.repeat(64), overlaySha256: 'b'.repeat(64),
+      simmanSha: 'c'.repeat(40), judgedAt: '2026-12-05T00:00:00Z', spendUsd: 0.05, reportsByName: badReport,
+    }), /sec-refused|Anthropic/i);
+
+    // 2. flayr-judge select refuses a tile list holding a synthetic Cookie header and writes nothing
+    const dirtyList = forge((l) => { l.tiles[0]!.note = 'Cookie: session=synthetic_cookie_val'; });
+    const outSel = join(dirname(dirtyList), 'tile-list.first-tile.json');
+    const outLines: string[] = [];
+    const code = await flayrMain(['select', '--tile-list', dirtyList, '--option', 'first-tile'], fdeps(LEDGER, outLines));
+    assert.equal(code, EXIT.refused);
+    assert.match(outLines.join('\n'), /\[sec-refused\]/);
+    assert.equal(existsSync(outSel), false, 'select must not write a tile list that fails secret scanning');
+  });
+
+  test('[review F5] Q4 triage is required in tile mode and every tile must match exact asked criteria and flags (no full-rubric fallback)', () => {
+    // Missing --triage refused in parseJudgeArgs and tileJobs
+    assert.throws(() => parseJudgeArgs(tileArgs({ '--triage': null })), /--triage is required in tiles mode/);
+    const pNoTri = { ...parseJudgeArgs(tileArgs()), triage: null };
+    assert.throws(() => tileJobs(pNoTri, jobsDeps()), /\[triage-required\]/);
+
+    // Tile list without triage_sha256 refused
+    const noSha = forge((l) => { delete l.triage_sha256; });
+    assert.throws(() => jobsFor({ '--tiles': noSha, '--gate': gateFor(noSha) }), /\[triage-required\]/);
+
+    // Tile missing asked criteria refused (never falls back to full overlay rubric)
+    const noAsked = forge((l) => { delete l.tiles[0]!.asked; });
+    assert.throws(() => jobsFor({ '--tiles': noAsked, '--gate': gateFor(noAsked) }), /\[missing-tile-criteria\]/);
+
+    // Tile with extra criterion not listed in Q4 (e.g. readability on unflagged tile) refused
+    const extraCrit = forge((l) => { l.tiles[0]!.asked = ['findability', 'cleanliness', 'readability']; });
+    assert.throws(() => jobsFor({ '--tiles': extraCrit, '--gate': gateFor(extraCrit) }), /\[criterion-not-in-triage\]/);
+
+    const fewerCriteria = forge((l) => { l.tiles[0]!.asked = ['cleanliness']; });
+    assert.throws(() => jobsFor({ '--tiles': fewerCriteria, '--gate': gateFor(fewerCriteria) }), /criterion-not-in-triage/);
+    const missingTile = forge((l) => { l.tiles.pop(); });
+    assert.throws(() => jobsFor({ '--tiles': missingTile, '--gate': gateFor(missingTile) }), /omits a tile/);
+    const reduced = forge((l) => {
+      l.selected = { option: 'first-tile', from_sha256: LIST_SHA };
+      l.tiles = selectTiles(l.tiles, l.selected.option);
+    });
+    assert.equal(jobsFor({ '--tiles': reduced, '--gate': gateFor(reduced) }).tiles.listObj.tiles.length, 3);
+
+    // Tile with spoofed triage_flags refused
+    const badFlags = forge((l) => { l.tiles[0]!.triage_flags = ['overlap']; });
+    assert.throws(() => jobsFor({ '--tiles': badFlags, '--gate': gateFor(badFlags) }), /\[criterion-not-in-triage\]/);
+  });
+
+  test('[review F6] confirmed overlays map real crawler viewport names and every persona passes pinned SimMan parsePersona', async () => {
+    const rubric = join(REPO, 'scenarios', 'ui-quality', 'rubric.yaml');
+    const criteria = rubricCriteria(rubric);
+    const ariadneOv = readOverlay(join(REPO, 'scenarios', 'ui-quality', 'overlays', 'ariadne-ui.yaml'), criteria);
+    // Crawl viewports from src/config.ts DEFAULT_VIEWPORTS: desktop, tablet, mobile
+    const crawlNames = Object.keys(DEFAULT_VIEWPORTS);
+    assert.ok(crawlNames.includes('desktop') && crawlNames.includes('mobile') && crawlNames.includes('tablet'));
+    assert.ok(ariadneOv.personas.desktop, 'ariadne-ui.yaml must map desktop');
+    assert.ok(ariadneOv.personas.mobile, 'ariadne-ui.yaml must map mobile (emitted by DEFAULT_VIEWPORTS)');
+    assert.equal(ariadneOv.not_judged_members.tablet, 'no calibrated persona at tablet');
+
+    // readOverlay rejects invalid SimMan knowledge value ("first-visit") and bad device string
+    const badKnowledge = join(BASE, `f6-bad-know-${randomBytes(4).toString('hex')}.yaml`);
+    writeFileSync(badKnowledge, OVERLAY_TEXT('confirmed').replace('knowledge: returning', 'knowledge: first-visit'));
+    assert.throws(() => readOverlay(badKnowledge, criteria), /knowledge must be new or returning/);
+
+    // Validate EVERY persona in ALL THREE committed overlays directly against pinned SimMan parsePersona (when pinned worktree exists)
+    const simmanJudge = '/pantheon/code/worktrees/simman/integration-judge/engine/judge.mjs';
+    if (existsSync(simmanJudge)) {
+      assert.equal(git(dirname(simmanJudge), ['rev-parse', 'HEAD']), readFileSync(join(REPO, 'scenarios/ui-quality/simman.pin'), 'utf8').trim());
+      const { parsePersona } = await import(pathToFileURL(simmanJudge).href);
+      for (const rel of [
+        'scenarios/ui-quality/flayr-rubric-overlay.yaml',
+        'scenarios/ui-quality/overlays/ariadne-ui.yaml',
+        'scenarios/ui-quality/overlays/public-template.yaml',
+      ]) {
+        const ov = readOverlay(join(REPO, rel), criteria);
+        for (const [member, persona] of Object.entries(ov.personas)) {
+          const parsed = parsePersona(JSON.parse(personaText(persona)));
+          assert.equal(parsed.id, persona.id, `${rel} persona ${member} valid in SimMan`);
+          assert.ok(parsed.knowledge === 'new' || parsed.knowledge === 'returning', `${rel} persona ${member} knowledge`);
+        }
+      }
+    }
+  });
+
+  test('[review F7] Q3 SEC refusal, multi-member write failure, and recal failure never leave exit 0 session.json or partial judged.json', async () => {
+    const { list: l0 } = readTileList(LIST);
+    const runDirs = l0.runs.map((x) => x.dir);
+    for (const rd of runDirs) rmSync(join(rd, 'judged.json'), { force: true });
+
+    // (a) Q3 SEC refusal (synthetic Anthropic key emitted by fake judge): session exits non-zero, session.json records non-zero exit, ZERO judged.json written.
+    clearProbes();
+    setControl({
+      scores: CAUGHT,
+      counted: { 'desktop-s1-0.png': 'major' },
+      finding_text: { 'desktop-s1-0.png': 'leaked sk-ant-api03-FakeSynthAnthropicKey9876543210' },
+    });
+    const rSec = await session(tileArgs({ '--gate': gateFor(LIST), '--session': 'f7-sec-fail' }));
+    assert.equal(rSec.r.status, EXIT.failed, rSec.r.stderr);
+    const recSec = record(rSec.dir);
+    assert.equal(recSec.exit, EXIT.failed, 'session.json must record non-zero exit on Q3 SEC refusal');
+    assert.equal(recSec.stop_rule, 'sec-refused');
+    assert.ok(recSec.stopped, 'session.json must record stopped on Q3 SEC refusal');
+    assert.equal(existsSync(join(rSec.dir, 'recal.json')), false);
+    for (const rd of runDirs) assert.equal(existsSync(join(rd, 'judged.json')), false, `no judged.json in ${rd}`);
+
+    // A later member cannot receive Q3. Even a privileged test process cannot replace a directory with a file.
+    newLedger();
+    clearProbes();
+    setControl({ scores: CAUGHT });
+    const obstruction = join(runDirs[1]!, 'judged.json');
+    mkdirSync(obstruction);
+    try {
+      const failed = await session(tileArgs({ '--gate': gateFor(LIST), '--session': 'f7-write-fail' }));
+      assert.notEqual(failed.r.status, EXIT.ok);
+      assert.equal(record(failed.dir).stop_rule, 'invalid-judged-file');
+      assert.notEqual(record(failed.dir).exit, EXIT.ok);
+      assert.equal(existsSync(join(runDirs[0]!, 'judged.json')), false);
+      assert.deepEqual(readdirSync(obstruction), []);
+    } finally {
+      rmSync(obstruction, { recursive: true });
+    }
+
+    // Fail the final publication after the member renames. Restore an old Q3 and remove the newly added one.
+    newLedger();
+    clearProbes();
+    const oldQ3 = join(runDirs[0]!, 'judged.json');
+    writeFileSync(oldQ3, 'previous judgment');
+    setControl({ scores: CAUGHT, block_recal_publish: 'mobile-m1-0.png' });
+    const blocked = await session(tileArgs({ '--gate': gateFor(LIST), '--session': 'f7-publish-fail' }));
+    assert.notEqual(blocked.r.status, EXIT.ok);
+    assert.notEqual(record(blocked.dir).exit, EXIT.ok);
+    assert.equal(readFileSync(oldQ3, 'utf8'), 'previous judgment');
+    assert.equal(existsSync(join(runDirs[1]!, 'judged.json')), false);
+    rmSync(oldQ3);
+
+    // (c) Recal failure before Q3 publication: reference.json becomes invalid after tileDriftCheck so recalMain exits non-zero.
+    // Session must exit EXIT_RECAL (12), rewrite session.json atomically with exit 12 + stopped, leave no recal.json, and publish ZERO judged.json.
+    newLedger();
+    clearProbes();
+    const refPath = join(R, REFERENCE_REL);
+    const refOrig = readFileSync(refPath, 'utf8');
+    try {
+      setControl({ scores: CAUGHT, corrupt_on: 'mobile-m1-0.png', corrupt_file: refPath });
+      const rRecal = await session(tileArgs({ '--gate': gateFor(LIST), '--session': 'f7-recal-fail' }));
+      assert.equal(rRecal.r.status, EXIT_RECAL, rRecal.r.stderr);
+      const recRecal = record(rRecal.dir);
+      assert.equal(recRecal.exit, EXIT_RECAL, 'session.json must record EXIT_RECAL after recal failure');
+      assert.match(rRecal.r.stderr, /calibration-table --recal: [^\n]+no result written/, 'the reason of the failed recal is printed');
+      assert.ok(recRecal.stopped, 'session.json must record stopped after recal failure');
+      assert.equal(existsSync(join(rRecal.dir, 'recal.json')), false, 'recal.json must not remain on recal failure');
+      for (const rd of runDirs) assert.equal(existsSync(join(rd, 'judged.json')), false, `no judged.json in ${rd} when recal fails`);
+    } finally {
+      writeFileSync(refPath, refOrig);
+    }
+  });
+
+  test('[review F9] flayr-judge report refuses non-flayr / signed-out / ariadne-ui tile sessions and writes nothing', () => {
+    const pubList = forge((l) => {
+      l.eligibility = 'signed-out';
+      l.target = 'docs-demo';
+      l.pin = null;
+      l.pin_record = null;
+      for (const r of l.runs) {
+        r.eligibility = 'signed-out';
+        r.target = 'docs-demo';
+      }
+    });
+    const fakeSessDir = join(SCRATCH, `f9-pub-sess-${randomBytes(4).toString('hex')}`);
+    mkdirSync(fakeSessDir, { recursive: true });
+    writeFileSync(join(fakeSessDir, 'session.json'), JSON.stringify({
+      schema: 1, session_id: 'pub-s1', story: 'e2e-public-sample', mode: 'tiles', kind: 'tiles', exit: 0,
+      reports: [], report_sha256: {},
+      tiles: { list_sha256: sha(readFileSync(pubList)), overlay_sha256: sha(readFileSync(OVERLAY)), resumed_from: null },
+    }));
+    const prep = join(BASE, 'f9-prep.md');
+    writeFileSync(prep, 'prep note\n');
+    const docsOut = join(SCRATCH, `f9-docs-${randomBytes(4).toString('hex')}`);
+    assert.throws(
+      () => writeReport({ session: fakeSessDir, tileList: pubList, fullList: null, prep, docs: docsOut, date: '2026-12-05' }, fdeps(LEDGER)),
+      (e: Error) => e instanceof Refusal && /\[wrong-target\]/.test(e.message),
+    );
+    assert.equal(existsSync(docsOut), false, 'writeReport must not create docs output for non-flayr session');
+  });
+
+  test('[review F10] makeTileList refuses overlapping input run and output/temp folders BEFORE creating any file or directory', () => {
+    const dir = makeRun('desktop', 40, 30, [{ id: 'a1', route: '/home', h: 30 }]);
+    const before = folderHashes(dir);
+    // Reviewer probe: --out nested beneath input run dir must refuse [out-overlaps-run] before mkdirSync.
+    const nestedOut = join(dir, 'nested-tiles');
+    assert.throws(
+      () => makeTileList({ runs: [dir], cap: 3, minLast: 0.25, out: nestedOut, root: BASE }, tileDeps(join(SCRATCH, 'f10-tmp'))),
+      (e: Error) => e instanceof Refusal && /\[out-overlaps-run\]/.test(e.message),
+    );
+    assert.equal(existsSync(nestedOut), false, 'nested output folder must never be created inside run dir');
+    assert.deepEqual(folderHashes(dir), before, 'input run folder must remain byte-for-byte untouched');
+
+    // Same for temp dir overlapping input run dir.
+    const alias = join(SCRATCH, 'f10-run-alias');
+    symlinkSync(dir, alias);
+    const viaAlias = join(alias, 'absent', 'nested');
+    assert.throws(() => makeTileList({ runs: [dir], cap: 3, minLast: 0.25, out: viaAlias, root: SCRATCH }, tileDeps(join(SCRATCH, 'f10-tmp'))), /out-overlaps-run/);
+    assert.equal(existsSync(join(dir, 'absent')), false);
+
+    const nestedTmp = join(dir, 'nested-tmp');
+    assert.throws(
+      () => makeTileList({ runs: [dir], cap: 3, minLast: 0.25, out: join(SCRATCH, `f10-out-${randomBytes(4).toString('hex')}`) }, tileDeps(nestedTmp)),
+      (e: Error) => e instanceof Refusal && /\[tmp-overlaps-run\]/.test(e.message),
+    );
+    assert.equal(existsSync(nestedTmp), false, 'nested temp folder must never be created inside run dir');
+    assert.deepEqual(folderHashes(dir), before, 'input run folder must remain byte-for-byte untouched');
+
+    // `ariadne check --triage` writes through writeTriageFile: the same refusal, directly and through a link.
+    for (const out of [join(dir, 'triage-out'), join(alias, 'triage-out')]) {
+      assert.throws(() => writeTriageFile(out, '{}\n', { root: BASE, inputs: [dir] }), /overlaps the input folder/);
+    }
+    assert.deepEqual(folderHashes(dir), before, 'the triage writer creates nothing in the run folder');
+
+    // Tile mode: a session --out inside one of the list's runs is refused before verifyTiles makes anything there.
+    const runDir = readTileList(LIST).list.runs[0]!.dir;
+    const runBefore = readdirSync(runDir).sort();
+    assert.throws(
+      () => tileJobs(parseJudgeArgs(tileArgs({ '--out': join(runDir, 'session-out') })), { ...jobsDeps(), scratchRoot: BASE }),
+      /\[out-overlaps-run\]/,
+    );
+    assert.deepEqual(readdirSync(runDir).sort(), runBefore);
   });
 });

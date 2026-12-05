@@ -1,7 +1,7 @@
 import { describe, test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { deflateSync } from 'node:zlib';
@@ -14,6 +14,8 @@ import {
   triageCaptureIndex,
   parseTriageFile,
   assertNoSecrets,
+  TriageError,
+  TriageSecError,
 } from '../src/quality/triage.ts';
 import { checkCommand } from '../src/quality/cli.ts';
 
@@ -299,6 +301,16 @@ describe('triage-and-judge [AC1, AC3, AC12]: crawl form, determinism, config-onl
     assert.equal(existsSync(join(out, 'triage.json')), false);
   });
 
+  test('[review F10] check --triage refuses an --out beneath an input folder and creates nothing there', () => {
+    const dir = makeSyntheticRun({ dirName: 'f10-triage-run', states: [{ id: 's1', route: '/', shot: { w: 100, h: 100, seed: 1 } }], findings: [] });
+    const before = readdirSync(dir).sort();
+    assert.equal(checkCommand(['--triage', dir, '--out', join(dir, 'triage-out')]), 1);
+    assert.deepEqual(readdirSync(dir).sort(), before);
+    const out = join(TMP, 'f10-triage-ok');
+    assert.equal(checkCommand(['--triage', dir, '--out', out]), 0, 'the same run triages into a folder apart from it');
+    assert.equal(existsSync(join(out, 'triage.json')), true);
+  });
+
   test('[AC3] r, min, seed come only from triage.yaml: CLI refuses --r/--min/--seed and env vars have no effect', () => {
     const cfg = readTriageConfig(REPO);
     assert.equal(cfg.r, 0.1);
@@ -350,6 +362,37 @@ describe('triage-and-judge [AC1, AC3, AC12]: crawl form, determinism, config-onl
     assert.throws(() => assertNoSecrets('{"note":"__clerk_db_jwt"}', null, 'triage.json'), /cookie/i);
     assert.throws(() => assertNoSecrets('{"note":"hello alice+test"}', 'alice+test', 'triage.json'), /sign-in/i);
     assert.doesNotThrow(() => assertNoSecrets('{"note":"Need help? Cookie settings"}', null, 'triage.json'));
+    // [review F4] Provider token formats (Anthropic, OpenAI, GitHub, JWT) are refused.
+    assert.throws(() => assertNoSecrets('{"text":"sk-ant-api03-FakeSynthTokenValue1234567890"}', null, 'judged.json'), TriageSecError);
+    assert.throws(() => assertNoSecrets('{"text":"sk-proj-FakeSynthOpenAIToken1234567890"}', null, 'judged.json'), TriageSecError);
+    assert.throws(() => assertNoSecrets('{"text":"ghp_FakeSynthGitHubToken1234567890"}', null, 'judged.json'), TriageSecError);
+    assert.throws(() => assertNoSecrets('{"text":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"}', null, 'judged.json'), TriageSecError);
+  });
+
+  test('[review F11] sampled (random) states carrying a below-fold flag keep flagged later tiles in production triage', () => {
+    const dir = makeSyntheticRun({
+      dirName: 'f11-random-flagged',
+      vw: 100,
+      vh: 100,
+      states: [
+        { id: 's0', route: '/dash', shot: { w: 100, h: 200, seed: 11 } },
+        { id: 's1', route: '/dash', shot: { w: 100, h: 200, seed: 22 } },
+      ],
+      findings: [
+        // Same below-fold judge-confirms finding on both distinct states of the same route:
+        // s0 is representative (tiles [0, 1]); s1 has no fresh flag so it enters random sample (min=2) and must STILL get tiles [0, 1].
+        { state: 's0', path: '/dash', check: 'overlap', class: 'judge-confirms', severity: 'major', boxes: [{ x: 10, y: 120, width: 40, height: 20 }], tiles: [1], controls: ['btn:A', 'btn:B'] },
+        { state: 's1', path: '/dash', check: 'overlap', class: 'judge-confirms', severity: 'major', boxes: [{ x: 10, y: 120, width: 40, height: 20 }], tiles: [1], controls: ['btn:A', 'btn:B'] },
+      ],
+    });
+    const { member } = triageRunCrawl(dir, readTriageConfig(REPO));
+    const rep = member.judged.find((j) => j.state === 's0')!;
+    const sampled = member.judged.find((j) => j.state === 's1')!;
+    assert.equal(rep.reason, 'representative');
+    assert.equal(sampled.reason, 'random');
+    assert.deepEqual(rep.tiles.map((t) => t.index), [0, 1]);
+    assert.deepEqual(sampled.tiles.map((t) => t.index), [0, 1], 'sampled flagged state must also include its flagged below-fold tile');
+    assert.deepEqual(sampled.tiles[1]!.asked, ['readability']);
   });
 });
 
@@ -423,6 +466,12 @@ describe('triage-and-judge [AC2]: reproduction of research triage.mjs', () => {
     assert.equal(qTab.judged.reduce((a, j) => a + j.tiles.length, 0), 61);
     assert.equal(qMob.judged.length, 20);
     assert.equal(qMob.judged.reduce((a, j) => a + j.tiles.length, 0), 20);
+    for (const [member, states, ratio] of [[qDesk, 86, 0.7209], [qTab, 97, 0.6289], [qMob, 29, 0.6897]] as const) {
+      const allStates = member.judged.length + member.not_judged.length;
+      assert.equal(allStates, states);
+      const tiles = member.judged.reduce((count, row) => count + row.tiles.length, 0);
+      assert.equal(Number((tiles / allStates).toFixed(4)), ratio);
+    }
   });
 });
 
@@ -539,6 +588,31 @@ describe('triage-and-judge [AC4]: capture-index form & earlier-session preservat
     const retained = desk2.judged.find((j) => j.view === unsampled.view && j.page_state === unsampled.page_state);
     assert.ok(retained, 'earlier session key must be retained');
     assert.ok(retained.tiles[0]!.asked.includes('readability'), 'earlier criteria must be retained');
+
+    // [review F8] An --earlier key missing from the new capture index must be refused, not silently dropped.
+    const missingEarlierPath = join(TMP, 'earlier-missing.json');
+    writeFileSync(missingEarlierPath, JSON.stringify({
+      triage: {
+        judged: [
+          {
+            size: 'desktop',
+            view: 'deleted-view',
+            page_state: 'gone-state',
+            asked: ['hierarchy-density', 'cleanliness'],
+          },
+        ],
+      },
+    }));
+    assert.throws(
+      () => triageCaptureIndex({
+        indexFile: indexPath,
+        config: cfg,
+        knownFailuresDir: kfDir,
+        repoRoot: REPO,
+        earlierFile: missingEarlierPath,
+      }),
+      (e: unknown) => e instanceof TriageError && e.message.includes("desktop/deleted-view/gone-state"),
+    );
   });
 
   test('[AC4] selects 22 desktop and 22 phone images on host baseline capture index 4a8ab68 when present', (t) => {

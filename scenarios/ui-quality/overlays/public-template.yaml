@@ -19,7 +19,7 @@ personas:
     schema: 1
     id: public-desktop-visitor
     who: "A visitor evaluating a public web product at a desk"
-    knowledge: first-visit
+    knowledge: new
     goal: "Understand what the product offers, compare options, and read its public pages comfortably."
     tasks: {}
     size: desktop
@@ -30,7 +30,7 @@ personas:
     schema: 1
     id: public-mobile-visitor
     who: "A visitor browsing a public web product on a phone"
-    knowledge: first-visit
+    knowledge: new
     goal: "Understand what the product offers and read its public pages on a narrow screen."
     tasks: {}
     size: mobile

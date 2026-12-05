@@ -312,6 +312,21 @@ export const SUPERSEDED_STORIES: Readonly<Record<string, string>> = { 'flayr-jud
 export const isSuperseded = (story: string): boolean => Object.hasOwn(SUPERSEDED_STORIES, story);
 export const supersededWords = (story: string): string =>
   `story ${story} is superseded by ${SUPERSEDED_STORIES[story] ?? '?'} (planner decision 32): no line may be written under the old label; its one run belongs to ${SUPERSEDED_STORIES[story] ?? '?'}`;
+/** [triage-and-judge review F3] Stories that spend USD 0 under planner decision 32: no reservation, key or ledger line. */
+export const NO_CALL_STORIES: readonly string[] = [
+  'triage-and-judge',
+  'ledger-reservation-rule',
+  'check-stored-rules',
+  'check-live-rules',
+  'quality-facts-collector',
+  'viewer-findings',
+  'baseline-full-capture',
+  'roster-full-act-scenarios',
+  'code-calibration',
+];
+export const isNoCallStory = (story: string): boolean => NO_CALL_STORIES.includes(story);
+export const noCallWords = (story: string): string =>
+  `story ${story} makes no paid model calls (planner decision 32): no reservation, key resolution or ledger line is permitted under this story label`;
 
 /**
  * [ledger-reservation-rule] The one reservation rule of a judge session (planner decision 32, ruling 4):
@@ -368,6 +383,8 @@ export function reserve(paths: LedgerPaths, req: ReserveRequest, guard?: (lines:
   if (!isCount(req.calls) || req.calls < 1) throw new LedgerError('bad-line', 'a reservation needs a whole number of calls above 0');
   // [ledger-reservation-rule] A superseded one-run label reserves nothing, guarded or not.
   if (isSuperseded(req.story)) throw new LedgerError('one-run-superseded', supersededWords(req.story));
+  // [triage-and-judge review F3] A decision-32 no-call story reserves nothing in any mode.
+  if (isNoCallStory(req.story)) throw new LedgerError('no-call-story', noCallWords(req.story));
   // [R3-M1] One central rule: a one-run story is reserved only with its guard.
   if (ONE_RUN_STORIES.includes(req.story) && guard === undefined) throw new LedgerError('one-run-story', oneRunWords(req.story));
   checkPriceValid(req.model);
@@ -414,6 +431,7 @@ export function settle(paths: LedgerPaths, sessionId: string, m: Measured): Ledg
   };
   // [ledger-reservation-rule] A superseded one-run label settles nothing (it can have no reservation).
   if (isSuperseded(m.story)) throw new LedgerError('one-run-superseded', supersededWords(m.story));
+  if (isNoCallStory(m.story)) throw new LedgerError('no-call-story', noCallWords(m.story));
   return withLock(paths.host, () => {
     checkHost(paths.host);
     // [R3-M1] A one-run story's settlement only for a reservation of it (written under its guard).
@@ -441,6 +459,8 @@ export function settle(paths: LedgerPaths, sessionId: string, m: Measured): Ledg
  */
 export function settleSplit(paths: LedgerPaths, sessionId: string, measured: Measured, worstCalls: number): LedgerLine[] {
   const limits = readLimits(paths.repoRoot);
+  if (isSuperseded(measured.story)) throw new LedgerError('one-run-superseded', supersededWords(measured.story));
+  if (isNoCallStory(measured.story)) throw new LedgerError('no-call-story', noCallWords(measured.story));
   if (!isCount(worstCalls)) throw new LedgerError('bad-line', 'worst-case calls are a whole number');
   const mEstimated = measured.estimated || measured.usd === undefined;
   const ts = new Date().toISOString();
