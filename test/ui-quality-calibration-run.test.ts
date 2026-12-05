@@ -840,7 +840,10 @@ describe('calibration-run review round 2: findings A to F and the recalibration 
     const index = writeIndex();
     clearProbes();
     // Probe P2's image fails in session 1 only (the counter runs across both sessions).
-    setControl({ scores: CAUGHT, fail: { path: 'home/loaded/desktop/light/1.png', before: ENTRIES.length + 3 } });
+    // [ledger-reservation-rule] The failing image is the last one walked: a failed invocation is metered at its worst case
+    // (USD 1.20), more than this 10-image session's whole reservation (USD 0.835755), so any invocation after it would be
+    // refused by the self-stop (reservation-reached) before the session could end and count the failure.
+    setControl({ scores: CAUGHT, fail: { path: 'home/loaded/phone/light/0.png', before: ENTRIES.length + 3 } });
     const { r, dir, added } = await session(walkArgs(index));
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stderr, /unscored share 0\.100 is over 0\.05 \(1 cell\(s\) of failed images counted unscored\); the session is judged again from the start/);
@@ -851,7 +854,7 @@ describe('calibration-run review round 2: findings A to F and the recalibration 
     assert.equal(rec.exit, 0);
     assert.deepEqual(reportsIn(dir).sort(), [...ENTRIES.map((e) => `judge-${e.id}.json`), 'judge-0.json', 'judge-1.json', 'judge-2.json'].sort(), 'all three walked images are graded');
     // An image that fails every time: one re-judge, then a stop for unscored cells (exit 10), nothing kept.
-    setControl({ scores: CAUGHT, fail: { path: 'home/loaded/desktop/light/1.png' } });
+    setControl({ scores: CAUGHT, fail: { path: 'home/loaded/phone/light/0.png' } });
     const again = await session(walkArgs(index));
     assert.equal(again.r.status, EXIT.unscored, again.r.stderr);
     assert.deepEqual(reportsIn(again.dir), []);
@@ -864,7 +867,8 @@ describe('calibration-run review round 2: findings A to F and the recalibration 
     writeFileSync(SETTINGS, SETTINGS_TEXT.replace('rejudge_unscored_fraction: 0.05', 'rejudge_unscored_fraction: 0.5'));
     git(R, ['commit', '--quiet', '-am', 'settings: rejudge 0.5']);
     try {
-      setControl({ scores: CAUGHT, fail: { path: 'home/loaded/desktop/light/1.png' } });
+      // [ledger-reservation-rule] The last walked image fails (see the test above: nothing may follow the failure).
+      setControl({ scores: CAUGHT, fail: { path: 'home/loaded/phone/light/0.png' } });
       const { r, dir, added } = await session(walkArgs(index));
       assert.equal(r.status, EXIT.failed, r.stderr);
       assert.equal(added.filter((l) => l.phase === 'reserved').length, 1, 'no re-judge');

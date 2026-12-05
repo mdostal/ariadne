@@ -249,6 +249,23 @@ function ledgerAt(usd: number): string {
   writeFileSync(host, `${JSON.stringify({ schema: 1, ts: '2026-12-04T00:00:00.000Z', session_id: 'x', phase: 'settled', story: 'calibration-run', kind: 'calibration', provider: 'google', model: 'gemini-4-hydrogen', calls: 10, input_tokens: 2000, output_tokens: 300, usd, estimated: false })}\n`, { mode: 0o600 });
   return host;
 }
+/**
+ * [ledger-reservation-rule] Runs `fn` with the stand-in checkout's committed judge-settings.yaml at another measured cost
+ * per image, then commits it back. At the committed USD 0.055717 a session's reservation (12 x 1.5 x 0.055717 = USD 1.00)
+ * lies under its projection (USD 1.87), so "the reservation does not fit" (exit 13) can only be shown at a cost where the
+ * reservation passes the projection: at USD 1.00 the projection is USD 13.20 and the reservation USD 18.00.
+ */
+async function withCost<T>(cost: number, fn: () => T | Promise<T>): Promise<T> {
+  const text = readFileSync(SETTINGS, 'utf8');
+  writeFileSync(SETTINGS, text.replace('cost_per_image_usd: 0.055717', `cost_per_image_usd: ${cost}`));
+  commit(`settings: cost ${cost}`);
+  try {
+    return await fn();
+  } finally {
+    writeFileSync(SETTINGS, text);
+    commit('settings: back');
+  }
+}
 const fdeps = (host: string, lines: string[] = []): FlayrDeps => ({ repoRoot: R, ledger: { host, repoRoot: R }, now: () => new Date('2026-12-04T20:00:00Z'), say: (l) => lines.push(l) });
 
 const PERSONA_D = join(R, 'scenarios', 'ui-quality', 'personas', 'desk.yaml');
@@ -777,15 +794,15 @@ describe('flayr-judge-once: the projection, the stop for the owner and the gate'
     assert.match(text, /\| one-state-per-route \|/);
     assert.match(text, /\+asks-3 \|/);
     assert.match(text, /stopped: the plan total would pass USD 100/);
-    // At USD 90 the projection (USD 1.87) fits under the ceiling, but its worst-case reservation (12 x USD 1.20) does not.
+    // [ledger-reservation-rule] At USD 1.00 per image and a ledger of USD 84 the projection (USD 13.20) fits under the
+    // ceiling, but the reservation (12 x 1.5 x USD 1.00) does not (withCost says why the committed cost cannot show it).
     lines.length = 0;
-    const ninety = ledgerAt(90);
-    assert.equal(await flayrMain(['project', '--tile-list', LIST], fdeps(ninety, lines)), EXIT_RESERVATION);
+    const at84 = ledgerAt(84);
+    assert.equal(await withCost(1, () => flayrMain(['project', '--tile-list', LIST], fdeps(at84, lines))), EXIT_RESERVATION);
     text = lines.join('\n');
     assert.equal(EXIT_RESERVATION, 13);
     assert.match(text, /within the ceiling/);
-    assert.match(text, /stopped: the session must reserve its worst case up front, USD 14\.40, and the ledger at USD 90\.000000 leaves only USD 10\.00/);
-    assert.match(text, /checkpoint C2 \(calibration\.md 10\.5\)/);
+    assert.match(text, /stopped: the session must reserve up front images x 1\.5 x the measured cost per image \(planner decision 32\), USD 18\.00, and the ledger at USD 84\.000000 leaves only USD 16\.00/);
     lines.length = 0;
     assert.equal(await flayrMain(['project', '--tile-list', LIST], fdeps(LEDGER, lines)), EXIT.ok);
     text = lines.join('\n');
@@ -805,8 +822,9 @@ describe('flayr-judge-once: the projection, the stop for the owner and the gate'
     assert.throws(() => makeGate(LIST, { owner: 'o', saidAt: '2026-12-04', wording: 'yes', option: 'first-tile', recordedBy: 'x' }, deps), /\[gate-other-option\]/);
     assert.throws(() => makeGate(LIST, { owner: 'o', saidAt: 'today', wording: 'yes', option: 'all', recordedBy: 'x' }, deps), /said_at date/);
     assert.throws(() => makeGate(LIST, { owner: 'o', saidAt: '2026-12-04', wording: ' ', option: 'all', recordedBy: 'x' }, deps), /no wording/);
-    assert.throws(() => makeGate(LIST, { owner: 'o', saidAt: '2026-12-04', wording: 'yes', option: 'all', recordedBy: 'x' }, fdeps(ledgerAt(90))),
-      (e: Error) => e instanceof Refusal && e.code === EXIT_RESERVATION && /\[reservation-does-not-fit\]: no yes can be recorded for this list: .*checkpoint C2 \(calibration\.md 10\.5\)/.test(e.message));
+    // [ledger-reservation-rule] At USD 1.00 per image and USD 84 (see withCost).
+    await withCost(1, () => assert.throws(() => makeGate(LIST, { owner: 'o', saidAt: '2026-12-04', wording: 'yes', option: 'all', recordedBy: 'x' }, fdeps(ledgerAt(84))),
+      (e: Error) => e instanceof Refusal && e.code === EXIT_RESERVATION && /\[reservation-does-not-fit\]: no yes can be recorded for this list: .*planner decision 32/.test(e.message)));
     const want = { listSha: LIST_SHA, tiles: 5, overlaySha: sha(readFileSync(OVERLAY)), repoRoot: R };
     assert.throws(() => checkGate(null, want), /\[no-owner-gate\]/);
     assert.throws(() => checkGate(gateFor(LIST, { tile_list_sha256: 'e'.repeat(64) }), want), /\[gate-other-list\]/);
@@ -957,21 +975,21 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
   });
 
   test('[review m1] a reservation that does not fit is refused before the key, naming the rule and checkpoint C2', async () => {
-    const ninety = ledgerAt(90);
+    // [ledger-reservation-rule] 12 images now reserve USD 1.00: a ledger at USD 99.50 leaves too little.
+    const ninety = ledgerAt(99.5);
     const calls = resolverCalls();
     clearProbes();
     const r = await runner(tileArgs({ '--gate': gateFor(LIST) }), ninety);
     assert.equal(r.status, EXIT.refused, r.stderr);
-    assert.match(r.stderr, /refused \[reservation-does-not-fit\]: this run must reserve its worst case up front: USD 14\.40 for 12 invocations/);
-    assert.match(r.stderr, /checkpoint C2 \(calibration\.md 10\.5\)/);
+    assert.match(r.stderr, /refused \[reservation-does-not-fit\]: this run must reserve up front: USD 1\.00 for 12 invocations \(12 images x 1\.5 x USD 0\.055717, the measured cost per image at 5 asks; planner decision 32/);
     assert.equal(ledgerOf(ninety).length, 1);
     assert.equal(resolverCalls(), calls);
     assert.deepEqual(probes(), []);
-    // The flayr-judge.ts session command stops before it (exit 13).
+    // The flayr-judge.ts session command stops before it (exit 13), at USD 1.00 per image and USD 84 (see withCost).
     const lines: string[] = [];
-    const code = await flayrMain(['session', '--tile-list', LIST, '--gate', GATE, '--simman', WT, '--key-ref', 'stand-in', '--session', 'x', '--out', OUT], fdeps(ninety, lines));
+    const code = await withCost(1, () => flayrMain(['session', '--tile-list', LIST, '--gate', GATE, '--simman', WT, '--key-ref', 'stand-in', '--session', 'x', '--out', OUT], fdeps(ledgerAt(84), lines)));
     assert.equal(code, EXIT_RESERVATION);
-    assert.match(lines.join('\n'), /stopped before any call: the session must reserve its worst case up front/);
+    assert.match(lines.join('\n'), /stopped before any call: the session must reserve up front images x 1\.5 x the measured cost per image/);
   });
 
   test('a tile session: the set first, then every tile as its member\'s persona; no route or URL reaches the child; kind tiles; one reservation; the gate marked used', async () => {
@@ -1494,7 +1512,14 @@ describe('flayr-judge-once: [R2-M1] the ledger is the authority; the markers are
     clearProbes();
     // About USD 0.536 per invocation: after four the next worst case (USD 1.20) would pass USD 1.87 + USD 1.20.
     setControl({ scores: CAUGHT, input_per_ask: 70_000 });
-    const a = await session(tileArgs({ '--gate': gateFor(LIST) }));
+    const gate = gateFor(LIST);
+    // [ledger-reservation-rule] A fresh run of 12 images reserves USD 1.00 and, at this price, stops itself after two
+    // invocations (reservation-reached), before the spend stop can. The spend stop bounds the chain: the resume meets it.
+    const first = await session(tileArgs({ '--gate': gate }));
+    assert.equal(first.r.status, EXIT.failed, first.r.stderr);
+    assert.equal(record(first.dir).stop_rule, 'reservation-reached');
+    assert.equal(probes().length, 2);
+    const a = await session(tileArgs({ '--gate': gate }, ['--resume', first.dir]));
     assert.equal(a.r.status, EXIT.failed, a.r.stderr);
     assert.match(a.r.stderr, /refused \[spend-stop\]: the chain has spent USD 2\.14\d+; the next invocation could take it to USD 3\.34\d+, past the USD 3\.07 the owner agreed to/);
     assert.equal(probes().length, 4, 'four invocations, then the stop');
