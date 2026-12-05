@@ -1,5 +1,6 @@
-// Quality checks for the guide client's built-in card (src/guide-client/guide.js), view guide-card: the
-// Stop control's hit area and focus style, the card inside the viewport at 390 and 320 wide, no
+// Quality checks for the guide client's built-in card (src/guide-client/guide.js), view guide-card:
+// checks 2 and 3 inside the card (the same checks as on the route views, at the sizes the scorecard's
+// gate asks for; see test/size-checks.ts), the Stop control's focus style, the card inside the viewport at 390 and 320 wide, no
 // transition under reduced motion, and an axe scan of the card. The card is shown on a small host page
 // that has the controls guideGraph (test/guide-helpers.ts) recorded on its home screen, served on
 // 127.0.0.1 with the client bundle the guide server serves; the walk comes from ask(), so no crawl and
@@ -16,24 +17,28 @@ import { ask, clientBundle } from '../src/guide-server.ts';
 import type { RouteAnswer } from '../src/guide.ts';
 import { guideConfig, guideGraph } from './guide-helpers.ts';
 import { KnownFailures, type CheckRun, type Outcome, type Scheme, type SizeId } from './known-failures.ts';
+import { probe } from '../ui/e2e/mobile/geometry-probe.ts';
+import { c9, contextSize, gateSizeChecks, runSizeCheck, sizeCheckSizes } from './size-checks.ts';
 
-/** C9 `target_min_px`: the smallest hit area, in CSS pixels, each way. */
-const TARGET_MIN_PX = 44;
 /** WCAG 2.1 AA and WCAG 2.2 AA (AA includes level A); the same tags as the viewer's scans. */
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
-/** C15 sizes used here. */
-const SIZES = {
-  phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
-  reflow: { viewport: { width: 320, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
-} as const satisfies Partial<Record<SizeId, unknown>>;
-type Size = keyof typeof SIZES;
+/** Where the card must lie inside the viewport (criterion 5: 390 and 320 wide). */
+const CARD_WIDTH_SIZES: readonly SizeId[] = ['phone', 'reflow'];
 const VIEW = 'guide-card';
+/** The built-in card: checks 2 and 3 measure inside it, not the host page around it. */
+const CARD = '[data-ariadne-guide=card]';
 
 /**
  * The home screen of guideGraph: its nav links and the two buttons it recorded. `/reset` serves the
  * same page with a common host-page reset, `:focus { outline: none }`, so the card cannot lean on the
  * browser's default focus ring.
+ *
+ * This page stands in for the sandbox's guide host page (the fixture app's home, which
+ * sandbox-viewer-guide serves at guide_host_url) and mirrors it, including the device-width viewport meta
+ * the sandbox adds when the page has none (commit 4a8ab68, planner decision 28 point 3): without it a
+ * touch browser lays the page out 980px wide and draws the card at 0.4 scale. guide-fixes keeps the two
+ * aligned: a change to the sandbox host page that moves the card belongs here too.
  */
 const hostPage = (head = '') => `<!doctype html>
 <html lang="en">
@@ -113,8 +118,8 @@ after(async () => {
  * `reset`, the host page removes focus outlines. Fails on any page error and on any request that would
  * leave this host: only file:, data:, blob: and http://127.0.0.1 are let through.
  */
-async function withCard(size: Size, opts: { scheme?: Scheme; reducedMotion?: 'reduce'; lost?: boolean; reset?: boolean }, fn: (page: Page) => Promise<void>): Promise<void> {
-  const ctx: BrowserContext = await browser.newContext({ ...SIZES[size], colorScheme: opts.scheme ?? 'light', reducedMotion: opts.reducedMotion ?? 'no-preference' });
+async function withCard(size: SizeId, opts: { scheme?: Scheme; reducedMotion?: 'reduce'; lost?: boolean; reset?: boolean }, fn: (page: Page) => Promise<void>): Promise<void> {
+  const ctx: BrowserContext = await browser.newContext({ ...contextSize(size), colorScheme: opts.scheme ?? 'light', reducedMotion: opts.reducedMotion ?? 'no-preference' });
   try {
     const blocked: string[] = [];
     await ctx.route(() => true, (route) => {
@@ -168,14 +173,62 @@ function note(t: { diagnostic: (m: string) => void }, out: Outcome): void {
   if (out.status === 'expected-failure') t.diagnostic(`expected failure, ${relative(process.cwd(), out.file)}: ${out.message.replace(/\s*\n\s*/g, '; ').slice(0, 400)}`);
 }
 
-checkTest(`guide-card: check 2, the Stop control is at least ${TARGET_MIN_PX}x${TARGET_MIN_PX} at phone`, [{ view: VIEW, check: 'check-2', size: 'phone', scheme: null }], async (t) => {
-  await withCard('phone', {}, async (page) => {
-    const b = await stop(page).boundingBox();
-    assert.ok(b, 'the Stop control is on screen');
-    note(t, await known.run({ view: VIEW, check: 'check-2', size: 'phone', scheme: null }, () => {
-      assert.ok(b.width >= TARGET_MIN_PX && b.height >= TARGET_MIN_PX, `Stop is ${Math.round(b.width * 10) / 10}x${Math.round(b.height * 10) / 10}, under ${TARGET_MIN_PX}x${TARGET_MIN_PX}`);
-    }));
+for (const size of sizeCheckSizes(VIEW, 2)) {
+  const run = { view: VIEW, check: 'check-2', size, scheme: null } as const;
+  checkTest(`guide-card: check 2, the card's controls (Stop) at least ${c9('target_min_px')}px and ${c9('target_gap_px')}px apart at ${size}`, [run], async (t) => {
+    await withCard(size, {}, async (page) => {
+      const b = await stop(page).boundingBox();
+      assert.ok(b, 'the Stop control is on screen');
+      t.diagnostic(`Stop at ${size}: ${Math.round(b.width * 10) / 10}x${Math.round(b.height * 10) / 10}`);
+      const res = await runSizeCheck(t, page, VIEW, 2, size, CARD);
+      if (!res) return;
+      assert.match(res.notes.join(' '), /[1-9]\d* standalone control\(s\) at target_min_px/, 'the Stop control is measured');
+      note(t, await known.run(run, () => {
+        assert.deepEqual(res.problems, [], `guide-card check-2 at ${size}:\n${res.problems.join('\n')}`);
+      }));
+    });
   });
+}
+
+for (const size of sizeCheckSizes(VIEW, 3)) {
+  const run = { view: VIEW, check: 'check-3', size, scheme: null } as const;
+  checkTest(`guide-card: check 3, no card text under ${c9('text_min_rem')}rem${contextSize(size).hasTouch ? ` and no text field under ${c9('control_text_min_px_touch')}px` : ''} at ${size}`, [run], async (t) => {
+    // Both cards: a step's (title, text, Stop) and the longer message shown when the control is gone.
+    for (const lost of [false, true]) {
+      await withCard(size, { lost }, async (page) => {
+        const res = await runSizeCheck(t, page, VIEW, 3, size, CARD);
+        if (!res) return;
+        assert.match(res.notes.join(' '), /[1-9]\d* text run\(s\)/, "the card's text is measured");
+        note(t, await known.run(run, () => {
+          assert.deepEqual(res.problems, [], `guide-card check-3 at ${size} (${lost ? 'lost' : 'step'} card):\n${res.problems.join('\n')}`);
+        }));
+      });
+    }
+  });
+}
+
+test('checks 2 and 3 are planned at exactly the sizes the scorecard gate asks for (requiredCoverage)', () => {
+  const planned = known.planned.filter((p) => p.view === VIEW && /^check-[23]$/.test(p.check)).map((p) => `${p.check}@${p.size}`).sort();
+  assert.deepEqual(planned, gateSizeChecks(VIEW));
+});
+
+test('the shared probe measures only inside `within`, and a `within` that matches nothing cannot be measured', { timeout: 60_000 }, async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await page.setContent('<p style="font-size:8px">host text</p><input style="font-size:10px" value="host"><div class="card" style="font-size:14px"><p>card text</p><button style="width:48px;height:48px">Stop</button></div>');
+    // tsx compiles with keepNames, so the probe calls esbuild's __name helper (no navigation, so no init script).
+    await page.evaluate('window.__name = (f) => f');
+    const args3 = { check: 3 as const, touch: true, textMinRem: 0.75, controlMinPx: 16 };
+    const whole = await page.evaluate(probe, args3);
+    assert.equal(whole.problems.length, 2, `the host page's 8px text and 10px field fail on the whole page: ${whole.problems.join('; ')}`);
+    assert.deepEqual((await page.evaluate(probe, { ...args3, within: '.card' })).problems, []);
+    const args2 = { check: 2 as const, touch: true, targetMin: 44, gapMin: 8, inlineMin: 24, equivalent: [] };
+    assert.notDeepEqual((await page.evaluate(probe, args2)).problems, [], 'the host field is under 44px');
+    assert.deepEqual((await page.evaluate(probe, { ...args2, within: '.card' })).problems, []);
+    assert.match((await page.evaluate(probe, { ...args3, within: '.missing' })).broken ?? '', /nothing on the page matches \.missing/);
+  } finally {
+    await page.close();
+  }
 });
 
 /** Tabs to the Stop control and asserts it shows a visible focus style (throws an AssertionError if not). */
@@ -214,8 +267,8 @@ checkTest('guide-card: the Stop control shows its own focus style on a host page
   });
 });
 
-for (const size of Object.keys(SIZES) as Size[]) {
-  checkTest(`guide-card: the card lies inside the viewport at ${size} (${SIZES[size].viewport.width} wide)`, [{ view: VIEW, check: 'guide.card-width', size, scheme: null }], async (t) => {
+for (const size of CARD_WIDTH_SIZES) {
+  checkTest(`guide-card: the card lies inside the viewport at ${size} (${contextSize(size).viewport.width} wide)`, [{ view: VIEW, check: 'guide.card-width', size, scheme: null }], async (t) => {
     // Two cards: a step beside its control, and the longer message shown, centred, when the control is gone.
     const boxes: { card: string; left: number; top: number; right: number; bottom: number }[] = [];
     for (const lost of [false, true]) {
@@ -225,7 +278,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
         boxes.push({ card: lost ? 'lost' : 'step', left: b.x, top: b.y, right: b.x + b.width, bottom: b.y + b.height });
       });
     }
-    const vp = SIZES[size].viewport;
+    const vp = contextSize(size).viewport;
     t.diagnostic(`card boxes at ${vp.width}x${vp.height}: ${JSON.stringify(boxes.map((x) => ({ ...x, left: Math.round(x.left), top: Math.round(x.top), right: Math.round(x.right), bottom: Math.round(x.bottom) })))}`);
     note(t, await known.run({ view: VIEW, check: 'guide.card-width', size, scheme: null }, () => {
       // Half a pixel of slack each way for sub-pixel layout.

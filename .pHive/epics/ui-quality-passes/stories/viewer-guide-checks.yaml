@@ -53,6 +53,19 @@ description: |
   test/guide-helpers.ts; import from ui/e2e/mobile/ (mobile-projects-harness is not a dependency);
   change the viewer's colour encoding or its Dark toggle; write a C8 file outside
   ui/e2e/known-failures/viewer-guide/.
+
+  Size lists reconciled (review round 2, planner decision 28 point 2; 2026-12-04): this story's own list
+  changed; C9 `check_sizes` and the three manifest entries did not. Checks 2 and 3 on viewer-graph,
+  viewer-table and guide-card now run at exactly the sizes the scorecard's gate asks for
+  (`requiredCoverage` in scripts/ui-quality/scorecard.ts): check 2 at phone, tablet and tablet-landscape
+  (C9), check 3 at desktop and phone (the entries' sizes; desktop replaces desktop-suite). The manifest
+  needed no change because its sizes already are what the gate reads for check 3, and editing a view
+  file, even a comment, changes the manifest_sha256 the capture index records. Under decision 28 point 1
+  and the planner's ruling, checks 2 and 3 here are the route views' checks, not narrower ones: the same
+  in-page probe (ui/e2e/mobile/geometry-probe.ts, moved out of geometry.spec.ts), the same C9 keys
+  (target_gap_px, the inline-link exception, control_text_min_px_touch) and every number read from C9,
+  which supersedes the first design decision below (named constants). guide-card gains check 3. Axe and
+  reduced motion keep the sizes of criteria 1 and 4.
 acceptance_criteria:
   - >-
     [Axe, viewer] Given a chart site built from synthetic runs with test/chart-helpers.ts, when
