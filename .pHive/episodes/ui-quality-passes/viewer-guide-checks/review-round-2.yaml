@@ -1,0 +1,14 @@
+step_id: review
+round: 2
+status: failed
+timestamp: "2026-12-04T19:05:00Z"
+verdict: NEEDS_FIXES
+reviewed_at: 124ba2b
+report: /pantheon/scratch/ariadne/review/viewer-guide-checks-review-2.md
+notes:
+  - "Round-1 findings 1-6 all closed (re-probed: cy.animation and eles.animate swaps caught, duration-0 and jump fixes hold; route link measured; stale check-9 file fails under --test-name-pattern; home.check-2 rejected at load; non-assertion errors rethrown; stop-focus-reset recorded; request guard in place)."
+  - "major: three size lists not reconciled (decision 28.2). Gate needs check-2@phone,tablet,tablet-landscape and check-3@desktop,phone; the family plans check-2@phone, check-3@desktop-suite,phone. Probed: check-2 fails at tablet and tablet-landscape on all three views (27/27, 37/37 controls; Stop 29.8x19.6), check-3 fails at desktop on both viewer views; no file, no run; nothing recorded about which list changed."
+  - "major: guide-card check 3 not run anywhere (decision 28.1); manifest lists it, geometry.spec.ts refuses it. Probe: smallest card text 14px, so it would hold."
+  - "major: checks 2 and 3 narrower than C9/geometry: no target_gap_px, no inline-link rule, no control_text_min_px_touch. Probe at phone: selects 12px, search/query 14px, chip inputs 13px (all < 16), unrecorded; once viewer-fixes fixes legend/tags/footer, check-3@phone would read met."
+  - "nit: guide host page is the test's own copy of the fixture home; same numbers as the real fixture home with the 4a8ab68 meta (probed), so the 3 guide-card files are current; say so in a comment."
+  - "Runs (one at a time, load <= 17.5): chart-site-quality 21/21, guide-client-quality 9/9, chart-site 2/2, guide-client 5/5, root and ui typecheck exit 0. All 10 viewer-guide files describe current failures at their listed sizes."
