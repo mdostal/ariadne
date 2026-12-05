@@ -12,7 +12,7 @@ import { SCHEMA_VERSION, type Graph, type RawControl, type RawPage } from '../sr
  * purpose: the oracle must not read them from the code it checks.
  */
 export function hashedConfigFields(cfg: CrawlConfig): Record<string, unknown> {
-  const { outDir: _o, role: { storageState: _s, ...role }, measureConfig, priorityRules, frontier: { plateau, ...frontierWeights }, budget: { replayChainLimit, hardMaxStates, ...budget }, queue: _q, suggest, measure: _m, contrast: _c, guide: _g, pin: _p, safety: { webSocketBlock, webSocketAllowActions, clerkDevHandshake, ...safety }, ...rest } = cfg;
+  const { outDir: _o, role: { storageState: _s, ...role }, measureConfig, priorityRules, frontier: { plateau, ...frontierWeights }, budget: { replayChainLimit, hardMaxStates, ...budget }, queue: _q, suggest, measure: _m, contrast: _c, guide: _g, diff: _d, pin: _p, safety: { webSocketBlock, webSocketAllowActions, clerkDevHandshake, ...safety }, ...rest } = cfg;
   // frontier.plateau (crawl-mode-flows) is left out at its default, 25.
   const weights = { ...frontierWeights, ...(plateau !== undefined && plateau !== 25 ? { plateau } : {}) };
   // suggest (flow-suggester): each field left out at its default.
