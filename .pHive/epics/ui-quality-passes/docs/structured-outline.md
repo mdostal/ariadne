@@ -491,7 +491,7 @@ Each PR story names its base branch: PR 1 is based on `main`, and PR n on PR n�
 | 3 | `calibration-set` | medium | `sandbox-seed-freeze`, `rubric-core-two-personas` | ‖ bounded-slice |
 | 3 | `scorecard-builder` | medium | `proof-grade-home`, `view-manifest` | ‖ bounded-slice |
 | 3 | `calibration-run` | medium | `simman-pr5-judge-stored-image`, `calibration-set` | serial |
-| 3 | `baseline-first-grade` | medium | `calibration-run`, `capture-route-views`, `sandbox-viewer-guide`, `scorecard-builder` | serial |
+| 3 | `baseline-first-grade` | medium | `calibration-run`, `capture-route-views`, `sandbox-viewer-guide`, `scorecard-builder`, `ledger-reservation-rule`, `triage-and-judge` (decision 32) | serial |
 | 4 | `mobile-projects-harness` | medium | `e2e-per-lane-ports`, `sandbox-seed-freeze`, `view-manifest` | ‖ bounded-slice |
 | 4 | `clean-checks-geometry` | high | `mobile-projects-harness` | ‖ bounded-slice |
 | 4 | `clean-checks-gesture-lazy` | medium | `mobile-projects-harness` | ‖ bounded-slice |
@@ -528,14 +528,39 @@ Each PR story names its base branch: PR 1 is based on `main`, and PR n on PR n�
 | 6 | `fix-r1-01` to `fix-r1-08` | low or medium | `fix-round-1-intake` and any story whose files they share | ‖ variation |
 | 7 | `simman-pr6-look-step` | medium | `simman-pr5-judge-stored-image` | ‖ bounded-slice |
 | 7 | `simman-pr7-personas` | medium | `simman-pr6-look-step` | ‖ bounded-slice |
-| 7 | `roster-full-act-scenarios` | medium | `rubric-core-two-personas`, `simman-pr6-look-step`, `calibration-run` | ‖ bounded-slice |
-| 7 | `baseline-full-capture` | medium | `simman-pr7-personas`, `roster-full-act-scenarios`, `baseline-first-grade` | ‖ read-only |
-| 7 | `regrade-round-1` | medium | `baseline-full-capture` and every Step 6 story | serial |
+| 7 | `roster-full-act-scenarios` (deferred, decision 32) | medium | `rubric-core-two-personas`, `simman-pr6-look-step`, `calibration-run` | ‖ bounded-slice |
+| 7 | `baseline-full-capture` (deferred with the roster, decision 32) | medium | `simman-pr7-personas`, `roster-full-act-scenarios`, `baseline-first-grade` | ‖ read-only |
+| 7 | `regrade-round-1` | medium | `baseline-first-grade` (decision 32, was `baseline-full-capture`) and every Step 6 story | serial |
 | 8 | `fix-round-2-intake` | low | `regrade-round-1`, `visual-qa-mobile` | serial |
 | 8 | `fix-r2-01` to `fix-r2-06` | low or medium | `fix-round-2-intake` and any story whose files they share | ‖ variation |
 | 9 | `final-grade-scorecard` | medium | `fix-r2-01` to `fix-r2-06`, or `regrade-round-1` if the stop rule fired | serial |
 | 10 | `stretch-self-complexity` | high | `final-grade-scorecard`, `sandbox-self-crawl` | serial |
-| 4 (moved from 10 by decision 30) | `flayr-judge-once` | high | `calibration-run`, and the finished signed-in pin crawl | serial |
+| 4 (moved from 10 by decision 30) | `flayr-judge-once` (superseded by `flayr-full`, decision 32) | high | `calibration-run`, and the finished signed-in pin crawl | serial |
+| 4 (decision 32) | `check-stored-rules` | medium | none | ‖ bounded-slice |
+| 4 (decision 32) | `ledger-reservation-rule` | low | none | ‖ bounded-slice |
+| 4 (decision 32) | `viewer-findings` | medium | `check-stored-rules` | ‖ bounded-slice |
+| 4 (decision 32) | `triage-and-judge` | medium | `check-stored-rules`, `ledger-reservation-rule` | ‖ bounded-slice |
+| 4 (decision 32) | `e2e-ariadne-self` | low (+ USD 5.70 judge) | `check-stored-rules`, `viewer-findings`, `triage-and-judge` | serial |
+| 4 (decision 32) | `quality-facts-collector` | high | none (branch from `dev` after `fix/crawl-followups` lands) | ‖ bounded-slice |
+| 4 (decision 32) | `check-live-rules` | medium | `check-stored-rules`, `quality-facts-collector` | serial |
+| 4 (decision 32) | `code-calibration` | low | `quality-facts-collector`, `check-live-rules` | ‖ bounded-slice |
+| 4 (decision 32) | `e2e-public-sample` | low (+ USD 11.68 judge) | `e2e-ariadne-self`, `check-live-rules`, the owner's site names | serial |
+| 4 (decision 32) | `flayr-full` | high (+ USD 26-35 judge) | `e2e-public-sample`, `code-calibration`, the owner's readings and gate | serial |
+
+**Decision 32 (2026-12-04): parallel work and shared files.** The first runnable slice is `check-stored-rules` →
+`viewer-findings` → `triage-and-judge` → `e2e-ariadne-self`, on stored data, before `quality-facts-collector` lands.
+Can start now, together: `check-stored-rules`, `ledger-reservation-rule` and (once `fix/crawl-followups` is on `dev`)
+`quality-facts-collector`. Then `viewer-findings` beside `triage-and-judge`. The judge sessions (`e2e-ariadne-self`,
+`baseline-first-grade`, `e2e-public-sample`, `regrade-round-1`, `final-grade-scorecard`, `flayr-full`) run one at a
+time. Shared files: `scripts/ui-quality/judge-session.ts`, `flayr-tiles.ts` and `flayr-judge.ts` (`ledger-reservation-rule`
+then `triage-and-judge`); `src/quality/rules.ts`, `src/quality/cli.ts` and `docs/quality.md` (`check-stored-rules`,
+then `triage-and-judge` and `check-live-rules`); `scripts/ui-quality/scorecard.ts` (`baseline-first-grade`);
+State detail and the States table (`viewer-findings` with `mobile-state-detail`, `mobile-states-table`,
+`perf-states-pagination`, `drift-measure-action`, `polish-non-motion`: not in flight together, merged, never rebased);
+`ui/e2e/mobile/geometry.spec.ts` (`code-calibration` with the Step 6 stories that re-record geometry C8 files);
+`src/crawler.ts` (`quality-facts-collector` after `fix/crawl-followups`, on `dev`); `docs/ui-quality/calibration.md`
+(`ledger-reservation-rule`, `code-calibration`). `feat/ui-quality-passes` takes `dev` by a merge before
+`check-live-rules`.
 
 **Changes from revision 1.** `sandbox-build-seed` is split into `sandbox-build-by-sha` and `sandbox-seed-freeze`. Two stories are added: `sandbox-self-crawl` and `visual-qa-mobile`. `simman-pr3-report-evidence` grows from medium to high. Dependency edges added to existing stories: `simman-branch-proto-judge` on P0; `seed-worst-case-fixture` on `sandbox-start-fail-closed`; `rubric-core-two-personas` on `view-manifest`; `a11y-tree-snapshots` on `mobile-projects-harness`; `a11y-contrast-stage-report` on `sandbox-self-crawl`; `viewer-fixes` on `mobile-addendum`; `drift-skeletons-error` on `perf-read-caches` and `perf-screenshot-route`; `roster-full-act-scenarios` on `calibration-run`; `fix-round-2-intake` on `visual-qa-mobile`; `stretch-self-complexity` on `sandbox-self-crawl`. Both intake stories are serial.
 
@@ -1827,6 +1852,7 @@ one of these points, the story is right.
 | Plan audit before Step 1 sandbox work | `sandbox-start-fail-closed` and `proof-grade-home` carry `requires_phase: security:plan-audit`, as well as `simman-branch-proto-judge`. `epic-base-and-timing` and `e2e-per-lane-ports` do not wait. | those two |
 | Closed placeholders | A placeholder fix story closed as deferred counts as satisfied for its dependants. | `regrade-round-1`, `final-grade-scorecard`, both intake stories |
 | Performance acceptance | Every budget row with a value or reference is asserted; CPU time is otherwise reported beside its baseline; wall time is never asserted. | the `perf-*` stories |
+| Heuristics first, the judge last (2026-12-04) | Planner decision 32 (`planner-decisions.md`, row 32 and "Decision 32: projected spend"): order (a) code on every crawled state, (b) the whole pipeline on Ariadne's own UI, (c) public sample sites, (d) flayr last and once; the triage rule for every remaining judge session; grade sessions judge the current build at stop 0 with the two calibrated personas (amends decision 18); roster, dark sweep and three personas deferred; reservation images x 1.5 x the measured cost per image, ceiling USD 100; facts in the crawler's own collect step, sibling `quality-facts.json`; `flayr-judge-once` superseded by `flayr-full`. Projected plan total USD 76.56 (USD 87.48 at every stop line). | 10 new stories (step table above); `baseline-first-grade`, `regrade-round-1`, `final-grade-scorecard` amended; `roster-full-act-scenarios`, `baseline-full-capture` deferred; `flayr-judge-once` superseded |
 
 ## Security plan audit (2026-12-02)
 

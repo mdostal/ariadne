@@ -1,0 +1,189 @@
+id: e2e-public-sample
+epic: ui-quality-passes
+title: "The same pipeline, with the facts collector, on the signed-out public pages of sample sites the owner names, crawled politely; flayr's public crawls checked by code only"
+status: pending
+complexity: low
+methodology: bdd
+step: 4
+depends_on: [e2e-ariadne-self, check-live-rules]
+# Decision 32, rulings 1 (c) and 7. Waits for the owner to name the sites (owner gate below). Runs from
+# feat/ui-quality-passes after the merge of dev (the collector). Serial: a paid judge session.
+metric:
+  applies: true
+  name: ui_quality.e2e_sample.random_sample_misses_per_random_tile
+  direction: down
+  unit: ratio
+  baseline: null
+  target: null
+  window: "story test step"
+  source:
+    kind: manual
+    ref: >-
+      Over all sample sites: random-sample tiles on which the judge counted a blocker or major finding that code had
+      neither decided nor flagged, divided by the random-sample tiles judged (the false-negative estimate of decision
+      32's 10% sample). Record beside it judged images over states per site and member, the session's USD, and per
+      rule the findings the run record marks as false alarms. Report-only.
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Planner decision 32, ruling 1 (c): the whole pipeline on public sample sites, after Ariadne's own UI and before
+  flayr, "to get good judgement UIs" (the owner, 2026-12-04). It is the first run with quality-facts-collector and
+  check-live-rules, so it is also the rehearsal of flayr-full's crawl, signed out.
+
+  The sites. Ruling 7: the second sample needs sites named by the owner. The planner's proposal, put to him: the
+  signed-out public pages of two or three products in flayr's category plus one or two reference products. The story
+  starts with the owner gate: the names, and his yes to sending screenshots of their public pages to the hosted model.
+  Each approved site is added to `scenarios/ui-quality/public-targets.yaml` (target, origin, approved_by, approved_at,
+  wording), which the tiler's eligibility class (c) reads.
+
+  Crawled politely: robots.txt is fetched once per site (one GET) before its crawl and every disallowed path is kept
+  out of the crawl; the crawler's mutating-request guard is on (GET, HEAD and OPTIONS only reach the site); the
+  politeness delay of the config; desktop (1440x900) and mobile (390x844) members, at most 25 states each, signed out,
+  no form submitted, no account created.
+
+  flayr's public site: the 2026-12-01 signed-out crawls (desktop and mobile) are checked by code (`ariadne check`, free)
+  and shown in the viewer beside the sample sites; they are NOT judged (the owner rejected judging a signed-out crawl of
+  a shared deployment, decision 30), and they predate the collector (`facts: stored`). The contrast pass of the probe
+  browser runs on the sample sites' signed-out members as well, to cross-check the in-crawl axe contrast numbers.
+
+  Spend (decision 32's table): projected USD 11.68 for four sites (18 desktop and 18 mobile images per site at 0.72
+  images per state, plus the 55 calibration images); USD 13.84 for five sites. Stop line USD 14.00: if the dry
+  projection is over it, the story stops for the planner before any call, with the options (fewer sites, fewer states
+  per member, desktop only). One tile session labelled `e2e-public-sample` for all sites, the calibration set
+  re-judged once in it.
+
+  What the owner is shown: as in e2e-ariadne-self (the viewer at http://127.0.0.1:3200, each site's Quality tab, State
+  detail pages, filtered States tables) plus a run record comparing the sites: findings per check per site, decided
+  against judged, undecided counts (now near zero), the random sample's misses, the criteria not judged, the false
+  alarms found per rule, the axe-against-probe contrast comparison, and the spend. His reading is recorded.
+
+  DO: the owner gate, the crawls, the pipeline, one tile session, the flayr public check, the probe contrast
+  cross-check, the run record, the ledger copy.
+  DO NOT: crawl a site the owner has not named; sign in, submit a form or send anything but GET, HEAD and OPTIONS; crawl
+  a path robots.txt disallows; judge flayr's public crawls; commit a screenshot or a third party's page text; change
+  source code (defects go to their owner stories or triage).
+acceptance_criteria:
+  - >-
+    [owner gate] Given no site named by the owner, when the story starts, then nothing is crawled; given the owner's
+    names and his yes to sending screenshots of their public pages to the hosted model, then each site is written to
+    scenarios/ui-quality/public-targets.yaml with target, origin, approved_by, approved_at and the wording of the yes,
+    and the run record quotes it.
+  - >-
+    Given each approved site, when it is crawled, then robots.txt was fetched once before the crawl and no crawled
+    route matches a disallowed path (a check over every state's route), the mutating-request guard was on and the
+    crawler's request record shows only GET, HEAD and OPTIONS, the members are desktop 1440x900 and mobile 390x844 at
+    most 25 states each, the snapshot has no sign-in, and quality-facts.json exists for every member.
+  - >-
+    Given each member, when measure, digest, check and triage run, then findings.json says `facts: stored+live` and the
+    triage list follows decision 32's rule; for flayr's two 2026-12-01 public crawls, findings.json (`facts: stored`)
+    exists and no triage list or tile is made.
+  - >-
+    Given the triage lists, when the projection is printed, then it shows images per site, member and size, the USD at
+    the measured rates, the 55 calibration images, the reservation and the ledger total; if the projection is over USD
+    14.00 the story stops and reports to the planner without a call.
+  - >-
+    Given the session, when it runs, then it is one tile session labelled `e2e-public-sample`, each site's overlay
+    (copied from the public template and confirmed by the ui-designer: personas per member, no task, findability and
+    touch-comfort not asked) is used, each tile is asked exactly its triage criteria, the calibration set is re-judged
+    once with `calibration-table.ts --recal` exiting 0, and Q3 is written into every judged member folder.
+  - >-
+    Given the probe contrast pass on the sample sites' members, when it is compared with the in-crawl axe contrast
+    numbers, then the run record gives per site the states both measured and the failures each found, and names any
+    state where they differ by more than one failure.
+  - >-
+    Given the viewer at http://127.0.0.1:3200, when the owner is shown the run, then each site's and flayr public's
+    Quality tab and the listed State detail pages open without error; the run record lists the URLs and the summary
+    across sites; the owner's reading is recorded with its date and wording; flayr-full requires it.
+  - >-
+    Given the ledger, when the session ends, then a reservation by the new rule preceded its first call, a settled line
+    of story `e2e-public-sample` followed, the committed copy was rewritten (only added lines), and the run record prints
+    the session's USD and the plan total, under USD 100.
+  - >-
+    [SEC] Given the crawls, when they run, then nothing but GET, HEAD and OPTIONS reaches a site, no credential, cookie
+    or form value is used or stored, and the tiler accepts only class (c) runs (no sign-in, a listed and approved
+    target, start URL on its origin); no prompt holds query text.
+  - >-
+    [SEC] Given the results, when they are written, then screenshots and findings stay in the run folders under
+    /pantheon/scratch/ariadne/uq/e2e-sample/; the committed run record holds route paths, counts and quoted short
+    findings only, never a page's text beyond the judge's quoted region words; nothing goes to
+    docs/ui-quality/findings.json or a scorecard.
+  - >-
+    Given the finished story, when `git status --porcelain` is read, then the only repository changes are
+    scenarios/ui-quality/public-targets.yaml, the sites' overlays under scenarios/ui-quality/overlays/, their crawl
+    configs under configs/, the run record and its README row, and the ledger copy; the unit shards and the typecheck
+    still exit 0.
+steps:
+  - id: owner-gate
+    description: >-
+      Put the planner's proposal to the owner (two or three products in flayr's category plus one or two reference
+      products, signed-out public pages, crawled politely) and record his names and his yes before anything else.
+    agent: orchestrator
+  - id: research
+    description: >-
+      For each named site: read robots.txt (one GET), choose the start URL, write the crawl config (members, budget,
+      politeness, the guard, the disallowed paths); check whether the crawler honours robots.txt by itself or needs the
+      paths as config exclusions. Compute the dry projection.
+    agent: researcher
+    depends_on: [owner-gate]
+  - id: behavior-spec
+    description: "Write .pHive/epics/ui-quality-passes/specs/e2e-public-sample.feature from the acceptance criteria."
+    agent: tester
+    depends_on: [research]
+  - id: designer-confirm
+    description: "The ui-designer confirms each site's overlay (personas per member, criteria asked) before any session."
+    agent: ui-designer
+    depends_on: [behavior-spec]
+  - id: implement
+    description: >-
+      Crawl each site; measure, digest, check, triage; check flayr's public crawls; the probe contrast pass; the dry
+      projection and the stop line; one tile session; the run record.
+    agent: developer
+    depends_on: [designer-confirm]
+  - id: owner-show
+    description: "Show the owner the viewer URLs and the run record; record his reading."
+    agent: orchestrator
+    depends_on: [implement]
+  - id: test
+    description: >-
+      Check the routes against robots.txt, the request records, the files per member, the triage counts, recal, the
+      ledger and the URLs; shards and typecheck.
+    agent: tester
+    depends_on: [owner-show]
+  - id: review
+    description: "Check the gate record, politeness, eligibility class (c), the stop line, that flayr public was not judged, and that nothing third-party beyond paths and counts is committed."
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit the targets file, overlays, configs, run record and ledger copy to feat/ui-quality-passes."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {crawl: "ariadne crawl, signed out, with the collector (after the merge of dev)", judge: "tile mode, gemini-4-hydrogen, five asks", viewer: "ariadne ui, loopback"}
+  key_files:
+    - {path: scenarios/ui-quality/public-targets.yaml, purpose: "From triage-and-judge: the owner-approved targets the tiler reads"}
+    - {path: scenarios/ui-quality/overlays/public-template.yaml, purpose: "From triage-and-judge: the overlay template"}
+    - {path: src/contrast.ts, purpose: "The probe contrast pass (signed out) for the cross-check"}
+    - {path: /pantheon/code/worktrees/ariadne/lane-measure/runs/, purpose: "flayr's 2026-12-01 public crawls (checked by code only)"}
+files_to_modify:
+  - {file: scenarios/ui-quality/public-targets.yaml, change: "the owner-approved sites"}
+  - {file: scenarios/ui-quality/overlays/, change: "one confirmed overlay per site"}
+  - {file: configs/, change: "one crawl config per site"}
+  - {file: docs/runs/<date>-public-sample-quality.md, change: "NEW: the run record"}
+  - {file: docs/runs/README.md, change: "one row"}
+  - {file: docs/ui-quality/spend-ledger.jsonl, change: "the committed copy rewritten (only added lines)", shared_append: true, shared_append_note: "Shared append-only file; the orchestrator serialises writes to it."}
+contracts:
+  - {id: Q1, role: consumes, file: "<run>/findings.json", fields: "facts: stored+live on the sample, stored on flayr public"}
+  - {id: Q3, role: "produces through the session", file: "<run>/judged.json", fields: "as viewer-findings"}
+design_decisions:
+  - decision: "flayr's public crawls are checked and shown, not judged."
+    rationale: "Decision 30: the owner rejected judging a signed-out crawl of a shared deployment; code checks cost nothing and show the heuristics on flayr before flayr-full."
+  - decision: "Desktop and mobile members only, 25 states each."
+    rationale: "Enough screens per site to exercise the triage and the viewer within the stop line; the tablet path is exercised by flayr-full."
+risks:
+  - {severity: medium, description: "The owner names no site or late.", mitigation: "The story waits at its gate; flayr-full waits for it (the order of decision 32)."}
+  - {severity: medium, description: "A site blocks automated browsers or rate-limits.", mitigation: "The crawl stops on the first refusal; the site is reported and dropped, not retried hard."}
+  - {severity: low, description: "Sites are larger than 25 states, so the sample is a slice.", mitigation: "The run record says it is a slice of the public pages."}
+references:
+  - path: .pHive/epics/ui-quality-passes/docs/planner-decisions.md
+    relevant_excerpt: "Decision 32, ruling 7: the second sample needs a site named by the owner; the proposal is signed-out public pages of two or three products in flayr's category plus one or two reference products, crawled politely (robots respected, GET only)."

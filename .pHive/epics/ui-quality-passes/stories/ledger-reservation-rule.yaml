@@ -1,0 +1,184 @@
+id: ledger-reservation-rule
+epic: ui-quality-passes
+title: "A judge session reserves images x 1.5 x the measured cost per image, not the per-call worst case; the ceiling stays USD 100"
+status: pending
+complexity: low
+methodology: bdd
+step: 4
+depends_on: []
+# Decision 32, ruling 4. triage-and-judge and every judge session of the plan depend on this story: under the old
+# rule (images x asks x 4 attempts x max_cost_per_call_usd, USD 1.20 per image at five asks) no session of useful size
+# can reserve inside the USD 88.52 headroom (calibration.md 10.5).
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui_quality.ledger.largest_reservable_session_images
+  direction: up
+  unit: count
+  baseline: 73
+  target: 565
+  window: "story test step"
+  source:
+    kind: manual
+    ref: >-
+      With the ledger at its committed total (USD 11.476928) and the committed limits and settings, compute the largest
+      number of images a session can reserve (the ledger's own refusal decides; a test asks for N and N + 1). The
+      baseline is 73 images at five asks under the old rule (calibration.md 10.5); the target is 565, flayr-full's
+      upper estimate of 510 tiles plus the 55 calibration images (decision 32's spend table).
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Planner decision 32, ruling 4. The owner rejected the old reservation rule ("there is no reason for 1.20 per
+  image"); the factor 1.5 is the planner's proposal, stated to him. From this story on, a judge session reserves
+
+      reservation_usd = images x 1.5 x cost_per_image_usd
+
+  where `images` is every image invocation the session will make (tiles or walked images plus the calibration set's
+  images, each at `asks` from judge-settings.yaml) and `cost_per_image_usd` is the calibrated judge's measured cost
+  from `scenarios/ui-quality/judge-settings.yaml` (USD 0.055717 at five asks, calibration.md 10.1), scaled by asks / 5
+  when a session asks fewer. It replaces `images x asks x 4 attempts x max_cost_per_call_usd`.
+
+  What does not change:
+  - `scenarios/ui-quality/spend-limits.json` keeps `ceiling_usd: 100`. `max_cost_per_call_usd` stays in it: it still
+    prices a call that has no measured usage (an `estimated: true` line) and bounds the in-session meter's
+    "next call" worst case.
+  - The ledger is still the authority: a session still refuses to start when the host ledger is missing, when the
+    committed copy holds a line the host lacks, or when the sum plus its reservation would pass the ceiling; the
+    runner still meters inside a session and stops before the call that would pass the ceiling.
+  - The failure stops of decision 31 stand: a session stops, resumably, when its failed calls pass the projection's
+    failure allowance (`rejudge_unscored_fraction` of its images, rounded up, at least 1) or three images in a row
+    fail; a re-judge happens at most once, under a new reservation.
+  - The one-run guard of flayr stands; its label moves (below).
+  - A SimMan smoke run (scripts/ui-quality/simman-smoke.ts, kind `smoke`) is not a judge session and keeps its
+    reservation of calls x 4 attempts x max_cost_per_call_usd.
+
+  New: a session whose metered spend reaches its own reservation stops, resumably, and reports; it never extends its
+  own reservation. A resume reserves anew, by the same rule, for the images still to judge. So a session can pass its
+  reservation by at most one invocation, which the ceiling meter already bounds.
+
+  The flayr label. Decision 32, ruling 6: flayr-judge-once is superseded by flayr-full. The ledger's one-run list
+  becomes `['flayr-full']`, and a reservation labelled `flayr-judge-once` is refused with the words "superseded by
+  flayr-full (planner decision 32)". No session ever ran under the old label (the ledger holds none), so nothing is
+  lost.
+
+  DO: change the reservation in ledger.ts, the walk, set, view and tile modes of judge-session.ts and the gate
+  figures of flayr-tiles.ts / flayr-judge.ts; the self-stop at the reservation; the one-run label; tests; a dated note
+  in calibration.md section 10.5 that the rule there is superseded.
+  DO NOT: change spend-limits.json, judge-settings.yaml or the committed ledger lines; change how a settled line is
+  priced; weaken any refusal; run a paid session (this story spends nothing).
+acceptance_criteria:
+  - >-
+    Given judge-settings.yaml with `cost_per_image_usd` 0.055717 and `asks` 5, when a session of N images asks to
+    reserve, then the reserved line's usd is round6(N x 1.5 x 0.055717), in walk, set, view and tile mode alike; a
+    session asking k < 5 asks reserves round6(N x 1.5 x 0.055717 x k / 5); a settings file whose
+    `cost_per_image_usd` is null or not positive makes every mode refuse before any key is resolved.
+  - >-
+    Given the ledger at USD 11.476928 and the ceiling 100, when sessions of 565 and of 1,060 images ask to reserve,
+    then the first is accepted (USD 47.22) and the second refused (USD 88.59 would take the total to 100.07), each by the
+    ledger's own check; a test shows both with a fake provider and no key.
+  - >-
+    Given a running session, when its metered spend would reach its own reservation, then it stops before the next
+    invocation, resumably, records the reason `reservation-reached` and settles; a resume reserves anew for the
+    images still to judge; a test with a fake provider that costs 2x the measured figure shows the stop and the resume.
+  - >-
+    Given the in-session meter, when the next call's worst case (asks x 4 x max_cost_per_call_usd for an invocation)
+    added to the ledger sum would pass the ceiling, then the session stops before that call exactly as before this
+    story (the existing tests still hold).
+  - >-
+    Given decision 31's failure stops, when failed calls pass the projection's failure allowance or three images in a
+    row fail, then the session stops resumably as before (the existing flayr-judge tests still hold, with the gate
+    figures recomputed: `reservation_usd` is now images x 1.5 x the per-image cost, `projection_usd` and
+    `max_beyond_projection_usd` unchanged in meaning).
+  - >-
+    Given `ONE_RUN_STORIES`, when it is read, then it is `['flayr-full']`; a reservation labelled `flayr-judge-once`
+    is refused with "superseded by flayr-full (planner decision 32)"; a reservation labelled `flayr-full` without the
+    tile-mode guard is refused (the R3-M1 rule moves to the new label); tests show all three.
+  - >-
+    Given `scenarios/ui-quality/spend-limits.json`, judge-settings.yaml and docs/ui-quality/spend-ledger.jsonl, when
+    `git diff` is read at the story's end, then none of them changed.
+  - >-
+    Given docs/ui-quality/calibration.md section 10.5 and the header comments of ledger.ts and judge-session.ts, when
+    they are read, then each states the new rule, the factor 1.5 as the planner's proposal under decision 32, and that
+    the old rule is superseded; the table of 10.5 is left as the record of what was.
+  - >-
+    Given the finished story, when `scripts/env.sh node scripts/test-shard.mjs 1/3`, `2/3`, `3/3` and `npm run
+    typecheck` run, then all exit 0 and no test needs a key or the network.
+steps:
+  - id: research
+    description: >-
+      Read decisions 29 to 32, calibration.md 10.1 and 10.5 and planner findings 1 to 3, ledger.ts (reserve, settle,
+      the estimated-line rule, ONE_RUN_STORIES), judge-session.ts (every mode's reservation), flayr-tiles.ts
+      gateFigures and flayr-judge.ts project; list every place the old formula is computed or tested.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/ledger-reservation-rule.feature: the new formula per mode, the
+      565 / 1,060 pair, the self-stop at the reservation and its resume, the unchanged ceiling meter and failure stops,
+      the label move.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      One function computes the reservation from the settings (ledger.ts), used by every mode and by gateFigures; add
+      the self-stop at the reservation; move the one-run label; update the header comments and the note in
+      calibration.md 10.5.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Unit tests with a fake provider (no key, no network) for every criterion; the existing ledger, calibration-run
+      and flayr-judge tests updated only where they asserted the old figure. Three shards and the typecheck.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check that no refusal was weakened, that the limits, settings and ledger files are unchanged, that a session
+      cannot extend its own reservation, and that the old label can reserve nothing.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", tests: "node:test with a fake provider"}
+  key_files:
+    - {path: scripts/ui-quality/ledger.ts, purpose: "reserve (:310), the estimated-line rule (:195-205), ATTEMPTS (:47), ONE_RUN_STORIES (:281)"}
+    - {path: scripts/ui-quality/judge-session.ts, purpose: "the reservation of walk, set, view and tile mode (header :110)"}
+    - {path: scripts/ui-quality/flayr-tiles.ts, purpose: "gateFigures (:820): reservation_usd = images x worst today"}
+    - {path: scripts/ui-quality/flayr-judge.ts, purpose: "project prints the gate figures"}
+    - {path: scenarios/ui-quality/judge-settings.yaml, purpose: "cost_per_image_usd 0.055717, asks 5 (read only)"}
+    - {path: scenarios/ui-quality/spend-limits.json, purpose: "ceiling_usd 100, max_cost_per_call_usd 0.06 (read only)"}
+    - {path: docs/ui-quality/calibration.md, purpose: "10.5: the old rule and why no session could reserve"}
+files_to_modify:
+  - {file: scripts/ui-quality/ledger.ts, change: "the reservation function from the settings; self-stop support; ONE_RUN_STORIES = ['flayr-full'] and the refusal of the old label"}
+  - {file: scripts/ui-quality/judge-session.ts, change: "every mode reserves by the new rule and stops at its own reservation"}
+  - {file: scripts/ui-quality/flayr-tiles.ts, change: "gateFigures: reservation_usd by the new rule"}
+  - {file: scripts/ui-quality/flayr-judge.ts, change: "project prints the new reservation"}
+  - {file: test/ui-quality-calibration-run.test.ts, change: "the reservation figures and the self-stop"}
+  - {file: test/ui-quality-flayr-judge.test.ts, change: "gate figures and the label move"}
+  - {file: docs/ui-quality/calibration.md, change: "a dated note in 10.5: superseded by decision 32"}
+contracts:
+  - id: C14
+    role: "amends (owner of the change: this story; the mechanism stays proof-grade-home's)"
+    file: "/pantheon/shared/ariadne/ui-quality/spend-ledger.jsonl and its committed copy"
+    fields: |
+      A `reserved` line's usd is images x 1.5 x cost_per_image_usd (x asks / 5), no longer images x personas x asks x
+      4 attempts x max_cost_per_call_usd. Everything else in C14 stands: the sum is every settled line plus every
+      reservation with no settled line; refusals at start; the meter inside a session; a re-judge at most once under a
+      new reservation; estimated lines priced at calls x max_cost_per_call_usd.
+design_decisions:
+  - decision: "The factor is 1.5 on the measured cost per image."
+    rationale: "Planner's proposal under decision 32, stated to the owner. The measured spread is under it: the phone rate (0.0682) is 1.22 x the set mean, Carbon's retries were 2.5% of calls; a session that runs 50% over its measured cost stops itself and says so."
+  - decision: "max_cost_per_call_usd stays in spend-limits.json."
+    rationale: "It still prices a call with no measured usage and bounds the meter's next-call worst case; only its use in the reservation is dropped."
+risks:
+  - {severity: medium, description: "A session that costs more than 1.5 x the measured figure (a model change, many retries) passes its reservation.", mitigation: "It stops itself at the reservation and settles; the ceiling meter bounds the overshoot to one invocation."}
+  - {severity: low, description: "Tests that pinned the old figure break.", mitigation: "Only those assertions change; every refusal test stays."}
+references:
+  - path: docs/ui-quality/calibration.md
+    relevant_excerpt: "10.5: a session reserves pairs x asks x 4 attempts x 0.06, USD 1.20 per pair at five asks; the largest session that can reserve has 73 pairs at five asks."
+  - path: .pHive/epics/ui-quality-passes/docs/planner-decisions.md
+    relevant_excerpt: "Decision 32, ruling 4: reserve images x 1.5 x the measured cost per image; the ceiling stays USD 100; the failure stops of decision 31 stand."

@@ -1,0 +1,279 @@
+id: check-stored-rules
+epic: ui-quality-passes
+title: "ariadne check: findings per state from what a crawl stores today, on every existing crawl, with no browser and no network"
+status: pending
+complexity: medium
+methodology: bdd
+step: 4
+depends_on: []
+# Decision 32 (2026-12-04): the first story of the first runnable slice
+# check-stored-rules -> viewer-findings -> triage-and-judge -> e2e-ariadne-self, which must give an end-to-end run on
+# Ariadne's own UI before quality-facts-collector lands. Base: a lane branch off feat/ui-quality-passes; it touches no
+# crawler file, so it does not wait for fix/crawl-followups.
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: quality.check.stored_rules_known_answers
+  direction: up
+  unit: ratio
+  baseline: 0
+  target: 1
+  window: "story test step"
+  source:
+    kind: manual
+    ref: >-
+      Run `ariadne check` read-only on the three stored runs the research used (the signed-in sample
+      flayr-trial-desktop-20261204T231033Z and the public flayr-signed-out-desktop-20261201T220418Z and
+      -mobile-20261201T230427Z) and count the known answers of acceptance criteria 3 to 9 that the output reproduces,
+      divided by the number of known answers. Record beside it the wall time of the three runs (the research measured
+      0.42 s for the 216-state run with its scripts).
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Planner decision 32, ruling 1 (a): heuristics and code on every crawled state, first. This story adds a new verb,
+  `ariadne check <run folder | set id>`, that reads a crawl's stored `graph.json` (and `measures.json` when
+  `ariadne digest` has run) and writes `findings.json` beside it, one file per member run. It decides by code what
+  the stored data can decide, and marks for the judge what code can only suspect. It works on every crawl that
+  exists, the signed-in pin crawl running since 2026-12-05 included, because it reads only files on disk.
+
+  The research (`/pantheon/scratch/ariadne/research/heuristics-first.md`, sections 1, 2 and 4, and its scripts
+  `try-rules.mjs`, `breakdown.mjs` and `triage.mjs` in `heuristics-first-work/`) measured every rule below on three
+  stored runs. Those counts are this story's known answers. The false alarms it found are written into the rules as
+  exclusions, so the same mistakes are not made twice.
+
+  Two classes of finding (the class decides what the judge sees later; triage-and-judge reads it):
+  - `decisive`: code alone decides; the finding goes straight to the report and costs nothing.
+  - `judge-confirms`: code suspects; the state is sent to the judge by the triage rule of decision 32, ruling 2.
+  A rule that cannot decide on stored data says so as `undecided` with the missing fact named, and is counted, never
+  reported as a finding. check-live-rules turns most undecided cases into decisions once quality-facts-collector
+  records the live facts.
+
+  The rules (exact definitions in the acceptance criteria): page sideways overflow, target size, chrome share of the
+  first screen, unnamed controls, ambiguous link names, missing `main` and missing level-1 heading, navigation drift,
+  error and empty pages, overlapping controls (stored form), controls past the viewport edge (stored form), and the
+  dead ends and heavy screens the measure already computes. Every number is a named constant in
+  `src/quality/rules.ts`, documented in `docs/quality.md`; where Ariadne's sandbox has the same rule (C9,
+  `scenarios/ui-quality/thresholds.yaml`) the value is the same and a test pins the two together.
+
+  DO: the `check` verb, the rules, the findings file format (contract Q1 below), `docs/quality.md`, unit tests on
+  small sample graphs from `test/helpers.ts`, and a read-only verification run on the three stored runs.
+  DO NOT: start a browser, open a network connection or send anything to a target; change `graph.json`, a
+  screenshot or any other file the crawler wrote (only `findings.json` is written, beside them); change the crawler,
+  the collector, the schema or `docs/graph-schema.md`; write to `docs/ui-quality/findings.json` (C12) or any
+  scorecard; call a model; commit any finding, count or path of a flayr run to the repository except as route paths
+  and counts in the story's test record.
+acceptance_criteria:
+  - >-
+    Given a run folder (or a set id whose members are run folders), when `ariadne check` runs, then it reads
+    `graph.json` and, when present, `measures.json`, writes `findings.json` in each member's run folder by an atomic
+    rename, prints one summary line per member (states, findings by class, undecided by fact), and exits 0; given a
+    folder with no `graph.json` or a schema other than 2, it exits non-zero naming the reason and writes nothing.
+  - >-
+    Given `findings.json`, when it is parsed, then it has the shape of contract Q1 (schema 1, kind
+    `ariadne-quality-findings`, the rules version, run id, target, member viewport, `signed_in`, `facts: stored`,
+    `findings[]`, `undecided`, `excluded[]`); each finding has a content-derived id, the state id, the route path
+    with its query text dropped, the check id, the class, a severity (`major`, `minor` or `info`), its boxes, the
+    viewport tile index of each box (floor of box top over viewport height), and an evidence string that obeys the
+    C12 character rule (no Cc or Cf character, no U+2028 or U+2029, at most 300 characters); running the check twice
+    on the same run gives a byte-identical file.
+  - >-
+    [page-overflow, decisive, major] Given a state with a screenshot, when `screenshot.width` exceeds
+    `snapshot.viewport.width` by more than 1 px (the full-page capture clips at the WebP limit, not at the viewport,
+    so the stored image width is the document width; check 1's `scrollWidth - clientWidth <= 1`), then a finding
+    with evidence "document <w> px wide on a <vw> px viewport" is written, unless the route path ends in a non-HTML
+    document extension (`.md`, `.txt`, `.json`, `.xml`, `.csv`, `.yaml`, `.yml`, `.pdf`), which is listed in
+    `excluded[]` with reason `non-html-document` (Chrome lays out such a document at 980 px when it has no viewport
+    tag). Known answer: the public mobile run gives exactly the 2 states of `/docs/ai-assistants/content` (444 px on
+    390) as findings and its 13 `.md`/`.txt` states as excluded; the public desktop run and the signed-in sample give
+    none.
+  - >-
+    [target-size, decisive] Given a rendered (visibility not hidden, box larger than 2x2 px), enabled control, when
+    both its width and its height are under 24 px (WCAG 2.2 2.5.8), then a `major` finding is written, except for
+    role `checkbox` or `radio`, which is `undecided` with fact `label` (a native input whose label takes the click is
+    not a small target); when only one dimension is under 24 px it is `undecided` with fact `inline` (an inline text
+    link in a sentence is exempt and the stored data cannot tell); on a member whose viewport is 720 px wide or less,
+    a control at least 24 px both ways but under C9's `target_min_px` (44) in either is a `minor` finding. Distinct
+    counting is by role, name and size across the run. Known answer on the signed-in sample: exactly 3 distinct
+    findings ("Edit" 23x20, "Hide drafts panel" 22x22, "Show posting health" 22x22); its 8 native checkboxes and
+    radios are undecided (`label`) and its 132 too-short-only controls undecided (`inline`), never reported.
+  - >-
+    [chrome-share, decisive where a main landmark exists] Given a state with a `main` landmark, when `main.box.y`
+    over the viewport height, or the share of the first viewport covered by the union of the `banner` and
+    `navigation` landmark boxes, is above 0.40 (C9 `chrome_max_fraction_phone`, applied at every member size), then
+    a `major` finding is written with both figures; given a state with no `main` landmark, a `judge-confirms` flag
+    `chrome-no-main` is written instead (the rule cannot decide there). Known answer: 0 findings on all three runs
+    (main top at most 0.12, 0.10, 0.09); `chrome-no-main` on 0, 32 and 36 states.
+  - >-
+    [unnamed-control, decisive, major] Given a rendered, enabled control whose stored accessible name is empty after
+    trimming, then a finding names its role and box. Known answer: 0 on the signed-in sample, 27 buttons on 27 states
+    on the public desktop run.
+  - >-
+    [ambiguous-link, decisive, minor] Given two or more rendered links on one state whose names are equal (trimmed,
+    case-folded) and whose href paths (query and fragment dropped) differ, then one finding per name per state lists
+    the paths; the count per run equals what `try-rules.mjs` prints for the same run (4 names on the signed-in
+    sample), or the difference is explained in the test record by this definition.
+  - >-
+    [landmarks and headings, info] Given a state with no `main` landmark, or no level-1 heading in its stored
+    headings, then an `info` finding `missing-main` or `missing-h1` is written (decisive, no judge).
+  - >-
+    [nav-drift, decisive, minor] Given a run, when the set of (role, name) of controls inside each state's navigation
+    landmark is taken, then the run's most common set is the reference and each state whose set differs gets a finding
+    naming the names added and missing; a state with no navigation landmark is not compared. Known answer: on the
+    signed-in sample 6 distinct sets in 29 states, 22 states on the most common one, so 7 findings.
+  - >-
+    [error-page and empty-state, judge-confirms] Given a state whose title or a level-1 or level-2 heading matches the
+    error pattern (404, not found, page not found, something went wrong, error, access denied, forbidden, case
+    insensitive, whole words) or the empty pattern (no results, nothing here, no items, nothing to show), then a flag
+    `error-page` or `empty-state` is written for the judge, who decides whether it is designed well; code never
+    grades it.
+  - >-
+    [overlap, stored form, judge-confirms] Given two rendered controls on one state, when their boxes intersect by at
+    least 20% of the smaller box's area, neither contains the other (0.5 px tolerance), they are not both inside a
+    navigation landmark, and neither lies wholly outside the viewport horizontally (an off-canvas drawer: box right
+    edge at or under 0, or left edge at or past the viewport width), then a flag `overlap` names the pair; the test
+    record gives how many of the research's pairs the off-canvas exclusion removes (public mobile: 419 of 453 pairs
+    involve the navigation landmark). Stored boxes are not clipped by ancestors and say nothing of what is on top, so
+    this flag never becomes a finding by code alone (check-live-rules does that with the live facts).
+  - >-
+    [edge-overflow, stored form, judge-confirms] Given a rendered control outside every navigation landmark whose box
+    extends past the right edge (right edge over viewport width plus 1 px) or the left edge (left under minus 1 px),
+    then a flag `edge-overflow` is written, except when the control is one of a row of at least three controls with the
+    same top and height (within 2 px) at an equal horizontal step (within 2 px), which is an inner horizontal scroller
+    and is listed in `excluded[]` with reason `inner-scroller`. Known answer: the 20 links of the `/chat` carousel on
+    the signed-in sample (x = 1368, 1560, 1752 and on, a step of 192 px) are excluded, not flagged.
+  - >-
+    [measure findings] Given `measures.json` (or the measure library when it is absent), then a state the measure marks
+    `connectivity.deadEnd` on a state of complete coverage gets a `minor` decisive finding `dead-end`, and a heavy
+    screen of the digest gets an `info` finding `heavy-screen`; nothing is recomputed differently from `ariadne
+    measure` and `ariadne digest`.
+  - >-
+    Given `src/quality/rules.ts`, when its source is read, then every threshold (1 px, 24 px, 44 px, 720 px, 0.40, 20%,
+    0.5 px, 2 px, three controls) is a named constant documented in `docs/quality.md`, and a unit test fails if the
+    44 px, 24 px or 0.40 values differ from `scenarios/ui-quality/thresholds.yaml`.
+  - >-
+    [SEC] Given `ariadne check`, when it runs, then it makes no network request and starts no browser: a unit test runs
+    it with `fetch`, `node:http`, `node:https` and `node:net` connections stubbed to throw and it completes; and it
+    writes no file other than `findings.json` in the member folders (hashes of every other file in a test run folder
+    are equal before and after).
+  - >-
+    [SEC] Given any finding, when it is written, then it holds no credential, cookie or query text: routes and hrefs are
+    printed as paths only, no `action.value` and no typed text is read into it, and the writer refuses (non-zero exit,
+    nothing written) a finding whose evidence holds a `?` query, an email-shaped string, the run's sign-in address
+    (read from `snapshot.signIn` in memory only and never written), or a cookie name (`Cookie`, `Set-Cookie`,
+    `__session`, `__clerk`); a unit test plants each in a control name and sees the refusal.
+  - >-
+    [SEC] Given a target other than Ariadne's own UI, when findings are written, then they live only in that target's
+    run folders (and, in later stories, in run records under `docs/runs/` as route paths and counts); nothing is written
+    to `docs/ui-quality/findings.json`, any scorecard or `ui/e2e/known-failures/`.
+  - >-
+    Given the finished story, when `scripts/env.sh node scripts/test-shard.mjs 1/3`, `2/3`, `3/3` and `npm run
+    typecheck` run, then all exit 0, every rule above has a unit test on a small sample graph (the hit and the stated
+    exclusion), and `git status --porcelain` shows only this story's files.
+steps:
+  - id: research
+    description: >-
+      Read the research (sections 1, 2, 4 and 6) and its three scripts; `docs/graph-schema.md` (State, Control,
+      Landmark, Screenshot, the Epic 2 fields), `src/measure/leaves/connectivity.ts`, `src/digest.ts` (heavy screens),
+      `src/cli.ts` (how a verb is added) and `test/helpers.ts` (sample graphs). Re-run the research scripts read-only on
+      the three stored runs and keep their output as the known answers. Confirm where headings and hrefs are stored.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/check-stored-rules.feature from the acceptance criteria: one scenario
+      per rule with its hit and its exclusion (the 980 px text file, off-canvas drawers, inner scrollers, labelled
+      checkboxes, short text links, no main landmark), the file shape, determinism, and the SEC refusals.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      Write src/quality/rules.ts (pure functions over a parsed graph), src/quality/findings.ts (the Q1 writer, ids,
+      the character rule and the SEC scan), src/quality/cli.ts and the `check` verb in src/cli.ts, and docs/quality.md
+      (every rule, its constant, its class and its known false alarms). No crawler file changes.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: test
+    description: >-
+      Derive the unit tests from the behavior specs (no browser, no network, no key). Then run `ariadne check`
+      read-only on the three stored runs, compare with the known answers and record counts, exclusions and wall time
+      in the story's test record (route paths and counts only). Run the three unit shards and the typecheck.
+    agent: tester
+    depends_on: [implement]
+  - id: review
+    description: >-
+      Check each rule against its definition and its known answer, that no threshold is a bare literal, that nothing
+      but findings.json is written, that no query text, typed value, cookie or address can reach a finding, and that
+      nothing went to C12 or a scorecard.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes (merge of the lane branch, decision 28 point 4) with the known-answer ratio in the message."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", runtime: "Node >= 22.5", tests: "node:test via scripts/test-shard.mjs"}
+  key_files:
+    - {path: docs/graph-schema.md, purpose: "State, Control (box, role, name, href, landmark, navLandmark), Landmark, Screenshot (width is the document width), and the empty Epic 2 fields"}
+    - {path: src/crawl/screenshot.ts, purpose: "Why screenshot.width > viewport.width means sideways scroll (:297-299, :71-88)"}
+    - {path: src/measure/leaves/connectivity.ts, purpose: "connectivity.deadEnd (:149-160), judged on complete-coverage states (src/measure/coverage.ts:20)"}
+    - {path: src/digest.ts, purpose: "Heavy screens and dead ends (:160, :189-258)"}
+    - {path: src/cli.ts, purpose: "Where the check verb is added"}
+    - {path: test/helpers.ts, purpose: "Sample graphs for the unit tests"}
+    - {path: scenarios/ui-quality/thresholds.yaml, purpose: "C9: the 44 px, 24 px and 0.40 values the crawl rules must equal (read only)"}
+    - {path: /pantheon/scratch/ariadne/research/heuristics-first-work/try-rules.mjs, purpose: "The research's stored-data rules; the known answers"}
+    - {path: /pantheon/scratch/ariadne/research/heuristics-first-work/triage.mjs, purpose: "The overlap and edge rules as the research counted them"}
+files_to_modify:
+  - {file: src/quality/rules.ts, change: "NEW: the stored-data rules as pure functions, every threshold a named constant"}
+  - {file: src/quality/findings.ts, change: "NEW: the Q1 writer: ids, classes, severities, tiles, the C12 character rule and the SEC scan"}
+  - {file: src/quality/cli.ts, change: "NEW: `ariadne check <run | set>`, one findings.json per member, atomic"}
+  - {file: src/cli.ts, change: "add the check verb"}
+  - {file: docs/quality.md, change: "NEW: the rules, their constants, classes, known false alarms and the Q1 format"}
+  - {file: test/quality-rules.test.ts, change: "NEW: one test per rule, hit and exclusion, on sample graphs"}
+  - {file: test/quality-findings.test.ts, change: "NEW: file shape, determinism, character rule, SEC refusals, no network"}
+contracts:
+  - id: Q1
+    role: produces (owner)
+    file: "<run folder>/findings.json, one per member run"
+    fields: |
+      { schema: 1, kind: "ariadne-quality-findings", rules_version: "<semver of src/quality/rules.ts>",
+        run: "<snapshot id>", target: "<snapshot target>", member: { name, width, height }, signed_in: bool,
+        facts: "stored" | "stored+live",
+        findings: [ { id: "q-<12 hex of sha256(target, run, state, check, sorted control keys)>", state, path,
+                      check, class: "decisive" | "judge-confirms", severity: "major" | "minor" | "info",
+                      boxes: [ { x, y, width, height } ], tiles: [ <int> ], controls: [ <control key> ],
+                      evidence: "<= 300 chars, C12 character rule" } ],
+        undecided: { "<check>": { "<missing fact>": <count> } },
+        excluded: [ { state, check, reason } ] }
+      Version rule: a reader refuses an unknown schema or kind; a field added later is optional with a default.
+      Readers: viewer-findings (src/read/findings.ts), triage-and-judge, check-live-rules (which writes
+      facts: "stored+live" with the same shape).
+  - id: C9
+    role: consumes (read only, pinned by a test)
+    file: scenarios/ui-quality/thresholds.yaml
+    fields: "target_min_px 44; exception_rules.inline-link.min_px 24; chrome_max_fraction_phone 0.40"
+  - id: C12
+    role: "consumes the character rule only; never writes docs/ui-quality/findings.json"
+    file: scripts/ui-quality/findings.ts
+    fields: "The Cc, Cf, U+2028 and U+2029 rule and the 300-character limit on a note"
+design_decisions:
+  - decision: "findings.json is written into the member run folder, beside graph.json, as `ariadne digest` writes measures.json there."
+    rationale: "One place per run that the viewer and the triage step already know; it keeps a target's findings apart from Ariadne's own C12 file by construction."
+  - decision: "A rule that needs a fact the stored data lacks reports `undecided` with the fact named, never a guess."
+    rationale: "The research measured that the stored target-size rule reports about 20 times more than it should without the `display` and label facts; counting the undecided cases shows what quality-facts-collector buys."
+  - decision: "Overlap and edge overflow are judge-confirms flags in stored form, never decisive."
+    rationale: "Research section 2: stored boxes are not clipped by ancestors and say nothing of what is on top; every stored-data hit inspected was an inner scroller, an off-canvas menu or a designed overlay."
+  - decision: "Page overflow is decisive and is not sent to the judge as a flag."
+    rationale: "Research section 4 lists it with the decisive findings; the research's triage.mjs counted it as a judge flag, which slightly inflated its judge volume (noted in the planner's report)."
+cross_cutting:
+  - {concern: documentation, action: "docs/quality.md is new: the rules, constants, classes, known false alarms and the Q1 format."}
+  - {concern: security, action: "The [SEC] criteria: nothing sent to a target, no credential, cookie or query text in a finding, a target's findings kept apart from C12."}
+risks:
+  - {severity: medium, description: "The stored-data rules are noisy on real products (overlap and edge flags).", mitigation: "They are judge-confirms flags only, with the research's exclusions written in; check-live-rules replaces them with live rules."}
+  - {severity: medium, description: "The known answers come from three runs of one product.", mitigation: "Each rule's false alarms are listed in docs/quality.md; e2e-ariadne-self and e2e-public-sample report new ones on other products."}
+  - {severity: low, description: "A run written by an older crawler lacks landmarks (null).", mitigation: "Rules that need landmarks report `undecided` with fact `landmarks`."}
+references:
+  - path: /pantheon/scratch/ariadne/research/heuristics-first.md
+    relevant_excerpt: "Section 2: page overflow 0 / 0 / 15, of which 13 are .md/.txt files rendered at 980 px and 2 are real; small targets under 24 px: the 3 icon buttons are the real candidates, the checkboxes and short text links are false alarms without the label and display facts; overlap: off-canvas menus, inner scrollers, designed overlays."
+  - path: .pHive/epics/ui-quality-passes/docs/planner-decisions.md
+    relevant_excerpt: "Decision 32, rulings 1 and 2: heuristics and code on every crawled state first; code decides what code can decide."

@@ -1,6 +1,6 @@
 id: final-grade-scorecard
 epic: ui-quality-passes
-title: Final capture, one paired judging session with the baseline images re-judged, the before-and-after scorecard, the design of record and the closing of findings
+title: Final capture, one judging session of the final build at the baseline's image keys (decision 32), the before-and-after scorecard, the design of record and the closing of findings
 status: pending
 complexity: medium
 methodology: bdd
@@ -20,6 +20,19 @@ metric:
   verify_at: "epic close"
   owner: tester
 description: |
+  Decision 32 (2026-12-04), rulings 2 to 4, amends this story; where the text below differs, this paragraph wins.
+  - Captured: the final build as capture-route-views captured the baseline (every view, page state and C1 size at
+    stop 0, light), which also gives the design-of-record images; no full-width roster capture, no act pairs.
+  - Judged: the final build only, at the image keys baseline-first-grade judged (its committed triage list, as
+    desktop-operator and phone-check-in, stop 0) with at least the criteria asked there, plus any page state a Step
+    6 or round-2 story added, plus the 55 calibration images as the drift guard. The baseline images are not
+    re-judged (this amends decision 18).
+  - The before column: baseline-first-grade's stored C4 reports, paired cell by cell only when both sessions'
+    calibration re-judges are inside tolerance and the sessions share `model.reported`, `prompt_hash`, `rubric_hash`
+    and the persona hash; otherwise both values are printed with "not paired" and the reason.
+  - Spend: projected USD 5.70, stop line USD 6.50 (decision 32's table), reservation images x 1.5 x
+    cost_per_image_usd; over the stop line the story stops for the planner without a call.
+
   Closes the grading loop. It captures the final build at full width, runs one judging session that judges the
   final images and re-judges the unfixed build's images beside them, and commits the before-and-after scorecard
   that the owner asked for: docs/ui-quality/scorecard-final.md and scorecard-final.json (contract C13, final).
@@ -59,7 +72,7 @@ description: |
   owner. It does not raise the ceiling, and it does not publish a scorecard built from two sessions. The ledger
   total is printed on the scorecard.
 
-  DO: build and capture the final tree; one session over the baseline full-width index and the final index;
+  DO: build and capture the final tree; one session over the final index at the baseline's keys (decision 32);
   the two scorecard files; the design-of-record images; the last update of findings.json; the triage entries;
   the README section; the SimMan state checks; a clean-up list that is acted on only after the owner signs.
   DO NOT: fix anything; start another fix round; delete scratch images, kept builds or the seed archive before
@@ -69,19 +82,21 @@ description: |
 acceptance_criteria:
   - >-
     Given the final branch tip, when `scripts/ui-sandbox.sh build` is run and look and act instances are started
-    from the frozen seed, then the final capture at full width (every roster size, scroll stop and scheme, and
-    the five act pairs) has `data: fixture`, the same `seed_id` as the baseline captures and the same image
-    count as the baseline full-width capture, or each difference is named with the manifest change that caused
-    it.
+    from the frozen seed, then the final capture (decision 32: every view, page state and C1 size at stop 0, light;
+    no act pairs) has `data: fixture`, the same `seed_id` as the baseline captures and the same image count as the
+    baseline index baseline-first-grade judged, or each difference is named with the manifest change that caused it.
   - >-
-    Given the one judging session, when every C4 report of both builds is read, then `model.reported`,
-    `prompt_hash`, `rubric_hash` and `simman_sha` each have exactly one value, the baseline images were re-judged
-    in this session (their reports carry this session's name), the calibration set was re-judged in it and is
-    inside `recal_tolerance`, and a reported-version change stopped and restarted the session.
+    Given the one judging session, when its C4 reports are read, then `model.reported`, `prompt_hash`,
+    `rubric_hash` and `simman_sha` each have exactly one value, the calibration set was re-judged in it and is
+    inside `recal_tolerance`, a reported-version change stopped and restarted the session, and (decision 32) the
+    before column comes from baseline-first-grade's stored reports, a cell paired only when the two sessions agree on
+    those values and the persona hash and both re-judges are inside tolerance, else marked "not paired".
   - >-
-    Given rubric.yaml's applicability table, when scorecard-final.json is read, then every applicable cell is
-    present for both builds with a median, range and scroll stop or "unscored", `changed` and `direction` follow
-    the change rule, and unscored cells are at or under `rejudge_unscored_fraction` or the session was re-judged.
+    Given baseline-first-grade's committed triage list (decision 32), when scorecard-final.json is read, then every
+    cell that list asked is present for the final build with a median, range and stop 0 or "unscored", beside its
+    baseline value; other applicable cells read "not asked (decision 32)"; `changed` and `direction` follow the change
+    rule where the cell is paired; unscored cells are at or under `rejudge_unscored_fraction` or the session was
+    re-judged; before the session the projection was at or under USD 6.50, else the story stopped for the planner.
   - >-
     Given the full run of both Playwright configs and `npm test` at the final build SHA, the C8 files present
     and findings.json, when the scorecard is built, then each of the 18 views reads "gate met" or "ended with
@@ -157,7 +172,7 @@ steps:
       Read structured-outline.md section 2.1 (every contract) and the final-grade-scorecard block, and design
       section 1 for the five done items. Read scorecard-regrade.json for the stop-rule outcome and the gates;
       confirm the round-2 placeholders are complete or closed, or that Step 8 was skipped. Read findings.json,
-      both intake records, the triage queue, the baseline full-width index, judge-settings.yaml and
+      both intake records, the triage queue, the baseline index and its triage list, judge-settings.yaml and
       reference.json. Compute the session's projected cost and the ledger total and write both down before
       anything runs. List upstream commits under ui/, src/viewer/ and src/guide-client/ since the baseline
       build SHA, and the history of scenarios/ui-quality/simman.pin.
@@ -165,7 +180,7 @@ steps:
   - id: behavior-spec
     description: >-
       Write .pHive/epics/ui-quality-passes/specs/final-grade-scorecard.feature from the acceptance criteria:
-      the final capture, one session with the baseline re-judged, every cell for both builds, gate wording per
+      the final capture, one session of the final build at the baseline's keys (decision 32), every asked cell beside its baseline value, gate wording per
       view, the design-of-record images and the twelve baseline images, complete triage entries, a closed
       findings file, the ledger under the spend rule, done items, the SimMan state, the README section, and
       nothing deleted before sign-off.
@@ -173,10 +188,10 @@ steps:
     depends_on: [research]
   - id: implement
     description: >-
-      Build the final tree by SHA and capture it at full width from the frozen seed, look and act. If no suite
+      Build the final tree by SHA and capture it from the frozen seed as capture-route-views did (decision 32). If no suite
       record exists at exactly the final build SHA, run both Playwright configs and `npm test` in a suite slot.
-      Run one session with judge-session.ts over the baseline full-width index and the final index, with the
-      calibration set re-judged. Build scorecard-final.md and .json with scorecard.ts, kind final. Copy the
+      Run one session with judge-session.ts over the final index at the baseline triage list's keys, with the
+      calibration set re-judged; read the before column from baseline-first-grade's stored reports. Build scorecard-final.md and .json with scorecard.ts, kind final. Copy the
       design-of-record images and the twelve baseline images. Update findings.json through findings.ts (fixed on
       evidence, the agent route through the ui-designer step; triaged for leftovers), complete the triage
       entries, and write the README section and the clean-up list.
@@ -302,13 +317,13 @@ contracts:
       writes new text every session, so status follows the key fields, never the text.
   - id: C4
     role: consumes
-    file: "one JSON file per subject image and persona, for both builds, from this session"
+    file: "one JSON file per subject image and persona: the final build from this session, the baseline from baseline-first-grade's session (decision 32)"
     fields: |
       session, images[] { role, path, sha256 }, view, page_state, context { size, scroll_stop, condition,
       build_sha }, persona, persona_hash, simman_sha, prompt_hash, rubric_hash, model { requested, reported },
       cells[] { criterion, scores, median, range, valid_asks, status }, findings[], counted_findings[], usage
   - id: C5
-    role: produces the final capture index; consumes the baseline full-width index
+    role: produces the final capture index; consumes the baseline index baseline-first-grade judged (decision 32)
     file: "index.json under /pantheon/scratch/ariadne/ui-quality/captures/<build_sha>/"
     fields: |
       build_sha, seed_id, simman_sha (capture), manifest_sha256, mode, data ("fixture"),
@@ -371,7 +386,9 @@ contracts:
       One line: { schema: 1, ts, session_id, phase: reserved | settled, story: final-grade-scorecard, kind: judge, provider,
       model, calls, input_tokens, output_tokens, usd, estimated }
       Reserve, then settle: before its first call a session appends a `reserved` line whose usd is its worst case
-      (images x personas x asks x 4 attempts x max_cost_per_call_usd from scenarios/ui-quality/spend-limits.json);
+      (decision 32, ruling 4, story ledger-reservation-rule: images x 1.5 x cost_per_image_usd from
+      scenarios/ui-quality/judge-settings.yaml; it replaced images x personas x asks x 4 attempts x
+      max_cost_per_call_usd; the ceiling is still read from scenarios/ui-quality/spend-limits.json);
       when it ends it appends a `settled` line with the same session_id and the measured figures. The sum is every
       settled line plus every reservation that has no settled line. No cumulative figure is stored.
       A session refuses to start when the host file is missing, when the committed copy holds a line the host file
@@ -399,8 +416,8 @@ design_decisions:
     rationale: "The outline gives the dependency as fix-r2-01 to fix-r2-06, or regrade-round-1 if the stop rule fired; depends_on can hold only story ids, so both are listed and the closed cases are stated."
   - decision: "A design-of-record image is the capture's full-page image (full.png) of the view's loaded page state at each size of its C1 entry, light scheme, copied from the final capture. The twelve baseline images are the same kind from the baseline capture."
     rationale: "The outline asks for one screenshot per view per size from fixture data; full.png is the image each capture stores for people to read, and it is never judged."
-  - decision: "The baseline column of the final scorecard comes from the baseline images re-judged in this session, not from scorecard-baseline or scorecard-regrade."
-    rationale: "Outline criterion 1 and design section 3.2: baseline images are re-judged beside the final ones in one session, with one model snapshot, one prompt and one SimMan SHA, so the comparison is paired."
+  - decision: "[superseded by decision 32] The baseline column comes from baseline-first-grade's stored reports, not from a re-judge in this session; cells are paired only under the drift guard and equal model, prompt, rubric and persona hashes."
+    rationale: "Decision 32, ruling 3: the calibration set's re-judge is the drift guard; re-judging the unfixed build beside the final one (decision 18, design section 3.2) does not fit under USD 100."
   - decision: "An open finding that is not proven fixed gets a triage id here; none is left open, and none is closed without the evidence."
     rationale: "There is no third round; this story closes C12."
   - decision: "This story deletes nothing in scratch. It writes a clean-up list (capture roots, kept builds, the seed archive, the synthetic sets' owners) and the deletion happens only after the owner's signature is recorded on the scorecard."

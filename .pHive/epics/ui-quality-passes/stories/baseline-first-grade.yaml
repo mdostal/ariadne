@@ -5,7 +5,9 @@ status: pending
 complexity: medium
 methodology: bdd
 step: 3
-depends_on: [calibration-run, capture-route-views, sandbox-viewer-guide, scorecard-builder]
+depends_on: [calibration-run, capture-route-views, sandbox-viewer-guide, scorecard-builder, ledger-reservation-rule, triage-and-judge]
+# Decision 32 (2026-12-04): ledger-reservation-rule (no session of this size could reserve under the old rule) and
+# triage-and-judge (the capture-index form of the triage rule, which this session judges by).
 metric:
   applies: true
   name: ui_quality.views_with_grade
@@ -20,6 +22,17 @@ metric:
   verify_at: "story test step"
   owner: tester
 description: |
+  Decision 32 (2026-12-04), rulings 2 to 4, amends this story; where the text below differs, this paragraph wins.
+  The session judges the baseline build only, at the first scroll stop, as the two calibrated personas, by the
+  triage rule's capture-index form (triage-and-judge): per size, each view's first C1 page state plus a seeded 10%
+  share of the other page states (at least 2), so 22 desktop and 22 phone images of index `4a8ab68`, plus the 55
+  calibration images as the drift guard. Each image is asked hierarchy-density and cleanliness, and readability where
+  the view has a geometry check-3 or check-10 or sweep check-7 file at that size; findability, touch-comfort and the
+  other criteria are not asked and the scorecard shows those cells as "not asked (decision 32)", apart from
+  "unscored". The reservation is ledger-reservation-rule's (images x 1.5 x cost_per_image_usd, about USD 8.27); the
+  projection is USD 5.70 and the story's stop line USD 6.50 (decision 32's spend table): over it, the story stops
+  for the planner. The image keys judged here are the keys regrade-round-1 and final-grade-scorecard judge again.
+
   Runs the first graded judging session and commits its result: docs/ui-quality/scorecard-baseline.md and
   scorecard-baseline.json (contract C13, baseline). The session judges the images that capture-route-views and
   sandbox-viewer-guide stored for the unfixed build, as `desktop-operator` and `phone-check-in`, on the five
@@ -55,18 +68,22 @@ description: |
   applicability table, no judging of a view whose final image hash equals its baseline hash) and waits. It does
   not raise the ceiling or judge part of the index to stay under it. The scorecard prints the ledger total.
 
-  DO: one judging session over the baseline capture index and the calibration set; the two scorecard files; one
-  ledger line.
+  DO: one judging session over the baseline capture index's triage list and the calibration set; the two scorecard
+  files; the triage list beside them; one ledger line; the "not asked" reading and decision 27's not_applicable
+  reading in scorecard.ts.
   DO NOT: capture or re-capture anything; judge a non-fixture image; write findings.json, a triage entry or a
   story file; change judge-settings.yaml, reference.json, the rubric or the personas; set a gate from a score;
-  edit judge-session.ts or scorecard.ts beyond a defect fix reported to their owner stories.
+  edit judge-session.ts beyond a defect fix reported to its owner story; edit scorecard.ts beyond the "not asked
+  (decision 32)" reading and decision 27's not_applicable reading.
 acceptance_criteria:
   - >-
-    Given the capture index of the baseline build and rubric.yaml, when the session ends, then every applicable
-    cell (keyed by view, page state, persona, criterion and condition, for desktop-operator at size desktop and
-    phone-check-in at size phone, condition light) is present in scorecard-baseline.json as a median with its
-    range and scroll stop, or as "unscored"; no applicable cell is missing and no cell exists that the
-    applicability table does not allow.
+    Given the capture index of the baseline build, rubric.yaml and the capture-index triage list (decision 32), when
+    the session ends, then every cell the list asks (keyed by view, page state, persona, criterion and condition, for
+    desktop-operator at size desktop and phone-check-in at size phone, condition light, stop 0) is present in
+    scorecard-baseline.json as a median with its range and scroll stop, or as "unscored"; every other applicable cell
+    reads "not asked (decision 32)"; no asked cell is missing and no cell exists that the applicability table does
+    not allow; the list (22 desktop and 22 phone images on index 4a8ab68) is committed beside the scorecard so the
+    later grade sessions judge the same keys.
   - >-
     Given the session's cells, when the unscored share is computed, then it is at or under
     `rejudge_unscored_fraction` from judge-settings.yaml, or the session was re-judged from the stored images,
@@ -91,7 +108,9 @@ acceptance_criteria:
   - >-
     Given docs/ui-quality/spend-ledger.jsonl, when the session ends, then one line of kind `judge` with story
     `baseline-first-grade` was appended, the ledger total is under USD 100, and the scorecard header prints
-    that total as spend to date.
+    that total as spend to date. [decision 32] Before the session, the projection (images at the size rates of
+    calibration.md 10.1 plus the 55 calibration images) was printed and was at or under USD 6.50, else the story
+    stopped for the planner without a call; the reservation was images x 1.5 x cost_per_image_usd.
   - >-
     Given a capture index without viewer-graph, viewer-table and guide-card (sandbox-viewer-guide slipped), when
     the scorecard is built, then those three views are named as not captured and the other 15 are graded.
@@ -194,6 +213,9 @@ context:
 files_to_modify:
   - {file: docs/ui-quality/scorecard-baseline.md, change: "NEW: the first scorecard, C13 baseline, built by scorecard.ts"}
   - {file: docs/ui-quality/scorecard-baseline.json, change: "NEW: the same scorecard as JSON"}
+  - {file: docs/ui-quality/scorecard-baseline.triage.json, change: "NEW (decision 32): the capture-index triage list judged, the keys the later grade sessions judge again"}
+  - {file: scripts/ui-quality/scorecard.ts, change: "cells read 'not asked (decision 32)' when the session's list did not ask them; decision 27's not_applicable reading"}
+  - {file: test/ui-quality-scorecard.test.ts, change: "tests of both readings"}
   - {file: docs/ui-quality/spend-ledger.jsonl, change: "NEW in proof-grade-home; append one line of kind judge for this session (through ledger.ts only); the lines go to the host ledger, and this file is the committed copy rewritten at the story's end ([SEC MAJ-4])", shared_append: true, shared_append_note: "Shared append-only file: many stories append a line to it. The orchestrator serialises writes to it, so a disjointness check does not treat this entry as a clash."}
 code_examples:
   - title: "Why a running job is never captured or judged: its state depends on the clock"
@@ -305,7 +327,9 @@ contracts:
       One line: { schema: 1, ts, session_id, phase: reserved | settled, story: baseline-first-grade, kind: judge, provider,
       model, calls, input_tokens, output_tokens, usd, estimated }
       Reserve, then settle: before its first call a session appends a `reserved` line whose usd is its worst case
-      (images x personas x asks x 4 attempts x max_cost_per_call_usd from scenarios/ui-quality/spend-limits.json);
+      (decision 32, ruling 4, story ledger-reservation-rule: images x 1.5 x cost_per_image_usd from
+      scenarios/ui-quality/judge-settings.yaml; it replaced images x personas x asks x 4 attempts x
+      max_cost_per_call_usd; the ceiling is still read from scenarios/ui-quality/spend-limits.json);
       when it ends it appends a `settled` line with the same session_id and the measured figures. The sum is every
       settled line plus every reservation that has no settled line. No cumulative figure is stored.
       A session refuses to start when the host file is missing, when the committed copy holds a line the host file
@@ -316,6 +340,8 @@ contracts:
       it under this contract: the session's settled line of that kind, in the host ledger, after its reservation;
       the committed file is the copy.
 design_decisions:
+  - decision: "[decision 32] The session judges the capture-index triage list, not every applicable pair: per size each view's first page state and a seeded 10% of the rest, hierarchy-density and cleanliness on each, readability where a C8 file of check 3, 10 or 7 names the view at that size."
+    rationale: "Decision 32, ruling 2: the judge is the last resort in every remaining session; the sandbox's deterministic checks already cover every page state, and the seeded sample makes the same keys recur for the paired comparison."
   - decision: "The session judges only images at size desktop (as desktop-operator) and size phone (as phone-check-in), condition light, scroll stop 0. The tablet and half-window images that Step 2 stored are not judged here."
     rationale: "Locked decision 7: the first grade is narrow. The rubric at Step 3 has two personas whose sizes are desktop and phone; tablet-reviewer and low-vision arrive in Step 7."
   - decision: "The calibration re-judge is part of the same session, under the same session name and the same ids, and is covered by the session's one ledger line of kind judge."

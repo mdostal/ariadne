@@ -1,0 +1,272 @@
+id: triage-and-judge
+epic: ui-quality-passes
+title: "Triage: the judge sees one tile per distinct screen, the tiles code flags, and a 10% random sample; the tile and walk modes judge that list and record results per state and tile"
+status: pending
+complexity: medium
+methodology: bdd
+step: 4
+depends_on: [check-stored-rules, ledger-reservation-rule]
+# Decision 32: third story of the first runnable slice. It can be built beside viewer-findings (disjoint files).
+# Shared files: judge-session.ts, flayr-tiles.ts and flayr-judge.ts with ledger-reservation-rule (hence the edge);
+# src/quality/cli.ts and docs/quality.md with check-stored-rules (hence the edge).
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: true
+  name: ui_quality.judge.images_per_state
+  direction: down
+  unit: ratio
+  baseline: 2.34
+  target: 0.72
+  window: "story test step"
+  source:
+    kind: manual
+    ref: >-
+      Dry triage (no call) on the three stored runs of the research: judged images over states, per run. The baseline
+      is every tile of the signed-in sample (68 tiles over 29 states, 2.34; flayr-judge-once's capped plan was 65 / 29
+      = 2.24); the target is the research's highest measured ratio (0.72). Record the
+      three ratios and the dry projection in USD of each.
+  verify_at: "story test step"
+  owner: tester
+description: |
+  Planner decision 32, ruling 2: the judge is the last resort. Code decides what code can decide; the judge sees one
+  tile per distinct screen, plus the tiles code flags for confirmation, plus a 10% random sample for what code misses.
+  On tile 0 it is asked the two calibrated criteria, hierarchy-density and cleanliness, and readability on flagged
+  tiles. This rule applies to EVERY remaining judge session of the plan: the tile sessions on crawls (e2e-ariadne-self,
+  e2e-public-sample, flayr-full) and Ariadne's own grade sessions over capture indexes (baseline-first-grade,
+  regrade-round-1, final-grade-scorecard).
+
+  It reuses what flayr-judge-once built and the reviews passed (decisions 30 and 31): the tiler
+  (`scripts/ui-quality/flayr-tiles.ts`: viewport tiles, the bottom-aligned last tile, `min_last_fraction`, unjudged
+  reasons), the tile mode of `judge-session.ts` (calibrated settings only, kind `tiles`, the calibration set re-judged
+  once as the drift guard, resumable, the failure stops), the projection and the owner-gate record. What is new:
+
+  1. `ariadne check --triage <run | set> --out <new folder under /pantheon/scratch/>` writes `triage.json` (contract
+     Q4) by the rule below, from the members' `findings.json` (Q1). It calls no model and reads no image bytes except
+     to hash them.
+  2. The tiler cuts only the tiles the triage list names, and accepts three classes of run (eligibility below), not
+     only flayr pins.
+  3. The tile mode asks per tile exactly the criteria the triage list gives (narrowed from the overlay's), and at the
+     end writes `judged.json` (contract Q3) into each member run folder, the one file it adds there, for the viewer.
+  4. The walk mode (grade sessions) takes a capture-index triage list (the capture-index form below) and records the
+     criteria asked per image in `session.json`; criteria not asked are listed as "not asked (decision 32)".
+  5. The story labels: tile sessions run as `e2e-ariadne-self`, `e2e-public-sample` or `flayr-full`; only
+     `flayr-full` is a one-run story (ledger-reservation-rule moved the guard to it).
+  6. Overlays: the flayr overlay asks readability on flagged tiles only (it asked it on every tile); a self-crawl
+     overlay `scenarios/ui-quality/overlays/ariadne-ui.yaml` maps the desktop and phone members to the two calibrated
+     personas (`desktop-operator`, `phone-check-in`, tasks emptied: findability is not asked); a template
+     `scenarios/ui-quality/overlays/public-template.yaml` for the sample sites. Each overlay is a draft until the
+     ui-designer confirms it, as decision 30 required for flayr's.
+
+  The triage rule, crawl form (per member):
+  1. Drop a state whose screenshot bytes (SHA-256) equal an earlier state's: not judged, reason `same-image`.
+  2. Group the rest by route path (query and fragment dropped) and the sorted names of open dialogs (`State.dialogs`).
+     Each group gets one representative: the state with the most judge-confirms flags, then the smallest depth, then
+     the smallest state id.
+  3. Add a state of the group that carries a judge-confirms flag (check and controls) the representative lacks.
+  4. Add a random share r of the distinct states left (r = 0.10, at least 2 per member, all of them when fewer),
+     chosen by sorting SHA-256(seed, state id) with the seed committed in `scenarios/ui-quality/triage.yaml`.
+  Tiles: tile 0 of every judged state, plus the viewport tile holding each judge-confirms box below the fold. Asked:
+  hierarchy-density and cleanliness on tile 0; readability on tile 0 of a flagged state and on every flagged tile
+  below the fold. Cleanliness stays on tile 0 only (decision 31, ruling 3) unless the ui-designer, after reading a
+  sample of later tiles in this story's designer step, sets `cleanliness_on_flagged_later_tiles: true` in the overlay.
+  Decisive findings never send a state to the judge.
+
+  The triage rule, capture-index form (grade sessions, per size): a screen is a view (its route); the
+  representative is the view's first page state in its C1 `page_states`; C8 known-failure files are per view and
+  check, not per page state, so there are no extras; the random share r (at least 2 per size) of the remaining page
+  states is chosen by the same seeded hash, so the same image keys come back at baseline, re-grade and final while
+  the manifest is unchanged. Asked: hierarchy-density and cleanliness on every judged image; readability on the
+  images of a view and size that has, at that build, a C8 file of geometry check 3 or check 10 or sweep check 7.
+  A later grade session judges at least every image key (view, page state, size) the baseline session judged, with
+  at least the criteria asked there, plus any page state a Step 6 story added (named in its scorecard).
+
+  DO: the triage step and Q4, the generalised eligibility, per-tile criteria, Q3, the walk-mode list, the overlays,
+  dry projections on stored runs, tests.
+  DO NOT: make any paid call (this story spends nothing; the first paid session is e2e-ariadne-self's); change the
+  rubric's criteria, anchors or applicability table, the personas' files, judge-settings.yaml or reference.json;
+  weaken an eligibility refusal of decision 30; let the model choose criteria, tiles or personas.
+acceptance_criteria:
+  - >-
+    Given a member run with `findings.json`, when `ariadne check --triage` runs, then `triage.json` (Q4) lists, per
+    member, every judged state with its reason (representative, flagged with the checks named, random), its tiles and
+    the criteria asked per tile, and every state not judged with its reason (`same-image`, `same-screen` naming the
+    representative, `decided-by-code`, `not-sampled`, `unjudged` with the tiler's reason); two runs give byte-identical
+    files; it refuses a member with no `findings.json`.
+  - >-
+    Given the research's flag set (overlap and edge controls by `triage.mjs`'s definitions), when the triage runs in
+    its test mode on the three stored runs, then it reproduces `triage.mjs`: 20 states / 21 tiles on the signed-in
+    sample, 105 / 145 on public desktop, 105 / 133 on public mobile; with check-stored-rules' own flags the counts are
+    recorded beside them with the difference explained (page overflow is decisive, off-canvas and inner-scroller
+    exclusions, the error, empty and no-main flags).
+  - >-
+    Given the random share, when the seed in `scenarios/ui-quality/triage.yaml` is unchanged, then the same states are
+    sampled on every run of the same member; r and the minimum are read from that file only (no flag, no environment
+    variable).
+  - >-
+    Given a capture index (C5) and the C8 files at its build, when the capture-index form runs, then per size it
+    selects each view's first C1 page state plus max(2, ceil(0.10 x the remaining page states)) by the seeded hash,
+    asks hierarchy-density and cleanliness on each, readability where the view has a geometry check-3 or check-10 or
+    sweep check-7 file at that size; on the baseline index `4a8ab68` (56 desktop and 56 phone page states over 18 views)
+    it selects 22 desktop and 22 phone images; given an earlier session's list, it selects at least those image keys
+    and criteria.
+  - >-
+    Given a triage list, when the tiler runs, then it cuts only the listed tiles with the existing rules (viewport-size
+    tiles, never padded, the last tile bottom-aligned, `min_last_fraction`, unjudged reasons for null, narrower, wider
+    or shorter images; decision 31), re-derives each tile from its source before any call, and leaves every file of the
+    run folders unchanged (hashes before and after).
+  - >-
+    [SEC] Given a run, when the tiler checks eligibility, then it accepts exactly three classes and refuses all else:
+    (a) signed in: the decision-30 rule unchanged (a pin naming a Preview deployment, a `+clerk_test` role on a Clerk
+    development instance, the pin record checks of review m4); (b) Ariadne's own UI: target `ariadne-ui`, a loopback
+    start URL, and the instance record beside the run (the C6 state file at crawl time: `data: fixture`, `mode`,
+    `build_sha`, `seed_id` equal to scenarios/ui-quality/seed.id, `content_sha256`); (c) signed out: no `signIn` in the
+    snapshot, a target and origin listed in `scenarios/ui-quality/public-targets.yaml` with the owner's approval
+    (who, when, wording), and the start URL on that origin; a test refuses one run of each kind that misses one field.
+  - >-
+    Given a tile session, when it runs, then each tile is asked exactly the criteria its triage entry lists (a subset
+    of the overlay's for that member), never chosen by the model; a criterion asked on a tile that the triage did not
+    list is refused before the call; the calibration set is re-judged once in the session as calibrated (its own
+    criteria, unchanged) and `calibration-table.ts --recal` must exit 0 for the session to count.
+  - >-
+    Given a finished tile session, when it ends, then it writes `judged.json` (Q3) into each member run folder: per
+    judged state and tile the criteria asked, cells, counted findings (region and text as quoted data under the C12
+    character rule), the C4 report name and the reason; the states not judged with their reasons; the criteria not
+    judged with their reasons (touch-comfort: not calibrated on touch images; findability: no task per screen; clarity
+    and feedback-recovery: not calibrated or need a pair); the session's spend and images; no other run-folder file
+    changes.
+  - >-
+    Given the walk mode with a capture-index triage list, when a grade session runs, then it judges exactly the listed
+    image and persona pairs with the listed criteria, records them in `session.json`, and the scorecard can tell a cell
+    not asked (decision 32) from an unscored one.
+  - >-
+    Given the overlays, when a session starts, then it refuses an overlay whose status is not `confirmed` by the
+    ui-designer; the flayr overlay asks readability only on flagged tiles and keeps cleanliness on tile 0 unless
+    `cleanliness_on_flagged_later_tiles: true` was set with the designer's reading recorded; the self-crawl overlay maps
+    desktop to desktop-operator and phone to phone-check-in with empty tasks; the tablet member of a self-crawl has no
+    persona and is listed as not judged, reason "no calibrated persona at tablet".
+  - >-
+    Given a triage list, when `flayr-judge.ts project` (or its generalised form) prints the projection, then it prints
+    the images per member and size, images x the size rate of calibration.md 10.1 (desktop 0.0515, phone and tablet
+    0.0682) x asks / 5, plus the 55 calibration images at 0.055717, the failure allowance, the reservation of
+    ledger-reservation-rule, the ledger total, and the story's stop line from decision 32; it makes no call.
+  - >-
+    [SEC] Given any triage list, tile record, prompt or `judged.json`, when it is written, then it holds no credential,
+    cookie value, sign-in address or URL query text (route paths only); masked regions stay masked; every prompt carries
+    the judge's untrusted-image rule; the same scan as check-stored-rules refuses a hit.
+  - >-
+    [SEC] Given a target that is not Ariadne's own UI, when results are written, then they go to that target's run
+    folders and its run records only, never to `docs/ui-quality/findings.json` or any scorecard; a session of kind
+    `tiles` can never be read by `scorecard.ts`.
+  - >-
+    Given the finished story, when `scripts/env.sh node scripts/test-shard.mjs 1/3`, `2/3`, `3/3` and `npm run
+    typecheck` run, then all exit 0; the triage, eligibility, per-tile criteria, Q3 writer and walk-mode list have unit
+    tests that need no key; the ledger shows no line from this story.
+steps:
+  - id: research
+    description: >-
+      Read decisions 29 to 32, flayr-tiles.ts, flayr-judge.ts and the tile mode of judge-session.ts as
+      flayr-judge-once and ledger-reservation-rule left them, the flayr overlay, the research's triage.mjs and
+      section 4, the Q1 file of check-stored-rules, C5 and C8, and the baseline capture index 4a8ab68. Compute the dry
+      counts before any change.
+    agent: researcher
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/triage-and-judge.feature: both forms of the rule, determinism, the
+      reproduction of triage.mjs, the three eligibility classes and their refusals, per-tile criteria, Q3, the walk
+      list, the overlays' confirmation, the projection, and the SEC scans.
+    agent: tester
+    depends_on: [research]
+  - id: implement
+    description: >-
+      src/quality/triage.ts and `ariadne check --triage`; Q4; generalised eligibility in the tiler; per-tile criteria
+      and Q3 in tile mode; the capture-index list in walk mode; scenarios/ui-quality/triage.yaml (r 0.10, min 2, seed);
+      the overlays (flayr amended, ariadne-ui new, public template); the projection for every story label.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: designer-confirm
+    description: >-
+      The ui-designer confirms the amended flayr overlay and the two new overlays, reads a sample of later tiles from a
+      stored run (images read locally, nothing sent) and decides `cleanliness_on_flagged_later_tiles`, recording why.
+    agent: ui-designer
+    depends_on: [implement]
+  - id: test
+    description: >-
+      Unit tests with a fake provider (no key, no network); dry triage and projection on the three stored runs and on
+      the baseline capture index, recorded in the story's test record (route paths and counts only); three shards and
+      the typecheck.
+    agent: tester
+    depends_on: [designer-confirm]
+  - id: review
+    description: >-
+      Check the rule against decision 32, the reproduction of triage.mjs, that no eligibility refusal of decision 30
+      was weakened, that the model chooses nothing, that no paid call was made, and that a tiles session cannot reach a
+      scorecard.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes with the three dry ratios in the message."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript (tsx, no build)", judge: "simman judge at the pin through judge-session.ts (no call in this story)", tests: "node:test with a fake provider"}
+  key_files:
+    - {path: scripts/ui-quality/flayr-tiles.ts, purpose: "The tiler and its eligibility (:13-31), verifyTiles, gateFigures, the overlay reader"}
+    - {path: scripts/ui-quality/judge-session.ts, purpose: "Tile mode and walk mode"}
+    - {path: scripts/ui-quality/flayr-judge.ts, purpose: "project, the gate, settle-dead"}
+    - {path: scenarios/ui-quality/flayr-rubric-overlay.yaml, purpose: "Personas per member, criteria, stops_first, tiling"}
+    - {path: scripts/ui-quality/calibration-table.ts, purpose: "--recal, the drift guard"}
+    - {path: /pantheon/scratch/ariadne/research/heuristics-first-work/triage.mjs, purpose: "The rule as the research counted it"}
+files_to_modify:
+  - {file: src/quality/triage.ts, change: "NEW: both forms of the triage rule, Q4"}
+  - {file: src/quality/cli.ts, change: "the --triage option"}
+  - {file: docs/quality.md, change: "the triage rule, Q3 and Q4"}
+  - {file: scripts/ui-quality/flayr-tiles.ts, change: "cut only listed tiles; eligibility classes (a), (b), (c)"}
+  - {file: scripts/ui-quality/judge-session.ts, change: "tile mode: per-tile criteria, story labels, Q3; walk mode: the capture-index list and criteria per image in session.json"}
+  - {file: scripts/ui-quality/flayr-judge.ts, change: "project and gate for any tile story label; the triage list as input"}
+  - {file: scenarios/ui-quality/triage.yaml, change: "NEW: r 0.10, min 2 per member or size, seed"}
+  - {file: scenarios/ui-quality/flayr-rubric-overlay.yaml, change: "readability on flagged tiles only; cleanliness_on_flagged_later_tiles; back to draft for the designer"}
+  - {file: scenarios/ui-quality/overlays/ariadne-ui.yaml, change: "NEW: desktop -> desktop-operator, phone -> phone-check-in, empty tasks"}
+  - {file: scenarios/ui-quality/overlays/public-template.yaml, change: "NEW: the template e2e-public-sample copies per site"}
+  - {file: scenarios/ui-quality/public-targets.yaml, change: "NEW: empty list with its schema; e2e-public-sample adds the owner-approved sites"}
+  - {file: test/quality-triage.test.ts, change: "NEW: the rule, determinism, the reproduction, the capture-index form"}
+  - {file: test/ui-quality-flayr-judge.test.ts, change: "eligibility classes, per-tile criteria, Q3, labels"}
+contracts:
+  - id: Q4
+    role: produces (owner)
+    file: "<--out folder>/triage.json"
+    fields: |
+      { schema: 1, kind: "ariadne-triage", form: "crawl" | "capture-index", rule: { r, min, seed_sha256 },
+        members: [ { run, target, member: { name, width, height }, findings_sha256,
+                     judged: [ { state, path, reason, flags: [ <check> ], image_sha256,
+                                 tiles: [ { index, asked: [ <criterion> ] } ] } ],
+                     not_judged: [ { state, reason, detail } ] } ] }
+      Capture-index form: members are sizes; judged entries carry view and page_state instead of state and path.
+  - id: Q3
+    role: produces (owner); viewer-findings consumes
+    file: "<run folder>/judged.json"
+    fields: "As viewer-findings' contract Q3: per judged state and tile the criteria asked, cells, counted findings, report name, reason; not_judged; criteria_not_judged; session, model, spend."
+  - id: Q1
+    role: consumes
+    file: "<run folder>/findings.json (owner: check-stored-rules)"
+    fields: "class judge-confirms decides flags; boxes and tiles place below-fold tiles."
+design_decisions:
+  - decision: "In the capture-index form a screen is a view (its route); page states of one view are one group."
+    rationale: "Decision 32 applies 'path plus open dialogs' to every remaining session; a manifest page state differs by seeded data, not by path or dialog. The sandbox's deterministic checks cover every page state; the seeded random share samples the rest, and the same keys recur so before-and-after pairs exist."
+  - decision: "The self-crawl's tablet member is crawled and checked but not judged."
+    rationale: "Decision 32, ruling 3 keeps the two calibrated personas; Ariadne has no calibrated tablet persona (tablet-reviewer is in the deferred roster)."
+  - decision: "Cleanliness on flagged later tiles only by the ui-designer's recorded decision."
+    rationale: "Decision 31, ruling 3: a later tile starts with a row cut by its edge, the cleanliness criterion's worst anchor, not in the calibration set."
+cross_cutting:
+  - {concern: security, action: "Eligibility classes, no query or credential text, untrusted-image rule, a target's results apart from C12 and the scorecards."}
+  - {concern: documentation, action: "docs/quality.md gains the triage rule and the Q3 and Q4 formats."}
+risks:
+  - {severity: medium, description: "The stored-data flags are noisy, so below-fold tiles are an upper bound until check-live-rules lands.", mitigation: "The projection is printed per member before any session; each session story has a stop line."}
+  - {severity: medium, description: "The 10% random sample is too small to estimate what code misses on a small member.", mitigation: "At least 2 per member; the Quality page prints misses over random tiles with the counts, not a rate alone."}
+  - {severity: low, description: "A grade session's narrower criteria make old scorecard cells look missing.", mitigation: "Cells not asked are labelled 'not asked (decision 32)', apart from unscored ones."}
+references:
+  - path: /pantheon/scratch/ariadne/research/heuristics-first.md
+    relevant_excerpt: "Section 4: the triage rule; 21 judged tiles instead of 65 on the signed-in sample; images_m = G_m + E_m + max(2, ceil(r (D_m - G_m - E_m))) + B_m."
+  - path: .pHive/epics/ui-quality-passes/docs/planner-decisions.md
+    relevant_excerpt: "Decision 32, ruling 2: one tile per distinct screen (path plus open dialogs), plus flagged tiles, plus a 10% random sample; hierarchy-density and cleanliness on tile 0, readability on flagged tiles; every remaining judge session."

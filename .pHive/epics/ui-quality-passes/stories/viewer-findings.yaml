@@ -1,0 +1,200 @@
+id: viewer-findings
+epic: ui-quality-passes
+title: "The viewer shows quality findings: a findings layer and judge bands on State detail, a findings column and filter in the States table, and a Quality tab per set"
+status: pending
+complexity: medium
+methodology: bdd
+step: 4
+depends_on: [check-stored-rules]
+# Decision 32: second story of the first runnable slice (check-stored-rules -> viewer-findings -> triage-and-judge ->
+# e2e-ariadne-self). It reads the Q1 file of check-stored-rules and the Q3 file of triage-and-judge; it can be built
+# beside triage-and-judge because the Q3 shape is fixed in this plan (contract below) and its tests use fixtures.
+# Shared files: State detail and the States table are also changed by mobile-state-detail, mobile-states-table,
+# perf-states-pagination, drift-measure-action and polish-non-motion; this story does not run while one of them is in
+# flight on the same file, and whichever lands second merges the other (decision 28 point 4: merge, never rebase).
+parallel_allowed: true
+parallel_rationale: bounded-slice
+metric:
+  applies: false
+  justification: "A viewer surface; its measure is e2e-ariadne-self's: the owner reads the findings and the judge's results of a whole crawl in the viewer, which that story records."
+description: |
+  Planner decision 32, ruling 1 (b): the whole pipeline must be readable in the viewer. Today no view reads findings,
+  `contrast.json` or `measures.json` (`src/read/` has no reader for them), and State detail says "Not here yet:
+  Epic 2's accessibility and contrast layers". The overlay was built for exactly this: a layer is plain data that
+  `ScreenshotOverlay` draws "without code changes" (`ui/lib/overlay-layers.ts`).
+
+  What is built:
+  - `src/read/findings.ts`: reads a member's `findings.json` (Q1) and `judged.json` (Q3) through the read library,
+    with the same caching and refusal rules as the other readers; a missing file reads as "not checked" or "not
+    judged", never as "no findings"; an unknown schema is refused with a message.
+  - State detail: a `findingsLayer()` beside `controlsLayer()`, one legend entry per check, told apart by outline
+    style, not colour (brief rule (d)); a text list per finding with its check, class (decided by code / sent to the
+    judge), severity and evidence ("overlaps 'Voice mode' by 15x30"). The judge's results on this state, when judged:
+    each judged tile as a band on the screenshot (tile k covers y = k x viewport height to the next tile), with the
+    criteria asked, the median and range per criterion, counted findings with their region words as quoted text, the
+    words "model judgement", and why the state was judged (representative, flagged, random sample).
+  - The States table: a findings column (count by class) and a filter (any finding, a check, decided or judged).
+  - A Quality tab per set (beside Features, Flows and Suggestions in `SetTabs.tsx`) at `/sets/<setId>/quality`, the
+    summary across the site: findings per check and per screen (route path), decided by code against sent to the
+    judge, undecided counts by missing fact, what the judge saw and why, the random sample's misses (judged states
+    where the judge counted a blocker or major finding that code had not flagged: the false-negative estimate), the
+    criteria not judged and why, and the spend of the session from Q3. The same page for a single snapshot through
+    the set of one.
+
+  The ui-designer designs the layer legend, the band, the Quality page and their phone layout against the brief and
+  the mobile addendum before code, and checks the built pages.
+
+  DO: the reader, the layer, the bands, the column and filter, the Quality tab, e2e specs on the existing suite's
+  fixtures, unit tests of the reader.
+  DO NOT: change the frozen seed, the view manifest (C1) or any scorecard input (a C1 entry for the Quality page is
+  an open point for the planner: it needs a seed version, which changes the seed id the grade sessions check); write
+  any file (the viewer reads only); render crawled text or judge text as HTML; colour-code severity without a second
+  cue; add animation (decision 14); show a query string, a typed value or a sign-in address.
+acceptance_criteria:
+  - >-
+    Given a member run with `findings.json` (Q1), when State detail opens on one of its states, then a "Findings"
+    layer lists every finding of that state (check, class in words: "decided by code" or "sent to the judge",
+    severity, evidence) and draws each box, one legend entry per check, distinguished by outline style with the one ink
+    colour and white halo of the overlay; a finding with no box is listed and not drawn.
+  - >-
+    Given a member run with no `findings.json`, when State detail or the States table opens, then the page says "Not
+    checked: run `ariadne check`" and shows no zero; given a Q1 or Q3 file with an unknown schema or kind, the page
+    names the file and the reason and renders the rest.
+  - >-
+    Given a member run with `judged.json` (Q3) that holds this state, when State detail opens, then each judged tile is
+    a band over the screenshot from y = k x viewport height (the last bottom-aligned tile at its recorded y), labelled
+    with the criteria asked, median and range per criterion or "unscored", and the counted findings' region and text
+    as quoted text, under the words "model judgement"; the reason the state was judged (representative of its screen,
+    flagged by code with the check named, random sample) is printed; a state not judged says why ("same screen as
+    <state>", "decided by code", "not in the sample").
+  - >-
+    Given the States table of a checked member, when it renders, then a findings column shows counts by class and a
+    filter narrows the rows to states with any finding, with a given check, or sent to the judge; the filter is in the
+    URL (so it survives a reload and can be linked), and it works with the table's existing sort and columns.
+  - >-
+    Given a set whose members are checked, when `/sets/<setId>/quality` opens, then it shows per member and for the
+    set: findings per check (decided and judged apart), the screens (route paths, query dropped) with the most
+    findings, undecided counts by missing fact, the states judged and why, the random sample's misses with their
+    count over the random tiles, the criteria not judged and why, and the session's spend (USD, images, model, date)
+    from Q3; a member not checked or not judged says so.
+  - >-
+    Given the Quality tab, when the set tabs render, then "Quality" sits beside Features, Flows and Suggestions,
+    with the same active-tab and keyboard behaviour as the other tabs.
+  - >-
+    Given crawled names, evidence and judge text, when any of them is rendered, then React renders it as text, never
+    as HTML; a planted `<img onerror>` and a bidirectional control in a fixture name show as text in a unit or e2e test.
+  - >-
+    Given the new pages and the changed ones, when they are opened at desktop and at 390 px wide, then they meet the
+    brief's rules the sandbox checks already enforce (44 px targets on touch, no text under 0.75 rem, no sideways page
+    scroll, visible focus) and nothing animates; the ui-designer's check of the built pages is recorded.
+  - >-
+    [SEC] Given the viewer, when it reads Q1 and Q3, then it makes no request to a crawled target and writes no file;
+    it prints routes as paths only and shows no query text, typed value, cookie or sign-in address even if a file
+    holds one (a fixture with a planted query is rendered path-only).
+  - >-
+    [SEC] Given a target's findings, when the viewer shows them, then it reads them from that target's run folders
+    only; it never reads or writes `docs/ui-quality/findings.json` and shows no Ariadne scorecard on a target's pages.
+  - >-
+    Given the finished story, when `scripts/env.sh node scripts/test-shard.mjs 1/3`, `2/3`, `3/3`, `npm run typecheck`
+    and the UI suite (`ui/playwright.config.ts`) run, then all exit 0, and the new e2e specs cover the layer, the
+    bands, the column and filter, the Quality tab, the missing-file and bad-schema cases, and the phone width.
+steps:
+  - id: research
+    description: >-
+      Read ui/lib/overlay-layers.ts and ScreenshotOverlay.tsx, State detail and the States table pages, SetTabs.tsx,
+      the read library (src/read/index.ts and a reader such as the suggestions one), the UI suite's fixtures, the
+      brief and the mobile addendum's rules for these views, and the Q1 and Q3 contracts in this plan. List the Step 6
+      stories that touch the same files and their status.
+    agent: researcher
+  - id: design
+    description: >-
+      Design the findings legend (one style per check, no colour cue alone), the judge band and its text, the
+      findings column and filter, and the Quality page, at desktop and phone, as wireframes against the brief; name
+      what each piece of text says. No animation.
+    agent: ui-designer
+    depends_on: [research]
+  - id: behavior-spec
+    description: >-
+      Write .pHive/epics/ui-quality-passes/specs/viewer-findings.feature from the acceptance criteria and the design.
+    agent: tester
+    depends_on: [design]
+  - id: implement
+    description: >-
+      src/read/findings.ts and its export, findingsLayer() and the judge bands, the States table column and filter,
+      the Quality page and tab, e2e fixtures (a member with Q1 and Q3, one without, one with a bad schema) in the UI
+      suite's fixture folder.
+    agent: developer
+    depends_on: [behavior-spec]
+  - id: designer-check
+    description: "The ui-designer checks the built pages at desktop and phone against the design and records the result."
+    agent: ui-designer
+    depends_on: [implement]
+  - id: test
+    description: >-
+      Unit tests of the reader; e2e specs for every criterion at desktop and phone; the three shards, the typecheck
+      and the UI suite.
+    agent: tester
+    depends_on: [designer-check]
+  - id: review
+    description: >-
+      Check text-only rendering, path-only routes, no writes and no target requests, legend styles without colour
+      alone, the URL filter, and that no seed, manifest or scorecard file changed.
+    agent: reviewer
+    depends_on: [test]
+  - id: integrate
+    description: "Commit to feat/ui-quality-passes; if a Step 6 story touched the same pages meanwhile, merge it, never rebase."
+    agent: developer
+    depends_on: [review]
+context:
+  codebase: /pantheon/code/ariadne
+  tech_stack: {language: "typescript", ui: "Next.js 16.4.6 standalone (ui/)", tests: "node:test, Playwright through ui/playwright.config.ts"}
+  key_files:
+    - {path: ui/lib/overlay-layers.ts, purpose: "The layer API built for Epic 2's layers; controlsLayer() is the model for findingsLayer()"}
+    - {path: ui/app/components/ScreenshotOverlay.tsx, purpose: "Draws any layer; bands are drawn the same way"}
+    - {path: "ui/app/snapshots/[id]/states/[stateId]/page.tsx", purpose: "State detail; says 'Not here yet: Epic 2's accessibility and contrast layers' (:26)"}
+    - {path: "ui/app/snapshots/[id]/states/page.tsx", purpose: "The States table"}
+    - {path: ui/app/components/SetTabs.tsx, purpose: "The set tabs; Quality joins them"}
+    - {path: src/read/index.ts, purpose: "The read library's exports"}
+files_to_modify:
+  - {file: src/read/findings.ts, change: "NEW: read Q1 and Q3 per member, cached like the other readers, missing files as not checked or not judged"}
+  - {file: src/read/index.ts, change: "export the findings reader"}
+  - {file: ui/lib/overlay-layers.ts, change: "findingsLayer() and the judge-band items"}
+  - {file: "ui/app/snapshots/[id]/states/[stateId]/page.tsx", change: "the Findings layer, the judge bands and their text"}
+  - {file: "ui/app/snapshots/[id]/states/page.tsx", change: "the findings column and the URL filter"}
+  - {file: "ui/app/sets/[setId]/quality/page.tsx", change: "NEW: the Quality page"}
+  - {file: ui/app/components/SetTabs.tsx, change: "the Quality tab"}
+  - {file: ui/e2e/quality-findings.spec.ts, change: "NEW: the e2e specs"}
+  - {file: ui/e2e/fixtures/, change: "fixture members with Q1 and Q3 files (the UI suite's own fixtures, not the frozen seed)"}
+  - {file: test/read-findings.test.ts, change: "NEW: the reader's unit tests"}
+contracts:
+  - id: Q1
+    role: consumes
+    file: "<run folder>/findings.json (owner: check-stored-rules)"
+    fields: "See check-stored-rules: findings[] with id, state, path, check, class, severity, boxes, tiles, evidence; undecided; excluded."
+  - id: Q3
+    role: consumes
+    file: "<run folder>/judged.json (owner: triage-and-judge)"
+    fields: |
+      { schema: 1, kind: "ariadne-judged-states", run, session_id, story, model: { provider, model, reported },
+        settings_sha256, overlay_sha256, simman_sha, judged_at, spend_usd, images,
+        states: [ { state, path, reason: "representative" | "flagged" | "random", flags: [ <check> ],
+                    tiles: [ { index, y, aligned: "top" | "bottom", asked: [ <criterion> ],
+                               cells: [ { criterion, median, range, status } ],
+                               counted: [ { criterion, severity, region, text } ], report: "<C4 file name>" } ] } ],
+        not_judged: [ { state, reason: "same-screen" | "decided-by-code" | "not-sampled" | "unjudged", detail } ],
+        criteria_not_judged: [ { criterion, reason } ] }
+      text and region are quoted data under the C12 character rule; no path carries query text.
+design_decisions:
+  - decision: "The judge's results are drawn as tile bands with words, not boxes."
+    rationale: "The judge reports a criterion, a severity and a region in words (C4, C12), not coordinates; a band shows which part of the page it saw without inventing a box."
+  - decision: "e2e specs use the UI suite's own fixtures, not the frozen seed."
+    rationale: "Changing the frozen seed changes the seed id every grade session checks (C16); the Quality page's place in the view manifest is left to the planner."
+cross_cutting:
+  - {concern: ui, action: "ui-designer design and check steps; brief rules (d) for overlays and no animation (decision 14)."}
+  - {concern: security, action: "Text-only rendering of crawled and model text; path-only routes; no writes; a target's findings never mixed with Ariadne's C12 file."}
+risks:
+  - {severity: medium, description: "The Step 6 mobile stories change State detail and the States table at the same time.", mitigation: "The story runs when none of them is in flight on the same file and merges the other's work; the e2e specs of both stay."}
+  - {severity: low, description: "A large member (5,000 states) makes the findings column slow.", mitigation: "The reader caches by file stat like the other readers; the column reads counts only."}
+references:
+  - path: /pantheon/scratch/ariadne/research/heuristics-first.md
+    relevant_excerpt: "Section 5: a findingsLayer() beside controlsLayer(); the judge's findings as the tile's band with its words, marked model judgement; a Quality page per member and per set with findings per check and screen, decisive vs judged, what the judge saw and why, the random sample's misses, spend."
