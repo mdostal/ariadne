@@ -101,3 +101,23 @@ Feature: mobile-addendum: the phone and tablet design for the six route views, d
   Scenario: 320px
     When section 1.14 is read
     Then the phone layout is stated to cover 320px, and the top bar takes three rows below 360px
+
+  # ---- revision 3 (review round 2, 2026-12-05)
+
+  Scenario: the Flow detail tiles bound is measured
+    Given the 1-minute load is 22 or less
+    When today's tile markup and CSS plus the phone tile changes stated in 7.1 are built at 390x844 in Chromium
+    Then the grid's height is at most the bound in flow-detail.phone.tiles
+    And the first step card's top in 2.3's first-data table is less than 844px
+
+  Scenario: the budget is measured at the designed phone h1 line height
+    When section 1.15 and section 2.3 are read
+    Then shell.phone.h1-line-height sets the phone h1 at line-height 1.2
+    And every budget row was measured in Chromium at 390 with real titles, and 2.3 says the budgets are 6px a line worse until mobile-foundation lands it
+    And 2.3 names each view that fails 0.40 and each view's title length that fails 0.45
+
+  Scenario: the folded breadcrumb keeps the set's name and the curves choice
+    When sections 1.5, 1.7 and 7.1 are read
+    Then the View options summary starts with target · role where the breadcrumb folds
+    And flow-detail.all.flows-tab-keeps-curves is marked a proposed change for the view stories
+    And the owner's sign-off points in section 12 list the 52px jump on focus

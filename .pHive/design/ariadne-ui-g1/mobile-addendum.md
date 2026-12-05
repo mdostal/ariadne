@@ -14,7 +14,7 @@
 | Image read | the `full.png` of each capture, `<view>/<page_state>/<size>/light/full.png` (C5) |
 | Companion page | `mobile-addendum.html`: the twelve layouts as a low-fidelity page, no scripts |
 | Shown to the owner | not yet; the integrate step shows the page and writes the date here |
-| Revision | 2 (2026-12-05): answers the design review (`.pHive/audits/design-review/2026-12-05T020956/report.md`) and the architect review: the `@supports` guard, re-measured positions, the 320px width, the 768 lines, the proposed chrome limit under the planner's three conditions |
+| Revision | 3 (2026-12-05): answers review round 2 (the Flow detail tiles rebuilt and measured, the phone h1 line height 1.2 and a budget measured at it, the set's name in the View options summary and the Flows tab keeping `curves`, the owner's sign-off points in section 12). 2 (2026-12-05): answers the design review (`.pHive/audits/design-review/2026-12-05T020956/report.md`) and the architect review: the `@supports` guard, re-measured positions, the 320px width, the 768 lines, the proposed chrome limit under the planner's three conditions |
 
 Every position under "Seen on the capture" was read from the named `full.png`. Positions are CSS pixels from the top of the page (the phone and tablet images are at scale 2, so a CSS pixel is two image pixels). **How they were measured (revision 2):** a script read each cited image and listed (a) the runs of rows whose dominant colour changes, which give the edges of panels and bands (the top bar, a raised panel, the page background between them), and (b) tesseract's word boxes grouped into lines, each with its top, bottom, left and right; both were divided by the capture's scale. Where a control has no text of its own (tabs, Fit), a ruler crop of the image was read by eye. The first revision's positions were about 20px too low throughout (the phone top bar ends at y 200, not 220); every position below is the re-measured one, and the design review's six spot checks agree with them. The fresh 18-view root `4a8ab681…` (planner decision 24) holds the same route views from a later build; its stable content hash is the same (`e33b371e…`), and spot checks of the app-graph and states-table phone images show the same layouts. The baseline grade judges that root; this addendum cites the root its story names.
 
@@ -69,7 +69,7 @@ Seen on the capture: at 390 the top bar is 200px tall, 24% of the screen, before
 | Statement | Assertion |
 |---|---|
 | From 360px to 720px wide the top bar is two rows: brand and the two primary tabs on row 1, the loopback tag on row 2. Its height is at most 84px. (Row 1 needs 317px: brand 73, "Crawl sets" 106, "Progress · 3" 122 and two 8px gaps, measured in Chromium 156 with the project's font stack; 360px leaves 336px inside 12px gutters.) | `shell.phone.topbar-two-rows` |
-| Below 360px (the 320px `reflow` size and the `narrow` member) row 1 wraps: the brand stays on row 1 and the two primary tabs take a row of their own, each half the width and 44px tall; the loopback tag is row 3. The top bar is then at most 128px, and nothing in it scrolls sideways or is cut. | `shell.phone.topbar-narrow` |
+| Below 360px (the 320px `reflow` size and the `narrow` member) row 1 is made to wrap: a `@media (max-width: 359px)` rule gives the primary nav `flex-basis: 100%`, so the brand stays on row 1 and the two primary tabs take a row of their own (without the rule row 1, 317px, would still fit down to 341px, 317 plus the two 12px gutters, and wrap by itself only below that), each half the width and 44px tall; the loopback tag is row 3. The top bar is then at most 128px, and nothing in it scrolls sideways or is cut. | `shell.phone.topbar-narrow` |
 | The Progress tab's visible text is "Progress · n" with " running" kept as visually hidden text, so the accessible name stays "Progress · n running". | `shell.phone.progress-tab-short` |
 | The running-jobs badge ("n jobs running") is not shown in the phone layout: the Progress tab carries the same count and goes to the same page. It stays at 721px and wider. | `shell.phone.running-badge-folded` |
 | Primary tabs are 44px tall with at least 8px between them. | `shell.phone.primary-tabs-44` |
@@ -87,7 +87,7 @@ Seen on the capture: the breadcrumb wraps to two rows at 390, and on State detai
 |---|---|
 | Every breadcrumb item wraps inside the page width (`overflow-wrap: anywhere`), at every width; no breadcrumb makes the page wider than the viewport. | `shell.all.breadcrumb-wraps` |
 | In the phone layout, on a page without set tabs, the breadcrumb shows the first link (Crawl sets), an ellipsis item (`aria-hidden`), and the parent link; the middle items and the current-page item (which repeats the h1) are not shown. At 721px and wider the whole trail shows, as today. | `shell.phone.breadcrumb-first-and-parent` |
-| In the phone layout, on a page that shows set tabs (Flows table, Flow detail and the other set pages), every breadcrumb link repeats a tab that is on screen: Crawl sets is the primary tab, the set is the Members tab, Flows is the Flows tab. There the breadcrumb is visually hidden until focus enters it (the `.sr-only` pattern, removed by `:focus-within`), so it costs no height; the `nav` (Breadcrumb) landmark of brief rule (i) stays in the tree, and Tab reaches its links, which then show in place at 44px. At 721px and wider it shows as today. | `shell.phone.breadcrumb-folded-under-set-tabs` |
+| In the phone layout, on a page that shows set tabs (Flows table, Flow detail and the other set pages), every breadcrumb link goes where a tab on screen goes: Crawl sets is the primary tab, the set is the Members tab, Flows is the Flows tab, and on Flow detail the Flows tab carries the same `curves` choice as the breadcrumb's Flows link (7.1, a proposed change for the view stories). The set's name (target · role), which only the set link showed, leads the View options summary there (1.7). There the breadcrumb is visually hidden until focus enters it (the `.sr-only` pattern, removed by `:focus-within`), so it costs no height; the `nav` (Breadcrumb) landmark of brief rule (i) stays in the tree, and Tab reaches its links, which then show in place at 44px. At 721px and wider it shows as today. | `shell.phone.breadcrumb-folded-under-set-tabs` |
 | Breadcrumb links are standalone controls: 44px tall at the target-size condition, 8px apart. | `shell.phone.breadcrumb-links-44` |
 | A page with one breadcrumb link only (a child of Crawl sets) shows that link alone. | `shell.phone.breadcrumb-single` |
 
@@ -110,9 +110,9 @@ Primary tabs, set tabs (Members · Features · Flows · Suggestions · Prioritie
 ```
 390 · context bar, closed (default)
 +--------------------------------------+
-| ▸ View options                       |   <summary>, 44px, full width
-|   desktop 1440×900 · Above the fold  |   the summary line: the current choices
-|   · none (uncalibrated) · Custom     |
+| ▸ VIEW OPTIONS desktop 1440×900 · Above |   <summary>, 44px, full width: label and
+|   the fold · none (uncalibrated) · Custom|   choices in one run, two lines at 390
+|                                      |   (set pages start with target · role)
 +--------------------------------------+
 | relative (within-set quantile, not a |   the legend: outside the disclosure,
 | score) [Q1][Q2][Q3][Q4][Q5]          |   always visible, as rule (a) requires
@@ -155,6 +155,7 @@ Markup, in the three page files that hold the bar today (`states/page.tsx:462`, 
     .view-options { display: contents; }                /* the body's controls become items of the bar */
     .view-options > summary { display: none; }
     .view-options::details-content { content-visibility: visible; display: contents; }
+    .view-options-body { display: contents; }           /* without it the body is one block item holding the controls */
   }
 }
 ```
@@ -166,7 +167,7 @@ Markup, in the three page files that hold the bar today (`states/page.tsx:462`, 
 | Statement | Assertion |
 |---|---|
 | In the phone layout the view's member tabs, scope, curves, view toggles, Apply and Columns sit inside one `<details class="view-options">`, closed when the page loads. | `shell.phone.view-options-closed` |
-| Its `<summary>` is at least 44px tall, full width, reads "View options" and then the current choices (member, scope, curves, column preset) in one line that may wrap to two. | `shell.phone.view-options-summary` |
+| Its `<summary>` is at least 44px tall, full width, reads "View options" and then the current choices (member, scope, curves, column preset) as one run of mono 0.75rem text, line-height 1.4, padding 0.25rem 0.6rem, so it stays 44px for two lines (each further line adds 17px). On a page where the breadcrumb folds under the set tabs (Flows table, Flow detail, 1.5) the choices start with the set's name, target · role ("worstcase · signed-out · desktop 1440×900 · …"), so the closed page still says which set it belongs to. Measured at 390 on the fixture: two lines, 44px, on every view (2.3). | `shell.phone.view-options-summary` |
 | The legend (`ScoreScale`) is outside the disclosure and visible with the disclosure closed, directly under it, as brief rule (a) requires. | `shell.phone.legend-outside-visible` |
 | The page's identity line (set · role · member · snapshot id · scores status, today a `p.muted` above the bar) moves into the disclosure body as its first row, at every width. At 721px and wider it shows as the first row of the bar's panel. This is a listed desktop difference. | `shell.all.identity-line-in-bar` |
 | At 721px and wider, in a browser that supports `::details-content`, the disclosure is not visible as one: no summary row, every control shows inline as today, takes Tab focus and is in the accessibility tree. | `shell.tablet.view-options-inline` |
@@ -254,6 +255,14 @@ The phone layout covers every width from 320px to 720px: C15's `reflow` size (32
 
 The chrome budget (2.3) is checked at `phone` (390x844) only, as check 11's `check_sizes` says; at 320 a title takes about one line more than at 390.
 
+### 1.15 The page title's line height
+
+Today's h1 (1.25rem, the display face, uppercase, `globals.css:167-173`) has no line height of its own and inherits `line-height: 1.5` from `body` (`globals.css:120`): 30px a line. In the phone layout it is set to 1.2, 24px a line, which the chrome budget of 2.3 is measured at. The display face is set in capitals, so its lines carry no descenders; at 1.2 the space between the foot of one line's capitals and the top of the next line's is 10px (the fallback face's capitals measure 14px at 20px, in the same browser; at 1.5 it is 16px). State detail's h1 keeps its own 1.25 at 1rem (4.1). This is a stated phone difference; at 721px and wider the h1 keeps today's 1.5.
+
+| Statement | Assertion |
+|---|---|
+| In the phone layout every page h1 in the display face has `line-height: 1.2` (24px a line at 1.25rem), set once in `globals.css` by `mobile-foundation`; State detail's compact h1 keeps 1.25 (4.1). At 721px and wider the h1 is unchanged (1.5). | `shell.phone.h1-line-height` |
+
 ## 2. Check values, exceptions and primary selectors
 
 ### 2.1 Values under their C9 key names
@@ -305,28 +314,28 @@ The chrome budget (2.3) is checked at `phone` (390x844) only, as check 11's `che
 | `viewport-compare` | `.compare-table` | `.notice[data-page-state], .compare-legend, .compare-table` | the legend (moved above the table, 8.1) and a notice count; the first-data assertion of 8.1 |
 | `flow-detail` | `.flow-steps` | `.notice[data-page-state], .flow-not-found, .flow-tiles, .flow-steps` | the flow's fact tiles (its totals) and the not-found panel count; the first-data assertion of 7.1 keeps the first step card on the first screen |
 
-**The budget at 390x844.** Designed heights (CSS px): top bar 84 (1.4); page top padding 12; breadcrumb 44 + 8 gap, or 0 where it folds under set tabs; a one-line h1 24 + 8 (1.25rem display face, measured 24px a line); a 44px row of tabs, the View options summary, a button row or the List / Map switch, each 44 + 8; two rows of set tabs 104. Measured text heights are from Chromium 156.0.8078.4 at 390 with the project's font stack (this host lacks Futura, Century Gothic and Avenir Next, so the display face falls back to the system sans-serif, which is wider; real titles will wrap no later). 0.45 x 844 = 379.8px; 0.40 x 844 = 337.6px.
+**The budget at 390x844 (revision 3: measured, not computed).** Every number below was measured in Chromium 156.0.8078.4 at 390x844 on a scratch page that builds each view's designed phone chrome from this addendum's statements and lays out the fixture's real text in the project's font stack: the top bar at its 84px bound (1.4), 12px page padding, 8px between regions, 44px breadcrumb links, tab rows, buttons and List / Map switch, the View options summary (1.7, its two lines of choices still 44px; on the Flows table and Flow detail it starts with target · role), set tabs in two 44px rows, and the h1 at the phone line height of 1.15: 1.2, 24px a line (State detail keeps its own 1.25 at 1rem, 4.1). Titles, routes, helper text and Flow detail's status line are laid out by the browser, and the primary start is read with `getBoundingClientRect`. This host lacks Futura, Century Gothic and Avenir Next, so the display face falls back to Noto Sans, which is wider; real titles wrap no later. **Until `mobile-foundation` lands the 1.2 line height, every budget is 6px a line of h1 worse** (today's h1 inherits 1.5, 30px a line); the column "30px lines" is that figure, measured the same way. 0.45 x 844 = 379.8px; 0.40 x 844 = 337.6px.
 
-| View (page state) | Today: current `primary` top, measured on the capture | Designed chrome, top to bottom | Primary starts (fixture) | Two-line title | Fails 0.45 when |
-|---|---|---|---|---|---|
-| states-table (loaded) | `.states-table` at y 1111, 132% (`states-table/loaded/phone`) | 96 shell, 52 breadcrumb, 52 title row with Re-measure, 52 snapshot tabs, 52 View options | 304, 36.0% | title is fixed ("States · 14") | never on title length (75px spare) |
-| flows-table (loaded) | `.flows-table` at y 914, 108% (`flows-table/loaded/phone`) | 96 shell, 0 breadcrumb (folded), 32 title, 104 set tabs, 52 View options | 284, 33.6% | title is fixed ("Flows · 4") | never on title length |
-| viewport-compare (loaded, `/reports`) | `.compare-table` at y 642, 76% (`viewport-compare/loaded/phone`) | 96 shell, 52 breadcrumb, 48 h1 ("Same route" 24 + the route on its own mono line 16, 8.1), 44 helper text (two lines), 52 View options | 292, 34.6% | the fixture's 120-character route is three mono lines: 324, 38.4% | the route passes six mono lines (about 280 characters) |
-| app-graph (partial) | `.graph-columns` at y 1080, 128% (`app-graph/partial/phone`; the notice above it, y 481-587, is not primary today) | 96 shell, 52 breadcrumb, 32 title, 52 snapshot tabs; the notice is primary | 232, 27.5% | title is fixed | never |
-| app-graph (loaded) | `.graph-columns` at y 967, 115% (`app-graph/loaded/phone`) | as partial, then 52 View options, 52 List / Map switch | 336, 39.8% | title is fixed | never on title length (43px spare) |
-| state-detail (loaded, the fixture's 147-character title and 120-character route) | `.state-detail` at y 680, 81% (`state-detail/loaded/phone`) | 96 shell, 52 breadcrumb, 140 h1 (title in mixed case 4 lines x 20 = 80, 4 gap, route 3 mono lines x 16 = 48, then 8), 32 coverage and id row, 52 Compare viewports | 372, 44.1% | a two-line title with the same route: 332, 39.3% | the title wraps to five lines at 390 (beyond about 150 characters) with a three-line route: 392, 46.4% |
-| flow-detail (loaded, "Create a report") | `.flow-steps` at y 1441, 171% (`flow-detail/loaded/phone`) | 96 shell, 0 breadcrumb (folded), 32 h1, 32 status line, 104 set tabs, 52 View options (member) | 316, 37.4% | "Open the quarterly revenue breakdown" (fixture, measured two lines): 340, 40.3% | the flow name wraps to four lines (beyond about 60 characters): 388, 46.0% |
+| View (page state) | Today: current `primary` top, measured on the capture | Designed chrome, top to bottom, as measured | Primary starts, fixture (24px lines) | 30px lines (today's h1) | Two-line title (24px lines) | Fails 0.45 when | Fails 0.40 (stands today) |
+|---|---|---|---|---|---|---|---|
+| states-table (loaded) | `.states-table` at y 1111, 132% (`states-table/loaded/phone`) | 96 shell, 44 + 8 breadcrumb, 44 + 8 title row (the 44px Re-measure sets its height), 44 + 8 snapshot tabs, 44 + 8 View options | 304, 36.0% | 304 (the button, not the h1, sets the row) | title is fixed ("States · 14") | never on title length (75px spare) | no (33px spare) |
+| flows-table (loaded) | `.flows-table` at y 914, 108% (`flows-table/loaded/phone`) | 96 shell, 0 breadcrumb (folded), 24 + 8 h1, 96 + 8 set tabs, 44 + 8 View options | 284, 33.6% | 290, 34.4% | title is fixed ("Flows · 4") | never on title length | no |
+| viewport-compare (loaded, `/reports`) | `.compare-table` at y 642, 76% (`viewport-compare/loaded/phone`) | 96 shell, 44 + 8 breadcrumb, 40 + 8 h1 ("Same route" 24, the route on its own mono line 16, 8.1), 45 + 8 helper text (two lines), 44 + 8 View options | 301, 35.7% | 307, 36.4% | the fixture's 120-character route, three mono lines: 333, 39.5% (339, 40.2% at 30px lines) | the route reaches seven mono lines, about 240 characters (249 characters: 381) | at 24px lines from five route lines, about 140 characters (149: 349); at 30px lines the fixture's own 120-character route (339) |
+| app-graph (partial) | `.graph-columns` at y 1080, 128% (`app-graph/partial/phone`; the notice above it, y 481-587, is not primary today) | 96 shell, 44 + 8 breadcrumb, 24 + 8 title row, 44 + 8 snapshot tabs; the notice is primary | 232, 27.5% | 238, 28.2% | title is fixed | never | no |
+| app-graph (loaded) | `.graph-columns` at y 967, 115% (`app-graph/loaded/phone`) | as partial, then 44 + 8 View options, 44 + 8 List / Map switch | 336, 39.8% | **342, 40.5%** | title is fixed | never on title length (43px spare) | **at 30px lines only (342)**; at 24px lines it passes by 1.6px |
+| state-detail (loaded, the fixture's 147-character title and 120-character route) | `.state-detail` at y 680, 81% (`state-detail/loaded/phone`) | 96 shell, 44 + 8 breadcrumb, 132 + 8 h1 (title in mixed case 4 lines of 20 = 80, 4 gap, route 3 mono lines of 16 = 48), 19 + 8 coverage and id row, 44 + 8 Compare viewports | **367, 43.5%** | 367 (its own 1.25, unchanged) | 327, 38.7% (same route) | the title reaches five lines, beyond about 165 characters (387; 160 characters is four lines, 170 five) | **on the fixture (367)**, and from three title lines, about 89 characters, with the three-line route (347); a two-line title passes |
+| flow-detail (loaded, "Create a report") | `.flow-steps` at y 1441, 171% (`flow-detail/loaded/phone`) | 96 shell, 0 breadcrumb (folded), 55 + 8 title row (h1 24, then the badge and id wrapping to a 23px line, 8 between), 96 + 8 set tabs, 44 + 8 View options | 315, 37.3% | 321, 38.0% | "Open the quarterly revenue breakdown" (fixture, 36 characters): **339, 40.1%** (351, 41.5% at 30px lines) | at 24px lines the name reaches four lines, about 84 characters (387, 45.8%); at 30px lines three lines, about 57 characters (381) | **any two-line name**, about 30 characters or more (339; 351 at 30px lines); a one-line name passes |
 
-Under 0.40 (337.6px) state-detail and a two-line flow-detail fail by 34 and 3px with every region at its minimum: 44px breadcrumb links and 44px tab rows are fixed costs the 0.40 figure predates, and State detail's header is the fixture's deliberate worst case. `visual-qa-mobile` reports any view within 24px of the limit in force.
+Under the 0.40 that stands today (337.6px), with the 1.2 line height: State detail on the fixture (367, by 30px) and a two-line Flow detail (339, by 1px) fail, and App graph passes by 1.6px. With today's 30px lines App graph (342) and Viewport compare with the fixture's long route (339) fail too. Under the proposed 0.45 every view passes on the fixture. The 44px breadcrumb links and tab rows are fixed costs the 0.40 figure predates, and State detail's header is the fixture's deliberate worst case. `visual-qa-mobile` reports any view within 24px of the limit in force.
 
-**The first data card on the first screen (condition 2).** On the fixture at 390x844, with the designed heights and today's measured legend heights:
+**The first data card on the first screen (condition 2).** On the fixture at 390x844, measured on the same page, with today's measured legend heights as fixed blocks:
 
-| View | Primary starts | Then | First data card or row starts | Stated in |
+| View | Primary starts | Then | First data card or row starts (30px lines) | Stated in |
 |---|---|---|---|---|
-| states-table | 304 | legend 110 (measured at 390, y 935-1045) + 8, sort form 52, caption 28 | 502 | 5.1 |
-| flows-table | 284 | legend 125 (text y 727-842) + 8, sort form 52, caption 28 | 497 | 6.1 |
-| viewport-compare | 292 (324 with the long route) | legend 233 (measured, y 1891-2124) + 8, member chooser 52, sticky header row 40 | 625 (657) | 8.1 |
-| flow-detail | 316 (340 two-line) | tiles at most 240 + 8 (7.1), Steps heading 32, thumbnail legend 48, caption 28 | 672 (696) | 7.1 |
+| states-table | 304 | legend 110 (measured at 390, y 935-1045) + 8, sort form 44 + 8, caption 20 + 8 | 502 (502: the h1 does not set the title row) | 5.1 |
+| flows-table | 284 (290) | legend 125 (text y 727-842) + 8, sort form 44 + 8, caption 20 + 8 | 497 (503) | 6.1 |
+| viewport-compare | 301 (333 with the long route) | legend 233 (measured, y 1891-2124) + 8, member chooser 44 + 8, sticky header row 32 + 8 | 634, 666 with the long route (640, 672) | 8.1 |
+| flow-detail | 315 (339 two-line) | tiles 299 + 8 (measured, 7.1), Steps heading 24 + 8, thumbnail legend 40 + 8, caption 20 + 8 | 730, 754 with the two-line name (736, 766) | 7.1 |
 
 ## 3. App graph (`/graph/[id]`)
 
@@ -674,7 +683,7 @@ What collapses: the context bar into View options; the table into cards; the sti
 | Relative chips and score pills keep their labels and palettes on cards; a cell with no value shows the dotted "no value" mark and its words. | `states-table.phone.values-keep-encoding` |
 | The pager works by touch: previous and next 44px, the page number as text. | `states-table.phone.pager-touch` |
 | In the phone accessibility tree each card value's cell text begins with its column name exactly once (its `.card-label`, "Controls · count · relative"), followed by the chip's text; the hidden header row adds no second name (1.8). | `states-table.phone.aria-labelled-values` |
-| At 390x844 on the fixture's `loaded` state, the top of the first card is less than 844px from the page top (designed: 502px, 2.3). | `states-table.phone.first-data-on-first-screen` |
+| At 390x844 on the fixture's `loaded` state, the top of the first card is less than 844px from the page top (measured on the designed page: 502px, 2.3). | `states-table.phone.first-data-on-first-screen` |
 
 Exceptions: none. Primary: `.notice[data-page-state], .context-bar .scale-legend, .states-table` (2.3).
 
@@ -798,7 +807,7 @@ What collapses: the five member groups to one member at a time; the table to car
 | "Group by kind" on: each kind starts with a `.card-band` ("config · 4 flows"). | `flows-table.phone.card-grouped` |
 | The 0.7rem header note (`flows.css:14`) becomes 0.75rem. | `flows-table.all.note-075` |
 | In the phone accessibility tree each card value's cell text begins with its column name exactly once (its `.card-label`), followed by the value's text (1.8). | `flows-table.phone.aria-labelled-values` |
-| At 390x844 on the fixture's `loaded` state, the top of the first card is less than 844px from the page top (designed: 497px, 2.3). | `flows-table.phone.first-data-on-first-screen` |
+| At 390x844 on the fixture's `loaded` state, the top of the first card is less than 844px from the page top (measured on the designed page: 497px, 503px at today's 30px h1 lines, 2.3). | `flows-table.phone.first-data-on-first-screen` |
 
 Exceptions: none. Primary: `.notice[data-page-state], .context-bar .scale-legend, .flows-table` (2.3).
 
@@ -860,13 +869,19 @@ Captures read: `flow-detail/{loaded,partial,stale,not-found}/phone/light/full.pn
 | ▸ View options                       |   member tabs only, inside
 |   member: desktop 1440×900 · resolved|
 | (partial notice here when present)   |   moved above the tiles
-| +- ENGINE A -------+ +- ENGINE B ---+ |   tiles: a two-column grid,
-| | 15.9             | | 14.9         | |   at most 240px in all
-| | relative/predict.| | relative/pre.| |
-| | (A klm@1, mouse@1| | (B cogulator…| |   captions wrap, never cut
-| | About engine B ↓ | |              | |   in-page link to the note
-| +- DIFFERENCE  B − A = −1.0 · B/A = 0.94 -+
-| +- STEPS·CLICKS·TYPING -+ +- SCREENS… -+
+| +- ENGINE A -----+ +- ENGINE B -----+ |   tiles: two columns, 299px measured
+| | 15.9           | | 14.9           | |   (bound 310); values 1.25rem
+| | relative/pred. | | relative/pred. | |   the full rule (c) caption, mono
+| | (A klm@1,      | | (B cogulator@  | |   0.75rem, wrapping at spaces
+| |  mouse@1)      | |  e1fd3ff,      | |   (abbreviated in this drawing,
+| |                | |  mouse@1)      | |   never cut on the page)
+| +- DIFFERENCE ------------------------+ |
+| | B − A = −1.0     [ About engine B ↓]| |   link 44px, beside the value
+| | B / A = 0.94 · same path, two engines |
+| +- STEPS · CLICKS · + +- SCREENS ·    + |   count labels wrap to two lines
+| |  TYPING           | |  BRANCHES · … | |
+| | 4 · 3 · 17 (typing| | 3 · 6 · 4     | |
+| |  in characters)   | |               | |
 | STEPS 4                              |
 | legend: ▭ pressed control ▨ blocked  |
 | ol.steps (cards)                     |
@@ -895,7 +910,7 @@ Captures read: `flow-detail/{loaded,partial,stale,not-found}/phone/light/full.pn
 
 Region order: shell · breadcrumb (folded under the set tabs, 1.5) · title and status · set tabs · View options (member tabs) · page-state notice (partial) · tiles · Steps heading and legend · steps · engine note · operator key.
 
-What collapses: member tabs into View options; the five full-width tiles (459px today) into a two-column grid of at most 240px; the steps table into an ordered list of cards; the thumbnail's scroll region into a static crop; operators and subtotal under each step. The engine note and the partial notice move (below the steps, and above the tiles) at every width, one DOM: listed desktop differences (section 12).
+What collapses: member tabs into View options; the five full-width tiles (459px today) into a two-column grid of compact tiles, 299px measured (bound 310); the steps table into an ordered list of cards; the thumbnail's scroll region into a static crop; operators and subtotal under each step. The engine note and the partial notice move (below the steps, and above the tiles) at every width, one DOM: listed desktop differences (section 12).
 
 | Statement | Assertion |
 |---|---|
@@ -909,11 +924,12 @@ What collapses: member tabs into View options; the five full-width tiles (459px 
 | Operators and the subtotal sit below the thumbnail; with engine B, B's operators and subtotal follow A's, each prefixed "A" or "B". | `flow-detail.phone.operators-below` |
 | The joined-flow seam is a full-width hatched band between two segments' cards, holding "role switch: declared seam, not crawled" on a solid label; each segment starts with a `.card-band` "Segment n · role <role>". | `flow-detail.phone.seam-band` |
 | A blocked last control: the crop shows the risky style; the card adds "Blocked: never pressed (<risk kind>)" under the action. | `flow-detail.phone.blocked-step` |
-| Member tabs sit inside View options (summary: the member and its status); a member where the flow was not found says so on its tab. | `flow-detail.phone.member-tabs` |
-| Tiles: a two-column grid, Engine A and Engine B side by side, Difference full width, the two count tiles side by side; captions wrap inside their tile, never cut; the whole grid is at most 240px tall at 390 on the fixture (today 459px). The Engine B tile carries an in-page link "About engine B" to the engine note. | `flow-detail.phone.tiles` |
-| The engine note ("Engine B is a check on engine A's constants …") sits after the steps, at every width (one DOM), with the id the Engine B tile links to; the partial notice sits above the tiles, at every width (rule (g): a notice at the top). | `flow-detail.all.note-and-notice-order` |
+| Member tabs sit inside View options (summary: the set's name, target · role, then the member and its status, 1.7); a member where the flow was not found says so on its tab. | `flow-detail.phone.member-tabs` |
+| **Proposed change for the view stories** (`mobile-flow-detail`, passing the page's query to `SetTabs`): on Flow detail the Flows set tab carries the page's `curves` parameter when one is chosen, as the breadcrumb's Flows link does today (`flows/[flowId]/page.tsx:216`), so going back by the tab keeps the curves choice; with the default curves both are a plain `/sets/<id>/flows`. At every width (a listed desktop difference, section 12). | `flow-detail.all.flows-tab-keeps-curves` |
+| Tiles: a two-column grid with 0.5rem gaps, Engine A and Engine B side by side, Difference full width, the two count tiles side by side. The phone tile is CSS only on today's markup: padding 0.4rem 0.5rem (today 0.5rem 0.8rem); label and value lines at line-height 1.3; the total on its own line at 1.25rem, line-height 1.2 (today 1.6rem); the engine caption (`.seconds-label`) on its own line under it in mono 0.75rem (today 0.8rem), still the whole rule (c) caption with engine and version (brief view 10c), wrapping at spaces, never cut; on Difference the value and the link share a row and the B / A note follows; the count labels wrap to two lines inside their tile. The Difference tile carries an in-page link "About engine B ↓" to the engine note, right after the value, 44px tall at the target-size condition (in the Engine B tile, whose caption already takes three lines, the 44px link would make the engine row 212px). Measured at 390 on the fixture in Chromium 156.0.8078.4 with the project's font stack, today's tile CSS plus these changes: Engine A and B 104px each (B's caption three lines), Difference 92, the count tiles 87 each, the grid **299px**; the bound is 310px. In the same build today's CSS gives 438px stacked (459 on the capture) and 388px in the two-column grid (432 with the link as a 44px block in the Engine B tile; the design review's build of the same grid: 415). | `flow-detail.phone.tiles` |
+| The engine note ("Engine B is a check on engine A's constants …") sits after the steps, at every width (one DOM), with the id the Difference tile's "About engine B" link points to; the partial notice sits above the tiles, at every width (rule (g): a notice at the top). | `flow-detail.all.note-and-notice-order` |
 | In the phone accessibility tree each step value's cell text begins with its column name exactly once (its `.card-label`), followed by the value's text (1.8). | `flow-detail.phone.aria-labelled-values` |
-| At 390x844 on the fixture's `loaded` state, the top of the first step card is less than 844px from the page top (designed: 672px, 2.3). | `flow-detail.phone.first-data-on-first-screen` |
+| At 390x844 on the fixture's `loaded` state, the top of the first step card is less than 844px from the page top (measured on the designed page: 730px, 754px with the two-line name; 736px and 766px at today's 30px h1 lines; a five-line name, about 117 characters, is still 826px, 2.3). | `flow-detail.phone.first-data-on-first-screen` |
 
 Exceptions: none (the thumbnail boxes are no longer controls). Primary: `.notice[data-page-state], .flow-not-found, .flow-tiles, .flow-steps` (2.3).
 
@@ -1029,7 +1045,7 @@ What collapses: five member columns to three; the sideways region (gone); the st
 | The switcher's "no match" state in the column: the icon and the full brief text "no same-route state in <viewport>", wrapping over as many lines as it needs, never cut; the values below read "—". "Not crawled": "<viewport>: not crawled", the same way. | `viewport-compare.phone.no-match-fits` |
 | The legend moves into the context bar, after View options, at every width (brief rule (h); today it sits after the table). This is a listed desktop difference. | `viewport-compare.all.legend-in-bar` |
 | In the phone layout the h1 reads "Same route" in the display face and the route follows on its own line in mono 0.8rem, wrapping anywhere, as State detail's route does; a 120-character route takes three lines (48px) instead of six display-face lines. | `viewport-compare.phone.h1-route-line` |
-| At 390x844 on the fixture's `loaded` state, the top of the first leaf row (Screen) is less than 844px from the page top (designed: 625px, 2.3). | `viewport-compare.phone.first-data-on-first-screen` |
+| At 390x844 on the fixture's `loaded` state, the top of the first leaf row (Screen) is less than 844px from the page top (measured on the designed page: 634px, 666px with the long route, 2.3). | `viewport-compare.phone.first-data-on-first-screen` |
 
 Exceptions: none. Primary: `.notice[data-page-state], .compare-legend, .compare-table` (2.3).
 
@@ -1130,15 +1146,25 @@ Edits 4 and 5 sit on adjacent lines (281-283), so `git diff -U0` shows them as o
 
 ## 12. Desktop differences, hand-off and the assertion index
 
-**Listed desktop differences** (for `mobile-foundation` criterion 9 and the view stories' "desktop unchanged" criteria): the identity line moves into the context bar's panel as its first row (1.7, three table views and App graph); Viewport compare's legend moves from after the table into the context bar (8.1); breadcrumbs wrap instead of widening the page (1.5); 44px targets with a coarse pointer at any width (1.2); on Flow detail the partial notice moves above the tiles and the engine note below the steps, and the Engine B tile gains the "About engine B" link (7.1); the context-bar controls sit inside the `<details>` element's unnamed group in the accessibility tree (1.7). Nothing else on desktop changes.
+**Listed desktop differences** (for `mobile-foundation` criterion 9 and the view stories' "desktop unchanged" criteria): the identity line moves into the context bar's panel as its first row (1.7, three table views and App graph); Viewport compare's legend moves from after the table into the context bar (8.1); breadcrumbs wrap instead of widening the page (1.5); 44px targets with a coarse pointer at any width (1.2); on Flow detail the partial notice moves above the tiles and the engine note below the steps, the Difference tile gains the "About engine B" link, and the Flows set tab keeps the `curves` choice (7.1, the last a proposed change for the view stories); the context-bar controls sit inside the `<details>` element's unnamed group in the accessibility tree (1.7). Nothing else on desktop changes.
 
-**Who builds what.** `mobile-foundation`: 1.1-1.6, 1.8's shared classes, 1.9-1.11, 1.13, the `.view-options` classes of 1.7, C9 values of 2.1, `shell.*` assertions in `shell.spec.ts`. `mobile-states-table`, `mobile-flows-table`, `mobile-viewport-compare`, `mobile-app-graph`: the View options markup in their page files (1.7) and their sections. `mobile-state-detail`, `mobile-flow-detail`: their sections. `viewer-fixes`: section 10. `polish-non-motion`: 1.11 (pressed and hover) on the new phone components.
+**Who builds what.** `mobile-foundation`: 1.1-1.6, 1.8's shared classes, 1.9-1.11, 1.13, 1.15, the `.view-options` classes of 1.7, C9 values of 2.1, `shell.*` assertions in `shell.spec.ts`. `mobile-states-table`, `mobile-flows-table`, `mobile-viewport-compare`, `mobile-app-graph`: the View options markup in their page files (1.7) and their sections. `mobile-state-detail`, `mobile-flow-detail`: their sections. `viewer-fixes`: section 10. `polish-non-motion`: 1.11 (pressed and hover) on the new phone components.
 
-**Risks the reviewers should weigh.** (1) The 0.45 limit is a proposal (2.3); until `mobile-foundation` applies it with its test and known-failure files, check 11 judges at 0.40, where State detail (372px) and a two-line Flow detail (340px) fail. (2) State detail sits 8px under 0.45 on the fixture's deliberately long title; a title of five lines at 390 fails, and `visual-qa-mobile` reports any view within 24px. (3) The folded breadcrumb (1.5) shows only on focus; reviewers should confirm it reads as intended with a keyboard on a phone-width window. (4) The Flow detail crop is placed after hydration (7.1); before it the thumbnail shows the image's top-left.
+**Risks the reviewers should weigh.** (1) The 0.45 limit is a proposal (2.3); until `mobile-foundation` applies it with its test and known-failure files, check 11 judges at 0.40, where State detail (367px) and a two-line Flow detail (339px) fail with the 1.2 line height of 1.15; with today's 30px h1 lines App graph (342px) and Viewport compare with a long route (339px) fail as well, so until `mobile-foundation` lands 1.15 every budget is 6px a line worse. (2) State detail sits 13px under 0.45 on the fixture's deliberately long title (367 of 379.8); a title of five lines at 390 (about 165 characters) fails, and `visual-qa-mobile` reports any view within 24px. (3) The folded breadcrumb (1.5) shows only on focus; reviewers should confirm it reads as intended with a keyboard on a phone-width window (the 52px jump is listed for the owner below). (4) The Flow detail crop is placed after hydration (7.1); before it the thumbnail shows the image's top-left.
+
+**For the owner at sign-off.** Points that are design choices rather than defects, for the owner to accept or change:
+
+1. On the Flows table and Flow detail the breadcrumb is folded (1.5): when Tab enters it the page moves 52px down (its 44px row and the 8px gap appear), and 52px back up when focus leaves for the set tabs. No WCAG failure (design review round 2), but it is visible.
+2. The phone h1 is set at line-height 1.2 (1.15), tighter than today's 1.5; the budgets in 2.3 rest on it. Until `mobile-foundation` lands it, every budget is 6px a line worse.
+3. The chrome limit: 0.45 is proposed (2.3). Until `mobile-foundation` lands it, check 11 judges at 0.40: State detail on the fixture and a two-line Flow detail fail, and App graph too while the h1 has 30px lines (2.3).
+4. Flow detail's phone tiles (7.1) are a compact two-column grid with smaller values; the engine captions keep the engine and version (brief rule (c)) and wrap to three lines at most.
+5. The Flows set tab on Flow detail keeps the `curves` choice (7.1), a proposed change to the view stories that also shows on desktop.
+6. The Flow detail thumbnail is a pointer-only link (`tabindex="-1"`, `aria-hidden`), with the named from-state link under it (7.1); the design review accepts it and notes one wrapping link as a possible later change.
+7. The Flow detail crop is placed after hydration; before it the thumbnail shows the image's top-left (7.1).
 
 ### Assertion index
 
-Shell and cross-cutting (50): `shell.all.phone-layout-condition`, `shell.all.tablet-layout-condition`, `shell.all.target-size-condition`, `shell.all.layout-keys-on-width`, `shell.tablet.targets-44-coarse`, `shell.all.hover-only-with-hover`, `shell.all.no-motion`, `shell.phone.topbar-two-rows`, `shell.phone.topbar-narrow`, `shell.phone.progress-tab-short`, `shell.phone.running-badge-folded`, `shell.phone.primary-tabs-44`, `shell.all.breadcrumb-wraps`, `shell.phone.breadcrumb-first-and-parent`, `shell.phone.breadcrumb-folded-under-set-tabs`, `shell.phone.breadcrumb-links-44`, `shell.phone.breadcrumb-single`, `shell.phone.tabs-wrap`, `shell.all.tabs-44-gap-8`, `shell.phone.section-tabs-rows`, `shell.phone.member-tabs-grid`, `shell.all.tab-current-not-colour`, `shell.phone.view-options-closed`, `shell.phone.view-options-summary`, `shell.phone.legend-outside-visible`, `shell.all.identity-line-in-bar`, `shell.tablet.view-options-inline`, `shell.all.view-options-supports-guard`, `shell.phone.view-options-no-request`, `shell.phone.one-dom-cards`, `shell.phone.card-values-labelled`, `shell.phone.cards-no-overflow`, `shell.phone.card-more-native`, `shell.phone.sort-select`, `shell.phone.card-palettes-kept`, `shell.phone.one-scroll-owner`, `shell.phone.viewer-own-scroll`, `shell.phone.sideways-regions-labelled`, `shell.all.edge-hint-shown`, `shell.all.edge-hint-static`, `shell.all.pressed-state`, `shell.all.pressed-solid`, `shell.all.toggled-not-colour`, `shell.all.selected-state`, `shell.all.hover-portunus`, `shell.phone.notice-before-primary`, `shell.all.touch-type`, `shell.phone.reflow-no-sideways`, `shell.phone.reflow-shell`, `shell.phone.reflow-grids`.
+Shell and cross-cutting (51): `shell.all.phone-layout-condition`, `shell.all.tablet-layout-condition`, `shell.all.target-size-condition`, `shell.all.layout-keys-on-width`, `shell.tablet.targets-44-coarse`, `shell.all.hover-only-with-hover`, `shell.all.no-motion`, `shell.phone.topbar-two-rows`, `shell.phone.topbar-narrow`, `shell.phone.progress-tab-short`, `shell.phone.running-badge-folded`, `shell.phone.primary-tabs-44`, `shell.all.breadcrumb-wraps`, `shell.phone.breadcrumb-first-and-parent`, `shell.phone.breadcrumb-folded-under-set-tabs`, `shell.phone.breadcrumb-links-44`, `shell.phone.breadcrumb-single`, `shell.phone.tabs-wrap`, `shell.all.tabs-44-gap-8`, `shell.phone.section-tabs-rows`, `shell.phone.member-tabs-grid`, `shell.all.tab-current-not-colour`, `shell.phone.view-options-closed`, `shell.phone.view-options-summary`, `shell.phone.legend-outside-visible`, `shell.all.identity-line-in-bar`, `shell.tablet.view-options-inline`, `shell.all.view-options-supports-guard`, `shell.phone.view-options-no-request`, `shell.phone.one-dom-cards`, `shell.phone.card-values-labelled`, `shell.phone.cards-no-overflow`, `shell.phone.card-more-native`, `shell.phone.sort-select`, `shell.phone.card-palettes-kept`, `shell.phone.one-scroll-owner`, `shell.phone.viewer-own-scroll`, `shell.phone.sideways-regions-labelled`, `shell.all.edge-hint-shown`, `shell.all.edge-hint-static`, `shell.all.pressed-state`, `shell.all.pressed-solid`, `shell.all.toggled-not-colour`, `shell.all.selected-state`, `shell.all.hover-portunus`, `shell.phone.notice-before-primary`, `shell.all.touch-type`, `shell.phone.reflow-no-sideways`, `shell.phone.reflow-shell`, `shell.phone.reflow-grids`, `shell.phone.h1-line-height`.
 
 Half-window (7): `shell.half.phone-layout`, `shell.half.targets-apply`, `shell.half.hover-shown`, `shell.half.title-counts`, `shell.half.same-controls`, `shell.half.control-text-16`, `app-graph.half.no-explore-gate`.
 
