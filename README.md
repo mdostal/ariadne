@@ -690,13 +690,18 @@ scripts/env.sh npx ariadne jobs cancel -- <job id>              # stops the runn
 
 `queue run` without `--watch` returns when the queue is empty. A job whose member cannot start
 (robots.txt disallows it or asks for a Crawl-delay over the cap, a blocked redirect) fails instead of
-repeating, and one that makes no progress three cycles in a row although the host load allowed it (it
+repeating, at once (`invalid-config`, also when the version probe before the chunk is the first to be
+refused), and one that makes no progress three cycles in a row although the host load allowed it (it
 backs off 60 s, then 120 s, between them) fails too: raise `--session-limit`. A busy host never fails a
 job: the worker waits for the load before each cycle and backs off (up to 10 minutes) after a session
 spent waiting; only 24 hours in a row of that without progress fails it ("no progress under sustained
 load"). An unreadable `<lock>.takeover` file (`ARIADNE_HOME/crawl.lock.takeover`, or
 `ARIADNE_HOME/queue/worker.lock.takeover`) refuses every crawl (or worker) until it is deleted by hand. A second worker is refused
-(`lock-held`). A job created with `--source ui` must have `--max-chunks`. The crawl config's
+(`lock-held`). A job created with `--source ui` must have `--max-chunks`, which counts the cycles that
+ran a chunk: a cycle that only waited (for the app's version, to sign in again, for the host load) does
+not use one up. `queue list` shows what a queued job waits for and since when (`waiting for the app
+version of member desktop since <time>, next try at <time>`), and the chunks it has run when some
+cycles only waited (`chunks N`). The crawl config's
 `queue.minFreeBytes` (default 10 GiB) stops the worker, resumably, when the runs root's disk runs low,
 and `queue.appVersionChange` (`warn` or `refuse`) decides what happens when the app's version changes
 between two chunks of one member, or during a chunk: the crawler re-reads the version on every page it
@@ -707,9 +712,11 @@ docs/graph-schema.md). Before each chunk the worker reads the start page's versi
 loads it: to `domcontentloaded`, then a `load` wait that may fail). When it cannot be read (the site is
 down, a deploy window, a start page that never answers) and the chunk needs it (under `refuse` once a
 previous chunk recorded a version, and on a member's first chunk in either mode), no chunk runs: the job
-waits 60 s, doubled each time up to 10 minutes, with one line per wait in its log and `backoff.waitingFor`
-/ `backoff.notBefore` in its status, and fails (`internal`, "start page unreadable: ...") only after
-`queue.appVersionUnknownLimitSec` (default 14400: 4 hours) of it in a row. So under `refuse` a site that is
+waits 60 s, doubled each time up to 10 minutes, with one line per wait in its log and `waitingFor` /
+`backoff.notBefore` in its status, and fails (`app-unreachable`, "start page unreadable: ...") only after
+`queue.appVersionUnknownLimitSec` (default 14400: 4 hours) of it in a row. A sign-in before the chunk
+that fails for another reason than a refusal waits and fails the same way (`sign-in-failed`;
+docs/auth.md). So under `refuse` a site that is
 down holds the job rather than failing it. A reading that works resets the count; a cancel ends the wait. `jobs list` shows the version each member's last chunk saw. One page that
 times out (its load, or its screenshot) costs that state or edge, recorded in
 `stats.pageTimeoutLog`, never the chunk: the crawl goes on in a fresh page, a state it could not

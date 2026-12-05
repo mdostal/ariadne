@@ -1965,3 +1965,44 @@ that names it.
   different pinned URL is refused.
 - **The process is documented, not automated** (docs/pinned-crawls.md). Ariadne never pushes to the
   target's repository; a person or agent with that permission opens and closes the draft PR.
+
+## D18. Crawl follow-ups: waits, sign-in retries and host pauses (2026-12-04)
+
+The follow-up findings of two passed reviews (crawl-hang-fix review 3, F1-F10; signed-in review 3, A-1
+and B-1 to B-7), fixed so a 12-hour unattended signed-in job is not ended early by something transient.
+
+- **Waits are not chunks** (F1). `repeat.maxChunks` counts the cycles that ran a chunk
+  (`JobStatus.chunksRun`); a cycle that only waited (an unreadable version, a sign-in to retry, the host
+  load) does not. Before, a 4-hour outage could use up 28 cycles and end the job `done` with work left.
+  A job file without `chunksRun` counts every cycle so far, as it did.
+- **A refusal fails at once, an outage waits** (F2, B-2). The version probe's refusals (robots.txt, a
+  refused redirect, an excluded start) fail the job `invalid-config` at once, as the member would; only
+  "robots.txt did not answer" is waited out. A sign-in that fails for any reason but a refusal (a
+  network error, a timeout, no Clerk key page answering at all: `ClerkKeyUnreachable`, new) waits with
+  the version wait's back-off and limit, for the first sign-in and the renewal alike.
+- **Their own codes** (F3). The two limits fail `app-unreachable` and `sign-in-failed`, so an outage is
+  told from a bug in the job list and the UI. JobErrorCode gains two members; the UI has designed texts
+  for both.
+- **What a queued job waits for** (F4) is `JobStatus.waitingFor`, structured (`reason`, `since`,
+  `member`, `notBefore`), at the top level so the UI's public job carries it; `backoff.waitingFor` (words)
+  is read in old files only.
+- **One transient unverified stop** (B-1). Right after a fresh sign-in, `signed out: unverified` signs in
+  again once; a second in a row, or a real sign-out, fails the job. No back-off for that one retry: the
+  sign-in itself is the pause.
+- **A host pause is paused time** (A-1). The host's pause tool freezes the agents' cgroups for minutes
+  or hours. A timer that fires far later than due (30 s), with the two clocks in step and almost no CPU
+  used, is taken as a pause (`src/crawl/host-pause.ts`): counted like a load wait (out of crawl time and
+  the time budget, in `stats.hostPausedSec`), and a page step whose own timer ran out across it is tried
+  again in a fresh page instead of recorded as a page timeout. The session limit stays wall time: a
+  session frozen past it ends as one that waited for the load would.
+- **The summaries say what is missing** (F5): states without an image, with a viewport-height image only,
+  page timeouts and paused time, at the end of each session and after each queued chunk.
+- **A viewport-height image says so** (F7): `Screenshot.kind` is `'viewport'` for it; old snapshots keep
+  `'full-page'` and are read by their note.
+- **Smaller ones.** B-3: no read after a capture that left no image on a page that reloaded under it.
+  B-4: when the queue's own sign-in bound fires, the sign-in's browser is killed by its pid before the
+  lock is released. B-5: the relay listens for its page socket's close before its DNS lookup. F6: a
+  worker seen from another pid namespace or boot is left to the 10-minute heartbeat rule (code, not
+  docs: its pid means nothing here). F8: the scanner knows guards by declaration and flags casts to
+  `any`/`unknown`; node-side waits stay out of its scope. F9: a page timeout of a state a stop dropped
+  is taken back. t-042's screenshot test is deterministic on `/v2/stuck/grind` and never skips itself.
