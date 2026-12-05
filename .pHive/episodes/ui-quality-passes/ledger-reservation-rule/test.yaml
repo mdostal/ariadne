@@ -1,0 +1,10 @@
+step_id: test
+status: completed
+timestamp: "2026-12-04T00:00:00Z"
+artifacts:
+  - test/ui-quality-calibration-run.test.ts
+  - test/ui-quality-flayr-judge.test.ts
+notes: >-
+  calibration-run 54/54, flayr-judge 53/53, typecheck 0. Shards: 1/3 715/715 exit 0; 2/3 605/606 exit 1 (crawler-reload
+  t-056 load-flaky: pageTimeouts 1 under load; the file alone 18/18); 3/3 502/504 exit 1 (ui-quality-manifest on
+  test/size-checks.ts and simman-public on story id e2e-ariadne-self, both present on base fe4ceb2, untouched here).
