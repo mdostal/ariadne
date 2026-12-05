@@ -1,0 +1,12 @@
+step_id: design-review
+status: failed
+timestamp: "2026-12-05T02:20:00Z"
+verdict: needs_revision
+artifacts:
+  - .pHive/audits/design-review/2026-12-05T020956/report.md
+  - .pHive/audits/design-review/latest.yaml
+notes: >-
+  /hive:design-review --artifact-target design --skip animations, run by hand from the plugin files by an
+  independent reviewer (the skill spawns subagents; this reviewer may start none). 16 findings: 1 blocking
+  (desktop View options controls unreachable in a browser without ::details-content; fix: @supports guard),
+  7 significant, 8 cosmetic. Full review: /pantheon/scratch/ariadne/review/mobile-addendum-review.md.
