@@ -1,5 +1,6 @@
 // Scanner fixture (test/unbounded-calls.test.ts): the session root. Every line marked with a flag comment (case N) is
-// one of the reviewer's eight unbounded calls (review round 2, N4) and must be flagged; nothing else may be.
+// one of the reviewer's eight unbounded calls (review round 2, N4), or of review 3's F8 cases 9 and 10, and must be
+// flagged; nothing else may be.
 import type { Locator, Page } from 'playwright';
 import { bounded, withTimeout } from './guard.ts';
 import { boundedEverywhere, openProbe, selectorCheck } from './probe.ts';
@@ -52,6 +53,23 @@ export class Session {
     await openProbe(this.page); // flag: case 7, new caller
   }
 
+  // Review 3, F8 (crawl follow-ups): what got past the round-2 scanner.
+
+  async case9(): Promise<void> {
+    await (this.page as any).evaluate('1'); // flag: case 9
+    const p = this.page as unknown as { title(): Promise<string> }; // flag: case 9, unknown
+    await p.title();
+  }
+
+  async case10(): Promise<void> {
+    // A local function merely named like the trusted guard bounds nothing.
+    const bounded = async <T>(run: () => Promise<T>): Promise<T> => run();
+    await bounded(() => this.page.evaluate('1')); // flag: case 10
+    // Nor does a local withTimeout.
+    const withTimeout = <T>(p: Promise<T>, _ms: number, _f: unknown): Promise<T> => p;
+    await withTimeout(this.page.title(), 1000, null); // flag: case 10, global name
+  }
+
   // ---- negative controls: none of these may be flagged ----
 
   async guarded(): Promise<void> {
@@ -62,6 +80,11 @@ export class Session {
       await (async () => this.page.title())();
     });
     await bounded(() => boundedEverywhere(this.page));
+    // A cast inside a guard is bounded like any call there; a cast of something not Playwright's is not looked at.
+    await bounded(() => (this.page as any).title());
+    void (this.page as unknown);
+    const n = 1 as unknown;
+    await withTimeout(Promise.resolve(n), 1000, null);
   }
 
   handlers(): void {
