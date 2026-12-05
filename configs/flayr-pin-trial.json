@@ -10,7 +10,8 @@
     "storageState": "$ARIADNE_HOME/auth/flayr-pin-trial.json",
     "signIn": {
       "email": "ariadne-trial+clerk_test@flayr.social",
-      "after": []
+      "after": [],
+      "maxAgeSec": 18000
     },
     "orgGuard": {
       "forbiddenOrgIds": [

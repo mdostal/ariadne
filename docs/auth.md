@@ -53,7 +53,7 @@ the port differs from PR #7.
 config says so), `emailPattern` `\+clerk_test@`, `publishableKeyPattern` `^pk_test_`, `donePath`
 `^/(?!sign-(in|up))`, `after` `[]`, `tier` `null` (a dev tier override: `{ value, keyEnv, endpoint,
 header }`, the key from the environment), `timeoutMs` 60000 per step, `totalTimeoutMs` 300000 for the
-whole sign-in, `maxAgeSec` 21600 (the queue signs in again when the storageState is older),
+whole sign-in, `maxAgeSec` 21600 (the queue signs in again when the storageState is older; the flayr pin config sets 18000 so that no chunk runs past the 6-hour session; every sign-in timeout is capped at one hour),
 `testingToken` `{ secretKeyEnv: "CLERK_SECRET_KEY", tokenEnv: "CLERK_TESTING_TOKEN" }`,
 `clerkLoadTimeoutMs` 15000 (how long the live guard waits for Clerk on a page) and `noClerkPaths` `[]`
 (anchored regexes, `^...$`, over the whole path of pages that legitimately carry no Clerk; an
