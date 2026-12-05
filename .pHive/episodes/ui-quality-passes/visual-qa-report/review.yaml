@@ -1,0 +1,12 @@
+step_id: review
+status: failed
+timestamp: "2026-12-05T02:20:00Z"
+verdict: NEEDS_FIXES
+notes: >-
+  All five acceptance criteria pass (hashes, C12 fields, scope, known drifts, fixture root). 15 of the 26
+  findings checked against their image pairs, all real and at the named place, with severities right. Fixes:
+  the report calls the shell clean but misses that the context bar plus the identity line push the data to
+  y 450-494 on four desktop views (the wireframe has a one-row bar); two pairs its own rule calls for are
+  missing (states-table/partial, app-overview/partial); two causes are unnamed (repeated units in the
+  states-table cells, repeated engine tags in flow-detail steps); the VQ-20 table text differs from its record.
+  Full review: /pantheon/scratch/ariadne/review/visual-qa-report-review.md.
