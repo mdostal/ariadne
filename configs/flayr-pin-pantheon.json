@@ -164,5 +164,8 @@
       }
     ],
     "maxStates": 120
+  },
+  "queue": {
+    "minFreeBytes": 4294967296
   }
 }
