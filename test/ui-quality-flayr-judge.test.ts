@@ -1112,7 +1112,7 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
     assert.match(again.stderr, /one-run rule of planner decision 23 \(the owner's "judge once"\).*Reopening the story is the owner's decision, recorded by the planner, and needs a change to this code; a new gate does not reopen it/);
     // A finished run has nothing left: resuming it judges nothing.
     const done = await runner(tileArgs({ '--gate': gate }, ['--resume', dir]));
-    assert.match(done.stderr, /refused \[nothing-to-judge\]/);
+    assert.match(done.stderr, /refused \[published-already\]/);
     nothingHappened(calls, lines);
   });
 
@@ -1188,7 +1188,7 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
     clearProbes();
     setControl({ scores: CAUGHT });
     const b = await session(tileArgs({ '--gate': gate }, ['--resume', first]));
-    assert.equal(b.r.status, 0, b.r.stderr);
+    assert.equal(b.r.status, EXIT.failed, b.r.stderr);
     assert.deepEqual(sentTiles(), ['desktop/desktop-s2-0.png', 'mobile/mobile-m1-0.png']);
     const recB = record(b.dir);
     assert.deepEqual([recB.tiles.resumed_from, recB.tiles.left_failed, recB.tiles.rejudge], [first, ['tile-desktop-s1-2'], null]);
@@ -1385,7 +1385,7 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
     setControl({ scores: CAUGHT, counted: { 'desktop-s1-1.png': 'major' } });
     clearProbes();
     const b = await session(tileArgs({ '--gate': gate }, ['--resume', a.dir]));
-    assert.equal(b.r.status, 0, b.r.stderr);
+    assert.equal(b.r.status, EXIT.failed, b.r.stderr);
     assert.deepEqual(sentTiles(), ['mobile/mobile-m1-0.png']);
     assert.deepEqual(record(b.dir).tiles.left_failed, ['tile-desktop-s2-0']);
     clearProbes();
@@ -1488,7 +1488,7 @@ describe('flayr-judge-once: [R2-M1] the ledger is the authority; the markers are
     assert.equal(a.r.status, EXIT.failed, a.r.stderr);
     setControl({ scores: CAUGHT });
     const b = await session(tileArgs({ '--gate': gate }, ['--resume', a.dir]));
-    assert.equal(b.r.status, 0, b.r.stderr);
+    assert.equal(b.r.status, EXIT.failed, b.r.stderr);
     const reason = ['--rejudge-reason', 'judge failure: the child exited 3 with no report'];
     // resumed_by.json deleted: the ledger still names B as the latest.
     rmSync(join(a.dir, 'resumed_by.json'));
@@ -1559,7 +1559,7 @@ describe('flayr-judge-once: [R2-M1] the ledger is the authority; the markers are
     setControl({ scores: CAUGHT });
     // B carries desktop-s1-1's report from A (B never invoked it) and judges the tile A never sent.
     const b = await session(tileArgs({ '--gate': gate }, ['--resume', a.dir]));
-    assert.equal(b.r.status, 0, b.r.stderr);
+    assert.equal(b.r.status, EXIT.failed, b.r.stderr);
     assert.ok(!(record(b.dir).invocations as { label: string }[]).some((i) => i.label === 'tile-desktop-s1-1'), 'carried, not invoked, in B');
     rmSync(join(b.dir, 'tile-desktop-s1-1.json'));
     assert.throws(() => jobsFor({ '--gate': gate }, ['--resume', b.dir]), (e: Error) => refusedWith('resume-report-missing')(e) && /\(tile-desktop-s1-1\)\. They were paid for and are not judged: resume again with --rejudge-reason/.test(e.message));
@@ -3186,6 +3186,101 @@ describe('triage-and-judge review round 2 regressions', () => {
       rmSync(join(first, 'judged.pending.json'));
       assert.throws(() => recoverJudgedPublication(first), /\[publication-inconsistent\].*Nothing was removed/);
       assert.equal(leftovers(first).length, 1);
+    }
+    clearRuns(false);
+  });
+
+  // ---------------------------------------------------------------------------------------- review round 4
+
+  test('[review 4, F1] nothing is published while an image has no report: the resume exits non-zero, names it and says how to judge it', async () => {
+    const [first, second] = clearRuns(false);
+    const gate = gateFor(LIST);
+    const nothingPublished = (dir: string): void => {
+      assert.equal(existsSync(join(dir, 'completed.json')), false);
+      for (const rd of [first, second]) {
+        assert.equal(existsSync(join(rd, 'judged.json')), false);
+        assert.deepEqual(leftovers(rd), []);
+      }
+    };
+    // The reviewer's probe: the first tile fails and the failure stop fires.
+    setControl({ scores: CAUGHT, fail: 'desktop/desktop-s1-0.png' });
+    const a = await session(tileArgs({ '--gate': gate }));
+    assert.equal(a.r.status, EXIT.failed, a.r.stderr);
+    assert.equal(record(a.dir).stop_rule, 'failure-stop');
+    // A plain resume judges the rest and leaves that tile.
+    setControl({ scores: CAUGHT });
+    const b = await session(tileArgs({ '--gate': gate }, ['--resume', a.dir]));
+    assert.equal(b.r.status, EXIT.failed, b.r.stderr);
+    assert.match(b.r.stderr, /have no report: tile-desktop-s1-0\. Nothing is published.*--resume \S+ --rejudge-reason/);
+    assert.doesNotMatch(b.r.stderr, /publish --session/);
+    assert.deepEqual([record(b.dir).exit, record(b.dir).tiles.left_failed], [EXIT.failed, ['tile-desktop-s1-0']]);
+    nothingPublished(b.dir);
+    const none = await publish(b.dir);
+    assert.match(none.said, /\[nothing-to-publish\].*--rejudge-reason/);
+    // Nothing else is left: a second plain resume says the same and sends nothing.
+    clearProbes();
+    const calls = resolverCalls();
+    const lines = ledger().length;
+    const idle = await runner(tileArgs({ '--gate': gate }, ['--resume', b.dir]));
+    assert.equal(idle.status, EXIT.refused, idle.stderr);
+    assert.match(idle.stderr, /refused \[nothing-to-judge\].*tile-desktop-s1-0.*--rejudge-reason/);
+    assert.doesNotMatch(idle.stderr, /publish --session/);
+    nothingHappened(calls, lines);
+    // With a reason the tile is judged and the whole result is published.
+    const reason = ['--rejudge-reason', 'judge failure: the child exited 3 with no report'];
+    const c = await session(tileArgs({ '--gate': gate }, ['--resume', b.dir, ...reason]));
+    assert.equal(c.r.status, EXIT.ok, c.r.stderr);
+    assert.deepEqual(sentTiles(), ['desktop/desktop-s1-0.png']);
+    for (const rd of [first, second]) assert.equal(readPublishedJudged(rd).status, 'ok');
+    assert.equal(existsSync(join(c.dir, 'completed.json')), true);
+    // Published: a resume says so, with or without a reason, and no longer points to publish.
+    for (const extra of [[], reason]) {
+      clearProbes();
+      const before = [resolverCalls(), ledger().length] as const;
+      const again = await runner(tileArgs({ '--gate': gate }, ['--resume', c.dir, ...extra]));
+      assert.equal(again.status, EXIT.refused, again.stderr);
+      assert.match(again.stderr, /refused \[published-already\]/);
+      assert.doesNotMatch(again.stderr, /publish --session/);
+      nothingHappened(...before);
+    }
+
+    // A completed record that lacks the report of an image is not published either.
+    const runs = clearRuns(false);
+    const died = await dies('r4-f1-gap', 'settled');
+    const file = join(died.dir, 'completed.json');
+    const text = readFileSync(file, 'utf8');
+    const gap = JSON.parse(text) as Record<string, any>;
+    gap.record.reports = gap.record.reports.filter((n: string) => n !== 'tile-desktop-s1-0.json');
+    writeFileSync(file, JSON.stringify(gap));
+    assert.match((await publish(died.dir)).said, /\[publish-incomplete\].*tile-desktop-s1-0.*--rejudge-reason/);
+    for (const rd of runs) assert.equal(existsSync(join(rd, 'judged.json')), false);
+    writeFileSync(file, text);
+    await publishesWithoutACall(died.dir, runs);
+  });
+
+  test('[review 4, F2] a publisher that dies while it stages leaves nothing that blocks recovery, and the next run removes it', async () => {
+    for (const exitAt of ['staging:0', 'written:0', 'staging:1', 'written:1']) {
+      const runs = clearRuns(true);
+      const [first] = runs;
+      const died = await dies(`r4-f2-${exitAt.replace(':', '-')}`, exitAt);
+      const dying = runs[Number(exitAt.slice(-1))]!;
+      const unready = leftovers(dying).filter((n) => n.startsWith('.judged-staging-'));
+      assert.equal(unready.length, 1, exitAt);
+      // The reviewer's state at staging:0: an empty folder beside a prior judged.json.
+      if (exitAt.startsWith('staging')) assert.deepEqual(readdirSync(join(dying, unready[0]!)), []);
+      assert.equal(readFileSync(join(first, 'judged.json'), 'utf8'), 'previous judgment');
+      // The next run on these folders removes it without being asked.
+      await publishesWithoutACall(died.dir, runs);
+    }
+    // And on request, with a prior judged.json and without one, whatever the folder holds.
+    for (const prior of [true, false]) {
+      const [first] = clearRuns(prior);
+      mkdirSync(join(first, '.judged-staging-Ab12cd'));
+      mkdirSync(join(first, '.judged-staging-Ef34gh'));
+      writeFileSync(join(first, '.judged-staging-Ef34gh', 'new'), 'half a judg');
+      assert.equal(recoverJudgedPublication(first), 'discarded');
+      assert.deepEqual(leftovers(first), []);
+      assert.equal(existsSync(join(first, 'judged.json')), prior);
     }
     clearRuns(false);
   });

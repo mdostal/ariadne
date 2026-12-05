@@ -153,3 +153,11 @@ review_round_3:
     - { cmd: "node --import tsx --test test/queue.test.ts", exit_code: 0, pass: 37, fail: 0 }
     - { cmd: "node --import tsx --test test/queue-ui-add.test.ts", exit_code: 0, pass: 7, fail: 0 }
   not_run: "the three test shards (the orchestrator runs them); overlay.test.ts passed the 600 s foreground limit on this loaded host and was stopped (it imports writePrivateAtomic only, which this round did not change)"
+review_round_4:
+  date: "2026-12-05"
+  spend_usd: 0
+  ledger: "67 lines, no line of this story; SHA-256 4e7782bf...e622ea after this round's runs"
+  findings: "F1: completed.json and publication are withheld while an image of the list has no report; such a resume exits 4 and names it; a resume of a published session is refused published-already. F2: staging folders are made as .judged-staging-* and renamed once their files are in place; recovery removes leftovers."
+  commands:
+    - { cmd: "npm run typecheck", exit_code: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-flayr-judge.test.ts", exit_code: 0, pass: 80, fail: 0 }

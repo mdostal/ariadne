@@ -1,7 +1,8 @@
 // The publication of judged.json into several run folders as one act (story triage-and-judge; review 2 finding 1).
 //
 // No rename spans run folders, so the publication keeps a durable record and is recovered from it:
-//   1. every member folder is locked; its new file and a link to its prior one are staged in <run>/.judged-*, fsynced;
+//   1. every member folder is locked; its new file and a link to its prior one are staged in <run>/.judged-staging-*,
+//      fsynced, and the folder is then renamed to <run>/.judged-*;
 //   2. every member gets a pointer, <run>/judged.pending.json, naming the record (readers refuse from here on:
 //      src/quality/judged-publication.ts);
 //   3. <session>/publication.json is written: THE DECISION. The session's recal.json and exit-0 session.json are already
@@ -11,7 +12,8 @@
 //   5. the staging folders, the pointers and the record are removed.
 // A process that dies leaves the pointers. Recovery (recoverJudgedPublication) takes the same locks and: with no record
 // (died before 3) drops the staging and pointers of every member, nothing having been replaced (staging folders of a death
-// before 2, which no pointer names, are dropped the same way); with a record in state `publishing`
+// before 2, which no pointer names, are dropped the same way, and a .judged-staging-* folder, never published from,
+// whatever it holds); with a record in state `publishing`
 // completes 4 and 5; in state `aborting` (a failure inside the publisher) restores every prior file. A publisher runs it
 // on its runs before it publishes, a tile session before it reserves, and flayr-judge.ts recover runs it on request.
 import { spawnSync } from 'node:child_process';
@@ -28,6 +30,9 @@ export const PUBLICATION_FILE = 'publication.json';
 const RECORD_KIND = 'ariadne-judged-publication';
 const POINTER_KIND = 'ariadne-judged-pending';
 const STAGING_RE = /^\.judged-[A-Za-z0-9]+$/;
+/** [review 4, F2] A staging folder whose files are not all in place yet, or are being removed: never published from. */
+const UNREADY = '.judged-staging-';
+const UNREADY_RE = /^\.judged-staging-[A-Za-z0-9]+$/;
 const STAGE_RE = /^\.completion-[A-Za-z0-9]+$/;
 
 /** Takes an exclusive kernel lock (flock) on `file` with a descriptor this process keeps; null when another holds it. */
@@ -61,7 +66,7 @@ export interface Publication {
   /** The session folder, and its staging folder (inside it) holding the session.json and recal.json to publish. */
   sessionDir: string; stageDir: string; sessionId: string;
 }
-/** Test hook: called after each durable step, by name (pointer:0, decided, renamed:0, …, published, cleared:0). */
+/** Test hook: called after each durable step, by name (staging:0, written:0, pointer:0, decided, renamed:0, …, cleared:0). */
 export interface PublishHooks { at?: (step: string) => void }
 
 function fsyncPath(path: string): void {
@@ -135,8 +140,18 @@ function readRecord(file: string): Record_ | null {
 
 const ours = (dir: string, sessionId: string): boolean => readPointer(dir)?.session_id === sessionId;
 
+/** Renamed out of the names recovery reads before it is removed: a removal cut short blocks nothing. */
+function removeStaging(dir: string, name: string): void {
+  const from = join(dir, name);
+  if (lstatSync(from, { throwIfNoEntry: false }) === undefined) return;
+  const to = join(dir, `${UNREADY}${name.slice('.judged-'.length)}`);
+  renameSync(from, to);
+  fsyncPath(dir);
+  rmSync(to, { recursive: true, force: true });
+}
+
 function dropMember(m: { dir: string; staging: string }, sessionId: string): void {
-  rmSync(join(m.dir, m.staging), { recursive: true, force: true });
+  removeStaging(m.dir, m.staging);
   if (ours(m.dir, sessionId)) unlinkSync(join(m.dir, JUDGED_PENDING_FILE));
   fsyncPath(m.dir);
 }
@@ -244,21 +259,22 @@ export function publicationPending(sessionDir: string): boolean {
 
 export type Recovery = 'none' | 'discarded' | 'completed' | 'rolled-back';
 
-const stagings = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && STAGING_RE.test(e.name)).map((e) => e.name);
+const folders = (dir: string, re: RegExp): string[] => readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && re.test(e.name)).map((e) => e.name);
 
 /** A publisher that died while it was still staging left folders that no pointer names. Nothing was replaced. */
 function sweepStagings(dir: string): Recovery {
-  if (stagings(dir).length === 0) return 'none';
+  if (folders(dir, STAGING_RE).length === 0 && folders(dir, UNREADY_RE).length === 0) return 'none';
   const fd = lockRun(dir);
   try {
     if (readPointer(dir) !== null) throw new Refusal('run-locked', `a publication began in ${dir} while it was read: recover again`);
-    // [review 3, N2] A staging folder whose new file is gone has either not written it yet, or was renamed out of: then
-    // the judged.json is no longer its prior one, and without pointer and record nothing here may be dropped.
+    // [review 3, N2] A staging folder got its name with both files in place: one whose new file is gone was renamed out
+    // of. Then the judged.json is no longer its prior one, and without pointer and record nothing here may be dropped.
     const have = shaAt(join(dir, JUDGED_FILE));
-    for (const name of stagings(dir)) {
+    for (const name of folders(dir, STAGING_RE)) {
       if (shaAt(join(dir, name, 'new')) === null && shaAt(join(dir, name, 'prior')) !== have) throw recordMissing(dir, `no pointer either, only ${name}`);
     }
-    for (const name of stagings(dir)) rmSync(join(dir, name), { recursive: true, force: true });
+    for (const name of folders(dir, STAGING_RE)) removeStaging(dir, name);
+    for (const name of folders(dir, UNREADY_RE)) rmSync(join(dir, name), { recursive: true, force: true });
     fsyncPath(dir);
     return 'discarded';
   } finally {
@@ -322,19 +338,27 @@ export function publishJudgments(judgments: readonly { dir: string; text: string
   let record: Record_ | null = null;
   let published = false;
   try {
-    for (const j of judgments) {
+    for (const [i, j] of judgments.entries()) {
       const dir = realpathSync(j.dir);
       locks.push(lockRun(dir));
       if (readPointer(dir) !== null) throw new Refusal('publication-pending', `${dir} holds an unfinished publication: recover it first`);
       const target = join(dir, JUDGED_FILE);
       const prior = lstatSync(target, { throwIfNoEntry: false });
       if (prior && !prior.isFile()) throw new Refusal('invalid-judged-file', `${target} must be a regular file`);
-      const staging = mkdtempSync(join(dir, '.judged-'));
-      const m: Member = { dir, staging: basename(staging), new_sha256: sha256(j.text), prior_sha256: prior ? sha256(readFileSync(target)) : null };
+      const unready = mkdtempSync(join(dir, UNREADY));
+      const m: Member = { dir, staging: `.judged-${unready.slice(-6)}`, new_sha256: sha256(j.text), prior_sha256: prior ? sha256(readFileSync(target)) : null };
+      try {
+        at(`staging:${i}`);
+        writeNewDurable(join(unready, 'new'), j.text);
+        if (prior) linkSync(target, join(unready, 'prior'));
+        fsyncPath(unready);
+        at(`written:${i}`);
+        renameSync(unready, join(dir, m.staging));
+      } catch (e) {
+        rmSync(unready, { recursive: true, force: true });
+        throw e;
+      }
       members.push(m);
-      writeNewDurable(join(staging, 'new'), j.text);
-      if (prior) linkSync(target, join(staging, 'prior'));
-      fsyncPath(staging);
       fsyncPath(dir);
     }
     for (const name of ['session.json', 'recal.json']) fsyncPath(join(to.stageDir, name));

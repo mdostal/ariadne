@@ -269,7 +269,8 @@ failed write or a recal that does not exit 0 (exit 12) leaves the earlier `judge
 ### Publication and recovery
 
 No rename spans several run folders, so `scripts/ui-quality/judged-publish.ts` publishes from a durable record. It
-locks the run folders, stages the new and prior files in `<run>/.judged-*`, puts a pointer
+locks the run folders, stages the new and prior files in `<run>/.judged-staging-*` and renames each such folder to
+`<run>/.judged-*` once its files are in place, puts a pointer
 `<run>/judged.pending.json` in each, writes `<session>/publication.json` (the decision), renames each
 `judged.json` into place, links `recal.json` and then `session.json` into the session folder, and removes the
 staging, pointers and record.
@@ -283,17 +284,22 @@ With no record, what was staged is dropped only when every member the pointer na
 pointer or record, recovery is refused (`publication-inconsistent`) and nothing is removed: restore the record, or
 put each run's `.judged-*/prior` back by hand. `settle-dead`, `--resume` and `publish` refuse a session whose
 publication is unfinished (`publication-pending`).
+A `.judged-staging-*` folder was never published from: whatever it holds, a publisher that died there blocks nothing,
+and the next recovery of that run (a tile session runs one before it reserves) removes it.
 
-### A session that judged everything and never published
+### A session that holds every report and never published
 
-Before it settles, a tile session that judged every image writes `<session>/completed.json`: what Q3 is built
+A tile session publishes only when it holds a report of every image of its list, the calibration set included
+(carried from an earlier run of the chain, or judged in this one). Before it settles, such a session writes
+`<session>/completed.json`: what Q3 is built
 from, the session record, the SHA-256 of every report and of the set, reference and settings files. If the process
 dies after that and before the publication record, or the publication fails,
 `flayr-judge.ts publish --session <session folder>` builds and publishes Q3 from the kept reports, after the same
 calibration check. It resolves no key, makes no call, takes no reservation and adds no ledger line. It is refused
 unless the ledger settled exactly the recorded amount (`publish-unsettled`: run `settle-dead` first), every report
 is the recorded one (`report-changed`), the tile list, owner gate, overlays, rubric, set, reference and settings
-are unchanged (`publish-inputs-changed`), the session is the latest of its resume chain, and no later session's
+are unchanged (`publish-inputs-changed`), every image of the list has a report (`publish-incomplete`), the session
+is the latest of its resume chain, and no later session's
 `judged.json` is on a run (`publish-superseded`; an unfinished publication on a run is recovered, or refused,
 first). A failed `session.json` is kept as
 `session.unpublished-<hex>.json`.
@@ -303,6 +309,11 @@ first). A failed `session.json` is kept as
 `--resume` takes the earlier session's tile list and owner-gate record, and, in every mode, the overlays and the
 rubric byte for byte as the session recorded them at its start (`resume-other-overlay`, `resume-other-rubric`): a
 comment-only edit counts.
+
+An image that was paid for and has no report (a failed one) is judged again only with `--rejudge-reason`. A resume
+without it judges the rest, then exits 4, names what is left and publishes nothing: no `completed.json`, no
+`judged.json`. With nothing else left it is refused (`nothing-to-judge`) with the same words; resume that latest run
+with `--rejudge-reason <text>`. A resume of a published session is refused `published-already`.
 
 ## Who may be judged (tile mode)
 

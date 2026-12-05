@@ -24,7 +24,8 @@
 //       tile mode of judge-session.ts with the committed rubric, overlay, calibration set and personas, and then
 //       calibration-table.ts --recal on the session folder (the drift guard; it must exit 0). The story runs once: the
 //       spend ledger refuses a fresh session while it holds any line of the story (R2-M1); only the run the ledger
-//       names as the latest resumes; tiles paid for and not judged are judged again only with --rejudge-reason.
+//       names as the latest resumes; tiles paid for and not judged are judged again only with --rejudge-reason. While
+//       one is left without a report the run exits 4, names it and publishes nothing.
 //   flayr-judge.ts settle-dead --session <session folder>
 //       For a run that died without settling (SIGKILL, out of memory, a reboot: progress.json and no session.json):
 //       settles its open reservation from the folder (each invocation started at its report's measured usage, or at its
@@ -34,8 +35,8 @@
 //       For a session that died while it published judged.json (the run folder holds judged.pending.json): finishes the
 //       publication from its record, or undoes one that was never decided (judged-publish.ts). Spends nothing.
 //   flayr-judge.ts publish --session <session folder>
-//       For a tile session that judged every image and never published (it died around its settlement, or its
-//       publication failed): builds and publishes judged.json from its kept reports, after the same calibration check.
+//       For a tile session that holds a report of every image and never published (it died around its settlement, or
+//       its publication failed): builds and publishes judged.json from its kept reports, after the same calibration check.
 //       No key, no call, no reservation, no ledger line.
 //   flayr-judge.ts report --session <final session folder> --tile-list <file> [--full-list <file>] --prep <file>
 //       --docs <folder> --date <YYYY-MM-DD>

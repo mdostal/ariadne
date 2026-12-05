@@ -136,3 +136,13 @@ Feature: Triage and judge (planner decision 32)
   Scenario: [Review round 3] A publication with no record is not discarded once anything was replaced
     Given a publisher that died after its first rename and whose publication.json is gone
     Then recovery from any member is refused, and nothing is removed
+
+  Scenario: [Review round 4] Nothing is published while an image has no report
+    Given a tile session with a failed tile
+    When it is resumed without --rejudge-reason
+    Then the resume exits non-zero, names the tile and --rejudge-reason, and writes neither completed.json nor judged.json
+    And once the tile is judged and the result published, a resume answers that it is published already
+
+  Scenario: [Review round 4] A publisher that dies while it stages blocks nothing
+    Given a publisher that dies before a run's staged files are in place
+    Then recovery of that run is not refused, and the next run removes the staging folder

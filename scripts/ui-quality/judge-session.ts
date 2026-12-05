@@ -1463,6 +1463,8 @@ export interface TileSession {
   baseJournal: boolean;
   /** Labels paid for in the chain with no report kept, judged again here (with --rejudge-reason) or left (without). */
   rejudged: string[]; leftFailed: string[];
+  /** [review 4, F1] The report label of every image of the list: the calibration set and the tiles. */
+  labels: string[];
   /** The session id of the chain's first run (null: this run starts the chain). */
   chainRoot: string | null;
   /** [review M4] What the chain spent and how many of its invocations failed before this run; the gate's figures. */
@@ -2034,7 +2036,7 @@ function tilePlan(p: JudgeParams, deps: Pick<Deps, 'repoRoot' | 'scratchRoot' | 
     story: p.story,
     list: realOr(p.tiles ?? ''), listSha, gateFile, gateSha, gate,
     overlaySha, rubricText: baseRubricText, rubricSha: sha256(readFileSync(rubricReal)), setIds: set.map((j) => j.label), listObj: list, overlays, ownerExcluded, runs, rubricCriteria: criteria, triageSha,
-    carried: [], resumedFrom: null, baseJournal: false, rejudged: [], leftFailed: [],
+    carried: [], resumedFrom: null, baseJournal: false, rejudged: [], leftFailed: [], labels: jobs.map(reportLabel),
     chainRoot: null, chainUsdBefore: 0, failedBefore: 0,
     allowance: gate ? gate.failure_allowance_images : fig.failure_allowance_images,
     projectionUsd: gate ? gate.projection_usd : fig.projection_usd,
@@ -2043,6 +2045,15 @@ function tilePlan(p: JudgeParams, deps: Pick<Deps, 'repoRoot' | 'scratchRoot' | 
   };
   return { jobs, tiles };
 }
+
+/** The label an image's report is kept under. */
+const reportLabel = (j: Job): string => (j.entry !== null ? `judge-${j.label}` : j.label);
+
+/** [review 4, F1] The images of the list a run holds no report for. Nothing is published while there is one. */
+const unreported = (tiles: TileSession, reports: readonly string[]): string[] => tiles.labels.filter((l) => !reports.includes(`${l}.json`));
+
+const leftWords = (left: readonly string[], dir: string): string =>
+  `${left.length} image(s) were paid for and have no report: ${left.join(', ')}. Nothing is published while one is missing: --resume ${dir} --rejudge-reason <text> judges them again`;
 
 /** [review 3, a] What a session records of the overlay and the rubric at its start, against what they are now. */
 function changedSinceStart(rec: Record<string, unknown>, tiles: TileSession): 'overlay' | 'rubric' | null {
@@ -2141,13 +2152,12 @@ export function tileJobs(p: JudgeParams, deps: Pick<Deps, 'repoRoot' | 'scratchR
     if (lost.length > 0 && (p.rejudgeReason === null || p.rejudgeReason === undefined)) {
       throw new Refusal('resume-report-missing', `the run to resume names ${lost.length} report(s) that are missing or changed on disk (${lost.join(', ')}). They were paid for and are not judged: resume again with --rejudge-reason "<the judge failure>" to judge ${lost.length === 1 ? 'it' : 'them'} again, recorded with its own spend`);
     }
-    const labelOf = (j: Job): string => (j.entry !== null ? `judge-${j.label}` : j.label);
-    jobs = jobs.filter((j) => !carriedLabels.has(labelOf(j)));
-    tiles.rejudged = jobs.filter((j) => paid.has(labelOf(j))).map(labelOf);
+    jobs = jobs.filter((j) => !carriedLabels.has(reportLabel(j)));
+    tiles.rejudged = jobs.filter((j) => paid.has(reportLabel(j))).map(reportLabel);
     if (p.rejudgeReason === null || p.rejudgeReason === undefined) {
       tiles.leftFailed = tiles.rejudged;
       tiles.rejudged = [];
-      jobs = jobs.filter((j) => !paid.has(labelOf(j)));
+      jobs = jobs.filter((j) => !paid.has(reportLabel(j)));
     }
     tiles.resumedFrom = prev;
     tiles.baseJournal = base.journal;
@@ -2158,7 +2168,13 @@ export function tileJobs(p: JudgeParams, deps: Pick<Deps, 'repoRoot' | 'scratchR
     tiles.failedBefore = typeof t.failed_total === 'number' ? t.failed_total : 0;
     tiles.consecutiveBefore = typeof t.consecutive_failed === 'number' ? t.consecutive_failed : 0;
   }
-  if (jobs.length === 0) throw new Refusal('nothing-to-judge', `every tile and set entry of the list is judged already (or was paid for with no report, and no --rejudge-reason was given)${tiles.resumedFrom ? publishHint(tiles.resumedFrom) : ''}`);
+  if (jobs.length === 0 && tiles.leftFailed.length > 0) {
+    throw new Refusal('nothing-to-judge', `nothing is left to judge without a recorded reason. ${leftWords(tiles.leftFailed, tiles.resumedFrom ?? '')}`);
+  }
+  if (jobs.length === 0 && tiles.resumedFrom !== null && publishedAlready(tiles.resumedFrom)) {
+    throw new Refusal('published-already', 'that session published its result already (session.json, exit 0): there is nothing to resume or to publish');
+  }
+  if (jobs.length === 0) throw new Refusal('nothing-to-judge', `every tile and set entry of the list is judged already${tiles.resumedFrom ? publishHint(tiles.resumedFrom) : ''}`);
   return { jobs, tiles };
 }
 
@@ -2882,7 +2898,9 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
     record.failed_cells = failedCells;
     record.unscored_share = Number(unscoredShare(c4s, failedCells).toFixed(4));
     record.settled = { calls: r.calls, input_tokens: r.input, output_tokens: r.output, usd: Number(r.usd.toFixed(6)), estimated: r.estimated };
-    const code = failed ? EXIT.failed : EXIT.ok;
+    // [review 4, F1] A resume without a reason leaves what was paid for and failed: that is no completed run either.
+    const missing = tiles ? unreported(tiles, reportNames()) : [];
+    const code = failed || missing.length > 0 ? EXIT.failed : EXIT.ok;
     record.exit = code;
     record.reports = reportNames();
     record.report_sha256 = reportSha();
@@ -2921,6 +2939,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       writeSessionJson(s, join(s.dir, 'session.json'), record);
     }
     deps.say(`session ${res.session_id}: ${reports.length} report(s) in ${s.dir}`);
+    if (missing.length > 0) deps.say(leftWords(missing, s.dir));
     return { code, sessionDir: s.dir, reports, record, c4: c4s, failedCells };
   } catch (e) {
     const code = exitCodeFor(e, keyResolved);
@@ -2958,6 +2977,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       }
     }
     deps.say(`${msg}${s && tileRef ? publishHint(s.dir) : ''}`);
+    if (s && tileRef && tileRef.leftFailed.length > 0) deps.say(leftWords(tileRef.leftFailed, s.dir));
     return { code, sessionDir: s?.dir ?? null, reports, record, c4: c4s, failedCells };
   } finally {
     if (s) closeSession(s);
@@ -3265,7 +3285,7 @@ function buildMemberJudgments(input: JudgedFilesInput): MemberJudgment[] {
 
 // ------------------------------------------------------------------------------ the completed record, and publishing it
 
-/** [review 3, b] In a tile session folder once every image it set out to judge has its report: what publishing needs. */
+/** [review 3, b] In a tile session folder once every image of its list has a report: what publishing needs. */
 export const COMPLETED_FILE = 'completed.json';
 const COMPLETED_KIND = 'ariadne-tile-session-completed';
 
@@ -3302,8 +3322,18 @@ function readCompleted(dir: string): CompletedSession | null {
 
 const settledUsd = (rec: Record<string, unknown>): number | null => (plainMap(rec.settled) && typeof rec.settled.usd === 'number' ? rec.settled.usd : null);
 
+/** A tile session's session.json records exit 0 only once its result is published. */
+function publishedAlready(dir: string): boolean {
+  try {
+    return (JSON.parse(readFileSync(join(dir, 'session.json'), 'utf8')) as Record<string, unknown>).exit === EXIT.ok;
+  } catch {
+    return false;
+  }
+}
+
 /** What an operator is told where a folder's judged images could still be published. */
 function publishHint(dir: string): string {
+  if (publishedAlready(dir)) return '. That run\'s result is published already';
   return existsSync(join(dir, COMPLETED_FILE)) ? `. Every image of that run was judged and its reports are kept: flayr-judge.ts publish --session ${dir} publishes them without a call` : '';
 }
 
@@ -3355,7 +3385,7 @@ async function publishKept(
 }
 
 /**
- * [review 3, b] Publishes a tile session that judged every image and never published: it died after (or just before)
+ * [review 3, b] Publishes a tile session that holds a report of every image and never published: it died after (or just before)
  * it settled, or its publication failed. Reads the folder, the ledger and the committed files; resolves no key, makes
  * no call, reserves nothing and writes no ledger line. Refused unless the session is settled for the amount it
  * records, every report is the one it recorded, and the list, gate, overlay, rubric, set, reference and settings are
@@ -3367,7 +3397,7 @@ export async function publishCompletedSession(
   if (!atOrUnder(deps.scratchRoot, resolve(dir))) throw new Refusal('publish-outside-scratch', `--session must be a session folder under ${deps.scratchRoot}/`);
   const real = realOr(dir);
   const done = readCompleted(real);
-  if (done === null) throw new Refusal('nothing-to-publish', `that run has no ${COMPLETED_FILE}: it did not judge every image it set out to (continue it with --resume)`);
+  if (done === null) throw new Refusal('nothing-to-publish', `that run has no ${COMPLETED_FILE}: it does not hold a report of every image (continue it with --resume; one paid for with no report is judged again only with --rejudge-reason)`);
   if (basename(real) !== done.session_id || basename(dirname(real)) !== 'sessions') throw new Refusal('publish-other-folder', `${COMPLETED_FILE} names session ${done.session_id}, which does not lie in ${real}`);
   const lock = takeLock(join(real, SESSION_LOCK));
   if (lock === null) throw new Refusal('still-running', `session ${done.session_id} is still running, or being published`);
@@ -3385,7 +3415,7 @@ export async function publishCompletedSession(
     if (own === null || Math.abs(own - spent) > 1e-5 || lines.some((l) => l.story !== done.q3.story)) {
       throw new Refusal('publish-ledger-disagrees', `${COMPLETED_FILE} records USD ${own ?? 'nothing'} of ${done.q3.story}; the ledger settled USD ${spent.toFixed(6)} for session ${done.session_id}`);
     }
-    keptReports(real, done.record);
+    const kept = keptReports(real, done.record);
     const now = completedInputs(done.params, deps.repoRoot);
     for (const k of ['set_sha256', 'reference_sha256', 'settings_sha256'] as const) {
       if (now[k] !== done.inputs[k]) throw new Refusal('publish-inputs-changed', `the ${k.replace('_sha256', '')} file changed since the session ran: restore it, then publish`);
@@ -3394,6 +3424,8 @@ export async function publishCompletedSession(
     const t = plainMap(done.record.tiles) ? done.record.tiles : {};
     const changed = t.list_sha256 !== tiles.listSha ? 'tile list' : (t.gate_sha256 ?? null) !== tiles.gateSha ? 'owner-gate record' : changedSinceStart(done.record, tiles);
     if (changed !== null) throw new Refusal('publish-inputs-changed', `the ${changed} changed since the session started: restore it, then publish`);
+    const left = unreported(tiles, kept);
+    if (left.length > 0) throw new Refusal('publish-incomplete', leftWords(left, real));
     for (const run of tiles.runs) {
       let there: ReturnType<typeof readPublishedJudged>;
       try {
