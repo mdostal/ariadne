@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -131,4 +132,72 @@ test('quality summary adds member shares of a session and counts random-sample m
   // The mobile state was flagged by code, so only the desktop one is a miss.
   assert.deepEqual([summary.misses, summary.randomTiles], [1, 2]);
   assert.deepEqual(summary.undecided, [['box', 4]]);
+});
+
+// One finding and one counted judge finding per string, to see which of them each file's reader shows.
+const withEvidence = (texts: readonly string[]) => ({ ...q1, findings: texts.map((evidence) => ({ ...q1.findings[0], evidence })) });
+const withJudgeText = (texts: readonly string[]) => ({ ...q3, states: [{ ...q3.states[0], tiles: [{ ...q3.states[0]!.tiles[0],
+  counted: texts.map((text) => ({ criterion: 'readability', severity: 'major', region: 'top', text })) }] }] });
+function shown(api: ReturnType<typeof setup>['api']) {
+  const { findings, judgement } = api.loadRunQuality(id);
+  assert.equal(findings.status, 'available');
+  assert.equal(judgement.status, 'available');
+  return {
+    evidence: findings.data.findings.map((f) => f.evidence),
+    judged: judgement.data.states[0]!.tiles[0]!.counted.map((f) => f.text),
+  };
+}
+
+test('quality reader hides what each writer refuses and shows the evidence it allows', (t) => {
+  const { api, put } = setup(t);
+  const allowed = ['textbox "Password:" 20x20 px, under 24 px', 'link "Authorization = admin" 10x10 px',
+    '2 links named "Reset password: help" lead to different routes', 'button "Cookie settings" overlaps "Need help?"'];
+  const refused = ['link "person@example.test"', 'link to /reset?token=planted', 'Set-Cookie: planted', '__session planted'];
+  put('findings.json', withEvidence([...allowed, ...refused]));
+  const judgeAllowed = ['The "Password:" field has no visible label', 'The link "Authorization = admin" is small'];
+  const judgeRefused = ['It shows password: hunter2planted', 'Bearer plantedcredential123', 'Authorization: planted',
+    'key sk-ant-plantedplanted', 'Cookie: planted', 'mail person@example.test'];
+  put('judged.json', withJudgeText([...judgeAllowed, ...judgeRefused]));
+  const omitted = (n: number) => Array<string>(n).fill('[private text omitted]');
+  assert.deepEqual(shown(api), {
+    evidence: [...allowed, ...omitted(refused.length)],
+    judged: [...judgeAllowed, ...omitted(judgeRefused.length)],
+  });
+});
+
+test('quality reader clips long text on code points, as the writer counts it', (t) => {
+  const { api, put } = setup(t);
+  const fits = '\u{1F600}'.repeat(300);
+  put('findings.json', withEvidence([fits, `${fits}x`]));
+  put('judged.json', withJudgeText([`a${fits}`]));
+  const { evidence, judged } = shown(api);
+  assert.equal(evidence[0], fits);
+  assert.equal(evidence[1], `${'\u{1F600}'.repeat(299)}…`);
+  assert.equal(judged[0], `a${'\u{1F600}'.repeat(298)}…`);
+  // In Unicode mode a pair is one character, so this matches a lone surrogate only.
+  assert.doesNotMatch([...evidence, ...judged].join(' '), /\p{Surrogate}/u);
+});
+
+test('quality reader calls a file that is there but cannot be read unreadable, not missing', (t) => {
+  const { api, put, run } = setup(t);
+  const findings = join(run, 'findings.json');
+  const judged = join(run, 'judged.json');
+  const refused = (file: string, why: string) => ({ status: 'refused', message: `${file}: unreadable, ${why}` });
+  mkdirSync(findings);
+  execFileSync('mkfifo', [judged]);
+  assert.deepEqual(api.loadRunQuality(id), {
+    findings: refused('findings.json', 'it is a directory'),
+    judgement: refused('judged.json', 'it is a FIFO'),
+  });
+  rmSync(findings, { recursive: true });
+  rmSync(judged);
+  put('findings.json', q1);
+  chmodSync(findings, 0o000);
+  // root reads any file, so the permission case needs an ordinary user.
+  if (process.getuid?.() !== 0) {
+    assert.deepEqual(api.loadRunQuality(id).findings, refused('findings.json', 'it cannot be opened (check its permissions)'));
+  }
+  chmodSync(findings, 0o600);
+  assert.equal(api.loadRunQuality(id).findings.status, 'available');
+  assert.equal(api.loadRunQuality(id).judgement.status, 'missing');
 });

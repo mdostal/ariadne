@@ -35,8 +35,10 @@ table counts the two classes separately and keeps its Findings filter in the URL
 When a member has `judged.json`, State detail also shows Model judgement bands for the viewport tiles,
 with criteria, scores, quoted findings and the selection reason. Quality lists random-sample misses,
 skipped criteria and session spend. Each member's `judged.json` carries its share of the session's
-`spend_usd` and `images`; the set summary adds the shares of the members that share a `session_id`. Missing results say "Not checked" or "Not judged"; unsupported files
-are named and refused while the rest of the page remains usable.
+`spend_usd` and `images`; the set summary adds the shares of the members that share a `session_id`.
+Missing results say "Not checked" or "Not judged"; unsupported or unreadable files are named and
+refused while the rest of the page remains usable. Text its file's writer would refuse to write is
+shown as omitted. A States findings filter narrows the rows; the coverage counts stay those of the crawl.
 
 | Class | Meaning | What happens next |
 |---|---|---|

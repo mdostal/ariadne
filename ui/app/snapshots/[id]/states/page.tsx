@@ -395,7 +395,9 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
   }) : allRows;
   const rows = sortRows(filtered, view.sort, view.scope);
   const counts = { complete: 0, partial: 0, unexplored: 0 };
-  for (const r of rows) if (r.coverage) counts[r.coverage]++;
+  // Coverage describes the crawl, so it is counted over every state, whatever the findings filter shows.
+  for (const r of allRows) if (r.coverage) counts[r.coverage]++;
+  const shown = view.findings ? `${rows.length} of ${allRows.length}` : `${rows.length}`;
 
   const measured = scored !== null;
   const shownFamilies = measured ? FAMILIES.filter((f) => f.leaves.some((l) => view.cols.leaves.includes(l.id))) : [];
@@ -464,7 +466,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
     <>
       <Crumbs here={`${viewportLabel} · States`} set={setCrumb} />
       <div className="title-row">
-        <h1>States · {rows.length}</h1>
+        <h1>States · {shown}</h1>
         {stale && <StaleBadge reason={stale} remeasure />}
         {/* ui-measure-action: Measure / Re-measure and its inline JobProgress (view 5b). */}
         <MeasureButton id={id} kind="snapshot" measured={scores.kind !== "not-measured"} initialJob={activeMeasureJobFor(id)} />
@@ -611,7 +613,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
         <div className="table-scroll states-scroll" role="region" aria-labelledby="states-caption" tabIndex={0}>
           <table className="facts states-table">
             <caption id="states-caption">
-              {plural(rows.length, "state")} · {viewportLabel} · {SCOPE_LABEL[view.scope]}
+              {view.findings ? `${shown} states` : plural(rows.length, "state")} · {viewportLabel} · {SCOPE_LABEL[view.scope]}
             </caption>
             <colgroup span={stateCols} />
             {shownFamilies.map((f) => (

@@ -104,6 +104,20 @@ test("States findings filters survive reload, sorting and the column picker", as
     await expect(page.locator("tr[data-state-id]")).toHaveCount(n);
     expect(new URL(page.url()).searchParams.get("findings")).toBe(value);
   }
+  // The filter narrows the rows, not what the page says about the crawl.
+  const partial = page.getByText("Partial crawl.");
+  await filter.selectOption("judge-confirms");
+  await apply.click();
+  await expect(page.locator("tr[data-state-id]")).toHaveCount(1);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("States · 1 of 3");
+  await expect(page.locator("#states-caption")).toContainText("1 of 3 states");
+  await expect(partial).toContainText("1 complete · 1 partial · 1 unexplored");
+  await filter.selectOption("");
+  await apply.click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("States · 3");
+  await expect(partial).toContainText("1 complete · 1 partial · 1 unexplored");
+  await filter.selectOption("check:overlap");
+  await apply.click();
   await page.reload();
   await expect(filter).toHaveValue("check:overlap");
   await page.locator('[data-sort-col="title"] button').click();
@@ -222,6 +236,17 @@ for (const width of [1440, 390]) {
         await page.goto(url);
         await page.screenshot({ path: testInfo.outputPath(`${url === quality ? "quality" : url.includes(FLAGGED.id) ? "detail" : "states"}-${width}.png`), fullPage: true });
         await checkLayout(page, control, width === 390);
+        if (url === quality) {
+          // Every crumb's text, the unlinked current one too, sits on one line.
+          const middles = await page.locator(".breadcrumb li").evaluateAll((items) => items.map((item) => {
+            const range = document.createRange();
+            range.selectNodeContents(document.createTreeWalker(item, NodeFilter.SHOW_TEXT).nextNode()!);
+            const { top, height } = range.getBoundingClientRect();
+            return top + height / 2;
+          }));
+          expect(middles).toHaveLength(3);
+          expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(2);
+        }
         await expect(page.locator("body")).not.toContainText(SECRET);
         if (url.includes(FLAGGED.id)) {
           await expect(page.locator('[data-items="findings"]')).toContainText(HTML_PAYLOAD);

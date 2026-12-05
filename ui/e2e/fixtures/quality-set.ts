@@ -51,7 +51,7 @@ export function makeQualitySet(root: string, source: string) {
       { state: FLAGGED.id, path: "/checkout", check: "missing-main", class: "decisive", severity: "info", boxes: [],
         evidence: "No main landmark" },
       { state: SKIPPED.id, path: "/confirm", check: "missing-main", class: "decisive", severity: "info", boxes: [],
-        evidence: `password: ${SECRET}` },
+        evidence: `Set-Cookie: __session=${SECRET}` },
     ].map((row, index) => ({ id: `q-${String(index).padStart(12, "0")}`, controls: [], tiles: [], ...row })),
   };
   const tile = { index: 0, y: 0, aligned: "top", asked: ["cleanliness", "readability"], report: "fixture-report.json",

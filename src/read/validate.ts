@@ -7,7 +7,7 @@
 // Files are read through one descriptor: openIn() opens the file, then checks that what it opened is
 // the file at exactly that place under the root, reached through no symlink. A link swapped in
 // between the path check and the open is refused, because the check is made on the descriptor.
-import { closeSync, constants, fstatSync, openSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { confine, isSlug, PathEscapeError } from '../paths.ts';
 
@@ -158,6 +158,22 @@ export function openIn(root: string, ...parts: string[]): number | null {
     return null;
   }
   return fd;
+}
+
+/**
+ * Why openIn() gave null for `parts` under `root` although something is there (a directory, a FIFO, a
+ * file that cannot be opened), or null when nothing is. For a reader that must not call such a file missing.
+ */
+export function whyUnopenedIn(root: string, ...parts: string[]): string | null {
+  try {
+    const found = lstatSync(resolveIn(root, ...parts));
+    if (found.isDirectory()) return 'it is a directory';
+    if (found.isFIFO()) return 'it is a FIFO';
+    return found.isFile() ? 'it cannot be opened (check its permissions)' : 'it is not a regular file';
+  } catch (e) {
+    const { code } = e as NodeJS.ErrnoException;
+    return code === 'ENOENT' ? null : `it cannot be inspected (${code ?? 'unknown error'})`;
+  }
 }
 
 /** The bytes of the regular file at `parts` under `root`, read through openIn(); null when there is no such file. */

@@ -2,28 +2,50 @@
 import { closeSync, fstatSync, readFileSync } from 'node:fs';
 import type { Box } from '../model.ts';
 import { EVIDENCE_MAX, FINDINGS_FILE, FINDINGS_KIND, FINDINGS_SCHEMA, FORBIDDEN_CHAR_GLOBAL, secretIn } from '../quality/findings-format.ts';
-import { isFileIn, isSnapshotId, isStateId, NotFoundError, openIn } from './validate.ts';
+import { isFileIn, isSnapshotId, isStateId, NotFoundError, openIn, whyUnopenedIn } from './validate.ts';
 
 import type { Finding, Findings, JudgedState, JudgedTile, Judgement, QualityArtifact, RunQuality } from '../quality/viewer-types.ts';
 
-const PRIVATE_FIELD = /\b(?:typed(?:\s+value)?|password|passcode|authorization|bearer|access[_ -]?token)\s*[:=]/i;
+// The reader hides what each file's writer refuses to write, and nothing more: a control or a link named
+// "Password:" is ordinary evidence. findings.json: secretIn (src/quality/findings.ts). judged.json: secretIn
+// and these credential patterns, a copy of assertNoSecrets in src/quality/triage.ts (story triage-and-judge).
+const JUDGED_CREDENTIALS: readonly RegExp[] = [
+  /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/i,
+  /\bAuthorization\s*:\s*\S+/i,
+  /\bsk-ant-[A-Za-z0-9_-]{10,}/i,
+  /\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}/,
+  /\b(?:sk|pk)_(?:live|test)_[A-Za-z0-9]{8,}/,
+  /\bAIza[0-9A-Za-z_-]{20,}/,
+  /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/,
+  /\bAKIA[0-9A-Z]{16}\b/,
+  /\bxox[baprs]-[A-Za-z0-9-]{10,}/,
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
+  /\b(?:password|passwd|api_key|access_token|refresh_token|client_secret)\s*[:=]\s*[^\s"',}]+/i,
+];
 
-function qualityText(value: unknown): string {
+type Refuses = (text: string) => boolean;
+const inFindings: Refuses = (text) => secretIn(text, null) !== null;
+const inJudged: Refuses = (text) => inFindings(text) || JUDGED_CREDENTIALS.some((pattern) => pattern.test(text));
+
+function qualityText(value: unknown, refuses: Refuses): string {
   if (typeof value !== 'string') throw new Error('Invalid text');
   // Make invisible characters visible as text. Check both forms so a control cannot split a secret.
   const stripped = value.replace(FORBIDDEN_CHAR_GLOBAL, '');
-  if ([value, stripped].some((v) => secretIn(v, null) || PRIVATE_FIELD.test(v))) return '[private text omitted]';
+  if (refuses(value) || refuses(stripped)) return '[private text omitted]';
   const escaped = value.replace(FORBIDDEN_CHAR_GLOBAL, (c) => `\\u{${c.codePointAt(0)!.toString(16).toUpperCase()}}`);
-  return escaped.length <= EVIDENCE_MAX ? escaped : `${escaped.slice(0, EVIDENCE_MAX - 1)}…`;
+  // The writer's limit counts code points, so a clip never splits a surrogate pair.
+  const points = [...escaped];
+  return points.length <= EVIDENCE_MAX ? escaped : `${points.slice(0, EVIDENCE_MAX - 1).join('')}…`;
 }
 
-function pathOnly(value: unknown): string {
+function pathOnly(value: unknown, refuses: Refuses): string {
   if (typeof value !== 'string') throw new Error('Invalid path');
   if (/^https?:\/\//i.test(value)) {
-    try { return qualityText(new URL(value).pathname); } catch { return '/'; }
+    try { return qualityText(new URL(value).pathname, refuses); } catch { return '/'; }
   }
   const path = value.split(/[?#]/, 1)[0];
-  return path.startsWith('/') && !path.startsWith('//') ? qualityText(path) : '/';
+  return path.startsWith('/') && !path.startsWith('//') ? qualityText(path, refuses) : '/';
 }
 
 type RecordValue = Record<string, unknown>;
@@ -62,8 +84,8 @@ function parseFindings(doc: RecordValue): Findings {
     const row = record(value);
     if (row.class !== 'decisive' && row.class !== 'judge-confirms') throw new Error('Unknown finding class');
     return {
-      state: stateId(row.state), path: pathOnly(row.path), check: label(row.check), class: row.class,
-      severity: label(row.severity), boxes: list(row.boxes).map(box), evidence: qualityText(row.evidence),
+      state: stateId(row.state), path: pathOnly(row.path, inFindings), check: label(row.check), class: row.class,
+      severity: label(row.severity), boxes: list(row.boxes).map(box), evidence: qualityText(row.evidence, inFindings),
     };
   });
   const undecided = Object.entries(record(doc.undecided)).flatMap(([check, facts]) =>
@@ -86,7 +108,7 @@ function parseTile(value: unknown): JudgedTile {
     }),
     counted: list(row.counted).map((value) => {
       const { criterion, severity, region, text } = record(value);
-      return { criterion: label(criterion), severity: label(severity), region: qualityText(region), text: qualityText(text) };
+      return { criterion: label(criterion), severity: label(severity), region: qualityText(region, inJudged), text: qualityText(text, inJudged) };
     }),
   };
 }
@@ -98,17 +120,17 @@ function parseJudgement(doc: RecordValue): Judgement {
     states: list(doc.states).map((value): JudgedState => {
       const { state, path, reason, flags, tiles } = record(value);
       if (reason !== 'representative' && reason !== 'flagged' && reason !== 'random') throw new Error('Unknown judging reason');
-      return { state: stateId(state), path: pathOnly(path), reason, flags: list(flags).map(label), tiles: list(tiles).map(parseTile) };
+      return { state: stateId(state), path: pathOnly(path, inJudged), reason, flags: list(flags).map(label), tiles: list(tiles).map(parseTile) };
     }),
     notJudged: list(doc.not_judged).map((value) => {
       const { state, reason, detail } = record(value);
-      return { state: stateId(state), reason: label(reason), detail: detail == null ? '' : qualityText(detail) };
+      return { state: stateId(state), reason: label(reason), detail: detail == null ? '' : qualityText(detail, inJudged) };
     }),
     criteriaNotJudged: list(doc.criteria_not_judged).map((value) => {
       const { criterion, reason } = record(value);
-      return { criterion: label(criterion), reason: qualityText(reason) };
+      return { criterion: label(criterion), reason: qualityText(reason, inJudged) };
     }),
-    sessionId: qualityText(doc.session_id), model: qualityText(model.reported || model.model), date,
+    sessionId: qualityText(doc.session_id, inJudged), model: qualityText(model.reported || model.model, inJudged), date,
     spend: number(doc.spend_usd), images: count(doc.images),
   };
 }
@@ -124,7 +146,10 @@ function readArtifact<T>(
   const refused = (reason: string): QualityArtifact<T> => ({ status: 'refused', message: `${file}: ${reason}` });
   try {
     const fd = openIn(root, id, file);
-    if (fd === null) return { status: 'missing' };
+    if (fd === null) {
+      const why = whyUnopenedIn(root, id, file);
+      return why === null ? { status: 'missing' } : refused(`unreadable, ${why}`);
+    }
     try {
       const st = fstatSync(fd, { bigint: true });
       const identity = `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
