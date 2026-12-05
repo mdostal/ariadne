@@ -5,7 +5,7 @@ status: pending
 complexity: low
 methodology: bdd
 step: 4
-depends_on: [e2e-ariadne-self, check-live-rules]
+depends_on: [e2e-self-grade, check-live-rules]
 # Decision 32, rulings 1 (c) and 7. Waits for the owner to name the sites (owner gate below). Runs from
 # feat/ui-quality-passes after the merge of dev (the collector). Serial: a paid judge session.
 metric:
@@ -52,7 +52,7 @@ description: |
   per member, desktop only). One tile session labelled `e2e-public-sample` for all sites, the calibration set
   re-judged once in it.
 
-  What the owner is shown: as in e2e-ariadne-self (the viewer at http://127.0.0.1:3200, each site's Quality tab, State
+  What the owner is shown: as in e2e-self-grade (the viewer at http://127.0.0.1:3200, each site's Quality tab, State
   detail pages, filtered States tables) plus a run record comparing the sites: findings per check per site, decided
   against judged, undecided counts (now near zero), the random sample's misses, the criteria not judged, the false
   alarms found per rule, the axe-against-probe contrast comparison, and the spend. His reading is recorded.

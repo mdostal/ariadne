@@ -9,7 +9,7 @@
 //     geometry.spec.ts does; a threshold that is null skips the check, and a skip never counts as holding;
 //   - the sizes are the ones the scorecard's gate asks for (scripts/ui-quality/scorecard.ts requiredCoverage):
 //     C9 check_sizes (check 2: phone, tablet, tablet-landscape), else the view's C1 entry sizes (check 3:
-//     desktop and phone), each a C15 size of scenarios/ui-quality/sizes.yaml.
+//     desktop and phone), each a C15 size (the sizes file the manifest loader reads).
 import type { TestContext } from 'node:test';
 import type { Page } from 'playwright';
 import { loadSizes, loadThresholds, loadViews, sizesForCheck, THRESHOLDS_PATH, type ViewEntry } from '../scripts/ui-quality/manifest.ts';

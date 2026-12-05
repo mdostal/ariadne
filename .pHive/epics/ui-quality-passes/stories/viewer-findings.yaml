@@ -7,7 +7,7 @@ methodology: bdd
 step: 4
 depends_on: [check-stored-rules]
 # Decision 32: second story of the first runnable slice (check-stored-rules -> viewer-findings -> triage-and-judge ->
-# e2e-ariadne-self). It reads the Q1 file of check-stored-rules and the Q3 file of triage-and-judge; it can be built
+# e2e-self-grade). It reads the Q1 file of check-stored-rules and the Q3 file of triage-and-judge; it can be built
 # beside triage-and-judge because the Q3 shape is fixed in this plan (contract below) and its tests use fixtures.
 # Shared files: State detail and the States table are also changed by mobile-state-detail, mobile-states-table,
 # perf-states-pagination, drift-measure-action and polish-non-motion; this story does not run while one of them is in
@@ -16,7 +16,7 @@ parallel_allowed: true
 parallel_rationale: bounded-slice
 metric:
   applies: false
-  justification: "A viewer surface; its measure is e2e-ariadne-self's: the owner reads the findings and the judge's results of a whole crawl in the viewer, which that story records."
+  justification: "A viewer surface; its measure is e2e-self-grade's: the owner reads the findings and the judge's results of a whole crawl in the viewer, which that story records."
 description: |
   Planner decision 32, ruling 1 (b): the whole pipeline must be readable in the viewer. Today no view reads findings,
   `contrast.json` or `measures.json` (`src/read/` has no reader for them), and State detail says "Not here yet:

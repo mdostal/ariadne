@@ -7,7 +7,7 @@ methodology: bdd
 step: 4
 depends_on: [e2e-public-sample, code-calibration]
 # Decision 32, rulings 1 (d) and 6. Supersedes flayr-judge-once (kept as history; nothing depended on it). Through its
-# dependencies it also needs e2e-ariadne-self, check-live-rules, quality-facts-collector, triage-and-judge and
+# dependencies it also needs e2e-self-grade, check-live-rules, quality-facts-collector, triage-and-judge and
 # ledger-reservation-rule. Runs from feat/ui-quality-passes after it has taken dev by a merge (the signed-in crawler and
 # the collector are on dev). Serial; one-run story (the ledger's guard).
 metric:
@@ -30,7 +30,7 @@ metric:
 description: |
   Planner decision 32, ruling 6: flayr-judge-once is superseded by this story (the research's story 9). The owner, on
   2026-12-04: "we need the FULL thing ready and as complete as possible before we spend 100+ crawling flayr's 100+
-  pages". So flayr comes last (ruling 1 (d)): no flayr tile is judged before e2e-ariadne-self and e2e-public-sample are
+  pages". So flayr comes last (ruling 1 (d)): no flayr tile is judged before e2e-self-grade and e2e-public-sample are
   done and the owner has seen them (their run records hold his readings), and before code-calibration has said what
   code catches.
 
@@ -66,13 +66,13 @@ description: |
 
   DO: the rehearsal measurement, the judged crawl, the pipeline, the projection, the gate, the one session, the report,
   the viewer showing.
-  DO NOT: judge any flayr tile before the owner has seen e2e-ariadne-self and e2e-public-sample (recorded); judge the
+  DO NOT: judge any flayr tile before the owner has seen e2e-self-grade and e2e-public-sample (recorded); judge the
   rehearsal crawl; send any tile before the gate's yes; judge a run that is not a pin run with a `+clerk_test` role;
   produce a session of kind `grade`; re-judge without a recorded judge failure; write to docs/ui-quality/findings.json or
   any Ariadne scorecard; exceed the USD 100 plan ceiling; label any session `flayr-judge-once`.
 acceptance_criteria:
   - >-
-    [order] Given the story's start, when the run records of e2e-ariadne-self and e2e-public-sample are read, then both
+    [order] Given the story's start, when the run records of e2e-self-grade and e2e-public-sample are read, then both
     are complete and each holds the owner's reading with its date and wording, and code-calibration's section is in
     calibration.md; otherwise the story does not start.
   - >-
@@ -144,7 +144,7 @@ steps:
   - id: research
     description: >-
       Read decisions 23, 29 to 32, flayr-judge-once's record and docs/ui-quality/flayr-crawl-layout.md, the run records of
-      e2e-ariadne-self and e2e-public-sample, code-calibration's section, and the rehearsal crawl's run folders; run the
+      e2e-self-grade and e2e-public-sample, code-calibration's section, and the rehearsal crawl's run folders; run the
       rehearsal measurement (check and dry triage, read-only) and write its figures down before the judged crawl.
     agent: researcher
   - id: behavior-spec
