@@ -1,0 +1,7 @@
+step_id: integrate
+status: completed
+timestamp: "2026-12-05T11:12:30Z"
+artifacts:
+  - .pHive/episodes/ui-quality-passes/viewer-findings/validation.md
+notes:
+  - "Committed on uq/viewer-findings. Not merged or pushed: the orchestrator merges after review. feat/ui-quality-passes was still at b4f0931."

@@ -10,27 +10,11 @@
 import { createHash } from 'node:crypto';
 import type { Box, Graph } from '../model.ts';
 import type { CheckId, FindingClass, FindingSeverity, RuleOutput } from './rules.ts';
-
-export const FINDINGS_SCHEMA = 1;
-export const FINDINGS_KIND = 'ariadne-quality-findings';
-export const FINDINGS_FILE = 'findings.json';
-
-/**
- * The C12 character rule (scripts/ui-quality/findings.ts FORBIDDEN_CHAR and NOTE_MAX; a test pins the
- * two together): no control (Cc) or format (Cf) character and no U+2028 or U+2029 in evidence, which is
- * at most EVIDENCE_MAX characters.
- */
-export const FORBIDDEN_CHAR = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
-/** FORBIDDEN_CHAR for replace(): every match. */
-export const FORBIDDEN_CHAR_GLOBAL = new RegExp(FORBIDDEN_CHAR.source, 'gu');
-export const EVIDENCE_MAX = 300;
-
-/** SEC: query text, a `?` followed by a parameter name and `=`. A question mark in prose ("Need help?") is not one. */
-export const QUERY_PATTERN = /\?[^\s?=&#]+=/;
-/** SEC: an email-shaped string. */
-export const EMAIL_PATTERN = /[^\s@"'<>()]+@[^\s@"'<>()]+\.[a-z]{2,}/i;
-/** SEC: a cookie header or a session cookie name (a "Cookie settings" button is not one). */
-export const COOKIE_PATTERN = /set-cookie|\bcookie\s*[:=]|__session|__clerk/i;
+import { EVIDENCE_MAX, FINDINGS_KIND, FINDINGS_SCHEMA, FORBIDDEN_CHAR, FORBIDDEN_CHAR_GLOBAL, secretIn } from './findings-format.ts';
+export {
+  COOKIE_PATTERN, EMAIL_PATTERN, EVIDENCE_MAX, FINDINGS_FILE, FINDINGS_KIND, FINDINGS_SCHEMA,
+  FORBIDDEN_CHAR, FORBIDDEN_CHAR_GLOBAL, QUERY_PATTERN, secretIn,
+} from './findings-format.ts';
 
 export interface QualityFinding {
   id: string;
@@ -77,15 +61,6 @@ export function tileOf(box: Pick<Box, 'y'>, viewportHeight: number): number {
 export function signInAddress(g: Graph): string | null {
   const email = (g.snapshot as { signIn?: { email?: unknown } | null }).signIn?.email;
   return typeof email === 'string' && email.trim() !== '' ? email.trim() : null;
-}
-
-/** Why `text` may not be written, or null. Names the kind of secret only, never the text. */
-export function secretIn(text: string, address: string | null): string | null {
-  if (address !== null && text.toLowerCase().includes(address.toLowerCase())) return 'the sign-in address';
-  if (EMAIL_PATTERN.test(text)) return 'an email-shaped string';
-  if (QUERY_PATTERN.test(text)) return 'query text';
-  if (COOKIE_PATTERN.test(text)) return 'a cookie name';
-  return null;
 }
 
 /** Evidence within EVIDENCE_MAX characters (code points). */

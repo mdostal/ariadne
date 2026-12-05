@@ -25,15 +25,19 @@ function regularText(file: string): string | null {
   return readFileSync(file, 'utf8');
 }
 
-/** The published judged.json of a run folder. Read, then the pointer, then read again: a change between them is pending. */
-export function readPublishedJudged(runDir: string): PublishedJudged {
-  const file = join(runDir, JUDGED_FILE);
+/**
+ * The published judged.json of a run folder. Read, then the pointer, then read again: a change between them is
+ * pending. `read` gives the file's text, or null when there is none; src/read passes its own confined reader.
+ */
+export function readPublishedJudged(
+  runDir: string, read: () => string | null = () => regularText(join(runDir, JUDGED_FILE)),
+): PublishedJudged {
   const pending = (why: string): PublishedJudged => ({
     status: 'pending',
     message: `${JUDGED_FILE} of this run is not published: ${why} (flayr-judge.ts recover --run <run folder> finishes or undoes a publication that died)`,
   });
-  const first = regularText(file);
+  const first = read();
   if (exists(join(runDir, JUDGED_PENDING_FILE))) return pending(`${JUDGED_PENDING_FILE} says a publication is unfinished`);
-  if (regularText(file) !== first) return pending('it changed while it was read');
+  if (read() !== first) return pending('it changed while it was read');
   return first === null ? { status: 'absent' } : { status: 'ok', text: first };
 }

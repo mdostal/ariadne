@@ -155,9 +155,9 @@ test.describe("list", () => {
     expect(ranked.length).toBeGreaterThan(SHOWN);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Suggested flows");
     await expect(page.locator("[data-counts]")).toHaveText(`${ranked.length} new · 0 accepted · 0 rejected`);
-    // Set tabs: Members · Features · Flows · Suggestions · Priorities (the target's editor), Suggestions current.
+    // Set tabs: Members · Features · Flows · Suggestions · Quality · Priorities, Suggestions current.
     await expect(page.getByRole("navigation", { name: "Set sections" }).getByRole("link")).toHaveText([
-      "Members", "Features", "Flows", "Suggestions", `Priorities of ${SUGG_TARGET}`,
+      "Members", "Features", "Flows", "Suggestions", "Quality", `Priorities of ${SUGG_TARGET}`,
     ]);
     await expect(page.locator('[data-set-tab="suggestions"]')).toHaveAttribute("aria-current", "page");
 

@@ -11,7 +11,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, constants as fsc, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { EXIT, Refusal } from '../scripts/ui-quality/instance.ts';
 import {
@@ -26,6 +26,8 @@ import {
 } from '../scripts/ui-quality/judge-session.ts';
 import { dryProjectionUsd, LedgerError, NO_CALL_STORIES, ONE_RUN_STORIES, readHost, readLimits, reserve, settle, settleSplit, stopLineWords } from '../scripts/ui-quality/ledger.ts';
 import { recoverJudgedPublication, takeLock } from '../scripts/ui-quality/judged-publish.ts';
+import { createReadApi } from '../src/read/index.ts';
+import { summarizeQuality } from '../ui/lib/quality.ts';
 import { readPublishedJudged } from '../src/quality/judged-publication.ts';
 import { pathsOverlap } from '../src/paths.ts';
 import { DEFAULT_VIEWPORTS } from '../src/config.ts';
@@ -3283,5 +3285,68 @@ describe('triage-and-judge review round 2 regressions', () => {
       assert.equal(existsSync(join(first, 'judged.json')), prior);
     }
     clearRuns(false);
+  });
+});
+
+// ------------------------------------------------------------------------------------------ what the viewer reads of a session
+
+describe('viewer-findings: the viewer over what a tile session stored', () => {
+  beforeEach(() => newLedger());
+
+  const listed = (): string[] => readTileList(LIST).list.runs.map((x) => x.dir);
+  const clear = (): void => {
+    for (const rd of listed()) {
+      for (const n of readdirSync(rd).filter((name) => /^(\.judged-|judged\.)/.test(name))) rmSync(join(rd, n), { recursive: true, force: true });
+    }
+  };
+  const members = (dirs: string[] = listed()) => dirs.map((rd) => ({
+    id: basename(rd), name: basename(rd),
+    quality: createReadApi({ runsRoot: dirname(rd), home: join(BASE, 'viewer-home'), curvesRepo: null }).loadRunQuality(basename(rd)),
+  }));
+
+  // The stand-in graphs name their states 's1'; the viewer takes only real signatures (16 hex). These are the
+  // session's own judged.json files with the state ids lengthened and nothing else changed.
+  const withSignatures = (): string[] => {
+    const root = mkdtempSync(join(BASE, 'viewer-runs-'));
+    return listed().map((rd) => {
+      const dir = join(root, basename(rd));
+      mkdirSync(dir);
+      copyFileSync(join(rd, 'graph.json'), join(dir, 'graph.json'));
+      const doc = JSON.parse(readFileSync(join(rd, 'judged.json'), 'utf8')) as Record<'states' | 'not_judged', { state: string }[]>;
+      for (const entry of [...doc.states, ...doc.not_judged]) entry.state = sha(Buffer.from(entry.state)).slice(0, 16);
+      writeFileSync(join(dir, 'judged.json'), JSON.stringify(doc));
+      return dir;
+    });
+  };
+
+  test('a publication that died reads as pending until it is recovered; the set summary then adds the members\' shares to the session once', async () => {
+    clear();
+    clearProbes();
+    setControl({ scores: CAUGHT });
+    const before = ledger().length;
+    const died = await runner(tileArgs({ '--gate': gateFor(LIST), '--session': 'viewer-shares' }), LEDGER, { exitAt: 'renamed:0' });
+    assert.equal(died.status, 86, died.stderr);
+    try {
+      assert.deepEqual(members().map((m) => m.quality.judgement.status), ['pending', 'pending']);
+      assert.equal(summarizeQuality(members()).pending, 2);
+      recoverJudgedPublication(listed()[0]!);
+
+      const read = members(withSignatures());
+      const stored = read.map(({ quality: { judgement } }) => {
+        assert.equal(judgement.status, 'available', JSON.stringify(judgement));
+        return judgement.data;
+      });
+      const id = ledger().slice(before).find((l) => l.phase === 'reserved' && !isWorst(l))?.session_id;
+      const spent = record(join(OUT, 'sessions', String(id))).settled.usd as number;
+      const tiles = readTileList(LIST).list.tiles.length;
+      // The writer stores shares: no member holds the session's spend or all of its images.
+      assert.ok(spent > 0 && stored.every((j) => j.spend < spent && j.images < tiles), JSON.stringify(stored.map((j) => [j.spend, j.images])));
+      const { sessions } = summarizeQuality(read);
+      assert.equal(sessions.length, 1);
+      assert.ok(Math.abs(sessions[0]!.spend - spent) < 1e-5, `${sessions[0]!.spend} against ${spent}`);
+      assert.equal(sessions[0]!.images, tiles);
+    } finally {
+      clear();
+    }
   });
 });

@@ -201,3 +201,16 @@
 
 /* The viewport switcher's slot (ui-viewport-switcher fills it); takes no room while empty. */
 .viewport-switcher-slot:empty { display: none; }
+
+:is(.ov-box, .ov-sample)[data-weight="medium"] { border-width: 3px; }
+:is(.ov-box, .ov-sample)[data-weight="heavy"] { border-width: 5px; }
+:is(.ov-box, .ov-sample):is([data-style="double"], [data-style="hatched"])[data-weight="medium"] { border-width: 6px; }
+:is(.ov-box, .ov-sample):is([data-style="double"], [data-style="hatched"])[data-weight="heavy"] { border-width: 8px; }
+.ov-box[data-band] { pointer-events: none; }
+.ov-tag[data-band-tag] { transform: none; }
+[data-items="judgement"] .item-label { white-space: pre-line; }
+@media (max-width: 720px), (pointer: coarse) {
+  :is([data-items="findings"], [data-items="judgement"]) .item-ref,
+  .ov-layer-toggle:has(:is([data-layer-toggle="findings"], [data-layer-toggle="judgement"])) { min-width: 2.75rem; min-height: 2.75rem; }
+}
+.state-judgement { overflow-wrap: anywhere; }

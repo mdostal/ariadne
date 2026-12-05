@@ -1,0 +1,8 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-05T06:53:04Z"
+artifacts:
+  - src/read/findings.ts
+  - ui/lib/overlay-layers.ts
+  - 'ui/app/sets/[setId]/quality/page.tsx'
+  - ui/e2e/fixtures/quality-set.ts

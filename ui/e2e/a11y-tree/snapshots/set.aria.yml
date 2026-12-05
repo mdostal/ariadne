@@ -39,6 +39,8 @@
       - listitem:
         - link "Suggestions"
       - listitem:
+        - link "Quality"
+      - listitem:
         - link "Priorities of worstcase"
   - region "Members 5":
     - region "Members of crawl set worstcase · signed-out, created 2026-12-01 00:09 UTC":

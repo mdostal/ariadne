@@ -41,6 +41,8 @@
       - listitem:
         - link "Suggestions"
       - listitem:
+        - link "Quality"
+      - listitem:
         - link "Priorities of worstcase"
   - region "New 4":
     - 'region "Feature: Team Features view for Team"':

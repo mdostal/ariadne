@@ -32,6 +32,7 @@ import {
   FINDINGS_FILE, FORBIDDEN_CHAR, parseFindingsFile, secretIn, signInAddress, type FindingsFile, type QualityFinding,
 } from './findings.ts';
 import { routePath } from './rules.ts';
+import { credentialIn } from './findings-format.ts';
 
 export const TRIAGE_SCHEMA = 1;
 export const TRIAGE_KIND = 'ariadne-triage';
@@ -41,21 +42,6 @@ export const TRIAGE_OUT_ROOT = '/pantheon/scratch';
 export const DEFAULT_MIN_LAST_FRACTION = 0.25;
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-
-const CREDENTIAL_PATTERNS: readonly [RegExp, string][] = [
-  [/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/i, 'a bearer credential'],
-  [/\bAuthorization\s*:\s*\S+/i, 'an authorization header'],
-  [/\bsk-ant-[A-Za-z0-9_-]{10,}/i, 'an Anthropic API key'],
-  [/\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}/, 'an API key'],
-  [/\b(?:sk|pk)_(?:live|test)_[A-Za-z0-9]{8,}/, 'an API key'],
-  [/\bAIza[0-9A-Za-z_-]{20,}/, 'a Google API key'],
-  [/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/, 'a GitHub token'],
-  [/\bgithub_pat_[A-Za-z0-9_]{20,}\b/, 'a GitHub token'],
-  [/\bAKIA[0-9A-Z]{16}\b/, 'an AWS access key'],
-  [/\bxox[baprs]-[A-Za-z0-9-]{10,}/, 'a Slack token'],
-  [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, 'a JWT credential'],
-  [/\b(?:password|passwd|api_key|access_token|refresh_token|client_secret)\s*[:=]\s*[^\s"',}]+/i, 'a credential value'],
-];
 
 /** Canonical ordering of rubric criteria when merging / listing asked criteria. */
 export const CRITERION_ORDER = [
@@ -169,9 +155,8 @@ const isMap = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 export function assertNoSecrets(text: string, address: string | null, what: string): void {
   const why = secretIn(text, address);
   if (why !== null) throw new TriageSecError(`${what} holds ${why}; nothing written`);
-  for (const [re, kind] of CREDENTIAL_PATTERNS) {
-    if (re.test(text)) throw new TriageSecError(`${what} holds ${kind}; nothing written`);
-  }
+  const credential = credentialIn(text);
+  if (credential !== null) throw new TriageSecError(`${what} holds ${credential}; nothing written`);
 }
 
 /**

@@ -42,6 +42,8 @@
       - listitem:
         - link "Suggestions"
       - listitem:
+        - link "Quality"
+      - listitem:
         - link "Priorities of worstcase"
   - navigation "Members":
     - list:

@@ -51,6 +51,7 @@ const CONTROLS: Expected[] = [
   'link "Features"',
   'link "Flows"',
   'link "Suggestions"',
+  'link "Quality"',
   'link "Priorities of flw"',
   'combobox "Curves"',
   'checkbox "Include auto flows (4)"',
