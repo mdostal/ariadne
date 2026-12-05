@@ -307,6 +307,13 @@ export interface DiscoverOptions {
 }
 
 export class ClerkKeyError extends Error {}
+/**
+ * Crawl follow-ups (review B-2): no key page answered at all (each request failed at the network level,
+ * timed out, or got a 5xx or 429): the app is unreachable, which is no refusal. A sign-in tries again
+ * later, and the run queue's version probe takes the version as unknown; ClerkKeyError stays for a page
+ * that answered without a usable key.
+ */
+export class ClerkKeyUnreachable extends Error {}
 
 /**
  * Reads the app's Clerk publishable key from its own pages, before any browser loads them: a plain
@@ -319,6 +326,9 @@ export async function discoverClerkDevInstance(origin: string, keyPaths: readonl
   const f = o.fetchImpl ?? fetch;
   const max = o.maxBytes ?? 4 * 1024 * 1024;
   const tried: string[] = [];
+  /** Whether any key page answered (a status below 500, not 429): only then is "no key" a refusal. */
+  let answered = false;
+  let requested = false;
   for (const p of keyPaths) {
     const url = new URL(p, origin).href;
     if (new URL(url).origin !== origin) throw new ClerkKeyError(`safety.clerkDevHandshake.keyPaths: ${p} leaves ${origin}`);
@@ -328,8 +338,10 @@ export async function discoverClerkDevInstance(origin: string, keyPaths: readonl
       continue;
     }
     let html: string;
+    requested = true;
     try {
       const res = await f(url, { redirect: 'manual', headers: { accept: '*/*', 'user-agent': o.userAgent }, signal: AbortSignal.timeout(o.timeoutMs ?? 30_000) });
+      if (res.status < 500 && res.status !== 429) answered = true;
       if (res.status !== 200) {
         tried.push(`${url} (HTTP ${res.status})`);
         await res.body?.cancel().catch(() => {});
@@ -352,6 +364,7 @@ export async function discoverClerkDevInstance(origin: string, keyPaths: readonl
     if (!host) throw new ClerkKeyError(`${url}: the Clerk key does not decode to a Frontend API host`);
     return { publishableKey: pk, host, keyUrl: url };
   }
+  if (requested && !answered) throw new ClerkKeyUnreachable(`no Clerk key page answered on ${origin} (tried ${tried.join('; ')})`);
   throw new ClerkKeyError(`no Clerk publishable key found on ${origin} (tried ${tried.join('; ') || 'nothing'})`);
 }
 

@@ -1,7 +1,8 @@
 // D16 in the run queue: a crawl-set-chunk job of a role that signs in. Before each chunk, under the
 // crawl lock the worker already holds, the worker signs the test user in again when the storageState
-// is missing or older than role.signIn.maxAgeSec. A failed sign-in fails the cycle and the job with
-// the reason (never a hang, never a chunk crawled signed out). A chunk that finds itself signed out
+// is missing or older than role.signIn.maxAgeSec. A refused sign-in fails the job with the reason; any
+// other failure backs off and tries again (crawl follow-ups, review B-2), failing at the version-wait
+// limit (never a hang, never a chunk crawled signed out). A chunk that finds itself signed out
 // stops interrupted; the worker drops the stale session file and the next cycle signs in first,
 // unless that chunk had just signed in (then the job fails). The fake Clerk app's session cookie
 // (test/fixtures/clerk-app.ts) is what the injected sign-in writes; temp ARIADNE_HOME and lock only.
@@ -145,23 +146,45 @@ test('re-sign-in between chunks: a storageState older than role.signIn.maxAgeSec
   assert.equal(loadJobIn(home, id)!.state, 'done');
 });
 
-test('a sign-in that fails fails the cycle and the job with the reason; nothing is crawled', async () => {
-  for (const [err, code] of [[new Error('page.waitForURL: Timeout 60000ms exceeded'), 'internal'], [new AuthRefused('sign-in refused: Clerk key pk_live_… is not a development instance'), 'invalid-config']] as const) {
+test('a sign-in refused fails the job at once with the reason; one that fails otherwise is tried again and fails at the limit (review B-2); nothing is crawled', async () => {
+  {
     const { home, cfg } = setup('/g/', 3600);
     const id = await add(cfg);
     const rec: Rec = { events: [], results: [], lockHeldAtSignIn: [] };
     const hits = app.hits.length;
+    const err = new AuthRefused('sign-in refused: Clerk key pk_live_… is not a development instance');
     await runWorker(workerOpts(rec, async () => {
       rec.events.push('sign-in');
       throw err;
     }));
-    assert.deepEqual(rec.events, ['sign-in'], 'no chunk after a failed sign-in');
+    assert.deepEqual(rec.events, ['sign-in'], 'no retry and no chunk after a refused sign-in');
     assert.equal(app.hits.length, hits, 'the target was not loaded');
     const s = loadJobIn(home, id)!;
     assert.equal(s.state, 'failed');
-    assert.equal(s.error?.code, code);
+    assert.equal(s.error?.code, 'invalid-config');
     assert.equal(s.error?.message, `sign-in before the chunk failed: ${err.message}`);
     assert.equal(existsSync(join(home, 'queue', `${id}.json`)), true, 'the job stays listed (failed)');
+  }
+  {
+    // Review B-2: a timeout is no refusal. The job backs off and signs in again, never crawling on a
+    // missing session, and fails only at queue.appVersionUnknownLimitSec, with its own code.
+    const { home, cfg } = setup('/g/', 3600, {}, { appVersionUnknownLimitSec: 1 });
+    const id = await add(cfg);
+    const rec: Rec = { events: [], results: [], lockHeldAtSignIn: [] };
+    const hits = app.hits.length;
+    await runWorker({
+      ...workerOpts(rec, async () => {
+        rec.events.push('sign-in');
+        throw new Error('page.waitForURL: Timeout 60000ms exceeded');
+      }),
+      stallBackoffMs: 200,
+    });
+    assert.ok(rec.events.length >= 2 && rec.events.every((e) => e === 'sign-in'), `tried again, never crawled: ${rec.events.join(' ')}`);
+    assert.equal(app.hits.length, hits, 'the target was not loaded');
+    const s = loadJobIn(home, id)!;
+    assert.equal(s.state, 'failed');
+    assert.equal(s.error?.code, 'sign-in-failed');
+    assert.match(s.error?.message ?? '', /^sign-in before the chunk failed \d+ times in a row since .*, so no chunk ran\. Last: page\.waitForURL: Timeout 60000ms exceeded$/);
   }
 });
 
@@ -224,7 +247,7 @@ test('review, finding 8: under --repeat once, a chunk that stops signed out fail
   assert.equal(existsSync(state), false);
 });
 
-test('review, finding 1: a chunk stopped "signed out: unverified" is handled as signed out (the next cycle signs in first; again right after a fresh sign-in fails the job)', { timeout: 120_000 }, async () => {
+test('review, finding 1: a chunk stopped "signed out: unverified" is handled as signed out (the next cycle signs in first); a second unverified stop in a row, right after a fresh sign-in, fails the job (review B-1)', { timeout: 120_000 }, async () => {
   const { home, cfg, state } = setup('/g-noclerk/', 3600, { clerkLoadTimeoutMs: 2_000 });
   writeSession(state);
   const id = await add(cfg);
@@ -234,7 +257,8 @@ test('review, finding 1: a chunk stopped "signed out: unverified" is handled as 
   for (const r of rec.results) assert.match(r.graph.snapshot.stopReason ?? '', /^signed out: unverified: no Clerk on the page/);
   const s = loadJobIn(home, id)!;
   assert.equal(s.state, 'failed');
-  assert.match(s.error?.message ?? '', /^member desktop was signed out in a chunk that began with a fresh sign-in \(signed out: unverified: /);
+  assert.match(s.error?.message ?? '', /^member desktop was stopped unverified 2 times in a row, the last in a chunk that began with a fresh sign-in \(signed out: unverified: /);
+  assert.equal(s.unverifiedStops, 2);
   for (const r of rec.results) assert.ok(r.graph.states.every((x) => new URL(x.url).pathname !== '/g-noclerk/bare'));
 });
 
@@ -364,7 +388,7 @@ test('hang-fix rebase, refuse: a signed-out stop, then app versions that cannot 
   assert.equal(s.appVersion?.members.desktop, 'clerk-1');
 });
 
-test('hang-fix rebase, refuse: a version that cannot be read backs off without signing in again, and fails at queue.appVersionUnknownLimitSec; a sign-in that fails still fails the job at once', { timeout: 120_000 }, async () => {
+test('hang-fix rebase, refuse: a version that cannot be read backs off without signing in again, and fails at queue.appVersionUnknownLimitSec; a sign-in refused still fails the job at once', { timeout: 120_000 }, async () => {
   {
     const { home, cfg, state } = setup('/g/', 3600, {}, { appVersionChange: 'refuse', appVersionUnknownLimitSec: 2 });
     const id = await add(cfg);
@@ -385,6 +409,7 @@ test('hang-fix rebase, refuse: a version that cannot be read backs off without s
     const s = loadJobIn(home, id)!;
     assert.equal(s.state, 'failed');
     assert.match(s.error?.message ?? '', /^start page unreadable: the app version of member desktop could not be read for /);
+    assert.equal(s.error?.code, 'app-unreachable');
     assert.ok(s.signInUnused, 'the session no chunk ran on is remembered');
   }
   {
@@ -394,16 +419,17 @@ test('hang-fix rebase, refuse: a version that cannot be read backs off without s
     await runWorker({
       ...workerOpts(rec, async () => {
         rec.events.push('sign-in');
-        throw new Error('page.waitForURL: Timeout 60000ms exceeded');
+        throw new AuthRefused('sign-in refused: the user is not a test user');
       }),
       detectAppVersion: async () => {
         rec.events.push('version');
         return 'clerk-1';
       },
     });
-    assert.deepEqual(rec.events, ['sign-in'], 'no version probe and no chunk after a failed sign-in');
+    assert.deepEqual(rec.events, ['sign-in'], 'no version probe and no chunk after a refused sign-in');
     const s = loadJobIn(home, id)!;
     assert.equal(s.state, 'failed');
-    assert.equal(s.error?.message, 'sign-in before the chunk failed: page.waitForURL: Timeout 60000ms exceeded');
+    assert.equal(s.error?.code, 'invalid-config');
+    assert.equal(s.error?.message, 'sign-in before the chunk failed: sign-in refused: the user is not a test user');
   }
 });

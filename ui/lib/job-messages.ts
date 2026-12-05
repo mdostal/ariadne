@@ -48,6 +48,18 @@ export const ERROR_TEXT: Readonly<Record<JobErrorCode, ErrorText>> = {
       "The job's process ended before it finished. A crawl can resume from its last checkpoint; a measure can be run again.",
     actions: ["run-again", "resume"],
   },
+  "app-unreachable": {
+    title: "The app could not be reached",
+    message:
+      "Ariadne waited for the app to answer with its version and it never did, so the crawl chunk did not run. Check that the app is up, then run it again.",
+    actions: ["run-again"],
+  },
+  "sign-in-failed": {
+    title: "Sign-in kept failing",
+    message:
+      "Ariadne tried to sign in before the crawl chunk and failed every time until it gave up. Nothing was crawled. The job log has the details.",
+    actions: ["copy-log"],
+  },
   internal: {
     title: "Something went wrong in Ariadne",
     message: "An unexpected error stopped the job. Nothing partial was saved. The job log has the details.",
@@ -63,6 +75,19 @@ export const STATE_TEXT = {
   cancelled: { label: "Cancelled", message: "You cancelled this job. Nothing partial was saved." },
   done: { label: "Done", message: "" },
 } as const;
+
+/** What a queued job waits for (JobStatus.waitingFor), in the UI's words; null when it waits for nothing. */
+export function waitingMessage(w: JobStatus["waitingFor"]): string | null {
+  if (!w) return null;
+  const what =
+    w.reason === "version"
+      ? "Waiting for the app to answer with its version"
+      : w.reason === "sign-in"
+        ? "Waiting to sign in again"
+        : "Waiting for the machine to be less busy";
+  const since = new Date(w.since);
+  return Number.isNaN(since.getTime()) ? `${what}.` : `${what} since ${since.toLocaleTimeString()}.`;
+}
 
 export const KIND_LABEL: Readonly<Record<JobStatus["kind"], string>> = {
   measure: "Measure",

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildConfig, type CrawlConfig } from '../src/config.ts';
 import {
-  AuthRefused, ClerkKeyError, discoverClerkDevInstance, frontendApiFromKey, frontendApiOrigin, isClerkEnvironmentTouch, isClerkHandshake, preflight,
+  AuthRefused, ClerkKeyError, ClerkKeyUnreachable, discoverClerkDevInstance, frontendApiFromKey, frontendApiOrigin, isClerkEnvironmentTouch, isClerkHandshake, preflight,
   noClerkPathRe, publishableKeysIn, redactSecrets, resolveSignIn, SIGN_IN_DEFAULTS, signInErrors, testingToken, type SignInConfig,
 } from '../src/clerk.ts';
 import { authStatePath, failureShotPath, redactAuthText, SignInStopped, signInDue, signInTestUser, storageStateAgeSec } from '../src/auth.ts';
@@ -181,6 +181,20 @@ test('discoverClerkDevInstance reads the key with a plain GET (no handshake, no 
   await assert.rejects(discoverClerkDevInstance('https://x.test', ['/'], { userAgent: 't', fetchImpl: fake(`${keyFor('a.clerk.test')} ${keyFor('b.clerk.test')}`) }), /2 different/);
   await assert.rejects(discoverClerkDevInstance('https://x.test', ['/'], { userAgent: 't', fetchImpl: fake('<h1>no key</h1>') }), /no Clerk publishable key/);
   await assert.rejects(discoverClerkDevInstance('https://x.test', ['/'], { userAgent: 't', fetchImpl: fake(keyFor('clerk.test:8443')) }), /does not decode/);
+});
+
+test('crawl follow-ups, review B-2: no key page answering at all (network error, timeout, 5xx, 429) is ClerkKeyUnreachable, not a refusal; a page that answered without a key is still ClerkKeyError', async () => {
+  const status = (code: number) => (async () => new Response('busy', { status: code })) as unknown as typeof fetch;
+  const down = (async () => { throw new TypeError('fetch failed'); }) as unknown as typeof fetch;
+  for (const f of [down, status(502), status(503), status(429)]) {
+    await assert.rejects(discoverClerkDevInstance('https://x.test', ['/', '/sign-in'], { userAgent: 't', fetchImpl: f }), (e) => e instanceof ClerkKeyUnreachable && !(e instanceof ClerkKeyError) && /no Clerk key page answered on https:\/\/x\.test/.test(e.message));
+  }
+  // One page answered (404) and one did not: the app is up, the key is missing: a refusal as before.
+  let n = 0;
+  const mixed = (async () => (n++ === 0 ? new Response('', { status: 404 }) : Promise.reject(new TypeError('fetch failed')))) as unknown as typeof fetch;
+  await assert.rejects(discoverClerkDevInstance('https://x.test', ['/', '/sign-in'], { userAgent: 't', fetchImpl: mixed }), (e) => e instanceof ClerkKeyError);
+  // Nothing requested at all (every path refused): ClerkKeyError, as before.
+  await assert.rejects(discoverClerkDevInstance('https://x.test', ['/'], { userAgent: 't', fetchImpl: down, refuse: () => 'robots.txt: Disallow' }), (e) => e instanceof ClerkKeyError);
 });
 
 test('testingToken: the env token first, then a development secret key only, else none; the key is sent only to Clerk', async () => {

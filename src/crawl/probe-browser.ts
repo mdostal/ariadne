@@ -132,6 +132,8 @@ export interface ProbeOptions {
    * itself and closes it.
    */
   handleSignals?: boolean;
+  /** Told the browser's main process id right after the launch, when it is known (browserPid; the run queue's sign-in, review B-4). */
+  onBrowserPid?: (pid: number) => void;
 }
 
 export interface ProbePage {
@@ -386,6 +388,7 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
     const launchOpts = { headless: cfg.headless, args: proxyArgs(blackhole.port, tunnelPort), timeout: 60_000 };
     browser = await (handle ? chromium.launch(launchOpts) : launchChromium(launchOpts));
     pid = await browserPid(browser);
+    if (pid !== null) opts.onBrowserPid?.(pid);
     if (opts.signal?.aborted) throw new Error('the probe was given up while its browser was launched');
 
     const browserCdp: CDPSession = await browser.newBrowserCDPSession();

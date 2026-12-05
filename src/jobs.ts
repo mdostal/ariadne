@@ -21,7 +21,12 @@ import { ariadneHome, ensurePrivateDir, homePath, openPrivateExclusive, writePri
 export type JobKind = 'measure' | 'crawl-set-chunk'
   | 'exemplar-batch' | 'curves-derive' | 'curves-accept';  // last three: Epic 2 registers handlers
 export type JobErrorCode = 'stale-graph' | 'lock-held' | 'invalid-config' | 'not-found'
-  | 'running' | 'cancelled' | 'crashed' | 'internal';
+  | 'running' | 'cancelled' | 'crashed' | 'internal'
+  // Additive to C9 (crawl follow-ups, review F3 and B-2): the run queue's two wait limits, so an outage
+  // is told from a bug. 'app-unreachable': the start page's app version stayed unreadable for
+  // queue.appVersionUnknownLimitSec; 'sign-in-failed': the sign-in before a chunk kept failing (not a
+  // refusal) for as long.
+  | 'app-unreachable' | 'sign-in-failed';
 export interface JobStatus {               // ARIADNE_HOME/jobs/<id>.json, MUTABLE, rewritten atomically
   id: string; kind: JobKind;               // queued jobs share the QueueJob id
   state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'; cycle: number;  // +1 per re-queue
@@ -56,6 +61,27 @@ export interface JobStatus {               // ARIADNE_HOME/jobs/<id>.json, MUTAB
    */
   signInUnused?: string | null;
   /**
+   * Additive to C9, crawl-set-chunk jobs of a role that signs in (crawl follow-ups, review B-1): the
+   * chunks in a row that stopped "signed out: unverified:" (the guard could not check a page). The
+   * second in a row on a fresh sign-in fails the job; a chunk that did not stop signed out clears it.
+   * Absent: none.
+   */
+  unverifiedStops?: number;
+  /**
+   * Additive to C9, crawl-set-chunk jobs (crawl follow-ups, review F1): the cycles that ran a chunk. A
+   * cycle that only waited (an app version that could not be read, a sign-in to try again, a session
+   * spent waiting for the host load) is not one, so repeat.maxChunks bounds chunks, not waits. Absent in
+   * job files written before it: `cycle` stands in for it there (every cycle counted, as before).
+   */
+  chunksRun?: number;
+  /**
+   * Additive to C9, queued kinds (crawl follow-ups, review F4): what a queued job is waiting for, for
+   * `queue list` and the UI: the start page's app version ('version'), a sign-in to try again
+   * ('sign-in'), or the host load ('load'); since when (the first wait of the run), for which member,
+   * and the time it is tried again (null: as soon as the load allows). null or absent: not waiting.
+   */
+  waitingFor?: { reason: 'version' | 'sign-in' | 'load'; since: string; member: string | null; notBefore: string | null } | null;
+  /**
    * Additive to C9, crawl-set-chunk jobs only (crawl-run-queue): consecutive cycles that added no state
    * and completed no chunk although the host load let them work (`stalls`, which fail the job at 3),
    * cycles that made no progress because the session was spent waiting for the host load
@@ -72,7 +98,17 @@ export interface JobStatus {               // ARIADNE_HOME/jobs/<id>.json, MUTAB
      * when the last reading worked.
      */
     versionWaits?: number; versionWaitSince?: string;
-    /** What the job is waiting for, in words, while it backs off for a reason other than no progress (N2). */
+    /**
+     * Crawl follow-ups (review B-2): sign-ins before a chunk that failed in a row for a reason that is not
+     * a refusal (a network error, a timeout, the app unreachable), and when the first of them was. Each
+     * backs off as a version wait does; queue.appVersionUnknownLimitSec of them fail the job
+     * 'sign-in-failed'. Absent when the last sign-in worked.
+     */
+    signInWaits?: number; signInWaitSince?: string;
+    /**
+     * Review round 2 (N2): what the job was waiting for, in words. No longer written (crawl follow-ups,
+     * F4: JobStatus.waitingFor says it structured); read in older job files only.
+     */
     waitingFor?: string;
   } | null;
 }
@@ -91,7 +127,7 @@ export interface CliEnvelope<T> { ok: boolean; data?: T; jobId?: string;
   error?: { code: JobErrorCode; message: string } }
 
 export const JOB_ERROR_CODES: readonly JobErrorCode[] = [
-  'stale-graph', 'lock-held', 'invalid-config', 'not-found', 'running', 'cancelled', 'crashed', 'internal',
+  'stale-graph', 'lock-held', 'invalid-config', 'not-found', 'running', 'cancelled', 'crashed', 'internal', 'app-unreachable', 'sign-in-failed',
 ];
 export const JOB_STATES: readonly JobStatus['state'][] = ['queued', 'running', 'done', 'failed', 'cancelled'];
 export const ACTIVE_STATES: readonly JobStatus['state'][] = ['queued', 'running'];

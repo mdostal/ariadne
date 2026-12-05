@@ -57,6 +57,12 @@ export interface SignInOptions {
   handleSignals?: boolean;
   /** Tests: the testing-token fetch (default the global fetch). */
   fetchImpl?: typeof fetch;
+  /**
+   * Crawl follow-ups (review B-4): told the pid of the sign-in browser's main process once it runs (a
+   * child of this process leading its own process group; src/crawl/browser-process.ts browserPid). The
+   * run queue kills it by that pid when the sign-in does not end in time after its own bound fired.
+   */
+  onBrowserPid?: (pid: number) => void;
 }
 
 /** The sign-in was given up by its caller (SignInOptions.signal): not a failure of the sign-in. */
@@ -200,6 +206,7 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
       log,
       signal: cut.signal,
       handleSignals: o.handleSignals ?? true,
+      onBrowserPid: o.onBrowserPid,
     })), OPEN_STEP_MS);
     const r = await signIn(probe, inst, fapi, token);
     // The session, never printed: 0600, written atomically, in ARIADNE_HOME/auth/ (0700). Only while
