@@ -117,6 +117,12 @@ npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --resume-set fla
 npx tsx src/cli.ts crawl --config configs/flayr-signed-out.json --viewport desktop --mode full --session-limit 1800 \
   --chunk-states 100 --total-states 3000 --total-time 36000
 
+# Signed in (docs/auth.md) and pinned to one preview deployment (docs/pinned-crawls.md): record the
+# pin, sign the Clerk dev test user in (the secret key only in this child's environment), then queue.
+npx tsx src/cli.ts pin record --name flayr --repo firefly-events/flayr --pr <n>
+npx tsx src/cli.ts auth --config configs/flayr-pin-trial.json [--if-stale]
+npx tsx src/cli.ts queue add --config configs/flayr-pin-trial.json --viewports desktop,tablet,mobile --mode full --session-limit 1800 --repeat until-empty
+
 # Summary: counts + top 20 heaviest screens by control count
 npx tsx src/cli.ts summarize runs/<snapshot-id>/graph.json --out docs/runs/<date>-<target>-<role>-<viewport>.md
 ```
@@ -861,5 +867,12 @@ than `maxHeightPx` are clipped; the cap cannot be turned off.
   `~/.ariadne/crawl.lock`, and `ARIADNE_LOCK` overrides both), one browser, a pause of at least
   250 ms before each action and each navigation (flayr: 1 s), and a pause while the 1-minute load
   average is above `maxLoadAvg` (30 on dragon).
-- Signed-in crawls use our own test accounts only (Clerk testing tokens / the dev test users in
-  flayr's e2e fixtures), on dev.flayr.social, never prod sign-in with a real person's login.
+- Signed-in crawls use our own test accounts only: Clerk development-instance `+clerk_test` users,
+  signed in by `ariadne auth` (the app's key must be `pk_test_`, the origin allow-listed, the address a
+  test address; checked before anything is typed), never a production sign-in or a real person's
+  login. The session is 0600 under `$ARIADNE_HOME/auth/`; the queue renews it before a chunk when it
+  is old; a page that is signed out, in a forbidden organization or on another Clerk instance stops
+  the session. A signed-in role keeps `blockMutatingRequests`. See [docs/auth.md](docs/auth.md) (D16).
+- A pinned crawl loads one immutable preview deployment recorded by `ariadne pin record`
+  (`$ARIADNE_HOME/pins/`); the config names the pin, never a URL, and refuses an app-version change.
+  See [docs/pinned-crawls.md](docs/pinned-crawls.md) (D17).

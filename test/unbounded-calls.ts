@@ -52,6 +52,8 @@ export const GUARDS: Record<string, readonly string[]> = {
   'src/crawler.ts': ['bounded'],
   'src/crawl/screenshot.ts': ['guard'],
   'src/crawl/queue.ts': ['step'],
+  // D16: sign-in runs inside a queue cycle under the crawl lock; every call is one step() raced against its bound, the sign-in deadline and the worker's stop.
+  'src/auth.ts': ['step'],
 };
 
 /** The modules a crawl session or a queue cycle starts from; their static import closure is checked. */

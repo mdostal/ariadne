@@ -105,6 +105,14 @@ unchanged and shown in the example above. Version 2 adds:
 | `exemplar` | `'good' \| null` | Set by the exemplar batch on a snapshot of a site chosen as a good example. | Epic 2 (6a, exemplar batch) |
 | `robots` | `RobotsMeta \| null` | What the crawler learned from the start origin's robots.txt, or the reasoned opt-out (D11). Every crawl since `robots-txt-respect` fills it; `null` only in snapshots written before it. | `robots-txt-respect` (1b) |
 | `appVersionChanges` | `AppVersionChange[]`, optional | App version changes seen during a session, in order ([below](#app-version-during-a-session-t-044)). The key is absent when no change was seen, so older graphs and graphs without a change are unchanged. In `graph.sqlite` it is `snapshots.app_version_changes_json` (NULL when absent). | triage t-044 |
+| `pin` | `PinCitation`, optional | The pinned deployment the snapshot crawled (D17, [pinned-crawls.md](pinned-crawls.md)): `{ name, url, source: 'record' \| 'env', repo, pr, branch, commit, deploymentId, recordedAt }` (the last six `null` when the URL came from `ARIADNE_PIN_URL` and no record holds it). Absent on unpinned crawls. | D17 |
+| `signIn` | `{ email, storageStateAt }`, optional | The signed-in role's test address and the time its storageState was written (refreshed on resume). Never the session itself. Absent for roles without `role.signIn`. | D16 |
+| `clerk` | `{ frontendApi, keyUrl }`, optional | The Clerk development instance whose dev-browser handshake was allowed (`safety.clerkDevHandshake`): the Frontend API host and the page its key was read from. | D16 |
+| `orgGuard` | `{ expectOrgId?, forbiddenOrgIds, seen, checks, noClerk?, unverified?, statesChecked?, statesUnchecked?, states?, user?, afterCapture?, afterCaptureNoPage? }`, optional | The live Clerk guard: organizations seen (in order, `null` = none) and pages checked (`checks`, this snapshot). `noClerk`: pages on `role.signIn.noClerkPaths` recorded without Clerk; `unverified`: pages the guard could not check (each stopped the session). At the end of the session, `statesChecked` / `statesUnchecked` / `states` count the graph's states by `authCheck.checked` (states of a snapshot from before the guard count unchecked). `user`: the signed-in user the snapshot is crawled as (the first the guard saw; another stops the session). `afterCapture`: states whose Clerk state was read again after their capture (it must agree with the check, docs/auth.md). `afterCaptureNoPage`: states recorded on their check before the capture alone, because the capture timed out, left no image and its page was replaced by a blank fresh one. The optional fields are absent in older snapshots. Present once a signed-in or org-guarded crawl checked a page. | D16 |
+| `webSockets` | `{ closed, relayed, framesSent, framesDropped }`, optional | Page sockets closed or relayed and client frames sent on (including actions `safety.webSocketAllowActions` let through) or dropped under `safety.webSocketBlock` rules. Present only when a config has a rule. | D16 |
+
+The five D16/D17 keys are in `graph.json` and `checkpoint.json` only, not in `graph.sqlite`: they
+describe how a session ran, not the graph, and an absent key leaves older graphs unchanged.
 
 On `--resume`, `budget` is refreshed from the current config. In full mode only `perRouteCap`, `maxActionsPerState`, `maxSelectOptions`, `replayChainLimit` and `hardMaxStates` apply; `maxStates`, `maxDepth` and `timeLimitSec` are recorded but ignored (D10 part 3). `hardMaxStates` (default 5000, a positive integer up to 5000 that cannot be switched off; see [Size limit](#size-limit)) is the per-member state ceiling of full mode, and of flows mode as `min(maxStates, hardMaxStates)` (SEC MOD-7). `configHash` on the snapshot keeps its first-run value (as `measureConfigHash` does). `CheckpointV2.configHash` holds the hash of the session that wrote the checkpoint, and a resume whose config differs from it logs `warning: config changed since checkpoint (configHash <old> -> <new>)`. That happens once per change, and the crawl continues (D10).
 
@@ -479,6 +487,7 @@ setting.
 | `styles` | `StyleSample \| null`: computed style values in use. | Epic 2 (5b) |
 | `contrastSamples` | `ContrastSample[] \| null`: text colour pairs to check for contrast. | Epic 2 (5a) |
 | `audits` | `StateAudits \| null`: accessibility engine results and contrast failures. | Epic 2 (5a) |
+| `authCheck` | Optional `{ checked, signedIn, org, note? }`: what the live Clerk guard saw on this state before it was recorded. `checked: true` with `signedIn` and the active `org` (`null` = none); `checked: false` only on a page of `role.signIn.noClerkPaths` without Clerk (`signedIn` and `org` null, `note` says why). Present on every state of a crawl with the guard on; absent otherwise and in older snapshots. Not in `graph.sqlite`. | D16 review (2026-12-04) |
 
 **Coverage (the one rule).** Every reader that asks "how much of this state did the crawl see?"
 uses these three cases and no other:
@@ -1415,7 +1424,9 @@ version, or the member's first chunk) runs no chunk and is never a stall (review
 `backoff.versionWaits` (readings that failed in a row), `versionWaitSince` (the first of them) and
 `waitingFor` (what the job waits for, in words), waits 60 s doubling up to 10 minutes, and fails the job
 `internal` ("start page unreadable: ...") once `queue.appVersionUnknownLimitSec` (default 4 hours) has
-passed since `versionWaitSince`; a reading that works removes the three fields. Progress is read from the
+passed since `versionWaitSince`; a reading that works removes the three fields. A job of a role that
+signs in (D16) also keeps `signInUnused` (additive): when the worker signed the role in, while no chunk
+has run on that session yet; a chunk that stops signed out on it fails the job (docs/auth.md). Progress is read from the
 member's checkpoint (`totals.states`: the last 64 KiB, then 1 MiB, then the whole file), never from
 log text. A wait for a crawl lock held by another crawl is logged once.
 

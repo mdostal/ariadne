@@ -229,6 +229,13 @@ export interface State {
    * before it. `screenshot` itself is always an image record or null, never missing (review round 2, N1).
    */
   screenshotNote?: string;
+  /**
+   * D16 (review finding 1), optional: what the live Clerk guard saw on this page before it was
+   * recorded, in a crawl with a guard (role.signIn or role.orgGuard). `checked` false only for a page
+   * on role.signIn.noClerkPaths that carries no Clerk (`note` says so). Absent without a guard, and in
+   * snapshots taken before it.
+   */
+  authCheck?: { checked: boolean; signedIn: boolean | null; org: string | null; note?: string };
   landmarks: Landmark[] | null;
   stepMarkers: StepMarkers | null;
   styles: StyleSample | null;
@@ -313,6 +320,54 @@ export interface SnapshotMeta {
    * graphs written before it, and graphs that saw no change, have no such key.
    */
   appVersionChanges?: AppVersionChange[];
+  /**
+   * D17: the pinned deployment this snapshot crawls (repo, pull request, branch, commit, deployment
+   * id, URL, when it was recorded). Absent for a config without a pin.
+   */
+  pin?: PinCitation;
+  /** D16: the role's Clerk test user and when its storageState was written at the latest session start. Absent for a role without signIn. */
+  signIn?: { email: string; storageStateAt: string | null };
+  /** D16: the Clerk development instance whose dev-browser handshake was allowed (safety.clerkDevHandshake). */
+  clerk?: { frontendApi: string; keyUrl: string };
+  /**
+   * PANT-1574 (ported): the role's live Clerk state at every settle, when role.orgGuard is set or the
+   * role signs in: organizations seen and how many checks ran.
+   */
+  orgGuard?: {
+    expectOrgId: string | null | undefined; forbiddenOrgIds: string[]; seen: (string | null)[]; checks: number;
+    /** Review finding 1: pages taken as without Clerk on role.signIn.noClerkPaths (recorded unchecked). */
+    noClerk?: number;
+    /** Review finding 1: pages that could not be verified (the session stopped `signed out: unverified`). */
+    unverified?: number;
+    /** At the end of each session: states recorded with a check, without one, and in all (State.authCheck). */
+    statesChecked?: number;
+    statesUnchecked?: number;
+    states?: number;
+    /** Round-2 review N8: the signed-in user this snapshot is crawled as (the first one the guard saw); another one stops the session. */
+    user?: string;
+    /** Round-2 review N1: states whose Clerk state was read again after their capture (each must agree with the check). */
+    afterCapture?: number;
+    /**
+     * Hang-fix rebase: states recorded on their check before the capture alone, because the capture timed
+     * out, left no image and its page was replaced by a blank fresh one (nothing to read, nothing to guard).
+     */
+    afterCaptureNoPage?: number;
+  };
+  /** D16: safety.webSocketBlock, summed over the snapshot's sessions. Absent when no rule is set. */
+  webSockets?: { closed: number; relayed: number; framesSent: number; framesDropped: number };
+}
+
+/** What a snapshot cites of its pin (src/pin.ts PinCitation). */
+export interface PinCitation {
+  name: string;
+  url: string;
+  source: 'record' | 'env';
+  repo: string | null;
+  pr: number | null;
+  branch: string | null;
+  commit: string | null;
+  deploymentId: string | null;
+  recordedAt: string | null;
 }
 
 /** One app version change seen during a session (t-044, SnapshotMeta.appVersionChanges). */

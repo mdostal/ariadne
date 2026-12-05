@@ -15,18 +15,18 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import {
-  ConfigError, configHash, MAX_VIEWPORT_PX, resolveViewport, resolveViewports, validate, viewportClassFor, VIEWPORT_ALIASES, DEFAULT_VIEWPORTS,
+  ConfigError, configHash, MAX_VIEWPORT_PX, resolveViewport, resolveViewports, signedInProbeRefusal, validate, viewportClassFor, VIEWPORT_ALIASES, DEFAULT_VIEWPORTS,
   type AutoViewportResolver, type CrawlConfig, type ResolvedViewport,
 } from '../config.ts';
 import { assertCheckpointMode, assertResumableCheckpoint, CrawlModeError } from './frontier.ts';
 import { checkModeOptions, Crawler, resumeDirFor, stamp, type Checkpoint, type CrawlOptions, type CrawlResult } from '../crawler.ts';
 import { acquireLockHandle, type LockHandle } from '../lock.ts';
 import type { SnapshotMeta, ViewportClass } from '../model.ts';
-import { confine, ensurePrivateDir, isSlug, runsRoot } from '../paths.ts';
+import { confine, crawlRunsRoot, ensurePrivateDir, isSlug, runsRoot } from '../paths.ts';
 import { readCrawlSetManifest, setDirFor } from '../read/sets.ts';
 import { isSnapshotId } from '../read/validate.ts';
 import { readGraphJson, writeFileAtomic } from '../store.ts';
-import { autoViewports, detectBreakpoints } from './breakpoints.ts';
+import { AUTO_SIGNED_IN_HINT, autoViewports, detectBreakpoints } from './breakpoints.ts';
 import { isSetId, type BreakpointReport, type CrawlSetManifest, type CrawlSetMember, type CrawlSetOptions } from './crawl-set-types.ts';
 
 // The contract types, the set id rule and the set.json reader live in modules src/read can import.
@@ -196,6 +196,9 @@ function plan(opts: CrawlSetOptions & CrawlSetExtras, cfg: CrawlConfig, root: st
   // name listed twice among them) is checked here, before the lock.
   const detect = viewports === null && opts.auto === undefined && opts.viewports.includes('auto');
   if (viewports === null && opts.viewports.filter((v) => v === 'auto').length > 1) throw new ConfigError('Invalid viewports: "auto" is listed twice');
+  // Round-2 review N6: `auto` would load the signed-in session in the probe browser. Refused before the lock.
+  const signedIn = detect ? signedInProbeRefusal(cfg, '"auto" viewports (breakpoint detection)', AUTO_SIGNED_IN_HINT) : null;
+  if (signedIn !== null) throw new ConfigError(signedIn);
   viewports ??= resolveViewports(opts.viewports, cfg, detect ? () => [] : opts.auto);
   // Detected members are named auto-<width>: another viewport with such a name could collide with one.
   const autoNamed = detect ? viewports.find((v) => /^auto-\d+$/.test(v.name)) : undefined;
@@ -277,6 +280,7 @@ export async function initCrawlSet(opts: CrawlSetOptions & CrawlSetExtras): Prom
   validate(cfg);
   const root = runsRoot(cfg.outDir);
   const p = plan(opts, cfg, root);
+  crawlRunsRoot(cfg); // a signed-in set's runs root is 0700 (round-2 review N12), once the plan holds
   ensurePrivateDir(confine(root, 'sets'));
   for (let attempt = 0; ; attempt++) {
     const manifest = newManifest(await newSetId(cfg, root), cfg, opts, p.viewports, configHash(cfg), null);
@@ -312,6 +316,7 @@ export async function runCrawlSet(opts: CrawlSetOptions & CrawlSetExtras & { loc
   validate(cfg);
   const root = runsRoot(cfg.outDir);
   const p = plan(opts, cfg, root);
+  crawlRunsRoot(cfg); // a signed-in set's runs root is 0700 (round-2 review N12), once the plan holds
 
   const handle = opts.lockHeld ?? deps.acquireLockHandle(undefined, `${cfg.target}/${cfg.role.name}/${p.detect ? opts.viewports.join(',') : p.viewports.map((v) => v.name).join(',')}`);
   // A signal between two members stops the set before the next one starts; during a member, the

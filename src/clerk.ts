@@ -1,0 +1,543 @@
+// Clerk, browser-free (src/read bundles config.ts, which imports the types here): the sign-in config
+// of a role (`role.signIn`), the checks made before anything is typed, the Frontend API host a
+// publishable key encodes, the testing token, and the one off-origin hop a Clerk DEVELOPMENT
+// instance needs: its dev-browser handshake. Ported from PR #7 (PANT-1390/1574) onto the dev crawler;
+// the browser half is src/auth.ts. Docs: docs/auth.md, decisions D16.
+
+export interface SignInStep {
+  /** Navigate to this path on the sign-in origin (a path starting with /; never another origin). */
+  goto?: string;
+  /** Click the first visible button or link whose accessible name matches (regex source). */
+  click?: string;
+  /** Skip the step silently when the control is not there (setup screens that may not show). */
+  optional?: boolean;
+  /** Wait for the URL path to match (regex source) after the step. */
+  waitForPath?: string;
+}
+
+export interface TierConfig {
+  /** Tier to set, e.g. "pro". */
+  value: string;
+  /** Env var holding the dev tier-override key (never stored in config). */
+  keyEnv: string;
+  /** POST endpoint on the app origin, a path, e.g. /api/dev/set-tier. The one app write sign-in makes (docs/auth.md). */
+  endpoint: string;
+  /** Header that carries the key. */
+  header: string;
+}
+
+export interface SignInConfig {
+  kind: 'clerk-test-email';
+  /** The test address. Must match `emailPattern`. */
+  email: string;
+  /** Clerk's fixed development verification code. */
+  code: string;
+  signInPath: string;
+  signUpPath: string;
+  /** Origins where signing in is allowed at all (development deployments only). A pinned config adds its pin's origin. */
+  allowedOrigins: string[];
+  /** The email must match this (regex source); Clerk only fixes the code for `+clerk_test` addresses. */
+  emailPattern: string;
+  /** The publishable key on the page must match this (regex source). */
+  publishableKeyPattern: string;
+  /** Signed in once the URL path matches this (regex source). */
+  donePath: string;
+  /** Setup steps after sign-in (skip onboarding etc.). Never put publish/pay/approve here. */
+  after: SignInStep[];
+  /** Optional plan for the role (paid users). Fails loudly when the key env var is missing. */
+  tier?: TierConfig | null;
+  /** Per-step timeout, in ms. */
+  timeoutMs: number;
+  /**
+   * The live guard of a crawl (D16, review finding 1): how long, after a page settles, the crawler
+   * waits for Clerk to load before it calls the page unverified and stops the session
+   * (`signed out: unverified`).
+   */
+  clerkLoadTimeoutMs: number;
+  /**
+   * Paths (anchored regex sources, `^...$`, matched against the WHOLE pathname: noClerkPathRe) of pages
+   * of the target that carry no Clerk at all. Only on these may a signed-in crawl record a page whose
+   * Clerk never appears; the state is marked unchecked (State.authCheck) and counted in the snapshot.
+   * Any other page without a loaded Clerk stops the session. Default []: every page must be verified.
+   * Round-2 review N7: an unanchored entry (`/help`) would also match `/nc/helpdesk-admin`, so one is a
+   * config error.
+   */
+  noClerkPaths: string[];
+  /** The whole sign-in must finish within this many ms, or it fails (the run queue never hangs on it). */
+  totalTimeoutMs: number;
+  /**
+   * The run queue signs in again before a chunk when the storageState file is older than this many
+   * seconds (or missing). A Clerk session outlives it by far; the margin keeps a chunk from running
+   * into the session's end.
+   */
+  maxAgeSec: number;
+  /** Clerk testing token (passes the sign-up bot check, as @clerk/testing does). Read from
+   * `tokenEnv`, or fetched with the development secret key in `secretKeyEnv` (sk_test_ only).
+   * Optional: without either, existing test users still sign in; only sign-up may stop at the bot check. */
+  testingToken: { secretKeyEnv: string; tokenEnv: string };
+}
+
+/** The most role.signIn.timeoutMs, totalTimeoutMs and clerkLoadTimeoutMs may be (each becomes a timer). */
+export const SIGN_IN_MAX_TIMEOUT_MS = 3_600_000;
+
+export const SIGN_IN_DEFAULTS: Omit<SignInConfig, 'email'> = {
+  kind: 'clerk-test-email',
+  code: '424242',
+  signInPath: '/sign-in',
+  signUpPath: '/sign-up',
+  allowedOrigins: [],
+  emailPattern: '\\+clerk_test@',
+  publishableKeyPattern: '^pk_test_',
+  donePath: '^/(?!sign-(in|up))',
+  after: [],
+  tier: null,
+  timeoutMs: 60_000,
+  clerkLoadTimeoutMs: 15_000,
+  noClerkPaths: [],
+  totalTimeoutMs: 300_000,
+  maxAgeSec: 6 * 3600,
+  testingToken: { secretKeyEnv: 'CLERK_SECRET_KEY', tokenEnv: 'CLERK_TESTING_TOKEN' },
+};
+
+/** The keys role.signIn may carry. */
+export const SIGN_IN_KEYS = Object.keys({ ...SIGN_IN_DEFAULTS, email: '' });
+
+/** role.signIn over the defaults. */
+export function resolveSignIn(signIn: Partial<SignInConfig> & { email: string }): SignInConfig {
+  return { ...SIGN_IN_DEFAULTS, ...signIn, testingToken: { ...SIGN_IN_DEFAULTS.testingToken, ...(signIn.testingToken ?? {}) } };
+}
+
+/**
+ * A role.signIn.noClerkPaths entry as the live guard matches it: against the whole pathname, whatever
+ * the source's own anchors (round-2 review N7; config load also refuses an unanchored entry).
+ */
+export function noClerkPathRe(source: string): RegExp {
+  return new RegExp(`^(?:${source})$`);
+}
+
+/** Errors in a role.signIn (validate() reports them with the config's other errors). */
+export function signInErrors(v: unknown): string[] {
+  const errs: string[] = [];
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return ['role.signIn must be an object'];
+  const s = v as Record<string, unknown>;
+  for (const k of Object.keys(s)) if (!SIGN_IN_KEYS.includes(k)) errs.push(`role.signIn.${k} is not a setting (known: ${SIGN_IN_KEYS.join(', ')})`);
+  if (typeof s.email !== 'string' || !s.email) errs.push('role.signIn.email is required');
+  const r = resolveSignIn(s as unknown as SignInConfig);
+  for (const k of ['emailPattern', 'publishableKeyPattern', 'donePath'] as const) {
+    try {
+      new RegExp(r[k]);
+    } catch {
+      errs.push(`role.signIn.${k} is not a valid regex`);
+    }
+  }
+  if (!Array.isArray(r.allowedOrigins) || r.allowedOrigins.some((o) => typeof o !== 'string')) errs.push('role.signIn.allowedOrigins must be an array of origins');
+  else {
+    for (const o of r.allowedOrigins) {
+      try {
+        if (new URL(o).origin !== o) errs.push(`role.signIn.allowedOrigins: ${o} is not an origin (scheme://host[:port], no path)`);
+      } catch {
+        errs.push(`role.signIn.allowedOrigins: ${o} is not a URL`);
+      }
+    }
+  }
+  if (!Array.isArray(r.after)) errs.push('role.signIn.after must be an array of steps');
+  else {
+    r.after.forEach((st, i) => {
+      for (const k of ['click', 'waitForPath'] as const) {
+        if (st[k] === undefined) continue;
+        try {
+          new RegExp(st[k]!);
+        } catch {
+          errs.push(`role.signIn.after[${i}].${k} is not a valid regex`);
+        }
+      }
+    });
+  }
+  // Review finding 11: every place sign-in navigates to or posts to is a path on the sign-in origin.
+  for (const k of ['signInPath', 'signUpPath'] as const) {
+    if (!isSameOriginPath(r[k])) errs.push(`role.signIn.${k} must be a path on the app's origin (starting with one /)`);
+  }
+  if (Array.isArray(r.after)) {
+    r.after.forEach((st, i) => {
+      if (st.goto !== undefined && !isSameOriginPath(st.goto)) errs.push(`role.signIn.after[${i}].goto must be a path on the app's origin (starting with one /)`);
+    });
+  }
+  if (r.tier != null) {
+    if (typeof r.tier !== 'object' || !isSameOriginPath(r.tier.endpoint)) errs.push('role.signIn.tier.endpoint must be a path on the app\'s origin (starting with one /): the tier key is never sent elsewhere');
+  }
+  if (!Array.isArray(r.noClerkPaths) || r.noClerkPaths.some((x) => typeof x !== 'string')) errs.push('role.signIn.noClerkPaths must be an array of regex sources');
+  else {
+    for (const x of r.noClerkPaths) {
+      try {
+        noClerkPathRe(x);
+        if (!x.startsWith('^') || !/(^|[^\\])(\\\\)*\$$/.test(x)) errs.push(`role.signIn.noClerkPaths: /${x}/ must be anchored (^...$): it is matched against the whole path`);
+      } catch {
+        errs.push(`role.signIn.noClerkPaths: /${x}/ is not a valid regex`);
+      }
+    }
+  }
+  for (const k of ['timeoutMs', 'totalTimeoutMs', 'maxAgeSec', 'clerkLoadTimeoutMs'] as const) {
+    if (!(Number.isSafeInteger(r[k]) && r[k] > 0)) errs.push(`role.signIn.${k} must be a positive integer`);
+  }
+  // Hang-fix rebase (review 3): the sign-in's bounds become timers (boundedStep, withTimeout), and Node
+  // fires a timer of more than 2^31-1 ms at once. An hour is far above any real sign-in step.
+  for (const k of ['timeoutMs', 'totalTimeoutMs', 'clerkLoadTimeoutMs'] as const) {
+    if (Number.isSafeInteger(r[k]) && r[k] > SIGN_IN_MAX_TIMEOUT_MS) errs.push(`role.signIn.${k} must be at most ${SIGN_IN_MAX_TIMEOUT_MS} (one hour)`);
+  }
+  if (r.kind !== 'clerk-test-email') errs.push('role.signIn.kind must be "clerk-test-email"');
+  return errs;
+}
+
+/** A path on the current origin: one leading slash, no scheme, no host (`//host` would leave it). */
+export function isSameOriginPath(v: unknown): v is string {
+  if (typeof v !== 'string' || !v.startsWith('/') || v.startsWith('//') || v.includes('\\')) return false;
+  try {
+    return new URL(v, 'https://origin.invalid').origin === 'https://origin.invalid';
+  } catch {
+    return false;
+  }
+}
+
+export class AuthRefused extends Error {}
+
+/** Checks done before any field is typed. Pure, so it is unit-tested. */
+export function preflight(startUrl: string, s: SignInConfig, publishableKey: string | null): void {
+  const origin = new URL(startUrl).origin;
+  if (!s.allowedOrigins.includes(origin)) {
+    throw new AuthRefused(`sign-in refused: ${origin} is not in role.signIn.allowedOrigins (development deployments only)`);
+  }
+  if (!new RegExp(s.emailPattern, 'i').test(s.email)) {
+    throw new AuthRefused(`sign-in refused: ${s.email} is not a test address (must match /${s.emailPattern}/)`);
+  }
+  if (!publishableKey) throw new AuthRefused('sign-in refused: no Clerk publishable key found on the sign-in page');
+  if (!new RegExp(s.publishableKeyPattern).test(publishableKey) || !publishableKey.startsWith('pk_test_')) {
+    // pk_test_ is required whatever the pattern says: this path never signs in to a production instance.
+    throw new AuthRefused(`sign-in refused: Clerk key ${publishableKey.slice(0, 8)}… is not a development instance`);
+  }
+}
+
+/** A Clerk development instance's Frontend API host (review finding 6): nothing else is accepted. */
+const FAPI_HOST_RE = /^[a-z0-9-]+\.clerk\.accounts\.dev$/;
+/** A loopback test server's host:port, accepted only with ARIADNE_TEST_CLERK_LOOPBACK=1 (test fixtures). */
+const LOOPBACK_FAPI_RE = /^(localhost|127\.0\.0\.1):\d{1,5}$/;
+
+/**
+ * Test fixtures only: ARIADNE_TEST_CLERK_LOOPBACK=1 lets a key decode to a loopback host:port (the fake
+ * Clerk app, test/fixtures/clerk-app.ts). Read at each call. Never set it for a real crawl: it only
+ * ever widens the accepted hosts to this machine's loopback, but nothing real needs it.
+ */
+export function loopbackFrontendApiAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.ARIADNE_TEST_CLERK_LOOPBACK === '1';
+}
+const PK_RE = /^pk_(test|live)_([A-Za-z0-9+/=_-]+)$/;
+
+/**
+ * Clerk's Frontend API host, encoded in the publishable key: pk_(test|live)_<base64("host$")>. Only a
+ * development instance's host (`<slug>.clerk.accounts.dev`) is accepted; a loopback host:port only
+ * with the test-only switch (loopbackFrontendApiAllowed). Anything else is null: no sign-in write and
+ * no handshake allowance can rest on another host (an IP, a private name, api.clerk.com).
+ */
+export function frontendApiFromKey(pk: string): string | null {
+  const m = pk.match(PK_RE);
+  if (!m) return null;
+  const host = Buffer.from(m[2], 'base64').toString('utf8');
+  if (!host.endsWith('$')) return null;
+  const h = host.slice(0, -1).toLowerCase();
+  return FAPI_HOST_RE.test(h) || (LOOPBACK_FAPI_RE.test(h) && loopbackFrontendApiAllowed()) ? h : null;
+}
+
+/** The Frontend API origin for a host from frontendApiFromKey: https, or http for a loopback test server. */
+export function frontendApiOrigin(host: string): string {
+  return `${LOOPBACK_FAPI_RE.test(host) ? 'http' : 'https'}://${host}`;
+}
+
+/** Every distinct publishable key in a page's source (RSC payloads escape quotes, so keys are matched bare). */
+export function publishableKeysIn(html: string): string[] {
+  return [...new Set([...html.matchAll(/pk_(?:test|live)_[A-Za-z0-9+/=]{8,}/g)].map((m) => m[0]))];
+}
+
+/**
+ * The dev-browser handshake a Clerk development instance asks a fresh browser for: a GET of
+ * `<frontend API>/v1/client/handshake?redirect_url=<the page it came from>`, answered with a redirect
+ * back to `redirect_url`. True when `url` is exactly that, on the Frontend API `host` decoded from the
+ * app's own development key, and `redirect_url` returns to one of `origins` with no credentials in it.
+ * With `from` (the page whose response sent the browser here), `redirect_url` must return to exactly
+ * that page's origin and path (review finding 12): the handshake is a round trip, never a detour to
+ * another page of the app. Nothing else on that host (or any other) passes.
+ */
+export function isClerkHandshake(url: string, host: string, origins: ReadonlySet<string> | readonly string[], from?: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (u.origin !== frontendApiOrigin(host) || u.pathname !== '/v1/client/handshake' || u.username || u.password) return false;
+  const back = u.searchParams.getAll('redirect_url');
+  if (back.length !== 1) return false;
+  try {
+    const set = origins instanceof Set ? origins : new Set(origins as readonly string[]);
+    const b = new URL(back[0]);
+    if (b.username || b.password || !set.has(b.origin)) return false;
+    if (from === undefined) return true;
+    const f = new URL(from);
+    return f.origin === b.origin && f.pathname === b.pathname;
+  } catch {
+    return false;
+  }
+}
+
+/** What the handshake allowance of a crawl, probe or sign-in rests on: the app's development key and its Frontend API host. */
+export interface ClerkDevInstance {
+  publishableKey: string;
+  host: string;
+  /** The app page the key was read from. */
+  keyUrl: string;
+}
+
+export interface DiscoverOptions {
+  /** User agent of the request (the crawl's suffix is enough; the page is plain GET HTML). */
+  userAgent: string;
+  /** Refuses a URL before it is requested (robots.txt, blockRequestPatterns); null allows it. */
+  refuse?: (url: string) => Promise<string | null> | string | null;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  /** Bodies longer than this are read only this far. */
+  maxBytes?: number;
+}
+
+export class ClerkKeyError extends Error {}
+
+/**
+ * Reads the app's Clerk publishable key from its own pages, before any browser loads them: a plain
+ * GET (no redirects followed; `Accept: *\/*`, so Clerk's middleware answers with the page instead of
+ * the handshake) of each `keyPaths` entry on `origin`, in order, until one carries exactly one key.
+ * The key must be a development key (pk_test_) that decodes to a Frontend API host; a production key,
+ * two different keys, or none at all is a ClerkKeyError. Nothing is sent but these GETs.
+ */
+export async function discoverClerkDevInstance(origin: string, keyPaths: readonly string[], o: DiscoverOptions): Promise<ClerkDevInstance> {
+  const f = o.fetchImpl ?? fetch;
+  const max = o.maxBytes ?? 4 * 1024 * 1024;
+  const tried: string[] = [];
+  for (const p of keyPaths) {
+    const url = new URL(p, origin).href;
+    if (new URL(url).origin !== origin) throw new ClerkKeyError(`safety.clerkDevHandshake.keyPaths: ${p} leaves ${origin}`);
+    const why = await o.refuse?.(url);
+    if (why) {
+      tried.push(`${url} (not requested: ${why})`);
+      continue;
+    }
+    let html: string;
+    try {
+      const res = await f(url, { redirect: 'manual', headers: { accept: '*/*', 'user-agent': o.userAgent }, signal: AbortSignal.timeout(o.timeoutMs ?? 30_000) });
+      if (res.status !== 200) {
+        tried.push(`${url} (HTTP ${res.status})`);
+        await res.body?.cancel().catch(() => {});
+        continue;
+      }
+      html = await readCapped(res, max);
+    } catch (e) {
+      tried.push(`${url} (${(e as Error).message.split('\n')[0]})`);
+      continue;
+    }
+    const keys = publishableKeysIn(html);
+    if (keys.length === 0) {
+      tried.push(`${url} (no publishable key)`);
+      continue;
+    }
+    if (keys.length > 1) throw new ClerkKeyError(`${url} carries ${keys.length} different Clerk publishable keys; refusing to guess which one the app uses`);
+    const pk = keys[0];
+    if (!pk.startsWith('pk_test_')) throw new ClerkKeyError(`${url} uses a production Clerk key (${pk.slice(0, 8)}…): the dev-browser handshake is for development instances only`);
+    const host = frontendApiFromKey(pk);
+    if (!host) throw new ClerkKeyError(`${url}: the Clerk key does not decode to a Frontend API host`);
+    return { publishableKey: pk, host, keyUrl: url };
+  }
+  throw new ClerkKeyError(`no Clerk publishable key found on ${origin} (tried ${tried.join('; ') || 'nothing'})`);
+}
+
+async function readCapped(res: Response, max: number): Promise<string> {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    n += value.byteLength;
+    if (n >= max) {
+      await reader.cancel().catch(() => {});
+      break;
+    }
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/** A testing token from the env, or from Clerk's Backend API with a development secret key. The key is never logged or stored. */
+export async function testingToken(
+  s: SignInConfig, env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch, signal?: AbortSignal,
+): Promise<string | null> {
+  const direct = env[s.testingToken.tokenEnv];
+  if (direct) return direct;
+  const sk = env[s.testingToken.secretKeyEnv];
+  if (!sk) return null;
+  if (!sk.startsWith('sk_test_')) throw new AuthRefused(`sign-in refused: ${s.testingToken.secretKeyEnv} is not a development secret key`);
+  // Review finding 4: bounded (s.timeoutMs), and given up with the sign-in (`signal`); the body read too.
+  const bound = AbortSignal.timeout(s.timeoutMs);
+  const res = await fetchImpl('https://api.clerk.com/v1/testing_tokens', {
+    method: 'POST', redirect: 'error', headers: { Authorization: `Bearer ${sk}` }, signal: signal ? AbortSignal.any([bound, signal]) : bound,
+  });
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
+    throw new Error(`Clerk testing token: HTTP ${res.status}`);
+  }
+  const body = (await res.json()) as { token?: string };
+  if (!body.token) throw new Error('Clerk testing token: no token in the response');
+  return body.token;
+}
+
+// ---------- the org / signed-in guard (PANT-1574, ported) ----------
+
+export interface OrgGuardConfig {
+  /** The organization the crawl must stay in. null = no active org. Omit to pin the first one seen. */
+  expectOrgId?: string | null;
+  /** Organizations the crawl must never be in (a real customer the test user also belongs to). */
+  forbiddenOrgIds: string[];
+  /** Stop when Clerk is loaded but no user is signed in (session expired: the rest would be signed-out pages). Default true. */
+  requireSignedIn?: boolean;
+}
+
+/**
+ * Why the live Clerk state breaks the guard, or null. With no expectOrgId, the org is pinned to the
+ * first one seen (`pinned`, undefined before any): it must not change during the crawl. `pin` false
+ * (the implicit guard of a signed-in role without orgGuard) checks the session only.
+ */
+export function orgViolation(g: OrgGuardConfig, live: { user: string | null; org: string | null }, pinned?: string | null, pin = true): string | null {
+  if (live.org && g.forbiddenOrgIds.includes(live.org)) return `org guard: active organization ${live.org} is forbidden`;
+  if ((g.requireSignedIn ?? true) && !live.user) return 'signed out: no signed-in user on the page (session expired? the sign-in runs again before the next chunk)';
+  const want = g.expectOrgId !== undefined ? g.expectOrgId : pin ? pinned : undefined;
+  if (want !== undefined && live.org !== want) return `org guard: active organization is ${live.org ?? 'none (personal)'}, expected ${want ?? 'none (personal)'}`;
+  return null;
+}
+
+/** Errors in a role.orgGuard. */
+export function orgGuardErrors(g: unknown): string[] {
+  if (g === null || g === undefined) return [];
+  if (typeof g !== 'object' || Array.isArray(g)) return ['role.orgGuard must be an object or null'];
+  const o = g as Record<string, unknown>;
+  const errs: string[] = [];
+  for (const k of Object.keys(o)) if (!['expectOrgId', 'forbiddenOrgIds', 'requireSignedIn'].includes(k)) errs.push(`role.orgGuard.${k} is not a setting`);
+  if (!Array.isArray(o.forbiddenOrgIds) || o.forbiddenOrgIds.some((x) => typeof x !== 'string')) errs.push('role.orgGuard.forbiddenOrgIds must be an array');
+  else if (typeof o.expectOrgId === 'string' && o.forbiddenOrgIds.includes(o.expectOrgId)) errs.push('role.orgGuard.expectOrgId is in forbiddenOrgIds');
+  if (o.expectOrgId !== undefined && o.expectOrgId !== null && typeof o.expectOrgId !== 'string') errs.push('role.orgGuard.expectOrgId must be a string or null');
+  if (o.requireSignedIn !== undefined && typeof o.requireSignedIn !== 'boolean') errs.push('role.orgGuard.requireSignedIn must be true or false');
+  return errs;
+}
+
+/** Clerk's development prompts (clerk-js's dev-only modals, e.g. the "Enable Organizations" one): a page they cover is not a page of the app. */
+export const CLERK_DEV_PROMPT_RE = /Organizations feature (required|enabled)/i;
+
+/** What CLERK_STATE_SCRIPT reports. */
+export interface ClerkLiveState {
+  /** `absent`: no window.Clerk; `loading`: there, not loaded yet; `loaded`. */
+  clerk: 'absent' | 'loading' | 'loaded';
+  /** A clerk-js script element is on the page (Clerk is on its way even while window.Clerk is absent). */
+  script: boolean;
+  user: string | null;
+  org: string | null;
+  publishableKey: string | null;
+  /** The heading of a Clerk development prompt shown on the page, or null. */
+  prompt: string | null;
+}
+
+/** The page script that reads Clerk's live state (ClerkLiveState). Read-only. */
+export const CLERK_STATE_SCRIPT = `(() => {
+  const c = window.Clerk;
+  const script = !!document.querySelector('script[data-clerk-js-script], script[src*="clerk-js"], script[src*="clerk.browser"]');
+  let prompt = null;
+  for (const h of document.querySelectorAll('h1, h2, [role="dialog"] header')) {
+    const t = (h.textContent || '').trim();
+    if (${CLERK_DEV_PROMPT_RE}.test(t)) { prompt = t.slice(0, 80); break; }
+  }
+  if (!c) return { clerk: 'absent', script, user: null, org: null, publishableKey: null, prompt };
+  const pk = typeof c.publishableKey === 'string' ? c.publishableKey : null;
+  if (!c.loaded) return { clerk: 'loading', script, user: null, org: null, publishableKey: pk, prompt };
+  return { clerk: 'loaded', script, user: (c.user && c.user.id) || null, org: (c.organization && c.organization.id) || null, publishableKey: pk, prompt };
+})()`;
+
+/**
+ * Review finding A (2026-12-04): clerk-js's environment "touch" on a development instance. On load,
+ * clerk-js (v5) sends `PATCH <Frontend API>/v1/environment` (as POST with `_method=PATCH`, its method
+ * override, and an EMPTY body) when the instance is a development one and the page is not on
+ * localhost. It is a write to the development instance: Clerk's API reference calls it "Update
+ * environment using request origin" (round-2 review N4; docs/auth.md says what is known of it). When
+ * it fails, clerk-js keeps its built-in default environment, in which Organizations is off, and its
+ * dev-only "Organizations feature required" prompt then covers every page that uses organizations.
+ *
+ * True only for exactly that request: POST, the Frontend API origin of `host` (a development
+ * instance, from the app's own pk_test_ key), path /v1/environment, no fragment, no credentials, an
+ * empty body (`body` null or ''; undefined = not known: refused), and a query of clerk-js's own keys
+ * only (CLERK_TOUCH_QUERY), each at most once, `_method` exactly once and equal to PATCH.
+ */
+export function isClerkEnvironmentTouch(url: string, method: string, host: string, body: string | null | undefined): boolean {
+  if (method.toUpperCase() !== 'POST') return false;
+  if (body === undefined || (body !== null && body !== '')) return false;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (u.origin !== frontendApiOrigin(host) || u.pathname !== '/v1/environment' || u.username || u.password || u.hash || url.includes('#')) return false;
+  const seen = new Set<string>();
+  for (const [k, v] of u.searchParams) {
+    const rule = CLERK_TOUCH_QUERY[k as keyof typeof CLERK_TOUCH_QUERY];
+    if (!Object.hasOwn(CLERK_TOUCH_QUERY, k) || seen.has(k) || !rule.test(v)) return false;
+    seen.add(k);
+  }
+  return seen.has('_method');
+}
+
+/**
+ * The query keys clerk-js 5 puts on its environment touch (FapiClient: the API version, its own
+ * version, the method override and, on a development instance whose dev-browser cookie cannot be
+ * used, the dev-browser token), with the values each may have. Any other key refuses the request.
+ */
+export const CLERK_TOUCH_QUERY = {
+  __clerk_api_version: /^\d{4}-\d{2}-\d{2}$/,
+  _clerk_js_version: /^\d{1,3}\.\d{1,4}\.\d{1,4}(-[A-Za-z0-9.]{1,40})?$/,
+  _method: /^PATCH$/,
+  __clerk_db_jwt: /^[A-Za-z0-9_.-]{1,1024}$/,
+} as const;
+
+// ---------- redaction ----------
+
+/**
+ * Text fit for a log or a graph field: Clerk's session-bearing values cut wherever they appear (review
+ * finding 7). Query and cookie values of any `__clerk_*`, `__dev_session`, `_clerk_session_id`,
+ * `__session`, `__client*`; the dev-browser fragment `#__clerk_db_jwt[...]`; Clerk ids that name a
+ * session (`sess_...`) and dev-browser tokens (`dvb_...`), in paths too; secret keys (`sk_test_`,
+ * `sk_live_`), `Bearer` values and JWTs.
+ */
+export function redactSecrets(t: string): string {
+  // Round-2 review N11: a value nested, percent-encoded, in another URL (`redirect_url=…%3F__clerk_handshake%3DVALUE`)
+  // is cut too: `=` may be `%3D` (or `%253D`) and the value ends at `&`, `%26` or `%2526`. An id after an
+  // escape (`%3Dsess_…`) is cut although no word boundary precedes it.
+  const id = (prefix: string): RegExp => new RegExp(`(^|[^A-Za-z0-9]|%[0-9A-Fa-f]{2})${prefix}[A-Za-z0-9]+`, 'g');
+  return t
+    .replace(/#__clerk_db_jwt\[[^\]]*\]?/g, '#__clerk_db_jwt[…]')
+    .replace(/((?:__clerk[A-Za-z0-9_]*|__dev_session|_clerk_session_id|__session[A-Za-z0-9_]*|__client[A-Za-z0-9_]*)(?:=|%3[Dd]|%253[Dd]))(?:(?!%26|%2526|%23|%2523)[^&\s"';#])+/g, '$1…')
+    .replace(id('sess_'), '$1sess_…')
+    .replace(id('dvb_'), '$1dvb_…')
+    .replace(/(^|[^A-Za-z0-9]|%[0-9A-Fa-f]{2})sk_(test|live)_[^\s"'&]+/g, '$1sk_$2_…')
+    .replace(/\b(Bearer)\s+[^\s"']+/gi, '$1 …')
+    .replace(/\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, 'eyJ…');
+}
+
+/**
+ * An error or URL text fit for a log: the first line of a Playwright error (its call log lists
+ * request URLs and headers), with Clerk's session-bearing values cut (redactSecrets).
+ */
+export function redactAuthText(t: string): string {
+  return redactSecrets(t.split(/\n(?:Call log:|=+ logs =+)/)[0]);
+}

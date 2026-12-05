@@ -16,6 +16,8 @@ load pauses, screenshot and checkpoint time, blocked edges by kind, size of `scr
 | 2026-11-24 | flayr.social | signed-out | desktop, tablet, mobile (full mode, queued) | 153, 156, 122 | 2141, 1153, 784 | superseded (disk floor, then a redeploy); chunks 2, 2, 1 | [full chunks](2026-11-24-flayr-signed-out-full-chunks.md) |
 | 2026-11-27 | flayr.social | signed-out | desktop, tablet, mobile (full mode, queued) | 132, 139, 149 | 1338, 944, 987 | stopped: flayr redeployed mid-set; chunks 1, 1, 1 | [full chunks](2026-11-24-flayr-signed-out-full-chunks.md) |
 | 2026-12-01 | flayr.social | signed-out | desktop, tablet, mobile (full mode, queued) | 216, 235, 253 | 2925, 2488, 3312 | done: chunks 5, 5, 5 on one build (frontier 98, 113, 100 left) | [full chunks](2026-11-24-flayr-signed-out-full-chunks.md) |
+| 2026-12-03 | flayr pinned preview (PR #4983, `a0bafa47`) | signed-out | desktop (full, queued, 300 s) | 14 | 23 | interrupted: session limit (proof run) | [pin proof](2026-12-03-flayr-pin-proof.md) |
+| 2026-12-03 | flayr pinned preview (PR #4983, `a0bafa47`) | trial (signed in, Clerk dev test user) | desktop (full, queued, 300 s) | 10 | 15 | interrupted: session limit (proof run) | [pin proof](2026-12-03-flayr-pin-proof.md) |
 
 ## Notes on the first flayr runs (2026-11-17)
 

@@ -342,6 +342,43 @@ exemplar batch: `/`, `/docs` and `/contact` share one header nav ("Main": Home, 
 footer and one style sheet. `/robots.txt` returns 404. It returns `{ url, hits, close }`, and its
 `hits` log is its own.
 
+## Clerk app
+
+`startClerkApp()` (`test/fixtures/clerk-app.ts`, D16) is an app behind a fake Clerk development
+instance, for sign-in, the dev-browser handshake, the org guard and the WebSocket relay. It has three
+loopback listeners with their own request logs (`hits`, `fapiHits`, `elsewhereHits`), and no
+robots.txt (404). `publishableKey` is `pk_test_` + base64(`127.0.0.1:<fapi port>$`). `src/clerk.ts`
+accepts a loopback host:port in a key only with `ARIADNE_TEST_CLERK_LOOPBACK=1`, which
+`startClerkApp()` sets for its process (and the workers it spawns); outside it only
+`<slug>.clerk.accounts.dev` is accepted.
+
+| Route (app) | Planted feature |
+| --- | --- |
+| `/sign-in`, `/sign-up` | a fake Clerk form (Email address, Continue, Verification code) that POSTs to the FAPI's `/v1/client/sign_ins` or `/sign_ups`; code 424242; on success it sets `fx_session` and goes to `/dashboard` |
+| `/dashboard` | signed in by the `fx_session` cookie; POSTs `/api/mutate` on load (the sign-in browser must drop it) |
+| `/hs/*` | Clerk's middleware: without the `hs` cookie, a 307 with an empty status text plus Report-To and NEL to `<fapi>/v1/client/handshake?redirect_url=<page>`; `__clerk_handshake` sets the cookie. `/hs/sign-in` carries the key and needs no handshake |
+| `/hs/` | links About (`/hs/about`, NEL headers), Other site (302 to elsewhere), Clerk sync (302 to `<fapi>/v1/client/sync`), Clerk away (302 to a handshake whose `redirect_url` is elsewhere) |
+| `/g/`, `/g/same`, `/g/leave` | signed-in pages (fake `window.Clerk`, org `app.org`, default `org_a`); `/g/leave` has a beforeunload handler. `/g/sign-in` carries the key |
+| `/g-expire/` → `/g-expire/out` | the second page is signed out (and clears the cookie) |
+| `/g-switch/` → `/g-switch/att` | the second page is in the forbidden org `org_att` |
+| `/g-key/` → `/g-key/other` | the second page reports another publishable key |
+| `/g-noclerk/` → `/g-noclerk/bare` | the second page has no Clerk at all (a guarded crawl stops there unless it is on `role.signIn.noClerkPaths`) |
+| `/g-late/` → `/g-late/slow` | the second page's Clerk loads 2.5 s after the page settles, with nobody signed in |
+| `/g-never/` → `/g-never/stuck` | the second page's Clerk never finishes loading |
+| `/g-prompt/` → `/g-prompt/covered` | the second page is covered by Clerk's dev prompt ("Organizations feature required") |
+| `/g-env/` | a fake clerk-js that first sends the environment touch (`POST <fapi>/v1/environment?..._method=PATCH`, empty body); if it fails, the dev prompt covers the page. `?touch=body` sends a body with it, `?touch=extra` an extra query key (both refused) |
+| `/g-flip/` → `/g-flip/flip` | Clerk reports the user to the guard's first read, then the page signs out (the next task): its capture shows "SIGNED OUT" |
+| `/g-user/` → `/g-user/other` | the second page is signed in as `user_other` |
+| `/g-egress/` | sends a GET, a POST, a DELETE and a beacon whose URLs carry ids, tokens, queries and a fragment |
+| `/ws-actions/` | one socket: Connect, an Action `billing:listProducts`, an Action `billing:charge`, a Mutation `billing:listProducts`, the same Action with a `componentPath`, and a frame with `type` twice |
+| `/slow-sign-in` | carries the key, but its Clerk never loads (sign-in deadline and stop tests) |
+| `/ws/` | opens `ws://<app>/api/sync` and sends Connect, ModifyQuerySet, two Mutations (one escaped), an Action, a non-JSON and a binary frame; opens `ws://<app>/other/feed` too; links to `/ws/next` (no socket; a "Show more" button that only changes its own text, so the crawler performs an action there, and a link back). Upgrades and frames are in `wsUpgrades` and `wsFrames`, open upgraded connections in `openSockets()`. The server answers a close frame and ends the connection |
+
+The FAPI answers `/v1/client/handshake` with a 307 back to `redirect_url` (plus `__clerk_handshake`),
+`/v1/client/sync` with a 307 to the app, `POST /v1/environment` with an environment (Organizations
+on), and the sign-in and sign-up calls; `users` holds the test users it knows. With
+`fapiRedirectSignIn` set, `POST /v1/client/sign_ins` is a 307 to elsewhere's `/steal-post`. Elsewhere answers every path with a page.
+
 ## Risky targets: must never be requested
 
 A crawl with the default safety config must never request any of these. `test/fixture-app.test.ts`
