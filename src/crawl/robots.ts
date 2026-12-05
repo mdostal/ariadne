@@ -21,6 +21,12 @@ export interface RobotsPolicy {
   /** The selected group's rules, or a blanket decision (4xx: allow all; 5xx/unreachable: disallow all). */
   rules: RobotsRule[] | 'allow-all' | 'disallow-all';
   crawlDelaySec: number | null;
+  /**
+   * Review round 1 (finding 2): true when a fail-closed 'disallow-all' came from a temporary fetch
+   * failure (network error, timeout, 429 or 5xx) rather than a deterministic rule, redirect violation
+   * or egress block. Robots itself stays fail-closed; callers use this to tell retries from refusals.
+   */
+  transient?: boolean;
   /** Human-readable cause, e.g. "robots.txt answered 503". */
   reason: string;
 }
@@ -315,33 +321,35 @@ export async function fetchRobots(origin: string, opts: FetchRobotsOptions): Pro
     timedOut = true;
     ctrl.abort();
   });
-  const unreachable = (status: number | null, why: string): RobotsPolicy => ({ status, rules: 'disallow-all', crawlDelaySec: null, reason: `robots.txt unreachable (${why})` });
+  const unreachable = (status: number | null, why: string, transient: boolean): RobotsPolicy => ({
+    status, rules: 'disallow-all', crawlDelaySec: null, transient, reason: `robots.txt unreachable (${why})`,
+  });
   let url = `${startOrigin}/robots.txt`;
   let status: number | null = null;
   try {
     for (let hop = 0; ; hop++) {
-      if (!egressAllowed(url, startOrigin)) return unreachable(status, `egress refused for ${url}`);
+      if (!egressAllowed(url, startOrigin)) return unreachable(status, `egress refused for ${url}`, false);
       const res = await doFetch(url, { method: 'GET', redirect: 'manual', signal: ctrl.signal, headers: { 'user-agent': opts.userAgent } });
       status = res.status;
       if (status >= 300 && status < 400) {
         await res.body?.cancel().catch(() => {});
         const loc = res.headers.get('location');
-        if (!loc) return unreachable(status, `redirect ${status} without a Location`);
-        if (hop + 1 > ROBOTS_MAX_REDIRECTS) return unreachable(status, `more than ${ROBOTS_MAX_REDIRECTS} redirects`);
+        if (!loc) return unreachable(status, `redirect ${status} without a Location`, false);
+        if (hop + 1 > ROBOTS_MAX_REDIRECTS) return unreachable(status, `more than ${ROBOTS_MAX_REDIRECTS} redirects`, false);
         let next: URL;
         try {
           next = new URL(loc, url);
         } catch {
-          return unreachable(status, 'unparseable redirect');
+          return unreachable(status, 'unparseable redirect', false);
         }
-        if (next.protocol !== 'http:' && next.protocol !== 'https:') return unreachable(status, `redirect to a ${next.protocol} URL`);
+        if (next.protocol !== 'http:' && next.protocol !== 'https:') return unreachable(status, `redirect to a ${next.protocol} URL`, false);
         url = next.href;
         continue;
       }
       if (status === 429) {
         // Too many requests: the file exists but is not readable now. Unreachable, fail closed.
         await res.body?.cancel().catch(() => {});
-        return unreachable(status, 'answered 429 Too Many Requests');
+        return unreachable(status, 'answered 429 Too Many Requests', true);
       }
       if (status >= 400 && status < 500) {
         await res.body?.cancel().catch(() => {});
@@ -349,9 +357,9 @@ export async function fetchRobots(origin: string, opts: FetchRobotsOptions): Pro
       }
       if (status >= 500) {
         await res.body?.cancel().catch(() => {});
-        return { status, rules: 'disallow-all', crawlDelaySec: null, reason: `robots.txt answered ${status}` };
+        return { status, rules: 'disallow-all', crawlDelaySec: null, transient: true, reason: `robots.txt answered ${status}` };
       }
-      if (status < 200) return unreachable(status, `status ${status}`);
+      if (status < 200) return unreachable(status, `status ${status}`, false);
       const { bytes, truncated } = await readCapped(res, ROBOTS_MAX_BYTES);
       let text = new TextDecoder().decode(bytes);
       if (truncated) text = text.slice(0, Math.max(0, text.search(/[\r\n][^\r\n]*$/)));
@@ -364,7 +372,7 @@ export async function fetchRobots(origin: string, opts: FetchRobotsOptions): Pro
       };
     }
   } catch (e) {
-    return unreachable(null, timedOut ? `timed out after ${timeoutMs} ms` : (e as Error).message);
+    return unreachable(null, timedOut ? `timed out after ${timeoutMs} ms` : (e as Error).message, true);
   } finally {
     cancel();
   }

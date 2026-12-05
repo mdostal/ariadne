@@ -184,7 +184,7 @@ test('a sign-in refused fails the job at once with the reason; one that fails ot
     const s = loadJobIn(home, id)!;
     assert.equal(s.state, 'failed');
     assert.equal(s.error?.code, 'sign-in-failed');
-    assert.match(s.error?.message ?? '', /^sign-in before the chunk failed \d+ times in a row since .*, so no chunk ran\. Last: page\.waitForURL: Timeout 60000ms exceeded$/);
+    assert.match(s.error?.message ?? '', /^sign-in before the chunk failed \d+ times in a row since .*, so the next chunk did not run\. Last: page\.waitForURL: Timeout 60000ms exceeded$/);
   }
 });
 

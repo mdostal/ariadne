@@ -12,16 +12,21 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { Browser } from 'playwright';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import type { CrawlConfig } from '../src/config.ts';
+import { signInTestUser } from '../src/auth.ts';
+import { buildConfig, type CrawlConfig } from '../src/config.ts';
 import type { CrawlOptions, CrawlResult } from '../src/crawler.ts';
 import { AuthRefused, ClerkKeyUnreachable } from '../src/clerk.ts';
-import { ProbeRefusedError } from '../src/crawl/probe-browser.ts';
-import { listQueue, runWorker, waitingText, type WorkerOptions } from '../src/crawl/queue.ts';
+import { openProbePage, ProbeRefusedError } from '../src/crawl/probe-browser.ts';
+import { listQueue, runWorker, signInRefused, waitingText, type WorkerOptions } from '../src/crawl/queue.ts';
 import { entryLine, queueAdd } from '../src/cli/queue.ts';
-import { jobLogPath, type JobStatus } from '../src/jobs.ts';
+import { cancelJob, jobLogPath, type JobStatus } from '../src/jobs.ts';
+import { ERROR_TEXT, waitingMessage } from '../ui/lib/job-messages.ts';
 import { acquireLockHandle } from '../src/lock.ts';
 import type { Graph } from '../src/model.ts';
 import { loadJobIn } from '../src/read/queue.ts';
@@ -52,17 +57,18 @@ function tmp(name: string): string {
 interface Setup { home: string; out: string; cfg: string; state: string }
 
 /** A fresh ARIADNE_HOME, a runs root and a config file (signed in when `signIn` is given). */
-function setup(o: { signIn?: Record<string, unknown>; queue?: Record<string, unknown> } = {}): Setup {
+function setup(o: { startUrl?: string; signIn?: Record<string, unknown>; queue?: Record<string, unknown>; politeness?: Record<string, unknown> } = {}): Setup {
   const home = tmp('home');
   process.env.ARIADNE_HOME = home;
   const out = tmp('runs');
   const cfg = join(tmp('cfg'), 'fake.json');
+  const startUrl = o.startUrl ?? START;
   writeFileSync(cfg, JSON.stringify({
     target: 'fake',
-    startUrl: START,
+    startUrl,
     outDir: out,
-    ...(o.signIn ? { role: { name: 'trial', storageState: '$ARIADNE_HOME/auth/trial.json', signIn: { email: 'ariadne-trial+clerk_test@flayr.social', allowedOrigins: [new URL(START).origin], maxAgeSec: 3600, ...o.signIn } } } : {}),
-    politeness: { actionDelayMs: 250, settleTimeoutMs: 800, navigationTimeoutMs: 10_000, maxLoadAvg: 0, loadWaitSec: 1 },
+    ...(o.signIn ? { role: { name: 'trial', storageState: '$ARIADNE_HOME/auth/trial.json', signIn: { email: 'ariadne-trial+clerk_test@flayr.social', allowedOrigins: [new URL(startUrl).origin], maxAgeSec: 3600, ...o.signIn } } } : {}),
+    politeness: { actionDelayMs: 250, settleTimeoutMs: 800, navigationTimeoutMs: 10_000, maxLoadAvg: 0, loadWaitSec: 1, ...o.politeness },
     screenshots: false,
     queue: { minFreeBytes: 1024 * 1024, ...o.queue },
   }));
@@ -82,7 +88,7 @@ function writeSession(path: string): void {
 }
 
 /** One chunk of the fake crawl: how its session ends. */
-interface Chunk { stopReason?: string }
+interface Chunk { stopReason?: string; addStates?: number; startedAtOffsetMs?: number }
 const CHUNK_END = 'chunk states 1 reached';
 
 interface Rec { events: string[]; lines: string[]; crawls: number }
@@ -102,12 +108,14 @@ function fakeCrawl(rec: Rec, plan: (n: number) => Chunk = () => ({})) {
     const runDir = o.resumeDir ?? join(root, `fake-${process.pid}-${Date.now()}-${n}`);
     mkdirSync(runDir, { recursive: true });
     const before = o.resumeDir && existsSync(join(runDir, 'states.json')) ? Number(readFileSync(join(runDir, 'states.json'), 'utf8')) : 0;
-    const states = Array.from({ length: before + 1 }, (_, i) => ({ id: `${i}`.padStart(16, '0'), route: `/g/${i}`, url: `${START}${i}`, screenshot: null }));
+    const addCount = c.addStates ?? 1;
+    const states = Array.from({ length: before + addCount }, (_, i) => ({ id: `${i}`.padStart(16, '0'), route: `/g/${i}`, url: `${o.config.startUrl}${i}`, screenshot: null }));
     writeFileSync(join(runDir, 'states.json'), String(states.length));
     const stopReason = c.stopReason ?? CHUNK_END;
     const snapshot = { id: basename(runDir), status: 'interrupted', stopReason, stats: { checkpointSec: 0, elapsedSec: 1, pageTimeouts: 0 } };
     const graph = { snapshot, states, edges: [] } as unknown as Graph;
-    writeFileSync(join(runDir, 'checkpoint.json'), JSON.stringify({ checkpointVersion: 2, mode: 'full', phase: null, graph, chunk: { completed: 0, startedAt: new Date(Date.now() - 1000).toISOString(), usage: { timeSec: 1 } }, frontier: { entries: [], nextSeq: 1, seenRouteTemplates: [] } }));
+    const startedAt = new Date(Date.now() - (c.startedAtOffsetMs ?? 1000)).toISOString();
+    writeFileSync(join(runDir, 'checkpoint.json'), JSON.stringify({ checkpointVersion: 2, mode: 'full', phase: null, graph, chunk: { completed: 0, startedAt, usage: { timeSec: 1 } }, frontier: { entries: [], nextSeq: 1, seenRouteTemplates: [] } }));
     return { graph, runDir };
   };
 }
@@ -349,7 +357,7 @@ test('review B-2: the renewal of an old session is retried the same way; failing
     const s = job(home, id);
     assert.equal(s.state, 'failed');
     assert.equal(s.error?.code, 'sign-in-failed', 'its own code (review F3)');
-    assert.match(s.error?.message ?? '', /^sign-in before the chunk failed \d+ times in a row since .*queue\.appVersionUnknownLimitSec is 1\), so no chunk ran\. Last: page\.goto: net::ERR_CONNECTION_REFUSED$/);
+    assert.match(s.error?.message ?? '', /^sign-in before the chunk failed \d+ times in a row since .*queue\.appVersionUnknownLimitSec is 1\), so the next chunk did not run\. Last: page\.goto: net::ERR_CONNECTION_REFUSED$/);
   }
   for (const err of [new AuthRefused('sign-in refused: Clerk key pk_live_… is not a development instance'), Object.assign(new Error('user is not a test user'), { refused: true })]) {
     const { home, cfg } = setup({ signIn: {} });
@@ -412,4 +420,403 @@ test('review B-4: when the queue\'s own sign-in timeout fires, the sign-in gets 
     if (child.exitCode === null && child.signalCode === null) reap();
     process.removeListener('exit', reap);
   }
+});
+
+// ---------- Review round 1 regressions (findings 1–5) ----------
+
+async function startRobotsServer(): Promise<{
+  base: string;
+  state: { robots: '503' | 'disallow' | 'allow'; signInHits: number };
+  close(): Promise<void>;
+}> {
+  const pk = 'pk_test_' + Buffer.from('fake-app.clerk.accounts.dev$').toString('base64');
+  const state = { robots: '503' as '503' | 'disallow' | 'allow', signInHits: 0 };
+  const server: Server = createServer((req, res) => {
+    const path = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+    if (path === '/robots.txt') {
+      if (state.robots === '503') {
+        res.writeHead(503, { 'content-type': 'text/plain' });
+        res.end('Service Unavailable');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end(state.robots === 'disallow' ? 'User-agent: *\nDisallow: /\n' : 'User-agent: *\nAllow: /\n');
+      return;
+    }
+    if (path === '/g/sign-in') {
+      state.signInHits++;
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><script data-clerk-publishable-key="${pk}"></script>`);
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><h1>ok</h1>');
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  const { port } = server.address() as AddressInfo;
+  return {
+    base: `http://127.0.0.1:${port}`,
+    state,
+    close: () => new Promise<void>((r) => server.close(() => r())),
+  };
+}
+
+test('review round 1, finding 1: a load-only cycle with --max-chunks 1 does not consume the chunk and re-queues until a real chunk runs', async () => {
+  {
+    const { home, cfg } = setup({ politeness: { maxLoadAvg: 1 } });
+    const id = await add(cfg, ['--max-chunks', '1']);
+    const rec = newRec();
+    // Cycle 0: zero progress, paused for ~119 s of a 120 s session -> load-only cycle.
+    await runWorker(workerOpts(rec, { maxCycles: 1, load: () => 0 }, () => ({ addStates: 0, startedAtOffsetMs: 120_000, stopReason: 'session limit 120s reached' })));
+    const mid = job(home, id);
+    assert.equal(mid.state, 'queued', `load-only cycle must not finish done: ${JSON.stringify(mid)}`);
+    assert.equal(mid.chunksRun, 0, 'load-only cycle refunded its chunk');
+    assert.equal(mid.waitingFor?.reason, 'load');
+    assert.equal(mid.backoff?.loadWaits, 1);
+    // Cycle 1: host is quiet and the real chunk adds 1 state -> now finishes done with 1 chunk.
+    await runWorker(workerOpts(rec, { load: () => 0 }, () => ({ addStates: 1 })));
+    const fin = job(home, id);
+    assert.equal(fin.state, 'done', JSON.stringify(fin.error));
+    assert.equal(fin.exitCode, 0);
+    assert.equal(fin.chunksRun, 1);
+    assert.equal(rec.crawls, 2);
+  }
+  {
+    // Negative control: a non-load 0-progress cycle with --max-chunks 1 still consumes its 1 chunk.
+    const { home, cfg } = setup({ politeness: { maxLoadAvg: 100 } });
+    const id = await add(cfg, ['--max-chunks', '1']);
+    const rec = newRec();
+    await runWorker(workerOpts(rec, { load: () => 0 }, () => ({ addStates: 0, startedAtOffsetMs: 1000, stopReason: 'session limit 120s reached' })));
+    const fin = job(home, id);
+    assert.equal(fin.state, 'done');
+    assert.equal(fin.chunksRun, 1);
+  }
+});
+
+test('review round 1, finding 2: robots.txt 503 retries fail-closed in real sign-in (not invalid-config); Disallow refuses at once; auth wrapper keeps deterministic ProbeRefusedError', async () => {
+  const srv = await startRobotsServer();
+  try {
+    // 1. robots.txt 503 -> fail-closed (0 hits to /g/sign-in) and retried until sign-in-failed (not invalid-config).
+    srv.state.robots = '503';
+    srv.state.signInHits = 0;
+    {
+      const { home, cfg } = setup({
+        startUrl: `${srv.base}/g/`,
+        signIn: { signInPath: '/g/sign-in', allowedOrigins: [srv.base], totalTimeoutMs: 5_000 },
+        queue: { appVersionUnknownLimitSec: 1 },
+      });
+      const id = await add(cfg);
+      const rec = newRec();
+      await runWorker(workerOpts(rec, {
+        stallBackoffMs: 100,
+        signIn: (c, o) => signInTestUser(c, o),
+      }));
+      assert.equal(srv.state.signInHits, 0, 'robots.txt 503 stays fail-closed: zero requests to /g/sign-in');
+      const s = job(home, id);
+      assert.equal(s.state, 'failed');
+      assert.equal(s.error?.code, 'sign-in-failed', JSON.stringify(s.error));
+      assert.ok((s.backoff?.signInWaits ?? 0) >= 2, `retried on 503: ${JSON.stringify(s.backoff)}`);
+      assert.ok(!rec.events.includes('crawl'));
+    }
+
+    // 2. robots.txt 200 Disallow: / -> fail-closed and immediate invalid-config refusal (no retry).
+    srv.state.robots = 'disallow';
+    srv.state.signInHits = 0;
+    {
+      const { home, cfg } = setup({
+        startUrl: `${srv.base}/g/`,
+        signIn: { signInPath: '/g/sign-in', allowedOrigins: [srv.base], totalTimeoutMs: 5_000 },
+        queue: { appVersionUnknownLimitSec: 5 },
+      });
+      const id = await add(cfg);
+      const rec = newRec();
+      await runWorker(workerOpts(rec, {
+        stallBackoffMs: 100,
+        signIn: (c, o) => signInTestUser(c, o),
+      }));
+      assert.equal(srv.state.signInHits, 0, 'robots.txt Disallow stays fail-closed');
+      const s = job(home, id);
+      assert.equal(s.state, 'failed');
+      assert.equal(s.error?.code, 'invalid-config', JSON.stringify(s.error));
+      assert.equal(s.cycle, 0, 'refused on the first cycle with no retries');
+    }
+
+    // 3. After discovery succeeds, deterministic ProbeRefusedError inside signInTestUser stays refused: true -> invalid-config.
+    srv.state.robots = 'allow';
+    for (const kind of ['robots', 'origin', 'blocked'] as const) {
+      const { home, cfg } = setup({
+        startUrl: `${srv.base}/g/`,
+        signIn: { signInPath: '/g/sign-in', allowedOrigins: [srv.base], totalTimeoutMs: 5_000 },
+      });
+      const id = await add(cfg);
+      const rec = newRec();
+      let wrappedErr: unknown = null;
+      let probeCalled = 0;
+      await runWorker(workerOpts(rec, {
+        stallBackoffMs: 100,
+        signIn: async (c, o) => {
+          try {
+            return await signInTestUser(c, {
+              ...o,
+              openProbe: async () => { probeCalled++; throw new ProbeRefusedError(kind, `${srv.base}/g/sign-in`, `deterministic ${kind} refusal`); },
+            });
+          } catch (e) {
+            wrappedErr = e;
+            throw e;
+          }
+        },
+      }));
+      assert.equal(probeCalled, 1, `openProbe was reached for ${kind}`);
+      assert.equal(signInRefused(wrappedErr), true, `signInTestUser wrapper preserves ${kind} refusal`);
+      const s = job(home, id);
+      assert.equal(s.state, 'failed');
+      assert.equal(s.error?.code, 'invalid-config', JSON.stringify(s.error));
+      assert.equal(s.cycle, 0);
+    }
+
+    // 4. After discovery succeeds, transient ProbeRefusedError('unreachable') stays retryable -> sign-in-failed.
+    {
+      const { home, cfg } = setup({
+        startUrl: `${srv.base}/g/`,
+        signIn: { signInPath: '/g/sign-in', allowedOrigins: [srv.base], totalTimeoutMs: 5_000 },
+        queue: { appVersionUnknownLimitSec: 1 },
+      });
+      const id = await add(cfg);
+      const rec = newRec();
+      let wrappedErr: unknown = null;
+      await runWorker(workerOpts(rec, {
+        stallBackoffMs: 100,
+        signIn: async (c, o) => {
+          try {
+            return await signInTestUser(c, {
+              ...o,
+              openProbe: async () => { throw new ProbeRefusedError('unreachable', `${srv.base}/g/sign-in`, 'robots.txt answered 503'); },
+            });
+          } catch (e) {
+            wrappedErr = e;
+            throw e;
+          }
+        },
+      }));
+      assert.equal(signInRefused(wrappedErr), false, 'unreachable ProbeRefusedError stays retryable');
+      const s = job(home, id);
+      assert.equal(s.state, 'failed');
+      assert.equal(s.error?.code, 'sign-in-failed', JSON.stringify(s.error));
+      assert.ok((s.backoff?.signInWaits ?? 0) >= 2);
+    }
+  } finally {
+    await srv.close();
+  }
+});
+
+test('review round 1, finding 3: cancel sentinel during sign-in (default 5 s heartbeat), right after sign-in, and before finalize always ends cancelled', async () => {
+  // Cancellation after acquiring the crawl lock and before the first sign-in.
+  {
+    const { home, cfg } = setup({ signIn: {} });
+    const id = await add(cfg);
+    const rec = newRec();
+    await runWorker(workerOpts(rec, {
+      log: (line) => {
+        if (line === `job ${id}: cycle 0`) cancelJob(job(home, id));
+      },
+      signIn: okSignIn(rec),
+    }));
+    assert.deepEqual(rec.events, []);
+    assert.equal(job(home, id).state, 'cancelled');
+  }
+
+  // Cancel written 50 ms into a slow sign-in while heartbeatMs stays at its 5000 ms default.
+  {
+    const { home, cfg } = setup({ signIn: {} });
+    const id = await add(cfg);
+    const rec = newRec();
+    let abortedAfterMs = -1;
+    await runWorker(workerOpts(rec, {
+      signIn: async (_c, o) => {
+        rec.events.push('sign-in');
+        const t0 = Date.now();
+        const cancelTimer = setTimeout(() => { cancelJob(job(home, id)); }, 50);
+        try {
+          await new Promise<void>((resolve) => {
+            const slow = setTimeout(resolve, 350);
+            const onAbort = (): void => {
+              clearTimeout(slow);
+              abortedAfterMs = Date.now() - t0;
+              resolve();
+            };
+            if (o.signal?.aborted) onAbort();
+            else o.signal?.addEventListener('abort', onAbort, { once: true });
+          });
+        } finally {
+          clearTimeout(cancelTimer);
+        }
+        return { storageState: _c.role.storageState, created: false };
+      },
+    }));
+    assert.ok(abortedAfterMs >= 0 && abortedAfterMs < 2_000, `sign-in poll observed cancel sentinel before 5 s heartbeat (abortedAfterMs=${abortedAfterMs})`);
+    assert.deepEqual(rec.events, ['sign-in'], `no version probe or crawl after cancel: ${rec.events.join(' ')}`);
+    const s = job(home, id);
+    assert.equal(s.state, 'cancelled', JSON.stringify(s));
+    assert.equal(s.error?.code, 'cancelled');
+    assert.equal(s.cancelRequested, true);
+    assert.equal(s.waitingFor ?? null, null);
+  }
+
+  // 2. Cancel arrives right as a fast sign-in completes (before the 250 ms poll ticks).
+  {
+    const { home, cfg } = setup({ signIn: {} });
+    const id = await add(cfg);
+    const rec = newRec();
+    await runWorker(workerOpts(rec, {
+      signIn: async (c) => {
+        rec.events.push('sign-in');
+        await new Promise((r) => setTimeout(r, 40));
+        cancelJob(job(home, id));
+        writeSession(c.role.storageState!);
+        return { storageState: c.role.storageState, created: false };
+      },
+    }));
+    assert.deepEqual(rec.events, ['sign-in'], `post-sign-in recheck prevented probe and crawl: ${rec.events.join(' ')}`);
+    const s = job(home, id);
+    assert.equal(s.state, 'cancelled', JSON.stringify(s));
+    assert.equal(s.cancelRequested, true);
+    assert.ok(s.signInUnused, 'the sign-in that completed is still remembered as unused');
+  }
+
+  // 3. Cancel arrives right before a crawl cycle finalizes -> ends cancelled, never done with cancelRequested: true.
+  {
+    const { home, cfg } = setup();
+    const id = await add(cfg, ['--max-chunks', '1']);
+    const rec = newRec();
+    await runWorker(workerOpts(rec, {
+      acquire: (path, info) => {
+        const lock = acquireLockHandle(path, info);
+        return { path: lock.path, release: () => {
+          lock.release();
+          cancelJob(job(home, id));
+        } };
+      },
+    }));
+    const s = job(home, id);
+    assert.equal(s.state, 'cancelled', `must end cancelled, not done: ${JSON.stringify(s)}`);
+    assert.equal(s.cancelRequested, true);
+  }
+});
+
+test('review round 1, finding 4: openProbePage awaits one teardown promise across launch and close; signInTestUser keeps the crawl lock until teardown completes', async () => {
+  // 1. Abort while browser launch is in flight: openProbePage awaits both launch resolution and the
+  //    single close() promise (second close in catch awaits the first rather than skipping it).
+  {
+    const { cfg: cfgPath } = setup();
+    const cfg = buildConfig(JSON.parse(readFileSync(cfgPath, 'utf8')));
+    const ac = new AbortController();
+    let resolveLaunch!: (b: Browser) => void;
+    const launchPromise = new Promise<Browser>((r) => { resolveLaunch = r; });
+    let closeCalls = 0;
+    let closeDone = false;
+    const fakeBrowser = {
+      isConnected: () => !closeDone,
+      newBrowserCDPSession: async () => { throw new Error('closed'); },
+      close: async () => {
+        closeCalls++;
+        await new Promise((r) => setTimeout(r, 150));
+        closeDone = true;
+      },
+    } as unknown as Browser;
+
+    let started!: () => void;
+    const launchStarted = new Promise<void>((resolve) => { started = resolve; });
+    const opening = openProbePage(cfg, {
+      url: START,
+      viewport: { width: 1280, height: 800 },
+      signal: ac.signal,
+      handleSignals: false,
+      launch: () => { started(); return launchPromise; },
+    });
+    await launchStarted;
+    ac.abort();
+    resolveLaunch(fakeBrowser);
+    await assert.rejects(opening);
+    assert.equal(closeDone, true, 'openProbePage did not settle until browser.close() finished');
+    assert.equal(closeCalls, 1, 'second close() awaited the single teardown promise instead of double-closing or skipping');
+  }
+
+  // 2. signInTestUser awaits openProbe teardown before returning, so runWorker holds the crawl lock throughout.
+  const srv = await startRobotsServer();
+  srv.state.robots = 'allow';
+  try {
+    const { cfg } = setup({
+      startUrl: `${srv.base}/g/`,
+      signIn: { signInPath: '/g/sign-in', allowedOrigins: [srv.base], totalTimeoutMs: 750 },
+    });
+    await add(cfg);
+    const rec = newRec();
+    let teardownDone = false;
+    let lockDuringTeardown: boolean | null = null;
+    await runWorker(workerOpts(rec, {
+      maxCycles: 1,
+      signInMarginMs: 50,
+      signInCleanupWaitMs: 25,
+      signIn: (c, o) => signInTestUser(c, {
+        ...o,
+        openProbe: async (_pc, po) => {
+          await new Promise<void>((resolve) => {
+            if (po.signal?.aborted) resolve();
+            else po.signal?.addEventListener('abort', () => resolve(), { once: true });
+          });
+          // Simulate slow browser close after abort; lock must remain held until this completes.
+          await new Promise((r) => setTimeout(r, 250));
+          lockDuringTeardown = existsSync(LOCK);
+          teardownDone = true;
+          throw new Error('aborted during open');
+        },
+      }),
+    }));
+    assert.equal(teardownDone, true, 'signInTestUser waited for openProbe teardown');
+    assert.equal(lockDuringTeardown, true, 'crawl lock stayed held while teardown ran');
+    assert.equal(existsSync(LOCK), false, 'crawl lock released after teardown');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('review round 1, finding 5: sign-in-failed message says the next chunk did not run; legacy backoff.waitingFor falls back in UI and CLI', () => {
+  assert.doesNotMatch(ERROR_TEXT['sign-in-failed'].message, /Nothing was crawled/i);
+  assert.match(ERROR_TEXT['sign-in-failed'].message, /the next chunk did not run/);
+
+  assert.equal(waitingMessage(null, 'waiting for app version (since 2026-01-01T00:00:00Z)'), 'waiting for app version (since 2026-01-01T00:00:00Z).');
+  assert.equal(waitingMessage(null, 'already punctuated.'), 'already punctuated.');
+  assert.equal(waitingMessage(null, null), null);
+  const structured = waitingMessage({ reason: 'sign-in', since: '2026-01-01T00:00:00Z', member: 'desktop', notBefore: '2026-01-01T00:05:00Z' }, 'legacy text');
+  assert.match(structured ?? '', /^Waiting to sign in again/);
+
+  const baseStatus: JobStatus = {
+    id: '20261205T000000Z-abcd',
+    kind: 'crawl-set-chunk',
+    state: 'queued',
+    queuedAt: '2026-12-05T00:00:00Z',
+    startedAt: null,
+    finishedAt: null,
+    heartbeatAt: null,
+    pid: null,
+    cycle: 1,
+    chunksRun: 1,
+    cancelRequested: false,
+    member: null,
+    lastRunDir: null,
+    checkpointSec: null,
+    progress: null,
+    error: null,
+    exitCode: null,
+    backoff: { stalls: 0, notBefore: '2026-12-05T00:05:00Z', waitingFor: 'waiting for host load (legacy)' },
+  };
+  const legacyLine = entryLine({ status: baseStatus, job: null, problem: null });
+  assert.match(legacyLine, /waiting for host load \(legacy\)/);
+  const structuredLine = entryLine({
+    status: { ...baseStatus, waitingFor: { reason: 'sign-in', since: '2026-12-05T00:00:00Z', member: 'desktop', notBefore: '2026-12-05T00:05:00Z' } },
+    job: null,
+    problem: null,
+  });
+  assert.match(structuredLine, /waiting to sign in again/);
+  assert.doesNotMatch(structuredLine, /legacy/);
 });

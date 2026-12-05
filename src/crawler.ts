@@ -32,8 +32,9 @@ import {
   CAPTURE_TIMEOUT_MS, CaptureStepError, captureState, dropStateImages, screenshotKind, VIEWPORT_SHOT_NOTE_PREFIX, FALLBACK_SHOT_TIMEOUT_MS, cssRejectedByBrowser, DocumentReloadedError, SCREENS_DIR, typedField, type TypedField,
 } from './crawl/screenshot.ts';
 import {
-  GUARD_BINDING, guardScript, newTunnelSecret, proxyArgs, responsePhrase, startBlackhole, startTunnel, TUNNEL_USER, tunnelOrigins, withoutUnroutedHeaders, type LocalProxy,
+  GUARD_BINDING, guardScript, nonHtmlDocumentType, newTunnelSecret, proxyArgs, responsePhrase, startBlackhole, startTunnel, TUNNEL_USER, tunnelOrigins, withoutUnroutedHeaders, type LocalProxy,
 } from './crawl/unrouted.ts';
+export { documentType } from './crawl/unrouted.ts';
 import { frameLabel, RelayRegistry, relaySocket, wsGuard } from './crawl/ws-relay.ts';
 import { pathPattern, requestKey, Tally } from './crawl/egress-log.ts';
 import {
@@ -424,16 +425,6 @@ export class RobotsBlockedError extends Error {
   constructor(readonly url: string, readonly reason: string) {
     super(`robots.txt disallows ${url} (${reason})`);
   }
-}
-
-/** F11: the Content-Types of a document that is a page of the app; anything else is not. */
-const HTML_TYPES = new Set(['text/html', 'application/xhtml+xml']);
-
-/** F11: a response's media type (Content-Type before any `;`, trimmed, lower case), or null when it has none. */
-export function documentType(headers: { name: string; value: string }[]): string | null {
-  const v = headers.find((h) => h.name.toLowerCase() === 'content-type')?.value;
-  const type = (v ?? '').split(';')[0].trim().toLowerCase();
-  return type === '' ? null : type;
 }
 
 /** F11: the note of an edge whose action led to a document that is not HTML: `non-html: <type> <path>`. */
@@ -2107,10 +2098,10 @@ export class Crawler {
       // hop (3xx with a Location, handled above) is not judged; neither is a response without a
       // Content-Type (the browser sniffs it: it may be a page, so the guard judges it as one).
       const isHop = status >= 300 && status < 400 && loc !== undefined;
-      const type = documentType(e.responseHeaders ?? []);
-      if (!isHop && mainFrameId !== undefined && e.frameId === mainFrameId && type !== null && !HTML_TYPES.has(type)) {
-        this.nonHtmlNavs.push({ url: e.request.url, type });
-        this.log(`  ~ ${redactSecrets(e.request.url)} is not an HTML document (${type}): not loaded`);
+      const nonHtmlType = nonHtmlDocumentType(e.responseHeaders ?? []);
+      if (!isHop && mainFrameId !== undefined && e.frameId === mainFrameId && nonHtmlType !== null) {
+        this.nonHtmlNavs.push({ url: e.request.url, type: nonHtmlType });
+        this.log(`  ~ ${redactSecrets(e.request.url)} is not an HTML document (${nonHtmlType}): not loaded`);
         await fail();
         return;
       }

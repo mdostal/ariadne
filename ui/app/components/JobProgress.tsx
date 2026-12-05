@@ -153,7 +153,7 @@ export function JobProgress({ job, size = "full", cancelling = false, cancelErro
   let actions: JobAction[] = [];
   switch (view) {
     case "queued":
-      message = waitingMessage(job.waitingFor) ?? STATE_TEXT.queued.message;
+      message = waitingMessage(job.waitingFor, job.backoff?.waitingFor) ?? STATE_TEXT.queued.message;
       break;
     case "running":
       // The full size shows the phase in its facts line; the inline size has no facts line.

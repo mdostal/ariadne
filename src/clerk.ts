@@ -295,11 +295,19 @@ export interface ClerkDevInstance {
   keyUrl: string;
 }
 
+/**
+ * Why discoverClerkDevInstance must not request a URL (null allows it). A plain string or
+ * `transient: false` is a deterministic refusal (robots Disallow, blockRequestPatterns); `transient: true`
+ * is a temporary fetch failure (e.g. robots.txt 503/429/timeout): still fail-closed (no request sent),
+ * but if no key page answered, discovery throws ClerkKeyUnreachable instead of ClerkKeyError.
+ */
+export type RefuseOutcome = string | { reason: string; transient?: boolean } | null;
+
 export interface DiscoverOptions {
   /** User agent of the request (the crawl's suffix is enough; the page is plain GET HTML). */
   userAgent: string;
   /** Refuses a URL before it is requested (robots.txt, blockRequestPatterns); null allows it. */
-  refuse?: (url: string) => Promise<string | null> | string | null;
+  refuse?: (url: string) => Promise<RefuseOutcome> | RefuseOutcome;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   /** Bodies longer than this are read only this far. */
@@ -329,12 +337,16 @@ export async function discoverClerkDevInstance(origin: string, keyPaths: readonl
   /** Whether any key page answered (a status below 500, not 429): only then is "no key" a refusal. */
   let answered = false;
   let requested = false;
+  /** Whether a URL was withheld only because of a temporary refusal (e.g. robots.txt 503). */
+  let transientRefused = false;
   for (const p of keyPaths) {
     const url = new URL(p, origin).href;
     if (new URL(url).origin !== origin) throw new ClerkKeyError(`safety.clerkDevHandshake.keyPaths: ${p} leaves ${origin}`);
-    const why = await o.refuse?.(url);
-    if (why) {
-      tried.push(`${url} (not requested: ${why})`);
+    const raw = await o.refuse?.(url);
+    const ref = typeof raw === 'string' ? { reason: raw, transient: false } : raw ?? null;
+    if (ref) {
+      if (ref.transient) transientRefused = true;
+      tried.push(`${url} (not requested: ${ref.reason})`);
       continue;
     }
     let html: string;
@@ -364,7 +376,7 @@ export async function discoverClerkDevInstance(origin: string, keyPaths: readonl
     if (!host) throw new ClerkKeyError(`${url}: the Clerk key does not decode to a Frontend API host`);
     return { publishableKey: pk, host, keyUrl: url };
   }
-  if (requested && !answered) throw new ClerkKeyUnreachable(`no Clerk key page answered on ${origin} (tried ${tried.join('; ')})`);
+  if ((requested || transientRefused) && !answered) throw new ClerkKeyUnreachable(`no Clerk key page answered on ${origin} (tried ${tried.join('; ')})`);
   throw new ClerkKeyError(`no Clerk publishable key found on ${origin} (tried ${tried.join('; ') || 'nothing'})`);
 }
 

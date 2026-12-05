@@ -450,7 +450,7 @@ export async function probeAppVersion(
     // startUrlAsRoot: the version is read from the page the crawl's root() will load, redirects included.
     // handleSignals false: this worker owns SIGINT/SIGTERM (giveUp), and closes the probe itself.
     probe = await step('open', () => (opening = openProbePage(cfg, {
-      url: cfg.startUrl, viewport: { width: vp.width, height: vp.height }, startUrlAsRoot: true, log, signal: abandon.signal, handleSignals: false,
+      url: cfg.startUrl, viewport: { width: vp.width, height: vp.height }, startUrlAsRoot: true, requireHtmlDocument: true, log, signal: abandon.signal, handleSignals: false,
     })), stepMs);
     const page = probe;
     // The goto's own waits: robots.txt (its fetch timeout, after a polite pause), the pause before the
@@ -472,7 +472,7 @@ export async function probeAppVersion(
     // browser outlives this call.
     const opened = probe as ProbePage | null;
     if (opened !== null) await opened.close(PROBE_CUT_CLOSE_WAIT_MS);
-    else if (opening !== null) await withTimeout((opening as Promise<ProbePage>).then((p) => p.close(PROBE_CUT_CLOSE_WAIT_MS), () => {}), 3 * PROBE_CUT_CLOSE_WAIT_MS, undefined);
+    else if (opening !== null) await (opening as Promise<ProbePage>).then((p) => p.close(PROBE_CUT_CLOSE_WAIT_MS), () => {});
   }
 }
 
@@ -772,8 +772,15 @@ export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
         updateJob(id, { state: 'running', ...workerIdentity(), startedAt: iso(), heartbeatAt: iso(), finishedAt: null, exitCode: null, error: null, progress: { phase: 'crawl', done: 0, total: null } });
         line(`cycle ${cycle} started (pid ${process.pid})`);
         log(`job ${id}: cycle ${cycle}`);
+        const cur = current;
+        // Review round 1 (finding 3): the active stop check reads the cancel sentinel itself, so the
+        // 250 ms polls and the checks around the sign-in never wait up to HEARTBEAT_MS (5 s) to see it.
+        const activeStopReason = (): StopReason | null => {
+          if (current === cur && cur.reason === null && cancelRequested(id)) stopCurrent('cancel');
+          return cur.reason;
+        };
         const pollCancel = (): void => {
-          if (cancelRequested(id)) stopCurrent('cancel');
+          void activeStopReason();
         };
         pollCancel();
         timer = setInterval(() => {
@@ -785,11 +792,10 @@ export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
           pollCancel();
         }, heartbeatMs);
         timer.unref?.();
-        const cur = current;
         const ctx: QueueContext = {
           lock, home, runsRoot: prepared.runsRoot,
           log: line,
-          shouldStop: () => cur.reason !== null,
+          shouldStop: () => activeStopReason() !== null,
           updateStatus: (p) => {
             updateJob(id, { heartbeatAt: iso(), ...p });
           },
@@ -812,9 +818,9 @@ export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
           loadWaitLimitMs: o.loadWaitLimitMs ?? LOAD_WAIT_LIMIT_MS,
           versionBackoffCapMs: o.versionBackoffCapMs ?? VERSION_BACKOFF_CAP_MS,
           load,
-          stopReason: () => cur.reason,
+          stopReason: () => activeStopReason(),
           deps: o.deps ?? {},
-          detectAppVersion: o.detectAppVersion ?? ((cfg, vp, l) => probeAppVersion(cfg, vp, l, () => cur.reason !== null)),
+          detectAppVersion: o.detectAppVersion ?? ((cfg, vp, l) => probeAppVersion(cfg, vp, l, () => activeStopReason() !== null)),
           signIn: o.signIn ?? signInTestUser,
           signInMarginMs: o.signInMarginMs ?? SIGN_IN_MARGIN_MS,
           signInCleanupWaitMs: o.signInCleanupWaitMs ?? SIGN_IN_CLEANUP_WAIT_MS,
@@ -832,6 +838,9 @@ export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
         lock.release();
       }
       // The worker's stop reasons win over the handler's own decision.
+      // Review round 1 (finding 3): recheck the cancel sentinel before finalizing so a cancelled job
+      // always ends 'cancelled' and never 'done' with cancelRequested: true.
+      if (cancelRequested(id)) current.reason = 'cancel';
       const reason = current.reason;
       current = null;
       const now = iso();
@@ -852,7 +861,7 @@ export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
         written = updateJob(id, { ...base, member: status.member, chunksRun: status.chunksRun, state: 'queued', startedAt: null, finishedAt: null, exitCode: null, error: null });
         line(`cycle ${cycle} stopped by a signal; job back to queued`);
       } else if (reason === 'cancel') {
-        written = updateJob(id, { ...base, state: 'cancelled', finishedAt: now, exitCode: null, error: { code: 'cancelled', message: 'cancelled by `ariadne jobs cancel`' } });
+        written = updateJob(id, { ...base, waitingFor: null, state: 'cancelled', finishedAt: now, exitCode: null, error: { code: 'cancelled', message: 'cancelled by `ariadne jobs cancel`' } });
         line(`cycle ${cycle} cancelled`);
       } else if (reason === 'disk') {
         written = updateJob(id, { ...base, state: 'failed', finishedAt: now, exitCode: 1, error: { code: 'internal', message: DISK_FLOOR } });
@@ -978,10 +987,16 @@ export const crawlSetChunkHandler: QueueHandler = {
       const poll = setInterval(() => { if (ctx.shouldStop()) stop.abort(); }, STOP_POLL_MS);
       /** The sign-in browser's main process, as the sign-in reports it (review B-4). */
       const pids: number[] = [];
+      let closeProbe: (() => Promise<void>) | undefined;
       try {
         // Review finding 4: bounded here too, while this cycle holds the crawl lock (the sign-in bounds
         // itself by role.signIn.totalTimeoutMs; the margin covers its bounded cleanup).
-        const signingIn = ctx.signIn(cfg, { log: ctx.log, signal: stop.signal, handleSignals: false, onBrowserPid: (pid) => pids.push(pid) });
+        if (ctx.shouldStop()) return { ...status, member };
+        const signingIn = ctx.signIn(cfg, {
+          log: ctx.log, signal: stop.signal, handleSignals: false,
+          onBrowserPid: (pid) => pids.push(pid),
+          onBrowserCleanup: (close) => { closeProbe = close; },
+        });
         const r = await withTimeout(signingIn, s.totalTimeoutMs + ctx.signInMarginMs, SIGN_IN_TIMED_OUT);
         if (r === SIGN_IN_TIMED_OUT) {
           // Review B-4: the sign-in's own cleanup is that late already. Aborted, it gets a short while
@@ -993,7 +1008,8 @@ export const crawlSetChunkHandler: QueueHandler = {
               const gone = await killBrowserProcess(pid);
               ctx.log(`sign-in: it did not end ${Math.round(ctx.signInCleanupWaitMs / 1000)} s after it was aborted; its browser process ${pid} was killed${gone ? ' and is gone' : ', but is still there'}`);
             }
-            if (pids.length === 0) ctx.log(`sign-in: it did not end ${Math.round(ctx.signInCleanupWaitMs / 1000)} s after it was aborted, and it reported no browser process to kill`);
+            if (closeProbe) await closeProbe();
+            else if (pids.length === 0) ctx.log(`sign-in: it did not end ${Math.round(ctx.signInCleanupWaitMs / 1000)} s after it was aborted, and it reported no browser process to kill`);
           }
           throw new Error(`the sign-in did not end within role.signIn.totalTimeoutMs (${s.totalTimeoutMs} ms) and a ${Math.round(ctx.signInMarginMs / 1000)} s margin`);
         }
@@ -1016,7 +1032,7 @@ export const crawlSetChunkHandler: QueueHandler = {
         const limitSec = cfg.queue.appVersionUnknownLimitSec;
         const { signInWaits: _t, signInWaitSince: _ts, waitingFor: _wf, ...keep } = b ?? { stalls: 0, notBefore: '' };
         if (elapsedMs >= limitSec * 1000) {
-          const message = `sign-in before the chunk failed ${tries} times in a row since ${since} (${durationText(elapsedMs)}; queue.appVersionUnknownLimitSec is ${limitSec}), so no chunk ran. Last: ${why}`;
+          const message = `sign-in before the chunk failed ${tries} times in a row since ${since} (${durationText(elapsedMs)}; queue.appVersionUnknownLimitSec is ${limitSec}), so the next chunk did not run. Last: ${why}`;
           ctx.log(`${message}; job failed`);
           return { ...status, member: status.member, state: 'failed', exitCode: 1, error: { code: 'sign-in-failed', message }, backoff: { ...keep, stalls: keep.stalls ?? 0, signInWaits: tries, signInWaitSince: since, notBefore: new Date().toISOString() }, waitingFor: null };
         }
@@ -1043,6 +1059,7 @@ export const crawlSetChunkHandler: QueueHandler = {
       ctx.updateStatus({ signInUnused: status.signInUnused });
       ctx.log(`sign-in: ${s.email} signed in; storageState written`);
     }
+    // After the sign-in too (review round 1, finding 3): a cancel written during it runs no probe or chunk.
     if (ctx.shouldStop()) return { ...status, member };
 
     // t-031: the app version this chunk will see, against the member's previous chunk.
@@ -1060,8 +1077,8 @@ export const crawlSetChunkHandler: QueueHandler = {
       // or the config excludes it. That is no outage: waiting would only report it hours later.
       if (e instanceof ProbeRefusedError && e.kind !== 'unreachable') refusedStart = e;
     }
-    // A probe cut by a cancel, a signal or a disk floor: nothing more is decided here.
-    if (unread !== null && ctx.shouldStop()) return { ...status, member, appVersion: record };
+    // A cancel, a signal or a disk floor that arrived during the probe: nothing more is decided here.
+    if (ctx.shouldStop()) return { ...status, member, appVersion: record };
     if (refusedStart !== null) {
       // The code a member that stopped on it would give (memberRefusal): the target or the config must change.
       const message = `the start page of member ${member} was refused: ${refusedStart.message}`;
@@ -1282,12 +1299,14 @@ export const crawlSetChunkHandler: QueueHandler = {
       return { ...status, ...common, state: 'failed', exitCode: 1, error: refusal, backoff: null };
     }
     const allFinished = out.members.every((x) => memberFinished(x.status));
-    // Review F1: repeat.maxChunks counts the cycles that ran a chunk (a cycle that only waited is not one).
+    // Review F1 (round 1, finding 1): repeat.maxChunks counts the cycles that ran a chunk (a cycle
+    // that only waited is not one). Classify load-only cycles BEFORE applying the chunk cap so a
+    // load-only cycle never consumes the last chunk slot (e.g. --max-chunks 1).
     const underMax = (n: number): boolean => job.repeat.maxChunks === null || n < job.repeat.maxChunks;
-    const more = job.repeat.until === 'frontier-empty' && !allFinished && underMax(common.chunksRun);
+    const repeating = job.repeat.until === 'frontier-empty' && !allFinished;
     // No progress: no state added and no chunk completed.
     const stalled = statesAfter <= statesBefore && completedAfter <= completedBefore;
-    if (stalled && more) {
+    if (stalled && repeating && underMax(chunksBefore)) {
       // Held up by the host, not by the target, when either signal says so (they are OR-ed: a missing
       // or weak one never turns a load wait into a stall):
       // - the crawler's own pause time: the session's wall time (CheckpointV2.chunk.startedAt to the
@@ -1310,7 +1329,7 @@ export const crawlSetChunkHandler: QueueHandler = {
         if (Date.now() - Date.parse(since) >= ctx.loadWaitLimitMs) {
           const message = `no progress under sustained load: ${loadWaits} cycles since ${since} waited for the host load (maxLoadAvg ${cfg.politeness.maxLoadAvg}) without a new state or a completed chunk`;
           ctx.log(`${message}; job failed`);
-          return { ...status, ...common, state: 'failed', exitCode: 1, error: { code: 'internal', message }, backoff: { stalls: status.backoff?.stalls ?? 0, loadWaits, loadWaitSince: since, notBefore: new Date().toISOString() } };
+          return { ...status, ...common, chunksRun: chunksBefore, state: 'failed', exitCode: 1, error: { code: 'internal', message }, backoff: { stalls: status.backoff?.stalls ?? 0, loadWaits, loadWaitSince: since, notBefore: new Date().toISOString() } };
         }
         const wait = backoffMs(loadWaits, ctx.stallBackoffMs, ctx.loadBackoffCapMs);
         const notBefore = new Date(Date.now() + wait).toISOString();
@@ -1321,17 +1340,20 @@ export const crawlSetChunkHandler: QueueHandler = {
           state: 'queued', error: null, exitCode: null, backoff: { stalls: status.backoff?.stalls ?? 0, loadWaits, loadWaitSince: since, notBefore },
         };
       }
-      // The host let it work and still nothing: one state that cannot be explored within the session.
-      const stalls = (status.backoff?.stalls ?? 0) + 1;
-      if (stalls >= MAX_STALLS) {
-        const message = `no progress in ${stalls} consecutive cycles: no new state and no completed chunk within the session limit of ${args.sessionLimitSec ?? '(none)'} s, with the host load below maxLoadAvg; a single state of member ${member} likely takes longer than --session-limit to explore (raise --session-limit)`;
-        ctx.log(`${message}; job failed`);
-        return { ...status, ...common, state: 'failed', exitCode: 1, error: { code: 'internal', message }, backoff: { stalls, notBefore: new Date().toISOString() } };
+      if (underMax(common.chunksRun)) {
+        // The host let it work and still nothing: one state that cannot be explored within the session.
+        const stalls = (status.backoff?.stalls ?? 0) + 1;
+        if (stalls >= MAX_STALLS) {
+          const message = `no progress in ${stalls} consecutive cycles: no new state and no completed chunk within the session limit of ${args.sessionLimitSec ?? '(none)'} s, with the host load below maxLoadAvg; a single state of member ${member} likely takes longer than --session-limit to explore (raise --session-limit)`;
+          ctx.log(`${message}; job failed`);
+          return { ...status, ...common, state: 'failed', exitCode: 1, error: { code: 'internal', message }, backoff: { stalls, notBefore: new Date().toISOString() } };
+        }
+        const wait = backoffMs(stalls, ctx.stallBackoffMs);
+        const keep = status.backoff?.loadWaitSince ? { loadWaitSince: status.backoff.loadWaitSince } : {};
+        return { ...status, ...common, state: 'queued', error: null, exitCode: null, backoff: { stalls, notBefore: new Date(Date.now() + wait).toISOString(), loadWaits: status.backoff?.loadWaits ?? 0, ...keep } };
       }
-      const wait = backoffMs(stalls, ctx.stallBackoffMs);
-      const keep = status.backoff?.loadWaitSince ? { loadWaitSince: status.backoff.loadWaitSince } : {};
-      return { ...status, ...common, state: 'queued', error: null, exitCode: null, backoff: { stalls, notBefore: new Date(Date.now() + wait).toISOString(), loadWaits: status.backoff?.loadWaits ?? 0, ...keep } };
     }
+    const more = repeating && underMax(common.chunksRun);
     if (!more && !allFinished && job.repeat.until === 'frontier-empty') {
       // Review F1: say why a job with work left ends done.
       const waits = status.cycle + 1 - common.chunksRun;
@@ -1348,7 +1370,10 @@ export const crawlSetChunkHandler: QueueHandler = {
  * error, a timeout, the app unreachable) may pass, and the job waits and tries again.
  */
 export function signInRefused(e: unknown): boolean {
-  return e instanceof AuthRefused || e instanceof ConfigError || (e as { refused?: boolean } | null)?.refused === true;
+  return e instanceof AuthRefused
+    || e instanceof ConfigError
+    || (e instanceof ProbeRefusedError && e.kind !== 'unreachable')
+    || (e as { refused?: boolean } | null)?.refused === true;
 }
 
 /** A duration for a log line: `45 s`, `12 min`, `3.5 h`. */

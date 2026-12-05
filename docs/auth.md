@@ -140,12 +140,13 @@ chunk, whether it is the first sign-in or the renewal of an old session:
   a config error: `AuthRefused` or `ConfigError`): the job fails at once with `sign-in before the chunk
   failed: <reason>` (`invalid-config`). Nothing is read or crawled.
 - **Anything else** (a network error, a timeout, the app or Clerk unreachable: no key page answered
-  at all, `ClerkKeyUnreachable`): the job goes back to `queued` and tries again after a back-off, the
+  at all, `ClerkKeyUnreachable`; a robots.txt that cannot be read for now, a network error, a timeout, a
+  429 or a 5xx, with which nothing else is requested either): the job goes back to `queued` and tries again after a back-off, the
   version wait's (60 s doubling to 10 minutes, `backoff.signInWaits` / `signInWaitSince`), with
   `waitingFor: { reason: 'sign-in', ... }` in its status. It fails with `sign-in-failed` only once the
   sign-ins have failed for `queue.appVersionUnknownLimitSec` (default 4 hours) in a row: `sign-in before
-  the chunk failed N times in a row since <time> (...), so no chunk ran. Last: <reason>`. The first
-  sign-in that works logs `sign-in: worked after N failed tries in a row`.
+  the chunk failed N times in a row since <time> (...), so the next chunk did not run. Last: <reason>`.
+  The first sign-in that works logs `sign-in: worked after N failed tries in a row`.
 
 The sign-in bounds itself by `totalTimeoutMs`; the worker bounds the call again by `totalTimeoutMs` plus
 30 s while it holds the lock. When that bound fires (the sign-in's own cleanup is that late), the worker
@@ -224,7 +225,9 @@ it and the session is not dropped; the action gets a `non-html: <type> <path>` e
 ([graph-schema.md](graph-schema.md)) and the crawler goes back. A response without a Content-Type may
 be a page and is judged as one. Every HTML page is still verified: one the guard cannot check stops the
 session as above. A start URL that is not HTML stops it `blocked: the start URL is not an HTML document
-(<type>)` (the job fails `invalid-config`).
+(<type>)` (the job fails `invalid-config`). The run queue's version probe judges the start page the same
+way, and also refuses one sent with `Content-Disposition: attachment`: the job fails `invalid-config`
+before any chunk. Such a response with status 429 or 5xx is an outage instead, and is waited for.
 
 **After the capture.** The check runs before the screenshot, and a page could sign out while it is
 taken. So every state recorded with a check has Clerk read once more after its capture (one bounded

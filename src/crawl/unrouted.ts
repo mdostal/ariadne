@@ -353,6 +353,31 @@ export function responsePhrase(status: number, text: string | undefined): string
   return text || STATUS_CODES[status] || 'Unknown';
 }
 
+/** F11: the Content-Types of a document that is a page of the app; anything else is not. */
+const HTML_DOCUMENT_TYPES = new Set(['text/html', 'application/xhtml+xml']);
+
+/** F11: a response's media type (Content-Type before any `;`, trimmed, lower case), or null when it has none. */
+export function documentType(headers: { name: string; value: string }[]): string | null {
+  const v = headers.find((h) => h.name.toLowerCase() === 'content-type')?.value;
+  const type = (v ?? '').split(';')[0].trim().toLowerCase();
+  return type === '' ? null : type;
+}
+
+/**
+ * F11: the media type of a response that is not a page of the app (a Content-Type that is set and is not
+ * HTML), or null. The crawler and the run queue's version probe judge a main-frame document by it.
+ */
+export function nonHtmlDocumentType(headers: { name: string; value: string }[]): string | null {
+  const type = documentType(headers);
+  return type !== null && !HTML_DOCUMENT_TYPES.has(type) ? type : null;
+}
+
+/** Whether a response tells the browser to download it (Content-Disposition: attachment) instead of showing it. */
+export function isAttachment(headers: { name: string; value: string }[]): boolean {
+  const disposition = headers.find((h) => h.name.toLowerCase() === 'content-disposition')?.value;
+  return /^\s*attachment\s*(?:;|$)/i.test(disposition ?? '');
+}
+
 export interface GuardOptions {
   /** safety.blockMutatingRequests: a beacon outside mutatingAllowPatterns is dropped. */
   dropBeacons: boolean;

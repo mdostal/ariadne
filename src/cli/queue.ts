@@ -270,7 +270,10 @@ export function entryLine(e: QueueEntry): string {
   if (e.job) parts.push(`repeat ${e.job.repeat.until}${e.job.repeat.maxChunks !== null ? ` max ${e.job.repeat.maxChunks}` : ''}`);
   // Review F1: the cycles that ran a chunk, when the job counts them and some cycles only waited.
   if (typeof s.chunksRun === 'number' && s.chunksRun !== s.cycle) parts.push(`chunks ${s.chunksRun}`);
-  if (s.state === 'queued' && s.waitingFor) parts.push(waitingText(s.waitingFor));
+  if (s.state === 'queued') {
+    if (s.waitingFor) parts.push(waitingText(s.waitingFor));
+    else if (s.backoff?.waitingFor) parts.push(s.backoff.waitingFor);
+  }
   if (s.appVersion?.change) parts.push(`app version ${s.appVersion.change.member}: ${s.appVersion.change.from} -> ${s.appVersion.change.to}${s.appVersion.change.refused ? ' (refused)' : ''}`);
   if (s.error) parts.push(`${s.error.code}: ${s.error.message}`);
   if (e.problem) parts.push(`(${e.problem})`);

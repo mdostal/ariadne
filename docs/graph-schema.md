@@ -1446,7 +1446,8 @@ version, or the member's first chunk) runs no chunk and is never a stall (review
 `JobStatus.waitingFor` (`reason: 'version'`), waits 60 s doubling up to 10 minutes, and fails the job
 `app-unreachable` ("start page unreadable: ...") once `queue.appVersionUnknownLimitSec` (default 4 hours)
 has passed since `versionWaitSince`; a reading that works removes them. (`backoff.waitingFor`, the
-same in words, is read in older job files and no longer written.) A sign-in before the chunk that fails
+same in words, is read in older job files and no longer written; `queue list` and the UI show it while a
+queued job has no `waitingFor`.) A sign-in before the chunk that fails
 for another reason than a refusal waits the same way (`backoff.signInWaits`, `signInWaitSince`,
 `waitingFor.reason: 'sign-in'`) and fails `sign-in-failed` at the same limit (docs/auth.md); a job held
 before the lock by the host load has `waitingFor.reason: 'load'` meanwhile. A job of a role that

@@ -57,7 +57,7 @@ export const ERROR_TEXT: Readonly<Record<JobErrorCode, ErrorText>> = {
   "sign-in-failed": {
     title: "Sign-in kept failing",
     message:
-      "Ariadne tried to sign in before the crawl chunk and failed every time until it gave up. Nothing was crawled. The job log has the details.",
+      "Ariadne tried to sign in before the crawl chunk and failed every time until it gave up, so the next chunk did not run. The job log has the details.",
     actions: ["copy-log"],
   },
   internal: {
@@ -76,17 +76,20 @@ export const STATE_TEXT = {
   done: { label: "Done", message: "" },
 } as const;
 
-/** What a queued job waits for (JobStatus.waitingFor), in the UI's words; null when it waits for nothing. */
-export function waitingMessage(w: JobStatus["waitingFor"]): string | null {
-  if (!w) return null;
-  const what =
-    w.reason === "version"
-      ? "Waiting for the app to answer with its version"
-      : w.reason === "sign-in"
-        ? "Waiting to sign in again"
-        : "Waiting for the machine to be less busy";
-  const since = new Date(w.since);
-  return Number.isNaN(since.getTime()) ? `${what}.` : `${what} since ${since.toLocaleTimeString()}.`;
+/** What a queued job waits for (JobStatus.waitingFor, falling back to legacy backoff.waitingFor), in the UI's words; null when it waits for nothing. */
+export function waitingMessage(w: JobStatus["waitingFor"], legacy?: string | null): string | null {
+  if (w) {
+    const what =
+      w.reason === "version"
+        ? "Waiting for the app to answer with its version"
+        : w.reason === "sign-in"
+          ? "Waiting to sign in again"
+          : "Waiting for the machine to be less busy";
+    const since = new Date(w.since);
+    return Number.isNaN(since.getTime()) ? `${what}.` : `${what} since ${since.toLocaleTimeString()}.`;
+  }
+  const text = typeof legacy === "string" ? legacy.trim() : "";
+  return text ? (/[.!?]$/.test(text) ? text : `${text}.`) : null;
 }
 
 export const KIND_LABEL: Readonly<Record<JobStatus["kind"], string>> = {

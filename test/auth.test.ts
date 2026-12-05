@@ -471,3 +471,31 @@ test('a sign-in its caller stops (SignInOptions.signal) ends at once with SignIn
   assert.equal(existsSync(failureShotPath(cfg)), false, 'a stop is not a failure: no screenshot');
   assert.deepEqual(await noBrowserLeft(base), []);
 });
+
+test('review round 1, finding 2: discoverClerkDevInstance treats transient refuse as ClerkKeyUnreachable and deterministic refuse as ClerkKeyError, sending zero fetches', async () => {
+  let fetches = 0;
+  const fetchImpl = (async () => {
+    fetches++;
+    throw new Error('must not fetch when refused');
+  }) as unknown as typeof fetch;
+
+  await assert.rejects(
+    discoverClerkDevInstance('http://127.0.0.1:9', ['/sign-in'], {
+      userAgent: 'test',
+      fetchImpl,
+      refuse: () => ({ reason: 'robots.txt: robots.txt answered 503', transient: true }),
+    }),
+    ClerkKeyUnreachable,
+  );
+  assert.equal(fetches, 0);
+
+  await assert.rejects(
+    discoverClerkDevInstance('http://127.0.0.1:9', ['/sign-in'], {
+      userAgent: 'test',
+      fetchImpl,
+      refuse: () => ({ reason: 'robots.txt: Disallow: /sign-in', transient: false }),
+    }),
+    ClerkKeyError,
+  );
+  assert.equal(fetches, 0);
+});
