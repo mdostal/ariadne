@@ -1,0 +1,12 @@
+step_id: review
+status: passed
+timestamp: "2026-12-05T06:08:00Z"
+verdict: needs_optimization
+notes: >-
+  All 18 acceptance criteria pass; contract Q1 is exact and byte-deterministic across repeated runs on copies of all
+  three stored runs; test/quality-rules.test.ts (20/20), test/quality-findings.test.ts (14/14), and npm run typecheck
+  exit 0. Independently re-derived known answers match builder claims and research (including 100% query-only diffs on
+  ambiguous-link). Security controls verified (no network, no writes outside member findings.json, atomic rename safe
+  against symlinks, secret scan refuses without echoing). Four non-blocking findings (2 minor, 2 nit) and data-backed
+  recommendation to keep mobile touch-target inline exclusion for check-live-rules recorded in
+  /pantheon/scratch/ariadne/review/check-stored-rules-review.md.
