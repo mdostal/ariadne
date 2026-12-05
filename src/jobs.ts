@@ -13,6 +13,7 @@ import { closeSync, constants, existsSync, fchmodSync, fstatSync, openSync, rena
 import type { CoverageCounts } from './read/index.ts';
 import { loadJobIn } from './read/queue.ts';
 import { JOB_ID_RE } from './read/validate.ts';
+import { bootId, pidNamespace } from './lock.ts';
 import { ariadneHome, ensurePrivateDir, homePath, openPrivateExclusive, writePrivateAtomic } from './paths.ts';
 
 // ---------- C9 types (verbatim) ----------
@@ -146,9 +147,16 @@ export function pidAlive(pid: number | null): boolean {
   }
 }
 
-/** Whether a running job is a ghost: its pid is dead and its heartbeat (else its start) is older than 120 s. */
+/**
+ * Whether a running job is a ghost: its pid is dead and its heartbeat (else its start) is older than 120 s.
+ * Crawl follow-ups (review F6): a job whose worker recorded its boot and pid namespace (JobStatus.pidBoot,
+ * pidNs) in another boot or namespace than this process's is never one: its pid cannot be looked up from
+ * here, so only isStale's STALE_HEARTBEAT_SEC (10 minutes) applies to it, as docs/decisions.md says.
+ */
 export function isCrashed(job: JobStatus, now = Date.now()): boolean {
-  if (job.state !== 'running' || pidAlive(job.pid)) return false;
+  if (job.state !== 'running') return false;
+  if (typeof job.pidBoot === 'string' && typeof job.pidNs === 'string' && (job.pidBoot !== bootId() || job.pidNs !== pidNamespace())) return false;
+  if (pidAlive(job.pid)) return false;
   const beat = Date.parse(job.heartbeatAt ?? job.startedAt ?? job.queuedAt);
   return !Number.isFinite(beat) || now - beat > CRASH_HEARTBEAT_SEC * 1000;
 }
