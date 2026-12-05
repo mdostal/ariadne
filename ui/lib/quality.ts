@@ -1,23 +1,51 @@
-import type { Finding, JudgedState, Judgement, RunQuality } from "../../src/quality/viewer-types.ts";
+import type { Finding, JudgedState, Judgement, JudgementArtifact, RunQuality } from "../../src/quality/viewer-types.ts";
 
 export const NOT_CHECKED = "Not checked: run `ariadne check`";
 export const NOT_JUDGED = "Not judged";
 
-export function judgedReason(state: JudgedState): string {
-  if (state.reason === "representative") return "Representative of its screen";
-  if (state.reason === "random") return "Random sample";
-  return `Flagged by code${state.flags.length ? ` · ${state.flags.join(", ")}` : ""}`;
+/** Why a state was judged, for the reasons the judge session writes (src/quality/triage.ts) but "flagged". */
+const JUDGED_REASONS: Readonly<Record<string, string>> = {
+  representative: "Representative of its screen",
+  random: "Random sample",
+  baseline: "Judged again to compare with the baseline",
+  untriaged: "Judged without triage",
+};
+
+const unknownReason = (reason: string) => `${reason} (a reason this viewer does not know)`;
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const withDetail = (words: string, detail: string) => (detail ? `${words} · ${detail}` : words);
+
+export function judgedReason({ reason, flags }: JudgedState): string {
+  if (reason === "flagged") return withDetail("Flagged by code", flags.join(", "));
+  return Object.hasOwn(JUDGED_REASONS, reason) ? JUDGED_REASONS[reason]! : unknownReason(reason);
 }
 
+/** Why a state was not judged, in words. The writer's detail is a phrase of its own and is not repeated. */
 export function skippedReason(judgement: Judgement, stateId: string): string {
   const skipped = judgement.notJudged.find((entry) => entry.state === stateId);
-  switch (skipped?.reason) {
-    case "same-screen": return `Same screen as ${skipped.detail || "the representative state"}`;
-    case "same-image": return `Same image as ${skipped.detail || "another state"}`;
-    case "decided-by-code": return "Decided by code";
-    case "not-sampled": return "Not in the sample";
-    default: return skipped?.detail || "No reason recorded";
+  if (!skipped) return "No reason recorded";
+  const { reason, detail } = skipped;
+  switch (reason) {
+    case "same-screen":
+      return detail.startsWith("same screen as ") ? sentence(detail) : withDetail("Same screen as another state", detail);
+    case "same-image":
+      return detail.startsWith("same image ") ? sentence(detail) : withDetail("Same image as another state", detail);
+    case "decided-by-code": return withDetail("Decided by code", detail);
+    case "not-sampled": return withDetail("Not in the sample", detail.replace(/^not in random sample(; )?/, ""));
+    case "unjudged": return withDetail("Could not be judged", detail);
+    case "owner-excluded": {
+      const option = /^left out by the owner-approved selection (.+)$/.exec(detail)?.[1];
+      return option ? `Left out by the owner-approved selection, option “${option}”` : withDetail("Left out by the owner-approved selection", detail);
+    }
+    default: return withDetail(unknownReason(reason), detail);
   }
+}
+
+/** What a page says in place of a judgement it does not have. */
+export function judgementNotice(judgement: Exclude<JudgementArtifact, { status: "available" }> | undefined): string {
+  if (judgement?.status === "refused") return judgement.message;
+  if (judgement?.status === "pending") return `Judgement pending: being published. ${judgement.message}`;
+  return NOT_JUDGED;
 }
 
 export type FindingCounts = Record<Finding["class"], number>;
@@ -53,6 +81,7 @@ export function summarizeQuality(members: readonly QualityMember[]) {
   let randomTiles = 0;
   let misses = 0;
   let paired = 0;
+  let pending = 0;
   const judged: { member: QualityMember; judgement: Judgement }[] = [];
   const missedStates: { member: QualityMember; state: JudgedState }[] = [];
   for (const member of members) {
@@ -73,6 +102,7 @@ export function summarizeQuality(members: readonly QualityMember[]) {
         undecided.set(entry.fact, (undecided.get(entry.fact) ?? 0) + entry.count);
       }
     }
+    if (judgement?.status === "pending") pending++;
     if (judgement?.status !== "available") continue;
     judged.push({ member, judgement: judgement.data });
     if (findings?.status !== "available") continue;
@@ -100,6 +130,6 @@ export function summarizeQuality(members: readonly QualityMember[]) {
     sessions: [...sessions.values()], checked, checks: [...checks].sort(([a], [b]) => a.localeCompare(b)),
     screens: [...screens].sort(([a, ac], [b, bc]) => total(bc) - total(ac) || a.localeCompare(b)),
     undecided: [...undecided].sort(([a], [b]) => a.localeCompare(b)),
-    judged, misses, randomTiles, paired, missedStates,
+    judged, misses, randomTiles, paired, pending, missedStates,
   };
 }

@@ -31,7 +31,7 @@ import {
   type ScoredSubject, type SetViewports, type SnapshotGraph, type StaleReason,
 } from "@/lib/read";
 import { FINDING_CHECKS, FINDING_CLASSES } from "@/lib/overlay-layers";
-import { emptyFindingCounts, findingsByState, NOT_CHECKED } from "@/lib/quality";
+import { emptyFindingCounts, findingsByState, judgementNotice, NOT_CHECKED } from "@/lib/quality";
 import { plural, text } from "@/lib/format";
 import { compareHref } from "@/lib/compare-url";
 import { leafCell as leafCellOf, leavesOf, type LeafCell } from "@/lib/leaf-cells";
@@ -600,7 +600,7 @@ export default async function StatesTable({ params, searchParams }: { params: Pr
       )}
 
       {!checked && <p className="notice">{findings.status === "missing" ? NOT_CHECKED : findings.message}</p>}
-      {judgement.status === "refused" && <p className="notice">{judgement.message}</p>}
+      {(judgement.status === "refused" || judgement.status === "pending") && <p className="notice">{judgementNotice(judgement)}</p>}
 
       {/* The sort buttons in the headers submit this form (form="sort-form"), keeping the other parameters. */}
       <form id="sort-form" method="get" action={pathOf(id)}>

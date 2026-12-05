@@ -32,7 +32,7 @@ import {
 } from "@/lib/read";
 import { text } from "@/lib/format";
 import { controlCounts, controlsLayer, findingsLayer, judgementLayer } from "@/lib/overlay-layers";
-import { judgedReason, NOT_CHECKED, NOT_JUDGED, skippedReason } from "@/lib/quality";
+import { judgedReason, judgementNotice, NOT_CHECKED, skippedReason } from "@/lib/quality";
 import { compareHref } from "@/lib/compare-url";
 import { loadSwitcher } from "@/lib/same-route";
 import { SCOPE_LABEL, viewQuery, type Scope } from "@/lib/score-words";
@@ -381,7 +381,7 @@ export default async function StateDetail({ params, searchParams }: {
               <h2 className="section-heading">Model judgement</h2>
               <p>
                 {judged ? judgedReason(judged) : judgement.status === "available" ? `Not judged · ${skippedReason(judgement.data, stateId)}`
-                  : judgement.status === "refused" ? judgement.message : NOT_JUDGED}
+                  : judgementNotice(judgement)}
               </p>
             </section>
           </>

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { createReadApi, NotFoundError } from '../src/read/index.ts';
-import { summarizeQuality, type QualityMember } from '../ui/lib/quality.ts';
+import { judgedReason, judgementNotice, skippedReason, summarizeQuality, type QualityMember } from '../ui/lib/quality.ts';
 
 const id = 'quality-fixture-desktop-20261205T000000Z';
 const state = 'a000000000000001';
@@ -110,6 +110,10 @@ test('quality reader confines both artifacts to the requested member of the runs
   assert.equal(api.loadRunQuality(id).findings.status, 'refused');
   assert.equal(api.loadRunQuality(id).judgement.status, 'available');
   assert.equal(readFileSync(outside, 'utf8'), JSON.stringify(q1));
+  rmSync(join(run, 'judged.json'));
+  writeFileSync(join(root, 'docs', 'judged.json'), JSON.stringify(q3));
+  symlinkSync(join(root, 'docs', 'judged.json'), join(run, 'judged.json'));
+  assert.equal(api.loadRunQuality(id).judgement.status, 'refused');
 });
 
 test('quality summary adds member shares of a session and counts random-sample misses', () => {
@@ -200,4 +204,54 @@ test('quality reader calls a file that is there but cannot be read unreadable, n
   chmodSync(findings, 0o600);
   assert.equal(api.loadRunQuality(id).findings.status, 'available');
   assert.equal(api.loadRunQuality(id).judgement.status, 'missing');
+});
+
+test('quality reader holds judged.json back while its publication is unfinished', (t) => {
+  const { api, put, run } = setup(t);
+  put('findings.json', q1);
+  const pointer = join(run, 'judged.pending.json');
+  const judgement = () => api.loadRunQuality(id).judgement;
+  put('judged.pending.json', {});
+  // The first publication of a run: the pointer is there before judged.json is.
+  assert.equal(judgement().status, 'pending');
+  put('judged.json', q3);
+  const pending = judgement();
+  assert.equal(pending.status, 'pending');
+  assert.match(judgementNotice(pending as Exclude<typeof pending, { status: 'available' }>),
+    /^Judgement pending: being published\. judged\.json of this run is not published: /);
+  assert.equal(api.loadRunQuality(id).findings.status, 'available');
+  rmSync(pointer);
+  assert.equal(judgement().status, 'available');
+  put('judged.json', { ...q3, images: 2 });
+  const next = judgement();
+  assert.equal(next.status === 'available' && next.data.images, 2);
+});
+
+test('quality reader takes every reason the judge session writes, and shows an unknown one as it is', (t) => {
+  const { api, put } = setup(t);
+  const judged = ['representative', 'flagged', 'random', 'baseline', 'untriaged', 'a new reason'];
+  const other = 'b000000000000002';
+  const notJudged: [string, string, string][] = [
+    ['same-screen', `same screen as ${other}`, `Same screen as ${other}`],
+    ['same-image', `same image bytes as ${other}`, `Same image bytes as ${other}`],
+    ['decided-by-code', `decisive findings (target-size); same screen as ${other}`,
+      `Decided by code · decisive findings (target-size); same screen as ${other}`],
+    ['not-sampled', `not in random sample; same screen as ${other}`, `Not in the sample · same screen as ${other}`],
+    ['unjudged', 'no screenshot stored', 'Could not be judged · no screenshot stored'],
+    ['owner-excluded', 'left out by the owner-approved selection representatives', 'Left out by the owner-approved selection, option “representatives”'],
+    ['budget-cap', 'stopped early', 'budget-cap (a reason this viewer does not know) · stopped early'],
+  ];
+  const idOf = (index: number) => `c${String(index).padStart(15, '0')}`;
+  put('judged.json', {
+    ...q3,
+    states: judged.map((reason, index) => ({ ...q3.states[0], state: idOf(index), reason, flags: reason === 'flagged' ? ['overlap'] : [] })),
+    not_judged: notJudged.map(([reason, detail], index) => ({ state: idOf(100 + index), reason, detail })),
+  });
+  const { judgement } = api.loadRunQuality(id);
+  assert.equal(judgement.status, 'available');
+  assert.deepEqual(judgement.data.states.map(judgedReason), [
+    'Representative of its screen', 'Flagged by code · overlap', 'Random sample', 'Judged again to compare with the baseline',
+    'Judged without triage', 'a new reason (a reason this viewer does not know)',
+  ]);
+  assert.deepEqual(notJudged.map((_, index) => skippedReason(judgement.data, idOf(100 + index))), notJudged.map(([, , words]) => words));
 });

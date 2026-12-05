@@ -51,6 +51,7 @@ export {
   type JudgedState,
   type JudgedTile,
   type Judgement,
+  type JudgementArtifact,
   type QualityArtifact,
   type RunQuality,
   type FlowPath,

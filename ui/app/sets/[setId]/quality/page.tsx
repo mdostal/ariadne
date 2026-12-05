@@ -5,7 +5,7 @@ import {
   isSetId, loadRunQuality, loadSetViewports, NotFoundError,
   type JudgedState, type SetViewports,
 } from "@/lib/read";
-import { judgedReason, NOT_CHECKED, NOT_JUDGED, summarizeQuality, type FindingCounts, type QualityMember } from "@/lib/quality";
+import { judgedReason, judgementNotice, NOT_CHECKED, summarizeQuality, type FindingCounts, type QualityMember } from "@/lib/quality";
 import { stateHref } from "@/lib/switcher";
 import { SetTabs } from "../../../components/SetTabs";
 import "./quality.css";
@@ -52,7 +52,12 @@ function Summary({ members, aggregate }: { members: QualityMember[]; aggregate?:
   const summary = summarizeQuality(members);
   return (
     <>
-      {aggregate && <p>{summary.checked} of {members.length} members checked · {summary.judged.length} of {members.length} members judged</p>}
+      {aggregate && (
+        <p>
+          {summary.checked} of {members.length} members checked · {summary.judged.length} of {members.length} members judged
+          {summary.pending > 0 && ` · ${plural(summary.pending, "judgement")} pending`}
+        </p>
+      )}
       {summary.checked > 0 && (
         <div className="quality-counts">
           <Counts heading="Findings by check" rows={summary.checks} />
@@ -165,7 +170,7 @@ export default async function QualityPage({ params }: { params: Promise<{ setId:
             <h2 id={heading}>{member.name}</h2>
             {!quality && <p>{member.id ? "Snapshot unavailable" : "No snapshot yet"}</p>}
             {quality?.findings.status !== "available" && <p>{quality?.findings.status === "refused" ? quality.findings.message : NOT_CHECKED}</p>}
-            {quality?.judgement.status !== "available" && <p>{quality?.judgement.status === "refused" ? quality.judgement.message : NOT_JUDGED}</p>}
+            {quality?.judgement.status !== "available" && <p>{judgementNotice(quality?.judgement)}</p>}
             <Summary members={[member]} />
           </section>
         );

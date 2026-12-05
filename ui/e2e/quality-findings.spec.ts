@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_RUNS, RUNS_SUMMARY } from "./env";
@@ -64,7 +64,8 @@ test("model judgement bands use viewport and recorded bottom geometry and explai
   await expect(tiles).toContainText("“Beside the primary button”");
   for (const [state, reason] of [
     [RANDOM, "Random sample"], [REPRESENTATIVE, "Representative of its screen"],
-    [SKIPPED, `Same screen as ${FLAGGED.id}`], [DECIDED, "Decided by code"], [UNSAMPLED, "Not in the sample"],
+    [SKIPPED, `Same screen as ${FLAGGED.id}`], [DECIDED, "Decided by code · decisive findings (target-size)"],
+    [UNSAMPLED, "Left out by the owner-approved selection, option “representatives”"],
   ] as const) {
     await page.goto(detail(TABLE_DESKTOP_ID, state.id));
     await expect(page.getByRole("region", { name: "Model judgement", exact: true })).toContainText(reason);
@@ -87,6 +88,26 @@ test("missing and unsupported files leave the rest of State detail and States us
     await expect(page.getByText("findings.json: unsupported schema")).toBeVisible();
     await expect(page.getByText("judged.json: unsupported kind")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  }
+});
+
+test("a judgement being published reads as pending, and the rest of each page renders", async ({ page }) => {
+  const pointer = join(E2E_RUNS, TABLE_DESKTOP_ID, "judged.pending.json");
+  writeFileSync(pointer, "{}");
+  try {
+    await page.goto(detail(TABLE_DESKTOP_ID, FLAGGED.id));
+    await expect(page.getByRole("region", { name: "Model judgement", exact: true })).toContainText("Judgement pending: being published.");
+    await expect(page.locator('[data-layer="judgement"], [data-items="judgement"]')).toHaveCount(0);
+    await expect(page.locator('[data-items="findings"]')).toContainText("Target is 20×20 px");
+    await page.goto(states(TABLE_DESKTOP_ID));
+    await expect(page.getByText("Judgement pending: being published.")).toBeVisible();
+    await expect(page.locator(`tr[data-state-id="${FLAGGED.id}"] [data-col="findings"]`)).toContainText("2 decided by code");
+    await page.goto(quality);
+    await expect(page.locator("[data-quality-summary]")).toContainText("0 of 2 members judged · 1 judgement pending");
+    await expect(page.locator("[data-quality-summary]")).toContainText("overlap");
+    await expect(page.locator("[data-quality-member]").first()).toContainText("Judgement pending: being published.");
+  } finally {
+    rmSync(pointer, { force: true });
   }
 });
 

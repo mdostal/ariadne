@@ -39,6 +39,8 @@ skipped criteria and session spend. Each member's `judged.json` carries its shar
 Missing results say "Not checked" or "Not judged"; unsupported or unreadable files are named and
 refused while the rest of the page remains usable. Text its file's writer would refuse to write is
 shown as omitted. A States findings filter narrows the rows; the coverage counts stay those of the crawl.
+The viewer takes `judged.json` only as published: while a publication is unfinished the member's judgement
+is pending. A judging or skipping reason the viewer does not know is shown as stored, with a note.
 
 | Class | Meaning | What happens next |
 |---|---|---|

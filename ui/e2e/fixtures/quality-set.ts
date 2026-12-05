@@ -71,9 +71,9 @@ export function makeQualitySet(root: string, source: string) {
       { state: REPRESENTATIVE.id, path: "/home", reason: "representative", flags: [], tiles: [tile] },
     ],
     not_judged: [
-      { state: SKIPPED.id, reason: "same-screen", detail: FLAGGED.id },
-      { state: DECIDED.id, reason: "decided-by-code", detail: "" },
-      { state: UNSAMPLED.id, reason: "not-sampled", detail: "" },
+      { state: SKIPPED.id, reason: "same-screen", detail: `same screen as ${FLAGGED.id}` },
+      { state: DECIDED.id, reason: "decided-by-code", detail: `decisive findings (target-size); same screen as ${FLAGGED.id}` },
+      { state: UNSAMPLED.id, reason: "owner-excluded", detail: "left out by the owner-approved selection representatives" },
     ],
     criteria_not_judged: [{ criterion: "touch-comfort", reason: "No touch calibration" }],
   });

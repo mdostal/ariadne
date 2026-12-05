@@ -25,7 +25,8 @@ export interface JudgedTile {
 export interface JudgedState {
   readonly state: string;
   readonly path: string;
-  readonly reason: 'representative' | 'flagged' | 'random';
+  /** As the writer stored it: the viewer words the reasons it knows and shows any other as it is. */
+  readonly reason: string;
   readonly flags: readonly string[];
   readonly tiles: readonly JudgedTile[];
 }
@@ -45,6 +46,8 @@ export type QualityArtifact<T> =
   | { status: 'refused'; message: string };
 export interface RunQuality {
   findings: QualityArtifact<Findings>;
-  judgement: QualityArtifact<Judgement>;
+  judgement: JudgementArtifact;
 }
+/** judged.json is published across a session's runs; while that is unfinished the run's judgement is pending. */
+export type JudgementArtifact = QualityArtifact<Judgement> | { status: 'pending'; message: string };
 

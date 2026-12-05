@@ -57,7 +57,7 @@ export {
 export { CheckpointTooLargeError, CorruptJobError } from './queue.ts';
 export { UnsupportedFeaturesError, UnsupportedWalkthroughsError } from './artifacts.ts';
 export { OverlayError, UnsupportedOverlayError } from '../crawl/overlay-format.ts';
-export type { Finding, Findings, JudgedState, JudgedTile, Judgement, QualityArtifact, RunQuality } from '../quality/viewer-types.ts';
+export type { Finding, Findings, JudgedState, JudgedTile, Judgement, JudgementArtifact, QualityArtifact, RunQuality } from '../quality/viewer-types.ts';
 export type { Overlay, OverlayPriority } from '../crawl/overlay-format.ts';
 export type { CliEnvelope, JobErrorCode, JobKind, JobStatus } from '../jobs.ts';
 export type { QueueJob } from '../crawl/queue-types.ts';
