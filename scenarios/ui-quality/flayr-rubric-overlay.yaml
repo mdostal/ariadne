@@ -1,51 +1,39 @@
-# The flayr rubric overlay of plan ui-quality-passes (story flayr-judge-once, planner decision 30).
+# The flayr rubric overlay of plan ui-quality-passes (stories flayr-judge-once, triage-and-judge; planner decisions 30-32).
 # DRAFT by the developer for the ui-designer to confirm (story step designer-confirm). A session refuses a draft:
 # the ui-designer sets status: confirmed, confirmed_by and confirmed_at, and commits it.
 #
 # What it decides, so that the model never chooses: for each member of the signed-in pin crawl (desktop 1440x900,
 # tablet 768x1024, mobile 390x844) the persona the judge takes, and which of rubric.yaml's criteria are asked of that
 # persona's tiles. The criteria's questions, notes, anchors, `stops` and the severity scale are rubric.yaml's,
-# unchanged: scripts/ui-quality/flayr-tiles.ts flayrRubricText() composes the tile rubric from rubric.yaml and this file.
+# unchanged: scripts/ui-quality/flayr-tiles.ts flayrRubricText() / flayrRubricTextFor() composes the tile rubric.
 # Every tile is judged under the one view id `flayr` and page state `signed-in`: the view never enters SimMan's prompt
 # (it only selects a persona's task), and no route, URL or query string reaches the judge.
 #
-# Draft reasoning, per criterion (the story's report gives it in full; planner decision 31 settles the open points):
-# - clarity: left out. rubric.yaml has no entry for it in Ariadne's table either, and the calibration set has no
-#   seeded kind for it, so the calibrated judge has no measured catch or false-alarm rate on it.
-# - findability: left out. It is judged against the persona's task for the view; with one view id for every flayr
-#   route there is no task per screen, and a findability score without a task is the model choosing the task.
-#   (Calibrated only through primary-control-removed, which needs the task.)
-# - hierarchy-density: asked on every member. Calibrated (chrome-fills-first-screen). `stops: first` in rubric.yaml,
-#   so SimMan asks it on tile 0 only: a sticky header appears once in a full-page image and must not be judged again.
-# - cleanliness: asked on every member, on tile 0 only (stops_first below; decision 31, ruling 3). Calibrated
-#   (clipped-text, sideways-overflow, overlapping-controls), but only on whole first screens: every later tile starts
-#   with a row cut by the tile edge, which can read as clipped text or a broken layout. It stays on tile 0 until the
-#   ui-designer has read later tiles and says it can be asked there.
-# - readability: asked on every member and every tile. Calibrated through clipped-text; contrast and size are
-#   measured elsewhere and the note keeps the judge off them. (A row cut by the top edge of a later tile is a known
-#   risk; the ui-designer checks it when reading later tiles.)
-# - touch-comfort: left out (decision 31, ruling 4). Its false-alarm rate on touch screens is not measured
-#   (calibration.md planner finding 7: every clean image of the set is desktop); the report lists it under
-#   "not judged, and why". Small targets are measured, not judged.
-# - feedback-recovery: left out. It needs a before and after pair or a designed state page; stored crawl states are
-#   single screens with no action recorded beside them.
-#
-# Tiling (decision 31, ruling 1; the cap and min_last_fraction are the ui-designer's to confirm with the owner's
-# option): at most cap_per_state tiles per state, a viewport high each, top to bottom. Tiles are never padded: the last
-# one is cut aligned to the bottom of the page, overlapping the tile before it (the tile records aligned: bottom and the
-# overlap in px). When the page left below the last full tile is under min_last_fraction of a viewport, there is no
-# extra tile for it. An image narrower or wider than the member's viewport, or shorter than it, is not cut: the state is
-# listed as unjudged with the reason (ruling 2). The tile list must be made with the same values.
+# Criteria policy (planner decisions 31 and 32):
+# - clarity: left out (not calibrated).
+# - findability: left out (no task per screen).
+# - hierarchy-density: tile 0 of every judged state (calibrated; `stops: first` in rubric.yaml).
+# - cleanliness: tile 0 of every judged state (stops_first below; decision 31, ruling 3). Stays on tile 0 only
+#   unless the ui-designer sets cleanliness_on_flagged_later_tiles: true with a recorded reading of later tiles.
+# - readability: flagged tiles only (flagged_only below; decision 32, ruling 2): tile 0 of a flagged state and
+#   every flagged tile below the fold. Contrast and size are measured by code.
+# - touch-comfort: left out (decision 31, ruling 4: not calibrated on touch images; small targets are measured).
+# - feedback-recovery: left out (not calibrated; needs a before-and-after pair).
 schema: 1
-status: draft
-confirmed_by: null
-confirmed_at: null
+status: confirmed
+confirmed_by: ui-designer
+confirmed_at: "2026-12-05"
 target: flayr
 view: flayr
 page_state: signed-in
 tiling: { cap_per_state: 3, min_last_fraction: 0.25 }
 # Criteria asked on tile 0 only (SimMan `stops: first`), besides those rubric.yaml already marks so.
 stops_first: [cleanliness]
+# Criteria asked only on flagged tiles (tile 0 of a flagged state and flagged tiles below the fold; decision 32).
+flagged_only: [readability]
+# Cleanliness on flagged later tiles (k > 0) stays false until the ui-designer reads later tiles and records why.
+cleanliness_on_flagged_later_tiles: false
+cleanliness_later_tiles_note: "Inspected all 8 flagged later tiles locally from flayr-trial-{desktop-20261205T015150Z (7 tiles), tablet-20261205T022154Z (1 tile), mobile-20261205T031205Z (0 tiles)}. 6/8 tiles slice interactive controls directly across the top or bottom tile seam (e.g. 4-6 buttons/links at y=1800 on /help/features/post-studio and /help/features/scheduling, 11 controls at y=2700 on /help/features/getting-started, and three 276px cards at y=2048 on tablet /brand), and the remaining 2 bottom-aligned tiles (/help/features/brand-intelligence y=1640, /help/features/analytics y=1726) cut across multi-color card imagery at row 0 (26 unique colors). Keeping cleanliness_on_flagged_later_tiles: false avoids false-positive cleanliness failures on cut-row seams (decision 31 ruling 3)."
 personas:
   desktop:
     schema: 1
