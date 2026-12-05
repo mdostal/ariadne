@@ -18,13 +18,13 @@
 import { chmodSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Page } from 'playwright';
-import { signInFor, type CrawlConfig } from './config.ts';
+import { ConfigError, signInFor, type CrawlConfig } from './config.ts';
 import {
   AuthRefused, CLERK_STATE_SCRIPT, ClerkKeyError, discoverClerkDevInstance, frontendApiOrigin, isSameOriginPath, preflight, redactAuthText, testingToken,
   type ClerkDevInstance, type ClerkLiveState, type SignInConfig,
 } from './clerk.ts';
 import { boundedStep, withTimeout } from './crawl/browser-process.ts';
-import { openProbePage, type ProbePage } from './crawl/probe-browser.ts';
+import { awaitTeardown, openProbePage, ProbeRefusedError, type ProbeOptions, type ProbePage } from './crawl/probe-browser.ts';
 import { fetchRobots, ROBOTS_MAX_CRAWL_DELAY_SEC, ROBOTS_TIMEOUT_MS, robotsVerdict } from './crawl/robots.ts';
 import { ariadneHome, confine, ensurePrivateDir, writePrivateAtomic } from './paths.ts';
 
@@ -57,6 +57,18 @@ export interface SignInOptions {
   handleSignals?: boolean;
   /** Tests: the testing-token fetch (default the global fetch). */
   fetchImpl?: typeof fetch;
+  /**
+   * Crawl follow-ups (review B-4): told the pid of the sign-in browser's main process once it runs (a
+   * child of this process leading its own process group; src/crawl/browser-process.ts browserPid). The
+   * run queue kills it by that pid when the sign-in does not end in time after its own bound fired.
+   */
+  onBrowserPid?: (pid: number) => void;
+  /** Gives the lock owner the same browser cleanup it must await if the outer sign-in deadline wins. */
+  onBrowserCleanup?: (register: () => Promise<void>) => void;
+  /** Tests: overrides openProbePage (default openProbePage). */
+  openProbe?: typeof openProbePage;
+  /** Tests: overrides PROBE_TEARDOWN_LIMIT_MS, the last-resort bound on the browser's cleanup. */
+  teardownLimitMs?: number;
 }
 
 /** The sign-in was given up by its caller (SignInOptions.signal): not a failure of the sign-in. */
@@ -105,7 +117,7 @@ export function signInDue(cfg: CrawlConfig, now = Date.now()): string | null {
 }
 
 /** Reads the app's development key for sign-in: the sign-in page first, then safety.clerkDevHandshake.keyPaths. */
-async function devInstanceFor(cfg: CrawlConfig, s: SignInConfig, origin: string): Promise<ClerkDevInstance> {
+async function devInstanceFor(cfg: CrawlConfig, s: SignInConfig, origin: string, signal: AbortSignal): Promise<ClerkDevInstance> {
   const paths = [...new Set([s.signInPath, ...(cfg.safety.clerkDevHandshake?.keyPaths ?? [])])];
   const blockRes = cfg.safety.blockRequestPatterns.map((p) => new RegExp(p, 'i'));
   let robots: Awaited<ReturnType<typeof fetchRobots>> | null = null;
@@ -113,13 +125,14 @@ async function devInstanceFor(cfg: CrawlConfig, s: SignInConfig, origin: string)
     return await discoverClerkDevInstance(origin, paths, {
       userAgent: cfg.userAgentSuffix,
       timeoutMs: s.timeoutMs,
+      signal,
       refuse: async (u) => {
         const b = blockRes.find((r) => r.test(u));
-        if (b) return `matches blockRequestPatterns /${b.source}/`;
+        if (b) return { reason: `matches blockRequestPatterns /${b.source}/`, transient: false };
         if (!cfg.safety.respectRobots) return null;
-        robots ??= await fetchRobots(origin, { userAgent: cfg.userAgentSuffix });
+        robots ??= await fetchRobots(origin, { userAgent: cfg.userAgentSuffix, signal });
         const v = robotsVerdict(robots, u);
-        return v.allowed ? null : `robots.txt: ${v.reason}`;
+        return v.allowed ? null : { reason: `robots.txt: ${v.reason}`, transient: robots.transient === true };
       },
     });
   } catch (e) {
@@ -169,6 +182,7 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
   rmSync(shot, { force: true });
 
   // The deadline starts here, before any request (review finding 4).
+  const deadline = Date.now() + s.totalTimeoutMs;
   const cut = new AbortController();
   const timer = setTimeout(() => cut.abort(new Error(`sign-in did not finish within role.signIn.totalTimeoutMs (${s.totalTimeoutMs} ms)`)), s.totalTimeoutMs);
   timer.unref?.();
@@ -182,9 +196,19 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
   const ownMs = (ms: number): number => ms + STEP_GRACE_MS;
 
   let probe: ProbePage | null = null;
-  let opening: Promise<ProbePage> | null = null;
+  let opening: Promise<ProbePage> | undefined;
+  /** This sign-in's browser process, as openProbePage reports it. */
+  const pids: number[] = [];
+  let teardown: Promise<void> | undefined;
+  /** The browser's one cleanup, launch and close; bounded last of all by killing the process (review round 2, N3). */
+  const closeProbe = (): Promise<void> => {
+    const open = opening;
+    if (open === undefined) return Promise.resolve();
+    return (teardown ??= awaitTeardown(open.then((p) => p.close(CLEANUP_STEP_MS), () => {}), pids, log, o.teardownLimitMs));
+  };
+  o.onBrowserCleanup?.(closeProbe);
   try {
-    const inst = await step('key read', () => devInstanceFor(cfg, s, origin), ownMs(2 * s.timeoutMs));
+    const inst = await step('key read', () => devInstanceFor(cfg, s, origin, cut.signal), ownMs(2 * s.timeoutMs));
     preflight(cfg.startUrl, s, inst.publishableKey);
     log(`clerk: development instance ${inst.host} (key read from ${inst.keyUrl})`);
     const token = await step('testing token', () => testingToken(s, env, o.fetchImpl ?? fetch, cut.signal), ownMs(s.timeoutMs));
@@ -192,7 +216,8 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
     // The sign-in pages themselves may be on excludeRoutes (a crawl never visits them): this browser only
     // signs in. It starts with no session (never the old storageState): every sign-in is a fresh one.
     // `signal`: an open that is cut closes its browser (or kills it).
-    probe = await step('browser launch', () => (opening = openProbePage({ ...cfg, excludeRoutes: [], role: { ...cfg.role, storageState: null } }, {
+    const probeCfg = { ...cfg, excludeRoutes: [], role: { ...cfg.role, storageState: null } };
+    const probeOpts: ProbeOptions = {
       url: new URL(s.signInPath, origin).href,
       viewport: { width: 1280, height: 800 },
       clerk: inst,
@@ -200,7 +225,13 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
       log,
       signal: cut.signal,
       handleSignals: o.handleSignals ?? true,
-    })), OPEN_STEP_MS);
+      onBrowserPid: (pid) => {
+        pids.push(pid);
+        o.onBrowserPid?.(pid);
+      },
+      launchTimeoutMs: Math.min(60_000, Math.max(1_000, deadline - Date.now())),
+    };
+    probe = await step('browser launch', () => (opening = (o.openProbe ?? openProbePage)(probeCfg, probeOpts)), OPEN_STEP_MS);
     const r = await signIn(probe, inst, fapi, token);
     // The session, never printed: 0600, written atomically, in ARIADNE_HOME/auth/ (0700). Only while
     // the sign-in still stands (review finding 15): a cut one writes nothing.
@@ -231,7 +262,13 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
         shotNote = `screenshot ${shot}`;
       }
     }
-    throw Object.assign(new Error(`${redactAuthText(e instanceof Error ? e.message : String(e))}\n(at ${redactAuthText(at || '(no page)')}; ${shotNote})`), { refused: e instanceof AuthRefused });
+    // Review round 1 (finding 2): preserve deterministic ProbeRefusedError (and ConfigError) as
+    // refused: true, while keeping ProbeRefusedError('unreachable') retryable.
+    const refused = e instanceof AuthRefused || e instanceof ConfigError || (e instanceof ProbeRefusedError && e.kind !== 'unreachable');
+    throw Object.assign(
+      new Error(`${redactAuthText(e instanceof Error ? e.message : String(e))}\n(at ${redactAuthText(at || '(no page)')}; ${shotNote})`),
+      { refused },
+    );
   } finally {
     clearTimeout(timer);
     o.signal?.removeEventListener('abort', onStop);
@@ -241,11 +278,8 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
     if (opened !== null) {
       // Routes still in flight when the browser closes would reject outside any await.
       await withTimeout(opened.page.context().unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {}), CLEANUP_STEP_MS, undefined);
-      await opened.close(CLEANUP_STEP_MS);
-    } else if (opening !== null) {
-      // An open that was cut is closed by the abort above; waited for (bounded) so no browser outlives this call.
-      await withTimeout((opening as Promise<ProbePage>).then((p) => p.close(CLEANUP_STEP_MS), () => {}), 3 * CLEANUP_STEP_MS, undefined);
     }
+    await closeProbe();
   }
 
   async function signIn(probe: ProbePage, inst: ClerkDevInstance, fapi: string, token: string | null): Promise<{ state: unknown; created: boolean; finalUrl: string; tier: string | null }> {

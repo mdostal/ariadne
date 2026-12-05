@@ -29,11 +29,12 @@ import {
   BROWSER_CLOSE_WAIT_MS, browserPid, closeBrowserBounded, launchChromium, PAGE_STEP_GRACE_MS, PAGE_STEP_TIMEOUT_MS, withTimeout,
 } from './crawl/browser-process.ts';
 import {
-  CAPTURE_TIMEOUT_MS, CaptureStepError, captureState, dropStateImages, FALLBACK_SHOT_TIMEOUT_MS, cssRejectedByBrowser, DocumentReloadedError, SCREENS_DIR, typedField, type TypedField,
+  CAPTURE_TIMEOUT_MS, CaptureStepError, captureState, dropStateImages, screenshotKind, VIEWPORT_SHOT_NOTE_PREFIX, FALLBACK_SHOT_TIMEOUT_MS, cssRejectedByBrowser, DocumentReloadedError, SCREENS_DIR, typedField, type TypedField,
 } from './crawl/screenshot.ts';
 import {
-  GUARD_BINDING, guardScript, newTunnelSecret, proxyArgs, responsePhrase, startBlackhole, startTunnel, TUNNEL_USER, tunnelOrigins, withoutUnroutedHeaders, type LocalProxy,
+  GUARD_BINDING, guardScript, nonHtmlDocumentType, newTunnelSecret, proxyArgs, responsePhrase, startBlackhole, startTunnel, TUNNEL_USER, tunnelOrigins, withoutUnroutedHeaders, type LocalProxy,
 } from './crawl/unrouted.ts';
+export { documentType } from './crawl/unrouted.ts';
 import { frameLabel, RelayRegistry, relaySocket, wsGuard } from './crawl/ws-relay.ts';
 import { pathPattern, requestKey, Tally } from './crawl/egress-log.ts';
 import {
@@ -60,6 +61,7 @@ import {
 import { isNearDuplicate, signatureOf, signatureParts, type SignatureParts } from './signature.ts';
 import { encodeJsonWithin, JsonSizeError, MAX_JSON_CHARS, SIZE_CEILING_FRACTION, writeFileAtomic, writeGraphJson, writeGraphSqlite } from './store.ts';
 import { waitForLoad } from './lock.ts';
+import { HostPauseClock } from './crawl/host-pause.ts';
 import { confine, crawlRunsRoot, ensurePrivateDir, runsRoot } from './paths.ts';
 
 const COLLECT_SRC = readFileSync(new URL('./browser/collect.js', import.meta.url), 'utf8').trim();
@@ -114,6 +116,8 @@ export interface CrawlOptions {
   pageStepTimeoutMs?: number;
   /** Override BROWSER_CLOSE_WAIT_MS, after which a browser that has not closed is killed (tests). */
   browserCloseWaitMs?: number;
+  /** Override HOST_PAUSE_MIN_MS and HOST_PAUSE_TICK_MS, what counts as the process having been paused (tests; src/crawl/host-pause.ts). */
+  hostPause?: { minGapMs?: number; tickMs?: number };
   /**
    * Test seams (dead-page triage): called at named points with the crawler's page, so a test can kill
    * the renderer or wedge it exactly there. 'capture-after-shot' runs between a state's shot and the
@@ -226,6 +230,30 @@ export function pickNextToExplore(order: readonly string[], retryTurn: ReadonlyM
   }
   return pick;
 }
+/**
+ * Review F5: one line on what a long run left behind, for the end of a session (the crawl log's
+ * `captures:` line) and of each queue cycle (the job log): states without an image and with only a
+ * viewport-height image (screenshotKind, which reads older snapshots too), page timeouts (all
+ * sessions), and the paused time (host load waits and the process being paused: this session's
+ * `pausedSec`; of it, `hostPausedSec` the process itself, else stats.hostPausedSec over all sessions).
+ */
+export function captureSummary(g: Pick<Graph, 'states' | 'snapshot'>, o: { screenshots: boolean; pausedSec: number | null; hostPausedSec?: number | null }): string {
+  const n = g.states.length;
+  const stats = g.snapshot.stats;
+  let images = 'screenshots off';
+  if (o.screenshots) {
+    const none = g.states.filter((st) => !st.screenshot).length;
+    const viewport = g.states.filter((st) => screenshotKind(st) === 'viewport').length;
+    images = `${none} without an image, ${viewport} with a viewport-height image only`;
+  }
+  const timeouts = stats.pageTimeouts ?? 0;
+  const paused = o.pausedSec === null ? 'paused time unknown' : `paused ${Math.round(o.pausedSec)} s this session`;
+  const host = o.hostPausedSec != null
+    ? (o.hostPausedSec > 0 ? ` (the process itself ${Math.round(o.hostPausedSec)} s)` : '')
+    : (stats.hostPausedSec ? ` (the process itself ${stats.hostPausedSec} s over all sessions)` : '');
+  return `${n} state${n === 1 ? '' : 's'}: ${images}; ${timeouts} page timeout${timeouts === 1 ? '' : 's'}; ${paused}${host}`;
+}
+
 /** stats.pageTimeoutLog keeps the first this many page timeouts (stats.pageTimeouts counts them all). */
 export const PAGE_TIMEOUT_LOG_MAX = 200;
 /** How long the page a timeout left behind may take to close before the fresh page is used anyway. */
@@ -370,6 +398,20 @@ export class AuthGuardError extends PauseInterrupted {
   }
 }
 
+/**
+ * Crawl follow-ups (review A-1): a page step failed on its own timer after the process had been paused
+ * (frozen, SIGSTOPped) while it ran. That says nothing about the page, so it is never a page timeout:
+ * the step is given up like a cut-short one (the state being explored stays at the head, uncharged), and
+ * the session goes on in a fresh page (runCrawl). Outside the exploring loop it ends the session,
+ * resumably, with its message as the stop reason (`host paused: ...`).
+ */
+export class HostPauseCut extends PauseInterrupted {
+  constructor(step: string, pausedMs: number) {
+    super();
+    this.message = `host paused: the ${step} ran out of time after the process was paused for ${Math.round(pausedMs / 1000)} s during it (resume to continue)`;
+  }
+}
+
 /** One robots.json entry: a robots.txt decision and when it was fetched (ms since the epoch). */
 type CachedRobots = RobotsPolicy & { fetchedAt?: number };
 
@@ -383,6 +425,17 @@ export class RobotsBlockedError extends Error {
   constructor(readonly url: string, readonly reason: string) {
     super(`robots.txt disallows ${url} (${reason})`);
   }
+}
+
+/** F11: the note of an edge whose action led to a document that is not HTML: `non-html: <type> <path>`. */
+export function nonHtmlNote(url: string, type: string): string {
+  let path = url;
+  try {
+    path = new URL(url).pathname;
+  } catch {
+    /* reported as is */
+  }
+  return `non-html: ${type} ${path}`;
 }
 
 /** A navigation the crawler itself refused or the interceptor aborted. */
@@ -562,8 +615,14 @@ export class Crawler {
   private runDir = '';
   private startMs = 0;
   private elapsedBefore = 0;
-  /** Time spent waiting for the host load to drop: excluded from the crawl's time budget. */
+  /** Time spent waiting for the host load to drop, or with the process paused (A-1): excluded from the crawl's time budget. */
   private pausedMs = 0;
+  /** Crawl follow-ups (review A-1): of pausedMs, the time the process itself did not run (hostPause), this session. */
+  private hostPausedMs = 0;
+  /** stats.hostPausedSec of the sessions before this one (a resume). */
+  private hostPausedBefore = 0;
+  /** Sees the process being paused (src/crawl/host-pause.ts): checked wherever the crawler reads its clocks. */
+  private hostPause: HostPauseClock;
   private edgeKeys = new Set<string>();
   /** Traversable successors (isTraversable) per state, in first-recorded order: the graph depth relaxation walks (D10). Rebuilt from the edges on --resume. */
   private adj = new Map<string, string[]>();
@@ -626,6 +685,13 @@ export class Crawler {
   private tunnel: LocalProxy | null = null;
   /** URLs of popup navigations the current action started (never loaded): the new-tab edge targets. */
   private popupNavs: string[] = [];
+  /**
+   * F11: main-frame documents of the current action (or navigation) whose response is not HTML (its
+   * Content-Type is set and is neither text/html nor application/xhtml+xml): refused at the response
+   * stage (onPausedResponse), never loaded. Not a page of the app: no state, no auth-guard verdict, the
+   * session goes on; the action's edge says where it went (note `non-html: <type> <path>`).
+   */
+  private nonHtmlNavs: { url: string; type: string }[] = [];
   /** robots.txt verdicts per URL (without hash) for this snapshot: null allowed, else why not. */
   private robotsVerdicts = new Map<string, string | null>();
   /** The measure config's FlowDecls (joined flows are never crawled): each new state is checked against their `to` (C4). */
@@ -749,6 +815,14 @@ export class Crawler {
     // URLs carry the handshake's payload and the dev-browser token). Cheap, so every line.
     this.log = (m) => out(redactSecrets(m));
     this.now = opts.now ?? Date.now;
+    this.hostPause = new HostPauseClock({
+      ...opts.hostPause,
+      onPause: (ms, from, to) => {
+        this.pausedMs += ms;
+        this.hostPausedMs += ms;
+        this.log(`  ~ the process was paused for ${Math.round(ms / 1000)} s (no timer ran from ${new Date(from).toISOString()} to ${new Date(to).toISOString()}): counted as paused time, not crawl time`);
+      },
+    });
     this.delayMs = this.cfg.politeness.actionDelayMs;
     this.goalFlows = (this.cfg.measureConfig?.flows ?? []).filter((f): f is FlowDecl => !isJoinedFlow(f));
     this.mode = opts.mode ?? 'bounded';
@@ -924,8 +998,11 @@ export class Crawler {
   /** Waits while the host is overloaded. Returns false if the session ended during the wait. */
   private async politeLoadWait(): Promise<boolean> {
     const t0 = this.now();
+    const host0 = this.hostPausedMs;
     const ok = await waitForLoad(this.cfg.politeness, this.log, undefined, () => this.sessionOver() || this.stopRequested);
-    this.pausedMs += this.now() - t0;
+    this.hostPause.check();
+    // A host pause during the wait is in pausedMs already (hostPause's onPause).
+    this.pausedMs += Math.max(0, this.now() - t0 - (this.hostPausedMs - host0));
     return ok;
   }
 
@@ -939,6 +1016,8 @@ export class Crawler {
   }
 
   private elapsedSec(): number {
+    // A-1: a pause of the process that has just ended is seen before the time is judged.
+    this.hostPause.check();
     return this.elapsedBefore + (this.now() - this.startMs - this.pausedMs) / 1000;
   }
 
@@ -1049,6 +1128,15 @@ export class Crawler {
   }
 
   private async runCrawl(): Promise<CrawlResult> {
+    this.hostPause.start();
+    try {
+      return await this.runSession();
+    } finally {
+      this.hostPause.stop();
+    }
+  }
+
+  private async runSession(): Promise<CrawlResult> {
     this.startMs = this.now();
     this.sessionStartedAt = new Date().toISOString();
     if (this.opts.resumeDir) this.loadCheckpoint(this.opts.resumeDir);
@@ -1082,8 +1170,13 @@ export class Crawler {
           // t-044: a manual resume compares the start page with the version the snapshot last recorded on.
           else if (this.versionCheckAtStart) await this.checkStartVersion('session-start');
         }
-        await this.loop();
+        await this.loopThroughPauses();
       } catch (err) {
+        if (err instanceof HostPauseCut && !this.stopRequested) {
+          // A-1, outside the exploring loop (the first page, a resume's checks): resumable, with the reason.
+          this.log(`  ! ${err.message}`);
+          this.stopFor(err.message);
+        }
         if (err instanceof AuthGuardError) {
           // D16: nothing more is loaded or pressed. The state being explored stays at the head for the
           // next session (below); the stop is resumable, never a finished chunk.
@@ -1425,7 +1518,11 @@ export class Crawler {
       // at the response-headers stage: the body is never read, so downloads and streamed pages pass
       // through as they arrive. Playwright's route layer only ever sees a chain's first request.
       const cdp = await this.bounded('page open', () => this.context.newCDPSession(page), this.stepMs, page);
-      cdp.on('Fetch.requestPaused', (e) => void this.onPausedResponse(cdp, e, this.startOrigin));
+      // F11: the page's main frame (its id stays the same across navigations): only its document is
+      // judged as HTML or not; a frame's document (a PDF in an iframe) is the page's business.
+      const tree = (await this.bounded('page open', () => cdp.send('Page.getFrameTree'), this.stepMs, page)) as { frameTree: { frame: { id: string } } };
+      const mainFrameId = tree.frameTree.frame.id;
+      cdp.on('Fetch.requestPaused', (e) => void this.onPausedResponse(cdp, e, this.startOrigin, mainFrameId));
       await this.bounded('page open', () => cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Response' }] }), this.stepMs, page);
       // A prerendered page never activates or runs (its speculation rules are neutralised anyway).
       await this.bounded('page open', () => cdp.send('Page.setPrerenderingAllowed', { isAllowed: false }), this.stepMs, page);
@@ -1586,6 +1683,23 @@ export class Crawler {
     return true;
   }
 
+  /**
+   * Review F9: a state a stop dropped while it was being added takes back the page timeouts its capture
+   * recorded against it (stats.pageTimeouts, and its entries in stats.pageTimeoutLog since `logFrom`).
+   */
+  private dropTimeoutsOf(stateId: string, countBefore: number, logFrom: number): void {
+    const s = this.stats;
+    const added = (s.pageTimeouts ?? 0) - countBefore;
+    if (added <= 0) return;
+    const log = s.pageTimeoutLog ?? [];
+    const kept = log.slice(logFrom).filter((x) => x.stateId !== stateId);
+    log.splice(logFrom, log.length - logFrom, ...kept);
+    s.pageTimeouts = countBefore + (log.length - logFrom);
+    if (s.pageTimeouts === 0) delete s.pageTimeouts;
+    if (log.length === 0) delete s.pageTimeoutLog;
+    this.log(`  ~ ${added} page timeout${added === 1 ? '' : 's'} recorded against ${stateId} taken back: the state was dropped`);
+  }
+
   /** t-042: a page load succeeded: the run of timeouts is over, and the attempts charged during it count. */
   private pageLoaded(): void {
     this.consecutiveTimeouts = 0;
@@ -1669,6 +1783,7 @@ export class Crawler {
    * own end sets stopRequested alone); nothing ('none').
    */
   private stopDue(): boolean {
+    this.hostPause.check();
     return this.stopCuts === 'all' ? this.hardStopDue() : this.stopCuts === 'request' ? this.stoppedEarly : false;
   }
 
@@ -1705,6 +1820,9 @@ export class Crawler {
    */
   private async bounded<T>(step: string, run: (page: Page) => Promise<T>, ms = this.stepMs, page: Page | null = this.page): Promise<T> {
     if (this.stopDue()) throw new PauseInterrupted();
+    // A-1: the process's paused time when the step began, and the step's start on the monotonic clock.
+    const hostAtStart = this.hostPausedMs;
+    const monoAtStart = performance.now();
     let call: Promise<T>;
     try {
       call = run(page as Page);
@@ -1716,7 +1834,17 @@ export class Crawler {
     const racers: Promise<Outcome>[] = [
       call.then((v): Outcome => ({ ok: true, v }), (e: unknown): Outcome => ({ ok: false, e })),
       new Promise<Outcome>((resolve) => {
-        timers.t = setTimeout(() => resolve({ stuck: true }), ms);
+        // A-1: time the process was paused does not count against the step's bound: the timer that
+        // fires after a pause is set again for what is left.
+        const arm = (left: number): void => {
+          timers.t = setTimeout(() => {
+            this.hostPause.check();
+            const used = performance.now() - monoAtStart - (this.hostPausedMs - hostAtStart);
+            if (used < ms) arm(ms - used);
+            else resolve({ stuck: true });
+          }, left);
+        };
+        arm(ms);
         if (this.stopCuts !== 'none') timers.iv = setInterval(() => { if (this.stopDue()) resolve({ stop: true }); }, PAUSE_SLICE_MS);
       }),
     ];
@@ -1745,6 +1873,9 @@ export class Crawler {
     if ('dead' in out) throw this.deadPage(out.dead, step);
     const e = (out as { e: unknown }).e;
     if (e instanceof PauseInterrupted || e instanceof PageStepError) throw e;
+    // A-1: the call's own timer (a navigation's, a screenshot's) ran out across a pause of the process.
+    this.hostPause.check();
+    if (this.hostPausedMs > hostAtStart && isPageTimeout(e) && !(page && (this.crashed.has(page) || page.isClosed()))) throw new HostPauseCut(step, this.hostPausedMs - hostAtStart);
     if (page && this.crashed.has(page)) throw this.deadPage('crashed', step);
     if (page && page.isClosed() && !this.closing.has(page) && this.contextUp()) throw this.deadPage('closed', step);
     throw e;
@@ -1925,7 +2056,7 @@ export class Crawler {
    * unbounded-ok: runs only from the page session's Fetch.requestPaused handler, discarded with void;
    * the session never awaits it (a paused navigation is bounded by the navigation's own step bound).
    */
-  private async onPausedResponse(cdp: CDPSession, e: PausedResponse, startOrigin: string): Promise<void> {
+  private async onPausedResponse(cdp: CDPSession, e: PausedResponse, startOrigin: string, mainFrameId?: string): Promise<void> {
     // unbounded-ok: a helper of this paused-response handler, called only inside it (run from the CDP handler with void; the session never awaits it).
     const fail = (): Promise<unknown> => cdp.send('Fetch.failRequest', { requestId: e.requestId, errorReason: 'BlockedByClient' });
     try {
@@ -1960,6 +2091,19 @@ export class Crawler {
             return;
           }
         }
+      }
+      // F11: the main frame's document is not HTML (a Markdown, text or PDF file the app links to): it
+      // is not a page of the app. Never loaded (failed like a refused hop: the explorer goes back to the
+      // state it came from), so nothing of it is recorded and the auth guard never judges it. A redirect
+      // hop (3xx with a Location, handled above) is not judged; neither is a response without a
+      // Content-Type (the browser sniffs it: it may be a page, so the guard judges it as one).
+      const isHop = status >= 300 && status < 400 && loc !== undefined;
+      const nonHtmlType = nonHtmlDocumentType(e.responseHeaders ?? []);
+      if (!isHop && mainFrameId !== undefined && e.frameId === mainFrameId && nonHtmlType !== null) {
+        this.nonHtmlNavs.push({ url: e.request.url, type: nonHtmlType });
+        this.log(`  ~ ${redactSecrets(e.request.url)} is not an HTML document (${nonHtmlType}): not loaded`);
+        await fail();
+        return;
       }
       // Speculation-Rules, Reporting-Endpoints, Report-To and NEL headers (D3) are dropped: the
       // browser would send what they ask for (rule-set fetches, prefetches, prerenders, reports)
@@ -2155,12 +2299,12 @@ export class Crawler {
    * session before anything more is recorded or pressed. Reading the blank page would stop the session as
    * "signed out: unverified" (no Clerk there) after every screenshot timeout.
    */
-  private async recheckAfterCapture(raw: RawPage, check: NonNullable<State['authCheck']>, shot: Screenshot | null, pageGone = false): Promise<void> {
+  private async recheckAfterCapture(raw: RawPage, check: NonNullable<State['authCheck']>, shot: Screenshot | null, noImageWhy: string | null = null): Promise<void> {
     const url = raw.url;
-    if (pageGone) {
+    if (noImageWhy !== null) {
       const meta = this.graph.snapshot.orgGuard!;
       meta.afterCaptureNoPage = (meta.afterCaptureNoPage ?? 0) + 1;
-      this.log(`  auth guard: ${url} has no image and its page was replaced after a page timeout: recorded on its check before the capture; the next settle checks the session again`);
+      this.log(`  auth guard: ${url} has no image and ${noImageWhy}: recorded on its check before the capture; the next settle checks the session again`);
       return;
     }
     const drop = (): void => {
@@ -2330,6 +2474,15 @@ export class Crawler {
         // interceptor aborted it.
         const r = [...this.redirectBlocked.values()][0];
         const b = [...this.navBlocked.values()][0];
+        const doc = this.nonHtmlNavs[0];
+        if (doc !== undefined && !r && !b && isBlockedNavigation(e)) {
+          // F11: the start URL is a document that is not HTML: there is no page of the app to start from.
+          this.graph.snapshot.status = 'interrupted';
+          this.graph.snapshot.stopReason = `blocked: the start URL is not an HTML document (${doc.type})`;
+          this.log(`  ! ${this.graph.snapshot.stopReason}`);
+          this.checkpoint();
+          return;
+        }
         if ((!r && !b) || !isBlockedNavigation(e)) throw e;
         if (!r) {
           this.graph.snapshot.status = 'interrupted';
@@ -2391,10 +2544,13 @@ export class Crawler {
     }
     const start = new URL(this.cfg.startUrl).origin;
     const origins = [...new Set([start, ...this.cfg.safety.allowedOrigins.map((o) => new URL(o).origin)])];
+    /** Why a resumed session cannot go on: a policy it needs cannot be read for now. */
+    let unavailable: string | null = null;
     for (const origin of origins) {
       const c = cached[origin];
       const fresh = !!c && typeof c.fetchedAt === 'number' && this.now() - c.fetchedAt < ROBOTS_CACHE_MAX_AGE_MS;
-      const reusable = fresh && c.status !== null && c.status !== 429 && ((c.status >= 200 && c.status < 300) || (c.status >= 400 && c.status < 500));
+      const readable = !!c && c.status !== null && c.status !== 429 && ((c.status >= 200 && c.status < 300) || (c.status >= 400 && c.status < 500));
+      const reusable = fresh && readable;
       let policy: CachedRobots;
       if (c && reusable) {
         policy = c;
@@ -2403,7 +2559,13 @@ export class Crawler {
         await this.politePause();
         policy = { ...(await fetchRobots(origin, { userAgent: this.cfg.userAgentSuffix })), fetchedAt: this.now() };
       }
-      cached[origin] = policy;
+      // Review round 2 (N1): a resumed snapshot never judges its pending URLs by a disallow-all that
+      // only says "not readable now" (they would be recorded as refused and the frontier emptied). That
+      // holds for the start origin, and for another one whose policy the snapshot could read before.
+      const lost = policy.transient === true && this.graph.states.length > 0 && (origin === start || readable);
+      if (lost) unavailable ??= `robots unavailable: ${origin}: ${policy.reason} (resume to continue)`;
+      // The last readable answer stays in the cache (it is stale: fetched again next time).
+      if (!(lost && readable)) cached[origin] = policy;
       this.robots.set(origin, policy);
       this.robotsVerdicts.clear();
       this.log(`robots ${origin}: ${policy.reason}${reusable ? ' (cached)' : ''}`);
@@ -2416,6 +2578,7 @@ export class Crawler {
       fetched: true, status: own.status, optOut: false, optOutReason: null, crawlDelaySec: own.crawlDelaySec,
       disallowedHits: s.robots?.disallowedHits ?? 0,
     };
+    if (unavailable !== null) return unavailable;
     if (delay !== null && delay > ROBOTS_MAX_CRAWL_DELAY_SEC) return `robots: Crawl-delay ${delay}s exceeds cap ${ROBOTS_MAX_CRAWL_DELAY_SEC}s`;
     this.delayMs = effectiveActionDelayMs(this.cfg.politeness.actionDelayMs, delay);
     return null;
@@ -2465,6 +2628,20 @@ export class Crawler {
     return kind;
   }
 
+  /**
+   * F11: the action led to a main-frame document that is not HTML (nonHtmlNavs): an edge the way a link
+   * off the app is recorded (activated, risk outbound, the document's URL), its note `non-html: <type>
+   * <path>`; 'non-html', else null. Once per action: the list is emptied.
+   */
+  private nonHtmlHit(st: State, action: ActionRef, label: string): 'non-html' | null {
+    const doc = this.nonHtmlNavs[0];
+    if (doc === undefined) return null;
+    this.nonHtmlNavs = [];
+    this.addEdge({ from: st.id, to: null, action, label, activated: true, risk: 'outbound', targetUrl: doc.url, note: nonHtmlNote(doc.url, doc.type) });
+    this.log(`  ~ ${label} -> ${redactSecrets(doc.url)}: not an HTML document (${doc.type}); not recorded, the session goes on`);
+    return 'non-html';
+  }
+
   private loadCheckpoint(resumeDir: string): void {
     const dir = resumeDirFor(this.cfg, resumeDir);
     const file = join(dir, 'checkpoint.json');
@@ -2511,6 +2688,7 @@ export class Crawler {
     this.graph.snapshot.stopReason = null;
     this.graph.snapshot.budget = { ...this.cfg.budget };
     this.elapsedBefore = this.graph.snapshot.stats.elapsedSec;
+    this.hostPausedBefore = this.graph.snapshot.stats.hostPausedSec ?? 0;
     this.screenshotMs = this.graph.snapshot.stats.screenshotSec * 1000;
     this.checkpointMs = this.graph.snapshot.stats.checkpointSec * 1000;
     // Stored entries keep the parts they were scored with; the rules in force now score what is queued from here on.
@@ -2602,6 +2780,9 @@ export class Crawler {
     // before it is written, so the checkpoint holds the new order and the new overlayHash.
     this.refreshOverlay();
     this.stats.elapsedSec = Math.round(this.elapsedSec());
+    // A-1: written only once the process was ever paused (older snapshots and most crawls have none).
+    const hostPaused = Math.round(this.hostPausedBefore + this.hostPausedMs / 1000);
+    if (hostPaused > 0) this.stats.hostPausedSec = hostPaused;
     // Serialising and writing the whole graph grows with the crawl (R3), so it is timed. A write's
     // own time shows from the next checkpoint on, and in graph.json.
     const t0 = performance.now();
@@ -2731,6 +2912,8 @@ export class Crawler {
     }
     writeGraphSqlite(this.graph, join(this.runDir, 'graph.sqlite'));
     this.writeArtifacts();
+    // Review F5: what an operator needs to know after a long run, without querying the graph.
+    this.log(`  captures: ${captureSummary(this.graph, { screenshots: this.cfg.screenshots.enabled, pausedSec: this.pausedMs / 1000, hostPausedSec: this.hostPausedMs / 1000 })}`);
     this.log(`done: ${s.status}${s.stopReason ? ` (${s.stopReason})` : ''}; ${this.graph.states.length} states, ${this.graph.edges.length} edges -> ${this.runDir}`);
   }
 
@@ -2765,6 +2948,7 @@ export class Crawler {
     const why = this.robotsBlock(url);
     if (why !== null) throw new RobotsBlockedError(url, why);
     await this.politePause();
+    this.nonHtmlNavs = [];
     await this.bounded('navigation', (p) => p.goto(url, { waitUntil: 'domcontentloaded' }), this.navStepMs);
     this.pageLoaded();
   }
@@ -2795,7 +2979,12 @@ export class Crawler {
    * captured at once (addState), so its screenshot shows what its boxes describe. The polite delay
    * is in politePause(), before the next action.
    */
-  private async settle(): Promise<RawPage> {
+  /**
+   * `afterAction` (explore only): when the action led to a document that is not HTML (F11), the page is
+   * the browser's error page for a document the crawler refused itself: returned without the auth
+   * guard's verdict, and explore records nothing of it (nonHtmlHit).
+   */
+  private async settle(opts: { afterAction?: boolean } = {}): Promise<RawPage> {
     const deadline = this.now() + this.cfg.politeness.settleTimeoutMs;
     await this.loadState('domcontentloaded');
     await this.loadState('networkidle', this.cfg.politeness.settleTimeoutMs);
@@ -2809,6 +2998,7 @@ export class Crawler {
       if (id === last) break;
       last = id;
     }
+    if (opts.afterAction && this.nonHtmlNavs.length > 0) return raw;
     // D16: the live Clerk state, before the caller records anything of this page.
     await this.checkClerk(raw);
     return raw;
@@ -3359,7 +3549,7 @@ export class Crawler {
     if (excluded !== null) return failed(`was not taken: ${excluded}`, null);
     const second = await this.shoot(stateId, again, true, FALLBACK_SHOT_TIMEOUT_MS);
     if (second.shot !== null) {
-      const note = `shot at viewport height in a fresh page: ${why}`;
+      const note = `${VIEWPORT_SHOT_NOTE_PREFIX} in a fresh page: ${why}`;
       this.log(`  ~ screenshot of ${stateId} ${note}`);
       return { shot: second.shot, note };
     }
@@ -3380,6 +3570,10 @@ export class Crawler {
     let captured: { shot: Screenshot | null; note: string | null };
     /** The page the state was collected (and guard-checked) in: a capture that timed out replaces it (pageTimeout, freshPage). */
     const pageAtCapture = this.page;
+    // Review F9 and B-3: what the capture records (page timeouts against this state) and whether the page reloaded under it.
+    const timeoutsBefore = this.stats.pageTimeouts ?? 0;
+    const timeoutLogBefore = this.stats.pageTimeoutLog?.length ?? 0;
+    const reloadsBefore = this.stats.pageReloads ?? 0;
     try {
       captured = await this.capture(id, raw);
     } catch (e) {
@@ -3387,12 +3581,21 @@ export class Crawler {
       // after a screenshot timeout, or the viewport-height shot) drops the state: it is found again
       // next session. So is any image already written for it: an image never outlives its state.
       if (e instanceof PauseInterrupted && this.cfg.screenshots.enabled) dropStateImages(join(this.runDir, SCREENS_DIR), id);
+      // Review F9: and so are the page timeouts its capture recorded against it (the state is not in the
+      // snapshot; the next session records them again if they happen again).
+      if (e instanceof PauseInterrupted) this.dropTimeoutsOf(id, timeoutsBefore, timeoutLogBefore);
       throw e;
     }
     // Review round 2 (N1): an image or null, never undefined (graph.sqlite cannot store undefined).
     const screenshot = captured.shot ?? null;
     const screenshotNote = captured.note;
-    if (authCheck?.checked === true) await this.recheckAfterCapture(raw, authCheck, screenshot, screenshot === null && this.page !== pageAtCapture);
+    // Review B-3: no image, and the page that showed the state was replaced (a page timeout) or reloaded
+    // under the capture (t-056): nothing taken after the check is kept, and reading the reloaded page
+    // before its Clerk loads would stop the session "unverified" for nothing. The next settle checks.
+    const noImageWhy = screenshot !== null ? null
+      : this.page !== pageAtCapture ? 'its page was replaced after a page timeout'
+        : (this.stats.pageReloads ?? 0) > reloadsBefore ? 'its page reloaded during the capture' : null;
+    if (authCheck?.checked === true) await this.recheckAfterCapture(raw, authCheck, screenshot, noImageWhy);
     const st: State = {
       id,
       url: raw.url,
@@ -3782,6 +3985,30 @@ export class Crawler {
     }
   }
 
+  /**
+   * loop(), carried on after a page step that ran out of time because the process was paused while it
+   * ran (HostPauseCut, review A-1): the state being explored stays at the head, uncharged (as after a
+   * cut-short step; it is explored again from its untried actions), the page is replaced, and the loop
+   * goes on. Nothing is recorded as a page timeout. A stop that came due meanwhile ends it as usual.
+   */
+  private async loopThroughPauses(): Promise<void> {
+    for (;;) {
+      try {
+        await this.loop();
+        return;
+      } catch (e) {
+        if (!(e instanceof HostPauseCut) || this.stopRequested) throw e;
+        this.log(`  ~ ${e.message.replace(/ \(resume to continue\)$/, '')}: not a page timeout; ${this.exploring !== null ? `${this.exploring} stays at the head and ` : ''}the crawl goes on in a fresh page`);
+        if (this.exploring !== null) {
+          this.cutShortHead = this.exploring;
+          this.frontier.keepAtHead(this.exploring);
+          this.exploring = null;
+        }
+        await this.freshPage('after a host pause');
+      }
+    }
+  }
+
   /** The state leaves the frontier, explored (or given up, t-042), and the checkpoint is written. */
   private doneWith(st: State): void {
     // By id: what the state queued may now outrank it.
@@ -3955,6 +4182,7 @@ export class Crawler {
       this.redirectBlocked.clear();
       this.navBlocked.clear();
       this.popupNavs = [];
+      this.nonHtmlNavs = [];
       const pagesBefore = this.livePages().length;
       let ok: boolean;
       try {
@@ -3977,7 +4205,7 @@ export class Crawler {
         continue;
       }
       // robots.txt (D11) is checked right after the action, and again once the page settled (a late pushState).
-      let hit = this.robotsHit(st, action, label);
+      let hit = this.robotsHit(st, action, label) ?? this.nonHtmlHit(st, action, label);
       if (!ok && !hit) {
         this.stats.actionsFailed++;
         this.log(`  x ${label}: ${this.lastError}`);
@@ -3995,7 +4223,7 @@ export class Crawler {
           await Promise.all(fresh.map((p) => this.bounded('popup load wait', () => p.waitForLoadState('domcontentloaded', { timeout: this.cfg.politeness.settleTimeoutMs }), this.ownTimeoutStepMs(this.cfg.politeness.settleTimeoutMs), null).catch((e: unknown) => {
             if (e instanceof PauseInterrupted) throw e;
           })));
-          hit = this.robotsHit(st, action, label);
+          hit = this.robotsHit(st, action, label) ?? this.nonHtmlHit(st, action, label);
           for (const [i, p] of fresh.entries()) {
             // The popup was never loaded: its target is the URL it tried to open.
             const url = this.popupNavs[i] ?? p.url();
@@ -4005,7 +4233,7 @@ export class Crawler {
         }
         if (!hit) {
           try {
-            after = await this.settle();
+            after = await this.settle({ afterAction: true });
           } catch (e) {
             if (!isPageReloaded(e)) throw e;
             // t-056: the page the action led to kept reloading while it was collected. Nothing of it
@@ -4017,7 +4245,7 @@ export class Crawler {
             onState = false;
             continue;
           }
-          hit = this.robotsHit(st, action, label);
+          hit = this.robotsHit(st, action, label) ?? this.nonHtmlHit(st, action, label);
         }
         // A popup whose page Playwright had not reported yet still left its URL behind.
         if (!hit && fresh.length === 0) {
@@ -4139,6 +4367,8 @@ function bodyText(req: { postDataBuffer(): Buffer | null }): string | null | und
 /** The fields of CDP's Fetch.requestPaused this crawler reads. */
 interface PausedResponse {
   requestId: string;
+  /** The frame the document is for (F11: the main frame's is judged as HTML or not). */
+  frameId?: string;
   request: { url: string; method: string };
   responseStatusCode?: number;
   responseStatusText?: string;

@@ -108,7 +108,7 @@ unchanged and shown in the example above. Version 2 adds:
 | `pin` | `PinCitation`, optional | The pinned deployment the snapshot crawled (D17, [pinned-crawls.md](pinned-crawls.md)): `{ name, url, source: 'record' \| 'env', repo, pr, branch, commit, deploymentId, recordedAt }` (the last six `null` when the URL came from `ARIADNE_PIN_URL` and no record holds it). Absent on unpinned crawls. | D17 |
 | `signIn` | `{ email, storageStateAt }`, optional | The signed-in role's test address and the time its storageState was written (refreshed on resume). Never the session itself. Absent for roles without `role.signIn`. | D16 |
 | `clerk` | `{ frontendApi, keyUrl }`, optional | The Clerk development instance whose dev-browser handshake was allowed (`safety.clerkDevHandshake`): the Frontend API host and the page its key was read from. | D16 |
-| `orgGuard` | `{ expectOrgId?, forbiddenOrgIds, seen, checks, noClerk?, unverified?, statesChecked?, statesUnchecked?, states?, user?, afterCapture?, afterCaptureNoPage? }`, optional | The live Clerk guard: organizations seen (in order, `null` = none) and pages checked (`checks`, this snapshot). `noClerk`: pages on `role.signIn.noClerkPaths` recorded without Clerk; `unverified`: pages the guard could not check (each stopped the session). At the end of the session, `statesChecked` / `statesUnchecked` / `states` count the graph's states by `authCheck.checked` (states of a snapshot from before the guard count unchecked). `user`: the signed-in user the snapshot is crawled as (the first the guard saw; another stops the session). `afterCapture`: states whose Clerk state was read again after their capture (it must agree with the check, docs/auth.md). `afterCaptureNoPage`: states recorded on their check before the capture alone, because the capture timed out, left no image and its page was replaced by a blank fresh one. The optional fields are absent in older snapshots. Present once a signed-in or org-guarded crawl checked a page. | D16 |
+| `orgGuard` | `{ expectOrgId?, forbiddenOrgIds, seen, checks, noClerk?, unverified?, statesChecked?, statesUnchecked?, states?, user?, afterCapture?, afterCaptureNoPage? }`, optional | The live Clerk guard: organizations seen (in order, `null` = none) and pages checked (`checks`, this snapshot). `noClerk`: pages on `role.signIn.noClerkPaths` recorded without Clerk; `unverified`: pages the guard could not check (each stopped the session). At the end of the session, `statesChecked` / `statesUnchecked` / `states` count the graph's states by `authCheck.checked` (states of a snapshot from before the guard count unchecked). `user`: the signed-in user the snapshot is crawled as (the first the guard saw; another stops the session). `afterCapture`: states whose Clerk state was read again after their capture (it must agree with the check, docs/auth.md). `afterCaptureNoPage`: states recorded on their check before the capture alone, because the capture left no image and its page was replaced by a blank fresh one (a page timeout) or reloaded under the capture (crawl follow-ups, review B-3). The optional fields are absent in older snapshots. Present once a signed-in or org-guarded crawl checked a page. | D16 |
 | `webSockets` | `{ closed, relayed, framesSent, framesDropped }`, optional | Page sockets closed or relayed and client frames sent on (including actions `safety.webSocketAllowActions` let through) or dropped under `safety.webSocketBlock` rules. Present only when a config has a rule. | D16 |
 
 The five D16/D17 keys are in `graph.json` and `checkpoint.json` only, not in `graph.sqlite`: they
@@ -131,7 +131,11 @@ The robots.txt decision per allowed origin (start origin and `safety.allowedOrig
 `<runDir>/robots.json` (0600): `{ "<origin>": { status, rules, crawlDelaySec, reason, fetchedAt } }`,
 where `rules` is the selected group's `{ allow, pattern }[]`, `"allow-all"` or `"disallow-all"`, and
 `fetchedAt` is milliseconds since the epoch. A resume reuses 2xx and 4xx (not 429) entries younger
-than 24 hours and fetches the others again. A start URL robots.txt
+than 24 hours and fetches the others again. A resume of a snapshot with states whose refetch fails for
+now (a network error, a timeout, a 429 or a 5xx), for the start origin or for an origin whose answer it
+could read before, loads no page and ends `interrupted` with `stopReason`
+`robots unavailable: <origin>: <reason> (resume to continue)`: nothing is judged by the fail-closed
+policy, the frontier is kept, and the older readable entry stays in the cache. A start URL robots.txt
 disallows gives a snapshot with zero states, `status: 'interrupted'` and `stopReason`
 `robots: start URL disallowed (<reason>)`; a resume checks again inside the same snapshot id.
 
@@ -154,7 +158,7 @@ of every other graph is unchanged):
 
 | Field | Type | Meaning |
 |---|---|---|
-| `pageTimeouts` | `number`, optional | Page timeouts the crawler recorded and recovered from, summed across sessions. |
+| `pageTimeouts` | `number`, optional | Page timeouts the crawler recorded and recovered from, summed across sessions. A page timeout recorded against a state that a stop then drops while it is being added (found again next session) is taken back, from the count and the log (crawl follow-ups, review F9). |
 | `pageTimeoutLog` | `PageTimeout[]`, optional | The first 200 (`PAGE_TIMEOUT_LOG_MAX`) of them, in order. |
 | `givenUpStates` | `GivenUpState[]`, optional | States given up after 3 (`MAX_STATE_TIMEOUT_ATTEMPTS`) attempts ended in page timeouts, in order: `{ stateId, url, attempts, at }`, `url` being its entry URL (else its URL). Each is also counted in `unreachableStates` and marked explored. |
 
@@ -168,6 +172,17 @@ Triage t-056 adds two more, absent until a page reloaded under the crawler
 
 A state given up because the page kept reloading is in `givenUpStates` like one given up after page
 timeouts; its `attempts` count both.
+
+Crawl follow-ups (review A-1) add one more, absent until the process itself was paused:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `hostPausedSec` | `number`, optional | Seconds the crawling process did not run at all, summed across sessions: the host's pause tool froze its cgroup, or a SIGSTOP stopped it. Seen as a timer that fires at least 30 s (`HOST_PAUSE_MIN_MS`) later than due, with the wall clock and the monotonic clock in step and almost no CPU used over the gap (`src/crawl/host-pause.ts`). Counted as paused time, like a wait for the host load: it is not crawl time (`elapsedSec`, the time budget, `chunk.usage.timeSec`), and a page step whose own timer ran out across it is not a page timeout: the step is tried again in a fresh page (`~ host paused: the <step> ran out of time after the process was paused for N s during it: not a page timeout; ...`). The session limit (`--session-limit`) stays wall time, as with a load wait. Logged as `~ the process was paused for N s (no timer ran from <time> to <time>): counted as paused time, not crawl time`. |
+
+At the end of every session the crawler logs what it has on images, timeouts and pauses (review F5),
+and the run queue logs the same for the member after each chunk:
+`captures: 31 states: 1 without an image, 2 with a viewport-height image only; 3 page timeouts; paused
+12 s this session (the process itself 10 s)`.
 
 #### Page timeouts (t-042)
 
@@ -506,7 +521,7 @@ Without `depthCapped` it would read as complete and could be counted as a dead e
 | Field | Type | Meaning | Filled by |
 |---|---|---|---|
 | `path` | `string` | `screens/<stateId>.webp` or `screens/<stateId>.png`. | `screenshot-capture` (1a) |
-| `kind` | `'full-page'` | The whole document, not only the first viewport. | `screenshot-capture` (1a) |
+| `kind` | `'full-page' \| 'viewport'` | `full-page`: the whole document, not only the first viewport. `viewport` (crawl follow-ups, review F7): the viewport-height shot taken in a fresh page after the full-page shot timed out. Snapshots written before label that shot `full-page`, with a `screenshotNote` starting `shot at viewport height`; readers take it as `viewport` (`screenshotKind` in `src/crawl/screenshot.ts`); nothing is rewritten. | `screenshot-capture` (1a) |
 | `format` | `'webp' \| 'png'` | `png` when `pageHeight` is above 16383 px, the WebP size limit. | `screenshot-capture` (1a) |
 | `width`, `height` | `number` | Image size in CSS px (`scale: 'css'`), so boxes map onto the image 1:1. | `screenshot-capture` (1a) |
 | `scrollX`, `scrollY` | `number` | Scroll position at capture. Boxes stay in page coordinates. | `screenshot-capture` (1a) |
@@ -750,6 +765,7 @@ The collector is read-only: it never clicks, focuses, scrolls or changes the DOM
 | `inferred-from-href` | false | A link to the entry URL of a known state. The target is certain, so it was not clicked again. |
 | `new-tab` | true | The action opened a new tab (closed at once). Since `robots-txt-respect` the popup is never loaded: `targetUrl` is the URL it tried to open. |
 | `left-app` | true | The action navigated off the allowed origins. The crawler went back. |
+| `non-html: <type> <path>` | true | `risk: 'outbound'`, `to: null`. The action led the main frame to a document that is not HTML: its response's Content-Type is set and is neither `text/html` nor `application/xhtml+xml` (a Markdown file, text, a PDF). `<type>` is that media type (lower case, without parameters), `<path>` the document's path (no query); `targetUrl` is its URL. Refused at the response-headers stage, never loaded: no state, no auth-guard verdict, the session goes on and the crawler goes back to the source state. A response without a Content-Type is judged as a page. Recorded like `left-app`: never traversable, never drawn. Since the crawl follow-ups (F11). |
 | `budget:max-states` / `budget:per-route` | true | It led to a new state that was not recorded because of a cap. |
 | `excluded: matches excludeRoutes /<pattern>/` | false | A link whose href pathname matches an `excludeRoutes` pattern (`risk: 'excluded'`, `to: null`, `targetUrl` the href; the note names the first matching pattern). Never clicked, fetched or traversed. Config wins over robots.txt: such a link gets this edge, not `robots:href`. A risky control keeps only its risky edge. Since `excluded-route-edges` (1b). |
 | `robots:href` | false | A link whose href robots.txt disallows (`risk: 'robots'`, `to: null`, `targetUrl` the href). Never clicked. |
@@ -1287,9 +1303,15 @@ mutable status file. The UI polls it through the read library (`loadJob`, `listJ
 | `error` | `{ code: JobErrorCode, message }` or null | the UI shows only the designed text for `code`, never `message` |
 | `progress` | `{ phase, done, total \| null, frontier?, states?, coverage? }` or null | |
 | `checkpointSec` | number or null | last chunk's checkpoint time |
+| `chunksRun` | number, optional | run-queue jobs (crawl follow-ups, review F1): the cycles that ran a chunk, which `repeat.maxChunks` counts; a cycle that only waited (an app version that could not be read, a sign-in to retry, the host load) is not one. Written from the job's first wait or chunk on; a job file without it counts every cycle so far |
+| `waitingFor` | `{ reason: 'version' \| 'sign-in' \| 'load', since, member, notBefore }` or null, optional | run-queue jobs (review F4): what a queued job waits for, since when (the first wait of the run, ISO), for which member, and the next try (ISO, or null before the lock: the host load is polled). `queue list` prints it in words (`waiting for the app version of member desktop since <time>, next try at <time>`); the UI shows its own words. null once the job runs a chunk or ends |
+| `unverifiedStops` | number, optional | run-queue jobs of a role that signs in (review B-1): `signed out: unverified` stops in a row; written once one happened, 0 after any other chunk end |
 
 `JobErrorCode` is one of `stale-graph`, `lock-held`, `invalid-config`, `not-found`, `running`,
-`cancelled`, `crashed` and `internal`.
+`cancelled`, `crashed`, `app-unreachable`, `sign-in-failed` and `internal`. `app-unreachable`: the run
+queue could not read the app's version for `queue.appVersionUnknownLimitSec` in a row, so no chunk ran;
+`sign-in-failed`: the sign-in before the chunk failed (for another reason than a refusal) for that long
+in a row (crawl follow-ups, review F3; both were `internal` before).
 
 **Measure jobs** (`kind: 'measure'`, ui-measure-action). `ariadne measure --background <run-dir|set>`
 registers one with `state: 'queued'`, `cycle: 0`, `member: null` and `lastRunDir` set to the measured
@@ -1386,12 +1408,13 @@ it is still the stale one. A live lock is never renamed or removed (SEC MIN-2).
 | `createdAt` | ISO string | |
 | `createdBy` | `cli` \| `ui` | `ui` jobs always carry `repeat.maxChunks` (SEC MOD-7) |
 | `args` | string[] | the validated `crawl` argv, canonical: one `--name=value` per option, paths absolute; holds the job's caps (`--mode`, `--session-limit`, `--chunk-states`, `--total-states`, `--total-time`) |
-| `repeat` | `{ until: 'frontier-empty' \| 'once', maxChunks: number \| null }` | `maxChunks` bounds status cycles; it is not a chunk counter |
+| `repeat` | `{ until: 'frontier-empty' \| 'once', maxChunks: number \| null }` | `maxChunks` bounds the cycles that ran a chunk (`JobStatus.chunksRun`); cycles that only waited do not count (crawl follow-ups, review F1; before, it bounded every cycle, so an outage used it up) |
 
 A cycle runs the next member (the one after `JobStatus.member` in the set's viewport order, skipping
 `complete` and `budget-exhausted` members) for one session, under one crawl-lock acquisition. After it:
-a `once` job, a job whose members are all finished, or one whose `cycle + 1` reached `maxChunks` is
-`done`; otherwise the job is re-queued as `cycle + 1`, `state: 'queued'`, a new `queuedAt`. A cancel
+a `once` job, a job whose members are all finished, or one whose `chunksRun` reached `maxChunks` is
+`done` (when work is left, the log says `repeat.maxChunks N reached after N chunks in C cycles (W of
+them only waited)`); otherwise the job is re-queued as `cycle + 1`, `state: 'queued'`, a new `queuedAt`. A cancel
 (the sentinel, polled every 5 s) stops the crawler resumably and ends `cancelled`; a free-space floor
 (`queue.minFreeBytes` in the crawl config, default 10 GiB, checked before each cycle and every 50 new
 states) ends `failed` with `error: { code: 'internal', message: 'disk floor' }`; a worker SIGTERM puts
@@ -1401,7 +1424,9 @@ the member's `stats.checkpointSec`.
 No unattended loops. A member that ends `interrupted` for any reason but the end of its session
 (robots.txt disallows the start URL or its Crawl-delay is over the cap, a start redirect is blocked,
 ...) fails the job at once: `invalid-config` for robots (a disallowed start, a Crawl-delay over the
-cap) and blocked starts, `stale-graph` for an app version change during the session under
+cap) and blocked starts (the version probe before the chunk fails the job the same way at once, `the
+start page of member X was refused: ...`, when robots.txt disallows the start page, a redirect from it
+is refused or the config excludes it; review F2: before, that waited out the version limit), `stale-graph` for an app version change during the session under
 `queue.appVersionChange: 'refuse'` (t-044), else `internal` (page timeouts in a row among them,
 t-042), with the crawler's stop reason as the message (as a manual crawl reports it). Known limit
 (t-042): a timeout on the start page in a member's first session, before any state exists, is still an
@@ -1420,11 +1445,18 @@ fail the job `internal` ("no progress under sustained load"). Otherwise `stalls`
 (60 s, then 120 s) and the third stall in a row fails it `internal`, with a message saying that no
 state finished within the session limit and to raise `--session-limit`. A cycle whose start-page app
 version could not be read where the chunk needs it (`queue.appVersionChange: "refuse"` with a previous
-version, or the member's first chunk) runs no chunk and is never a stall (review round 2, N2): it sets
-`backoff.versionWaits` (readings that failed in a row), `versionWaitSince` (the first of them) and
-`waitingFor` (what the job waits for, in words), waits 60 s doubling up to 10 minutes, and fails the job
-`internal` ("start page unreadable: ...") once `queue.appVersionUnknownLimitSec` (default 4 hours) has
-passed since `versionWaitSince`; a reading that works removes the three fields. A job of a role that
+version, or the member's first chunk), or at all because robots.txt cannot be read for now (or whose
+session ended `robots unavailable:`, having loaded no page), runs no chunk and is never a stall (review
+round 2, N2): it sets
+`backoff.versionWaits` (readings that failed in a row) and `versionWaitSince` (the first of them), and
+`JobStatus.waitingFor` (`reason: 'version'`), waits 60 s doubling up to 10 minutes, and fails the job
+`app-unreachable` ("start page unreadable: ...") once `queue.appVersionUnknownLimitSec` (default 4 hours)
+has passed since `versionWaitSince`; a reading that works removes them. (`backoff.waitingFor`, the
+same in words, is read in older job files and no longer written; `queue list` and the UI show it while a
+queued job has no `waitingFor`.) A sign-in before the chunk that fails
+for another reason than a refusal waits the same way (`backoff.signInWaits`, `signInWaitSince`,
+`waitingFor.reason: 'sign-in'`) and fails `sign-in-failed` at the same limit (docs/auth.md); a job held
+before the lock by the host load has `waitingFor.reason: 'load'` meanwhile. A job of a role that
 signs in (D16) also keeps `signInUnused` (additive): when the worker signed the role in, while no chunk
 has run on that session yet; a chunk that stops signed out on it fails the job (docs/auth.md). Progress is read from the
 member's checkpoint (`totals.states`: the last 64 KiB, then 1 MiB, then the whole file), never from

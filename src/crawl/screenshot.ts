@@ -480,7 +480,8 @@ export async function captureState(page: Page, opts: CaptureOptions): Promise<Sc
     rmSync(files[format === 'webp' ? 'png' : 'webp'], { force: true });
     return {
       path: `${SCREENS_DIR}/${opts.stateId}.${format}`,
-      kind: 'full-page',
+      // Review F7: what it is. A viewport-height shot is not the whole document.
+      kind: opts.viewportOnly ? 'viewport' : 'full-page',
       format,
       width: size.width,
       height: size.height,
@@ -495,4 +496,19 @@ export async function captureState(page: Page, opts: CaptureOptions): Promise<Sc
   } finally {
     dispose();
   }
+}
+
+/** The screenshotNote of a state whose image is the viewport-height shot taken after a full-page timeout (crawler.ts viewportShot). */
+export const VIEWPORT_SHOT_NOTE_PREFIX = 'shot at viewport height';
+
+/**
+ * What a state's image is (review F7): 'full-page', 'viewport' (the viewport-height shot after a
+ * full-page timeout) or null (no image). Snapshots written before the 'viewport' kind label that shot
+ * 'full-page'; its screenshotNote tells it apart, and it is read as 'viewport' here. Nothing is rewritten.
+ */
+export function screenshotKind(st: { screenshot: { kind: string } | null | undefined; screenshotNote?: string }): 'full-page' | 'viewport' | null {
+  const shot = st.screenshot;
+  if (!shot) return null;
+  if (shot.kind === 'viewport') return 'viewport';
+  return (st.screenshotNote ?? '').startsWith(VIEWPORT_SHOT_NOTE_PREFIX) ? 'viewport' : 'full-page';
 }

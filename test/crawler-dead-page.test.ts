@@ -407,7 +407,7 @@ test('review, finding 3 and round 2 (N3): a full-page shot that times out is rep
     assert.equal(shot.height, 900, 'viewport height');
     assert.equal(shot.width, 1440);
     assert.equal(shot.format, 'png', 'the format still follows pageHeight');
-    assert.equal(shot.kind, 'full-page');
+    assert.equal(shot.kind, 'viewport', 'labelled as what it is (crawl follow-ups, review F7)');
     assert.ok(shot.height < pageHeight, 'the cut is derivable: height < pageHeight');
     await page.evaluate(() => window.scrollTo(0, 500));
     const scrolledTimeouts: unknown[] = [];
@@ -540,15 +540,16 @@ test('review round 2, N1: a checkpoint that stored a state without its screensho
   assert.ok(Object.hasOwn(cpOf(runDir).graph.states.find((x) => x.id === hub.id)!, 'screenshot'), 'the key is back in the checkpoint');
 });
 
-test('review round 2, N6: a stop that comes due while a state whose shot timed out is being added leaves no image without a state', { timeout: 180_000 }, async () => {
+test('review round 2, N6 and review 3, F9: a stop that comes due while a state whose shot timed out is being added leaves no image and no page timeout without a state', { timeout: 180_000 }, async () => {
   const dir = tmp('n6');
   const lines: string[] = [];
   let c: Crawler;
-  // The stop is asked for as soon as the capture of the state has failed (the full-page timeout): the
-  // state is then dropped (found again next session), and so must be any image of it.
+  // The stop is asked for once the capture of the state has failed (the full-page timeout) and that
+  // timeout is recorded (the fresh page after it): the state is then dropped during the recovery (found
+  // again next session), and so must be any image of it, and (review F9) its recorded page timeout.
   c = new Crawler({
     ...full, config: cfgFor(dir, 'v2/stuck/long-text'), captureTimeoutMs: 1,
-    log: (m) => { lines.push(m); if (/no screenshot for|shot at viewport height/.test(m)) c.requestStop(); },
+    log: (m) => { lines.push(m); if (/~ fresh page \(after a screenshot timeout\)|shot at viewport height/.test(m)) c.requestStop(); },
   });
   const { graph, runDir } = await c.run();
   assert.equal(graph.snapshot.status, 'interrupted', `${graph.snapshot.status}: ${graph.snapshot.stopReason}\n${lines.join('\n')}`);
@@ -556,6 +557,14 @@ test('review round 2, N6: a stop that comes due while a state whose shot timed o
   const files = existsSync(join(runDir, 'screens')) ? readdirSync(join(runDir, 'screens')) : [];
   assert.deepEqual(files, [], `no image for a state that was not recorded\n${lines.join('\n')}`);
   assertImagesMatchStates(runDir);
+  // Crawl follow-ups (review F9): nor a page timeout recorded against it. Before, its full-page timeout
+  // stayed in stats.pageTimeouts and pageTimeoutLog, and the resume that found it again added another.
+  const ids = new Set(graph.states.map((x) => x.id));
+  const stats = graph.snapshot.stats;
+  assert.deepEqual((stats.pageTimeoutLog ?? []).filter((x) => x.stateId !== null && !ids.has(x.stateId)), [], `no timeout of a dropped state\n${lines.join('\n')}`);
+  assert.equal(stats.pageTimeouts ?? 0, (stats.pageTimeoutLog ?? []).length);
+  assert.ok(lines.some((l) => /~ 1 page timeout recorded against [0-9a-f]{16} taken back: the state was dropped/.test(l)), lines.join('\n'));
+  assert.deepEqual(cpOf(runDir).graph.snapshot.stats.pageTimeouts ?? 0, stats.pageTimeouts ?? 0, 'the checkpoint agrees');
 });
 
 // ---------- a browser that does not close (review, finding 5) ----------
@@ -896,7 +905,10 @@ test('review round 2, N2: under "refuse", a version unreadable past queue.appVer
     states.push(st.state);
     if (st.state === 'queued') {
       // Each wait is in the job record: what it waits for and when the next reading is due.
-      assert.match(st.backoff?.waitingFor ?? '', /^waiting for the app version of member desktop/);
+      // Crawl follow-ups (review F4): structured, at the top of the job record (backoff.waitingFor was words).
+      assert.equal(st.waitingFor?.reason, 'version');
+      assert.equal(st.waitingFor?.member, 'desktop');
+      assert.equal(st.waitingFor?.notBefore, st.backoff?.notBefore);
       assert.ok(Number.isFinite(Date.parse(st.backoff!.notBefore)));
       assert.equal(st.backoff?.stalls, 0, 'never a stall');
       await new Promise((r) => setTimeout(r, 50));
@@ -904,7 +916,8 @@ test('review round 2, N2: under "refuse", a version unreadable past queue.appVer
   }
   assert.equal(crawled, 0, 'no chunk ran');
   assert.equal(st.state, 'failed', JSON.stringify(st));
-  assert.equal(st.error?.code, 'internal');
+  assert.equal(st.error?.code, 'app-unreachable', 'its own code (crawl follow-ups, review F3)');
+  assert.equal(st.waitingFor ?? null, null);
   assert.match(st.error?.message ?? '', /^start page unreadable: the app version of member desktop could not be read for \d+ s \(\d+ readings in a row since \S+; queue\.appVersionUnknownLimitSec is 1\); queue\.appVersionChange is "refuse", so no chunk ran\. Last reading: the app version probe's start page load did not settle within 85 s$/);
   assert.ok(states.length >= 2, 'it waited before it failed');
 });

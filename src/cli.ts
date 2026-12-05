@@ -353,7 +353,7 @@ async function crawlCommand(rest: string[]): Promise<number> {
         // t-044: the app version changed under queue.appVersionChange "refuse": the member was refused.
         if (graph.snapshot.status === 'interrupted' && /^app version changed /.test(graph.snapshot.stopReason ?? '')) refused ??= graph.snapshot.stopReason;
         // D16: a signed-in crawl that found itself signed out, in the wrong org, or on another Clerk key stopped there.
-        if (graph.snapshot.status === 'interrupted' && /^(signed out|org guard|blocked):/.test(graph.snapshot.stopReason ?? '')) refused ??= graph.snapshot.stopReason;
+        if (graph.snapshot.status === 'interrupted' && /^(signed out|org guard|blocked|robots unavailable):/.test(graph.snapshot.stopReason ?? '')) refused ??= graph.snapshot.stopReason;
       },
     });
   } catch (e) {

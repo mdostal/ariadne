@@ -174,14 +174,14 @@ or `<fixture>/v2/reload/swap/tray/`.
 | `/v2/stuck/calm` | html | "Calm": link "Stuck hub" | crawler-dead-page tests |
 | `/v2/stuck/long-text` | html | "Long text": one text node about 27,000 px tall (1,500 lines of 18 px); shot full page (a test forces a full-page timeout to get the viewport-height shot after it) | crawler-dead-page tests |
 | `/v2/stuck/wedge-start` | html | "Wedged start": right after its load event a script that never yields starts, so the queue's version probe never gets its version read answered | crawler-dead-page tests |
-| `/v2/stuck/grind` | html | "Grind": link "Calm", an element with an infinite CSS animation; when a screenshot cancels the animation (`animations: 'disabled'`) the page loops for `?ms=` ms (default and -1: for good), with `&once=1` only the first time in the browser context (localStorage), so the renderer is busy while a shot runs (review round 2, N1 and N3) | crawler-dead-page tests |
+| `/v2/stuck/grind` | html | "Grind": link "Calm", an element with an infinite CSS animation; when a screenshot cancels the animation (`animations: 'disabled'`) the page loops for `?ms=` ms (default and -1: for good), with `&once=1` only the first time in the browser context (localStorage), so the renderer is busy while a shot runs (review round 2, N1 and N3) | crawler-dead-page tests; crawler-timeouts t-042 (`?ms=15000`, with and without `&once=1`) |
 | `/v2/stuck/late-load` | html | "Late load": link "Calm" and an image /v2/stuck/slow.png that tests hold unanswered, so its `load` event never comes while the page itself is up (review round 2, N2); without a test the image is a 404 | crawler-dead-page tests |
 | `/v2/hang/` | html | hang hub (t-042): nav "Hang" with links Docs, Flaky, Guide, Notes, Never loads; reachable only as startUrl `<fixture>/v2/hang/` | crawler-timeouts tests |
 | `/v2/hang/guide` | html | "Guide": link "Hang hub", link "Part two" to /v2/hang/guide/part-2 | crawler-timeouts tests |
 | `/v2/hang/guide/part-2` | html | "Guide part two": link "Hang hub" (explored after the hub's failures) | crawler-timeouts tests |
 | `/v2/hang/notes` | html | "Notes": link "Hang hub" (must still be found after the app was down) | crawler-timeouts tests |
 | `/v2/hang/shot/` | html | "Reading list": links "Long read" and "Short read"; reachable only as startUrl `<fixture>/v2/hang/shot/` | crawler-timeouts tests |
-| `/v2/hang/shot/long` | html | "Long read": about 65,000 px of plain text; its full-page capture takes seconds, and a timed-out capture holds the same page's next navigation | crawler-timeouts tests |
+| `/v2/hang/shot/long` | html | "Long read": about 65,000 px of plain text; its full-page capture takes seconds on a slow host (t-042 calibrated against it until the crawl follow-ups made it deterministic on `/v2/stuck/grind`) | fixture-app test |
 | `/v2/hang/shot/short` | html | "Short read": one paragraph, link "Reading list" | crawler-timeouts tests |
 | `/v2/hang/deep/` | html | "Deep hub" (t-042 final review): links "Section A" and "Healthy"; reachable only as startUrl `<fixture>/v2/hang/deep/` | crawler-timeouts tests |
 | `/v2/hang/deep/a` | html | "Section A": link "Deep hub", link "Level B"; a test hangs the section with `fx.hangUnder = '/v2/hang/deep/a'` | crawler-timeouts tests |
@@ -358,11 +358,12 @@ accepts a loopback host:port in a key only with `ARIADNE_TEST_CLERK_LOOPBACK=1`,
 | `/dashboard` | signed in by the `fx_session` cookie; POSTs `/api/mutate` on load (the sign-in browser must drop it) |
 | `/hs/*` | Clerk's middleware: without the `hs` cookie, a 307 with an empty status text plus Report-To and NEL to `<fapi>/v1/client/handshake?redirect_url=<page>`; `__clerk_handshake` sets the cookie. `/hs/sign-in` carries the key and needs no handshake |
 | `/hs/` | links About (`/hs/about`, NEL headers), Other site (302 to elsewhere), Clerk sync (302 to `<fapi>/v1/client/sync`), Clerk away (302 to a handshake whose `redirect_url` is elsewhere) |
-| `/g/`, `/g/same`, `/g/leave` | signed-in pages (fake `window.Clerk`, org `app.org`, default `org_a`); `/g/leave` has a beforeunload handler. `/g/sign-in` carries the key |
+| `/g/`, `/g/same`, `/g/leave` | signed-in pages (fake `window.Clerk`, org `app.org`, default `org_a`); `/g/leave` has a beforeunload handler. `/g/sign-in` carries the key. With the `fx_slowclerk=1` cookie, `/g/same` is served once with Clerk loading 1.5 s after the page, and the cookie is cleared (review B-3: a reload during the capture) |
 | `/g-expire/` → `/g-expire/out` | the second page is signed out (and clears the cookie) |
 | `/g-switch/` → `/g-switch/att` | the second page is in the forbidden org `org_att` |
 | `/g-key/` → `/g-key/other` | the second page reports another publishable key |
 | `/g-noclerk/` → `/g-noclerk/bare` | the second page has no Clerk at all (a guarded crawl stops there unless it is on `role.signIn.noClerkPaths`) |
+| `/g-docs/` → `guide.md`, `notes.txt`, `manual.pdf`, `readme.md`, `/g-docs/next` | F11: a signed-in page linking to documents that are not HTML (`text/markdown`, `text/plain`, `application/pdf`, and `Text/Markdown; charset=utf-8`) and to a signed-in page. `/g-docs-bare/` links to `guide.md` and `/g-noclerk/bare` (an HTML page the guard cannot verify) |
 | `/g-late/` → `/g-late/slow` | the second page's Clerk loads 2.5 s after the page settles, with nobody signed in |
 | `/g-never/` → `/g-never/stuck` | the second page's Clerk never finishes loading |
 | `/g-prompt/` → `/g-prompt/covered` | the second page is covered by Clerk's dev prompt ("Organizations feature required") |

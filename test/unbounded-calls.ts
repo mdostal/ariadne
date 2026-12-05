@@ -20,9 +20,15 @@
 //     ('event-wait'): it settles only if the event comes;
 //   - a call of, or reference to, a function whose `unbounded-ok` justification covers its body ('caller',
 //     below) from a place that is not itself bounded or justified.
+//   - a Playwright object cast to `any` or `unknown` (`page as any`, `page as unknown as X`) ('cast'):
+//     past the cast its calls have no Playwright type, so nothing above would see them (crawl
+//     follow-ups, review 3 F8a).
 // Each is accepted when it is:
 //   - inside the arguments of a bounding helper (GLOBAL_GUARDS everywhere, plus GUARDS of its module):
-//     the call, or the function holding it, is raced against a bound there. A function created inside
+//     the call, or the function holding it, is raced against a bound there. A helper is known by its
+//     declaration, not its name (review 3 F8b): the callee must resolve to that very declaration (or,
+//     for a `type` entry, have that type alias), so a local function merely named `bounded` or `step`
+//     bounds nothing. A function created inside
 //     that argument counts only when it runs right there: called at once, or a callback of an array
 //     method or of then/catch/finally. A closure stored and called later is not bounded by the guard;
 //   - inside an event, route or binding handler (HANDLER_REGISTRARS): Playwright runs those and the
@@ -37,23 +43,39 @@
 //     handler, discarded, justified at its line, or inside a function justified in turn, which is then
 //     checked the same way), and every reference to it that is not a call is flagged.
 // What it still cannot catch: a session that waits on state a hung handler never sets; a Playwright
-// method pulled out by destructuring (`const { evaluate } = page`); a Playwright object reached through
-// `any`/`unknown` (no type, so not recognised); a guard helper that does not really bound what it is given
-// (GUARDS is trusted).
+// object that reaches `any` without a cast at all (a value typed `any` from the start, JSON.parse); a
+// guard declaration that does not really bound what it is given (the declarations GUARDS names are
+// trusted, and so is any function annotated with a trusted `type` guard's alias); node-side waits (`net`
+// or `ws` socket events, `fetch` with no timeout), which are outside its scope: the relay
+// (src/crawl/ws-relay.ts) bounds those itself. (A method pulled out by destructuring,
+// `const { evaluate } = page`, is caught: it is a reference.)
 import ts from 'typescript';
 import { readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
-/** The helpers whose arguments run bounded, in every module (src/crawl/browser-process.ts). */
-export const GLOBAL_GUARDS: readonly string[] = ['withTimeout', 'boundedStep'];
+/**
+ * A guard is named by its declaration (review 3 F8b), as `[<module>:]<where>`:
+ *   - `<where>` a qualified name, the names of the declarations around it and its own (`Crawler.bounded`,
+ *     the method of class Crawler; `probeAppVersion.step`, the const in that function; `withTimeout`, a
+ *     top-level function): the callee must resolve to that declaration;
+ *   - `type <Alias>`: the callee's type is that type alias (a guard passed along as a parameter or pulled
+ *     out of an object, like screenshot.ts's Guard);
+ *   - `<module>` is the module that declares it, relative to the root; left out, the module the guard is
+ *     listed for.
+ */
+export type GuardSpec = string;
+
+/** The helpers whose arguments run bounded, in every module. */
+export const GLOBAL_GUARDS: readonly GuardSpec[] = ['src/crawl/browser-process.ts:withTimeout', 'src/crawl/browser-process.ts:boundedStep'];
 
 /** Per module, more helpers whose arguments run bounded. */
-export const GUARDS: Record<string, readonly string[]> = {
-  'src/crawler.ts': ['bounded'],
-  'src/crawl/screenshot.ts': ['guard'],
-  'src/crawl/queue.ts': ['step'],
+export const GUARDS: Record<string, readonly GuardSpec[]> = {
+  'src/crawler.ts': ['Crawler.bounded'],
+  // guardFor's guard: built there, destructured in captureState, passed to maskState and hiddenMaskTarget.
+  'src/crawl/screenshot.ts': ['type Guard'],
+  'src/crawl/queue.ts': ['probeAppVersion.step'],
   // D16: sign-in runs inside a queue cycle under the crawl lock; every call is one step() raced against its bound, the sign-in deadline and the worker's stop.
-  'src/auth.ts': ['step'],
+  'src/auth.ts': ['type Step'],
 };
 
 /** The modules a crawl session or a queue cycle starts from; their static import closure is checked. */
@@ -66,7 +88,7 @@ const RUN_IN_PLACE = new Set(['map', 'flatMap', 'filter', 'forEach', 'some', 'ev
 /** Event registrations a promise can wait on. */
 const EVENT_REGISTRARS = new Set(['on', 'once', 'addListener']);
 
-export type FindingKind = 'call' | 'reference' | 'event-wait' | 'caller';
+export type FindingKind = 'call' | 'reference' | 'event-wait' | 'caller' | 'cast';
 export interface UnboundedCall { file: string; line: number; text: string; kind: FindingKind }
 
 export interface ScanResult {
@@ -88,7 +110,9 @@ export interface ScanOptions {
   /** Session roots, relative to `root` (default SESSION_ROOTS). */
   roots?: readonly string[];
   /** Per-module guards (default GUARDS). */
-  guards?: Record<string, readonly string[]>;
+  guards?: Record<string, readonly GuardSpec[]>;
+  /** Guards for every module (default GLOBAL_GUARDS). */
+  globalGuards?: readonly GuardSpec[];
 }
 
 function walk(dir: string): string[] {
@@ -116,6 +140,13 @@ function isFunctionLike(n: ts.Node): n is ts.FunctionLikeDeclaration {
     || ts.isConstructorDeclaration(n) || ts.isArrowFunction(n) || ts.isFunctionExpression(n);
 }
 
+/** `e` without the parentheses, `as` and `satisfies` around it, walking down. */
+function unwrapped(e: ts.Expression): ts.Expression {
+  let n = e;
+  while (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isSatisfiesExpression(n)) n = n.expression;
+  return n;
+}
+
 /** `e` without the parentheses around it, walking up. */
 function outerOf(e: ts.Node): ts.Node {
   let n = e;
@@ -137,6 +168,7 @@ export function scanUnboundedCalls(root: string, o: ScanOptions = {}): ScanResul
   const program = ts.createProgram(files, options);
   const checker = program.getTypeChecker();
   const guardsOf = o.guards ?? GUARDS;
+  const globalGuards = o.globalGuards ?? GLOBAL_GUARDS;
   const rel = (f: string): string => posix(relative(root, f));
   const sources = program.getSourceFiles().filter((sf) => wanted.has(posix(sf.fileName)));
 
@@ -196,15 +228,52 @@ export function scanUnboundedCalls(root: string, o: ScanOptions = {}): ScanResul
     return false;
   };
 
+  /** The qualified name of a declaration: the names of the classes, functions, methods and function-holding variables around it, and its own. */
+  const qualifiedName = (d: ts.Declaration): string => {
+    const names: string[] = [];
+    for (let n: ts.Node | undefined = d; n && !ts.isSourceFile(n); n = n.parent) {
+      const nm = (n as ts.NamedDeclaration).name;
+      const named = ts.isClassDeclaration(n) || ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isVariableDeclaration(n)
+        || ts.isPropertyDeclaration(n);
+      if (named && nm && ts.isIdentifier(nm)) {
+        // A variable counts around another declaration only when it holds a function.
+        if (n !== d && ts.isVariableDeclaration(n) && !(n.initializer && isFunctionLike(unwrapped(n.initializer)))) continue;
+        names.unshift(nm.text);
+      }
+    }
+    return names.join('.');
+  };
+  const resolveAliasSym = (s: ts.Symbol | undefined): ts.Symbol | undefined => (s && s.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(s) : s);
+  /** Whether the callee of `call` is one of `specs` (listed for module `owner`), by declaration or by type alias. */
+  const isGuard = (call: ts.CallExpression, specs: readonly GuardSpec[], owner: string): boolean => {
+    const name = calleeName(call.expression);
+    if (name === null) return false;
+    for (const spec of specs) {
+      const colon = spec.indexOf(':');
+      const file = colon >= 0 ? spec.slice(0, colon) : owner;
+      const where = colon >= 0 ? spec.slice(colon + 1) : spec;
+      if (where.startsWith('type ')) {
+        const alias = checker.getTypeAtLocation(call.expression).aliasSymbol;
+        if (alias && alias.name === where.slice(5) && (alias.getDeclarations() ?? []).some((d) => rel(d.getSourceFile().fileName) === file)) return true;
+        continue;
+      }
+      if (where.split('.').pop() !== name) continue;
+      const sym = resolveAliasSym(symbolOf(call.expression));
+      if ((sym?.getDeclarations() ?? []).some((d) => rel(d.getSourceFile().fileName) === file && qualifiedName(d) === where)) return true;
+    }
+    return false;
+  };
+
   /** Guarded, in a handler or discarded (see the top of this file). */
   const covered = (node: ts.Node, sf: ts.SourceFile): boolean => {
-    const guards = new Set([...GLOBAL_GUARDS, ...(guardsOf[rel(sf.fileName)] ?? [])]);
+    const owner = rel(sf.fileName);
+    const specs = [...globalGuards, ...(guardsOf[owner] ?? [])];
     let child: ts.Node = node;
     for (let p = node.parent; p && !ts.isSourceFile(p); child = p, p = p.parent) {
       if (ts.isVoidExpression(p)) return true;
       if (ts.isCallExpression(p) && p.arguments.some((a) => a === child)) {
+        if (isGuard(p, specs, owner)) return true;
         const name = calleeName(p.expression);
-        if (name !== null && guards.has(name)) return true;
         if (name !== null && HANDLER_REGISTRARS.has(name) && ts.isPropertyAccessExpression(p.expression)) return true;
       }
       // A function between the node and any guard further up must run right there; otherwise (stored,
@@ -214,7 +283,7 @@ export function scanUnboundedCalls(root: string, o: ScanOptions = {}): ScanResul
         const call = at.parent;
         if (call && ts.isCallExpression(call) && call.arguments.some((a) => a === at)) {
           const name = calleeName(call.expression);
-          if (name !== null && (guards.has(name) || (HANDLER_REGISTRARS.has(name) && ts.isPropertyAccessExpression(call.expression)))) return true;
+          if (isGuard(call, specs, owner) || (name !== null && HANDLER_REGISTRARS.has(name) && ts.isPropertyAccessExpression(call.expression))) return true;
         }
         return false;
       }
@@ -268,6 +337,13 @@ export function scanUnboundedCalls(root: string, o: ScanOptions = {}): ScanResul
     return checker.getSymbolAtLocation(e);
   };
 
+  /** Whether a type is (or, for a union, includes) an object type declared in Playwright's types. */
+  const playwrightType = (t: ts.Type): boolean => {
+    if (t.isUnion()) return t.types.some(playwrightType);
+    const decls = (t.getSymbol() ?? t.aliasSymbol)?.getDeclarations() ?? [];
+    return decls.length > 0 && decls.every(isPlaywrightDecl);
+  };
+
   const out: ScanResult = { unbounded: [], justified: [], touching: [], session: [], outside: [] };
   /** Functions with a function-wide justification that accepted something: every caller is checked. */
   const justifiedFns = new Map<ts.Node, { sf: ts.SourceFile; reason: string }>();
@@ -317,6 +393,13 @@ export function scanUnboundedCalls(root: string, o: ScanOptions = {}): ScanResul
           touches = true;
           judge(node, sf, 'reference', checked);
         }
+      }
+      if ((ts.isAsExpression(node) || ts.isTypeAssertionExpression(node))
+        && (node.type.kind === ts.SyntaxKind.AnyKeyword || node.type.kind === ts.SyntaxKind.UnknownKeyword)
+        && playwrightType(checker.getTypeAtLocation(node.expression))) {
+        // A Playwright object cast to any or unknown: what is called on it past the cast is not seen.
+        touches = true;
+        judge(node, sf, 'cast', checked);
       }
       if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'Promise') {
         // A promise that settles only when a Playwright event comes.

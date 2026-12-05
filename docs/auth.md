@@ -134,10 +134,26 @@ npx ariadne queue add --config configs/flayr-pin-trial.json --viewports desktop,
 
 Before each chunk the worker, holding the crawl lock for the cycle, signs in again when the
 storageState is missing or older than `maxAgeSec` (progress phase `sign-in`). The worker needs the
-secret key in its own environment only when a user must be created. A sign-in that fails fails the
-cycle and the job with `sign-in before the chunk failed: <reason>` (`invalid-config` when refused,
-else `internal`), within `totalTimeoutMs`. The worker bounds the call again by `totalTimeoutMs` plus
-30 s while it holds the lock.
+secret key in its own environment only when a user must be created. A sign-in that fails runs no
+chunk, whether it is the first sign-in or the renewal of an old session:
+- **Refused** (another Clerk instance or a production key, not a test user, a forbidden organization,
+  a config error: `AuthRefused` or `ConfigError`): the job fails at once with `sign-in before the chunk
+  failed: <reason>` (`invalid-config`). Nothing is read or crawled.
+- **Anything else** (a network error, a timeout, the app or Clerk unreachable: no key page answered
+  at all, `ClerkKeyUnreachable`; a robots.txt that cannot be read for now, a network error, a timeout, a
+  429 or a 5xx, with which nothing else is requested either): the job goes back to `queued` and tries again after a back-off, the
+  version wait's (60 s doubling to 10 minutes, `backoff.signInWaits` / `signInWaitSince`), with
+  `waitingFor: { reason: 'sign-in', ... }` in its status. It fails with `sign-in-failed` only once the
+  sign-ins have failed for `queue.appVersionUnknownLimitSec` (default 4 hours) in a row: `sign-in before
+  the chunk failed N times in a row since <time> (...), so the next chunk did not run. Last: <reason>`.
+  The first sign-in that works logs `sign-in: worked after N failed tries in a row`.
+
+The sign-in bounds itself by `totalTimeoutMs`; the worker bounds the call again by `totalTimeoutMs` plus
+30 s while it holds the lock. When that bound fires (the sign-in's own cleanup is that late), the worker
+aborts it, waits up to 10 s for it to end, then kills its browser by the pid the sign-in reported
+(`sign-in: it did not end 10 s after it was aborted; its browser process <pid> was killed and is
+gone`), before the cycle releases the lock. That failure is not a refusal: the job waits and tries
+again as above.
 
 A stop (SIGINT, SIGTERM, SIGHUP, a cancel) that is already due never starts a sign-in, and one that
 comes during it ends it within a quarter of a second: the sign-in browser leaves the signals to the
@@ -148,21 +164,41 @@ A chunk that stops `signed out:` (including `signed out: unverified:`) drops the
 the next cycle signs in first. When there is no next cycle (`--repeat once`, or the job's last chunk),
 the job fails `internal` instead of ending `done`: what it crawled stopped signed out.
 
+Right after a fresh sign-in (the chunk is the first on its session; `signInUnused`, across version
+waits too):
+- a real sign-out (`signed out: ...`, Clerk loaded and no user) fails the job (`internal`): it would
+  only happen again;
+- `signed out: unverified: ...` (the guard could not check a page: Clerk loading slowly on a busy host,
+  a read that failed) can be transient. The first such stop signs in again once and goes on (`member
+  ... was stopped unverified in a chunk that began with a fresh sign-in (...); the next cycle signs in
+  again first, once`). A second unverified stop in a row fails the job (`internal`, `member ... was
+  stopped unverified 2 times in a row, the last in a chunk that began with a fresh sign-in (...)`). The
+  run is counted in `JobStatus.unverifiedStops`; any other chunk end resets it to 0.
+
 **With the "version unknown" wait** (`queue.appVersionChange: "refuse"`, which a pin forces; see
 `docs/graph-schema.md`, `backoff.versionWaits`). Each cycle signs in first only when the storageState is
 missing or older than `role.signIn.maxAgeSec`, then reads the start page's app version:
-- A sign-in that fails fails the job at once: no version is read and nothing is crawled.
+- A refused sign-in fails the job at once: no version is read and nothing is crawled. Any other failed
+  sign-in waits and tries again (above): no version is read and nothing is crawled meanwhile.
 - A version that cannot be read runs no chunk and backs off (60 s doubling to 10 minutes) until
-  `queue.appVersionUnknownLimitSec` (default 4 hours), and the session file it signed in for stays: the
-  waits do not sign in again (unless the file passes `maxAgeSec` meanwhile; that sign-in, during an
-  outage, fails the job).
+  `queue.appVersionUnknownLimitSec` (default 4 hours), then fails the job with `app-unreachable`, and the
+  session file it signed in for stays: the waits do not sign in again (unless the file passes
+  `maxAgeSec` meanwhile; that sign-in, during an outage, fails for a reason other than a refusal and
+  waits in turn).
+- A robots.txt that cannot be read for now waits the same way whatever `queue.appVersionChange` says,
+  on a first chunk or a later one, and so does a session that ends `robots unavailable:` because the
+  crawler's own fetch failed after the probe's worked. Nothing is requested and the snapshot is untouched.
+- A cancel or a signal during the Clerk key reads (the sign-in's or the probe's) aborts the pending
+  request. A probe browser whose cleanup never settles is waited for 90 s at most, then killed by its
+  pid, before the crawl lock is released.
 - A sign-in whose session no chunk has used yet is remembered in the job (`JobStatus.signInUnused`)
   across such waits: a chunk that then stops signed out on it fails the job as one right after a fresh
   sign-in does, instead of dropping the file and signing in again. So a signed-out stop followed by
   unreadable versions ends: the waits by their time limit, the sign-ins by this rule.
-- Each wait is one job cycle. A job added without `--max-chunks` (the commands above) has no cycle
-  limit (`repeat.maxChunks` null), so waits never use one up; with `--max-chunks N`, a 20-minute outage
-  costs about 5 cycles (readings at 0, 1, 3, 7 and 15 minutes fail; the one at 25 minutes works).
+- Each wait is one job cycle, but not a chunk: `--max-chunks N` counts the cycles that ran a chunk
+  (`JobStatus.chunksRun`), so an outage never uses one up (a 20-minute outage is about 5 cycles that
+  only waited: readings at 0, 1, 3, 7 and 15 minutes fail; the one at 25 minutes works). `queue list`
+  shows what a queued job waits for and since when.
 
 ## The live guard
 
@@ -175,7 +211,7 @@ resumably (status `interrupted`) with one of these stop reasons:
 | stopReason | When | Queue |
 |---|---|---|
 | `signed out: no signed-in user on the page ...` | the session ended (expired, signed out) | the worker removes the stale storageState; the next cycle signs in first. Signed out again in a chunk that began with a fresh sign-in fails the job, and so does any signed-out stop with no next cycle. |
-| `signed out: unverified: no Clerk on the page within N s ...` / `... Clerk did not finish loading ...` / `... the Clerk state could not be read ...` | the guard could not check the page | as signed out |
+| `signed out: unverified: no Clerk on the page within N s ...` / `... Clerk did not finish loading ...` / `... the Clerk state could not be read ...` | the guard could not check the page | as signed out, except right after a fresh sign-in: the first such stop signs in again once; a second in a row fails the job |
 | `org guard: active organization ... is forbidden` / `... expected ...` | a forbidden or unexpected organization | the job fails (`internal`): never resumed into the wrong org |
 | `blocked: the page's Clerk key ... is not the development key ...` | the page uses another Clerk instance than the one whose handshake was allowed | the job fails (`invalid-config`) |
 | `blocked: a Clerk development prompt covers the page ("Organizations feature required") ...` | clerk-js shows a development-instance prompt over the app (see [the environment touch](#the-environment-touch-allowenvironmenttouch)) | the job fails (`invalid-config`): it would happen again |
@@ -187,6 +223,18 @@ script is recorded **unchecked**. That is by design: on such a path a Clerk that
 2 s, signed out or not, is not waited for, and the page is recorded unchecked. Everywhere else an
 unverifiable page stops the session, and a state can never be recorded without a check.
 
+**Documents that are not HTML.** A link to a Markdown file, a text file or a PDF has no Clerk, and
+used to stop the member `signed out: unverified` (F11, a link to `/help/.../getting-started.md`). The
+main frame's response decides: `text/html` and `application/xhtml+xml` are pages; a response with any
+other Content-Type is not a page of the app. It is refused before it loads, so the guard never judges
+it and the session is not dropped; the action gets a `non-html: <type> <path>` edge
+([graph-schema.md](graph-schema.md)) and the crawler goes back. A response without a Content-Type may
+be a page and is judged as one. Every HTML page is still verified: one the guard cannot check stops the
+session as above. A start URL that is not HTML stops it `blocked: the start URL is not an HTML document
+(<type>)` (the job fails `invalid-config`). The run queue's version probe judges the start page the same
+way, and also refuses one sent with `Content-Disposition: attachment`: the job fails `invalid-config`
+before any chunk. Such a response with status 429 or 5xx is an outage instead, and is waited for.
+
 **After the capture.** The check runs before the screenshot, and a page could sign out while it is
 taken. So every state recorded with a check has Clerk read once more after its capture (one bounded
 read). The state is recorded only when both reads agree: Clerk loaded, the same user, the same
@@ -196,10 +244,11 @@ and the session stops as above (`signed out: the page signed out during its capt
 A capture that times out is recovered in a fresh page (the crawler's dead-page handling). When the
 viewport-height shot is then taken there, that page shows the state loaded again, checked by the guard
 before the shot and read again after it, as above. When the capture leaves no image and its page was
-replaced by a blank one, there is nothing to read and no image to guard: the state is recorded on its
-check before the capture (its DOM was collected before that check), counted in
-`orgGuard.afterCaptureNoPage`, and the crawler loads a page again, through the guard, before anything
-else is recorded or pressed.
+replaced by a blank one, or reloaded under the capture (t-056; the new document may not have loaded
+Clerk yet, and reading it at once would stop the session `signed out: unverified` for nothing), there
+is nothing to read and no image to guard: the state is recorded on its check before the capture (its
+DOM was collected before that check), counted in `orgGuard.afterCaptureNoPage`, and the next settle
+checks the session, through the guard, before anything else is recorded or pressed.
 
 **The user is pinned.** The first signed-in user the guard sees in a snapshot (the user the role's
 sign-in made) is recorded in `orgGuard.user`; a page signed in as anyone else stops the session

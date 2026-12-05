@@ -205,6 +205,8 @@ export const WRITE_ERROR_TEXT: Readonly<Record<JobErrorCode, { title: string; me
   "stale-graph": { title: ERROR_TEXT.internal.title, message: "An unexpected error stopped this change. Nothing was saved." },
   cancelled: { title: ERROR_TEXT.internal.title, message: "An unexpected error stopped this change. Nothing was saved." },
   crashed: { title: ERROR_TEXT.internal.title, message: "An unexpected error stopped this change. Nothing was saved." },
+  "app-unreachable": { title: ERROR_TEXT.internal.title, message: "An unexpected error stopped this change. Nothing was saved." },
+  "sign-in-failed": { title: ERROR_TEXT.internal.title, message: "An unexpected error stopped this change. Nothing was saved." },
   internal: { title: ERROR_TEXT.internal.title, message: "An unexpected error stopped this change. Nothing was saved." },
 };
 

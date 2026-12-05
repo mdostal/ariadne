@@ -373,6 +373,13 @@ export async function relaySocket(ws: WebSocketRoute, o: RelayOptions): Promise<
   // lookup cancels it; the lookup is bounded by the connect timeout; and a relay cancelled meanwhile
   // never opens its upstream connection (nothing would close it afterwards).
   let cancelled = false;
+  // Signed-in review 3, B-5: the page-side close handler is registered before the lookup, so a page
+  // that closes its own socket during the lookup cancels the relay too (before, only a page close, a
+  // navigation or the session's end did, through the registry; the socket's own close was missed and
+  // the upstream opened with no page socket left to close it). Once the relay is set up, the handler
+  // is pointed at closeBoth (Playwright keeps one page-side close handler: the last one set).
+  let onPageClose: (code: number | undefined, reason: string | undefined) => void = () => { cancelled = true; };
+  ws.onClose((code, reason) => onPageClose(code, reason));
   const waiting: RelayHandle = { url, owner: o.owner ?? ws, open: false, close: () => { cancelled = true; } };
   if (o.registry && !o.registry.add(waiting)) cancelled = true;
   const target = cancelled ? { refusal: 'the session\'s relays are closed' } as RelayTarget
@@ -482,9 +489,7 @@ export async function relaySocket(ws: WebSocketRoute, o: RelayOptions): Promise<
       closeBoth(1000, 1011, 'relay buffer full');
     }
   });
-  ws.onClose((code, reason) => {
-    // The page closed its socket: the upstream goes too (the page side is closed already).
-    closeBoth(code ?? 1000, 1000, reason ?? '', false);
-  });
+  // The page closed its socket: the upstream goes too (the page side is closed already).
+  onPageClose = (code, reason) => closeBoth(code ?? 1000, 1000, reason ?? '', false);
   return handle;
 }

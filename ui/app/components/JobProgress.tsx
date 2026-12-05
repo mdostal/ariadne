@@ -6,7 +6,7 @@
 // The state comes from useJob(); ui-crawl-progress (2b) and ui-measure-action (3a) reuse both.
 import { useState } from "react";
 import type { JobErrorCode } from "../../../src/jobs.ts";
-import { ERROR_TEXT, KIND_LABEL, STATE_TEXT, type JobAction } from "@/lib/job-messages";
+import { ERROR_TEXT, KIND_LABEL, STATE_TEXT, waitingMessage, type JobAction } from "@/lib/job-messages";
 import { jobLabel, jobView, type JobView } from "@/lib/job-view";
 import type { PublicJob } from "@/lib/public-job";
 import { Icon, type IconName } from "./Icon";
@@ -153,7 +153,7 @@ export function JobProgress({ job, size = "full", cancelling = false, cancelErro
   let actions: JobAction[] = [];
   switch (view) {
     case "queued":
-      message = STATE_TEXT.queued.message;
+      message = waitingMessage(job.waitingFor, job.backoff?.waitingFor) ?? STATE_TEXT.queued.message;
       break;
     case "running":
       // The full size shows the phase in its facts line; the inline size has no facts line.

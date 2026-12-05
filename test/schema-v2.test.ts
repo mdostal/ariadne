@@ -65,7 +65,7 @@ const CRAWL_STATS_KEYS = [
 /** Optional keys, present only when there is something to say (absent from these samples): t-044, t-042 and t-056. */
 // D16/D17 (signed-in crawls, pinned previews): pin, signIn, clerk, orgGuard and webSockets are written only when the config uses them.
 const OPTIONAL_SNAPSHOT_META_KEYS = ['appVersionChanges', 'pin', 'signIn', 'clerk', 'orgGuard', 'webSockets'] as const;
-const OPTIONAL_CRAWL_STATS_KEYS = ['pageTimeouts', 'pageTimeoutLog', 'givenUpStates', 'pageReloads', 'pageReloadLog'] as const;
+const OPTIONAL_CRAWL_STATS_KEYS = ['pageTimeouts', 'pageTimeoutLog', 'givenUpStates', 'pageReloads', 'pageReloadLog', 'hostPausedSec'] as const;
 /**
  * Optional State keys (PANT-1388, merged from main): the crawler writes both on every new state; a
  * snapshot taken before the merge has neither (absent from these samples), and `ariadne digest` then
@@ -80,7 +80,7 @@ export const C1_PARITY: {
   riskKind: Same<RiskKind, 'destructive' | 'outbound' | 'form-submit' | 'session' | 'download' | 'robots' | 'excluded'>;
   viewportClass: Same<ViewportClass, 'desktop' | 'tablet' | 'mobile' | 'custom'>;
   crawlMode: Same<CrawlMode, 'bounded' | 'full' | 'flows'>;
-  screenshot: Same<Screenshot, { path: string; kind: 'full-page'; format: 'webp' | 'png'; width: number; height: number; scrollX: number; scrollY: number }>;
+  screenshot: Same<Screenshot, { path: string; kind: 'full-page' | 'viewport'; format: 'webp' | 'png'; width: number; height: number; scrollX: number; scrollY: number }>;
   landmark: Same<Landmark, { role: 'banner' | 'navigation' | 'main' | 'complementary' | 'contentinfo' | 'search' | 'form' | 'region'; name: string | null; box: Box }>;
   stepMarkers: Same<StepMarkers, { ariaCurrentStep: boolean; text: string | null; current: number | null; total: number | null }>;
   styleSample: Same<StyleSample, { sampled: number; fontSizes: Record<string, number>; fontFamilies: Record<string, number>; textColors: Record<string, number>; spacing: Record<string, number> }>;

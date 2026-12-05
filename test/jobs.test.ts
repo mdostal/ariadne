@@ -12,7 +12,7 @@ import {
   cancelJob, cancelRequested, createJobStatus, CRASH_HEARTBEAT_SEC, heartbeat, isCrashed, isStale, markCrashedIfStale, newJobStatus, registerJob,
   STALE_HEARTBEAT_SEC, updateJob, writeJobStatus, type JobStatus,
 } from '../src/jobs.ts';
-import { acquireLock, bootId, createLockFile, LockError, processStartTime } from '../src/lock.ts';
+import { acquireLock, bootId, createLockFile, LockError, pidNamespace, processStartTime } from '../src/lock.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const made: string[] = [];
@@ -110,6 +110,27 @@ test('[SEC MIN-2] isStale: a dead pid after 120 s, or any pid after 10 minutes; 
   cases.forEach(([over, want], i) => assert.equal(isStale(job(`20261120T000000Z-st0${i}`, over), now), want, JSON.stringify(over)));
   // isCrashed keeps its C9 meaning (dead pid only): test/jobs-cli.test.ts pins it.
   assert.equal(isCrashed(job('20261120T000000Z-st10', { state: 'running', pid: process.pid, heartbeatAt: at(999) }), now), false);
+});
+
+test('crawl follow-ups, F6: a worker recorded in another pid namespace or boot is never marked by the 120 s dead-pid rule, only by the 10-minute one', () => {
+  const now = Date.parse('2026-11-20T01:00:00Z');
+  const at = (sec: number) => new Date(now - sec * 1000).toISOString();
+  const here = { pidBoot: bootId(), pidStart: '1', pidNs: pidNamespace() };
+  const cases: [Partial<JobStatus>, boolean][] = [
+    // Another pid namespace (a sandbox sharing ARIADNE_HOME): its pid means nothing here.
+    [{ state: 'running', kind: 'crawl-set-chunk', pid: DEAD_PID, heartbeatAt: at(180), ...here, pidNs: 'pid:[1]' }, false],
+    [{ state: 'running', kind: 'crawl-set-chunk', pid: DEAD_PID, heartbeatAt: at(601), ...here, pidNs: 'pid:[1]' }, true],
+    // Another boot: the same.
+    [{ state: 'running', kind: 'crawl-set-chunk', pid: DEAD_PID, heartbeatAt: at(180), ...here, pidBoot: 'another-boot' }, false],
+    [{ state: 'running', kind: 'crawl-set-chunk', pid: DEAD_PID, heartbeatAt: at(601), ...here, pidBoot: 'another-boot' }, true],
+    // This boot and namespace: the dead pid counts after 120 s, as before.
+    [{ state: 'running', kind: 'crawl-set-chunk', pid: DEAD_PID, heartbeatAt: at(180), ...here }, true],
+  ];
+  cases.forEach(([over, want], i) => {
+    const j = job(`20261120T000000Z-ns0${i}`, over);
+    assert.equal(isStale(j, now), want, JSON.stringify(over));
+    if (i % 2 === 0 && i < 4) assert.equal(isCrashed(j, now), false, JSON.stringify(over));
+  });
 });
 
 test('[SEC MIN-2] markCrashedIfStale rewrites a live-pid job with a 10-minute-old heartbeat as failed/crashed', async () => {

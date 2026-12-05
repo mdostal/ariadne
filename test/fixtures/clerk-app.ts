@@ -233,7 +233,15 @@ export async function startClerkApp(): Promise<ClerkApp> {
       return page(res, 'Org home', `${clerkJs(user, live.org)}<h1>${user ? 'Org home' : 'Signed out home'}</h1>
 <a href="/g/same">Same org</a> <a href="/g/leave">Leave page</a>`);
     }
-    if (p === '/g/same') return page(res, 'Same org', `${clerkJs(user, live.org)}<h1>Same org</h1><a href="/g/">Home</a>`);
+    if (p === '/g/same') {
+      // Crawl follow-ups (review B-3): with the fx_slowclerk cookie, served once with Clerk loading 1.5 s
+      // after the page (a reload whose new document has not loaded Clerk yet); the cookie is cleared.
+      if (c.get('fx_slowclerk') === '1') {
+        const late = `<script>setTimeout(function(){ window.Clerk={loaded:true,publishableKey:${j(pk)},user:${user ? `{id:${j(user)}}` : 'null'},organization:${live.org ? `{id:${j(live.org)}}` : 'null'}}; }, 1500);</script>`;
+        return page(res, 'Same org', `${late}<h1>Same org</h1><a href="/g/">Home</a>`, { 'set-cookie': 'fx_slowclerk=; Path=/; Max-Age=0' });
+      }
+      return page(res, 'Same org', `${clerkJs(user, live.org)}<h1>Same org</h1><a href="/g/">Home</a>`);
+    }
     if (p === '/g/leave') {
       // A page that asks before it is left (a beforeunload handler): the crawler must not hang on it.
       return page(res, 'Leave', `${clerkJs(user, live.org)}<h1>Leave page</h1><script>addEventListener('beforeunload', function(e){ e.preventDefault(); e.returnValue = ''; });</script><input aria-label="Draft" value=""><a href="/g/same">Back to same</a>`);
@@ -245,6 +253,30 @@ export async function startClerkApp(): Promise<ClerkApp> {
     // Review finding 1: pages a guarded crawl cannot verify, and the one kind it may record unchecked.
     if (p === '/g-noclerk/') return page(res, 'No Clerk home', `${clerkJs(user, live.org)}<h1>Home with Clerk</h1><a href="/g-noclerk/bare">A page without Clerk</a>`);
     if (p === '/g-noclerk/bare') return page(res, 'Bare', '<h1>No Clerk here</h1><a href="/g-noclerk/">Home</a>');
+    // Crawl follow-ups F11: a signed-in page linking to documents that are not HTML (Markdown, text, PDF,
+    // and a Markdown file sent with a charset), and to an HTML page without Clerk (still unverifiable).
+    if (p === '/g-docs/') {
+      return page(res, 'Docs home', `${clerkJs(user, live.org)}<h1>Docs home</h1>
+<a href="/g-docs/guide.md">Guide (Markdown)</a> <a href="/g-docs/notes.txt">Notes (text)</a> <a href="/g-docs/manual.pdf">Manual (PDF)</a> <a href="/g-docs/readme.md">Readme</a> <a href="/g-docs/next">Next page</a>`);
+    }
+    if (p === '/g-docs/next') return page(res, 'Docs next', `${clerkJs(user, live.org)}<h1>Docs next</h1><a href="/g-docs/">Docs home</a>`);
+    if (p === '/g-docs/guide.md') {
+      res.writeHead(200, { 'content-type': 'text/markdown' });
+      return res.end('# Guide\n\nNo Clerk in a Markdown file.\n');
+    }
+    if (p === '/g-docs/readme.md') {
+      res.writeHead(200, { 'content-type': 'Text/Markdown; charset=utf-8' });
+      return res.end('# Readme\n');
+    }
+    if (p === '/g-docs/notes.txt') {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      return res.end('plain notes');
+    }
+    if (p === '/g-docs/manual.pdf') {
+      res.writeHead(200, { 'content-type': 'application/pdf' });
+      return res.end('%PDF-1.4\n%%EOF\n');
+    }
+    if (p === '/g-docs-bare/') return page(res, 'Docs and bare', `${clerkJs(user, live.org)}<h1>Docs and bare</h1><a href="/g-docs/guide.md">Guide (Markdown)</a> <a href="/g-noclerk/bare">A page without Clerk</a>`);
     if (p === '/g-late/') return page(res, 'Late home', `${clerkJs(user, live.org)}<h1>Late home</h1><a href="/g-late/slow">Clerk late</a>`);
     if (p === '/g-late/slow') {
       // Clerk loads 2.5 s after the page settles, and nobody is signed in by then.
