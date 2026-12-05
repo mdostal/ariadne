@@ -19,17 +19,31 @@
 // with exactly these keys, in this order:
 //   schema 1 · ts (ISO 8601 UTC) · session_id · phase (reserved | settled) · story · kind (smoke |
 //   calibration | judge) · provider · model · calls · input_tokens · output_tokens · usd · estimated
-// Reserve, then settle: before its first vision call a run appends a `reserved` line whose `usd` is its worst
-// case (calls x max_cost_per_call_usd, where calls = images x personas x asks x 4 attempts); when it ends,
-// however it ends, it appends a `settled` line with the same session_id and the measured figures. The sum is
-// every settled line plus every reserved line with no settled line of the same session_id, so a run killed
-// before it settles stays counted. `estimated` is true when the token counts did not come from a provider's
-// reply; such a line's usd is calls x max_cost_per_call_usd, never 0 when calls is above 0. No line and no
-// file stores a cumulative figure.
+// Reserve, then settle: before its first vision call a run appends a `reserved` line; when it ends, however it
+// ends, it appends a `settled` line with the same session_id and the measured figures. The sum is every settled
+// line plus every reserved line with no settled line of the same session_id, so a run killed before it settles
+// stays counted. `estimated` is true when the token counts did not come from a provider's reply; a settled such
+// line's usd is calls x max_cost_per_call_usd, never 0 when calls is above 0. No line and no file stores a
+// cumulative figure.
+//
+// What a reservation holds (story ledger-reservation-rule, planner decision 32, ruling 4; calibration.md 10.5):
+//   - A judge session (judge-session.ts walk, set, view and tile mode) reserves
+//       usd = images x 1.5 x cost_per_image_usd x asks / settings.asks       (judgeReservationUsd)
+//     where cost_per_image_usd is the calibrated judge's measured cost in scenarios/ui-quality/judge-settings.yaml
+//     (USD 0.055717 at five asks) and images is every image invocation the session will make. The factor 1.5 is the
+//     planner's proposal under decision 32, stated to the owner. The session stops itself, resumably, when its metered
+//     spend would reach its own reservation, so it passes it by at most one invocation (the ceiling meter bounds that).
+//     Its `reserved` line keeps `calls` = the worst-case calls (images x asks x 4 attempts) and `estimated: true`, with
+//     0 < usd <= calls x max_cost_per_call_usd.
+//   - The old rule, calls x max_cost_per_call_usd with calls = images x personas x asks x 4 attempts (USD 1.20 per image
+//     at five asks), is SUPERSEDED for judge sessions. It still holds for a SimMan smoke run (kind smoke), the proof
+//     session and a model listing, and it still prices every estimated settled line.
 //
 // Refusals throw LedgerError(rule): host-missing, host-not-regular, host-mode, host-in-worktree,
-// copy-not-in-host, over-ceiling, bad-line (also: an estimated line whose usd is not calls x max),
-// bad-limits, lock-timeout, copy-not-empty (init).
+// copy-not-in-host, over-ceiling, bad-line (also: an estimated settled line whose usd is not calls x max, an
+// estimated reserved line whose usd is 0 or above calls x max), bad-limits, lock-timeout, copy-not-empty (init),
+// no-measured-cost (a judge reservation without a positive cost_per_image_usd), one-run-story, one-run-superseded,
+// over-reservation (settleSplit: above the worst case of the calls a reservation names).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
@@ -45,6 +59,8 @@ export const LIMITS_REL = 'scenarios/ui-quality/spend-limits.json';
 export const COPY_REL = 'docs/ui-quality/spend-ledger.jsonl';
 /** Attempts per ask a worst case allows for (one call and three retries). */
 export const ATTEMPTS = 4;
+/** [ledger-reservation-rule] The factor on the measured cost per image a judge session reserves (planner decision 32, ruling 4: the planner's proposal, stated to the owner). */
+export const RESERVATION_FACTOR = 1.5;
 
 export const LINE_KEYS = [
   'schema', 'ts', 'session_id', 'phase', 'story', 'kind', 'provider', 'model', 'calls', 'input_tokens',
@@ -191,8 +207,10 @@ function rawLines(file: string): string[] {
 }
 
 /**
- * Read and parse the host file (after checkHost). With `limits`, an estimated line must carry
- * usd = calls x max_cost_per_call_usd (so it is never 0 when calls is above 0). A change of
+ * Read and parse the host file (after checkHost). With `limits`, an estimated settled line must carry
+ * usd = calls x max_cost_per_call_usd (so it is never 0 when calls is above 0). An estimated reserved line carries
+ * either that (the worst-case rule) or, since ledger-reservation-rule, a judge session's reservation by the measured
+ * cost per image, which lies under it: so it must be above 0 and at most calls x max_cost_per_call_usd. A change of
  * max_cost_per_call_usd is an owner's commit, and the lines written before it then read as refused: that
  * change has to come with a note of how older lines are read.
  */
@@ -201,8 +219,14 @@ export function readHost(host: string, limits?: Limits): LedgerLine[] {
   const lines = rawLines(host).map(parseLine);
   if (limits) {
     for (const l of lines) {
-      if (l.estimated && Math.abs(l.usd - round6(l.calls * limits.max_cost_per_call_usd)) > 1e-9) {
+      if (!l.estimated) continue;
+      const worst = round6(l.calls * limits.max_cost_per_call_usd);
+      const exact = Math.abs(l.usd - worst) <= 1e-9;
+      if (l.phase === 'settled' && !exact) {
         throw new LedgerError('bad-line', 'an estimated ledger line\'s usd is not calls x max_cost_per_call_usd');
+      }
+      if (l.phase === 'reserved' && !exact && !(l.calls > 0 && l.usd > 0 && l.usd <= worst + 1e-9)) {
+        throw new LedgerError('bad-line', 'an estimated reserved line\'s usd is not calls x max_cost_per_call_usd, nor a judge reservation above 0 and under it');
       }
     }
   }
@@ -277,12 +301,42 @@ function appendLine(host: string, line: LedgerLine): void {
  * [review round 3, R3-M1] Stories the owner allowed one run of (planner decision 23: flayr is judged once). Their
  * lines are written only by a session that passes the story's one-run guard (judge-session.ts tile mode): any other
  * reservation labelled with them would use up the one run. Reopening a story is the owner's decision and a code change.
+ * [ledger-reservation-rule] Planner decision 32, ruling 6: flayr-judge-once is superseded by flayr-full; the one-run
+ * rule moves to the new label. No session ever ran under the old label (the ledger holds none of it).
  */
-export const ONE_RUN_STORIES: readonly string[] = ['flayr-judge-once'];
+export const ONE_RUN_STORIES: readonly string[] = ['flayr-full'];
 export const oneRunWords = (story: string): string =>
   `story ${story} is judged once (planner decision 23, the owner's "judge once"): only its own guarded session (judge-session.ts --tiles) may write a line of it, so no other session, smoke run or model listing may be labelled with it. Use another --story. Reopening it is the owner's decision, recorded by the planner, and needs a change to this code`;
+/** [ledger-reservation-rule] One-run labels that were superseded, and their successor: they can reserve and settle nothing. */
+export const SUPERSEDED_STORIES: Readonly<Record<string, string>> = { 'flayr-judge-once': 'flayr-full' };
+export const isSuperseded = (story: string): boolean => Object.hasOwn(SUPERSEDED_STORIES, story);
+export const supersededWords = (story: string): string =>
+  `story ${story} is superseded by ${SUPERSEDED_STORIES[story] ?? '?'} (planner decision 32): no line may be written under the old label; its one run belongs to ${SUPERSEDED_STORIES[story] ?? '?'}`;
 
-export interface ReserveRequest { story: string; kind: Kind; provider: string; model: string; calls: number; sessionId?: string }
+/**
+ * [ledger-reservation-rule] The one reservation rule of a judge session (planner decision 32, ruling 4):
+ * images x RESERVATION_FACTOR x cost_per_image_usd x asks / settings.asks, to the micro-dollar. `settings` is
+ * judge-settings.yaml (its measured cost per image and the asks it was measured at). Refused (no-measured-cost)
+ * when the cost is null, not a finite number or not above 0, and (bad-line) for a count that is not a whole number
+ * above 0. judge-session.ts (walk, set, view and tile mode) and flayr-tiles.ts gateFigures use it; nothing else
+ * computes a judge reservation.
+ */
+export function judgeReservationUsd(images: number, asks: number, settings: { cost_per_image_usd: number | null; asks: number }): number {
+  const c = settings.cost_per_image_usd;
+  if (typeof c !== 'number' || !Number.isFinite(c) || !(c > 0)) {
+    throw new LedgerError('no-measured-cost', 'scenarios/ui-quality/judge-settings.yaml records no positive measured cost_per_image_usd, so a judge session cannot reserve (calibration-run measures it; planner decision 32, ruling 4)');
+  }
+  if (!Number.isInteger(images) || images < 1 || !Number.isInteger(asks) || asks < 1 || !Number.isInteger(settings.asks) || settings.asks < 1) {
+    throw new LedgerError('bad-line', 'a judge reservation needs whole numbers of images, asks and settings asks above 0');
+  }
+  return round6(images * RESERVATION_FACTOR * c * asks / settings.asks);
+}
+
+export interface ReserveRequest {
+  story: string; kind: Kind; provider: string; model: string; calls: number; sessionId?: string;
+  /** [ledger-reservation-rule] A judge session: usd = judgeReservationUsd(images, asks, settings); `calls` stays the worst-case calls. */
+  perImage?: { images: number; asks: number; settings: { cost_per_image_usd: number | null; asks: number } };
+}
 export interface Reservation { session_id: string; line: LedgerLine; others: number; limits: Limits }
 
 /** A fresh session id: <story>-<UTC stamp>-<8 hex>. */
@@ -303,22 +357,28 @@ export function ledgerSum(paths: LedgerPaths, excludeSession?: string): number {
 
 /**
  * Under the lock: refuse a missing host file, a copy with a line the host lacks, or a sum plus this
- * reservation over the ceiling; otherwise append the `reserved` line (usd = calls x max_cost_per_call_usd).
- * `guard`, when given, reads the lines under the same lock and throws to refuse (flayr-judge-once's one-run rule,
- * review round 2 R2-M1: the check and the reservation are one step, so two sessions cannot both pass it).
+ * reservation over the ceiling; otherwise append the `reserved` line. Its usd is a judge session's
+ * judgeReservationUsd when `perImage` is given (ledger-reservation-rule), else calls x max_cost_per_call_usd (smoke
+ * runs, the proof session, model listings). `guard`, when given, reads the lines under the same lock and throws to
+ * refuse (the one-run rule of flayr-full, review round 2 R2-M1: the check and the reservation are one step, so two
+ * sessions cannot both pass it).
  */
 export function reserve(paths: LedgerPaths, req: ReserveRequest, guard?: (lines: readonly LedgerLine[]) => void): Reservation {
   const limits = readLimits(paths.repoRoot);
   if (!isCount(req.calls) || req.calls < 1) throw new LedgerError('bad-line', 'a reservation needs a whole number of calls above 0');
+  // [ledger-reservation-rule] A superseded one-run label reserves nothing, guarded or not.
+  if (isSuperseded(req.story)) throw new LedgerError('one-run-superseded', supersededWords(req.story));
   // [R3-M1] One central rule: a one-run story is reserved only with its guard.
   if (ONE_RUN_STORIES.includes(req.story) && guard === undefined) throw new LedgerError('one-run-story', oneRunWords(req.story));
   checkPriceValid(req.model);
+  const worst = round6(req.calls * limits.max_cost_per_call_usd);
+  const usd = req.perImage ? judgeReservationUsd(req.perImage.images, req.perImage.asks, req.perImage.settings) : worst;
+  if (usd > worst + 1e-9) throw new LedgerError('bad-line', `a judge reservation of USD ${usd.toFixed(6)} is above its worst case of USD ${worst.toFixed(6)} (${req.calls} calls x max_cost_per_call_usd)`);
   return withLock(paths.host, () => {
     const lines = readHost(paths.host, limits);
     checkCopy(paths);
     guard?.(lines);
     const others = sumLines(lines);
-    const usd = round6(req.calls * limits.max_cost_per_call_usd);
     if (others + usd > limits.ceiling_usd) {
       throw new LedgerError('over-ceiling', `ledger ${others.toFixed(6)} + reservation ${usd.toFixed(6)} exceeds the ceiling ${limits.ceiling_usd}`);
     }
@@ -352,6 +412,8 @@ export function settle(paths: LedgerPaths, sessionId: string, m: Measured): Ledg
     kind: m.kind, provider: m.provider, model: m.model, calls: m.calls, input_tokens: m.input_tokens,
     output_tokens: m.output_tokens, usd: measuredUsd(m, limits), estimated,
   };
+  // [ledger-reservation-rule] A superseded one-run label settles nothing (it can have no reservation).
+  if (isSuperseded(m.story)) throw new LedgerError('one-run-superseded', supersededWords(m.story));
   return withLock(paths.host, () => {
     checkHost(paths.host);
     // [R3-M1] A one-run story's settlement only for a reservation of it (written under its guard).
@@ -369,7 +431,12 @@ export function settle(paths: LedgerPaths, sessionId: string, m: Measured): Ledg
  * it appends: the `settled` line of `sessionId` for the measured part (estimated only when a measured part had no
  * known price, then at calls x max as every estimated line is), and, when `worstCalls` > 0, a `reserved` and a
  * `settled` line of `<sessionId>-worst` for the worst-case calls (estimated, calls x max). The two parts together never
- * pass the session's own reservation, which held the whole worst case from the start; nothing is written otherwise.
+ * pass the worst case of every call the reservation names (its `calls` x max_cost_per_call_usd); nothing is written
+ * otherwise. For a reservation by the old rule that is its usd, as before. A reservation by the measured cost per
+ * image (ledger-reservation-rule) lies under it, and its session may settle above it: it stops itself before an
+ * invocation its metered spend would take past it, so it passes it by one invocation at most, and a run settled from
+ * its folder charges every invocation it cannot verify at the worst case. Refusing such a settlement would leave only
+ * the smaller reservation counted, so the bound is the session's whole worst case.
  * Every line keeps C14's shape and the rule that an estimated line's usd is calls x max_cost_per_call_usd.
  */
 export function settleSplit(paths: LedgerPaths, sessionId: string, measured: Measured, worstCalls: number): LedgerLine[] {
@@ -393,7 +460,8 @@ export function settleSplit(paths: LedgerPaths, sessionId: string, measured: Mea
     const reserved = lines.find((l) => l.session_id === sessionId && l.phase === 'reserved');
     if (!reserved) throw new LedgerError('no-reservation', `${sessionId} has no reserved line`);
     if (lines.some((l) => (l.session_id === sessionId || l.session_id === `${sessionId}-worst`) && l.phase === 'settled')) throw new LedgerError('settled-twice', `${sessionId} is settled already`);
-    if (m.usd + worstUsd > reserved.usd + 1e-9) throw new LedgerError('over-reservation', `${sessionId}: settling USD ${(m.usd + worstUsd).toFixed(6)} would pass its reservation USD ${reserved.usd.toFixed(6)}`);
+    const bound = Math.max(reserved.usd, round6(reserved.calls * limits.max_cost_per_call_usd));
+    if (m.usd + worstUsd > bound + 1e-9) throw new LedgerError('over-reservation', `${sessionId}: settling USD ${(m.usd + worstUsd).toFixed(6)} would pass ${bound > reserved.usd ? `the worst case USD ${bound.toFixed(6)} of the ${reserved.calls} calls its reservation names` : `its reservation USD ${reserved.usd.toFixed(6)}`}`);
     const out = [ordered(m), ...(worstCalls > 0 ? [ordered(w('reserved')), ordered(w('settled'))] : [])];
     for (const l of out) appendLine(paths.host, l);
     return out;

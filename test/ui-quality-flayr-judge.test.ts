@@ -22,9 +22,9 @@ import {
   droppedStrips, EXIT_RECAL, EXIT_RESERVATION, flayrFindingId, main as flayrMain, makeGate, optionRows, project, rates, renderReport, selectTiles, tileFindings, writeReport, type FlayrDeps,
 } from '../scripts/ui-quality/flayr-judge.ts';
 import {
-  EXIT_DRIFT, failureStopReason, oneRunCheck, parseJudgeArgs, procStart, settleDeadSession, spendStopReason, tileCells, tileDriftCheck, tileJobs,
+  EXIT_DRIFT, failureStopReason, oneRunCheck, parseJudgeArgs, procStart, reservationStopReason, settleDeadSession, spendStopReason, tileCells, tileDriftCheck, tileJobs,
 } from '../scripts/ui-quality/judge-session.ts';
-import { LedgerError, readLimits, reserve, settle } from '../scripts/ui-quality/ledger.ts';
+import { LedgerError, ONE_RUN_STORIES, readHost, readLimits, reserve, settle, settleSplit } from '../scripts/ui-quality/ledger.ts';
 import { parseSmokeArgs } from '../scripts/ui-quality/simman-smoke.ts';
 import { recalMain, RECAL_EXIT } from '../scripts/ui-quality/calibration-table.ts';
 import { InputError, readGradedSession, readJudgeSettings, REFERENCE_REL } from '../scripts/ui-quality/scorecard.ts';
@@ -249,6 +249,23 @@ function ledgerAt(usd: number): string {
   writeFileSync(host, `${JSON.stringify({ schema: 1, ts: '2026-12-04T00:00:00.000Z', session_id: 'x', phase: 'settled', story: 'calibration-run', kind: 'calibration', provider: 'google', model: 'gemini-4-hydrogen', calls: 10, input_tokens: 2000, output_tokens: 300, usd, estimated: false })}\n`, { mode: 0o600 });
   return host;
 }
+/**
+ * [ledger-reservation-rule] Runs `fn` with the stand-in checkout's committed judge-settings.yaml at another measured cost
+ * per image, then commits it back. At the committed USD 0.055717 a session's reservation (12 x 1.5 x 0.055717 = USD 1.00)
+ * lies under its projection (USD 1.87), so "the reservation does not fit" (exit 13) can only be shown at a cost where the
+ * reservation passes the projection: at USD 1.00 the projection is USD 13.20 and the reservation USD 18.00.
+ */
+async function withCost<T>(cost: number, fn: () => T | Promise<T>): Promise<T> {
+  const text = readFileSync(SETTINGS, 'utf8');
+  writeFileSync(SETTINGS, text.replace('cost_per_image_usd: 0.055717', `cost_per_image_usd: ${cost}`));
+  commit(`settings: cost ${cost}`);
+  try {
+    return await fn();
+  } finally {
+    writeFileSync(SETTINGS, text);
+    commit('settings: back');
+  }
+}
 const fdeps = (host: string, lines: string[] = []): FlayrDeps => ({ repoRoot: R, ledger: { host, repoRoot: R }, now: () => new Date('2026-12-04T20:00:00Z'), say: (l) => lines.push(l) });
 
 const PERSONA_D = join(R, 'scenarios', 'ui-quality', 'personas', 'desk.yaml');
@@ -331,7 +348,7 @@ function gateFor(file: string, over: Record<string, unknown> = {}, commitIt = tr
 const tileArgs = (over: Record<string, string | null> = {}, flags: string[] = []): string[] => {
   const base: Record<string, string | null> = {
     '--tiles': LIST, '--gate': GATE, '--overlay': OVERLAY, '--set': SET, '--personas': `${PERSONA_D},${PERSONA_P}`, '--simman': WT, '--rubric': RUBRIC,
-    '--provider': 'google', '--key-ref': 'stand-in', '--story': 'flayr-judge-once', '--session': 'flayr-test', '--out': OUT, ...over,
+    '--provider': 'google', '--key-ref': 'stand-in', '--story': FLAYR_STORY, '--session': 'flayr-test', '--out': OUT, ...over,
   };
   return [...Object.entries(base).flatMap(([k, v]) => (v === null ? [] : [k, v])), ...flags];
 };
@@ -737,15 +754,15 @@ describe('flayr-judge-once: the projection, the stop for the owner and the gate'
     assert.equal(p.allowance_images, Math.ceil(0.05 * 1055));
     assert.equal(p.allowance_usd, 63.6);
     assert.equal(p.over, true);
-    assert.equal(p.reservation_usd, 1266);
-    assert.equal(p.reservation_fits, false);
+    assert.equal(p.reservation_usd, 88.17);
+    assert.equal(p.reservation_fits, true);
     assert.equal(p.max_beyond_usd, 1.2);
     assert.equal(p.bound_usd, Number((p.session_usd + 1.2).toFixed(2)));
     const fig = gateFigures(settings(), 0.06, 55, 1000);
-    assert.deepEqual([fig.projection_usd, fig.reservation_usd, fig.failure_allowance_images, fig.max_beyond_projection_usd], [p.session_usd, 1266, 53, 1.2]);
+    assert.deepEqual([fig.projection_usd, fig.reservation_usd, fig.failure_allowance_images, fig.max_beyond_projection_usd], [p.session_usd, 88.17, 53, 1.2]);
     const small = project(10, 5, r, 11.476928, limits);
     assert.equal(small.over, false);
-    assert.equal(small.reservation_fits, true, '65 images reserve USD 78, inside the headroom of USD 88.52');
+    assert.equal(small.reservation_fits, true, '65 images reserve USD 5.43, inside the headroom of USD 88.52');
     const three = project(1000, 3, r, 11.476928, limits);
     assert.equal(three.tiles_usd, Number((1000 * 3 * 0.055717 / 5).toFixed(2)));
   });
@@ -777,15 +794,15 @@ describe('flayr-judge-once: the projection, the stop for the owner and the gate'
     assert.match(text, /\| one-state-per-route \|/);
     assert.match(text, /\+asks-3 \|/);
     assert.match(text, /stopped: the plan total would pass USD 100/);
-    // At USD 90 the projection (USD 1.87) fits under the ceiling, but its worst-case reservation (12 x USD 1.20) does not.
+    // [ledger-reservation-rule] At USD 1.00 per image and a ledger of USD 84 the projection (USD 13.20) fits under the
+    // ceiling, but the reservation (12 x 1.5 x USD 1.00) does not (withCost says why the committed cost cannot show it).
     lines.length = 0;
-    const ninety = ledgerAt(90);
-    assert.equal(await flayrMain(['project', '--tile-list', LIST], fdeps(ninety, lines)), EXIT_RESERVATION);
+    const at84 = ledgerAt(84);
+    assert.equal(await withCost(1, () => flayrMain(['project', '--tile-list', LIST], fdeps(at84, lines))), EXIT_RESERVATION);
     text = lines.join('\n');
     assert.equal(EXIT_RESERVATION, 13);
     assert.match(text, /within the ceiling/);
-    assert.match(text, /stopped: the session must reserve its worst case up front, USD 14\.40, and the ledger at USD 90\.000000 leaves only USD 10\.00/);
-    assert.match(text, /checkpoint C2 \(calibration\.md 10\.5\)/);
+    assert.match(text, /stopped: the session must reserve up front images x 1\.5 x the measured cost per image \(planner decision 32\), USD 18\.00, and the ledger at USD 84\.000000 leaves only USD 16\.00/);
     lines.length = 0;
     assert.equal(await flayrMain(['project', '--tile-list', LIST], fdeps(LEDGER, lines)), EXIT.ok);
     text = lines.join('\n');
@@ -805,8 +822,9 @@ describe('flayr-judge-once: the projection, the stop for the owner and the gate'
     assert.throws(() => makeGate(LIST, { owner: 'o', saidAt: '2026-12-04', wording: 'yes', option: 'first-tile', recordedBy: 'x' }, deps), /\[gate-other-option\]/);
     assert.throws(() => makeGate(LIST, { owner: 'o', saidAt: 'today', wording: 'yes', option: 'all', recordedBy: 'x' }, deps), /said_at date/);
     assert.throws(() => makeGate(LIST, { owner: 'o', saidAt: '2026-12-04', wording: ' ', option: 'all', recordedBy: 'x' }, deps), /no wording/);
-    assert.throws(() => makeGate(LIST, { owner: 'o', saidAt: '2026-12-04', wording: 'yes', option: 'all', recordedBy: 'x' }, fdeps(ledgerAt(90))),
-      (e: Error) => e instanceof Refusal && e.code === EXIT_RESERVATION && /\[reservation-does-not-fit\]: no yes can be recorded for this list: .*checkpoint C2 \(calibration\.md 10\.5\)/.test(e.message));
+    // [ledger-reservation-rule] At USD 1.00 per image and USD 84 (see withCost).
+    await withCost(1, () => assert.throws(() => makeGate(LIST, { owner: 'o', saidAt: '2026-12-04', wording: 'yes', option: 'all', recordedBy: 'x' }, fdeps(ledgerAt(84))),
+      (e: Error) => e instanceof Refusal && e.code === EXIT_RESERVATION && /\[reservation-does-not-fit\]: no yes can be recorded for this list: .*planner decision 32/.test(e.message)));
     const want = { listSha: LIST_SHA, tiles: 5, overlaySha: sha(readFileSync(OVERLAY)), repoRoot: R };
     assert.throws(() => checkGate(null, want), /\[no-owner-gate\]/);
     assert.throws(() => checkGate(gateFor(LIST, { tile_list_sha256: 'e'.repeat(64) }), want), /\[gate-other-list\]/);
@@ -957,21 +975,21 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
   });
 
   test('[review m1] a reservation that does not fit is refused before the key, naming the rule and checkpoint C2', async () => {
-    const ninety = ledgerAt(90);
+    // [ledger-reservation-rule] 12 images now reserve USD 1.00: a ledger at USD 99.50 leaves too little.
+    const ninety = ledgerAt(99.5);
     const calls = resolverCalls();
     clearProbes();
     const r = await runner(tileArgs({ '--gate': gateFor(LIST) }), ninety);
     assert.equal(r.status, EXIT.refused, r.stderr);
-    assert.match(r.stderr, /refused \[reservation-does-not-fit\]: this run must reserve its worst case up front: USD 14\.40 for 12 invocations/);
-    assert.match(r.stderr, /checkpoint C2 \(calibration\.md 10\.5\)/);
+    assert.match(r.stderr, /refused \[reservation-does-not-fit\]: this run must reserve up front: USD 1\.00 for 12 invocations \(12 images x 1\.5 x USD 0\.055717, the measured cost per image at 5 asks; planner decision 32/);
     assert.equal(ledgerOf(ninety).length, 1);
     assert.equal(resolverCalls(), calls);
     assert.deepEqual(probes(), []);
-    // The flayr-judge.ts session command stops before it (exit 13).
+    // The flayr-judge.ts session command stops before it (exit 13), at USD 1.00 per image and USD 84 (see withCost).
     const lines: string[] = [];
-    const code = await flayrMain(['session', '--tile-list', LIST, '--gate', GATE, '--simman', WT, '--key-ref', 'stand-in', '--session', 'x', '--out', OUT], fdeps(ninety, lines));
+    const code = await withCost(1, () => flayrMain(['session', '--tile-list', LIST, '--gate', GATE, '--simman', WT, '--key-ref', 'stand-in', '--session', 'x', '--out', OUT], fdeps(ledgerAt(84), lines)));
     assert.equal(code, EXIT_RESERVATION);
-    assert.match(lines.join('\n'), /stopped before any call: the session must reserve its worst case up front/);
+    assert.match(lines.join('\n'), /stopped before any call: the session must reserve up front images x 1\.5 x the measured cost per image/);
   });
 
   test('a tile session: the set first, then every tile as its member\'s persona; no route or URL reaches the child; kind tiles; one reservation; the gate marked used', async () => {
@@ -981,7 +999,7 @@ describe('flayr-judge-once: the tile mode of judge-session.ts', () => {
     const { r, dir, added } = await session(tileArgs({ '--gate': gate }));
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(added.map((l) => l.phase), ['reserved', 'settled'], 'no failure: no worst-case part');
-    assert.ok(added.every((l) => l.kind === 'judge' && l.story === 'flayr-judge-once'));
+    assert.ok(added.every((l) => l.kind === 'judge' && l.story === FLAYR_STORY));
     assert.equal(added[0]?.calls, (ENTRIES.length + 5) * 5 * 4, 'the reservation is the worst case of every image, as walk mode reserves');
     assert.equal(added[1]?.estimated, false);
     const ps = probes();
@@ -1494,7 +1512,14 @@ describe('flayr-judge-once: [R2-M1] the ledger is the authority; the markers are
     clearProbes();
     // About USD 0.536 per invocation: after four the next worst case (USD 1.20) would pass USD 1.87 + USD 1.20.
     setControl({ scores: CAUGHT, input_per_ask: 70_000 });
-    const a = await session(tileArgs({ '--gate': gateFor(LIST) }));
+    const gate = gateFor(LIST);
+    // [ledger-reservation-rule] A fresh run of 12 images reserves USD 1.00 and, at this price, stops itself after two
+    // invocations (reservation-reached), before the spend stop can. The spend stop bounds the chain: the resume meets it.
+    const first = await session(tileArgs({ '--gate': gate }));
+    assert.equal(first.r.status, EXIT.failed, first.r.stderr);
+    assert.equal(record(first.dir).stop_rule, 'reservation-reached');
+    assert.equal(probes().length, 2);
+    const a = await session(tileArgs({ '--gate': gate }, ['--resume', first.dir]));
     assert.equal(a.r.status, EXIT.failed, a.r.stderr);
     assert.match(a.r.stderr, /refused \[spend-stop\]: the chain has spent USD 2\.14\d+; the next invocation could take it to USD 3\.34\d+, past the USD 3\.07 the owner agreed to/);
     assert.equal(probes().length, 4, 'four invocations, then the stop');
@@ -1511,7 +1536,7 @@ describe('flayr-judge-once: review round 3 (the label, the reservation window, t
   test('[R3-M1] the story label outside tile mode is refused before any ledger line: set mode, list-models, the smoke script, reserve() and settle() without the guard', async () => {
     const calls = resolverCalls();
     clearProbes();
-    const words = /refused \[one-run-story\]: story flayr-judge-once is judged once \(planner decision 23, the owner's "judge once"\).*Reopening it is the owner's decision, recorded by the planner, and needs a change to this code/;
+    const words = /refused \[one-run-story\]: story flayr-full is judged once \(planner decision 23, the owner's "judge once"\).*Reopening it is the owner's decision, recorded by the planner, and needs a change to this code/;
     const set = await runner(['--set', SET, '--personas', `${PERSONA_D},${PERSONA_P}`, '--simman', WT, '--rubric', RUBRIC, '--provider', 'google', '--key-ref', 'stand-in', '--story', FLAYR_STORY, '--session', 'cal', '--out', OUT]);
     assert.equal(set.status, EXIT.usage, set.stderr);
     assert.match(set.stderr, words);
@@ -1728,5 +1753,138 @@ describe('flayr-judge-once: findings, the record and the report', () => {
     assert.match(lines.join('\n'), /ledger total now: +USD 99\.500000[\s\S]*stopped before any call/);
     assert.equal(resolverCalls(), calls);
     assert.equal(EXIT_RECAL, 12);
+  });
+});
+
+// ------------------------------------------------------------------------------------------ ledger-reservation-rule
+// Planner decision 32, rulings 4 and 6: tile mode reserves images x 1.5 x the measured cost per image and stops itself
+// at its own reservation; a resume reserves anew; the one-run label is flayr-full. Fake provider, temp ledger, no key.
+
+describe('ledger-reservation-rule: tile mode, the self-stop and its resume, the settlement bound, the label', () => {
+  beforeEach(() => newLedger());
+  const C = 0.055717;
+  const round6 = (n: number): number => Math.round(n * 1e6) / 1e6;
+  const words = /refused \[reservation-reached\]: the session has spent USD [\d.]+ by the measured rate; one more image at the measured USD 0\.055717 would take it to USD [\d.]+, past its own reservation of USD /;
+
+  test('[AC1, AC5] a tile session reserves round6(12 x 1.5 x 0.055717); the gate binds that figure, the projection and the most beyond it keep their meaning', async () => {
+    const fig = gateFigures(readJudgeSettings(SETTINGS), 0.06, ENTRIES.length, 5);
+    assert.deepEqual([fig.reservation_usd, fig.projection_usd, fig.max_beyond_projection_usd, fig.failure_allowance_images], [1, 1.87, 1.2, 1]);
+    clearProbes();
+    setControl({ scores: CAUGHT });
+    const { r, added } = await session(tileArgs({ '--gate': gateFor(LIST) }));
+    assert.equal(r.status, 0, r.stderr);
+    const res = added.find((l) => l.phase === 'reserved' && !isWorst(l));
+    assert.equal(res?.usd, round6(12 * 1.5 * C));
+    assert.equal(res?.usd, 1.002906);
+    assert.equal(res?.calls, 12 * 5 * 4, 'calls stay the worst-case calls');
+    assert.equal(res?.story, 'flayr-full');
+  });
+
+  test('[AC1] tile mode with no positive cost_per_image_usd is refused before the key and before any ledger line', async () => {
+    const gate = gateFor(LIST);
+    const text = readFileSync(SETTINGS, 'utf8');
+    try {
+      writeFileSync(SETTINGS, text.replace('cost_per_image_usd: 0.055717', 'cost_per_image_usd: null'));
+      commit('settings: no cost');
+      const calls = resolverCalls();
+      clearProbes();
+      const r = await runner(tileArgs({ '--gate': gate }));
+      assert.equal(r.status, EXIT.refused, r.stderr);
+      assert.match(r.stderr, /ledger refused \[no-measured-cost\]/);
+      nothingHappened(calls, 0);
+    } finally {
+      writeFileSync(SETTINGS, text);
+      commit('settings: back');
+    }
+  });
+
+  test('[AC3] a fake provider at 2x the measured cost: the run stops at reservation-reached and settles; each resume reserves anew for the images still to judge; no image is judged twice', async () => {
+    clearProbes();
+    // 13,400 input and 300 output tokens per ask: USD 0.11175 an image, 2.0 x 0.055717.
+    setControl({ scores: CAUGHT, input_per_ask: 13_400 });
+    const gate = gateFor(LIST);
+    const a = await session(tileArgs({ '--gate': gate }));
+    assert.equal(a.r.status, EXIT.failed, a.r.stderr);
+    assert.match(a.r.stderr, words);
+    assert.match(a.r.stderr, /past its own reservation of USD 1\.002906 .*resumable \(--resume reserves anew for the images still to judge\)/);
+    assert.equal(probes().length, ENTRIES.length + 2, 'the set and two tiles, then the stop');
+    const recA = record(a.dir);
+    assert.equal(recA.stop_rule, 'reservation-reached');
+    assert.deepEqual(a.added.map((l) => [isWorst(l), l.phase]), [[false, 'reserved'], [false, 'settled']], 'settled, never extended, nothing at the worst case');
+    assert.equal(a.added[0]?.usd, 1.002906);
+    assert.ok(Math.abs(Number(a.added[1]?.usd) - 9 * 0.11175) < 1e-6, 'it settles what it metered');
+    assert.ok(Number(a.added[1]?.usd) - Number(a.added[0]?.usd) < 5 * 4 * 0.06, 'past its reservation by less than one invocation');
+    // The resume: a new reservation by the same rule for the three tiles still to judge; it stops again after two.
+    clearProbes();
+    const b = await session(tileArgs({ '--gate': gate }, ['--resume', a.dir]));
+    assert.equal(b.r.status, EXIT.failed, b.r.stderr);
+    assert.match(b.r.stderr, words);
+    assert.deepEqual(b.added.filter((l) => l.phase === 'reserved').map((l) => [l.usd, l.calls]), [[round6(3 * 1.5 * C), 3 * 5 * 4]]);
+    assert.equal(record(b.dir).stop_rule, 'reservation-reached');
+    const sentB = sentTiles();
+    assert.equal(sentB.length, 2);
+    // The last resume: one tile, reserved anew, judged; the chain is complete.
+    clearProbes();
+    const c = await session(tileArgs({ '--gate': gate }, ['--resume', b.dir]));
+    assert.equal(c.r.status, 0, c.r.stderr);
+    assert.deepEqual(c.added.filter((l) => l.phase === 'reserved').map((l) => l.usd), [round6(1 * 1.5 * C)]);
+    const all = ['desktop/desktop-s1-0.png', 'desktop/desktop-s1-1.png', ...sentB, ...sentTiles()];
+    assert.deepEqual([...all].sort(), TILE_IDS.map((t) => `${t.split('-')[0]}/${t}.png`).sort(), 'every tile judged exactly once across the chain');
+    setControl({ scores: CAUGHT });
+  });
+
+  test('[AC3] the self-stop rule itself: metered spend plus one image at the measured rate against the reservation', () => {
+    assert.equal(reservationStopReason({ runUsd: 0.8, nextUsd: C, reservation: 1.002906 }), null);
+    assert.match(reservationStopReason({ runUsd: 0.95, nextUsd: C, reservation: 1.002906 }) ?? '', /would take it to USD 1\.005717, past its own reservation of USD 1\.002906/);
+    // A failed invocation is metered at its worst case: it counts.
+    assert.match(reservationStopReason({ runUsd: 1.2, nextUsd: C, reservation: 1.002906 }) ?? '', /past its own reservation/);
+  });
+
+  test('settleSplit: a measured-rule reservation may be passed up to the worst case of the calls it names, never more; a worst-case reservation by nothing', () => {
+    const paths = { host: LEDGER, repoRoot: R };
+    const guard = (ls: readonly unknown[]) => void ls;
+    const m = (usd: number) => ({ story: 'lrr-split', kind: 'judge' as const, provider: 'google', model: 'gemini-4-hydrogen', calls: 10, input_tokens: 20_000, output_tokens: 3_000, estimated: false, usd });
+    const perImage = { images: 12, asks: 5, settings: { cost_per_image_usd: C, asks: 5 } };
+    const a = reserve(paths, { story: 'lrr-split', kind: 'judge', provider: 'google', model: 'gemini-4-hydrogen', calls: 240, perImage }, guard);
+    assert.equal(a.line.usd, 1.002906);
+    // 240 calls x USD 0.06: a settlement from the folder that charges every invocation at its worst case still settles.
+    assert.throws(() => settleSplit(paths, a.session_id, m(14.41), 0), (e: Error) => e instanceof LedgerError && e.rule === 'over-reservation' && /the worst case USD 14\.400000 of the 240 calls its reservation names/.test(e.message));
+    assert.equal(settleSplit(paths, a.session_id, m(0), 240).reduce((s, l) => s + (l.phase === 'settled' ? l.usd : 0), 0), 14.4);
+    const b = reserve(paths, { story: 'lrr-split', kind: 'judge', provider: 'google', model: 'gemini-4-hydrogen', calls: 20 });
+    assert.equal(b.line.usd, 1.2, 'without perImage the worst case, as before');
+    assert.throws(() => settleSplit(paths, b.session_id, m(1.21), 0), (e: Error) => e instanceof LedgerError && e.rule === 'over-reservation');
+    // A reservation above its own worst case is refused, and a reserved estimated line must lie in (0, calls x max].
+    assert.throws(() => reserve(paths, { story: 'lrr-split', kind: 'judge', provider: 'google', model: 'gemini-4-hydrogen', calls: 1, perImage }), (e: Error) => e instanceof LedgerError && e.rule === 'bad-line');
+    const line = (usd: number) => JSON.stringify({ schema: 1, ts: '2026-12-04T00:00:00.000Z', session_id: 'r', phase: 'reserved', story: 's', kind: 'judge', provider: 'google', model: 'm', calls: 20, input_tokens: 0, output_tokens: 0, usd, estimated: true });
+    const limits = readLimits(R);
+    for (const [usd, ok] of [[1.2, true], [0.0836, true], [0, false], [1.21, false]] as const) {
+      const host = newLedger();
+      writeFileSync(host, `${line(usd)}\n`);
+      if (ok) assert.equal(readHost(host, limits).length, 1, `usd ${usd}`);
+      else assert.throws(() => readHost(host, limits), (e: Error) => e instanceof LedgerError && e.rule === 'bad-line', `usd ${usd}`);
+    }
+  });
+
+  test('[AC6] ONE_RUN_STORIES is [flayr-full]; flayr-judge-once is superseded and can reserve or settle nothing; flayr-full without the guard is refused', async () => {
+    assert.deepEqual(ONE_RUN_STORIES, ['flayr-full']);
+    assert.equal(FLAYR_STORY, 'flayr-full');
+    const paths = { host: LEDGER, repoRoot: R };
+    const old = /\[one-run-superseded\]: story flayr-judge-once is superseded by flayr-full \(planner decision 32\)/;
+    const req = { story: 'flayr-judge-once', kind: 'judge' as const, provider: 'google', model: 'gemini-4-hydrogen', calls: 20 };
+    assert.throws(() => reserve(paths, req), (e: Error) => e instanceof LedgerError && old.test(e.message));
+    assert.throws(() => reserve(paths, req, (ls) => oneRunCheck(ls, 'flayr-judge-once', null)), (e: Error) => e instanceof LedgerError && old.test(e.message), 'with a guard too');
+    assert.throws(() => reserve(paths, { ...req, perImage: { images: 1, asks: 5, settings: { cost_per_image_usd: C, asks: 5 } } }), (e: Error) => e instanceof LedgerError && old.test(e.message));
+    assert.throws(() => settle(paths, 'flayr-judge-once-x', { ...req, calls: 0, input_tokens: 0, output_tokens: 0, estimated: true }), (e: Error) => e instanceof LedgerError && old.test(e.message));
+    assert.throws(() => reserve(paths, { ...req, story: 'flayr-full' }), (e: Error) => e instanceof LedgerError && e.rule === 'one-run-story' && /story flayr-full is judged once/.test(e.message));
+    assert.equal(readFileSync(LEDGER, 'utf8'), '', 'nothing was written');
+    // judge-session.ts refuses the old label in every mode before anything else, tile mode included.
+    const calls = resolverCalls();
+    clearProbes();
+    for (const args of [tileArgs({ '--story': 'flayr-judge-once' }), ['--set', SET, '--personas', `${PERSONA_D},${PERSONA_P}`, '--simman', WT, '--rubric', RUBRIC, '--provider', 'google', '--key-ref', 'stand-in', '--story', 'flayr-judge-once', '--session', 'cal', '--out', OUT]]) {
+      const r = await runner(args);
+      assert.equal(r.status, EXIT.usage, r.stderr);
+      assert.match(r.stderr, old);
+    }
+    nothingHappened(calls, 0);
   });
 });

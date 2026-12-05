@@ -13,8 +13,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { EXIT } from '../scripts/ui-quality/instance.ts';
-import { cellsDiffer, checkOnlyPairs, differingCells, exitCodeFor, INVOCATION_BOUND_S, Refusal, setJob, tokenInFindings, unscoredShare, walkPairs } from '../scripts/ui-quality/judge-session.ts';
-import { checkPriceValid, LedgerError, priceOf, reserve } from '../scripts/ui-quality/ledger.ts';
+import { cellsDiffer, checkOnlyPairs, differingCells, exitCodeFor, INVOCATION_BOUND_S, Refusal, reservationStopReason, selfStopUsd, setJob, tokenInFindings, unscoredShare, walkPairs } from '../scripts/ui-quality/judge-session.ts';
+import { checkPriceValid, judgeReservationUsd, LedgerError, priceOf, RESERVATION_FACTOR, reserve } from '../scripts/ui-quality/ledger.ts';
 import { loadSet, type CalibrationSet } from '../scripts/ui-quality/make-calibration.ts';
 import { choose, computeRow, isCaught, isFalseAlarm, main as tableMain, readSession, recalCompare, recalExit, recalMain, RECAL_EXIT, referenceJson, renderPairs, renderTable, tableIn, TABLE_BEGIN, TABLE_END, type C4, type Reference, type SessionRecord } from '../scripts/ui-quality/calibration-table.ts';
 import { readYaml } from '../scripts/ui-quality/manifest.ts';
@@ -60,7 +60,8 @@ const git = (dir: string, args: string[]): string => {
  * The fake provider. control.json: { versions?: string[] (the reported model of the n-th invocation of the process
  * tree, by a counter file), scores?: { <image basename>: number }, echo?: { <image basename>: string } (a finding text),
  * unscored?: true, delay_ms?: number (each invocation waits that long first), fail?: { path, before? } (the invocation for
- * that image path exits 3 with no report, on every call or only while the process-tree counter is under `before`) }.
+ * that image path exits 3 with no report, on every call or only while the process-tree counter is under `before`),
+ * input_per_ask?: number (input tokens per ask, default 2000: the cost of an image) }.
  */
 const STAND_SIMMAN = `"use strict";
 const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
@@ -91,7 +92,7 @@ const report = { schema: 1, session: at("--session"), judged_at: "2026-12-03T10:
   model: { requested: "fake-model", reported: versions[Math.min(n, versions.length - 1)] },
   request: { temperature: null, thinking: null, max_output_tokens: 2048, structured_output: true },
   cells: [{ criterion: "cleanliness", scores, median: ok ? s : null, range: ok ? [s, s] : null, valid_asks: scores.filter((x) => x !== null).length, status: ok ? "scored" : "unscored" }],
-  findings, counted_findings: [], usage: { calls: asks, retries: 0, input_tokens: 2000 * asks, output_tokens: 300 * asks } };
+  findings, counted_findings: [], usage: { calls: asks, retries: 0, input_tokens: (c.input_per_ask || 2000) * asks, output_tokens: 300 * asks } };
 process.stdout.write(JSON.stringify(report) + "\\n");
 process.exit(0);
 `;
@@ -1414,5 +1415,184 @@ describe('calibration-run: the committed record agrees with itself', () => {
     assert.equal(cols[3], `${caught}/${judged.length} (${Math.round((caught / judged.length) * 100)}%)`);
     assert.equal(cols[9], `${fas.length}${fas.length ? ` (${fas.join(', ')})` : ''}`);
     assert.equal(cols[15]?.startsWith('yes'), ref.usable === true);
+  });
+});
+
+// ------------------------------------------------------------------------------------------ ledger-reservation-rule
+// Planner decision 32, ruling 4: a judge session reserves images x 1.5 x the measured cost per image of
+// judge-settings.yaml (scaled by asks / 5) and stops itself at its own reservation. Fake provider, temp ledger, no key.
+
+describe('ledger-reservation-rule: walk, set and view mode reserve images x 1.5 x the measured cost per image', () => {
+  const C = 0.055717;
+  const round6 = (n: number): number => Math.round(n * 1e6) / 1e6;
+  const walkArgs = (index: string, over: Record<string, string | null> = {}): string[] => Object.entries({
+    '--index': index, '--set': SET, '--personas': `${PERSONA_D},${PERSONA_P}`, '--simman': WT, '--rubric': RUBRIC, '--provider': 'google',
+    '--key-ref': 'stand-in', '--story': 'calibration-run', '--session': 'walk-lrr', '--out': OUT, ...over,
+  } as Record<string, string | null>).flatMap(([k, v]) => (v === null ? [] : [k, v]));
+  const viewArgs = (index: string): string[] => ['--index', index, '--view', 'home', '--page-state', 'loaded', '--persona', PERSONA_D, '--simman', WT, '--rubric', RUBRIC,
+    '--provider', 'google', '--key-ref', 'stand-in', '--story', 'calibration-run', '--session', 'view-lrr', '--out', OUT];
+  const record = (dir: string): Record<string, any> => JSON.parse(readFileSync(join(dir, 'session.json'), 'utf8')) as Record<string, any>;
+  /** [orchestrator ruling 2] A set run judges with the settings' model to reserve by the measured figure. */
+  const hydrogen = { '--model': 'gemini-4-hydrogen' };
+  async function session(args: string[]): Promise<{ r: Run; dir: string; added: Record<string, unknown>[] }> {
+    const before = ledger().length;
+    const r = await runner(args);
+    const added = ledger().slice(before);
+    return { r, dir: join(OUT, 'sessions', String(added.filter((l) => l.phase === 'settled').pop()?.session_id)), added };
+  }
+
+  test('[AC1] the reserved usd is round6(N x 1.5 x 0.055717) in walk, set and view mode; k < 5 asks scale it by k / 5; calls stay the worst case', async () => {
+    assert.equal(RESERVATION_FACTOR, 1.5);
+    const index = writeIndex();
+    setControl({ scores: CAUGHT });
+    const walk = await session(walkArgs(index));
+    assert.equal(walk.r.status, 0, walk.r.stderr);
+    const set = await session(setArgs(hydrogen, ['--injection', 'record']));
+    assert.equal(set.r.status, 0, set.r.stderr);
+    const view = await session(viewArgs(index));
+    assert.equal(view.r.status, 0, view.r.stderr);
+    const three = await session(setArgs({ ...hydrogen, '--asks': '3' }, ['--injection', 'record']));
+    assert.equal(three.r.status, 0, three.r.stderr);
+    // walk: the 7 set entries and the 3 walked pairs; set: the 7 entries; view: home loaded's 3 viewport images.
+    for (const [name, s, n, asks] of [['walk', walk, ENTRIES.length + 3, 5], ['set', set, ENTRIES.length, 5], ['view', view, 3, 5], ['set at 3 asks', three, ENTRIES.length, 3]] as const) {
+      const res = s.added.find((l) => l.phase === 'reserved');
+      assert.equal(res?.usd, round6(n * 1.5 * C * asks / 5), `${name}: images x 1.5 x the measured cost per image x asks / 5`);
+      assert.equal(res?.usd, judgeReservationUsd(n, asks, { cost_per_image_usd: C, asks: 5 }), `${name}: the one function`);
+      assert.equal(res?.calls, n * asks * 4, `${name}: the reserved line's calls stay the worst-case calls`);
+      assert.equal(res?.estimated, true, `${name}: a reservation is no measurement`);
+      assert.equal(record(s.dir).reserved_usd, res?.usd);
+    }
+    assert.equal(walk.added.find((l) => l.phase === 'reserved')?.usd, 0.835755, '10 images: USD 0.835755, not the old USD 12.00');
+    setControl({});
+  });
+
+  test('[AC1] a settings file whose cost_per_image_usd is null, 0 or negative makes walk, set and view mode refuse before any key is resolved', async () => {
+    const index = writeIndex();
+    setControl({ scores: CAUGHT });
+    try {
+      for (const bad of ['null', '0', '-0.01']) {
+        writeFileSync(SETTINGS, SETTINGS_TEXT.replace('cost_per_image_usd: 0.055717', `cost_per_image_usd: ${bad}`));
+        git(R, ['commit', '--quiet', '-am', `settings: cost ${bad}`]);
+        const calls = resolverCalls();
+        const lines = ledger().length;
+        clearProbes();
+        for (const args of [walkArgs(index), setArgs(hydrogen, ['--injection', 'record']), viewArgs(index)]) {
+          const r = await runner(args);
+          assert.equal(r.status, EXIT.refused, `${bad}: ${r.stderr}`);
+          assert.match(r.stderr, /ledger refused \[no-measured-cost\]: scenarios\/ui-quality\/judge-settings\.yaml records no positive measured cost_per_image_usd/);
+        }
+        assert.equal(resolverCalls(), calls, `${bad}: no key was resolved`);
+        assert.equal(ledger().length, lines, `${bad}: no ledger line`);
+        assert.deepEqual(probes(), [], `${bad}: nothing was sent`);
+      }
+      assert.throws(() => judgeReservationUsd(1, 5, { cost_per_image_usd: null, asks: 5 }), (e: Error) => e instanceof LedgerError && e.rule === 'no-measured-cost');
+      assert.throws(() => judgeReservationUsd(1, 5, { cost_per_image_usd: Number.NaN, asks: 5 }), (e: Error) => e instanceof LedgerError && e.rule === 'no-measured-cost');
+      assert.throws(() => judgeReservationUsd(0, 5, { cost_per_image_usd: C, asks: 5 }), (e: Error) => e instanceof LedgerError && e.rule === 'bad-line');
+    } finally {
+      writeFileSync(SETTINGS, SETTINGS_TEXT);
+      git(R, ['commit', '--quiet', '-am', 'settings: back']);
+      setControl({});
+    }
+  });
+
+  test('[AC2, metric] at USD 11.476928 the ledger accepts 565 images (USD 47.22) and refuses 1,060 (USD 88.59 would make 100.07); 1,059 is the largest', () => {
+    // The committed limits and settings, a stand-in host ledger at the committed total. reserve() alone decides: no provider, no key.
+    const real = readJudgeSettings(join(REPO, SETTINGS_REL));
+    assert.equal(real.cost_per_image_usd, C);
+    const host = join(BASE, 'ledger-lrr', 'spend-ledger.jsonl');
+    mkdirSync(dirname(host), { recursive: true });
+    const at = (): void => writeFileSync(host, `${JSON.stringify({ schema: 1, ts: '2026-12-04T00:00:00.000Z', session_id: 'committed', phase: 'settled', story: 'calibration-run', kind: 'calibration', provider: 'google', model: 'gemini-4-hydrogen', calls: 10, input_tokens: 2000, output_tokens: 300, usd: 11.476928, estimated: false })}\n`, { mode: 0o600 });
+    const paths = { host, repoRoot: R };
+    const ask = (images: number) => reserve(paths, { story: 'lrr-probe', kind: 'judge', provider: 'google', model: 'gemini-4-hydrogen', calls: images * 5 * 4, perImage: { images, asks: real.asks, settings: real } });
+    at();
+    const ok = ask(565);
+    assert.equal(ok.line.usd, 47.220158);
+    assert.equal(ok.line.usd.toFixed(2), '47.22');
+    assert.equal(ok.others, 11.476928);
+    at();
+    assert.throws(() => ask(1060), (e: Error) => e instanceof LedgerError && e.rule === 'over-ceiling' && /ledger 11\.476928 \+ reservation 88\.590030 exceeds the ceiling 100/.test(e.message));
+    assert.equal(readFileSync(host, 'utf8').trim().split('\n').length, 1, 'the refused reservation wrote no line');
+    assert.equal((11.476928 + 88.59003).toFixed(2), '100.07');
+    at();
+    assert.equal(ask(1059).line.usd, 88.506455, '1,059 images fit: the largest reservable session');
+    // Under the old rule (USD 1.20 per image) 73 was the largest; 74 is refused by the worst-case form reserve() keeps.
+    at();
+    assert.throws(() => reserve(paths, { story: 'lrr-probe', kind: 'judge', provider: 'google', model: 'gemini-4-hydrogen', calls: 74 * 5 * 4 }), (e: Error) => e instanceof LedgerError && e.rule === 'over-ceiling');
+  });
+
+  test('[AC3] a fake provider at 2x the measured cost: the walk session stops before the invocation that would pass its reservation, records reservation-reached and settles', async () => {
+    const index = writeIndex();
+    clearProbes();
+    // 13,400 input and 300 output tokens per ask at gemini-4-hydrogen's price: USD 0.11175 an image, 2.0 x 0.055717.
+    setControl({ scores: CAUGHT, input_per_ask: 13_400 });
+    const { r, dir, added } = await session(walkArgs(index));
+    assert.equal(r.status, EXIT.failed, r.stderr);
+    assert.match(r.stderr, /refused \[reservation-reached\]: the session has spent USD 0\.782250 by the measured rate; one more image at the measured USD 0\.055717 would take it to USD 0\.837967, past its own reservation of USD 0\.835755/);
+    assert.equal(probes().length, ENTRIES.length, 'seven invocations, then the stop before the first walked image');
+    const rec = record(dir);
+    assert.equal(rec.stop_rule, 'reservation-reached');
+    assert.equal(rec.stopped.exit, EXIT.failed);
+    assert.deepEqual(added.map((l) => l.phase), ['reserved', 'settled'], 'one reservation, settled; never extended, no re-judge');
+    assert.equal(added[0]?.usd, 0.835755);
+    assert.ok(Math.abs(Number(added[1]?.usd) - 7 * 0.11175) < 1e-6, 'it settles what it metered');
+    assert.ok(Number(added[1]?.usd) <= Number(added[0]?.usd), 'it stopped inside its reservation here');
+    setControl({});
+  });
+
+  test('[ruling 1] a 10-image walk whose second image fails every attempt runs to the end: failed cells unscored, the ledger at the worst case, no self-stop', async () => {
+    const index = writeIndex();
+    // A committed threshold of 0.5, as probe P2: one failed image does not trigger the re-judge, so the one session is the whole story.
+    writeFileSync(SETTINGS, SETTINGS_TEXT.replace('rejudge_unscored_fraction: 0.05', 'rejudge_unscored_fraction: 0.5'));
+    git(R, ['commit', '--quiet', '-am', 'settings: rejudge 0.5']);
+    try {
+      clearProbes();
+      const second = `images/${ENTRIES[1].id}.png`;
+      setControl({ scores: CAUGHT, fail: { path: second } });
+      const { r, dir, added } = await session(walkArgs(index));
+      assert.equal(r.status, EXIT.failed, r.stderr);
+      assert.doesNotMatch(r.stderr, /reservation-reached/, 'the self-stop did not fire');
+      assert.equal(probes().length, ENTRIES.length + 3, 'all ten invocations ran, the failed one included');
+      const rec = record(dir);
+      assert.deepEqual([rec.exit, rec.stopped, rec.stop_rule ?? null, rec.failed_cells], [EXIT.failed, undefined, null, 1], 'it ran to the end; the failed cell is unscored');
+      assert.equal(rec.reports.length, ENTRIES.length + 3 - 1, 'every other image has its report');
+      assert.ok(!rec.reports.includes(`judge-${ENTRIES[1].id}.json`), 'the failed image has none');
+      const failedInv = (rec.invocations as Record<string, any>[]).filter((i) => i.applied === 'worst case');
+      assert.deepEqual(failedInv.map((i) => [i.image, i.calls, i.usd, i.estimated]), [[second, 20, 1.2, true]], 'the failed invocation is recorded at the worst case, 5 asks x 4 attempts x USD 0.06');
+      assert.deepEqual(added.map((l) => l.phase), ['reserved', 'settled'], 'one reservation, settled, no re-judge');
+      const [res, set] = added;
+      assert.equal(res?.usd, 0.835755);
+      // The ledger keeps the worst case: a session with an estimated call settles as an estimated line at calls x USD 0.06
+      // (C14), here 9 x 5 measured calls + the failure's 20, USD 3.90, past the reservation (the ceiling meter bounds it);
+      // session.json's metered total is nine priced images at the fake provider's USD 0.02625 plus USD 1.20 for the failure.
+      // The self-stop's meter stood at 9 x 0.02625 + 20 x 0.055717 / 5 = USD 0.459118 (+ 0.055717 for a next image), under 0.835755.
+      assert.deepEqual([set?.estimated, set?.calls, set?.usd], [true, 9 * 5 + 20, 3.9], 'the ledger settles the session, the failure included, at the worst case');
+      assert.ok(Math.abs(Number(rec.settled.usd) - (9 * 0.02625 + 1.2)) < 1e-6, `session.json meters the failure at USD 1.20: ${String(rec.settled.usd)}`);
+      assert.ok(Number(set?.usd) > Number(res?.usd), 'the settled line may pass the reservation; the self-stop counts failures at the measured rate');
+      assert.equal(selfStopUsd({ calls: 20, pricedUsd: null, perCallUsd: C / 5 }), 20 * C / 5);
+      assert.equal(selfStopUsd({ calls: 5, pricedUsd: 0.02625, perCallUsd: C / 5 }), 0.02625);
+      assert.equal(reservationStopReason({ runUsd: 9 * 0.02625 + 20 * C / 5, nextUsd: C, reservation: 0.835755 }), null);
+      assert.notEqual(reservationStopReason({ runUsd: 8 * 0.02625 + 1.2, nextUsd: C, reservation: 0.835755 }), null, 'at the worst case the same session would have stopped');
+    } finally {
+      writeFileSync(SETTINGS, SETTINGS_TEXT);
+      git(R, ['commit', '--quiet', '-am', 'settings: back']);
+      setControl({});
+    }
+  });
+
+  test('[ruling 2] a set run of another model reserves by the old worst case; the settings\' own model by the new rule', async () => {
+    setControl({ scores: CAUGHT });
+    const other = await session(setArgs({ '--model': 'gemini-3.8-flash', '--asks': '3' }, ['--injection', 'record']));
+    assert.equal(other.r.status, 0, other.r.stderr);
+    const noFlag = await session(setArgs({}, ['--injection', 'record']));
+    assert.equal(noFlag.r.status, 0, noFlag.r.stderr);
+    const own = await session(setArgs(hydrogen, ['--injection', 'record']));
+    assert.equal(own.r.status, 0, own.r.stderr);
+    const reserved = (s: { added: Record<string, unknown>[] }): Record<string, unknown> | undefined => s.added.find((l) => l.phase === 'reserved');
+    const n = ENTRIES.length;
+    assert.deepEqual([reserved(other)?.model, reserved(other)?.usd, reserved(other)?.calls], ['gemini-3.8-flash', round6(n * 3 * 4 * 0.06), n * 3 * 4], 'another model: images x asks x 4 x USD 0.06');
+    assert.deepEqual([reserved(noFlag)?.model, reserved(noFlag)?.usd], ['gemini-2.5-flash', round6(n * 5 * 4 * 0.06)], 'no --model: SimMan\'s default, not the settings\' model, so the worst case');
+    assert.deepEqual([reserved(own)?.model, reserved(own)?.usd], ['gemini-4-hydrogen', round6(n * 1.5 * C)], 'the settings\' model: images x 1.5 x the measured cost');
+    assert.match(other.r.stderr, /reserved USD 5\.0400 for 84 worst-case calls \(7 image and persona pairs\)/);
+    setControl({});
   });
 });
