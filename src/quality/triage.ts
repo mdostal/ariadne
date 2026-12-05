@@ -896,8 +896,8 @@ export function writeTriageFile(outDir: string, text: string, opts: { root?: str
     throw new TriageError('--out must be a new or empty folder');
   }
   mkdirSync(real, { recursive: true, mode: 0o700 });
-  const realOut = realpathSync(real);
-  if (!realOut.startsWith(`${realpathSync(root)}${sep}`)) {
+  const realOut = realpathSync.native(real);
+  if (!realOut.startsWith(`${realpathSync.native(root)}${sep}`)) {
     throw new TriageError(`--out must resolve under ${root}/`);
   }
   const target = join(realOut, TRIAGE_FILE);

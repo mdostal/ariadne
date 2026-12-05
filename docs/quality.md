@@ -130,8 +130,9 @@ control keys and evidence, and `undecided` keys are sorted.
 
 Before any vision-judge session runs, `ariadne check --triage` narrows a crawl (or a capture index) to the
 images and criteria worth spending judge calls on (decision 32). It makes no network or model call and writes
-nothing into any member run folder: an `--out` that is, holds or lies in an input folder (links followed) is
-refused before anything is created. The tiler (`flayr-tiles.ts`) and tile mode refuse the same overlap.
+nothing into any member run folder: an `--out` that is, holds or lies in an input folder (links followed as the
+file system follows them, a `..` inside a link's target included) is refused before anything is created. The tiler
+(`flayr-tiles.ts`) and tile mode refuse the same overlap.
 
 ### Crawl form
 
@@ -205,7 +206,8 @@ every run's `snapshot.target` must have one and every overlay must match a run. 
 overlay's `tiling`, `cleanliness_on_flagged_later_tiles` and `not_judged_members`.
 
 An `--out` with a `..` component is refused before anything is created (here and in the tiler and tile mode): what
-`..` names after a symbolic link is not what the path reads as.
+`..` names after a symbolic link is not what the path reads as. Every existing part of an output path is resolved
+with the file system's `realpath` before it is compared with the inputs or the scratch folder.
 
 ## The triage file (contract Q4)
 
@@ -274,10 +276,33 @@ staging, pointers and record.
 
 A reader takes `judged.json` only through `readPublishedJudged` (`src/quality/judged-publication.ts`), which answers
 `pending` while a pointer is there. A publication that died is finished or undone by
-`flayr-judge.ts recover --run <run folder>`; a tile session does the same on its runs before it reserves. With no
-record, what was staged is dropped (nothing had been replaced); with one, the publication is completed, or, if the
-publisher had begun to undo it, every prior file is restored. `settle-dead` and `--resume` refuse a session whose
+`flayr-judge.ts recover --run <run folder>`; a tile session does the same on its runs before it reserves. With a
+record, the publication is completed, or, if the publisher had begun to undo it, every prior file is restored.
+With no record, what was staged is dropped only when every member the pointer names still holds its prior
+`judged.json` (nothing had been replaced). If any member does not, or a staging folder shows a rename without a
+pointer or record, recovery is refused (`publication-inconsistent`) and nothing is removed: restore the record, or
+put each run's `.judged-*/prior` back by hand. `settle-dead`, `--resume` and `publish` refuse a session whose
 publication is unfinished (`publication-pending`).
+
+### A session that judged everything and never published
+
+Before it settles, a tile session that judged every image writes `<session>/completed.json`: what Q3 is built
+from, the session record, the SHA-256 of every report and of the set, reference and settings files. If the process
+dies after that and before the publication record, or the publication fails,
+`flayr-judge.ts publish --session <session folder>` builds and publishes Q3 from the kept reports, after the same
+calibration check. It resolves no key, makes no call, takes no reservation and adds no ledger line. It is refused
+unless the ledger settled exactly the recorded amount (`publish-unsettled`: run `settle-dead` first), every report
+is the recorded one (`report-changed`), the tile list, owner gate, overlays, rubric, set, reference and settings
+are unchanged (`publish-inputs-changed`), the session is the latest of its resume chain, and no later session's
+`judged.json` is on a run (`publish-superseded`; an unfinished publication on a run is recovered, or refused,
+first). A failed `session.json` is kept as
+`session.unpublished-<hex>.json`.
+
+### Resume
+
+`--resume` takes the earlier session's tile list and owner-gate record, and, in every mode, the overlays and the
+rubric byte for byte as the session recorded them at its start (`resume-other-overlay`, `resume-other-rubric`): a
+comment-only edit counts.
 
 ## Who may be judged (tile mode)
 

@@ -66,8 +66,9 @@ function realOfNearest(abs: string): string {
       exists = false;
     }
     // realpath throws for a dangling or looping symlink: there is no way to tell where a write
-    // through it would land, so the caller refuses the path.
-    if (exists) return join(realpathSync(cur), ...tail);
+    // through it would land, so the caller refuses the path. The native one: Node's own collapses a
+    // `..` inside a link's target before it follows the links in front of it, the file system does not.
+    if (exists) return join(realpathSync.native(cur), ...tail);
     if (dirname(cur) === cur) return abs;
     tail.unshift(basename(cur));
   }

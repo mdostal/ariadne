@@ -121,3 +121,35 @@ review_round_2:
     - { cmd: "node --import tsx --test test/ui-read-bridge.test.ts", exit_code: 0, pass: 15, fail: 0 }
     - { cmd: "node --import tsx --test test/flows.test.ts", exit_code: 0, pass: 47, fail: 0 }
   not_run: "the three test shards (the orchestrator runs them)"
+review_round_3:
+  date: "2026-12-05"
+  spend_usd: 0
+  ledger: "67 lines, no line of this story; SHA-256 4e7782bf...e622ea after this round's runs"
+  findings: "(a) resume compares overlay and rubric SHA-256; (b) flayr-judge.ts publish --session publishes a settled session from completed.json without a call; N1 native realpath for every output path; N2 recovery refuses a publication with no record once anything was replaced. N3 is left to the orchestrator."
+  commands:
+    - { cmd: "npm run typecheck", exit_code: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-flayr-judge.test.ts", exit_code: 0, pass: 78, fail: 0 }
+    - { cmd: "node --import tsx --test test/quality-triage.test.ts", exit_code: 0, pass: 14, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-scorecard.test.ts", exit_code: 0, pass: 48, fail: 0 }
+    - { cmd: "node --import tsx --test test/schema-v2.test.ts", exit_code: 0, pass: 19, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-calibration.test.ts", exit_code: 0, pass: 45, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-calibration-run.test.ts", exit_code: 0, pass: 56, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-capture.test.ts", exit_code: 0, pass: 38, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-quality-simman-public.test.ts", exit_code: 0, pass: 25, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-sandbox.test.ts", exit_code: 0, pass: 167, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-sandbox-viewer-guide.test.ts", exit_code: 0, pass: 9, fail: 0 }
+    - { cmd: "node --import tsx --test test/quality-findings.test.ts", exit_code: 0, pass: 16, fail: 0 }
+    - { cmd: "node --import tsx --test test/read.test.ts", exit_code: 0, pass: 37, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-read-bridge.test.ts", exit_code: 0, pass: 15, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-network-surface-guard.test.ts", exit_code: 0, pass: 2, fail: 0 }
+    - { cmd: "node --import tsx --test test/ui-priorities-argv.test.ts", exit_code: 0, pass: 5, fail: 0 }
+    - { cmd: "node --import tsx --test test/host-rule.test.ts", exit_code: 0, pass: 24, fail: 0 }
+    - { cmd: "node --import tsx --test test/flows.test.ts", exit_code: 0, pass: 47, fail: 0 }
+    - { cmd: "node --import tsx --test test/crawl-set.test.ts", exit_code: 0, pass: 13, fail: 0 }
+    - { cmd: "node --import tsx --test test/curves.test.ts", exit_code: 0, pass: 25, fail: 0 }
+    - { cmd: "node --import tsx --test test/screenshot.test.ts", exit_code: 0, pass: 31, fail: 0 }
+    - { cmd: "node --import tsx --test test/read-screenshot.test.ts", exit_code: 0, pass: 5, fail: 0 }
+    - { cmd: "node --import tsx --test test/read-queue.test.ts", exit_code: 0, pass: 11, fail: 0 }
+    - { cmd: "node --import tsx --test test/queue.test.ts", exit_code: 0, pass: 37, fail: 0 }
+    - { cmd: "node --import tsx --test test/queue-ui-add.test.ts", exit_code: 0, pass: 7, fail: 0 }
+  not_run: "the three test shards (the orchestrator runs them); overlay.test.ts passed the 600 s foreground limit on this loaded host and was stopped (it imports writePrivateAtomic only, which this round did not change)"

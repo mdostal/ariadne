@@ -33,6 +33,10 @@
 //   flayr-judge.ts recover --run <run folder>
 //       For a session that died while it published judged.json (the run folder holds judged.pending.json): finishes the
 //       publication from its record, or undoes one that was never decided (judged-publish.ts). Spends nothing.
+//   flayr-judge.ts publish --session <session folder>
+//       For a tile session that judged every image and never published (it died around its settlement, or its
+//       publication failed): builds and publishes judged.json from its kept reports, after the same calibration check.
+//       No key, no call, no reservation, no ledger line.
 //   flayr-judge.ts report --session <final session folder> --tile-list <file> [--full-list <file>] --prep <file>
 //       --docs <folder> --date <YYYY-MM-DD>
 //       Writes <date>-<story>.record.json, .findings.json and .md under --docs (the story: flayr-full, decision 32).
@@ -76,7 +80,7 @@ export const PERSONA_RELS = ['scenarios/ui-quality/personas/desktop-operator.yam
 /** Where an Ariadne record lives; the flayr outputs never resolve to one of these. */
 export const ARIADNE_ONLY = ['docs/ui-quality/findings.json', 'docs/ui-quality'];
 
-export interface FlayrDeps { repoRoot: string; ledger: LedgerPaths; now: () => Date; say: (line: string) => void }
+export interface FlayrDeps { repoRoot: string; ledger: LedgerPaths; now: () => Date; say: (line: string) => void; /** Where session folders lie (publish); the runner's own when unset. */ scratchRoot?: string }
 export const productionFlayrDeps = (): FlayrDeps => ({
   repoRoot: REPO_ROOT, ledger: LEDGER_PRODUCTION, now: () => new Date(), say: (l) => process.stdout.write(`${l}\n`),
 });
@@ -693,6 +697,7 @@ export const USAGE = `usage: flayr-judge.ts project (--tile-list <file> | --tria
        flayr-judge.ts session --tile-list <file> --triage <triage.json> [--gate <file>] --simman <worktree> --key-ref <entry> --session <name> --out <folder> [--resume <folder> [--rejudge-reason <text>]]
        flayr-judge.ts settle-dead --session <folder>
        flayr-judge.ts recover --run <run folder>
+       flayr-judge.ts publish --session <folder>
        flayr-judge.ts report --session <folder> --tile-list <file> [--full-list <file>] --prep <file> --docs <folder> --date <YYYY-MM-DD>`;
 
 export async function main(argv: readonly string[], deps: FlayrDeps = productionFlayrDeps()): Promise<number> {
@@ -830,6 +835,16 @@ export async function main(argv: readonly string[], deps: FlayrDeps = production
       need('run');
       const done = recoverJudgedPublication(resolve(v.run!));
       deps.say(`${resolve(v.run!)}: ${done === 'none' ? 'no unfinished publication of judged.json' : `the unfinished publication was ${done}`}`);
+      return EXIT.ok;
+    }
+    if (cmd === 'publish') {
+      need('session');
+      const js = await import('./judge-session.ts');
+      process.umask(0o077);
+      const done = await js.publishCompletedSession(resolve(v.session!), {
+        repoRoot: deps.repoRoot, ledger: deps.ledger, scratchRoot: deps.scratchRoot ?? js.productionDeps().scratchRoot, say: deps.say, now: deps.now,
+      });
+      deps.say(`published ${done.sessionDir} without a call: ${done.judged.join(', ')}`);
       return EXIT.ok;
     }
     if (cmd === 'settle-dead') {

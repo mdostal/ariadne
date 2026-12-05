@@ -225,6 +225,8 @@ const h = cfg.hooks ?? {};
   afterReserve: h.pauseAfter ? () => { writeFileSync(h.pauseAfter, String(process.pid)); nap(30_000); } : undefined,
   // Dies in the middle of publishing judged.json, right after the named durable step (review 2, finding 1).
   publication: h.exitAt ? { at: (step: string) => { if (step === h.exitAt) process.exit(86); } } : undefined,
+  // Dies around the settlement of a session that judged every image (review 3, finding b).
+  completion: h.exitAt ? (step: string) => { if (step === h.exitAt) process.exit(86); } : undefined,
 };
 process.exit(await main(process.argv.slice(4), deps as never));
 `;
@@ -2964,5 +2966,227 @@ describe('triage-and-judge review round 2 regressions', () => {
     const q3 = JSON.parse(readFileSync(join(run, 'judged.json'), 'utf8')) as any;
     assert.deepEqual(q3.states.map((s: any) => s.state), ['s1']);
     assert.deepEqual(q3.not_judged, [{ state: 's3', reason: 'owner-excluded', detail: 'left out by the owner-approved selection one-state-per-route' }]);
+  });
+
+  // ---------------------------------------------------------------------------------------- review round 3
+
+  /** The two listed flayr runs, cleared of any earlier publication, with a prior judged.json in the first when asked. */
+  function clearRuns(prior: boolean): [string, string] {
+    const [first, second] = listedRuns() as [string, string];
+    for (const rd of [first, second]) {
+      for (const n of [...leftovers(rd), 'judged.json']) rmSync(join(rd, n), { recursive: true, force: true });
+    }
+    if (prior) writeFileSync(join(first, 'judged.json'), 'previous judgment');
+    newLedger();
+    clearProbes();
+    setControl({ scores: CAUGHT });
+    return [first, second];
+  }
+  async function dies(name: string, exitAt: string): Promise<{ dir: string; gate: string }> {
+    const gate = gateFor(LIST);
+    const before = ledger().length;
+    const r = await runner(tileArgs({ '--gate': gate, '--session': name }), LEDGER, { exitAt });
+    assert.equal(r.status, 86, r.stderr);
+    const id = ledger().slice(before).find((l) => l.phase === 'reserved' && !isWorst(l))?.session_id;
+    return { dir: join(OUT, 'sessions', String(id)), gate };
+  }
+  async function publish(dir: string): Promise<{ code: number; said: string }> {
+    const said: string[] = [];
+    const code = await flayrMain(['publish', '--session', dir], { ...fdeps(LEDGER, said), scratchRoot: SCRATCH });
+    return { code, said: said.join('\n') };
+  }
+  /** Publishing makes no call: no key, no probe, and the ledger file byte for byte as it was. */
+  async function publishesWithoutACall(dir: string, runs: string[]): Promise<void> {
+    clearProbes();
+    const calls = resolverCalls();
+    const bytes = readFileSync(LEDGER, 'utf8');
+    const done = await publish(dir);
+    assert.equal(done.code, EXIT.ok, done.said);
+    assert.equal(resolverCalls(), calls, 'no key was resolved');
+    assert.deepEqual(probes(), [], 'nothing was sent');
+    assert.equal(readFileSync(LEDGER, 'utf8'), bytes, 'no reservation and no ledger line');
+    const rec = record(dir);
+    assert.equal(rec.exit, EXIT.ok);
+    assert.ok(rec.published_without_call);
+    assert.ok(existsSync(join(dir, 'recal.json')));
+    for (const rd of runs) {
+      const q3 = readPublishedJudged(rd);
+      assert.equal(q3.status, 'ok');
+      assert.equal(JSON.parse((q3 as { text: string }).text).session_id, rec.session_id);
+      assert.deepEqual(leftovers(rd), []);
+    }
+    assert.deepEqual(leftovers(dir), []);
+    const again = await publish(dir);
+    assert.equal(again.code, EXIT.refused);
+    assert.match(again.said, /\[published-already\]/);
+  }
+
+  test('[review 3, a] a resume is refused when the overlay or the rubric is not byte for byte what the session started under', async () => {
+    const { overlays } = publicSites();
+    const [a, b] = overlays as [string, string];
+    const l = publicList([
+      { target: 'docs-a', member: 'desktop', w: 40, h: 30, pageHeight: 30, tiles: 1, asked: ['cleanliness'] },
+      { target: 'docs-b', member: 'desktop', w: 40, h: 30, pageHeight: 30, tiles: 1, asked: ['cleanliness'] },
+    ]);
+    const failing = readTileList(l.file).list.tiles[1]!.path;
+    const refusedResume = async (args: string[], rule: string): Promise<void> => {
+      clearProbes();
+      const calls = resolverCalls();
+      const lines = ledger().length;
+      const r = await runner(args);
+      assert.equal(r.status, EXIT.refused, r.stderr);
+      assert.match(r.stderr, new RegExp(`refused \\[${rule}\\]`));
+      nothingHappened(calls, lines);
+    };
+    const edited = async (file: string, edit: (text: string) => string, check: () => Promise<void>): Promise<void> => {
+      const was = readFileSync(file, 'utf8');
+      writeFileSync(file, edit(was));
+      commit('edit between a session and its resume');
+      try {
+        await check();
+      } finally {
+        writeFileSync(file, was);
+        commit('restore');
+      }
+    };
+
+    // The reviewer's probe: a two-site public session, no owner gate, fails on site B's tile; site A's persona changes.
+    setControl({ scores: CAUGHT, fail: failing });
+    const first = await session(publicArgs(l, overlays, 'r3-a-first'));
+    assert.equal(first.r.status, EXIT.failed, first.r.stderr);
+    assert.equal(record(first.dir).tiles.rubric_sha256, sha(readFileSync(RUBRIC)));
+    setControl({ scores: CAUGHT });
+    const resume = [...publicArgs(l, overlays, 'r3-a-resume'), '--resume', first.dir, '--rejudge-reason', 'the stand-in failure passed'];
+    await edited(a, (x) => x.replace('A reader of docs-a', 'Another reader of docs-a'), () => refusedResume(resume, 'resume-other-overlay'));
+    await edited(b, (x) => `${x}# a comment\n`, () => refusedResume(resume, 'resume-other-overlay'));
+    await edited(RUBRIC, (x) => `${x}\n# a comment-only edit\n`, () => refusedResume(resume, 'resume-other-rubric'));
+    for (const rd of l.runs) assert.equal(existsSync(join(rd, 'judged.json')), false);
+    const done = await session(resume);
+    assert.equal(done.r.status, EXIT.ok, done.r.stderr);
+
+    // Under an owner gate too: the gate does not bind the rubric.
+    const [, second] = clearRuns(false);
+    const gate = gateFor(LIST);
+    const mobileTile = readTileList(LIST).list.tiles.find((x) => x.id === 'mobile-m1-0')!.path;
+    setControl({ scores: CAUGHT, fail: mobileTile });
+    const gated = await session(tileArgs({ '--gate': gate, '--session': 'r3-a-gated' }));
+    assert.equal(gated.r.status, EXIT.failed, gated.r.stderr);
+    setControl({ scores: CAUGHT });
+    await edited(RUBRIC, (x) => `${x}\n# a comment-only edit\n`, () => refusedResume(tileArgs({ '--gate': gate, '--session': 'r3-a-gated-resume', '--resume': gated.dir, '--rejudge-reason': 'passed' }), 'resume-other-rubric'));
+    assert.equal(existsSync(join(second, 'judged.json')), false);
+  });
+
+  test('[review 3, b] a session that dies around its settlement is published from its kept reports without a call', async () => {
+    // After the settlement and before the publication record: the reviewer's two points.
+    for (const exitAt of ['settled', 'pointer:0']) {
+      const runs = clearRuns(true);
+      const died = await dies(`r3-b-${exitAt.replace(':', '-')}`, exitAt);
+      assert.equal(existsSync(join(died.dir, 'session.json')), false);
+      const lines = ledger().length;
+      clearProbes();
+      const resumed = await runner(tileArgs({ '--gate': died.gate, '--session': 'r3-b-resume', '--resume': died.dir }));
+      assert.equal(resumed.status, EXIT.refused, resumed.stderr);
+      assert.match(resumed.stderr, /refused \[nothing-to-judge\].*flayr-judge\.ts publish --session/);
+      assert.throws(() => settleDeadSession(died.dir, { host: LEDGER, repoRoot: R }), /\[settled-already\].*publish --session/);
+      assert.equal(ledger().length, lines);
+      assert.deepEqual(probes(), []);
+      await publishesWithoutACall(died.dir, runs);
+    }
+
+    // Before the settlement: settle-dead first, at the figure the completed record holds, then publish.
+    for (const exitAt of ['completed', 'journaled']) {
+      const runs = clearRuns(false);
+      const died = await dies(`r3-b-${exitAt}`, exitAt);
+      const early = await publish(died.dir);
+      assert.equal(early.code, EXIT.refused);
+      assert.match(early.said, /\[publish-unsettled\].*settle-dead/);
+      const settledNow = settleDeadSession(died.dir, { host: LEDGER, repoRoot: R });
+      assert.ok(Math.abs(settledNow.usd - JSON.parse(readFileSync(join(died.dir, 'completed.json'), 'utf8')).record.settled.usd) < 1e-5, 'every report, the last one too, is settled at its measured usage');
+      await publishesWithoutACall(died.dir, runs);
+    }
+
+    // A publication that failed inside the process leaves a failed session.json: still publishable, and set aside.
+    const runs = clearRuns(false);
+    mkdirSync(join(runs[1], 'judged.json'));
+    const gate = gateFor(LIST);
+    const failed = await session(tileArgs({ '--gate': gate, '--session': 'r3-b-blocked' }));
+    assert.notEqual(failed.r.status, EXIT.ok);
+    assert.match(failed.r.stderr, /publish --session/);
+    assert.equal(record(failed.dir).stop_rule, 'invalid-judged-file');
+    const blocked = await publish(failed.dir);
+    assert.equal(blocked.code, EXIT.refused);
+    assert.match(blocked.said, /\[invalid-judged-file\]/);
+    assert.equal(record(failed.dir).stop_rule, 'invalid-judged-file', 'the failed record is back');
+    rmSync(join(runs[1], 'judged.json'), { recursive: true });
+    writeFileSync(join(runs[1], 'judged.pending.json'), '{}');
+    assert.match((await publish(failed.dir)).said, /\[publication-unreadable\]/, 'what may be a later result is not published over');
+    rmSync(join(runs[1], 'judged.pending.json'));
+
+    // Nothing is published over a changed report or a changed rubric.
+    const report = join(failed.dir, 'tile-desktop-s1-0.json');
+    const kept = readFileSync(report, 'utf8');
+    writeFileSync(report, kept.replace('"median": 4', '"median": 1'));
+    assert.match((await publish(failed.dir)).said, /\[report-changed\]/);
+    writeFileSync(report, kept);
+    const rubric = readFileSync(RUBRIC, 'utf8');
+    writeFileSync(RUBRIC, `${rubric}\n# a comment-only edit\n`);
+    commit('rubric comment');
+    try {
+      assert.match((await publish(failed.dir)).said, /\[publish-inputs-changed\].*rubric/);
+    } finally {
+      writeFileSync(RUBRIC, rubric);
+      commit('rubric restored');
+    }
+    for (const rd of runs) assert.equal(existsSync(join(rd, 'judged.json')), false);
+    await publishesWithoutACall(failed.dir, runs);
+    assert.equal(readdirSync(failed.dir).filter((n) => n.startsWith('session.unpublished-')).length, 1);
+  });
+
+  test('[review 3, N1] a link whose target holds `..` is resolved as the file system resolves it, and refused before anything is created', () => {
+    const run = makeRun('desktop', 40, 30, [{ id: 's1', route: '/home', h: 30 }]);
+    mkdirSync(join(run, 'sub'));
+    const base = join(SCRATCH, `r3-n1-${randomBytes(4).toString('hex')}`);
+    mkdirSync(base);
+    // a -> <run>/sub, b -> a/.. : the file system reads b as the run itself. Not join(): it would collapse the `..`.
+    symlinkSync(join(run, 'sub'), join(base, 'a'));
+    symlinkSync(`${join(base, 'a')}/..`, join(base, 'b'));
+    const b = join(base, 'b');
+    const files = readdirSync(run).sort();
+    assert.equal(realpathSync.native(b), realpathSync.native(run));
+    assert.equal(pathsOverlap(join(b, 'out'), run), true);
+    assert.throws(() => makeTileList({ runs: [run], cap: 3, minLast: 0.25, out: join(b, 'out2') }, tileDeps(join(BASE, 'r3-n1-tmp'))), Refusal);
+    assert.throws(() => tileJobs({ ...parseJudgeArgs(tileArgs()), out: b }, jobsDeps()), /\[out-/);
+    assert.throws(() => writeTriageFile(join(b, 'out3'), '{}\n', { inputs: [run] }), /nothing created|must resolve/);
+    assert.deepEqual(readdirSync(run).sort(), files, 'nothing was created in the run');
+
+    // The same shape leading out of the scratch folder is refused by the tiler and by tile mode.
+    const away = join(BASE, `r3-n1-away-${randomBytes(4).toString('hex')}`);
+    mkdirSync(join(away, 'sub'), { recursive: true });
+    symlinkSync(join(away, 'sub'), join(base, 'c'));
+    symlinkSync(`${join(base, 'c')}/..`, join(base, 'd'));
+    for (const out of [join(base, 'd'), join(base, 'd', 'new')]) {
+      assert.throws(() => tileJobs({ ...parseJudgeArgs(tileArgs()), out }, jobsDeps()), /\[out-outside-scratch\]/);
+    }
+    assert.deepEqual(readdirSync(away), ['sub']);
+  });
+
+  test('[review 3, N2] with the record gone, no member\'s recovery accepts a publication that replaced anything', async () => {
+    for (const prior of [true, false]) {
+      const [first, second] = clearRuns(prior);
+      const died = await dies(`r3-n2-${prior}`, 'renamed:0');
+      rmSync(join(died.dir, 'publication.json'));
+      const state = (): unknown => [first, second].map((rd) => [readdirSync(rd).sort(), leftovers(rd).filter((n) => n.startsWith('.judged-')).map((n) => readdirSync(join(rd, n)).sort())]);
+      const was = state();
+      // The reviewer's probe: recover on the member that was not renamed.
+      assert.throws(() => recoverJudgedPublication(second), /\[publication-inconsistent\].*no record.*Nothing was removed/);
+      assert.throws(() => recoverJudgedPublication(first), /\[publication-inconsistent\]/);
+      assert.deepEqual(state(), was, 'every pointer, staging folder and prior file is still there');
+      assert.deepEqual([first, second].map((rd) => readPublishedJudged(rd).status), ['pending', 'pending']);
+      // A renamed member whose pointer is gone too is told by its staging folder.
+      rmSync(join(first, 'judged.pending.json'));
+      assert.throws(() => recoverJudgedPublication(first), /\[publication-inconsistent\].*Nothing was removed/);
+      assert.equal(leftovers(first).length, 1);
+    }
+    clearRuns(false);
   });
 });

@@ -53,8 +53,8 @@ interface Record_ {
 }
 interface Pointer {
   schema: 1; kind: typeof POINTER_KIND; session_id: string; record: string; staging: string; new_sha256: string; prior_sha256: string | null;
-  /** Every member and its staging folder: what recovery drops when the publisher died before it wrote the record. */
-  peers: { dir: string; staging: string }[];
+  /** Every member: what recovery checks, and then drops, when there is no record (the publisher died before it wrote it). */
+  peers: Member[];
 }
 
 export interface Publication {
@@ -84,7 +84,7 @@ function writeNewDurable(file: string, text: string): void {
 }
 
 /** Temporary file, fsync, rename, fsync of the folder. */
-function writeDurable(file: string, value: unknown): void {
+export function writeDurable(file: string, value: unknown): void {
   const tmp = `${file}.${process.pid}.tmp`;
   rmSync(tmp, { force: true });
   writeNewDurable(tmp, `${JSON.stringify(value, null, 2)}\n`);
@@ -117,7 +117,8 @@ function readJson(file: string, kind: string): Record<string, unknown> | null {
 function readPointer(dir: string): Pointer | null {
   const o = readJson(join(dir, JUDGED_PENDING_FILE), POINTER_KIND) as Pointer | null;
   if (o !== null && (typeof o.record !== 'string' || !isAbsolute(o.record) || basename(o.record) !== PUBLICATION_FILE || !STAGING_RE.test(String(o.staging)) ||
-      !Array.isArray(o.peers) || o.peers.some((m) => typeof m?.dir !== 'string' || !isAbsolute(m.dir) || !STAGING_RE.test(String(m.staging))))) {
+      !Array.isArray(o.peers) || o.peers.some((m) => typeof m?.dir !== 'string' || !isAbsolute(m.dir) || !STAGING_RE.test(String(m.staging)) ||
+        typeof m.new_sha256 !== 'string' || (m.prior_sha256 !== null && typeof m.prior_sha256 !== 'string')))) {
     throw new Refusal('publication-unreadable', `${join(dir, JUDGED_PENDING_FILE)} names no publication record and staging folder`);
   }
   return o;
@@ -142,6 +143,11 @@ function dropMember(m: { dir: string; staging: string }, sessionId: string): voi
 
 const inconsistent = (what: string): Refusal =>
   new Refusal('publication-inconsistent', `${what}: the publication cannot be finished or undone from its record; look at the run folder`);
+
+/** [review 3, N2] There is no record, and something was already replaced: new and old results may stand side by side. */
+const recordMissing = (dir: string, record: string): Refusal => inconsistent(
+  `${dir} no longer holds the ${JUDGED_FILE} it held before its publication, and there is no record of it (${record}): ` +
+  'results may be partly replaced. Nothing was removed: restore the record, or put each run\'s .judged-*/prior back by hand');
 
 /** Step 4. Idempotent: what is already in place is left. A member whose pointer is gone was finished before. */
 function install(record: Record_, recordFile: string, at: (step: string) => void): void {
@@ -246,6 +252,12 @@ function sweepStagings(dir: string): Recovery {
   const fd = lockRun(dir);
   try {
     if (readPointer(dir) !== null) throw new Refusal('run-locked', `a publication began in ${dir} while it was read: recover again`);
+    // [review 3, N2] A staging folder whose new file is gone has either not written it yet, or was renamed out of: then
+    // the judged.json is no longer its prior one, and without pointer and record nothing here may be dropped.
+    const have = shaAt(join(dir, JUDGED_FILE));
+    for (const name of stagings(dir)) {
+      if (shaAt(join(dir, name, 'new')) === null && shaAt(join(dir, name, 'prior')) !== have) throw recordMissing(dir, `no pointer either, only ${name}`);
+    }
     for (const name of stagings(dir)) rmSync(join(dir, name), { recursive: true, force: true });
     fsyncPath(dir);
     return 'discarded';
@@ -271,13 +283,13 @@ export function recoverJudgedPublication(runDir: string): Recovery {
     if (pointer === null || pointer.session_id !== first.session_id) return 'none';
     const record = readRecord(pointer.record);
     if (record === null || record.session_id !== pointer.session_id) {
-      // Never decided: no file was replaced. A new file in place with no record means the record was removed by hand.
-      if (shaAt(join(dir, JUDGED_FILE)) === pointer.new_sha256 && pointer.new_sha256 !== pointer.prior_sha256) {
-        throw inconsistent(`${dir} holds the new ${JUDGED_FILE} but ${pointer.record} is gone`);
-      }
+      // Never decided, so nothing was replaced; or the record is gone. [review 3, N2] Which of the two is read off every
+      // member, not only the one asked about, before anything of any of them is dropped.
       for (const peer of pointer.peers) {
-        if (dirs.includes(peer.dir)) dropMember(peer, pointer.session_id);
+        if (!dirs.includes(peer.dir)) throw inconsistent(`${peer.dir} is gone and there is no record: whether it was replaced cannot be told`);
+        if (shaAt(join(peer.dir, JUDGED_FILE)) !== peer.prior_sha256) throw recordMissing(peer.dir, pointer.record);
       }
+      for (const peer of pointer.peers) dropMember(peer, pointer.session_id);
       return 'discarded';
     }
     if (record.members.some((m) => !dirs.includes(m.dir))) throw new Refusal('run-locked', 'the publication changed while it was read: recover again');
@@ -320,8 +332,8 @@ export function publishJudgments(judgments: readonly { dir: string; text: string
       const staging = mkdtempSync(join(dir, '.judged-'));
       const m: Member = { dir, staging: basename(staging), new_sha256: sha256(j.text), prior_sha256: prior ? sha256(readFileSync(target)) : null };
       members.push(m);
-      if (prior) linkSync(target, join(staging, 'prior'));
       writeNewDurable(join(staging, 'new'), j.text);
+      if (prior) linkSync(target, join(staging, 'prior'));
       fsyncPath(staging);
       fsyncPath(dir);
     }
@@ -334,7 +346,7 @@ export function publishJudgments(judgments: readonly { dir: string; text: string
     for (const [i, m] of members.entries()) {
       const pointer: Pointer = {
         schema: 1, kind: POINTER_KIND, session_id: to.sessionId, record: recordFile, staging: m.staging, new_sha256: m.new_sha256, prior_sha256: m.prior_sha256,
-        peers: members.map((x) => ({ dir: x.dir, staging: x.staging })),
+        peers: members,
       };
       writeDurable(join(m.dir, JUDGED_PENDING_FILE), pointer);
       at(`pointer:${i}`);

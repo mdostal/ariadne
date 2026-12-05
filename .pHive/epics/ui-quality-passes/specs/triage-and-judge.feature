@@ -117,3 +117,22 @@ Feature: Triage and judge (planner decision 32)
     And a report whose rendered output fails the secret scan writes nothing
     And a state the owner's selection drops is in Q3 as owner-excluded
     And a resume that never launches a browser does not record that stored credentials were loaded
+
+  Scenario: [Review round 3] A resume runs under exactly the overlay and rubric the session started under
+    Given a failed tile session, with or without an owner gate
+    When an overlay or the rubric differs by any byte, a comment included
+    Then --resume is refused before any reservation or key
+
+  Scenario: [Review round 3] A session that judged everything is published without a call
+    Given a session that died around its settlement, or whose publication failed
+    When flayr-judge.ts publish --session runs with its reports and inputs unchanged
+    Then judged.json is published to every run with no key, no call, no reservation and no ledger line
+    And a changed report, a changed input or an unsettled session is refused
+
+  Scenario: [Review round 3] A link whose target holds a parent component cannot lead an output into an input
+    Given a symbolic link a into a run subfolder and a symbolic link b to a/..
+    Then an --out through b is refused before anything is created
+
+  Scenario: [Review round 3] A publication with no record is not discarded once anything was replaced
+    Given a publisher that died after its first rename and whose publication.json is gone
+    Then recovery from any member is refused, and nothing is removed

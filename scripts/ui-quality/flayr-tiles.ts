@@ -50,7 +50,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { committedSeedAtHead, EXIT, headFile, Refusal, sha256, STUB_OF, under } from './instance.ts';
 import { FORBIDDEN_CHAR } from './findings.ts';
-import { hasParentComponent, pathsOverlap } from '../../src/paths.ts';
+import { hasParentComponent, pathsOverlap, writeTarget } from '../../src/paths.ts';
 import { readYaml } from './manifest.ts';
 import { ATTEMPTS, judgeReservationUsd, ONE_RUN_STORIES } from './ledger.ts';
 import {
@@ -428,7 +428,7 @@ export function checkRunEligibility(dir: string, opts: EligibilityOptions = {}):
     throw new Refusal('no-viewport', `${name}: snapshot.viewport is not { name, width, height }`);
   }
   const snapshotId = typeof s.id === 'string' ? s.id : name;
-  const realDir = realpathSync(dir);
+  const realDir = realpathSync.native(dir);
 
   // Class (b): Ariadne's own UI
   if (s.target === ARIADNE_UI_TARGET) {
@@ -1023,7 +1023,7 @@ export function realBeyond(p: string): string {
     tail.unshift(basename(cur));
     cur = parent;
   }
-  return join(realpathSync(cur), ...tail);
+  return join(realpathSync.native(cur), ...tail);
 }
 
 export { pathsOverlap };
@@ -1039,11 +1039,14 @@ export function refuseParentComponent(p: string, what: string): void {
 export function checkOut(out: string, root = TILE_ROOT): string {
   refuseParentComponent(out, '--out');
   if (!isAbsolute(out) || !(resolve(out).startsWith(`${root}${sep}`))) throw new Refusal('out-outside-scratch', `--out must be a folder under ${root}/`, EXIT.usage);
-  if (!realBeyond(out).startsWith(`${realBeyond(root)}${sep}`)) throw new Refusal('out-outside-scratch', `--out must resolve under ${root}/`, EXIT.usage);
-  if (existsSync(out) && readdirSync(out).length > 0) throw new Refusal('out-not-empty', '--out must be a new or empty folder: every tile is a new file', EXIT.usage);
-  mkdirSync(out, { recursive: true, mode: 0o700 });
-  if (!realpathSync(out).startsWith(`${realpathSync(root)}${sep}`)) throw new Refusal('out-outside-scratch', `--out must resolve under ${root}/`, EXIT.usage);
-  return realpathSync(out);
+  // [review 3, N1] Checked and made at one path, every existing component resolved as the file system resolves it.
+  const target = writeTarget(out);
+  const realRoot = writeTarget(root);
+  if (target === null || realRoot === null || !target.startsWith(`${realRoot}${sep}`)) throw new Refusal('out-outside-scratch', `--out must resolve under ${root}/`, EXIT.usage);
+  if (existsSync(target) && readdirSync(target).length > 0) throw new Refusal('out-not-empty', '--out must be a new or empty folder: every tile is a new file', EXIT.usage);
+  mkdirSync(target, { recursive: true, mode: 0o700 });
+  if (!realpathSync.native(target).startsWith(`${realpathSync.native(root)}${sep}`)) throw new Refusal('out-outside-scratch', `--out must resolve under ${root}/`, EXIT.usage);
+  return realpathSync.native(target);
 }
 
 export function readCrawlTriage(file: string): { triage: TriageCrawlFile; sha256: string } {
