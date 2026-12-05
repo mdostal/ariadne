@@ -107,9 +107,17 @@
 //      build SHA, the committed seed index, content_sha256 equal to a fresh hash, the instance under
 //      /pantheon/scratch/ariadne/ui-sandbox/, the pid alive and GET base_url 200; and the index's
 //      stable_content_sha256 (else its content_sha256) equal to the instance's [C6, SEC MAJ-2];
-//   5. the ledger: host file present, committed copy a subset, sum plus the reservation (images x 1 persona x
-//      asks x 4 attempts x max_cost_per_call_usd) within the ceiling; the `reserved` line is appended
-//      [C14, SEC MAJ-4].
+//   5. the ledger: host file present, committed copy a subset, sum plus the reservation within the ceiling; the
+//      `reserved` line is appended [C14, SEC MAJ-4]. The reservation (story ledger-reservation-rule, planner decision
+//      32, ruling 4): walk, set, view and tile mode reserve images x 1.5 x cost_per_image_usd x asks / settings.asks
+//      (ledger.ts judgeReservationUsd; cost_per_image_usd is the measured figure in judge-settings.yaml, read at
+//      HEAD; the factor 1.5 is the planner's proposal under decision 32); a settings file with no positive
+//      cost_per_image_usd refuses every one of them here, before the key. The old rule, images x asks x 4 attempts x
+//      max_cost_per_call_usd, is superseded for them and kept only by proof mode and the model listing.
+//      Such a session stops itself (exit 4, stop rule reservation-reached, settled; resumable in tile mode by
+//      --resume, which reserves anew for the images still to judge) before an invocation when its metered spend
+//      (failed invocations at their worst case) plus one image at the measured rate would pass its own reservation;
+//      it never extends its reservation, so it passes it by at most one invocation, which the ceiling meter bounds.
 // Then the key is resolved (see the resolver below) and each image is judged:
 //   - its SHA-256 is recomputed immediately before the child starts; a mismatch sends nothing for it (exit 4);
 //   - before each invocation the runner stops if the ledger (other sessions) plus its running total plus the
@@ -171,8 +179,8 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-  ATTEMPTS, checkPriceValid, COPY_REL as LEDGER_COPY_REL, FLOCK, LedgerError, ledgerSum, newSessionId, ONE_RUN_STORIES, oneRunWords, PRODUCTION as LEDGER_PRODUCTION, priceOf, readHost, readLimits, REPO_ROOT, reserve, usageProblem,
-  settle, settleSplit, withLock, type Kind, type LedgerLine, type LedgerPaths, type Limits,
+  ATTEMPTS, checkPriceValid, COPY_REL as LEDGER_COPY_REL, FLOCK, isSuperseded, judgeReservationUsd, LedgerError, ledgerSum, newSessionId, ONE_RUN_STORIES, oneRunWords, PRODUCTION as LEDGER_PRODUCTION, priceOf, readHost, readLimits, REPO_ROOT, reserve, usageProblem,
+  settle, settleSplit, supersededWords, withLock, type Kind, type LedgerLine, type LedgerPaths, type Limits,
 } from './ledger.ts';
 import {
   checkCaptureIndex, checkInstance, committedSeedAtHead, EXIT, headFile, instanceHash, Refusal, SEED_REL, sha256, under, type CheckedIndex, type InstanceState,
@@ -1158,6 +1166,8 @@ export type Mode = 'view' | 'proof' | 'walk' | 'set' | 'tiles' | 'list-models';
 export const SESSION_KIND: Readonly<Record<Exclude<Mode, 'list-models'>, string>> = { walk: 'grade', view: 'view', proof: 'proof', set: 'calibration', tiles: 'tiles' };
 /** Modes that judge with judge-settings.yaml (provider, model, temperature, thinking, asks, rejudge_unscored_fraction). */
 export const SETTINGS_MODES: readonly Mode[] = ['walk', 'view', 'tiles'];
+/** [ledger-reservation-rule] The modes that reserve images x 1.5 x the measured cost per image (proof and list-models keep the worst case). */
+export const MEASURED_RESERVATION_MODES: readonly Mode[] = ['walk', 'set', 'view', 'tiles'];
 /** Tile mode: the re-judged calibration set is outside recal_tolerance, or no longer meets usable_if, before any tile. */
 export const EXIT_DRIFT = 11;
 /** [finding E] The longest one invocation may take: runChild's 600 s timeout plus 60 s for the checks around it. */
@@ -1377,6 +1387,15 @@ export function spendStopReason(o: { chainBefore: number; runUsd: number; nextWo
   const could = o.chainBefore + o.runUsd + o.nextWorst;
   const bound = o.projection + o.maxBeyond;
   return could > bound + 1e-9 ? `the chain has spent USD ${(o.chainBefore + o.runUsd).toFixed(6)}; the next invocation could take it to USD ${could.toFixed(6)}, past the USD ${bound.toFixed(2)} the owner agreed to (projection USD ${o.projection.toFixed(2)} + USD ${o.maxBeyond.toFixed(2)})` : null;
+}
+
+/**
+ * [ledger-reservation-rule] Why the next invocation is not started, or null: the session's metered spend (failed
+ * invocations at their worst case) plus one image at the measured rate would pass its own reservation.
+ */
+export function reservationStopReason(o: { runUsd: number; nextUsd: number; reservation: number }): string | null {
+  const could = o.runUsd + o.nextUsd;
+  return could > o.reservation + 1e-9 ? `the session has metered USD ${o.runUsd.toFixed(6)}; one more image at the measured USD ${o.nextUsd.toFixed(6)} would take it to USD ${could.toFixed(6)}, past its own reservation of USD ${o.reservation.toFixed(6)} (planner decision 32: a session never extends its reservation)` : null;
 }
 
 /** The start time of a process (field 22 of /proc/<pid>/stat), or null when there is no such process. */
@@ -1892,6 +1911,23 @@ export async function buildJobs(p: JudgeParams, deps: Deps): Promise<{ jobs: Job
 export const SETTINGS_REL = SCORECARD_SETTINGS_REL;
 
 /**
+ * [ledger-reservation-rule] Set mode keeps its free flags but reserves by the calibrated judge's measured cost per image:
+ * judge-settings.yaml as committed (unchanged from HEAD), read for its cost_per_image_usd and asks only.
+ */
+export function committedSettings(p: JudgeParams, deps: Pick<Deps, 'repoRoot'>): JudgeSettings {
+  const file = join(deps.repoRoot, SETTINGS_REL);
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : null;
+  if (text === null || headFile(deps.repoRoot, SETTINGS_REL) !== text) {
+    throw new Refusal('settings-not-committed', `${p.mode} mode reserves by the measured cost per image of ${SETTINGS_REL}, which must be a file of this checkout unchanged from HEAD`);
+  }
+  try {
+    return readJudgeSettings(file);
+  } catch (e) {
+    throw new Refusal('bad-settings', (e as Error).message);
+  }
+}
+
+/**
  * [calibration-run review, finding 3; round 2, finding B] Walk mode (the graded sessions) and view mode judge with the
  * calibrated settings: provider, model, temperature, thinking, asks and the re-judge threshold (rejudge_unscored_fraction)
  * come from judge-settings.yaml (C10), which must be the file at HEAD. A flag that differs from the file is refused
@@ -2108,9 +2144,14 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
         consecutive_failed: tiles.consecutiveBefore, image_tool_now: tiles.imageToolNow,
       };
     }
-    // 5. the ledger: reserve the worst case
+    // 5. the ledger: reserve (ledger-reservation-rule: walk, set, view and tile mode by the measured cost per image)
     const model = p.model ?? DEFAULT_MODEL[p.provider] ?? 'unknown';
     const worstCalls = jobs.length * p.asks * ATTEMPTS;
+    const costSettings = MEASURED_RESERVATION_MODES.includes(p.mode) ? settings ?? committedSettings(p, deps) : null;
+    const perImage = costSettings ? { images: jobs.length, asks: p.asks, settings: costSettings } : undefined;
+    const reservationUsd = perImage ? judgeReservationUsd(perImage.images, perImage.asks, perImage.settings) : worstCalls * limits.max_cost_per_call_usd;
+    /** The measured cost of one invocation at this session's asks: the self-stop's look-ahead. */
+    const perImageUsd = costSettings ? (costSettings.cost_per_image_usd ?? 0) * p.asks / costSettings.asks : 0;
     // [review round 2, finding E] The price must hold until the latest time this session can end.
     const latestEnd = new Date(now().getTime() + jobs.length * INVOCATION_BOUND_S * 1000);
     try {
@@ -2121,9 +2162,9 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
     // [review m1] Tile mode: a reservation that does not fit is refused in words an operator can act on.
     if (tiles) {
       const total = ledgerSum(deps.ledger);
-      const need = worstCalls * limits.max_cost_per_call_usd;
+      const need = reservationUsd;
       if (total + need > limits.ceiling_usd + 1e-9) {
-        throw new Refusal('reservation-does-not-fit', `this run must reserve its worst case up front: USD ${need.toFixed(2)} for ${jobs.length} invocations (${p.asks} asks x ${ATTEMPTS} attempts x USD ${limits.max_cost_per_call_usd} each). The ledger stands at USD ${total.toFixed(6)}, which leaves USD ${(limits.ceiling_usd - total).toFixed(2)} under the USD ${limits.ceiling_usd} ceiling. How much a session must reserve is the owner's open decision at checkpoint C2 (calibration.md 10.5); until it is made, pick a smaller option (flayr-judge.ts project lists them) or ask the owner. Nothing was sent and nothing was written to the ledger`);
+        throw new Refusal('reservation-does-not-fit', `this run must reserve up front: USD ${need.toFixed(2)} for ${jobs.length} invocations (${jobs.length} images x 1.5 x USD ${perImageUsd.toFixed(6)}, the measured cost per image at ${p.asks} asks; planner decision 32, which supersedes the rule of calibration.md 10.5 and checkpoint C2). The ledger stands at USD ${total.toFixed(6)}, which leaves USD ${(limits.ceiling_usd - total).toFixed(2)} under the USD ${limits.ceiling_usd} ceiling. Pick a smaller option (flayr-judge.ts project lists them) or ask the owner. Nothing was sent and nothing was written to the ledger`);
       }
     }
     let res: ReturnType<typeof reserve>;
@@ -2143,7 +2184,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       deps.hooks?.beforeReserve?.();
       try {
         // [R2-M1] The one-run rule again, under the ledger's lock, in the same step as the reservation.
-        res = reserve(deps.ledger, { story: p.story, kind, provider: p.provider, model, calls: worstCalls, sessionId: id }, (lines) => oneRunCheck(lines, FLAYR_STORY, tiles.baseId));
+        res = reserve(deps.ledger, { story: p.story, kind, provider: p.provider, model, calls: worstCalls, sessionId: id, perImage }, (lines) => oneRunCheck(lines, FLAYR_STORY, tiles.baseId));
       } catch (e) {
         // Refused: nothing was reserved, so nothing of this session stays (its folder and its id lock go).
         for (const fd of opened.lockFds ?? []) closeSync(fd);
@@ -2156,7 +2197,7 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       }
       deps.hooks?.afterReserve?.();
     } else {
-      res = reserve(deps.ledger, { story: p.story, kind, provider: p.provider, model, calls: worstCalls });
+      res = reserve(deps.ledger, { story: p.story, kind, provider: p.provider, model, calls: worstCalls, perImage });
       s = openSession(deps, p.out, p.session, p.story, res.session_id);
     }
     const r: Reservation = { session_id: res.session_id, kind, provider: p.provider, model, settled: false, calls: 0, input: 0, output: 0, usd: 0, estimated: false, worstCalls: 0, measuredEstimated: false };
@@ -2202,7 +2243,9 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       }
     }
     Object.assign(record, { session_id: res.session_id, reserved_usd: res.line.usd, simman_sha: sha, settings: { model: p.model, temperature: p.temperature, thinking: p.thinking, asks: p.asks } });
-    deps.say(`session ${res.session_id}: reserved USD ${res.line.usd.toFixed(4)} for ${worstCalls} worst-case calls (${jobs.length} image and persona pairs)`);
+    deps.say(perImage
+      ? `session ${res.session_id}: reserved USD ${res.line.usd.toFixed(4)} for ${jobs.length} image and persona pairs (images x 1.5 x USD ${perImageUsd.toFixed(6)} per image; it stops itself at that)`
+      : `session ${res.session_id}: reserved USD ${res.line.usd.toFixed(4)} for ${worstCalls} worst-case calls (${jobs.length} image and persona pairs)`);
     // [review round 2, finding F] A signal writes session.json saying so, with the reports finished so far.
     s.onSignal = (signal: string): void => {
       if (!s) return;
@@ -2289,6 +2332,12 @@ export async function runJudgeSession(given: JudgeParams, deps: Deps): Promise<J
       if (tiles) {
         const why = spendStopReason({ chainBefore: tiles.chainUsdBefore, runUsd: r.usd, nextWorst: worst, projection: tiles.projectionUsd, maxBeyond: tiles.maxBeyondUsd });
         if (why !== null) throw new Refusal('spend-stop', `${why}; stopped before the next invocation, resumable`, EXIT.failed);
+      }
+      // [ledger-reservation-rule] The session never extends its own reservation: it stops before an invocation that its
+      // metered spend plus one image at the measured rate would take past it.
+      if (perImage) {
+        const why = reservationStopReason({ runUsd: r.usd, nextUsd: perImageUsd, reservation: res.line.usd });
+        if (why !== null) throw new Refusal('reservation-reached', `${why}; stopped before the next invocation, resumable${tiles ? ' (--resume reserves anew for the images still to judge)' : ' (a new session reserves anew for the images still to judge)'}`, EXIT.failed);
       }
       // [SEC MAJ-2] The image's SHA-256, recomputed immediately before it is sent.
       const have = existsSync(job.abs) ? sha256(readFileSync(job.abs)) : '';
@@ -2586,7 +2635,7 @@ modes:
   set:   --set <set.yaml> --personas <file>,<file> [--only <id>,<id>] [--probe] [--injection stop|record]
   tiles: --tiles <tile-list.json> --gate <owner-gate.json> --overlay <flayr-rubric-overlay.yaml> --set <set.yaml>
          --personas <file>,<file> [--resume <session folder> [--rejudge-reason <text>]]
-         (story flayr-judge-once: the settings of judge-settings.yaml as in walk mode; the set judged first, once; kind
+         (story flayr-full: the settings of judge-settings.yaml as in walk mode; the set judged first, once; kind
          tiles, never a grade; no automatic re-judge)
   list:  --list-models --provider google|anthropic --key-ref <entry> --story <id> --session <name> --out <folder>`;
 
@@ -2638,6 +2687,8 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeParams {
   const minAsks = v.probe ? 1 : 3;
   if (!Number.isInteger(asks) || asks < minAsks || asks > 20) usage(`--asks must be ${minAsks} to 20${v.probe ? '' : ' (a cell needs three valid asks)'}`);
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(v.session ?? '') || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(v.story ?? '')) usage('--session and --story are lower-case ids');
+  // [ledger-reservation-rule] A superseded one-run label is taken in no mode (ledger.ts refuses it too).
+  if (isSuperseded(v.story ?? '')) throw new Refusal('one-run-superseded', `${supersededWords(v.story ?? '')}\n${USAGE}`, EXIT.usage);
   // [review round 3, R3-M1] A one-run story's label is taken in its own guarded mode only (ledger.ts refuses it too).
   if (ONE_RUN_STORIES.includes(v.story ?? '') && mode !== 'tiles') throw new Refusal('one-run-story', `${oneRunWords(v.story ?? '')}\n${USAGE}`, EXIT.usage);
   if (v.injection !== undefined && v.injection !== 'stop' && v.injection !== 'record') usage('--injection is stop or record');

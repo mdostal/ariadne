@@ -64,10 +64,10 @@ import { parseArgs } from 'node:util';
 import { EXIT, headFile, Refusal, sha256, under } from './instance.ts';
 import { FORBIDDEN_CHAR } from './findings.ts';
 import { readYaml } from './manifest.ts';
-import { ATTEMPTS, ONE_RUN_STORIES } from './ledger.ts';
+import { ATTEMPTS, judgeReservationUsd, ONE_RUN_STORIES } from './ledger.ts';
 
 export const FLAYR_TARGET = 'flayr';
-/** The story (and its one-run rule, ledger.ts ONE_RUN_STORIES: planner decision 23). */
+/** The story (and its one-run rule, ledger.ts ONE_RUN_STORIES: planner decision 23; flayr-full since planner decision 32, ruling 6). */
 export const FLAYR_STORY: string = ONE_RUN_STORIES[0]!;
 /** Where tiles and tile lists may be written: a new file under /pantheon scratch (the story's criterion 2). */
 export const TILE_ROOT = '/pantheon/scratch';
@@ -813,7 +813,8 @@ export function checkGate(file: string | null, want: { listSha: string; tiles: n
 /**
  * [review M4] The figures a gate binds, from the committed settings and limits (flayr-judge.ts project prints the same):
  * the projection (tiles and the set at the measured cost per image, plus the failure allowance at the worst case), the
- * worst-case reservation, the failure allowance (the invocations that may fail: rejudge_unscored_fraction of the
+ * reservation (ledger-reservation-rule: images x 1.5 x the measured cost per image, ledger.ts judgeReservationUsd, the
+ * figure tile mode reserves), the failure allowance (the invocations that may fail: rejudge_unscored_fraction of the
  * session's images, rounded up; the session stops when the chain's failures reach it) and the most the chain may spend
  * beyond the projection (one invocation's worst case: the spend stop never starts an invocation that could pass it).
  */
@@ -825,7 +826,7 @@ export function gateFigures(s: { cost_per_image_usd: number | null; asks: number
   const images = tiles + setImages;
   const allowance = Math.max(1, Math.ceil(s.rejudge_unscored_fraction * images));
   return {
-    projection_usd: r2(images * perImage + allowance * worst), reservation_usd: r2(images * worst), failure_allowance_images: allowance,
+    projection_usd: r2(images * perImage + allowance * worst), reservation_usd: r2(judgeReservationUsd(images, asks, s)), failure_allowance_images: allowance,
     max_beyond_projection_usd: r2(worst), worst_per_image_usd: worst, per_image_usd: perImage,
   };
 }

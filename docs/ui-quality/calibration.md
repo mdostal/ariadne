@@ -385,6 +385,20 @@ Notes on the options:
 
 ### 10.5 Worst-case reservations against the headroom ([SEC MAJ-4]), and checkpoint C2
 
+> **Superseded, 2026-12-04 (story `ledger-reservation-rule`, planner decision 32, ruling 4).** The rule below
+> (pairs x asks x 4 attempts x `max_cost_per_call_usd`, USD 1.20 per image at five asks) no longer sets a judge
+> session's reservation; the owner rejected it ("there is no reason for 1.20 per image"). A judge session (walk, set,
+> view and tile mode of `judge-session.ts`) now reserves **images x 1.5 x `cost_per_image_usd`** (USD 0.055717 at five
+> asks, section 10.1; scaled by asks / 5), computed in one place, `ledger.ts judgeReservationUsd`. The factor 1.5 is
+> the planner's proposal under decision 32, stated to the owner. A session stops itself, resumably, when its metered
+> spend would reach its own reservation (stop rule `reservation-reached`), so it passes it by at most one invocation,
+> which the ceiling meter bounds. The ceiling stays USD 100 and `spend-limits.json`, `judge-settings.yaml` and the
+> ledger lines are unchanged; `max_cost_per_call_usd` still prices an estimated settled line, bounds the in-session
+> meter's next-call worst case and sets the reservation of a SimMan smoke run, the proof session and a model listing.
+> At the ledger's USD 11.476928 the largest session that can reserve now has 1,059 images at five asks (565 images
+> reserve USD 47.22; 1,060 would reserve USD 88.59 and take the total to USD 100.07). The text and table below are
+> left as the record of what was decided at checkpoint C2.
+
 A session reserves pairs x asks x 4 attempts x `max_cost_per_call_usd` (0.06), that is USD 1.20 per pair at five
 asks and USD 0.72 at three. The headroom is USD 88.52, so the largest session that can reserve has **73 pairs at
 five asks, 122 at three**.

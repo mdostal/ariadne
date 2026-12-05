@@ -5,9 +5,10 @@
 //
 //   flayr-judge.ts project --tile-list <tile-list.json>
 //       Prints the projection, the stop rules and the most the session may spend beyond the projection, and the ledger's
-//       current total. Exit 0 when the plan total stays within the ceiling and the worst-case reservation fits the
-//       headroom; 5 (with the options) when it would pass the ceiling; 13 when the reservation does not fit (checkpoint
-//       C2, calibration.md 10.5).
+//       current total. Exit 0 when the plan total stays within the ceiling and the reservation fits the headroom; 5
+//       (with the options) when it would pass the ceiling; 13 when the reservation does not fit. The reservation is
+//       images x 1.5 x the measured cost per image (story ledger-reservation-rule, planner decision 32), which at the
+//       committed settings always lies under the projection, so 5 comes first.
 //   flayr-judge.ts select --tile-list <tile-list.json> --option <id>
 //       Writes tile-list.<option>.json beside it: the tiles the owner's option keeps (first-tile, one-state-per-route,
 //       members=<a,b>, joined with +). Fewer asks is a settings change (judge-settings.yaml), not a selection.
@@ -31,14 +32,14 @@
 //       child lives (R2-m1, R2-m2).
 //   flayr-judge.ts report --session <final session folder> --tile-list <file> [--full-list <file>] --prep <file>
 //       --docs <folder> --date <YYYY-MM-DD>
-//       Writes <date>-flayr-judge-once.record.json, .findings.json and .md under --docs.
+//       Writes <date>-<story>.record.json, .findings.json and .md under --docs (the story: flayr-full, decision 32).
 //
 // The projection (the story's criterion 3): tiles x asks x the measured cost per ask (judge-settings.yaml
 // cost_per_image_usd over its asks), plus the calibration set once at the same rate, plus the failure allowance at the
 // worst case: the invocations that may fail before the re-judge threshold (rejudge_unscored_fraction of the session's
 // images, rounded up) each settled at asks x 4 attempts x max_cost_per_call_usd, as the ledger settles a failed
-// invocation. It is printed with the ledger's current total, and so is the worst-case reservation the session must
-// make up front (judge-session.ts reserves as walk mode does) and whether that fits the headroom.
+// invocation. It is printed with the ledger's current total, and so is the reservation the session makes up front
+// (images x 1.5 x the measured cost per image, as every judge mode reserves) and whether that fits the headroom.
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -47,7 +48,7 @@ import { parseArgs } from 'node:util';
 import { canonicalJson } from '../../src/config.ts';
 import { checkQuoted, FindingError } from './findings.ts';
 import {
-  checkCommittedOverlay, checkGateShape, FLAYR_TARGET, gateFigures, OVERLAY_REL, readOverlay, readTileList, routePath, rubricCriteria, TILE_ROOT,
+  checkCommittedOverlay, checkGateShape, FLAYR_STORY, FLAYR_TARGET, gateFigures, OVERLAY_REL, readOverlay, readTileList, routePath, rubricCriteria, TILE_ROOT,
   tileStops, type Overlay, type OwnerGate, type Tile, type TileList,
 } from './flayr-tiles.ts';
 import { EXIT, Refusal, sha256 } from './instance.ts';
@@ -55,7 +56,8 @@ import { ATTEMPTS, ledgerSum, PRODUCTION as LEDGER_PRODUCTION, readLimits, REPO_
 import { loadSet } from './make-calibration.ts';
 import { escapeInline, readJudgeSettings, SETTINGS_REL, type JudgeSettings } from './scorecard.ts';
 
-export const STORY = 'flayr-judge-once';
+/** The story label of the one flayr run (flayr-full since planner decision 32, ruling 6). */
+export const STORY = FLAYR_STORY;
 /** session: the tile session ended but calibration-table.ts --recal on its folder did not exit 0 (the drift guard). */
 export const EXIT_RECAL = 12;
 /** project, gate, session: the worst-case reservation does not fit the headroom (review m1; checkpoint C2). */
@@ -118,8 +120,8 @@ export function project(tiles: number, asks: number, r: Rates, ledger: number, l
 
 /** [review m1] Why no yes can be recorded and no session started for a list whose reservation does not fit, in words an operator can act on. */
 export const reservationWords = (p: Projection): string =>
-  `the session must reserve its worst case up front, USD ${usd(p.reservation_usd)}, and the ledger at USD ${p.ledger_usd.toFixed(6)} leaves only USD ${usd(p.headroom_usd)} under the USD ${p.ceiling_usd} ceiling. `
-  + 'How much a session must reserve is the owner\'s open decision at checkpoint C2 (calibration.md 10.5). Until it is made, choose a smaller option (the table below) or ask the owner';
+  `the session must reserve up front images x 1.5 x the measured cost per image (planner decision 32), USD ${usd(p.reservation_usd)}, and the ledger at USD ${p.ledger_usd.toFixed(6)} leaves only USD ${usd(p.headroom_usd)} under the USD ${p.ceiling_usd} ceiling. `
+  + 'Choose a smaller option (the table below) or ask the owner';
 
 // ------------------------------------------------------------------------------------------ options
 
@@ -185,7 +187,7 @@ export function renderProjection(list: TileList, listSha: string, p: Projection,
     `  session (the projection):    USD ${usd(p.session_usd)}; plan total after it USD ${usd(p.plan_usd)}: ${p.over ? 'OVER the ceiling' : 'within the ceiling'}`,
     `  stop rules: the session stops, resumably, when ${p.allowance_images} invocations of the chain have failed (the allowance above) or 3 fail in a row, and never starts an invocation that could take the chain past USD ${usd(p.bound_usd)}`,
     `  the owner agrees to at most USD ${usd(p.max_beyond_usd)} beyond the projection (one invocation's worst case): USD ${usd(p.bound_usd)} in all`,
-    `  reservation (worst case, up front, as walk mode reserves): USD ${usd(p.reservation_usd)}: ${p.reservation_fits ? 'fits the headroom' : `does NOT fit: ${reservationWords(p)}`}`,
+    `  reservation (images x 1.5 x the measured cost per image, up front; the session stops itself at it): USD ${usd(p.reservation_usd)}: ${p.reservation_fits ? 'fits the headroom' : `does NOT fit: ${reservationWords(p)}`}`,
   ];
   if (rows !== null) {
     lines.push('', 'options (tiles, cost of the session, plan total after it, within USD 100, reservation fits):',
