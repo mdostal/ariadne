@@ -1,0 +1,8 @@
+step_id: review-fixes
+status: completed
+timestamp: "2026-12-05T03:10:00Z"
+artifacts:
+  - .pHive/audits/visual-qa/2026-12-05T0058/report.md
+notes:
+  - "Round 1 (NEEDS_FIXES), all six points fixed, each re-read from the images. (1) The shell sentence was corrected. VQ-27 (major) added: identity line y 204-219 and context bar panel; data from y 494 on states-table, 452 on flows-table, 449 on app-graph and 437 on app-overview, with bars of 191, 150, 187 and 130 px. VQ-28 (minor) added: page action beside the h1 on set (Compare viewports on state-detail; the States table is exempt by brief 5b). A re-opened-views list was added. (2) The states-table/partial and app-overview/partial pairs were added, with VQ-29 and VQ-30 (minor: no partial icon; the states-table notice has no bold lead). (3) VQ-02 names its shared cause with VQ-26 (the unit in every chip plus a 'whole' tag). (4) VQ-31 (minor) added: flow-detail step rows about 240 px. (5) The VQ-20 table text now matches its record; no double full stops remain. (6) Overlay boxes: a fixture artefact. make-worst-case-set.ts:7-8 reuses one screenshot for every state and :80 puts boxes on a fixed 4-wide grid, which the overlay draws at the right scale. Recorded as an artefact, not a finding."
+  - "Totals: 31 findings, 0 blocker, 6 major, 25 minor. The check script found all 31 records with the C12 key set minus id, hashes matching the index, build_sha matching the root, and all 28 pair rows matching both the index and a fresh SHA-256."
