@@ -2017,3 +2017,26 @@ and B-1 to B-7), fixed so a 12-hour unattended signed-in job is not ended early 
   Content-Type is judged as a page, so the guard's rule (no HTML page recorded unverified) is unchanged.
   Snapshots crawled before this keep any such state they recorded; a resume that reaches one by its URL
   finds it blocked and falls back to its replay.
+
+## D19. Release diff (2026-12-05, PANT-1392)
+
+- **Built, per D0:** the graph diff (screens, routes and edges added or removed, controls and
+  digest score per screen, steps per declared flow) and the release report (`src/diff.ts`,
+  `ariadne diff`, [diff.md](diff.md)). Ported from PR #7's `src/diff.ts` (old types; D16 left it
+  unported) onto the dev schema, and extended with contrast, flows, dead ends and risky controls.
+- **Screens match by state id** (the signature). No fuzzy matching: a screen whose structure changed
+  shows as removed plus added, and the route lists tell a moved page from a changed one. To revisit if
+  that turns out noisy on real releases.
+- **Both sides are re-scored under one config.** The diff calls `measure()` itself and ignores stored
+  `measures.json`, so a change of weights never reads as a change in the release.
+- **Contrast compares only pairs audited `ok` on both sides.** A skipped state on either side is not a
+  fix or a regression.
+- **No new baselines of our own for pixels or aria.** Playwright `toHaveScreenshot` /
+  `toMatchAriaSnapshot` and IBM checker baselines stay the wrap option for per-screen detail when a
+  release diff points at a screen. Argos is optional. Lost Pixel and Applitools are avoided (D0).
+- **Scheduling is a board ticket per release, run by a Pantheon agent on dragon, never a cron.**
+  How flayr announces a release is not settled (no GitHub releases or tags on 2026-12-05). An
+  autopilot that opens the ticket is the operator's call; until then the ticket is opened from the
+  template in diff.md.
+- **`diff` config** (thresholds, `maxListed`, `expectRoutes`) is post-crawl, so it is left out of
+  `configHash`.

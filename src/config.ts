@@ -322,6 +322,23 @@ export interface ContrastConfig {
   reducedMotion: 'reduce' | 'no-preference';
 }
 
+/**
+ * `ariadne diff` (PANT-1392): how two snapshots of one target, role and viewport are compared after
+ * a release. Thresholds only decide what is listed as up or down; every count is reported.
+ */
+export interface DiffConfig {
+  /** A screen's complexity score (0-100, the digest's) must move by at least this to count as up or down. */
+  minScoreDelta: number;
+  /** A screen's control count must move by at least this to count as up or down. */
+  minControlsDelta: number;
+  /** A flow's step count must move by at least this to count as longer or shorter. */
+  minStepsDelta: number;
+  /** Most rows per list in the markdown report (the JSON report keeps every row). */
+  maxListed: number;
+  /** Route patterns (regex source against the route without its query) the new snapshot must reach. */
+  expectRoutes: string[];
+}
+
 /** A named thing a person may ask how to do ("connect an ad account"). Read by the guide (PANT-1391). */
 export interface GuideGoal {
   name: string;
@@ -413,11 +430,13 @@ export interface CrawlConfig {
   /**
    * Post-crawl tool settings: `measure` for `ariadne digest` (PANT-1388), `contrast` for the contrast
    * pass, `guide` for `ariadne guide` (PANT-1391). They say how a finished snapshot is read, not what
-   * is crawled, so configHash leaves all three out.
+   * is crawled, so configHash leaves all three out. `diff` (`ariadne diff`, PANT-1392) is the same
+   * kind of setting and is left out too.
    */
   measure: DigestConfig;
   contrast: ContrastConfig;
   guide: GuideConfig;
+  diff: DiffConfig;
 }
 
 /** The `suggest` config section (flow-suggester). */
@@ -558,6 +577,13 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
     ],
     server: { host: '127.0.0.1', port: 8790, corsOrigins: [], driftLog: 'runs/guide-drift.jsonl', maxBodyBytes: 16384 },
   },
+  diff: {
+    minScoreDelta: 2,
+    minControlsDelta: 5,
+    minStepsDelta: 1,
+    maxListed: 50,
+    expectRoutes: [],
+  },
 };
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -587,6 +613,28 @@ const QUEUE_KEYS = ['minFreeBytes', 'appVersionChange', 'appVersionUnknownLimitS
 const FRONTIER_KEYS = ['goal', 'novelty', 'depthPenalty'];
 const FRONTIER_SETTINGS = [...FRONTIER_KEYS, 'plateau'];
 const SUGGEST_KEYS = ['enabled', 'betweennessEvery'];
+const DIFF_KEYS = ['minScoreDelta', 'minControlsDelta', 'minStepsDelta', 'maxListed', 'expectRoutes'];
+
+/** Errors in the `diff` section (PANT-1392). */
+function diffConfigErrors(d: unknown): string[] {
+  if (!isPlainObject(d)) return ['diff must be an object'];
+  const errs: string[] = [];
+  for (const k of Object.keys(d)) if (!DIFF_KEYS.includes(k)) errs.push(`diff.${k} is not a setting (known: ${DIFF_KEYS.join(', ')})`);
+  for (const k of ['minScoreDelta', 'minControlsDelta', 'minStepsDelta']) {
+    const v = d[k];
+    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) errs.push(`diff.${k} must be a number > 0`);
+  }
+  if (!Number.isInteger(d.maxListed) || (d.maxListed as number) < 1) errs.push('diff.maxListed must be an integer >= 1');
+  if (!Array.isArray(d.expectRoutes) || !d.expectRoutes.every((p) => typeof p === 'string')) errs.push('diff.expectRoutes must be an array of regex strings');
+  else for (const p of d.expectRoutes) {
+    try {
+      new RegExp(p);
+    } catch {
+      errs.push(`diff.expectRoutes: invalid regex: ${p}`);
+    }
+  }
+  return errs;
+}
 
 /**
  * Errors for a list of CSS selectors that the collector or the screenshot masks will run in the
@@ -663,6 +711,7 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
   if (!(cfg.guide.minScore >= 0 && cfg.guide.minScore <= 1)) errs.push('guide.minScore must be 0..1');
   if (!(Number.isInteger(cfg.guide.server.port) && cfg.guide.server.port >= 0 && cfg.guide.server.port < 65536)) errs.push('guide.server.port must be 0..65535');
   if (!['reduce', 'no-preference'].includes(cfg.contrast.reducedMotion)) errs.push("contrast.reducedMotion must be 'reduce' or 'no-preference'");
+  errs.push(...diffConfigErrors(cfg.diff));
   const matchPatterns = cfg.measure.flows.flatMap((f) => [
     ...[f.start, f.goal, ...(f.via ?? [])].flatMap((m) => (m ? [m.route, m.title, m.heading, m.dialog].filter((x): x is string => !!x) : [])),
     ...(f.steps ?? []), ...(f.finalAction ? [f.finalAction] : []),
@@ -1009,14 +1058,14 @@ export function canonicalJson(v: unknown): string {
  * value counts. `queue` (crawl-run-queue) is left out entirely: it says how queued chunks are
  * scheduled, not what is crawled. Each `suggest` field (flow-suggester) is left out at its default
  * (enabled true, betweennessEvery 25), so a default crawl keeps its hash; any other value counts.
- * `measure`, `contrast` and `guide` (the digest, the contrast pass and the guide, merged from main)
- * are left out entirely, like `queue`: they say how a finished snapshot is read, not what is crawled.
+ * `measure`, `contrast` and `guide` (the digest, the contrast pass and the guide, merged from main),
+ * and `diff` (PANT-1392), are left out entirely, like `queue`: they say how a finished snapshot is read, not what is crawled.
  * `safety.webSocketBlock` ([]), `safety.webSocketAllowActions` ([]) and `safety.clerkDevHandshake` (null) are left out at their defaults
  * (D16), and `pin` entirely (D17): the start URL already names the pinned deployment. `role.signIn`
  * and `role.orgGuard` count when present (who is signed in changes what is crawled).
  */
 export function configHash(cfg: CrawlConfig): string {
-  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, queue: _queue, suggest, measure: _measure, contrast: _contrast, guide: _guide, pin: _pin, safety: fullSafety, ...rest } = cfg;
+  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, queue: _queue, suggest, measure: _measure, contrast: _contrast, guide: _guide, diff: _diff, pin: _pin, safety: fullSafety, ...rest } = cfg;
   // safety.webSocketBlock and safety.clerkDevHandshake (D16) are left out at their defaults ([] and
   // null), so a config that uses neither keeps the hash it had before they existed.
   let safety: Partial<SafetyConfig> | undefined = fullSafety;
