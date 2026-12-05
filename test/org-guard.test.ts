@@ -300,6 +300,39 @@ test('hang-fix rebase: a state whose capture died is kept with screenshot null o
   assert.ok(!readdirSync(join(runDir, 'screens')).some((f) => f.startsWith(same.id)), 'no image file for the state without one');
 });
 
+test('signed-in review 3, B-3: a capture that ends with no image because its page reloaded is not read again after it; the session completes', { timeout: 180_000 }, async () => {
+  const lines: string[] = [];
+  let reloaded = 0;
+  const { graph } = await crawl({
+    config: cfgFor('/g/', { orgGuard: ATT, screenshots: true }), viewport: 'desktop', log: (m) => lines.push(m),
+    testHooks: {
+      // After the shot of /g/same, the page reloads by itself (t-056) onto a document whose Clerk loads
+      // 1.5 s later (fx_slowclerk): the capture ends without an image on the same page.
+      'capture-after-shot': async (page) => {
+        if (reloaded === 0 && new URL(page.url()).pathname === '/g/same') {
+          reloaded++;
+          await page.context().addCookies([{ name: 'fx_slowclerk', value: '1', url: app.url }]);
+          await page.reload({ waitUntil: 'commit', timeout: 10_000 });
+        }
+      },
+    },
+  });
+  const log = lines.join('\n');
+  assert.equal(reloaded, 1);
+  // Before the fix the read after the capture ran at once on the reloaded document and stopped the
+  // session "signed out: unverified: Clerk was not loaded after the capture".
+  assert.equal(graph.snapshot.status, 'complete', `${graph.snapshot.stopReason}\n${log}`);
+  const same = graph.states.find((st) => new URL(st.url).pathname === '/g/same')!;
+  assert.ok(same, log);
+  assert.equal(same.screenshot, null, log);
+  assert.deepEqual([same.authCheck?.checked, same.authCheck?.signedIn, same.authCheck?.org], [true, true, 'org_a']);
+  assert.ok((graph.snapshot.stats.pageReloads ?? 0) >= 1, 'the reload was recorded');
+  const og = graph.snapshot.orgGuard!;
+  assert.equal(og.afterCaptureNoPage, 1, log);
+  assert.equal(og.unverified ?? 0, 0);
+  assert.ok(lines.some((l) => l.includes('/g/same has no image and its page reloaded during the capture: recorded on its check before the capture')), log);
+});
+
 test('hang-fix rebase: a full-page shot that times out gets its viewport-height shot in a fresh page, which the guard checks before and reads again after; the session completes', { timeout: 180_000 }, async () => {
   const lines: string[] = [];
   // captureTimeoutMs 1: every full-page shot times out before it starts (an idle renderer), so every

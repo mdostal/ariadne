@@ -21,10 +21,16 @@ export interface Box {
   height: number;
 }
 
-/** One full-page shot of a state. `path` is relative to the run directory: screens/<stateId>.webp|png. */
+/** One shot of a state. `path` is relative to the run directory: screens/<stateId>.webp|png. */
 export interface Screenshot {
   path: string;
-  kind: 'full-page';
+  /**
+   * 'full-page': the whole document (up to screenshots.maxHeightPx). 'viewport' (crawl follow-ups, review
+   * F7): the viewport-height shot taken in a fresh page after the full-page shot timed out. Snapshots
+   * from before it label that shot 'full-page' too, with a screenshotNote that starts "shot at viewport
+   * height"; read the kind with screenshotKind() (src/crawl/screenshot.ts), which says 'viewport' for those.
+   */
+  kind: 'full-page' | 'viewport';
   /** png when pageHeight > 16383 (the WebP size limit). */
   format: 'webp' | 'png';
   /** Image size in CSS px (scale: 'css'). */
@@ -499,6 +505,12 @@ export interface CrawlStats {
   pageReloads?: number;
   /** The first PAGE_RELOAD_LOG_MAX (200) of them, in order (absent: none). */
   pageReloadLog?: PageReload[];
+  /**
+   * Crawl follow-ups (review A-1): seconds the crawler's process did not run at all (a frozen cgroup, a
+   * SIGSTOP), summed across sessions (absent: none). Counted as paused time, like a wait for the host
+   * load: never in elapsedSec, never against a time budget or a page step's bound.
+   */
+  hostPausedSec?: number;
 }
 
 /** One state the crawler gave up on after its attempts ended in page timeouts or reloads (t-042, t-056, CrawlStats.givenUpStates). */

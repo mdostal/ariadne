@@ -233,7 +233,15 @@ export async function startClerkApp(): Promise<ClerkApp> {
       return page(res, 'Org home', `${clerkJs(user, live.org)}<h1>${user ? 'Org home' : 'Signed out home'}</h1>
 <a href="/g/same">Same org</a> <a href="/g/leave">Leave page</a>`);
     }
-    if (p === '/g/same') return page(res, 'Same org', `${clerkJs(user, live.org)}<h1>Same org</h1><a href="/g/">Home</a>`);
+    if (p === '/g/same') {
+      // Crawl follow-ups (review B-3): with the fx_slowclerk cookie, served once with Clerk loading 1.5 s
+      // after the page (a reload whose new document has not loaded Clerk yet); the cookie is cleared.
+      if (c.get('fx_slowclerk') === '1') {
+        const late = `<script>setTimeout(function(){ window.Clerk={loaded:true,publishableKey:${j(pk)},user:${user ? `{id:${j(user)}}` : 'null'},organization:${live.org ? `{id:${j(live.org)}}` : 'null'}}; }, 1500);</script>`;
+        return page(res, 'Same org', `${late}<h1>Same org</h1><a href="/g/">Home</a>`, { 'set-cookie': 'fx_slowclerk=; Path=/; Max-Age=0' });
+      }
+      return page(res, 'Same org', `${clerkJs(user, live.org)}<h1>Same org</h1><a href="/g/">Home</a>`);
+    }
     if (p === '/g/leave') {
       // A page that asks before it is left (a beforeunload handler): the crawler must not hang on it.
       return page(res, 'Leave', `${clerkJs(user, live.org)}<h1>Leave page</h1><script>addEventListener('beforeunload', function(e){ e.preventDefault(); e.returnValue = ''; });</script><input aria-label="Draft" value=""><a href="/g/same">Back to same</a>`);
