@@ -200,6 +200,7 @@ const READ_API_METHODS: Record<string, string> = {
   loadQueue: 'no arguments (ui-crawl-progress; queue and status files under ARIADNE_HOME checked with isJobId, read through openIn)',
   loadProgress: 'run directory id (isSnapshotId; checkpoint.json read through openIn, bounded; ui-crawl-progress)',
   loadSuggestions: 'crawl set id only (isSetId before any path is built; set.json and each member\'s suggestions.json read through openIn, an escaping member skipped; the overlay by the manifest\'s target slug; flows-accept-cli)',
+  loadRunQuality: 'snapshot id (isSnapshotId before any path is built; findings.json and judged.json read through openIn; viewer-findings)',
 };
 
 test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root: its exports are exactly the allowlist', () => {
@@ -221,6 +222,7 @@ test('[SEC MOD-4] src/read/index.ts exports nothing that takes a path or a root:
     assert.throws(() => methods.sameRoute(p, 'snap-a', hex(1)), isNotFound, p);
     assert.throws(() => methods.sameRoute('x-signed-out-set-20261121T000000Z', p, hex(1)), isNotFound, p);
     assert.throws(() => methods.loadSuggestions(p), isNotFound, p);
+    assert.throws(() => methods.loadRunQuality(p), isNotFound, p);
   }
   // The validators accept no path, and rankStates is given a value, not a file.
   for (const p of ['/etc/passwd', '../x', 'a/b']) {
@@ -518,7 +520,7 @@ test('request input never selects the root: no function takes one, and a path pa
   const a = api(root);
   assert.deepEqual(Object.keys(a).sort(), [
     'flowQuantiles', 'leafQuantiles', 'listCrawlSets', 'listCurves', 'listJobs', 'listRuns', 'listSnapshots', 'loadCurves', 'loadFeatures', 'loadGraph', 'loadJob',
-    'loadOverlay', 'loadProgress', 'loadQueue', 'loadScores', 'loadScreenshot', 'loadSetScores', 'loadSetViewports', 'loadSuggestions', 'loadWalkthroughs', 'sameRoute',
+    'loadOverlay', 'loadProgress', 'loadQueue', 'loadRunQuality', 'loadScores', 'loadScreenshot', 'loadSetScores', 'loadSetViewports', 'loadSuggestions', 'loadWalkthroughs', 'sameRoute',
     'screenshotPath',
   ]);
   assert.equal(a.listSnapshots.length, 0);
@@ -989,6 +991,11 @@ const READ_INPUT_CASES: { fn: string; why: string; args: unknown[]; refusal?: 'n
   { fn: 'loadSuggestions', why: 'a valid set id whose directory is a symlink resolving outside the runs root', args: [SET_LINK_ID] },
   { fn: 'loadSuggestions', why: 'a 300-character id', args: ['a'.repeat(290) + '-set-20261121T000000Z'] },
   { fn: 'loadSuggestions', why: 'a well-formed id of no set', args: ['nothing-signed-out-set-20261121T000000Z'] },
+  { fn: 'loadRunQuality', why: "'..' out of the runs root, to a valid snapshot", args: ['../outside'] },
+  { fn: 'loadRunQuality', why: 'an absolute path to a valid snapshot', args: ['<outside>'] },
+  { fn: 'loadRunQuality', why: 'a symlinked directory that leaves the runs root', args: ['snap-link'] },
+  { fn: 'loadRunQuality', why: 'a leading dot', args: ['.hidden'] },
+  { fn: 'loadRunQuality', why: 'a 300-character id', args: ['a'.repeat(300)] },
 ];
 /** ReadApi functions that take a parameter which is not an id, a name or a path (an options object). Each entry says why. */
 const NO_ID_INPUT: Record<string, string> = { listJobs: 'takes only { active?: boolean }; every file it reads is a jobs directory entry checked with isJobId' };
@@ -1139,6 +1146,7 @@ test('[SEC MOD-4] READ_INPUT_CASES: every ReadApi function refuses its hostile i
   assert.deepEqual(a.flowQuantiles(SET_OK_ID, { viewportClass: 'desktop' }), {}, 'minimalScores has no flows');
   assert.deepEqual((a.loadSetViewports(SET_OK_ID) as { viewports: { snapshotId: string }[] }).viewports.map((v) => v.snapshotId), ['snap-a']);
   assert.deepEqual(a.sameRoute(SET_OK_ID, 'snap-a', hex(1)), {}, 'a one-member set: no other member, so no key');
+  assert.deepEqual(a.loadRunQuality('snap-a'), { findings: { status: 'missing' }, judgement: { status: 'missing' } });
   // SET_OK_ID passes validation; it was never measured as a set (test/read-set-scores.test.ts reads a real file).
   assert.throws(() => a.loadSetScores(SET_OK_ID), (e) => e instanceof NoScoresError);
   assert.equal((a.loadProgress('snap-a') as { phase: string }).phase, 'full');

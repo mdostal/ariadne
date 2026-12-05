@@ -75,7 +75,7 @@ function ordered(layer: OverlayLayer): Ordered[] {
     item,
     index,
     key: keyOf(layer, index),
-    tag: item.hidden ? null : `${letterOf(layer)}${++n}`,
+    tag: item.hidden || item.noBox ? null : item.tag ?? `${letterOf(layer)}${++n}`,
   }));
 }
 
@@ -157,6 +157,7 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
 
   function where(item: OverlayItem): string {
     if (item.hidden) return "not drawn (hidden)";
+    if (item.noBox) return "No box";
     if (hasImage && placeBox(item.box, width, height).outside) return "outside image";
     if (foldY === null) return "—";
     return inFold(item.box, foldY, foldX ?? Number.POSITIVE_INFINITY) ? "above the fold" : "below the fold";
@@ -167,34 +168,38 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
   const boxesOf = (layer: OverlayLayer) =>
     ordered(layer)
       .filter((o) => o.tag !== null)
-      .map((o) => {
-        const p = placeBox(o.item.box, width, height);
+      .flatMap((o) => [o.item.box, ...(o.item.extraBoxes ?? [])].map((box, index) => {
+        const p = placeBox(box, width, height);
         const isSel = selected === o.key;
         const at = placed ? { left: pct(p.left), top: pct(p.top) } : undefined;
-        // The tag ("C3") is a sibling, not a child, of the button: the button's
-        // accessible name is exactly the label, with no visible text of its own.
+        const BoxMark = layer.bands ? "span" : "button";
         return (
-          <Fragment key={o.key}>
-            <button
-              type="button"
+          <Fragment key={`${o.key}:${index}`}>
+            <BoxMark
               className="ov-box"
+              data-band={layer.bands ? "" : undefined}
               data-style={styleOf(layer, o.item.kind)}
+              data-weight={layer.legend.find((entry) => entry.kind === o.item.kind)?.weight}
               data-kind={o.item.kind}
               data-item={o.key}
               data-placed={placed ? "" : undefined}
-              aria-label={o.item.label}
-              aria-current={isSel ? "true" : undefined}
               style={placed ? { ...at, width: pct(p.width), height: pct(p.height) } : undefined}
-              ref={(el) => {
-                if (el) boxes.current.set(o.key, el);
-                else boxes.current.delete(o.key);
-              }}
-              onClick={() => selectBox(o.key)}
+              {...(layer.bands ? { "aria-hidden": true } : {
+                type: "button",
+                "aria-label": o.item.label,
+                "aria-current": isSel ? "true" : undefined,
+                ref: index === 0 ? (el: HTMLButtonElement | null) => {
+                  if (el) boxes.current.set(o.key, el);
+                  else boxes.current.delete(o.key);
+                } : undefined,
+                onClick: () => selectBox(o.key),
+              })}
             />
             <span
               className="ov-tag"
               aria-hidden="true"
               data-tag-for={o.key}
+              data-band-tag={layer.bands ? "" : undefined}
               data-placed={placed ? "" : undefined}
               data-selected={isSel ? "" : undefined}
               style={at}
@@ -203,7 +208,7 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
             </span>
           </Fragment>
         );
-      });
+      }));
 
   if (variant === "thumb") {
     if (!hasImage || broken) {
@@ -257,7 +262,7 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
               <ul>
                 {layer.legend.map((entry) => (
                   <li key={entry.kind} data-legend-kind={entry.kind}>
-                    <span className="ov-sample" data-style={entry.style} aria-hidden="true" />
+                    <span className="ov-sample" data-style={entry.style} data-weight={entry.weight} aria-hidden="true" />
                     {entry.label}
                     <span className="sr-only"> ({entry.style === "hatched" ? "double outline, hatched fill" : `${entry.style} outline`})</span>
                   </li>
@@ -378,13 +383,13 @@ export function ScreenshotOverlay({ src, width, height, foldY, foldX, alt, layer
                               }}
                             >
                               <td className="mono">
-                                {o.tag !== null && drawable ? (
+                                {o.tag !== null && drawable && !layer.bands ? (
                                   <button type="button" className="item-ref" onClick={() => selectRow(o.key)}>
                                     {o.tag}
                                     <span className="sr-only">: show on the screenshot</span>
                                   </button>
                                 ) : (
-                                  (o.tag ?? "—")
+                                  (o.item.tag ?? o.tag ?? "—")
                                 )}
                               </td>
                               <td>{o.item.kind}</td>

@@ -26,6 +26,8 @@
 //
 // This module is pure (no reads, no React), so the client component, the server page and the root
 // unit test (test/ui-overlay-layer.test.ts) all import it.
+import type { Finding, JudgedTile } from "../../src/quality/viewer-types.ts";
+import type { CheckId } from "../../src/quality/rules.ts";
 import type { Box, Control, State } from "../../src/model.ts";
 
 export type OverlayStyle = "solid" | "dashed" | "dotted" | "double" | "hatched";
@@ -35,6 +37,9 @@ export interface OverlayItem {
   kind: string;
   label: string;
   hidden?: boolean;
+  noBox?: boolean;
+  extraBoxes?: readonly Box[];
+  tag?: string;
   url?: string | null;
 }
 
@@ -42,6 +47,7 @@ export interface OverlayLegendEntry {
   kind: string;
   label: string;
   style: OverlayStyle;
+  weight?: "medium" | "heavy";
 }
 
 export interface OverlayLayer {
@@ -51,6 +57,7 @@ export interface OverlayLayer {
   items: OverlayItem[];
   letter?: string;
   empty?: string;
+  bands?: boolean;
 }
 
 export const OVERLAY_STYLES: readonly OverlayStyle[] = ["solid", "dashed", "dotted", "double", "hatched"];
@@ -139,8 +146,9 @@ export function styleOf(layer: Pick<OverlayLayer, "legend">, kind: string): Over
  */
 export function readingOrder(items: readonly OverlayItem[]): { item: OverlayItem; index: number }[] {
   const all = items.map((item, index) => ({ item, index }));
-  const drawn = all.filter((e) => !e.item.hidden).sort((a, b) => a.item.box.y - b.item.box.y || a.item.box.x - b.item.box.x || a.index - b.index);
-  return [...drawn, ...all.filter((e) => e.item.hidden)];
+  const hasBox = ({ item }: { item: OverlayItem }) => !item.hidden && !item.noBox;
+  const drawn = all.filter(hasBox).sort((a, b) => a.item.box.y - b.item.box.y || a.item.box.x - b.item.box.x || a.index - b.index);
+  return [...drawn, ...all.filter((e) => !hasBox(e))];
 }
 
 /**
@@ -161,4 +169,50 @@ export function placeBox(box: Box, width: number, height: number): { left: numbe
 /** In the fold by the pinned fold rule (boxes are page coordinates): box.y < viewport.height && box.x < viewport.width. */
 export function inFold(box: Box, foldY: number, foldX: number): boolean {
   return box.y < foldY && box.x < foldX;
+}
+
+const CHECK_MARKS = {
+  "page-overflow": 0, "target-size": 1, "chrome-share": 2, "chrome-no-main": 3, "unnamed-control": 4,
+  "ambiguous-link": 5, "missing-main": 6, "missing-h1": 7, "nav-drift": 8, "error-page": 9,
+  "empty-state": 10, overlap: 11, "edge-overflow": 12, "dead-end": 13, "heavy-screen": 14,
+} satisfies Record<CheckId, number>;
+
+export const FINDING_CHECKS = Object.keys(CHECK_MARKS);
+
+export const FINDING_CLASSES = { decisive: "decided by code", "judge-confirms": "sent to the judge" } as const;
+
+export function findingsLayer(findings: readonly Finding[]): OverlayLayer {
+  const checks = [...new Set(findings.map((finding) => finding.check))].sort();
+  return {
+    id: "findings", name: "Findings", letter: "F", empty: "No findings on this state.",
+    legend: checks.map((kind): OverlayLegendEntry => {
+      const mark = Object.hasOwn(CHECK_MARKS, kind) ? CHECK_MARKS[kind as CheckId] : 0;
+      return { kind, label: kind, style: OVERLAY_STYLES[mark % 5], weight: mark < 5 ? undefined : mark < 10 ? "medium" : "heavy" };
+    }),
+    items: findings.map(({ check, class: group, severity, boxes, evidence }) => ({
+      box: cleanBox(boxes[0]), extraBoxes: boxes.slice(1).map(cleanBox), noBox: boxes.length === 0,
+      kind: check, label: `${check}: ${FINDING_CLASSES[group]} · ${severity} · ${evidence}`,
+    })),
+  };
+}
+
+export function judgementLayer(tiles: readonly JudgedTile[], width: number, viewportHeight: number | null): OverlayLayer {
+  return {
+    id: "judgement", name: "Model judgement", bands: true, legend: [{ kind: "tile", label: "Judged tile", style: "double" }],
+    items: tiles.map((tile) => {
+      const criteria = tile.asked.map((criterion) => {
+        const cell = tile.cells.find((entry) => entry.criterion === criterion);
+        return cell?.status === "scored" && cell.median !== null && cell.range
+          ? `${criterion}, median ${cell.median}, range ${cell.range.join("–")}`
+          : `${criterion}, unscored`;
+      });
+      const counted = tile.counted.map((f) => `${f.criterion}, ${f.severity} · “${f.region}” · “${f.text}”`);
+      const y = tile.aligned === "bottom" ? tile.y : tile.index * (viewportHeight ?? 0);
+      return {
+        kind: "tile", tag: `Tile ${tile.index}`,
+        box: { x: 0, y, width, height: viewportHeight ?? 0 }, noBox: !viewportHeight,
+        label: [`Criteria asked · ${criteria.join("; ") || "none"}`, `Counted findings · ${counted.join("; ") || "none"}`].join("\n"),
+      };
+    }),
+  };
 }

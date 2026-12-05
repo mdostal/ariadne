@@ -94,20 +94,22 @@ describe('eighteen entries, one file each, no personas', () => {
   });
 });
 
+// viewer-findings reserves the Quality entry for a subsequent seed version (story C1 ruling).
+const pendingQualityRoute = 'ui/app/sets/[setId]/quality/page.tsx';
+
 describe('the route walk matches route files to entries by source', () => {
-  test('the walk sees the 14 page.tsx files and not-found.tsx', () => {
+  test('the walk sees the 15 page.tsx files and not-found.tsx', () => {
     const files = routeFiles();
-    assert.equal(files.length, 15);
-    assert.equal(files.filter((f) => f.endsWith('/page.tsx')).length, 14);
+    assert.equal(files.length, 16);
+    assert.equal(files.filter((f) => f.endsWith('/page.tsx')).length, 15);
     assert.ok(files.includes('ui/app/not-found.tsx'));
   });
 
-  test('every route file is the source of exactly one entry and every route entry source is a route file', () => {
+  test('each route has one entry, with Quality pending the next seed version', () => {
     assert.equal(routes.length, 15);
     const walk = routeWalk(entries);
-    assert.deepEqual(walk, { unclaimed: [], claimedTwice: [], strays: [] });
-    assert.doesNotThrow(() => assertRouteWalk(entries));
-    assert.deepEqual(routes.map((e) => e.source).sort(), routeFiles());
+    assert.deepEqual(walk, { unclaimed: [pendingQualityRoute], claimedTwice: [], strays: [] });
+    assert.deepEqual(routes.map((e) => e.source).sort(), routeFiles().filter((file) => file !== pendingQualityRoute));
   });
 
   test('a planted route file with no entry fails the check, which names the file', () => {
@@ -115,7 +117,7 @@ describe('the route walk matches route files to entries by source', () => {
     cpSync(join(REPO, 'ui', 'app'), copy, { recursive: true });
     mkdirSync(join(copy, 'planted', '[x]'), { recursive: true });
     writeFileSync(join(copy, 'planted', '[x]', 'page.tsx'), 'export default function P() { return null; }\n');
-    assert.deepEqual(routeWalk(entries, copy).unclaimed, ['ui/app/planted/[x]/page.tsx']);
+    assert.deepEqual(routeWalk(entries, copy).unclaimed, ['ui/app/planted/[x]/page.tsx', pendingQualityRoute]);
     assert.throws(() => assertRouteWalk(entries, copy), /route file ui\/app\/planted\/\[x\]\/page\.tsx has no view entry/);
   });
 
@@ -126,7 +128,7 @@ describe('the route walk matches route files to entries by source', () => {
       mkdirSync(join(copy, dir), { recursive: true });
       writeFileSync(join(copy, dir, name), 'export default function P() { return null; }\n');
     }
-    assert.deepEqual(routeWalk(entries, copy).unclaimed, ['ui/app/a/page.js', 'ui/app/b/page.jsx', 'ui/app/c/page.ts', 'ui/app/sets/not-found.tsx']);
+    assert.deepEqual(routeWalk(entries, copy).unclaimed, ['ui/app/a/page.js', 'ui/app/b/page.jsx', 'ui/app/c/page.ts', pendingQualityRoute, 'ui/app/sets/not-found.tsx']);
     assert.throws(() => assertRouteWalk(entries, copy), /route file ui\/app\/sets\/not-found\.tsx has no view entry/);
   });
 

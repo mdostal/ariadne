@@ -27,6 +27,17 @@ scorecard or `ui/e2e/known-failures/`: a target's findings live only in its run 
 
 ## Two classes of finding, and the undecided count
 
+The viewer reads these results without running checks. State detail has a Findings layer, with one
+outline style per check and a text row for every finding, including findings without boxes. The States
+table counts the two classes separately and keeps its Findings filter in the URL. The Quality tab at
+`/sets/<setId>/quality` summarizes every member, including a set of one.
+
+When a member has `judged.json`, State detail also shows Model judgement bands for the viewport tiles,
+with criteria, scores, quoted findings and the selection reason. Quality lists random-sample misses,
+skipped criteria and session spend. Each member's `judged.json` carries its share of the session's
+`spend_usd` and `images`; the set summary adds the shares of the members that share a `session_id`. Missing results say "Not checked" or "Not judged"; unsupported files
+are named and refused while the rest of the page remains usable.
+
 | Class | Meaning | What happens next |
 |---|---|---|
 | `decisive` | Code alone decides. | Goes straight to the report; costs nothing. |

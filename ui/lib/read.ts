@@ -46,6 +46,13 @@ export {
   type FeatureId,
   type FeaturesFile,
   type FlowId,
+  type Finding,
+  type Findings,
+  type JudgedState,
+  type JudgedTile,
+  type Judgement,
+  type QualityArtifact,
+  type RunQuality,
   type FlowPath,
   type FlowQuantiles,
   type FlowRecord,
@@ -225,4 +232,9 @@ export function loadProgress(runDir: string): JobStatus["progress"] {
  */
 export function loadOverlay(target: string): Overlay | null {
   return readApi().loadOverlay(target);
+}
+
+/** The stored findings and judgement for one snapshot. */
+export function loadRunQuality(id: string) {
+  return readApi().loadRunQuality(id);
 }
