@@ -1,0 +1,17 @@
+step_id: review
+round: 3
+status: passed
+timestamp: "2026-12-05T02:27:00Z"
+verdict: needs_optimization
+reviewed_at: a65b7fb
+report: /pantheon/scratch/ariadne/review/viewer-guide-checks-review-3.md
+notes:
+  - "Round-2 findings 1-3 and the nit closed: sizes from sizesForCheck, planned runs equal requiredCoverage (tested); guide-card check 3 at desktop and phone holds; checks 2 and 3 run the shared probe with every C9 number (gap, inline-link, 16px touch fields). Re-measured every size on all three views; all notes match except viewer-table check-2 (12 sort headers named, 14 measured)."
+  - "geometry.spec.ts in the sandbox (build 8a8e906, the recorded run's build; route UI identical to HEAD): exit 0, 226 passed, 0 failed, 0 skipped; 39 geometry files, 85 runs, unchanged since 08ad60f - same as clean-checks-geometry's last recorded run. within is inert when unset (scope = document.body)."
+  - "minor: guide-client-quality.test.ts:302-310 applies the C8 rule once per card for one run, so a failure on one card only cannot be recorded; measure both cards, then one known.run."
+  - "minor: chart-site-quality.test.ts:331-345 dropped the round-1 guards that #close-panel and the /settings route link are measured."
+  - "minor: the drift test (chart-site-quality.test.ts:198-204) passes a rewritten in-spec probe, a hard-coded threshold in argsFor's num, and a literal thresholdNames list; it ignores the test-side files."
+  - "nit: viewer-table.check-2.json note says 12 headers (14 measured); within does not scope equivalent mirrors or the inline-link block walk (inert today)."
+  - "Planner, point 5: sweep.spec.ts registers checks 1, 7, 8 for the viewer and guide views but skips them unless the instance has --with-viewer-guide; no grade story starts one that way and no sweep files exist for them, so the three views stay not-evaluated, and serving them would turn the suite red (viewer axe fails). Needs a ruling: grade suite runs use --with-viewer-guide, one owner records sweep files before baseline-first-grade, sweep check-7 is the gate's axe (viewer.axe not counted)."
+  - "Planner, point 6: on route views the only tabindex-only focusables are 18 role=region scroll containers (not pointer targets); no hole today. Suggest folding the viewer's tab-order rule (minus role=region) into geometry-probe.ts."
+  - "Runs: both typechecks exit 0; chart-site-quality 27/27, guide-client-quality 15/15, chart-site 2/2, guide-client 5/5; C8 both ways 5/5 failed as expected, files restored."

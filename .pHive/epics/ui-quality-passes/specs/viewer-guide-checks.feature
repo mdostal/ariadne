@@ -1,7 +1,10 @@
 # Story viewer-guide-checks (epic ui-quality-passes, step 4).
 # Written from the story's acceptance criteria before implementation. AC numbers follow their order in
 # stories/viewer-guide-checks.yaml. Sizes are C15 ids: desktop-suite is 1280x720 with a mouse, phone is
-# 390x844 at scale 2 with touch, reflow is 320x844 at scale 2 with touch.
+# 390x844 at scale 2 with touch, reflow is 320x844 at scale 2 with touch, desktop is 1440x900 with a mouse,
+# tablet is 768x1024 and tablet-landscape 1024x768, both at scale 2 with touch.
+# Review round 2 (planner decision 28): checks 2 and 3 are the route views' checks (the shared probe
+# ui/e2e/mobile/geometry-probe.ts, every number from C9) at the sizes the scorecard's gate asks for.
 # Tests: test/chart-site-quality.test.ts, test/guide-client-quality.test.ts; reader: test/known-failures.ts.
 # Known-failure files: ui/e2e/known-failures/viewer-guide/<view>.<check-id>.json (contract C8).
 Feature: Axe, size and reduced-motion checks for the chart viewer and the guide client
@@ -39,36 +42,50 @@ Feature: Axe, size and reduced-motion checks for the chart viewer and the guide 
     Then the html element has data-theme "dark"
     And with light emulated it has data-theme "light"
 
-  # ---------- AC2: target size on the viewer ----------
-  Scenario Outline: Every viewer control is at least 44x44 at phone size
-    Given the viewer at phone size with the filters opened
+  # ---------- AC2 and AC3, as decision 28 reads them: checks 2 and 3 on the viewer ----------
+  Scenario Outline: Check 2 on the viewer at the gate's sizes
+    Given the viewer at <size> size with the filters opened where they sit behind a toggle
     And the <view> is showing
-    When every visible button, link, select, text or number input, chip (the label that is a checkbox's
-      hit area), element with a button or option role and element in the tab order (the sortable table
-      headers among them) is measured, the close button and the panel's route link included
-    Then each is at least 44px wide and 44px high
-    Or a C8 file viewer-guide/<view>.check-2.json lists phone
+    When the shared probe measures check 2 with C9's target_min_px, target_gap_px and inline-link minimum
+    And every element in the tab order that the probe does not count (the sortable table headers) is measured too
+    Then every standalone control is at least target_min_px each way and target_gap_px from its neighbours
+    And an inline link meets the inline-link minimum on each line fragment
+    Or a C8 file viewer-guide/<view>.check-2.json lists <size>
 
     Examples:
-      | view         |
-      | viewer-graph |
-      | viewer-table |
+      | view         | size             |
+      | viewer-graph | phone            |
+      | viewer-graph | tablet           |
+      | viewer-graph | tablet-landscape |
+      | viewer-table | phone            |
+      | viewer-table | tablet           |
+      | viewer-table | tablet-landscape |
 
-  # ---------- AC3: check 3 on the viewer ----------
-  Scenario Outline: No viewer text under 0.75rem
+  Scenario Outline: Check 3 on the viewer at the gate's sizes
     Given the viewer at <size> size
     And the <view> is showing (the graph with a node's panel open, so its tags render)
-    When the computed font size of every visible element that holds text is read
-    Then none is under 0.75 times the root font size
-    But at landing this fails on the legend (11px, 10px on a phone), the tags (11px) and the footer (11px)
+    When the shared probe measures check 3 with C9's text_min_rem, and at a touch size control_text_min_px_touch
+    Then no rendered text and no form control's text is under text_min_rem
+    And at a touch size no text-entry input, select or textarea is under control_text_min_px_touch
+    But at landing this fails on the legend, tags and footer (10-11px) and, on a phone, on the selects and inputs (12-14px)
     And that failure is recorded in viewer-guide/<view>.check-3.json naming viewer-fixes
 
     Examples:
-      | view         | size          |
-      | viewer-graph | desktop-suite |
-      | viewer-graph | phone         |
-      | viewer-table | desktop-suite |
-      | viewer-table | phone         |
+      | view         | size    |
+      | viewer-graph | desktop |
+      | viewer-graph | phone   |
+      | viewer-table | desktop |
+      | viewer-table | phone   |
+
+  Scenario: The planned sizes of checks 2 and 3 are the gate's
+    Given the C1 entries of the three views and C9 check_sizes
+    When the runs each test file plans for checks 2 and 3 are listed as "check-<n>@<size>"
+    Then they equal the check-2 and check-3 items of the scorecard's requiredCoverage for each view
+
+  Scenario: Checks 2 and 3 have one definition
+    Given ui/e2e/mobile/geometry.spec.ts
+    Then it imports the probe and its check-2 and check-3 arguments from geometry-probe.ts
+    And it defines no probe of its own
 
   # ---------- AC4: reduced motion ----------
   Scenario: The viewer runs no animation under reduced motion
@@ -97,11 +114,34 @@ Feature: Axe, size and reduced-motion checks for the chart viewer and the guide 
     Or viewer-guide/guide-card.guide.reduced-motion.json lists phone
 
   # ---------- AC5: the guide card ----------
-  Scenario: The Stop control has a 44x44 hit area
-    Given the guide card on the host page at phone size
-    When the Stop button is measured
-    Then it is at least 44px wide and 44px high
-    Or viewer-guide/guide-card.check-2.json lists phone
+  Scenario Outline: Check 2 inside the guide card at the gate's sizes
+    Given the guide card on the host page at <size> size
+    When the shared probe measures check 2 inside the card
+    Then the Stop control is at least target_min_px each way, and target_gap_px from any other card control
+    Or viewer-guide/guide-card.check-2.json lists <size>
+
+    Examples:
+      | size             |
+      | phone            |
+      | tablet           |
+      | tablet-landscape |
+
+  Scenario Outline: Check 3 inside the guide card at the gate's sizes
+    Given the guide card on the host page at <size> size, as a step's card and as the "can't find" card
+    When the shared probe measures check 3 inside the card
+    Then no card text is under text_min_rem, and at a touch size no card text field is under control_text_min_px_touch
+    Or viewer-guide/guide-card.check-3.json lists <size>
+
+    Examples:
+      | size    |
+      | desktop |
+      | phone   |
+
+  Scenario: The probe's `within` measures only inside the card
+    Given a page with 8px host text and a 10px host field beside a card of 14px text and a 48x48 button
+    Then check 3 fails on the whole page and holds within the card
+    And check 2 fails on the whole page and holds within the card
+    And a `within` that matches nothing is reported as a page that cannot be measured
 
   Scenario: The Stop control shows a visible focus style
     Given the guide card on the host page at phone size

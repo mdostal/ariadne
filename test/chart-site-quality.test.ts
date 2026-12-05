@@ -1,6 +1,7 @@
 // Quality checks for the chart viewer (src/viewer), views viewer-graph and viewer-table: axe in both
-// themes at desktop-suite and phone size, target size and text size (checks 2 and 3), and no animation
-// under reduced motion. Builds a site from synthetic runs (test/chart-helpers.ts) and opens it from
+// themes at desktop-suite and phone size, target size and text size (checks 2 and 3, the same checks as
+// on the route views, at the sizes the scorecard's gate asks for; see test/size-checks.ts), and no
+// animation under reduced motion. Builds a site from synthetic runs (test/chart-helpers.ts) and opens it from
 // file://, as test/chart-site.test.ts does. A check that fails is allowed only while its known-failure
 // file (contract C8, family viewer-guide) says so; see test/known-failures.ts.
 import { test, before, after, type TestContext } from 'node:test';
@@ -14,20 +15,13 @@ import { CHART_DEFAULTS } from '../src/chart-config.ts';
 import { buildSite } from '../src/chart-site.ts';
 import { demoGraph } from './chart-helpers.ts';
 import { KnownFailures, parseKnownFailure, readFamily, type CheckRun, type Outcome, type Scheme, type SizeId } from './known-failures.ts';
+import { c9, contextSize, gateSizeChecks, runSizeCheck, sizeCheckSizes } from './size-checks.ts';
 
-/** C9 `target_min_px`: the smallest hit area, in CSS pixels, each way. */
-const TARGET_MIN_PX = 44;
-/** C9 `text_min_rem`: the smallest computed text size, in rem of the root font size. */
-const TEXT_MIN_REM = 0.75;
 /** WCAG 2.1 AA and WCAG 2.2 AA (AA includes level A). */
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
-/** C15 sizes used here. */
-const SIZES = {
-  'desktop-suite': { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, hasTouch: false, isMobile: false },
-  phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
-} as const satisfies Partial<Record<SizeId, unknown>>;
-type Size = keyof typeof SIZES;
+/** Where axe runs (criterion 1: desktop-suite and phone); reduced motion runs at desktop-suite. */
+const AXE_SIZES: readonly SizeId[] = ['desktop-suite', 'phone'];
 type View = 'viewer-graph' | 'viewer-table';
 const VIEWS: readonly View[] = ['viewer-graph', 'viewer-table'];
 const SCHEMES: readonly Scheme[] = ['light', 'dark'];
@@ -109,8 +103,8 @@ after(async () => {
  * fails on any page error and on any request that would leave this host: only file:, data: and blob:
  * URLs and http://127.0.0.1 are let through; anything else is aborted and fails the test.
  */
-async function withViewer(size: Size, scheme: Scheme, opts: { reducedMotion?: 'reduce'; site?: string }, fn: (page: Page) => Promise<void>): Promise<void> {
-  const ctx: BrowserContext = await browser.newContext({ ...SIZES[size], colorScheme: scheme, ...(opts.reducedMotion ? { reducedMotion: opts.reducedMotion } : {}) });
+async function withViewer(size: SizeId, scheme: Scheme, opts: { reducedMotion?: 'reduce'; site?: string }, fn: (page: Page) => Promise<void>): Promise<void> {
+  const ctx: BrowserContext = await browser.newContext({ ...contextSize(size), colorScheme: scheme, ...(opts.reducedMotion ? { reducedMotion: opts.reducedMotion } : {}) });
   try {
     const blocked = await guardRequests(ctx);
     // tsx compiles with keepNames, so functions passed to page.evaluate call esbuild's __name helper.
@@ -122,7 +116,8 @@ async function withViewer(size: Size, scheme: Scheme, opts: { reducedMotion?: 'r
     await page.waitForFunction(() => (window as any).ariadneViewer?.cy?.nodes('[!stub]').length > 0);
     // The viewer starts its theme from the OS setting; the Dark toggle is left alone.
     assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-theme')), scheme);
-    if (size === 'phone') {
+    // At phone width (720px and under) the filters sit behind a toggle; open them so they are measured.
+    if (await page.locator('#toggle-filters').isVisible()) {
       await page.click('#toggle-filters');
       await page.locator('#filters').waitFor({ state: 'visible' });
     }
@@ -291,7 +286,7 @@ test('known-failure reader rejects an unknown schema, an unknown key and other m
 // ---------- axe (check 7 for these views) ----------
 
 for (const view of VIEWS) {
-  for (const size of Object.keys(SIZES) as Size[]) {
+  for (const size of AXE_SIZES) {
     for (const scheme of SCHEMES) {
       checkTest(`${view}: axe (WCAG 2.1 AA, 2.2 AA) at ${size}, ${scheme}`, [{ view, check: 'viewer.axe', size, scheme }], async (t) => {
         await withViewer(size, scheme, {}, async (page) => {
@@ -308,74 +303,89 @@ for (const view of VIEWS) {
   }
 }
 
-// ---------- check 2: target size at phone ----------
+// ---------- checks 2 and 3: the route views' definitions, at the gate's sizes ----------
 
-for (const view of VIEWS) {
-  checkTest(`${view}: check 2, every control at least ${TARGET_MIN_PX}x${TARGET_MIN_PX} at phone`, [{ view, check: 'check-2', size: 'phone', scheme: null }], async (t) => {
-    await withViewer('phone', 'light', {}, async (page) => {
-      await show(view, page);
-      const targets = await page.evaluate(() => {
-        // Buttons (the close button and the panel's link buttons among them), links, selects, text and
-        // number inputs, anything with a button or option role or in the tab order (the sortable headers
-        // among them), and chips: a chip's label is the hit area of the checkbox it holds.
-        const sel = 'button, a[href], select, input:not([type=checkbox]):not([type=radio]):not([type=hidden]), .chip, ' +
-          '[role=button], [role=option], [tabindex]:not([tabindex="-1"]), ' +
-          'input[type=checkbox]:not(.chip input), input[type=radio]:not(.chip input)';
-        const desc = (e: Element) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.classList.length ? '.' + [...e.classList].join('.') : '') +
-          ((e.textContent ?? '').trim() ? ` "${(e.textContent ?? '').trim().slice(0, 24)}"` : (e.getAttribute('aria-label') ? ` [${e.getAttribute('aria-label')}]` : ''));
-        return [...document.querySelectorAll(sel)]
-          .filter((e) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))
-          .map((e) => { const r = e.getBoundingClientRect(); return { what: desc(e), w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 }; })
-          .filter((x) => x.w > 0 && x.h > 0);
-      });
-      assert.ok(targets.length >= 5, `found the controls (${targets.length})`);
-      if (view === 'viewer-graph') assert.ok(targets.some((x) => x.what.startsWith('button#close-panel')), 'the close button is measured');
-      if (view === 'viewer-graph') assert.ok(targets.some((x) => x.what.startsWith('a "/settings"')), 'the route link is measured');
-      if (view === 'viewer-table') assert.ok(targets.some((x) => x.what.startsWith('th')), 'the sort headers are measured');
-      note(t, await known.run({ view, check: 'check-2', size: 'phone', scheme: null }, () => {
-        const small = targets.filter((x) => x.w < TARGET_MIN_PX || x.h < TARGET_MIN_PX).map((x) => `${x.what} ${x.w}x${x.h}`);
-        assert.deepEqual(small, [], `${small.length} of ${targets.length} controls under ${TARGET_MIN_PX}px:\n${small.join('\n')}`);
-      }));
-    });
+/**
+ * Elements in the tab order that the shared probe does not count as controls (its list is native
+ * controls and ARIA widget roles): here, the table's sortable column headers (th tabindex=0). They are
+ * targets too, so check 2 here also holds them to target_min_px. This only adds targets; it never
+ * excuses one the probe measures.
+ */
+async function tabOrderTargets(page: Page): Promise<{ what: string; w: number; h: number }[]> {
+  return page.evaluate(() => {
+    const native = 'a[href], button, input, select, textarea, summary, [role]';
+    return [...document.querySelectorAll('[tabindex]:not([tabindex="-1"])')]
+      .filter((e) => !e.matches(native) && e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))
+      .map((e) => {
+        const r = e.getBoundingClientRect();
+        const what = e.tagName.toLowerCase() + (e.classList.length ? '.' + [...e.classList].join('.') : '') + ` "${(e.textContent ?? '').trim().slice(0, 24)}"`;
+        return { what, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 };
+      })
+      .filter((x) => x.w > 0 && x.h > 0);
   });
 }
 
-// ---------- check 3: no text under 0.75rem ----------
-
 for (const view of VIEWS) {
-  for (const size of Object.keys(SIZES) as Size[]) {
-    checkTest(`${view}: check 3, no text under ${TEXT_MIN_REM}rem at ${size}`, [{ view, check: 'check-3', size, scheme: null }], async (t) => {
+  for (const size of sizeCheckSizes(view, 2)) {
+    const run = { view, check: 'check-2', size, scheme: null } as const;
+    checkTest(`${view}: check 2, controls at least ${c9('target_min_px')}px and ${c9('target_gap_px')}px apart at ${size}`, [run], async (t) => {
       await withViewer(size, 'light', {}, async (page) => {
         await show(view, page);
-        const read = await page.evaluate((minRem) => {
-          const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize);
-          const min = minRem * rootPx;
-          const skip = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'OPTION']);
-          const seen = new Map<string, number>();
-          let texts = 0;
-          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-            const p = n.parentElement;
-            if (!p || skip.has(p.tagName) || !(n.textContent ?? '').trim()) continue;
-            if (!p.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || !p.getClientRects().length) continue;
-            texts++;
-            const px = parseFloat(getComputedStyle(p).fontSize);
-            if (px >= min - 0.01) continue;
-            const where = p.closest('[id]');
-            const what = (where && where !== p ? `#${where.id} ` : '') + p.tagName.toLowerCase() + (p.id ? '#' + p.id : '') +
-              (p.classList.length ? '.' + [...p.classList].join('.') : '') + ` ${px}px`;
-            seen.set(what, (seen.get(what) ?? 0) + 1);
-          }
-          return { rootPx, min, texts, small: [...seen].map(([w, c]) => `${w} (${c} text${c === 1 ? '' : 's'})`) };
-        }, TEXT_MIN_REM);
-        assert.ok(read.texts > 10, `read the page's text (${read.texts})`);
-        note(t, await known.run({ view, check: 'check-3', size, scheme: null }, () => {
-          assert.deepEqual(read.small, [], `text under ${TEXT_MIN_REM}rem (${read.min}px):\n${read.small.join('\n')}`);
+        const res = await runSizeCheck(t, page, view, 2, size);
+        if (!res) return;
+        const counted = res.notes.join(' ').match(/(\d+) standalone control\(s\) at target_min_px, (\d+) inline link/);
+        assert.ok(counted && Number(counted[1]) + Number(counted[2]) >= 5, `found the controls: ${res.notes.join('; ')}`);
+        const extra = await tabOrderTargets(page);
+        if (view === 'viewer-table') assert.ok(extra.some((x) => x.what.startsWith('th')), 'the sort headers are measured');
+        if (view === 'viewer-graph') {
+          // The probe reports counts, not names: the two controls of the open panel must be rendered when it runs.
+          assert.ok(await page.locator('button#close-panel').isVisible(), 'the close button is on screen, so it is measured');
+          assert.ok(await page.locator('a', { hasText: '/settings' }).first().isVisible(), 'the route link is on screen, so it is measured');
+        }
+        const min = c9('target_min_px');
+        const smallExtra = extra.filter((x) => x.w < min || x.h < min).map((x) => `${x.what} ${x.w}x${x.h}`);
+        const problems = [...res.problems, ...(smallExtra.length ? [`${smallExtra.length} tab-order target(s) under target_min_px: ${smallExtra.join('; ')}`] : [])];
+        t.diagnostic(`${view} check-2 at ${size}, tab-order targets beyond the probe's controls: ${extra.length ? extra.map((x) => `${x.what} ${x.w}x${x.h}`).join('; ') : 'none'}`);
+        note(t, await known.run(run, () => {
+          assert.deepEqual(problems, [], `${view} check-2 at ${size}:\n${problems.join('\n')}`);
         }));
       });
     });
   }
 }
+
+for (const view of VIEWS) {
+  for (const size of sizeCheckSizes(view, 3)) {
+    const run = { view, check: 'check-3', size, scheme: null } as const;
+    checkTest(`${view}: check 3, no text under ${c9('text_min_rem')}rem${contextSize(size).hasTouch ? ` and no text field under ${c9('control_text_min_px_touch')}px` : ''} at ${size}`, [run], async (t) => {
+      await withViewer(size, 'light', {}, async (page) => {
+        await show(view, page);
+        const res = await runSizeCheck(t, page, view, 3, size);
+        if (!res) return;
+        const counted = res.notes.join(' ').match(/(\d+) text run\(s\)/);
+        assert.ok(counted && Number(counted[1]) > 10, `read the page's text: ${res.notes.join('; ')}`);
+        note(t, await known.run(run, () => {
+          assert.deepEqual(res.problems, [], `${view} check-3 at ${size}:\n${res.problems.join('\n')}`);
+        }));
+      });
+    });
+  }
+}
+
+test('checks 2 and 3 are planned at exactly the sizes the scorecard gate asks for (requiredCoverage)', () => {
+  for (const view of VIEWS) {
+    const planned = known.planned.filter((p) => p.view === view && /^check-[23]$/.test(p.check)).map((p) => `${p.check}@${p.size}`).sort();
+    assert.deepEqual(planned, gateSizeChecks(view), view);
+  }
+});
+
+test('checks 2 and 3 have one definition: geometry.spec.ts runs the shared probe and holds no copy of it', () => {
+  const spec = readFileSync(join(import.meta.dirname, '../ui/e2e/mobile/geometry.spec.ts'), 'utf8');
+  assert.match(spec, /^import \{ probe, sizeCheckArgs, sizeCheckThresholds\b[^}]*\} from "\.\/geometry-probe";$/m);
+  assert.doesNotMatch(spec, /function probe\(|const isInlineLink|"target_gap_px", "exception_rules/, 'geometry.spec.ts defines checks 2 and 3 itself again');
+  assert.match(spec, /case 2: return sizeCheckArgs\(2,/);
+  assert.match(spec, /case 3: return sizeCheckArgs\(3,/);
+});
 
 // ---------- reduced motion ----------
 
