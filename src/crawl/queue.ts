@@ -51,7 +51,7 @@ import { captureSummary, type Checkpoint } from '../crawler.ts';
 import type { Graph } from '../model.ts';
 import { APP_VERSION_SCRIPT, normalizeAppVersion } from './app-version.ts';
 import { CrawlModeError } from './frontier.ts';
-import { openProbePage, ProbeRefusedError, type ProbePage } from './probe-browser.ts';
+import { awaitTeardown, openProbePage, PROBE_TEARDOWN_LIMIT_MS, ProbeRefusedError, type ProbePage } from './probe-browser.ts';
 import { boundedStep, killBrowserProcess, PAGE_STEP_GRACE_MS, PAGE_STEP_TIMEOUT_MS, STOP_POLL_MS, StepCutError, withTimeout } from './browser-process.ts';
 import { ROBOTS_MAX_CRAWL_DELAY_SEC, ROBOTS_TIMEOUT_MS } from './robots.ts';
 import { isSetId, runCrawlSet, type CrawlerHandle, type CrawlSetDeps, type CrawlSetManifest } from './crawl-set.ts';
@@ -432,7 +432,7 @@ const PROBE_CUT_CLOSE_WAIT_MS = 5_000;
  */
 export async function probeAppVersion(
   cfg: CrawlConfig, vp: Pick<ResolvedViewport, 'width' | 'height'>, log: (m: string) => void = () => {}, giveUp: () => boolean = () => false,
-  opts: { stepMs?: number } = {},
+  opts: { stepMs?: number; open?: typeof openProbePage; teardownMs?: number } = {},
 ): Promise<string | null> {
   // D4: the probe is a page load like any other, so it waits for the host load first (maxLoadAvg).
   if (!(await waitForLoad(cfg.politeness, log, undefined, giveUp))) return null;
@@ -446,11 +446,13 @@ export async function probeAppVersion(
   const abandon = new AbortController();
   let probe: ProbePage | null = null;
   let opening: Promise<ProbePage> | null = null;
+  const pids: number[] = [];
   try {
     // startUrlAsRoot: the version is read from the page the crawl's root() will load, redirects included.
     // handleSignals false: this worker owns SIGINT/SIGTERM (giveUp), and closes the probe itself.
-    probe = await step('open', () => (opening = openProbePage(cfg, {
+    probe = await step('open', () => (opening = (opts.open ?? openProbePage)(cfg, {
       url: cfg.startUrl, viewport: { width: vp.width, height: vp.height }, startUrlAsRoot: true, requireHtmlDocument: true, log, signal: abandon.signal, handleSignals: false,
+      onBrowserPid: (pid) => pids.push(pid),
     })), stepMs);
     const page = probe;
     // The goto's own waits: robots.txt (its fetch timeout, after a polite pause), the pause before the
@@ -468,11 +470,12 @@ export async function probeAppVersion(
   } finally {
     abandon.abort();
     // A probe that was cut may be wedged: its close is not waited for long (closeBrowserBounded kills
-    // it). An open that was cut is closed by the abort; it is waited for (bounded) so that no probe
-    // browser outlives this call.
+    // it). An open that was cut is closed by the abort; it is waited for so that no probe browser
+    // outlives this call. Either wait has a last-resort bound (awaitTeardown).
     const opened = probe as ProbePage | null;
-    if (opened !== null) await opened.close(PROBE_CUT_CLOSE_WAIT_MS);
-    else if (opening !== null) await (opening as Promise<ProbePage>).then((p) => p.close(PROBE_CUT_CLOSE_WAIT_MS), () => {});
+    const teardown = opened !== null ? opened.close(PROBE_CUT_CLOSE_WAIT_MS)
+      : (opening as Promise<ProbePage> | null)?.then((p) => p.close(PROBE_CUT_CLOSE_WAIT_MS), () => {});
+    if (teardown !== undefined) await awaitTeardown(teardown, pids, log, opts.teardownMs);
   }
 }
 
@@ -523,6 +526,7 @@ export interface QueueContext extends WorkerContext {
   /** The queue's margin past role.signIn.totalTimeoutMs (SIGN_IN_MARGIN_MS) and its wait for the cleanup after it (SIGN_IN_CLEANUP_WAIT_MS). */
   signInMarginMs: number;
   signInCleanupWaitMs: number;
+  signInTeardownWaitMs: number;
 }
 
 export interface WorkerOptions {
@@ -557,6 +561,8 @@ export interface WorkerOptions {
   /** Tests: SIGN_IN_MARGIN_MS and SIGN_IN_CLEANUP_WAIT_MS. */
   signInMarginMs?: number;
   signInCleanupWaitMs?: number;
+  /** Tests: overrides PROBE_TEARDOWN_LIMIT_MS for a sign-in browser's cleanup after its timeout. */
+  signInTeardownWaitMs?: number;
   /** The host load reader the worker waits on before taking the lock (default: the 1-minute load average). */
   load?: () => number;
 }
@@ -824,6 +830,7 @@ export async function runWorker(o: WorkerOptions = {}): Promise<WorkerResult> {
           signIn: o.signIn ?? signInTestUser,
           signInMarginMs: o.signInMarginMs ?? SIGN_IN_MARGIN_MS,
           signInCleanupWaitMs: o.signInCleanupWaitMs ?? SIGN_IN_CLEANUP_WAIT_MS,
+          signInTeardownWaitMs: o.signInTeardownWaitMs ?? PROBE_TEARDOWN_LIMIT_MS,
         };
         try {
           final = await handler.run(job, ctx);
@@ -1008,8 +1015,9 @@ export const crawlSetChunkHandler: QueueHandler = {
               const gone = await killBrowserProcess(pid);
               ctx.log(`sign-in: it did not end ${Math.round(ctx.signInCleanupWaitMs / 1000)} s after it was aborted; its browser process ${pid} was killed${gone ? ' and is gone' : ', but is still there'}`);
             }
-            if (closeProbe) await closeProbe();
-            else if (pids.length === 0) ctx.log(`sign-in: it did not end ${Math.round(ctx.signInCleanupWaitMs / 1000)} s after it was aborted, and it reported no browser process to kill`);
+            if (pids.length === 0) ctx.log(`sign-in: it did not end ${Math.round(ctx.signInCleanupWaitMs / 1000)} s after it was aborted, and it reported no browser process to kill`);
+            // Review round 2 (N3): the cleanup is waited for, but never for good.
+            if (closeProbe) await awaitTeardown(closeProbe(), pids, ctx.log, ctx.signInTeardownWaitMs);
           }
           throw new Error(`the sign-in did not end within role.signIn.totalTimeoutMs (${s.totalTimeoutMs} ms) and a ${Math.round(ctx.signInMarginMs / 1000)} s margin`);
         }
@@ -1068,6 +1076,8 @@ export const crawlSetChunkHandler: QueueHandler = {
     /** Why the version could not be read (the probe failed or was cut), or null: it was read (null then means the page reports none). */
     let unread: string | null = null;
     let refusedStart: ProbeRefusedError | null = null;
+    /** Review round 2 (N1): the probe was refused because robots.txt cannot be read for now. */
+    let robotsOutage = false;
     try {
       seen = await ctx.detectAppVersion(cfg, vp, ctx.log);
     } catch (e) {
@@ -1076,6 +1086,7 @@ export const crawlSetChunkHandler: QueueHandler = {
       // Crawl follow-ups (review F2): robots.txt disallows the start page, a redirect from it is refused,
       // or the config excludes it. That is no outage: waiting would only report it hours later.
       if (e instanceof ProbeRefusedError && e.kind !== 'unreachable') refusedStart = e;
+      robotsOutage = e instanceof ProbeRefusedError && e.temporaryRobots;
     }
     // A cancel, a signal or a disk floor that arrived during the probe: nothing more is decided here.
     if (ctx.shouldStop()) return { ...status, member, appVersion: record };
@@ -1096,28 +1107,41 @@ export const crawlSetChunkHandler: QueueHandler = {
     // with a capped backoff, and fails only after queue.appVersionUnknownLimitSec of it.
     const firstChunk = (before?.graph?.states?.length ?? 0) === 0;
     const refuseGate = prev != null && cfg.queue.appVersionChange === 'refuse';
-    if (unread !== null && (refuseGate || firstChunk)) {
-      const b = status.backoff;
+    const backoffBefore = status.backoff;
+    /**
+     * A cycle that runs no chunk, or whose chunk loaded nothing, because the start page or robots.txt
+     * cannot be read for now: it waits on the version counter and fails after queue.appVersionUnknownLimitSec.
+     */
+    const unreadableWait = (last: string, text: { failed: (spent: string) => string; waiting: string }): JobStatus => {
+      const b = backoffBefore;
       const waits = (b?.versionWaits ?? 0) + 1;
       const since = b?.versionWaitSince ?? new Date().toISOString();
       const elapsedMs = Math.max(0, Date.now() - Date.parse(since));
       const limitSec = cfg.queue.appVersionUnknownLimitSec;
-      const needs = refuseGate ? 'queue.appVersionChange is "refuse"' : "it is the member's first chunk";
       const keep = { stalls: b?.stalls ?? 0, ...(b?.loadWaits ? { loadWaits: b.loadWaits } : {}), ...(b?.loadWaitSince ? { loadWaitSince: b.loadWaitSince } : {}) };
       if (elapsedMs >= limitSec * 1000) {
-        const message = `start page unreadable: the app version of member ${member} could not be read for ${durationText(elapsedMs)} (${waits} readings in a row since ${since}; queue.appVersionUnknownLimitSec is ${limitSec}); ${needs}, so no chunk ran. Last reading: ${unread}`;
+        const message = `${text.failed(`${durationText(elapsedMs)} (${waits} readings in a row since ${since}; queue.appVersionUnknownLimitSec is ${limitSec})`)}. Last reading: ${last}`;
         ctx.log(`${message}; job failed`);
         // Review F3: its own code, so an outage is told from a bug.
         return { ...status, member: status.member, appVersion: record, state: 'failed', exitCode: 1, error: { code: 'app-unreachable', message }, backoff: { ...keep, versionWaits: waits, versionWaitSince: since, notBefore: new Date().toISOString() }, waitingFor: null };
       }
       const wait = backoffMs(waits, ctx.stallBackoffMs, ctx.versionBackoffCapMs);
       const notBefore = new Date(Date.now() + wait).toISOString();
-      ctx.log(`app version of member ${member} could not be read (${unread}); ${needs}: chunk not run; waiting ${durationText(wait)}, next reading at ${notBefore} (reading ${waits} in a row, unreadable for ${durationText(elapsedMs)} of the ${durationText(limitSec * 1000)} limit)`);
+      ctx.log(`${text.waiting}; waiting ${durationText(wait)}, next reading at ${notBefore} (reading ${waits} in a row, unreadable for ${durationText(elapsedMs)} of the ${durationText(limitSec * 1000)} limit)`);
       return {
         ...status, member: status.member, appVersion: record, state: 'queued', error: null, exitCode: null,
         backoff: { ...keep, versionWaits: waits, versionWaitSince: since, notBefore },
         waitingFor: { reason: 'version', since, member, notBefore }, chunksRun: chunksBefore,
       };
+    };
+    // Review round 2 (N1): a robots.txt that cannot be read for now waits whatever the chunk needs: run
+    // now, the chunk would judge every pending URL by the fail-closed policy.
+    if (unread !== null && (refuseGate || firstChunk || robotsOutage)) {
+      const needs = refuseGate ? 'queue.appVersionChange is "refuse"' : firstChunk ? "it is the member's first chunk" : 'robots.txt cannot be read for now';
+      return unreadableWait(unread, {
+        failed: (spent) => `start page unreadable: the app version of member ${member} could not be read for ${spent}; ${needs}, so no chunk ran`,
+        waiting: `app version of member ${member} could not be read (${unread}); ${needs}: chunk not run`,
+      });
     }
     // A chunk runs: a run of unknown versions is over (a reading that worked, or one this chunk does not need).
     if (status.backoff?.versionWaits !== undefined) {
@@ -1142,7 +1166,8 @@ export const crawlSetChunkHandler: QueueHandler = {
     if (ctx.shouldStop()) return { ...status, member, appVersion: record };
     // D16: this chunk is the first on a session signed in for it (in this cycle, or in an earlier one
     // that ran no chunk); from here on the session counts as used.
-    const freshSignIn = status.signInUnused != null;
+    const unusedSince = status.signInUnused;
+    const freshSignIn = unusedSince != null;
     if (freshSignIn) {
       status = { ...status, signInUnused: null };
       ctx.updateStatus({ signInUnused: null });
@@ -1254,6 +1279,16 @@ export const crawlSetChunkHandler: QueueHandler = {
     }
     // The worker's own stops (cancel, disk floor, signal) are settled by the worker.
     if (ctx.stopReason() !== null) return { ...status, ...common };
+    // Review round 2 (N1): the session's own robots.txt fetch failed for now (after the probe's worked):
+    // it loaded no page and left the snapshot resumable. A wait, not a chunk, a stall or a refusal.
+    if (done.status === 'interrupted' && /^robots unavailable:/.test(a?.stopReason ?? '')) {
+      const why = a!.stopReason!;
+      const waited = unreadableWait(why, {
+        failed: (spent) => `robots.txt unreadable: member ${member} could not be resumed for ${spent}`,
+        waiting: `member ${member}: ${why}; the session loaded no page`,
+      });
+      return { ...waited, ...common, waitingFor: waited.waitingFor, chunksRun: chunksBefore, ...(freshSignIn ? { signInUnused: unusedSince } : {}) };
+    }
     // A member that stopped for any reason but the end of its session (robots.txt refused the start URL
     // or its Crawl-delay is over the cap, a start redirect was blocked, ...) will stop the same way next
     // cycle: the job fails, as a manual crawl does (cli.ts `refused`), instead of looping.

@@ -131,7 +131,11 @@ The robots.txt decision per allowed origin (start origin and `safety.allowedOrig
 `<runDir>/robots.json` (0600): `{ "<origin>": { status, rules, crawlDelaySec, reason, fetchedAt } }`,
 where `rules` is the selected group's `{ allow, pattern }[]`, `"allow-all"` or `"disallow-all"`, and
 `fetchedAt` is milliseconds since the epoch. A resume reuses 2xx and 4xx (not 429) entries younger
-than 24 hours and fetches the others again. A start URL robots.txt
+than 24 hours and fetches the others again. A resume of a snapshot with states whose refetch fails for
+now (a network error, a timeout, a 429 or a 5xx), for the start origin or for an origin whose answer it
+could read before, loads no page and ends `interrupted` with `stopReason`
+`robots unavailable: <origin>: <reason> (resume to continue)`: nothing is judged by the fail-closed
+policy, the frontier is kept, and the older readable entry stays in the cache. A start URL robots.txt
 disallows gives a snapshot with zero states, `status: 'interrupted'` and `stopReason`
 `robots: start URL disallowed (<reason>)`; a resume checks again inside the same snapshot id.
 
@@ -1441,7 +1445,9 @@ fail the job `internal` ("no progress under sustained load"). Otherwise `stalls`
 (60 s, then 120 s) and the third stall in a row fails it `internal`, with a message saying that no
 state finished within the session limit and to raise `--session-limit`. A cycle whose start-page app
 version could not be read where the chunk needs it (`queue.appVersionChange: "refuse"` with a previous
-version, or the member's first chunk) runs no chunk and is never a stall (review round 2, N2): it sets
+version, or the member's first chunk), or at all because robots.txt cannot be read for now (or whose
+session ended `robots unavailable:`, having loaded no page), runs no chunk and is never a stall (review
+round 2, N2): it sets
 `backoff.versionWaits` (readings that failed in a row) and `versionWaitSince` (the first of them), and
 `JobStatus.waitingFor` (`reason: 'version'`), waits 60 s doubling up to 10 minutes, and fails the job
 `app-unreachable` ("start page unreadable: ...") once `queue.appVersionUnknownLimitSec` (default 4 hours)

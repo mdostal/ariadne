@@ -2544,10 +2544,13 @@ export class Crawler {
     }
     const start = new URL(this.cfg.startUrl).origin;
     const origins = [...new Set([start, ...this.cfg.safety.allowedOrigins.map((o) => new URL(o).origin)])];
+    /** Why a resumed session cannot go on: a policy it needs cannot be read for now. */
+    let unavailable: string | null = null;
     for (const origin of origins) {
       const c = cached[origin];
       const fresh = !!c && typeof c.fetchedAt === 'number' && this.now() - c.fetchedAt < ROBOTS_CACHE_MAX_AGE_MS;
-      const reusable = fresh && c.status !== null && c.status !== 429 && ((c.status >= 200 && c.status < 300) || (c.status >= 400 && c.status < 500));
+      const readable = !!c && c.status !== null && c.status !== 429 && ((c.status >= 200 && c.status < 300) || (c.status >= 400 && c.status < 500));
+      const reusable = fresh && readable;
       let policy: CachedRobots;
       if (c && reusable) {
         policy = c;
@@ -2556,7 +2559,13 @@ export class Crawler {
         await this.politePause();
         policy = { ...(await fetchRobots(origin, { userAgent: this.cfg.userAgentSuffix })), fetchedAt: this.now() };
       }
-      cached[origin] = policy;
+      // Review round 2 (N1): a resumed snapshot never judges its pending URLs by a disallow-all that
+      // only says "not readable now" (they would be recorded as refused and the frontier emptied). That
+      // holds for the start origin, and for another one whose policy the snapshot could read before.
+      const lost = policy.transient === true && this.graph.states.length > 0 && (origin === start || readable);
+      if (lost) unavailable ??= `robots unavailable: ${origin}: ${policy.reason} (resume to continue)`;
+      // The last readable answer stays in the cache (it is stale: fetched again next time).
+      if (!(lost && readable)) cached[origin] = policy;
       this.robots.set(origin, policy);
       this.robotsVerdicts.clear();
       this.log(`robots ${origin}: ${policy.reason}${reusable ? ' (cached)' : ''}`);
@@ -2569,6 +2578,7 @@ export class Crawler {
       fetched: true, status: own.status, optOut: false, optOutReason: null, crawlDelaySec: own.crawlDelaySec,
       disallowedHits: s.robots?.disallowedHits ?? 0,
     };
+    if (unavailable !== null) return unavailable;
     if (delay !== null && delay > ROBOTS_MAX_CRAWL_DELAY_SEC) return `robots: Crawl-delay ${delay}s exceeds cap ${ROBOTS_MAX_CRAWL_DELAY_SEC}s`;
     this.delayMs = effectiveActionDelayMs(this.cfg.politeness.actionDelayMs, delay);
     return null;

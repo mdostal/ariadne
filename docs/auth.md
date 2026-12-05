@@ -185,6 +185,12 @@ missing or older than `role.signIn.maxAgeSec`, then reads the start page's app v
   session file it signed in for stays: the waits do not sign in again (unless the file passes
   `maxAgeSec` meanwhile; that sign-in, during an outage, fails for a reason other than a refusal and
   waits in turn).
+- A robots.txt that cannot be read for now waits the same way whatever `queue.appVersionChange` says,
+  on a first chunk or a later one, and so does a session that ends `robots unavailable:` because the
+  crawler's own fetch failed after the probe's worked. Nothing is requested and the snapshot is untouched.
+- A cancel or a signal during the Clerk key reads (the sign-in's or the probe's) aborts the pending
+  request. A probe browser whose cleanup never settles is waited for 90 s at most, then killed by its
+  pid, before the crawl lock is released.
 - A sign-in whose session no chunk has used yet is remembered in the job (`JobStatus.signInUnused`)
   across such waits: a chunk that then stops signed out on it fails the job as one right after a fresh
   sign-in does, instead of dropping the file and signing in again. So a signed-out stop followed by

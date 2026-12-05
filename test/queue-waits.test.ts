@@ -15,7 +15,7 @@ import { spawn } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Browser } from 'playwright';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { signInTestUser } from '../src/auth.ts';
@@ -23,7 +23,7 @@ import { buildConfig, type CrawlConfig } from '../src/config.ts';
 import type { CrawlOptions, CrawlResult } from '../src/crawler.ts';
 import { AuthRefused, ClerkKeyUnreachable } from '../src/clerk.ts';
 import { openProbePage, ProbeRefusedError } from '../src/crawl/probe-browser.ts';
-import { listQueue, runWorker, signInRefused, waitingText, type WorkerOptions } from '../src/crawl/queue.ts';
+import { listQueue, probeAppVersion, ProbeCutError, runWorker, signInRefused, waitingText, type WorkerOptions } from '../src/crawl/queue.ts';
 import { entryLine, queueAdd } from '../src/cli/queue.ts';
 import { cancelJob, jobLogPath, type JobStatus } from '../src/jobs.ts';
 import { ERROR_TEXT, waitingMessage } from '../ui/lib/job-messages.ts';
@@ -819,4 +819,262 @@ test('review round 1, finding 5: sign-in-failed message says the next chunk did 
   });
   assert.match(structuredLine, /waiting to sign in again/);
   assert.doesNotMatch(structuredLine, /legacy/);
+});
+
+// ---------- Review round 2 regressions (N1, N2, N3) ----------
+
+interface Site {
+  base: string;
+  state: { robots: 'allow' | '503'; hang: RegExp | null };
+  /** Page requests (everything but /robots.txt), in order. */
+  hits: string[];
+  /** Requests left unanswered (`hang`) that the client then gave up. */
+  dropped: string[];
+  close(): Promise<void>;
+}
+
+/** A loopback site: `/` links to `/a` and `/b`; robots.txt allows or answers 503; paths matching `hang` never answer. */
+async function startSite(): Promise<Site> {
+  const state: Site['state'] = { robots: 'allow', hang: null };
+  const hits: string[] = [];
+  const dropped: string[] = [];
+  const server: Server = createServer((req, res) => {
+    const path = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+    if (path === '/robots.txt') {
+      res.writeHead(state.robots === 'allow' ? 200 : 503, { 'content-type': 'text/plain' });
+      res.end(state.robots === 'allow' ? 'User-agent: *\nAllow: /\n' : 'Service Unavailable');
+      return;
+    }
+    hits.push(path);
+    if (state.hang?.test(path)) {
+      res.on('close', () => dropped.push(path));
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html><title>${path}</title><h1>${path}</h1>${path === '/' ? '<a href="/a">A</a> <a href="/b">B</a>' : '<a href="/">Home</a>'}`);
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  const { port } = server.address() as AddressInfo;
+  return {
+    base: `http://127.0.0.1:${port}`, state, hits, dropped,
+    close: () => new Promise<void>((r) => { server.close(() => r()); server.closeAllConnections(); }),
+  };
+}
+
+/** The real crawler and, unless `over` replaces it, the real version probe. */
+const realWorker = (over: WorkerOptions = {}): WorkerOptions => ({
+  acquire: (path?: string, info?: string) => acquireLockHandle(path, info),
+  load: () => 0, stallBackoffMs: 50, versionBackoffCapMs: 100, log: () => {}, ...over,
+});
+
+/** Chunk 1 of a one-state-per-chunk job on `site`, and what the snapshot holds after it. */
+async function firstChunk(site: Site, queue: Record<string, unknown> = {}) {
+  const { home, cfg } = setup({ startUrl: `${site.base}/`, queue });
+  const id = await add(cfg, ['--chunk-states', '1']);
+  await runWorker(realWorker({ maxCycles: 1 }));
+  const s = job(home, id);
+  assert.equal(s.state, 'queued', JSON.stringify(s));
+  const runDir = s.lastRunDir!;
+  const read = () => {
+    const cp = JSON.parse(readFileSync(join(runDir, 'checkpoint.json'), 'utf8')) as { graph: Graph; frontier: { entries: unknown[] } };
+    const sets = join(dirname(runDir), 'sets');
+    const set = JSON.parse(readFileSync(join(sets, readdirSync(sets)[0], 'set.json'), 'utf8')) as { members: { status: string }[] };
+    return { status: cp.graph.snapshot.status, stopReason: cp.graph.snapshot.stopReason, states: cp.graph.states.length, edges: cp.graph.edges.length, frontier: cp.frontier.entries.length, member: set.members[0].status };
+  };
+  const before = read();
+  assert.ok(before.frontier > 0 && before.status === 'interrupted', JSON.stringify(before));
+  /** Makes the run's cached robots.txt answers older than 24 h, as a set resumed the next day has them. */
+  const ageRobots = (): void => {
+    const file = join(runDir, 'robots.json');
+    const cache = JSON.parse(readFileSync(file, 'utf8')) as Record<string, { fetchedAt: number }>;
+    for (const e of Object.values(cache)) e.fetchedAt = 0;
+    writeFileSync(file, JSON.stringify(cache));
+  };
+  return { home, id, before, read, ageRobots };
+}
+
+test('review round 2, N1: robots.txt answering 503 on a later chunk (cache older than 24 h, or still fresh) makes the job wait; nothing is completed or dropped, and it resumes', { timeout: 300_000 }, async () => {
+  const site = await startSite();
+  try {
+    const { home, id, before, read, ageRobots } = await firstChunk(site);
+    for (const [n, age] of [[1, false], [2, true]] as const) {
+      if (age) ageRobots();
+      site.state.robots = '503';
+      site.hits.length = 0;
+      await runWorker(realWorker({ maxCycles: 1 }));
+      const s = job(home, id);
+      assert.equal(s.state, 'queued', JSON.stringify(s));
+      assert.equal(s.waitingFor?.reason, 'version');
+      assert.equal(s.backoff?.versionWaits, n);
+      assert.equal(s.chunksRun, 1, 'a wait is not a chunk');
+      assert.deepEqual(site.hits, [], 'no page is requested while robots.txt cannot be read, cached allow or not');
+      assert.deepEqual(read(), before, 'the snapshot is untouched');
+    }
+    site.state.robots = 'allow';
+    await runWorker(realWorker());
+    const fin = job(home, id);
+    assert.equal(fin.state, 'done', JSON.stringify(fin.error));
+    const after = read();
+    assert.deepEqual([after.status, after.member, after.states, after.frontier], ['complete', 'complete', 3, 0], JSON.stringify(after));
+  } finally {
+    await site.close();
+  }
+});
+
+test('review round 2, N1: robots.txt failing between the probe and the crawler\'s own fetch stops the session resumable; the job waits, and fails app-unreachable at the limit with the frontier kept', { timeout: 300_000 }, async () => {
+  const site = await startSite();
+  try {
+    const { home, id, before, read, ageRobots } = await firstChunk(site, { appVersionUnknownLimitSec: 4 });
+    ageRobots();
+    site.state.robots = '503';
+    site.hits.length = 0;
+    const probeWorked = realWorker({ detectAppVersion: async () => null });
+    await runWorker({ ...probeWorked, maxCycles: 1 });
+    const s = job(home, id);
+    assert.equal(s.state, 'queued', JSON.stringify(s));
+    assert.equal(s.waitingFor?.reason, 'version');
+    assert.equal(s.chunksRun, 1);
+    const kept = (): void => {
+      const now = read();
+      assert.deepEqual([now.status, now.member, now.states, now.edges, now.frontier], ['interrupted', 'interrupted', before.states, before.edges, before.frontier], JSON.stringify(now));
+      assert.match(now.stopReason ?? '', /^robots unavailable: /);
+    };
+    kept();
+    // The wait is counted across cycles, though each one's probe worked.
+    await runWorker(probeWorked);
+    const fin = job(home, id);
+    assert.equal(fin.state, 'failed', JSON.stringify(fin));
+    assert.equal(fin.error?.code, 'app-unreachable', JSON.stringify(fin.error));
+    assert.ok((fin.backoff?.versionWaits ?? 0) >= 2);
+    kept();
+    assert.deepEqual(site.hits, [], 'no page was requested');
+  } finally {
+    await site.close();
+  }
+});
+
+test('review round 2, N2: a cancel during Clerk key discovery, in the version probe or in the sign-in, aborts the pending request and tries no further key path', { timeout: 120_000 }, async () => {
+  const site = await startSite();
+  site.state.hang = /^\/k[123]$/;
+  try {
+    for (const signedIn of [false, true]) {
+      site.hits.length = 0;
+      site.dropped.length = 0;
+      const { home, cfg } = setup({ startUrl: `${site.base}/`, politeness: { navigationTimeoutMs: 20_000 }, ...(signedIn ? { signIn: { signInPath: '/k1', timeoutMs: 20_000 } } : {}) });
+      const raw = JSON.parse(readFileSync(cfg, 'utf8')) as Record<string, unknown>;
+      writeFileSync(cfg, JSON.stringify({ ...raw, safety: { clerkDevHandshake: { keyPaths: ['/k1', '/k2', '/k3'] } } }));
+      const id = await add(cfg);
+      let cancelledAt = 0;
+      const watch = setInterval(() => {
+        if (cancelledAt === 0 && site.hits.length > 0) {
+          cancelledAt = Date.now();
+          cancelJob(job(home, id));
+        }
+      }, 50);
+      try {
+        await runWorker(realWorker({ maxCycles: 1, ...(signedIn ? { signIn: signInTestUser } : {}) }));
+      } finally {
+        clearInterval(watch);
+      }
+      const tookMs = Date.now() - cancelledAt;
+      assert.ok(cancelledAt > 0 && tookMs < 6_000, `signed in ${signedIn}: the cycle ended ${tookMs} ms after the cancel`);
+      assert.equal(job(home, id).state, 'cancelled');
+      await new Promise((r) => setTimeout(r, 500));
+      assert.deepEqual(site.hits, ['/k1'], `signed in ${signedIn}: no further key path after the cancel`);
+      assert.deepEqual(site.dropped, ['/k1'], `signed in ${signedIn}: the pending request was aborted`);
+      assert.equal(existsSync(LOCK), false);
+    }
+  } finally {
+    await site.close();
+  }
+});
+
+/** A stand-in browser: a child of this process leading its own process group, as a launched browser is. */
+function fakeBrowser() {
+  const child = spawn('sleep', ['600'], { detached: true, stdio: 'ignore' });
+  const reap = (): void => { try { process.kill(child.pid!, 'SIGKILL'); } catch { /* gone */ } };
+  process.once('exit', reap);
+  const exited = new Promise<void>((r) => child.once('exit', () => r()));
+  return {
+    pid: child.pid!, child,
+    async killed(): Promise<void> {
+      await Promise.race([exited, new Promise((r) => setTimeout(r, 5000).unref())]);
+      assert.equal(child.signalCode, 'SIGKILL', `browser stand-in ${child.pid} was killed`);
+    },
+    done(): void { reap(); process.removeListener('exit', reap); },
+  };
+}
+
+const never = <T>(): Promise<T> => new Promise<T>(() => {});
+
+test('review round 2, N3: a sign-in cleanup that never settles is bounded: the browser is killed by its pid and the lock is freed, after the outer timeout and after a cancel', { timeout: 120_000 }, async () => {
+  const srv = await startRobotsServer();
+  srv.state.robots = 'allow';
+  try {
+    // 1. The reviewer's stub: neither the sign-in nor its registered cleanup ever settles.
+    // 2. The real signInTestUser over an open that never settles, even once aborted: the queue's outer timeout.
+    // 3. The same, cancelled long before any outer timeout: the sign-in's own last-resort bound ends it.
+    for (const kind of ['stub', 'outer-timeout', 'cancel'] as const) {
+      const browser = fakeBrowser();
+      try {
+        const { home, cfg } = setup({ startUrl: `${srv.base}/g/`, signIn: { signInPath: '/g/sign-in', allowedOrigins: [srv.base], totalTimeoutMs: kind === 'cancel' ? 60_000 : 750 } });
+        const id = await add(cfg);
+        const rec = newRec();
+        let lockDuringSignIn: boolean | null = null;
+        const hung = (report: ((pid: number) => void) | undefined): void => {
+          report?.(browser.pid);
+          lockDuringSignIn = existsSync(LOCK);
+          if (kind === 'cancel') setTimeout(() => cancelJob(job(home, id)), 100);
+        };
+        const t0 = Date.now();
+        await runWorker(workerOpts(rec, {
+          maxCycles: 1, signInMarginMs: 100, signInCleanupWaitMs: 100, signInTeardownWaitMs: 400,
+          signIn: kind === 'stub'
+            ? async (_c, o) => { hung(o.onBrowserPid); o.onBrowserCleanup?.(() => never()); return never(); }
+            : (c, o) => signInTestUser(c, { ...o, teardownLimitMs: kind === 'cancel' ? 400 : 60_000, openProbe: async (_pc, po) => { hung(po.onBrowserPid); return never(); } }),
+        }));
+        assert.ok(Date.now() - t0 < 20_000, `${kind}: the cycle ended`);
+        assert.equal(lockDuringSignIn, true);
+        assert.equal(existsSync(LOCK), false, `${kind}: the lock is freed`);
+        await browser.killed();
+        assert.equal(job(home, id).state, kind === 'cancel' ? 'cancelled' : 'queued', `${kind}: ${JSON.stringify(job(home, id))}`);
+        if (kind !== 'cancel') assert.equal(job(home, id).waitingFor?.reason, 'sign-in');
+      } finally {
+        browser.done();
+      }
+    }
+    // No pid reported: nothing to kill, said so, and the lock is still freed.
+    const { cfg } = setup({ signIn: { totalTimeoutMs: 500 } });
+    const id = await add(cfg);
+    await runWorker(workerOpts(newRec(), {
+      maxCycles: 1, signInMarginMs: 50, signInCleanupWaitMs: 50, signInTeardownWaitMs: 200,
+      signIn: async (_c, o) => { o.onBrowserCleanup?.(() => never()); return never(); },
+    }));
+    assert.equal(existsSync(LOCK), false);
+    assert.ok(logOf(id).some((l) => l.includes('it reported no browser process to kill')), logOf(id).join('\n'));
+    assert.ok(logOf(id).some((l) => l.includes('probe browser: its cleanup did not end within 0.2 s, and no browser process id was reported to kill')), logOf(id).join('\n'));
+  } finally {
+    await srv.close();
+  }
+});
+
+test('review round 2, N3: the version probe\'s own wait for a browser that never opens is bounded too, and kills it by its pid', { timeout: 60_000 }, async () => {
+  const { cfg: path } = setup();
+  const cfg = buildConfig(JSON.parse(readFileSync(path, 'utf8')));
+  const browser = fakeBrowser();
+  const lines: string[] = [];
+  try {
+    const t0 = Date.now();
+    await assert.rejects(
+      probeAppVersion(cfg, { width: 1280, height: 800 }, (m) => lines.push(m), () => false, {
+        stepMs: 200, teardownMs: 300, open: async (_c, o) => { o.onBrowserPid?.(browser.pid); return never(); },
+      }),
+      ProbeCutError,
+    );
+    assert.ok(Date.now() - t0 < 10_000);
+    await browser.killed();
+    assert.ok(lines.some((l) => l.includes(`its browser process ${browser.pid} was killed and is gone`)), lines.join('\n'));
+  } finally {
+    browser.done();
+  }
 });

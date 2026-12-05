@@ -312,6 +312,8 @@ export interface DiscoverOptions {
   timeoutMs?: number;
   /** Bodies longer than this are read only this far. */
   maxBytes?: number;
+  /** Given up by the caller: the pending request is aborted, no further key path is tried, and the signal's reason is thrown. */
+  signal?: AbortSignal;
 }
 
 export class ClerkKeyError extends Error {}
@@ -342,7 +344,9 @@ export async function discoverClerkDevInstance(origin: string, keyPaths: readonl
   for (const p of keyPaths) {
     const url = new URL(p, origin).href;
     if (new URL(url).origin !== origin) throw new ClerkKeyError(`safety.clerkDevHandshake.keyPaths: ${p} leaves ${origin}`);
+    o.signal?.throwIfAborted();
     const raw = await o.refuse?.(url);
+    o.signal?.throwIfAborted();
     const ref = typeof raw === 'string' ? { reason: raw, transient: false } : raw ?? null;
     if (ref) {
       if (ref.transient) transientRefused = true;
@@ -352,7 +356,8 @@ export async function discoverClerkDevInstance(origin: string, keyPaths: readonl
     let html: string;
     requested = true;
     try {
-      const res = await f(url, { redirect: 'manual', headers: { accept: '*/*', 'user-agent': o.userAgent }, signal: AbortSignal.timeout(o.timeoutMs ?? 30_000) });
+      const timeout = AbortSignal.timeout(o.timeoutMs ?? 30_000);
+      const res = await f(url, { redirect: 'manual', headers: { accept: '*/*', 'user-agent': o.userAgent }, signal: o.signal ? AbortSignal.any([o.signal, timeout]) : timeout });
       if (res.status < 500 && res.status !== 429) answered = true;
       if (res.status !== 200) {
         tried.push(`${url} (HTTP ${res.status})`);
@@ -361,6 +366,7 @@ export async function discoverClerkDevInstance(origin: string, keyPaths: readonl
       }
       html = await readCapped(res, max);
     } catch (e) {
+      o.signal?.throwIfAborted();
       tried.push(`${url} (${(e as Error).message.split('\n')[0]})`);
       continue;
     }

@@ -270,6 +270,8 @@ export interface FetchRobotsOptions {
   fetchImpl?: typeof fetch;
   /** Tests: the timer. Calls `fire` after `ms`; returns a function that cancels it. */
   setTimer?: (ms: number, fire: () => void) => () => void;
+  /** Given up by the caller: the pending request is aborted (the policy is then a temporary disallow-all). */
+  signal?: AbortSignal;
 }
 
 /** Reads at most `max` bytes of a body; `truncated` is true when more was available. */
@@ -321,6 +323,9 @@ export async function fetchRobots(origin: string, opts: FetchRobotsOptions): Pro
     timedOut = true;
     ctrl.abort();
   });
+  const giveUp = (): void => ctrl.abort();
+  opts.signal?.addEventListener('abort', giveUp, { once: true });
+  if (opts.signal?.aborted) giveUp();
   const unreachable = (status: number | null, why: string, transient: boolean): RobotsPolicy => ({
     status, rules: 'disallow-all', crawlDelaySec: null, transient, reason: `robots.txt unreachable (${why})`,
   });
@@ -375,5 +380,6 @@ export async function fetchRobots(origin: string, opts: FetchRobotsOptions): Pro
     return unreachable(null, timedOut ? `timed out after ${timeoutMs} ms` : (e as Error).message, true);
   } finally {
     cancel();
+    opts.signal?.removeEventListener('abort', giveUp);
   }
 }

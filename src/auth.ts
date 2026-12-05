@@ -24,7 +24,7 @@ import {
   type ClerkDevInstance, type ClerkLiveState, type SignInConfig,
 } from './clerk.ts';
 import { boundedStep, withTimeout } from './crawl/browser-process.ts';
-import { openProbePage, ProbeRefusedError, type ProbeOptions, type ProbePage } from './crawl/probe-browser.ts';
+import { awaitTeardown, openProbePage, ProbeRefusedError, type ProbeOptions, type ProbePage } from './crawl/probe-browser.ts';
 import { fetchRobots, ROBOTS_MAX_CRAWL_DELAY_SEC, ROBOTS_TIMEOUT_MS, robotsVerdict } from './crawl/robots.ts';
 import { ariadneHome, confine, ensurePrivateDir, writePrivateAtomic } from './paths.ts';
 
@@ -67,6 +67,8 @@ export interface SignInOptions {
   onBrowserCleanup?: (register: () => Promise<void>) => void;
   /** Tests: overrides openProbePage (default openProbePage). */
   openProbe?: typeof openProbePage;
+  /** Tests: overrides PROBE_TEARDOWN_LIMIT_MS, the last-resort bound on the browser's cleanup. */
+  teardownLimitMs?: number;
 }
 
 /** The sign-in was given up by its caller (SignInOptions.signal): not a failure of the sign-in. */
@@ -115,7 +117,7 @@ export function signInDue(cfg: CrawlConfig, now = Date.now()): string | null {
 }
 
 /** Reads the app's development key for sign-in: the sign-in page first, then safety.clerkDevHandshake.keyPaths. */
-async function devInstanceFor(cfg: CrawlConfig, s: SignInConfig, origin: string): Promise<ClerkDevInstance> {
+async function devInstanceFor(cfg: CrawlConfig, s: SignInConfig, origin: string, signal: AbortSignal): Promise<ClerkDevInstance> {
   const paths = [...new Set([s.signInPath, ...(cfg.safety.clerkDevHandshake?.keyPaths ?? [])])];
   const blockRes = cfg.safety.blockRequestPatterns.map((p) => new RegExp(p, 'i'));
   let robots: Awaited<ReturnType<typeof fetchRobots>> | null = null;
@@ -123,11 +125,12 @@ async function devInstanceFor(cfg: CrawlConfig, s: SignInConfig, origin: string)
     return await discoverClerkDevInstance(origin, paths, {
       userAgent: cfg.userAgentSuffix,
       timeoutMs: s.timeoutMs,
+      signal,
       refuse: async (u) => {
         const b = blockRes.find((r) => r.test(u));
         if (b) return { reason: `matches blockRequestPatterns /${b.source}/`, transient: false };
         if (!cfg.safety.respectRobots) return null;
-        robots ??= await fetchRobots(origin, { userAgent: cfg.userAgentSuffix });
+        robots ??= await fetchRobots(origin, { userAgent: cfg.userAgentSuffix, signal });
         const v = robotsVerdict(robots, u);
         return v.allowed ? null : { reason: `robots.txt: ${v.reason}`, transient: robots.transient === true };
       },
@@ -194,13 +197,18 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
 
   let probe: ProbePage | null = null;
   let opening: Promise<ProbePage> | undefined;
-  const closeProbe = async (): Promise<void> => {
-    const opened = await opening?.catch(() => undefined);
-    await opened?.close(CLEANUP_STEP_MS);
+  /** This sign-in's browser process, as openProbePage reports it. */
+  const pids: number[] = [];
+  let teardown: Promise<void> | undefined;
+  /** The browser's one cleanup, launch and close; bounded last of all by killing the process (review round 2, N3). */
+  const closeProbe = (): Promise<void> => {
+    const open = opening;
+    if (open === undefined) return Promise.resolve();
+    return (teardown ??= awaitTeardown(open.then((p) => p.close(CLEANUP_STEP_MS), () => {}), pids, log, o.teardownLimitMs));
   };
   o.onBrowserCleanup?.(closeProbe);
   try {
-    const inst = await step('key read', () => devInstanceFor(cfg, s, origin), ownMs(2 * s.timeoutMs));
+    const inst = await step('key read', () => devInstanceFor(cfg, s, origin, cut.signal), ownMs(2 * s.timeoutMs));
     preflight(cfg.startUrl, s, inst.publishableKey);
     log(`clerk: development instance ${inst.host} (key read from ${inst.keyUrl})`);
     const token = await step('testing token', () => testingToken(s, env, o.fetchImpl ?? fetch, cut.signal), ownMs(s.timeoutMs));
@@ -217,7 +225,10 @@ export async function signInTestUser(cfg: CrawlConfig, o: SignInOptions = {}): P
       log,
       signal: cut.signal,
       handleSignals: o.handleSignals ?? true,
-      onBrowserPid: o.onBrowserPid,
+      onBrowserPid: (pid) => {
+        pids.push(pid);
+        o.onBrowserPid?.(pid);
+      },
       launchTimeoutMs: Math.min(60_000, Math.max(1_000, deadline - Date.now())),
     };
     probe = await step('browser launch', () => (opening = (o.openProbe ?? openProbePage)(probeCfg, probeOpts)), OPEN_STEP_MS);

@@ -46,7 +46,7 @@
 import { devices, chromium, type Browser, type BrowserContext, type CDPSession, type LaunchOptions, type Page, type Request, type Response } from 'playwright';
 import type { CrawlConfig } from '../config.ts';
 import { waitForLoad } from '../lock.ts';
-import { browserPid, closeBrowserBounded, launchChromium } from './browser-process.ts';
+import { browserPid, closeBrowserBounded, killBrowserProcess, launchChromium } from './browser-process.ts';
 import {
   effectiveActionDelayMs, egressAllowed, fetchRobots, ROBOTS_MAX_CRAWL_DELAY_SEC, robotsVerdict, type RobotsPolicy,
 } from './robots.ts';
@@ -68,8 +68,37 @@ export type ProbeRefusedKind = 'origin' | 'excluded' | 'robots' | 'blocked' | 'u
 
 /** The probe refused to load a URL (see ProbeRefusedKind). */
 export class ProbeRefusedError extends Error {
-  constructor(readonly kind: ProbeRefusedKind, readonly url: string, readonly reason: string) {
+  /**
+   * `temporaryRobots`: a robots.txt that cannot be read for now (a network error, a timeout, a 429 or a
+   * 5xx) is why. Nothing was requested; the run queue waits and tries again (review round 2, N1).
+   */
+  constructor(readonly kind: ProbeRefusedKind, readonly url: string, readonly reason: string, readonly temporaryRobots = false) {
     super(`${kind}: ${url} refused (${reason})`);
+  }
+}
+
+/**
+ * The last-resort bound on waiting for a probe browser's launch and close (review round 2, N3): above
+ * what a working one takes (the launch's 60 s, reading its pid, the close and the kill).
+ */
+export const PROBE_TEARDOWN_LIMIT_MS = 90_000;
+
+/**
+ * Waits for `teardown`, at most `ms`. After that the browser processes launched for it (`pids`, as
+ * openProbePage reported them; read then, so one reported late counts) are killed by pid and the caller
+ * goes on: a cleanup that never settles must not hold the crawl lock for good.
+ */
+export async function awaitTeardown(teardown: Promise<unknown>, pids: readonly number[], log: (m: string) => void, ms = PROBE_TEARDOWN_LIMIT_MS): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  // Not unref'd (withTimeout's timer is): this wait ends even when nothing else keeps the process alive.
+  const done = await Promise.race([teardown.then(() => true, () => true), new Promise<false>((r) => { timer = setTimeout(() => r(false), ms); })]);
+  clearTimeout(timer);
+  if (done) return;
+  const after = `probe browser: its cleanup did not end within ${Math.round(ms / 100) / 10} s`;
+  if (pids.length === 0) log(`${after}, and no browser process id was reported to kill`);
+  for (const pid of pids) {
+    const gone = await killBrowserProcess(pid);
+    log(`${after}; its browser process ${pid} was killed${gone ? ' and is gone' : ', but is still there'}`);
   }
 }
 
@@ -252,7 +281,7 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
     if (!p) {
       p = (async () => {
         await sleep(delayMs);
-        const policy = await fetchRobots(origin, { userAgent: cfg.userAgentSuffix });
+        const policy = await fetchRobots(origin, { userAgent: cfg.userAgentSuffix, signal: opts.signal });
         log(`robots ${origin}: ${policy.reason}`);
         return policy;
       })();
@@ -348,24 +377,29 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
     const cb = configBlock(url, isRoot(url));
     if (cb !== null) return new ProbeRefusedError(cb.kind, url, cb.reason);
     const rb = await robotsBlock(url);
-    return rb === null ? null : new ProbeRefusedError(rb.transient ? 'unreachable' : 'robots', url, rb.reason);
+    return rb === null ? null : new ProbeRefusedError(rb.transient ? 'unreachable' : 'robots', url, rb.reason, rb.transient);
   };
 
   // D16: read before any browser starts (robotsBlock above is in scope now).
   if (opts.clerk === undefined && cfg.safety.clerkDevHandshake != null) {
+    /** A key path was not requested because its robots.txt cannot be read for now. */
+    let robotsOutage = false;
     try {
       clerk = await discoverClerkDevInstance(new URL(cfg.startUrl).origin, cfg.safety.clerkDevHandshake.keyPaths, {
         userAgent: `${devices[opts.device ?? 'Desktop Chrome'].userAgent} ${cfg.userAgentSuffix}`.trim(),
         refuse: async (u) => {
           const req = requestBlock(u, 'GET');
           if (req !== null) return { reason: req, transient: false };
-          return robotsBlock(u);
+          const rb = await robotsBlock(u);
+          if (rb?.transient) robotsOutage = true;
+          return rb;
         },
         timeoutMs: cfg.politeness.navigationTimeoutMs,
+        signal: opts.signal,
       });
       log(`clerk: development instance ${clerk.host} (key read from ${clerk.keyUrl}); its dev-browser handshake is allowed`);
     } catch (e) {
-      if (e instanceof ClerkKeyUnreachable) throw new ProbeRefusedError('unreachable', cfg.startUrl, e.message);
+      if (e instanceof ClerkKeyUnreachable) throw new ProbeRefusedError('unreachable', cfg.startUrl, e.message, robotsOutage);
       if (e instanceof ClerkKeyError) throw new ProbeRefusedError('blocked', cfg.startUrl, `safety.clerkDevHandshake: ${e.message}`);
       throw e;
     }
@@ -495,7 +529,7 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
       }
       const rb = await robotsBlock(url);
       if (rb !== null) {
-        refused.set(url, new ProbeRefusedError(rb.transient ? 'unreachable' : 'robots', url, rb.reason));
+        refused.set(url, new ProbeRefusedError(rb.transient ? 'unreachable' : 'robots', url, rb.reason, rb.transient));
         log(`  robots: ${url} (${rb.reason}); aborted`);
         return route.abort('blockedbyclient');
       }
@@ -548,7 +582,7 @@ export async function openProbePage(cfg: CrawlConfig, opts: ProbeOptions): Promi
               // app governs the page, not Clerk's (the crawler never reads it either).
               const rb = clerk !== null && isClerkHandshake(next, clerk.host, allowedOrigins) ? null : await robotsBlock(next);
               if (rb !== null) {
-                refused.set(url, new ProbeRefusedError(rb.transient ? 'unreachable' : 'robots', url, `redirect to ${next}: ${rb.reason}`));
+                refused.set(url, new ProbeRefusedError(rb.transient ? 'unreachable' : 'robots', url, `redirect to ${next}: ${rb.reason}`, rb.transient));
                 log(`  robots: ${url} redirects to ${next} (${rb.reason}); aborted`);
                 await fail();
                 return;
