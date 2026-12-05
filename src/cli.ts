@@ -37,7 +37,7 @@ import { digestCommand, DIGEST_USAGE } from './cli/digest.ts';
 import { contrastCommand, CONTRAST_USAGE } from './cli/contrast.ts';
 import { chartCommand, CHART_USAGE } from './cli/chart.ts';
 import { guideCommand, GUIDE_USAGE } from './cli/guide.ts';
-import { checkCommand, CHECK_USAGE } from './quality/cli.ts';
+import { CHECK_USAGE } from './quality/usage.ts';
 import { runMeasureJob, startMeasureJob } from './cli/measure-job.ts';
 import { crawlSetRefFor, measureConfigChanged, measureRun, measureSet, type CrawlSetRef, type MeasureOptions } from './measure/index.ts';
 import { requiresRemeasure, type SetScoresFile } from './measure/scores.ts';
@@ -401,7 +401,7 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'contrast') return contrastCommand(rest);
   if (cmd === 'chart') return chartCommand(rest);
   if (cmd === 'guide') return guideCommand(rest);
-  if (cmd === 'check') return checkCommand(rest);
+  if (cmd === 'check') return (await import('./quality/cli.ts')).checkCommand(rest);
   if (cmd === 'ui') return uiCommand(rest);
   console.error(USAGE);
   return cmd ? 2 : 0;
