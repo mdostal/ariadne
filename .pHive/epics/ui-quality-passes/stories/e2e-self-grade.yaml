@@ -1,4 +1,4 @@
-id: e2e-ariadne-self
+id: e2e-self-grade
 epic: ui-quality-passes
 title: "The whole pipeline on Ariadne's own UI, end to end: crawl, measure, check, triage, judge, and the viewer, shown to the owner"
 status: pending
@@ -41,7 +41,7 @@ description: |
      30 states per member as the config says). Stop the instance.
   2. `ariadne measure` and `ariadne digest` on the set; `ariadne check` on the set; `ariadne check --triage`.
   3. Print the projection and stop for the planner if it is over this story's stop line (below). Otherwise one tile
-     session labelled `e2e-ariadne-self`: the desktop and phone members as `desktop-operator` and `phone-check-in`
+     session labelled `e2e-self-grade`: the desktop and phone members as `desktop-operator` and `phone-check-in`
      (the self-crawl overlay), the tablet member checked but not judged (no calibrated tablet persona), the
      calibration set re-judged once as the drift guard. Q3 lands in each member run folder.
   4. Compare the findings with the known answers: the C8 files at the crawled build (research section 2: the sandbox
@@ -88,7 +88,7 @@ acceptance_criteria:
     measured rates, the 55 calibration images, the reservation and the ledger total; if the projection is over USD 7.50
     the story stops and reports to the planner without a call.
   - >-
-    Given the session, when it runs, then it is a tile session labelled `e2e-ariadne-self` with the calibrated settings
+    Given the session, when it runs, then it is a tile session labelled `e2e-self-grade` with the calibrated settings
     only, the self-crawl overlay confirmed by the ui-designer, the tablet member listed as not judged with its reason,
     the calibration set re-judged once with `calibration-table.ts --recal` exiting 0, each tile asked exactly its
     triage criteria, and Q3 written into the desktop and phone member folders; a session whose recal fails is reported
@@ -105,7 +105,7 @@ acceptance_criteria:
     wording) is recorded.
   - >-
     Given the ledger, when the session ends, then a `reserved` line by the new rule preceded its first call, a
-    `settled` line of story `e2e-ariadne-self` followed, the committed copy docs/ui-quality/spend-ledger.jsonl was
+    `settled` line of story `e2e-self-grade` followed, the committed copy docs/ui-quality/spend-ledger.jsonl was
     rewritten from the host file (only added lines), and the run record prints the session's USD, its images and the
     plan total, which is under USD 100.
   - >-
@@ -129,7 +129,7 @@ steps:
     agent: researcher
   - id: behavior-spec
     description: >-
-      Write .pHive/epics/ui-quality-passes/specs/e2e-ariadne-self.feature: the read-only crawl, the pipeline files, the
+      Write .pHive/epics/ui-quality-passes/specs/e2e-self-grade.feature: the read-only crawl, the pipeline files, the
       stop line, the session's rules, the C8 comparison, the owner's showing and the ledger.
     agent: tester
     depends_on: [research]

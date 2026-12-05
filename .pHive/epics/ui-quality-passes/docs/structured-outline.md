@@ -540,17 +540,17 @@ Each PR story names its base branch: PR 1 is based on `main`, and PR n on PR n�
 | 4 (decision 32) | `ledger-reservation-rule` | low | none | ‖ bounded-slice |
 | 4 (decision 32) | `viewer-findings` | medium | `check-stored-rules` | ‖ bounded-slice |
 | 4 (decision 32) | `triage-and-judge` | medium | `check-stored-rules`, `ledger-reservation-rule` | ‖ bounded-slice |
-| 4 (decision 32) | `e2e-ariadne-self` | low (+ USD 5.70 judge) | `check-stored-rules`, `viewer-findings`, `triage-and-judge` | serial |
+| 4 (decision 32) | `e2e-self-grade` | low (+ USD 5.70 judge) | `check-stored-rules`, `viewer-findings`, `triage-and-judge` | serial |
 | 4 (decision 32) | `quality-facts-collector` | high | none (branch from `dev` after `fix/crawl-followups` lands) | ‖ bounded-slice |
 | 4 (decision 32) | `check-live-rules` | medium | `check-stored-rules`, `quality-facts-collector` | serial |
 | 4 (decision 32) | `code-calibration` | low | `quality-facts-collector`, `check-live-rules` | ‖ bounded-slice |
-| 4 (decision 32) | `e2e-public-sample` | low (+ USD 11.68 judge) | `e2e-ariadne-self`, `check-live-rules`, the owner's site names | serial |
+| 4 (decision 32) | `e2e-public-sample` | low (+ USD 11.68 judge) | `e2e-self-grade`, `check-live-rules`, the owner's site names | serial |
 | 4 (decision 32) | `flayr-full` | high (+ USD 26-35 judge) | `e2e-public-sample`, `code-calibration`, the owner's readings and gate | serial |
 
 **Decision 32 (2026-12-04): parallel work and shared files.** The first runnable slice is `check-stored-rules` →
-`viewer-findings` → `triage-and-judge` → `e2e-ariadne-self`, on stored data, before `quality-facts-collector` lands.
+`viewer-findings` → `triage-and-judge` → `e2e-self-grade`, on stored data, before `quality-facts-collector` lands.
 Can start now, together: `check-stored-rules`, `ledger-reservation-rule` and (once `fix/crawl-followups` is on `dev`)
-`quality-facts-collector`. Then `viewer-findings` beside `triage-and-judge`. The judge sessions (`e2e-ariadne-self`,
+`quality-facts-collector`. Then `viewer-findings` beside `triage-and-judge`. The judge sessions (`e2e-self-grade`,
 `baseline-first-grade`, `e2e-public-sample`, `regrade-round-1`, `final-grade-scorecard`, `flayr-full`) run one at a
 time. Shared files: `scripts/ui-quality/judge-session.ts`, `flayr-tiles.ts` and `flayr-judge.ts` (`ledger-reservation-rule`
 then `triage-and-judge`); `src/quality/rules.ts`, `src/quality/cli.ts` and `docs/quality.md` (`check-stored-rules`,

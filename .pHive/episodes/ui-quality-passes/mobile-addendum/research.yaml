@@ -1,0 +1,13 @@
+step_id: research
+status: completed
+timestamp: "2026-12-05T01:18:34Z"
+artifacts: []
+notes: >-
+  Read the capture root 5c08eca (index.json: build_sha, seed_id, simman 59fb947, 424 images) and the full.png of
+  the six views at phone, tablet and half-window with desktop beside them; brief.md rules (a), (d), (e), (g),
+  (h), (i) and the six view sections; states-table.css, flows.css, compare.css, graph.css,
+  ScreenshotOverlay.css, metric-tree.css, globals.css; Portunus globals.css:650-655; thresholds.yaml (C9) and
+  the six C1 yamls; geometry.spec.ts check 11; the page files for class names. Listed the missing statements
+  of both ui-designer reviews (outline review comment 15). Found: the 0.40 chrome limit cannot hold with 44px
+  breadcrumb links and two rows of set tabs; full captures are wider than their viewport where content
+  overflows (State detail 956px at 390 from the unbroken breadcrumb route).

@@ -11,7 +11,7 @@ depends_on: []
 # whose merge-base with dev (b3f0cd8) predates the signed-in crawler. The PR targets dev; feat/ui-quality-passes then
 # takes dev by a merge (decision 28 point 4), and check-live-rules, code-calibration and flayr-full run after that merge.
 # The landing of fix/crawl-followups is a precondition, not a story. Not on the first runnable slice: the slice
-# check-stored-rules -> viewer-findings -> triage-and-judge -> e2e-ariadne-self must give an end-to-end run without it.
+# check-stored-rules -> viewer-findings -> triage-and-judge -> e2e-self-grade must give an end-to-end run without it.
 # It can be built in parallel with every story of the slice (disjoint files, different base branch).
 parallel_allowed: true
 parallel_rationale: bounded-slice

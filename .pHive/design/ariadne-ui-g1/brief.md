@@ -260,7 +260,7 @@ Accessibility for every job state: the label is icon plus text; the progress bar
 | State | Pattern |
 |---|---|
 | Empty | A sentence saying what is missing and the CLI command that produces it. No illustration. |
-| Loading | Pages are server-rendered from local files. Each route has a `loading.tsx` skeleton (grey rows in the final layout) inside a `role="status"` region with hidden text "Loading `<view>`…". After a write, the changed region gets `aria-busy="true"` until the refresh lands. |
+| Loading | Pages are server-rendered from local files. (proposed, mobile addendum: skeletons become conditional) A view shows a skeleton only where its measured wait is real (the minimum of ten warm loads is over one second): a static skeleton (grey rows in the final layout, no shimmer) rendered in the page below the id check, so an unknown id still reaches the 404, inside a `role="status"` region with hidden text "Loading `<view>`…"; no route gets a `loading.tsx`. `error.tsx` and image placeholders are built regardless. After a write, the changed region gets `aria-busy="true"` until the refresh lands. |
 | Error | A route-level error panel: "Could not read `<artifact>`", a designed cause, and Retry. A version mismatch reads "Re-measure needed" or "Re-derive needed", not an error. Unknown or malformed ids go to the 404 page: "Nothing here: no `<thing>` with this id in the runs root", with a link to Crawl sets. |
 | Partial coverage | A notice at the top: "Partial crawl. n complete · n partial · n unexplored." plus what is provisional. Structural values also carry the coverage icon and word per row. |
 | Stale | The "Stale scores" badge with its reason: "graph changed", "measure config changed", "measure version changed" (each needs a re-measure), or "new leaves available" (values still valid; new leaves read "not measured"). Old values stay visible. From 3a the badge sits next to a Re-measure button. |
@@ -278,9 +278,9 @@ Accessibility for every job state: the label is icon plus text; the progress bar
 - Everything works by keyboard. Focus is always visible: 2 px brass outline, 2 px offset.
 - Landmarks: skip link, `banner`, `nav` (Primary), `nav` (Breadcrumb), `main`, `complementary` for the right panel.
 - Sortable headers are buttons inside `<th aria-sort>`. Wide tables sit in a labelled, focusable scroll region with a sticky first column.
-- Click targets are at least 24 × 24 CSS px; 44 × 44 below 720 px wide.
-- Below 720 px the layout stacks (as Portunus does) and the right panel moves under the main content.
-- Nothing animates beyond the progress bar. `prefers-reduced-motion` stops that too.
+- Click targets are at least 24 × 24 CSS px; 44 × 44 at 720 px wide and under, or with a coarse pointer at any width (proposed, mobile addendum: the pointer rule, this line and the next; target size keys on width or `pointer: coarse`, layout keys on width).
+- At 720 px wide and under the layout stacks (as Portunus does) and the right panel moves under the main content, for any pointer.
+- Nothing animates beyond the progress bar. `prefers-reduced-motion` stops that too. Instant state changes (hover, pressed, selected) are not animation (proposed, mobile addendum).
 - Status is never colour alone: every badge is an icon plus a word.
 
 ### (j) Badge vocabulary (`Badges`)
@@ -368,6 +368,7 @@ Each view lists its layout, components, information groups, states, interactions
 **fidelity: full** · `/` · wireframe frame `v1a`
 
 - **Layout.** h1 "Crawl sets" and a count. One panel per crawl set, newest first. Panel header: target, role, mode tag, created time, set badges, "Open set". Panel body: a members table with one row per viewport: viewport name, class and size; crawl status; states; coverage counts (complete, partial, unexplored, each icon plus number); chunks completed; scores status; a "States" link.
+- **Other snapshots (proposed, mobile addendum: documents what `ui/app/page.tsx` already renders).** After the crawl sets, a section "Other snapshots" with a count lists the snapshots that belong to no crawl set, newest first, one row each: snapshot id; target · role; viewport name and class; crawl status; states; coverage counts; scores status; the snapshot's links. It is absent when there are none. On a phone its table follows the addendum's table-to-card rule.
 - **Components.** Badges.
 - **Information groups.** Per set: identity, badges, members table (3).
 - **States.**
@@ -775,7 +776,7 @@ Each view lists its layout, components, information groups, states, interactions
   - Empty graph: "This snapshot has no states."
   - Laying out: "Laying out n states…" in a status region; the list is usable meanwhile.
   - Filter matches nothing: "No states match these filters." with "Clear filters".
-  - No scores: Colour by is disabled with "Not measured yet"; shapes and (without scores) plain borders still render.
+  - No scores: Colour by is disabled with "Not measured yet"; shapes and the coverage borders still render (proposed, mobile addendum: replaces "plain borders", which contradicted the node-border encoding above).
   - Partial coverage: the border styles are the display, plus the rule (g) notice. Stale: the badge.
   - Error, 404: rule (g).
 - **Interactions.** Select a node from the canvas or the list. Toggle inferred edges. Change colour-by, scope, filters (filters hide nodes and their edges). Escape clears the selection.

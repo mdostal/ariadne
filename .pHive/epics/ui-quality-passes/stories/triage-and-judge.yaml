@@ -32,7 +32,7 @@ description: |
   Planner decision 32, ruling 2: the judge is the last resort. Code decides what code can decide; the judge sees one
   tile per distinct screen, plus the tiles code flags for confirmation, plus a 10% random sample for what code misses.
   On tile 0 it is asked the two calibrated criteria, hierarchy-density and cleanliness, and readability on flagged
-  tiles. This rule applies to EVERY remaining judge session of the plan: the tile sessions on crawls (e2e-ariadne-self,
+  tiles. This rule applies to EVERY remaining judge session of the plan: the tile sessions on crawls (e2e-self-grade,
   e2e-public-sample, flayr-full) and Ariadne's own grade sessions over capture indexes (baseline-first-grade,
   regrade-round-1, final-grade-scorecard).
 
@@ -50,7 +50,7 @@ description: |
      end writes `judged.json` (contract Q3) into each member run folder, the one file it adds there, for the viewer.
   4. The walk mode (grade sessions) takes a capture-index triage list (the capture-index form below) and records the
      criteria asked per image in `session.json`; criteria not asked are listed as "not asked (decision 32)".
-  5. The story labels: tile sessions run as `e2e-ariadne-self`, `e2e-public-sample` or `flayr-full`; only
+  5. The story labels: tile sessions run as `e2e-self-grade`, `e2e-public-sample` or `flayr-full`; only
      `flayr-full` is a one-run story (ledger-reservation-rule moved the guard to it).
   6. Overlays: the flayr overlay asks readability on flagged tiles only (it asked it on every tile); a self-crawl
      overlay `scenarios/ui-quality/overlays/ariadne-ui.yaml` maps the desktop and phone members to the two calibrated
@@ -83,7 +83,7 @@ description: |
 
   DO: the triage step and Q4, the generalised eligibility, per-tile criteria, Q3, the walk-mode list, the overlays,
   dry projections on stored runs, tests.
-  DO NOT: make any paid call (this story spends nothing; the first paid session is e2e-ariadne-self's); change the
+  DO NOT: make any paid call (this story spends nothing; the first paid session is e2e-self-grade's); change the
   rubric's criteria, anchors or applicability table, the personas' files, judge-settings.yaml or reference.json;
   weaken an eligibility refusal of decision 30; let the model choose criteria, tiles or personas.
 acceptance_criteria:

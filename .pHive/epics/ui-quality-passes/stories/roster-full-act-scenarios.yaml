@@ -6,11 +6,11 @@ deferred:
   reason: >-
     Deferred by planner decision 32, ruling 3 (2026-12-04): the three extra personas, the dark sweep, the act
     scenarios and the two new calibration kinds wait until the owner has seen the first end-to-end result
-    (e2e-ariadne-self) and asks for more. The grade sessions judge the current build at stop 0 with the two
+    (e2e-self-grade) and asks for more. The grade sessions judge the current build at stop 0 with the two
     calibrated personas; no story on the plan's main line waits for this one (baseline-full-capture, which needed it,
     is deferred with it; regrade-round-1 no longer depends on either). Its 4 new calibration images (about USD 0.22)
     are out of the projected spend.
-  resume_when: "the owner asks for the wider grade after seeing e2e-ariadne-self"
+  resume_when: "the owner asks for the wider grade after seeing e2e-self-grade"
   decided_by: planner
   date: "2026-12-04"
 complexity: medium
