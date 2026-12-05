@@ -100,7 +100,7 @@ test('an edge whose target changed is retargeted, not added and removed', () => 
 test('a new risky control (recorded, never activated) is listed once per route and label', () => {
   const a = snap('old');
   const b = snap('new');
-  b.edges.push({ ...b.edges[1], from: 'b', label: 'click Publish', risk: 'publish' as never, action: { type: 'click', controlKey: 'Publish', value: null } });
+  b.edges.push({ ...b.edges[1], from: 'b', label: 'click Publish', risk: 'form-submit', action: { type: 'click', controlKey: 'Publish', value: null } });
   const d = diffSnapshots(...sides(a, b), CFG);
   assert.deepEqual(d.riskyAdded.map((e) => e.label), ['click Publish'], 'Delete was risky before too');
   assert.equal(diffIsNotable(d), true);

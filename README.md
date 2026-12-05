@@ -71,7 +71,12 @@ re-routes when the control is gone and reports drift and breaks. An MCP server g
 same answer. The guide never presses anything; risky final steps are left to the person. See
 [docs/guide.md](docs/guide.md).
 
-Diff comes next and reads the same snapshots.
+**Diff** is built (PANT-1392, D19). `ariadne diff --previous` compares a new snapshot (or every
+member of a crawl set) with the last earlier one of the same target, role and viewport. It reports
+screens and routes added or removed, screens that got more or less complex, main flows that got
+longer or shorter, new contrast failures, new risky controls and dead ends. It writes `diff.json`
+and a markdown report for the release ticket. The re-crawl after each flayr release is a Pantheon
+ticket per release, never a cron. See [docs/diff.md](docs/diff.md).
 
 Run summaries live in [docs/runs/](docs/runs/).
 
@@ -308,6 +313,16 @@ the probe browser's (`src/crawl/probe-browser.ts`). It obeys the config like a c
 `safety.allowedOrigins`, `excludeRoutes`, the polite pauses), sends GET, HEAD and OPTIONS only,
 and never clicks: a state without an entry URL is skipped and counted
 ([docs/measures.md](docs/measures.md#contrast-pass)).
+
+### Release diff
+
+```sh
+# No browser, no lock. diff.json lands next to each new graph.json; exit 3 on a notable change with --fail-on-notable.
+npx tsx src/cli.ts diff --config configs/flayr-signed-out.json --previous <set-id|runs/<snapshot-id>> --md docs/runs/<date>-diff.md
+npx tsx src/cli.ts diff --config configs/flayr-signed-out.json runs/<old-id> runs/<new-id>
+```
+
+Definitions, the `diff` config key and the per-release ticket runbook: [docs/diff.md](docs/diff.md).
 
 ### Charting snapshots
 
