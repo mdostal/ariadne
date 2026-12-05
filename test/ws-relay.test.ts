@@ -317,7 +317,7 @@ function fakeRoute(url: string) {
     send: (m: string | Buffer) => { sent.push(m); },
     close: async (o: { code?: number; reason?: string } = {}) => { closes.push(o); },
   } as unknown as WebSocketRoute;
-  return { route, sent, closes, fromPage: (m: string) => onMsg!(m), pageCloses: () => onCl!(1000, '') };
+  return { route, sent, closes, fromPage: (m: string) => onMsg!(m), pageCloses: () => onCl?.(1000, '') };
 }
 
 const counts = (): WsRelayCounts => ({ closed: 0, relayed: 0, framesSent: 0, framesDropped: 0 });
@@ -453,6 +453,35 @@ test('hang-fix rebase (review 3, F8): a relay whose page or session closes durin
     assert.ok(Date.now() - t0 < 2000, `given up after ${Date.now() - t0} ms`);
     assert.deepEqual(h.closes, [{ code: 1008, reason: 'blocked by the crawler' }]);
     assert.equal(srv.open(), 0);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('signed-in review 3, B-5: a page that closes its own socket during the DNS lookup cancels the relay: nothing connects upstream', async () => {
+  const srv = await silentServer();
+  try {
+    const url = `ws://slow-dns.invalid:${srv.port}/api/sync`;
+    let answer: (a: string[]) => void = () => {};
+    const f = fakeRoute(url);
+    const c = counts();
+    const lines: string[] = [];
+    // No registry close at all: only the page socket's own close event says it is gone.
+    const p = relaySocket(f.route, relayOpts({ resolve: () => new Promise<string[]>((r) => { answer = r; }), registry: new RelayRegistry(), owner: {}, counts: c, log: (l: string) => lines.push(l) }));
+    f.pageCloses();
+    answer(['127.0.0.1']);
+    assert.equal(await p, null, 'the relay was set up after its page socket had closed');
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(srv.open(), 0, 'no upstream connection was opened');
+    assert.deepEqual([c.relayed, c.closed], [0, 1]);
+    assert.ok(lines.some((l) => /not relayed \(its page or the session closed/.test(l)), lines.join('\n'));
+    // A relay set up in full still closes upstream on the page's close (the handler now points at it).
+    const g = fakeRoute(url);
+    const h = await relaySocket(g.route, relayOpts({ resolve: async () => ['127.0.0.1'], registry: new RelayRegistry(), owner: {}, connectTimeoutMs: 30_000 }));
+    assert.ok(h && h.open);
+    g.pageCloses();
+    assert.equal(h.open, false, 'the page closing closes the relay');
+    assert.deepEqual(g.closes, [], 'the page side, closed already, is not closed again');
   } finally {
     await srv.close();
   }
