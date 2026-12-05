@@ -337,6 +337,11 @@ for (const view of VIEWS) {
         assert.ok(counted && Number(counted[1]) + Number(counted[2]) >= 5, `found the controls: ${res.notes.join('; ')}`);
         const extra = await tabOrderTargets(page);
         if (view === 'viewer-table') assert.ok(extra.some((x) => x.what.startsWith('th')), 'the sort headers are measured');
+        if (view === 'viewer-graph') {
+          // The probe reports counts, not names: the two controls of the open panel must be rendered when it runs.
+          assert.ok(await page.locator('button#close-panel').isVisible(), 'the close button is on screen, so it is measured');
+          assert.ok(await page.locator('a', { hasText: '/settings' }).first().isVisible(), 'the route link is on screen, so it is measured');
+        }
         const min = c9('target_min_px');
         const smallExtra = extra.filter((x) => x.w < min || x.h < min).map((x) => `${x.what} ${x.w}x${x.h}`);
         const problems = [...res.problems, ...(smallExtra.length ? [`${smallExtra.length} tab-order target(s) under target_min_px: ${smallExtra.join('; ')}`] : [])];

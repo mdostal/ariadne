@@ -194,16 +194,22 @@ for (const size of sizeCheckSizes(VIEW, 3)) {
   const run = { view: VIEW, check: 'check-3', size, scheme: null } as const;
   checkTest(`guide-card: check 3, no card text under ${c9('text_min_rem')}rem${contextSize(size).hasTouch ? ` and no text field under ${c9('control_text_min_px_touch')}px` : ''} at ${size}`, [run], async (t) => {
     // Both cards: a step's (title, text, Stop) and the longer message shown when the control is gone.
+    // Both are measured first and the known-failure rule is applied once for the run: applied per card, a
+    // failure on one card only could never be recorded (no file fails the test, a file says "delete it").
+    const problems: string[] = [];
     for (const lost of [false, true]) {
+      let skipped = false;
       await withCard(size, { lost }, async (page) => {
         const res = await runSizeCheck(t, page, VIEW, 3, size, CARD);
-        if (!res) return;
+        if (!res) { skipped = true; return; }
         assert.match(res.notes.join(' '), /[1-9]\d* text run\(s\)/, "the card's text is measured");
-        note(t, await known.run(run, () => {
-          assert.deepEqual(res.problems, [], `guide-card check-3 at ${size} (${lost ? 'lost' : 'step'} card):\n${res.problems.join('\n')}`);
-        }));
+        problems.push(...res.problems.map((x) => `${lost ? 'lost' : 'step'} card: ${x}`));
       });
+      if (skipped) return;
     }
+    note(t, await known.run(run, () => {
+      assert.deepEqual(problems, [], `guide-card check-3 at ${size}:\n${problems.join('\n')}`);
+    }));
   });
 }
 
