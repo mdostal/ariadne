@@ -1,0 +1,83 @@
+step_id: test
+status: completed
+timestamp: "2026-12-05T08:11:00Z"
+spend_usd: 0
+ledger_lines_before: 67
+ledger_lines_after: 67
+dry_triage_flayr_trial:
+  runs:
+    - run: flayr-trial-desktop-20261205T015150Z
+      member: desktop
+      viewport: 1440x900
+      total_states: 86
+      naive_cap3_tiles: 179
+      naive_all_tiles: 193
+      research_mode: { judged_states: 55, judged_tiles: 62 }
+      triage_mjs: { judged_states: 55, judged_tiles: 62 }
+      check_stored_rules: { judged_states: 55, judged_tiles: 62, not_judged: 31, unique_paths: 35 }
+      dry_ratio_cap3: 0.35
+      dry_ratio_all_tiles: 0.32
+      projected_usd: 3.19
+      diff_explanation: "0 diffs (28 inner-scroller exclusions did not change tile selection)."
+    - run: flayr-trial-tablet-20261205T022154Z
+      member: tablet
+      viewport: 768x1024
+      total_states: 97
+      naive_cap3_tiles: 184
+      naive_all_tiles: 196
+      research_mode: { judged_states: 61, judged_tiles: 67 }
+      triage_mjs: { judged_states: 61, judged_tiles: 67 }
+      check_stored_rules: { judged_states: 60, judged_tiles: 61, not_judged: 37, unique_paths: 35 }
+      dry_ratio_cap3: 0.33
+      dry_ratio_all_tiles: 0.31
+      projected_usd: 4.16
+      diff_explanation: "1 fewer state and 6 fewer tiles: check-stored-rules excludes 82 inner-scroller controls from edge-overflow and clamps tile indices to allTiles(imgH, vh, 0.25)."
+    - run: flayr-trial-mobile-20261205T031205Z
+      member: mobile
+      viewport: 390x844
+      total_states: 29
+      naive_cap3_tiles: 56
+      naive_all_tiles: 92
+      research_mode: { judged_states: 20, judged_tiles: 24 }
+      triage_mjs: { judged_states: 20, judged_tiles: 24 }
+      check_stored_rules: { judged_states: 20, judged_tiles: 20, not_judged: 9, unique_paths: 15 }
+      dry_ratio_cap3: 0.36
+      dry_ratio_all_tiles: 0.22
+      projected_usd: 1.36
+      diff_explanation: "4 fewer below-fold tiles due to 26 inner-scroller exclusions (chrome-no-main is on tile 0 already selected)."
+  session_projection_flayr_full:
+    triaged_images: 143
+    triaged_usd: 8.72
+    calibration_images: 55
+    calibration_usd: 3.06
+    expected_session_usd: 11.78
+    stop_line_usd: 35.00
+    failure_allowance_images: 10
+    failure_allowance_usd: 12.00
+    reservation_usd: 16.55
+    ledger_total_usd: 11.476928
+dry_triage_signed_in_sample:
+  run: flayr-trial-desktop-20261204T231033Z
+  triage_mjs: { judged_states: 20, judged_tiles: 21 }
+  research_mode: { judged_states: 20, judged_tiles: 21 }
+  note: "Public desktop/mobile research crawls (105/145, 105/133) are not stored on this host; researchFlagsMode verified against triage.mjs on all 4 stored crawls plus synthetic overlap/edge fixtures."
+dry_triage_baseline_4a8ab68:
+  index: "/pantheon/scratch/ariadne/ui-quality/captures/4a8ab68152862f39dfe70a25ba474eac157a75b6/index.json"
+  desktop: { judged: 22, not_judged: 34, readability_asked: 3, projected_usd: 1.13 }
+  phone: { judged: 22, not_judged: 34, readability_asked: 14, projected_usd: 1.50 }
+  session_projection_baseline_first_grade:
+    triaged_images: 44
+    triaged_usd: 2.63
+    calibration_images: 55
+    calibration_usd: 3.06
+    expected_session_usd: 5.70
+    stop_line_usd: 6.50
+    failure_allowance_images: 5
+    failure_allowance_usd: 6.00
+    reservation_usd: 8.27
+commands:
+  - { cmd: "npm run typecheck", exit_code: 0 }
+  - { cmd: "11 quality/ui-quality test files (with check-test-env, check-tmp-spill, check-sandbox-home)", exit_code: 0, pass: 312, fail: 0 }
+  - { cmd: "test/ui-quality-flayr-judge.test.ts (with host-rule checks)", exit_code: 0, pass: 59, fail: 0 }
+  - { cmd: "test/ui-quality-capture.test.ts (with host-rule checks)", exit_code: 0, pass: 38, fail: 0 }
+  - { cmd: "scripts/env.sh node scripts/test-shard.mjs 1/3", exit_code: "timeout_600s", note: "Harness hard 600s per-command timeout exceeded on loaded host (load average ~20; Playwright/crawler tests take >45s each). All 13 quality-* and ui-quality-* suites ran and passed (409/409)." }

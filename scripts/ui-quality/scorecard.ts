@@ -527,7 +527,25 @@ export function readReferenceSession(path: string): string {
   return doc.session_id;
 }
 
-export interface GradedSession { dir: string; session_id: string; set_reports: string[]; reports: string[]; recal: CalibrationResult }
+export const NOT_ASKED_LABEL = 'not asked (decision 32)';
+
+export interface SessionTriageNotAsked { criterion: string; reason: string }
+export interface SessionTriageEntry {
+  view: string;
+  page_state: string;
+  persona: string;
+  size: string;
+  asked: string[];
+  not_asked: SessionTriageNotAsked[];
+}
+export interface GradedSession {
+  dir: string;
+  session_id: string;
+  set_reports: string[];
+  reports: string[];
+  recal: CalibrationResult;
+  triage?: { judged: SessionTriageEntry[] };
+}
 
 /**
  * [calibration-run review round 2, findings A, B, F; recalibration check] The session.json and recal.json of a folder
@@ -604,7 +622,25 @@ export function readGradedSession(dir: string, settings: JudgeSettings, referenc
   // [planner ruling, C10 amended] The re-judged set must still meet usable_if.
   if (!recal.bar_holds) throw new InputError(rfile, 'records that usable_if no longer holds on the re-judged calibration set: the session judges like a model this plan would not choose');
   const header: CalibrationResult = { session: recal.session, bar_holds: recal.bar_holds, status_changes: recal.status_changes, inside_tolerance: recal.inside_tolerance };
-  return { dir, session_id: doc.session_id, set_reports: setReports, reports: names, recal: header };
+  let triage: GradedSession['triage'];
+  if (isMap(doc.triage) && Array.isArray(doc.triage.judged)) {
+    const judged: SessionTriageEntry[] = [];
+    for (const raw of doc.triage.judged) {
+      if (!isMap(raw) || typeof raw.view !== 'string' || typeof raw.page_state !== 'string' || typeof raw.persona !== 'string' || typeof raw.size !== 'string') continue;
+      const asked = Array.isArray(raw.asked) ? raw.asked.filter((x): x is string => typeof x === 'string') : [];
+      const not_asked: SessionTriageNotAsked[] = [];
+      if (Array.isArray(raw.not_asked)) {
+        for (const na of raw.not_asked) {
+          if (isMap(na) && typeof na.criterion === 'string') {
+            not_asked.push({ criterion: na.criterion, reason: typeof na.reason === 'string' ? na.reason : NOT_ASKED_LABEL });
+          }
+        }
+      }
+      judged.push({ view: raw.view, page_state: raw.page_state, persona: raw.persona, size: raw.size, asked, not_asked });
+    }
+    triage = { judged };
+  }
+  return { dir, session_id: doc.session_id, set_reports: setReports, reports: names, recal: header, ...(triage ? { triage } : {}) };
 }
 
 /**
@@ -722,9 +758,9 @@ export function decideGate(
 
 // ------------------------------------------------------------------------------------------ cells
 
-/** One side of a cell: the image with the lowest median across scroll stops, or unscored. */
+/** One side of a cell: the image with the lowest median across scroll stops, unscored, or not-asked (decision 32). */
 export interface CellSide {
-  status: 'scored' | 'unscored';
+  status: 'scored' | 'unscored' | 'not-asked';
   median: number | null;
   range: [number, number] | null;
   stop: number | null;
@@ -732,6 +768,8 @@ export interface CellSide {
   image_sha256: string | null;
   /** Stops whose image this criterion left unscored, while another stop was scored. */
   unscored_stops: (number | null)[];
+  /** Set when status is 'not-asked': why the triage rule did not ask this criterion (decision 32). */
+  note?: string;
 }
 export type Direction = 'better' | 'worse' | 'none';
 export interface Cell {
@@ -876,6 +914,7 @@ export interface Scorecard {
     calibration_rejudge: CalibrationResult | null;
     cells: number;
     unscored_cells: number;
+    not_asked_cells: number;
     cells_with_an_unscored_stop: number;
     /** The findings file read (null for a baseline built with none) and its record count. */
     findings_file: { path: string | null; records: number };
@@ -959,7 +998,21 @@ export function buildScorecard(inp: ScorecardInputs): Scorecard {
     return hits.length ? hits.map((m) => ({ name: m.name, value: m.value })) : NOT_YET_MEASURED;
   };
 
+  const notAskedByView = new Map<string, { page_state: string; persona: string; criterion: string; size: string; reason: string }[]>();
+  const seenNotAsked = new Set<string>();
+  for (const sess of graded.sessions) {
+    for (const j of sess.triage?.judged ?? []) {
+      for (const na of j.not_asked) {
+        const k = cellKey(j.view, j.page_state, j.persona, na.criterion, 'light');
+        if (cur.has(k) || seenNotAsked.has(k)) continue;
+        seenNotAsked.add(k);
+        notAskedByView.set(j.view, [...(notAskedByView.get(j.view) ?? []), { page_state: j.page_state, persona: j.persona, criterion: na.criterion, size: j.size, reason: na.reason }]);
+      }
+    }
+  }
+
   let unscored = 0;
+  let notAsked = 0;
   let partlyUnscored = 0;
   const records: ViewRecord[] = entries.map((entry) => {
     const g = decideGate(entry, buildChecks, findings, budgets, thresholds);
@@ -977,6 +1030,21 @@ export function buildScorecard(inp: ScorecardInputs): Scorecard {
         page_state: pageState, persona, criterion, condition, baseline: baseSide, current: side,
         changed: cmp?.changed ?? null, direction: cmp?.direction ?? null,
         measured: (MEASURED_CRITERIA as readonly string[]).includes(criterion) ? measuredFor(view, pageState, side, condition) : null,
+      });
+    }
+    for (const na of notAskedByView.get(entry.id) ?? []) {
+      const k = cellKey(entry.id, na.page_state, na.persona, na.criterion, 'light');
+      const baseImages = base.get(k);
+      const baseSide = baseImages ? pickSide(baseImages) : null;
+      const side: CellSide = {
+        status: 'not-asked', median: null, range: null, stop: 0, size: na.size, image_sha256: null, unscored_stops: [],
+        note: na.reason || NOT_ASKED_LABEL,
+      };
+      notAsked++;
+      cells.push({
+        page_state: na.page_state, persona: na.persona, criterion: na.criterion, condition: 'light',
+        baseline: baseSide, current: side, changed: null, direction: null,
+        measured: (MEASURED_CRITERIA as readonly string[]).includes(na.criterion) ? measuredFor(entry.id, na.page_state, side, 'light') : null,
       });
     }
     cells.sort((a, b) => cellKey(entry.id, a.page_state, a.persona, a.criterion, a.condition).localeCompare(cellKey(entry.id, b.page_state, b.persona, b.criterion, b.condition)));
@@ -1028,6 +1096,7 @@ export function buildScorecard(inp: ScorecardInputs): Scorecard {
       calibration_rejudge: calibration,
       cells: records.reduce((n, v) => n + v.cells.length, 0),
       unscored_cells: unscored,
+      not_asked_cells: notAsked,
       cells_with_an_unscored_stop: partlyUnscored,
       findings_file: { path: inp.findings === undefined ? null : shown(inp.findings), records: findings.length },
       draft_reports: {
@@ -1076,6 +1145,7 @@ const list = (xs: readonly string[], none = 'none recorded'): string => (xs.leng
 
 function sideText(s: CellSide | null, what: string): string {
   if (s === null) return `no ${what}`;
+  if (s.status === 'not-asked') return s.note ?? NOT_ASKED_LABEL;
   if (s.status === 'unscored') return 'unscored';
   const r = s.range as [number, number];
   const extra = s.unscored_stops.length ? `; stop ${s.unscored_stops.map((x) => x ?? 'n/a').join(', ')} unscored` : '';
@@ -1085,6 +1155,7 @@ function sideText(s: CellSide | null, what: string): string {
 /** A paired value, or why there is none: no baseline cell, or a pair with one side unscored. */
 function pairText(c: Cell, value: string | null): string {
   if (value !== null) return value;
+  if (c.current.status === 'not-asked' || c.baseline?.status === 'not-asked') return NOT_ASKED_LABEL;
   return c.baseline === null ? 'no pair' : 'unscored on one side';
 }
 
@@ -1132,6 +1203,7 @@ export function renderMarkdown(sc: Scorecard): string {
     `| Calibration re-judge | ${h.calibration_rejudge === null ? 'not re-judged in this session' : `${h.calibration_rejudge.inside_tolerance ? 'inside tolerance' : 'outside tolerance'}; bar ${h.calibration_rejudge.bar_holds ? 'holds' : 'does not hold'}; status changes ${h.calibration_rejudge.status_changes} (session ${code(h.calibration_rejudge.session)})`} |`,
     `| Cells | ${h.cells} |`,
     `| Unscored cells | ${h.unscored_cells} unscored; ${h.cells_with_an_unscored_stop} more with an unscored stop |`,
+    ...(h.not_asked_cells > 0 ? [`| Not asked cells | ${h.not_asked_cells} (${NOT_ASKED_LABEL}) |`] : []),
     `| Findings file | ${h.findings_file.path === null ? 'none given (baseline); no finding can hold a gate' : `${code(h.findings_file.path)}, ${h.findings_file.records} records`} |`,
     `| Draft judge reports | ${h.draft_reports.no_counted_findings} without counted_findings; ${h.draft_reports.null_stop} with no scroll stop; ${h.draft_reports.null_build_sha} with no build SHA |`,
     `| Upstream changes | ${h.upstream_changes.length} (${NOT_THIS_EPIC}; listed below) |`,

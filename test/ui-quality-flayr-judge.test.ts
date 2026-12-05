@@ -15,20 +15,21 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { EXIT, Refusal } from '../scripts/ui-quality/instance.ts';
 import {
-  allTiles, captureOf, checkGate, checkRunEligibility, checkRuns, CLERK_DEV_HOST_RE, CLERK_TEST_EMAIL_RE, dryRow, flayrRubricText, gateFigures, makeTileList,
-  FLAYR_STORY, main as tilesMain, plannedTiles, PREVIEW_ENV_RE, readOverlay, readTileList, renderDry, routePath, rubricCriteria, tileStops, tilesOf, type TileList,
+  allTiles, captureOf, checkCommittedOverlay, checkGate, checkRunEligibility, checkRuns, CLERK_DEV_HOST_RE, CLERK_TEST_EMAIL_RE, dryRow, flayrRubricText, flayrRubricTextFor, folderHashes, gateFigures, makeTileList,
+  FLAYR_STORY, main as tilesMain, plannedTiles, PREVIEW_ENV_RE, readOverlay, readPublicTargets, readTileList, renderDry, routePath, rubricCriteria, tileStops, tilesOf, verifyTiles, walkRubricTextFor, type TileList,
 } from '../scripts/ui-quality/flayr-tiles.ts';
 import {
-  droppedStrips, EXIT_RECAL, EXIT_RESERVATION, flayrFindingId, main as flayrMain, makeGate, optionRows, project, rates, renderReport, selectTiles, tileFindings, writeReport, type FlayrDeps,
+  CALIBRATION_SET_RATE_USD, droppedStrips, EXIT_RECAL, EXIT_RESERVATION, flayrFindingId, main as flayrMain, makeGate, optionRows, project, projectTriage, rates, renderReport, renderTriageProjection, selectTiles, SIZE_RATES_USD, STORY_STOP_LINES_USD, tileFindings, writeReport, type FlayrDeps,
 } from '../scripts/ui-quality/flayr-judge.ts';
 import {
-  EXIT_DRIFT, failureStopReason, oneRunCheck, parseJudgeArgs, procStart, reservationStopReason, settleDeadSession, spendStopReason, tileCells, tileDriftCheck, tileJobs,
+  buildJudgedFile, EXIT_DRIFT, failureStopReason, oneRunCheck, parseJudgeArgs, procStart, reservationStopReason, settleDeadSession, spendStopReason, tileCells, tileDriftCheck, tileJobs, writeJudgedFiles,
 } from '../scripts/ui-quality/judge-session.ts';
 import { LedgerError, ONE_RUN_STORIES, readHost, readLimits, reserve, settle, settleSplit } from '../scripts/ui-quality/ledger.ts';
 import { parseSmokeArgs } from '../scripts/ui-quality/simman-smoke.ts';
 import { recalMain, RECAL_EXIT } from '../scripts/ui-quality/calibration-table.ts';
-import { InputError, readGradedSession, readJudgeSettings, REFERENCE_REL } from '../scripts/ui-quality/scorecard.ts';
+import { buildScorecard, InputError, readGradedSession, readJudgeSettings, REFERENCE_REL, renderMarkdown } from '../scripts/ui-quality/scorecard.ts';
 import { readYaml } from '../scripts/ui-quality/manifest.ts';
+import { readOverlayTriageOptions, readTriageConfig, triageCrawl, writeTriageFile } from '../src/quality/triage.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TSX = pathToFileURL(join(REPO, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
@@ -694,11 +695,15 @@ describe('flayr-judge-once: tiling (decision 31)', () => {
 // ------------------------------------------------------------------------------------------ the overlay
 
 describe('flayr-judge-once: the rubric overlay', () => {
-  test('the committed draft overlay: a persona per member, rubric criteria only, cleanliness on tile 0 only, no touch-comfort, min_last_fraction 0.25', () => {
+  test('the committed confirmed overlay: a persona per member, rubric criteria only, cleanliness on tile 0 only, readability flagged_only, no touch-comfort, min_last_fraction 0.25', () => {
     const rubric = join(REPO, 'scenarios', 'ui-quality', 'rubric.yaml');
     const criteria = rubricCriteria(rubric);
     const o = readOverlay(join(REPO, 'scenarios', 'ui-quality', 'flayr-rubric-overlay.yaml'), criteria);
-    assert.equal(o.status, 'draft');
+    assert.equal(o.status, 'confirmed');
+    assert.equal(o.confirmed_by, 'ui-designer');
+    assert.deepEqual(o.flagged_only, ['readability']);
+    assert.equal(o.cleanliness_on_flagged_later_tiles, false);
+    assert.ok(o.cleanliness_later_tiles_note && o.cleanliness_later_tiles_note.length > 20);
     assert.deepEqual(Object.keys(o.personas).sort(), ['desktop', 'mobile', 'tablet']);
     for (const [m, p] of Object.entries(o.personas)) assert.equal(p.size, m);
     for (const row of Object.values(o.applicability)) for (const c of row) assert.ok(criteria.includes(c), c);
@@ -1886,5 +1891,360 @@ describe('ledger-reservation-rule: tile mode, the self-stop and its resume, the 
       assert.match(r.stderr, old);
     }
     nothingHappened(calls, 0);
+  });
+});
+
+
+// ------------------------------------------------------------------------------------------ triage-and-judge (AC5 - AC13)
+
+describe('triage-and-judge [AC5-AC13]: triage tiler, 3-class eligibility, per-tile criteria, Q3, walk triage + scorecard, overlays, projection, SEC', () => {
+  beforeEach(() => newLedger());
+
+  test('[AC5] tiler with --triage cuts only listed tiles, re-derives via verifyTiles, and leaves run folders unchanged', () => {
+    const laneRuns = makeLane();
+    const runDir = makeRun('desktop', 40, 30, [
+      { id: 's1', route: '/feed?tab=all', h: 90 }, // 3 tiles: 0, 1, 2
+      { id: 's2', route: '/feed?tab=dup', h: 30 },
+      { id: 's3', route: '/broken', h: null },
+    ], () => {}, laneRuns);
+    // Write a findings.json flagging s1 on tile 2 only (skipping tile 1)
+    const g = JSON.parse(readFileSync(join(runDir, 'graph.json'), 'utf8'));
+    writeFileSync(join(runDir, 'findings.json'), JSON.stringify({
+      schema: 1,
+      kind: 'ariadne-quality-findings',
+      rules_version: '1.0.0',
+      run: g.snapshot.id,
+      target: 'flayr',
+      member: { name: 'desktop', width: 40, height: 30 },
+      signed_in: true,
+      facts: 'stored',
+      findings: [{
+        id: 'q-000000000001',
+        state: 's1',
+        path: '/feed',
+        check: 'overlap',
+        class: 'judge-confirms',
+        severity: 'major',
+        boxes: [{ x: 2, y: 65, width: 10, height: 10 }],
+        tiles: [2],
+        controls: [],
+        evidence: 'overlap on tile 2',
+      }],
+      undecided: {},
+      excluded: [],
+    }, null, 2));
+
+    const beforeHashes = folderHashes(runDir);
+    const triDir = join(SCRATCH, `tri-${randomBytes(4).toString('hex')}`);
+    mkdirSync(triDir, { recursive: true });
+    const cfg = readTriageConfig(REPO);
+    const ovOpts = readOverlayTriageOptions(join(REPO, 'scenarios', 'ui-quality', 'flayr-rubric-overlay.yaml'));
+    const { text: triText } = triageCrawl([runDir], { config: cfg, ...ovOpts });
+    const triPath = writeTriageFile(triDir, triText);
+
+    const outDir = join(SCRATCH, `tiles-tri-${randomBytes(4).toString('hex')}`);
+    const { list, file } = makeTileList({
+      runs: [runDir],
+      minLast: 0.25,
+      out: outDir,
+      root: SCRATCH,
+      triage: triPath,
+    }, tileDeps(join(outDir, 'tmp')));
+
+    // s1 should cut ONLY tile 0 and tile 2 (never tile 1), and s1 tile 2 asks only readability
+    const s1Tiles = list.tiles.filter((t) => t.state_id === 's1');
+    assert.deepEqual(s1Tiles.map((t) => t.tile_index), [0, 2]);
+    assert.deepEqual(s1Tiles[1]!.asked, ['readability']);
+    assert.equal(s1Tiles[0]!.route, '/feed', 'query string stripped from tile-list route');
+
+    // Run folder completely untouched
+    assert.deepEqual(folderHashes(runDir), beforeHashes);
+
+    // verifyTiles re-derives each tile and passes, then refuses a tampered tile
+    const { abs } = readTileList(file);
+    const runs = checkRuns([runDir]);
+    assert.ok(verifyTiles(list, abs, runs, tileDeps(join(outDir, 'tmp'))).image_tool);
+    const firstTileFile = abs.get(list.tiles[0]!.id)!;
+    writeFileSync(firstTileFile, Buffer.concat([readFileSync(firstTileFile), Buffer.from([0])]));
+    assert.throws(() => verifyTiles(list, abs, runs, tileDeps(join(outDir, 'tmp'))), /tile-changed/i);
+  });
+
+  test('[AC6 SEC] eligibility accepts class (b) ariadne-ui and class (c) signed-out and refuses each missing field', () => {
+    const seedId = readFileSync(join(REPO, 'scenarios', 'ui-quality', 'seed.id'), 'utf8').trim();
+    const makeAriadneRun = (overGraph: Record<string, unknown> = {}, overInst: Record<string, unknown> | null = {}) => {
+      const dir = makeRun('desktop', 40, 30, [{ id: 'a1', route: '/runs', h: 30 }], (s) => {
+        s.target = 'ariadne-ui';
+        s.startUrl = 'http://127.0.0.1:4173/runs';
+        delete s.pin;
+        delete s.signIn;
+        delete s.clerk;
+        Object.assign(s, overGraph);
+      });
+      if (overInst !== null) {
+        writeFileSync(join(dir, 'instance.json'), JSON.stringify({
+          schema: 1,
+          data: 'fixture',
+          mode: 'look',
+          build_sha: 'a'.repeat(40),
+          seed_id: seedId,
+          content_sha256: 'b'.repeat(64),
+          ...overInst,
+        }));
+      }
+      return dir;
+    };
+
+    // Valid class (b)
+    const okB = checkRunEligibility(makeAriadneRun(), { repoRoot: REPO });
+    assert.equal(okB.eligibility, 'ariadne-ui');
+    assert.equal(okB.instance?.data, 'fixture');
+
+    // Refusals for class (b)
+    assert.throws(() => checkRunEligibility(makeAriadneRun({ startUrl: 'https://ariadne.example.com/runs' }), { repoRoot: REPO }), /\[not-loopback\]/);
+    assert.throws(() => checkRunEligibility(makeAriadneRun({}, null), { repoRoot: REPO }), /\[no-instance-record\]/);
+    assert.throws(() => checkRunEligibility(makeAriadneRun({}, { data: 'real' }), { repoRoot: REPO }), /\[instance-not-fixture\]/);
+    assert.throws(() => checkRunEligibility(makeAriadneRun({}, { seed_id: '0'.repeat(64) }), { repoRoot: REPO }), /\[instance-seed-mismatch\]/);
+    assert.throws(() => checkRunEligibility(makeAriadneRun({}, { content_sha256: 'not-hex' }), { repoRoot: REPO }), /\[bad-instance-record\]/);
+
+    // Class (c) signed-out public target
+    const pubFile = join(BASE, `public-targets-${randomBytes(4).toString('hex')}.yaml`);
+    writeFileSync(pubFile, [
+      'schema: 1',
+      'targets:',
+      '  - target: docs-demo',
+      '    origin: https://docs.demo.example',
+      '    approved_by: Mathew Dostal',
+      '    approved_at: "2026-12-05"',
+      '    wording: "Approved signed-out public docs crawl."',
+      '',
+    ].join('\n'));
+    assert.equal(readPublicTargets(pubFile).length, 1);
+
+    const makePublicRun = (overGraph: Record<string, unknown> = {}) => makeRun('desktop', 40, 30, [{ id: 'p1', route: '/', h: 30 }], (s) => {
+      s.target = 'docs-demo';
+      s.startUrl = 'https://docs.demo.example/';
+      delete s.pin;
+      delete s.signIn;
+      delete s.clerk;
+      Object.assign(s, overGraph);
+    });
+
+    const okC = checkRunEligibility(makePublicRun(), { publicTargetsFile: pubFile });
+    assert.equal(okC.eligibility, 'signed-out');
+    assert.equal(okC.public_target?.target, 'docs-demo');
+
+    // Refusals for class (c)
+    assert.throws(() => checkRunEligibility(makePublicRun({ signIn: { email: 'a@b.com' } }), { publicTargetsFile: pubFile }), /\[public-signed-in\]/);
+    assert.throws(() => checkRunEligibility(makePublicRun({ target: 'unlisted-site' }), { publicTargetsFile: pubFile }), /\[not-public-target\]/);
+    assert.throws(() => checkRunEligibility(makePublicRun({ startUrl: 'https://other.example/' }), { publicTargetsFile: pubFile }), /\[not-on-approved-origin\]/);
+
+    const badPubFile = join(BASE, `bad-pub-${randomBytes(4).toString('hex')}.yaml`);
+    writeFileSync(badPubFile, [
+      'schema: 1',
+      'targets:',
+      '  - target: docs-demo',
+      '    origin: https://docs.demo.example',
+      '    approved_by: Mathew Dostal',
+      '    approved_at: "2026-12-05"',
+      '',
+    ].join('\n'));
+    assert.throws(() => readPublicTargets(badPubFile), /wording/i);
+  });
+
+  test('[AC7, AC8, AC12, AC13] tile session asks exact per-tile criteria, writes Q3 judged.json without touching other run files, refuses unlisted criteria, and never touches docs/ui-quality/findings.json', async () => {
+    // 1. Per-tile rubric narrowing + refusal of unlisted criteria
+    const ov = readOverlay(join(REPO, 'scenarios', 'ui-quality', 'flayr-rubric-overlay.yaml'), rubricCriteria(join(REPO, 'scenarios', 'ui-quality', 'rubric.yaml')));
+    const narrow0 = JSON.parse(flayrRubricTextFor(join(REPO, 'scenarios', 'ui-quality', 'rubric.yaml'), ov, 'desktop', ['hierarchy-density', 'cleanliness'], 0, [])) as any;
+    assert.deepEqual(narrow0.applicability.flayr['signed-in']['flayr-desktop-creator'], ['hierarchy-density', 'cleanliness']);
+    const narrow1 = JSON.parse(flayrRubricTextFor(join(REPO, 'scenarios', 'ui-quality', 'rubric.yaml'), ov, 'desktop', ['readability'], 1, ['overlap'])) as any;
+    assert.deepEqual(narrow1.applicability.flayr['signed-in']['flayr-desktop-creator'], ['readability']);
+    assert.throws(
+      () => flayrRubricTextFor(join(REPO, 'scenarios', 'ui-quality', 'rubric.yaml'), ov, 'desktop', ['touch-comfort'], 0, []),
+      /not allowed|overlay|criterion/i,
+    );
+
+    // 2. Non-flayr tile story label (e2e-self-grade) parses without --gate
+    const parsedSelf = parseJudgeArgs(tileArgs({ '--story': 'e2e-self-grade', '--gate': null }));
+    assert.equal(parsedSelf.story, 'e2e-self-grade');
+    assert.equal(parsedSelf.gate, null);
+
+    // 3. Full fake-provider tile session writes Q3 judged.json and leaves every other run file unchanged
+    const findingsPath = join(R, 'docs', 'ui-quality', 'findings.json');
+    const findingsBefore = existsSync(findingsPath) ? readFileSync(findingsPath, 'utf8') : null;
+    const { list: l0 } = readTileList(LIST);
+    const runDirs = l0.runs.map((x) => x.dir);
+    const runHashesBefore = new Map(runDirs.map((d) => [d, folderHashes(d).filter((h) => !h.endsWith(' judged.json'))]));
+
+    setControl({ scores: CAUGHT });
+    const { r, dir: sessDir } = await session(tileArgs({ '--session': 'q3-check' }));
+    assert.equal(r.status, EXIT.ok, r.stderr);
+
+    // Every member run folder now has judged.json (Q3), and no other file in the run folder changed
+    for (const rd of runDirs) {
+      const jp = join(rd, 'judged.json');
+      assert.ok(existsSync(jp), `expected Q3 judged.json in ${rd}`);
+      const judged = JSON.parse(readFileSync(jp, 'utf8')) as Record<string, any>;
+      assert.equal(judged.schema, 1);
+      assert.equal(judged.kind, 'ariadne-judged-states');
+      assert.ok(Array.isArray(judged.states) && judged.states.length > 0);
+      assert.ok(Array.isArray(judged.not_judged));
+      assert.ok(Array.isArray(judged.criteria_not_judged));
+      const notJudgedCrit = new Map(judged.criteria_not_judged.map((c: any) => [c.criterion, c.reason]));
+      assert.match(String(notJudgedCrit.get('touch-comfort')), /touch/i);
+      assert.ok(notJudgedCrit.has('clarity'));
+      assert.ok(notJudgedCrit.has('feedback-recovery'));
+      assert.equal(judged.story, FLAYR_STORY);
+      assert.ok(typeof judged.spend_usd === 'number');
+      assert.ok(judged.images > 0);
+      // No other run-folder file changed
+      const afterOther = folderHashes(rd).filter((h) => !h.endsWith(' judged.json'));
+      assert.deepEqual(afterOther, runHashesBefore.get(rd));
+      // Clean up judged.json so later tests see original run folder state
+      rmSync(jp);
+    }
+
+    // [AC13 SEC] docs/ui-quality/findings.json untouched & scorecard.ts refuses tiles session
+    assert.equal(existsSync(findingsPath) ? readFileSync(findingsPath, 'utf8') : null, findingsBefore);
+    assert.throws(() => readGradedSession(sessDir, readJudgeSettings(SETTINGS)), (e: Error) => e instanceof InputError);
+
+    // [AC8, AC12 SEC] buildJudgedFile refuses secret text (sign-in address / email) before writing
+    const firstRun = checkRuns([runDirs[0]!])[0]!;
+    const badReport = new Map<string, Record<string, unknown>>([
+      [`tile-${l0.tiles[0]!.id}.json`, {
+        cells: [{ criterion: 'cleanliness', median: 4, range: [4, 4], status: 'scored' }],
+        findings: [{ ask: 1, criterion: 'cleanliness', severity: 'minor', region: 'top', text: `leaked ${firstRun.sign_in_address}` }],
+        counted_findings: [{ criterion: 'cleanliness', severity: 'minor', asks: [1] }],
+      }],
+    ]);
+    assert.throws(() => buildJudgedFile({
+      run: firstRun,
+      runRecord: l0.runs[0]!,
+      tiles: l0.tiles,
+      unjudged: l0.unjudged,
+      overlay: readOverlay(OVERLAY, rubricCriteria(RUBRIC)),
+      rubricCriteria: rubricCriteria(RUBRIC),
+      sessionId: 'sec-s',
+      story: FLAYR_STORY,
+      provider: 'google',
+      model: 'gemini-4-hydrogen',
+      reportedModel: 'gemini-4-hydrogen',
+      settingsSha256: 'a'.repeat(64),
+      overlaySha256: 'b'.repeat(64),
+      simmanSha: 'c'.repeat(40),
+      judgedAt: '2026-12-05T00:00:00Z',
+      spendUsd: 0.05,
+      reportsByName: badReport,
+    }), /sec-refused|sign-in|email/i);
+  });
+
+  test('[AC9] walk-mode triage narrows rubric per image and parses --triage in walk mode', () => {
+    const rubric = join(REPO, 'scenarios', 'ui-quality', 'rubric.yaml');
+    const narrowed = JSON.parse(walkRubricTextFor(rubric, 'app-graph', 'loaded', 'desktop-operator', ['hierarchy-density', 'cleanliness'])) as any;
+    assert.deepEqual(narrowed.applicability['app-graph'].loaded['desktop-operator'], ['hierarchy-density', 'cleanliness']);
+    assert.throws(
+      () => walkRubricTextFor(rubric, 'app-graph', 'loaded', 'desktop-operator', ['unknown-criterion']),
+      /unknown|criterion/i,
+    );
+    const triPath = join(SCRATCH, `walk-tri-${randomBytes(4).toString('hex')}.json`);
+    writeFileSync(triPath, '{}');
+    const p = parseJudgeArgs([
+      '--index', LIST, '--triage', triPath, '--personas', `${PERSONA_D},${PERSONA_P}`, '--set', SET,
+      '--simman', WT, '--rubric', RUBRIC, '--provider', 'google', '--key-ref', 'k',
+      '--story', 'baseline-first-grade', '--session', 'walk-tri', '--out', OUT,
+    ]);
+    assert.equal(p.mode, 'walk');
+    assert.equal(p.triage, triPath);
+  });
+
+  test('[AC10] all three committed overlays are confirmed by ui-designer and draft overlays are refused', () => {
+    const rubric = join(REPO, 'scenarios', 'ui-quality', 'rubric.yaml');
+    const criteria = rubricCriteria(rubric);
+    for (const rel of [
+      'scenarios/ui-quality/flayr-rubric-overlay.yaml',
+      'scenarios/ui-quality/overlays/ariadne-ui.yaml',
+      'scenarios/ui-quality/overlays/public-template.yaml',
+    ]) {
+      const overlay = readOverlay(join(REPO, rel), criteria);
+      assert.equal(overlay.status, 'confirmed', rel);
+      assert.equal(overlay.confirmed_by, 'ui-designer', rel);
+      assert.deepEqual(overlay.flagged_only, ['readability'], rel);
+      assert.equal(overlay.cleanliness_on_flagged_later_tiles, false, rel);
+      assert.ok(overlay.cleanliness_later_tiles_note && overlay.cleanliness_later_tiles_note.length > 20, rel);
+    }
+    const selfOv = readOverlay(join(REPO, 'scenarios', 'ui-quality', 'overlays', 'ariadne-ui.yaml'), criteria);
+    assert.equal(selfOv.personas.desktop?.id, 'desktop-operator');
+    assert.equal(selfOv.personas.phone?.id, 'phone-check-in');
+    assert.deepEqual(selfOv.personas.desktop?.tasks, {});
+    assert.deepEqual(selfOv.personas.phone?.tasks, {});
+    assert.equal(selfOv.not_judged_members.tablet, 'no calibrated persona at tablet');
+
+    // Draft overlay is refused at session start
+    const draftPath = join(BASE, `draft-ov-${randomBytes(4).toString('hex')}.yaml`);
+    writeFileSync(draftPath, OVERLAY_TEXT('draft'));
+    assert.throws(() => checkCommittedOverlay(R, draftPath, criteria), /overlay-not-committed/i);
+    const committedDraft = join(R, 'scenarios', 'ui-quality', `draft-${randomBytes(4).toString('hex')}.yaml`);
+    writeFileSync(committedDraft, OVERLAY_TEXT('draft'));
+    commit('draft overlay');
+    assert.throws(() => checkCommittedOverlay(R, committedDraft, criteria), /draft|confirmed/i);
+  });
+
+  test('[AC11] flayr-judge.ts project --triage --story computes size rates, calibration set, reservation, failure allowance, and decision 32 stop lines without any call', async () => {
+    const triFile = join(SCRATCH, `proj-tri-${randomBytes(4).toString('hex')}.json`);
+    writeFileSync(triFile, JSON.stringify({
+      schema: 1,
+      kind: 'ariadne-triage',
+      form: 'capture-index',
+      rule: { r: 0.1, min: 2, seed_sha256: 'a'.repeat(64) },
+      members: [
+        {
+          run: 'b1',
+          target: 'ariadne-ui',
+          member: { name: 'desktop', width: 1440, height: 900 },
+          findings_sha256: 'b'.repeat(64),
+          judged: Array.from({ length: 22 }, (_, i) => ({
+            view: `v${i}`, page_state: 'loaded', reason: 'representative', flags: [], image_sha256: 'c'.repeat(64),
+            tiles: [{ index: 0, asked: ['hierarchy-density', 'cleanliness'] }],
+          })),
+          not_judged: [],
+        },
+        {
+          run: 'b1',
+          target: 'ariadne-ui',
+          member: { name: 'phone', width: 390, height: 844 },
+          findings_sha256: 'b'.repeat(64),
+          judged: Array.from({ length: 22 }, (_, i) => ({
+            view: `v${i}`, page_state: 'loaded', reason: 'representative', flags: [], image_sha256: 'c'.repeat(64),
+            tiles: [{ index: 0, asked: ['hierarchy-density', 'cleanliness'] }],
+          })),
+          not_judged: [],
+        },
+      ],
+    }, null, 2));
+
+    assert.equal(SIZE_RATES_USD.desktop, 0.0515);
+    assert.equal(SIZE_RATES_USD.phone, 0.0682);
+    assert.equal(SIZE_RATES_USD.tablet, 0.0682);
+    assert.equal(CALIBRATION_SET_RATE_USD, 0.055717);
+    assert.equal(STORY_STOP_LINES_USD['baseline-first-grade'], 6.5);
+    assert.equal(STORY_STOP_LINES_USD['flayr-full'], 35.0);
+
+    const lines: string[] = [];
+    const beforeLines = readFileSync(LEDGER, 'utf8');
+    const code = await flayrMain(['project', '--triage', triFile, '--story', 'baseline-first-grade'], fdeps(LEDGER, lines));
+    assert.equal(code, EXIT.ok, lines.join('\n'));
+    const out = lines.join('\n');
+    assert.match(out, /desktop \(1440x900\) \| 1440x900 \| 22 \| 0 \| 22 \| USD 0\.0515 \| USD 1\.13/);
+    assert.match(out, /phone \(390x844\) \| 390x844 \| 22 \| 0 \| 22 \| USD 0\.0682 \| USD 1\.50/);
+    assert.match(out, /7 images x USD 0\.055717 = USD 0\.39/);
+    assert.match(out, /decision 32 stop line USD 6\.50: within stop line/);
+    // Exact 55-image calibration projection matching baseline-first-grade
+    const triObj = JSON.parse(readFileSync(triFile, 'utf8'));
+    const r55 = rates(readJudgeSettings(join(REPO, 'scenarios', 'ui-quality', 'judge-settings.yaml')), readLimits(REPO), 55);
+    const tp55 = projectTriage(triObj, '0'.repeat(64), 'baseline-first-grade', 5, r55, 11.476928, readLimits(REPO));
+    const out55 = renderTriageProjection(tp55);
+    assert.match(out55, /55 images x USD 0\.055717 = USD 3\.06/);
+    assert.match(out55, /projected session \(expected\):USD 5\.70 \(decision 32 stop line USD 6\.50: within stop line\)/);
+    assert.match(out55, /reservation \(images x 1\.5 x measured\): USD 8\.27/);
+    assert.equal(readFileSync(LEDGER, 'utf8'), beforeLines, 'project writes no ledger line');
   });
 });

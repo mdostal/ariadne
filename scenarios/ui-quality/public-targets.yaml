@@ -1,0 +1,12 @@
+# Approved signed-out public targets for tile judging (planner decision 32, story triage-and-judge).
+# Eligibility class (c) in scripts/ui-quality/flayr-tiles.ts accepts a signed-out run only when its target
+# and origin appear here with the owner's approval. Empty until e2e-public-sample adds owner-approved sites.
+#
+# Entry schema (exact keys):
+#   - target: <slug, lower-case letters, digits and hyphens; never flayr or ariadne-ui>
+#     origin: "https://<host>"
+#     approved_by: "<owner>"
+#     approved_at: "<ISO 8601 date>"
+#     wording: "<verbatim owner approval to send screenshots of public pages to the hosted judge>"
+schema: 1
+targets: []

@@ -1051,6 +1051,50 @@ describe('a scorecard built from the fixtures', () => {
     assert.throws(() => parseArgs(['--kind', 'final', '--build', B, '--current', '/x', '--ledger', '/x']), /unknown option --ledger/);
   });
 
+  test('[triage-and-judge AC9] triaged walk session marks omitted criteria as "not asked (decision 32)" distinct from unscored', () => {
+    const tri = tmp('triaged-walk');
+    for (const f of readdirSync(FX('c4/current'))) {
+      copyFileSync(join(FX('c4/current'), f), join(tri, f));
+    }
+    // Add triage.judged to session.json: flows-table/loaded/phone asked hierarchy-density (scored) and cleanliness (unscored), NOT readability
+    const sPath = join(tri, 'session.json');
+    const rec = JSON.parse(readFileSync(sPath, 'utf8'));
+    rec.triage = {
+      file_sha256: 'a'.repeat(64),
+      judged: [
+        {
+          size: 'phone',
+          persona: 'phone-check-in',
+          view: 'flows-table',
+          page_state: 'loaded',
+          asked: ['hierarchy-density', 'cleanliness'],
+          not_asked: [{ criterion: 'readability', reason: 'not asked (decision 32)' }],
+        },
+      ],
+    };
+    writeFileSync(sPath, JSON.stringify(rec));
+    // Mark cleanliness unscored on flows-table so both "unscored" and "not-asked" appear side by side
+    for (const f of readdirSync(tri).filter((x) => x.startsWith('judge-'))) {
+      const rep = JSON.parse(readFileSync(join(tri, f), 'utf8'));
+      if (rep.view === 'flows-table') {
+        const hd = rep.cells.find((c: any) => c.criterion === 'hierarchy-density');
+        if (hd) Object.assign(hd, { scores: [null, null, null, null, null], median: null, range: null, valid_asks: 0, status: 'unscored' });
+        rep.cells = rep.cells.filter((c: any) => c.criterion !== 'readability');
+        writeFileSync(join(tri, f), JSON.stringify(rep));
+      }
+    }
+    reseal(tri);
+    const sc = buildScorecard(inputs({ current: [tri] }));
+    assert.ok((sc.header.not_asked_cells ?? 0) >= 1, 'not_asked_cells should be counted');
+    const notAskedCell = cellOf(sc, 'flows-table', 'readability');
+    const unscoredCell = cellOf(sc, 'flows-table', 'hierarchy-density');
+    assert.equal(notAskedCell?.current.status, 'not-asked');
+    assert.equal(unscoredCell?.current.status, 'unscored');
+    const md = renderMarkdown(sc);
+    assert.match(md, /not asked \(decision 32\)/);
+    assert.match(md, /| cleanliness .*| unscored |/);
+  });
+
   test('AC13 the test wrote only below /pantheon; nothing under docs/ changed and the ledger gained no line', () => {
     assert.ok(tmpdir().startsWith('/pantheon/'), `TMPDIR is ${tmpdir()}`);
     for (const d of made) assert.ok(d.startsWith('/pantheon/'), d);

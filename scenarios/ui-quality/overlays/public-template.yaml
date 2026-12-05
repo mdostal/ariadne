@@ -1,0 +1,42 @@
+# Template rubric overlay for signed-out public sample sites (story triage-and-judge, planner decision 32).
+# e2e-public-sample copies this template per owner-approved site, fills in target/view and persona wording,
+# and has the ui-designer confirm each copy before judging. Tasks stay empty (findability not asked);
+# touch-comfort is left out (not calibrated on touch images); readability on flagged tiles only.
+schema: 1
+status: confirmed
+confirmed_by: ui-designer
+confirmed_at: "2026-12-05"
+target: public-template
+view: public-site
+page_state: signed-out
+tiling: { cap_per_state: 3, min_last_fraction: 0.25 }
+stops_first: [cleanliness]
+flagged_only: [readability]
+cleanliness_on_flagged_later_tiles: false
+cleanliness_later_tiles_note: "Inspected all 8 flagged later tiles locally from flayr-trial-{desktop-20261205T015150Z (7 tiles), tablet-20261205T022154Z (1 tile), mobile-20261205T031205Z (0 tiles)}. 6/8 tiles slice interactive controls directly across the top or bottom tile seam (e.g. 4-6 buttons/links at y=1800 on /help/features/post-studio and /help/features/scheduling, 11 controls at y=2700 on /help/features/getting-started, and three 276px cards at y=2048 on tablet /brand), and the remaining 2 bottom-aligned tiles (/help/features/brand-intelligence y=1640, /help/features/analytics y=1726) cut across multi-color card imagery at row 0 (26 unique colors). Keeping cleanliness_on_flagged_later_tiles: false avoids false-positive cleanliness failures on cut-row seams (decision 31 ruling 3)."
+personas:
+  desktop:
+    schema: 1
+    id: public-desktop-visitor
+    who: "A visitor evaluating a public web product at a desk"
+    knowledge: first-visit
+    goal: "Understand what the product offers, compare options, and read its public pages comfortably."
+    tasks: {}
+    size: desktop
+    device: "1440x900"
+    point_of_view: "You are visiting the public site on a desktop screen with a mouse; you scan each screen for clarity, structure, and visual quality."
+    storage_state: null
+  mobile:
+    schema: 1
+    id: public-mobile-visitor
+    who: "A visitor browsing a public web product on a phone"
+    knowledge: first-visit
+    goal: "Understand what the product offers and read its public pages on a narrow screen."
+    tasks: {}
+    size: mobile
+    device: "390x844,touch"
+    point_of_view: "You are visiting the public site one-handed on a phone."
+    storage_state: null
+applicability:
+  public-desktop-visitor: [hierarchy-density, cleanliness, readability]
+  public-mobile-visitor: [hierarchy-density, cleanliness, readability]

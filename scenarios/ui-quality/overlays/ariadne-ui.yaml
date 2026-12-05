@@ -1,0 +1,44 @@
+# Self-crawl rubric overlay for Ariadne's own UI (story triage-and-judge, planner decision 32).
+# Maps the desktop and phone (mobile 390x844) members to the two calibrated personas (desktop-operator,
+# phone-check-in) with empty tasks (findability is not asked on crawl tiles). The tablet member is
+# crawled and checked by code but has no calibrated persona and is not judged.
+schema: 1
+status: confirmed
+confirmed_by: ui-designer
+confirmed_at: "2026-12-05"
+target: ariadne-ui
+view: ariadne-ui
+page_state: self-crawl
+tiling: { cap_per_state: 3, min_last_fraction: 0.25 }
+stops_first: [cleanliness]
+flagged_only: [readability]
+cleanliness_on_flagged_later_tiles: false
+cleanliness_later_tiles_note: "Inspected all 8 flagged later tiles locally from flayr-trial-{desktop-20261205T015150Z (7 tiles), tablet-20261205T022154Z (1 tile), mobile-20261205T031205Z (0 tiles)}. 6/8 tiles slice interactive controls directly across the top or bottom tile seam (e.g. 4-6 buttons/links at y=1800 on /help/features/post-studio and /help/features/scheduling, 11 controls at y=2700 on /help/features/getting-started, and three 276px cards at y=2048 on tablet /brand), and the remaining 2 bottom-aligned tiles (/help/features/brand-intelligence y=1640, /help/features/analytics y=1726) cut across multi-color card imagery at row 0 (26 unique colors). Keeping cleanliness_on_flagged_later_tiles: false avoids false-positive cleanliness failures on cut-row seams (decision 31 ruling 3)."
+not_judged_members:
+  tablet: "no calibrated persona at tablet"
+personas:
+  desktop:
+    schema: 1
+    id: desktop-operator
+    who: "An operator who runs Ariadne crawls every day at a desk"
+    knowledge: returning
+    goal: "Keep crawls queued, measured and prioritised, and find the states, flows and features that need attention."
+    tasks: {}
+    size: desktop
+    device: "1440x900"
+    point_of_view: "You know Ariadne well and use it at a desktop screen with a mouse; you scan the screen for what changed and what to open next."
+    storage_state: null
+  phone:
+    schema: 1
+    id: phone-check-in
+    who: "An operator away from the desk"
+    knowledge: returning
+    goal: "Check on a crawl without a desk."
+    tasks: {}
+    size: phone
+    device: "390x844@2,touch"
+    point_of_view: "You know Ariadne well and are using it one-handed on a phone."
+    storage_state: null
+applicability:
+  desktop-operator: [hierarchy-density, cleanliness, readability]
+  phone-check-in: [hierarchy-density, cleanliness, readability]

@@ -49,8 +49,9 @@ import { canonicalJson } from '../../src/config.ts';
 import { checkQuoted, FindingError } from './findings.ts';
 import {
   checkCommittedOverlay, checkGateShape, FLAYR_STORY, FLAYR_TARGET, gateFigures, OVERLAY_REL, readOverlay, readTileList, routePath, rubricCriteria, TILE_ROOT,
-  tileStops, type Overlay, type OwnerGate, type Tile, type TileList,
+  TILE_STORIES, tileStops, type Overlay, type OwnerGate, type Tile, type TileList,
 } from './flayr-tiles.ts';
+import { parseTriageFile, TriageError, type TriageFile } from '../../src/quality/triage.ts';
 import { EXIT, Refusal, sha256 } from './instance.ts';
 import { ATTEMPTS, ledgerSum, PRODUCTION as LEDGER_PRODUCTION, readLimits, REPO_ROOT, type LedgerPaths, type Limits } from './ledger.ts';
 import { loadSet } from './make-calibration.ts';
@@ -194,6 +195,178 @@ export function renderProjection(list: TileList, listSha: string, p: Projection,
       '| option | what | tiles | asks | session USD | plan USD | within | reservation fits |', '|---|---|---|---|---|---|---|---|');
     for (const o of rows) lines.push(`| ${o.option} | ${o.what} | ${o.tiles} | ${o.asks} | ${usd(o.p.session_usd)} | ${usd(o.p.plan_usd)} | ${o.p.over ? 'no' : 'yes'} | ${o.p.reservation_fits ? 'yes' : 'no'} |`);
   }
+  return `${lines.join('\n')}\n`;
+}
+
+/** Per-size measured rates from docs/ui-quality/calibration.md section 10.1 at 5 asks (USD per image). */
+export const SIZE_RATES_USD: Readonly<Record<string, number>> = {
+  desktop: 0.0515,
+  phone: 0.0682,
+  mobile: 0.0682,
+  tablet: 0.0682,
+};
+/** Measured calibration-set mean rate (calibration.md 10.1, 55 images at 5 asks). */
+export const CALIBRATION_SET_RATE_USD = 0.055717;
+/** Decision 32 story stop lines (USD per session, before failure allowance). */
+export const STORY_STOP_LINES_USD: Readonly<Record<string, number>> = {
+  'baseline-first-grade': 6.50,
+  'e2e-self-grade': 7.50,
+  'e2e-public-sample': 14.00,
+  'regrade-round-1': 6.50,
+  'final-grade-scorecard': 6.50,
+  'flayr-full': 35.00,
+};
+
+export function sizeRateUsd(name: string, width?: number): number {
+  if (Object.hasOwn(SIZE_RATES_USD, name)) return SIZE_RATES_USD[name]!;
+  return width !== undefined && width >= 1024 ? SIZE_RATES_USD.desktop! : SIZE_RATES_USD.phone!;
+}
+
+export interface TriageMemberProjection {
+  label: string;
+  size: string;
+  width: number;
+  height: number;
+  states_judged: number;
+  states_not_judged: number;
+  images: number;
+  rate_usd: number;
+  projected_usd: number;
+}
+
+export interface TriageProjection {
+  triage_sha256: string;
+  form: TriageFile['form'];
+  story: string;
+  stop_line_usd: number | null;
+  asks: number;
+  members: TriageMemberProjection[];
+  images: number;
+  images_usd: number;
+  set_images: number;
+  set_rate_usd: number;
+  set_usd: number;
+  expected_usd: number;
+  over_stop_line: boolean;
+  allowance_images: number;
+  allowance_usd: number;
+  session_with_allowance_usd: number;
+  reservation_usd: number;
+  reservation_fits: boolean;
+  ledger_usd: number;
+  plan_usd: number;
+  ceiling_usd: number;
+  headroom_usd: number;
+  over_ceiling: boolean;
+}
+
+/** Projects a Q4 triage.json (crawl or capture-index form) at calibration.md 10.1 rates and decision 32 stop lines. Makes no call. */
+export function projectTriage(
+  triage: TriageFile,
+  triageSha: string,
+  story: string,
+  asks: number,
+  r: Rates,
+  ledger: number,
+  limits: Limits,
+): TriageProjection {
+  const scale = asks / 5;
+  const members: TriageMemberProjection[] = [];
+  if (triage.form === 'crawl') {
+    for (const m of triage.members) {
+      const images = m.judged.reduce((acc, j) => acc + j.tiles.length, 0);
+      const rate = sizeRateUsd(m.member.name, m.member.width);
+      const cost = images * rate * scale;
+      members.push({
+        label: `${m.run} (${m.member.name})`,
+        size: m.member.name,
+        width: m.member.width,
+        height: m.member.height,
+        states_judged: m.judged.length,
+        states_not_judged: m.not_judged.length,
+        images,
+        rate_usd: rate,
+        projected_usd: round2(cost),
+      });
+    }
+  } else {
+    for (const m of triage.members) {
+      const images = m.judged.reduce((acc, j) => acc + Math.max(1, j.tiles.length), 0);
+      const rate = sizeRateUsd(m.member.name, m.member.width);
+      const cost = images * rate * scale;
+      members.push({
+        label: `${m.member.name} (${m.member.width}x${m.member.height})`,
+        size: m.member.name,
+        width: m.member.width,
+        height: m.member.height,
+        states_judged: m.judged.length,
+        states_not_judged: m.not_judged.length,
+        images,
+        rate_usd: rate,
+        projected_usd: round2(cost),
+      });
+    }
+  }
+  const images = members.reduce((a, m) => a + m.images, 0);
+  const rawImagesUsd = members.reduce((a, m) => a + m.images * m.rate_usd * scale, 0);
+  const setImages = r.setImages;
+  const setRate = CALIBRATION_SET_RATE_USD;
+  const rawSetUsd = setImages * setRate * scale;
+  const expectedUsd = round2(rawImagesUsd + rawSetUsd);
+  const f = gateFigures(
+    { cost_per_image_usd: r.costPerImage, asks: r.asks, rejudge_unscored_fraction: r.rejudgeFraction },
+    limits.max_cost_per_call_usd,
+    setImages,
+    images,
+    asks,
+  );
+  const allowanceUsd = round2(f.failure_allowance_images * f.worst_per_image_usd);
+  const withAllowance = round2(expectedUsd + allowanceUsd);
+  const stopLine = Object.hasOwn(STORY_STOP_LINES_USD, story) ? STORY_STOP_LINES_USD[story]! : null;
+  const planUsd = round2(ledger + withAllowance);
+  return {
+    triage_sha256: triageSha,
+    form: triage.form,
+    story,
+    stop_line_usd: stopLine,
+    asks,
+    members,
+    images,
+    images_usd: round2(rawImagesUsd),
+    set_images: setImages,
+    set_rate_usd: setRate,
+    set_usd: round2(rawSetUsd),
+    expected_usd: expectedUsd,
+    over_stop_line: stopLine !== null && expectedUsd > stopLine + 1e-9,
+    allowance_images: f.failure_allowance_images,
+    allowance_usd: allowanceUsd,
+    session_with_allowance_usd: withAllowance,
+    reservation_usd: f.reservation_usd,
+    reservation_fits: ledger + f.reservation_usd <= limits.ceiling_usd + 1e-9,
+    ledger_usd: ledger,
+    plan_usd: planUsd,
+    ceiling_usd: limits.ceiling_usd,
+    headroom_usd: round2(limits.ceiling_usd - ledger),
+    over_ceiling: ledger + withAllowance > limits.ceiling_usd + 1e-9,
+  };
+}
+
+export function renderTriageProjection(tp: TriageProjection): string {
+  const lines = [
+    `triage projection for ${tp.story} (${tp.form}, triage ${tp.triage_sha256.slice(0, 12)}, asks ${tp.asks}; no model call):`,
+    '  member / size | viewport | judged | not_judged | images | rate (5 asks) | projected USD',
+  ];
+  for (const m of tp.members) {
+    lines.push(`  ${m.label} | ${m.width}x${m.height} | ${m.states_judged} | ${m.states_not_judged} | ${m.images} | USD ${m.rate_usd.toFixed(4)} | USD ${usd(m.projected_usd)}`);
+  }
+  lines.push(
+    `  triaged images total:        ${tp.images} images (asks ${tp.asks} / 5) = USD ${usd(tp.images_usd)}`,
+    `  calibration set once:        ${tp.set_images} images x USD ${tp.set_rate_usd.toFixed(6)} = USD ${usd(tp.set_usd)}`,
+    `  projected session (expected):USD ${usd(tp.expected_usd)}${tp.stop_line_usd === null ? '' : ` (decision 32 stop line USD ${usd(tp.stop_line_usd)}: ${tp.over_stop_line ? 'OVER stop line' : 'within stop line'})`}`,
+    `  failure allowance:           ${tp.allowance_images} images at worst case = USD ${usd(tp.allowance_usd)} (session with allowance USD ${usd(tp.session_with_allowance_usd)})`,
+    `  reservation (images x 1.5 x measured): USD ${usd(tp.reservation_usd)} (${tp.images + tp.set_images} images total): ${tp.reservation_fits ? 'fits headroom' : 'DOES NOT FIT headroom'}`,
+    `  ledger total now:            USD ${tp.ledger_usd.toFixed(6)} (ceiling USD ${tp.ceiling_usd}, headroom USD ${usd(tp.headroom_usd)}; plan total after allowance USD ${usd(tp.plan_usd)})`,
+  );
   return `${lines.join('\n')}\n`;
 }
 
@@ -361,7 +534,7 @@ export function writeReport(i: ReportInput, deps: FlayrDeps): { record: string; 
     if (c4.model?.reported) models.add(c4.model.reported);
     if (c4.prompt_hash) prompts.add(c4.prompt_hash);
     for (const c of c4.cells ?? []) if (c.status !== 'scored') unscored.push({ tile: t.id, criterion: c.criterion });
-    findings.push(...tileFindings(t, c4, list.root, list.pin.commit));
+    findings.push(...tileFindings(t, c4, list.root, list.pin?.commit ?? 'none'));
   }
   for (const [label, c4] of byLabel) if (label.startsWith('judge-cal-') && c4.model?.reported) models.add(c4.model.reported);
   const spend = chain.map((c) => ({ session_id: c.doc.session_id ?? null, dir: c.dir, usd: c.doc.settled?.usd ?? null, rejudge: c.doc.tiles?.rejudge ?? null, exit: c.doc.exit ?? null, stop_rule: (c.doc as { stop_rule?: string }).stop_rule ?? null }));
@@ -395,7 +568,7 @@ export function writeReport(i: ReportInput, deps: FlayrDeps): { record: string; 
   const reportFile = join(docs, `${stem}.md`);
   const record: Record<string, unknown> = {
     schema: 1, kind: 'flayr-judging-record', story: STORY, target: FLAYR_TARGET, made_at: deps.now().toISOString(),
-    pin: { ...list.pin }, members: list.runs.map((r) => ({ member: r.member, snapshot_id: r.snapshot_id, run: r.dir, viewport: r.viewport, states: r.states, with_image: r.with_image, unjudged: r.unjudged, run_files_sha256: r.files_sha256, unchanged: r.unchanged })),
+    pin: list.pin ? { ...list.pin } : null, members: list.runs.map((r) => ({ member: r.member, snapshot_id: r.snapshot_id, run: r.dir, viewport: r.viewport, states: r.states, with_image: r.with_image, unjudged: r.unjudged, run_files_sha256: r.files_sha256, unchanged: r.unchanged })),
     tile_list: { file: realpathSync(i.tileList), sha256: listSha, cap: list.cap, min_last_fraction: list.min_last_fraction, option: list.selected?.option ?? 'all', from_sha256: list.selected?.from_sha256 ?? null, tiles: list.tiles.length },
     gate: doc.tiles?.gate ?? null, gate_sha256: doc.tiles?.gate_sha256 ?? null,
     judge: { reported_models: [...models].sort(), simman_sha: doc.simman_sha ?? null, prompt_hashes: [...prompts].sort(), rubric_hash: doc.rubric_hash ?? null, flayr_rubric_hash: doc.tiles?.flayr_rubric_hash ?? null, settings_sha256: doc.settings_source?.sha256 ?? null, overlay_sha256: doc.tiles?.overlay_sha256 ?? null },
@@ -484,7 +657,7 @@ export function renderReport(o: {
     `${r.criteria.first_tile_only.map(code).join(' and ') || 'no criterion'} ${r.criteria.first_tile_only.length === 1 ? 'is' : 'are'} asked on tile 0 only. The pin runs on its own backend with seeded sample data,`,
     'so some screens show sample or empty data that a real account would not (see the preparation below).', '');
   L.push('## What was judged', '');
-  L.push(`- Pin: ${code(r.pin.repo)} PR #${r.pin.pr}, branch ${code(r.pin.branch)}, commit ${code(r.pin.commit)}, deployment ${code(r.pin.deploymentId)} (${code(r.pin.environment)}), recorded ${code(r.pin.recordedAt)}, ${code(r.pin.url)}`);
+  if (r.pin) L.push(`- Pin: ${code(r.pin.repo)} PR #${r.pin.pr}, branch ${code(r.pin.branch)}, commit ${code(r.pin.commit)}, deployment ${code(r.pin.deploymentId)} (${code(r.pin.environment)}), recorded ${code(r.pin.recordedAt)}, ${code(r.pin.url)}`);
   for (const m of o.list.runs) L.push(`- Member ${code(m.member)} (${m.viewport.width}x${m.viewport.height}): snapshot ${code(m.snapshot_id)}, ${m.states} states, ${m.with_image} with an image cut, ${m.unjudged} unjudged; run folder unchanged: ${m.unchanged ? 'yes' : 'NO'}`);
   L.push(`- Tile list: cap ${r.tile_list.cap} per state, min_last_fraction ${r.tile_list.min_last_fraction}, option ${code(r.tile_list.option)}; ${r.metric.judged} of ${r.metric.listed} tiles judged (ratio ${r.metric.ratio})`);
   L.push(`- Criteria asked: ${r.criteria.asked.map(code).join(', ')}${r.criteria.first_tile_only.length ? ` (on tile 0 only: ${r.criteria.first_tile_only.map(code).join(', ')})` : ''}`);
@@ -539,7 +712,7 @@ export function renderReport(o: {
 
 // ------------------------------------------------------------------------------------------ CLI
 
-export const USAGE = `usage: flayr-judge.ts project --tile-list <file>
+export const USAGE = `usage: flayr-judge.ts project (--tile-list <file> | --triage <triage.json> [--story <label>] [--asks <n>])
        flayr-judge.ts select --tile-list <file> --option <id>
        flayr-judge.ts gate --tile-list <file> --owner <name> --said-at <date> --wording <text> --option <id> --recorded-by <name> --out <file>
        flayr-judge.ts session --tile-list <file> --gate <file> --simman <worktree> --key-ref <entry> --session <name> --out <folder> [--resume <folder> [--rejudge-reason <text>]]
@@ -552,7 +725,7 @@ export async function main(argv: readonly string[], deps: FlayrDeps = production
   try {
     v = parseArgs({
       args: rest, strict: true, allowPositionals: false,
-      options: Object.fromEntries(['tile-list', 'option', 'owner', 'said-at', 'wording', 'recorded-by', 'out', 'gate', 'simman', 'key-ref', 'session', 'resume', 'rejudge-reason', 'full-list', 'prep', 'docs', 'date'].map((k) => [k, { type: 'string' as const }])),
+      options: Object.fromEntries(['tile-list', 'triage', 'story', 'asks', 'overlay', 'option', 'owner', 'said-at', 'wording', 'recorded-by', 'out', 'gate', 'simman', 'key-ref', 'session', 'resume', 'rejudge-reason', 'full-list', 'prep', 'docs', 'date'].map((k) => [k, { type: 'string' as const }])),
     }).values as Record<string, string | undefined>;
   } catch (e) {
     deps.say(`${(e as Error).message}\n${USAGE}`);
@@ -564,6 +737,38 @@ export async function main(argv: readonly string[], deps: FlayrDeps = production
   };
   try {
     if (cmd === 'project') {
+      if (v.triage) {
+        const triagePath = resolve(v.triage);
+        let raw: string;
+        try {
+          raw = readFileSync(triagePath, 'utf8');
+        } catch {
+          throw new Refusal('bad-triage', `triage file ${triagePath} is missing or unreadable`);
+        }
+        let parsed: TriageFile;
+        try {
+          parsed = parseTriageFile(raw);
+        } catch (e) {
+          throw new Refusal('bad-triage', e instanceof TriageError ? e.message : (e as Error).message);
+        }
+        const story = v.story ?? (parsed.form === 'capture-index' ? 'baseline-first-grade' : STORY);
+        const limits = readLimits(deps.repoRoot);
+        const r = rates(readJudgeSettings(join(deps.repoRoot, SETTINGS_REL)), limits, loadSet(join(deps.repoRoot, SET_REL)).entries.length);
+        const asks = v.asks === undefined ? r.asks : Number(v.asks);
+        if (!Number.isInteger(asks) || asks < 1 || asks > 20) throw new Refusal('usage', '--asks must be an integer 1..20', EXIT.usage);
+        const ledger = ledgerSum(deps.ledger);
+        const tp = projectTriage(parsed, sha256(raw), story, asks, r, ledger, limits);
+        deps.say(renderTriageProjection(tp).trimEnd());
+        if (tp.over_ceiling) {
+          deps.say(`stopped: the plan total would pass USD ${limits.ceiling_usd}`);
+          return EXIT.ceiling;
+        }
+        if (!tp.reservation_fits) {
+          deps.say(`stopped: reservation USD ${usd(tp.reservation_usd)} exceeds headroom USD ${usd(tp.headroom_usd)}`);
+          return EXIT_RESERVATION;
+        }
+        return EXIT.ok;
+      }
       need('tile-list');
       const { list, sha, r, ledger, limits, p } = projectList(resolve(v['tile-list']!), deps);
       deps.say(renderProjection(list, sha, p, p.over || !p.reservation_fits ? optionRows(list, r, ledger, limits) : null).trimEnd());
@@ -605,7 +810,12 @@ export async function main(argv: readonly string[], deps: FlayrDeps = production
       return EXIT.ok;
     }
     if (cmd === 'session') {
-      need('tile-list', 'gate', 'simman', 'key-ref', 'session', 'out');
+      const story = v.story ?? STORY;
+      if (!(TILE_STORIES as readonly string[]).includes(story)) {
+        throw new Refusal('usage', `session --story must be one of ${TILE_STORIES.join(', ')}`, EXIT.usage);
+      }
+      if (story === STORY) need('tile-list', 'gate', 'simman', 'key-ref', 'session', 'out');
+      else need('tile-list', 'simman', 'key-ref', 'session', 'out');
       const { list, sha, p } = projectList(resolve(v['tile-list']!), deps);
       deps.say(renderProjection(list, sha, p, null).trimEnd());
       if (p.over) {
@@ -622,9 +832,11 @@ export async function main(argv: readonly string[], deps: FlayrDeps = production
       if (!js.disableOwnCoreDumps(jdeps)) jdeps.say('could not set this process\'s core-file limit to 0; no key will be resolved');
       js.installSignalHandlers();
       const R = (rel: string): string => join(deps.repoRoot, rel);
-      const args = ['--tiles', resolve(v['tile-list']!), '--gate', resolve(v.gate!), '--overlay', R(OVERLAY_REL), '--set', R(SET_REL), '--personas', PERSONA_RELS.map(R).join(','),
+      const overlayArg = v.overlay ? resolve(v.overlay) : R(OVERLAY_REL);
+      const args = ['--tiles', resolve(v['tile-list']!), ...(v.gate ? ['--gate', resolve(v.gate)] : []), '--overlay', overlayArg, '--set', R(SET_REL), '--personas', PERSONA_RELS.map(R).join(','),
         '--simman', resolve(v.simman!), '--rubric', R(RUBRIC_REL), '--provider', readJudgeSettings(R(SETTINGS_REL)).judge.provider, '--key-ref', v['key-ref']!,
-        '--story', STORY, '--session', v.session!, '--out', resolve(v.out!),
+        '--story', story, '--session', v.session!, '--out', resolve(v.out!),
+        ...(v.triage ? ['--triage', resolve(v.triage)] : []),
         ...(v.resume ? ['--resume', resolve(v.resume)] : []), ...(v['rejudge-reason'] ? ['--rejudge-reason', v['rejudge-reason']] : [])];
       const res = await js.runJudgeSession(js.parseJudgeArgs(args), jdeps);
       deps.say(`tile session: exit ${res.code}${res.sessionDir ? `, ${res.sessionDir}` : ''}`);

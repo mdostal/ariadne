@@ -1,58 +1,45 @@
-// The flayr tile list of plan ui-quality-passes (story flayr-judge-once, planner decisions 30 and 31). It reads the run
-// folders of the signed-in crawl of the pinned flayr preview, READ ONLY, refuses any run that is not a pin run signed in
-// as a +clerk_test user on a Clerk development instance, and cuts each state's stored screenshot into tiles of the
-// member's viewport size: the tiles stand for the scroll stops and are what the tile mode of judge-session.ts sends. It
-// also holds what the tile mode and flayr-judge.ts share: the tile list reader, the re-derivation of every tile from its
-// source (verifyTiles), the flayr rubric overlay and the owner-gate record. No model is called and no key is held.
+// Cuts a stored crawl's screenshots into viewport-sized PNG tiles for judging (planner decisions 29, 30, 31, 32).
 //
-//   node --import tsx scripts/ui-quality/flayr-tiles.ts --run <member run folder> [--run ...] --cap <n>
-//     --out <new folder under /pantheon/scratch/> [--min-last-fraction <0..1>]
-//   node --import tsx scripts/ui-quality/flayr-tiles.ts --dry --run <folder> [--run ...] [--overlay <file>]
-//     [--min-last-fraction <f>] [--usd-per-image <n>] [--estimate-states <n>] [--estimate-members <n>]
+// Eligibility [SEC, decisions 30 & 32]. Before any image is read, every run folder is checked from its graph.json
+// against exactly three classes (everything else is refused):
 //
-// Run eligibility [SEC, decision 30]. A run folder is read through its graph.json (the snapshot the crawler stores:
-// { snapshot, states, edges }); these fields are read, and a run is refused unless every one holds:
-//   snapshot.target            'flayr' (FLAYR_TARGET)
-//   snapshot.schemaVersion     2
-//   snapshot.viewport          { name, width, height }: the member and its tile size
-//   snapshot.pin               the pin citation (src/pin.ts pinCitation on feat/signed-in-pinned-preview): name, url (an
-//                              https origin), source record|env, repo, pr, branch, commit (40 hex), deploymentId,
-//                              recordedAt; a snapshot with no pin is a signed-out or unpinned crawl and is refused
-//   snapshot.startUrl          on the pin's origin
-//   snapshot.signIn.email      one address of the form <local>+clerk_test@<domain> (anchored: a list of addresses or a
-//                              look-alike is refused). The address is never copied into a tile list or a record
-//   snapshot.clerk.frontendApi a development instance's Frontend API host, <slug>.clerk.accounts.dev
-// [review m4] The citation does not carry the deployment's environment, so the pin record is read too, and only the
-// one in the Ariadne home the run was made from: <lane base>/home/pins/<snapshot.pin.name>.json, where the lane base
-// is the run folder's grandparent. That is the layout every lane wrapper sets (lane-env.sh exports
-// ARIADNE_HOME="$base/home" and the crawler writes $base/runs/<run> or $base/live-runs/<run>), and pin.source
-// 'record' says the crawl read its citation from that file. No path is taken from a flag, and a record beside the run
-// is not read. The record must be a regular file (no link) of mode 0600 owned by this user, in a pins folder no one
-// else can write; it must be pinVersion 1 with a Preview `environment` (PREVIEW_ENV_RE), and name, url, repo, pr,
-// branch, commit, deploymentId and recordedAt equal to the citation's. Every run of one tile list must name the same
-// record and be a different member.
+//   (a) signed-in (decision 30 unchanged):
+//       - snapshot.target is 'flayr', snapshot.schemaVersion is 2, snapshot.viewport is { name, width, height };
+//       - snapshot.pin cites a recorded pin (pin.source is 'record' or 'env', with name, url, repo, pr, branch,
+//         commit, deploymentId, recordedAt) matching the pin record of the run's own Ariadne home
+//         (<lane base>/home/pins/<name>.json), regular file mode 0600 owned by this user in a user-writable pins dir,
+//         pinVersion 1, Preview environment (PREVIEW_ENV_RE);
+//       - snapshot.startUrl is on the pin's https origin;
+//       - snapshot.signIn.email is one +clerk_test address (CLERK_TEST_EMAIL_RE);
+//       - snapshot.clerk.frontendApi is a Clerk development instance (<slug>.clerk.accounts.dev).
 //
-// Tiling [decision 31]. A state's screenshot (State.screenshot: { path, kind, format webp|png, width, height } in CSS
-// px) is cut into tiles of exactly the member's viewport (width x height), at most --cap per state, never padded:
+//   (b) ariadne-ui (self-crawl):
+//       - snapshot.target is 'ariadne-ui', snapshot.schemaVersion is 2, snapshot.viewport is valid, no snapshot.signIn;
+//       - snapshot.startUrl is a loopback http:// URL (127.0.0.1, localhost, or [::1]);
+//       - an instance record beside the run (<run>/instance.json or <run>/state.json, regular file, not a symlink)
+//         matching C6 at crawl time: schema 1, data === 'fixture', mode, 40-hex build_sha, seed_id === committed
+//         scenarios/ui-quality/seed.id at HEAD, 64-hex content_sha256, test_seed not true, no REAL-DATA/TEST-SEED/
+//         BUILD-OVERRIDE markers.
+//
+//   (c) signed-out (public sample sites):
+//       - no snapshot.signIn, no snapshot.pin, snapshot.target is a slug (neither flayr nor ariadne-ui);
+//       - target and https origin are listed in scenarios/ui-quality/public-targets.yaml with owner approval
+//         (approved_by, approved_at, wording);
+//       - snapshot.startUrl is on that approved https origin.
+//
+// Tiling [decisions 31 & 32]. A state's screenshot is cut into tiles of exactly the member's viewport (width x height),
+// never padded:
 //   - tiles 0, 1, ... are cut top-aligned at y = k x viewport height while a whole viewport of page remains;
-//   - the part of the page left below them, when there is one and it is at least min_last_fraction of a viewport
-//     (0.25 in the overlay, the designer's to confirm), gives one more tile cut aligned to the bottom of the page (y =
-//     image height - viewport height): the real last scroll stop. It overlaps the tile before it; the tile records
-//     aligned: bottom and the overlap in px. A smaller part gives no tile and is recorded as uncovered;
-//   - an image narrower or wider than the viewport, or shorter than it, is not cut: the state is listed as unjudged
-//     with the reason, and counted (no silent padding or cropping).
-// The crawler's kind label is not trusted (its viewport-height fallback is still labelled 'full-page'): what a state
-// holds is decided from the stored image's own measured size (captureOf). A state whose screenshot is null is listed
-// as unjudged with its screenshotNote. Tiles are PNG (SimMan sends image/png), new files under --out, which must be a
-// new or empty folder under /pantheon/scratch/. Images are read and cut with ImageMagick (/usr/bin/magick, one thread,
-// one call per state, output stripped of metadata and time chunks so a re-cut gives the same bytes): no browser.
+//   - a bottom remainder >= min_last_fraction * viewport height gives one bottom-aligned tile at y = H - vh;
+//   - an image narrower/wider than the viewport or shorter than it is not cut (listed as unjudged with reason).
+// When --triage <triage.json> (contract Q4, crawl form) is supplied, ONLY the states and tile indices listed in
+// triage.json are cut, and each tile carries its triage `asked` criteria, `triage_reason`, and `triage_flags`.
+// Tile records store route paths only (query and fragment stripped) and are scanned for secrets before writing.
 //
-// The run folders never change: the SHA-256 of every file in each run folder is taken before and after, both lists are
-// written beside the tile list, and a difference fails the run (exit 4).
+// The run folders never change: every file in each run folder is hashed before and after, both lists are written
+// beside the tile list, and a difference fails the run (exit 4).
 //
-// [review M1] verifyTiles re-derives every tile of a list from its source before a session may send it: the source is
-// the stored screenshot of that state in an eligible run (path resolved inside the run folder, no link out), its
-// SHA-256 is the recorded one, and cutting it again gives the tile's bytes. A list or tile made by hand is refused.
+// [review M1] verifyTiles re-derives every tile of a list from its source before a session may send it.
 //
 // Exit codes: 0 done · 1 a run refused (eligibility) · 2 usage · 4 a run folder changed, or an image could not be cut.
 import { createHash, randomBytes } from 'node:crypto';
@@ -61,14 +48,28 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { EXIT, headFile, Refusal, sha256, under } from './instance.ts';
+import { committedSeedAtHead, EXIT, headFile, Refusal, sha256, under } from './instance.ts';
 import { FORBIDDEN_CHAR } from './findings.ts';
 import { readYaml } from './manifest.ts';
 import { ATTEMPTS, judgeReservationUsd, ONE_RUN_STORIES } from './ledger.ts';
+import {
+  assertNoSecrets,
+  parseTriageFile,
+  TriageError,
+  TriageSecError,
+  type TriageCrawlFile,
+  type TriageCrawlJudged,
+  type TriageCrawlMember,
+  type TriageCrawlNotJudged,
+} from '../../src/quality/triage.ts';
 
 export const FLAYR_TARGET = 'flayr';
+export const ARIADNE_UI_TARGET = 'ariadne-ui';
 /** The story (and its one-run rule, ledger.ts ONE_RUN_STORIES: planner decision 23; flayr-full since planner decision 32, ruling 6). */
 export const FLAYR_STORY: string = ONE_RUN_STORIES[0]!;
+/** All tile-mode story labels recognised by judge-session.ts and flayr-judge.ts (decision 32). */
+export const TILE_STORIES = ['e2e-self-grade', 'e2e-public-sample', 'flayr-full'] as const;
+export type TileStory = (typeof TILE_STORIES)[number];
 /** Where tiles and tile lists may be written: a new file under /pantheon scratch (the story's criterion 2). */
 export const TILE_ROOT = '/pantheon/scratch';
 /** src/pin.ts PREVIEW_ENV_RE: Vercel names the GitHub deployment environment "Preview" (or "Preview – <project>"). */
@@ -83,7 +84,10 @@ export const CLERK_DEV_HOST_RE = /^[a-z0-9][a-z0-9-]*\.clerk\.accounts\.dev$/;
 export const MAGICK = '/usr/bin/magick';
 export const TILE_LIST_KIND = 'flayr-tile-list';
 export const OVERLAY_REL = 'scenarios/ui-quality/flayr-rubric-overlay.yaml';
-/** The fixed view and page-state ids every tile is judged under: no route, URL or query string reaches the child. */
+export const ARIADNE_UI_OVERLAY_REL = 'scenarios/ui-quality/overlays/ariadne-ui.yaml';
+export const PUBLIC_TEMPLATE_OVERLAY_REL = 'scenarios/ui-quality/overlays/public-template.yaml';
+export const PUBLIC_TARGETS_REL = 'scenarios/ui-quality/public-targets.yaml';
+/** The fixed view and page-state ids every flayr tile is judged under: no route, URL or query string reaches the child. */
 export const FLAYR_VIEW = 'flayr';
 export const FLAYR_PAGE_STATE = 'signed-in';
 /** [review M2] The marker the first session on a gate writes beside it (flag wx): a gate is used once. */
@@ -93,9 +97,11 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const isMap = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isInt = (v: unknown, min = 0): v is number => Number.isSafeInteger(v) && (v as number) >= min;
 const isSha64 = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
+const isSha40 = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{40}$/.test(v);
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** State ids are [A-Za-z0-9_-]{1,64}; a tile id keeps the state id's case (review n7). */
-export const TILE_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}-[A-Za-z0-9_-]{1,64}-\d{1,4}$/;
+export const TILE_ID_RE = /^[a-z0-9][a-z0-9-]{0,128}-[A-Za-z0-9_-]{1,64}-\d{1,4}$/;
+
 function httpsOrigin(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   try {
@@ -106,14 +112,59 @@ function httpsOrigin(v: unknown): string | null {
     return null;
   }
 }
+
+function httpsUrlOrigin(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  try {
+    const u = new URL(v);
+    if (u.protocol !== 'https:' || u.username || u.password) return null;
+    return u.origin;
+  } catch {
+    return null;
+  }
+}
+
+function loopbackHttpOrigin(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  try {
+    const u = new URL(v);
+    if (u.protocol !== 'http:' || u.username || u.password) return null;
+    const h = u.hostname;
+    if (h !== '127.0.0.1' && h !== 'localhost' && h !== '[::1]') return null;
+    return u.origin;
+  } catch {
+    return null;
+  }
+}
+
 /** A route's path only: query and fragment dropped (decision 31, review n5). */
 export const routePath = (route: string): string => route.split(/[?#]/, 1)[0] || '/';
 
-// ------------------------------------------------------------------------------------------ run eligibility
+// ------------------------------------------------------------------------------------------ run eligibility (3 classes)
+
+export type EligibilityClass = 'signed-in' | 'ariadne-ui' | 'signed-out';
 
 export interface PinInfo {
   name: string; repo: string; pr: number; branch: string; commit: string; deploymentId: string; url: string; environment: string; recordedAt: string;
 }
+
+export interface AriadneInstanceInfo {
+  file: string;
+  data: 'fixture';
+  mode: string;
+  build_sha: string;
+  seed_id: string;
+  content_sha256: string;
+}
+
+export interface PublicTargetEntry {
+  target: string;
+  origin: string;
+  approved_by: string;
+  approved_at: string;
+  wording: string;
+}
+
 export interface RunState {
   id: string; route: string; screenshot: { path: string; format: string; width: number; height: number; label: string | null } | null; note: string | null;
 }
@@ -122,9 +173,84 @@ export interface RunState {
 export type Capture = 'full-page' | 'viewport-only' | 'none';
 export const captureOf = (imageHeight: number | null, viewportHeight: number): Capture =>
   imageHeight === null ? 'none' : imageHeight > viewportHeight ? 'full-page' : 'viewport-only';
+
 export interface EligibleRun {
-  dir: string; snapshot_id: string; member: string; viewport: { width: number; height: number };
-  pin: PinInfo; pin_record: string; clerk_instance: string; states: RunState[];
+  eligibility: EligibilityClass;
+  target: string;
+  dir: string;
+  snapshot_id: string;
+  member: string;
+  viewport: { width: number; height: number };
+  sign_in_address: string | null;
+  pin: PinInfo | null;
+  pin_record: string | null;
+  clerk_instance: string | null;
+  instance?: AriadneInstanceInfo;
+  public_target?: PublicTargetEntry;
+  states: RunState[];
+}
+
+export interface EligibilityOptions {
+  repoRoot?: string;
+  publicTargetsFile?: string;
+  requireCommittedPublicTargets?: boolean;
+}
+
+const PUBLIC_TARGET_KEYS = ['target', 'origin', 'approved_by', 'approved_at', 'wording'];
+
+/** Reads and validates scenarios/ui-quality/public-targets.yaml (class c allowlist). */
+export function readPublicTargets(file: string): PublicTargetEntry[] {
+  if (!existsSync(file) || !lstatSync(file).isFile()) {
+    throw new Refusal('public-targets-missing', `public-targets file ${basename(file)} is missing or not a regular file`);
+  }
+  let doc: unknown;
+  try {
+    doc = readYaml(file);
+  } catch (e) {
+    throw new Refusal('bad-public-targets', `${basename(file)}: ${(e as Error).message}`);
+  }
+  const bad = (why: string): never => {
+    throw new Refusal('bad-public-targets', `${basename(file)} ${why}`);
+  };
+  if (!isMap(doc) || doc.schema !== 1 || !Array.isArray(doc.targets)) bad('must be schema 1 with a targets list');
+  const d = doc as Record<string, unknown>;
+  const extraTop = Object.keys(d).filter((k) => k !== 'schema' && k !== 'targets');
+  if (extraTop.length > 0) bad(`has unknown keys: ${extraTop.join(', ')}`);
+  const out: PublicTargetEntry[] = [];
+  const seen = new Set<string>();
+  for (const [i, raw] of (d.targets as unknown[]).entries()) {
+    if (!isMap(raw)) bad(`targets[${i}] is not a mapping`);
+    const e = raw as Record<string, unknown>;
+    if (Object.keys(e).some((k) => !PUBLIC_TARGET_KEYS.includes(k)) || PUBLIC_TARGET_KEYS.some((k) => !Object.hasOwn(e, k))) {
+      bad(`targets[${i}] must have exactly ${PUBLIC_TARGET_KEYS.join(', ')}`);
+    }
+    const target = typeof e.target === 'string' ? e.target : '';
+    if (!SLUG_RE.test(target)) bad(`targets[${i}].target must be a slug`);
+    if (target === FLAYR_TARGET || target === ARIADNE_UI_TARGET) {
+      bad(`targets[${i}].target cannot be ${target} (reserved for its own eligibility class)`);
+    }
+    if (seen.has(target)) bad(`targets[${i}].target ${target} is listed twice`);
+    const origin = httpsOrigin(e.origin);
+    if (origin === null) bad(`targets[${i}].origin must be an https origin without path or credentials`);
+    for (const k of ['approved_by', 'wording'] as const) {
+      if (typeof e[k] !== 'string' || !(e[k] as string).trim() || FORBIDDEN_CHAR.test(e[k] as string) || (e[k] as string).length > 2000) {
+        bad(`targets[${i}].${k} must be plain non-empty text`);
+      }
+    }
+    const approvedAt = typeof e.approved_at === 'string' ? e.approved_at : '';
+    if (!/^\d{4}-\d{2}-\d{2}/.test(approvedAt) || Number.isNaN(Date.parse(approvedAt))) {
+      bad(`targets[${i}].approved_at must be an ISO date`);
+    }
+    seen.add(target);
+    out.push({
+      target,
+      origin: origin as string,
+      approved_by: (e.approved_by as string).trim(),
+      approved_at: approvedAt,
+      wording: (e.wording as string).trim(),
+    });
+  }
+  return out;
 }
 
 /** Reads and checks a pin record's content: pinVersion 1, a Preview deployment, exact keys. */
@@ -143,7 +269,7 @@ export function readPinRecord(file: string): PinInfo {
     throw new Refusal('pin-not-preview', `the pin record's environment ${JSON.stringify(r.environment ?? null)} is not a Preview deployment's`);
   }
   const url = httpsOrigin(r.url);
-  if (typeof r.name !== 'string' || !SLUG_RE.test(r.name) || typeof r.repo !== 'string' || !isInt(r.pr, 1) || typeof r.commit !== 'string' || !/^[0-9a-f]{40}$/.test(r.commit)
+  if (typeof r.name !== 'string' || !SLUG_RE.test(r.name) || typeof r.repo !== 'string' || !isInt(r.pr, 1) || typeof r.commit !== 'string' || !isSha40(r.commit)
     || typeof r.deploymentId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(r.deploymentId) || url === null
     || typeof r.branch !== 'string' || !r.branch || typeof r.recordedAt !== 'string' || Number.isNaN(Date.parse(r.recordedAt))) {
     throw new Refusal('pin-record', 'the pin record lacks a name, repo, pr, branch, 40-hex commit, deploymentId, https url or recordedAt');
@@ -151,7 +277,7 @@ export function readPinRecord(file: string): PinInfo {
   return { name: r.name, repo: r.repo, pr: r.pr, branch: r.branch, commit: r.commit, deploymentId: r.deploymentId, url, environment: r.environment, recordedAt: r.recordedAt };
 }
 
-/** [review m4] The pin record of the Ariadne home a run was made from (see the header): <lane base>/home/pins/<name>.json. */
+/** [review m4] The pin record of the Ariadne home a run was made from: <lane base>/home/pins/<name>.json. */
 export function pinRecordPath(runDir: string, name: string): string {
   return join(dirname(dirname(realpathSync(runDir))), 'home', 'pins', `${name}.json`);
 }
@@ -173,57 +299,67 @@ export function checkPinFile(file: string): void {
   if (realpathSync(file) !== join(realpathSync(dirname(file)), basename(file))) throw new Refusal('pin-record', `${file} resolves elsewhere`);
 }
 
-/**
- * [SEC, decision 30] A member run folder of the signed-in pin crawl, or a Refusal naming the field that fails. Reads
- * graph.json and the pin record of the run's own Ariadne home. Nothing in the folder is written.
- */
-export function checkRunEligibility(dir: string): EligibleRun {
-  const file = join(dir, 'graph.json');
-  let g: unknown;
+function readAriadneInstanceBesideRun(runDir: string, repoRoot: string): AriadneInstanceInfo {
+  const name = basename(runDir);
+  for (const marker of ['REAL-DATA', 'TEST-SEED', 'BUILD-OVERRIDE']) {
+    if (existsSync(join(runDir, marker))) {
+      throw new Refusal('instance-marker', `${name}: forbidden ${marker} marker present in run folder`);
+    }
+  }
+  const candidates = [join(runDir, 'instance.json'), join(runDir, 'state.json')];
+  let recordFile: string | null = null;
+  for (const cand of candidates) {
+    const st = lstatSync(cand, { throwIfNoEntry: false });
+    if (!st) continue;
+    if (!st.isFile()) throw new Refusal('bad-instance-record', `${name}: ${basename(cand)} is not a regular file (symlinks are refused)`);
+    recordFile = cand;
+    break;
+  }
+  if (recordFile === null) {
+    throw new Refusal('no-instance-record', `${name}: no C6 instance record (instance.json or state.json) beside the ariadne-ui run`);
+  }
+  let raw: unknown;
   try {
-    g = JSON.parse(readFileSync(file, 'utf8'));
+    raw = JSON.parse(readFileSync(recordFile, 'utf8'));
   } catch {
-    throw new Refusal('no-graph', `${basename(dir)}: graph.json is missing or not JSON`);
+    throw new Refusal('bad-instance-record', `${name}: ${basename(recordFile)} is not valid JSON`);
   }
-  if (!isMap(g) || !isMap(g.snapshot) || !Array.isArray(g.states)) throw new Refusal('no-graph', `${basename(dir)}: graph.json has no snapshot and states`);
-  const s = g.snapshot;
-  const name = basename(dir);
-  if (s.target !== FLAYR_TARGET) throw new Refusal('not-flayr', `${name}: snapshot.target is ${JSON.stringify(s.target ?? null)}, not ${FLAYR_TARGET}`);
-  if (s.schemaVersion !== 2) throw new Refusal('snapshot-schema', `${name}: snapshot.schemaVersion is not 2`);
-  const vp = s.viewport;
-  if (!isMap(vp) || typeof vp.name !== 'string' || !SLUG_RE.test(vp.name) || !isInt(vp.width, 1) || !isInt(vp.height, 1)) {
-    throw new Refusal('no-viewport', `${name}: snapshot.viewport is not { name, width, height }`);
+  if (!isMap(raw) || raw.schema !== 1) {
+    throw new Refusal('bad-instance-record', `${name}: ${basename(recordFile)} must be a schema 1 instance record`);
   }
-  const p = s.pin;
-  if (!isMap(p)) throw new Refusal('not-a-pin-run', `${name}: snapshot.pin is missing: not a crawl of a pinned deployment`);
-  if (p.source !== 'record' && p.source !== 'env') throw new Refusal('not-a-pin-run', `${name}: snapshot.pin.source is not record or env`);
-  if (typeof p.name !== 'string' || !SLUG_RE.test(p.name)) throw new Refusal('not-a-pin-run', `${name}: snapshot.pin.name is missing: the snapshot does not cite a recorded pin`);
-  const recordFile = pinRecordPath(dir, p.name);
-  checkPinFile(recordFile);
-  const pin = readPinRecord(recordFile);
-  const same: [string, unknown, unknown][] = [
-    ['name', p.name, pin.name], ['url', httpsOrigin(p.url), pin.url], ['repo', p.repo, pin.repo], ['pr', p.pr, pin.pr], ['branch', p.branch, pin.branch],
-    ['commit', p.commit, pin.commit], ['deploymentId', p.deploymentId, pin.deploymentId], ['recordedAt', p.recordedAt, pin.recordedAt],
-  ];
-  for (const [k, got, want] of same) {
-    if (got === null || got === undefined) throw new Refusal('not-a-pin-run', `${name}: snapshot.pin.${k} is missing: the snapshot does not cite a recorded pin`);
-    if (got !== want) throw new Refusal('pin-mismatch', `${name}: snapshot.pin.${k} is not the pin record's (${recordFile})`);
+  if (raw.data !== 'fixture') {
+    throw new Refusal('instance-not-fixture', `${name}: instance record data is ${JSON.stringify(raw.data ?? null)}, must be "fixture"`);
   }
-  let start: string | null = null;
-  try {
-    start = new URL(String(s.startUrl)).origin;
-  } catch {
-    start = null;
+  if (raw.test_seed === true) {
+    throw new Refusal('instance-test-seed', `${name}: instance record has test_seed: true`);
   }
-  if (start !== pin.url) throw new Refusal('not-on-pin', `${name}: snapshot.startUrl is not on the pin's origin`);
-  if (!isMap(s.signIn) || typeof s.signIn.email !== 'string') throw new Refusal('not-signed-in', `${name}: snapshot.signIn is missing: not a signed-in crawl`);
-  if (!CLERK_TEST_EMAIL_RE.test(s.signIn.email)) throw new Refusal('not-clerk-test-user', `${name}: snapshot.signIn.email is not one +clerk_test address`);
-  if (!isMap(s.clerk) || typeof s.clerk.frontendApi !== 'string' || !CLERK_DEV_HOST_RE.test(s.clerk.frontendApi)) {
-    throw new Refusal('not-clerk-dev-instance', `${name}: snapshot.clerk.frontendApi is not a Clerk development instance (<slug>.clerk.accounts.dev)`);
+  if (typeof raw.mode !== 'string' || !SLUG_RE.test(raw.mode)) {
+    throw new Refusal('bad-instance-record', `${name}: instance record lacks a valid mode`);
   }
+  if (!isSha40(raw.build_sha)) {
+    throw new Refusal('bad-instance-record', `${name}: instance record lacks a 40-hex build_sha`);
+  }
+  const expectedSeed = committedSeedAtHead(repoRoot);
+  if (typeof raw.seed_id !== 'string' || raw.seed_id !== expectedSeed) {
+    throw new Refusal('instance-seed-mismatch', `${name}: instance record seed_id does not match committed scenarios/ui-quality/seed.id`);
+  }
+  if (!isSha64(raw.content_sha256)) {
+    throw new Refusal('bad-instance-record', `${name}: instance record lacks a 64-hex content_sha256`);
+  }
+  return {
+    file: realpathSync(recordFile),
+    data: 'fixture',
+    mode: raw.mode,
+    build_sha: raw.build_sha,
+    seed_id: raw.seed_id,
+    content_sha256: raw.content_sha256,
+  };
+}
+
+function parseRunStates(rawStates: unknown[], name: string): RunState[] {
   const states: RunState[] = [];
   const ids = new Set<string>();
-  for (const [i, st] of (g.states as unknown[]).entries()) {
+  for (const [i, st] of rawStates.entries()) {
     if (!isMap(st) || typeof st.id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(st.id) || typeof st.route !== 'string' || ids.has(st.id)) {
       throw new Refusal('bad-state', `${name}: states[${i}] has no id or route, or its id is listed twice`);
     }
@@ -237,22 +373,188 @@ export function checkRunEligibility(dir: string): EligibleRun {
     if (!isMap(sh) || typeof sh.path !== 'string' || (sh.format !== 'webp' && sh.format !== 'png') || !isInt(sh.width, 1) || !isInt(sh.height, 1)) {
       throw new Refusal('bad-state', `${name}: states[${i}].screenshot is not { path, format webp|png, width, height }`);
     }
-    states.push({ id: st.id, route: st.route, screenshot: { path: sh.path, format: sh.format, width: sh.width, height: sh.height, label: typeof sh.kind === 'string' ? sh.kind : null }, note });
+    states.push({
+      id: st.id,
+      route: st.route,
+      screenshot: { path: sh.path, format: sh.format, width: sh.width, height: sh.height, label: typeof sh.kind === 'string' ? sh.kind : null },
+      note,
+    });
   }
+  return states;
+}
+
+/**
+ * [SEC, decisions 30 & 32] Checks a member run folder against the three eligibility classes:
+ * (a) signed-in (flayr Preview pin + +clerk_test + Clerk dev instance, unchanged from decision 30),
+ * (b) ariadne-ui (loopback http startUrl + C6 fixture instance record beside the run),
+ * (c) signed-out (no signIn, target & origin in public-targets.yaml with owner approval).
+ * Reads only; writes nothing.
+ */
+export function checkRunEligibility(dir: string, opts: EligibilityOptions = {}): EligibleRun {
+  const repoRoot = opts.repoRoot ?? REPO;
+  const file = join(dir, 'graph.json');
+  let g: unknown;
+  try {
+    g = JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    throw new Refusal('no-graph', `${basename(dir)}: graph.json is missing or not JSON`);
+  }
+  if (!isMap(g) || !isMap(g.snapshot) || !Array.isArray(g.states)) {
+    throw new Refusal('no-graph', `${basename(dir)}: graph.json has no snapshot and states`);
+  }
+  const s = g.snapshot;
+  const name = basename(dir);
+  if (s.schemaVersion !== 2) throw new Refusal('snapshot-schema', `${name}: snapshot.schemaVersion is not 2`);
+  const vp = s.viewport;
+  if (!isMap(vp) || typeof vp.name !== 'string' || !SLUG_RE.test(vp.name) || !isInt(vp.width, 1) || !isInt(vp.height, 1)) {
+    throw new Refusal('no-viewport', `${name}: snapshot.viewport is not { name, width, height }`);
+  }
+  const snapshotId = typeof s.id === 'string' ? s.id : name;
+  const realDir = realpathSync(dir);
+
+  // Class (b): Ariadne's own UI
+  if (s.target === ARIADNE_UI_TARGET) {
+    if (s.signIn !== undefined && s.signIn !== null) {
+      throw new Refusal('ariadne-ui-signed-in', `${name}: ariadne-ui runs must not carry snapshot.signIn`);
+    }
+    const loop = loopbackHttpOrigin(s.startUrl);
+    if (loop === null) {
+      throw new Refusal('not-loopback', `${name}: snapshot.startUrl is not a loopback http:// URL`);
+    }
+    const instance = readAriadneInstanceBesideRun(realDir, repoRoot);
+    const states = parseRunStates(g.states as unknown[], name);
+    return {
+      eligibility: 'ariadne-ui',
+      target: ARIADNE_UI_TARGET,
+      dir: realDir,
+      snapshot_id: snapshotId,
+      member: vp.name,
+      viewport: { width: vp.width, height: vp.height },
+      sign_in_address: null,
+      pin: null,
+      pin_record: null,
+      clerk_instance: null,
+      instance,
+      states,
+    };
+  }
+
+  // Class (a): signed-in (decision 30 unchanged; also handles pin runs whose target is not flayr)
+  if (s.target === FLAYR_TARGET || (s.pin !== undefined && s.pin !== null)) {
+    if (s.target !== FLAYR_TARGET) throw new Refusal('not-flayr', `${name}: snapshot.target is ${JSON.stringify(s.target ?? null)}, not ${FLAYR_TARGET}`);
+    const p = s.pin;
+    if (!isMap(p)) throw new Refusal('not-a-pin-run', `${name}: snapshot.pin is missing: not a crawl of a pinned deployment`);
+    if (p.source !== 'record' && p.source !== 'env') throw new Refusal('not-a-pin-run', `${name}: snapshot.pin.source is not record or env`);
+    if (typeof p.name !== 'string' || !SLUG_RE.test(p.name)) throw new Refusal('not-a-pin-run', `${name}: snapshot.pin.name is missing: the snapshot does not cite a recorded pin`);
+    const recordFile = pinRecordPath(dir, p.name);
+    checkPinFile(recordFile);
+    const pin = readPinRecord(recordFile);
+    const same: [string, unknown, unknown][] = [
+      ['name', p.name, pin.name], ['url', httpsOrigin(p.url), pin.url], ['repo', p.repo, pin.repo], ['pr', p.pr, pin.pr], ['branch', p.branch, pin.branch],
+      ['commit', p.commit, pin.commit], ['deploymentId', p.deploymentId, pin.deploymentId], ['recordedAt', p.recordedAt, pin.recordedAt],
+    ];
+    for (const [k, got, want] of same) {
+      if (got === null || got === undefined) throw new Refusal('not-a-pin-run', `${name}: snapshot.pin.${k} is missing: the snapshot does not cite a recorded pin`);
+      if (got !== want) throw new Refusal('pin-mismatch', `${name}: snapshot.pin.${k} is not the pin record's (${recordFile})`);
+    }
+    let start: string | null = null;
+    try {
+      start = new URL(String(s.startUrl)).origin;
+    } catch {
+      start = null;
+    }
+    if (start !== pin.url) throw new Refusal('not-on-pin', `${name}: snapshot.startUrl is not on the pin's origin`);
+    if (!isMap(s.signIn) || typeof s.signIn.email !== 'string') throw new Refusal('not-signed-in', `${name}: snapshot.signIn is missing: not a signed-in crawl`);
+    if (!CLERK_TEST_EMAIL_RE.test(s.signIn.email)) throw new Refusal('not-clerk-test-user', `${name}: snapshot.signIn.email is not one +clerk_test address`);
+    if (!isMap(s.clerk) || typeof s.clerk.frontendApi !== 'string' || !CLERK_DEV_HOST_RE.test(s.clerk.frontendApi)) {
+      throw new Refusal('not-clerk-dev-instance', `${name}: snapshot.clerk.frontendApi is not a Clerk development instance (<slug>.clerk.accounts.dev)`);
+    }
+    const states = parseRunStates(g.states as unknown[], name);
+    return {
+      eligibility: 'signed-in',
+      target: FLAYR_TARGET,
+      dir: realDir,
+      snapshot_id: snapshotId,
+      member: vp.name,
+      viewport: { width: vp.width, height: vp.height },
+      sign_in_address: s.signIn.email,
+      pin,
+      pin_record: realpathSync(recordFile),
+      clerk_instance: s.clerk.frontendApi,
+      states,
+    };
+  }
+
+  // Class (c): signed-out public target listed in scenarios/ui-quality/public-targets.yaml
+  if (s.signIn !== undefined && s.signIn !== null) {
+    throw new Refusal('public-signed-in', `${name}: signed-out public run carries snapshot.signIn`);
+  }
+  if (typeof s.target !== 'string' || !SLUG_RE.test(s.target)) {
+    throw new Refusal('not-public-target', `${name}: snapshot.target ${JSON.stringify(s.target ?? null)} is not a valid target slug`);
+  }
+  const targetsFile = opts.publicTargetsFile ?? join(repoRoot, PUBLIC_TARGETS_REL);
+  if (opts.requireCommittedPublicTargets) {
+    const c = committed(repoRoot, targetsFile);
+    if (c === null) {
+      throw new Refusal('public-targets-not-committed', `${PUBLIC_TARGETS_REL} must be committed and unchanged from HEAD`);
+    }
+  }
+  const allowed = readPublicTargets(targetsFile);
+  const entry = allowed.find((e) => e.target === s.target);
+  if (!entry) {
+    throw new Refusal('not-public-target', `${name}: target ${JSON.stringify(s.target)} is not approved in ${basename(targetsFile)}`);
+  }
+  const startOrigin = httpsUrlOrigin(s.startUrl);
+  if (startOrigin === null || startOrigin !== entry.origin) {
+    throw new Refusal('not-on-approved-origin', `${name}: snapshot.startUrl is not on approved https origin ${entry.origin}`);
+  }
+  const states = parseRunStates(g.states as unknown[], name);
   return {
-    dir: realpathSync(dir), snapshot_id: typeof s.id === 'string' ? s.id : name, member: vp.name, viewport: { width: vp.width, height: vp.height },
-    pin, pin_record: realpathSync(recordFile), clerk_instance: s.clerk.frontendApi, states,
+    eligibility: 'signed-out',
+    target: s.target,
+    dir: realDir,
+    snapshot_id: snapshotId,
+    member: vp.name,
+    viewport: { width: vp.width, height: vp.height },
+    sign_in_address: null,
+    pin: null,
+    pin_record: null,
+    clerk_instance: null,
+    public_target: entry,
+    states,
   };
 }
 
-/** Every run of one tile list names the same pin record (one home, one pin) and is a different member. */
-export function checkRuns(dirs: readonly string[]): EligibleRun[] {
+/**
+ * Checks a set of runs for one tile list: every run belongs to the same eligibility class;
+ * signed-in runs share one pin record with unique members; ariadne-ui runs share build_sha & seed_id
+ * with unique members; signed-out runs have unique (target, member) pairs.
+ */
+export function checkRuns(dirs: readonly string[], opts: EligibilityOptions = {}): EligibleRun[] {
   if (dirs.length === 0) throw new Refusal('usage', 'name at least one --run folder', EXIT.usage);
-  const runs = dirs.map((d) => checkRunEligibility(d));
-  const records = new Set(runs.map((r) => r.pin_record));
-  if (records.size !== 1) throw new Refusal('pin-mismatch', `the runs were made from different Ariadne homes or pins (${[...records].join(', ')})`);
-  const members = runs.map((r) => r.member);
-  if (new Set(members).size !== members.length) throw new Refusal('member-twice', `two runs are the same member (${members.join(', ')})`);
+  const runs = dirs.map((d) => checkRunEligibility(d, opts));
+  const classes = new Set(runs.map((r) => r.eligibility));
+  if (classes.size !== 1) {
+    throw new Refusal('class-mismatch', `cannot mix eligibility classes in one tile list (${[...classes].join(', ')})`);
+  }
+  const cls = runs[0]!.eligibility;
+  if (cls === 'signed-in') {
+    const records = new Set(runs.map((r) => r.pin_record));
+    if (records.size !== 1) throw new Refusal('pin-mismatch', `the runs were made from different Ariadne homes or pins (${[...records].join(', ')})`);
+    const members = runs.map((r) => r.member);
+    if (new Set(members).size !== members.length) throw new Refusal('member-twice', `two runs are the same member (${members.join(', ')})`);
+    return runs;
+  }
+  if (cls === 'ariadne-ui') {
+    const builds = new Set(runs.map((r) => `${r.instance!.build_sha}:${r.instance!.seed_id}`));
+    if (builds.size !== 1) throw new Refusal('instance-mismatch', 'ariadne-ui runs come from different build_sha or seed_id');
+    const members = runs.map((r) => r.member);
+    if (new Set(members).size !== members.length) throw new Refusal('member-twice', `two runs are the same member (${members.join(', ')})`);
+    return runs;
+  }
+  // signed-out: allow multiple approved targets, unique (target, member)
+  const keys = runs.map((r) => `${r.target}/${r.member}`);
+  if (new Set(keys).size !== keys.length) throw new Refusal('member-twice', `two runs share the same target and member (${keys.join(', ')})`);
   return runs;
 }
 
@@ -306,29 +608,76 @@ export function plannedTiles(imageHeight: number, viewportHeight: number, cap: n
 }
 
 export interface Tile {
-  id: string; member: string; state_id: string; route: string; tile_index: number; tiles_in_state: number;
-  path: string; sha256: string; width: number; height: number;
+  id: string;
+  target?: string;
+  member: string;
+  state_id: string;
+  /** Route path only (query and fragment stripped). */
+  route: string;
+  tile_index: number;
+  tiles_in_state: number;
+  path: string;
+  sha256: string;
+  width: number;
+  height: number;
   /** [R2-m4] The SHA-256 of the tile's decoded pixels (8-bit RGBA): what the re-cut is compared with. */
   pixels_sha256: string;
   /** Where the tile is cut from the source (px from its top), how, and how many rows it shares with the tile before it. */
-  y: number; aligned: 'top' | 'bottom'; overlap_px: number;
+  y: number;
+  aligned: 'top' | 'bottom';
+  overlap_px: number;
   /** Page px below the state's last listed tile that no tile covers (the cap, or a remainder under min_last_fraction). */
   uncovered_below_px: number;
   /** capture: measured (captureOf on the image's own height); stored_kind: the crawler's label, kept for audit only. */
   source: { path: string; sha256: string; width: number; height: number; capture: Exclude<Capture, 'none'>; stored_kind: string | null };
   note: string | null;
+  /** Present when cut from a Q4 triage.json: criteria asked on this tile, state triage reason and flags. */
+  asked?: string[];
+  triage_reason?: TriageCrawlJudged['reason'];
+  triage_flags?: string[];
 }
-export interface Unjudged { member: string; state_id: string; route: string; note: string }
+export interface Unjudged { target?: string; member: string; state_id: string; route: string; note: string }
 export interface RunRecord {
-  dir: string; snapshot_id: string; member: string; viewport: { width: number; height: number }; clerk_instance: string;
-  role: string; states: number; with_image: number; tiles: number; unjudged: number;
-  hashes_before: string; hashes_after: string; files: number; files_sha256: string; unchanged: boolean;
+  dir: string;
+  snapshot_id: string;
+  target?: string;
+  eligibility?: EligibilityClass;
+  member: string;
+  viewport: { width: number; height: number };
+  clerk_instance: string | null;
+  role: string;
+  states: number;
+  with_image: number;
+  tiles: number;
+  unjudged: number;
+  hashes_before: string;
+  hashes_after: string;
+  files: number;
+  files_sha256: string;
+  unchanged: boolean;
+  findings_sha256?: string;
+  triage_not_judged?: TriageCrawlNotJudged[];
 }
 export interface TileList {
-  schema: 1; kind: typeof TILE_LIST_KIND; made_at: string; tool: string; cap: number; min_last_fraction: number;
-  pin: PinInfo; pin_record: string; root: string; runs: RunRecord[]; tiles: Tile[]; unjudged: Unjudged[];
+  schema: 1;
+  kind: typeof TILE_LIST_KIND;
+  made_at: string;
+  tool: string;
+  eligibility?: EligibilityClass;
+  target?: string;
+  cap: number;
+  min_last_fraction: number;
+  pin: PinInfo | null;
+  pin_record: string | null;
+  root: string;
+  runs: RunRecord[];
+  tiles: Tile[];
+  unjudged: Unjudged[];
   /** [R2-m4] `magick -version` (version and delegates) when the list was cut, for the record. */
   image_tool: string;
+  /** Set when cut from a Q4 triage.json (decision 32). */
+  triage_sha256?: string;
+  triage_rule?: { r: number; min: number; seed_sha256: string };
   /** Set when an owner's option chose a subset (flayr-judge.ts select): the option and the SHA-256 of the full list. */
   selected?: { option: string; from_sha256: string };
 }
@@ -337,7 +686,6 @@ export interface TileDeps { magick: string; tmp: string; now?: () => Date }
 export const productionTileDeps = (tmp: string): TileDeps => ({ magick: MAGICK, tmp });
 
 function magickRaw(deps: TileDeps, args: string[], input?: Buffer): { ok: boolean; out: Buffer; err: string } {
-  // One thread; `identify` is a subcommand and must come first.
   const argv = args[0] === 'identify' ? ['identify', '-limit', 'thread', '1', ...args.slice(1)] : args[0] === '-version' ? args : ['-limit', 'thread', '1', ...args];
   const r = spawnSync(deps.magick, argv, {
     timeout: 120_000, maxBuffer: 256 * 1024 * 1024, ...(input ? { input } : { stdio: ['ignore', 'pipe', 'pipe'] }),
@@ -350,30 +698,29 @@ function magick(deps: TileDeps, args: string[], input?: Buffer): { ok: boolean; 
   return { ok: r.ok, out: r.out.toString('utf8'), err: r.err };
 }
 
-/**
- * [review round 2, R2-m4] The SHA-256 of an image's decoded pixels (8-bit RGBA, row by row), not of its encoded bytes:
- * the same pixels encoded again (another ImageMagick, libpng or zlib) give the same hash; one changed pixel does not.
- */
-export function pixelHash(deps: TileDeps, input: Buffer, format: string): string | null {
-  const r = magickRaw(deps, [`${format}:-`, '-depth', '8', 'rgba:-'], input);
+/** First two lines of `magick -version` (version and delegates), for audit in tile-list.json. */
+export function imageToolVersion(deps: TileDeps): string {
+  const r = magick(deps, ['-version']);
+  return r.ok ? r.out.split('\n').slice(0, 2).join(' | ').trim() : 'unknown';
+}
+
+/** [R2-m4] SHA-256 of an image's decoded pixels (8-bit RGBA) — independent of PNG encoder version or zlib level. */
+export function pixelHash(deps: TileDeps, bytes: Buffer, format: string): string | null {
+  const r = magickRaw(deps, [`${format}:-`, '-depth', '8', 'rgba:-'], bytes);
   return r.ok && r.out.length > 0 ? sha256(r.out) : null;
 }
 
-/** The image tool's version and delegates, as `magick -version` prints them (recorded in the tile list). */
-export function imageToolVersion(deps: TileDeps): string {
-  const r = magick(deps, ['-version']);
-  const lines = r.out.split('\n');
-  return [lines.find((l) => l.startsWith('Version:')), lines.find((l) => l.startsWith('Delegates'))].filter(Boolean).join('; ').replace(/\s+/g, ' ').trim() || 'unknown';
+/** Width and height in px of a stored image (path or already-read bytes, with format for bytes), or null. */
+export function imageSize(deps: TileDeps, src: string | Buffer, format?: string): { width: number; height: number } | null {
+  const r = typeof src === 'string'
+    ? magick(deps, ['identify', '-format', '%w %h', `${src}[0]`])
+    : magick(deps, ['identify', '-format', '%w %h', `${format ?? 'png'}:-[0]`], src);
+  if (!r.ok) return null;
+  const m = r.out.trim().match(/^(\d+)\s+(\d+)$/);
+  return m ? { width: Number(m[1]), height: Number(m[2]) } : null;
 }
 
-/** The pixel size ImageMagick reads from a file (the coder named explicitly, never sniffed). */
-export function imageSize(deps: TileDeps, file: string | Buffer, format: string): { width: number; height: number } | null {
-  const r = typeof file === 'string' ? magick(deps, ['identify', '-ping', '-format', '%w %h', `${format}:${file}`]) : magick(deps, ['identify', '-ping', '-format', '%w %h', `${format}:-`], file);
-  const m = r.out.trim().match(/^(\d+) (\d+)$/);
-  return r.ok && m ? { width: Number(m[1]), height: Number(m[2]) } : null;
-}
-
-/** The PNG header's pixel size, or null. */
+/** Width and height from a PNG's IHDR (so a written tile is checked without spawning ImageMagick again). */
 export function pngSize(buf: Buffer): { width: number; height: number } | null {
   if (buf.length < 24 || buf.toString('hex', 0, 8) !== '89504e470d0a1a0a') return null;
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
@@ -410,18 +757,125 @@ export function notCutReason(size: { width: number; height: number }, vw: number
 }
 
 /**
- * Cuts one run's states into tiles under `outDir/<member>/`. Returns the tiles and the unjudged states. The source of
- * each state is hashed before and after it is read (a change fails the run).
+ * Cuts one run's states into tiles under `outDir/<prefix>/`. When `triageMember` is provided, cuts ONLY
+ * the states and tile indices listed in `triageMember.judged`, preserving each tile's `asked` criteria.
+ * Route strings written to Tile / Unjudged are route paths only (query and fragment dropped).
  */
-export function cutRun(run: EligibleRun, outDir: string, cap: number, minLast: number, deps: TileDeps): { tiles: Tile[]; unjudged: Unjudged[] } {
+export function cutRun(
+  run: EligibleRun,
+  outDir: string,
+  cap: number,
+  minLast: number,
+  deps: TileDeps,
+  opts: { triageMember?: TriageCrawlMember; multiTarget?: boolean } = {},
+): { tiles: Tile[]; unjudged: Unjudged[] } {
   const tiles: Tile[] = [];
   const unjudged: Unjudged[] = [];
-  const dir = join(outDir, run.member);
+  const prefix = opts.multiTarget ? `${run.target}-${run.member}` : run.member;
+  const dir = join(outDir, prefix);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const { width: vw, height: vh } = run.viewport;
   const skip = (st: RunState, note: string): void => {
-    unjudged.push({ member: run.member, state_id: st.id, route: st.route, note });
+    unjudged.push({ ...(opts.multiTarget ? { target: run.target } : {}), member: run.member, state_id: st.id, route: routePath(st.route), note });
   };
+
+  if (opts.triageMember) {
+    const tm = opts.triageMember;
+    const stateById = new Map(run.states.map((s) => [s.id, s]));
+    for (const nj of tm.not_judged) {
+      if (nj.reason === 'unjudged') {
+        const st = stateById.get(nj.state);
+        unjudged.push({
+          ...(opts.multiTarget ? { target: run.target } : {}),
+          member: run.member,
+          state_id: nj.state,
+          route: st ? routePath(st.route) : '/',
+          note: nj.detail,
+        });
+      }
+    }
+    for (const j of tm.judged) {
+      const st = stateById.get(j.state);
+      if (!st) throw new Refusal('triage-mismatch', `${run.member}: triaged state ${j.state} is not in ${basename(run.dir)}`);
+      if (st.screenshot === null) {
+        throw new Refusal('triage-mismatch', `${run.member} ${st.id}: triaged state has no stored screenshot`);
+      }
+      const src = insideRun(run.dir, st.screenshot.path);
+      if (src === null) {
+        throw new Refusal('triage-mismatch', `${run.member} ${st.id}: stored screenshot missing or outside run folder`);
+      }
+      const bytes = readFileSync(src);
+      const before = sha256(bytes);
+      if (before !== j.image_sha256) {
+        throw new Refusal('triage-source-changed', `${run.member} ${st.id}: screenshot SHA-256 differs from triage.json`);
+      }
+      const size = imageSize(deps, bytes, st.screenshot.format);
+      if (size === null || size.width !== st.screenshot.width || size.height !== st.screenshot.height) {
+        throw new Refusal('triage-source-changed', `${run.member} ${st.id}: image size differs from graph.json`);
+      }
+      const why = notCutReason(size, vw, vh);
+      if (why !== null) throw new Refusal('triage-source-changed', `${run.member} ${st.id}: ${why}`);
+      const all = allTiles(size.height, vh, minLast);
+      const selectedWindows: { plan: PlannedTile; asked: string[] }[] = [];
+      for (const jt of j.tiles) {
+        const w = all.find((x) => x.k === jt.index);
+        if (!w) {
+          throw new Refusal('triage-tile-invalid', `${run.member} ${st.id}: triage tile index ${jt.index} is out of range (valid 0..${all.length - 1})`);
+        }
+        if (jt.index >= cap) {
+          throw new Refusal('triage-tile-invalid', `${run.member} ${st.id}: triage tile index ${jt.index} exceeds cap ${cap}`);
+        }
+        selectedWindows.push({ plan: w, asked: [...jt.asked] });
+      }
+      const planTiles = selectedWindows.map((x) => x.plan);
+      const bottom = planTiles.reduce((a, t) => Math.max(a, t.y + vh), 0);
+      const uncovered = Math.max(0, size.height - bottom);
+      const tmpFiles = planTiles.map((t) => join(dir, `.${st.id}-${t.k}-${randomBytes(4).toString('hex')}.png`));
+      const r = cutWindows(deps, bytes, st.screenshot.format, vw, vh, planTiles, tmpFiles);
+      if (!r.ok) throw new Refusal('cut-failed', `${run.member} ${st.id}: the image could not be cut (${r.err.split('\n')[0] ?? ''})`, EXIT.failed);
+      if (sha256(readFileSync(src)) !== before) throw new Refusal('run-changed', `${run.member} ${st.id}: the stored image changed while it was read`, EXIT.failed);
+      const capture = captureOf(size.height, vh) as Exclude<Capture, 'none'>;
+      for (const [i, sel] of selectedWindows.entries()) {
+        const t = sel.plan;
+        const id = tileId(prefix, st.id, t.k);
+        const tmp = tmpFiles[i]!;
+        const final = join(dir, `${id}.png`);
+        if (!existsSync(tmp)) throw new Refusal('cut-failed', `${run.member} ${st.id}: tile ${t.k} was not written`, EXIT.failed);
+        if (existsSync(final)) throw new Refusal('tile-exists', `${final} exists: every tile is a new file`, EXIT.failed);
+        renameSync(tmp, final);
+        const buf = readFileSync(final);
+        const got = pngSize(buf);
+        if (!got || got.width !== vw || got.height !== vh) throw new Refusal('cut-failed', `${id}: the tile is not a PNG of ${vw}x${vh}`, EXIT.failed);
+        const pixels = pixelHash(deps, buf, 'png');
+        if (pixels === null) throw new Refusal('cut-failed', `${id}: the tile's pixels could not be read back`, EXIT.failed);
+        tiles.push({
+          id,
+          ...(opts.multiTarget ? { target: run.target } : {}),
+          member: run.member,
+          state_id: st.id,
+          route: routePath(st.route),
+          tile_index: t.k,
+          tiles_in_state: all.length,
+          path: `${prefix}/${id}.png`,
+          sha256: sha256(buf),
+          pixels_sha256: pixels,
+          width: vw,
+          height: vh,
+          y: t.y,
+          aligned: t.aligned,
+          overlap_px: t.overlap,
+          uncovered_below_px: uncovered,
+          source: { path: src, sha256: before, width: size.width, height: size.height, capture, stored_kind: st.screenshot.label },
+          note: st.note,
+          asked: sel.asked,
+          triage_reason: j.reason,
+          triage_flags: [...j.flags],
+        });
+      }
+    }
+    return { tiles, unjudged };
+  }
+
   for (const st of run.states) {
     if (st.screenshot === null) {
       skip(st, st.note ?? 'no screenshot stored');
@@ -451,7 +905,7 @@ export function cutRun(run: EligibleRun, outDir: string, cap: number, minLast: n
     if (sha256(readFileSync(src)) !== before) throw new Refusal('run-changed', `${run.member} ${st.id}: the stored image changed while it was read`, EXIT.failed);
     const capture = captureOf(size.height, vh) as Exclude<Capture, 'none'>;
     for (const [i, t] of plan.tiles.entries()) {
-      const id = tileId(run.member, st.id, t.k);
+      const id = tileId(prefix, st.id, t.k);
       const tmp = tmpFiles[i]!;
       const final = join(dir, `${id}.png`);
       if (!existsSync(tmp)) throw new Refusal('cut-failed', `${run.member} ${st.id}: tile ${t.k} was not written`, EXIT.failed);
@@ -463,19 +917,41 @@ export function cutRun(run: EligibleRun, outDir: string, cap: number, minLast: n
       const pixels = pixelHash(deps, buf, 'png');
       if (pixels === null) throw new Refusal('cut-failed', `${id}: the tile's pixels could not be read back`, EXIT.failed);
       tiles.push({
-        id, member: run.member, state_id: st.id, route: st.route, tile_index: t.k, tiles_in_state: plan.total,
-        path: `${run.member}/${id}.png`, sha256: sha256(buf), pixels_sha256: pixels, width: vw, height: vh, y: t.y, aligned: t.aligned, overlap_px: t.overlap,
+        id,
+        ...(opts.multiTarget ? { target: run.target } : {}),
+        member: run.member,
+        state_id: st.id,
+        route: routePath(st.route),
+        tile_index: t.k,
+        tiles_in_state: plan.total,
+        path: `${prefix}/${id}.png`,
+        sha256: sha256(buf),
+        pixels_sha256: pixels,
+        width: vw,
+        height: vh,
+        y: t.y,
+        aligned: t.aligned,
+        overlap_px: t.overlap,
         uncovered_below_px: plan.uncovered,
-        source: { path: src, sha256: before, width: size.width, height: size.height, capture, stored_kind: st.screenshot.label }, note: st.note,
+        source: { path: src, sha256: before, width: size.width, height: size.height, capture, stored_kind: st.screenshot.label },
+        note: st.note,
       });
     }
   }
   return { tiles, unjudged };
 }
 
-/** Writes a new file (wx, 0600) holding JSON. */
-function writeNewJson(file: string, v: unknown): void {
-  writeFileSync(file, `${JSON.stringify(v, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+/** Writes a new file (wx, 0600) holding JSON, after SEC scanning against secret/query/address patterns. */
+function writeNewJsonChecked(file: string, v: unknown, addresses: readonly (string | null)[], what: string): void {
+  const text = `${JSON.stringify(v, null, 2)}\n`;
+  try {
+    if (addresses.length === 0) assertNoSecrets(text, null, what);
+    for (const addr of addresses) assertNoSecrets(text, addr, what);
+  } catch (e) {
+    if (e instanceof TriageSecError) throw new Refusal('sec-refused', e.message);
+    throw e;
+  }
+  writeFileSync(file, text, { mode: 0o600, flag: 'wx' });
 }
 
 /** The output folder: absolute, under TILE_ROOT, new or empty. */
@@ -487,14 +963,75 @@ export function checkOut(out: string, root = TILE_ROOT): string {
   return realpathSync(out);
 }
 
+function readCrawlTriage(file: string): { triage: TriageCrawlFile; sha256: string } {
+  let raw: string;
+  try {
+    raw = readFileSync(file, 'utf8');
+  } catch {
+    throw new Refusal('bad-triage', `triage file ${basename(file)} is missing or unreadable`);
+  }
+  let parsed;
+  try {
+    parsed = parseTriageFile(raw);
+  } catch (e) {
+    throw new Refusal('bad-triage', e instanceof TriageError ? e.message : (e as Error).message);
+  }
+  if (parsed.form !== 'crawl') {
+    throw new Refusal('bad-triage', `triage file ${basename(file)} has form ${JSON.stringify(parsed.form)}, expected "crawl"`);
+  }
+  return { triage: parsed, sha256: sha256(raw) };
+}
+
+function roleDescription(run: EligibleRun): string {
+  if (run.eligibility === 'signed-in') return '+clerk_test user on a Clerk development instance';
+  if (run.eligibility === 'ariadne-ui') return `ariadne-ui fixture instance (${run.instance!.mode})`;
+  return `signed-out public visitor (${run.public_target!.origin})`;
+}
+
 /**
- * Makes the tile list: checks every run, hashes every run folder, cuts the tiles, hashes again, writes tile-list.json
- * and the hash lists under `out`. Returns the list and its file.
+ * Makes the tile list: checks every run, hashes every run folder, cuts the tiles (only listed tiles when `triage`
+ * is provided), hashes again, SEC-scans and writes tile-list.json and the hash lists under `out`.
  */
-export function makeTileList(o: { runs: string[]; cap: number; minLast: number; out: string; root?: string }, deps: TileDeps): { list: TileList; file: string } {
-  if (!isInt(o.cap, 1)) throw new Refusal('usage', '--cap is a whole number from 1', EXIT.usage);
+export function makeTileList(
+  o: {
+    runs: string[];
+    cap?: number;
+    minLast: number;
+    out: string;
+    root?: string;
+    triage?: string;
+    eligibility?: EligibilityOptions;
+  },
+  deps: TileDeps,
+): { list: TileList; file: string } {
   if (!(o.minLast >= 0 && o.minLast < 1)) throw new Refusal('usage', '--min-last-fraction is from 0 to under 1', EXIT.usage);
-  const runs = checkRuns(o.runs);
+  const triageLoaded = o.triage ? readCrawlTriage(o.triage) : null;
+  let cap: number;
+  if (o.cap !== undefined) {
+    if (!isInt(o.cap, 1)) throw new Refusal('usage', '--cap is a whole number from 1', EXIT.usage);
+    cap = o.cap;
+  } else if (triageLoaded) {
+    let maxIdx = 0;
+    for (const m of triageLoaded.triage.members) {
+      for (const j of m.judged) for (const t of j.tiles) if (t.index > maxIdx) maxIdx = t.index;
+    }
+    cap = maxIdx + 1;
+  } else {
+    throw new Refusal('usage', '--cap is required when --triage is not given', EXIT.usage);
+  }
+  const runs = checkRuns(o.runs, o.eligibility);
+  const multiTarget = new Set(runs.map((r) => r.target)).size > 1;
+  const triageByRun = new Map<EligibleRun, TriageCrawlMember>();
+  if (triageLoaded) {
+    for (const run of runs) {
+      const m = triageLoaded.triage.members.find((x) => x.run === run.snapshot_id && x.member.name === run.member)
+        ?? triageLoaded.triage.members.find((x) => x.target === run.target && x.member.name === run.member);
+      if (!m) {
+        throw new Refusal('triage-mismatch', `triage.json has no member entry for ${run.snapshot_id} (${run.member})`);
+      }
+      triageByRun.set(run, m);
+    }
+  }
   const out = checkOut(o.out, o.root ?? TILE_ROOT);
   mkdirSync(deps.tmp, { recursive: true, mode: 0o700 });
   const tilesDir = join(out, 'tiles');
@@ -503,31 +1040,60 @@ export function makeTileList(o: { runs: string[]; cap: number; minLast: number; 
   const unjudged: Unjudged[] = [];
   const records: RunRecord[] = [];
   for (const run of runs) {
+    const hashKey = multiTarget ? `${run.target}-${run.member}` : run.member;
     const before = folderHashes(run.dir);
-    const hb = join(out, 'hashes', `${run.member}-before.sha256`);
+    const hb = join(out, 'hashes', `${hashKey}-before.sha256`);
     writeFileSync(hb, `${before.join('\n')}\n`, { mode: 0o600, flag: 'wx' });
-    const cut = cutRun(run, tilesDir, o.cap, o.minLast, deps);
+    const tm = triageByRun.get(run);
+    const cut = cutRun(run, tilesDir, cap, o.minLast, deps, { triageMember: tm, multiTarget });
     const after = folderHashes(run.dir);
-    const ha = join(out, 'hashes', `${run.member}-after.sha256`);
+    const ha = join(out, 'hashes', `${hashKey}-after.sha256`);
     writeFileSync(ha, `${after.join('\n')}\n`, { mode: 0o600, flag: 'wx' });
     const unchanged = before.join('\n') === after.join('\n');
     if (!unchanged) throw new Refusal('run-changed', `${basename(run.dir)}: a file of the run folder changed while the tiles were cut (${hb}, ${ha})`, EXIT.failed);
     tiles.push(...cut.tiles);
     unjudged.push(...cut.unjudged);
     records.push({
-      dir: run.dir, snapshot_id: run.snapshot_id, member: run.member, viewport: run.viewport, clerk_instance: run.clerk_instance,
-      role: '+clerk_test user on a Clerk development instance', states: run.states.length,
-      with_image: run.states.length - cut.unjudged.length, tiles: cut.tiles.length, unjudged: cut.unjudged.length,
-      hashes_before: hb, hashes_after: ha, files: before.length, files_sha256: sha256(before.join('\n')), unchanged,
+      dir: run.dir,
+      snapshot_id: run.snapshot_id,
+      target: run.target,
+      eligibility: run.eligibility,
+      member: run.member,
+      viewport: run.viewport,
+      clerk_instance: run.clerk_instance,
+      role: roleDescription(run),
+      states: run.states.length,
+      with_image: tm ? tm.judged.length : run.states.length - cut.unjudged.length,
+      tiles: cut.tiles.length,
+      unjudged: cut.unjudged.length,
+      hashes_before: hb,
+      hashes_after: ha,
+      files: before.length,
+      files_sha256: sha256(before.join('\n')),
+      unchanged,
+      ...(tm ? { findings_sha256: tm.findings_sha256, triage_not_judged: tm.not_judged } : {}),
     });
   }
   const list: TileList = {
-    schema: 1, kind: TILE_LIST_KIND, made_at: (deps.now?.() ?? new Date()).toISOString(), tool: 'scripts/ui-quality/flayr-tiles.ts',
-    cap: o.cap, min_last_fraction: o.minLast, pin: runs[0]!.pin, pin_record: runs[0]!.pin_record, root: realpathSync(tilesDir), runs: records, tiles, unjudged,
+    schema: 1,
+    kind: TILE_LIST_KIND,
+    made_at: (deps.now?.() ?? new Date()).toISOString(),
+    tool: 'scripts/ui-quality/flayr-tiles.ts',
+    eligibility: runs[0]!.eligibility,
+    ...(multiTarget ? {} : { target: runs[0]!.target }),
+    cap,
+    min_last_fraction: o.minLast,
+    pin: runs[0]!.pin,
+    pin_record: runs[0]!.pin_record,
+    root: realpathSync(tilesDir),
+    runs: records,
+    tiles,
+    unjudged,
     image_tool: imageToolVersion(deps),
+    ...(triageLoaded ? { triage_sha256: triageLoaded.sha256, triage_rule: triageLoaded.triage.rule } : {}),
   };
   const file = join(out, 'tile-list.json');
-  writeNewJson(file, list);
+  writeNewJsonChecked(file, list, runs.map((r) => r.sign_in_address), 'tile-list.json');
   return { list, file };
 }
 
@@ -552,17 +1118,24 @@ export function readTileList(file: string): { list: TileList; sha256: string; ab
   };
   if (!isMap(v) || v.schema !== 1 || v.kind !== TILE_LIST_KIND) bad('is not schema 1 of kind flayr-tile-list');
   const l = v as unknown as TileList;
-  if (!isInt(l.cap, 1) || typeof l.min_last_fraction !== 'number' || typeof l.image_tool !== 'string' || !Array.isArray(l.tiles) || !Array.isArray(l.runs) || !Array.isArray(l.unjudged) || typeof l.root !== 'string' || !isMap(l.pin)) {
+  const elig = l.eligibility ?? 'signed-in';
+  if (elig !== 'signed-in' && elig !== 'ariadne-ui' && elig !== 'signed-out') bad(`has unknown eligibility ${JSON.stringify(elig)}`);
+  const pinOk = elig === 'signed-in' ? isMap(l.pin) : l.pin === null || l.pin === undefined;
+  if (!isInt(l.cap, 1) || typeof l.min_last_fraction !== 'number' || typeof l.image_tool !== 'string' || !Array.isArray(l.tiles) || !Array.isArray(l.runs) || !Array.isArray(l.unjudged) || typeof l.root !== 'string' || !pinOk) {
     bad('lacks cap, min_last_fraction, image_tool, root, pin, runs, tiles or unjudged');
   }
   if (!realpathSync(file).startsWith(`${TILE_ROOT}${sep}`) || !existsSync(l.root) || !realpathSync(l.root).startsWith(`${TILE_ROOT}${sep}`)) bad(`or its tiles are not under ${TILE_ROOT}/`);
-  const vps = new Map(l.runs.map((r) => [r.member, r.viewport]));
+  const multiTarget = new Set(l.runs.map((r) => r.target ?? l.target ?? FLAYR_TARGET)).size > 1;
+  const vps = new Map(l.runs.map((r) => [multiTarget ? `${r.target ?? ''}/${r.member}` : r.member, r.viewport]));
   const abs = new Map<string, string>();
   for (const [i, t] of l.tiles.entries()) {
     if (!isMap(t) || typeof t.id !== 'string' || !TILE_ID_RE.test(t.id) || abs.has(t.id)) bad(`tiles[${i}] has no id, or one listed twice`);
     if (!isSha64(t.sha256) || !isSha64(t.pixels_sha256) || typeof t.path !== 'string' || !isInt(t.tile_index) || t.tile_index >= l.cap || typeof t.member !== 'string') bad(`tiles[${i}] lacks sha256, pixels_sha256, path, member or a tile_index under the cap`);
     if (!isInt(t.y) || (t.aligned !== 'top' && t.aligned !== 'bottom') || !isInt(t.overlap_px) || !isMap(t.source) || typeof t.source.path !== 'string' || !isSha64(t.source.sha256)) bad(`tiles[${i}] lacks y, aligned, overlap_px or its source`);
-    const vp = vps.get(t.member);
+    if (t.asked !== undefined && (!Array.isArray(t.asked) || t.asked.length === 0 || !t.asked.every((c) => typeof c === 'string'))) {
+      bad(`tiles[${i}].asked must be a non-empty list of criterion ids`);
+    }
+    const vp = vps.get(multiTarget ? `${t.target ?? ''}/${t.member}` : t.member);
     if (!vp || t.width !== vp.width || t.height !== vp.height) bad(`tiles[${i}] is not its member's viewport size`);
     if (isAbsolute(t.path) || t.path.split('/').includes('..')) bad(`tiles[${i}] path is not relative to the root`);
     const p = join(l.root, t.path);
@@ -577,45 +1150,51 @@ export function readTileList(file: string): { list: TileList; sha256: string; ab
  * run of `runs` (re-checked by the caller) whose folder is the list's; its state is a state of that run whose stored
  * screenshot resolves (inside the run folder, no link out) to the tile's source path; the source's SHA-256 is the
  * recorded one and its measured size the recorded one; the tile's window is the one the list's cap and
- * min_last_fraction give; cutting the source again gives exactly the tile's bytes; and the tile file holds them.
+ * min_last_fraction give; cutting the source again gives exactly the tile's pixels; and the tile file holds them.
  * Throws a Refusal naming the first tile that fails. `deps.tmp` is a new folder, removed afterwards.
  */
 export function verifyTiles(list: TileList, abs: ReadonlyMap<string, string>, runs: readonly EligibleRun[], deps: TileDeps): { image_tool: string } {
   const refuse = (t: Tile, rule: string, why: string): never => {
     throw new Refusal(rule, `tile ${t.id}: ${why}; a tile is sent only when it is re-derived from an eligible run's stored screenshot`);
   };
+  const matchRun = (t: Tile): { run: EligibleRun | undefined; rec: RunRecord | undefined } => {
+    const run = runs.find((r) => r.member === t.member && (t.target === undefined || r.target === t.target));
+    const rec = list.runs.find((r) => r.member === t.member && (t.target === undefined || (r.target ?? list.target) === t.target));
+    return { run, rec };
+  };
   const byState = new Map<string, Tile[]>();
   for (const t of list.tiles) {
-    const run = runs.find((r) => r.member === t.member);
-    const rec = list.runs.find((r) => r.member === t.member);
+    const { run, rec } = matchRun(t);
     if (!run || !rec || realpathSync(rec.dir) !== run.dir) refuse(t, 'tile-not-from-run', `member ${t.member} is not a run of the list`);
-    const k = `${t.member}\u0000${t.state_id}`;
+    const k = `${t.target ?? ''}\u0000${t.member}\u0000${t.state_id}`;
     byState.set(k, [...(byState.get(k) ?? []), t]);
   }
   mkdirSync(deps.tmp, { recursive: true, mode: 0o700 });
   try {
     for (const tiles of byState.values()) {
       const t0 = tiles[0]!;
-      const run = runs.find((r) => r.member === t0.member)!;
-      const st = run.states.find((x) => x.id === t0.state_id);
-      if (!st || st.screenshot === null) refuse(t0, 'tile-not-from-run', `state ${t0.state_id} has no stored screenshot in run ${basename(run.dir)}`);
-      const src = insideRun(run.dir, st!.screenshot!.path);
+      const { run } = matchRun(t0);
+      const st = run!.states.find((x) => x.id === t0.state_id);
+      if (!st || st.screenshot === null) refuse(t0, 'tile-not-from-run', `state ${t0.state_id} has no stored screenshot in run ${basename(run!.dir)}`);
+      const src = insideRun(run!.dir, st!.screenshot!.path);
       if (src === null) refuse(t0, 'tile-not-from-run', 'the state\'s stored screenshot is missing or resolves outside its run folder');
-      // [review round 2, n4] The source is read once: what is hashed is what is measured and cut.
       const bytes = readFileSync(src!);
       const srcSha = sha256(bytes);
       const size = imageSize(deps, bytes, st!.screenshot!.format);
-      const { width: vw, height: vh } = run.viewport;
-      const plan = size === null || notCutReason(size, vw, vh) !== null ? null : plannedTiles(size.height, vh, list.cap, list.min_last_fraction);
+      const { width: vw, height: vh } = run!.viewport;
+      const validWindows = size === null || notCutReason(size, vw, vh) !== null
+        ? null
+        : list.triage_sha256
+          ? allTiles(size.height, vh, list.min_last_fraction)
+          : plannedTiles(size.height, vh, list.cap, list.min_last_fraction).tiles;
       for (const t of tiles) {
-        if (st!.route !== t.route) refuse(t, 'tile-not-from-run', 'its route is not its state\'s');
+        if (routePath(st!.route) !== t.route && st!.route !== t.route) refuse(t, 'tile-not-from-run', 'its route is not its state\'s');
         if (!existsSync(t.source.path) || realpathSync(t.source.path) !== src) refuse(t, 'tile-not-from-run', 'its source path is not its state\'s stored screenshot');
         if (srcSha !== t.source.sha256) refuse(t, 'tile-source-changed', 'its source image\'s SHA-256 is not the recorded one');
         if (size === null || size.width !== t.source.width || size.height !== t.source.height) refuse(t, 'tile-source-changed', 'its source image\'s measured size is not the recorded one');
-        const w = plan?.tiles.find((x) => x.k === t.tile_index);
+        const w = validWindows?.find((x) => x.k === t.tile_index);
         if (!w || w.y !== t.y || w.aligned !== t.aligned || w.overlap !== t.overlap_px) refuse(t, 'tile-window-differs', `its window (y ${t.y}, ${t.aligned}) is not one the list's cap and min_last_fraction give`);
       }
-      // [R2-m4] The re-cut is compared on decoded pixels (8-bit RGBA), so a newer encoder does not block the session.
       const files = tiles.map((t) => join(deps.tmp, `${t.id}.rgba`));
       const r = cutWindows(deps, bytes, st!.screenshot!.format, vw, vh, tiles.map((t) => ({ k: t.tile_index, y: t.y, aligned: t.aligned, overlap: t.overlap_px })), files, true);
       if (!r.ok) refuse(t0, 'tile-recut-failed', `its source could not be cut again (${r.err.split('\n')[0] ?? ''})`);
@@ -635,23 +1214,41 @@ export function verifyTiles(list: TileList, abs: ReadonlyMap<string, string>, ru
   return { image_tool: imageToolVersion(deps) };
 }
 
-// ------------------------------------------------------------------------------------------ the flayr rubric overlay
+// ------------------------------------------------------------------------------------------ rubric overlays
 
 export interface Persona { schema: 1; id: string; who: string; knowledge: string; goal: string; tasks: Record<string, string>; size: string; device: string; point_of_view: string; storage_state: null }
 export interface Overlay {
-  schema: 1; status: 'draft' | 'confirmed'; confirmed_by: string | null; confirmed_at: string | null; target: string;
-  view: string; page_state: string; tiling: { cap_per_state: number; min_last_fraction: number };
+  schema: 1;
+  status: 'draft' | 'confirmed';
+  confirmed_by: string | null;
+  confirmed_at: string | null;
+  target: string;
+  view: string;
+  page_state: string;
+  tiling: { cap_per_state: number; min_last_fraction: number };
   /** Criteria asked on tile 0 only, beyond rubric.yaml's own `stops: first` (decision 31: cleanliness). */
   stops_first: string[];
-  personas: Record<string, Persona>; applicability: Record<string, string[]>;
+  /** Criteria asked on flagged tiles only (decision 32: readability). */
+  flagged_only: string[];
+  /** Whether cleanliness may be asked on flagged later tiles (k > 0); requires designer's recorded reading. */
+  cleanliness_on_flagged_later_tiles: boolean;
+  cleanliness_later_tiles_note: string | null;
+  /** Crawl members intentionally not judged by this overlay (e.g. tablet on ariadne-ui). */
+  not_judged_members: Record<string, string>;
+  personas: Record<string, Persona>;
+  applicability: Record<string, string[]>;
 }
-const OVERLAY_KEYS = ['schema', 'status', 'confirmed_by', 'confirmed_at', 'target', 'view', 'page_state', 'tiling', 'stops_first', 'personas', 'applicability'];
+const OVERLAY_KEYS = [
+  'schema', 'status', 'confirmed_by', 'confirmed_at', 'target', 'view', 'page_state', 'tiling',
+  'stops_first', 'flagged_only', 'cleanliness_on_flagged_later_tiles', 'cleanliness_later_tiles_note',
+  'not_judged_members', 'personas', 'applicability',
+];
 const PERSONA_KEYS = ['schema', 'id', 'who', 'knowledge', 'goal', 'tasks', 'size', 'device', 'point_of_view', 'storage_state'];
 
 /**
- * The flayr rubric overlay (scenarios/ui-quality/flayr-rubric-overlay.yaml): per member a persona (C3), per persona the
- * criteria asked (ids of rubric.yaml), the criteria asked on tile 0 only, and the tiling. `criteria` are the rubric's
- * ids. Throws a Refusal naming what is wrong.
+ * Reads a rubric overlay (flayr, ariadne-ui, or public-site overlay): per member a persona (C3), per persona
+ * the criteria asked (ids of rubric.yaml), stops_first, flagged_only, cleanliness_on_flagged_later_tiles,
+ * not_judged_members, and tiling. Throws a Refusal naming what is wrong.
  */
 export function readOverlay(file: string, criteria: readonly string[]): Overlay {
   let d: unknown;
@@ -668,14 +1265,55 @@ export function readOverlay(file: string, criteria: readonly string[]): Overlay 
   const extra = Object.keys(o).filter((k) => !OVERLAY_KEYS.includes(k));
   if (extra.length > 0) bad(`has unknown keys: ${extra.join(', ')}`);
   if (o.status !== 'draft' && o.status !== 'confirmed') bad('status is draft or confirmed');
-  if (o.target !== FLAYR_TARGET || o.view !== FLAYR_VIEW || o.page_state !== FLAYR_PAGE_STATE) bad(`must name target ${FLAYR_TARGET}, view ${FLAYR_VIEW} and page_state ${FLAYR_PAGE_STATE}`);
+  if (typeof o.target !== 'string' || !SLUG_RE.test(o.target) || typeof o.view !== 'string' || !SLUG_RE.test(o.view) || typeof o.page_state !== 'string' || !SLUG_RE.test(o.page_state)) {
+    bad('must name slug target, view and page_state');
+  }
   const t = o.tiling;
-  if (!isMap(t) || !isInt(t.cap_per_state, 1) || typeof t.min_last_fraction !== 'number' || !(t.min_last_fraction >= 0 && t.min_last_fraction < 1)) bad('tiling is { cap_per_state >= 1, min_last_fraction 0 to under 1 }');
+  if (!isMap(t) || !isInt(t.cap_per_state, 1) || typeof t.min_last_fraction !== 'number' || !(t.min_last_fraction >= 0 && t.min_last_fraction < 1)) {
+    bad('tiling is { cap_per_state >= 1, min_last_fraction 0 to under 1 }');
+  }
   const sf = o.stops_first;
-  if (!Array.isArray(sf) || !sf.every((c) => typeof c === 'string' && criteria.includes(c)) || new Set(sf).size !== sf.length) bad('stops_first is not a list of rubric criteria');
+  if (!Array.isArray(sf) || !sf.every((c) => typeof c === 'string' && criteria.includes(c)) || new Set(sf).size !== sf.length) {
+    bad('stops_first is not a list of rubric criteria');
+  }
+  let flaggedOnly: string[] = [];
+  if (o.flagged_only !== undefined) {
+    if (!Array.isArray(o.flagged_only) || !o.flagged_only.every((c) => typeof c === 'string' && criteria.includes(c)) || new Set(o.flagged_only).size !== o.flagged_only.length) {
+      bad('flagged_only is not a list of rubric criteria');
+    }
+    flaggedOnly = [...(o.flagged_only as string[])];
+  }
+  let cleanlinessLater = false;
+  if (o.cleanliness_on_flagged_later_tiles !== undefined) {
+    if (typeof o.cleanliness_on_flagged_later_tiles !== 'boolean') {
+      bad('cleanliness_on_flagged_later_tiles must be a boolean');
+    }
+    cleanlinessLater = o.cleanliness_on_flagged_later_tiles as boolean;
+  }
+  let cleanlinessNote: string | null = null;
+  if (o.cleanliness_later_tiles_note !== undefined && o.cleanliness_later_tiles_note !== null) {
+    if (typeof o.cleanliness_later_tiles_note !== 'string' || !o.cleanliness_later_tiles_note.trim() || FORBIDDEN_CHAR.test(o.cleanliness_later_tiles_note)) {
+      bad('cleanliness_later_tiles_note must be plain non-empty text or null');
+    }
+    cleanlinessNote = (o.cleanliness_later_tiles_note as string).trim();
+  }
+  if (cleanlinessLater && o.status === 'confirmed' && cleanlinessNote === null) {
+    bad('sets cleanliness_on_flagged_later_tiles: true without recording cleanliness_later_tiles_note');
+  }
+  const notJudgedMembers: Record<string, string> = {};
+  if (o.not_judged_members !== undefined) {
+    if (!isMap(o.not_judged_members)) bad('not_judged_members must be a mapping');
+    for (const [m, why] of Object.entries(o.not_judged_members as Record<string, unknown>)) {
+      if (!SLUG_RE.test(m) || typeof why !== 'string' || !why.trim() || FORBIDDEN_CHAR.test(why)) {
+        bad(`not_judged_members.${m} must be plain non-empty text`);
+      }
+      notJudgedMembers[m] = (why as string).trim();
+    }
+  }
   if (!isMap(o.personas) || Object.keys(o.personas).length === 0) bad('has no personas');
   const ids = new Set<string>();
   for (const [member, p] of Object.entries(o.personas as Record<string, unknown>)) {
+    if (Object.hasOwn(notJudgedMembers, member)) bad(`member ${member} cannot be in both personas and not_judged_members`);
     if (!isMap(p) || Object.keys(p).some((k) => !PERSONA_KEYS.includes(k)) || p.schema !== 1) bad(`personas.${member} is not a C3 persona (schema 1, its keys only)`);
     const q = p as Record<string, unknown>;
     for (const k of ['id', 'who', 'knowledge', 'goal', 'device', 'point_of_view']) if (typeof q[k] !== 'string' || !(q[k] as string).trim()) bad(`personas.${member}.${k} is required`);
@@ -700,14 +1338,21 @@ export function readOverlay(file: string, criteria: readonly string[]): Overlay 
   for (const [m, p] of Object.entries(o.personas as Record<string, Record<string, unknown>>)) {
     personas[m] = { ...(p as unknown as Persona), tasks: isMap(p.tasks) ? (p.tasks as Record<string, string>) : {}, storage_state: null };
   }
-  return { ...(o as unknown as Overlay), stops_first: [...(sf as string[])], personas };
+  return {
+    ...(o as unknown as Overlay),
+    stops_first: [...(sf as string[])],
+    flagged_only: flaggedOnly,
+    cleanliness_on_flagged_later_tiles: cleanlinessLater,
+    cleanliness_later_tiles_note: cleanlinessNote,
+    not_judged_members: notJudgedMembers,
+    personas,
+  };
 }
 
 /**
- * The rubric every tile is judged with: rubric.yaml's scale, criteria, severity and conditions, and the overlay's
- * applicability under the one view and page state; a criterion the overlay lists in stops_first gets `stops: first`
- * (SimMan asks it on scroll stop 0 only). Questions, notes and anchors are rubric.yaml's, unchanged. Written as JSON
- * (YAML reads it). The model never chooses a row.
+ * The rubric every untriaged tile is judged with: rubric.yaml's scale, criteria, severity and conditions, and the
+ * overlay's applicability under the one view and page state; a criterion the overlay lists in stops_first gets
+ * `stops: first` (SimMan asks it on scroll stop 0 only). Questions, notes and anchors are rubric.yaml's, unchanged.
  */
 export function flayrRubricText(rubricFile: string, overlay: Overlay): string {
   const r = readYaml(rubricFile);
@@ -716,6 +1361,95 @@ export function flayrRubricText(rubricFile: string, overlay: Overlay): string {
   for (const p of Object.values(overlay.personas)) rows[p.id] = [...(overlay.applicability[p.id] ?? [])];
   const criteria = r.criteria.map((c) => (isMap(c) && overlay.stops_first.includes(String(c.id)) ? { ...c, stops: 'first' } : c));
   const out = { schema: 1, scale: r.scale, criteria, severity: r.severity, conditions: {}, applicability: { [overlay.view]: { [overlay.page_state]: rows } } };
+  return `${JSON.stringify(out, null, 2)}\n`;
+}
+
+/**
+ * Per-tile rubric text for a triaged tile (decision 32): validates that every asked criterion is a subset of the
+ * overlay's applicability for that member's persona, enforces `cleanliness_on_flagged_later_tiles` on k > 0, and
+ * emits a rubric whose applicability contains ONLY `asked` for that persona. Refuses anything unlisted before any call.
+ */
+export function flayrRubricTextFor(
+  rubricFile: string,
+  overlay: Overlay,
+  member: string,
+  asked: readonly string[],
+  tileIndex: number,
+  triageFlags: readonly string[] = [],
+): string {
+  const persona = overlay.personas[member];
+  if (!persona) {
+    const why = overlay.not_judged_members[member];
+    throw new Refusal('no-persona', why ? `member ${member} is not judged (${why})` : `overlay has no persona for member ${member}`);
+  }
+  const allowed = new Set(overlay.applicability[persona.id] ?? []);
+  if (asked.length === 0) throw new Refusal('no-criteria', `tile on member ${member} has no criteria to ask`);
+  const seen = new Set<string>();
+  for (const c of asked) {
+    if (seen.has(c)) throw new Refusal('criterion-duplicate', `criterion ${c} asked twice on one tile`);
+    seen.add(c);
+    if (!allowed.has(c)) {
+      throw new Refusal('criterion-not-allowed', `criterion ${c} is not in overlay applicability for ${persona.id} (${[...allowed].join(', ')})`);
+    }
+    if (overlay.flagged_only.includes(c) && triageFlags.length === 0) {
+      throw new Refusal('criterion-flagged-only', `criterion ${c} is flagged_only in the overlay but this tile has no flags`);
+    }
+    if (tileIndex > 0 && c === 'cleanliness' && !overlay.cleanliness_on_flagged_later_tiles) {
+      throw new Refusal('cleanliness-on-later-tile', 'cleanliness is asked on tile 0 only (cleanliness_on_flagged_later_tiles is false)');
+    }
+  }
+  const r = readYaml(rubricFile);
+  if (!isMap(r) || !Array.isArray(r.criteria)) throw new Refusal('bad-rubric', 'rubric.yaml is not a mapping with criteria');
+  // In tile mode SimMan always judges a single tile as scroll stop 0; we still preserve rubric.yaml's stops unless
+  // explicitly asking a criterion on a later tile that the overlay allowed.
+  const criteria = r.criteria.map((c) => {
+    if (!isMap(c)) return c;
+    const id = String(c.id);
+    if (tileIndex > 0 && asked.includes(id)) {
+      // Remove stops: 'first' only if the triage+overlay explicitly asked this criterion on k > 0
+      const copy = { ...c };
+      if (copy.stops === 'first') delete copy.stops;
+      return copy;
+    }
+    return overlay.stops_first.includes(id) ? { ...c, stops: 'first' } : c;
+  });
+  const out = {
+    schema: 1,
+    scale: r.scale,
+    criteria,
+    severity: r.severity,
+    conditions: {},
+    applicability: { [overlay.view]: { [overlay.page_state]: { [persona.id]: [...asked] } } },
+  };
+  return `${JSON.stringify(out, null, 2)}\n`;
+}
+
+/** Narrowed rubric text for walk mode (capture-index triage): keeps rubric.yaml unchanged except narrowing applicability for one (view, page_state, persona) to `asked`. */
+export function walkRubricTextFor(
+  rubricFile: string,
+  view: string,
+  pageState: string,
+  personaId: string,
+  asked: readonly string[],
+): string {
+  if (asked.length === 0) throw new Refusal('no-criteria', `${view}/${pageState}/${personaId}: no criteria to ask`);
+  const r = readYaml(rubricFile);
+  if (!isMap(r) || !Array.isArray(r.criteria)) throw new Refusal('bad-rubric', 'rubric.yaml is not a mapping with criteria');
+  const defined = new Set(r.criteria.filter(isMap).map((c) => String(c.id)));
+  const seen = new Set<string>();
+  for (const c of asked) {
+    if (seen.has(c)) throw new Refusal('criterion-duplicate', `criterion ${c} asked twice`);
+    seen.add(c);
+    if (!defined.has(c)) throw new Refusal('criterion-unknown', `criterion ${c} is not in rubric.yaml`);
+  }
+  const out = {
+    schema: 1,
+    scale: r.scale,
+    criteria: r.criteria,
+    severity: r.severity,
+    conditions: r.conditions ?? {},
+    applicability: { [view]: { [pageState]: { [personaId]: [...asked] } } },
+  };
   return `${JSON.stringify(out, null, 2)}\n`;
 }
 
@@ -751,9 +1485,9 @@ function committed(repoRoot: string, file: string): { real: string; text: string
 /** The overlay must be the committed file (byte for byte at HEAD) and confirmed for a session. */
 export function checkCommittedOverlay(repoRoot: string, file: string, criteria: readonly string[]): { overlay: Overlay; sha256: string } {
   const c = committed(repoRoot, file);
-  if (c === null) throw new Refusal('overlay-not-committed', 'the flayr rubric overlay must be a file of this checkout, unchanged from HEAD');
+  if (c === null) throw new Refusal('overlay-not-committed', 'the rubric overlay must be a file of this checkout, unchanged from HEAD');
   const overlay = readOverlay(c.real, criteria);
-  if (overlay.status !== 'confirmed') throw new Refusal('overlay-draft', 'the flayr rubric overlay is a draft: the ui-designer confirms it (status confirmed, confirmed_by, confirmed_at) before any tile is judged');
+  if (overlay.status !== 'confirmed') throw new Refusal('overlay-draft', 'the rubric overlay is a draft: the ui-designer confirms it (status confirmed, confirmed_by, confirmed_at) before any tile is judged');
   return { overlay, sha256: sha256(c.text) };
 }
 
@@ -806,17 +1540,12 @@ export function checkGate(file: string | null, want: { listSha: string; tiles: n
   const gate = checkGateShape(v);
   if (gate.tile_list_sha256 !== want.listSha) throw new Refusal('gate-other-list', 'the owner-gate record names another tile list (its SHA-256 differs): the owner said yes to a different set of tiles');
   if (gate.tiles !== want.tiles) throw new Refusal('gate-other-list', `the owner-gate record names ${gate.tiles} tiles, the list holds ${want.tiles}`);
-  if (gate.overlay_sha256 !== want.overlaySha) throw new Refusal('gate-other-overlay', 'the owner-gate record names another flayr rubric overlay (its SHA-256 differs): the applicability changed after the yes');
+  if (gate.overlay_sha256 !== want.overlaySha) throw new Refusal('gate-other-overlay', 'the owner-gate record names another rubric overlay (its SHA-256 differs): the applicability changed after the yes');
   return { gate, sha256: sha256(c.text), file: c.real };
 }
 
 /**
- * [review M4] The figures a gate binds, from the committed settings and limits (flayr-judge.ts project prints the same):
- * the projection (tiles and the set at the measured cost per image, plus the failure allowance at the worst case), the
- * reservation (ledger-reservation-rule: images x 1.5 x the measured cost per image, ledger.ts judgeReservationUsd, the
- * figure tile mode reserves), the failure allowance (the invocations that may fail: rejudge_unscored_fraction of the
- * session's images, rounded up; the session stops when the chain's failures reach it) and the most the chain may spend
- * beyond the projection (one invocation's worst case: the spend stop never starts an invocation that could pass it).
+ * [review M4] The figures a gate binds, from the committed settings and limits.
  */
 export function gateFigures(s: { cost_per_image_usd: number | null; asks: number; rejudge_unscored_fraction: number }, maxCostPerCall: number, setImages: number, tiles: number, asks = s.asks):
   { projection_usd: number; reservation_usd: number; failure_allowance_images: number; max_beyond_projection_usd: number; worst_per_image_usd: number; per_image_usd: number } {
@@ -833,6 +1562,7 @@ export function gateFigures(s: { cost_per_image_usd: number | null; asks: number
 
 /** [review M2] The marker beside a gate that says a session has used it. */
 export const gateUsedPath = (gateFile: string): string => `${gateFile}${GATE_USED_SUFFIX}`;
+
 
 // ------------------------------------------------------------------------------------------ the dry projection
 
@@ -922,14 +1652,10 @@ export function renderDry(rows: readonly DryRow[], usdPerImage: number, setImage
   return `${lines.join('\n')}\n`;
 }
 
+
 // ------------------------------------------------------------------------------------------ the layout check
 
-/**
- * [review round 2, R2-m3] Whether a run folder can be judged, and exactly why not: the run, the Ariadne home and pin
- * record it must have been made from (docs/ui-quality/flayr-crawl-layout.md), whether that record exists, and the
- * verdict of checkRunEligibility. Reads only; writes nothing.
- */
-export function checkRunReport(dir: string): { eligible: boolean; text: string } {
+export function checkRunReport(dir: string, opts: EligibilityOptions = {}): { eligible: boolean; text: string } {
   const L: string[] = [];
   const abs = resolve(dir);
   L.push(`run folder:        ${abs}`);
@@ -939,8 +1665,10 @@ export function checkRunReport(dir: string): { eligible: boolean; text: string }
   }
   let name = 'flayr';
   let source: unknown = null;
+  let target: unknown = null;
   try {
-    const g = JSON.parse(readFileSync(join(abs, 'graph.json'), 'utf8')) as { snapshot?: { pin?: { name?: unknown; source?: unknown } } };
+    const g = JSON.parse(readFileSync(join(abs, 'graph.json'), 'utf8')) as { snapshot?: { target?: unknown; pin?: { name?: unknown; source?: unknown } } };
+    target = g.snapshot?.target ?? null;
     if (typeof g.snapshot?.pin?.name === 'string' && SLUG_RE.test(g.snapshot.pin.name)) name = g.snapshot.pin.name;
     source = g.snapshot?.pin?.source ?? null;
   } catch {
@@ -949,12 +1677,20 @@ export function checkRunReport(dir: string): { eligible: boolean; text: string }
   const base = dirname(dirname(realpathSync(abs)));
   const record = pinRecordPath(abs, name);
   L.push(`runs folder:       ${dirname(realpathSync(abs))} (ARIADNE_RUNS when the crawl ran)`);
-  L.push(`Ariadne home:      ${join(base, 'home')} (ARIADNE_HOME must have been this: a sibling of the runs folder)`);
-  L.push(`pin record looked for: ${record} (${existsSync(record) ? 'present' : 'MISSING'})`);
-  L.push(`snapshot pin:      name ${name}, source ${JSON.stringify(source)} (must be "record" or "env", with the record above present)`);
+  if (target === FLAYR_TARGET || source !== null) {
+    L.push(`Ariadne home:      ${join(base, 'home')} (ARIADNE_HOME must have been this: a sibling of the runs folder)`);
+    L.push(`pin record looked for: ${record} (${existsSync(record) ? 'present' : 'MISSING'})`);
+    L.push(`snapshot pin:      name ${name}, source ${JSON.stringify(source)} (must be "record" or "env", with the record above present)`);
+  }
   try {
-    const run = checkRunEligibility(abs);
-    L.push(`verdict:           eligible: member ${run.member} (${run.viewport.width}x${run.viewport.height}), ${run.states.length} states, ${run.states.filter((x) => x.screenshot !== null).length} with a stored screenshot; pin ${run.pin.repo} PR #${run.pin.pr} deployment ${run.pin.deploymentId}`);
+    const run = checkRunEligibility(abs, opts);
+    const detail = run.eligibility === 'signed-in'
+      ? `pin ${run.pin!.repo} PR #${run.pin!.pr} deployment ${run.pin!.deploymentId}`
+      : run.eligibility === 'ariadne-ui'
+        ? `ariadne-ui fixture (${run.instance!.mode}) build ${run.instance!.build_sha.slice(0, 12)}`
+        : `signed-out public ${run.public_target!.target} (${run.public_target!.origin})`;
+    L.push(`eligibility class: ${run.eligibility}`);
+    L.push(`verdict:           eligible: member ${run.member} (${run.viewport.width}x${run.viewport.height}), ${run.states.length} states, ${run.states.filter((x) => x.screenshot !== null).length} with a stored screenshot; ${detail}`);
     return { eligible: true, text: `${L.join('\n')}\n` };
   } catch (e) {
     L.push(`verdict:           NOT eligible ${e instanceof Refusal ? e.message.replace(/^refused /, '') : (e as Error).message}`);
@@ -964,7 +1700,7 @@ export function checkRunReport(dir: string): { eligible: boolean; text: string }
 
 // ------------------------------------------------------------------------------------------ CLI
 
-export const USAGE = `usage: flayr-tiles.ts --run <run folder> [--run ...] --cap <n> --out <new folder under ${TILE_ROOT}/> [--min-last-fraction <f>]
+export const USAGE = `usage: flayr-tiles.ts --run <run folder> [--run ...] (--cap <n> | --triage <triage.json>) --out <new folder under ${TILE_ROOT}/> [--min-last-fraction <f>]
        flayr-tiles.ts --dry --run <run folder> [--run ...] [--overlay <file>] [--min-last-fraction <f>] [--usd-per-image <n>] [--estimate-states <n> --estimate-members <n>]
        flayr-tiles.ts --check-run <run folder> [--check-run ...]   (can it be judged, and exactly why not; exit 0 when every one can)
 The pin record is read from the Ariadne home each run was made from (<lane base>/home/pins/<name>.json), never from a flag.`;
@@ -975,7 +1711,8 @@ export function main(argv: readonly string[], deps?: TileDeps, out: (s: string) 
     v = parseArgs({
       args: [...argv], strict: true, allowPositionals: false,
       options: {
-        run: { type: 'string', multiple: true }, cap: { type: 'string' }, out: { type: 'string' }, overlay: { type: 'string' },
+        run: { type: 'string', multiple: true }, cap: { type: 'string' }, triage: { type: 'string' },
+        out: { type: 'string' }, overlay: { type: 'string' },
         'min-last-fraction': { type: 'string' }, dry: { type: 'boolean' }, 'usd-per-image': { type: 'string' },
         'estimate-states': { type: 'string' }, 'estimate-members': { type: 'string' }, 'set-images': { type: 'string' },
         'check-run': { type: 'string', multiple: true },
@@ -1017,12 +1754,24 @@ export function main(argv: readonly string[], deps?: TileDeps, out: (s: string) 
       out(renderDry(rows, usdPerImage, v['set-images'] === undefined ? 55 : Number(v['set-images']), est, minLast));
       const after = runs.map((r) => folderHashes(r.dir).join('\n'));
       if (after.some((h, i) => h !== before[i])) throw new Refusal('run-changed', 'a run folder changed during the dry projection', EXIT.failed);
-      out(`run folders unchanged: ${runs.map((r, i) => `${basename(r.dir)} ${sha256(before[i] ?? '').slice(0, 12)}`).join(', ')}; pin record ${runs[0]!.pin_record}\n`);
+      const trail = runs[0]!.pin_record ? `; pin record ${runs[0]!.pin_record}` : `; eligibility ${runs[0]!.eligibility}`;
+      out(`run folders unchanged: ${runs.map((r, i) => `${basename(r.dir)} ${sha256(before[i] ?? '').slice(0, 12)}`).join(', ')}${trail}\n`);
       return EXIT.ok;
     }
-    if (v.cap === undefined || v.out === undefined) throw new Refusal('usage', `--cap and --out are required\n${USAGE}`, EXIT.usage);
+    if ((v.cap === undefined && v.triage === undefined) || v.out === undefined) {
+      throw new Refusal('usage', `(--cap or --triage) and --out are required\n${USAGE}`, EXIT.usage);
+    }
     const o = resolve(v.out);
-    const { list, file } = makeTileList({ runs: v.run.map((r) => resolve(r)), cap: Number(v.cap), minLast: v['min-last-fraction'] === undefined ? 0.25 : Number(v['min-last-fraction']), out: o }, deps ?? productionTileDeps(join(o, 'tmp')));
+    const { list, file } = makeTileList(
+      {
+        runs: v.run.map((r) => resolve(r)),
+        cap: v.cap === undefined ? undefined : Number(v.cap),
+        triage: v.triage === undefined ? undefined : resolve(v.triage),
+        minLast: v['min-last-fraction'] === undefined ? 0.25 : Number(v['min-last-fraction']),
+        out: o,
+      },
+      deps ?? productionTileDeps(join(o, 'tmp')),
+    );
     out(`${file}: ${list.tiles.length} tiles of ${list.runs.reduce((a, r) => a + r.with_image, 0)} states with an image, ${list.unjudged.length} unjudged; sha256 ${createHash('sha256').update(readFileSync(file)).digest('hex')}\n`);
     return EXIT.ok;
   } catch (e) {
