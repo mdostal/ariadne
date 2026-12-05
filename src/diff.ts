@@ -131,8 +131,8 @@ export interface GraphDiff {
   /** (state, theme) pairs audited ok on both sides with more failures now; and failures on screens new in this release. */
   contrastNew: ContrastChange[];
   contrastFixed: ContrastChange[];
-  deadEndsAdded: string[];
-  deadEndsRemoved: string[];
+  deadEndsAdded: { id: string; route: string; title: string }[];
+  deadEndsRemoved: { id: string; route: string; title: string }[];
   coverage: RouteCoverage[];
   config: DiffConfig;
 }
@@ -326,6 +326,7 @@ export function diffSnapshots(a: DiffSide, b: DiffSide, cfg: DiffConfig): GraphD
   const da = new Set(a.measures?.deadEnds ?? []);
   const db = new Set(b.measures?.deadEnds ?? []);
   const both = !!(a.measures && b.measures);
+  const where = (m: Map<string, State>, id: string): { id: string; route: string; title: string } => ({ id, route: m.get(id)?.route ?? '?', title: m.get(id)?.title ?? '' });
 
   return {
     diffVersion: DIFF_VERSION,
@@ -349,8 +350,8 @@ export function diffSnapshots(a: DiffSide, b: DiffSide, cfg: DiffConfig): GraphD
     flows,
     contrastNew,
     contrastFixed,
-    deadEndsAdded: both ? sorted([...db].filter((d) => !da.has(d))) : [],
-    deadEndsRemoved: both ? sorted([...da].filter((d) => !db.has(d))) : [],
+    deadEndsAdded: both ? sorted([...db].filter((d) => !da.has(d))).map((id) => where(ib, id)) : [],
+    deadEndsRemoved: both ? sorted([...da].filter((d) => !db.has(d))).map((id) => where(ia.has(id) ? ia : ib, id)) : [],
     coverage: routeCoverage(b.graph, cfg.expectRoutes),
     config: cfg,
   };
@@ -453,8 +454,8 @@ export function diffMarkdown(d: GraphDiff, title = `Release diff: ${d.target} ${
   list('Actions added on existing screens', d.edgesAdded.map(eb));
   list('Actions removed from existing screens', d.edgesRemoved.map(eb));
   list('Actions that now lead elsewhere', d.edgesRetargeted.map((e) => `${eb(e)} (${e.oldTo ?? 'nowhere'} → ${e.to ?? 'nowhere'})`));
-  list('New dead ends', d.deadEndsAdded.map(code));
-  list('Dead ends gone', d.deadEndsRemoved.map(code));
+  list('New dead ends', d.deadEndsAdded.map(screen));
+  list('Dead ends gone', d.deadEndsRemoved.map(screen));
   if (isEmpty(d)) L.push('No changes.', '');
   return L.join('\n');
 }

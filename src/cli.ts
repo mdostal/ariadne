@@ -10,6 +10,7 @@
 // ariadne priorities list|set|rm --target=<t> ... (the uncommitted overlay, src/cli/priorities.ts)
 // ariadne flows list|accept|reject|rename|export ... (suggestions into the overlay, src/cli/flows.ts)
 // ariadne digest --config <file> <runDir|graph.json> [--out measures.json] [--md <file>] [--top N] (src/cli/digest.ts)
+// ariadne diff --config <file> <old> <new> | --previous <new>... [--md <file>] [--fail-on-notable] (src/cli/diff.ts)
 // ariadne contrast --config <file> <runDir|graph.json> [--out contrast.json] [--max-states N] [--session-limit SEC] (src/cli/contrast.ts)
 // ariadne chart <runDir|graph.json>... --out <dir> [--config <target config>] [--title T] [--no-layout] (src/cli/chart.ts)
 // ariadne guide route|serve|mcp --config <file> <runDir|graph.json>... (docs/guide.md, src/cli/guide.ts)
@@ -35,6 +36,7 @@ import { breakpointsCommand, BREAKPOINTS_USAGE } from './cli/breakpoints.ts';
 import { prioritiesCommand, PRIORITIES_USAGE } from './cli/priorities.ts';
 import { flowsCommand, FLOWS_USAGE } from './cli/flows.ts';
 import { digestCommand, DIGEST_USAGE } from './cli/digest.ts';
+import { diffCommand, DIFF_USAGE } from './cli/diff.ts';
 import { contrastCommand, CONTRAST_USAGE } from './cli/contrast.ts';
 import { chartCommand, CHART_USAGE } from './cli/chart.ts';
 import { guideCommand, GUIDE_USAGE } from './cli/guide.ts';
@@ -78,6 +80,7 @@ ${BREAKPOINTS_USAGE}
 ${PRIORITIES_USAGE}
 ${FLOWS_USAGE}
 ${DIGEST_USAGE}
+${DIFF_USAGE}
 ${CONTRAST_USAGE}
 ${CHART_USAGE}
 ${GUIDE_USAGE}
@@ -403,6 +406,7 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === 'priorities') return prioritiesCommand(rest);
   if (cmd === 'flows') return flowsCommand(rest, { configsDir: resolve(REPO_ROOT, 'configs') });
   if (cmd === 'digest') return digestCommand(rest);
+  if (cmd === 'diff') return diffCommand(rest);
   if (cmd === 'contrast') return contrastCommand(rest);
   if (cmd === 'chart') return chartCommand(rest);
   if (cmd === 'guide') return guideCommand(rest);
