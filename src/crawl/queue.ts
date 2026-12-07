@@ -35,7 +35,7 @@ import { loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ConfigError, signInFor, type CrawlConfig, type PolitenessConfig, type ResolvedViewport } from '../config.ts';
 import { redactAuthText, SignInStopped, signInDue, signInTestUser, type SignInOptions } from '../auth.ts';
-import { AuthRefused } from '../clerk.ts';
+import { AuthRefused, signInName } from '../clerk.ts';
 import { canonicalCrawlArgv, crawlConfigFor, parseCrawlArgv, type CrawlArgs } from '../cli/crawl-args.ts';
 import {
   cancelJob, cancelRequested, createJobStatus, heartbeat, isStale, JobLog, jobCancelPath, jobLogPath, jobStatusPath, markCrashed, newJobId,
@@ -986,7 +986,7 @@ export const crawlSetChunkHandler: QueueHandler = {
       // stop of the worker, instead of failing. The sign-in's browser leaves the signals to this worker.
       if (ctx.shouldStop()) return { ...status, member };
       const s = signInFor(cfg)!;
-      ctx.log(`sign-in: ${due}; signing ${s.email} in again under the held crawl lock`);
+      ctx.log(`sign-in: ${due}; signing ${signInName(s)} in again under the held crawl lock`);
       ctx.updateStatus({ member, progress: { phase: 'sign-in', done: 0, total: null } });
       const stop = new AbortController();
       // Not boundedStep: a stop aborts the sign-in and then waits for it to end (SignInStopped, after its
@@ -1065,7 +1065,7 @@ export const crawlSetChunkHandler: QueueHandler = {
       // off before its chunk (an app version that cannot be read) does not make the session look used.
       status = { ...status, signInUnused: new Date().toISOString() };
       ctx.updateStatus({ signInUnused: status.signInUnused });
-      ctx.log(`sign-in: ${s.email} signed in; storageState written`);
+      ctx.log(`sign-in: ${signInName(s)} signed in; storageState written`);
     }
     // After the sign-in too (review round 1, finding 3): a cancel written during it runs no probe or chunk.
     if (ctx.shouldStop()) return { ...status, member };

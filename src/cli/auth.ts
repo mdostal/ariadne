@@ -5,13 +5,14 @@
 import { parseArgs } from 'node:util';
 import { ConfigError, loadConfig, signInFor } from '../config.ts';
 import { redactAuthText, signInDue, signInTestUser } from '../auth.ts';
-import { AuthRefused } from '../clerk.ts';
+import { AuthRefused, signInName } from '../clerk.ts';
 import { acquireLock, LockError } from '../lock.ts';
 
 export const AUTH_USAGE = `  ariadne auth --config <file> [--if-stale]
                 (signs the role's Clerk test user in on a development instance, creating it on first use;
                  writes role.storageState under $ARIADNE_HOME/auth/; takes the crawl lock. --if-stale: only
-                 when the storageState is missing or older than role.signIn.maxAgeSec. docs/auth.md)`;
+                 when the storageState is missing or older than role.signIn.maxAgeSec. With role.signIn.mode
+                 "ticket", the one production path: needs ARIADNE_CLERK_SECRET_KEY. docs/auth.md)`;
 
 export async function authCommand(rest: string[]): Promise<number> {
   let values: { config?: string; 'if-stale'?: boolean };
@@ -41,7 +42,7 @@ export async function authCommand(rest: string[]): Promise<number> {
   if (values['if-stale']) {
     const due = signInDue(cfg);
     if (due === null) {
-      console.log(`storageState for ${s.email} is fresh; not signing in again`);
+      console.log(`storageState for ${signInName(s)} is fresh; not signing in again`);
       return 0;
     }
     console.log(`signing in: ${due}`);

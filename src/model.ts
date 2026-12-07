@@ -331,8 +331,8 @@ export interface SnapshotMeta {
    * id, URL, when it was recorded). Absent for a config without a pin.
    */
   pin?: PinCitation;
-  /** D16: the role's Clerk test user and when its storageState was written at the latest session start. Absent for a role without signIn. */
-  signIn?: { email: string; storageStateAt: string | null };
+  /** D16: the role's Clerk test user and when its storageState was written at the latest session start. Absent for a role without signIn. Mode "ticket" (production): `mode` and `userId` instead of `email`. */
+  signIn?: { email?: string; mode?: 'ticket'; userId?: string; storageStateAt: string | null };
   /** D16: the Clerk development instance whose dev-browser handshake was allowed (safety.clerkDevHandshake). */
   clerk?: { frontendApi: string; keyUrl: string };
   /**

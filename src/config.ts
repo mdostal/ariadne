@@ -7,10 +7,10 @@ import { notPlainCss } from './css-selector.ts';
 import type { FrontierWeights, PriorityRule } from './crawl/frontier.ts';
 import { loadMeasureConfig, loadPriorities, MAX_PRIORITY_WEIGHT, validateMeasureConfig, validatePriorities, type MeasureConfig } from './measure/config.ts';
 import { ariadneHome, isSlug, SLUG_RE } from './paths.ts';
-import { orgGuardErrors, resolveSignIn, signInErrors, type OrgGuardConfig, type SignInConfig } from './clerk.ts';
+import { isTicketMode, orgGuardErrors, resolveSignIn, signInErrors, ticketConfigErrors, type OrgGuardConfig, type SignInConfig } from './clerk.ts';
 import { PinError, pinInputErrors, resolvePin, type PinConfigInput, type ResolvedPin } from './pin.ts';
 
-export type { OrgGuardConfig, SignInConfig } from './clerk.ts';
+export type { OrgGuardConfig, ProductionSignIn, SignInConfig } from './clerk.ts';
 
 export interface RoleConfig {
   /** Label stored on the snapshot, e.g. "signed-out" or "trial-user". */
@@ -21,8 +21,10 @@ export interface RoleConfig {
    * How `ariadne auth` (and the run queue, before a chunk) signs this role's Clerk test user in and
    * writes `storageState` (docs/auth.md, D16). Fields not given take SIGN_IN_DEFAULTS (src/clerk.ts).
    * A role with signIn crawls only signed in: the crawl stops (interrupted) on a signed-out page.
+   * `email` is required, except in mode "ticket" (the production test account), which takes
+   * `production` and `acknowledgeProduction` instead.
    */
-  signIn?: Partial<SignInConfig> & { email: string };
+  signIn?: Partial<SignInConfig>;
   /**
    * Checked after every page settles (PANT-1574): the page's Clerk state. The crawl stops at once
    * (status interrupted) if the active organization is forbidden, differs from `expectOrgId` (null =
@@ -824,7 +826,8 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
 /**
  * Errors in the signed-in and pinned-preview settings (D16, D17): role.signIn, role.orgGuard,
  * safety.webSocketBlock, safety.clerkDevHandshake and a resolved pin. A role that signs in keeps every
- * guard: blockMutatingRequests stays true and a storageState path is required.
+ * guard: blockMutatingRequests stays true and a storageState path is required. Mode "ticket" (production)
+ * needs more (ticketConfigErrors, src/clerk.ts).
  */
 function signedInErrors(cfg: CrawlConfig): string[] {
   const errs: string[] = [];
@@ -835,6 +838,7 @@ function signedInErrors(cfg: CrawlConfig): string[] {
     if (cfg.safety.blockMutatingRequests !== true) errs.push('safety.blockMutatingRequests must stay true for a role with signIn (signed-in crawls never write)');
   }
   errs.push(...orgGuardErrors(role.orgGuard));
+  if (isTicketMode({ role })) errs.push(...ticketConfigErrors(cfg));
   const ws: unknown = cfg.safety.webSocketBlock;
   if (!Array.isArray(ws)) errs.push('safety.webSocketBlock must be an array of { url, allowTypes } rules');
   else {
@@ -1010,7 +1014,7 @@ export function applyPin(raw: Record<string, unknown>, path = 'config'): Record<
   const out: Record<string, unknown> = { ...raw, pin, startUrl: new URL(pin.path, pin.url).href, queue: { ...(q ?? {}), appVersionChange: 'refuse' } };
   const role = raw.role as Record<string, unknown> | undefined;
   const signIn = role?.signIn as Record<string, unknown> | undefined;
-  if (signIn && typeof signIn === 'object') {
+  if (signIn && typeof signIn === 'object' && signIn.mode !== 'ticket') {
     const origins = Array.isArray(signIn.allowedOrigins) ? (signIn.allowedOrigins as string[]) : [];
     out.role = { ...role, signIn: { ...signIn, allowedOrigins: [...new Set([...origins, pin.url])] } };
   }

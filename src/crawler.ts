@@ -38,8 +38,9 @@ export { documentType } from './crawl/unrouted.ts';
 import { frameLabel, RelayRegistry, relaySocket, wsGuard } from './crawl/ws-relay.ts';
 import { pathPattern, requestKey, Tally } from './crawl/egress-log.ts';
 import {
-  CLERK_STATE_SCRIPT, ClerkKeyError, discoverClerkDevInstance, isClerkEnvironmentTouch, isClerkHandshake, noClerkPathRe, orgViolation, redactSecrets, resolveSignIn,
-  SIGN_IN_DEFAULTS, type ClerkDevInstance, type ClerkLiveState, type OrgGuardConfig,
+  CLERK_STATE_SCRIPT, ClerkKeyError, discoverClerkDevInstance, discoverClerkProductionInstance, foreignOrgInRequest, isClerkEnvironmentTouch, isClerkHandshake, isClerkOrgTouch,
+  isClerkSessionTouchPath, isTicketMode, noClerkPathRe, orgViolation, redactSecrets, resolveSignIn, ticketProduction,
+  SIGN_IN_DEFAULTS, type ClerkDevInstance, type ClerkLiveState, type OrgGuardConfig, type ProductionSignIn,
 } from './clerk.ts';
 import { pinCitation } from './pin.ts';
 import {
@@ -128,6 +129,8 @@ export interface CrawlOptions {
   testHooks?: { [K in 'capture-after-shot' | 'before-perform' | 'page-open']?: (page: Page) => Promise<void> | void };
   /** Tests (D16, review finding 10): how the WebSocket relay resolves a host name before it checks it (default the system resolver). */
   wsResolve?: (host: string) => Promise<string[]>;
+  /** Tests (D16, role.signIn.mode "ticket"): the fetch that reads the production key (default the global fetch). */
+  clerkFetch?: typeof fetch;
   /** Override the clock (tests). */
   now?: () => number;
   /**
@@ -653,6 +656,12 @@ export class Crawler {
   private navBlocked = new Map<string, { location: string; reason: string }>();
   /** D16: the Clerk development instance whose dev-browser handshake is allowed (safety.clerkDevHandshake), once read. */
   private clerk: ClerkDevInstance | null = null;
+  /** D16, role.signIn.mode "ticket": the one production user, organization and origin; null in every other crawl. */
+  private readonly production: ProductionSignIn | null;
+  /** Mode "ticket": the production Clerk instance, once its key was read from the app (loadClerk). */
+  private prodClerk: ClerkDevInstance | null = null;
+  /** Mode "ticket": a request named another organization (`org guard: ...`): the session stops, nothing more is recorded. */
+  private orgBreach: string | null = null;
   /** D16: the session stopped on the live Clerk state (AuthGuardError): nothing more is loaded, the session-end check included. */
   private authStopped = false;
   /** D16 (review finding 1): what the live guard saw on each settled page, until the page is recorded (addState). */
@@ -808,6 +817,8 @@ export class Crawler {
   constructor(private opts: CrawlOptions) {
     this.cfg = opts.config;
     this.startOrigin = new URL(this.cfg.startUrl).origin;
+    // Mode "ticket" is checked again here, for a config that skipped validate(): never a production crawl without its guards.
+    this.production = isTicketMode(this.cfg) ? ticketProduction(this.cfg) : null;
     this.vp = opts.resolvedViewport ?? resolveViewport(opts.viewport, this.cfg);
     this.safety = makeSafety(this.cfg.safety, this.cfg.startUrl);
     const out = opts.log ?? ((m: string) => console.log(m));
@@ -1198,7 +1209,7 @@ export class Crawler {
       if (!this.authStopped) await this.sessionEndVersionCheck();
     } catch (err) {
       this.graph.snapshot.status = 'interrupted';
-      this.graph.snapshot.stopReason = `error: ${(err as Error).message}`;
+      this.graph.snapshot.stopReason = this.orgBreach ?? `error: ${(err as Error).message}`;
       this.checkpoint();
       throw err;
     } finally {
@@ -1318,14 +1329,54 @@ export class Crawler {
     const b = this.blockRes.find((r) => r.test(url));
     if (b) return `matches blockRequestPatterns /${b.source}/`;
     const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase());
-    if (this.cfg.safety.blockMutatingRequests && mutating && !this.mutAllow.some((r) => r.test(url)) && !this.clerkEnvironmentTouch(url, method, body)) return `${method.toUpperCase()} outside mutatingAllowPatterns`;
+    let orgTouch = false;
+    if (this.production !== null) {
+      // Before every allowance: no pattern of the config lets another organization through.
+      const other = this.otherOrganization(url, method, mutating ? body : null);
+      if (other !== null) return other;
+      if (mutating) {
+        if (this.prodClerk === null) return 'ticket mode: a write before the production Clerk instance was read';
+        if (body === undefined && new URL(url).host === this.prodClerk.host) return 'ticket mode: a Clerk Frontend API write whose body cannot be read, so its organization cannot be checked';
+        // A session touch passes only as the one that names the configured organization, whatever the config allows.
+        if (isClerkSessionTouchPath(url)) {
+          if (!isClerkOrgTouch(url, method, this.prodClerk.host, body, this.production.orgId)) return 'ticket mode: a session touch that does not set exactly role.signIn.production.orgId';
+          orgTouch = true;
+        }
+      }
+    }
+    if (this.cfg.safety.blockMutatingRequests && mutating && !orgTouch && !this.mutAllow.some((r) => r.test(url)) && !this.clerkEnvironmentTouch(url, method, body)) return `${method.toUpperCase()} outside mutatingAllowPatterns`;
     return null;
+  }
+
+  /**
+   * Mode "ticket": why a request that names another organization than role.signIn.production.orgId
+   * (a session touch, setActive, a token of it) is refused, or null. The first one also stops the crawl,
+   * resumably in form but `org guard:`, which the run queue never resumes: nothing more is recorded
+   * (assertOrganizationHeld) or loaded.
+   */
+  private otherOrganization(url: string, method: string, body: string | null | undefined): string | null {
+    const p = this.production!;
+    const named = foreignOrgInRequest(url, body, this.prodClerk?.host ?? null, p.orgId);
+    if (named === null) return null;
+    const org = /^org_[A-Za-z0-9]+$/.test(named) ? named : 'another organization';
+    if (this.orgBreach === null) {
+      this.orgBreach = `org guard: a request named ${org}, not role.signIn.production.orgId ${p.orgId} (${requestKey(method.toUpperCase(), url)}); it was blocked`;
+      this.authStopped = true;
+      this.stopFor(this.orgBreach);
+    }
+    return `ticket mode: names ${org}`;
+  }
+
+  /** Mode "ticket": nothing is judged or recorded once a request named another organization. */
+  private assertOrganizationHeld(): void {
+    if (this.orgBreach !== null) throw new AuthGuardError(this.orgBreach);
   }
 
   /** The refusal tally's short why for a requestBlock reason. */
   private static refusalClass(why: string): string {
     if (why === 'egress refused') return 'off the allowed origins';
     if (why.startsWith('matches blockRequestPatterns')) return 'blockRequestPatterns';
+    if (why.startsWith('ticket mode: names ')) return 'another organization';
     return 'write';
   }
 
@@ -1955,13 +2006,14 @@ export class Crawler {
   }
 
   /** D16: the role's test user and when its storageState was written (it was checked to exist at launch). */
-  private signInMeta(): { email: string; storageStateAt: string | null } {
+  private signInMeta(): NonNullable<SnapshotMeta['signIn']> {
     let at: string | null = null;
     try {
       if (this.cfg.role.storageState) at = statSync(this.cfg.role.storageState).mtime.toISOString();
     } catch {
       at = null;
     }
+    if (this.production !== null) return { mode: 'ticket', userId: this.production.userId, storageStateAt: at };
     return { email: this.cfg.role.signIn!.email, storageStateAt: at };
   }
 
@@ -2013,6 +2065,9 @@ export class Crawler {
     if (!egressAllowed(next, startOrigin)) return 'egress refused';
     const b = this.blockRes.find((r) => r.test(next));
     if (b) return `matches blockRequestPatterns /${b.source}/`;
+    // Mode "ticket": a hop is judged like a request (routeMutating sends hops from Node, past the request layers).
+    const other = this.production === null ? null : this.otherOrganization(next, 'GET', null);
+    if (other !== null) return other;
     // A 307/308 makes the browser send the same non-GET request again, to the new URL.
     if (mutating && (status === 307 || status === 308) && this.cfg.safety.blockMutatingRequests && !this.mutAllow.some((r) => r.test(next))) {
       return `${status} would re-send a non-GET request to a URL outside mutatingAllowPatterns`;
@@ -2164,6 +2219,7 @@ export class Crawler {
    * reason (`blocked: ...`) when there is no usable development key, else null. Off when unset.
    */
   private async loadClerk(): Promise<string | null> {
+    if (this.production !== null) return this.loadProductionClerk(this.production);
     const ch = this.cfg.safety.clerkDevHandshake;
     if (ch == null || this.clerk !== null) return null;
     await this.politePause();
@@ -2179,6 +2235,29 @@ export class Crawler {
     }
     this.graph.snapshot.clerk = { frontendApi: this.clerk.host, keyUrl: this.clerk.keyUrl };
     this.log(`clerk: development instance ${this.clerk.host} (key read from ${this.clerk.keyUrl}); its dev-browser handshake is allowed, no other off-origin redirect`);
+    return null;
+  }
+
+  /**
+   * Mode "ticket": reads the app's production key from its sign-in page before the first navigation, so
+   * that requests to its Frontend API are known for what they are. Returns a stop reason, else null.
+   */
+  private async loadProductionClerk(p: ProductionSignIn): Promise<string | null> {
+    if (this.prodClerk !== null) return null;
+    await this.politePause();
+    try {
+      this.prodClerk = await discoverClerkProductionInstance(p.origin, [resolveSignIn(this.cfg.role.signIn!).signInPath], {
+        userAgent: this.userAgent,
+        refuse: (u) => this.requestBlock(u, 'GET') ?? this.robotsBlock(u),
+        timeoutMs: this.cfg.politeness.navigationTimeoutMs,
+        fetchImpl: this.opts.clerkFetch,
+      });
+    } catch (e) {
+      if (e instanceof ClerkKeyError) return `blocked: role.signIn.mode "ticket": ${e.message}`;
+      throw e;
+    }
+    this.graph.snapshot.clerk = { frontendApi: this.prodClerk.host, keyUrl: this.prodClerk.keyUrl };
+    this.log(`clerk: production instance ${this.prodClerk.host} (key read from ${this.prodClerk.keyUrl}); only organization ${p.orgId}: a request naming another stops the crawl`);
     return null;
   }
 
@@ -2208,6 +2287,7 @@ export class Crawler {
    * (review finding A). What it saw is kept for the state (authChecks, State.authCheck).
    */
   private async checkClerk(raw: RawPage): Promise<void> {
+    this.assertOrganizationHeld();
     const guard = this.authGuard();
     if (guard === null && this.clerk === null) return;
     const url = this.pageUrl();
@@ -2249,6 +2329,11 @@ export class Crawler {
     if (this.clerk !== null && live?.publishableKey && live.publishableKey !== this.clerk.publishableKey) {
       throw new AuthGuardError(`blocked: the page's Clerk key ${live.publishableKey.slice(0, 12)}… is not the development key the handshake was allowed for (${this.clerk.publishableKey.slice(0, 12)}…, read from ${this.clerk.keyUrl})`);
     }
+    if (this.prodClerk !== null && live?.publishableKey && live.publishableKey !== this.prodClerk.publishableKey) {
+      throw new AuthGuardError(`blocked: the page's Clerk key ${live.publishableKey.slice(0, 12)}… is not the production key read from ${this.prodClerk.keyUrl}`);
+    }
+    // A request may have named another organization while Clerk was waited for.
+    this.assertOrganizationHeld();
     if (guard === null) return;
     const meta = (this.graph.snapshot.orgGuard ??= { expectOrgId: guard.g.expectOrgId, forbiddenOrgIds: guard.g.forbiddenOrgIds, seen: [], checks: 0 });
     if (live?.clerk !== 'loaded') {
@@ -2266,6 +2351,8 @@ export class Crawler {
     const pinned = meta.seen.length ? meta.seen[0] : undefined;
     meta.checks++;
     if (!meta.seen.includes(live.org)) meta.seen.push(live.org);
+    // Mode "ticket": the user is the configured one from the first page on, not the first one seen.
+    if (this.production !== null) meta.user ??= this.production.userId;
     const why = orgViolation(guard.g, live, pinned, guard.pin) ?? this.userChange(meta, live.user);
     if (why) throw new AuthGuardError(`${why} (at ${url})`);
     this.authChecks.set(raw, { checked: true, signedIn: live.user !== null, org: live.org });
@@ -2330,7 +2417,7 @@ export class Crawler {
     if (live === null) why = `signed out: unverified: the Clerk state could not be read after the capture (${redactSecrets(readError ?? 'no answer')})`;
     else if (live.clerk !== 'loaded') why = 'signed out: unverified: Clerk was not loaded after the capture';
     else if (live.prompt) why = `blocked: a Clerk development prompt covered the page during its capture ("${live.prompt}")`;
-    else if (this.clerk !== null && live.publishableKey && live.publishableKey !== this.clerk.publishableKey) why = 'blocked: the page\'s Clerk key changed during its capture';
+    else if ([this.clerk, this.prodClerk].some((c) => c !== null && live.publishableKey && live.publishableKey !== c.publishableKey)) why = 'blocked: the page\'s Clerk key changed during its capture';
     else if (check.signedIn === true && live.user === null) why = 'signed out: the page signed out during its capture (no signed-in user after it); not recorded';
     else if (live.user !== null && meta.user !== undefined && live.user !== meta.user) why = `org guard: the signed-in user changed during the capture to ${live.user}, not ${meta.user}`;
     else if (live.org !== check.org) why = `org guard: the active organization changed during the capture to ${live.org ?? 'none (personal)'}, from ${check.org ?? 'none (personal)'}`;
@@ -2856,6 +2943,12 @@ export class Crawler {
 
   private finish(): void {
     const s = this.graph.snapshot;
+    // Mode "ticket": another organization was named, whatever else ended the session: that is its end.
+    if (this.orgBreach !== null) {
+      this.stopRequested = true;
+      s.status = 'interrupted';
+      s.stopReason = this.stopNote = this.orgBreach;
+    }
     if (s.status === 'running') {
       if (this.stopRequested) {
         s.status = 'interrupted';
@@ -3596,6 +3689,9 @@ export class Crawler {
       : this.page !== pageAtCapture ? 'its page was replaced after a page timeout'
         : (this.stats.pageReloads ?? 0) > reloadsBefore ? 'its page reloaded during the capture' : null;
     if (authCheck?.checked === true) await this.recheckAfterCapture(raw, authCheck, screenshot, noImageWhy);
+    // Mode "ticket": a request during the capture named another organization: not recorded, no image kept.
+    if (this.orgBreach !== null && this.cfg.screenshots.enabled) dropStateImages(join(this.runDir, SCREENS_DIR), id);
+    this.assertOrganizationHeld();
     const st: State = {
       id,
       url: raw.url,
