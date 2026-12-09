@@ -12,13 +12,17 @@ import { SCHEMA_VERSION, type Graph, type RawControl, type RawPage } from '../sr
  * purpose: the oracle must not read them from the code it checks.
  */
 export function hashedConfigFields(cfg: CrawlConfig): Record<string, unknown> {
-  const { outDir: _o, role: { storageState: _s, ...role }, measureConfig, priorityRules, frontier: { plateau, ...frontierWeights }, budget: { replayChainLimit, hardMaxStates, ...budget }, queue: _q, suggest, measure: _m, contrast: _c, guide: _g, diff: _d, pin: _p, safety: { webSocketBlock, webSocketAllowActions, clerkDevHandshake, ...safety }, ...rest } = cfg;
+  const { outDir: _o, role: { storageState: _s, ...role }, measureConfig, priorityRules, frontier: { plateau, ...frontierWeights }, budget: { replayChainLimit, hardMaxStates, ...budget }, queue: _q, suggest, quality, measure: _m, contrast: _c, guide: _g, diff: _d, pin: _p, safety: { webSocketBlock, webSocketAllowActions, clerkDevHandshake, ...safety }, ...rest } = cfg;
   // frontier.plateau (crawl-mode-flows) is left out at its default, 25.
   const weights = { ...frontierWeights, ...(plateau !== undefined && plateau !== 25 ? { plateau } : {}) };
-  // suggest (flow-suggester): each field left out at its default.
+  // suggest (flow-suggester) & quality (quality-facts-collector): each field left out at its default.
   const sg = {
     ...(suggest?.enabled !== undefined && suggest.enabled !== true ? { enabled: suggest.enabled } : {}),
     ...(suggest?.betweennessEvery !== undefined && suggest.betweennessEvery !== 25 ? { betweennessEvery: suggest.betweennessEvery } : {}),
+  };
+  const qf = {
+    ...(quality?.facts !== undefined && quality.facts !== true ? { facts: quality.facts } : {}),
+    ...(quality?.axe !== undefined && quality.axe !== true ? { axe: quality.axe } : {}),
   };
   return {
     ...rest,
@@ -34,6 +38,7 @@ export function hashedConfigFields(cfg: CrawlConfig): Record<string, unknown> {
     ...(priorityRules.length > 0 ? { priorityRules } : {}),
     ...(canonicalJson(weights) !== canonicalJson({ goal: 1, novelty: 0.5, depthPenalty: 0.1 }) ? { frontier: weights } : {}),
     ...(Object.keys(sg).length > 0 ? { suggest: sg } : {}),
+    ...(Object.keys(qf).length > 0 ? { quality: qf } : {}),
   };
 }
 

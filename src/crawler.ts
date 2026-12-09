@@ -14,7 +14,7 @@ import {
   type Route,
 } from 'playwright';
 import {
-  ConfigError, configHash, DEFAULT_PLATEAU, DEFAULTS, hardStateCeiling, resolveViewport, type CrawlConfig, type ResolvedViewport, type SuggestConfig,
+  ConfigError, configHash, DEFAULT_PLATEAU, DEFAULTS, hardStateCeiling, resolveViewport, type CrawlConfig, type QualityConfig, type ResolvedViewport, type SuggestConfig,
 } from './config.ts';
 import { addTraversable, effectiveReplayChainLimit, isTraversable, relaxDepths } from './crawl/depth.ts';
 import {
@@ -49,8 +49,8 @@ import {
 } from './crawl/robots.ts';
 import {
   SCHEMA_VERSION,
-  type ActionRef, type AppVersionChange, type Control, type CrawlMode, type CrawlStats, type Edge, type Graph, type PageReload, type PageTimeout, type RawControl, type RawPage,
-  type Screenshot, type SnapshotMeta, type State,
+  type ActionRef, type AppVersionChange, type ContrastSample, type Control, type CrawlMode, type CrawlStats, type Edge, type Graph, type PageReload, type PageTimeout, type RawControl, type RawPage,
+  type Screenshot, type SnapshotMeta, type State, type StateAudits, type StyleSample,
 } from './model.ts';
 import { makeSafety, type SafetyRules } from './safety.ts';
 import { hashMeasureConfig, isJoinedFlow, type FlowDecl, type FlowId } from './measure/config.ts';
@@ -63,6 +63,7 @@ import { isNearDuplicate, signatureOf, signatureParts, type SignatureParts } fro
 import { encodeJsonWithin, JsonSizeError, MAX_JSON_CHARS, SIZE_CEILING_FRACTION, writeFileAtomic, writeGraphJson, writeGraphSqlite } from './store.ts';
 import { waitForLoad } from './lock.ts';
 import { HostPauseClock } from './crawl/host-pause.ts';
+import { QUALITY_FACTS_FILE, QUALITY_SRC, QualityFactsStore, runInPageAxe, type StateQualityFacts } from './crawl/quality-facts.ts';
 import { confine, crawlRunsRoot, ensurePrivateDir, runsRoot } from './paths.ts';
 
 const COLLECT_SRC = readFileSync(new URL('./browser/collect.js', import.meta.url), 'utf8').trim();
@@ -70,6 +71,7 @@ const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
 
 /** The flow suggester's file in the run directory (C6 SuggestionsFile). The crawler is its single writer. */
 export const SUGGESTIONS_FILE = 'suggestions.json';
+export { QUALITY_FACTS_FILE };
 
 /** checkpoint.json: CheckpointV2 (C8, src/crawl/frontier.ts). A v1 checkpoint ({ graph, queue, sigParts }) is refused on --resume. */
 export type Checkpoint = CheckpointV2;
@@ -633,6 +635,8 @@ export class Crawler {
   /** stats.screenshotSec and stats.checkpointSec in ms. Crawl time, never a pause: both count against the budget. */
   private screenshotMs = 0;
   private checkpointMs = 0;
+  private styleMs = 0;
+  private auditMs = 0;
   /**
    * Size-ceiling guard (performance audit, Epic 1): the size of the last checkpoint.json written, as
    * max(characters, UTF-8 bytes) (its byte size when read on resume), and whether a write would have
@@ -709,6 +713,10 @@ export class Crawler {
   private goalHitMap = new Map<FlowId, string>();
   /** suggest.enabled and suggest.betweennessEvery in force (the defaults for a config that skipped validate()). */
   private readonly suggestCfg: SuggestConfig;
+  /** quality.facts and quality.axe in force (the defaults for a config that skipped validate()). */
+  private readonly qualityCfg: QualityConfig;
+  /** Contract Q2 per-state quality facts (single writer); null when quality.facts is off or unreadable on --resume. */
+  private qualityFacts: QualityFactsStore | null = null;
   /**
    * What this crawl has suggested (C6), in first-seen order; null while the suggester is off:
    * suggest.enabled false, or a suggestions.json that could not be read on --resume (kept as it is).
@@ -864,6 +872,8 @@ export class Crawler {
     this.frontier = new Frontier(this.frontierOptions());
     this.suggestCfg = { ...DEFAULTS.suggest, ...(this.cfg.suggest ?? {}) };
     if (this.suggestCfg.enabled) this.suggestions = new SuggestionSet();
+    this.qualityCfg = { ...DEFAULTS.quality, ...(this.cfg.quality ?? {}) };
+    if (this.qualityCfg.facts) this.qualityFacts = new QualityFactsStore();
     this.cfgHash = configHash(this.cfg);
     this.mcHash = this.cfg.measureConfig ? hashMeasureConfig(this.cfg.measureConfig) : null;
     this.versionBaseline = opts.expectedAppVersion ?? null;
@@ -2796,6 +2806,8 @@ export class Crawler {
     this.hostPausedBefore = this.graph.snapshot.stats.hostPausedSec ?? 0;
     this.screenshotMs = this.graph.snapshot.stats.screenshotSec * 1000;
     this.checkpointMs = this.graph.snapshot.stats.checkpointSec * 1000;
+    this.styleMs = (this.graph.snapshot.stats.styleSec ?? 0) * 1000;
+    this.auditMs = (this.graph.snapshot.stats.auditSec ?? 0) * 1000;
     // Stored entries keep the parts they were scored with; the rules in force now score what is queued from here on.
     this.frontier = Frontier.fromJSON(cp.frontier, this.frontierOptions());
     this.sigParts = cp.sigParts;
@@ -2822,6 +2834,7 @@ export class Crawler {
     this.runDir = dir;
     // Every earlier suggestion stays, with its firstSeenAt and evidence: entries are never removed.
     if (this.suggestions !== null) this.loadSuggestions();
+    if (this.qualityFacts !== null) this.loadQualityFacts();
     for (const s of this.graph.states) {
       this.states.set(s.id, s);
       this.routeCounts.set(s.route, (this.routeCounts.get(s.route) ?? 0) + 1);
@@ -2938,6 +2951,7 @@ export class Crawler {
       writeFileAtomic(join(this.runDir, 'checkpoint.json'), enc.bytes);
       this.lastCheckpointSize = enc.size;
     }
+    this.writeQualityFacts();
     this.checkpointMs += performance.now() - t0;
     this.stats.checkpointSec = toSec(this.checkpointMs);
   }
@@ -3678,6 +3692,15 @@ export class Crawler {
     if (this.authGuard() !== null && authCheck === undefined) {
       throw new AuthGuardError(`signed out: unverified: the page was about to be recorded without a check by the live guard (at ${raw.url})`);
     }
+    // Story quality-facts-collector (Decision 32, ruling 5): read-only in-page facts + StyleSample
+    // collected on the already-open page before capture (zero scroll, zero focus, zero requests).
+    let stateStyles: StyleSample | null = raw.styles ?? null;
+    let stateFacts: StateQualityFacts | null = null;
+    if (this.qualityCfg.facts || this.qualityCfg.axe) {
+      const qRes = await this.collectQuality();
+      stateStyles = qRes.styles ?? stateStyles;
+      stateFacts = qRes.facts;
+    }
     let captured: { shot: Screenshot | null; note: string | null };
     /** The page the state was collected (and guard-checked) in: a capture that timed out replaces it (pageTimeout, freshPage). */
     const pageAtCapture = this.page;
@@ -3714,6 +3737,19 @@ export class Crawler {
     // Mode "ticket": a request during the recheck named another organization: not recorded, no image kept.
     if (this.orgBreach !== null && this.cfg.screenshots.enabled) dropStateImages(join(this.runDir, SCREENS_DIR), id);
     this.assertOrganizationHeld();
+    // In-page axe runs AFTER screenshot capture (and auth recheck) on the exact same open page,
+    // evaluated from Node with zero network requests and no raw axe file written.
+    let stateContrastSamples: ContrastSample[] | null = raw.contrastSamples ?? null;
+    let stateAudits: StateAudits | null = null;
+    const sameOpenPage = this.page === pageAtCapture && typeof this.page?.evaluate === 'function' && (this.stats.pageReloads ?? 0) === reloadsBefore;
+    if (this.qualityCfg.axe && sameOpenPage) {
+      const aRes = await this.collectAxe();
+      stateContrastSamples = aRes.contrastSamples;
+      stateAudits = aRes.audits;
+      if (stateFacts !== null) stateFacts.ms.axe = Math.round(aRes.axeMs * 100) / 100;
+      if (this.orgBreach !== null && this.cfg.screenshots.enabled) dropStateImages(join(this.runDir, SCREENS_DIR), id);
+      this.assertOrganizationHeld();
+    }
     const st: State = {
       id,
       url: raw.url,
@@ -3742,14 +3778,15 @@ export class Crawler {
       // The collector reports landmarks and stepMarkers on every page (collector-structure-facts).
       landmarks: raw.landmarks,
       stepMarkers: raw.stepMarkers,
-      // Null until Epic 2 collects them.
-      styles: raw.styles ?? null,
-      contrastSamples: raw.contrastSamples ?? null,
-      audits: null,
+      // Filled by quality-facts-collector when quality.facts / quality.axe are enabled.
+      styles: stateStyles,
+      contrastSamples: stateContrastSamples,
+      audits: stateAudits,
     };
     this.states.set(id, st);
     this.sigParts[id] = parts;
     this.graph.states.push(st);
+    if (this.qualityFacts !== null && stateFacts !== null) this.qualityFacts.set(id, stateFacts);
     this.routeCounts.set(st.route, (this.routeCounts.get(st.route) ?? 0) + 1);
     this.log(`  + state ${id} d${depth} ${parts.route}${raw.dialogs.length ? ` [dialog: ${raw.dialogs.join(', ')}]` : ''} (${st.controls.length} controls)`);
     // C4 live hook: read-only. It looks at the collected page and changes no queue, edge or field.
@@ -3769,6 +3806,81 @@ export class Crawler {
     // state and its collected page; it never presses, types, navigates or touches the frontier.
     this.suggestFor(st, raw);
     return st;
+  }
+
+  // ---------- quality facts & in-page axe (quality-facts-collector, Q2) ----------
+
+  private loadQualityFacts(): void {
+    try {
+      const loaded = QualityFactsStore.loadIfExists(this.runDir, this.graph.snapshot.id);
+      if (loaded !== null) {
+        this.qualityFacts = loaded;
+        this.log(`quality-facts: resumed ${loaded.size} state${loaded.size === 1 ? "" : "s"} from ${QUALITY_FACTS_FILE}`);
+      }
+    } catch (e) {
+      this.qualityFacts = null;
+      this.log(`warning: ${QUALITY_FACTS_FILE} not read (${(e as Error).message.split("\n")[0]}); quality-facts writing is off for this session and the file is kept`);
+    }
+  }
+
+  private writeQualityFacts(): void {
+    if (this.qualityFacts === null) return;
+    try {
+      this.qualityFacts.writeAtomic(this.runDir, this.graph.snapshot.id, this.graph.snapshot.ariadneVersion);
+    } catch (e) {
+      this.log(`warning: ${QUALITY_FACTS_FILE} not written: ${(e as Error).message.split("\n")[0]}`);
+    }
+  }
+
+  private async collectQuality(): Promise<{ styles: StyleSample | null; facts: StateQualityFacts | null }> {
+    if (!this.page || typeof this.page.evaluate !== 'function') return { styles: null, facts: null };
+    const t0 = performance.now();
+    try {
+      const opts = {
+        ignoreSelectors: this.cfg.signature.ignoreSelectors,
+        quality: { facts: this.qualityCfg.facts, styles: true },
+      };
+      const out = (await this.bounded('quality-facts', (p) =>
+        p.evaluate(`(${COLLECT_SRC})(${JSON.stringify(opts)}, (${QUALITY_SRC})())`),
+      )) as { page: RawPage; facts: StateQualityFacts | null };
+      const ms = performance.now() - t0;
+      this.styleMs += ms;
+      this.stats.styleSec = toSec(this.styleMs);
+      if (out.facts !== null) out.facts.ms.facts = Math.round(ms * 100) / 100;
+      return { styles: out.page?.styles ?? null, facts: out.facts ?? null };
+    } catch (e) {
+      if (e instanceof PauseInterrupted || e instanceof PageStepError) throw e;
+      this.log(`warning: quality facts failed (${((e as Error)?.message ?? String(e)).split("\n")[0]}); continuing`);
+      return { styles: null, facts: null };
+    }
+  }
+
+  private async collectAxe(): Promise<{ audits: StateAudits; contrastSamples: ContrastSample[]; axeMs: number }> {
+    const t0 = performance.now();
+    try {
+      const res = await this.bounded('axe', (p) => runInPageAxe(p, COLLECT_SRC));
+      this.auditMs += res.axeMs;
+      this.stats.auditSec = toSec(this.auditMs);
+      return res;
+    } catch (e) {
+      if (e instanceof PauseInterrupted || e instanceof PageStepError) throw e;
+      const ms = performance.now() - t0;
+      this.auditMs += ms;
+      this.stats.auditSec = toSec(this.auditMs);
+      const msg = ((e as Error)?.message ?? String(e)).split("\n")[0].slice(0, 300);
+      this.log(`warning: in-page axe failed (${msg}); continuing`);
+      return {
+        audits: {
+          engines: {
+            axe: { engine: 'axe', version: '', sec: toSec(ms), violations: [], rawPath: null, error: msg },
+            ibm: null,
+          },
+          contrast: null,
+        },
+        contrastSamples: [],
+        axeMs: ms,
+      };
+    }
   }
 
   // ---------- flow suggester (flow-suggester, C6) ----------

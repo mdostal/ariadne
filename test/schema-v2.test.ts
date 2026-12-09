@@ -201,10 +201,11 @@ function allNullGraph(): Graph {
 
 const NULLABLE_STATE_FIELDS = ['screenshot', 'landmarks', 'stepMarkers', 'styles', 'contrastSamples', 'audits'] as const;
 /**
- * The nullable State fields no story fills yet. `screenshot` left this list with story
- * screenshot-capture; `landmarks` and `stepMarkers` with story collector-structure-facts.
+ * The nullable State fields filled by the crawler by default. `screenshot` joined with
+ * screenshot-capture; `landmarks` and `stepMarkers` with collector-structure-facts;
+ * `styles`, `contrastSamples`, and `audits` with quality-facts-collector.
  */
-const FILLED_STATE_FIELDS: readonly string[] = ['screenshot', 'landmarks', 'stepMarkers'];
+const FILLED_STATE_FIELDS: readonly string[] = ['screenshot', 'landmarks', 'stepMarkers', 'styles', 'contrastSamples', 'audits'];
 const UNFILLED_STATE_FIELDS = NULLABLE_STATE_FIELDS.filter((f) => !FILLED_STATE_FIELDS.includes(f));
 const NEW_CONTROL_FIELDS = ['required', 'groupId', 'landmark', 'navLandmark'] as const;
 
@@ -533,7 +534,10 @@ function assertV2Defaults(g: Graph, viewportClass: ViewportClass): void {
   }
   // v1's <nav> is a navigation landmark, so some control points at it.
   assert.ok(g.states.some((st) => st.controls.some((c) => c.navLandmark !== null)), 'some control has a navLandmark');
-  assert.deepEqual({ auditSec: s.stats.auditSec, styleSec: s.stats.styleSec }, { auditSec: null, styleSec: null });
+  // Filled since story quality-facts-collector (default quality.facts & quality.axe = true).
+  assert.equal(typeof s.stats.styleSec, 'number', JSON.stringify(s.stats));
+  assert.equal(typeof s.stats.auditSec, 'number', JSON.stringify(s.stats));
+  assert.ok(s.stats.styleSec! >= 0 && s.stats.auditSec! >= 0, JSON.stringify(s.stats));
   // Filled since story screenshot-capture.
   assert.ok(s.stats.screenshotSec > 0 && s.stats.checkpointSec > 0, JSON.stringify(s.stats));
 }

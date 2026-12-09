@@ -1,0 +1,30 @@
+step_id: implement
+status: completed
+timestamp: "2026-12-09T15:22:00Z"
+artifacts:
+  - src/browser/quality.js
+  - src/browser/collect.js
+  - src/crawl/quality-facts.ts
+  - src/config.ts
+  - src/crawler.ts
+  - docs/graph-schema.md
+  - test/fixtures/pages/v2-quality.ts
+  - test/fixtures/pages/index.ts
+  - test/fixtures/README.md
+  - test/fixture-app.test.ts
+  - test/collector-quality-facts.test.ts
+  - test/config.test.ts
+  - test/helpers.ts
+  - test/schema-v2.test.ts
+  - test/collector-facts.test.ts
+  - test/screenshot.test.ts
+  - test/host-rule.test.ts
+notes: >-
+  Implemented read-only in-page quality facts module (src/browser/quality.js) moving probe() rules
+  minus scroll reset, wired into collect.js and Crawler.addState() (facts before screenshot, axe
+  evaluated from Node strictly after screenshot with rawPath: null, IBM off, no audits/ folder),
+  added atomic Contract Q2 writer with --resume reload (src/crawl/quality-facts.ts), added
+  quality.facts/quality.axe config switches (default true, default omitted from configHash so the
+  pinned hash holds), updated docs/graph-schema.md (v2 fields, Q2 contract + version rule, what is
+  not recorded and why), added fixture pages for all lessons and SEC checks, and updated existing
+  tests for the newly filled v2 fields and sibling quality-facts.json file.

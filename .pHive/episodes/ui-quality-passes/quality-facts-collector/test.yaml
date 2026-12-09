@@ -1,0 +1,48 @@
+step_id: test
+status: completed
+timestamp: "2026-12-09T15:28:30Z"
+artifacts:
+  - test/collector-quality-facts.test.ts
+  - test/fixtures/pages/v2-quality.ts
+metrics:
+  crawl.quality_facts.facts_ms_p50: 8.4
+  crawl.quality_facts.facts_ms_p95: 20.0
+  crawl.quality_facts.axe_ms_p50: 58.6
+  crawl.quality_facts.axe_ms_p95: 171.1
+  crawl.quality_facts.combined_ms_p50: 66.8
+  crawl.quality_facts.seconds_per_state_p95: 0.191
+  crawl.quality_facts.graph_json_bytes_on: 154198
+  crawl.quality_facts.graph_json_bytes_off: 134976
+  crawl.quality_facts.graph_json_added_bytes_per_state: 1922
+  crawl.quality_facts.graph_json_growth_pct_fixture: 14.24
+  crawl.quality_facts.graph_json_growth_pct_desktop_audit_baseline: 2.99
+  crawl.quality_facts.quality_facts_json_bytes: 21830
+  crawl.quality_facts.quality_facts_bytes_per_state: 2183
+  crawl.quality_facts.projected_5000_states_v8_limit_pct_bytes_delta: 61.6
+  crawl.quality_facts.projected_5000_states_v8_limit_pct_ratio_scaled: 68.3
+  stop_rule_triggered: false
+  stop_rule_limits:
+    seconds_per_state_p95_max: 1.0
+    graph_json_growth_pct_max: 15.0
+    projected_5000_states_v8_limit_pct_max: 80.0
+verification:
+  typecheck: pass
+  check_sandbox_home: pass
+  probe_parity_against_geometry_probe_ts: "pass (deep-equal on /v2/quality/probe-parity, /v2/quality/controls, /v2/quality/clipped across checks 2, 9, 10[desktop], 10[touch])"
+  suites:
+    - { file: test/collector-quality-facts.test.ts, pass: 9, fail: 0 }
+    - { file: test/config.test.ts, pass: 19, fail: 0 }
+    - { file: test/collector-facts.test.ts, pass: 29, fail: 0 }
+    - { file: test/clerk-ticket.test.ts, pass: 27, fail: 0 }
+    - { file: test/schema-v2.test.ts, pass: 17, fail: 0 }
+    - { file: test/store.test.ts, pass: 7, fail: 0 }
+    - { file: test/fixture-app.test.ts, pass: 21, fail: 0 }
+    - { file: test/screenshot.test.ts, pass: 31, fail: 0 }
+    - { file: test/host-rule.test.ts, pass: 24, fail: 0 }
+notes: >-
+  All fixture-app acceptance criteria verified. Cost measurement on fixture /v2/ (10 states)
+  shows combined p95 = 0.191 s/state (limit 1.0 s/state), graph.json growth = +1,922 B/state
+  (+14.24% on tiny fixture; +2.99% against the 64.2 KB/state desktop audit baseline, limit 15%),
+  quality-facts.json = 2,183 B/state (10.9 MB at 5,000 states), and 5,000-state projection =
+  61.6% (bytes-delta) / 68.3% (ratio-scaled) of V8's string limit (limit 80%). No stop limit
+  was breached. Note: look sandbox self-crawl was not run (local fixture only per builder brief).

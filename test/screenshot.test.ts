@@ -343,7 +343,10 @@ test('AC5: screenshotSec and checkpointSec are recorded and count as crawl time'
   const s = r.graph.snapshot.stats;
   assert.ok(s.screenshotSec > 0, `screenshotSec ${s.screenshotSec}`);
   assert.ok(s.checkpointSec > 0, `checkpointSec ${s.checkpointSec}`);
-  assert.deepEqual([s.auditSec, s.styleSec], [null, null]);
+  // Filled since story quality-facts-collector (default quality.facts & quality.axe = true).
+  assert.equal(typeof s.auditSec, 'number', `auditSec ${s.auditSec}`);
+  assert.equal(typeof s.styleSec, 'number', `styleSec ${s.styleSec}`);
+  assert.ok(s.auditSec! >= 0 && s.styleSec! >= 0, JSON.stringify(s));
   // Neither is a pause: nothing was taken off the crawl's clock, so elapsedSec is the whole run
   // (rounded to a second) and covers both timers.
   assert.ok(r.pausedMs < 50, `paused ${r.pausedMs} ms`);
@@ -362,7 +365,7 @@ test('AC5: with screenshots { enabled: false } there is no screens/ directory an
   assert.ok(r.graph.states.every((s) => s.screenshot === null));
   assert.equal(r.graph.snapshot.stats.screenshotSec, 0);
   assert.ok(r.graph.snapshot.stats.checkpointSec > 0);
-  assert.deepEqual(readdirSync(r.runDir).sort(), ['checkpoint.json', 'features.json', 'graph.json', 'graph.sqlite', 'robots.json', 'suggestions.json']);
+  assert.deepEqual(readdirSync(r.runDir).sort(), ['checkpoint.json', 'features.json', 'graph.json', 'graph.sqlite', 'quality-facts.json', 'robots.json', 'suggestions.json']);
 });
 
 test('AC5: the timers and the images survive a resume', async () => {
@@ -471,7 +474,7 @@ test('[SEC MOD-6] a mask selector that is not plain CSS cannot switch the always
     // (a) No image at all, so none that shows the password fields; (b) the state says so, with the reason logged.
     assert.equal(r.graph.states[0].screenshot, null, `${entry}: screenshot is null`);
     assert.ok(!existsSync(join(r.runDir, 'screens')), `${entry}: no screens/ directory`);
-    assert.deepEqual(readdirSync(r.runDir).sort(), ['checkpoint.json', 'features.json', 'graph.json', 'graph.sqlite', 'robots.json', 'suggestions.json'], entry);
+    assert.deepEqual(readdirSync(r.runDir).sort(), ['checkpoint.json', 'features.json', 'graph.json', 'graph.sqlite', 'quality-facts.json', 'robots.json', 'suggestions.json'], entry);
     const reason = r.log.filter((m) => m.includes(`no screenshot for ${r.graph.states[0].id}`));
     assert.equal(reason.length, 1, `${entry}: one logged reason, got ${JSON.stringify(r.log.filter((m) => m.includes('screenshot')))}`);
     assert.ok(reason[0].includes(JSON.stringify(entry)) && /not plain CSS/.test(reason[0]), reason[0]);

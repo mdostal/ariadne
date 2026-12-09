@@ -430,6 +430,12 @@ export interface CrawlConfig {
    */
   suggest: SuggestConfig;
   /**
+   * In-crawl quality facts and in-page axe collector (story quality-facts-collector, Decision 32
+   * ruling 5). Read-only on the already-open page, so it never changes what is crawled. Part of
+   * configHash only where it differs from its defaults.
+   */
+  quality: QualityConfig;
+  /**
    * Post-crawl tool settings: `measure` for `ariadne digest` (PANT-1388), `contrast` for the contrast
    * pass, `guide` for `ariadne guide` (PANT-1391). They say how a finished snapshot is read, not what
    * is crawled, so configHash leaves all three out. `diff` (`ariadne diff`, PANT-1392) is the same
@@ -439,6 +445,14 @@ export interface CrawlConfig {
   contrast: ContrastConfig;
   guide: GuideConfig;
   diff: DiffConfig;
+}
+
+/** The `quality` config section (quality-facts-collector). */
+export interface QualityConfig {
+  /** Record per-control quality facts into sibling quality-facts.json (default true). */
+  facts: boolean;
+  /** Run in-page axe-core (color-contrast + WCAG 2.2 AA) and fill State.styles, contrastSamples, audits (default true). */
+  axe: boolean;
 }
 
 /** The `suggest` config section (flow-suggester). */
@@ -541,6 +555,7 @@ export const DEFAULTS: Omit<CrawlConfig, 'target' | 'startUrl'> = {
   queue: { minFreeBytes: 10 * 1024 ** 3, appVersionChange: 'warn', appVersionUnknownLimitSec: 4 * 3600 },
   pin: null,
   suggest: { enabled: true, betweennessEvery: DEFAULT_BETWEENNESS_EVERY },
+  quality: { facts: true, axe: true },
   measure: {
     // Why these numbers: docs/measures.md. Controls and words dominate how heavy a screen feels;
     // contrast failures are weighted like fields because each one is a barrier for some readers.
@@ -615,6 +630,7 @@ const QUEUE_KEYS = ['minFreeBytes', 'appVersionChange', 'appVersionUnknownLimitS
 const FRONTIER_KEYS = ['goal', 'novelty', 'depthPenalty'];
 const FRONTIER_SETTINGS = [...FRONTIER_KEYS, 'plateau'];
 const SUGGEST_KEYS = ['enabled', 'betweennessEvery'];
+const QUALITY_KEYS = ['facts', 'axe'];
 const DIFF_KEYS = ['minScoreDelta', 'minControlsDelta', 'minStepsDelta', 'maxListed', 'expectRoutes'];
 
 /** Errors in the `diff` section (PANT-1392). */
@@ -806,6 +822,16 @@ export function validate(cfg: CrawlConfig): CrawlConfig {
     if (!(Number.isSafeInteger(sg.betweennessEvery) && (sg.betweennessEvery as number) >= 1 && (sg.betweennessEvery as number) <= MAX_BETWEENNESS_EVERY)) {
       errs.push(`suggest.betweennessEvery must be a whole number from 1 to ${MAX_BETWEENNESS_EVERY}`);
     }
+  }
+  const ql: unknown = cfg.quality;
+  if (!isPlainObject(ql)) {
+    errs.push(`quality must be { ${QUALITY_KEYS.join(', ')} }`);
+  } else {
+    for (const k of Object.keys(ql)) {
+      if (!QUALITY_KEYS.includes(k)) errs.push(`quality.${k} is not a setting (known: ${QUALITY_KEYS.join(', ')})`);
+    }
+    if (typeof ql.facts !== 'boolean') errs.push('quality.facts must be true or false');
+    if (typeof ql.axe !== 'boolean') errs.push('quality.axe must be true or false');
   }
   errs.push(...signedInErrors(cfg));
   if (cfg.measureConfig != null) {
@@ -1069,7 +1095,7 @@ export function canonicalJson(v: unknown): string {
  * and `role.orgGuard` count when present (who is signed in changes what is crawled).
  */
 export function configHash(cfg: CrawlConfig): string {
-  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, queue: _queue, suggest, measure: _measure, contrast: _contrast, guide: _guide, diff: _diff, pin: _pin, safety: fullSafety, ...rest } = cfg;
+  const { outDir: _outDir, role: { storageState: _storageState, ...role }, measureConfig, priorityRules, frontier, budget: fullBudget, queue: _queue, suggest, quality, measure: _measure, contrast: _contrast, guide: _guide, diff: _diff, pin: _pin, safety: fullSafety, ...rest } = cfg;
   // safety.webSocketBlock and safety.clerkDevHandshake (D16) are left out at their defaults ([] and
   // null), so a config that uses neither keeps the hash it had before they existed.
   let safety: Partial<SafetyConfig> | undefined = fullSafety;
@@ -1099,11 +1125,17 @@ export function configHash(cfg: CrawlConfig): string {
   for (const k of ['enabled', 'betweennessEvery'] as const) {
     if (sg[k] === undefined || sg[k] === DEFAULTS.suggest[k]) delete sg[k];
   }
+  // quality (quality-facts-collector): each field left out at its default; nothing at all for defaults.
+  const ql: Partial<QualityConfig> = { ...(quality ?? {}) };
+  for (const k of ['facts', 'axe'] as const) {
+    if (ql[k] === undefined || ql[k] === DEFAULTS.quality[k]) delete ql[k];
+  }
   const extra = {
     ...(measureConfig != null ? { measureConfig } : {}),
     ...(priorityRules != null && priorityRules.length > 0 ? { priorityRules } : {}),
     ...(fr != null && canonicalJson(fr) !== canonicalJson(defaultWeights) ? { frontier: fr } : {}),
     ...(Object.keys(sg).length > 0 ? { suggest: sg } : {}),
+    ...(Object.keys(ql).length > 0 ? { quality: ql } : {}),
   };
   return createHash('sha256').update(canonicalJson({ ...rest, safety, budget, role, ...extra })).digest('hex');
 }
