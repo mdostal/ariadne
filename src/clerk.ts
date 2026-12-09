@@ -951,7 +951,8 @@ function formBody(body: string | null | undefined, known: (k: string) => boolean
  * Another or no organization, any other field or query key, or another host: false.
  */
 export function isClerkOrgTouch(url: string, method: string, host: string, body: string | null | undefined, orgId: string): boolean {
-  if (!isFapiPost(url, method, host, /^\/v1\/client\/sessions\/sess_[A-Za-z0-9]+\/touch$/)) return false;
+  const touchQuery = { ...CLERK_CALL_QUERY, _include_client: /^true$/ };
+  if (!isFapiPost(url, method, host, /^\/v1\/client\/sessions\/sess_[A-Za-z0-9]+\/touch$/, touchQuery)) return false;
   const f = formBody(body, (k) => k === 'active_organization_id' || k === 'intent');
   return f !== null && f.get('active_organization_id') === orgId && /^[a-z_]{0,40}$/.test(f.get('intent') ?? '');
 }
@@ -965,13 +966,14 @@ export function isClerkTicketSignInWrite(url: string, method: string, host: stri
   if (foreignOrgInRequest(url, body, host, orgId) !== null) return false;
   if (isClerkOrgTouch(url, method, host, body, orgId)) return true;
   if (ticket !== null && isFapiPost(url, method, host, /^\/v1\/client\/sign_ins$/)) {
-    // clerk-js adds its locale and, on this path, its bot-protection fields.
-    const f = formBody(body, (k) => k === 'strategy' || k === 'ticket' || k === 'locale' || k.startsWith('__clerk_protect_'));
-    return f !== null && f.get('strategy') === 'ticket' && f.get('ticket') === ticket;
+    // clerk-js adds locale, timezone (v6+), and, on this path, its bot-protection fields.
+    const f = formBody(body, (k) => k === 'strategy' || k === 'ticket' || k === 'locale' || k === 'timezone' || k.startsWith('__clerk_protect_'));
+    return f !== null && f.get('strategy') === 'ticket' && f.get('ticket') === ticket && /^[A-Za-z0-9/_+-]{0,64}$/.test(f.get('timezone') ?? '');
   }
   const refreshQuery = { ...CLERK_CALL_QUERY, debug: /^skip_cache$/, expired_token: /^[A-Za-z0-9_.-]+$/ };
   if (isFapiPost(url, method, host, /^\/v1\/client\/sessions\/sess_[A-Za-z0-9]+\/tokens(\/[A-Za-z0-9_-]+)?$/, refreshQuery)) {
-    return formBody(body, (k) => k === 'organization_id' || k === 'token' || k === 'force_origin' || k === 'template') !== null;
+    const f = formBody(body, (k) => k === 'organization_id' || k === 'token' || k === 'force_origin' || k === 'template' || k === 'tab_state');
+    return f !== null && /^(|focused|visible|hidden)$/.test(f.get('tab_state') ?? '');
   }
   return false;
 }
