@@ -190,6 +190,8 @@ test('the organization rule: only the configured organization is named; the touc
   const ok = `active_organization_id=${ORG}&intent=select_org`;
   assert.equal(isClerkOrgTouch(touch, 'POST', FAPI_HOST, ok, ORG), true);
   assert.equal(isClerkOrgTouch(touch, 'POST', FAPI_HOST, `active_organization_id=${ORG}`, ORG), true);
+  assert.equal(isClerkOrgTouch(`${touch}&_include_client=true`, 'POST', FAPI_HOST, ok, ORG), true);
+  assert.equal(isClerkOrgTouch(`${touch}&_include_client=false`, 'POST', FAPI_HOST, ok, ORG), false);
   for (const [url, method, body, why] of [
     [touch, 'POST', `active_organization_id=${OTHER}&intent=select_org`, 'another organization'],
     [touch, 'POST', 'active_organization_id=&intent=select_session', 'the personal account'],
@@ -222,6 +224,8 @@ test('the organization rule: only the configured organization is named; the touc
 
   const write = (url: string, body: string | null, ticket: string | null = TICKET): boolean => isClerkTicketSignInWrite(url, 'POST', FAPI_HOST, body, ORG, ticket);
   assert.equal(write(`${FAPI}/v1/client/sign_ins${QS}`, `locale=en-US&strategy=ticket&ticket=${TICKET}`), true);
+  assert.equal(write(`${FAPI}/v1/client/sign_ins${QS}`, `strategy=ticket&ticket=${TICKET}&locale=en-US&timezone=America%2FChicago`), true);
+  assert.equal(write(`${FAPI}/v1/client/sign_ins${QS}`, `strategy=ticket&ticket=${TICKET}&timezone=bad%20tz`), false);
   assert.equal(write(`${FAPI}/v1/client/sign_ins${QS}`, `strategy=ticket&ticket=another`), false);
   assert.equal(write(`${FAPI}/v1/client/sign_ins${QS}`, `strategy=password&identifier=a&password=b`), false);
   assert.equal(write(`${FAPI}/v1/client/sign_ins${QS}`, `strategy=ticket&ticket=${TICKET}`, null), false);
@@ -229,6 +233,8 @@ test('the organization rule: only the configured organization is named; the touc
   assert.equal(write(touch, ok), true);
   assert.equal(write(touch, `active_organization_id=${OTHER}`), false);
   assert.equal(write(`${SESSION}/tokens${QS}`, `organization_id=${ORG}`), true);
+  assert.equal(write(`${SESSION}/tokens${QS}`, `organization_id=${ORG}&tab_state=focused`), true);
+  assert.equal(write(`${SESSION}/tokens${QS}`, `organization_id=${ORG}&tab_state=bogus`), false);
   assert.equal(write(`${SESSION}/tokens/convex${QS}`, ''), true);
   assert.equal(write(`${SESSION}/tokens${QS}`, `organization_id=${OTHER}`), false);
   assert.equal(write(`${SESSION}/tokens${QS}&_method=DELETE`, ''), false);
